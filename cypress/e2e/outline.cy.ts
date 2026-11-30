@@ -130,4 +130,28 @@ describe("Outline", () => {
     cy.get(current).should("contain", "Hope");
     cy.get("body").type("{ctrl}e");
   });
+
+  // At the meeting, on a phone: the Outline is in the right-panel sheet, and
+  // a choice closes the sheet and lands on the heading behind it.
+  it("on a phone, closes the sheet on a choice and scrolls to the heading", () => {
+    cy.viewport(390, 844);
+    cy.bridge("create_document", { docType: "note", title: "Cy outline phone", fields: {}, body });
+    cy.openApp();
+    cy.openDoc("Cy outline phone");
+    cy.get("[data-testid=talk] .cm-content", { timeout: 10000 }).should("contain", "Words above");
+    // On a phone the panel starts closed; the toggle opens it as a sheet.
+    cy.get("[data-testid=right-panel]").should("not.exist");
+    cy.get("[data-testid=toggle-panel]").click();
+    cy.get("[data-slot=sheet-content] [data-testid=right-panel] [data-testid=outline]").should("be.visible");
+    cy.get(entries).should("have.length", 4);
+    cy.contains(entries, "par. 13").click();
+    cy.get("[data-slot=sheet-content]").should("not.exist");
+    cy.get("[data-testid=right-panel]").should("not.exist");
+    expectAtTop("par. 13");
+    // Reopened, the sheet highlights where the editor now is.
+    cy.get("[data-testid=toggle-panel]").click();
+    cy.get(current).should("contain", "par. 13");
+    cy.get("[data-slot=sheet-content] [data-slot=sheet-close]").click();
+    cy.get("[data-testid=right-panel]").should("not.exist");
+  });
 });

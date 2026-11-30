@@ -108,6 +108,30 @@ export function DocView({ id }: { id: string }) {
     },
     [editorView],
   );
+  // On a phone the Outline sits in the panel's sheet, which covers the
+  // editor: a choice closes the sheet and scrolls once it is gone. Radix
+  // hands focus back to the panel toggle in the header as the sheet unmounts,
+  // and focusing it would scroll the talk back up, so the jump takes that
+  // moment's place (and the keyboard stays down).
+  const sheetJump = useRef<number | null>(null);
+  const { setPanelOpen } = s;
+  const jumpFromSheet = useCallback(
+    (pos: number) => {
+      sheetJump.current = pos;
+      setPanelOpen(false);
+    },
+    [setPanelOpen],
+  );
+  const landSheetJump = useCallback(
+    (e: Event) => {
+      const pos = sheetJump.current;
+      if (pos == null) return;
+      sheetJump.current = null;
+      e.preventDefault();
+      jumpToHeading(pos);
+    },
+    [jumpToHeading],
+  );
 
   // A Board belongs to the Composition it is paired with, so moving to another
   // document — including through back and forward — starts on the text. A
@@ -479,6 +503,7 @@ export function DocView({ id }: { id: string }) {
             // pt leaves the close button its own row above the first section,
             // below the safe area's top inset (the other edges: index.css).
             className="w-[86vw] gap-0 pt-[calc(var(--safe-top)+2.5rem)] sm:max-w-sm"
+            onCloseAutoFocus={landSheetJump}
           >
             <SheetHeader className="sr-only">
               <SheetTitle>{t.toggle_panel}</SheetTitle>
@@ -498,7 +523,7 @@ export function DocView({ id }: { id: string }) {
               locked={locked}
               editorView={editorView}
               scroller={talkEl}
-              onJump={jumpToHeading}
+              onJump={jumpFromSheet}
             />
           </SheetContent>
         </Sheet>
