@@ -104,6 +104,9 @@ pub struct UnlinkedMention {
     /// The text exactly as written, which the inserted link must preserve.
     pub matched: String,
     pub excerpt: String,
+    /// The Section the occurrence sits in, as on [`Backlink::section`].
+    #[serde(default)]
+    pub section: Vec<String>,
 }
 
 /// The Unlinked mentions shown for a Hub, and how many there really are.
@@ -681,6 +684,20 @@ fn scalar_text(v: &Value) -> Option<String> {
     }
 }
 
+/// The Sections of document `id`, kept in `cache` while rows of the same
+/// document follow each other, so each document is scanned once per query.
+fn sections_for<'a>(
+    cache: &'a mut Option<(String, Sections)>,
+    id: &str,
+    text: &str,
+    body_offset: usize,
+) -> &'a Sections {
+    if cache.as_ref().is_none_or(|(cached, _)| cached != id) {
+        *cache = Some((id.to_string(), Sections::new(text, body_offset)));
+    }
+    &cache.as_ref().unwrap().1
+}
+
 fn excerpt_at(text: &str, start: usize) -> String {
     let start = start.min(text.len());
     let line_start = text[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
@@ -1187,7 +1204,7 @@ impl Index {
         let ph = Self::placeholders(names.len());
         let mut out = Vec::new();
         let mut st = self.conn.prepare(&format!(
-            "SELECT {SUMMARY_COLS}, l.embed, l.property, l.start, d.text FROM links l JOIN documents d ON d.id = l.from_id WHERE l.norm IN ({ph}) AND l.from_id != ?{}",
+            "SELECT {SUMMARY_COLS}, l.embed, l.property, l.start, d.text, d.body_offset FROM links l JOIN documents d ON d.id = l.from_id WHERE l.norm IN ({ph}) AND l.from_id != ?{} ORDER BY d.id",
             names.len() + 1
         ))?;
         let mut args: Vec<&dyn rusqlite::ToSql> =
@@ -1199,10 +1216,20 @@ impl Index {
             let property: Option<String> = r.get("property")?;
             let start: i64 = r.get("start")?;
             let text: String = r.get("text")?;
-            Ok((d, embed == 1, property, start as usize, text))
+            let body_offset: i64 = r.get("body_offset")?;
+            Ok((
+                d,
+                embed == 1,
+                property,
+                start as usize,
+                text,
+                body_offset as usize,
+            ))
         })?;
+        // Rows come grouped by document: build its Sections once.
+        let mut sections_of: Option<(String, Sections)> = None;
         for r in rows {
-            let (d, embed, property, start, text) = r?;
+            let (d, embed, property, start, text, body_offset) = r?;
             let kind = if property.is_some() {
                 BacklinkKind::Property
             } else if embed {
@@ -1210,10 +1237,12 @@ impl Index {
             } else {
                 BacklinkKind::Link
             };
-            let excerpt = if property.is_some() {
-                String::new()
+            // A link Property belongs to the whole Note (PLAN §35.2).
+            let (excerpt, section) = if property.is_some() {
+                (String::new(), Vec::new())
             } else {
-                excerpt_at(&text, start)
+                let sections = sections_for(&mut sections_of, &d.id, &text, body_offset);
+                (excerpt_at(&text, start), sections.at(start))
             };
             out.push(Backlink {
                 doc: d,
@@ -1223,11 +1252,11 @@ impl Index {
                 excerpt,
                 start,
                 inferred: false,
-                section: Vec::new(),
+                section,
             });
         }
         let mut st = self.conn.prepare(&format!(
-            "SELECT {SUMMARY_COLS}, t.start, t.in_frontmatter, d.text FROM tags t JOIN documents d ON d.id = t.doc_id WHERE t.norm IN ({ph}) AND t.doc_id != ?{}",
+            "SELECT {SUMMARY_COLS}, t.start, t.in_frontmatter, d.text, d.body_offset FROM tags t JOIN documents d ON d.id = t.doc_id WHERE t.norm IN ({ph}) AND t.doc_id != ?{} ORDER BY d.id",
             names.len() + 1
         ))?;
         let rows = st.query_map(args.as_slice(), |r| {
@@ -1235,14 +1264,18 @@ impl Index {
             let start: i64 = r.get("start")?;
             let fm: i64 = r.get("in_frontmatter")?;
             let text: String = r.get("text")?;
-            Ok((d, start as usize, fm == 1, text))
+            let body_offset: i64 = r.get("body_offset")?;
+            Ok((d, start as usize, fm == 1, text, body_offset as usize))
         })?;
+        let mut sections_of: Option<(String, Sections)> = None;
         for r in rows {
-            let (d, start, fm, text) = r?;
-            let excerpt = if fm {
-                String::new()
+            let (d, start, fm, text, body_offset) = r?;
+            // A front-matter Tag belongs to the whole Note (PLAN §35.2).
+            let (excerpt, section) = if fm {
+                (String::new(), Vec::new())
             } else {
-                excerpt_at(&text, start)
+                let sections = sections_for(&mut sections_of, &d.id, &text, body_offset);
+                (excerpt_at(&text, start), sections.at(start))
             };
             out.push(Backlink {
                 doc: d,
@@ -1252,7 +1285,7 @@ impl Index {
                 excerpt,
                 start,
                 inferred: false,
-                section: Vec::new(),
+                section,
             });
         }
         if doc.doc_type.is_scripture() {
@@ -1324,10 +1357,7 @@ impl Index {
         let mut sections_of: Option<(String, Sections)> = None;
         for r in rows {
             let (d, start, p, inferred, text, body_offset) = r?;
-            if sections_of.as_ref().is_none_or(|(id, _)| *id != d.id) {
-                sections_of = Some((d.id.clone(), Sections::new(&text, body_offset)));
-            }
-            let sections = &sections_of.as_ref().unwrap().1;
+            let sections = sections_for(&mut sections_of, &d.id, &text, body_offset);
             out.push(Backlink {
                 doc: d,
                 kind: BacklinkKind::Mention,
@@ -2693,6 +2723,8 @@ impl Index {
             if d.id == id || linked.contains(&d.id) {
                 continue;
             }
+            // Offsets are into the body already, so its Sections start at 0.
+            let mut sections: Option<Sections> = None;
             for occ in matcher.find(&body) {
                 total += 1;
                 if hits.len() < limit {
@@ -2704,6 +2736,9 @@ impl Index {
                             end: occ.end,
                             matched: occ.matched,
                             excerpt: excerpt_at(&body, occ.start),
+                            section: sections
+                                .get_or_insert_with(|| Sections::new(&body, 0))
+                                .at(occ.start),
                         },
                     ));
                 }
@@ -4061,6 +4096,83 @@ tags: [judgment]
                 (s(&["par. 12"]), "John 3:16 a.".to_string()),
                 (s(&["par. 12", "Hope"]), "John 3:16 b.".to_string()),
                 (s(&["par. 14"]), "John 3:16 c.".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_backlink_carries_the_section_its_link_or_tag_sits_in() {
+        // Spec #242: links and inline Tags inside a Section name it; a link
+        // above the first heading, a front-matter Tag and a link Property
+        // belong to the whole Note. Front matter and CRLF shift every offset.
+        let text = "---\r\ntags: [paul]\r\nmentor: \"[[Paul]]\"\r\n---\r\n# Article\r\n[[Paul]] first.\r\n## par. 12\r\n[[Paul]] a.\r\n### Hope\r\n#paul b.\r\n[[Paul]] again.\r\n## par. 14\r\n```\r\n# comment\r\n```\r\n![[Paul]] c.\r\n";
+        let idx = idx_with(&[
+            ("p", "Characters/Paul.md", "---\ntype: character\n---\n"),
+            ("n", "Notes/article.md", text),
+        ]);
+        let got: Vec<(BacklinkKind, Vec<String>, String)> = idx
+            .backlinks("p", Lang::En)
+            .unwrap()
+            .into_iter()
+            .map(|b| (b.kind, b.section, b.excerpt))
+            .collect();
+        let s = |p: &[&str]| p.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            got,
+            vec![
+                (BacklinkKind::Tag, s(&[]), String::new()),
+                (BacklinkKind::Property, s(&[]), String::new()),
+                (BacklinkKind::Link, s(&[]), "[[Paul]] first.".to_string()),
+                (
+                    BacklinkKind::Link,
+                    s(&["par. 12"]),
+                    "[[Paul]] a.".to_string()
+                ),
+                (
+                    BacklinkKind::Tag,
+                    s(&["par. 12", "Hope"]),
+                    "#paul b.".to_string()
+                ),
+                (
+                    BacklinkKind::Link,
+                    s(&["par. 12", "Hope"]),
+                    "[[Paul]] again.".to_string()
+                ),
+                (
+                    BacklinkKind::Embed,
+                    s(&["par. 14"]),
+                    "![[Paul]] c.".to_string()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_unlinked_mention_carries_the_section_it_sits_in() {
+        // Offsets here are body-relative; a fenced `# Barnabas` is neither a
+        // heading nor prose to link.
+        let text = "---\r\ntitle: Article\r\n---\r\n# Article\r\nBarnabas first.\r\n## par. 12\r\n```\r\n# x\r\n```\r\n### Hope\r\nBarnabas b.\r\n";
+        let idx = idx_with(&[
+            (
+                "ch",
+                "Characters/Barnabas.md",
+                "---\ntype: character\n---\n",
+            ),
+            ("n", "Notes/article.md", text),
+        ]);
+        let got: Vec<(Vec<String>, String)> = idx
+            .unlinked_mentions("ch", 50)
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|m| (m.section, m.excerpt))
+            .collect();
+        let s = |p: &[&str]| p.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            got,
+            vec![
+                (s(&[]), "Barnabas first.".to_string()),
+                (s(&["par. 12", "Hope"]), "Barnabas b.".to_string()),
             ]
         );
     }
