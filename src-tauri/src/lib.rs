@@ -69,6 +69,10 @@ pub struct Settings {
     /// Timeline: draw a faint line through every Lane at each Event shown.
     #[serde(default = "default_true")]
     pub timeline_event_lines: bool,
+    /// Timeline: the Subjects whose Lane is hidden, by document id, for each
+    /// Vault id (PLAN §16.5). Ids, so a renamed Subject stays hidden.
+    #[serde(default)]
+    pub timeline_hidden_lanes: api::HiddenLanes,
     /// Map: Book numbers a Place must be mentioned in (PLAN §19.13).
     #[serde(default)]
     pub map_books: Vec<u8>,
@@ -201,6 +205,23 @@ fn set_timeline_filters(
         st.timeline_in_view = in_view;
         st.timeline_event_lines = event_lines;
     }
+    state.save_settings()
+}
+
+/// One Vault's hidden Timeline Lanes (PLAN §16.5). A command of its own rather
+/// than more `set_timeline_filters` arguments: the list belongs to a Vault, not
+/// to the Device, and changes alone, one Lane at a time.
+#[tauri::command]
+fn set_timeline_hidden_lanes(
+    state: State<AppState>,
+    vault_id: String,
+    ids: Vec<String>,
+) -> CmdResult<()> {
+    api::set_hidden_lanes(
+        &mut state.settings.lock().map_err(err)?.timeline_hidden_lanes,
+        &vault_id,
+        ids,
+    );
     state.save_settings()
 }
 
@@ -469,6 +490,7 @@ fn forget_vault(state: State<AppState>, id: String) -> CmdResult<Vec<KnownVault>
             .collect();
         s.vaults.retain(|v| v.id != id);
         s.recent.retain(|p| !paths.contains(p));
+        api::set_hidden_lanes(&mut s.timeline_hidden_lanes, &id, vec![]);
     }
     state.save_settings()?;
     Ok(state.settings.lock().map_err(err)?.vaults.clone())
@@ -1519,6 +1541,7 @@ pub fn run() {
             set_language,
             set_graph_level,
             set_timeline_filters,
+            set_timeline_hidden_lanes,
             set_sync_method,
             pairing::pairing_status,
             pairing::pairing_invite,
@@ -1663,6 +1686,37 @@ mod tests {
         let st: Settings = serde_json::from_str(old).unwrap();
         assert!(st.timeline_event_lines);
         assert_eq!(st.timeline_hidden_types, vec!["place".to_string()]);
+    }
+
+    #[test]
+    fn a_settings_file_from_before_hidden_lanes_loads_with_nothing_hidden() {
+        let old = r#"{"vault_path":null,"timeline_hidden_types":["place"]}"#;
+        let st: Settings = serde_json::from_str(old).unwrap();
+        assert!(st.timeline_hidden_lanes.is_empty());
+    }
+
+    #[test]
+    fn hidden_lanes_round_trip_through_the_settings_file_per_vault() {
+        let mut st = Settings::default();
+        api::set_hidden_lanes(
+            &mut st.timeline_hidden_lanes,
+            "vault-a",
+            vec!["paul".into()],
+        );
+        api::set_hidden_lanes(
+            &mut st.timeline_hidden_lanes,
+            "vault-b",
+            vec!["ruth".into()],
+        );
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&st).unwrap()).unwrap();
+        assert_eq!(
+            back.timeline_hidden_lanes["vault-a"],
+            vec!["paul".to_string()]
+        );
+        assert_eq!(
+            back.timeline_hidden_lanes["vault-b"],
+            vec!["ruth".to_string()]
+        );
     }
 
     #[test]

@@ -41,6 +41,7 @@ import { filterByPeriod, isFiltered, itemsOf, NO_PERIOD_FILTER, tiesOf } from "@
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { useQuery } from "@/lib/useQuery";
 import { TimelineFilters } from "@/components/TimelineFilters";
+import { hideLane } from "@/lib/timelineFilters";
 import { PeriodBar } from "@/components/PeriodBar";
 import { Input } from "@/components/ui/input";
 import { useStore } from "@/lib/store";
@@ -598,9 +599,8 @@ export function TimelineView() {
                           onPointerDown={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation();
-                            const id = lane.id;
-                            if (!f.hiddenLanes.includes(id))
-                              s.setTimelineFilters({ ...f, hiddenLanes: [...f.hiddenLanes, id] });
+                            // An update, not `f`: a burst of hides all sticks.
+                            s.setTimelineFilters(hideLane(lane.id));
                           }}
                         >
                           <EyeOff className="size-3.5" />

@@ -48,6 +48,7 @@ fn default_settings() -> Map<String, Value> {
         "timeline_hidden_types": [],
         "timeline_in_view": true,
         "timeline_event_lines": true,
+        "timeline_hidden_lanes": {},
         "map_books": [],
         "map_mentioned_only": false,
         "map_color_by": null,
@@ -140,6 +141,18 @@ impl State {
                 self.set("timeline_hidden_types", arg(&a, "hiddenTypes")?);
                 self.set("timeline_in_view", arg(&a, "inView")?);
                 self.set("timeline_event_lines", arg(&a, "eventLines")?);
+                ok(())
+            }
+            "set_timeline_hidden_lanes" => {
+                let mut all: api::HiddenLanes = self
+                    .settings
+                    .get("timeline_hidden_lanes")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value(v).ok())
+                    .unwrap_or_default();
+                let vault_id: String = arg(&a, "vaultId")?;
+                api::set_hidden_lanes(&mut all, &vault_id, arg(&a, "ids")?);
+                self.set("timeline_hidden_lanes", ok(all)?);
                 ok(())
             }
             "set_map_filters" => {
@@ -509,4 +522,44 @@ pub unsafe extern "C" fn web_invoke(
     out[1..5].copy_from_slice(&(body.len() as u32).to_le_bytes());
     out[5..].copy_from_slice(body.as_bytes());
     ptr
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state() -> State {
+        State {
+            vault: None,
+            settings: default_settings(),
+        }
+    }
+
+    #[test]
+    fn hidden_lanes_are_kept_for_the_session_per_vault() {
+        let mut s = state();
+        assert_eq!(s.settings["timeline_hidden_lanes"], json!({}));
+        s.dispatch(
+            "set_timeline_hidden_lanes",
+            json!({ "vaultId": "a", "ids": ["paul", "moses"] }),
+        )
+        .unwrap();
+        s.dispatch(
+            "set_timeline_hidden_lanes",
+            json!({ "vaultId": "b", "ids": ["ruth"] }),
+        )
+        .unwrap();
+        let st = s.dispatch("get_settings", Value::Null).unwrap();
+        assert_eq!(
+            st["timeline_hidden_lanes"],
+            json!({ "a": ["paul", "moses"], "b": ["ruth"] })
+        );
+        s.dispatch(
+            "set_timeline_hidden_lanes",
+            json!({ "vaultId": "a", "ids": [] }),
+        )
+        .unwrap();
+        let st = s.dispatch("get_settings", Value::Null).unwrap();
+        assert_eq!(st["timeline_hidden_lanes"], json!({ "b": ["ruth"] }));
+    }
 }

@@ -271,6 +271,12 @@ Each step ships with tests and demo-vault content that exercises it.
 5. Viewport cull: the toggle and stable ordering. Cypress: zoom in and Lane count drops; toggle off and they return.
 6. `MiniTimeline` and the Hub section: two Lanes, static, "Open in Timeline". Cypress: a Character Hub shows it, a mark opens its document, Open-in-Timeline lands with search prefilled. Check the demo Vault's David / Paul / Jesus and four Events exercise Clustering, and give a Place `founded` / `destroyed` if none has Dates.
 
+### Amendment: hidden Lanes (spec #240, 2026-11)
+
+14. **A Subject's Lane can be hidden by hand**: a hide button in its gutter (never on the Events Lane), and a **Hidden Lanes** section in the Filter popover with a Show per Subject and a **Show all**. Hiding drops the Subject's own Lane only; Events naming it stay on the Events Lane and on other Lanes. Some Lanes hidden counts as one filter in the badge, and **Clear** brings them back. "Open in Timeline" un-hides the Subject it opens.
+15. **Hidden Lanes persist on this Device, per Vault**: `timeline_hidden_lanes` in the app settings maps a Vault id (ADR 0014, not the path) to document ids, set with its own command `set_timeline_hidden_lanes` because it belongs to one Vault, unlike the kinds. Ids survive a rename, so the §16.5 reason for keeping Tag chips session-only does not apply, and the badge and the Hidden Lanes list always show what is hidden. An id with no document is ignored when shown and dropped at the next save; forgetting a Vault drops its list. Not in the Vault: hiding a Lane is a personal viewing choice.
+16. **The inverse of the declined pin list**: a hide list costs nothing to maintain, because you only touch the Lanes you do not want, while a pin list has to name every Lane you do.
+
 ### Declined
 
 - **A pin list** of hand-picked Subjects: it needs a persistence decision of its own and users rarely maintain one. Tags already do the job and live in the Vault.
