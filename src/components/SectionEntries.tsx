@@ -3,27 +3,31 @@
 // heading path and the excerpt around the first Mention there. Clicking one
 // opens the Writing at that Section (Cmd/Ctrl: in the other Pane, still at
 // the Section); the document's own row keeps opening it at the top.
+import type { ReactNode } from "react";
 import { useStore } from "@/lib/store";
 import { breadcrumb, CRUMB, type SectionEntry } from "@/lib/sections";
 import type { SectionPath } from "@/lib/headings";
 
-export function SectionEntries({
+export function SectionEntries<E extends SectionEntry>({
   docId,
   entries,
+  action,
 }: {
   docId: string;
-  entries: SectionEntry[];
+  entries: E[];
+  /** A control beside each entry (Unlinked mentions' link button). */
+  action?: (entry: E) => ReactNode;
 }) {
   const s = useStore();
   if (entries.length === 0) return null;
   return (
     <ul className="ml-4 border-l pl-1" data-testid="section-entries">
       {entries.map((e) => (
-        <li key={JSON.stringify(e.section)}>
+        <li key={JSON.stringify(e.section)} className="flex items-start gap-1">
           <button
             type="button"
             data-testid="section-entry"
-            className="w-full min-w-0 rounded-md px-2 py-1 text-left transition-colors hover:bg-accent"
+            className="min-w-0 flex-1 rounded-md px-2 py-1 text-left transition-colors hover:bg-accent"
             onClick={s.openDocOnClick(docId, e.section)}
           >
             <SectionLabel path={e.section} />
@@ -36,6 +40,7 @@ export function SectionEntries({
               </div>
             )}
           </button>
+          {action?.(e)}
         </li>
       ))}
     </ul>
