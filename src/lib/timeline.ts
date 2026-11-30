@@ -404,6 +404,28 @@ export function eventLines(
   return out;
 }
 
+/** What the pointer is on: a mark or Cluster, the Lane it sits on, and how it got there. */
+export interface Emphasis {
+  lane: string;
+  /** `PointerEvent.pointerType`: only "mouse" hovers. */
+  pointer: string;
+  marks: { key: string }[];
+}
+
+/**
+ * The keys of the Event lines to strengthen (PLAN §14): those of an Event mark
+ * or Cluster on the Events Lane that a mouse is over, or whose card is open.
+ * Touch and pen get none, and a Subject Lane's marks carry their own keys, not
+ * line keys, so they light nothing. View state only, never remembered.
+ */
+export function emphasizedLines(on: (Emphasis | null)[]): Set<string> {
+  const out = new Set<string>();
+  for (const e of on)
+    if (e && e.lane === "events" && e.pointer === "mouse")
+      for (const m of e.marks) out.add(m.key);
+  return out;
+}
+
 /** How much horizontal room a mark's own shape takes, label aside. */
 function footprint(p: Placed): [number, number] {
   if (p.x2 != null) return [p.x, p.x2];

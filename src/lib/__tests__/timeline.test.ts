@@ -4,6 +4,7 @@ import type { BibleDate, DatedProperty, DocSummary, DocType } from "../api";
 import {
   buildLanes,
   cullToView,
+  emphasizedLines,
   eventLines,
   extentOf,
   filterRows,
@@ -558,5 +559,41 @@ describe("eventLines", () => {
   it("drops lines and bands that fall wholly outside the plot", () => {
     const out = lines([ev("before", 20), ev("edge", 100), ev("crossing", 50, 150), ev("after", 1200)]);
     expect(out.map((l) => l.doc)).to.deep.equal(["crossing", "edge"]);
+  });
+});
+
+describe("emphasizedLines", () => {
+  const p = (...keys: string[]) => ({ marks: keys.map((key) => ({ key })) });
+
+  it("strengthens the line of an Event mark hovered with a mouse", () => {
+    const out = emphasizedLines([{ lane: "events", pointer: "mouse", ...p("flood:date") }]);
+    expect([...out]).to.deep.equal(["flood:date"]);
+  });
+
+  it("strengthens every member's line while a Cluster's card is open", () => {
+    const out = emphasizedLines([{ lane: "events", pointer: "mouse", ...p("a:date", "b:date") }]);
+    expect([...out].sort()).to.deep.equal(["a:date", "b:date"]);
+  });
+
+  it("strengthens nothing when nothing is hovered", () => {
+    expect(emphasizedLines([null, null]).size).to.equal(0);
+  });
+
+  it("gives touch and pen no emphasis", () => {
+    expect(emphasizedLines([{ lane: "events", pointer: "touch", ...p("flood:date") }]).size).to.equal(0);
+    expect(emphasizedLines([{ lane: "events", pointer: "pen", ...p("flood:date") }]).size).to.equal(0);
+  });
+
+  it("ignores marks on a Subject Lane, whose keys are not line keys", () => {
+    const out = emphasizedLines([{ lane: "people/david", pointer: "mouse", ...p("people/david:flood:date") }]);
+    expect(out.size).to.equal(0);
+  });
+
+  it("joins a hovered mark and an open card", () => {
+    const out = emphasizedLines([
+      { lane: "events", pointer: "mouse", ...p("flood:date") },
+      { lane: "events", pointer: "mouse", ...p("a:date", "b:date") },
+    ]);
+    expect([...out].sort()).to.deep.equal(["a:date", "b:date", "flood:date"]);
   });
 });
