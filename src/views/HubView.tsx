@@ -80,6 +80,9 @@ import { DocPicker, stamp } from "@/components/Dialogs";
 import { ChipsRow, TagsRow, TitleEditor } from "@/components/DocHeader";
 import { KindPicker } from "@/components/KindPicker";
 import { EventDate, TypeDot } from "@/components/DocLink";
+import { SectionEntries } from "@/components/SectionEntries";
+import { groupBacklinks, viaSummary } from "@/lib/backlinks";
+import { sectionEntries, wholeExcerpt } from "@/lib/sections";
 import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { FamilySection, FamilyTreeButton } from "@/components/FamilySection";
 import { RelationsSection } from "@/components/RelationsSection";
@@ -2467,39 +2470,54 @@ function ScriptureSection({
   );
 }
 
+/**
+ * Who Mentions this Passage: one row per document (opening it at the top),
+ * then one entry per Section the Mentions sit in (opening it there). The row
+ * shows the excerpt of a Mention outside every Section, if any.
+ */
 function MentionList({ items }: { items: Backlink[] }) {
   const s = useStore();
   const t = useT();
+  const groups = useMemo(() => groupBacklinks(items), [items]);
   return (
     <ul className="space-y-0.5">
-      {items.map((b, i) => (
-        <li key={i}>
-          <button
-            type="button"
-            className="w-full rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
-            onClick={s.openDocOnClick(b.doc.id)}
-          >
-            <div className="flex items-center gap-2 text-sm">
-              <TypeDot type={b.doc.type} />
-              <span className="min-w-0 flex-1 truncate font-medium">
-                {b.doc.label}
-              </span>
-              <EventDate doc={b.doc} />
-              {b.via && (
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {t.via} {b.via}
-                  {b.inferred ? ` · ${t.inferred}` : ""}
+      {groups.map((g) => {
+        const { shown, more } = viaSummary(g.via);
+        const excerpt = wholeExcerpt(g.items);
+        return (
+          <li key={g.first.doc.id} data-testid="mention-row">
+            <button
+              type="button"
+              className="w-full rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
+              onClick={s.openDocOnClick(g.first.doc.id)}
+            >
+              <div className="flex items-center gap-2 text-sm">
+                <TypeDot type={g.first.doc.type} />
+                <span className="min-w-0 flex-1 truncate font-medium">
+                  {g.first.doc.label}
                 </span>
-              )}
-            </div>
-            {b.excerpt && (
-              <div className="mt-0.5 line-clamp-2 pl-4 text-xs text-muted-foreground">
-                {b.excerpt}
+                <EventDate doc={g.first.doc} />
+                {shown.length > 0 && (
+                  <span className="min-w-0 shrink truncate text-xs text-muted-foreground">
+                    {t.via} {shown.join(", ")}
+                    {more > 0 ? ` ${t.via_more(more)}` : ""}
+                    {g.inferred ? ` · ${t.inferred}` : ""}
+                  </span>
+                )}
               </div>
-            )}
-          </button>
-        </li>
-      ))}
+              {excerpt && (
+                <div className="mt-0.5 line-clamp-2 pl-4 text-xs text-muted-foreground">
+                  {excerpt}
+                </div>
+              )}
+            </button>
+            <SectionEntries
+              docId={g.first.doc.id}
+              entries={sectionEntries(g.items)}
+            />
+          </li>
+        );
+      })}
     </ul>
   );
 }

@@ -191,6 +191,11 @@ export interface Backlink {
   excerpt: string;
   start: number;
   inferred: boolean;
+  /**
+   * The Section the occurrence sits in, as a heading path (outermost first);
+   * empty when it belongs to the whole document (PLAN §35.2).
+   */
+  section: string[];
 }
 
 export interface UnlinkedMention {
