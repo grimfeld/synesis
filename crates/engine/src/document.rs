@@ -442,6 +442,53 @@ pub fn headings<'a>(body: &'a str, zones: &[(usize, usize)]) -> Vec<HeadingLine<
     out
 }
 
+/// The Sections of one Writing, for saying which one an offset falls in
+/// (PLAN §35.2). Built once per document from the stored file text and its
+/// body offset, then asked once per Mention.
+#[derive(Debug, Clone, Default)]
+pub struct Sections {
+    body_offset: usize,
+    /// `(start in the body, level, text)` of each heading, in order.
+    heads: Vec<(usize, usize, String)>,
+}
+
+impl Sections {
+    /// The Sections of `text` (the whole file), whose body starts at
+    /// `body_offset`. Headings come from the one ATX rule, so a heading in a
+    /// code fence or a `#tag` line is not a Section. Pass `0` for a text that
+    /// is already the body.
+    pub fn new(text: &str, body_offset: usize) -> Self {
+        let body_offset = body_offset.min(text.len());
+        let body = &text[body_offset..];
+        let heads = headings(body, &zones(body))
+            .into_iter()
+            .map(|h| (h.start, h.level, h.text.to_string()))
+            .collect();
+        Sections { body_offset, heads }
+    }
+
+    /// The heading path (outermost first) of the deepest heading whose
+    /// Section holds the file offset `at`: a Section runs to the next heading
+    /// of the same or a higher level. Empty above the first heading (and in
+    /// the front matter): that text belongs to the whole Writing.
+    pub fn at(&self, at: usize) -> Vec<String> {
+        let Some(at) = at.checked_sub(self.body_offset) else {
+            return Vec::new();
+        };
+        let mut path: Vec<(usize, &str)> = Vec::new();
+        for (start, level, text) in &self.heads {
+            if *start > at {
+                break;
+            }
+            while path.last().is_some_and(|&(l, _)| l >= *level) {
+                path.pop();
+            }
+            path.push((*level, text));
+        }
+        path.into_iter().map(|(_, t)| t.to_string()).collect()
+    }
+}
+
 /// Parse one document. `path` is vault-relative with forward slashes.
 pub fn parse(path: &str, text: &str) -> ParsedDoc {
     let (yaml, body_offset) = split_frontmatter(text);
@@ -832,6 +879,55 @@ mod heading_tests {
             .map(|h| (h.level, h.text, &body[h.start..h.end]))
             .collect();
         assert_eq!(got, vec![(1, "One", "# One\n"), (2, "Two", "## Two\n")]);
+    }
+}
+
+#[cfg(test)]
+mod section_tests {
+    use super::Sections;
+
+    fn at(text: &str, body_offset: usize, needle: &str, nth: usize) -> Vec<String> {
+        let off = text.match_indices(needle).nth(nth).unwrap().0;
+        Sections::new(text, body_offset).at(off)
+    }
+
+    #[test]
+    fn a_mention_belongs_to_the_deepest_heading_with_its_parents() {
+        let text =
+            "# Talk\n\n## par. 12\n\n### Hope\n\nJn 3:16 here.\n\n## par. 14\n\nJn 3:16 again.\n";
+        assert_eq!(at(text, 0, "Jn 3:16", 0), ["Talk", "par. 12", "Hope"]);
+        // `## par. 14` closes both `### Hope` and `## par. 12`.
+        assert_eq!(at(text, 0, "Jn 3:16", 1), ["Talk", "par. 14"]);
+    }
+
+    #[test]
+    fn a_mention_above_the_first_heading_belongs_to_the_whole_writing() {
+        let text = "Jn 3:16 first.\n\n## par. 12\n";
+        assert!(at(text, 0, "Jn 3:16", 0).is_empty());
+    }
+
+    #[test]
+    fn a_heading_in_a_fence_or_a_tag_line_is_not_a_section() {
+        let text = "## par. 12\n\n```\n# comment\n```\n\n#faith\n\nJn 3:16\n";
+        assert_eq!(at(text, 0, "Jn 3:16", 0), ["par. 12"]);
+    }
+
+    #[test]
+    fn offsets_are_file_offsets_shifted_by_the_body_offset() {
+        // The front matter is not part of the body: a `# x` inside it is no
+        // heading, and the Mention offsets count from the top of the file.
+        let text = "---\ntitle: x\n---\n# not front\nJn 3:16\n";
+        let body = text.find("# not").unwrap();
+        assert_eq!(at(text, body, "Jn 3:16", 0), ["not front"]);
+        // An offset inside the front matter belongs to the whole Note.
+        assert!(Sections::new(text, body).at(4).is_empty());
+    }
+
+    #[test]
+    fn a_crlf_body_gives_the_same_sections() {
+        let text = "intro\r\n## par. 12\r\n### Hope\r\nJn 3:16\r\n## par. 14\r\nJn 3:16\r\n";
+        assert_eq!(at(text, 0, "Jn 3:16", 0), ["par. 12", "Hope"]);
+        assert_eq!(at(text, 0, "Jn 3:16", 1), ["par. 14"]);
     }
 }
 

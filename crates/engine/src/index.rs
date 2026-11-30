@@ -2,7 +2,7 @@
 //! Mentions and full-text search. Rebuilt from files; never the source of truth.
 
 use crate::dates::{BibleDate, Precision};
-use crate::document::{DocType, ParsedDoc};
+use crate::document::{DocType, ParsedDoc, Sections};
 use crate::excerpt;
 use crate::names;
 use crate::scripture::{Lang, Passage, VerseId};
@@ -88,6 +88,10 @@ pub struct Backlink {
     pub excerpt: String,
     pub start: usize,
     pub inferred: bool,
+    /// The Section the occurrence sits in, as a heading path (outermost
+    /// first); empty when it belongs to the whole document (PLAN §35.2).
+    #[serde(default)]
+    pub section: Vec<String>,
 }
 
 /// One place where a document writes another's name without linking it.
@@ -1219,6 +1223,7 @@ impl Index {
                 excerpt,
                 start,
                 inferred: false,
+                section: Vec::new(),
             });
         }
         let mut st = self.conn.prepare(&format!(
@@ -1247,6 +1252,7 @@ impl Index {
                 excerpt,
                 start,
                 inferred: false,
+                section: Vec::new(),
             });
         }
         if doc.doc_type.is_scripture() {
@@ -1276,7 +1282,7 @@ impl Index {
         exclude: Option<&str>,
     ) -> Result<Vec<Backlink>> {
         let sql = format!(
-            "SELECT {SUMMARY_COLS}, m.start, m.p_start_ch, m.p_start_v, m.p_end_ch, m.p_end_v, m.inferred, d.text
+            "SELECT {SUMMARY_COLS}, m.start, m.p_start_ch, m.p_start_v, m.p_end_ch, m.p_end_v, m.inferred, d.text, d.body_offset
              FROM mentions m JOIN documents d ON d.id = m.doc_id
              WHERE m.book = ?1 AND (?2 IS NULL OR m.chapter = ?2) AND (?3 IS NULL OR m.verse = ?3) AND (?4 IS NULL OR m.doc_id != ?4)
              GROUP BY m.doc_id, m.start, m.p_start_ch, m.p_start_v, m.p_end_ch, m.p_end_v
@@ -1302,18 +1308,33 @@ impl Index {
                 };
                 let inferred: i64 = r.get("inferred")?;
                 let text: String = r.get("text")?;
-                Ok((d, start as usize, p, inferred == 1, text))
+                let body_offset: i64 = r.get("body_offset")?;
+                Ok((
+                    d,
+                    start as usize,
+                    p,
+                    inferred == 1,
+                    text,
+                    body_offset as usize,
+                ))
             },
         )?;
         let mut out = Vec::new();
+        // Rows come grouped by document: build its Sections once.
+        let mut sections_of: Option<(String, Sections)> = None;
         for r in rows {
-            let (d, start, p, inferred, text) = r?;
+            let (d, start, p, inferred, text, body_offset) = r?;
+            if sections_of.as_ref().is_none_or(|(id, _)| *id != d.id) {
+                sections_of = Some((d.id.clone(), Sections::new(&text, body_offset)));
+            }
+            let sections = &sections_of.as_ref().unwrap().1;
             out.push(Backlink {
                 doc: d,
                 kind: BacklinkKind::Mention,
                 via: Some(p.display(lang)),
                 property: None,
                 excerpt: excerpt_at(&text, start),
+                section: sections.at(start),
                 start,
                 inferred,
             });
@@ -4016,6 +4037,32 @@ tags: [judgment]
         assert_eq!(on_29.len(), 1);
         assert_eq!(on_29[0].doc.id, "n");
         assert!(on_29[0].inferred);
+    }
+
+    #[test]
+    fn a_passage_mention_carries_the_section_it_sits_in() {
+        // Spec #242: one Note, a Mention above the first heading, two in
+        // `## par. 12` (one under `### Hope`), one in `## par. 14` after a
+        // fenced `# comment`; front matter and CRLF line endings shift every
+        // offset, and the Section must still come out right.
+        let text = "---\r\ntitle: Article\r\n---\r\nJohn 3:16 first.\r\n## par. 12\r\nJohn 3:16 a.\r\n### Hope\r\nJohn 3:16 b.\r\n## par. 14\r\n```\r\n# comment\r\n```\r\nJohn 3:16 c.\r\n";
+        let idx = idx_with(&[("n", "Notes/article.md", text)]);
+        let got: Vec<(Vec<String>, String)> = idx
+            .mentions_of(43, Some(3), Some(16), Lang::En, None)
+            .unwrap()
+            .into_iter()
+            .map(|b| (b.section, b.excerpt))
+            .collect();
+        let s = |p: &[&str]| p.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            got,
+            vec![
+                (s(&[]), "John 3:16 first.".to_string()),
+                (s(&["par. 12"]), "John 3:16 a.".to_string()),
+                (s(&["par. 12", "Hope"]), "John 3:16 b.".to_string()),
+                (s(&["par. 14"]), "John 3:16 c.".to_string()),
+            ]
+        );
     }
 
     #[test]
