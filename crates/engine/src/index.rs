@@ -4041,11 +4041,11 @@ tags: [judgment]
 
     #[test]
     fn a_passage_mention_carries_the_section_it_sits_in() {
-        // Spec #242: one Note, a Mention above the first heading, two in
+        // Spec #242: one Note, a Mention under its title heading (no Section), two in
         // `## par. 12` (one under `### Hope`), one in `## par. 14` after a
         // fenced `# comment`; front matter and CRLF line endings shift every
         // offset, and the Section must still come out right.
-        let text = "---\r\ntitle: Article\r\n---\r\nJohn 3:16 first.\r\n## par. 12\r\nJohn 3:16 a.\r\n### Hope\r\nJohn 3:16 b.\r\n## par. 14\r\n```\r\n# comment\r\n```\r\nJohn 3:16 c.\r\n";
+        let text = "---\r\ntitle: Article\r\n---\r\n# Article\r\nJohn 3:16 first.\r\n## par. 12\r\nJohn 3:16 a.\r\n### Hope\r\nJohn 3:16 b.\r\n## par. 14\r\n```\r\n# comment\r\n```\r\nJohn 3:16 c.\r\n";
         let idx = idx_with(&[("n", "Notes/article.md", text)]);
         let got: Vec<(Vec<String>, String)> = idx
             .mentions_of(43, Some(3), Some(16), Lang::En, None)

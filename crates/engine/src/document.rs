@@ -455,15 +455,26 @@ pub struct Sections {
 impl Sections {
     /// The Sections of `text` (the whole file), whose body starts at
     /// `body_offset`. Headings come from the one ATX rule, so a heading in a
-    /// code fence or a `#tag` line is not a Section. Pass `0` for a text that
+    /// code fence or a `#tag` line is not a Section; nor is the Writing's
+    /// title heading, the only `#` heading when it opens the body (nothing
+    /// but blank lines before it). Pass `0` for a text that
     /// is already the body.
     pub fn new(text: &str, body_offset: usize) -> Self {
         let body_offset = body_offset.min(text.len());
         let body = &text[body_offset..];
-        let heads = headings(body, &zones(body))
+        let mut heads: Vec<(usize, usize, String)> = headings(body, &zones(body))
             .into_iter()
             .map(|h| (h.start, h.level, h.text.to_string()))
             .collect();
+        // A lone `# Title` opening the body names the Writing, as most Notes
+        // begin: it is no Section, or every label would start with it.
+        let lone_title = heads
+            .first()
+            .is_some_and(|&(start, level, _)| level == 1 && body[..start].trim().is_empty())
+            && heads.iter().filter(|h| h.1 == 1).count() == 1;
+        if lone_title {
+            heads.remove(0);
+        }
         Sections { body_offset, heads }
     }
 
@@ -894,7 +905,7 @@ mod section_tests {
     #[test]
     fn a_mention_belongs_to_the_deepest_heading_with_its_parents() {
         let text =
-            "# Talk\n\n## par. 12\n\n### Hope\n\nJn 3:16 here.\n\n## par. 14\n\nJn 3:16 again.\n";
+            "Intro.\n\n# Talk\n\n## par. 12\n\n### Hope\n\nJn 3:16 here.\n\n## par. 14\n\nJn 3:16 again.\n";
         assert_eq!(at(text, 0, "Jn 3:16", 0), ["Talk", "par. 12", "Hope"]);
         // `## par. 14` closes both `### Hope` and `## par. 12`.
         assert_eq!(at(text, 0, "Jn 3:16", 1), ["Talk", "par. 14"]);
@@ -907,6 +918,22 @@ mod section_tests {
     }
 
     #[test]
+    fn a_lone_title_heading_opening_the_writing_is_not_a_section() {
+        // `# Title` on the first line names the Writing: what follows it
+        // belongs to the whole Writing, and its `##` are the top Sections.
+        let text = "\n# Notes\n\nJn 3:16 intro.\n\n## par. 12\n\n### Hope\n\nJn 3:16\n";
+        assert!(at(text, 0, "Jn 3:16", 0).is_empty());
+        assert_eq!(at(text, 0, "Jn 3:16", 1), ["par. 12", "Hope"]);
+        // Several `#` headings are the Writing's top Sections, the first too.
+        let text = "# Part one\nJn 3:16\n# Part two\nJn 3:16\n";
+        assert_eq!(at(text, 0, "Jn 3:16", 0), ["Part one"]);
+        assert_eq!(at(text, 0, "Jn 3:16", 1), ["Part two"]);
+        // A `#` heading after some text is a Section like any other.
+        let text = "Intro.\n# Later\nJn 3:16\n";
+        assert_eq!(at(text, 0, "Jn 3:16", 0), ["Later"]);
+    }
+
+    #[test]
     fn a_heading_in_a_fence_or_a_tag_line_is_not_a_section() {
         let text = "## par. 12\n\n```\n# comment\n```\n\n#faith\n\nJn 3:16\n";
         assert_eq!(at(text, 0, "Jn 3:16", 0), ["par. 12"]);
@@ -914,10 +941,10 @@ mod section_tests {
 
     #[test]
     fn offsets_are_file_offsets_shifted_by_the_body_offset() {
-        // The front matter is not part of the body: a `# x` inside it is no
-        // heading, and the Mention offsets count from the top of the file.
-        let text = "---\ntitle: x\n---\n# not front\nJn 3:16\n";
-        let body = text.find("# not").unwrap();
+        // The front matter is not part of the body, yet the Mention offsets
+        // count from the top of the file.
+        let text = "---\ntitle: x\n---\n## not front\nJn 3:16\n";
+        let body = text.find("## not").unwrap();
         assert_eq!(at(text, body, "Jn 3:16", 0), ["not front"]);
         // An offset inside the front matter belongs to the whole Note.
         assert!(Sections::new(text, body).at(4).is_empty());

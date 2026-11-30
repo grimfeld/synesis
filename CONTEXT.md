@@ -11,7 +11,7 @@ A piece of the user's own thinking, usually a meditation on a passage. The core 
 _Avoid_: Entry, page, document (too generic)
 
 **Section**:
-A heading of a Writing and the text under it, up to the next heading of the same or a higher level. A Section nests inside the heading above it, so "par. 12 › Hope" is the Hope Section of the par. 12 Section. Wherever a Writing is found because of something written inside a Section, that Section is what is shown and opened, so a long Note reads as many small ones from the outside. Text above the first heading belongs to the Writing as a whole.
+A heading of a Writing and the text under it, up to the next heading of the same or a higher level. A Section nests inside the heading above it, so "par. 12 › Hope" is the Hope Section of the par. 12 Section. Wherever a Writing is found because of something written inside a Section, that Section is what is shown and opened, so a long Note reads as many small ones from the outside. Text above the first heading belongs to the Writing as a whole, and so does text under a lone `# Title` opening the Writing: that heading names the Writing and is not a Section.
 _Avoid_: Block (Obsidian's `^block` is a paragraph, not a Section), part (a part is a child Source), chapter (that is Scripture)
 
 **Study note**:
