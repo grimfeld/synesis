@@ -380,6 +380,50 @@ describe("Timeline", () => {
     cy.get("[data-testid=tl-event-line]").should("not.exist");
   });
 
+  it("strengthens an Event's line while a mouse is over its mark, never on touch", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-event-line][data-active]").should("not.exist");
+    cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark]")
+      .first()
+      .as("mark")
+      .invoke("attr", "data-doc")
+      .then((id) => {
+        // Hovered with a mouse: that Event's line, and only it.
+        cy.get("@mark").trigger("pointerover", { force: true, pointerType: "mouse" });
+        cy.get("[data-testid=tl-event-line][data-active=true]")
+          .should("have.length", 1)
+          .and("have.attr", "data-doc", id);
+        // Leaving returns it to faint.
+        cy.get("@mark").trigger("pointerout", { force: true, pointerType: "mouse" });
+        cy.get("[data-testid=tl-event-line][data-active]").should("not.exist");
+        // Touch gets no emphasis.
+        cy.get("@mark").trigger("pointerover", { force: true, pointerType: "touch" });
+        cy.get("[data-testid=tl-event-line][data-active]").should("not.exist");
+        cy.get("@mark").trigger("pointerout", { force: true, pointerType: "touch" });
+        // Clicking still opens the Hub.
+        cy.get("@mark").click({ force: true });
+        cy.get("[data-testid=hub-header]").should("exist");
+      });
+    // A Cluster lights every member's line while its card is open.
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]")
+      .first()
+      .as("cluster")
+      .invoke("attr", "data-count")
+      .then((n) => {
+        cy.get("@cluster").trigger("pointerover", { force: true, pointerType: "mouse" });
+        cy.get("@cluster").trigger("pointerout", { force: true, pointerType: "mouse" });
+        cy.get("[data-testid=tl-cluster-card]").should("be.visible");
+        cy.get("[data-testid=tl-event-line][data-active=true]").should(
+          "have.length",
+          Number(n),
+        );
+        cy.get("[data-testid=tl-cluster-card]").trigger("pointerout", { force: true });
+        cy.get("[data-testid=tl-cluster-card]").should("not.exist");
+        cy.get("[data-testid=tl-event-line][data-active]").should("not.exist");
+      });
+  });
+
   it("gathers crowded Dates into a Cluster that opens and zooms apart", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]")

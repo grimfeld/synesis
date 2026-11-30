@@ -19,7 +19,9 @@ import {
   activeCount,
   buildLanes,
   cullToView,
+  emphasizedLines,
   eventLines,
+  type Emphasis,
   extentOf,
   filterRows,
   formatYear,
@@ -350,7 +352,11 @@ export function TimelineView() {
   };
 
   // Cluster members shown on hover, or on tap where there is no hover.
-  const [card, setCard] = useState<{ p: Placed; x: number; y: number } | null>(
+  const [card, setCard] = useState<
+    { p: Placed; x: number; y: number; on: Emphasis } | null
+  >(null);
+  // The mark a mouse is over, for its Event line's emphasis; never remembered.
+  const [hover, setHover] = useState<{ key: string; on: Emphasis } | null>(
     null,
   );
   const placedFor = useCallback(
@@ -358,8 +364,8 @@ export function TimelineView() {
       resolveLabels(placeMarks(lane.marks, x, GUTTER + plotW), labelWidth, GUTTER + plotW),
     [x, GUTTER, plotW],
   );
-  const showCard = (p: Placed, cx: number, cy: number) =>
-    setCard(p.marks.length > 1 ? { p, x: cx, y: cy } : null);
+  const showCard = (p: Placed, cx: number, cy: number, on: Emphasis) =>
+    setCard(p.marks.length > 1 ? { p, x: cx, y: cy, on } : null);
   /** Zoom to a Cluster's own extent, which splits it unless the Dates are identical. */
   const zoomToCluster = useCallback(
     (p: Placed) => {
@@ -385,6 +391,13 @@ export function TimelineView() {
     SHOW_EVENT_LINES && eventsAt >= 0
       ? eventLines(placed[eventsAt], x, [GUTTER, GUTTER + plotW])
       : [];
+  // A mark unmounted under the pointer (a zoom split its Cluster) gets no
+  // pointerleave, so only a mark still drawn keeps its emphasis.
+  const hovered =
+    hover && placed[eventsAt]?.some((p) => p.key === hover.key)
+      ? hover.on
+      : null;
+  const active = emphasizedLines([hovered, card?.on ?? null]);
   const filtered = isFiltered(pf, activeCount(f));
   const tagChips = useMemo(
     () => [...new Set(docTags.map((d) => d.tag))],
@@ -540,6 +553,7 @@ export function TimelineView() {
                 // From the Events Lane's centre to the bottom of the last Lane.
                 top={AXIS_H + eventsAt * LANE_H + LANE_H / 2}
                 bottom={AXIS_H + lanes.length * LANE_H}
+                active={active}
               />
             )}
             {/* lanes */}
@@ -595,9 +609,16 @@ export function TimelineView() {
                           data-runs-on={runsOnAttr(p)}
                           className="cursor-pointer"
                           onClick={open}
-                          onPointerEnter={(e) =>
-                            showCard(p, e.clientX, e.clientY)
-                          }
+                          onPointerEnter={(e) => {
+                            const on = {
+                              lane: lane.id,
+                              pointer: e.pointerType,
+                              marks: p.marks,
+                            };
+                            setHover({ key: p.key, on });
+                            showCard(p, e.clientX, e.clientY, on);
+                          }}
+                          onPointerLeave={() => setHover(null)}
                           opacity={m.approx && !cluster ? 0.55 : 1}
                         >
                           {!cluster && <title>{`${m.label} · ${m.text}`}</title>}
