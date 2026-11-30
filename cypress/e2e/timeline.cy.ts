@@ -1,16 +1,15 @@
 // Timeline view: lanes by Subject, Events lane on top, zoom and pan.
 describe("Timeline", () => {
   beforeEach(() => {
-    // The type chips, the viewport cull and Event lines persist in settings, so reset them
-    // before each test rather than inheriting the previous one's filters.
-    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true });
+    // The type chips, the viewport cull, Event lines and the Vault's hidden Lanes
+    // persist in settings, so reset them before each test rather than inheriting
+    // the previous one's filters.
+    cy.resetTimelineFilters();
     cy.openApp();
   });
 
-  // The chips and the cull persist, so no test may leave the Vault filtered.
-  afterEach(() =>
-    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true }),
-  );
+  // They persist, so no test may leave the Vault filtered.
+  afterEach(() => cy.resetTimelineFilters());
 
   it("draws an Events lane and one lane per dated Subject, earliest first", () => {
     cy.get("[data-testid=nav-timeline]").click();
@@ -228,6 +227,51 @@ describe("Timeline", () => {
         cy.get("[data-testid=tl-filter-clear]").click();
         cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("exist");
         cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0");
+      });
+    });
+  });
+
+  it("remembers hidden Lanes across a reload, for this Vault only", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("Timothy").then((timothy) => {
+      cy.docByTitle("Paul").then((paul) => {
+        // Both in one burst, as a quick double hide would: both stick.
+        cy.get(
+          `[data-testid=tl-lane][data-lane=${timothy.id}] [data-testid=tl-lane-hide], [data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`,
+        ).then(($b) => {
+          for (const b of [...$b]) b.click();
+        });
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+        cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}]`).should("not.exist");
+        // Saved for this Vault, under its id.
+        cy.bridge<{ meta: { id: string } }>("vault_info").then((info) => {
+          cy.bridge<{ timeline_hidden_lanes: Record<string, string[]> }>("get_settings")
+            .its("timeline_hidden_lanes")
+            .its(info.meta.id)
+            .should("have.members", [paul.id, timothy.id]);
+        });
+        cy.openApp();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-testid=tl-lane]").should("exist");
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+        cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}]`).should("not.exist");
+        cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1");
+
+        // Another Vault on this Device hides nothing.
+        cy.task<string>("vault:seed").then((other) => {
+          cy.bridge("open_vault", { path: other });
+          cy.openApp();
+          cy.get("[data-testid=nav-timeline]").click();
+          cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("exist");
+          cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0");
+          // Back to this spec's copy, which still hides both. The support
+          // hooks forget and remove the second copy.
+          cy.bridge("open_vault", { path: Cypress.env("vault") as string });
+          cy.openApp();
+          cy.get("[data-testid=nav-timeline]").click();
+          cy.get("[data-testid=tl-lane]").should("exist");
+          cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+        });
       });
     });
   });

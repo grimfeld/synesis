@@ -700,6 +700,11 @@ export interface Settings {
   timeline_in_view: boolean;
   /** Timeline: draw a faint line through every Lane at each Event shown. */
   timeline_event_lines: boolean;
+  /**
+   * Timeline: for each Vault id (ADR 0014), the document ids of the Subjects
+   * whose Lane is hidden on this Device (PLAN §16.5).
+   */
+  timeline_hidden_lanes: Record<string, string[]>;
   /** Map: Book numbers the Places must be mentioned in (PLAN §19.13). */
   map_books: number[];
   /** Map: hide Places nothing mentions. */
@@ -975,6 +980,9 @@ export const api = {
     eventLines: boolean,
   ) =>
     invoke<void>("set_timeline_filters", { hiddenTypes, inView, eventLines }),
+  /** Replace one Vault's hidden Timeline Lanes; an empty list forgets them. */
+  setTimelineHiddenLanes: (vaultId: string, ids: string[]) =>
+    invoke<void>("set_timeline_hidden_lanes", { vaultId, ids }),
   // The type tables are filled here rather than by the caller: every route
   // into an open vault goes through one of these two, so nothing can forget.
   openVault: async (path?: string) => {

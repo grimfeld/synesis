@@ -579,6 +579,27 @@ pub fn delete_border(v: &mut Vault, id: &str) -> crate::Result<DocumentPayload> 
     Ok(payload(v, view))
 }
 
+/// The Timeline's hidden Lanes on this Device (PLAN §16.5): for each Vault id
+/// (ADR 0014, not the path), the document ids of the Subjects whose Lane is
+/// hidden. Kept in the app settings, never in the Vault.
+pub type HiddenLanes = std::collections::BTreeMap<String, Vec<String>>;
+
+/// Replace one Vault's hidden Lanes, keeping the first of any id given twice.
+/// An empty list drops the Vault's entry, so the settings file holds only the
+/// Vaults with something hidden.
+pub fn set_hidden_lanes(all: &mut HiddenLanes, vault_id: &str, ids: Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    let ids: Vec<String> = ids
+        .into_iter()
+        .filter(|id| seen.insert(id.clone()))
+        .collect();
+    if ids.is_empty() {
+        all.remove(vault_id);
+    } else {
+        all.insert(vault_id.to_string(), ids);
+    }
+}
+
 /// Make the vault folder and the folders each document type is written to.
 pub fn prepare_vault_folder(root: &std::path::Path) -> std::io::Result<()> {
     std::fs::create_dir_all(root)?;
@@ -606,6 +627,38 @@ pub fn prepare_vault_folder(root: &std::path::Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn ids(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn hidden_lanes_are_kept_for_each_vault_apart() {
+        let mut all = HiddenLanes::new();
+        set_hidden_lanes(&mut all, "vault-a", ids(&["paul", "moses"]));
+        set_hidden_lanes(&mut all, "vault-b", ids(&["ruth"]));
+        assert_eq!(all["vault-a"], ids(&["paul", "moses"]));
+        assert_eq!(all["vault-b"], ids(&["ruth"]));
+        // Setting one Vault's list replaces it and leaves the other alone.
+        set_hidden_lanes(&mut all, "vault-a", ids(&["moses"]));
+        assert_eq!(all["vault-a"], ids(&["moses"]));
+        assert_eq!(all["vault-b"], ids(&["ruth"]));
+    }
+
+    #[test]
+    fn an_empty_hidden_lane_list_drops_the_vaults_entry() {
+        let mut all = HiddenLanes::new();
+        set_hidden_lanes(&mut all, "vault-a", ids(&["paul"]));
+        set_hidden_lanes(&mut all, "vault-a", vec![]);
+        assert!(all.is_empty());
+    }
+
+    #[test]
+    fn a_hidden_lane_listed_twice_is_kept_once() {
+        let mut all = HiddenLanes::new();
+        set_hidden_lanes(&mut all, "v", ids(&["paul", "moses", "paul"]));
+        assert_eq!(all["v"], ids(&["paul", "moses"]));
+    }
 
     #[test]
     fn read_date_answers_parts_or_an_error_kind() {

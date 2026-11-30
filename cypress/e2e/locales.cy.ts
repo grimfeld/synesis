@@ -44,7 +44,11 @@ function jaelWithALifespan() {
 
 describe("Locale layout", () => {
   // Every other spec asserts English strings, so never leave the app in French.
-  afterEach(() => cy.bridge("set_language", { lang: "en" }));
+  afterEach(() => {
+    cy.bridge("set_language", { lang: "en" });
+    // A Lane hidden here is remembered for this Vault: hide none in the next test.
+    cy.resetTimelineFilters();
+  });
 
   for (const lang of LANGS) {
     describe(lang, () => {
