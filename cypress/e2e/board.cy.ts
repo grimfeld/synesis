@@ -313,6 +313,57 @@ describe("Board", () => {
     cy.get(".cm-content", { timeout: 10000 }).should("contain", "Endurance");
   });
 
+  // PLAN §35.2: a card pinned to `[[Note#Heading]]` opens the Note at that
+  // Section. Each test makes its own long Note (long enough to scroll) and
+  // pins a card to it on the demo Board, which `beforeEach` restores.
+  const filler = (n: number) =>
+    Array.from({ length: n }, (_, i) => `Filler paragraph ${i + 1}, long enough to take its own line.`).join("\n\n");
+  const pinCard = (title: string, subpath: string) =>
+    cy
+      .bridge("create_document", {
+        docType: "note",
+        title,
+        fields: {},
+        body: `# ${title}\n\n${filler(40)}\n\n## par. 12\n\nTwelve.\n\n### Hope\n\nTwelve's steadiness.\n\n${filler(40)}\n`,
+      })
+      .then(() => cy.docByTitle(title))
+      .then((note) =>
+        cy.readFile("examples/demo-vault/Compositions/talk on endurance.canvas").then((raw) => {
+          const board = typeof raw === "string" ? JSON.parse(raw) : raw;
+          board.nodes.push({ id: "cysection0000001", type: "file", file: note.path, subpath, x: 600, y: -400, width: 320, height: 140 });
+          cy.docByTitle("Talk on endurance").then((d) => cy.bridge("save_board", { id: d.id, board }));
+        }),
+      )
+      .then(() => cy.openApp());
+  const openCard = (title: string) => {
+    openBoard("Talk on endurance");
+    cy.get("[data-testid=board-mode]").click();
+    cy.contains("[data-testid=board-canvas] div", title).click();
+    cy.get("[data-testid=board-canvas]").should("not.exist");
+    cy.get("[data-testid=talk] .cm-content", { timeout: 10000 }).should("contain", "Filler paragraph 1,");
+  };
+
+  it("opens a card pinned to a nested #Heading at that Section", () => {
+    pinCard("Cy section card", "#par. 12#Hope");
+    openCard("Cy section card");
+    // The Hope heading sits at the top of the talk, not the Note's title.
+    cy.get("[data-testid=talk]").should(($talk) => {
+      const talk = $talk[0];
+      expect(talk.scrollTop, "scrolled down").to.be.greaterThan(0);
+      const line = [...talk.querySelectorAll(".cm-line")].find((l) => l.textContent?.trim().replace(/^#+\s*/, "") === "Hope");
+      expect(line, "the Hope heading is drawn").to.exist;
+      const gap = line!.getBoundingClientRect().top - talk.getBoundingClientRect().top;
+      expect(Math.abs(gap), "the heading is at the top").to.be.lessThan(40);
+    });
+  });
+
+  it("opens a card whose heading is gone at the top, with no error", () => {
+    pinCard("Cy renamed card", "#Renamed since");
+    openCard("Cy renamed card");
+    cy.wait(300); // a scroll, if any, would have landed by now
+    cy.get("[data-testid=talk]").should(($talk) => expect($talk[0].scrollTop).to.equal(0));
+  });
+
   it("puts the editing tools away while reading", () => {
     openBoard("Talk on endurance");
     cy.get("[data-testid=board-add-note]").should("exist");
