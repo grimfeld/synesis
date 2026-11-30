@@ -40,9 +40,9 @@ describe("withMonth", () => {
   });
 
   it("keeps the other segments, like withHebrewMonth", () => {
-    expect(withMonth({ ...civil(3, 14), approx: true }, 4)).toEqual({
+    expect(withMonth({ ...civil(3, 14), certainty: "approximate" }, 4)).toEqual({
       ...civil(4, 14),
-      approx: true,
+      certainty: "approximate",
     });
   });
 });
@@ -144,7 +144,7 @@ const after = (...actions: PickAction[]): PickState =>
   actions.reduce(datePick, INITIAL_PICK);
 
 const reading = {
-  approx: false,
+  certainty: "exact",
   era_year: 1000,
   bce: true,
   reckoning: "christian",
@@ -173,13 +173,27 @@ describe("datePick", () => {
     expect(s.write?.date).toEqual({
       era_year: 1000,
       bce: true,
-      approx: true,
+      certainty: "approximate",
       month: null,
       day: null,
     });
     const t = datePick(s, { type: "era", bce: false });
     expect(t.write?.date).toMatchObject({ bce: false });
     expect(t.write!.ticket).toBeGreaterThan(s.write!.ticket);
+  });
+
+  it("keeps a guess the field holds through a pick of another segment", () => {
+    const guess: PickAction = {
+      type: "read",
+      text: "1000? BC",
+      reading: { ...reading, certainty: "guess" },
+    };
+    const s = after(guess);
+    expect(s.segments.certainty).toBe("guess");
+    expect(datePick(s, { type: "era", bce: false }).write?.date).toMatchObject({
+      bce: false,
+      certainty: "guess",
+    });
   });
 
   it("does not reset the segments on a read-back of the text just written", () => {
@@ -250,7 +264,7 @@ describe("datePick", () => {
     expect(s.write?.date).toEqual({
       era_year: 1000,
       bce: true,
-      approx: false,
+      certainty: "exact",
       hebrew_month: "nisan",
       day: 14,
     });

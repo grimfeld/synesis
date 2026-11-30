@@ -1,6 +1,6 @@
 // Timeline geometry (PLAN §16): Lanes, year projection, extent.
 import { describe, expect, it } from "vitest";
-import type { BibleDate, DatedProperty, DocSummary, DocType } from "../api";
+import type { BibleDate, Certainty, DatedProperty, DocSummary, DocType } from "../api";
 import {
   activeCount,
   buildLanes,
@@ -45,21 +45,26 @@ function doc(id: string, title: string, type: DocType = "character"): DocSummary
   };
 }
 
-function date(year: number, approx = false, month: number | null = null, day: number | null = null): BibleDate {
-  return { year, month, day, approx };
+function date(
+  year: number,
+  certainty: Certainty = "exact",
+  month: number | null = null,
+  day: number | null = null,
+): BibleDate {
+  return { year, month, day, certainty };
 }
 
 function dated(
   d: DocSummary,
   name: string,
   year: number | null,
-  approx = false,
+  certainty: Certainty = "exact",
 ): DatedProperty {
   return {
     doc: d,
     name,
     text: year === null ? "sometime" : `${Math.abs(year)}`,
-    date: year === null ? null : date(year, approx),
+    date: year === null ? null : date(year, certainty),
     precision: year === null ? null : "year",
   };
 }
@@ -71,10 +76,10 @@ describe("yearOf", () => {
   });
 
   it("places months and days inside the year", () => {
-    expect(yearOf({ year: 33, month: 1, day: 1, approx: false })).to.equal(33);
-    expect(yearOf({ year: 33, month: 7, day: null, approx: false })).to.be.closeTo(33.5, 0.01);
+    expect(yearOf({ year: 33, month: 1, day: 1, certainty: "exact" })).to.equal(33);
+    expect(yearOf({ year: 33, month: 7, day: null, certainty: "exact" })).to.be.closeTo(33.5, 0.01);
     // 14 Nisan 33 CE: part-way through the year, but still inside it.
-    const nisan = yearOf({ year: 33, month: 1, day: 14, approx: false });
+    const nisan = yearOf({ year: 33, month: 1, day: 14, certainty: "exact" });
     expect(nisan).to.be.greaterThan(33);
     expect(nisan).to.be.lessThan(34);
   });
@@ -260,11 +265,39 @@ describe("buildLanes", () => {
 
   it("marks a span approximate when either end is", () => {
     const lanes = buildLanes(
-      [dated(david, "born", -1107, true), dated(david, "died", -1037)],
+      [dated(david, "born", -1107, "approximate"), dated(david, "died", -1037)],
       [],
       "Events",
     );
     expect(lanes[0].marks[0].approx).to.equal(true);
+  });
+
+  it("marks a span with a guessed end uncertain, and an exact one not", () => {
+    const job = doc("job", "Job");
+    const lanes = buildLanes(
+      [
+        dated(job, "born", -1999, "guess"),
+        dated(job, "died", -1799, "approximate"),
+        dated(david, "born", -1107),
+        dated(david, "died", -1037),
+      ],
+      [],
+      "Events",
+    );
+    const span = (id: string) => lanes.find((l) => l.id === id)!.marks[0];
+    expect(span("job").approx).to.equal(true);
+    expect(span("david").approx).to.equal(false);
+  });
+
+  it("orders a guessed Date's Lane by its written year", () => {
+    const job = doc("job", "Job");
+    const lanes = buildLanes(
+      [dated(david, "born", -1107), dated(job, "born", -1999, "guess")],
+      [],
+      "Events",
+    );
+    expect(lanes.map((l) => l.id)).to.deep.equal(["job", "david"]);
+    expect(lanes[0].first).to.equal(-1999);
   });
 });
 
