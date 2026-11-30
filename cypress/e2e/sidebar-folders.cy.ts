@@ -226,6 +226,81 @@ describe("Moving documents into Folders", () => {
   });
 });
 
+// "Move to folder…" opens beside the row it was chosen from, on desktop (spec
+// #200); from the palette it stays at the top centre.
+describe("Where the Folder picker opens", () => {
+  beforeEach(() => cy.openApp());
+  const docRow = (title: string) => cy.contains("[data-testid=folder-tree-note] [data-testid=doc-row]", title);
+  /** The picker stands to the right of `$row`, its top level with the row's. */
+  const besideRow = ($row: JQuery<HTMLElement>) =>
+    cy.get("[data-testid=folder-picker]").should(($p) => {
+      expect($p).to.have.attr("data-shell", "popover");
+      const r = $row[0].getBoundingClientRect();
+      const p = $p[0].getBoundingClientRect();
+      expect(p.left, "picker left").to.be.gte(r.right - 1);
+      expect(Math.abs(p.top - r.top), "top edges").to.be.lte(4);
+    });
+  const closePicker = () => {
+    cy.get("[data-testid=folder-picker-find]").should("have.focus").type("{esc}");
+    cy.get("[data-testid=folder-picker]").should("not.exist");
+  };
+
+  it("opens beside a document row, from its … menu and from a right-click", () => {
+    docRow("Reading plan").find("[data-testid=doc-menu]").click();
+    cy.get("[data-testid=doc-menu-move]").click();
+    docRow("Reading plan").then(besideRow);
+    closePicker();
+
+    docRow("Reading plan").rightclick();
+    cy.get("[data-testid=doc-menu-move]").click();
+    docRow("Reading plan").then(besideRow);
+  });
+
+  it("opens beside a Folder's own row, from its … menu and from a right-click", () => {
+    cy.get(`${folder("Sermons")} > [data-testid=folder-menu]`).click();
+    cy.get("[data-testid=folder-menu-move]").click();
+    cy.get(row("Sermons")).then(besideRow);
+    closePicker();
+
+    cy.get(row("Sermons")).rightclick();
+    cy.get("[data-testid=folder-menu-move]").click();
+    cy.get(row("Sermons")).then(besideRow);
+  });
+
+  it("shifts up for a row near the bottom, staying inside the window", () => {
+    cy.viewport(1280, 520);
+    cy.get("[data-testid=folder-tree-composition] [data-testid=doc-row]").last().as("last");
+    cy.get("@last").then(($row) => {
+      $row[0].scrollIntoView({ block: "end" });
+      // A row in the lower half: a picker level with it would run off the bottom.
+      expect($row[0].getBoundingClientRect().top).to.be.gt($row[0].ownerDocument.documentElement.clientHeight / 2);
+    });
+    cy.get("@last").find("[data-testid=doc-menu]").click();
+    cy.get("[data-testid=doc-menu-move]").click();
+    cy.get("@last").then(($row) => {
+      cy.get("[data-testid=folder-picker]").should(($p) => {
+        const r = $row[0].getBoundingClientRect();
+        const p = $p[0].getBoundingClientRect();
+        expect(p.left, "picker left").to.be.gte(r.right - 1);
+        expect(p.top, "picker top").to.be.gte(0);
+        expect(p.bottom, "picker bottom").to.be.lte($p[0].ownerDocument.documentElement.clientHeight);
+      });
+    });
+  });
+
+  it("opens at the top centre from the palette", () => {
+    cy.openDoc("Reading plan");
+    cy.palette(">Move to folder");
+    cy.get("[data-testid=palette] [cmdk-item]").contains("Move to folder").click();
+    cy.get("[data-testid=folder-picker]").should(($p) => {
+      expect($p).to.have.attr("data-shell", "popover");
+      const p = $p[0].getBoundingClientRect();
+      const centre = p.left + p.width / 2;
+      expect(Math.abs(centre - $p[0].ownerDocument.documentElement.clientWidth / 2), "horizontal centre").to.be.lte(2);
+    });
+  });
+});
+
 describe("Renaming and moving Folders", () => {
   beforeEach(() => cy.openApp());
   const vaultDir = (rel: string) => `${Cypress.env("vault")}/${rel}`;

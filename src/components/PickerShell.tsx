@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import {
@@ -49,6 +49,7 @@ export function PickerShell({
   onOpenChange,
   disabled,
   triggerless,
+  anchor,
   className,
   children,
 }: {
@@ -67,15 +68,23 @@ export function PickerShell({
   disabled?: boolean;
   /**
    * No button: the picker is opened by something else (a menu, a Command)
-   * and only `open` shows it. On a desktop it stands near the top of the
-   * window, where a dialog would.
+   * and only `open` shows it. On a desktop it stands beside `anchor` when
+   * there is one (the row whose menu opened it), otherwise near the top of
+   * the window, where a dialog would.
    */
   triggerless?: boolean;
+  /**
+   * With `triggerless`, on a desktop: the element the picker opens beside,
+   * to its right with top edges level, shifted to stay inside the window.
+   * A phone ignores it (the bottom Sheet).
+   */
+  anchor?: HTMLElement;
   /** For the picker's content box. */
   className?: string;
   children: ReactNode;
 }) {
   const mobile = useIsMobile();
+  const beside = useMemo(() => (triggerless && anchor ? { current: anchor } : null), [triggerless, anchor]);
   const trigger = customTrigger ?? (
     <Button
       type="button"
@@ -115,13 +124,17 @@ export function PickerShell({
   }
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      {triggerless ? (
-        <PopoverAnchor className="pointer-events-none fixed top-24 left-1/2 size-0" />
-      ) : (
+      {!triggerless ? (
         <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      ) : beside ? (
+        <PopoverAnchor virtualRef={beside} />
+      ) : (
+        <PopoverAnchor className="pointer-events-none fixed top-24 left-1/2 size-0" />
       )}
       <PopoverContent
-        align={triggerless ? "center" : "end"}
+        side={beside ? "right" : undefined}
+        align={beside ? "start" : triggerless ? "center" : "end"}
+        collisionPadding={beside ? 8 : undefined}
         // Opened from a menu, whose closing hands focus back to its own
         // button: that is not the person leaving the picker.
         onFocusOutside={triggerless ? (e) => e.preventDefault() : undefined}
