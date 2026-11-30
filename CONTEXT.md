@@ -206,7 +206,7 @@ The view the app opens on: recent documents, a quick-capture box, and Compositio
 _Avoid_: Dashboard, start page, landing
 
 **Timeline**:
-The view that lays every dated thing along the Bible's chronology: Events, and each Subject that carries a Date, on its own Lane. Zooms from millennia to a single year, and narrows to the Lanes worth seeing by type, Tag, Property name, title, or what the current zoom covers.
+The view that lays every dated thing along the Bible's chronology: Events, and each Subject that carries a Date, on its own Lane. Zooms from millennia to a single year, and narrows to the Lanes worth seeing by type, Tag, Property name, title, or what the current zoom covers. A single Subject's Lane can also be hidden by hand. Hidden Lanes are listed in the Timeline's Filter to bring back, and each Device remembers its own for each Vault.
 _Avoid_: Chronology (that is the subject matter), history view, Gantt
 
 **Period**:
