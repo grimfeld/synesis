@@ -89,6 +89,7 @@ export const en = {
   tl_filter_search: "Search Lanes",
   tl_filter_in_view: "Only Lanes in view",
   tl_filter_event_lines: "Event lines",
+  tl_lane_hide: (name: string) => `Hide ${name}`,
   tl_filter_clear: "Clear filters",
   tl_filtered_empty:
     "No Lane matches the filters. Clear them, or widen the view.",

@@ -508,6 +508,33 @@ describe("filterRows", () => {
     expect(filterRows(rows, { ...NO_FILTERS, search: "  jeremie " })).toEqual(rows.slice(0, 2));
     expect(filterRows(rows, { ...NO_FILTERS, search: "   " })).toEqual(rows);
   });
+
+  it("starts with no hidden Lanes", () => {
+    expect(NO_FILTERS.hiddenLanes).toEqual([]);
+  });
+
+  it("drops a hidden Subject's Lane and keeps the Events naming it on the Events Lane and other Lanes", () => {
+    const moses = doc("moses", "Moses");
+    const aaron = doc("aaron", "Aaron");
+    const exodus = doc("exodus", "Exodus", "event");
+    const all = [
+      dated(moses, "born", -1520),
+      dated(aaron, "born", -1523),
+      dated(exodus, "start", -1446),
+    ];
+    const links = [
+      { event: "exodus", subject: "moses" },
+      { event: "exodus", subject: "aaron" },
+    ];
+    const lanes = buildLanes(filterRows(all, { ...NO_FILTERS, hiddenLanes: ["moses"] }), links, "Events");
+    expect(lanes.map((l) => l.id)).toEqual(["events", "aaron"]);
+    expect(lanes[0].marks.map((m) => m.doc.id)).toEqual(["exodus"]);
+    expect(lanes[1].marks.map((m) => m.doc.id)).toEqual(["aaron", "exodus"]);
+  });
+
+  it("never drops an Event, even if its id is in the hidden list", () => {
+    expect(filterRows(rows, { ...NO_FILTERS, hiddenLanes: ["fall"] })).toEqual(rows);
+  });
 });
 
 describe("eventLines", () => {
