@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { BibleDate, DatedProperty, DocSummary, DocType } from "../api";
 import {
+  activeCount,
   buildLanes,
   cullToView,
   emphasizedLines,
@@ -595,5 +596,13 @@ describe("emphasizedLines", () => {
       { lane: "events", pointer: "mouse", ...p("a:date", "b:date") },
     ]);
     expect([...out].sort()).to.deep.equal(["a:date", "b:date", "flood:date"]);
+  });
+});
+
+describe("activeCount", () => {
+  it("draws Event lines by default and does not count turning them off", () => {
+    expect(NO_FILTERS.eventLines).toBe(true);
+    expect(activeCount({ ...NO_FILTERS, eventLines: false })).toBe(0);
+    expect(activeCount({ ...NO_FILTERS, eventLines: false, search: "Paul" })).toBe(1);
   });
 });

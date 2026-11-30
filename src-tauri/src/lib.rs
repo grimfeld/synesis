@@ -66,6 +66,9 @@ pub struct Settings {
     /// Timeline: draw only the Lanes the current zoom covers.
     #[serde(default = "default_true")]
     pub timeline_in_view: bool,
+    /// Timeline: draw a faint line through every Lane at each Event shown.
+    #[serde(default = "default_true")]
+    pub timeline_event_lines: bool,
     /// Map: Book numbers a Place must be mentioned in (PLAN §19.13).
     #[serde(default)]
     pub map_books: Vec<u8>,
@@ -190,11 +193,13 @@ fn set_timeline_filters(
     state: State<AppState>,
     hidden_types: Vec<String>,
     in_view: bool,
+    event_lines: bool,
 ) -> CmdResult<()> {
     {
         let mut st = state.settings.lock().map_err(err)?;
         st.timeline_hidden_types = hidden_types;
         st.timeline_in_view = in_view;
+        st.timeline_event_lines = event_lines;
     }
     state.save_settings()
 }
@@ -1649,6 +1654,15 @@ mod tests {
     #[test]
     fn a_meta_tag_that_is_not_there_is_not_invented() {
         assert_eq!(meta_content("<html></html>", "og:title"), None);
+    }
+
+    #[test]
+    fn a_settings_file_from_before_event_lines_loads_with_them_on() {
+        let old =
+            r#"{"vault_path":null,"timeline_hidden_types":["place"],"timeline_in_view":false}"#;
+        let st: Settings = serde_json::from_str(old).unwrap();
+        assert!(st.timeline_event_lines);
+        assert_eq!(st.timeline_hidden_types, vec!["place".to_string()]);
     }
 
     #[test]

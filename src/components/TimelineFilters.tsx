@@ -118,6 +118,18 @@ export function TimelineFilters({
           />
           {t.tl_filter_in_view}
         </label>
+        <label className="flex min-w-0 items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            data-testid="tl-event-lines-toggle"
+            className="size-3.5 shrink-0 accent-primary"
+            checked={filters.eventLines}
+            onChange={(e) =>
+              onChange({ ...filters, eventLines: e.currentTarget.checked })
+            }
+          />
+          <span className="min-w-0">{t.tl_filter_event_lines}</span>
+        </label>
         {n > 0 && (
           <Button
             size="sm"

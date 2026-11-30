@@ -51,11 +51,6 @@ const GUTTER_NARROW = 84; // a phone cannot spare 150px of lane labels
 const RIGHT_PAD = 24;
 const AXIS_H = 36;
 const LANE_H = 34;
-/**
- * Whether Event lines are drawn. Always on for now; the Filter popover's
- * "Event lines" checkbox (#261) replaces this with the persisted setting.
- */
-const SHOW_EVENT_LINES = true;
 
 /** Roughly how wide an 11px label draws, without measuring the SVG text. */
 const labelWidth = (label: string) => label.length * 5.7;
@@ -388,7 +383,7 @@ export function TimelineView() {
   const placed = lanes.map((lane) => placedFor(lane));
   const eventsAt = lanes.findIndex((l) => l.id === "events");
   const lines =
-    SHOW_EVENT_LINES && eventsAt >= 0
+    f.eventLines && eventsAt >= 0
       ? eventLines(placed[eventsAt], x, [GUTTER, GUTTER + plotW])
       : [];
   // A mark unmounted under the pointer (a zoom split its Cluster) gets no

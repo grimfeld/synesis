@@ -5,10 +5,10 @@ describe("Tutorial: Timeline", () => {
   // Kinds and the cull persist in settings, so start and end unfiltered, as
   // timeline.cy.ts does.
   beforeEach(() => {
-    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true });
+    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true });
     cy.openApp();
   });
-  afterEach(() => cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true }));
+  afterEach(() => cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true }));
 
   const span = ($svg: JQuery) => Number($svg.attr("data-to")) - Number($svg.attr("data-from"));
 

@@ -88,6 +88,7 @@ export const fr: Dict = {
   tl_filter_props: "Dates",
   tl_filter_search: "Rechercher des Pistes",
   tl_filter_in_view: "Seulement les Pistes visibles",
+  tl_filter_event_lines: "Lignes des Événements",
   tl_filter_clear: "Effacer les filtres",
   tl_filtered_empty:
     "Aucune Piste ne correspond aux filtres. Effacez-les ou élargissez la vue.",
