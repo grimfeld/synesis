@@ -24,6 +24,9 @@ import {
   type Emphasis,
   extentOf,
   filterRows,
+  hiddenLaneList,
+  hiddenMatches,
+  clearFilters,
   formatYear,
   niceStep,
   placeMarks,
@@ -379,6 +382,22 @@ export function TimelineView() {
     () => (f.inView ? cullToView(matched, from, to) : matched),
     [matched, f.inView, from, to],
   );
+  // The hidden Lanes the other filters would show: only asked for when
+  // nothing shows, for the empty state's "N matching Lanes are hidden".
+  const hiddenMatched = useMemo(() => {
+    if (lanes.length > 0 || f.hiddenLanes.length === 0) return [];
+    const unhidden = buildLanes(
+      filterRows(perioded.rows, { ...f, hiddenLanes: [] }),
+      links,
+      t.events,
+      label,
+    );
+    return hiddenMatches(f.inView ? cullToView(unhidden, from, to) : unhidden, f.hiddenLanes);
+  }, [lanes.length, f, perioded.rows, links, t.events, label, from, to]);
+  const hiddenDocs = useMemo(
+    () => hiddenLaneList(f.hiddenLanes, s.docs),
+    [f.hiddenLanes, s.docs],
+  );
   // Placed once per render: the Events Lane's marks are also where its lines go.
   const placed = lanes.map((lane) => placedFor(lane));
   const eventsAt = lanes.findIndex((l) => l.id === "events");
@@ -435,6 +454,7 @@ export function TimelineView() {
             tagChoices={tagChips}
             props={propChips}
             typeLabel={(ty) => t.types_plural[ty] ?? ty}
+            hidden={hiddenDocs}
           />
           <Button
             size="icon-sm"
@@ -701,27 +721,45 @@ export function TimelineView() {
               data-testid="tl-empty"
               className="text-sm text-muted-foreground"
             >
-              {filtered ? t.tl_filtered_empty : t.tl_filter_in_view}
+              {hiddenMatched.length > 0
+                ? t.tl_hidden_matches(hiddenMatched.length)
+                : filtered
+                  ? t.tl_filtered_empty
+                  : t.tl_filter_in_view}
             </p>
-            {filtered && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="pointer-events-auto"
-                data-testid="tl-empty-clear"
-                onClick={() => {
-                  s.setTimelineFilters({
-                    ...f,
-                    hiddenTypes: [],
-                    props: [],
-                    search: "",
-                  });
-                  s.setPeriodFilter(NO_PERIOD_FILTER);
-                }}
-              >
-                {t.tl_filter_clear}
-              </Button>
-            )}
+            <div className="flex flex-wrap justify-center gap-2">
+              {hiddenMatched.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="pointer-events-auto h-auto min-h-8"
+                  data-testid="tl-empty-show-hidden"
+                  onClick={() => {
+                    const back = new Set(hiddenMatched);
+                    s.setTimelineFilters({
+                      ...f,
+                      hiddenLanes: f.hiddenLanes.filter((id) => !back.has(id)),
+                    });
+                  }}
+                >
+                  {t.tl_hidden_show}
+                </Button>
+              )}
+              {filtered && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="pointer-events-auto h-auto min-h-8"
+                  data-testid="tl-empty-clear"
+                  onClick={() => {
+                    s.setTimelineFilters(clearFilters(f));
+                    s.setPeriodFilter(NO_PERIOD_FILTER);
+                  }}
+                >
+                  {t.tl_filter_clear}
+                </Button>
+              )}
+            </div>
           </div>
         )}
       </div>

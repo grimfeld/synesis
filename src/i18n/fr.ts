@@ -90,6 +90,14 @@ export const fr: Dict = {
   tl_filter_in_view: "Seulement les Pistes visibles",
   tl_filter_event_lines: "Lignes des Événements",
   tl_lane_hide: (name: string) => `Masquer ${name}`,
+  tl_hidden_lanes: "Pistes masquées",
+  tl_hidden_show: "Afficher",
+  tl_hidden_show_name: (name: string) => `Afficher ${name}`,
+  tl_hidden_show_all: "Tout afficher",
+  tl_hidden_matches: (n: number) =>
+    n < 2
+      ? `${n} Piste correspondante est masquée.`
+      : `${n} Pistes correspondantes sont masquées.`,
   tl_filter_clear: "Effacer les filtres",
   tl_filtered_empty:
     "Aucune Piste ne correspond aux filtres. Effacez-les ou élargissez la vue.",

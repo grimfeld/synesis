@@ -4,6 +4,9 @@ import type { BibleDate, DatedProperty, DocSummary, DocType } from "../api";
 import {
   activeCount,
   buildLanes,
+  clearFilters,
+  hiddenLaneList,
+  hiddenMatches,
   cullToView,
   emphasizedLines,
   eventLines,
@@ -631,5 +634,58 @@ describe("activeCount", () => {
     expect(NO_FILTERS.eventLines).toBe(true);
     expect(activeCount({ ...NO_FILTERS, eventLines: false })).toBe(0);
     expect(activeCount({ ...NO_FILTERS, eventLines: false, search: "Paul" })).toBe(1);
+  });
+
+  it("counts some hidden Lanes as one filter, however many there are", () => {
+    expect(activeCount({ ...NO_FILTERS, hiddenLanes: ["moses"] })).toBe(1);
+    expect(activeCount({ ...NO_FILTERS, hiddenLanes: ["moses", "aaron", "miriam"] })).toBe(1);
+    expect(activeCount({ ...NO_FILTERS, hiddenLanes: ["moses"], search: "a", props: ["born"] })).toBe(3);
+  });
+});
+
+describe("clearFilters", () => {
+  it("drops every restriction, hidden Lanes included, and keeps the modes", () => {
+    const f = {
+      hiddenTypes: ["event" as DocType],
+      props: ["born"],
+      search: "Paul",
+      inView: false,
+      eventLines: false,
+      hiddenLanes: ["moses", "aaron"],
+    };
+    expect(clearFilters(f)).toEqual({ ...NO_FILTERS, inView: false, eventLines: false });
+    expect(activeCount(clearFilters(f))).toBe(0);
+  });
+});
+
+describe("hiddenMatches", () => {
+  const moses = doc("moses", "Moses");
+  const miriam = doc("miriam", "Miriam");
+  const aaron = doc("aaron", "Aaron");
+  const rows = [dated(moses, "born", -1520), dated(miriam, "born", -1530), dated(aaron, "born", -1523)];
+
+  it("names the hidden Lanes the other filters would have shown", () => {
+    const f = { ...NO_FILTERS, search: "m", hiddenLanes: ["moses", "miriam", "aaron"] };
+    // Built as if nothing were hidden: these are the Lanes the search matches.
+    const unhidden = buildLanes(filterRows(rows, { ...f, hiddenLanes: [] }), [], "Events");
+    expect(hiddenMatches(unhidden, f.hiddenLanes).sort()).toEqual(["miriam", "moses"]);
+  });
+
+  it("is empty when no hidden Lane matches", () => {
+    const unhidden = buildLanes(filterRows(rows, { ...NO_FILTERS, search: "aaron" }), [], "Events");
+    expect(hiddenMatches(unhidden, ["moses"])).toEqual([]);
+    expect(hiddenMatches(unhidden, [])).toEqual([]);
+  });
+});
+
+describe("hiddenLaneList", () => {
+  it("resolves hidden ids to their documents, sorted by title, skipping ids with no document", () => {
+    const docs = [doc("z", "Zacharie"), doc("e", "Élie"), doc("a", "Abraham", "place"), doc("x", "Other")];
+    expect(hiddenLaneList(["z", "gone", "e", "a"], docs).map((d) => d.title)).toEqual([
+      "Abraham",
+      "Élie",
+      "Zacharie",
+    ]);
+    expect(hiddenLaneList([], docs)).toEqual([]);
   });
 });

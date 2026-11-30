@@ -236,6 +236,36 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // A hidden Subject with a long title in the Filter popover's Hidden
+      // Lanes, beside "Personnage" and "Afficher" on a 320px phone: the title
+      // takes the ellipsis, the row stays inside the popover.
+      it("keeps the Filter popover's Hidden Lanes inside a narrow phone", () => {
+        const title = "Nebuchadnezzar the Second, King of Babylon and Conqueror of Jerusalem";
+        cy.bridge("create_document", { docType: "character", title, fields: { born: "c. 630 BCE" } });
+        cy.openApp();
+        cy.viewport(320, 640);
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.docByTitle(title).then((d) => {
+          cy.get(`[data-testid=tl-lane][data-lane=${d.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+          cy.get(`[data-testid=tl-lane][data-lane=${d.id}]`).should("not.exist");
+        });
+        cy.get("[data-testid=tl-filter]").click();
+        cy.get("[data-testid=tl-hidden-lanes]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=tl-hidden-show]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-slot=popover-content]").should(($p) => {
+          const r = $p[0].getBoundingClientRect();
+          expect(r.left, "popover left").to.be.gte(0);
+          expect(r.right, "popover right").to.be.lte(320);
+        });
+        cy.get("[data-testid=tl-hidden-show]").should(($b) => {
+          const r = $b[0].getBoundingClientRect();
+          expect(r.right, "Show right").to.be.lte(320);
+        });
+      });
+
       // The Map's Period row adds the time slider, its track between the two
       // years it spans ("4027 av. n. è." … "96 de n. è.") on a 390px screen.
       it("keeps the Map's Period row and slider inside the screen", () => {

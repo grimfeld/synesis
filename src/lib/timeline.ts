@@ -508,16 +508,25 @@ export const NO_FILTERS: Filters = {
 
 /**
  * How many restrictions the user added; the viewport cull is a mode and Event
- * lines a display option, neither a restriction.
+ * lines a display option, neither a restriction. Hidden Lanes count as one,
+ * however many, so the badge stays small.
  */
 export function activeCount(f: Filters): number {
   return (
     f.hiddenTypes.length +
     f.props.length +
-    (f.search.trim() ? 1 : 0)
+    (f.search.trim() ? 1 : 0) +
+    (f.hiddenLanes.length ? 1 : 0)
   );
 }
 
+/**
+ * What Clear leaves: no restriction, hidden Lanes back, while the in-view mode
+ * and Event lines (a mode and a display option) stay as the user set them.
+ */
+export function clearFilters(f: Filters): Filters {
+  return { ...f, hiddenTypes: [], props: [], search: "", hiddenLanes: [] };
+}
 
 /**
  * Narrow the rows a Lane is built from. Property names filter *before* spans are
@@ -538,6 +547,30 @@ export function filterRows(rows: DatedProperty[], f: Filters): DatedProperty[] {
     if (needle && !fold(r.doc.title).includes(needle)) return false;
     return true;
   });
+}
+
+/**
+ * Which hidden Subjects' Lanes would show, given Lanes built (and culled) with
+ * every other filter but nothing hidden: the empty state's "N matching Lanes
+ * are hidden", and the ids its Show brings back.
+ */
+export function hiddenMatches(unhidden: Lane[], hiddenLanes: string[]): string[] {
+  if (hiddenLanes.length === 0) return [];
+  const hidden = new Set(hiddenLanes);
+  return unhidden.filter((l) => hidden.has(l.id)).map((l) => l.id);
+}
+
+/**
+ * The hidden Subjects as documents, sorted by title, for the Filter popover's
+ * Hidden Lanes list. An id with no document (a deleted Subject) is skipped.
+ */
+export function hiddenLaneList(hiddenLanes: string[], docs: DocSummary[]): DocSummary[] {
+  if (hiddenLanes.length === 0) return [];
+  const byId = new Map(docs.map((d) => [d.id, d]));
+  return hiddenLanes
+    .map((id) => byId.get(id))
+    .filter((d): d is DocSummary => d !== undefined)
+    .sort((a, b) => a.title.localeCompare(b.title));
 }
 
 /**
