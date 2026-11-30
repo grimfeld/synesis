@@ -49,8 +49,8 @@ export type FolderAct =
   /** A document dropped on a Folder (or on its group, `""`), on desktop. */
   | { kind: "move"; id: string; into: string }
   | { kind: "rename"; type: FolderType; folder: string }
-  /** "Move to folder…" from a Folder's menu: the picker. */
-  | { kind: "move-folder"; type: FolderType; folder: string }
+  /** "Move to folder…" from a Folder's menu: the picker, beside `anchor` (the Folder's own row). */
+  | { kind: "move-folder"; type: FolderType; folder: string; anchor?: HTMLElement }
   /** A Folder dropped on another Folder (or on its group, `""`), on desktop. */
   | { kind: "move-folder-to"; type: FolderType; folder: string; into: string };
 
@@ -73,7 +73,7 @@ export function useFolderActions(): { provider: (children: ReactNode) => ReactNo
   const [version, setVersion] = useState(0);
   /** The name dialog: a new Folder in `parent`, or (`renaming`) a new name for one. */
   const [naming, setNaming] = useState<{ type: FolderType; parent: string; renaming?: string } | null>(null);
-  const [moving, setMoving] = useState<{ type: FolderType; folder: string } | null>(null);
+  const [moving, setMoving] = useState<{ type: FolderType; folder: string; anchor?: HTMLElement } | null>(null);
   const moveDocument = useMoveDocument();
   const moveFolder = useMoveFolder();
   /**
@@ -91,7 +91,7 @@ export function useFolderActions(): { provider: (children: ReactNode) => ReactNo
     if (a.kind === "new-folder") setNaming({ type: a.type, parent: a.parent });
     else if (a.kind === "rename") {
       setNaming({ type: a.type, parent: parentOf(a.folder), renaming: a.folder });
-    } else if (a.kind === "move-folder") setMoving({ type: a.type, folder: a.folder });
+    } else if (a.kind === "move-folder") setMoving({ type: a.type, folder: a.folder, anchor: a.anchor });
     else if (a.kind === "move-folder-to") void moveFolder(a.type, a.folder, a.into).then((key) => { if (key) void folderMoved(key); });
     else if (a.kind === "new-here") s.setDialog({ kind: "new", type: a.type, folder: a.folder });
     else if (a.kind === "move") {
@@ -148,6 +148,7 @@ export function useFolderActions(): { provider: (children: ReactNode) => ReactNo
         {moving && (
           <FolderPicker
             folder={{ type: moving.type, key: moving.folder, onMoved: (key) => void folderMoved(key) }}
+            anchor={moving.anchor}
             onClose={() => setMoving(null)}
           />
         )}
@@ -539,9 +540,11 @@ function FolderRow({ folder, type, ours, children }: { folder: FolderNode<DocSum
   const [menu, setMenu] = useState(false);
   /** Rename and Move open a dialog that takes focus; only then must the menu not take it back. */
   const opensDialog = useRef(false);
+  const item = useRef<HTMLLIElement>(null);
   const target = ours && drop?.over === folder.key;
   return (
     <SidebarMenuItem
+      ref={item}
       className={cn("min-w-0 rounded-md", target && dropHighlight)}
       data-testid="folder"
       data-folder={folder.key}
@@ -606,7 +609,9 @@ function FolderRow({ folder, type, ours, children }: { folder: FolderNode<DocSum
               </DropdownMenuItem>
               <DropdownMenuItem data-testid="folder-menu-move" onSelect={() => {
                   opensDialog.current = true;
-                  act({ kind: "move-folder", type, folder: folder.key });
+                  // Beside this Folder's own row, not its whole unfolded subtree.
+                  const anchor = item.current?.querySelector<HTMLElement>(":scope > [data-testid=folder-row]") ?? undefined;
+                  act({ kind: "move-folder", type, folder: folder.key, anchor });
                 }}>
                 {t.folders.move_command}
               </DropdownMenuItem>
@@ -631,8 +636,10 @@ function DocRow({ doc, type, children }: { doc: DocSummary; type: FolderType; ch
   const t = useT();
   const mobile = useIsMobile();
   const [menu, setMenu] = useState(false);
+  const item = useRef<HTMLLIElement>(null);
   return (
     <SidebarMenuItem
+      ref={item}
       className="min-w-0"
       data-testid="doc-row"
       data-doc={doc.id}
@@ -654,7 +661,7 @@ function DocRow({ doc, type, children }: { doc: DocSummary; type: FolderType; ch
           </SidebarMenuAction>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="right" align="start" className="max-w-[min(18rem,calc(100vw-2rem))]" onCloseAutoFocus={(e) => e.preventDefault()}>
-          <DropdownMenuItem data-testid="doc-menu-move" onSelect={() => s.setDialog({ kind: "move-to-folder", id: doc.id })}>
+          <DropdownMenuItem data-testid="doc-menu-move" onSelect={() => s.setDialog({ kind: "move-to-folder", id: doc.id, anchor: item.current ?? undefined })}>
             {t.folders.move_command}
           </DropdownMenuItem>
         </DropdownMenuContent>
