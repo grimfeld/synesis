@@ -540,6 +540,8 @@ function FolderRow({ folder, type, ours, children }: { folder: FolderNode<DocSum
   const [menu, setMenu] = useState(false);
   /** Rename and Move open a dialog that takes focus; only then must the menu not take it back. */
   const opensDialog = useRef(false);
+  /** Move to folder…, run once the menu has closed (see `DocRow`). */
+  const opening = useRef<(() => void) | null>(null);
   const item = useRef<HTMLLIElement>(null);
   const target = ours && drop?.over === folder.key;
   return (
@@ -593,6 +595,10 @@ function FolderRow({ folder, type, ours, children }: { folder: FolderNode<DocSum
               onCloseAutoFocus={(e) => {
                 if (opensDialog.current) e.preventDefault();
                 opensDialog.current = false;
+                // As for a document's row: the picker opens once the menu has let go of focus.
+                const open = opening.current;
+                opening.current = null;
+                open?.();
               }}
             >
               <DropdownMenuItem data-testid="folder-menu-new-here" onSelect={() => act({ kind: "new-here", type, folder: folder.key })}>
@@ -611,7 +617,7 @@ function FolderRow({ folder, type, ours, children }: { folder: FolderNode<DocSum
                   opensDialog.current = true;
                   // Beside this Folder's own row, not its whole unfolded subtree.
                   const anchor = item.current?.querySelector<HTMLElement>(":scope > [data-testid=folder-row]") ?? undefined;
-                  act({ kind: "move-folder", type, folder: folder.key, anchor });
+                  opening.current = () => act({ kind: "move-folder", type, folder: folder.key, anchor });
                 }}>
                 {t.folders.move_command}
               </DropdownMenuItem>
@@ -637,6 +643,11 @@ function DocRow({ doc, type, children }: { doc: DocSummary; type: FolderType; ch
   const mobile = useIsMobile();
   const [menu, setMenu] = useState(false);
   const item = useRef<HTMLLIElement>(null);
+  /**
+   * The picker opens once the menu has closed: the menu holds focus while it
+   * is open and would take it back from the picker's find field.
+   */
+  const opening = useRef<(() => void) | null>(null);
   return (
     <SidebarMenuItem
       ref={item}
@@ -660,8 +671,23 @@ function DocRow({ doc, type, children }: { doc: DocSummary; type: FolderType; ch
             <MoreHorizontal />
           </SidebarMenuAction>
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="right" align="start" className="max-w-[min(18rem,calc(100vw-2rem))]" onCloseAutoFocus={(e) => e.preventDefault()}>
-          <DropdownMenuItem data-testid="doc-menu-move" onSelect={() => s.setDialog({ kind: "move-to-folder", id: doc.id, anchor: item.current ?? undefined })}>
+        <DropdownMenuContent
+          side="right"
+          align="start"
+          className="max-w-[min(18rem,calc(100vw-2rem))]"
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            const open = opening.current;
+            opening.current = null;
+            open?.();
+          }}
+        >
+          <DropdownMenuItem
+            data-testid="doc-menu-move"
+            onSelect={() => {
+              opening.current = () => s.setDialog({ kind: "move-to-folder", id: doc.id, anchor: item.current ?? undefined });
+            }}
+          >
             {t.folders.move_command}
           </DropdownMenuItem>
         </DropdownMenuContent>
