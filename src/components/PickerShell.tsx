@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +17,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { anchorGone } from "@/lib/anchorGone";
 
 /**
  * Touch-sized in the phone Sheet, like the calendar's days; the Popover's
@@ -76,7 +77,9 @@ export function PickerShell({
   /**
    * With `triggerless`, on a desktop: the element the picker opens beside,
    * to its right with top edges level, shifted to stay inside the window.
-   * A phone ignores it (the bottom Sheet).
+   * If it leaves the sidebar while the picker is open (sync removes the row,
+   * its group folds, the sidebar collapses), the picker closes through
+   * `onOpenChange(false)`. A phone ignores it (the bottom Sheet).
    */
   anchor?: HTMLElement;
   /** For the picker's content box. */
@@ -85,6 +88,21 @@ export function PickerShell({
 }) {
   const mobile = useIsMobile();
   const beside = useMemo(() => (triggerless && anchor ? { current: anchor } : null), [triggerless, anchor]);
+  const closeRef = useRef(onOpenChange);
+  closeRef.current = onOpenChange;
+  // Close once the row it stands beside has gone, checked each frame while
+  // open: a removal, a fold and the sidebar sliding away all show here first.
+  const watched = !mobile && open ? beside?.current : undefined;
+  useEffect(() => {
+    if (!watched) return;
+    let frame = 0;
+    const check = () => {
+      if (anchorGone(watched, { width: document.documentElement.clientWidth })) closeRef.current(false);
+      else frame = requestAnimationFrame(check);
+    };
+    frame = requestAnimationFrame(check);
+    return () => cancelAnimationFrame(frame);
+  }, [watched]);
   const trigger = customTrigger ?? (
     <Button
       type="button"
