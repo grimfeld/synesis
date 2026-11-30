@@ -113,6 +113,7 @@ export const fr: Dict = {
   // engine (`date_words`), not from here.
   bce: "av. n. è.",
   ce: "de n. è.",
+  outline: "Plan",
   backlinks: "Liens entrants",
   no_backlinks: "Rien ne pointe ici pour l’instant.",
   backlink_mentions: (n: number) => `${n} mention${n === 1 ? "" : "s"}`,

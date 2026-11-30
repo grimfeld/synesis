@@ -74,6 +74,9 @@ import { CalendarPicker } from "./CalendarPicker";
 import { DatePicker } from "./DatePicker";
 import { PanelTitle } from "./Field";
 import { SourcesRow } from "./CompositionSources";
+import { OutlineList } from "./Outline";
+import { outline } from "@/lib/outline";
+import type { EditorView } from "@codemirror/view";
 
 interface Props {
   doc: DocumentPayload;
@@ -97,6 +100,14 @@ interface Props {
    * that only reads stays.
    */
   locked?: boolean;
+  /**
+   * The Outline's way onto the editor (PLAN §35.3): the editor, to read its
+   * top visible line, the element that scrolls it, and the jump to a heading.
+   * Without `onJump` a Writing shows no Outline.
+   */
+  editorView?: EditorView | null;
+  scroller?: HTMLElement | null;
+  onJump?: (pos: number) => void;
 }
 
 export function RightPanel({
@@ -111,6 +122,9 @@ export function RightPanel({
   onRestore,
   flush,
   locked = false,
+  editorView,
+  scroller,
+  onJump,
 }: Props) {
   const t = useT();
   const id = doc.summary.id;
@@ -157,6 +171,13 @@ export function RightPanel({
   // returns are the offsets the editor understands.
   const editorBody = useMemo(() => body?.replace(/\r\n/g, "\n"), [body]);
 
+  // The Outline follows the text as typed, so it is read from the editor's
+  // text, not the index (PLAN §35.3).
+  const outlineEntries = useMemo(
+    () => (writing && editorBody ? outline(editorBody) : []),
+    [writing, editorBody],
+  );
+
   // Linkables follow the text, so they are debounced and stale-guarded the way
   // Passage detection is: the answer is thrown away if the text moved on while
   // the engine was working.
@@ -194,6 +215,20 @@ export function RightPanel({
       )}
     >
       <Properties doc={doc} fm={fm} onFmChange={onFmChange} locked={locked} />
+      {outlineEntries.length > 0 && onJump && (
+        // Reading mode too: choosing a heading only scrolls (PLAN §35.3).
+        <div data-testid="outline">
+          <Section title={t.outline} count={outlineEntries.length}>
+            <OutlineList
+              entries={outlineEntries}
+              text={editorBody!}
+              view={editorView}
+              scroller={scroller}
+              onJump={onJump}
+            />
+          </Section>
+        </div>
+      )}
       {writing && editorBody != null && onBodyChange && !locked && (
         <Linkables
           items={linkables}
