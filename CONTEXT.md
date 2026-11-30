@@ -10,6 +10,10 @@ A local-first note-taking app for Bible study. The user reads Scripture, meditat
 A piece of the user's own thinking, usually a meditation on a passage. The core unit of study.
 _Avoid_: Entry, page, document (too generic)
 
+**Section**:
+A heading of a Writing and the text under it, up to the next heading of the same or a higher level. A Section nests inside the heading above it, so "par. 12 › Hope" is the Hope Section of the par. 12 Section. Wherever a Writing is found because of something written inside a Section, that Section is what is shown and opened, so a long Note reads as many small ones from the outside. Text above the first heading belongs to the Writing as a whole.
+_Avoid_: Block (Obsidian's `^block` is a paragraph, not a Section), part (a part is a child Source), chapter (that is Scripture)
+
 **Study note**:
 The one Note the user writes alongside a whole Source, citing it without a Locator, usually arranged in Sections that follow the Source (one per paragraph of an article) and span every topic it raises. A role a Note plays, not a kind of document: any Note citing a Source without a Locator is one, and the Source's page opens the most recently edited.
 _Avoid_: Article note, summary, outline (the Outline is the list of a Writing's headings)
