@@ -13,4 +13,5 @@ Le mode lecture verrouille vos écrits contre toute modification : rien ne peut 
 - Il fonctionne en aperçu en direct comme en mode source. [Mode source](command:editor.source) n'est pas proposé tant que le verrou est mis : passez-y avant de verrouiller si vous voulez lire le markdown brut.
 - Sur un téléphone, le **Plan** est dans le volet coulissant du panneau latéral, qui se ferme quand vous choisissez un titre.
 - Supprimer reste dans l'en-tête : il demande confirmation, et retire plutôt qu'il ne modifie.
+- Sur la page d'une Source, [Note d’étude](command:source.studyNote) ouvre toujours la note d’étude de la Source, mais n'en commence jamais une : s'il n'y en a pas encore, son bouton est grisé et dit pourquoi.
 - La vue de présentation est toujours verrouillée, quel que soit ce réglage.

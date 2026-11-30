@@ -15,4 +15,5 @@ Type a Scripture reference the way you usually write it and the app recognises i
 - `v. 17` after a Passage in the same section (since the last heading, even across blank lines) counts too, with a different underline. A new heading ends it.
 - A range covers every Verse in it, across chapters too: `Ge 1:1-2:3`.
 - The underline is only a decoration. The file keeps what you typed, so Obsidian shows it unchanged.
+- On a Verse's page, a Note that mentions it under one of its headings shows that Section under its row, such as `par. 12 › Hope`: click it to open the Note there. The Note's own row opens it at the top.
 - [Go to Coverage](command:nav.coverage) shades every chapter by how much you have written on it.

@@ -766,6 +766,35 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // PLAN §35.2: a deep breadcrumb drops its outer parents to an ellipsis
+      // and keeps the deepest heading whole, here in long French headings.
+      it("keeps a deep Section breadcrumb under a Verse's mention inside the screen", () => {
+        const deepest = "Ce qui entretient l’espérance quand l’épreuve dure plus longtemps que prévu";
+        cy.bridge("create_document", {
+          docType: "note",
+          title: "Cy notes d’étude sur l’endurance",
+          fields: {},
+          body: [
+            "# Cy notes d’étude sur l’endurance",
+            "## Paragraphe 12 : l’endurance dans les épreuves de la vie",
+            "### Ce que Paul écrit aux Romains sur la tribulation",
+            `#### ${deepest}`,
+            "Romains 5:3 relie la tribulation à l’endurance.",
+          ].join("\n\n"),
+        });
+        cy.openApp();
+        cy.palette(">verse");
+        cy.get("[data-testid=palette] [cmdk-item][data-value='nav.passage']").click();
+        cy.get("[data-testid=goto-passage] input").type("Romans 5:3{enter}");
+        cy.get("[data-testid=hub-mentions] [data-testid=mention-row]")
+          .filter(':contains("Cy notes d’étude")')
+          .find("[data-testid=section-label]")
+          .should("be.visible")
+          .and("contain", "…")
+          .and("contain", deepest);
+        expectNoOverflow();
+      });
+
       it("keeps the sync setup dialog inside the screen", () => {
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-settings]").click();

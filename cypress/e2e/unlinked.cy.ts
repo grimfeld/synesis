@@ -122,6 +122,55 @@ describe("Unlinked mentions", () => {
     });
   });
 
+  it("lists a document once, with an entry per Section that names the Hub (PLAN §35.2)", () => {
+    // Troas written above every Section, twice in `## Voyage` (one entry),
+    // and under `### Dream` inside it.
+    cy.bridge<{ summary: { id: string } }>("create_document", {
+      docType: "note",
+      title: "Cy unlinked sections",
+      fields: {},
+      body: [
+        "# Cy unlinked sections",
+        "Troas above every Section.",
+        "## Voyage",
+        "They came down to Troas by night.",
+        "Troas again, later.",
+        "### Dream",
+        "At Troas a man of Macedonia appeared.",
+      ].join("\n\n") + "\n",
+    }).then(({ summary: note }) => {
+      cy.openApp();
+      cy.openDoc("Troas");
+      cy.get("[data-testid=unlinked-mentions] [data-testid=unlinked-row]")
+        .filter(':contains("Cy unlinked sections")')
+        .should("have.length", 1)
+        .as("row");
+      cy.get("@row").find("button").first().should("contain", "Troas above every Section.");
+      cy.get("@row")
+        .find("[data-testid=section-entry]")
+        .should("have.length", 2)
+        .then(($e) => {
+          const labels = [...$e].map((e) => e.querySelector("[data-testid=section-label]")!.textContent);
+          expect(labels).to.deep.equal(["Voyage", "Voyage › Dream"]);
+          expect($e.eq(0)).to.contain("They came down to Troas by night.");
+        });
+
+      // An entry's own link button links the first occurrence in its Section,
+      // and leaves the rest as prose.
+      cy.get("@row").find("[data-testid=unlinked-section-link]").last().click();
+      cy.get("[data-testid=backlinks]", { timeout: 10000 }).should("contain", "Cy unlinked sections");
+      cy.bridge<{ text: string }>("get_document", { id: note.id }).then((d) => {
+        expect(d.text).to.contain("At [[Troas]] a man of Macedonia");
+        expect(d.text).to.contain("Troas above every Section.");
+      });
+      // Now a Backlink, its link sits in the Dream Section.
+      cy.get("[data-testid=backlinks] [data-testid=backlink-row]")
+        .filter(':contains("Cy unlinked sections")')
+        .find("[data-testid=section-label]")
+        .should("have.text", "Voyage › Dream");
+    });
+  });
+
   it("shows no section on a Scripture page", () => {
     // A Passage is already a Mention, so Scripture has none by construction —
     // and the Book "John" shares its name with a Character.

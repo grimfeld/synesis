@@ -35,6 +35,9 @@ import {
 import { removeField, setField } from "@/lib/frontmatter";
 import { checkNewProperty, nameTyped } from "@/lib/propertyName";
 import { resolve } from "@/lib/findOccurrence";
+import { CRUMB, sectionEntries, wholeExcerpt } from "@/lib/sections";
+import { groupUnlinked } from "@/lib/unlinked";
+import { SectionEntries } from "@/components/SectionEntries";
 import { linkInBody } from "@/lib/linkText";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
@@ -730,6 +733,9 @@ function BacklinkGroupItem({ g }: { g: BacklinkGroup }) {
   const [open, setOpen] = useState(false);
   const many = g.items.length > 1;
   const { shown, more } = viaSummary(g.via);
+  // The row speaks for the whole Note; each Section gets its own entry.
+  const excerpt = wholeExcerpt(g.items);
+  const entries = useMemo(() => sectionEntries(g.items), [g.items]);
   return (
     <li data-testid="backlink-row">
       <div className="flex items-start gap-1">
@@ -778,9 +784,9 @@ function BacklinkGroupItem({ g }: { g: BacklinkGroup }) {
               )}
             </div>
           )}
-          {g.first.excerpt && (
+          {excerpt && (
             <div className="mt-0.5 line-clamp-2 pl-4 text-xs text-muted-foreground">
-              {g.first.excerpt}
+              {excerpt}
             </div>
           )}
         </button>
@@ -800,6 +806,7 @@ function BacklinkGroupItem({ g }: { g: BacklinkGroup }) {
           </Button>
         )}
       </div>
+      <SectionEntries docId={g.first.doc.id} entries={entries} />
       {open && (
         <ul className="ml-4 border-l pl-1" data-testid="backlink-occurrences">
           {g.items.map((b, i) => (
@@ -935,15 +942,12 @@ export function UnlinkedMentions({
   const [busy, setBusy] = useState(false);
   const { items, total } = data;
 
-  // One document may write the name several times; each occurrence is its own
-  // row, but "Link all" takes only the first in each, because repeating a link
-  // every paragraph is bad writing rather than a gap.
-  const firstPerDoc = useMemo(() => {
-    const seen = new Set<string>();
-    return items.filter((m) =>
-      seen.has(m.doc.id) ? false : (seen.add(m.doc.id), true),
-    );
-  }, [items]);
+  // One row per document, with an entry per Section the name is written in
+  // (PLAN §35.2). "Link all" takes only the first occurrence in each
+  // document, because repeating a link every paragraph is bad writing rather
+  // than a gap.
+  const groups = useMemo(() => groupUnlinked(items), [items]);
+  const firstPerDoc = useMemo(() => groups.map((g) => g.first), [groups]);
 
   const link = async (list: UnlinkedMention[]) => {
     if (busy || list.length === 0) return;
@@ -1018,35 +1022,57 @@ export function UnlinkedMentions({
         </div>
       ) : (
         <ul className="space-y-0.5">
-          {items.map((m, i) => (
-            <li key={i} className="flex items-start gap-1">
-              <button
-                type="button"
-                className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
-                onClick={s.openDocOnClick(m.doc.id)}
-              >
-                <div className="flex items-center gap-2 text-sm">
-                  <TypeDot type={m.doc.type} />
-                  <span className="min-w-0 flex-1 truncate font-medium">
-                    {m.doc.label}
-                  </span>
-                </div>
-                <div className="mt-0.5 line-clamp-2 pl-4 text-xs text-muted-foreground">
-                  {m.excerpt}
-                </div>
-              </button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="mt-1 shrink-0 text-muted-foreground hover:text-link"
-                disabled={busy}
-                aria-label={`${t.link_mention}: ${m.doc.label}`}
-                data-testid="unlinked-link"
-                data-target={m.doc.label}
-                onClick={() => link([m])}
-              >
-                <Link2 />
-              </Button>
+          {groups.map((g) => (
+            <li key={g.first.doc.id} data-testid="unlinked-row">
+              <div className="flex items-start gap-1">
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
+                  onClick={s.openDocOnClick(g.first.doc.id)}
+                >
+                  <div className="flex items-center gap-2 text-sm">
+                    <TypeDot type={g.first.doc.type} />
+                    <span className="min-w-0 flex-1 truncate font-medium">
+                      {g.first.doc.label}
+                    </span>
+                  </div>
+                  {g.excerpt && (
+                    <div className="mt-0.5 line-clamp-2 pl-4 text-xs text-muted-foreground">
+                      {g.excerpt}
+                    </div>
+                  )}
+                </button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="mt-1 shrink-0 text-muted-foreground hover:text-link"
+                  disabled={busy}
+                  aria-label={`${t.link_mention}: ${g.first.doc.label}`}
+                  data-testid="unlinked-link"
+                  data-target={g.first.doc.label}
+                  onClick={() => link([g.first])}
+                >
+                  <Link2 />
+                </Button>
+              </div>
+              <SectionEntries
+                docId={g.first.doc.id}
+                entries={g.sections}
+                action={(e) => (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="mt-0.5 shrink-0 text-muted-foreground hover:text-link"
+                    disabled={busy}
+                    aria-label={`${t.link_mention}: ${[g.first.doc.label, ...e.section].join(CRUMB)}`}
+                    data-testid="unlinked-section-link"
+                    data-target={g.first.doc.label}
+                    onClick={() => link([e.first])}
+                  >
+                    <Link2 />
+                  </Button>
+                )}
+              />
             </li>
           ))}
         </ul>
