@@ -17,6 +17,7 @@ import {
   FilePlus,
   ImagePlus,
   MapPin,
+  NotebookPen,
   PenLine,
   Pencil,
   Plus,
@@ -67,6 +68,8 @@ import { deliverLatest } from "@/lib/latest";
 import { editableCorners, isRegion } from "@/lib/border";
 import { useBorders, useDeleteBorder, useDrawBorder, useImportBorder } from "@/lib/useBorders";
 import { useDocument } from "@/lib/useDocument";
+import { findStudyNote, openStudyNote } from "@/lib/openStudyNote";
+import { toast } from "sonner";
 import type { LiveBody } from "@/lib/liveDocument";
 import { propertyLabel, useT } from "@/i18n";
 import { Editor } from "@/editor/Editor";
@@ -263,9 +266,11 @@ export function HubView({ id }: { id: string }) {
     <div className="flex h-full min-h-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-1 border-b bg-background px-3">
         <SidebarTrigger className="-ml-1" />
+        {/* Not on a phone, as on a document's page: a Source's header needs
+            the room for its own actions. */}
         <Separator
           orientation="vertical"
-          className="mx-1 data-vertical:h-4 data-vertical:self-center"
+          className="mx-1 data-vertical:h-4 data-vertical:self-center max-md:hidden"
         />
         <IconButton
           label={t.back}
@@ -283,7 +288,7 @@ export function HubView({ id }: { id: string }) {
         >
           <ArrowRight />
         </IconButton>
-        <TypeDot type={type} className="mx-1.5" />
+        <TypeDot type={type} className="mx-1.5 max-md:hidden" />
         <span
           className="min-w-0 flex-1 truncate text-sm text-muted-foreground"
           title={sum.path}
@@ -401,6 +406,7 @@ export function HubView({ id }: { id: string }) {
             <FilePlus />
           </IconButton>
         )}
+        {type === "source" && <StudyNoteButton source={sum} />}
         {type === "place" && (
           <IconButton
             label={t.set_location}
@@ -2190,6 +2196,39 @@ function SourceCapture({ source }: { source: DocSummary }) {
         </Button>
       </div>
     </section>
+  );
+}
+
+/**
+ * The header's Study note button (spec #244): opens the one Note written
+ * alongside this whole Source, beside the page, or starts it. In Reading mode
+ * it cannot start one, so with none it stays visible but inert and its
+ * tooltip says why (a disabled button would show no tooltip at all).
+ */
+function StudyNoteButton({ source }: { source: DocSummary }) {
+  const s = useStore();
+  const t = useT();
+  const { data: found } = useQuery<DocSummary | null>({
+    key: [source.id, source.mtime],
+    deps: { types: ["note"] },
+    fetch: () => findStudyNote(source.id),
+  });
+  const locked = s.readingMode && found === null;
+  return (
+    <IconButton
+      label={locked ? t.study_note_locked : t.study_note}
+      data-testid="study-note"
+      // Absent until known, so a test waits for the answer.
+      data-found={found === undefined ? undefined : String(found !== null)}
+      aria-disabled={locked || undefined}
+      className={cn(locked && "opacity-50")}
+      onClick={() => {
+        if (locked) return;
+        openStudyNote(s, t, source).catch((e) => toast.error(String(e)));
+      }}
+    >
+      <NotebookPen />
+    </IconButton>
   );
 }
 

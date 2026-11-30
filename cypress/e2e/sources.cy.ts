@@ -132,3 +132,121 @@ describe("Sources", () => {
     cy.get("[data-testid=hub-contains]").should("not.exist");
   });
 });
+
+// The Study note (spec #244, PLAN §35.1): the one Note citing a whole Source,
+// opened or started from the Source's page, beside it where two Panes fit.
+describe("Study note", () => {
+  const pane = (i: 0 | 1) => `[data-testid=pane][data-pane=${i}]`;
+  const ARTICLE = "Keep Enduring with Joy";
+  const DEMO_STUDY_NOTE = "Notes — Keep Enduring with Joy";
+  const DEMO_STUDY_FILE = "Notes/notes — keep enduring with joy.md";
+
+  /**
+   * Every test starts on one Pane (the layout is kept per Device) and unlocked;
+   * `locked` starts it in Reading mode instead.
+   */
+  const open = (locked = false) => {
+    cy.on("window:before:load", (w) => {
+      for (const k of Object.keys(w.localStorage)) if (k.startsWith("synesis.panes:")) w.localStorage.removeItem(k);
+      w.localStorage.setItem("synesis.readingMode", locked ? "1" : "0");
+    });
+    cy.openApp();
+  };
+
+  /**
+   * Make `rel` the most recently edited file, as home.cy does: a test copy of
+   * the demo vault gives every file about the same time, so which of two
+   * Study notes is newest is otherwise luck.
+   */
+  const touch = (rel: string) => {
+    const path = `${Cypress.env("vault")}/${rel}`;
+    cy.task<string>("file:read", path).then((text) => cy.task("file:write", { path, text }));
+    cy.reload();
+    cy.get("[data-testid=home-recent]", { timeout: 15000 }).should("exist");
+  };
+
+  const titled = (title: string) =>
+    cy
+      .query<{ title: string }[]>({ kind: "list", docType: null })
+      .then((docs) => docs.filter((d) => d.title === title));
+
+  it("starts one titled after the Source, citing it with no Locator, beside its page", () => {
+    open();
+    cy.bridge("create_document", { docType: "source", title: "A Study Source", fields: { kind: "article" }, body: "" });
+    cy.openDoc("A Study Source");
+    cy.get("[data-testid=study-note]").should("have.attr", "data-found", "false");
+    cy.runCommand("Study note");
+    cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+    cy.get(pane(0)).within(() => cy.hubTitle("A Study Source"));
+    cy.get(`${pane(1)} [data-testid=doc-title]`).should("have.value", "Notes — A Study Source");
+    cy.docByTitle("Notes — A Study Source").then((d) => {
+      expect(d.type).to.equal("note");
+      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).then((text) => {
+        expect(text).to.match(/\nsource: "?\[\[A Study Source\]\]"?\n/);
+        expect(text).not.to.contain("locator");
+      });
+    });
+
+    // Pressed again, it opens the same Note rather than starting a second.
+    cy.get(`${pane(0)} [data-testid=study-note]`).should("have.attr", "data-found", "true").click();
+    cy.get(`${pane(1)} [data-testid=doc-title]`).should("have.value", "Notes — A Study Source");
+    titled("Notes — A Study Source").should("have.length", 1);
+  });
+
+  it("reopens the most recently edited, never a Note with a Locator", () => {
+    open();
+    touch(DEMO_STUDY_FILE);
+    // Newer still, but it cites a paragraph, not the whole Source.
+    cy.bridge("create_document", {
+      docType: "note",
+      title: "On paragraph 3",
+      fields: { source: `[[${ARTICLE}]]`, locator: "par. 3" },
+      body: "",
+    });
+    cy.openDoc(ARTICLE);
+    cy.get("[data-testid=study-note]").should("have.attr", "data-found", "true").click();
+    cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+    cy.get(`${pane(1)} [data-testid=doc-title]`).should("have.value", DEMO_STUDY_NOTE);
+    // Its own headings are its Sections.
+    cy.get(`${pane(1)} .cm-content`).should("contain", "par. 12").and("contain", "Hope");
+
+    // "Endurance in trials" cites the article with no Locator too: once it is
+    // the one edited last, it is the one opened.
+    touch("Notes/endurance in trials.md");
+    cy.openDoc(ARTICLE);
+    cy.get("[data-testid=study-note]").should("have.attr", "data-found", "true").click();
+    cy.get(`${pane(1)} [data-testid=doc-title]`).should("have.value", "Endurance in trials");
+    titled(DEMO_STUDY_NOTE).should("have.length", 1);
+  });
+
+  it("opens in the same Pane on a phone", () => {
+    cy.viewport(390, 844);
+    open();
+    touch(DEMO_STUDY_FILE);
+    cy.openDoc(ARTICLE);
+    cy.get("[data-testid=study-note]").should("be.visible").and("have.attr", "data-found", "true").click();
+    cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
+    cy.get("[data-testid=doc-title]").should("have.value", DEMO_STUDY_NOTE);
+  });
+
+  it("in Reading mode only opens one, never starts one", () => {
+    open(true);
+    touch(DEMO_STUDY_FILE);
+    cy.bridge("create_document", { docType: "source", title: "An Unread Source", fields: { kind: "article" }, body: "" });
+    cy.openDoc("An Unread Source");
+    cy.get("[data-testid=study-note]")
+      .should("have.attr", "data-found", "false")
+      .and("have.attr", "aria-disabled", "true")
+      .click();
+    cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
+    // The command says why rather than doing nothing.
+    cy.runCommand("Study note");
+    cy.contains("[data-sonner-toast]", "Turn off Reading mode").should("be.visible");
+    titled("Notes — An Unread Source").should("have.length", 0);
+
+    cy.openDoc(ARTICLE);
+    cy.get("[data-testid=study-note]").should("have.attr", "data-found", "true").and("not.have.attr", "aria-disabled");
+    cy.get("[data-testid=study-note]").click();
+    cy.get(`${pane(1)} [data-testid=doc-title]`).should("have.value", DEMO_STUDY_NOTE);
+  });
+});
