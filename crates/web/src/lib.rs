@@ -47,6 +47,7 @@ fn default_settings() -> Map<String, Value> {
         "check_updates": false,
         "timeline_hidden_types": [],
         "timeline_in_view": true,
+        "timeline_event_lines": true,
         "map_books": [],
         "map_mentioned_only": false,
         "map_color_by": null,
@@ -138,6 +139,7 @@ impl State {
             "set_timeline_filters" => {
                 self.set("timeline_hidden_types", arg(&a, "hiddenTypes")?);
                 self.set("timeline_in_view", arg(&a, "inView")?);
+                self.set("timeline_event_lines", arg(&a, "eventLines")?);
                 ok(())
             }
             "set_map_filters" => {
