@@ -10,6 +10,7 @@ Chaque Source et chaque Sujet a sa page : un Livre, un Chapitre ou un Verset, un
 ## À savoir
 
 - Une étiquette et un lien dans une phrase sont la même mention : les deux créent un lien entrant.
+- Une longue Note qui mentionne cette page sous l'un de ses titres affiche cette section sous sa ligne, comme `Cross-references` ou `par. 12 › Espérance` : cliquez dessus pour ouvrir la Note à cet endroit. La ligne elle-même ouvre la Note en haut. Il en va de même pour les liens entrants et les mentions non liées, sur toutes les pages ; une étiquette parmi les pastilles sous le titre d'une Note, ou un lien dans ses Propriétés, vaut pour toute la Note.
 - **Mentions non liées**, à côté des liens entrants, liste les documents qui écrivent le nom de cette page sans la lier.
 - Un Lieu, un Personnage, un Concept, un Événement ou un Voyage peut porter d'autres noms : ajoutez-les sous **Alias** dans son en-tête, comme Saul pour Paul ou Joppé pour Jaffa. Un lien vers un alias ouvre cette page, et un alias écrit sans lien compte comme mention non liée. Le nom moderne d'un Lieu n'est pas un alias.
 - Un Personnage est dans un Lieu de deux façons : en le nommant sous `places` dans ses Propriétés, ce qui vaut pour toute sa vie, ou par un Événement qui nomme les deux, ce qui vaut pour le temps de l'Événement. La page d'un Lieu liste ses **Personnages présents**, et celle d'un Personnage ses **Lieux**, chacun avec quand.

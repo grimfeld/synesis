@@ -206,6 +206,8 @@ export interface UnlinkedMention {
   /** The text as written, which the inserted link preserves. */
   matched: string;
   excerpt: string;
+  /** The Section the occurrence sits in, as on `Backlink.section`. */
+  section: string[];
 }
 
 export interface UnlinkedMentions {
