@@ -89,7 +89,17 @@ describe("Mobile sidebar", () => {
   // The Map's own overlays (legend, border-drawing bar…) sit at z-index 1000 to
   // beat Leaflet's controls; the Map area is isolated so they stay under the sheet.
   // The element at the centre of the overlay's part under the sheet panel tells
-  // which one is painted above.
+  // which one is painted above. An open modal (sheet or dialog) sets
+  // `pointer-events: none` on the body, which hit-testing skips whatever is
+  // painted, so the overlay gets `pointer-events: auto` while it is probed.
+  const hitOver = (el: HTMLElement, x: number, y: number) => {
+    const before = el.style.pointerEvents;
+    el.style.pointerEvents = "auto";
+    const hit = el.ownerDocument.elementFromPoint(x, y);
+    el.style.pointerEvents = before;
+    return hit;
+  };
+
   const expectUnderSheet = (overlay: string) => {
     cy.get("[data-sidebar=sidebar][data-mobile=true]").then(($sheet) => {
       cy.get(overlay).then(($o) => {
@@ -101,7 +111,7 @@ describe("Mobile sidebar", () => {
         const bottom = Math.min(s.bottom, o.bottom);
         expect(right - left, "overlay lies partly under the sheet").to.be.greaterThan(0);
         expect(bottom - top, "overlay lies partly under the sheet").to.be.greaterThan(0);
-        const hit = $o[0].ownerDocument.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        const hit = hitOver($o[0], (left + right) / 2, (top + bottom) / 2);
         expect(hit?.closest("[data-mobile=true]"), `sheet above ${overlay}`).to.exist;
       });
     });
@@ -152,7 +162,7 @@ describe("Mobile sidebar", () => {
     cy.get("[data-testid=new-doc-form]").should("be.visible");
     cy.get("[data-testid=map-legend]").then(($l) => {
       const r = $l[0].getBoundingClientRect();
-      const hit = $l[0].ownerDocument.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      const hit = hitOver($l[0], r.x + r.width / 2, r.y + r.height / 2);
       expect(hit?.closest("[role=dialog], [data-slot=dialog-overlay]"), "dialog above the legend").to.exist;
     });
   });
