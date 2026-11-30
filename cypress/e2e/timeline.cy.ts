@@ -332,6 +332,54 @@ describe("Timeline", () => {
     });
   });
 
+  it("draws a faint line for each Event shown, following the Events Lane", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    // One line per Event on the Events Lane, each Cluster member its own.
+    cy.get("[data-testid=tl-lane][data-lane=events]").then(($lane) => {
+      const single = $lane.find("[data-testid=tl-mark]").length;
+      const clustered = [...$lane.find("[data-testid=tl-cluster]")].reduce(
+        (n, el) => n + Number(el.getAttribute("data-count")),
+        0,
+      );
+      expect(clustered, "Events in Clusters at fit zoom").to.be.greaterThan(0);
+      cy.get("[data-testid=tl-event-line]").should("have.length", single + clustered);
+    });
+    // One layer, inside the plot clip, blind to the pointer, and drawn before
+    // every Lane's marks so it sits behind them.
+    cy.get("[data-testid=tl-event-lines]")
+      .should("have.attr", "clip-path", "url(#tl-plot)")
+      .and("have.css", "pointer-events", "none")
+      .then(($layer) => {
+        const lane = Cypress.$("[data-testid=tl-lane]").first()[0];
+        expect(
+          $layer[0].compareDocumentPosition(lane) & Node.DOCUMENT_POSITION_FOLLOWING,
+          "the Lanes come after the lines",
+        ).to.not.equal(0);
+      });
+    // A search narrows the lines with the marks; an approximate Date is dashed.
+    cy.get("[data-testid=tl-search]").type("anointed");
+    cy.docByTitle("David anointed king").then((ev) => {
+      cy.get("[data-testid=tl-event-line]")
+        .should("have.length", 1)
+        .and("have.attr", "data-doc", ev.id)
+        .and("have.attr", "data-approx", "true")
+        .and("have.attr", "stroke-dasharray");
+      // Clicking the mark still opens its Hub.
+      cy.get(
+        `[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`,
+      ).click({ force: true });
+      cy.hubTitle("David anointed king");
+    });
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-search]").clear();
+    cy.get("[data-testid=tl-event-line]").should("have.length.greaterThan", 1);
+    // Hiding the Events kind removes every line.
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-slot=popover-content]").contains("button", "Events").click();
+    cy.get("[data-testid=tl-lane][data-lane=events]").should("not.exist");
+    cy.get("[data-testid=tl-event-line]").should("not.exist");
+  });
+
   it("gathers crowded Dates into a Cluster that opens and zooms apart", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]")

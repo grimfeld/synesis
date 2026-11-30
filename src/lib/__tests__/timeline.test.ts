@@ -4,6 +4,7 @@ import type { BibleDate, DatedProperty, DocSummary, DocType } from "../api";
 import {
   buildLanes,
   cullToView,
+  eventLines,
   extentOf,
   filterRows,
   formatYear,
@@ -504,5 +505,58 @@ describe("filterRows", () => {
   it("keeps the documents whose title holds the search, ignoring case and accents", () => {
     expect(filterRows(rows, { ...NO_FILTERS, search: "  jeremie " })).toEqual(rows.slice(0, 2));
     expect(filterRows(rows, { ...NO_FILTERS, search: "   " })).toEqual(rows);
+  });
+});
+
+describe("eventLines", () => {
+  const ev = (id: string, from: number, to: number | null = null, approx = false): Mark => ({
+    key: `${id}:date`,
+    doc: doc(id, id, "event"),
+    label: id,
+    text: id,
+    from,
+    to,
+    approx,
+    type: "event",
+  });
+  // One plot pixel per year; the plot runs from 100 to 1000.
+  const px = (y: number) => y;
+  const PLOT: [number, number] = [100, 1000];
+  const lines = (marks: Mark[]) => eventLines(placeMarks(marks, px, PLOT[1]), px, PLOT);
+
+  it("draws one line at a point Event's x", () => {
+    expect(lines([ev("flood", 300)])).to.deep.equal([
+      { key: "flood:date", doc: "flood", x: 300, x2: null, approx: false },
+    ]);
+  });
+
+  it("draws a band from a Span's start to its end", () => {
+    expect(lines([ev("exile", 400, 470)])).to.deep.equal([
+      { key: "exile:date", doc: "exile", x: 400, x2: 470, approx: false },
+    ]);
+  });
+
+  it("carries an approximate Date through, for a dashed line", () => {
+    const [line] = lines([ev("flood", 300, null, true)]);
+    expect(line.approx).to.equal(true);
+  });
+
+  it("gives each member of a Cluster its own line at its own Date", () => {
+    const out = lines([ev("a", 500), ev("b", 505), ev("c", 510)]);
+    expect(out.map((l) => [l.doc, l.x])).to.deep.equal([
+      ["a", 500],
+      ["b", 505],
+      ["c", 510],
+    ]);
+  });
+
+  it("draws no line for an Event that is not on the Lane", () => {
+    // Filtered out before buildLanes: no mark, so no line.
+    expect(lines([])).to.deep.equal([]);
+  });
+
+  it("drops lines and bands that fall wholly outside the plot", () => {
+    const out = lines([ev("before", 20), ev("edge", 100), ev("crossing", 50, 150), ev("after", 1200)]);
+    expect(out.map((l) => l.doc)).to.deep.equal(["crossing", "edge"]);
   });
 });
