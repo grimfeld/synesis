@@ -12,4 +12,5 @@ Reading mode locks your Writings against editing: nothing can be typed, and a ph
 - The lock is one setting for every Note, Clipping and Composition on this Device. Your other Devices keep their own.
 - It works with Live Preview and Source mode alike. [Source mode](command:editor.source) is not offered while the lock is on, so switch to it before locking if you want to read the raw markdown.
 - Delete stays in the header: it asks first, and removes rather than edits.
+- On a Source's page, [Study note](command:source.studyNote) still opens the Source's Study note, but never starts one: with none yet, its button is dimmed and says why.
 - The Delivery view is always locked, whatever this setting.
