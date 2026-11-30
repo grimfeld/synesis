@@ -184,6 +184,80 @@ describe("Timeline", () => {
     });
   });
 
+  it("lists hidden Lanes in Filter, sorted, and shows one or all of them back", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0").click();
+    // Nothing hidden: no section.
+    cy.get("[data-testid=tl-event-lines-toggle]").should("be.visible");
+    cy.get("[data-testid=tl-hidden-lanes]").should("not.exist");
+    cy.get("body").type("{esc}");
+    cy.docByTitle("Timothy").then((timothy) => {
+      cy.docByTitle("Paul").then((paul) => {
+        for (const d of [timothy, paul]) {
+          cy.get(`[data-testid=tl-lane][data-lane=${d.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+          cy.get(`[data-testid=tl-lane][data-lane=${d.id}]`).should("not.exist");
+        }
+        // Two hidden Lanes count as one filter.
+        cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1").click();
+        cy.get("[data-testid=tl-hidden-lanes] [data-testid=tl-hidden-lane]")
+          .should("have.length", 2)
+          .then(($rows) => [...$rows].map((r) => r.getAttribute("data-id")))
+          .should("deep.equal", [paul.id, timothy.id]);
+        cy.get("[data-testid=tl-hidden-lanes]").should("contain", "Character");
+        // Show one: only that Lane comes back.
+        cy.get(`[data-testid=tl-hidden-lane][data-id=${paul.id}] [data-testid=tl-hidden-show]`)
+          .should("have.attr", "aria-label", "Show Paul")
+          .click();
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("exist");
+        cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}]`).should("not.exist");
+        cy.get("[data-testid=tl-hidden-lane]").should("have.length", 1);
+        // Hide Paul again, then Show all.
+        cy.get("body").type("{esc}");
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+        cy.get("[data-testid=tl-filter]").click();
+        cy.get("[data-testid=tl-hidden-lane]").should("have.length", 2);
+        cy.get("[data-testid=tl-hidden-show-all]").click();
+        cy.get("[data-testid=tl-hidden-lanes]").should("not.exist");
+        cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0");
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("exist");
+        cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}]`).should("exist");
+        // Clear brings hidden Lanes back too.
+        cy.get("body").type("{esc}");
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+        cy.get("[data-testid=tl-filter]").click();
+        cy.get("[data-testid=tl-filter-clear]").click();
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("exist");
+        cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0");
+      });
+    });
+  });
+
+  it("says when the search matches only hidden Lanes, and shows them from there", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("Zilpah").then((zilpah) => {
+      cy.get(`[data-testid=tl-lane][data-lane=${zilpah.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+      cy.get("[data-testid=tl-search]").type("Zilpah");
+      cy.get("[data-testid=tl-empty]").should("contain", "1 matching Lane is hidden.");
+      cy.get("[data-testid=tl-empty-clear]").should("be.visible");
+      cy.get("[data-testid=tl-empty-show-hidden]").click();
+      cy.get(`[data-testid=tl-lane][data-lane=${zilpah.id}]`).should("exist");
+      cy.get("[data-testid=tl-search]").should("have.value", "Zilpah");
+    });
+  });
+
+  it("brings a hidden Subject back when its Hub opens it in the Timeline", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("Abraham").then((abraham) => {
+      cy.get(`[data-testid=tl-lane][data-lane=${abraham.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+      cy.get(`[data-testid=tl-lane][data-lane=${abraham.id}]`).should("not.exist");
+      cy.openDoc("Abraham");
+      cy.get("[data-testid=tl-open-full]").click();
+      cy.get("[data-testid=tl-search]").should("have.value", "Abraham");
+      cy.get(`[data-testid=tl-lane][data-lane=${abraham.id}]`).should("exist");
+      cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1");
+    });
+  });
+
   it("says so when the filters match nothing, and clears them from there", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-search]").type("nothing matches this");

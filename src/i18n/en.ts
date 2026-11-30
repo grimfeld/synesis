@@ -90,6 +90,12 @@ export const en = {
   tl_filter_in_view: "Only Lanes in view",
   tl_filter_event_lines: "Event lines",
   tl_lane_hide: (name: string) => `Hide ${name}`,
+  tl_hidden_lanes: "Hidden Lanes",
+  tl_hidden_show: "Show",
+  tl_hidden_show_name: (name: string) => `Show ${name}`,
+  tl_hidden_show_all: "Show all",
+  tl_hidden_matches: (n: number) =>
+    n === 1 ? "1 matching Lane is hidden." : `${n} matching Lanes are hidden.`,
   tl_filter_clear: "Clear filters",
   tl_filtered_empty:
     "No Lane matches the filters. Clear them, or widen the view.",
