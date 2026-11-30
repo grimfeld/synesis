@@ -698,6 +698,8 @@ export interface Settings {
   check_updates: boolean;
   timeline_hidden_types: DocType[];
   timeline_in_view: boolean;
+  /** Timeline: draw a faint line through every Lane at each Event shown. */
+  timeline_event_lines: boolean;
   /** Map: Book numbers the Places must be mentioned in (PLAN §19.13). */
   map_books: number[];
   /** Map: hide Places nothing mentions. */
@@ -967,8 +969,12 @@ export const api = {
     listen<string[]>("config:changed", (e) => cb(e.payload)),
   setGraphLevel: (level: GraphLevel) =>
     invoke<void>("set_graph_level", { level }),
-  setTimelineFilters: (hiddenTypes: DocType[], inView: boolean) =>
-    invoke<void>("set_timeline_filters", { hiddenTypes, inView }),
+  setTimelineFilters: (
+    hiddenTypes: DocType[],
+    inView: boolean,
+    eventLines: boolean,
+  ) =>
+    invoke<void>("set_timeline_filters", { hiddenTypes, inView, eventLines }),
   // The type tables are filled here rather than by the caller: every route
   // into an open vault goes through one of these two, so nothing can forget.
   openVault: async (path?: string) => {

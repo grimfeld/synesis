@@ -1,15 +1,15 @@
 // Timeline view: lanes by Subject, Events lane on top, zoom and pan.
 describe("Timeline", () => {
   beforeEach(() => {
-    // The type chips and the viewport cull persist in settings, so reset them
+    // The type chips, the viewport cull and Event lines persist in settings, so reset them
     // before each test rather than inheriting the previous one's filters.
-    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true });
+    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true });
     cy.openApp();
   });
 
   // The chips and the cull persist, so no test may leave the Vault filtered.
   afterEach(() =>
-    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true }),
+    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true }),
   );
 
   it("draws an Events lane and one lane per dated Subject, earliest first", () => {
@@ -378,6 +378,30 @@ describe("Timeline", () => {
     cy.get("[data-slot=popover-content]").contains("button", "Events").click();
     cy.get("[data-testid=tl-lane][data-lane=events]").should("not.exist");
     cy.get("[data-testid=tl-event-line]").should("not.exist");
+  });
+
+  it("turns Event lines off from Filter, remembers it, and leaves the badge alone", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-event-line]").should("have.length.greaterThan", 1);
+    cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0").click();
+    cy.get("[data-testid=tl-event-lines-toggle]").should("be.checked").uncheck();
+    cy.get("[data-testid=tl-event-line]").should("not.exist");
+    // A display option, not a restriction: no badge, so no Clear either.
+    cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0");
+    cy.get("[data-testid=tl-filter-clear]").should("not.exist");
+    // Clear leaves it as it is.
+    cy.get("[data-testid=tl-search]").type("Paul");
+    cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1").click();
+    cy.get("[data-testid=tl-filter-clear]").click();
+    cy.get("[data-testid=tl-event-lines-toggle]").should("not.be.checked");
+    // Remembered across a restart.
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-lane][data-lane=events]").should("exist");
+    cy.get("[data-testid=tl-event-line]").should("not.exist");
+    cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0").click();
+    cy.get("[data-testid=tl-event-lines-toggle]").should("not.be.checked").check();
+    cy.get("[data-testid=tl-event-line]").should("have.length.greaterThan", 1);
   });
 
   it("strengthens an Event's line while a mouse is over its mark, never on touch", () => {

@@ -667,6 +667,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ...f,
       hiddenTypes: settings.timeline_hidden_types ?? [],
       inView: settings.timeline_in_view ?? true,
+      eventLines: settings.timeline_event_lines ?? true,
     }));
     // The Map splits the same way (PLAN §19.13): Books and mentioned-ness are
     // preferences, Tag chips and the search start empty.
@@ -684,9 +685,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setTimelineFiltersState((prev) => {
       if (
         prev.inView !== f.inView ||
+        prev.eventLines !== f.eventLines ||
         prev.hiddenTypes.join() !== f.hiddenTypes.join()
       )
-        api.setTimelineFilters(f.hiddenTypes, f.inView).catch(console.error);
+        api
+          .setTimelineFilters(f.hiddenTypes, f.inView, f.eventLines)
+          .catch(console.error);
       return f;
     });
   }, []);

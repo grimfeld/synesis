@@ -197,6 +197,23 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // "Lignes des Événements" beside its checkbox, in a popover on a 320px
+      // phone: the label wraps rather than pushing the popover off screen.
+      it("keeps the Timeline's Filter popover, Event lines included, inside a narrow phone", () => {
+        cy.viewport(320, 640);
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.get("[data-testid=tl-filter]").click();
+        cy.get("[data-testid=tl-event-lines-toggle]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-slot=popover-content]").should(($p) => {
+          const r = $p[0].getBoundingClientRect();
+          expect(r.left, "popover left").to.be.gte(0);
+          expect(r.right, "popover right").to.be.lte(320);
+        });
+      });
+
       // The Map's Period row adds the time slider, its track between the two
       // years it spans ("4027 av. n. è." … "96 de n. è.") on a 390px screen.
       it("keeps the Map's Period row and slider inside the screen", () => {

@@ -488,6 +488,8 @@ export interface Filters {
   props: string[];
   search: string;
   inView: boolean;
+  /** Draw a faint line through every Lane at each Event shown: a display option, not a restriction. */
+  eventLines: boolean;
 }
 
 export const NO_FILTERS: Filters = {
@@ -495,9 +497,13 @@ export const NO_FILTERS: Filters = {
   props: [],
   search: "",
   inView: true,
+  eventLines: true,
 };
 
-/** How many restrictions the user added; the viewport cull is a mode, not a restriction. */
+/**
+ * How many restrictions the user added; the viewport cull is a mode and Event
+ * lines a display option, neither a restriction.
+ */
 export function activeCount(f: Filters): number {
   return (
     f.hiddenTypes.length +
