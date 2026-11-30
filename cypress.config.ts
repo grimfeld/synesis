@@ -91,6 +91,15 @@ export default defineConfig({
           writeFileSync(path, text);
           return null;
         },
+        /**
+         * Delete a file, as a sync from another Device would. Confined like
+         * `file:write`.
+         */
+        "file:remove"(path: string): null {
+          if (!testVaultRoot(path)) throw new Error(`refusing to delete outside a seeded vault: ${path}`);
+          rmSync(path, { force: true });
+          return null;
+        },
         /** Make a folder, as one made in Finder would be. Confined like `file:write`. */
         "dir:make"(path: string): null {
           if (!testVaultRoot(path)) throw new Error(`refusing to write outside a seeded vault: ${path}`);
