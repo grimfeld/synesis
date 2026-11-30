@@ -17,6 +17,39 @@ pub enum Precision {
     Day,
 }
 
+/// How sure a Date is (ADR 0025): exact ("1513 BCE"), approximate, an
+/// estimate written with "c." ("c. 1513 BCE"), or a guess, a year nobody
+/// knows but a Span needs, written with "?" ("2000? BCE"). It never moves a
+/// Date: Periods, Lane order and the Map use the written year whatever it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Certainty {
+    #[default]
+    Exact,
+    Approximate,
+    Guess,
+}
+
+impl Certainty {
+    /// The index's spelling, as serde writes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Certainty::Exact => "exact",
+            Certainty::Approximate => "approximate",
+            Certainty::Guess => "guess",
+        }
+    }
+
+    /// The certainty the index spelled `s`; exact for anything else.
+    pub fn from_str_or_exact(s: &str) -> Certainty {
+        match s {
+            "approximate" => Certainty::Approximate,
+            "guess" => Certainty::Guess,
+            _ => Certainty::Exact,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BibleDate {
     /// Astronomical year: 1 BCE is 0, 2 BCE is -1.
@@ -24,7 +57,7 @@ pub struct BibleDate {
     /// 1–12 in the civil calendar; Hebrew months map to their usual civil month.
     pub month: Option<u8>,
     pub day: Option<u8>,
-    pub approx: bool,
+    pub certainty: Certainty,
 }
 
 impl BibleDate {
@@ -76,7 +109,7 @@ impl BibleDate {
             month: date.month,
             hebrew_month,
             day: date.day,
-            approx: date.approx,
+            certainty: date.certainty,
             precision: date.precision(),
         })
     }
@@ -139,12 +172,27 @@ fn join_adar(tokens: Vec<&str>) -> Vec<&str> {
 }
 
 /// The Date in what comes before the era marker: an optional "c.", an
-/// optional day and month in either order, then the year.
+/// optional day and month in either order, then the year, with an optional
+/// "?" on it (or before the whole Date).
 fn read_tokens(tokens: &[&str], bce: bool) -> Result<(BibleDate, Option<HebrewMonth>), DateError> {
     let mut tokens = tokens.to_vec();
+    let mut guess = take_leading_guess(&mut tokens);
     let approx = take_approx(&mut tokens);
-    // The year is the last token: digits only.
+    guess |= take_leading_guess(&mut tokens);
+    // A lone "?" after the year: "2000 ? av. n. è.".
+    if tokens.last() == Some(&"?") {
+        tokens.pop();
+        guess = true;
+    }
+    // The year is the last token: digits only, a "?" glued to it aside.
     let year_tok = tokens.pop().ok_or(DateError::Unreadable)?;
+    let year_tok = match year_tok.strip_suffix('?') {
+        Some(rest) => {
+            guess = true;
+            rest
+        }
+        None => year_tok,
+    };
     let n: i32 = year_tok
         .parse()
         .ok()
@@ -152,13 +200,37 @@ fn read_tokens(tokens: &[&str], bce: bool) -> Result<(BibleDate, Option<HebrewMo
         .ok_or(DateError::Unreadable)?;
     let year = if bce { 1 - n } else { n };
     let ((month, name), day) = month_and_day(&tokens)?;
+    // Both markers: the weaker claim wins (ADR 0025).
+    let certainty = if guess {
+        Certainty::Guess
+    } else if approx {
+        Certainty::Approximate
+    } else {
+        Certainty::Exact
+    };
     let date = BibleDate {
         year,
         month,
         day,
-        approx,
+        certainty,
     };
     Ok((date, name))
+}
+
+/// Take a leading "?" off `tokens`, alone or stuck to the next token
+/// ("? 2000 BCE", "?2000 BCE"); whether there was one.
+fn take_leading_guess(tokens: &mut Vec<&str>) -> bool {
+    match tokens.first().copied() {
+        Some("?") => {
+            tokens.remove(0);
+            true
+        }
+        Some(t) if t.len() > 1 && t.starts_with('?') => {
+            tokens[0] = &t[1..];
+            true
+        }
+        _ => false,
+    }
 }
 
 /// Take a leading "c." (or "~", alone or stuck to the next token) off
@@ -243,7 +315,7 @@ pub struct DateReading {
     /// for a civil month.
     pub hebrew_month: Option<HebrewMonth>,
     pub day: Option<u8>,
-    pub approx: bool,
+    pub certainty: Certainty,
     pub precision: Precision,
 }
 
@@ -259,8 +331,8 @@ pub enum Reckoning {
     Christian,
 }
 
-/// A Date as the picker sets it: the year as people say it, its era, whether
-/// it is approximate, and optionally a civil month and a day. Later segments
+/// A Date as the picker sets it: the year as people say it, its era, its
+/// certainty, and optionally a civil month and a day. Later segments
 /// join this as optional fields, so `write` keeps its shape as the picker grows.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct DatePick {
@@ -268,7 +340,7 @@ pub struct DatePick {
     pub era_year: std::num::NonZeroU32,
     pub bce: bool,
     #[serde(default)]
-    pub approx: bool,
+    pub certainty: Certainty,
     /// Civil month, 1–12.
     #[serde(default, deserialize_with = "civil_month_number")]
     pub month: Option<u8>,
@@ -323,7 +395,7 @@ impl DatePick {
         };
         let era = reckoning.era(self.bce, lang);
         let mut parts: Vec<String> = Vec::new();
-        if self.approx {
+        if self.certainty == Certainty::Approximate {
             parts.push(approx.into());
         }
         let month = match (self.hebrew_month, self.month) {
@@ -340,7 +412,13 @@ impl DatePick {
             }
             parts.push(month.into());
         }
-        parts.push(self.era_year.to_string());
+        // A guess's "?" sits on the year, in place of "c.": glued in English,
+        // after a space in French, as French typography puts it.
+        parts.push(match (self.certainty, lang) {
+            (Certainty::Guess, Lang::En) => format!("{}?", self.era_year),
+            (Certainty::Guess, Lang::Fr) => format!("{} ?", self.era_year),
+            _ => self.era_year.to_string(),
+        });
         parts.push(era.into());
         parts.join(" ")
     }
@@ -353,7 +431,7 @@ impl From<&DateReading> for DatePick {
             era_year: std::num::NonZeroU32::new(reading.era_year.unsigned_abs())
                 .expect("the parser reads no year 0"),
             bce: reading.bce,
-            approx: reading.approx,
+            certainty: reading.certainty,
             month: reading.month.filter(|_| reading.hebrew_month.is_none()),
             hebrew_month: reading.hebrew_month,
             day: reading.day,
@@ -776,7 +854,7 @@ mod tests {
                 year: -1512,
                 month: None,
                 day: None,
-                approx: false
+                certainty: Certainty::Exact,
             })
         );
         assert_eq!(p("33 CE").unwrap().year, 33);
@@ -799,18 +877,88 @@ mod tests {
         assert_eq!(p("607 avant notre ère").unwrap().year, -606);
     }
 
+    fn certainty(s: &str) -> Certainty {
+        p(s).unwrap_or_else(|| panic!("{s:?} is a Date")).certainty
+    }
+
     #[test]
     fn approximate() {
         let d = p("c. 1513 BCE").unwrap();
-        assert!(d.approx);
+        assert_eq!(d.certainty, Certainty::Approximate);
         assert_eq!(d.year, -1512);
-        assert!(p("ca. 1513 BCE").unwrap().approx);
-        assert!(p("circa 1513 BCE").unwrap().approx);
-        assert!(p("~1513 BCE").unwrap().approx);
-        assert!(p("~ 1513 BCE").unwrap().approx);
-        assert!(p("v. 1513 av. n. è.").unwrap().approx);
-        assert!(p("vers 1513 av. n. è.").unwrap().approx);
-        assert!(!p("1513 BCE").unwrap().approx);
+        for s in [
+            "ca. 1513 BCE",
+            "circa 1513 BCE",
+            "~1513 BCE",
+            "~ 1513 BCE",
+            "v. 1513 av. n. è.",
+            "vers 1513 av. n. è.",
+        ] {
+            assert_eq!(certainty(s), Certainty::Approximate, "{s}");
+        }
+        assert_eq!(certainty("1513 BCE"), Certainty::Exact);
+    }
+
+    #[test]
+    fn a_question_mark_on_the_year_is_a_guess() {
+        let d = p("2000? BCE").unwrap();
+        assert_eq!(d.certainty, Certainty::Guess);
+        assert_eq!(d.year, -1999);
+        for (s, year) in [
+            ("2000? BCE", -1999),
+            ("2000 ? BCE", -1999),
+            ("? 2000 BCE", -1999),
+            ("?2000 BCE", -1999),
+            ("2000? av. n. è.", -1999),
+            ("2000 ? av. n. è.", -1999),
+            // French typography's narrow no-break space before "?".
+            ("2000\u{202f}? av. n. è.", -1999),
+            ("? 2000 av. J.-C.", -1999),
+            ("33? CE", 33),
+            ("33 ? de n. è.", 33),
+        ] {
+            let d = p(s).unwrap_or_else(|| panic!("{s:?} is a Date"));
+            assert_eq!((d.year, d.certainty), (year, Certainty::Guess), "{s}");
+        }
+        // With a month and a day, the "?" still sits on the year.
+        let d = p("14 Nisan 33? CE").unwrap();
+        assert_eq!((d.year, d.month, d.day), (33, Some(4), Some(14)));
+        assert_eq!(d.certainty, Certainty::Guess);
+        assert_eq!(certainty("14 Nissan 33 ? de n. è."), Certainty::Guess);
+        assert_eq!(certainty("? 14 Nisan 33 CE"), Certainty::Guess);
+        // "c." and "?" together: the weaker claim wins.
+        assert_eq!(certainty("c. 2000? BCE"), Certainty::Guess);
+        assert_eq!(certainty("vers 2000 ? av. n. è."), Certainty::Guess);
+        assert_eq!(certainty("c. ? 2000 BCE"), Certainty::Guess);
+        // Without a "?", nothing changes.
+        assert_eq!(certainty("c. 2000 BCE"), Certainty::Approximate);
+        assert_eq!(certainty("2000 BCE"), Certainty::Exact);
+    }
+
+    #[test]
+    fn a_question_mark_alone_is_not_a_date() {
+        use DateError::*;
+        assert_eq!(read("? BCE"), Err(Unreadable));
+        assert_eq!(read("?"), Err(Unreadable));
+        assert_eq!(read("c. ? BCE"), Err(Unreadable));
+        assert_eq!(read("Nisan ? CE"), Err(Unreadable));
+        assert_eq!(read("2000?"), Err(NoEra));
+        // A guessed Span is still two Dates in one value.
+        assert_eq!(read("2000? – 1800? BCE"), Err(SpanInOneValue));
+        assert_eq!(read("2000?-1800 BCE"), Err(SpanInOneValue));
+        assert_eq!(read("? 2000 to 1800 BCE"), Err(SpanInOneValue));
+        assert_eq!(read("2000 ? à 1800 ? av. n. è."), Err(SpanInOneValue));
+    }
+
+    #[test]
+    fn certainty_serialises_lowercase() {
+        let r = serde_json::to_value(read("2000? BCE").unwrap()).unwrap();
+        assert_eq!(r["certainty"], "guess");
+        assert!(r.get("approx").is_none());
+        let d = serde_json::to_value(p("c. 2000 BCE").unwrap()).unwrap();
+        assert_eq!(d["certainty"], "approximate");
+        let d = serde_json::to_value(p("2000 BCE").unwrap()).unwrap();
+        assert_eq!(d["certainty"], "exact");
     }
 
     #[test]
@@ -939,8 +1087,8 @@ mod tests {
     fn reading_one_value_per_precision() {
         let r = read("c. 1513 BCE").unwrap();
         assert_eq!(
-            (r.era_year, r.bce, r.approx, r.precision),
-            (1513, true, true, Precision::Year)
+            (r.era_year, r.bce, r.certainty, r.precision),
+            (1513, true, Certainty::Approximate, Precision::Year)
         );
         assert_eq!((r.month, r.day, r.hebrew_month), (None, None, None));
 
@@ -1008,7 +1156,12 @@ mod tests {
         // The dash in "12-13" is a Passage's, not a Span's: the Date before it
         // reads, so nothing claims the value holds two.
         let r = read("c. 1513 BCE (Ex 12-13)").unwrap();
-        assert_eq!((r.era_year, r.bce, r.approx), (1513, true, true));
+        assert_eq!(
+            (r.era_year, r.bce, r.certainty),
+            (1513, true, Certainty::Approximate)
+        );
+        let r = read("2000? BCE (Job 42:16)").unwrap();
+        assert_eq!((r.era_year, r.certainty), (2000, Certainty::Guess));
         assert_eq!(p("33 CE (traditional)").unwrap().year, 33);
         assert_eq!(p("(see Acts 2) 33 CE").unwrap().year, 33);
         assert_eq!(read("1513 (Ex 12-13)"), Err(DateError::NoEra));

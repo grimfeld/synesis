@@ -426,7 +426,7 @@ export function DatePicker({
           <Switch
             id={`${id}-approx`}
             data-testid={`${testId}-approx`}
-            checked={segments.approx}
+            checked={segments.certainty === "approximate"}
             disabled={disabled}
             onCheckedChange={(approx) => dispatch({ type: "approx", approx })}
           />

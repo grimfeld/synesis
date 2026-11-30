@@ -2848,6 +2848,47 @@ mod tests {
         assert!(!v.index.parser_stale().unwrap());
     }
 
+    /// A "?" typed before a Date could be a guess was no Date to the old
+    /// parser. Opening that index re-reads the file, unchanged, into a guess.
+    #[test]
+    fn a_guess_typed_before_the_upgrade_is_read_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("Characters")).unwrap();
+        fs::write(
+            dir.path().join("Characters/job.md"),
+            "---\ntype: character\nborn: 2000? BCE\n---\n",
+        )
+        .unwrap();
+        let data = dir.path().join(".data");
+        let v = Vault::open(dir.path().join("."), &data, Lang::En).unwrap();
+        let local = v.local_dir.clone();
+        drop(v);
+
+        // The index as the build before parser version 2 left it: `approx`,
+        // no `certainty`, and "2000? BCE" stored unread.
+        {
+            let conn = rusqlite::Connection::open(local.join("index.sqlite")).unwrap();
+            conn.execute_batch(
+                "DROP TABLE dates;
+                 CREATE TABLE dates(doc_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL,
+                   year INTEGER, month INTEGER, day INTEGER, approx INTEGER, sort_key REAL);
+                 INSERT INTO dates(doc_id, name, text) SELECT id, 'born', '2000? BCE' FROM documents;
+                 PRAGMA user_version = 1;",
+            )
+            .unwrap();
+        }
+
+        let v = Vault::open(dir.path().join("."), &data, Lang::En).unwrap();
+        let tl = v.index.timeline().unwrap();
+        assert_eq!(tl.len(), 1, "the guess is read and on the Timeline");
+        let born = tl[0].date.unwrap();
+        assert_eq!(
+            (born.year, born.certainty),
+            (-1999, crate::dates::Certainty::Guess)
+        );
+        assert!(!v.index.parser_stale().unwrap());
+    }
+
     #[test]
     fn linking_works_on_a_crlf_file() {
         // Windows-authored documents are CRLF throughout. The index measures

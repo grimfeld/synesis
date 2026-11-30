@@ -20,8 +20,17 @@ export interface Mark {
    * the bar runs to the plot's right edge instead (`placeMarks`).
    */
   runsOn?: boolean;
+  /**
+   * Whether either end is uncertain: approximate or a guess. One flag until
+   * the mark carries each end's certainty (#255).
+   */
   approx: boolean;
   type: DocType;
+}
+
+/** Whether a Date is less than exact: drawn faded, whichever way. */
+function uncertain(d: BibleDate): boolean {
+  return d.certainty !== "exact";
 }
 
 /** One row of the Timeline: the Events Lane, or a dated Subject. */
@@ -178,7 +187,7 @@ function marksFor(
       text: d.text,
       from: yearOf(d.date),
       to: null,
-      approx: d.date.approx,
+      approx: uncertain(d.date),
       type: doc.type,
     });
   }
@@ -206,7 +215,7 @@ function closedSpans(
       text: `${ta.text} – ${tb.text}`,
       from: yearOf(da),
       to: yearOf(db),
-      approx: da.approx || db.approx,
+      approx: uncertain(da) || uncertain(db),
       type: doc.type,
     });
     used.add(a);
@@ -240,7 +249,7 @@ function openSpan(
     from: yearOf(start.date),
     to: null,
     runsOn: true,
-    approx: start.date.approx,
+    approx: uncertain(start.date),
     type: doc.type,
   };
 }
