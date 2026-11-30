@@ -153,6 +153,37 @@ describe("Timeline", () => {
     });
   });
 
+  it("hides one Subject's Lane, and keeps its Events on the Events Lane and other Lanes", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    // The Events Lane is not a Subject: no hide button on it.
+    cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-lane-hide]").should("not.exist");
+    cy.get("[data-testid=tl-lane][data-type=place] [data-testid=tl-lane-hide]").should("exist");
+    cy.docByTitle("Paul in Ephesus").then((ev) => {
+      cy.docByTitle("Timothy").then((timothy) => {
+        cy.docByTitle("Paul").then((paul) => {
+          cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`)
+            .should("have.attr", "aria-label", "Hide Paul")
+            .click({ force: true });
+          cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+          cy.get(
+            `[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}], [data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]`,
+          ).should("exist");
+          cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}]`).should("exist");
+          // Narrowed to the Event's own title, nothing Clusters it away.
+          cy.get("[data-testid=tl-search]").type("Ephesus");
+          cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).should("exist");
+          cy.get("[data-testid=tl-search]").clear();
+          // Timeline -> Hub -> back keeps the Lane hidden (store state).
+          cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}] [data-testid=tl-lane-name]`).click();
+          cy.hubTitle("Timothy");
+          cy.get("[data-testid=nav-timeline]").click();
+          cy.get("[data-testid=tl-lane]").should("exist");
+          cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+        });
+      });
+    });
+  });
+
   it("says so when the filters match nothing, and clears them from there", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-search]").type("nothing matches this");

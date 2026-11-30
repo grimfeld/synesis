@@ -490,6 +490,11 @@ export interface Filters {
   inView: boolean;
   /** Draw a faint line through every Lane at each Event shown: a display option, not a restriction. */
   eventLines: boolean;
+  /**
+   * Subjects whose Lane the user hid by hand, as document ids (the front-matter
+   * ULID, so a rename keeps them hidden). Events are never hidden this way.
+   */
+  hiddenLanes: string[];
 }
 
 export const NO_FILTERS: Filters = {
@@ -498,6 +503,7 @@ export const NO_FILTERS: Filters = {
   search: "",
   inView: true,
   eventLines: true,
+  hiddenLanes: [],
 };
 
 /**
@@ -520,10 +526,14 @@ export function activeCount(f: Filters): number {
  */
 export function filterRows(rows: DatedProperty[], f: Filters): DatedProperty[] {
   const hidden = new Set(f.hiddenTypes);
+  const hiddenLanes = new Set(f.hiddenLanes);
   const wanted = new Set(f.props.map(fold));
   const needle = fold(f.search.trim());
   return rows.filter((r) => {
     if (hidden.has(r.doc.type)) return false;
+    // A hidden Subject's Lane goes; the Events naming it stay on the Events
+    // Lane and on other Subjects' Lanes, since those rows are the Event's own.
+    if (r.doc.type !== "event" && hiddenLanes.has(r.doc.id)) return false;
     if (wanted.size > 0 && !wanted.has(fold(r.name))) return false;
     if (needle && !fold(r.doc.title).includes(needle)) return false;
     return true;

@@ -13,7 +13,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type WheelEvent as ReactWheelEvent,
 } from "react";
-import { CalendarRange, Maximize2, Plus, Search, ZoomIn, ZoomOut } from "lucide-react";
+import { CalendarRange, EyeOff, Maximize2, Plus, Search, ZoomIn, ZoomOut } from "lucide-react";
 import { api } from "@/lib/api";
 import {
   activeCount,
@@ -561,25 +561,44 @@ export function TimelineView() {
                   data-testid="tl-lane"
                   data-lane={lane.id}
                   data-type={lane.type}
+                  className="group/lane"
                 >
-                  <text
-                    x={GUTTER - 8}
-                    y={mid + 4}
-                    textAnchor="end"
-                    className={
-                      lane.doc
-                        ? "cursor-pointer fill-foreground text-xs hover:underline"
-                        : "fill-muted-foreground text-[11px] font-semibold uppercase"
-                    }
-                    onClick={() => lane.doc && s.openDoc(lane.doc.id)}
-                  >
-                    {(() => {
-                      const max = GUTTER === GUTTER_NARROW ? 11 : 22;
-                      return lane.title.length > max
-                        ? lane.title.slice(0, max - 1) + "…"
-                        : lane.title;
-                    })()}
-                  </text>
+                  {/* HTML in the gutter, so the name truncates to whatever
+                      the hide button leaves it, in any language. */}
+                  <foreignObject x={0} y={top} width={GUTTER} height={LANE_H}>
+                    <div className="flex h-full min-w-0 items-center justify-end gap-0.5 pr-2">
+                      {lane.doc && (
+                        <button
+                          type="button"
+                          data-testid="tl-lane-hide"
+                          aria-label={t.tl_lane_hide(lane.title)}
+                          title={t.tl_lane_hide(lane.title)}
+                          className="flex h-8 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-fine:opacity-0 pointer-fine:group-hover/lane:opacity-100 pointer-fine:focus-visible:opacity-100"
+                          // The plot pans on a press anywhere in the SVG; not here.
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const id = lane.id;
+                            if (!f.hiddenLanes.includes(id))
+                              s.setTimelineFilters({ ...f, hiddenLanes: [...f.hiddenLanes, id] });
+                          }}
+                        >
+                          <EyeOff className="size-3.5" />
+                        </button>
+                      )}
+                      <span
+                        data-testid="tl-lane-name"
+                        className={
+                          lane.doc
+                            ? "min-w-0 cursor-pointer truncate text-xs text-foreground hover:underline"
+                            : "min-w-0 truncate text-[11px] font-semibold uppercase text-muted-foreground"
+                        }
+                        onClick={() => lane.doc && s.openDoc(lane.doc.id)}
+                      >
+                        {lane.title}
+                      </span>
+                    </div>
+                  </foreignObject>
                   <g clipPath="url(#tl-plot)">
                     {placed[i].map((p) => {
                       const [m] = p.marks;

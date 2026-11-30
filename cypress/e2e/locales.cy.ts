@@ -214,6 +214,28 @@ describe("Locale layout", () => {
         });
       });
 
+      // A Subject Lane's gutter is 84px on a phone: the hide button and the
+      // name ("Masquer Nebucadnetsar II" on a long one) share it, the name
+      // shortened with an ellipsis rather than pushed out of the gutter.
+      it("fits a Lane's hide button and its name in the Timeline's phone gutter", () => {
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.get("[data-testid=tl-lane][data-type=character]")
+          .first()
+          .within(() => {
+            // With a mouse it shows on hover only (opacity), so check its box, not visibility.
+            cy.get("[data-testid=tl-lane-hide]").should(($b) => {
+              const r = $b[0].getBoundingClientRect();
+              expect(r.height, "touch target height").to.be.gte(32);
+              expect(r.left, "button left").to.be.gte(0);
+              expect($b.attr("aria-label")).to.match(lang === "fr" ? /^Masquer / : /^Hide /);
+            });
+            cy.get("[data-testid=tl-lane-name]").should("be.visible");
+          });
+        expectNoOverflow();
+      });
+
       // The Map's Period row adds the time slider, its track between the two
       // years it spans ("4027 av. n. è." … "96 de n. è.") on a 390px screen.
       it("keeps the Map's Period row and slider inside the screen", () => {
