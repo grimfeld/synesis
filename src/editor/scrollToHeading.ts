@@ -26,3 +26,20 @@ export function scrollToSection(view: EditorView, path: SectionPath): boolean {
   scrollHeadingToTop(view, h.from);
   return true;
 }
+
+// A heading scrolled to the top sits `scrollIntoView`'s default 5px margin
+// below the container's edge, so the top line is read a little lower than the
+// edge: just far enough to land on that heading, not on the line above it.
+const TOP_PROBE_PX = 8;
+
+/**
+ * The start of the editor's top visible line: the line at the top edge of
+ * `scroller`, the container that scrolls the editor. While the title above
+ * the text is still in view, that is the first line. Read from CodeMirror's
+ * height map, so it holds for lines far outside the rendered viewport, and in
+ * Live Preview, Source mode and Reading mode alike.
+ */
+export function topVisiblePos(view: EditorView, scroller: HTMLElement): number {
+  const edge = scroller.getBoundingClientRect().top + TOP_PROBE_PX;
+  return view.lineBlockAtHeight(edge - view.documentTop).from;
+}

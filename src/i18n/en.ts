@@ -112,6 +112,7 @@ export const en = {
   // engine (`date_words`), not from here.
   bce: "BCE",
   ce: "CE",
+  outline: "Outline",
   backlinks: "Backlinks",
   no_backlinks: "Nothing links here yet.",
   backlink_mentions: (n: number) => `${n} mention${n === 1 ? "" : "s"}`,

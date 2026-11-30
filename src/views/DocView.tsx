@@ -30,7 +30,7 @@ import { useDocument } from "@/lib/useDocument";
 import { useT } from "@/i18n";
 import type { EditorView } from "@codemirror/view";
 import { Editor } from "@/editor/Editor";
-import { scrollToSection } from "@/editor/scrollToHeading";
+import { scrollHeadingToTop, scrollToSection } from "@/editor/scrollToHeading";
 import { BoardView } from "@/views/BoardView";
 import { useEditorEnv } from "@/editor/useEditorEnv";
 import { DocHeader } from "@/components/DocHeader";
@@ -98,6 +98,16 @@ export function DocView({ id }: { id: string }) {
     scrolledFor.current = shown;
     if (shown.section) scrollToSection(editorView, shown.section);
   }, [editorView, shown]);
+
+  // The Outline (PLAN §35.3) reads the editor's top visible line from the
+  // talk, the element that scrolls the editor, and jumps with the same step.
+  const [talkEl, setTalkEl] = useState<HTMLDivElement | null>(null);
+  const jumpToHeading = useCallback(
+    (pos: number) => {
+      if (editorView) scrollHeadingToTop(editorView, pos);
+    },
+    [editorView],
+  );
 
   // A Board belongs to the Composition it is paired with, so moving to another
   // document — including through back and forward — starts on the text. A
@@ -201,7 +211,7 @@ export function DocView({ id }: { id: string }) {
   // The talk: title, Properties and the editor, scrolling as one. Shared by
   // the Talk tab and the left side of a split.
   const talk = (
-    <div data-testid="talk" className="thin-scroll min-h-0 flex-1 overflow-y-auto">
+    <div ref={setTalkEl} data-testid="talk" className="thin-scroll min-h-0 flex-1 overflow-y-auto">
       <DocHeader
         doc={doc}
         title={sum.title}
@@ -486,6 +496,9 @@ export function DocView({ id }: { id: string }) {
               onRestore={d.replaceText}
               flush={d.flush}
               locked={locked}
+              editorView={editorView}
+              scroller={talkEl}
+              onJump={jumpToHeading}
             />
           </SheetContent>
         </Sheet>
@@ -504,6 +517,9 @@ export function DocView({ id }: { id: string }) {
               onRestore={d.replaceText}
               flush={d.flush}
               locked={locked}
+              editorView={editorView}
+              scroller={talkEl}
+              onJump={jumpToHeading}
             />
           </PanelSlot>
         )
