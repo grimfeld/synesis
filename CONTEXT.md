@@ -14,6 +14,10 @@ _Avoid_: Entry, page, document (too generic)
 A heading of a Writing and the text under it, up to the next heading of the same or a higher level. A Section nests inside the heading above it, so "par. 12 › Hope" is the Hope Section of the par. 12 Section. Wherever a Writing is found because of something written inside a Section, that Section is what is shown and opened, so a long Note reads as many small ones from the outside. Text above the first heading belongs to the Writing as a whole, and so does text under a lone `# Title` opening the Writing: that heading names the Writing and is not a Section.
 _Avoid_: Block (Obsidian's `^block` is a paragraph, not a Section), part (a part is a child Source), chapter (that is Scripture)
 
+**Outline**:
+The list of a Writing's headings, shown beside it, by which the user jumps to a Section. Follows the text as it is typed; works while reading.
+_Avoid_: Table of contents, TOC, navigator
+
 **Study note**:
 The one Note the user writes alongside a whole Source, citing it without a Locator, usually arranged in Sections that follow the Source (one per paragraph of an article) and span every topic it raises. A role a Note plays, not a kind of document: any Note citing a Source without a Locator is one, and the Source's page opens the most recently edited.
 _Avoid_: Article note, summary, outline (the Outline is the list of a Writing's headings)
