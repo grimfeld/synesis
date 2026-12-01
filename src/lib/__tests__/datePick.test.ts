@@ -169,7 +169,7 @@ describe("datePick", () => {
   });
 
   it("asks to write the Date a segment makes, each write numbered", () => {
-    const s = after(read("1000 BC"), { type: "approx", approx: true });
+    const s = after(read("1000 BC"), { type: "certainty", certainty: "approximate" });
     expect(s.write?.date).toEqual({
       era_year: 1000,
       bce: true,
@@ -180,6 +180,42 @@ describe("datePick", () => {
     const t = datePick(s, { type: "era", bce: false });
     expect(t.write?.date).toMatchObject({ bce: false });
     expect(t.write!.ticket).toBeGreaterThan(s.write!.ticket);
+  });
+
+  it("opens on the certainty the field's text has", () => {
+    for (const certainty of ["exact", "approximate", "guess"] as const) {
+      const s = after({ type: "read", text: "1000 BC", reading: { ...reading, certainty } });
+      expect(s.segments.certainty).toBe(certainty);
+      expect(s.write).toBeNull();
+    }
+  });
+
+  it("opens on Exact when there is nothing to read", () => {
+    expect(INITIAL_PICK.segments.certainty).toBe("exact");
+    const approx = after({ type: "read", text: "c. 1000 BC", reading: { ...reading, certainty: "approximate" } });
+    expect(datePick(approx, { type: "cleared" }).segments.certainty).toBe("exact");
+  });
+
+  it("writes a guess when Guess is chosen, keeping the other segments", () => {
+    const s = after(read("c. 1000 BC"), { type: "month", month: 4 }, { type: "certainty", certainty: "guess" });
+    expect(s.segments.certainty).toBe("guess");
+    expect(s.write?.date).toEqual({
+      era_year: 1000,
+      bce: true,
+      certainty: "guess",
+      month: 4,
+      day: null,
+    });
+    const exact = datePick(s, { type: "certainty", certainty: "exact" });
+    expect(exact.write?.date).toMatchObject({ certainty: "exact", month: 4 });
+  });
+
+  it("only remembers the certainty chosen while there is no year to write", () => {
+    const s = after({ type: "certainty", certainty: "guess" });
+    expect(s.segments.certainty).toBe("guess");
+    expect(s.write).toBeNull();
+    const typed = datePick(datePick(s, { type: "typeYear", year: "2000" }), { type: "commitYear" });
+    expect(typed.write?.date).toMatchObject({ era_year: 2000, certainty: "guess" });
   });
 
   it("keeps a guess the field holds through a pick of another segment", () => {
@@ -210,8 +246,8 @@ describe("datePick", () => {
   });
 
   it("lands only the latest write, and not one that changes nothing", () => {
-    const one = after(read("1000 BC"), { type: "approx", approx: true });
-    const two = datePick(one, { type: "approx", approx: false });
+    const one = after(read("1000 BC"), { type: "certainty", certainty: "approximate" });
+    const two = datePick(one, { type: "certainty", certainty: "exact" });
     const stale = { type: "written", ticket: one.write!.ticket, previous: "1000 BC", text: "c. 1000 BC" } as const;
     expect(datePick(two, stale)).toBe(two);
     const same = { type: "written", ticket: two.write!.ticket, previous: "1000 BC", text: "1000 BC" } as const;

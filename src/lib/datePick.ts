@@ -166,8 +166,8 @@ export type PickAction =
   | { type: "cleared" }
   /** The engine read the field's `text`. */
   | { type: "read"; text: string; reading: DateReading }
-  /** The "Approximate (c.)" checkbox: approximate when checked, else exact. */
-  | { type: "approx"; approx: boolean }
+  /** The three-way choice: Exact, Approximate (c.) or Guess (?). */
+  | { type: "certainty"; certainty: Certainty }
   | { type: "era"; bce: boolean }
   | { type: "calendar"; calendar: Calendar; months: readonly HebrewMonthEntry[] }
   /** A civil month, 1–12, or none; only on the civil calendar. */
@@ -225,8 +225,8 @@ export function datePick(state: PickState, action: PickAction): PickState {
         segments: segmentsOf(action.reading),
         reckoning: action.reading.reckoning,
       };
-    case "approx":
-      return pick(state, { ...s, certainty: action.approx ? "approximate" : "exact" });
+    case "certainty":
+      return pick(state, { ...s, certainty: action.certainty });
     case "era":
       return pick(state, { ...s, bce: action.bce });
     case "calendar":
