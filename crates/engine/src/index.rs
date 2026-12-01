@@ -684,18 +684,25 @@ fn scalar_text(v: &Value) -> Option<String> {
     }
 }
 
-/// The Sections of document `id`, kept in `cache` while rows of the same
-/// document follow each other, so each document is scanned once per query.
-fn sections_for<'a>(
-    cache: &'a mut Option<(String, Sections)>,
-    id: &str,
+/// The Section that offset `start` of document `d` sits in: empty for the
+/// whole Note, and always empty unless `d` is a Writing, the only kind of
+/// document that has Sections (PLAN §35.2). The document's Sections are kept
+/// in `cache` while rows of the same document follow each other, so each
+/// document is scanned once per query.
+fn section_of(
+    cache: &mut Option<(String, Sections)>,
+    d: &DocSummary,
     text: &str,
     body_offset: usize,
-) -> &'a Sections {
-    if cache.as_ref().is_none_or(|(cached, _)| cached != id) {
-        *cache = Some((id.to_string(), Sections::new(text, body_offset)));
+    start: usize,
+) -> Vec<String> {
+    if !d.doc_type.is_writing() {
+        return Vec::new();
     }
-    &cache.as_ref().unwrap().1
+    if cache.as_ref().is_none_or(|(cached, _)| *cached != d.id) {
+        *cache = Some((d.id.clone(), Sections::new(text, body_offset)));
+    }
+    cache.as_ref().unwrap().1.at(start)
 }
 
 fn excerpt_at(text: &str, start: usize) -> String {
@@ -1241,8 +1248,8 @@ impl Index {
             let (excerpt, section) = if property.is_some() {
                 (String::new(), Vec::new())
             } else {
-                let sections = sections_for(&mut sections_of, &d.id, &text, body_offset);
-                (excerpt_at(&text, start), sections.at(start))
+                let section = section_of(&mut sections_of, &d, &text, body_offset, start);
+                (excerpt_at(&text, start), section)
             };
             out.push(Backlink {
                 doc: d,
@@ -1274,8 +1281,8 @@ impl Index {
             let (excerpt, section) = if fm {
                 (String::new(), Vec::new())
             } else {
-                let sections = sections_for(&mut sections_of, &d.id, &text, body_offset);
-                (excerpt_at(&text, start), sections.at(start))
+                let section = section_of(&mut sections_of, &d, &text, body_offset, start);
+                (excerpt_at(&text, start), section)
             };
             out.push(Backlink {
                 doc: d,
@@ -1319,7 +1326,7 @@ impl Index {
              FROM mentions m JOIN documents d ON d.id = m.doc_id
              WHERE m.book = ?1 AND (?2 IS NULL OR m.chapter = ?2) AND (?3 IS NULL OR m.verse = ?3) AND (?4 IS NULL OR m.doc_id != ?4)
              GROUP BY m.doc_id, m.start, m.p_start_ch, m.p_start_v, m.p_end_ch, m.p_end_v
-             ORDER BY d.title COLLATE NOCASE, m.start"
+             ORDER BY d.title COLLATE NOCASE, d.id, m.start"
         );
         let mut st = self.conn.prepare(&sql)?;
         let rows = st.query_map(
@@ -1357,14 +1364,14 @@ impl Index {
         let mut sections_of: Option<(String, Sections)> = None;
         for r in rows {
             let (d, start, p, inferred, text, body_offset) = r?;
-            let sections = sections_for(&mut sections_of, &d.id, &text, body_offset);
+            let section = section_of(&mut sections_of, &d, &text, body_offset, start);
             out.push(Backlink {
                 doc: d,
                 kind: BacklinkKind::Mention,
                 via: Some(p.display(lang)),
                 property: None,
                 excerpt: excerpt_at(&text, start),
-                section: sections.at(start),
+                section,
                 start,
                 inferred,
             });
@@ -2724,7 +2731,7 @@ impl Index {
                 continue;
             }
             // Offsets are into the body already, so its Sections start at 0.
-            let mut sections: Option<Sections> = None;
+            let mut sections: Option<(String, Sections)> = None;
             for occ in matcher.find(&body) {
                 total += 1;
                 if hits.len() < limit {
@@ -2736,9 +2743,7 @@ impl Index {
                             end: occ.end,
                             matched: occ.matched,
                             excerpt: excerpt_at(&body, occ.start),
-                            section: sections
-                                .get_or_insert_with(|| Sections::new(&body, 0))
-                                .at(occ.start),
+                            section: section_of(&mut sections, &d, &body, 0, occ.start),
                         },
                     ));
                 }
@@ -4145,6 +4150,37 @@ tags: [judgment]
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn only_a_writing_gets_sections() {
+        // Spec #242 scopes Sections to Writings: a Character page whose About
+        // text has a heading, with a link, a Passage and an unlinked name under
+        // it, belongs whole to its row.
+        let idx = idx_with(&[
+            ("p", "Characters/Paul.md", "---\ntype: character\n---\n"),
+            (
+                "ch",
+                "Characters/Barnabas.md",
+                "---\ntype: character\n---\n",
+            ),
+            (
+                "s",
+                "Characters/Silas.md",
+                "---\ntype: character\n---\n# Silas\n## Journeys\n[[Paul]] and Barnabas, John 3:16.\n",
+            ),
+        ]);
+        let backlinks = idx.backlinks("p", Lang::En).unwrap();
+        assert_eq!(backlinks.len(), 1);
+        assert_eq!(backlinks[0].section, Vec::<String>::new());
+        let mentions = idx
+            .mentions_of(43, Some(3), Some(16), Lang::En, None)
+            .unwrap();
+        assert_eq!(mentions.len(), 1);
+        assert_eq!(mentions[0].section, Vec::<String>::new());
+        let unlinked = idx.unlinked_mentions("ch", 50).unwrap().items;
+        assert_eq!(unlinked.len(), 1);
+        assert_eq!(unlinked[0].section, Vec::<String>::new());
     }
 
     #[test]
