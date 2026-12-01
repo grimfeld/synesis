@@ -164,6 +164,14 @@ describe("tutorialsFor", () => {
     expect(tutorialsFor({ kind: "welcome" })).toEqual(["pairing"]);
   });
 
+  it("offers the Study note Tutorial on a Source's page and on a Note, where a Study note is reached and written", () => {
+    expect(tutorialsFor({ kind: "hub", type: "source" })).toContain("study-note");
+    expect(tutorialsFor({ kind: "editor", type: "note" })).toContain("study-note");
+    expect(tutorialsFor({ kind: "editor", type: "clipping" })).not.toContain("study-note");
+    expect(tutorialsFor({ kind: "editor", type: "composition" })).not.toContain("study-note");
+    expect(tutorialsFor({ kind: "hub", type: "character" })).not.toContain("study-note");
+  });
+
   it("lists nothing twice", () => {
     for (const p of places) {
       const ids = tutorialsFor(p, "mac");

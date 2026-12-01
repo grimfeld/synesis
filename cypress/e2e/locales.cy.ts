@@ -704,6 +704,9 @@ describe("Locale layout", () => {
         cy.openDoc("Keep Enduring with Joy");
         cy.get("[data-testid=hub-breadcrumb]").should("exist");
         cy.get("[data-testid=hub-source-kind]").should("exist");
+        // The header's actions, the Study note among them (spec #244), in one
+        // row that fits a phone.
+        cy.get("[data-testid=study-note]").should("be.visible");
         expectNoOverflow();
         cy.get("[data-testid=part-of-edit]").click();
         cy.get("[data-testid=part-of-popover]").should("be.visible");

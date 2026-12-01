@@ -34,6 +34,7 @@ import {
   X,
   Zap,
   FolderInput,
+  NotebookPen,
 } from "lucide-react";
 import { CREATABLE_TYPES, WRITING_TYPES, type DocType } from "@/lib/api";
 import { useStore } from "@/lib/store";
@@ -52,6 +53,7 @@ import { openInNewWindow, windowsOffered } from "@/lib/windows";
 import { SOURCE_URL, openExternal } from "@/lib/links";
 import { toast } from "sonner";
 import { whenBoard } from "@/lib/activeBoard";
+import { openStudyNote } from "@/lib/openStudyNote";
 import {
   EDITOR_COMMANDS,
   getActiveEditor,
@@ -409,6 +411,18 @@ export function useCommands(): Command[] {
               .querySelector<HTMLElement>("[data-testid=capture-text] .cm-content")
               ?.focus(),
         });
+        // The header's Study note button (spec #244). Offered in Reading mode
+        // too, where it opens an existing one and says why it cannot start one.
+        list.push({
+          id: "source.studyNote",
+          title: t.study_note,
+          group: "navigate",
+          icon: NotebookPen,
+          keywords: "study note notes article whole source write sections open create",
+          run: () => {
+            openStudyNote(s, t, doc).catch((e) => toast.error(String(e)));
+          },
+        });
       }
     }
     // "Move to folder…" (PLAN §31): a Note or Composition into a Folder of
@@ -559,6 +573,7 @@ export function knownCommandIds(creatable: DocType[] = CREATABLE_TYPES): string[
     "doc.duplicate",
     "doc.move_to_folder",
     "doc.capture",
+    "source.studyNote",
     "editor.reading",
     "editor.source",
     "app.about",

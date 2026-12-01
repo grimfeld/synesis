@@ -10,6 +10,10 @@ A local-first note-taking app for Bible study. The user reads Scripture, meditat
 A piece of the user's own thinking, usually a meditation on a passage. The core unit of study.
 _Avoid_: Entry, page, document (too generic)
 
+**Study note**:
+The one Note the user writes alongside a whole Source, citing it without a Locator, usually arranged in Sections that follow the Source (one per paragraph of an article) and span every topic it raises. A role a Note plays, not a kind of document: any Note citing a Source without a Locator is one, and the Source's page opens the most recently edited.
+_Avoid_: Article note, summary, outline (the Outline is the list of a Writing's headings)
+
 **Clipping**:
 A verbatim excerpt from a Source, kept as-is. The words are someone else's; the user only chose to keep them. A Clipping has no title, because naming someone else's words is the user's commentary rather than the excerpt: it is known by its own text, and identified by its Citation. It always names exactly one Source and carries a Locator.
 _Avoid_: Quote, snippet, highlight
