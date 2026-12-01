@@ -36,6 +36,22 @@ describe("groupUnlinked", () => {
     ]);
   });
 
+  it("keeps every occurrence, in order, so each can still be linked on its own", () => {
+    const [g] = groupUnlinked([
+      um("a", 1),
+      um("a", 5),
+      um("a", 20, ["par. 12"]),
+      um("a", 30, ["par. 12"]),
+    ]);
+    // 5 and 30 stand for neither the row nor a Section entry.
+    expect(g.items.map((m) => m.start)).toEqual([1, 5, 20, 30]);
+  });
+
+  it("shows the first excerpted occurrence when a whole-Note one has none", () => {
+    const [g] = groupUnlinked([{ ...um("a", 1), excerpt: "" }, um("a", 5)]);
+    expect(g.excerpt).toBe("a@5");
+  });
+
   it("leaves the row without an excerpt when every occurrence sits in a Section", () => {
     const [g] = groupUnlinked([um("a", 20, ["Introduction"])]);
     expect(g.excerpt).toBe("");

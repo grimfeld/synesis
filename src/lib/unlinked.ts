@@ -4,7 +4,8 @@
 // written. The list shows one row per document, like Backlinks, with one
 // Section entry per Section the name is written in; the row and each entry
 // link the first occurrence they stand for (ADR 0011: link the first, leave
-// the rest as prose).
+// the rest as prose). `items` keeps every occurrence, which the row's
+// expanded list offers one by one, so each can still be linked on its own.
 import type { UnlinkedMention } from "./api";
 import { sectionEntries, wholeExcerpt, type SectionEntry } from "./sections";
 

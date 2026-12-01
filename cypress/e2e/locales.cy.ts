@@ -761,6 +761,32 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      it("keeps an Unlinked mention's expanded occurrences inside the screen", () => {
+        cy.bridge("create_document", {
+          docType: "note",
+          title: "Cy occurrences d’un nom non lié",
+          fields: {},
+          body: [
+            "# Cy occurrences d’un nom non lié",
+            "Troas, au-dessus de toute section.",
+            "## Le voyage de Paul et de ses compagnons vers la Macédoine",
+            "Ils descendirent à Troas pendant la nuit.",
+            "Troas encore, plus tard.",
+          ].join("\n\n"),
+        });
+        cy.openApp();
+        cy.openDoc("Troas");
+        cy.get("[data-testid=unlinked-mentions] [data-testid=unlinked-row]")
+          .filter(':contains("Cy occurrences")')
+          .find("[data-testid=unlinked-expand]")
+          .click();
+        cy.get("[data-testid=unlinked-occurrence]")
+          .should("have.length", 3)
+          .find("[data-testid=unlinked-occurrence-link]")
+          .should("be.visible");
+        expectNoOverflow();
+      });
+
       it("keeps the sync setup dialog inside the screen", () => {
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-settings]").click();
