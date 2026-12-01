@@ -22,6 +22,13 @@ describe("Tutorial: Timeline", () => {
     cy.tutorialCommand("nav.timeline");
     cy.get("[data-testid=tl-lane]").first().should("have.attr", "data-lane", "events");
     cy.get("[data-testid=tl-lane][data-type=character]").should("have.length.greaterThan", 1);
+    // Job's bar fades at each unsure end: a guessed birth, an approximate death.
+    cy.docByTitle("Job").then((job) =>
+      cy
+        .get(`[data-testid=tl-lane][data-lane=${job.id}] [data-testid=tl-mark][data-doc=${job.id}]`)
+        .should("have.attr", "data-from-certainty", "guess")
+        .and("have.attr", "data-to-certainty", "approximate"),
+    );
     // Each Event shown draws its faint line down through the Lanes.
     cy.get("[data-testid=tl-event-line]").should("have.length.greaterThan", 1);
     cy.tutorialNext();

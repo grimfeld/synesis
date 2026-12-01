@@ -4,7 +4,7 @@ The Timeline lays everything dated in your Vault along the Bible's chronology, s
 
 ![The Timeline: the Events Lane on top, one Lane per dated Subject below](image:timeline)
 
-1. Open [Go to Timeline](command:nav.timeline). The **Events** Lane is on top, then one Lane per dated Subject, earliest first. A pair of Dates, such as Born and Died, draws a bar; an approximate Date, such as "c. 1513 BCE", is drawn faded.
+1. Open [Go to Timeline](command:nav.timeline). The **Events** Lane is on top, then one Lane per dated Subject, earliest first. A pair of Dates, such as Born and Died, draws a bar. An end that is not sure fades out, and only that end: an approximate Date, such as "c. 1800 BCE", fades a little, and a guess, such as "2000? BCE", fades a lot. Job's bar shows both, a guessed birth and an approximate death.
 2. Zoom with the mouse wheel or a pinch, from millennia down to a single year, and drag to move along; **Zoom in**, **Zoom out** and **Fit all** in the header do the same. Dates too close together to draw apart become a Cluster, a mark with a number: hover it to list them, or click it to zoom until they separate.
 3. Narrow what you see: type a title in **Search Lanes**, or open **Filter** to choose Kinds, Dates (such as Born) and Tags. **Only Lanes in view**, on by default, hides the Lanes with nothing in the years on screen. **Clear filters** brings everything back.
 4. Hide a Lane you do not need: point at a Subject's name in the Lanes' margin and press the crossed-out eye beside it (on a touch screen it is always there). That Lane goes, while its Events stay on the Events Lane. To bring it back, open **Filter**: **Hidden Lanes** lists every hidden Subject, with **Show** beside each and **Show all** for every one.
@@ -16,6 +16,7 @@ The Timeline lays everything dated in your Vault along the Bible's chronology, s
 ## Good to know
 
 - Write a Date the way you would say it: "c. 1513 BCE", "14 Nisan 33 CE", "52 CE". A Date the app cannot read stays off the Timeline, and its Hub says so.
+- When you do not know a year but need one, so that a bar can be drawn, write it as a guess with a question mark on the year: "2000? BCE". Use "c." for an estimate you can stand by, and "?" for a placeholder. **Pick a Date** offers the same choice as Exact, Approximate (c.) or Guess (?). A guess still counts at its year for a Period.
 - An Event is also drawn on the Lane of each Character and Place named in its Characters and Place Properties.
 - Each Event draws a faint line through every Lane at its Date, a band for an Event with a Span. **Event lines** in **Filter** turns them off, and is remembered.
 - Hidden Lanes are remembered on this Device, separately for each Vault, and a Subject you rename stays hidden. They are not written into the Vault, so another Device shows every Lane.

@@ -19,6 +19,7 @@ import {
   placeMarks,
   resolveLabels,
   runsOnAttr,
+  spanFade,
   yearOf,
   type Mark,
   type Placed,
@@ -263,16 +264,7 @@ describe("buildLanes", () => {
     expect(lanes.map((l) => l.id)).to.deep.equal(["david", "abel", "paul"]);
   });
 
-  it("marks a span approximate when either end is", () => {
-    const lanes = buildLanes(
-      [dated(david, "born", -1107, "approximate"), dated(david, "died", -1037)],
-      [],
-      "Events",
-    );
-    expect(lanes[0].marks[0].approx).to.equal(true);
-  });
-
-  it("marks a span with a guessed end uncertain, and an exact one not", () => {
+  it("carries each end's certainty on a span", () => {
     const job = doc("job", "Job");
     const lanes = buildLanes(
       [
@@ -285,8 +277,20 @@ describe("buildLanes", () => {
       "Events",
     );
     const span = (id: string) => lanes.find((l) => l.id === id)!.marks[0];
-    expect(span("job").approx).to.equal(true);
-    expect(span("david").approx).to.equal(false);
+    expect([span("job").fromCertainty, span("job").toCertainty]).to.deep.equal([
+      "guess",
+      "approximate",
+    ]);
+    expect([span("david").fromCertainty, span("david").toCertainty]).to.deep.equal([
+      "exact",
+      "exact",
+    ]);
+  });
+
+  it("gives a point its own Date's certainty at both ends", () => {
+    const lanes = buildLanes([dated(david, "anointed", -1077, "guess")], [], "Events");
+    const [m] = lanes[0].marks;
+    expect([m.fromCertainty, m.toCertainty]).to.deep.equal(["guess", "guess"]);
   });
 
   it("orders a guessed Date's Lane by its written year", () => {
@@ -404,7 +408,8 @@ describe("placeMarks", () => {
     text: label,
     from,
     to,
-    approx: false,
+    fromCertainty: "exact",
+    toCertainty: "exact",
     type: "character",
   });
   // One plot pixel per year, so distances in the test read as pixels.
@@ -574,14 +579,20 @@ describe("filterRows", () => {
 });
 
 describe("eventLines", () => {
-  const ev = (id: string, from: number, to: number | null = null, approx = false): Mark => ({
+  const ev = (
+    id: string,
+    from: number,
+    to: number | null = null,
+    certainty: [Certainty, Certainty] = ["exact", "exact"],
+  ): Mark => ({
     key: `${id}:date`,
     doc: doc(id, id, "event"),
     label: id,
     text: id,
     from,
     to,
-    approx,
+    fromCertainty: certainty[0],
+    toCertainty: certainty[1],
     type: "event",
   });
   // One plot pixel per year; the plot runs from 100 to 1000.
@@ -591,19 +602,38 @@ describe("eventLines", () => {
 
   it("draws one line at a point Event's x", () => {
     expect(lines([ev("flood", 300)])).to.deep.equal([
-      { key: "flood:date", doc: "flood", x: 300, x2: null, approx: false },
+      {
+        key: "flood:date",
+        doc: "flood",
+        x: 300,
+        x2: null,
+        fromCertainty: "exact",
+        toCertainty: "exact",
+      },
     ]);
   });
 
   it("draws a band from a Span's start to its end", () => {
     expect(lines([ev("exile", 400, 470)])).to.deep.equal([
-      { key: "exile:date", doc: "exile", x: 400, x2: 470, approx: false },
+      {
+        key: "exile:date",
+        doc: "exile",
+        x: 400,
+        x2: 470,
+        fromCertainty: "exact",
+        toCertainty: "exact",
+      },
     ]);
   });
 
-  it("carries an approximate Date through, for a dashed line", () => {
-    const [line] = lines([ev("flood", 300, null, true)]);
-    expect(line.approx).to.equal(true);
+  it("carries a guessed point's certainty through, for a dotted line", () => {
+    const [line] = lines([ev("flood", 300, null, ["guess", "guess"])]);
+    expect(line.fromCertainty).to.equal("guess");
+  });
+
+  it("carries each end's certainty to a band, so it fades as its bar does", () => {
+    const [band] = lines([ev("exile", 400, 470, ["exact", "approximate"])]);
+    expect([band.fromCertainty, band.toCertainty]).to.deep.equal(["exact", "approximate"]);
   });
 
   it("gives each member of a Cluster its own line at its own Date", () => {
@@ -720,5 +750,44 @@ describe("hiddenLaneList", () => {
       "Zacharie",
     ]);
     expect(hiddenLaneList([], docs)).toEqual([]);
+  });
+});
+
+describe("spanFade", () => {
+  const offsets = (w: number, a: Certainty, b: Certainty) =>
+    spanFade(w, a, b)!.map((s) => Number(s.offset.toFixed(3)));
+  const opacities = (w: number, a: Certainty, b: Certainty) =>
+    spanFade(w, a, b)!.map((s) => s.opacity);
+
+  it("leaves a span with two exact ends solid", () => {
+    expect(spanFade(200, "exact", "exact")).to.equal(null);
+  });
+
+  it("fades only the approximate end, over about 15% of the bar", () => {
+    expect(offsets(200, "exact", "approximate")).to.deep.equal([0, 0, 0.85, 1]);
+    const [start, , , end] = opacities(200, "exact", "approximate");
+    expect(start).to.equal(1);
+    expect(end).to.be.lessThan(1);
+  });
+
+  it("fades a guessed start over about 40%, and an approximate end over 15%", () => {
+    expect(offsets(200, "guess", "approximate")).to.deep.equal([0, 0.4, 0.85, 1]);
+  });
+
+  it("starts a guessed end lighter than an approximate one", () => {
+    const [guess, , , approx] = opacities(200, "guess", "approximate");
+    expect(guess).to.be.lessThan(approx);
+    expect(guess).to.be.greaterThan(0);
+  });
+
+  it("keeps a solid fifth in the middle when both ends are guesses", () => {
+    expect(offsets(200, "guess", "guess")).to.deep.equal([0, 0.4, 0.6, 1]);
+  });
+
+  it("keeps a solid core of a few pixels on a short bar", () => {
+    // 10px with two guesses: 4px solid, the 6px left shared by the two fades.
+    expect(offsets(10, "guess", "guess")).to.deep.equal([0, 0.3, 0.7, 1]);
+    // A bar no wider than the core is all core.
+    expect(offsets(3, "guess", "approximate")).to.deep.equal([0, 0, 1, 1]);
   });
 });

@@ -18,6 +18,12 @@ import { useStore } from "@/lib/store";
 import { propertyLabel, useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { PanelTitle } from "@/components/Field";
+import {
+  certaintyAttrs,
+  pointLook,
+  spanFill,
+  useFadeIds,
+} from "@/components/CertaintyShapes";
 
 const H = 30;
 const AXIS = 18;
@@ -162,14 +168,22 @@ function MiniMark({
   const color = `var(--c-${m.type === "other" ? "note" : m.type})`;
   // A point over a span rides above the bar rather than on it.
   const cy = mid - (p.overSpan ? 6 : 0);
+  const look = pointLook(m.fromCertainty);
+  const fadeId = useFadeIds();
+  const bar =
+    p.x2 != null
+      ? spanFill(fadeId, color, p.x2 - p.x, m.fromCertainty, m.toCertainty)
+      : null;
   return (
     <g
       data-testid={cluster ? "mini-cluster" : "mini-mark"}
       data-doc={cluster ? undefined : m.doc.id}
       data-count={cluster ? p.marks.length : undefined}
       data-runs-on={runsOnAttr(p)}
+      {...(cluster ? {} : certaintyAttrs(m, p.x2 != null))}
       className="cursor-pointer"
-      opacity={m.approx && !cluster ? 0.55 : 1}
+      // A span fades along its bar instead (`bar`).
+      opacity={cluster || p.x2 != null ? 1 : look.opacity}
       onClick={() => !cluster && onOpen(m.doc.id)}
     >
       <title>
@@ -177,6 +191,7 @@ function MiniMark({
           ? p.marks.map((k) => `${k.label} · ${k.text}`).join("\n")
           : `${m.label} · ${m.text}`}
       </title>
+      {bar?.def}
       {p.x2 != null ? (
         <rect
           x={p.x}
@@ -184,9 +199,7 @@ function MiniMark({
           width={p.x2 - p.x}
           height={10}
           rx={3}
-          fill={color}
-          strokeDasharray={m.approx ? "3 3" : undefined}
-          stroke={m.approx ? color : "none"}
+          fill={bar?.fill}
         />
       ) : cluster ? (
         <>
@@ -212,9 +225,11 @@ function MiniMark({
           cx={p.x}
           cy={cy}
           r={5}
-          fill={m.approx ? "var(--background)" : color}
+          fill={look.hollow ? "var(--background)" : color}
           stroke={color}
           strokeWidth={2}
+          strokeLinecap={look.hollow ? "round" : undefined}
+          strokeDasharray={look.dash}
         />
       )}
       {/* Only a span is wide enough to carry a label, and it carries it inside. */}
@@ -222,7 +237,10 @@ function MiniMark({
         <text
           x={p.x + 6}
           y={mid + 3.5}
-          className="pointer-events-none fill-background text-[10px] font-medium"
+          // Over a faded start, light text on a light bar would vanish.
+          className={`pointer-events-none text-[10px] font-medium ${
+            m.fromCertainty === "exact" ? "fill-background" : "fill-foreground"
+          }`}
         >
           {p.label}
         </text>

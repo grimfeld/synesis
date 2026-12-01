@@ -69,9 +69,41 @@ describe("Timeline", () => {
     cy.docByTitle("David anointed king").then((ev) => {
       cy.get(
         `[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`,
-      ).should("have.attr", "data-approx", "true");
+      ).should("have.attr", "data-certainty", "approximate");
     });
     cy.get("[data-testid=tl-search]").clear();
+  });
+
+  it("fades each uncertain end of a bar on its own, here and in the Hub", () => {
+    // Job: born "2000? BCE" (a guess), died "c. 1800 BCE" (approximate).
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-search]").type("Job");
+    cy.docByTitle("Job").then((job) => {
+      cy.get(`[data-testid=tl-lane][data-lane=${job.id}] [data-testid=tl-mark][data-doc=${job.id}]`)
+        .should("have.attr", "data-from-certainty", "guess")
+        .and("have.attr", "data-to-certainty", "approximate")
+        .and("have.attr", "data-certainty", "guess")
+        // Faded along the bar, never the whole mark.
+        .and("not.have.attr", "opacity", "0.55")
+        .find("rect")
+        .should("have.attr", "fill")
+        .and("match", /^url\(#/);
+      // Its hover card and tooltip carry the Date as written, "?" included.
+      cy.get(`[data-testid=tl-lane][data-lane=${job.id}] [data-testid=tl-mark][data-doc=${job.id}] title`)
+        .should("contain", "2000? BCE");
+    });
+    cy.get("[data-testid=tl-search]").clear();
+    // David: born "c. 1107 BCE", died "1037 BCE". Only the start is unsure.
+    cy.docByTitle("David").then((david) => {
+      cy.get(`[data-testid=tl-lane][data-lane=${david.id}] [data-testid=tl-mark][data-doc=${david.id}][data-from-certainty]`)
+        .should("have.attr", "data-from-certainty", "approximate")
+        .and("have.attr", "data-to-certainty", "exact");
+    });
+    // The Hub's mini timeline draws the same bar the same way.
+    cy.openDoc("Job");
+    cy.get("[data-testid=hub-minitimeline] [data-testid=mini-mark][data-from-certainty]")
+      .should("have.attr", "data-from-certainty", "guess")
+      .and("have.attr", "data-to-certainty", "approximate");
   });
 
   it("zooms with the buttons and the wheel, fits back, and opens a mark", () => {
@@ -511,7 +543,7 @@ describe("Timeline", () => {
       cy.get("[data-testid=tl-event-line]")
         .should("have.length", 1)
         .and("have.attr", "data-doc", ev.id)
-        .and("have.attr", "data-approx", "true")
+        .and("have.attr", "data-certainty", "approximate")
         .and("have.attr", "stroke-dasharray");
       // Clicking the mark still opens its Hub.
       cy.get(

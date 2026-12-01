@@ -1,0 +1,66 @@
+// How a Date's certainty is drawn (ADR 0025), shared by the Timeline and the
+// Hub's mini timeline so a mark looks the same in both. The maths is
+// `spanFade` in src/lib/timeline.ts; this is only its SVG.
+import { useId } from "react";
+import type { Certainty } from "@/lib/api";
+import { leastCertain, spanFade, type Mark } from "@/lib/timeline";
+
+/** A prefix for gradient ids that is safe inside `url(#…)`. */
+export function useFadeIds(): string {
+  return `fade${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+}
+
+/**
+ * The fill for a span's bar or band: plain `color` when both ends are exact,
+ * else a gradient (`def`, to put next to the shape) that fades the uncertain
+ * end(s) along the shape's own box.
+ */
+export function spanFill(
+  id: string,
+  color: string,
+  width: number,
+  from: Certainty,
+  to: Certainty,
+): { fill: string; def: React.ReactNode } {
+  const stops = spanFade(width, from, to);
+  if (!stops) return { fill: color, def: null };
+  return {
+    fill: `url(#${id})`,
+    def: (
+      <defs>
+        <linearGradient id={id} x1="0" x2="1" y1="0" y2="0">
+          {stops.map((s, i) => (
+            <stop
+              key={i}
+              offset={s.offset}
+              style={{ stopColor: color, stopOpacity: s.opacity }}
+            />
+          ))}
+        </linearGradient>
+      </defs>
+    ),
+  };
+}
+
+/**
+ * A single point's look: approximate is faded with a dashed outline; a guess
+ * is hollow, dotted and fainter still.
+ */
+export function pointLook(c: Certainty): {
+  opacity: number;
+  dash: string | undefined;
+  hollow: boolean;
+} {
+  if (c === "guess") return { opacity: 0.35, dash: "1 2.5", hollow: true };
+  if (c === "approximate") return { opacity: 0.55, dash: "2 2", hollow: false };
+  return { opacity: 1, dash: undefined, hollow: false };
+}
+
+/** `data-certainty` (the weaker end), and for a span each end's, for tests. */
+export function certaintyAttrs(m: Mark, span: boolean) {
+  return {
+    "data-certainty": leastCertain(m.fromCertainty, m.toCertainty),
+    "data-from-certainty": span ? m.fromCertainty : undefined,
+    "data-to-certainty": span ? m.toCertainty : undefined,
+  };
+}
