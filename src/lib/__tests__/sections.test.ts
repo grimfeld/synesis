@@ -42,6 +42,10 @@ describe("wholeExcerpt", () => {
     );
   });
 
+  it("skips an occurrence with no excerpt, such as a front-matter Tag", () => {
+    expect(wholeExcerpt([at([], ""), at([], "[[Paul]] first.")])).toBe("[[Paul]] first.");
+  });
+
   it("is empty when every Mention sits in a Section", () => {
     expect(wholeExcerpt([at(["par. 12"], "in")])).toBe("");
   });
