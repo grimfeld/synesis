@@ -32,6 +32,17 @@ describe("headings", () => {
     expect(texts("##   Spaced   ")).toEqual([[2, "Spaced"]]);
   });
 
+  it("gives each line its own span, CRLF and a last line without newline included", () => {
+    const body = "# A\r\ntext\r\n## B";
+    expect(headings(body)).toEqual([
+      { from: 0, to: 5, level: 1, text: "A" },
+      { from: 11, to: 15, level: 2, text: "B" },
+    ]);
+    // Blank lines and a trailing newline keep the offsets on the right line.
+    const spaced = "\n\n# C\n\n";
+    expect(headings(spaced)).toEqual([{ from: 2, to: 6, level: 1, text: "C" }]);
+  });
+
   it("does not take a Tag for a heading", () => {
     expect(texts("#endurance is the theme.")).toEqual([]);
   });

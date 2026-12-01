@@ -48,13 +48,16 @@ function atxHeading(line: string): [number, string] | null {
 export function headings(text: string): Heading[] {
   const skip = zones(text);
   const out: Heading[] = [];
-  let at = 0;
-  for (const line of text.split(/(?<=\n)/)) {
-    const h = line ? atxHeading(line) : null;
+  // Line by line, each newline kept with its line. No regex lookbehind: Safari
+  // has it only from 16.4, and the app runs on iOS 15.
+  for (let at = 0; at < text.length; ) {
+    const nl = text.indexOf("\n", at);
+    const end = nl < 0 ? text.length : nl + 1;
+    const h = atxHeading(text.slice(at, end));
     if (h && !skip.some(([a, b]) => a <= at && at < b)) {
-      out.push({ from: at, to: at + line.length, level: h[0], text: h[1] });
+      out.push({ from: at, to: end, level: h[0], text: h[1] });
     }
-    at += line.length;
+    at = end;
   }
   return out;
 }
