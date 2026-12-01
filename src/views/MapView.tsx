@@ -665,7 +665,12 @@ export function MapView() {
             journeys={journeyChips}
             bookName={bookName}
           />
-          <Button size="sm" variant="outline" onClick={() => s.setDialog({ kind: "new", type: "place" })}>
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="map-new-place"
+            onClick={() => s.setDialog({ kind: "new", type: "place" })}
+          >
             <Plus />
             {t.types.place}
           </Button>
@@ -674,7 +679,9 @@ export function MapView() {
       <PeriodBar undated={inPeriod.undated}>
         {extent && <PeriodSlider extent={extent} />}
       </PeriodBar>
-      <div className="relative min-h-0 flex-1">
+      {/* Isolated: the overlays' z-[1000] (above Leaflet's controls) stacks only
+          within the Map, so the mobile sheet and the dialogs (z-50) cover them. */}
+      <div className="relative isolate min-h-0 flex-1">
         <div data-testid="map" ref={host} className="size-full" />
         <BorderDrawing
           map={map}
