@@ -327,7 +327,11 @@ export const en = {
   },
   date_picker: {
     open: "Pick a Date",
-    approx: "Approximate (c.)",
+    /** The three-way choice of how sure a Date is (ADR 0025). */
+    certainty: "Certainty",
+    exact: "Exact",
+    approximate: "Approximate (c.)",
+    guess: "Guess (?)",
     year: "Year",
     year_invalid: "Year must be 1 or more",
     era: "Era",

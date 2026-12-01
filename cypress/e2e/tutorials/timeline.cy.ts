@@ -149,7 +149,7 @@ describe("Tutorial: Timeline", () => {
     cy.get("[data-testid=new-doc-form] input").first().type("Paul shipwrecked on Malta");
     // Picked with the Date picker beside the field; typing it works as well.
     cy.get("[data-testid=new-date-picker-start-open]").click();
-    cy.get("[data-testid=new-date-picker-start-approx]").click();
+    cy.get("[data-testid=new-date-picker-start-certainty-approximate]").click();
     cy.get("[data-testid=new-date-picker-start-year]").type("58");
     cy.get("[data-testid=new-date-picker-start-era-ce]").click();
     cy.get("[data-testid=new-start]").should("have.value", "c. 58 CE");

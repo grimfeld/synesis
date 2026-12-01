@@ -304,7 +304,10 @@ export const fr: Dict = {
   },
   date_picker: {
     open: "Choisir une Date",
-    approx: "Approximative (vers)",
+    certainty: "Certitude",
+    exact: "Exacte",
+    approximate: "Approximative (vers)",
+    guess: "Supposition (?)",
     year: "Année",
     year_invalid: "L’année doit être 1 ou plus",
     era: "Ère",
