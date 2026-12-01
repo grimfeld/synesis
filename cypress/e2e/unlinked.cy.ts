@@ -171,6 +171,48 @@ describe("Unlinked mentions", () => {
     });
   });
 
+  it("links any one occurrence from the row's list of occurrences", () => {
+    // Three occurrences: the row's button links the first, the Voyage entry's
+    // links the first in Voyage. The second, "Troas again", is neither, and
+    // must still be linkable on its own.
+    cy.bridge<{ summary: { id: string } }>("create_document", {
+      docType: "note",
+      title: "Cy unlinked occurrences",
+      fields: {},
+      body: [
+        "# Cy unlinked occurrences",
+        "Troas above every Section.",
+        "## Voyage",
+        "They came down to Troas by night.",
+        "Troas again, later.",
+      ].join("\n\n") + "\n",
+    }).then(({ summary: note }) => {
+      cy.openApp();
+      cy.openDoc("Troas");
+      cy.get("[data-testid=unlinked-mentions] [data-testid=unlinked-row]")
+        .filter(':contains("Cy unlinked occurrences")')
+        .as("row");
+      cy.get("@row").find("[data-testid=unlinked-occurrences]").should("not.exist");
+      cy.get("@row").find("[data-testid=unlinked-expand]").click();
+      cy.get("@row")
+        .find("[data-testid=unlinked-occurrence]")
+        .should("have.length", 3)
+        .eq(2)
+        .should("contain", "Troas again, later.")
+        .find("[data-testid=unlinked-occurrence-link]")
+        .click();
+      cy.get("[data-testid=backlinks]", { timeout: 10000 }).should(
+        "contain",
+        "Cy unlinked occurrences",
+      );
+      cy.bridge<{ text: string }>("get_document", { id: note.id }).then((d) => {
+        expect(d.text).to.contain("[[Troas]] again, later.");
+        expect(d.text).to.contain("Troas above every Section.");
+        expect(d.text).to.contain("down to Troas by night.");
+      });
+    });
+  });
+
   it("shows no section on a Scripture page", () => {
     // A Passage is already a Mention, so Scripture has none by construction —
     // and the Book "John" shares its name with a Character.
