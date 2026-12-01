@@ -37,9 +37,12 @@ export function sectionEntries(rows: Attributed[]): SectionEntry[] {
   return out;
 }
 
-/** The excerpt the document's own row shows: its first occurrence outside every Section. */
+/**
+ * The excerpt the document's own row shows: its first occurrence outside every
+ * Section that has one (a front-matter Tag or link Property has none).
+ */
 export function wholeExcerpt(rows: Attributed[]): string {
-  return rows.find((r) => !inSection(r))?.excerpt ?? "";
+  return rows.find((r) => !inSection(r) && r.excerpt)?.excerpt ?? "";
 }
 
 /** The separator between headings of a breadcrumb; not translated. */
