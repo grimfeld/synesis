@@ -108,28 +108,28 @@ describe("Timeline", () => {
 
   it("zooms with the buttons and the wheel, fits back, and opens a mark", () => {
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=timeline] svg").then(($svg) => {
+    cy.get("[data-testid=timeline] > svg").then(($svg) => {
       const span =
         Number($svg.attr("data-to")) - Number($svg.attr("data-from"));
       expect(span).to.be.greaterThan(2000);
       cy.get("button[aria-label='Zoom in']").click();
-      cy.get("[data-testid=timeline] svg").should(($z) => {
+      cy.get("[data-testid=timeline] > svg").should(($z) => {
         expect(
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
         ).to.be.lessThan(span);
       });
-      cy.get("[data-testid=timeline] svg").trigger("wheel", {
+      cy.get("[data-testid=timeline] > svg").trigger("wheel", {
         deltaY: -600,
         clientX: 700,
         clientY: 100,
       });
-      cy.get("[data-testid=timeline] svg").should(($z) => {
+      cy.get("[data-testid=timeline] > svg").should(($z) => {
         expect(
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
         ).to.be.lessThan(span / 2);
       });
       cy.get("button[aria-label='Fit all']").click();
-      cy.get("[data-testid=timeline] svg").should(($z) => {
+      cy.get("[data-testid=timeline] > svg").should(($z) => {
         expect(
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
         ).to.equal(span);
@@ -341,7 +341,7 @@ describe("Timeline", () => {
       .should("be.visible")
       .and("not.contain", "Nothing dated yet");
     // The plot stays: an empty result must still pan and zoom back into range.
-    cy.get("[data-testid=timeline] svg").should("exist");
+    cy.get("[data-testid=timeline] > svg").should("exist");
     cy.get("[data-testid=tl-empty-clear]").click();
     cy.get("[data-testid=tl-lane]").should("exist");
   });
@@ -642,12 +642,12 @@ describe("Timeline", () => {
     cy.get("[data-testid=hub-header]").should("exist");
     // Clicking a Cluster zooms to its own extent, which splits it.
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=timeline] svg").then(($svg) => {
+    cy.get("[data-testid=timeline] > svg").then(($svg) => {
       const span = Number($svg.attr("data-to")) - Number($svg.attr("data-from"));
       cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]")
         .first()
         .click({ force: true });
-      cy.get("[data-testid=timeline] svg").should(($z) => {
+      cy.get("[data-testid=timeline] > svg").should(($z) => {
         expect(
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
         ).to.be.lessThan(span);
