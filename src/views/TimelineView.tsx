@@ -27,6 +27,7 @@ import {
   hiddenLaneList,
   hiddenMatches,
   clearFilters,
+  leastCertain,
   formatYear,
   niceStep,
   placeMarks,
@@ -35,6 +36,7 @@ import {
   resolveLabels,
   type EventLine,
   type Lane,
+  type Mark,
   type Placed,
 } from "@/lib/timeline";
 import { filterByPeriod, isFiltered, itemsOf, NO_PERIOD_FILTER, tiesOf } from "@/lib/period";
@@ -49,6 +51,12 @@ import { propertyLabel, useT } from "@/i18n";
 import { ViewHeader } from "@/components/ViewHeader";
 import { Button } from "@/components/ui/button";
 import { TypeDot } from "@/components/DocLink";
+import {
+  certaintyAttrs,
+  pointLook,
+  spanFill,
+  useFadeIds,
+} from "@/components/CertaintyShapes";
 
 const GUTTER_WIDE = 150;
 const GUTTER_NARROW = 84; // a phone cannot spare 150px of lane labels
@@ -58,6 +66,9 @@ const LANE_H = 34;
 
 /** Roughly how wide an 11px label draws, without measuring the SVG text. */
 const labelWidth = (label: string) => label.length * 5.7;
+
+/** A mark's colour: its document type's. */
+const color = (m: Mark) => `var(--c-${m.type === "other" ? "note" : m.type})`;
 
 /** Capturing a pointer the browser does not know about throws; the drag works without it. */
 function capture(el: Element, id: number) {
@@ -86,36 +97,50 @@ function EventLinesLayer({
   /** Keys of the lines to strengthen (a hovered Event, a Cluster's members). */
   active?: ReadonlySet<string>;
 }) {
+  const ids = useFadeIds();
   return (
     <g
       data-testid="tl-event-lines"
       clipPath="url(#tl-plot)"
       className="pointer-events-none"
     >
-      {lines.map((l) => {
+      {lines.map((l, i) => {
         const on = active?.has(l.key) ?? false;
         const common = {
           "data-testid": "tl-event-line",
           "data-doc": l.doc,
-          "data-approx": l.approx ? "true" : "false",
+          "data-certainty": leastCertain(l.fromCertainty, l.toCertainty),
           "data-active": on ? "true" : undefined,
         };
-        return l.x2 != null ? (
-          <rect
-            key={l.key}
-            {...common}
-            x={l.x}
-            y={top}
-            width={l.x2 - l.x}
-            height={bottom - top}
-            fill="var(--c-event)"
-            fillOpacity={on ? 0.16 : 0.06}
-            // A band is treated as its bar is: dashed edges when approximate.
-            stroke={l.approx ? "var(--c-event)" : "none"}
-            strokeOpacity={on ? 0.5 : 0.2}
-            strokeDasharray={l.approx ? "3 3" : undefined}
-          />
-        ) : (
+        if (l.x2 != null) {
+          // A band is treated as its bar is: faded at an uncertain end only.
+          const { fill, def } = spanFill(
+            `${ids}-${i}`,
+            "var(--c-event)",
+            l.x2 - l.x,
+            l.fromCertainty,
+            l.toCertainty,
+          );
+          return (
+            <g key={l.key}>
+              {def}
+              <rect
+                {...common}
+                data-from-certainty={l.fromCertainty}
+                data-to-certainty={l.toCertainty}
+                x={l.x}
+                y={top}
+                width={l.x2 - l.x}
+                height={bottom - top}
+                fill={fill}
+                fillOpacity={on ? 0.16 : 0.06}
+              />
+            </g>
+          );
+        }
+        // A point's line: dashed when approximate, dotted and fainter for a guess.
+        const guess = l.fromCertainty === "guess";
+        return (
           <line
             key={l.key}
             {...common}
@@ -124,9 +149,12 @@ function EventLinesLayer({
             y1={top}
             y2={bottom}
             stroke="var(--c-event)"
-            strokeOpacity={on ? 0.7 : 0.25}
+            strokeOpacity={(on ? 0.7 : 0.25) * (guess ? 0.6 : 1)}
             strokeWidth={on ? 1.5 : 1}
-            strokeDasharray={l.approx ? "3 3" : undefined}
+            strokeLinecap={guess ? "round" : undefined}
+            strokeDasharray={
+              guess ? "1 3" : l.fromCertainty === "approximate" ? "3 3" : undefined
+            }
           />
         );
       })}
@@ -196,6 +224,7 @@ export function TimelineView() {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
+  const fadeIds = useFadeIds();
   const [range, setRange] = useState<[number, number] | null>(null);
   const drag = useRef<{ x: number; from: number; to: number } | null>(null);
   // Live touch points, so a second finger turns the drag into a pinch.
@@ -620,10 +649,21 @@ export function TimelineView() {
                     </div>
                   </foreignObject>
                   <g clipPath="url(#tl-plot)">
-                    {placed[i].map((p) => {
+                    {placed[i].map((p, j) => {
                       const [m] = p.marks;
                       const cluster = p.marks.length > 1;
-                      const color = `var(--c-${m.type === "other" ? "note" : m.type})`;
+                      const look = pointLook(m.fromCertainty);
+                      const bar =
+                        p.x2 != null
+                          ? spanFill(
+                              `${fadeIds}-${i}-${j}`,
+                              color(m),
+                              p.x2 - p.x,
+                              m.fromCertainty,
+                              m.toCertainty,
+                            )
+                          : null;
+                      const tint = color(m);
                       const onLane =
                         m.type === "event" && lane.type !== "event";
                       // A point over a span rides above the bar rather than on it.
@@ -639,7 +679,7 @@ export function TimelineView() {
                           data-testid={cluster ? "tl-cluster" : "tl-mark"}
                           data-doc={cluster ? undefined : m.doc.id}
                           data-count={cluster ? p.marks.length : undefined}
-                          data-approx={m.approx ? "true" : "false"}
+                          {...(cluster ? {} : certaintyAttrs(m, p.x2 != null))}
                           data-runs-on={runsOnAttr(p)}
                           className="cursor-pointer"
                           onClick={open}
@@ -653,9 +693,11 @@ export function TimelineView() {
                             showCard(p, e.clientX, e.clientY, on);
                           }}
                           onPointerLeave={() => setHover(null)}
-                          opacity={m.approx && !cluster ? 0.55 : 1}
+                          // A span fades along its bar instead (`bar`).
+                          opacity={cluster || p.x2 != null ? 1 : look.opacity}
                         >
                           {!cluster && <title>{`${m.label} · ${m.text}`}</title>}
+                          {bar?.def}
                           {p.x2 != null ? (
                             <rect
                               x={p.x}
@@ -663,9 +705,7 @@ export function TimelineView() {
                               width={p.x2 - p.x}
                               height={onLane ? 8 : 14}
                               rx={4}
-                              fill={color}
-                              strokeDasharray={m.approx ? "3 3" : undefined}
-                              stroke={m.approx ? color : "none"}
+                              fill={bar?.fill}
                             />
                           ) : cluster ? (
                             <>
@@ -674,7 +714,7 @@ export function TimelineView() {
                                 cy={cy}
                                 r={9}
                                 fill="var(--background)"
-                                stroke={color}
+                                stroke={tint}
                                 strokeWidth={2}
                               />
                               <text
@@ -691,10 +731,11 @@ export function TimelineView() {
                               cx={p.x}
                               cy={cy}
                               r={onLane ? 4 : 6}
-                              fill={onLane ? "var(--background)" : color}
-                              stroke={color}
+                              fill={onLane || look.hollow ? "var(--background)" : tint}
+                              stroke={tint}
                               strokeWidth={2}
-                              strokeDasharray={m.approx ? "2 2" : undefined}
+                              strokeLinecap={look.hollow ? "round" : undefined}
+                              strokeDasharray={look.dash}
                             />
                           )}
                           {p.label != null && !cluster && !onLane && (

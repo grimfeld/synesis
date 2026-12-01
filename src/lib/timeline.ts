@@ -1,7 +1,7 @@
 // Timeline geometry (PLAN §16): the pure maths behind the Timeline view and the
 // Hub mini-timeline. Lanes, year projection, label collision and Clusters live
 // here so both shells stay dumb SVG and the logic is tested once (`test:unit`).
-import type { BibleDate, DatedProperty, DocSummary, DocType, EventLink } from "./api";
+import type { BibleDate, Certainty, DatedProperty, DocSummary, DocType, EventLink } from "./api";
 import { RUNS_ON, SPAN } from "./docTypes";
 import { fold } from "./names";
 
@@ -21,16 +21,12 @@ export interface Mark {
    */
   runsOn?: boolean;
   /**
-   * Whether either end is uncertain: approximate or a guess. One flag until
-   * the mark carries each end's certainty (#255).
+   * How sure each end is (ADR 0025): a span fades at an uncertain end only.
+   * A point carries its one Date's certainty at both ends.
    */
-  approx: boolean;
+  fromCertainty: Certainty;
+  toCertainty: Certainty;
   type: DocType;
-}
-
-/** Whether a Date is less than exact: drawn faded, whichever way. */
-function uncertain(d: BibleDate): boolean {
-  return d.certainty !== "exact";
 }
 
 /** One row of the Timeline: the Events Lane, or a dated Subject. */
@@ -187,7 +183,8 @@ function marksFor(
       text: d.text,
       from: yearOf(d.date),
       to: null,
-      approx: uncertain(d.date),
+      fromCertainty: d.date.certainty,
+      toCertainty: d.date.certainty,
       type: doc.type,
     });
   }
@@ -215,7 +212,8 @@ function closedSpans(
       text: `${ta.text} – ${tb.text}`,
       from: yearOf(da),
       to: yearOf(db),
-      approx: uncertain(da) || uncertain(db),
+      fromCertainty: da.certainty,
+      toCertainty: db.certainty,
       type: doc.type,
     });
     used.add(a);
@@ -249,7 +247,9 @@ function openSpan(
     from: yearOf(start.date),
     to: null,
     runsOn: true,
-    approx: uncertain(start.date),
+    fromCertainty: start.date.certainty,
+    // No end is written: the bar runs on to the edge, it does not fade there.
+    toCertainty: "exact",
     type: doc.type,
   };
 }
@@ -306,6 +306,48 @@ export interface Placed {
  */
 export function runsOnAttr(p: Placed): "true" | undefined {
   return p.marks.length === 1 && p.marks[0].runsOn ? "true" : undefined;
+}
+
+/** One stop of a span's fade: `offset` along the bar (0 to 1), and its opacity there. */
+export interface FadeStop {
+  offset: number;
+  opacity: number;
+}
+
+/** Share of the bar an uncertain end fades over, from that end (ADR 0025). */
+const FADE_SHARE: Record<Certainty, number> = { exact: 0, approximate: 0.15, guess: 0.4 };
+/** Opacity at the very tip of an end: a guess starts lighter, so it dissolves. */
+const FADE_TIP: Record<Certainty, number> = { exact: 1, approximate: 0.35, guess: 0.08 };
+/** The solid core no fade may eat into, so a short bar stays visible and clickable. */
+export const MIN_CORE_PX = 4;
+
+/**
+ * How a span's bar fades, as gradient stops left to right; null when both ends
+ * are exact and the bar is simply solid. Each uncertain end fades over its
+ * share of the bar; when the fades would leave less than MIN_CORE_PX solid,
+ * they shrink together to leave it.
+ */
+export function spanFade(width: number, from: Certainty, to: Certainty): FadeStop[] | null {
+  if (from === "exact" && to === "exact") return null;
+  const w = Math.max(width, 0);
+  const room = w > 0 ? Math.max(0, 1 - MIN_CORE_PX / w) : 0;
+  const want = FADE_SHARE[from] + FADE_SHARE[to];
+  const scale = want > room ? room / want : 1;
+  const a = FADE_SHARE[from] * scale;
+  const b = FADE_SHARE[to] * scale;
+  return [
+    { offset: 0, opacity: a > 0 ? FADE_TIP[from] : 1 },
+    { offset: a, opacity: 1 },
+    { offset: 1 - b, opacity: 1 },
+    { offset: 1, opacity: b > 0 ? FADE_TIP[to] : 1 },
+  ];
+}
+
+const RANK: Record<Certainty, number> = { exact: 0, approximate: 1, guess: 2 };
+
+/** The weaker of two certainties: a mark's one-word certainty (`data-certainty`). */
+export function leastCertain(a: Certainty, b: Certainty): Certainty {
+  return RANK[a] >= RANK[b] ? a : b;
 }
 
 /** Points closer than this merge into one Cluster: a mark's diameter plus a gap. */
@@ -382,7 +424,9 @@ export interface EventLine {
   x: number;
   /** Plot x of the band's end; null for a line. */
   x2: number | null;
-  approx: boolean;
+  /** The Event's certainty at each end: a band fades as its bar does. */
+  fromCertainty: Certainty;
+  toCertainty: Certainty;
 }
 
 /**
@@ -405,7 +449,8 @@ export function eventLines(
         doc: m.doc.id,
         x: p.marks.length > 1 ? x(m.from) : p.x,
         x2: p.x2,
-        approx: m.approx,
+        fromCertainty: m.fromCertainty,
+        toCertainty: m.toCertainty,
       };
       // Culled to the view like the marks: nothing is drawn only to be clipped.
       if ((line.x2 ?? line.x) >= left && line.x <= right) out.push(line);
