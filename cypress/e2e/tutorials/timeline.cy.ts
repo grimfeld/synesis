@@ -29,12 +29,12 @@ describe("Tutorial: Timeline", () => {
     // 2. Zoom in and fit back; crowded Dates form Clusters at fit zoom.
     cy.tutorialStep(1);
     cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]").should("exist");
-    cy.get("[data-testid=timeline] svg").then(($svg) => {
+    cy.get("[data-testid=timeline] > svg").then(($svg) => {
       const all = span($svg);
       cy.get("button[aria-label='Zoom in']").click();
-      cy.get("[data-testid=timeline] svg").should(($z) => expect(span($z)).to.be.lessThan(all));
+      cy.get("[data-testid=timeline] > svg").should(($z) => expect(span($z)).to.be.lessThan(all));
       cy.get("button[aria-label='Fit all']").click();
-      cy.get("[data-testid=timeline] svg").should(($z) => expect(span($z)).to.equal(all));
+      cy.get("[data-testid=timeline] > svg").should(($z) => expect(span($z)).to.equal(all));
     });
     cy.tutorialNext();
 
