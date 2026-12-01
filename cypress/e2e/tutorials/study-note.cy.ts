@@ -40,6 +40,27 @@ describe("Tutorial: Study note", () => {
     cy.get(`${pane(i)} .cm-content`).should("contain", words);
   };
 
+  const outlineEntries = "[data-testid=right-panel] [data-testid=outline] [data-testid=outline-entry]";
+
+  /** Open the side panel if it is hidden, as outline.cy does; it shows the last-used Pane's Writing. */
+  const openPanel = (i: 0 | 1) =>
+    cy.get("body").then(($b) => {
+      if (!$b.find("[data-testid=right-panel]:visible").length) cy.get(`${pane(i)} [data-testid=toggle-panel]`).click();
+    });
+
+  /** The heading line `heading` sits at the top of Pane `i`'s talk, which scrolls the editor (outline.cy). */
+  const expectAtTop = (i: 0 | 1, heading: string) =>
+    cy.get(`${pane(i)} [data-testid=talk]`).should(($talk) => {
+      const talk = $talk[0];
+      expect(talk.scrollTop, "scrolled down").to.be.greaterThan(0);
+      const line = [...talk.querySelectorAll(".cm-line")].find(
+        (l) => l.textContent?.trim().replace(/^#+\s*/, "") === heading,
+      );
+      expect(line, `the ${heading} heading is drawn`).to.exist;
+      const gap = line!.getBoundingClientRect().top - talk.getBoundingClientRect().top;
+      expect(Math.abs(gap), "the heading is at the top").to.be.lessThan(40);
+    });
+
   it("can be followed to the end", () => {
     cy.openDoc(ARTICLE, { exact: true });
     cy.hubTitle(ARTICLE);
@@ -75,8 +96,29 @@ describe("Tutorial: Study note", () => {
     });
     cy.tutorialNext();
 
-    // 3. Back on the article, the same Note opens again, never a second.
+    // 3. The Outline lists the Sections, and a `par.` heading jumps to the top.
     cy.tutorialStep(2);
+    // The demo Study note is shorter than the Pane, so nothing could scroll:
+    // write some words under par. 18, as a reader would, so par. 12 can
+    // reach the top. Typing scrolls down to them.
+    cy.get(`${pane(1)} .cm-content`).click().type("{ctrl}{end}");
+    cy.get(`${pane(1)} .cm-content`).type(
+      Array.from({ length: 20 }, (_, n) => `{enter}{enter}A comment on par. 18, point ${n + 1}, long enough to take a line.`).join(""),
+      { delay: 0 },
+    );
+    openPanel(1);
+    cy.get(outlineEntries).then(($e) => {
+      const words = [...$e].map((e) => e.textContent?.trim());
+      expect(words).to.include.members(["par. 12", "Hope", "par. 15", "par. 18"]);
+    });
+    cy.get(outlineEntries).filter((_, e) => e.textContent?.trim() === "Hope").should("have.attr", "data-level", "3");
+    cy.get(outlineEntries).filter((_, e) => e.textContent?.trim() === "par. 12").click();
+    expectAtTop(1, "par. 12");
+    cy.get(`${outlineEntries}[data-current=true]`).should("have.length", 1).and("contain", "par. 12");
+    cy.tutorialNext();
+
+    // 4. Back on the article, the same Note opens again, never a second.
+    cy.tutorialStep(3);
     // The title is the one place on the page a click changes nothing.
     cy.get(`${pane(0)} [data-testid=hub-header] [data-testid=doc-title]`).click();
     cy.tutorialCommand("source.studyNote");
@@ -87,10 +129,10 @@ describe("Tutorial: Study note", () => {
     titled(`Notes — ${ARTICLE}`).should("have.length", 1);
     cy.tutorialNext();
 
-    // 4. Do it once: a new Source, its first Study note started, a first Section.
+    // 5. Do it once: a new Source, its first Study note started, a first Section.
     // The Study note's Pane was used last, so the new Source opens there and
     // its Study note in the other Pane, beside it.
-    cy.tutorialStep(3);
+    cy.tutorialStep(4);
     cy.tutorialCommand("create.source");
     cy.get("[data-testid=new-doc-form] [data-testid=new-doc-title]").type("An Article I Am Studying");
     cy.get("[data-testid=submit-doc]").click();
