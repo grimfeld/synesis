@@ -67,26 +67,46 @@ fn section_for<'a>(body: &'a str, subpath: &str) -> Option<&'a str> {
     if let Some(id) = want.strip_prefix('^') {
         return block_for(body, id);
     }
-    let mut start = None;
-    let mut depth = 0usize;
-    // A "#" line inside a code block is code, not a heading.
-    for h in headings(body, &zones(body)) {
-        match start {
-            None => {
-                if h.text.eq_ignore_ascii_case(want) {
-                    start = Some(h.end);
-                    depth = h.level;
-                }
-            }
-            // The section ends at the next heading that is not nested under it.
-            Some(from) => {
-                if h.level <= depth {
-                    return Some(&body[from..h.start]);
-                }
-            }
-        }
+    let path: Vec<&str> = want.split('#').filter(|p| !p.is_empty()).collect();
+    let (from, to) = heading_section(body, &path)?;
+    Some(&body[from..to])
+}
+
+/// The Section a heading path names, as the byte range of its text (heading
+/// line excluded), by Obsidian's nested-subpath rule: `#par. 12#Hope` is the
+/// first heading matching "par. 12", then the first heading matching "Hope"
+/// within that Section (any depth below it). A Section runs to the next
+/// heading of equal or higher level. Headings match case-insensitively.
+/// `src/lib/headings.ts` (`sectionAt`) is the same rule for the editor: keep
+/// the two in step.
+pub fn heading_section(body: &str, path: &[&str]) -> Option<(usize, usize)> {
+    if path.is_empty() {
+        return None;
     }
-    start.map(|from| &body[from..])
+    // A "#" line inside a code block is code, not a heading.
+    let all = headings(body, &zones(body));
+    // The headings still in scope: the whole body, then each found Section.
+    let mut scope = &all[..];
+    let mut found = None;
+    for part in path {
+        let i = scope
+            .iter()
+            .position(|h| h.text.eq_ignore_ascii_case(part))?;
+        let level = scope[i].level;
+        // The Section ends at the next heading that is not nested under it.
+        let len = scope[i + 1..]
+            .iter()
+            .position(|h| h.level <= level)
+            .unwrap_or(scope.len() - i - 1);
+        found = Some(&scope[i]);
+        scope = &scope[i + 1..i + 1 + len];
+    }
+    let h = found?;
+    let end = all
+        .iter()
+        .find(|o| o.start > h.start && o.level <= h.level)
+        .map_or(body.len(), |o| o.start);
+    Some((h.end, end))
 }
 
 /// The block carrying a trailing `^id`. Blocks are separated by blank lines,
@@ -383,6 +403,29 @@ mod tests {
         let empty = excerpt("## A\n\n## B\n\nBeta.", "t", Some("#A"));
         assert_eq!(empty.text, "");
         assert!(!empty.subpath_missing);
+    }
+
+    #[test]
+    fn a_nested_subpath_finds_each_heading_inside_the_one_before() {
+        // Obsidian's rule: `#par. 12#Hope` is the Hope inside par. 12, not
+        // the first Hope in the Note, and not a heading named "par. 12#Hope".
+        let body = "## par. 10\n\n### Hope\n\nTen.\n\n## par. 12\n\nTwelve.\n\n### Faith\n\nF.\n\n### Hope\n\nTwelve's hope.\n\n## par. 14\n\nFourteen.";
+        let got = excerpt(body, "t", Some("#par. 12#Hope"));
+        assert_eq!(got.text, "Twelve's hope.");
+        assert!(!got.subpath_missing);
+        // Deeper descendants count, not only direct children.
+        let body = "# A\n\n## B\n\n### C\n\nInside C.\n\n# D\n\nd";
+        assert_eq!(excerpt(body, "t", Some("#A#C")).text, "Inside C.");
+        // The later part is searched only inside the earlier one's Section.
+        let body = "## par. 12\n\nTwelve.\n\n## par. 14\n\n### Hope\n\nFourteen's hope.";
+        assert!(excerpt(body, "t", Some("#par. 12#Hope")).subpath_missing);
+        // The Section runs to the next heading not nested under the last part.
+        let body = "## P\n\n### Hope\n\nh\n\n#### Deeper\n\nd\n\n### Next\n\nn";
+        let hope = section_for(body, "#P#Hope").unwrap();
+        assert!(
+            hope.contains("Deeper") && !hope.contains("Next"),
+            "{hope:?}"
+        );
     }
 
     #[test]

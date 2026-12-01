@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activePane,
+  docView,
   initialPanes,
   keepLayout,
   otherPane,
@@ -40,6 +41,33 @@ describe("forward", () => {
     expect(s.panes[0].view).toEqual(doc("a"));
     const t = run({ type: "open", view: doc("a") }, { type: "back" }, { type: "open", view: doc("b") }, { type: "forward" });
     expect(t.panes[0].view).toEqual(doc("b"));
+  });
+});
+
+describe("a Writing opened at a Section", () => {
+  it("is a doc view carrying the heading path, or a plain one without", () => {
+    expect(docView("a", ["par. 12", "Hope"])).toEqual({ kind: "doc", id: "a", section: ["par. 12", "Hope"] });
+    expect(docView("a")).toEqual(doc("a"));
+    expect(docView("a", [])).toEqual(doc("a"));
+  });
+
+  it("keeps its Section through Back and Forward", () => {
+    const at = docView("a", ["par. 12"]);
+    const s = run({ type: "open", view: at }, { type: "open", view: doc("b") }, { type: "back" });
+    expect(s.panes[0].view).toEqual(at);
+    const t = run({ type: "open", view: at }, { type: "back" }, { type: "forward" });
+    expect(t.panes[0].view).toEqual(at);
+  });
+
+  it("keeps its Section when opened in the other Pane", () => {
+    const at = docView("a", ["Hope"]);
+    const s = run({ type: "openInOther", view: at });
+    expect(s.panes[1]?.view).toEqual(at);
+  });
+
+  it("is a new view each time, so opening the same Section again scrolls again", () => {
+    const s = run({ type: "open", view: docView("a", ["Hope"]) }, { type: "open", view: docView("a", ["Hope"]) });
+    expect(s.panes[0].back.at(-1)).not.toBe(s.panes[0].view);
   });
 });
 

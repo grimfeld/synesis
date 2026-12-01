@@ -10,5 +10,6 @@ Une Mention relie ce que vous écrivez à un Sujet, une Source ou tout autre doc
 ## À savoir
 
 - Un tag peut aussi aller dans le texte : [Insérer un tag](command:editor.tag) tape `#` et liste vos tags et vos pages.
+- Un lien ou un tag écrit sous l'un des titres de votre Note apparaît, sur la page qu'il nomme, comme cette section, sous la ligne de votre Note : cliquez dessus pour ouvrir la Note à cet endroit. Un tag parmi les pastilles sous le titre vaut pour toute la Note.
 - Tout tag nomme un document. S'il n'existe pas encore de page à ce nom, cliquer sur le tag propose **Créer la page**.
 - Un tag de plusieurs mots s'écrit avec des tirets : `#second-voyage`.

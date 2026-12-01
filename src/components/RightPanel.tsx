@@ -35,6 +35,9 @@ import {
 import { removeField, setField } from "@/lib/frontmatter";
 import { checkNewProperty, nameTyped } from "@/lib/propertyName";
 import { resolve } from "@/lib/findOccurrence";
+import { CRUMB, sectionEntries, wholeExcerpt } from "@/lib/sections";
+import { groupUnlinked, type UnlinkedGroup } from "@/lib/unlinked";
+import { SectionEntries, SectionLabel } from "@/components/SectionEntries";
 import { linkInBody } from "@/lib/linkText";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
@@ -695,6 +698,9 @@ function BacklinkGroupItem({ g }: { g: BacklinkGroup }) {
   const [open, setOpen] = useState(false);
   const many = g.items.length > 1;
   const { shown, more } = viaSummary(g.via);
+  // The row speaks for the whole Note; each Section gets its own entry.
+  const excerpt = wholeExcerpt(g.items);
+  const entries = useMemo(() => sectionEntries(g.items), [g.items]);
   return (
     <li data-testid="backlink-row">
       <div className="flex items-start gap-1">
@@ -743,9 +749,9 @@ function BacklinkGroupItem({ g }: { g: BacklinkGroup }) {
               )}
             </div>
           )}
-          {g.first.excerpt && (
+          {excerpt && (
             <div className="mt-0.5 line-clamp-2 pl-4 text-xs text-muted-foreground">
-              {g.first.excerpt}
+              {excerpt}
             </div>
           )}
         </button>
@@ -765,6 +771,7 @@ function BacklinkGroupItem({ g }: { g: BacklinkGroup }) {
           </Button>
         )}
       </div>
+      <SectionEntries docId={g.first.doc.id} entries={entries} />
       {open && (
         <ul className="ml-4 border-l pl-1" data-testid="backlink-occurrences">
           {g.items.map((b, i) => (
@@ -871,6 +878,122 @@ export function Backlinks({
 }
 
 /**
+ * One document that writes the Hub's name without linking it (PLAN §35.2).
+ *
+ * The row's link button links its first occurrence, each Section entry's the
+ * first in that Section. A document that writes the name more than once also
+ * gets a chevron, as a Backlinks row does, revealing every occurrence with
+ * its own excerpt and link button, so none is out of reach.
+ */
+function UnlinkedGroupItem({
+  g,
+  busy,
+  link,
+}: {
+  g: UnlinkedGroup;
+  busy: boolean;
+  link: (list: UnlinkedMention[]) => void;
+}) {
+  const s = useStore();
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const many = g.items.length > 1;
+  const label = g.first.doc.label;
+  const linkButton = (
+    m: UnlinkedMention,
+    testid: string,
+    where: string[],
+    className: string,
+  ) => (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      className={cn("shrink-0 text-muted-foreground hover:text-link", className)}
+      disabled={busy}
+      aria-label={`${t.link_mention}: ${[label, ...where].join(CRUMB)}`}
+      data-testid={testid}
+      data-target={label}
+      onClick={() => link([m])}
+    >
+      <Link2 />
+    </Button>
+  );
+  return (
+    <li data-testid="unlinked-row">
+      <div className="flex items-start gap-1">
+        <button
+          type="button"
+          className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
+          onClick={s.openDocOnClick(g.first.doc.id)}
+        >
+          <div className="flex items-center gap-2 text-sm">
+            <TypeDot type={g.first.doc.type} />
+            <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
+          </div>
+          {g.excerpt && (
+            <div className="mt-0.5 line-clamp-2 pl-4 text-xs text-muted-foreground">
+              {g.excerpt}
+            </div>
+          )}
+        </button>
+        {many && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="mt-1 shrink-0"
+            aria-label={open ? t.backlink_collapse : t.backlink_expand}
+            aria-expanded={open}
+            data-testid="unlinked-expand"
+            onClick={() => setOpen((x) => !x)}
+          >
+            <ChevronRight
+              className={cn("transition-transform", open && "rotate-90")}
+            />
+          </Button>
+        )}
+        {linkButton(g.first, "unlinked-link", [], "mt-1")}
+      </div>
+      <SectionEntries
+        docId={g.first.doc.id}
+        entries={g.sections}
+        action={(e) =>
+          linkButton(e.first, "unlinked-section-link", e.section, "mt-0.5")
+        }
+      />
+      {open && (
+        <ul className="ml-4 border-l pl-1" data-testid="unlinked-occurrences">
+          {g.items.map((m) => {
+            const section = m.section ?? [];
+            return (
+              <li
+                key={m.start}
+                data-testid="unlinked-occurrence"
+                className="flex items-start gap-1"
+              >
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 rounded-md px-2 py-1 text-left transition-colors hover:bg-accent"
+                  onClick={s.openDocOnClick(
+                    m.doc.id,
+                    section.length ? section : undefined,
+                  )}
+                >
+                  {section.length > 0 && <SectionLabel path={section} />}
+                  <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground break-words">
+                    {m.excerpt}
+                  </div>
+                </button>
+                {linkButton(m, "unlinked-occurrence-link", section, "mt-0.5")}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/**
  * Documents that write this Hub's name without linking it (ADR 0011).
  *
  * Rendered where Backlinks are: `inline` in a Hub's pane, since a Hub does not
@@ -900,15 +1023,12 @@ export function UnlinkedMentions({
   const [busy, setBusy] = useState(false);
   const { items, total } = data;
 
-  // One document may write the name several times; each occurrence is its own
-  // row, but "Link all" takes only the first in each, because repeating a link
-  // every paragraph is bad writing rather than a gap.
-  const firstPerDoc = useMemo(() => {
-    const seen = new Set<string>();
-    return items.filter((m) =>
-      seen.has(m.doc.id) ? false : (seen.add(m.doc.id), true),
-    );
-  }, [items]);
+  // One row per document, with an entry per Section the name is written in
+  // (PLAN §35.2). "Link all" takes only the first occurrence in each
+  // document, because repeating a link every paragraph is bad writing rather
+  // than a gap.
+  const groups = useMemo(() => groupUnlinked(items), [items]);
+  const firstPerDoc = useMemo(() => groups.map((g) => g.first), [groups]);
 
   const link = async (list: UnlinkedMention[]) => {
     if (busy || list.length === 0) return;
@@ -983,36 +1103,13 @@ export function UnlinkedMentions({
         </div>
       ) : (
         <ul className="space-y-0.5">
-          {items.map((m, i) => (
-            <li key={i} className="flex items-start gap-1">
-              <button
-                type="button"
-                className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
-                onClick={s.openDocOnClick(m.doc.id)}
-              >
-                <div className="flex items-center gap-2 text-sm">
-                  <TypeDot type={m.doc.type} />
-                  <span className="min-w-0 flex-1 truncate font-medium">
-                    {m.doc.label}
-                  </span>
-                </div>
-                <div className="mt-0.5 line-clamp-2 pl-4 text-xs text-muted-foreground">
-                  {m.excerpt}
-                </div>
-              </button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="mt-1 shrink-0 text-muted-foreground hover:text-link"
-                disabled={busy}
-                aria-label={`${t.link_mention}: ${m.doc.label}`}
-                data-testid="unlinked-link"
-                data-target={m.doc.label}
-                onClick={() => link([m])}
-              >
-                <Link2 />
-              </Button>
-            </li>
+          {groups.map((g) => (
+            <UnlinkedGroupItem
+              key={g.first.doc.id}
+              g={g}
+              busy={busy}
+              link={link}
+            />
           ))}
         </ul>
       )}
