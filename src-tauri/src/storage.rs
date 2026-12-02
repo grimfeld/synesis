@@ -186,27 +186,22 @@ pub fn follow_moved_container(
     data_dir: &Path,
 ) -> bool {
     let mut moved: Vec<(String, String)> = Vec::new();
-    let mut follow = |p: &mut String| {
+    for p in settings.vault_paths_mut() {
         if Path::new(p.as_str()).exists() {
-            return;
+            continue;
         }
         let Some(new) = rebase_on_container(p, container) else {
-            return;
+            continue;
         };
         if !new.exists() {
-            return;
+            continue;
         }
         let new = new.to_string_lossy().to_string();
         if !moved.iter().any(|(old, _)| old == p) {
             moved.push((p.clone(), new.clone()));
         }
         *p = new;
-    };
-    if let Some(p) = settings.vault_path.as_mut() {
-        follow(p);
     }
-    settings.recent.iter_mut().for_each(&mut follow);
-    settings.vaults.iter_mut().for_each(|v| follow(&mut v.path));
     for (old, new) in &moved {
         let from = engine::vault::local_dir_for(data_dir, Path::new(old));
         let to = engine::vault::local_dir_for(data_dir, Path::new(new));

@@ -84,6 +84,17 @@ pub struct Settings {
     pub text_scale: f64,
 }
 
+impl Settings {
+    /// Every field that holds a Vault path: the open one, the recent ones and
+    /// the Known Vaults'. Whatever moves a Vault walks these.
+    pub fn vault_paths_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        self.vault_path
+            .iter_mut()
+            .chain(self.recent.iter_mut())
+            .chain(self.vaults.iter_mut().map(|v| &mut v.path))
+    }
+}
+
 fn default_true() -> bool {
     true
 }
@@ -1655,6 +1666,26 @@ mod tests {
         assert_eq!(
             meta_content(b, "og:title").as_deref(),
             Some("Keep Enduring")
+        );
+    }
+
+    #[test]
+    fn settings_yield_every_saved_vault_path() {
+        let vault = |path: &str| KnownVault {
+            id: path.into(),
+            name: path.into(),
+            path: path.into(),
+        };
+        let mut settings = Settings {
+            vault_path: Some("/open".into()),
+            recent: vec!["/recent-a".into(), "/recent-b".into()],
+            vaults: vec![vault("/known-a"), vault("/known-b")],
+            ..Settings::default()
+        };
+        let paths: Vec<String> = settings.vault_paths_mut().map(|p| p.clone()).collect();
+        assert_eq!(
+            paths,
+            ["/open", "/recent-a", "/recent-b", "/known-a", "/known-b"]
         );
     }
 
