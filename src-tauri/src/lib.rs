@@ -91,6 +91,17 @@ pub struct Settings {
     pub text_scale: f64,
 }
 
+impl Settings {
+    /// Every field that holds a Vault path: the open one, the recent ones and
+    /// the Known Vaults'. Whatever moves a Vault walks these.
+    pub fn vault_paths_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        self.vault_path
+            .iter_mut()
+            .chain(self.recent.iter_mut())
+            .chain(self.vaults.iter_mut().map(|v| &mut v.path))
+    }
+}
+
 fn default_true() -> bool {
     true
 }
@@ -1518,7 +1529,16 @@ pub fn run() {
         })
         .setup(|app| {
             let sp = settings_path(app.handle());
-            let settings = load_settings(&sp);
+            let mut settings = load_settings(&sp);
+            // iOS moves the app to a new folder on every update; saved Vault
+            // paths still name the old one until they follow it.
+            let followed = match (
+                storage::app_container(app.handle()),
+                app.path().app_data_dir(),
+            ) {
+                (Some(c), Ok(d)) => storage::follow_moved_container(&mut settings, &c, &d),
+                _ => false,
+            };
             app.manage(AppState {
                 vault: Mutex::new(None),
                 settings: Mutex::new(settings),
@@ -1527,6 +1547,11 @@ pub fn run() {
                 p2p: Mutex::new(None),
                 quitting: std::sync::atomic::AtomicBool::new(false),
             });
+            if followed {
+                if let Err(e) = app.state::<AppState>().save_settings() {
+                    eprintln!("could not save the Vault paths that followed the update: {e}");
+                }
+            }
             app.manage(windows::WindowState::default());
             #[cfg(desktop)]
             pairing::setup_tray(app.handle())?;
@@ -1671,6 +1696,26 @@ mod tests {
         assert_eq!(
             meta_content(b, "og:title").as_deref(),
             Some("Keep Enduring")
+        );
+    }
+
+    #[test]
+    fn settings_yield_every_saved_vault_path() {
+        let vault = |path: &str| KnownVault {
+            id: path.into(),
+            name: path.into(),
+            path: path.into(),
+        };
+        let mut settings = Settings {
+            vault_path: Some("/open".into()),
+            recent: vec!["/recent-a".into(), "/recent-b".into()],
+            vaults: vec![vault("/known-a"), vault("/known-b")],
+            ..Settings::default()
+        };
+        let paths: Vec<String> = settings.vault_paths_mut().map(|p| p.clone()).collect();
+        assert_eq!(
+            paths,
+            ["/open", "/recent-a", "/recent-b", "/known-a", "/known-b"]
         );
     }
 
