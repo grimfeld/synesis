@@ -16,7 +16,7 @@ const exodus = (words: string): DatePreview => ({
   month: null,
   hebrew_month: null,
   day: null,
-  approx: true,
+  certainty: "approximate",
   precision: "year",
 });
 const passover = (words: string): DatePreview => ({
@@ -28,7 +28,7 @@ const passover = (words: string): DatePreview => ({
   month: 4,
   hebrew_month: "nisan",
   day: 14,
-  approx: false,
+  certainty: "exact",
   precision: "day",
 });
 const april = (words: string): DatePreview => ({
@@ -40,11 +40,30 @@ const april = (words: string): DatePreview => ({
   month: 4,
   hebrew_month: null,
   day: null,
-  approx: false,
+  certainty: "exact",
   precision: "month",
 });
 
+const job = (words: string): DatePreview => ({
+  ok: true,
+  words,
+  era_year: 2000,
+  bce: true,
+  reckoning: "common",
+  month: null,
+  hebrew_month: null,
+  day: null,
+  certainty: "guess",
+  precision: "year",
+});
+
 describe("datePreviewText", () => {
+  it("shows a guess with its question mark, in either language", () => {
+    expect(datePreviewText(job("2000? BCE"), en).text).toBe("2000? BCE · year");
+    expect(datePreviewText(job("2000 ? av. n. è."), fr).text).toBe(
+      "2000 ? av. n. è. · année",
+    );
+  });
   it("reads a year in English", () => {
     expect(datePreviewText(exodus("c. 1513 BCE"), en)).toEqual({
       ok: true,

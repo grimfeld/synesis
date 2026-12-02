@@ -5,6 +5,7 @@
 // so the rules are tested without the engine; `useDatePick` drives it.
 
 import type {
+  Certainty,
   DatePick,
   DatePreview,
   HebrewMonth,
@@ -88,7 +89,7 @@ export function withCalendar<T extends MonthPick>(
 
 /** Every segment of the picker: the year as typed, so a half-typed one is kept. */
 export interface DateSegments extends MonthPick {
-  approx: boolean;
+  certainty: Certainty;
   year: string;
   bce: boolean;
 }
@@ -110,7 +111,7 @@ export function datePickOf(s: DateSegments): DatePick | null {
   return {
     era_year,
     bce: s.bce,
-    approx: s.approx,
+    certainty: s.certainty,
     ...(s.calendar === "hebrew"
       ? { hebrew_month: s.hebrew, day: s.day }
       : { month: s.month, day: s.day }),
@@ -127,7 +128,7 @@ export type DateReading = Omit<
 function segmentsOf(r: DateReading): DateSegments {
   const hebrew = r.hebrew_month != null;
   return {
-    approx: r.approx,
+    certainty: r.certainty,
     year: String(r.era_year),
     bce: r.bce,
     calendar: hebrew ? "hebrew" : "civil",
@@ -165,7 +166,8 @@ export type PickAction =
   | { type: "cleared" }
   /** The engine read the field's `text`. */
   | { type: "read"; text: string; reading: DateReading }
-  | { type: "approx"; approx: boolean }
+  /** The three-way choice: Exact, Approximate (c.) or Guess (?). */
+  | { type: "certainty"; certainty: Certainty }
   | { type: "era"; bce: boolean }
   | { type: "calendar"; calendar: Calendar; months: readonly HebrewMonthEntry[] }
   /** A civil month, 1–12, or none; only on the civil calendar. */
@@ -181,7 +183,7 @@ export type PickAction =
   | { type: "written"; ticket: number; previous: string; text: string };
 
 export const EMPTY_SEGMENTS: DateSegments = {
-  approx: false,
+  certainty: "exact",
   year: "",
   bce: true,
   calendar: "civil",
@@ -223,8 +225,8 @@ export function datePick(state: PickState, action: PickAction): PickState {
         segments: segmentsOf(action.reading),
         reckoning: action.reading.reckoning,
       };
-    case "approx":
-      return pick(state, { ...s, approx: action.approx });
+    case "certainty":
+      return pick(state, { ...s, certainty: action.certainty });
     case "era":
       return pick(state, { ...s, bce: action.bce });
     case "calendar":

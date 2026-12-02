@@ -278,12 +278,19 @@ export interface SearchHit {
   snippet: string;
 }
 
+/**
+ * How sure a Date is (ADR 0025, crates/engine/src/dates.rs `Certainty`):
+ * exact ("1513 BCE"), approximate ("c. 1513 BCE") or a guess ("2000? BCE").
+ * It never moves a Date: Periods, Lane order and the Map ignore it.
+ */
+export type Certainty = "exact" | "approximate" | "guess";
+
 /** A Date in the Bible's chronology (ADR 0005). Astronomical year: 1 BCE is 0. */
 export interface BibleDate {
   year: number;
   month: number | null;
   day: number | null;
-  approx: boolean;
+  certainty: Certainty;
 }
 
 /** A Hebrew month under the one name the engine gives it, whatever spelling was typed. */
@@ -337,21 +344,21 @@ export type DatePreview =
       /** Set when the text named a Hebrew month; null for a civil one. */
       hebrew_month: HebrewMonth | null;
       day: number | null;
-      approx: boolean;
+      certainty: Certainty;
       precision: "year" | "month" | "day";
     }
   | { ok: false; error: DateErrorKind };
 
 /**
  * A Date as the picker sets it (crates/engine/src/dates.rs `DatePick`): the
- * year as people say it (never 0), its era, whether it is approximate, and
+ * year as people say it (never 0), its era, its certainty, and
  * optionally a civil month (1–12) or a Hebrew month, and a day (1–31,
  * written only with a month).
  */
 export interface DatePick {
   era_year: number;
   bce: boolean;
-  approx: boolean;
+  certainty: Certainty;
   month?: number | null;
   /** A Hebrew month instead of a civil one; it wins over `month`. */
   hebrew_month?: HebrewMonth | null;

@@ -22,6 +22,13 @@ describe("Tutorial: Timeline", () => {
     cy.tutorialCommand("nav.timeline");
     cy.get("[data-testid=tl-lane]").first().should("have.attr", "data-lane", "events");
     cy.get("[data-testid=tl-lane][data-type=character]").should("have.length.greaterThan", 1);
+    // Job's bar fades at each unsure end: a guessed birth, an approximate death.
+    cy.docByTitle("Job").then((job) =>
+      cy
+        .get(`[data-testid=tl-lane][data-lane=${job.id}] [data-testid=tl-mark][data-doc=${job.id}]`)
+        .should("have.attr", "data-from-certainty", "guess")
+        .and("have.attr", "data-to-certainty", "approximate"),
+    );
     // Each Event shown draws its faint line down through the Lanes.
     cy.get("[data-testid=tl-event-line]").should("have.length.greaterThan", 1);
     cy.tutorialNext();
@@ -149,7 +156,7 @@ describe("Tutorial: Timeline", () => {
     cy.get("[data-testid=new-doc-form] input").first().type("Paul shipwrecked on Malta");
     // Picked with the Date picker beside the field; typing it works as well.
     cy.get("[data-testid=new-date-picker-start-open]").click();
-    cy.get("[data-testid=new-date-picker-start-approx]").click();
+    cy.get("[data-testid=new-date-picker-start-certainty-approximate]").click();
     cy.get("[data-testid=new-date-picker-start-year]").type("58");
     cy.get("[data-testid=new-date-picker-start-era-ce]").click();
     cy.get("[data-testid=new-start]").should("have.value", "c. 58 CE");

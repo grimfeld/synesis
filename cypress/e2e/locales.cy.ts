@@ -110,8 +110,9 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
-      // The Date picker's Sheet sets "Approximative (vers)" beside its switch
-      // and "av. J.-C." / "ap. J.-C." beside the year on a 390px screen.
+      // The Date picker's Sheet sets "Exacte · Approximative (vers) ·
+      // Supposition (?)" in one row and "av. J.-C." / "ap. J.-C." beside the
+      // year on a 390px screen.
       it("keeps the Date picker inside its Sheet on a phone", () => {
         cy.bridge("create_document", {
           docType: "note",
@@ -128,6 +129,11 @@ describe("Locale layout", () => {
           .should("have.attr", "data-shell", "sheet")
           .and("be.visible");
         cy.get("[data-testid=date-picker-born-year]").should("have.value", "1000");
+        // Exact · Approximate (c.) · Guess (?) wraps rather than overflows.
+        for (const c of ["exact", "approximate", "guess"]) {
+          cy.get(`[data-testid=date-picker-born-certainty-${c}]`).should("be.visible");
+        }
+        cy.get("[data-testid=date-picker-born-certainty-exact]").should("have.attr", "data-state", "on");
         expectNoOverflow();
       });
 

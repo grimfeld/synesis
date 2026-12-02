@@ -1,7 +1,7 @@
 //! SQLite index over the vault: documents, aliases, links, tags, Scripture
 //! Mentions and full-text search. Rebuilt from files; never the source of truth.
 
-use crate::dates::{BibleDate, Precision};
+use crate::dates::{BibleDate, Certainty, Precision};
 use crate::document::{DocType, ParsedDoc, Sections};
 use crate::excerpt;
 use crate::names;
@@ -447,7 +447,7 @@ CREATE TABLE IF NOT EXISTS mentions(doc_id TEXT NOT NULL, verse_id INTEGER NOT N
 CREATE INDEX IF NOT EXISTS mentions_verse ON mentions(verse_id);
 CREATE INDEX IF NOT EXISTS mentions_bc ON mentions(book, chapter);
 CREATE INDEX IF NOT EXISTS mentions_doc ON mentions(doc_id);
-CREATE TABLE IF NOT EXISTS dates(doc_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, year INTEGER, month INTEGER, day INTEGER, approx INTEGER, sort_key REAL);
+CREATE TABLE IF NOT EXISTS dates(doc_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, year INTEGER, month INTEGER, day INTEGER, certainty TEXT, sort_key REAL);
 CREATE INDEX IF NOT EXISTS dates_doc ON dates(doc_id);
 CREATE INDEX IF NOT EXISTS dates_sort ON dates(sort_key);
 -- Containment (ADR 0023): each region's Border as last read from its
@@ -500,6 +500,19 @@ fn migrate(conn: &Connection) -> Result<()> {
                 params![label_for(DocType::Clipping, &title, body), id],
             )?;
         }
+    }
+    // `certainty` replaced `approx` (ADR 0025). Filled from it, so the rows
+    // read right before the re-read the parser version asks for; the old
+    // column stays, unread.
+    let has_certainty = conn
+        .prepare("SELECT 1 FROM pragma_table_info('dates') WHERE name = 'certainty'")?
+        .exists([])?;
+    if !has_certainty {
+        conn.execute_batch(
+            "ALTER TABLE dates ADD COLUMN certainty TEXT;
+             UPDATE dates SET certainty = CASE approx WHEN 1 THEN 'approximate' ELSE 'exact' END
+               WHERE year IS NOT NULL",
+        )?;
     }
     Ok(())
 }
@@ -749,7 +762,8 @@ fn number_field(fm: &serde_json::Map<String, Value>, key: &str) -> Option<f64> {
 /// (`Vault::open`). Kept in SQLite's `user_version`.
 ///
 /// History: 1 — bare verses resolve within the section, not the paragraph.
-pub const PARSER_VERSION: i64 = 1;
+/// 2 — a Date may be a guess.
+pub const PARSER_VERSION: i64 = 2;
 
 impl Index {
     pub fn open(path: &Path) -> Result<Index> {
@@ -886,7 +900,7 @@ impl Index {
             }
             let parsed = BibleDate::parse(&raw);
             tx.execute(
-                "INSERT INTO dates(doc_id, name, text, year, month, day, approx, sort_key) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO dates(doc_id, name, text, year, month, day, certainty, sort_key) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     id,
                     name,
@@ -894,7 +908,7 @@ impl Index {
                     parsed.map(|d| d.year as i64),
                     parsed.and_then(|d| d.month).map(|m| m as i64),
                     parsed.and_then(|d| d.day).map(|d| d as i64),
-                    parsed.map(|d| d.approx as i64),
+                    parsed.map(|d| d.certainty.as_str()),
                     parsed.map(|d| d.sort_key()),
                 ],
             )?;
@@ -1650,12 +1664,11 @@ impl Index {
                     .ok()
                     .flatten()
                     .map(|d| d as u8),
-                approx: r
-                    .get::<_, Option<i64>>("approx")
+                certainty: r
+                    .get::<_, Option<String>>("certainty")
                     .ok()
                     .flatten()
-                    .unwrap_or(0)
-                    != 0,
+                    .map_or(Certainty::Exact, |c| Certainty::from_str_or_exact(&c)),
             });
             Ok(DatedProperty {
                 doc,
@@ -1671,7 +1684,7 @@ impl Index {
     /// Every Date-typed Property on one document, parsed or not, in frontmatter order.
     pub fn dates_of(&self, id: &str) -> Result<Vec<DatedProperty>> {
         self.dated_rows(
-            &format!("SELECT {SUMMARY_COLS}, x.name, x.text, x.year, x.month, x.day, x.approx FROM dates x JOIN documents d ON d.id = x.doc_id WHERE x.doc_id = ?1 ORDER BY x.rowid"),
+            &format!("SELECT {SUMMARY_COLS}, x.name, x.text, x.year, x.month, x.day, x.certainty FROM dates x JOIN documents d ON d.id = x.doc_id WHERE x.doc_id = ?1 ORDER BY x.rowid"),
             &[&id],
         )
     }
@@ -1679,7 +1692,7 @@ impl Index {
     /// Every parsed Date on every Subject, earliest first: the Timeline's data.
     pub fn timeline(&self) -> Result<Vec<DatedProperty>> {
         self.dated_rows(
-            &format!("SELECT {SUMMARY_COLS}, x.name, x.text, x.year, x.month, x.day, x.approx FROM dates x JOIN documents d ON d.id = x.doc_id WHERE x.year IS NOT NULL ORDER BY x.sort_key, d.title, x.rowid"),
+            &format!("SELECT {SUMMARY_COLS}, x.name, x.text, x.year, x.month, x.day, x.certainty FROM dates x JOIN documents d ON d.id = x.doc_id WHERE x.year IS NOT NULL ORDER BY x.sort_key, d.title, x.rowid"),
             &[],
         )
     }
@@ -3431,7 +3444,8 @@ tags: [judgment]
         let names: Vec<_> = d.iter().map(|x| x.name.as_str()).collect();
         assert_eq!(names, vec!["born", "anointed", "died"]);
         assert!(d.iter().all(|x| x.date.is_some()));
-        assert!(d[0].date.unwrap().approx);
+        assert_eq!(d[0].date.unwrap().certainty, Certainty::Approximate);
+        assert_eq!(d[2].date.unwrap().certainty, Certainty::Exact);
         // Unparseable values are kept, flagged by a missing date, and off the Timeline.
         let f = idx.dates_of("f").unwrap();
         assert_eq!(f.len(), 2);
@@ -4077,6 +4091,60 @@ tags: [judgment]
         assert_eq!(on_29.len(), 1);
         assert_eq!(on_29[0].doc.id, "n");
         assert!(on_29[0].inferred);
+    }
+
+    #[test]
+    fn a_guessed_date_reads_back_as_a_guess() {
+        let idx = idx_with(&[(
+            "job",
+            "Characters/job.md",
+            "---\ntype: character\nborn: 2000? BCE\ndied: c. 1800 BCE\n---\n",
+        )]);
+        let d = idx.dates_of("job").unwrap();
+        let born = d[0].date.unwrap();
+        assert_eq!((born.year, born.certainty), (-1999, Certainty::Guess));
+        // Kept as typed, "?" and all.
+        assert_eq!(d[0].text, "2000? BCE");
+        assert_eq!(d[1].date.unwrap().certainty, Certainty::Approximate);
+        // A guess counts at its written year: it sorts like any other Date.
+        let tl = idx.timeline().unwrap();
+        assert_eq!(tl[0].name, "born");
+        assert_eq!(tl[0].date.unwrap().certainty, Certainty::Guess);
+    }
+
+    /// An index written before a Date could be a guess has `approx` and no
+    /// `certainty`: opening it adds the column, filled from `approx`, so the
+    /// rows read right even before the re-read the parser version asks for.
+    #[test]
+    fn an_index_predating_certainty_opens_and_migrates() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE dates(doc_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL,
+                   year INTEGER, month INTEGER, day INTEGER, approx INTEGER, sort_key REAL);
+                 INSERT INTO dates VALUES('d', 'born', 'c. 1107 BCE', -1106, NULL, NULL, 1, -1106.0);
+                 INSERT INTO dates VALUES('d', 'died', '1037 BCE', -1036, NULL, NULL, 0, -1036.0);
+                 INSERT INTO dates VALUES('d', 'end', 'not a date', NULL, NULL, NULL, NULL, NULL);",
+            )
+            .unwrap();
+        }
+        let idx = Index::open(&path).unwrap();
+        let certainty: Vec<Option<String>> = idx
+            .conn
+            .prepare("SELECT certainty FROM dates ORDER BY rowid")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            certainty,
+            vec![Some("approximate".into()), Some("exact".into()), None]
+        );
+        drop(idx);
+        assert!(Index::open(&path).is_ok());
     }
 
     #[test]

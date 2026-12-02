@@ -52,7 +52,7 @@ describe("Date picker", () => {
     noteWithBorn("");
     cy.get(at("-open")).click();
     cy.get(at()).should("have.attr", "data-shell", "popover");
-    cy.get(at("-approx")).click();
+    cy.get(at("-certainty-approximate")).click();
     cy.get(at("-year")).type("1513");
     cy.get(at("-era-bce")).click();
     cy.get(field).should("have.value", "c. 1513 BCE");
@@ -66,7 +66,7 @@ describe("Date picker", () => {
     cy.bridge("set_language", { lang: "fr" });
     noteWithBorn("");
     cy.get(at("-open")).click();
-    cy.get(at("-approx")).click();
+    cy.get(at("-certainty-approximate")).click();
     cy.get(at("-year")).type("1513");
     cy.get(at("-era-bce")).click();
     cy.get(field).should("have.value", "vers 1513 av. n. è.");
@@ -74,6 +74,46 @@ describe("Date picker", () => {
     cy.get("[data-testid=date-preview-born]")
       .should("have.attr", "data-ok", "true")
       .and("contain", "vers 1513 av. n. è. · année");
+  });
+
+  it("writes a guess with a question mark, keeping the Reckoning and note, and reopens on Guess", () => {
+    noteWithBorn("c. 2000 BC (Gen 11)");
+    cy.get(at("-open")).click();
+    // It opens on the certainty the text has.
+    cy.get(at("-certainty-approximate")).should("have.attr", "data-state", "on");
+    cy.get(at("-certainty-guess")).click();
+    cy.get(field).should("have.value", "2000? BC (Gen 11)");
+    cy.get("body").type("{esc}");
+    cy.get(at()).should("not.exist");
+    bornInFile().should("contain", "2000? BC (Gen 11)");
+    cy.get(at("-open")).click();
+    cy.get(at("-certainty-guess")).should("have.attr", "data-state", "on");
+    cy.get(at("-certainty-approximate")).should("have.attr", "data-state", "off");
+    cy.get(at("-certainty-exact")).click();
+    cy.get(field).should("have.value", "2000 BC (Gen 11)");
+  });
+
+  it("writes a guess on an empty field in English and in French", () => {
+    noteWithBorn("");
+    cy.get(at("-open")).click();
+    cy.get(at("-certainty-exact")).should("have.attr", "data-state", "on");
+    cy.get(at("-certainty-guess")).click();
+    cy.get(at("-year")).type("2000");
+    cy.get(at("-era-bce")).click();
+    cy.get(field).should("have.value", "2000? BCE");
+    cy.bridge("set_language", { lang: "fr" });
+    noteWithBorn("");
+    cy.get(at("-open")).click();
+    cy.get(at("-certainty-guess")).should("contain", "Supposition (?)").click();
+    cy.get(at("-year")).type("2000");
+    cy.get(at("-era-bce")).click();
+    cy.get(field).should("have.value", "2000 ? av. n. è.");
+  });
+
+  it("opens on Exact when the field's text is not a Date", () => {
+    noteWithBorn("sometime");
+    cy.get(at("-open")).click();
+    cy.get(at("-certainty-exact")).should("have.attr", "data-state", "on");
   });
 
   it("keeps BC and the note when the year changes", () => {
@@ -112,7 +152,7 @@ describe("Date picker", () => {
     cy.get(at("-open")).click();
     cy.get(at("-year")).should("have.value", "33");
     cy.get(at("-era-ce")).should("have.attr", "data-state", "on");
-    cy.get(at("-approx")).should("have.attr", "data-state", "checked");
+    cy.get(at("-certainty-approximate")).should("have.attr", "data-state", "on");
   });
 
   it("leaves the text byte for byte as it was when opened and closed", () => {
@@ -310,7 +350,8 @@ describe("Date picker", () => {
     cy.get(at("-month")).should("not.contain", "March");
     cy.get(at("-day")).should("be.disabled");
     // Touching a segment does not write the old Date back.
-    cy.get(at("-approx")).click();
+    cy.get(at("-certainty-exact")).should("have.attr", "data-state", "on");
+    cy.get(at("-certainty-approximate")).click();
     cy.get("body").type("{esc}");
     cy.wait(800);
     cy.get(field).should("have.value", "");
@@ -340,16 +381,14 @@ describe("Date picker", () => {
       "-era-ce",
       "-calendar-civil",
       "-calendar-hebrew",
+      "-certainty-exact",
+      "-certainty-approximate",
+      "-certainty-guess",
     ]) {
       cy.get(at(suffix)).then(($el) => {
         expect($el[0].getBoundingClientRect().height, suffix).to.be.at.least(40);
       });
     }
-    cy.get(at("-approx"))
-      .parent()
-      .then(($row) => {
-        expect($row[0].getBoundingClientRect().height, "approx row").to.be.at.least(40);
-      });
     cy.get(at("-month")).click();
     cy.get(at("-month-4")).then(($el) => {
       expect($el[0].getBoundingClientRect().height, "month item").to.be.at.least(40);
@@ -416,7 +455,7 @@ describe("Date picker beyond the right panel", () => {
     const start = (suffix = "") => `[data-testid=new-date-picker-start${suffix}]`;
     const end = (suffix = "") => `[data-testid=new-date-picker-end${suffix}]`;
     cy.get(start("-open")).click();
-    cy.get(start("-approx")).click();
+    cy.get(start("-certainty-approximate")).click();
     cy.get(start("-year")).type("1513");
     cy.get(start("-era-bce")).click();
     cy.get("[data-testid=new-start]").should("have.value", "c. 1513 BCE");

@@ -156,8 +156,8 @@ One Place on a Journey, at one position in its order. The same Place may be Stop
 _Avoid_: Leg, Waypoint, Station
 
 **Date**:
-A moment in the Bible's chronology, written the way a reader would say it: "c. 1513 BCE", "14 Nisan 33 CE", "52 CE". Carries its own precision (year, month, day), whether it is approximate, and its Reckoning. Its month may be a civil one or a Hebrew one. The app never rewrites a Date on its own: it changes only when the user types it or picks it, and a pick keeps the Date's Reckoning and any note beside it. A pair of Dates makes a Span.
-_Avoid_: Timestamp, year (a year is one precision of Date)
+A moment in the Bible's chronology, written the way a reader would say it: "c. 1513 BCE", "14 Nisan 33 CE", "52 CE". Carries its own precision (year, month, day), its certainty, and its Reckoning. Its certainty is one of three: exact; approximate, an estimate written with "c." ("c. 1513 BCE"); or a guess, a year the user does not know but needs, written with "?" ("2000? BCE"). Its month may be a civil one or a Hebrew one. The app never rewrites a Date on its own: it changes only when the user types it or picks it, and a pick keeps the Date's Reckoning and any note beside it. A pair of Dates makes a Span.
+_Avoid_: Timestamp, year (a year is one precision of Date); unknown Date (a guess has a value)
 
 **Reckoning**:
 Which words a Date counts its years in: the Common Era (BCE/CE, av. n. è./de n. è.) or the Christian era (BC/AD, av. J.-C./ap. J.-C.). Both count the same years; the Reckoning is the writer's choice and is kept. A Date with none is not a Date. Where the user has not chosen one, the app writes the Common Era.
