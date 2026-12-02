@@ -25,6 +25,13 @@ describe("Tutorial: Mentions & Tags", () => {
     // 2. Backlinks list the Note once; a Tag's row is marked #.
     cy.tutorialStep(1);
     cy.get("[data-testid=backlinks]").should("contain", "Endurance in trials");
+    // Good to know: its [[Paul]] sits under `## Cross-references`, so the
+    // row carries that Section.
+    cy.get("[data-testid=backlinks] [data-testid=backlink-row]")
+      .filter(':contains("Endurance in trials")')
+      .should("have.length", 1)
+      .find("[data-testid=section-label]")
+      .should("have.text", "Cross-references");
     cy.get("button[aria-label=Back]").click();
     cy.get("[data-testid=doc-title]").should("have.value", "Endurance in trials");
     cy.get("[data-testid=chips-tags]").contains("button", "#endurance").click();

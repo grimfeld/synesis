@@ -168,6 +168,11 @@ interface Props {
    */
   onReady?: (select: (from: number, to: number) => void) => void;
   /**
+   * Called with the editor's view once it exists, and with null when it is
+   * gone: what a page needs to scroll it (`scrollToHeading.ts`).
+   */
+  onView?: (view: EditorView | null) => void;
+  /**
    * The title a Picture dropped here is named after (ADR 0019): the
    * document's, its Hub's for an About, its Source's for a Clipping.
    */
@@ -267,10 +272,13 @@ export function Editor({
   fontSize,
   compact = false,
   onReady,
+  onView,
   pictureTitle = "",
   dropOwner,
 }: Props) {
   const t = useT();
+  const onViewRef = useRef(onView);
+  onViewRef.current = onView;
   const pictureTitleRef = useRef(pictureTitle);
   pictureTitleRef.current = pictureTitle;
   const dropOwnerRef = useRef(dropOwner);
@@ -454,7 +462,9 @@ export function Editor({
     const unclaim = activeWhileFocused ? claimWhileFocused(view) : undefined;
     runDetect(view.state.doc.toString());
     if (autofocus) view.focus();
+    onViewRef.current?.(view);
     return () => {
+      onViewRef.current?.(null);
       window.clearTimeout(detectTimer.current);
       unclaim?.();
       releaseActiveEditor(view);

@@ -123,7 +123,7 @@ export function Dialogs() {
         />
       );
     case "move-to-folder":
-      return <FolderPicker id={d.id} onClose={close} />;
+      return <FolderPicker id={d.id} anchor={d.anchor} onClose={close} />;
     case "quick":
       return <QuickCapture onClose={close} />;
     case "search":

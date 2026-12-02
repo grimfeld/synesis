@@ -14,4 +14,5 @@ Un nom écrit sans lien passe vite inaperçu. Pendant que vous écrivez, l'appli
 - Un alias compte : écrire « Saul » propose un lien vers Paul si Saul est un de ses alias.
 - Un nom compte comme un mot entier : « Pauline » ne propose pas Paul. Une élision devant lui ne le cache pas : dans « d'Israël » ou « l'Égypte », le nom est proposé, et le lien laisse le « d' » en dehors.
 - Lier une occurrence retire le nom de la liste ; les autres restent du texte simple.
+- Sur une page, l'icône de lien d'un document lie sa première mention, et celle d'une section en dessous la première de cette section. Un document qui nomme la page plusieurs fois a un chevron qui liste chaque mention, chacune avec sa propre icône de lien.
 - Sur une page, **Tout lier** lie la première mention de chaque document listé, après vous les avoir montrés. **Annuler** dans la notification remet les mots.
