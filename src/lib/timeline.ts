@@ -1,7 +1,7 @@
 // Timeline geometry (PLAN §16): the pure maths behind the Timeline view and the
 // Hub mini-timeline. Lanes, year projection, label collision and Clusters live
 // here so both shells stay dumb SVG and the logic is tested once (`test:unit`).
-import type { BibleDate, DatedProperty, DocSummary, DocType, EventLink } from "./api";
+import type { BibleDate, Certainty, DatedProperty, DocSummary, DocType, EventLink } from "./api";
 import { RUNS_ON, SPAN } from "./docTypes";
 import { fold } from "./names";
 
@@ -20,7 +20,12 @@ export interface Mark {
    * the bar runs to the plot's right edge instead (`placeMarks`).
    */
   runsOn?: boolean;
-  approx: boolean;
+  /**
+   * How sure each end is (ADR 0025): a span fades at an uncertain end only.
+   * A point carries its one Date's certainty at both ends.
+   */
+  fromCertainty: Certainty;
+  toCertainty: Certainty;
   type: DocType;
 }
 
@@ -178,7 +183,8 @@ function marksFor(
       text: d.text,
       from: yearOf(d.date),
       to: null,
-      approx: d.date.approx,
+      fromCertainty: d.date.certainty,
+      toCertainty: d.date.certainty,
       type: doc.type,
     });
   }
@@ -206,7 +212,8 @@ function closedSpans(
       text: `${ta.text} – ${tb.text}`,
       from: yearOf(da),
       to: yearOf(db),
-      approx: da.approx || db.approx,
+      fromCertainty: da.certainty,
+      toCertainty: db.certainty,
       type: doc.type,
     });
     used.add(a);
@@ -240,7 +247,9 @@ function openSpan(
     from: yearOf(start.date),
     to: null,
     runsOn: true,
-    approx: start.date.approx,
+    fromCertainty: start.date.certainty,
+    // No end is written: the bar runs on to the edge, it does not fade there.
+    toCertainty: "exact",
     type: doc.type,
   };
 }
@@ -297,6 +306,48 @@ export interface Placed {
  */
 export function runsOnAttr(p: Placed): "true" | undefined {
   return p.marks.length === 1 && p.marks[0].runsOn ? "true" : undefined;
+}
+
+/** One stop of a span's fade: `offset` along the bar (0 to 1), and its opacity there. */
+export interface FadeStop {
+  offset: number;
+  opacity: number;
+}
+
+/** Share of the bar an uncertain end fades over, from that end (ADR 0025). */
+const FADE_SHARE: Record<Certainty, number> = { exact: 0, approximate: 0.15, guess: 0.4 };
+/** Opacity at the very tip of an end: a guess starts lighter, so it dissolves. */
+const FADE_TIP: Record<Certainty, number> = { exact: 1, approximate: 0.35, guess: 0.08 };
+/** The solid core no fade may eat into, so a short bar stays visible and clickable. */
+export const MIN_CORE_PX = 4;
+
+/**
+ * How a span's bar fades, as gradient stops left to right; null when both ends
+ * are exact and the bar is simply solid. Each uncertain end fades over its
+ * share of the bar; when the fades would leave less than MIN_CORE_PX solid,
+ * they shrink together to leave it.
+ */
+export function spanFade(width: number, from: Certainty, to: Certainty): FadeStop[] | null {
+  if (from === "exact" && to === "exact") return null;
+  const w = Math.max(width, 0);
+  const room = w > 0 ? Math.max(0, 1 - MIN_CORE_PX / w) : 0;
+  const want = FADE_SHARE[from] + FADE_SHARE[to];
+  const scale = want > room ? room / want : 1;
+  const a = FADE_SHARE[from] * scale;
+  const b = FADE_SHARE[to] * scale;
+  return [
+    { offset: 0, opacity: a > 0 ? FADE_TIP[from] : 1 },
+    { offset: a, opacity: 1 },
+    { offset: 1 - b, opacity: 1 },
+    { offset: 1, opacity: b > 0 ? FADE_TIP[to] : 1 },
+  ];
+}
+
+const RANK: Record<Certainty, number> = { exact: 0, approximate: 1, guess: 2 };
+
+/** The weaker of two certainties: a mark's one-word certainty (`data-certainty`). */
+export function leastCertain(a: Certainty, b: Certainty): Certainty {
+  return RANK[a] >= RANK[b] ? a : b;
 }
 
 /** Points closer than this merge into one Cluster: a mark's diameter plus a gap. */
@@ -358,6 +409,75 @@ function clusterPoints(points: Mark[], x: (year: number) => number): Placed[] {
       label: group.length === 1 ? group[0].label : String(group.length),
     };
   });
+}
+
+/**
+ * The faint line (or band, for a Span) an Event draws down through every Lane
+ * below the Events Lane, so the reader sees what else stood at that moment.
+ */
+export interface EventLine {
+  /** The Event mark's key: stable while the view pans. */
+  key: string;
+  /** The Event's document id. */
+  doc: string;
+  /** Plot x of the line, or of the band's start. */
+  x: number;
+  /** Plot x of the band's end; null for a line. */
+  x2: number | null;
+  /** The Event's certainty at each end: a band fades as its bar does. */
+  fromCertainty: Certainty;
+  toCertainty: Certainty;
+}
+
+/**
+ * The Event lines for the Events Lane's placed marks. Derived from the very
+ * marks the Lane draws, after filters, the Period and the cull, so the two
+ * can never disagree; a Cluster gives one line per member, at its own Date.
+ * `plot` is the plot's [left, right]: a line wholly outside it is dropped.
+ */
+export function eventLines(
+  placed: Placed[],
+  x: (year: number) => number,
+  plot: [number, number],
+): EventLine[] {
+  const [left, right] = plot;
+  const out: EventLine[] = [];
+  for (const p of placed)
+    for (const m of p.marks) {
+      const line = {
+        key: m.key,
+        doc: m.doc.id,
+        x: p.marks.length > 1 ? x(m.from) : p.x,
+        x2: p.x2,
+        fromCertainty: m.fromCertainty,
+        toCertainty: m.toCertainty,
+      };
+      // Culled to the view like the marks: nothing is drawn only to be clipped.
+      if ((line.x2 ?? line.x) >= left && line.x <= right) out.push(line);
+    }
+  return out;
+}
+
+/** What the pointer is on: a mark or Cluster, the Lane it sits on, and how it got there. */
+export interface Emphasis {
+  lane: string;
+  /** `PointerEvent.pointerType`: only "mouse" hovers. */
+  pointer: string;
+  marks: { key: string }[];
+}
+
+/**
+ * The keys of the Event lines to strengthen (PLAN §14): those of an Event mark
+ * or Cluster on the Events Lane that a mouse is over, or whose card is open.
+ * Touch and pen get none, and a Subject Lane's marks carry their own keys, not
+ * line keys, so they light nothing. View state only, never remembered.
+ */
+export function emphasizedLines(on: (Emphasis | null)[]): Set<string> {
+  const out = new Set<string>();
+  for (const e of on)
+    if (e && e.lane === "events" && e.pointer === "mouse")
+      for (const m of e.marks) out.add(m.key);
+  return out;
 }
 
 /** How much horizontal room a mark's own shape takes, label aside. */
@@ -422,6 +542,13 @@ export interface Filters {
   props: string[];
   search: string;
   inView: boolean;
+  /** Draw a faint line through every Lane at each Event shown: a display option, not a restriction. */
+  eventLines: boolean;
+  /**
+   * Subjects whose Lane the user hid by hand, as document ids (the front-matter
+   * ULID, so a rename keeps them hidden). Events are never hidden this way.
+   */
+  hiddenLanes: string[];
 }
 
 export const NO_FILTERS: Filters = {
@@ -429,17 +556,31 @@ export const NO_FILTERS: Filters = {
   props: [],
   search: "",
   inView: true,
+  eventLines: true,
+  hiddenLanes: [],
 };
 
-/** How many restrictions the user added; the viewport cull is a mode, not a restriction. */
+/**
+ * How many restrictions the user added; the viewport cull is a mode and Event
+ * lines a display option, neither a restriction. Hidden Lanes count as one,
+ * however many, so the badge stays small.
+ */
 export function activeCount(f: Filters): number {
   return (
     f.hiddenTypes.length +
     f.props.length +
-    (f.search.trim() ? 1 : 0)
+    (f.search.trim() ? 1 : 0) +
+    (f.hiddenLanes.length ? 1 : 0)
   );
 }
 
+/**
+ * What Clear leaves: no restriction, hidden Lanes back, while the in-view mode
+ * and Event lines (a mode and a display option) stay as the user set them.
+ */
+export function clearFilters(f: Filters): Filters {
+  return { ...f, hiddenTypes: [], props: [], search: "", hiddenLanes: [] };
+}
 
 /**
  * Narrow the rows a Lane is built from. Property names filter *before* spans are
@@ -448,14 +589,42 @@ export function activeCount(f: Filters): number {
  */
 export function filterRows(rows: DatedProperty[], f: Filters): DatedProperty[] {
   const hidden = new Set(f.hiddenTypes);
+  const hiddenLanes = new Set(f.hiddenLanes);
   const wanted = new Set(f.props.map(fold));
   const needle = fold(f.search.trim());
   return rows.filter((r) => {
     if (hidden.has(r.doc.type)) return false;
+    // A hidden Subject's Lane goes; the Events naming it stay on the Events
+    // Lane and on other Subjects' Lanes, since those rows are the Event's own.
+    if (r.doc.type !== "event" && hiddenLanes.has(r.doc.id)) return false;
     if (wanted.size > 0 && !wanted.has(fold(r.name))) return false;
     if (needle && !fold(r.doc.title).includes(needle)) return false;
     return true;
   });
+}
+
+/**
+ * Which hidden Subjects' Lanes would show, given Lanes built (and culled) with
+ * every other filter but nothing hidden: the empty state's "N matching Lanes
+ * are hidden", and the ids its Show brings back.
+ */
+export function hiddenMatches(unhidden: Lane[], hiddenLanes: string[]): string[] {
+  if (hiddenLanes.length === 0) return [];
+  const hidden = new Set(hiddenLanes);
+  return unhidden.filter((l) => hidden.has(l.id)).map((l) => l.id);
+}
+
+/**
+ * The hidden Subjects as documents, sorted by title, for the Filter popover's
+ * Hidden Lanes list. An id with no document (a deleted Subject) is skipped.
+ */
+export function hiddenLaneList(hiddenLanes: string[], docs: DocSummary[]): DocSummary[] {
+  if (hiddenLanes.length === 0) return [];
+  const byId = new Map(docs.map((d) => [d.id, d]));
+  return hiddenLanes
+    .map((id) => byId.get(id))
+    .filter((d): d is DocSummary => d !== undefined)
+    .sort((a, b) => a.title.localeCompare(b.title));
 }
 
 /**

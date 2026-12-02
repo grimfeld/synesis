@@ -10,5 +10,6 @@ A Mention links what you are writing to a Subject, a Source or any other documen
 ## Good to know
 
 - A Tag can also go in the text: [Insert tag](command:editor.tag) types `#` and lists your Tags and pages.
+- A link or a Tag written under one of your Note's headings is shown on the page it names as that Section, under your Note's row: click it to open the Note there. A Tag in the chips under the title belongs to the whole Note.
 - Any Tag names a document. When there is no page by that name yet, clicking the Tag offers **Create page**.
 - A Tag of several words is written with hyphens: `#second-journey`.

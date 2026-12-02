@@ -1,9 +1,15 @@
 // Timeline geometry (PLAN §16): Lanes, year projection, extent.
 import { describe, expect, it } from "vitest";
-import type { BibleDate, DatedProperty, DocSummary, DocType } from "../api";
+import type { BibleDate, Certainty, DatedProperty, DocSummary, DocType } from "../api";
 import {
+  activeCount,
   buildLanes,
+  clearFilters,
+  hiddenLaneList,
+  hiddenMatches,
   cullToView,
+  emphasizedLines,
+  eventLines,
   extentOf,
   filterRows,
   formatYear,
@@ -13,6 +19,7 @@ import {
   placeMarks,
   resolveLabels,
   runsOnAttr,
+  spanFade,
   yearOf,
   type Mark,
   type Placed,
@@ -39,21 +46,26 @@ function doc(id: string, title: string, type: DocType = "character"): DocSummary
   };
 }
 
-function date(year: number, approx = false, month: number | null = null, day: number | null = null): BibleDate {
-  return { year, month, day, approx };
+function date(
+  year: number,
+  certainty: Certainty = "exact",
+  month: number | null = null,
+  day: number | null = null,
+): BibleDate {
+  return { year, month, day, certainty };
 }
 
 function dated(
   d: DocSummary,
   name: string,
   year: number | null,
-  approx = false,
+  certainty: Certainty = "exact",
 ): DatedProperty {
   return {
     doc: d,
     name,
     text: year === null ? "sometime" : `${Math.abs(year)}`,
-    date: year === null ? null : date(year, approx),
+    date: year === null ? null : date(year, certainty),
     precision: year === null ? null : "year",
   };
 }
@@ -65,10 +77,10 @@ describe("yearOf", () => {
   });
 
   it("places months and days inside the year", () => {
-    expect(yearOf({ year: 33, month: 1, day: 1, approx: false })).to.equal(33);
-    expect(yearOf({ year: 33, month: 7, day: null, approx: false })).to.be.closeTo(33.5, 0.01);
+    expect(yearOf({ year: 33, month: 1, day: 1, certainty: "exact" })).to.equal(33);
+    expect(yearOf({ year: 33, month: 7, day: null, certainty: "exact" })).to.be.closeTo(33.5, 0.01);
     // 14 Nisan 33 CE: part-way through the year, but still inside it.
-    const nisan = yearOf({ year: 33, month: 1, day: 14, approx: false });
+    const nisan = yearOf({ year: 33, month: 1, day: 14, certainty: "exact" });
     expect(nisan).to.be.greaterThan(33);
     expect(nisan).to.be.lessThan(34);
   });
@@ -252,13 +264,44 @@ describe("buildLanes", () => {
     expect(lanes.map((l) => l.id)).to.deep.equal(["david", "abel", "paul"]);
   });
 
-  it("marks a span approximate when either end is", () => {
+  it("carries each end's certainty on a span", () => {
+    const job = doc("job", "Job");
     const lanes = buildLanes(
-      [dated(david, "born", -1107, true), dated(david, "died", -1037)],
+      [
+        dated(job, "born", -1999, "guess"),
+        dated(job, "died", -1799, "approximate"),
+        dated(david, "born", -1107),
+        dated(david, "died", -1037),
+      ],
       [],
       "Events",
     );
-    expect(lanes[0].marks[0].approx).to.equal(true);
+    const span = (id: string) => lanes.find((l) => l.id === id)!.marks[0];
+    expect([span("job").fromCertainty, span("job").toCertainty]).to.deep.equal([
+      "guess",
+      "approximate",
+    ]);
+    expect([span("david").fromCertainty, span("david").toCertainty]).to.deep.equal([
+      "exact",
+      "exact",
+    ]);
+  });
+
+  it("gives a point its own Date's certainty at both ends", () => {
+    const lanes = buildLanes([dated(david, "anointed", -1077, "guess")], [], "Events");
+    const [m] = lanes[0].marks;
+    expect([m.fromCertainty, m.toCertainty]).to.deep.equal(["guess", "guess"]);
+  });
+
+  it("orders a guessed Date's Lane by its written year", () => {
+    const job = doc("job", "Job");
+    const lanes = buildLanes(
+      [dated(david, "born", -1107), dated(job, "born", -1999, "guess")],
+      [],
+      "Events",
+    );
+    expect(lanes.map((l) => l.id)).to.deep.equal(["job", "david"]);
+    expect(lanes[0].first).to.equal(-1999);
   });
 });
 
@@ -365,7 +408,8 @@ describe("placeMarks", () => {
     text: label,
     from,
     to,
-    approx: false,
+    fromCertainty: "exact",
+    toCertainty: "exact",
     type: "character",
   });
   // One plot pixel per year, so distances in the test read as pixels.
@@ -504,5 +548,246 @@ describe("filterRows", () => {
   it("keeps the documents whose title holds the search, ignoring case and accents", () => {
     expect(filterRows(rows, { ...NO_FILTERS, search: "  jeremie " })).toEqual(rows.slice(0, 2));
     expect(filterRows(rows, { ...NO_FILTERS, search: "   " })).toEqual(rows);
+  });
+
+  it("starts with no hidden Lanes", () => {
+    expect(NO_FILTERS.hiddenLanes).toEqual([]);
+  });
+
+  it("drops a hidden Subject's Lane and keeps the Events naming it on the Events Lane and other Lanes", () => {
+    const moses = doc("moses", "Moses");
+    const aaron = doc("aaron", "Aaron");
+    const exodus = doc("exodus", "Exodus", "event");
+    const all = [
+      dated(moses, "born", -1520),
+      dated(aaron, "born", -1523),
+      dated(exodus, "start", -1446),
+    ];
+    const links = [
+      { event: "exodus", subject: "moses" },
+      { event: "exodus", subject: "aaron" },
+    ];
+    const lanes = buildLanes(filterRows(all, { ...NO_FILTERS, hiddenLanes: ["moses"] }), links, "Events");
+    expect(lanes.map((l) => l.id)).toEqual(["events", "aaron"]);
+    expect(lanes[0].marks.map((m) => m.doc.id)).toEqual(["exodus"]);
+    expect(lanes[1].marks.map((m) => m.doc.id)).toEqual(["aaron", "exodus"]);
+  });
+
+  it("never drops an Event, even if its id is in the hidden list", () => {
+    expect(filterRows(rows, { ...NO_FILTERS, hiddenLanes: ["fall"] })).toEqual(rows);
+  });
+});
+
+describe("eventLines", () => {
+  const ev = (
+    id: string,
+    from: number,
+    to: number | null = null,
+    certainty: [Certainty, Certainty] = ["exact", "exact"],
+  ): Mark => ({
+    key: `${id}:date`,
+    doc: doc(id, id, "event"),
+    label: id,
+    text: id,
+    from,
+    to,
+    fromCertainty: certainty[0],
+    toCertainty: certainty[1],
+    type: "event",
+  });
+  // One plot pixel per year; the plot runs from 100 to 1000.
+  const px = (y: number) => y;
+  const PLOT: [number, number] = [100, 1000];
+  const lines = (marks: Mark[]) => eventLines(placeMarks(marks, px, PLOT[1]), px, PLOT);
+
+  it("draws one line at a point Event's x", () => {
+    expect(lines([ev("flood", 300)])).to.deep.equal([
+      {
+        key: "flood:date",
+        doc: "flood",
+        x: 300,
+        x2: null,
+        fromCertainty: "exact",
+        toCertainty: "exact",
+      },
+    ]);
+  });
+
+  it("draws a band from a Span's start to its end", () => {
+    expect(lines([ev("exile", 400, 470)])).to.deep.equal([
+      {
+        key: "exile:date",
+        doc: "exile",
+        x: 400,
+        x2: 470,
+        fromCertainty: "exact",
+        toCertainty: "exact",
+      },
+    ]);
+  });
+
+  it("carries a guessed point's certainty through, for a dotted line", () => {
+    const [line] = lines([ev("flood", 300, null, ["guess", "guess"])]);
+    expect(line.fromCertainty).to.equal("guess");
+  });
+
+  it("carries each end's certainty to a band, so it fades as its bar does", () => {
+    const [band] = lines([ev("exile", 400, 470, ["exact", "approximate"])]);
+    expect([band.fromCertainty, band.toCertainty]).to.deep.equal(["exact", "approximate"]);
+  });
+
+  it("gives each member of a Cluster its own line at its own Date", () => {
+    const out = lines([ev("a", 500), ev("b", 505), ev("c", 510)]);
+    expect(out.map((l) => [l.doc, l.x])).to.deep.equal([
+      ["a", 500],
+      ["b", 505],
+      ["c", 510],
+    ]);
+  });
+
+  it("draws no line for an Event that is not on the Lane", () => {
+    // Filtered out before buildLanes: no mark, so no line.
+    expect(lines([])).to.deep.equal([]);
+  });
+
+  it("drops lines and bands that fall wholly outside the plot", () => {
+    const out = lines([ev("before", 20), ev("edge", 100), ev("crossing", 50, 150), ev("after", 1200)]);
+    expect(out.map((l) => l.doc)).to.deep.equal(["crossing", "edge"]);
+  });
+});
+
+describe("emphasizedLines", () => {
+  const p = (...keys: string[]) => ({ marks: keys.map((key) => ({ key })) });
+
+  it("strengthens the line of an Event mark hovered with a mouse", () => {
+    const out = emphasizedLines([{ lane: "events", pointer: "mouse", ...p("flood:date") }]);
+    expect([...out]).to.deep.equal(["flood:date"]);
+  });
+
+  it("strengthens every member's line while a Cluster's card is open", () => {
+    const out = emphasizedLines([{ lane: "events", pointer: "mouse", ...p("a:date", "b:date") }]);
+    expect([...out].sort()).to.deep.equal(["a:date", "b:date"]);
+  });
+
+  it("strengthens nothing when nothing is hovered", () => {
+    expect(emphasizedLines([null, null]).size).to.equal(0);
+  });
+
+  it("gives touch and pen no emphasis", () => {
+    expect(emphasizedLines([{ lane: "events", pointer: "touch", ...p("flood:date") }]).size).to.equal(0);
+    expect(emphasizedLines([{ lane: "events", pointer: "pen", ...p("flood:date") }]).size).to.equal(0);
+  });
+
+  it("ignores marks on a Subject Lane, whose keys are not line keys", () => {
+    const out = emphasizedLines([{ lane: "people/david", pointer: "mouse", ...p("people/david:flood:date") }]);
+    expect(out.size).to.equal(0);
+  });
+
+  it("joins a hovered mark and an open card", () => {
+    const out = emphasizedLines([
+      { lane: "events", pointer: "mouse", ...p("flood:date") },
+      { lane: "events", pointer: "mouse", ...p("a:date", "b:date") },
+    ]);
+    expect([...out].sort()).to.deep.equal(["a:date", "b:date", "flood:date"]);
+  });
+});
+
+describe("activeCount", () => {
+  it("draws Event lines by default and does not count turning them off", () => {
+    expect(NO_FILTERS.eventLines).toBe(true);
+    expect(activeCount({ ...NO_FILTERS, eventLines: false })).toBe(0);
+    expect(activeCount({ ...NO_FILTERS, eventLines: false, search: "Paul" })).toBe(1);
+  });
+
+  it("counts some hidden Lanes as one filter, however many there are", () => {
+    expect(activeCount({ ...NO_FILTERS, hiddenLanes: ["moses"] })).toBe(1);
+    expect(activeCount({ ...NO_FILTERS, hiddenLanes: ["moses", "aaron", "miriam"] })).toBe(1);
+    expect(activeCount({ ...NO_FILTERS, hiddenLanes: ["moses"], search: "a", props: ["born"] })).toBe(3);
+  });
+});
+
+describe("clearFilters", () => {
+  it("drops every restriction, hidden Lanes included, and keeps the modes", () => {
+    const f = {
+      hiddenTypes: ["event" as DocType],
+      props: ["born"],
+      search: "Paul",
+      inView: false,
+      eventLines: false,
+      hiddenLanes: ["moses", "aaron"],
+    };
+    expect(clearFilters(f)).toEqual({ ...NO_FILTERS, inView: false, eventLines: false });
+    expect(activeCount(clearFilters(f))).toBe(0);
+  });
+});
+
+describe("hiddenMatches", () => {
+  const moses = doc("moses", "Moses");
+  const miriam = doc("miriam", "Miriam");
+  const aaron = doc("aaron", "Aaron");
+  const rows = [dated(moses, "born", -1520), dated(miriam, "born", -1530), dated(aaron, "born", -1523)];
+
+  it("names the hidden Lanes the other filters would have shown", () => {
+    const f = { ...NO_FILTERS, search: "m", hiddenLanes: ["moses", "miriam", "aaron"] };
+    // Built as if nothing were hidden: these are the Lanes the search matches.
+    const unhidden = buildLanes(filterRows(rows, { ...f, hiddenLanes: [] }), [], "Events");
+    expect(hiddenMatches(unhidden, f.hiddenLanes).sort()).toEqual(["miriam", "moses"]);
+  });
+
+  it("is empty when no hidden Lane matches", () => {
+    const unhidden = buildLanes(filterRows(rows, { ...NO_FILTERS, search: "aaron" }), [], "Events");
+    expect(hiddenMatches(unhidden, ["moses"])).toEqual([]);
+    expect(hiddenMatches(unhidden, [])).toEqual([]);
+  });
+});
+
+describe("hiddenLaneList", () => {
+  it("resolves hidden ids to their documents, sorted by title, skipping ids with no document", () => {
+    const docs = [doc("z", "Zacharie"), doc("e", "Élie"), doc("a", "Abraham", "place"), doc("x", "Other")];
+    expect(hiddenLaneList(["z", "gone", "e", "a"], docs).map((d) => d.title)).toEqual([
+      "Abraham",
+      "Élie",
+      "Zacharie",
+    ]);
+    expect(hiddenLaneList([], docs)).toEqual([]);
+  });
+});
+
+describe("spanFade", () => {
+  const offsets = (w: number, a: Certainty, b: Certainty) =>
+    spanFade(w, a, b)!.map((s) => Number(s.offset.toFixed(3)));
+  const opacities = (w: number, a: Certainty, b: Certainty) =>
+    spanFade(w, a, b)!.map((s) => s.opacity);
+
+  it("leaves a span with two exact ends solid", () => {
+    expect(spanFade(200, "exact", "exact")).to.equal(null);
+  });
+
+  it("fades only the approximate end, over about 15% of the bar", () => {
+    expect(offsets(200, "exact", "approximate")).to.deep.equal([0, 0, 0.85, 1]);
+    const [start, , , end] = opacities(200, "exact", "approximate");
+    expect(start).to.equal(1);
+    expect(end).to.be.lessThan(1);
+  });
+
+  it("fades a guessed start over about 40%, and an approximate end over 15%", () => {
+    expect(offsets(200, "guess", "approximate")).to.deep.equal([0, 0.4, 0.85, 1]);
+  });
+
+  it("starts a guessed end lighter than an approximate one", () => {
+    const [guess, , , approx] = opacities(200, "guess", "approximate");
+    expect(guess).to.be.lessThan(approx);
+    expect(guess).to.be.greaterThan(0);
+  });
+
+  it("keeps a solid fifth in the middle when both ends are guesses", () => {
+    expect(offsets(200, "guess", "guess")).to.deep.equal([0, 0.4, 0.6, 1]);
+  });
+
+  it("keeps a solid core of a few pixels on a short bar", () => {
+    // 10px with two guesses: 4px solid, the 6px left shared by the two fades.
+    expect(offsets(10, "guess", "guess")).to.deep.equal([0, 0.3, 0.7, 1]);
+    // A bar no wider than the core is all core.
+    expect(offsets(3, "guess", "approximate")).to.deep.equal([0, 0, 1, 1]);
   });
 });

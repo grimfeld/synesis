@@ -1,8 +1,8 @@
 //! SQLite index over the vault: documents, aliases, links, tags, Scripture
 //! Mentions and full-text search. Rebuilt from files; never the source of truth.
 
-use crate::dates::{BibleDate, Precision};
-use crate::document::{DocType, ParsedDoc};
+use crate::dates::{BibleDate, Certainty, Precision};
+use crate::document::{DocType, ParsedDoc, Sections};
 use crate::excerpt;
 use crate::names;
 use crate::scripture::{Lang, Passage, VerseId};
@@ -88,6 +88,10 @@ pub struct Backlink {
     pub excerpt: String,
     pub start: usize,
     pub inferred: bool,
+    /// The Section the occurrence sits in, as a heading path (outermost
+    /// first); empty when it belongs to the whole document (PLAN §35.2).
+    #[serde(default)]
+    pub section: Vec<String>,
 }
 
 /// One place where a document writes another's name without linking it.
@@ -100,6 +104,9 @@ pub struct UnlinkedMention {
     /// The text exactly as written, which the inserted link must preserve.
     pub matched: String,
     pub excerpt: String,
+    /// The Section the occurrence sits in, as on [`Backlink::section`].
+    #[serde(default)]
+    pub section: Vec<String>,
 }
 
 /// The Unlinked mentions shown for a Hub, and how many there really are.
@@ -440,7 +447,7 @@ CREATE TABLE IF NOT EXISTS mentions(doc_id TEXT NOT NULL, verse_id INTEGER NOT N
 CREATE INDEX IF NOT EXISTS mentions_verse ON mentions(verse_id);
 CREATE INDEX IF NOT EXISTS mentions_bc ON mentions(book, chapter);
 CREATE INDEX IF NOT EXISTS mentions_doc ON mentions(doc_id);
-CREATE TABLE IF NOT EXISTS dates(doc_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, year INTEGER, month INTEGER, day INTEGER, approx INTEGER, sort_key REAL);
+CREATE TABLE IF NOT EXISTS dates(doc_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, year INTEGER, month INTEGER, day INTEGER, certainty TEXT, sort_key REAL);
 CREATE INDEX IF NOT EXISTS dates_doc ON dates(doc_id);
 CREATE INDEX IF NOT EXISTS dates_sort ON dates(sort_key);
 -- Containment (ADR 0023): each region's Border as last read from its
@@ -493,6 +500,19 @@ fn migrate(conn: &Connection) -> Result<()> {
                 params![label_for(DocType::Clipping, &title, body), id],
             )?;
         }
+    }
+    // `certainty` replaced `approx` (ADR 0025). Filled from it, so the rows
+    // read right before the re-read the parser version asks for; the old
+    // column stays, unread.
+    let has_certainty = conn
+        .prepare("SELECT 1 FROM pragma_table_info('dates') WHERE name = 'certainty'")?
+        .exists([])?;
+    if !has_certainty {
+        conn.execute_batch(
+            "ALTER TABLE dates ADD COLUMN certainty TEXT;
+             UPDATE dates SET certainty = CASE approx WHEN 1 THEN 'approximate' ELSE 'exact' END
+               WHERE year IS NOT NULL",
+        )?;
     }
     Ok(())
 }
@@ -677,6 +697,27 @@ fn scalar_text(v: &Value) -> Option<String> {
     }
 }
 
+/// The Section that offset `start` of document `d` sits in: empty for the
+/// whole Note, and always empty unless `d` is a Writing, the only kind of
+/// document that has Sections (PLAN §35.2). The document's Sections are kept
+/// in `cache` while rows of the same document follow each other, so each
+/// document is scanned once per query.
+fn section_of(
+    cache: &mut Option<(String, Sections)>,
+    d: &DocSummary,
+    text: &str,
+    body_offset: usize,
+    start: usize,
+) -> Vec<String> {
+    if !d.doc_type.is_writing() {
+        return Vec::new();
+    }
+    if cache.as_ref().is_none_or(|(cached, _)| *cached != d.id) {
+        *cache = Some((d.id.clone(), Sections::new(text, body_offset)));
+    }
+    cache.as_ref().unwrap().1.at(start)
+}
+
 fn excerpt_at(text: &str, start: usize) -> String {
     let start = start.min(text.len());
     let line_start = text[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
@@ -721,7 +762,8 @@ fn number_field(fm: &serde_json::Map<String, Value>, key: &str) -> Option<f64> {
 /// (`Vault::open`). Kept in SQLite's `user_version`.
 ///
 /// History: 1 — bare verses resolve within the section, not the paragraph.
-pub const PARSER_VERSION: i64 = 1;
+/// 2 — a Date may be a guess.
+pub const PARSER_VERSION: i64 = 2;
 
 impl Index {
     pub fn open(path: &Path) -> Result<Index> {
@@ -858,7 +900,7 @@ impl Index {
             }
             let parsed = BibleDate::parse(&raw);
             tx.execute(
-                "INSERT INTO dates(doc_id, name, text, year, month, day, approx, sort_key) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO dates(doc_id, name, text, year, month, day, certainty, sort_key) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     id,
                     name,
@@ -866,7 +908,7 @@ impl Index {
                     parsed.map(|d| d.year as i64),
                     parsed.and_then(|d| d.month).map(|m| m as i64),
                     parsed.and_then(|d| d.day).map(|d| d as i64),
-                    parsed.map(|d| d.approx as i64),
+                    parsed.map(|d| d.certainty.as_str()),
                     parsed.map(|d| d.sort_key()),
                 ],
             )?;
@@ -1183,7 +1225,7 @@ impl Index {
         let ph = Self::placeholders(names.len());
         let mut out = Vec::new();
         let mut st = self.conn.prepare(&format!(
-            "SELECT {SUMMARY_COLS}, l.embed, l.property, l.start, d.text FROM links l JOIN documents d ON d.id = l.from_id WHERE l.norm IN ({ph}) AND l.from_id != ?{}",
+            "SELECT {SUMMARY_COLS}, l.embed, l.property, l.start, d.text, d.body_offset FROM links l JOIN documents d ON d.id = l.from_id WHERE l.norm IN ({ph}) AND l.from_id != ?{} ORDER BY d.id",
             names.len() + 1
         ))?;
         let mut args: Vec<&dyn rusqlite::ToSql> =
@@ -1195,10 +1237,20 @@ impl Index {
             let property: Option<String> = r.get("property")?;
             let start: i64 = r.get("start")?;
             let text: String = r.get("text")?;
-            Ok((d, embed == 1, property, start as usize, text))
+            let body_offset: i64 = r.get("body_offset")?;
+            Ok((
+                d,
+                embed == 1,
+                property,
+                start as usize,
+                text,
+                body_offset as usize,
+            ))
         })?;
+        // Rows come grouped by document: build its Sections once.
+        let mut sections_of: Option<(String, Sections)> = None;
         for r in rows {
-            let (d, embed, property, start, text) = r?;
+            let (d, embed, property, start, text, body_offset) = r?;
             let kind = if property.is_some() {
                 BacklinkKind::Property
             } else if embed {
@@ -1206,10 +1258,12 @@ impl Index {
             } else {
                 BacklinkKind::Link
             };
-            let excerpt = if property.is_some() {
-                String::new()
+            // A link Property belongs to the whole Note (PLAN §35.2).
+            let (excerpt, section) = if property.is_some() {
+                (String::new(), Vec::new())
             } else {
-                excerpt_at(&text, start)
+                let section = section_of(&mut sections_of, &d, &text, body_offset, start);
+                (excerpt_at(&text, start), section)
             };
             out.push(Backlink {
                 doc: d,
@@ -1219,10 +1273,11 @@ impl Index {
                 excerpt,
                 start,
                 inferred: false,
+                section,
             });
         }
         let mut st = self.conn.prepare(&format!(
-            "SELECT {SUMMARY_COLS}, t.start, t.in_frontmatter, d.text FROM tags t JOIN documents d ON d.id = t.doc_id WHERE t.norm IN ({ph}) AND t.doc_id != ?{}",
+            "SELECT {SUMMARY_COLS}, t.start, t.in_frontmatter, d.text, d.body_offset FROM tags t JOIN documents d ON d.id = t.doc_id WHERE t.norm IN ({ph}) AND t.doc_id != ?{} ORDER BY d.id",
             names.len() + 1
         ))?;
         let rows = st.query_map(args.as_slice(), |r| {
@@ -1230,14 +1285,18 @@ impl Index {
             let start: i64 = r.get("start")?;
             let fm: i64 = r.get("in_frontmatter")?;
             let text: String = r.get("text")?;
-            Ok((d, start as usize, fm == 1, text))
+            let body_offset: i64 = r.get("body_offset")?;
+            Ok((d, start as usize, fm == 1, text, body_offset as usize))
         })?;
+        let mut sections_of: Option<(String, Sections)> = None;
         for r in rows {
-            let (d, start, fm, text) = r?;
-            let excerpt = if fm {
-                String::new()
+            let (d, start, fm, text, body_offset) = r?;
+            // A front-matter Tag belongs to the whole Note (PLAN §35.2).
+            let (excerpt, section) = if fm {
+                (String::new(), Vec::new())
             } else {
-                excerpt_at(&text, start)
+                let section = section_of(&mut sections_of, &d, &text, body_offset, start);
+                (excerpt_at(&text, start), section)
             };
             out.push(Backlink {
                 doc: d,
@@ -1247,6 +1306,7 @@ impl Index {
                 excerpt,
                 start,
                 inferred: false,
+                section,
             });
         }
         if doc.doc_type.is_scripture() {
@@ -1276,11 +1336,11 @@ impl Index {
         exclude: Option<&str>,
     ) -> Result<Vec<Backlink>> {
         let sql = format!(
-            "SELECT {SUMMARY_COLS}, m.start, m.p_start_ch, m.p_start_v, m.p_end_ch, m.p_end_v, m.inferred, d.text
+            "SELECT {SUMMARY_COLS}, m.start, m.p_start_ch, m.p_start_v, m.p_end_ch, m.p_end_v, m.inferred, d.text, d.body_offset
              FROM mentions m JOIN documents d ON d.id = m.doc_id
              WHERE m.book = ?1 AND (?2 IS NULL OR m.chapter = ?2) AND (?3 IS NULL OR m.verse = ?3) AND (?4 IS NULL OR m.doc_id != ?4)
              GROUP BY m.doc_id, m.start, m.p_start_ch, m.p_start_v, m.p_end_ch, m.p_end_v
-             ORDER BY d.title COLLATE NOCASE, m.start"
+             ORDER BY d.title COLLATE NOCASE, d.id, m.start"
         );
         let mut st = self.conn.prepare(&sql)?;
         let rows = st.query_map(
@@ -1302,18 +1362,30 @@ impl Index {
                 };
                 let inferred: i64 = r.get("inferred")?;
                 let text: String = r.get("text")?;
-                Ok((d, start as usize, p, inferred == 1, text))
+                let body_offset: i64 = r.get("body_offset")?;
+                Ok((
+                    d,
+                    start as usize,
+                    p,
+                    inferred == 1,
+                    text,
+                    body_offset as usize,
+                ))
             },
         )?;
         let mut out = Vec::new();
+        // Rows come grouped by document: build its Sections once.
+        let mut sections_of: Option<(String, Sections)> = None;
         for r in rows {
-            let (d, start, p, inferred, text) = r?;
+            let (d, start, p, inferred, text, body_offset) = r?;
+            let section = section_of(&mut sections_of, &d, &text, body_offset, start);
             out.push(Backlink {
                 doc: d,
                 kind: BacklinkKind::Mention,
                 via: Some(p.display(lang)),
                 property: None,
                 excerpt: excerpt_at(&text, start),
+                section,
                 start,
                 inferred,
             });
@@ -1592,12 +1664,11 @@ impl Index {
                     .ok()
                     .flatten()
                     .map(|d| d as u8),
-                approx: r
-                    .get::<_, Option<i64>>("approx")
+                certainty: r
+                    .get::<_, Option<String>>("certainty")
                     .ok()
                     .flatten()
-                    .unwrap_or(0)
-                    != 0,
+                    .map_or(Certainty::Exact, |c| Certainty::from_str_or_exact(&c)),
             });
             Ok(DatedProperty {
                 doc,
@@ -1613,7 +1684,7 @@ impl Index {
     /// Every Date-typed Property on one document, parsed or not, in frontmatter order.
     pub fn dates_of(&self, id: &str) -> Result<Vec<DatedProperty>> {
         self.dated_rows(
-            &format!("SELECT {SUMMARY_COLS}, x.name, x.text, x.year, x.month, x.day, x.approx FROM dates x JOIN documents d ON d.id = x.doc_id WHERE x.doc_id = ?1 ORDER BY x.rowid"),
+            &format!("SELECT {SUMMARY_COLS}, x.name, x.text, x.year, x.month, x.day, x.certainty FROM dates x JOIN documents d ON d.id = x.doc_id WHERE x.doc_id = ?1 ORDER BY x.rowid"),
             &[&id],
         )
     }
@@ -1621,7 +1692,7 @@ impl Index {
     /// Every parsed Date on every Subject, earliest first: the Timeline's data.
     pub fn timeline(&self) -> Result<Vec<DatedProperty>> {
         self.dated_rows(
-            &format!("SELECT {SUMMARY_COLS}, x.name, x.text, x.year, x.month, x.day, x.approx FROM dates x JOIN documents d ON d.id = x.doc_id WHERE x.year IS NOT NULL ORDER BY x.sort_key, d.title, x.rowid"),
+            &format!("SELECT {SUMMARY_COLS}, x.name, x.text, x.year, x.month, x.day, x.certainty FROM dates x JOIN documents d ON d.id = x.doc_id WHERE x.year IS NOT NULL ORDER BY x.sort_key, d.title, x.rowid"),
             &[],
         )
     }
@@ -2672,6 +2743,8 @@ impl Index {
             if d.id == id || linked.contains(&d.id) {
                 continue;
             }
+            // Offsets are into the body already, so its Sections start at 0.
+            let mut sections: Option<(String, Sections)> = None;
             for occ in matcher.find(&body) {
                 total += 1;
                 if hits.len() < limit {
@@ -2683,6 +2756,7 @@ impl Index {
                             end: occ.end,
                             matched: occ.matched,
                             excerpt: excerpt_at(&body, occ.start),
+                            section: section_of(&mut sections, &d, &body, 0, occ.start),
                         },
                     ));
                 }
@@ -3370,7 +3444,8 @@ tags: [judgment]
         let names: Vec<_> = d.iter().map(|x| x.name.as_str()).collect();
         assert_eq!(names, vec!["born", "anointed", "died"]);
         assert!(d.iter().all(|x| x.date.is_some()));
-        assert!(d[0].date.unwrap().approx);
+        assert_eq!(d[0].date.unwrap().certainty, Certainty::Approximate);
+        assert_eq!(d[2].date.unwrap().certainty, Certainty::Exact);
         // Unparseable values are kept, flagged by a missing date, and off the Timeline.
         let f = idx.dates_of("f").unwrap();
         assert_eq!(f.len(), 2);
@@ -4016,6 +4091,194 @@ tags: [judgment]
         assert_eq!(on_29.len(), 1);
         assert_eq!(on_29[0].doc.id, "n");
         assert!(on_29[0].inferred);
+    }
+
+    #[test]
+    fn a_guessed_date_reads_back_as_a_guess() {
+        let idx = idx_with(&[(
+            "job",
+            "Characters/job.md",
+            "---\ntype: character\nborn: 2000? BCE\ndied: c. 1800 BCE\n---\n",
+        )]);
+        let d = idx.dates_of("job").unwrap();
+        let born = d[0].date.unwrap();
+        assert_eq!((born.year, born.certainty), (-1999, Certainty::Guess));
+        // Kept as typed, "?" and all.
+        assert_eq!(d[0].text, "2000? BCE");
+        assert_eq!(d[1].date.unwrap().certainty, Certainty::Approximate);
+        // A guess counts at its written year: it sorts like any other Date.
+        let tl = idx.timeline().unwrap();
+        assert_eq!(tl[0].name, "born");
+        assert_eq!(tl[0].date.unwrap().certainty, Certainty::Guess);
+    }
+
+    /// An index written before a Date could be a guess has `approx` and no
+    /// `certainty`: opening it adds the column, filled from `approx`, so the
+    /// rows read right even before the re-read the parser version asks for.
+    #[test]
+    fn an_index_predating_certainty_opens_and_migrates() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE dates(doc_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL,
+                   year INTEGER, month INTEGER, day INTEGER, approx INTEGER, sort_key REAL);
+                 INSERT INTO dates VALUES('d', 'born', 'c. 1107 BCE', -1106, NULL, NULL, 1, -1106.0);
+                 INSERT INTO dates VALUES('d', 'died', '1037 BCE', -1036, NULL, NULL, 0, -1036.0);
+                 INSERT INTO dates VALUES('d', 'end', 'not a date', NULL, NULL, NULL, NULL, NULL);",
+            )
+            .unwrap();
+        }
+        let idx = Index::open(&path).unwrap();
+        let certainty: Vec<Option<String>> = idx
+            .conn
+            .prepare("SELECT certainty FROM dates ORDER BY rowid")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            certainty,
+            vec![Some("approximate".into()), Some("exact".into()), None]
+        );
+        drop(idx);
+        assert!(Index::open(&path).is_ok());
+    }
+
+    #[test]
+    fn a_passage_mention_carries_the_section_it_sits_in() {
+        // Spec #242: one Note, a Mention under its title heading (no Section), two in
+        // `## par. 12` (one under `### Hope`), one in `## par. 14` after a
+        // fenced `# comment`; front matter and CRLF line endings shift every
+        // offset, and the Section must still come out right.
+        let text = "---\r\ntitle: Article\r\n---\r\n# Article\r\nJohn 3:16 first.\r\n## par. 12\r\nJohn 3:16 a.\r\n### Hope\r\nJohn 3:16 b.\r\n## par. 14\r\n```\r\n# comment\r\n```\r\nJohn 3:16 c.\r\n";
+        let idx = idx_with(&[("n", "Notes/article.md", text)]);
+        let got: Vec<(Vec<String>, String)> = idx
+            .mentions_of(43, Some(3), Some(16), Lang::En, None)
+            .unwrap()
+            .into_iter()
+            .map(|b| (b.section, b.excerpt))
+            .collect();
+        let s = |p: &[&str]| p.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            got,
+            vec![
+                (s(&[]), "John 3:16 first.".to_string()),
+                (s(&["par. 12"]), "John 3:16 a.".to_string()),
+                (s(&["par. 12", "Hope"]), "John 3:16 b.".to_string()),
+                (s(&["par. 14"]), "John 3:16 c.".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_backlink_carries_the_section_its_link_or_tag_sits_in() {
+        // Spec #242: links and inline Tags inside a Section name it; a link
+        // above the first heading, a front-matter Tag and a link Property
+        // belong to the whole Note. Front matter and CRLF shift every offset.
+        let text = "---\r\ntags: [paul]\r\nmentor: \"[[Paul]]\"\r\n---\r\n# Article\r\n[[Paul]] first.\r\n## par. 12\r\n[[Paul]] a.\r\n### Hope\r\n#paul b.\r\n[[Paul]] again.\r\n## par. 14\r\n```\r\n# comment\r\n```\r\n![[Paul]] c.\r\n";
+        let idx = idx_with(&[
+            ("p", "Characters/Paul.md", "---\ntype: character\n---\n"),
+            ("n", "Notes/article.md", text),
+        ]);
+        let got: Vec<(BacklinkKind, Vec<String>, String)> = idx
+            .backlinks("p", Lang::En)
+            .unwrap()
+            .into_iter()
+            .map(|b| (b.kind, b.section, b.excerpt))
+            .collect();
+        let s = |p: &[&str]| p.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            got,
+            vec![
+                (BacklinkKind::Tag, s(&[]), String::new()),
+                (BacklinkKind::Property, s(&[]), String::new()),
+                (BacklinkKind::Link, s(&[]), "[[Paul]] first.".to_string()),
+                (
+                    BacklinkKind::Link,
+                    s(&["par. 12"]),
+                    "[[Paul]] a.".to_string()
+                ),
+                (
+                    BacklinkKind::Tag,
+                    s(&["par. 12", "Hope"]),
+                    "#paul b.".to_string()
+                ),
+                (
+                    BacklinkKind::Link,
+                    s(&["par. 12", "Hope"]),
+                    "[[Paul]] again.".to_string()
+                ),
+                (
+                    BacklinkKind::Embed,
+                    s(&["par. 14"]),
+                    "![[Paul]] c.".to_string()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn only_a_writing_gets_sections() {
+        // Spec #242 scopes Sections to Writings: a Character page whose About
+        // text has a heading, with a link, a Passage and an unlinked name under
+        // it, belongs whole to its row.
+        let idx = idx_with(&[
+            ("p", "Characters/Paul.md", "---\ntype: character\n---\n"),
+            (
+                "ch",
+                "Characters/Barnabas.md",
+                "---\ntype: character\n---\n",
+            ),
+            (
+                "s",
+                "Characters/Silas.md",
+                "---\ntype: character\n---\n# Silas\n## Journeys\n[[Paul]] and Barnabas, John 3:16.\n",
+            ),
+        ]);
+        let backlinks = idx.backlinks("p", Lang::En).unwrap();
+        assert_eq!(backlinks.len(), 1);
+        assert_eq!(backlinks[0].section, Vec::<String>::new());
+        let mentions = idx
+            .mentions_of(43, Some(3), Some(16), Lang::En, None)
+            .unwrap();
+        assert_eq!(mentions.len(), 1);
+        assert_eq!(mentions[0].section, Vec::<String>::new());
+        let unlinked = idx.unlinked_mentions("ch", 50).unwrap().items;
+        assert_eq!(unlinked.len(), 1);
+        assert_eq!(unlinked[0].section, Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_unlinked_mention_carries_the_section_it_sits_in() {
+        // Offsets here are body-relative; a fenced `# Barnabas` is neither a
+        // heading nor prose to link.
+        let text = "---\r\ntitle: Article\r\n---\r\n# Article\r\nBarnabas first.\r\n## par. 12\r\n```\r\n# x\r\n```\r\n### Hope\r\nBarnabas b.\r\n";
+        let idx = idx_with(&[
+            (
+                "ch",
+                "Characters/Barnabas.md",
+                "---\ntype: character\n---\n",
+            ),
+            ("n", "Notes/article.md", text),
+        ]);
+        let got: Vec<(Vec<String>, String)> = idx
+            .unlinked_mentions("ch", 50)
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|m| (m.section, m.excerpt))
+            .collect();
+        let s = |p: &[&str]| p.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            got,
+            vec![
+                (s(&[]), "Barnabas first.".to_string()),
+                (s(&["par. 12", "Hope"]), "Barnabas b.".to_string()),
+            ]
+        );
     }
 
     #[test]

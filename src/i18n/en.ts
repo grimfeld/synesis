@@ -88,6 +88,14 @@ export const en = {
   tl_filter_props: "Dates",
   tl_filter_search: "Search Lanes",
   tl_filter_in_view: "Only Lanes in view",
+  tl_filter_event_lines: "Event lines",
+  tl_lane_hide: (name: string) => `Hide ${name}`,
+  tl_hidden_lanes: "Hidden Lanes",
+  tl_hidden_show: "Show",
+  tl_hidden_show_name: (name: string) => `Show ${name}`,
+  tl_hidden_show_all: "Show all",
+  tl_hidden_matches: (n: number) =>
+    n === 1 ? "1 matching Lane is hidden." : `${n} matching Lanes are hidden.`,
   tl_filter_clear: "Clear filters",
   tl_filtered_empty:
     "No Lane matches the filters. Clear them, or widen the view.",
@@ -112,6 +120,7 @@ export const en = {
   // engine (`date_words`), not from here.
   bce: "BCE",
   ce: "CE",
+  outline: "Outline",
   backlinks: "Backlinks",
   no_backlinks: "Nothing links here yet.",
   backlink_mentions: (n: number) => `${n} mention${n === 1 ? "" : "s"}`,
@@ -319,7 +328,11 @@ export const en = {
   },
   date_picker: {
     open: "Pick a Date",
-    approx: "Approximate (c.)",
+    /** The three-way choice of how sure a Date is (ADR 0025). */
+    certainty: "Certainty",
+    exact: "Exact",
+    approximate: "Approximate (c.)",
+    guess: "Guess (?)",
     year: "Year",
     year_invalid: "Year must be 1 or more",
     era: "Era",
@@ -840,6 +853,10 @@ export const en = {
   new_clipping_from: "New Clipping from this Source",
   new_note_from: "New Note from this Source",
   capture_here: "Capture from this Source",
+  // The one Note written alongside a whole Source (spec #244).
+  study_note: "Study note",
+  study_note_title: (source: string) => `Notes — ${source}`,
+  study_note_locked: "No Study note yet. Turn off Reading mode to start one.",
   capture_hint: "Keep a passage, or write down a thought, without leaving.",
   capture_from: (n: string) => `From ${n}`,
   capture_clipping_placeholder: "Paste or type the words you are keeping.",

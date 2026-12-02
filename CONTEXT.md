@@ -10,6 +10,18 @@ A local-first note-taking app for Bible study. The user reads Scripture, meditat
 A piece of the user's own thinking, usually a meditation on a passage. The core unit of study.
 _Avoid_: Entry, page, document (too generic)
 
+**Section**:
+A heading of a Writing and the text under it, up to the next heading of the same or a higher level. A Section nests inside the heading above it, so "par. 12 › Hope" is the Hope Section of the par. 12 Section. Wherever a Writing is found because of something written inside a Section, that Section is what is shown and opened, so a long Note reads as many small ones from the outside. Text above the first heading belongs to the Writing as a whole, and so does text under a lone `# Title` opening the Writing: that heading names the Writing and is not a Section.
+_Avoid_: Block (Obsidian's `^block` is a paragraph, not a Section), part (a part is a child Source), chapter (that is Scripture)
+
+**Outline**:
+The list of a Writing's headings, shown beside it, by which the user jumps to a Section. Follows the text as it is typed; works while reading.
+_Avoid_: Table of contents, TOC, navigator
+
+**Study note**:
+The one Note the user writes alongside a whole Source, citing it without a Locator, usually arranged in Sections that follow the Source (one per paragraph of an article) and span every topic it raises. A role a Note plays, not a kind of document: any Note citing a Source without a Locator is one, and the Source's page opens the most recently edited.
+_Avoid_: Article note, summary, outline (the Outline is the list of a Writing's headings)
+
 **Clipping**:
 A verbatim excerpt from a Source, kept as-is. The words are someone else's; the user only chose to keep them. A Clipping has no title, because naming someone else's words is the user's commentary rather than the excerpt: it is known by its own text, and identified by its Citation. It always names exactly one Source and carries a Locator.
 _Avoid_: Quote, snippet, highlight
@@ -144,8 +156,8 @@ One Place on a Journey, at one position in its order. The same Place may be Stop
 _Avoid_: Leg, Waypoint, Station
 
 **Date**:
-A moment in the Bible's chronology, written the way a reader would say it: "c. 1513 BCE", "14 Nisan 33 CE", "52 CE". Carries its own precision (year, month, day), whether it is approximate, and its Reckoning. Its month may be a civil one or a Hebrew one. The app never rewrites a Date on its own: it changes only when the user types it or picks it, and a pick keeps the Date's Reckoning and any note beside it. A pair of Dates makes a Span.
-_Avoid_: Timestamp, year (a year is one precision of Date)
+A moment in the Bible's chronology, written the way a reader would say it: "c. 1513 BCE", "14 Nisan 33 CE", "52 CE". Carries its own precision (year, month, day), its certainty, and its Reckoning. Its certainty is one of three: exact; approximate, an estimate written with "c." ("c. 1513 BCE"); or a guess, a year the user does not know but needs, written with "?" ("2000? BCE"). Its month may be a civil one or a Hebrew one. The app never rewrites a Date on its own: it changes only when the user types it or picks it, and a pick keeps the Date's Reckoning and any note beside it. A pair of Dates makes a Span.
+_Avoid_: Timestamp, year (a year is one precision of Date); unknown Date (a guess has a value)
 
 **Reckoning**:
 Which words a Date counts its years in: the Common Era (BCE/CE, av. n. è./de n. è.) or the Christian era (BC/AD, av. J.-C./ap. J.-C.). Both count the same years; the Reckoning is the writer's choice and is kept. A Date with none is not a Date. Where the user has not chosen one, the app writes the Common Era.
@@ -206,7 +218,7 @@ The view the app opens on: recent documents, a quick-capture box, and Compositio
 _Avoid_: Dashboard, start page, landing
 
 **Timeline**:
-The view that lays every dated thing along the Bible's chronology: Events, and each Subject that carries a Date, on its own Lane. Zooms from millennia to a single year, and narrows to the Lanes worth seeing by type, Tag, Property name, title, or what the current zoom covers.
+The view that lays every dated thing along the Bible's chronology: Events, and each Subject that carries a Date, on its own Lane. Zooms from millennia to a single year, and narrows to the Lanes worth seeing by type, Tag, Property name, title, or what the current zoom covers. A single Subject's Lane can also be hidden by hand. Hidden Lanes are listed in the Timeline's Filter to bring back, and each Device remembers its own for each Vault.
 _Avoid_: Chronology (that is the subject matter), history view, Gantt
 
 **Period**:

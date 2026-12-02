@@ -579,6 +579,27 @@ pub fn delete_border(v: &mut Vault, id: &str) -> crate::Result<DocumentPayload> 
     Ok(payload(v, view))
 }
 
+/// The Timeline's hidden Lanes on this Device (PLAN §16.5): for each Vault id
+/// (ADR 0014, not the path), the document ids of the Subjects whose Lane is
+/// hidden. Kept in the app settings, never in the Vault.
+pub type HiddenLanes = std::collections::BTreeMap<String, Vec<String>>;
+
+/// Replace one Vault's hidden Lanes, keeping the first of any id given twice.
+/// An empty list drops the Vault's entry, so the settings file holds only the
+/// Vaults with something hidden.
+pub fn set_hidden_lanes(all: &mut HiddenLanes, vault_id: &str, ids: Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    let ids: Vec<String> = ids
+        .into_iter()
+        .filter(|id| seen.insert(id.clone()))
+        .collect();
+    if ids.is_empty() {
+        all.remove(vault_id);
+    } else {
+        all.insert(vault_id.to_string(), ids);
+    }
+}
+
 /// Make the vault folder and the folders each document type is written to.
 pub fn prepare_vault_folder(root: &std::path::Path) -> std::io::Result<()> {
     std::fs::create_dir_all(root)?;
@@ -605,7 +626,40 @@ pub fn prepare_vault_folder(root: &std::path::Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dates::Certainty::{self, Approximate, Exact, Guess};
     use serde_json::json;
+
+    fn ids(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn hidden_lanes_are_kept_for_each_vault_apart() {
+        let mut all = HiddenLanes::new();
+        set_hidden_lanes(&mut all, "vault-a", ids(&["paul", "moses"]));
+        set_hidden_lanes(&mut all, "vault-b", ids(&["ruth"]));
+        assert_eq!(all["vault-a"], ids(&["paul", "moses"]));
+        assert_eq!(all["vault-b"], ids(&["ruth"]));
+        // Setting one Vault's list replaces it and leaves the other alone.
+        set_hidden_lanes(&mut all, "vault-a", ids(&["moses"]));
+        assert_eq!(all["vault-a"], ids(&["moses"]));
+        assert_eq!(all["vault-b"], ids(&["ruth"]));
+    }
+
+    #[test]
+    fn an_empty_hidden_lane_list_drops_the_vaults_entry() {
+        let mut all = HiddenLanes::new();
+        set_hidden_lanes(&mut all, "vault-a", ids(&["paul"]));
+        set_hidden_lanes(&mut all, "vault-a", vec![]);
+        assert!(all.is_empty());
+    }
+
+    #[test]
+    fn a_hidden_lane_listed_twice_is_kept_once() {
+        let mut all = HiddenLanes::new();
+        set_hidden_lanes(&mut all, "v", ids(&["paul", "moses", "paul"]));
+        assert_eq!(all["v"], ids(&["paul", "moses"]));
+    }
 
     #[test]
     fn read_date_answers_parts_or_an_error_kind() {
@@ -613,7 +667,7 @@ mod tests {
         assert_eq!(v["ok"], true);
         assert_eq!(v["era_year"], 1513);
         assert_eq!(v["bce"], true);
-        assert_eq!(v["approx"], true);
+        assert_eq!(v["certainty"], "approximate");
         assert_eq!(v["precision"], "year");
         assert_eq!(v["reckoning"], "common");
         assert_eq!(v["month"], serde_json::Value::Null);
@@ -690,14 +744,14 @@ mod tests {
             let common = &words.eras.common;
             for (previous, eras) in [("", common), ("70 AD", &words.eras.christian)] {
                 for (bce, era) in [(true, eras.bce), (false, eras.ce)] {
-                    let pick = year(33, bce, false);
+                    let pick = year(33, bce, Exact);
                     assert_eq!(write_date(&pick, lang, previous), format!("33 {era}"));
                 }
             }
             assert_eq!(words.civil_months.len(), 12);
             for (i, name) in words.civil_months.iter().enumerate() {
                 let month = u8::try_from(i + 1).unwrap();
-                let pick = on(year(33, false, false), Some(month), None);
+                let pick = on(year(33, false, Exact), Some(month), None);
                 let text = write_date(&pick, lang, "");
                 assert_eq!(text, format!("{name} 33 {}", common.ce));
                 let v = serde_json::to_value(read_date(&text, lang)).unwrap();
@@ -705,7 +759,7 @@ mod tests {
             }
             assert_eq!(words.hebrew_months.len(), HebrewMonth::ALL.len());
             for entry in &words.hebrew_months {
-                let pick = in_hebrew(year(33, false, false), entry.hebrew_month, None);
+                let pick = in_hebrew(year(33, false, Exact), entry.hebrew_month, None);
                 let text = write_date(&pick, lang, "");
                 assert_eq!(text, format!("{} 33 {}", entry.name, common.ce));
                 let v = serde_json::to_value(read_date(&text, lang)).unwrap();
@@ -714,11 +768,11 @@ mod tests {
         }
     }
 
-    fn year(era_year: u32, bce: bool, approx: bool) -> DatePick {
+    fn year(era_year: u32, bce: bool, certainty: Certainty) -> DatePick {
         DatePick {
             era_year: std::num::NonZeroU32::new(era_year).unwrap(),
             bce,
-            approx,
+            certainty,
             month: None,
             hebrew_month: None,
             day: None,
@@ -736,18 +790,18 @@ mod tests {
 
     #[test]
     fn write_date_writes_the_hebrew_month_in_the_language() {
-        let pick = in_hebrew(year(33, false, false), HebrewMonth::Nisan, Some(14));
+        let pick = in_hebrew(year(33, false, Exact), HebrewMonth::Nisan, Some(14));
         assert_eq!(write_date(&pick, Lang::En, ""), "14 Nisan 33 CE");
         assert_eq!(write_date(&pick, Lang::Fr, ""), "14 Nissan 33 de n. è.");
-        let adar = in_hebrew(year(33, false, false), HebrewMonth::AdarII, Some(30));
+        let adar = in_hebrew(year(33, false, Exact), HebrewMonth::AdarII, Some(30));
         assert_eq!(write_date(&adar, Lang::En, ""), "30 Adar II 33 CE");
-        let elul = in_hebrew(year(1513, true, true), HebrewMonth::Elul, Some(1));
+        let elul = in_hebrew(year(1513, true, Approximate), HebrewMonth::Elul, Some(1));
         assert_eq!(
             write_date(&elul, Lang::Fr, ""),
             "vers 1er Eloul 1513 av. n. è."
         );
         // A pick regenerates the whole Date part in the picker's form.
-        let pick = in_hebrew(year(34, false, true), HebrewMonth::Nisan, Some(3));
+        let pick = in_hebrew(year(34, false, Approximate), HebrewMonth::Nisan, Some(3));
         assert_eq!(
             write_date(&pick, Lang::En, "ca. 3 Nissan 33 AD (Jn 19)"),
             "c. 3 Nisan 34 AD (Jn 19)"
@@ -765,7 +819,7 @@ mod tests {
             "Tevet", "Chevat", "Adar", "Adar I", "Adar II",
         ];
         for (i, name) in HebrewMonth::ALL.into_iter().enumerate() {
-            let pick = in_hebrew(year(33, false, false), name, None);
+            let pick = in_hebrew(year(33, false, Exact), name, None);
             assert_eq!(write_date(&pick, Lang::En, ""), format!("{} 33 CE", en[i]));
             assert_eq!(
                 write_date(&pick, Lang::Fr, ""),
@@ -776,7 +830,7 @@ mod tests {
 
     /// The round trip over everything the picker can set: what `write_date`
     /// writes reads back as the pick, in every language and Reckoning, at
-    /// every precision, approximate or not, in either calendar. A language the
+    /// every precision, at every certainty, in either calendar. A language the
     /// parser cannot read fails here.
     #[test]
     fn write_date_round_trips_every_pick() {
@@ -789,7 +843,7 @@ mod tests {
         for lang in every_language() {
             for (previous, reckoning) in [("", "common"), ("70 ap. J.-C.", "christian")] {
                 for (era_year, bce) in [(1513, true), (1, true), (1, false), (33, false)] {
-                    for approx in [false, true] {
+                    for certainty in [Exact, Approximate, Guess] {
                         for &(month, hebrew_month) in &months {
                             let days: &[Option<u8>] = match (month, hebrew_month) {
                                 (None, None) => &[None],
@@ -801,7 +855,7 @@ mod tests {
                                     month,
                                     hebrew_month,
                                     day,
-                                    ..year(era_year, bce, approx)
+                                    ..year(era_year, bce, certainty)
                                 };
                                 let text = write_date(&pick, lang, previous);
                                 let v = serde_json::to_value(read_date(&text, lang)).unwrap();
@@ -809,7 +863,7 @@ mod tests {
                                 assert_eq!(v["ok"], true, "{case}");
                                 assert_eq!(v["era_year"], era_year, "{case}");
                                 assert_eq!(v["bce"], bce, "{case}");
-                                assert_eq!(v["approx"], approx, "{case}");
+                                assert_eq!(v["certainty"], json!(certainty), "{case}");
                                 assert_eq!(v["reckoning"], reckoning, "{case}");
                                 assert_eq!(v["hebrew_month"], json!(hebrew_month), "{case}");
                                 let civil = month.or(hebrew_month.map(HebrewMonth::civil_month));
@@ -836,37 +890,68 @@ mod tests {
 
     #[test]
     fn write_date_writes_the_civil_month_and_day_in_the_language() {
-        let pick = on(year(33, false, false), Some(3), Some(14));
+        let pick = on(year(33, false, Exact), Some(3), Some(14));
         assert_eq!(write_date(&pick, Lang::En, ""), "14 March 33 CE");
         assert_eq!(write_date(&pick, Lang::Fr, ""), "14 mars 33 de n. è.");
-        let month = on(year(1513, true, true), Some(4), None);
+        let month = on(year(1513, true, Approximate), Some(4), None);
         assert_eq!(write_date(&month, Lang::En, ""), "c. April 1513 BCE");
         assert_eq!(
             write_date(&month, Lang::Fr, ""),
             "vers avril 1513 av. n. è."
         );
         // French writes the first of the month as "1er".
-        let first = on(year(33, false, false), Some(8), Some(1));
+        let first = on(year(33, false, Exact), Some(8), Some(1));
         assert_eq!(write_date(&first, Lang::Fr, ""), "1er août 33 de n. è.");
         assert_eq!(write_date(&first, Lang::En, ""), "1 August 33 CE");
         // A day without a month is not a Date the picker writes.
-        let stray = on(year(33, false, false), None, Some(14));
+        let stray = on(year(33, false, Exact), None, Some(14));
         assert_eq!(write_date(&stray, Lang::En, ""), "33 CE");
+    }
+
+    #[test]
+    fn write_date_puts_a_guess_on_the_year_in_place_of_c() {
+        let guess = year(2000, true, Guess);
+        assert_eq!(write_date(&guess, Lang::En, ""), "2000? BCE");
+        assert_eq!(write_date(&guess, Lang::Fr, ""), "2000 ? av. n. è.");
+        // The Reckoning and the notes are kept, and "c." gives way to "?".
+        assert_eq!(
+            write_date(&guess, Lang::En, "c. 1900 BC (Job 42:16)"),
+            "2000? BC (Job 42:16)"
+        );
+        assert_eq!(
+            write_date(&guess, Lang::Fr, "vers 1900 av. J.-C."),
+            "2000 ? av. J.-C."
+        );
+        let nisan = in_hebrew(year(33, false, Guess), HebrewMonth::Nisan, Some(14));
+        assert_eq!(write_date(&nisan, Lang::En, ""), "14 Nisan 33? CE");
+        assert_eq!(write_date(&nisan, Lang::Fr, ""), "14 Nissan 33 ? de n. è.");
+    }
+
+    #[test]
+    fn read_date_words_a_guess_with_its_question_mark() {
+        let words = |text: &str, lang: Lang| {
+            serde_json::to_value(read_date(text, lang)).unwrap()["words"].clone()
+        };
+        assert_eq!(words("? 2000 BCE", Lang::En), "2000? BCE");
+        assert_eq!(words("c. 2000? BCE", Lang::En), "2000? BCE");
+        assert_eq!(words("2000? BCE", Lang::Fr), "2000 ? av. n. è.");
+        let v = serde_json::to_value(read_date("2000 ? av. n. è.", Lang::Fr)).unwrap();
+        assert_eq!(v["certainty"], "guess");
     }
 
     #[test]
     fn write_date_on_empty_text_writes_the_common_era_in_the_language() {
         assert_eq!(
-            write_date(&year(1513, true, true), Lang::En, ""),
+            write_date(&year(1513, true, Approximate), Lang::En, ""),
             "c. 1513 BCE"
         );
         assert_eq!(
-            write_date(&year(1513, true, true), Lang::Fr, ""),
+            write_date(&year(1513, true, Approximate), Lang::Fr, ""),
             "vers 1513 av. n. è."
         );
-        assert_eq!(write_date(&year(33, false, false), Lang::En, ""), "33 CE");
+        assert_eq!(write_date(&year(33, false, Exact), Lang::En, ""), "33 CE");
         assert_eq!(
-            write_date(&year(33, false, false), Lang::Fr, "  "),
+            write_date(&year(33, false, Exact), Lang::Fr, "  "),
             "33 de n. è."
         );
     }
@@ -889,14 +974,14 @@ mod tests {
                 ("70 ap. J.-C.", "christian"),
             ] {
                 for (era_year, bce) in [(1513, true), (1, true), (1, false), (2026, false)] {
-                    for approx in [false, true] {
-                        let text = write_date(&year(era_year, bce, approx), lang, previous);
+                    for certainty in [Exact, Approximate, Guess] {
+                        let text = write_date(&year(era_year, bce, certainty), lang, previous);
                         let v = serde_json::to_value(read_date(&text, lang)).unwrap();
                         let case = format!("{lang:?} {previous:?} -> {text:?}");
                         assert_eq!(v["ok"], true, "{case}");
                         assert_eq!(v["era_year"], era_year, "{case}");
                         assert_eq!(v["bce"], bce, "{case}");
-                        assert_eq!(v["approx"], approx, "{case}");
+                        assert_eq!(v["certainty"], json!(certainty), "{case}");
                         assert_eq!(v["reckoning"], reckoning, "{case}");
                         assert_eq!(v["precision"], "year", "{case}");
                     }
@@ -907,14 +992,23 @@ mod tests {
 
     #[test]
     fn write_date_takes_the_pick_as_the_ui_sends_it() {
+        let pick: DatePick = serde_json::from_value(
+            json!({ "era_year": 1513, "bce": true, "certainty": "approximate" }),
+        )
+        .unwrap();
+        assert_eq!(pick, year(1513, true, Approximate));
         let pick: DatePick =
-            serde_json::from_value(json!({ "era_year": 1513, "bce": true, "approx": true }))
+            serde_json::from_value(json!({ "era_year": 2000, "bce": true, "certainty": "guess" }))
                 .unwrap();
-        assert_eq!(pick, year(1513, true, true));
+        assert_eq!(pick, year(2000, true, Guess));
+        // No certainty sent: exact.
+        let pick: DatePick =
+            serde_json::from_value(json!({ "era_year": 2000, "bce": true })).unwrap();
+        assert_eq!(pick, year(2000, true, Exact));
         let pick: DatePick =
             serde_json::from_value(json!({ "era_year": 33, "bce": false, "month": 3, "day": 14 }))
                 .unwrap();
-        assert_eq!(pick, on(year(33, false, false), Some(3), Some(14)));
+        assert_eq!(pick, on(year(33, false, Exact), Some(3), Some(14)));
         // No month 13, no day 32.
         assert!(serde_json::from_value::<DatePick>(
             json!({ "era_year": 1, "bce": false, "month": 13 })
@@ -930,7 +1024,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             pick,
-            in_hebrew(year(33, false, false), HebrewMonth::AdarII, Some(14))
+            in_hebrew(year(33, false, Exact), HebrewMonth::AdarII, Some(14))
         );
         assert!(serde_json::from_value::<DatePick>(
             json!({ "era_year": 1, "bce": false, "hebrew_month": "january" })
@@ -942,7 +1036,7 @@ mod tests {
 
     #[test]
     fn write_date_keeps_the_reckoning_and_the_note() {
-        let y = |n| year(n, true, false);
+        let y = |n| year(n, true, Exact);
         assert_eq!(
             write_date(&y(1010), Lang::En, "1000 BC (1 Sam 16)"),
             "1010 BC (1 Sam 16)"
@@ -952,17 +1046,21 @@ mod tests {
             "1010 av. J.-C. (1 Sam 16)"
         );
         assert_eq!(
-            write_date(&year(34, false, true), Lang::En, "33 apr. J.-C."),
+            write_date(&year(34, false, Approximate), Lang::En, "33 apr. J.-C."),
             "c. 34 AD"
         );
         assert_eq!(
-            write_date(&year(34, false, false), Lang::Fr, "c. 33 C.E."),
+            write_date(&year(34, false, Exact), Lang::Fr, "c. 33 C.E."),
             "34 de n. è."
         );
         // The picker's own form replaces the Date part, whatever spelling was
         // typed; a note before it moves after it.
         assert_eq!(
-            write_date(&year(34, false, true), Lang::En, "(Jn 19) ca. 33 A.D."),
+            write_date(
+                &year(34, false, Approximate),
+                Lang::En,
+                "(Jn 19) ca. 33 A.D."
+            ),
             "c. 34 AD (Jn 19)"
         );
         // Text that names no Reckoning gets the Common Era, and its notes stay.

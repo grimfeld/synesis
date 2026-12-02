@@ -80,23 +80,23 @@ describe("Touch", () => {
 
   it("pans and pinch-zooms the Timeline with one and two fingers", () => {
     goTo("timeline");
-    cy.get("[data-testid=timeline] svg").then(($svg) => {
+    cy.get("[data-testid=timeline] > svg").then(($svg) => {
       const el = $svg[0];
       const start = { from: from($svg), span: span($svg) };
       // The browser must not claim the horizontal drag for its own scrolling.
       expect(getComputedStyle(el).touchAction).to.match(/pan-y/);
 
       swipe(el, 320, 300, 120, 300);
-      cy.get("[data-testid=timeline] svg").should(($z) => {
+      cy.get("[data-testid=timeline] > svg").should(($z) => {
         // A pan moves the window without resizing it.
         expect(span($z)).to.be.closeTo(start.span, start.span * 0.02);
         expect(from($z)).to.be.greaterThan(start.from);
       });
 
-      cy.get("[data-testid=timeline] svg").then(($p) => {
+      cy.get("[data-testid=timeline] > svg").then(($p) => {
         const before = span($p);
         pinch($p[0], 200, 400, 80, 300);
-        cy.get("[data-testid=timeline] svg").should(($z) => {
+        cy.get("[data-testid=timeline] > svg").should(($z) => {
           expect(span($z)).to.be.lessThan(before / 2);
         });
       });
@@ -135,16 +135,19 @@ describe("Touch", () => {
     repaints((c) => swipe(c, 300, 600, 120, 450));
     repaints((c) => pinch(c, 200, 500, 100, 320));
 
-    // The canvas has no elements to click: find the densest blob of node-coloured
-    // pixels and tap that, which is the middle of some node.
+    // Fit the whole Graph back on screen: the pan and pinch above may leave
+    // only a node or two in view, depending on where the layout put them.
+    cy.get("[data-testid=graph-fit]").click();
+    // The canvas has no elements to click: rank blobs of node-coloured pixels,
+    // densest first and well apart, and tap them in turn until one opens its
+    // Hub. A single guess hangs on where the layout happened to put the nodes.
     cy.get("[data-testid=graph-canvas]").then(($c) => {
       const c = $c[0] as HTMLCanvasElement;
       const r = c.getBoundingClientRect();
       const ctx = c.getContext("2d")!;
       const dpr = c.width / r.width;
       const px = ctx.getImageData(0, 0, c.width, c.height).data;
-      let best: [number, number] | null = null;
-      let bestScore = 0;
+      const scored: [number, number, number][] = [];
       for (let y = 8; y < c.height - 8; y += 4)
         for (let x = 8; x < c.width - 8; x += 4) {
           let n = 0;
@@ -155,13 +158,26 @@ describe("Touch", () => {
               const lo = Math.min(px[i], px[i + 1], px[i + 2]);
               if (hi > 120 && hi - lo > 50) n++;
             }
-          if (n > bestScore) {
-            bestScore = n;
-            best = [r.left + x / dpr, r.top + y / dpr];
-          }
+          if (n > 0) scored.push([n, x, y]);
         }
-      expect(best, "a node on the canvas").to.not.equal(null);
-      tap(c, best![0], best![1]);
+      scored.sort((a, b) => b[0] - a[0]);
+      const picks: [number, number][] = [];
+      for (const [, x, y] of scored) {
+        if (picks.some(([px2, py2]) => Math.hypot(px2 - x, py2 - y) < 24 * dpr)) continue;
+        picks.push([x, y]);
+        if (picks.length === 12) break;
+      }
+      expect(picks.length, "nodes on the canvas").to.be.greaterThan(0);
+      const tryTap = (i: number): void => {
+        cy.get("body").then(($b) => {
+          if ($b.find("[data-testid=graph-canvas]").length === 0) return;
+          expect(i, "a tap that opens a node").to.be.lessThan(picks.length);
+          tap(c, r.left + picks[i][0] / dpr, r.top + picks[i][1] / dpr);
+          cy.wait(300);
+          tryTap(i + 1);
+        });
+      };
+      tryTap(0);
     });
     cy.get("[data-testid=graph-canvas]").should("not.exist");
   });

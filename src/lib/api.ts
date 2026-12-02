@@ -191,6 +191,11 @@ export interface Backlink {
   excerpt: string;
   start: number;
   inferred: boolean;
+  /**
+   * The Section the occurrence sits in, as a heading path (outermost first);
+   * empty when it belongs to the whole document (PLAN §35.2).
+   */
+  section: string[];
 }
 
 export interface UnlinkedMention {
@@ -201,6 +206,8 @@ export interface UnlinkedMention {
   /** The text as written, which the inserted link preserves. */
   matched: string;
   excerpt: string;
+  /** The Section the occurrence sits in, as on `Backlink.section`. */
+  section: string[];
 }
 
 export interface UnlinkedMentions {
@@ -271,12 +278,19 @@ export interface SearchHit {
   snippet: string;
 }
 
+/**
+ * How sure a Date is (ADR 0025, crates/engine/src/dates.rs `Certainty`):
+ * exact ("1513 BCE"), approximate ("c. 1513 BCE") or a guess ("2000? BCE").
+ * It never moves a Date: Periods, Lane order and the Map ignore it.
+ */
+export type Certainty = "exact" | "approximate" | "guess";
+
 /** A Date in the Bible's chronology (ADR 0005). Astronomical year: 1 BCE is 0. */
 export interface BibleDate {
   year: number;
   month: number | null;
   day: number | null;
-  approx: boolean;
+  certainty: Certainty;
 }
 
 /** A Hebrew month under the one name the engine gives it, whatever spelling was typed. */
@@ -330,21 +344,21 @@ export type DatePreview =
       /** Set when the text named a Hebrew month; null for a civil one. */
       hebrew_month: HebrewMonth | null;
       day: number | null;
-      approx: boolean;
+      certainty: Certainty;
       precision: "year" | "month" | "day";
     }
   | { ok: false; error: DateErrorKind };
 
 /**
  * A Date as the picker sets it (crates/engine/src/dates.rs `DatePick`): the
- * year as people say it (never 0), its era, whether it is approximate, and
+ * year as people say it (never 0), its era, its certainty, and
  * optionally a civil month (1–12) or a Hebrew month, and a day (1–31,
  * written only with a month).
  */
 export interface DatePick {
   era_year: number;
   bce: boolean;
-  approx: boolean;
+  certainty: Certainty;
   month?: number | null;
   /** A Hebrew month instead of a civil one; it wins over `month`. */
   hebrew_month?: HebrewMonth | null;
@@ -698,6 +712,13 @@ export interface Settings {
   check_updates: boolean;
   timeline_hidden_types: DocType[];
   timeline_in_view: boolean;
+  /** Timeline: draw a faint line through every Lane at each Event shown. */
+  timeline_event_lines: boolean;
+  /**
+   * Timeline: for each Vault id (ADR 0014), the document ids of the Subjects
+   * whose Lane is hidden on this Device (PLAN §16.5).
+   */
+  timeline_hidden_lanes: Record<string, string[]>;
   /** Map: Book numbers the Places must be mentioned in (PLAN §19.13). */
   map_books: number[];
   /** Map: hide Places nothing mentions. */
@@ -967,8 +988,15 @@ export const api = {
     listen<string[]>("config:changed", (e) => cb(e.payload)),
   setGraphLevel: (level: GraphLevel) =>
     invoke<void>("set_graph_level", { level }),
-  setTimelineFilters: (hiddenTypes: DocType[], inView: boolean) =>
-    invoke<void>("set_timeline_filters", { hiddenTypes, inView }),
+  setTimelineFilters: (
+    hiddenTypes: DocType[],
+    inView: boolean,
+    eventLines: boolean,
+  ) =>
+    invoke<void>("set_timeline_filters", { hiddenTypes, inView, eventLines }),
+  /** Replace one Vault's hidden Timeline Lanes; an empty list forgets them. */
+  setTimelineHiddenLanes: (vaultId: string, ids: string[]) =>
+    invoke<void>("set_timeline_hidden_lanes", { vaultId, ids }),
   // The type tables are filled here rather than by the caller: every route
   // into an open vault goes through one of these two, so nothing can forget.
   openVault: async (path?: string) => {

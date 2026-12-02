@@ -49,7 +49,7 @@ function dated(d: DocSummary, name: string, year: number | null): DatedProperty 
     doc: d,
     name,
     text: String(year),
-    date: year == null ? null : { year, month: null, day: null, approx: false },
+    date: year == null ? null : { year, month: null, day: null, certainty: "exact" },
     precision: year == null ? null : "year",
   };
 }
@@ -177,7 +177,7 @@ describe("filterByPeriod", () => {
 describe("filterByPeriod with Places", () => {
   const anathoth = doc("anathoth", "place"); // no Span
   const ephesus = doc("ephesus", "place"); // no Span
-  const year = (y: number): BibleDate => ({ year: y, month: null, day: null, approx: false });
+  const year = (y: number): BibleDate => ({ year: y, month: null, day: null, certainty: "exact" });
   const tie = (
     character: DocSummary,
     place: DocSummary,

@@ -28,7 +28,9 @@ import { formatShortcut } from "@/lib/keys";
 import { useStore } from "@/lib/store";
 import { useDocument } from "@/lib/useDocument";
 import { useT } from "@/i18n";
+import type { EditorView } from "@codemirror/view";
 import { Editor } from "@/editor/Editor";
+import { scrollHeadingToTop, scrollToSection } from "@/editor/scrollToHeading";
 import { BoardView } from "@/views/BoardView";
 import { useEditorEnv } from "@/editor/useEditorEnv";
 import { DocHeader } from "@/components/DocHeader";
@@ -61,7 +63,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SplitPanes } from "@/components/SplitPanes";
 import { PaneButtons, PanelSlot } from "@/components/Panes";
-import { usePane, type DocTab } from "@/lib/store";
+import { usePane, type DocTab, type View } from "@/lib/store";
 import { splitFits } from "@/lib/split";
 import { toast } from "sonner";
 
@@ -81,6 +83,54 @@ export function DocView({ id }: { id: string }) {
       selectRange.current = fn;
     },
     [],
+  );
+
+  // Opened at a Section (PLAN §35.2): scroll its heading to the top once per
+  // opening, so typing never scrolls back, while opening the same Section
+  // again, or reaching it through Back and Forward, does (each is a new View).
+  // A heading renamed or removed since the link was drawn leaves the Writing
+  // at the top, silently. The view arrives with the text already in it.
+  const [editorView, setEditorView] = useState<EditorView | null>(null);
+  const shown = s.view.kind === "doc" && s.view.id === id ? s.view : null;
+  const scrolledFor = useRef<View | null>(null);
+  useEffect(() => {
+    if (!editorView || !shown || scrolledFor.current === shown) return;
+    scrolledFor.current = shown;
+    if (shown.section) scrollToSection(editorView, shown.section);
+  }, [editorView, shown]);
+
+  // The Outline (PLAN §35.3) reads the editor's top visible line from the
+  // talk, the element that scrolls the editor, and jumps with the same step.
+  const [talkEl, setTalkEl] = useState<HTMLDivElement | null>(null);
+  const jumpToHeading = useCallback(
+    (pos: number) => {
+      if (editorView) scrollHeadingToTop(editorView, pos);
+    },
+    [editorView],
+  );
+  // On a phone the Outline sits in the panel's sheet, which covers the
+  // editor: a choice closes the sheet and scrolls once it is gone. Radix
+  // hands focus back to the panel toggle in the header as the sheet unmounts,
+  // and focusing it would scroll the talk back up, so the jump takes that
+  // moment's place (and the keyboard stays down).
+  const sheetJump = useRef<number | null>(null);
+  const { setPanelOpen } = s;
+  const jumpFromSheet = useCallback(
+    (pos: number) => {
+      sheetJump.current = pos;
+      setPanelOpen(false);
+    },
+    [setPanelOpen],
+  );
+  const landSheetJump = useCallback(
+    (e: Event) => {
+      const pos = sheetJump.current;
+      if (pos == null) return;
+      sheetJump.current = null;
+      e.preventDefault();
+      jumpToHeading(pos);
+    },
+    [jumpToHeading],
   );
 
   // A Board belongs to the Composition it is paired with, so moving to another
@@ -185,7 +235,7 @@ export function DocView({ id }: { id: string }) {
   // The talk: title, Properties and the editor, scrolling as one. Shared by
   // the Talk tab and the left side of a split.
   const talk = (
-    <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
+    <div ref={setTalkEl} data-testid="talk" className="thin-scroll min-h-0 flex-1 overflow-y-auto">
       <DocHeader
         doc={doc}
         title={sum.title}
@@ -204,6 +254,7 @@ export function DocView({ id }: { id: string }) {
           live={d.live}
           onDetected={setDetected}
           onReady={onEditorReady}
+          onView={setEditorView}
           env={env}
           names={d.names}
           tags={s.tags}
@@ -452,6 +503,7 @@ export function DocView({ id }: { id: string }) {
             // pt leaves the close button its own row above the first section,
             // below the safe area's top inset (the other edges: index.css).
             className="w-[86vw] gap-0 pt-[calc(var(--safe-top)+2.5rem)] sm:max-w-sm"
+            onCloseAutoFocus={landSheetJump}
           >
             <SheetHeader className="sr-only">
               <SheetTitle>{t.toggle_panel}</SheetTitle>
@@ -469,6 +521,9 @@ export function DocView({ id }: { id: string }) {
               onRestore={d.replaceText}
               flush={d.flush}
               locked={locked}
+              editorView={editorView}
+              scroller={talkEl}
+              onJump={jumpFromSheet}
             />
           </SheetContent>
         </Sheet>
@@ -487,6 +542,9 @@ export function DocView({ id }: { id: string }) {
               onRestore={d.replaceText}
               flush={d.flush}
               locked={locked}
+              editorView={editorView}
+              scroller={talkEl}
+              onJump={jumpToHeading}
             />
           </PanelSlot>
         )

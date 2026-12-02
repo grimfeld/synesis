@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { CalendarClock } from "lucide-react";
-import { api, type DateWords, type Lang } from "@/lib/api";
+import { api, type Certainty, type DateWords, type Lang } from "@/lib/api";
 import { useQuery } from "@/lib/useQuery";
 import { cn } from "cn";
 import { useLang, useT } from "@/i18n";
@@ -28,7 +28,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   datePick,
@@ -241,7 +240,7 @@ function dayItems(s: DateSegments): SegmentItem[] {
   }));
 }
 
-/** A two-way toggle segment (calendar, era), each item touch-sized. */
+/** A toggle segment (certainty, calendar, era), each item touch-sized. */
 function SegmentToggle<T extends string>({
   label,
   testId,
@@ -371,7 +370,7 @@ function YearRow({
  * whole Date part back through the engine (`write_date`), keeping the text's
  * Reckoning and notes. Opening and closing it writes nothing.
  *
- * Segments: approximate, day, month, year, era. The month is civil or Hebrew
+ * Segments: certainty (Exact, Approximate or Guess), day, month, year, era. The month is civil or Hebrew
  * by a switch; the picker opens on the Hebrew calendar when the text names a
  * Hebrew month. The day waits for a month and offers only the days it has
  * (1–30 in a Hebrew month); clearing the month clears the day.
@@ -392,7 +391,8 @@ export function DatePicker({
   /** The new text for the field, after a pick that changed it. */
   onPick: (text: string) => void;
   /**
-   * The shell's test id; segments are `${testId}-approx`, `-day`, `-month`,
+   * The shell's test id; segments are `${testId}-certainty`
+   * (`-certainty-exact`, `-certainty-approximate`, `-certainty-guess`), `-day`, `-month`,
    * `-year` (its hint `-year-hint`), `-era`, `-calendar` (`-calendar-civil`,
    * `-calendar-hebrew`), and the Select items
    * `-month-<1–12|nisan…adar_ii|none>`, `-day-<n|none>`.
@@ -419,18 +419,19 @@ export function DatePicker({
       disabled={disabled}
     >
       <div className="grid min-w-0 gap-3" data-testid={`${testId}-segments`}>
-        <div className={cn("flex min-w-0 items-center justify-between gap-3", TOUCH_TARGET)}>
-          <Label htmlFor={`${id}-approx`} className="min-w-0 leading-snug">
-            {t.date_picker.approx}
-          </Label>
-          <Switch
-            id={`${id}-approx`}
-            data-testid={`${testId}-approx`}
-            checked={segments.approx}
-            disabled={disabled}
-            onCheckedChange={(approx) => dispatch({ type: "approx", approx })}
-          />
-        </div>
+        <SegmentToggle<Certainty>
+          label={t.date_picker.certainty}
+          testId={`${testId}-certainty`}
+          value={segments.certainty}
+          disabled={disabled}
+          wide
+          items={[
+            { value: "exact", label: t.date_picker.exact },
+            { value: "approximate", label: t.date_picker.approximate },
+            { value: "guess", label: t.date_picker.guess },
+          ]}
+          onChange={(certainty) => dispatch({ type: "certainty", certainty })}
+        />
         <SegmentToggle
           label={t.date_picker.calendar}
           testId={`${testId}-calendar`}

@@ -77,7 +77,7 @@ describe("Tutorial: Properties & Dates", () => {
     cy.get("[data-testid=date-picker-founded-open]").click();
     // It opens on the Date the field holds.
     cy.get("[data-testid=date-picker-founded-year]").should("have.value", "1050");
-    cy.get("[data-testid=date-picker-founded-approx]").should("have.attr", "data-state", "checked");
+    cy.get("[data-testid=date-picker-founded-certainty-approximate]").should("have.attr", "data-state", "on");
     cy.get("[data-testid=date-picker-founded-era-bce]").should("have.attr", "data-state", "on").and("contain", "BC");
     // A Hebrew month and a day; the day waits for the month.
     cy.get("[data-testid=date-picker-founded-day]").should("be.disabled");
@@ -132,7 +132,7 @@ describe("Tutorial: Properties & Dates", () => {
     cy.get("[data-testid=add-date-pair]").should("contain", "Add lifespan").click();
     cy.focused().type("c. 1553 BCE").blur();
     cy.get("[data-testid=hub-date-picker-died-open]").click();
-    cy.get("[data-testid=hub-date-picker-died-approx]").click();
+    cy.get("[data-testid=hub-date-picker-died-certainty-approximate]").click();
     cy.get("[data-testid=hub-date-picker-died-year]").type("1450");
     cy.get("[data-testid=hub-date-picker-died-era-bce]").click();
     cy.get("[data-testid=date-input-died]").should("have.value", "c. 1450 BCE");

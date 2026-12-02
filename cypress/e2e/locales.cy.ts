@@ -44,7 +44,11 @@ function jaelWithALifespan() {
 
 describe("Locale layout", () => {
   // Every other spec asserts English strings, so never leave the app in French.
-  afterEach(() => cy.bridge("set_language", { lang: "en" }));
+  afterEach(() => {
+    cy.bridge("set_language", { lang: "en" });
+    // A Lane hidden here is remembered for this Vault: hide none in the next test.
+    cy.resetTimelineFilters();
+  });
 
   for (const lang of LANGS) {
     describe(lang, () => {
@@ -106,8 +110,9 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
-      // The Date picker's Sheet sets "Approximative (vers)" beside its switch
-      // and "av. J.-C." / "ap. J.-C." beside the year on a 390px screen.
+      // The Date picker's Sheet sets "Exacte · Approximative (vers) ·
+      // Supposition (?)" in one row and "av. J.-C." / "ap. J.-C." beside the
+      // year on a 390px screen.
       it("keeps the Date picker inside its Sheet on a phone", () => {
         cy.bridge("create_document", {
           docType: "note",
@@ -124,6 +129,11 @@ describe("Locale layout", () => {
           .should("have.attr", "data-shell", "sheet")
           .and("be.visible");
         cy.get("[data-testid=date-picker-born-year]").should("have.value", "1000");
+        // Exact · Approximate (c.) · Guess (?) wraps rather than overflows.
+        for (const c of ["exact", "approximate", "guess"]) {
+          cy.get(`[data-testid=date-picker-born-certainty-${c}]`).should("be.visible");
+        }
+        cy.get("[data-testid=date-picker-born-certainty-exact]").should("have.attr", "data-state", "on");
         expectNoOverflow();
       });
 
@@ -195,6 +205,75 @@ describe("Locale layout", () => {
         cy.get("[data-testid=period-undated]").should("be.visible");
         cy.get("[data-testid=period-clear]").should("be.visible");
         expectNoOverflow();
+      });
+
+      // "Lignes des Événements" beside its checkbox, in a popover on a 320px
+      // phone: the label wraps rather than pushing the popover off screen.
+      it("keeps the Timeline's Filter popover, Event lines included, inside a narrow phone", () => {
+        cy.viewport(320, 640);
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.get("[data-testid=tl-filter]").click();
+        cy.get("[data-testid=tl-event-lines-toggle]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-slot=popover-content]").should(($p) => {
+          const r = $p[0].getBoundingClientRect();
+          expect(r.left, "popover left").to.be.gte(0);
+          expect(r.right, "popover right").to.be.lte(320);
+        });
+      });
+
+      // A Subject Lane's gutter is 84px on a phone: the hide button and the
+      // name ("Masquer Nebucadnetsar II" on a long one) share it, the name
+      // shortened with an ellipsis rather than pushed out of the gutter.
+      it("fits a Lane's hide button and its name in the Timeline's phone gutter", () => {
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.get("[data-testid=tl-lane][data-type=character]")
+          .first()
+          .within(() => {
+            // With a mouse it shows on hover only (opacity), so check its box, not visibility.
+            cy.get("[data-testid=tl-lane-hide]").should(($b) => {
+              const r = $b[0].getBoundingClientRect();
+              expect(r.height, "touch target height").to.be.gte(32);
+              expect(r.left, "button left").to.be.gte(0);
+              expect($b.attr("aria-label")).to.match(lang === "fr" ? /^Masquer / : /^Hide /);
+            });
+            cy.get("[data-testid=tl-lane-name]").should("be.visible");
+          });
+        expectNoOverflow();
+      });
+
+      // A hidden Subject with a long title in the Filter popover's Hidden
+      // Lanes, beside "Personnage" and "Afficher" on a 320px phone: the title
+      // takes the ellipsis, the row stays inside the popover.
+      it("keeps the Filter popover's Hidden Lanes inside a narrow phone", () => {
+        const title = "Nebuchadnezzar the Second, King of Babylon and Conqueror of Jerusalem";
+        cy.bridge("create_document", { docType: "character", title, fields: { born: "c. 630 BCE" } });
+        cy.openApp();
+        cy.viewport(320, 640);
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.docByTitle(title).then((d) => {
+          cy.get(`[data-testid=tl-lane][data-lane=${d.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+          cy.get(`[data-testid=tl-lane][data-lane=${d.id}]`).should("not.exist");
+        });
+        cy.get("[data-testid=tl-filter]").click();
+        cy.get("[data-testid=tl-hidden-lanes]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=tl-hidden-show]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-slot=popover-content]").should(($p) => {
+          const r = $p[0].getBoundingClientRect();
+          expect(r.left, "popover left").to.be.gte(0);
+          expect(r.right, "popover right").to.be.lte(320);
+        });
+        cy.get("[data-testid=tl-hidden-show]").should(($b) => {
+          const r = $b[0].getBoundingClientRect();
+          expect(r.right, "Show right").to.be.lte(320);
+        });
       });
 
       // The Map's Period row adds the time slider, its track between the two
@@ -409,6 +488,40 @@ describe("Locale layout", () => {
         expectNoOverflow();
         cy.get("[data-testid=toggle-panel]").click();
         cy.get("[data-testid=right-panel]").should("be.visible");
+        expectNoOverflow();
+      });
+
+      // The Outline (spec #243) at 375px, the narrowest phone: a long French
+      // heading, with a word too long for the line, wraps at two lines then
+      // truncates inside the sheet, and nothing is laid out wider than it.
+      it("keeps a long heading in the Outline inside its sheet at 375px", () => {
+        const long =
+          "Paragraphes 12 et 13 : l’endurance dans les épreuves produit une qualité approuvée, " +
+          "anticonstitutionnellementinébranlable, et l’espérance qui ne déçoit pas";
+        cy.viewport(375, 812);
+        cy.bridge("create_document", {
+          docType: "note",
+          title: `Outlined ${lang}`,
+          fields: {},
+          body: `Words above.\n\n# ${long}\n\nText.\n\n#### ${long}\n\nMore text.\n`,
+        });
+        cy.openApp();
+        cy.openDoc(`Outlined ${lang}`);
+        cy.get("[data-testid=talk] .cm-content", { timeout: 10000 }).should("contain", "Words above");
+        cy.get("[data-testid=toggle-panel]").click();
+        const entry = "[data-slot=sheet-content] [data-testid=outline] [data-testid=outline-entry]";
+        cy.get(entry).should("have.length", 2);
+        cy.get(entry).each(($e) => {
+          const box = $e[0].getBoundingClientRect();
+          const sheet = $e[0].closest("[data-slot=sheet-content]")!.getBoundingClientRect();
+          expect(box.right, "entry inside the sheet").to.be.lte(sheet.right + 1);
+          const text = $e[0].querySelector("span")!;
+          const lineHeight = parseFloat($e[0].ownerDocument.defaultView!.getComputedStyle(text).lineHeight);
+          // Wrapped onto more than one line, but never past two.
+          expect(text.getBoundingClientRect().height, "two lines at most").to.be.lte(lineHeight * 2 + 1);
+          expect(text.getBoundingClientRect().height, "wraps").to.be.greaterThan(lineHeight + 1);
+          expect(text.getBoundingClientRect().right, "text inside its entry").to.be.lte(box.right + 1);
+        });
         expectNoOverflow();
       });
 
@@ -704,6 +817,9 @@ describe("Locale layout", () => {
         cy.openDoc("Keep Enduring with Joy");
         cy.get("[data-testid=hub-breadcrumb]").should("exist");
         cy.get("[data-testid=hub-source-kind]").should("exist");
+        // The header's actions, the Study note among them (spec #244), in one
+        // row that fits a phone.
+        cy.get("[data-testid=study-note]").should("be.visible");
         expectNoOverflow();
         cy.get("[data-testid=part-of-edit]").click();
         cy.get("[data-testid=part-of-popover]").should("be.visible");
@@ -726,6 +842,61 @@ describe("Locale layout", () => {
         expectNoOverflow();
         cy.get("[data-testid=backlink-expand]").first().click();
         cy.get("[data-testid=backlink-occurrences]").should("exist");
+        expectNoOverflow();
+      });
+
+      // PLAN §35.2: a deep breadcrumb drops its outer parents to an ellipsis
+      // and keeps the deepest heading whole, here in long French headings.
+      it("keeps a deep Section breadcrumb under a Verse's mention inside the screen", () => {
+        const deepest = "Ce qui entretient l’espérance quand l’épreuve dure plus longtemps que prévu";
+        cy.bridge("create_document", {
+          docType: "note",
+          title: "Cy notes d’étude sur l’endurance",
+          fields: {},
+          body: [
+            "# Cy notes d’étude sur l’endurance",
+            "## Paragraphe 12 : l’endurance dans les épreuves de la vie",
+            "### Ce que Paul écrit aux Romains sur la tribulation",
+            `#### ${deepest}`,
+            "Romains 5:3 relie la tribulation à l’endurance.",
+          ].join("\n\n"),
+        });
+        cy.openApp();
+        cy.palette(">verse");
+        cy.get("[data-testid=palette] [cmdk-item][data-value='nav.passage']").click();
+        cy.get("[data-testid=goto-passage] input").type("Romans 5:3{enter}");
+        cy.get("[data-testid=hub-mentions] [data-testid=mention-row]")
+          .filter(':contains("Cy notes d’étude")')
+          .find("[data-testid=section-label]")
+          .should("be.visible")
+          .and("contain", "…")
+          .and("contain", deepest);
+        expectNoOverflow();
+      });
+
+      it("keeps an Unlinked mention's expanded occurrences inside the screen", () => {
+        cy.bridge("create_document", {
+          docType: "note",
+          title: "Cy occurrences d’un nom non lié",
+          fields: {},
+          body: [
+            "# Cy occurrences d’un nom non lié",
+            "Troas, au-dessus de toute section.",
+            "## Le voyage de Paul et de ses compagnons vers la Macédoine",
+            "Ils descendirent à Troas pendant la nuit.",
+            "Troas encore, plus tard.",
+          ].join("\n\n"),
+        });
+        cy.openApp();
+        cy.openDoc("Troas");
+        cy.get("[data-testid=unlinked-mentions] [data-testid=unlinked-row]")
+          .filter(':contains("Cy occurrences")')
+          .find("[data-testid=unlinked-expand]")
+          .click();
+        cy.get("[data-testid=unlinked-occurrence]")
+          .should("have.length", 3)
+          .find("[data-testid=unlinked-occurrence-link]")
+          .should("be.visible");
         expectNoOverflow();
       });
 

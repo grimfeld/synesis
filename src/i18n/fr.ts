@@ -88,6 +88,16 @@ export const fr: Dict = {
   tl_filter_props: "Dates",
   tl_filter_search: "Rechercher des Pistes",
   tl_filter_in_view: "Seulement les Pistes visibles",
+  tl_filter_event_lines: "Lignes des Événements",
+  tl_lane_hide: (name: string) => `Masquer ${name}`,
+  tl_hidden_lanes: "Pistes masquées",
+  tl_hidden_show: "Afficher",
+  tl_hidden_show_name: (name: string) => `Afficher ${name}`,
+  tl_hidden_show_all: "Tout afficher",
+  tl_hidden_matches: (n: number) =>
+    n < 2
+      ? `${n} Piste correspondante est masquée.`
+      : `${n} Pistes correspondantes sont masquées.`,
   tl_filter_clear: "Effacer les filtres",
   tl_filtered_empty:
     "Aucune Piste ne correspond aux filtres. Effacez-les ou élargissez la vue.",
@@ -113,6 +123,7 @@ export const fr: Dict = {
   // engine (`date_words`), not from here.
   bce: "av. n. è.",
   ce: "de n. è.",
+  outline: "Plan",
   backlinks: "Liens entrants",
   no_backlinks: "Rien ne pointe ici pour l’instant.",
   backlink_mentions: (n: number) => `${n} mention${n === 1 ? "" : "s"}`,
@@ -294,7 +305,10 @@ export const fr: Dict = {
   },
   date_picker: {
     open: "Choisir une Date",
-    approx: "Approximative (vers)",
+    certainty: "Certitude",
+    exact: "Exacte",
+    approximate: "Approximative (vers)",
+    guess: "Supposition (?)",
     year: "Année",
     year_invalid: "L’année doit être 1 ou plus",
     era: "Ère",
@@ -812,6 +826,9 @@ export const fr: Dict = {
   new_clipping_from: "Nouvel extrait de cette source",
   new_note_from: "Nouvelle note sur cette source",
   capture_here: "Capturer depuis cette source",
+  study_note: "Note d’étude",
+  study_note_title: (source: string) => `Notes — ${source}`,
+  study_note_locked: "Pas encore de note d’étude. Quittez le mode lecture pour en commencer une.",
   capture_hint: "Gardez un passage, ou notez une idée, sans quitter la page.",
   capture_from: (n: string) => `Depuis ${n}`,
   capture_clipping_placeholder: "Collez ou saisissez les mots que vous gardez.",

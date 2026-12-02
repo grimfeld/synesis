@@ -13,27 +13,37 @@ import {
   type PointerEvent as ReactPointerEvent,
   type WheelEvent as ReactWheelEvent,
 } from "react";
-import { CalendarRange, Maximize2, Plus, Search, ZoomIn, ZoomOut } from "lucide-react";
+import { CalendarRange, EyeOff, Maximize2, Plus, Search, ZoomIn, ZoomOut } from "lucide-react";
 import { api } from "@/lib/api";
 import {
   activeCount,
   buildLanes,
   cullToView,
+  emphasizedLines,
+  eventLines,
+  type Emphasis,
   extentOf,
   filterRows,
+  hiddenLaneList,
+  hiddenMatches,
+  clearFilters,
+  leastCertain,
   formatYear,
   niceStep,
   placeMarks,
   runsOnAttr,
   propertyNames,
   resolveLabels,
+  type EventLine,
   type Lane,
+  type Mark,
   type Placed,
 } from "@/lib/timeline";
 import { filterByPeriod, isFiltered, itemsOf, NO_PERIOD_FILTER, tiesOf } from "@/lib/period";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { useQuery } from "@/lib/useQuery";
 import { TimelineFilters } from "@/components/TimelineFilters";
+import { hideLane } from "@/lib/timelineFilters";
 import { PeriodBar } from "@/components/PeriodBar";
 import { Input } from "@/components/ui/input";
 import { useStore } from "@/lib/store";
@@ -41,6 +51,12 @@ import { propertyLabel, useT } from "@/i18n";
 import { ViewHeader } from "@/components/ViewHeader";
 import { Button } from "@/components/ui/button";
 import { TypeDot } from "@/components/DocLink";
+import {
+  certaintyAttrs,
+  pointLook,
+  spanFill,
+  useFadeIds,
+} from "@/components/CertaintyShapes";
 
 const GUTTER_WIDE = 150;
 const GUTTER_NARROW = 84; // a phone cannot spare 150px of lane labels
@@ -51,6 +67,9 @@ const LANE_H = 34;
 /** Roughly how wide an 11px label draws, without measuring the SVG text. */
 const labelWidth = (label: string) => label.length * 5.7;
 
+/** A mark's colour: its document type's. */
+const color = (m: Mark) => `var(--c-${m.type === "other" ? "note" : m.type})`;
+
 /** Capturing a pointer the browser does not know about throws; the drag works without it. */
 function capture(el: Element, id: number) {
   try {
@@ -58,6 +77,89 @@ function capture(el: Element, id: number) {
   } catch {
     /* synthetic pointer, or already released */
   }
+}
+
+/**
+ * Each shown Event's faint line (a band for a Span) from the Events Lane down
+ * through every Lane below (PLAN §14). One layer inside the plot clip, above
+ * the stripes and ticks and behind every mark, and blind to the pointer so
+ * panning, zooming and the marks work as if it were not there.
+ */
+function EventLinesLayer({
+  lines,
+  top,
+  bottom,
+  active,
+}: {
+  lines: EventLine[];
+  top: number;
+  bottom: number;
+  /** Keys of the lines to strengthen (a hovered Event, a Cluster's members). */
+  active?: ReadonlySet<string>;
+}) {
+  const ids = useFadeIds();
+  return (
+    <g
+      data-testid="tl-event-lines"
+      clipPath="url(#tl-plot)"
+      className="pointer-events-none"
+    >
+      {lines.map((l, i) => {
+        const on = active?.has(l.key) ?? false;
+        const common = {
+          "data-testid": "tl-event-line",
+          "data-doc": l.doc,
+          "data-certainty": leastCertain(l.fromCertainty, l.toCertainty),
+          "data-active": on ? "true" : undefined,
+        };
+        if (l.x2 != null) {
+          // A band is treated as its bar is: faded at an uncertain end only.
+          const { fill, def } = spanFill(
+            `${ids}-${i}`,
+            "var(--c-event)",
+            l.x2 - l.x,
+            l.fromCertainty,
+            l.toCertainty,
+          );
+          return (
+            <g key={l.key}>
+              {def}
+              <rect
+                {...common}
+                data-from-certainty={l.fromCertainty}
+                data-to-certainty={l.toCertainty}
+                x={l.x}
+                y={top}
+                width={l.x2 - l.x}
+                height={bottom - top}
+                fill={fill}
+                fillOpacity={on ? 0.16 : 0.06}
+              />
+            </g>
+          );
+        }
+        // A point's line: dashed when approximate, dotted and fainter for a guess.
+        const guess = l.fromCertainty === "guess";
+        return (
+          <line
+            key={l.key}
+            {...common}
+            x1={l.x}
+            x2={l.x}
+            y1={top}
+            y2={bottom}
+            stroke="var(--c-event)"
+            strokeOpacity={(on ? 0.7 : 0.25) * (guess ? 0.6 : 1)}
+            strokeWidth={on ? 1.5 : 1}
+            strokeLinecap={guess ? "round" : undefined}
+            strokeDasharray={
+              guess ? "1 3" : l.fromCertainty === "approximate" ? "3 3" : undefined
+            }
+          />
+        );
+      })}
+    </g>
+  );
 }
 
 /** The members of a Cluster, listed where the pointer met it (PLAN §16.7). */
@@ -122,6 +224,7 @@ export function TimelineView() {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
+  const fadeIds = useFadeIds();
   const [range, setRange] = useState<[number, number] | null>(null);
   const drag = useRef<{ x: number; from: number; to: number } | null>(null);
   // Live touch points, so a second finger turns the drag into a pinch.
@@ -277,7 +380,11 @@ export function TimelineView() {
   };
 
   // Cluster members shown on hover, or on tap where there is no hover.
-  const [card, setCard] = useState<{ p: Placed; x: number; y: number } | null>(
+  const [card, setCard] = useState<
+    { p: Placed; x: number; y: number; on: Emphasis } | null
+  >(null);
+  // The mark a mouse is over, for its Event line's emphasis; never remembered.
+  const [hover, setHover] = useState<{ key: string; on: Emphasis } | null>(
     null,
   );
   const placedFor = useCallback(
@@ -285,8 +392,8 @@ export function TimelineView() {
       resolveLabels(placeMarks(lane.marks, x, GUTTER + plotW), labelWidth, GUTTER + plotW),
     [x, GUTTER, plotW],
   );
-  const showCard = (p: Placed, cx: number, cy: number) =>
-    setCard(p.marks.length > 1 ? { p, x: cx, y: cy } : null);
+  const showCard = (p: Placed, cx: number, cy: number, on: Emphasis) =>
+    setCard(p.marks.length > 1 ? { p, x: cx, y: cy, on } : null);
   /** Zoom to a Cluster's own extent, which splits it unless the Dates are identical. */
   const zoomToCluster = useCallback(
     (p: Placed) => {
@@ -305,6 +412,36 @@ export function TimelineView() {
     () => (f.inView ? cullToView(matched, from, to) : matched),
     [matched, f.inView, from, to],
   );
+  // The hidden Lanes the other filters would show: only asked for when
+  // nothing shows, for the empty state's "N matching Lanes are hidden".
+  const hiddenMatched = useMemo(() => {
+    if (lanes.length > 0 || f.hiddenLanes.length === 0) return [];
+    const unhidden = buildLanes(
+      filterRows(perioded.rows, { ...f, hiddenLanes: [] }),
+      links,
+      t.events,
+      label,
+    );
+    return hiddenMatches(f.inView ? cullToView(unhidden, from, to) : unhidden, f.hiddenLanes);
+  }, [lanes.length, f, perioded.rows, links, t.events, label, from, to]);
+  const hiddenDocs = useMemo(
+    () => hiddenLaneList(f.hiddenLanes, s.docs),
+    [f.hiddenLanes, s.docs],
+  );
+  // Placed once per render: the Events Lane's marks are also where its lines go.
+  const placed = lanes.map((lane) => placedFor(lane));
+  const eventsAt = lanes.findIndex((l) => l.id === "events");
+  const lines =
+    f.eventLines && eventsAt >= 0
+      ? eventLines(placed[eventsAt], x, [GUTTER, GUTTER + plotW])
+      : [];
+  // A mark unmounted under the pointer (a zoom split its Cluster) gets no
+  // pointerleave, so only a mark still drawn keeps its emphasis.
+  const hovered =
+    hover && placed[eventsAt]?.some((p) => p.key === hover.key)
+      ? hover.on
+      : null;
+  const active = emphasizedLines([hovered, card?.on ?? null]);
   const filtered = isFiltered(pf, activeCount(f));
   const tagChips = useMemo(
     () => [...new Set(docTags.map((d) => d.tag))],
@@ -347,6 +484,7 @@ export function TimelineView() {
             tagChoices={tagChips}
             props={propChips}
             typeLabel={(ty) => t.types_plural[ty] ?? ty}
+            hidden={hiddenDocs}
           />
           <Button
             size="icon-sm"
@@ -441,6 +579,28 @@ export function TimelineView() {
                 </g>
               ))}
             </g>
+            {/* stripes: drawn before the Event lines, which sit above them */}
+            {lanes.map((lane, i) =>
+              i % 2 === 1 ? (
+                <rect
+                  key={lane.id}
+                  x={0}
+                  y={AXIS_H + i * LANE_H}
+                  width={Math.max(width, 320)}
+                  height={LANE_H}
+                  className="fill-muted/40"
+                />
+              ) : null,
+            )}
+            {lines.length > 0 && (
+              <EventLinesLayer
+                lines={lines}
+                // From the Events Lane's centre to the bottom of the last Lane.
+                top={AXIS_H + eventsAt * LANE_H + LANE_H / 2}
+                bottom={AXIS_H + lanes.length * LANE_H}
+                active={active}
+              />
+            )}
             {/* lanes */}
             {lanes.map((lane, i) => {
               const top = AXIS_H + i * LANE_H;
@@ -451,39 +611,59 @@ export function TimelineView() {
                   data-testid="tl-lane"
                   data-lane={lane.id}
                   data-type={lane.type}
+                  className="group/lane"
                 >
-                  {i % 2 === 1 && (
-                    <rect
-                      x={0}
-                      y={top}
-                      width={Math.max(width, 320)}
-                      height={LANE_H}
-                      className="fill-muted/40"
-                    />
-                  )}
-                  <text
-                    x={GUTTER - 8}
-                    y={mid + 4}
-                    textAnchor="end"
-                    className={
-                      lane.doc
-                        ? "cursor-pointer fill-foreground text-xs hover:underline"
-                        : "fill-muted-foreground text-[11px] font-semibold uppercase"
-                    }
-                    onClick={() => lane.doc && s.openDoc(lane.doc.id)}
-                  >
-                    {(() => {
-                      const max = GUTTER === GUTTER_NARROW ? 11 : 22;
-                      return lane.title.length > max
-                        ? lane.title.slice(0, max - 1) + "…"
-                        : lane.title;
-                    })()}
-                  </text>
+                  {/* HTML in the gutter, so the name truncates to whatever
+                      the hide button leaves it, in any language. */}
+                  <foreignObject x={0} y={top} width={GUTTER} height={LANE_H}>
+                    <div className="flex h-full min-w-0 items-center justify-end gap-0.5 pr-2">
+                      {lane.doc && (
+                        <button
+                          type="button"
+                          data-testid="tl-lane-hide"
+                          aria-label={t.tl_lane_hide(lane.title)}
+                          title={t.tl_lane_hide(lane.title)}
+                          className="flex h-8 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-fine:opacity-0 pointer-fine:group-hover/lane:opacity-100 pointer-fine:focus-visible:opacity-100"
+                          // The plot pans on a press anywhere in the SVG; not here.
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            // An update, not `f`: a burst of hides all sticks.
+                            s.setTimelineFilters(hideLane(lane.id));
+                          }}
+                        >
+                          <EyeOff className="size-3.5" />
+                        </button>
+                      )}
+                      <span
+                        data-testid="tl-lane-name"
+                        className={
+                          lane.doc
+                            ? "min-w-0 cursor-pointer truncate text-xs text-foreground hover:underline"
+                            : "min-w-0 truncate text-[11px] font-semibold uppercase text-muted-foreground"
+                        }
+                        onClick={() => lane.doc && s.openDoc(lane.doc.id)}
+                      >
+                        {lane.title}
+                      </span>
+                    </div>
+                  </foreignObject>
                   <g clipPath="url(#tl-plot)">
-                    {placedFor(lane).map((p) => {
+                    {placed[i].map((p, j) => {
                       const [m] = p.marks;
                       const cluster = p.marks.length > 1;
-                      const color = `var(--c-${m.type === "other" ? "note" : m.type})`;
+                      const look = pointLook(m.fromCertainty);
+                      const bar =
+                        p.x2 != null
+                          ? spanFill(
+                              `${fadeIds}-${i}-${j}`,
+                              color(m),
+                              p.x2 - p.x,
+                              m.fromCertainty,
+                              m.toCertainty,
+                            )
+                          : null;
+                      const tint = color(m);
                       const onLane =
                         m.type === "event" && lane.type !== "event";
                       // A point over a span rides above the bar rather than on it.
@@ -499,16 +679,25 @@ export function TimelineView() {
                           data-testid={cluster ? "tl-cluster" : "tl-mark"}
                           data-doc={cluster ? undefined : m.doc.id}
                           data-count={cluster ? p.marks.length : undefined}
-                          data-approx={m.approx ? "true" : "false"}
+                          {...(cluster ? {} : certaintyAttrs(m, p.x2 != null))}
                           data-runs-on={runsOnAttr(p)}
                           className="cursor-pointer"
                           onClick={open}
-                          onPointerEnter={(e) =>
-                            showCard(p, e.clientX, e.clientY)
-                          }
-                          opacity={m.approx && !cluster ? 0.55 : 1}
+                          onPointerEnter={(e) => {
+                            const on = {
+                              lane: lane.id,
+                              pointer: e.pointerType,
+                              marks: p.marks,
+                            };
+                            setHover({ key: p.key, on });
+                            showCard(p, e.clientX, e.clientY, on);
+                          }}
+                          onPointerLeave={() => setHover(null)}
+                          // A span fades along its bar instead (`bar`).
+                          opacity={cluster || p.x2 != null ? 1 : look.opacity}
                         >
                           {!cluster && <title>{`${m.label} · ${m.text}`}</title>}
+                          {bar?.def}
                           {p.x2 != null ? (
                             <rect
                               x={p.x}
@@ -516,9 +705,7 @@ export function TimelineView() {
                               width={p.x2 - p.x}
                               height={onLane ? 8 : 14}
                               rx={4}
-                              fill={color}
-                              strokeDasharray={m.approx ? "3 3" : undefined}
-                              stroke={m.approx ? color : "none"}
+                              fill={bar?.fill}
                             />
                           ) : cluster ? (
                             <>
@@ -527,7 +714,7 @@ export function TimelineView() {
                                 cy={cy}
                                 r={9}
                                 fill="var(--background)"
-                                stroke={color}
+                                stroke={tint}
                                 strokeWidth={2}
                               />
                               <text
@@ -544,10 +731,11 @@ export function TimelineView() {
                               cx={p.x}
                               cy={cy}
                               r={onLane ? 4 : 6}
-                              fill={onLane ? "var(--background)" : color}
-                              stroke={color}
+                              fill={onLane || look.hollow ? "var(--background)" : tint}
+                              stroke={tint}
                               strokeWidth={2}
-                              strokeDasharray={m.approx ? "2 2" : undefined}
+                              strokeLinecap={look.hollow ? "round" : undefined}
+                              strokeDasharray={look.dash}
                             />
                           )}
                           {p.label != null && !cluster && !onLane && (
@@ -574,27 +762,45 @@ export function TimelineView() {
               data-testid="tl-empty"
               className="text-sm text-muted-foreground"
             >
-              {filtered ? t.tl_filtered_empty : t.tl_filter_in_view}
+              {hiddenMatched.length > 0
+                ? t.tl_hidden_matches(hiddenMatched.length)
+                : filtered
+                  ? t.tl_filtered_empty
+                  : t.tl_filter_in_view}
             </p>
-            {filtered && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="pointer-events-auto"
-                data-testid="tl-empty-clear"
-                onClick={() => {
-                  s.setTimelineFilters({
-                    ...f,
-                    hiddenTypes: [],
-                    props: [],
-                    search: "",
-                  });
-                  s.setPeriodFilter(NO_PERIOD_FILTER);
-                }}
-              >
-                {t.tl_filter_clear}
-              </Button>
-            )}
+            <div className="flex flex-wrap justify-center gap-2">
+              {hiddenMatched.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="pointer-events-auto h-auto min-h-8"
+                  data-testid="tl-empty-show-hidden"
+                  onClick={() => {
+                    const back = new Set(hiddenMatched);
+                    s.setTimelineFilters({
+                      ...f,
+                      hiddenLanes: f.hiddenLanes.filter((id) => !back.has(id)),
+                    });
+                  }}
+                >
+                  {t.tl_hidden_show}
+                </Button>
+              )}
+              {filtered && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="pointer-events-auto h-auto min-h-8"
+                  data-testid="tl-empty-clear"
+                  onClick={() => {
+                    s.setTimelineFilters(clearFilters(f));
+                    s.setPeriodFilter(NO_PERIOD_FILTER);
+                  }}
+                >
+                  {t.tl_filter_clear}
+                </Button>
+              )}
+            </div>
           </div>
         )}
       </div>

@@ -28,7 +28,7 @@ function dated(d: DocSummary, name: string, year: number): DatedProperty {
     doc: d,
     name,
     text: String(year),
-    date: { year, month: null, day: null, approx: false },
+    date: { year, month: null, day: null, certainty: "exact" },
     precision: "year",
   };
 }
@@ -132,7 +132,7 @@ describe("mapInPeriod", () => {
 // through the ties (CONTEXT.md: Period, Character).
 describe("mapInPeriod with the shared Tags and Places", () => {
   const peter = doc("peter", "character");
-  const year = (y: number) => ({ year: y, month: null, day: null, approx: false });
+  const year = (y: number) => ({ year: y, month: null, day: null, certainty: "exact" });
   const shared = {
     ...input,
     rows: [...input.rows, dated(david, "died", bce(1037)), dated(peter, "born", 1), dated(peter, "died", 64)],

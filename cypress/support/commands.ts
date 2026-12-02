@@ -44,6 +44,11 @@ declare global {
        * so no spec reaches GitHub (PLAN §26.11). `fail` makes the index fetch fail.
        */
       stubSkinGallery(opts?: { fail?: boolean }): Chainable<void>;
+      /**
+       * Start the Timeline unfiltered: the kinds, the cull and Event lines are
+       * Device settings, and the open Vault's hidden Lanes are kept per Vault.
+       */
+      resetTimelineFilters(): Chainable<void>;
       /** Find a document summary by title in the engine. */
       docByTitle<T = { id: string; path: string; title: string; type: string }>(title: string): Chainable<T>;
     }
@@ -101,6 +106,13 @@ Cypress.Commands.add("bridge", (cmd, args = {}) => {
 Cypress.Commands.add("query", (q) =>
   cy.bridge<{ kind: string; value: unknown }>("query", { query: q }).then((a) => a.value),
 );
+
+Cypress.Commands.add("resetTimelineFilters", () => {
+  cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true });
+  cy.bridge<{ meta: { id: string } }>("vault_info").then((info) =>
+    cy.bridge("set_timeline_hidden_lanes", { vaultId: info.meta.id, ids: [] }),
+  );
+});
 
 Cypress.Commands.add("openApp", () => {
   refuseUnlessTestVault();

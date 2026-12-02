@@ -10,6 +10,7 @@ A Hub is the page of a Source or a Subject: a Book, Chapter or Verse, a Place, C
 ## Good to know
 
 - A Tag and a link inside a sentence are the same Mention, so both make a Backlink.
+- A long Note that mentions this page under one of its headings shows that Section under its row, such as `Cross-references` or `par. 12 › Hope`: click it to open the Note there. The row itself opens the Note at the top. This holds for Backlinks and Unlinked mentions alike, on every Hub; a Tag in the chips under a Note's title, or a link in its Properties, belongs to the whole Note.
 - **Unlinked mentions**, beside Backlinks, lists documents that write this page's name without linking it.
 - A Place, Character, Concept, Event or Journey may go by other names: add them under **Aliases** in its header, such as Saul for Paul or Joppa for Jaffa. A link to an alias opens this Hub, and an alias written without a link counts as an Unlinked mention. A Place's modern name is not an alias.
 - A Character is in a Place in two ways: by naming it under `places` in their Properties, which holds for their whole life, or through an Event that names both, which holds for the Event's time. A Place's Hub lists its **Characters here**, and a Character's Hub lists its **Places**, each with when.

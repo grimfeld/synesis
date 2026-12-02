@@ -14,4 +14,5 @@ A name you wrote without linking is easy to miss. While you write, the app shows
 - An alias counts: writing "Saul" offers a link to Paul when Saul is one of Paul's aliases.
 - A name counts as a whole word: "Pauline" does not offer Paul. A French elision before it does not hide it: in "d'Israël" or "l'Égypte" the name is offered, and linking leaves the "d'" outside the link.
 - Linking one occurrence takes the name off the list; the others stay plain prose.
+- On a page, a document's link icon links its first mention, and a Section's under it the first in that Section. A document that names the page more than once has a chevron that lists every mention, each with its own link icon.
 - On a page, **Link all** links the first mention in each listed document, after showing you which ones. **Undo** in the notice puts the words back.

@@ -143,6 +143,7 @@ export const FEATURE_TUTORIALS = [
   "reading",
   "library",
   "clippings",
+  "study-note",
   "compositions",
   "candidates",
   "boards",
@@ -223,12 +224,14 @@ export function tutorialsFor(place: TutorialPlace, deviceKind?: DeviceKind): str
       case "editor": {
         const writing = ["capture", "passages", "mentions", "linkables", "properties", "pictures", "source-mode", "reading", "panes"];
         if (place.type === "composition") return ["compositions", "candidates", "boards", "split", "versions", "delivery", ...writing];
+        // A Note may be a Source's Study note (spec #244); a Clipping never is.
+        if (place.type === "note") return [...writing, "study-note"];
         return writing;
       }
       case "hub": {
         const base = ["hubs", "mentions", "linkables", "properties", "pictures", "panes"];
         if (SCRIPTURE.includes(place.type)) return ["passages", "hubs", "pictures"];
-        if (place.type === "source") return ["library", "clippings", ...base];
+        if (place.type === "source") return ["library", "clippings", "study-note", ...base];
         if (place.type === "place" || place.type === "journey") return ["map", ...base];
         if (place.type === "character") return ["family-tree", "timeline", ...base];
         if (place.type === "event") return ["timeline", ...base];
