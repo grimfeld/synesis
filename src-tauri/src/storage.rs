@@ -8,6 +8,7 @@
 
 use crate::{err, CmdResult};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
@@ -182,39 +183,59 @@ fn is_uuid(s: &str) -> bool {
 /// After an iOS update: point every saved Vault path at the app's new
 /// container, and move each Vault's per-Device state (index, pairing) with
 /// it, since that state is filed under a hash of the path
-/// (`engine::vault::local_dir_for`). A path is changed only when it is gone
-/// and its rebased twin is there. Returns whether anything changed.
+/// (`engine::vault::local_dir_for`). A path is changed only when it is gone,
+/// its rebased twin is there, and its state has moved (or there was none, or
+/// the new path already has its own, which is kept). If the state cannot be
+/// moved the path stays as it was, so the next launch tries again. Returns
+/// whether anything changed.
 pub fn follow_moved_container(
     settings: &mut crate::Settings,
     container: &Path,
     data_dir: &Path,
 ) -> bool {
-    let mut moved: Vec<(String, String)> = Vec::new();
+    // The same path can be saved in several fields; its state moves once.
+    let mut decided: HashMap<String, Option<String>> = HashMap::new();
+    let mut changed = false;
     for p in settings.vault_paths_mut() {
-        if Path::new(p.as_str()).exists() {
-            continue;
-        }
-        let Some(new) = rebase_on_container(p, container) else {
-            continue;
+        let target = match decided.get(p.as_str()) {
+            Some(t) => t.clone(),
+            None => {
+                let t = follow_one(p, container, data_dir);
+                decided.insert(p.clone(), t.clone());
+                t
+            }
         };
-        if !new.exists() {
-            continue;
+        if let Some(new) = target {
+            *p = new;
+            changed = true;
         }
-        let new = new.to_string_lossy().to_string();
-        if !moved.iter().any(|(old, _)| old == p) {
-            moved.push((p.clone(), new.clone()));
-        }
-        *p = new;
     }
     dedupe_recent(&mut settings.recent);
-    for (old, new) in &moved {
-        let from = engine::vault::local_dir_for(data_dir, Path::new(old));
-        let to = engine::vault::local_dir_for(data_dir, Path::new(new));
-        if from.is_dir() && !to.exists() {
-            let _ = std::fs::rename(&from, &to);
+    changed
+}
+
+/// Where `stored` should now point, with its state already moved there;
+/// `None` to leave it as it is.
+fn follow_one(stored: &str, container: &Path, data_dir: &Path) -> Option<String> {
+    if Path::new(stored).exists() {
+        return None;
+    }
+    let new = rebase_on_container(stored, container)?;
+    if !new.exists() {
+        return None;
+    }
+    let from = engine::vault::local_dir_for(data_dir, Path::new(stored));
+    let to = engine::vault::local_dir_for(data_dir, &new);
+    if from.is_dir() && !to.exists() {
+        if let Err(e) = std::fs::rename(&from, &to) {
+            eprintln!(
+                "could not move the state of {stored} to {}: {e}; keeping the old path",
+                new.display()
+            );
+            return None;
         }
     }
-    !moved.is_empty()
+    Some(new.to_string_lossy().to_string())
 }
 
 /// Keep the first occurrence of each path: a Vault reopened at its new path
@@ -457,6 +478,128 @@ mod tests {
         assert!(follow_moved_container(&mut s, &container, &data_dir));
         assert_eq!(s.recent, vec![new, "/elsewhere/gone".into()]);
         std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// A temp root holding the current container, its data dir, and the
+    /// path a pre-update build saved for `Documents/Synesis/main`.
+    struct Update {
+        tmp: PathBuf,
+        container: PathBuf,
+        data_dir: PathBuf,
+        old: String,
+        vault: PathBuf,
+    }
+
+    impl Update {
+        fn new(name: &str) -> Self {
+            let tmp =
+                std::env::temp_dir().join(format!("synesis-ios-{name}-{}", std::process::id()));
+            std::fs::remove_dir_all(&tmp).ok();
+            let container =
+                tmp.join("Containers/Data/Application/FFFFFFFF-0000-1111-2222-333333333333");
+            let data_dir = container.join("Library/Application Support/app");
+            let vault = container.join("Documents/Synesis/main");
+            Update {
+                tmp,
+                container,
+                data_dir,
+                old: format!("{OLD}/Documents/Synesis/main"),
+                vault,
+            }
+        }
+
+        fn settings_at(&self, path: &str) -> crate::Settings {
+            let mut s: crate::Settings = serde_json::from_str("{}").unwrap();
+            s.vault_path = Some(path.to_string());
+            s.recent = vec![path.to_string()];
+            s
+        }
+
+        fn state(&self, path: &Path) -> PathBuf {
+            engine::vault::local_dir_for(&self.data_dir, path)
+        }
+    }
+
+    impl Drop for Update {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.tmp).ok();
+        }
+    }
+
+    #[test]
+    fn a_path_whose_rebased_twin_is_missing_is_left_alone() {
+        let u = Update::new("no-twin");
+        std::fs::create_dir_all(&u.container).unwrap();
+        let mut s = u.settings_at(&u.old);
+        assert!(!follow_moved_container(&mut s, &u.container, &u.data_dir));
+        assert_eq!(s.vault_path.as_deref(), Some(u.old.as_str()));
+        assert_eq!(s.recent, vec![u.old.clone()]);
+    }
+
+    #[test]
+    fn a_path_that_still_exists_is_left_alone() {
+        // An old-looking container path that is still on disk, with a twin
+        // in the current container: the saved path still works, so it stays.
+        let u = Update::new("still-there");
+        std::fs::create_dir_all(&u.vault).unwrap();
+        let other = u
+            .tmp
+            .join("Containers/Data/Application/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9/Documents/Synesis/main");
+        std::fs::create_dir_all(&other).unwrap();
+        let other = other.to_string_lossy().to_string();
+        let mut s = u.settings_at(&other);
+        assert!(!follow_moved_container(&mut s, &u.container, &u.data_dir));
+        assert_eq!(s.vault_path.as_deref(), Some(other.as_str()));
+    }
+
+    #[test]
+    fn state_already_at_the_new_path_is_kept() {
+        let u = Update::new("target-exists");
+        std::fs::create_dir_all(&u.vault).unwrap();
+        let from = u.state(Path::new(&u.old));
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::write(from.join("pairing.json"), "old").unwrap();
+        let to = u.state(&u.vault);
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::write(to.join("pairing.json"), "new").unwrap();
+
+        let mut s = u.settings_at(&u.old);
+        assert!(follow_moved_container(&mut s, &u.container, &u.data_dir));
+        let new = u.vault.to_string_lossy().to_string();
+        assert_eq!(s.vault_path.as_deref(), Some(new.as_str()));
+        assert_eq!(
+            std::fs::read_to_string(to.join("pairing.json")).unwrap(),
+            "new"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_whose_state_failed_to_move_is_kept_for_the_next_launch() {
+        use std::os::unix::fs::PermissionsExt;
+        let u = Update::new("rename-fails");
+        std::fs::create_dir_all(&u.vault).unwrap();
+        let from = u.state(Path::new(&u.old));
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::write(from.join("pairing.json"), "{}").unwrap();
+        // A read-only parent makes the rename fail.
+        let parent = from.parent().unwrap().to_path_buf();
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+        let mut s = u.settings_at(&u.old);
+        s.vaults = vec![crate::KnownVault {
+            id: "v".into(),
+            name: "main".into(),
+            path: u.old.clone(),
+        }];
+        let changed = follow_moved_container(&mut s, &u.container, &u.data_dir);
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert!(!changed);
+        assert_eq!(s.vault_path.as_deref(), Some(u.old.as_str()));
+        assert_eq!(s.recent, vec![u.old.clone()]);
+        assert_eq!(s.vaults[0].path, u.old);
+        assert!(from.join("pairing.json").is_file());
     }
 
     #[test]

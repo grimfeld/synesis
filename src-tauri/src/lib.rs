@@ -1521,7 +1521,9 @@ pub fn run() {
                 quitting: std::sync::atomic::AtomicBool::new(false),
             });
             if followed {
-                let _ = app.state::<AppState>().save_settings();
+                if let Err(e) = app.state::<AppState>().save_settings() {
+                    eprintln!("could not save the Vault paths that followed the update: {e}");
+                }
             }
             app.manage(windows::WindowState::default());
             #[cfg(desktop)]
