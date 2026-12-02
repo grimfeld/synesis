@@ -5,10 +5,10 @@ describe("Tutorial: Timeline", () => {
   // Kinds and the cull persist in settings, so start and end unfiltered, as
   // timeline.cy.ts does.
   beforeEach(() => {
-    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true });
+    cy.resetTimelineFilters();
     cy.openApp();
   });
-  afterEach(() => cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true }));
+  afterEach(() => cy.resetTimelineFilters());
 
   const span = ($svg: JQuery) => Number($svg.attr("data-to")) - Number($svg.attr("data-from"));
 
@@ -29,12 +29,12 @@ describe("Tutorial: Timeline", () => {
     // 2. Zoom in and fit back; crowded Dates form Clusters at fit zoom.
     cy.tutorialStep(1);
     cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]").should("exist");
-    cy.get("[data-testid=timeline] svg").then(($svg) => {
+    cy.get("[data-testid=timeline] > svg").then(($svg) => {
       const all = span($svg);
       cy.get("button[aria-label='Zoom in']").click();
-      cy.get("[data-testid=timeline] svg").should(($z) => expect(span($z)).to.be.lessThan(all));
+      cy.get("[data-testid=timeline] > svg").should(($z) => expect(span($z)).to.be.lessThan(all));
       cy.get("button[aria-label='Fit all']").click();
-      cy.get("[data-testid=timeline] svg").should(($z) => expect(span($z)).to.equal(all));
+      cy.get("[data-testid=timeline] > svg").should(($z) => expect(span($z)).to.equal(all));
     });
     cy.tutorialNext();
 
@@ -51,8 +51,21 @@ describe("Tutorial: Timeline", () => {
     cy.get("body").type("{esc}");
     cy.tutorialNext();
 
-    // 4. A Period narrows to what overlaps it, and clears in one click.
+    // 4. Hide a Lane, and bring it back from Filter.
     cy.tutorialStep(3);
+    cy.docByTitle("Paul").then((paul) => {
+      cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+      cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+      cy.get("[data-testid=tl-filter]").click();
+      cy.get(`[data-testid=tl-hidden-lane][data-id=${paul.id}] [data-testid=tl-hidden-show]`).click();
+      cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("exist");
+      cy.get("[data-testid=tl-hidden-lanes]").should("not.exist");
+    });
+    cy.get("body").type("{esc}");
+    cy.tutorialNext();
+
+    // 5. A Period narrows to what overlaps it, and clears in one click.
+    cy.tutorialStep(4);
     cy.get("[data-testid=period]").click();
     cy.get("[data-testid=period-from]").type("1100");
     cy.get("[data-testid=period-to]").type("1000");
@@ -84,9 +97,9 @@ describe("Tutorial: Timeline", () => {
     );
     cy.tutorialNext();
 
-    // 5. A region takes in every Place inside its Border: prophets in Judah,
+    // 6. A region takes in every Place inside its Border: prophets in Judah,
     //    640–580 BCE, is Jeremiah alone.
-    cy.tutorialStep(4);
+    cy.tutorialStep(5);
     const lane = (title: string) =>
       cy.docByTitle(title).then((d) => cy.get(`[data-testid=tl-lane][data-lane=${d.id}]`));
     cy.get("[data-testid=period-places]").click();
@@ -116,8 +129,8 @@ describe("Tutorial: Timeline", () => {
     lane("Moses").should("exist");
     cy.tutorialNext();
 
-    // 6. A mark opens its Hub, which shows its Lane in miniature.
-    cy.tutorialStep(5);
+    // 7. A mark opens its Hub, which shows its Lane in miniature.
+    cy.tutorialStep(6);
     cy.get("[data-testid=tl-search]").type("Death of Jesus");
     cy.docByTitle("Death of Jesus").then((ev) => {
       cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).click({ force: true });
@@ -129,8 +142,8 @@ describe("Tutorial: Timeline", () => {
     cy.get("[data-testid=tl-search]").should("have.value", "Death of Jesus").clear();
     cy.tutorialNext();
 
-    // 7. Do it once: a new Event with a Start Date lands on the Events Lane.
-    cy.tutorialStep(6);
+    // 8. Do it once: a new Event with a Start Date lands on the Events Lane.
+    cy.tutorialStep(7);
     cy.tutorialCommand("create.event");
     cy.get("[data-testid=new-doc-form]").should("contain", "Event");
     cy.get("[data-testid=new-doc-form] input").first().type("Paul shipwrecked on Malta");

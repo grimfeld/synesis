@@ -44,7 +44,11 @@ function jaelWithALifespan() {
 
 describe("Locale layout", () => {
   // Every other spec asserts English strings, so never leave the app in French.
-  afterEach(() => cy.bridge("set_language", { lang: "en" }));
+  afterEach(() => {
+    cy.bridge("set_language", { lang: "en" });
+    // A Lane hidden here is remembered for this Vault: hide none in the next test.
+    cy.resetTimelineFilters();
+  });
 
   for (const lang of LANGS) {
     describe(lang, () => {
@@ -211,6 +215,58 @@ describe("Locale layout", () => {
           const r = $p[0].getBoundingClientRect();
           expect(r.left, "popover left").to.be.gte(0);
           expect(r.right, "popover right").to.be.lte(320);
+        });
+      });
+
+      // A Subject Lane's gutter is 84px on a phone: the hide button and the
+      // name ("Masquer Nebucadnetsar II" on a long one) share it, the name
+      // shortened with an ellipsis rather than pushed out of the gutter.
+      it("fits a Lane's hide button and its name in the Timeline's phone gutter", () => {
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.get("[data-testid=tl-lane][data-type=character]")
+          .first()
+          .within(() => {
+            // With a mouse it shows on hover only (opacity), so check its box, not visibility.
+            cy.get("[data-testid=tl-lane-hide]").should(($b) => {
+              const r = $b[0].getBoundingClientRect();
+              expect(r.height, "touch target height").to.be.gte(32);
+              expect(r.left, "button left").to.be.gte(0);
+              expect($b.attr("aria-label")).to.match(lang === "fr" ? /^Masquer / : /^Hide /);
+            });
+            cy.get("[data-testid=tl-lane-name]").should("be.visible");
+          });
+        expectNoOverflow();
+      });
+
+      // A hidden Subject with a long title in the Filter popover's Hidden
+      // Lanes, beside "Personnage" and "Afficher" on a 320px phone: the title
+      // takes the ellipsis, the row stays inside the popover.
+      it("keeps the Filter popover's Hidden Lanes inside a narrow phone", () => {
+        const title = "Nebuchadnezzar the Second, King of Babylon and Conqueror of Jerusalem";
+        cy.bridge("create_document", { docType: "character", title, fields: { born: "c. 630 BCE" } });
+        cy.openApp();
+        cy.viewport(320, 640);
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.docByTitle(title).then((d) => {
+          cy.get(`[data-testid=tl-lane][data-lane=${d.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+          cy.get(`[data-testid=tl-lane][data-lane=${d.id}]`).should("not.exist");
+        });
+        cy.get("[data-testid=tl-filter]").click();
+        cy.get("[data-testid=tl-hidden-lanes]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=tl-hidden-show]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-slot=popover-content]").should(($p) => {
+          const r = $p[0].getBoundingClientRect();
+          expect(r.left, "popover left").to.be.gte(0);
+          expect(r.right, "popover right").to.be.lte(320);
+        });
+        cy.get("[data-testid=tl-hidden-show]").should(($b) => {
+          const r = $b[0].getBoundingClientRect();
+          expect(r.right, "Show right").to.be.lte(320);
         });
       });
 

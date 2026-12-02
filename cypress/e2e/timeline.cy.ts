@@ -1,16 +1,15 @@
 // Timeline view: lanes by Subject, Events lane on top, zoom and pan.
 describe("Timeline", () => {
   beforeEach(() => {
-    // The type chips, the viewport cull and Event lines persist in settings, so reset them
-    // before each test rather than inheriting the previous one's filters.
-    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true });
+    // The type chips, the viewport cull, Event lines and the Vault's hidden Lanes
+    // persist in settings, so reset them before each test rather than inheriting
+    // the previous one's filters.
+    cy.resetTimelineFilters();
     cy.openApp();
   });
 
-  // The chips and the cull persist, so no test may leave the Vault filtered.
-  afterEach(() =>
-    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true }),
-  );
+  // They persist, so no test may leave the Vault filtered.
+  afterEach(() => cy.resetTimelineFilters());
 
   it("draws an Events lane and one lane per dated Subject, earliest first", () => {
     cy.get("[data-testid=nav-timeline]").click();
@@ -77,28 +76,28 @@ describe("Timeline", () => {
 
   it("zooms with the buttons and the wheel, fits back, and opens a mark", () => {
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=timeline] svg").then(($svg) => {
+    cy.get("[data-testid=timeline] > svg").then(($svg) => {
       const span =
         Number($svg.attr("data-to")) - Number($svg.attr("data-from"));
       expect(span).to.be.greaterThan(2000);
       cy.get("button[aria-label='Zoom in']").click();
-      cy.get("[data-testid=timeline] svg").should(($z) => {
+      cy.get("[data-testid=timeline] > svg").should(($z) => {
         expect(
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
         ).to.be.lessThan(span);
       });
-      cy.get("[data-testid=timeline] svg").trigger("wheel", {
+      cy.get("[data-testid=timeline] > svg").trigger("wheel", {
         deltaY: -600,
         clientX: 700,
         clientY: 100,
       });
-      cy.get("[data-testid=timeline] svg").should(($z) => {
+      cy.get("[data-testid=timeline] > svg").should(($z) => {
         expect(
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
         ).to.be.lessThan(span / 2);
       });
       cy.get("button[aria-label='Fit all']").click();
-      cy.get("[data-testid=timeline] svg").should(($z) => {
+      cy.get("[data-testid=timeline] > svg").should(($z) => {
         expect(
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
         ).to.equal(span);
@@ -153,6 +152,156 @@ describe("Timeline", () => {
     });
   });
 
+  it("hides one Subject's Lane, and keeps its Events on the Events Lane and other Lanes", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    // The Events Lane is not a Subject: no hide button on it.
+    cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-lane-hide]").should("not.exist");
+    cy.get("[data-testid=tl-lane][data-type=place] [data-testid=tl-lane-hide]").should("exist");
+    cy.docByTitle("Paul in Ephesus").then((ev) => {
+      cy.docByTitle("Timothy").then((timothy) => {
+        cy.docByTitle("Paul").then((paul) => {
+          cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`)
+            .should("have.attr", "aria-label", "Hide Paul")
+            .click({ force: true });
+          cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+          cy.get(
+            `[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}], [data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]`,
+          ).should("exist");
+          cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}]`).should("exist");
+          // Narrowed to the Event's own title, nothing Clusters it away.
+          cy.get("[data-testid=tl-search]").type("Ephesus");
+          cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).should("exist");
+          cy.get("[data-testid=tl-search]").clear();
+          // Timeline -> Hub -> back keeps the Lane hidden (store state).
+          cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}] [data-testid=tl-lane-name]`).click();
+          cy.hubTitle("Timothy");
+          cy.get("[data-testid=nav-timeline]").click();
+          cy.get("[data-testid=tl-lane]").should("exist");
+          cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+        });
+      });
+    });
+  });
+
+  it("lists hidden Lanes in Filter, sorted, and shows one or all of them back", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0").click();
+    // Nothing hidden: no section.
+    cy.get("[data-testid=tl-event-lines-toggle]").should("be.visible");
+    cy.get("[data-testid=tl-hidden-lanes]").should("not.exist");
+    cy.get("body").type("{esc}");
+    cy.docByTitle("Timothy").then((timothy) => {
+      cy.docByTitle("Paul").then((paul) => {
+        for (const d of [timothy, paul]) {
+          cy.get(`[data-testid=tl-lane][data-lane=${d.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+          cy.get(`[data-testid=tl-lane][data-lane=${d.id}]`).should("not.exist");
+        }
+        // Two hidden Lanes count as one filter.
+        cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1").click();
+        cy.get("[data-testid=tl-hidden-lanes] [data-testid=tl-hidden-lane]")
+          .should("have.length", 2)
+          .then(($rows) => [...$rows].map((r) => r.getAttribute("data-id")))
+          .should("deep.equal", [paul.id, timothy.id]);
+        cy.get("[data-testid=tl-hidden-lanes]").should("contain", "Character");
+        // Show one: only that Lane comes back.
+        cy.get(`[data-testid=tl-hidden-lane][data-id=${paul.id}] [data-testid=tl-hidden-show]`)
+          .should("have.attr", "aria-label", "Show Paul")
+          .click();
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("exist");
+        cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}]`).should("not.exist");
+        cy.get("[data-testid=tl-hidden-lane]").should("have.length", 1);
+        // Hide Paul again, then Show all.
+        cy.get("body").type("{esc}");
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+        cy.get("[data-testid=tl-filter]").click();
+        cy.get("[data-testid=tl-hidden-lane]").should("have.length", 2);
+        cy.get("[data-testid=tl-hidden-show-all]").click();
+        cy.get("[data-testid=tl-hidden-lanes]").should("not.exist");
+        cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0");
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("exist");
+        cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}]`).should("exist");
+        // Clear brings hidden Lanes back too.
+        cy.get("body").type("{esc}");
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+        cy.get("[data-testid=tl-filter]").click();
+        cy.get("[data-testid=tl-filter-clear]").click();
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("exist");
+        cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0");
+      });
+    });
+  });
+
+  it("remembers hidden Lanes across a reload, for this Vault only", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("Timothy").then((timothy) => {
+      cy.docByTitle("Paul").then((paul) => {
+        // Both in one burst, as a quick double hide would: both stick.
+        cy.get(
+          `[data-testid=tl-lane][data-lane=${timothy.id}] [data-testid=tl-lane-hide], [data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`,
+        ).then(($b) => {
+          for (const b of [...$b]) b.click();
+        });
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+        cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}]`).should("not.exist");
+        // Saved for this Vault, under its id.
+        cy.bridge<{ meta: { id: string } }>("vault_info").then((info) => {
+          cy.bridge<{ timeline_hidden_lanes: Record<string, string[]> }>("get_settings")
+            .its("timeline_hidden_lanes")
+            .its(info.meta.id)
+            .should("have.members", [paul.id, timothy.id]);
+        });
+        cy.openApp();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-testid=tl-lane]").should("exist");
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+        cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}]`).should("not.exist");
+        cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1");
+
+        // Another Vault on this Device hides nothing.
+        cy.task<string>("vault:seed").then((other) => {
+          cy.bridge("open_vault", { path: other });
+          cy.openApp();
+          cy.get("[data-testid=nav-timeline]").click();
+          cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("exist");
+          cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0");
+          // Back to this spec's copy, which still hides both. The support
+          // hooks forget and remove the second copy.
+          cy.bridge("open_vault", { path: Cypress.env("vault") as string });
+          cy.openApp();
+          cy.get("[data-testid=nav-timeline]").click();
+          cy.get("[data-testid=tl-lane]").should("exist");
+          cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+        });
+      });
+    });
+  });
+
+  it("says when the search matches only hidden Lanes, and shows them from there", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("Zilpah").then((zilpah) => {
+      cy.get(`[data-testid=tl-lane][data-lane=${zilpah.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+      cy.get("[data-testid=tl-search]").type("Zilpah");
+      cy.get("[data-testid=tl-empty]").should("contain", "1 matching Lane is hidden.");
+      cy.get("[data-testid=tl-empty-clear]").should("be.visible");
+      cy.get("[data-testid=tl-empty-show-hidden]").click();
+      cy.get(`[data-testid=tl-lane][data-lane=${zilpah.id}]`).should("exist");
+      cy.get("[data-testid=tl-search]").should("have.value", "Zilpah");
+    });
+  });
+
+  it("brings a hidden Subject back when its Hub opens it in the Timeline", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("Abraham").then((abraham) => {
+      cy.get(`[data-testid=tl-lane][data-lane=${abraham.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+      cy.get(`[data-testid=tl-lane][data-lane=${abraham.id}]`).should("not.exist");
+      cy.openDoc("Abraham");
+      cy.get("[data-testid=tl-open-full]").click();
+      cy.get("[data-testid=tl-search]").should("have.value", "Abraham");
+      cy.get(`[data-testid=tl-lane][data-lane=${abraham.id}]`).should("exist");
+      cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1");
+    });
+  });
+
   it("says so when the filters match nothing, and clears them from there", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-search]").type("nothing matches this");
@@ -160,7 +309,7 @@ describe("Timeline", () => {
       .should("be.visible")
       .and("not.contain", "Nothing dated yet");
     // The plot stays: an empty result must still pan and zoom back into range.
-    cy.get("[data-testid=timeline] svg").should("exist");
+    cy.get("[data-testid=timeline] > svg").should("exist");
     cy.get("[data-testid=tl-empty-clear]").click();
     cy.get("[data-testid=tl-lane]").should("exist");
   });
@@ -461,12 +610,12 @@ describe("Timeline", () => {
     cy.get("[data-testid=hub-header]").should("exist");
     // Clicking a Cluster zooms to its own extent, which splits it.
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=timeline] svg").then(($svg) => {
+    cy.get("[data-testid=timeline] > svg").then(($svg) => {
       const span = Number($svg.attr("data-to")) - Number($svg.attr("data-from"));
       cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]")
         .first()
         .click({ force: true });
-      cy.get("[data-testid=timeline] svg").should(($z) => {
+      cy.get("[data-testid=timeline] > svg").should(($z) => {
         expect(
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
         ).to.be.lessThan(span);

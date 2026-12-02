@@ -80,23 +80,23 @@ describe("Touch", () => {
 
   it("pans and pinch-zooms the Timeline with one and two fingers", () => {
     goTo("timeline");
-    cy.get("[data-testid=timeline] svg").then(($svg) => {
+    cy.get("[data-testid=timeline] > svg").then(($svg) => {
       const el = $svg[0];
       const start = { from: from($svg), span: span($svg) };
       // The browser must not claim the horizontal drag for its own scrolling.
       expect(getComputedStyle(el).touchAction).to.match(/pan-y/);
 
       swipe(el, 320, 300, 120, 300);
-      cy.get("[data-testid=timeline] svg").should(($z) => {
+      cy.get("[data-testid=timeline] > svg").should(($z) => {
         // A pan moves the window without resizing it.
         expect(span($z)).to.be.closeTo(start.span, start.span * 0.02);
         expect(from($z)).to.be.greaterThan(start.from);
       });
 
-      cy.get("[data-testid=timeline] svg").then(($p) => {
+      cy.get("[data-testid=timeline] > svg").then(($p) => {
         const before = span($p);
         pinch($p[0], 200, 400, 80, 300);
-        cy.get("[data-testid=timeline] svg").should(($z) => {
+        cy.get("[data-testid=timeline] > svg").should(($z) => {
           expect(span($z)).to.be.lessThan(before / 2);
         });
       });

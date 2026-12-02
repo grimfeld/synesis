@@ -89,7 +89,13 @@ export function MiniTimeline({
           onClick={() => {
             // A soft scope: the Subject's era and its title in the search box,
             // so "who else was alive then?" stays answerable (PLAN §16.10).
-            s.setTimelineFilters({ ...s.timelineFilters, search: doc.title });
+            // A hidden Subject comes back first, so the search finds its Lane.
+            const f = s.timelineFilters;
+            s.setTimelineFilters({
+              ...f,
+              search: doc.title,
+              hiddenLanes: f.hiddenLanes.filter((id) => id !== doc.id),
+            });
             s.navigate({ kind: "timeline" });
           }}
         >

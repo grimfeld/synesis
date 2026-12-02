@@ -28,7 +28,9 @@ import {
   type TagCount,
   type VaultInfo,
 } from "./api";
+import { toast } from "sonner";
 import { NO_FILTERS, type Filters } from "./timeline";
+import { inOrder, timelineFilterSetter, withKnownLanes, type FiltersUpdate } from "./timelineFilters";
 import { NO_PERIOD_FILTER, type PeriodFilter } from "./period";
 import { COLOR_BY, NO_MAP_FILTERS, type ColorBy, type CustomKind, type MapFilters } from "./map";
 import { RELOAD_EVERYTHING } from "./query";
@@ -179,7 +181,8 @@ interface Store {
   /** The Timeline's filters (PLAN §17.5): here, not in the view, so that a
    *  round-trip to a Hub and back does not lose them. */
   timelineFilters: Filters;
-  setTimelineFilters: (f: Filters) => void;
+  /** A new set, or a change to the latest one (several in a burst all stick). */
+  setTimelineFilters: (f: FiltersUpdate) => void;
   /**
    * The Period and the Tags chosen with it: one selection the Timeline and the
    * Map share, so setting it on one view shows the same thing on the other.
@@ -671,12 +674,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!settings || seededFilters.current) return;
     seededFilters.current = true;
-    setTimelineFiltersState((f) => ({
-      ...f,
+    rawTimelineFilters.current = {
+      ...rawTimelineFilters.current,
       hiddenTypes: settings.timeline_hidden_types ?? [],
       inView: settings.timeline_in_view ?? true,
       eventLines: settings.timeline_event_lines ?? true,
-    }));
+    };
+    setTimelineFiltersState(rawTimelineFilters.current);
     // The Map splits the same way (PLAN §19.13): Books and mentioned-ness are
     // preferences, Tag chips and the search start empty.
     setMapFiltersState((f) => ({
@@ -689,19 +693,52 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }));
   }, [settings]);
 
-  const setTimelineFilters = useCallback((f: Filters) => {
-    setTimelineFiltersState((prev) => {
-      if (
-        prev.inView !== f.inView ||
-        prev.eventLines !== f.eventLines ||
-        prev.hiddenTypes.join() !== f.hiddenTypes.join()
-      )
-        api
-          .setTimelineFilters(f.hiddenTypes, f.inView, f.eventLines)
-          .catch(console.error);
-      return f;
-    });
-  }, []);
+  // The setter reads and writes these refs, not a render's state, so every
+  // update in a burst lands on the one before it.
+  const rawTimelineFilters = useRef<Filters>(NO_FILTERS);
+  const vaultIdRef = useRef<string | null>(null);
+  const docsRef = useRef<DocSummary[]>([]);
+  docsRef.current = docs;
+  vaultIdRef.current = info?.meta.id ?? null;
+  const setTimelineFilters = useMemo(
+    () =>
+      timelineFilterSetter({
+        current: () => rawTimelineFilters.current,
+        show: (f) => {
+          rawTimelineFilters.current = f;
+          setTimelineFiltersState(f);
+        },
+        knownIds: () =>
+          docsRef.current.length ? new Set(docsRef.current.map((d) => d.id)) : null,
+        saveKinds: (f) => api.setTimelineFilters(f.hiddenTypes, f.inView, f.eventLines),
+        // In order: a burst of hides must not land with an older list last.
+        saveHiddenLanes: inOrder(async (ids: string[]) => {
+          const id = vaultIdRef.current;
+          if (id) await api.setTimelineHiddenLanes(id, ids);
+        }),
+        // The Lane stays hidden for this session either way.
+        onError: (e) => toast.error(String(e)),
+      }),
+    [],
+  );
+
+  // The hidden Lanes belong to one Vault: each time another opens, they come
+  // from its entry in the settings (read fresh by openVault/attachVault).
+  const lanesSeededFor = useRef<string | null>(null);
+  useEffect(() => {
+    const id = info?.meta.id ?? null;
+    if (!settings || lanesSeededFor.current === id) return;
+    lanesSeededFor.current = id;
+    const hiddenLanes = (id && settings.timeline_hidden_lanes?.[id]) || [];
+    rawTimelineFilters.current = { ...rawTimelineFilters.current, hiddenLanes };
+    setTimelineFiltersState(rawTimelineFilters.current);
+  }, [info?.meta.id, settings]);
+
+  // Ids with no document are ignored when shown, and dropped at the next save.
+  const shownTimelineFilters = useMemo(
+    () => withKnownLanes(timelineFilters, new Set(docs.map((d) => d.id))),
+    [timelineFilters, docs],
+  );
 
   const setMapFilters = useCallback((f: MapFilters) => {
     setMapFiltersState((prev) => {
@@ -792,7 +829,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     changeTick,
     lastChange,
     sidebarOpen,
-    timelineFilters,
+    timelineFilters: shownTimelineFilters,
     periodFilter,
     mapFilters,
     panelOpen,

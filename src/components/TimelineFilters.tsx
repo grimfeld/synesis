@@ -1,10 +1,11 @@
 // The Timeline's five filters behind one trigger (PLAN §16.3): the chip lists
 // are unbounded, so a wrapping bar would be three rows tall and would not
 // survive a phone's narrow gutter.
-import { Filter, X } from "lucide-react";
-import type { DocType } from "@/lib/api";
-import { activeCount, type Filters } from "@/lib/timeline";
+import { Eye, Filter, X } from "lucide-react";
+import type { DocSummary, DocType } from "@/lib/api";
+import { activeCount, clearFilters, type Filters } from "@/lib/timeline";
 import { propertyLabel, useT } from "@/i18n";
+import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,6 +36,7 @@ export function TimelineFilters({
   tagChoices,
   props,
   typeLabel,
+  hidden,
 }: {
   filters: Filters;
   onChange: (f: Filters) => void;
@@ -49,6 +51,11 @@ export function TimelineFilters({
   tagChoices: string[];
   props: string[];
   typeLabel: (ty: DocType) => string;
+  /**
+   * The Subjects whose Lane is hidden, resolved and sorted (`hiddenLaneList`),
+   * so an id whose document is gone is simply not listed.
+   */
+  hidden: DocSummary[];
 }) {
   const t = useT();
   const n = activeCount(filters) + selectedTags.length;
@@ -130,6 +137,18 @@ export function TimelineFilters({
           />
           <span className="min-w-0">{t.tl_filter_event_lines}</span>
         </label>
+        {hidden.length > 0 && (
+          <HiddenLanes
+            hidden={hidden}
+            onShow={(id) =>
+              onChange({
+                ...filters,
+                hiddenLanes: filters.hiddenLanes.filter((h) => h !== id),
+              })
+            }
+            onShowAll={() => onChange({ ...filters, hiddenLanes: [] })}
+          />
+        )}
         {n > 0 && (
           <Button
             size="sm"
@@ -137,12 +156,7 @@ export function TimelineFilters({
             data-testid="tl-filter-clear"
             className="h-7 justify-start text-xs"
             onClick={() => {
-              onChange({
-                ...filters,
-                hiddenTypes: [],
-                props: [],
-                search: "",
-              });
+              onChange(clearFilters(filters));
               onTags([]);
             }}
           >
@@ -152,5 +166,66 @@ export function TimelineFilters({
         )}
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** The Lanes hidden by hand, each with its way back (spec #240). */
+function HiddenLanes({
+  hidden,
+  onShow,
+  onShowAll,
+}: {
+  hidden: DocSummary[];
+  onShow: (id: string) => void;
+  onShowAll: () => void;
+}) {
+  const t = useT();
+  return (
+    <div data-testid="tl-hidden-lanes" className="min-w-0">
+      <div className="mb-1.5 flex min-w-0 items-center gap-2">
+        <Label className="min-w-0 flex-1 text-xs text-muted-foreground">
+          {t.tl_hidden_lanes}
+        </Label>
+        <Button
+          size="sm"
+          variant="ghost"
+          data-testid="tl-hidden-show-all"
+          className="min-h-6 h-auto shrink-0 px-2 text-xs"
+          onClick={onShowAll}
+        >
+          {t.tl_hidden_show_all}
+        </Button>
+      </div>
+      {/* Many hidden Lanes scroll here rather than stretch the popover. */}
+      <ul className="thin-scroll max-h-40 overflow-y-auto">
+        {hidden.map((d) => (
+          <li
+            key={d.id}
+            data-testid="tl-hidden-lane"
+            data-id={d.id}
+            className="flex min-w-0 items-center gap-2 py-0.5 text-xs"
+          >
+            <TypeDot type={d.type} />
+            <span className="min-w-0 flex-1 truncate" title={d.title}>
+              {d.title}
+            </span>
+            <span className="shrink-0 text-muted-foreground">
+              {t.types[d.type] ?? d.type}
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid="tl-hidden-show"
+              aria-label={t.tl_hidden_show_name(d.title)}
+              className="min-h-6 h-auto shrink-0 gap-1 px-2 text-xs"
+              onClick={() => onShow(d.id)}
+            >
+              <Eye />
+              {t.tl_hidden_show}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
