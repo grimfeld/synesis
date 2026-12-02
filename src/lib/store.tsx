@@ -30,7 +30,7 @@ import {
 } from "./api";
 import { toast } from "sonner";
 import { NO_FILTERS, type Filters } from "./timeline";
-import { timelineFilterSetter, withKnownLanes, type FiltersUpdate } from "./timelineFilters";
+import { inOrder, timelineFilterSetter, withKnownLanes, type FiltersUpdate } from "./timelineFilters";
 import { NO_PERIOD_FILTER, type PeriodFilter } from "./period";
 import { COLOR_BY, NO_MAP_FILTERS, type ColorBy, type CustomKind, type MapFilters } from "./map";
 import { RELOAD_EVERYTHING } from "./query";
@@ -703,10 +703,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         knownIds: () =>
           docsRef.current.length ? new Set(docsRef.current.map((d) => d.id)) : null,
         saveKinds: (f) => api.setTimelineFilters(f.hiddenTypes, f.inView, f.eventLines),
-        saveHiddenLanes: async (ids) => {
+        // In order: a burst of hides must not land with an older list last.
+        saveHiddenLanes: inOrder(async (ids: string[]) => {
           const id = vaultIdRef.current;
           if (id) await api.setTimelineHiddenLanes(id, ids);
-        },
+        }),
         // The Lane stays hidden for this session either way.
         onError: (e) => toast.error(String(e)),
       }),

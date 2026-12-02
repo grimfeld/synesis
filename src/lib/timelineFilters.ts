@@ -23,6 +23,21 @@ export function withKnownLanes(f: Filters, known: ReadonlySet<string>): Filters 
   return kept.length === f.hiddenLanes.length ? f : { ...f, hiddenLanes: kept };
 }
 
+/**
+ * Runs `save` one call at a time, each after the one before has finished, so
+ * the latest list is always the last to land: two quick hides send two saves,
+ * and the backend keeps whichever arrives last. A failed save goes to its own
+ * caller and does not stop the next.
+ */
+export function inOrder<A extends unknown[]>(save: (...args: A) => Promise<void>): (...args: A) => Promise<void> {
+  let last: Promise<unknown> = Promise.resolve();
+  return (...args) => {
+    const run = last.catch(() => {}).then(() => save(...args));
+    last = run;
+    return run;
+  };
+}
+
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x, i) => x === b[i]);
 

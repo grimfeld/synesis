@@ -2,7 +2,7 @@
 // Lanes per Vault, the kinds and modes per Device.
 import { describe, expect, it, vi } from "vitest";
 import { NO_FILTERS, type Filters } from "../timeline";
-import { hideLane, timelineFilterSetter, withKnownLanes } from "../timelineFilters";
+import { hideLane, inOrder, timelineFilterSetter, withKnownLanes } from "../timelineFilters";
 
 function harness(opts: { known?: string[] | null; failLanes?: boolean } = {}) {
   let current: Filters = NO_FILTERS;
@@ -85,5 +85,45 @@ describe("withKnownLanes", () => {
     expect(withKnownLanes(f, new Set(["paul"]))).toEqual({ ...f, hiddenLanes: ["paul"] });
     const clean: Filters = { ...NO_FILTERS, hiddenLanes: ["paul"] };
     expect(withKnownLanes(clean, new Set(["paul"]))).toBe(clean);
+  });
+});
+
+describe("inOrder", () => {
+  it("starts each save after the one before has finished, so the newest list lands last", async () => {
+    const landed: string[][] = [];
+    const pending: (() => void)[] = [];
+    // A slow first save: it lands only when released, after the second was asked for.
+    const save = inOrder(
+      (ids: string[]) =>
+        new Promise<void>((done) => {
+          pending.push(() => {
+            landed.push(ids);
+            done();
+          });
+        }),
+    );
+    const first = save(["timothy"]);
+    const second = save(["timothy", "paul"]);
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    // The second waits for the first: nothing else started.
+    await Promise.resolve();
+    expect(pending).toHaveLength(1);
+    pending.shift()!();
+    await first;
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    pending.shift()!();
+    await second;
+    expect(landed).toEqual([["timothy"], ["timothy", "paul"]]);
+  });
+
+  it("goes on after a failed save, and reports the failure to its own caller", async () => {
+    let calls = 0;
+    const save = inOrder(async (ids: string[]) => {
+      calls++;
+      if (ids.length === 1) throw new Error("disk full");
+    });
+    await expect(save(["timothy"])).rejects.toThrow("disk full");
+    await expect(save(["timothy", "paul"])).resolves.toBeUndefined();
+    expect(calls).toBe(2);
   });
 });
