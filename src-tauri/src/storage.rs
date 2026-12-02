@@ -8,7 +8,7 @@
 
 use crate::{err, CmdResult};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
@@ -194,14 +194,14 @@ pub fn follow_moved_container(
     data_dir: &Path,
 ) -> bool {
     // The same path can be saved in several fields; its state moves once.
-    let mut decided: HashMap<String, Option<String>> = HashMap::new();
+    let mut outcome_by_path: HashMap<String, Option<String>> = HashMap::new();
     let mut changed = false;
     for p in settings.vault_paths_mut() {
-        let target = match decided.get(p.as_str()) {
+        let target = match outcome_by_path.get(p.as_str()) {
             Some(t) => t.clone(),
             None => {
-                let t = follow_one(p, container, data_dir);
-                decided.insert(p.clone(), t.clone());
+                let t = followed_path(p, container, data_dir);
+                outcome_by_path.insert(p.clone(), t.clone());
                 t
             }
         };
@@ -210,13 +210,13 @@ pub fn follow_moved_container(
             changed = true;
         }
     }
-    dedupe_recent(&mut settings.recent);
-    changed
+    let deduped = dedupe_recent(&mut settings.recent);
+    changed || deduped
 }
 
 /// Where `stored` should now point, with its state already moved there;
 /// `None` to leave it as it is.
-fn follow_one(stored: &str, container: &Path, data_dir: &Path) -> Option<String> {
+fn followed_path(stored: &str, container: &Path, data_dir: &Path) -> Option<String> {
     if Path::new(stored).exists() {
         return None;
     }
@@ -239,10 +239,13 @@ fn follow_one(stored: &str, container: &Path, data_dir: &Path) -> Option<String>
 }
 
 /// Keep the first occurrence of each path: a Vault reopened at its new path
-/// before the migration ran would otherwise be listed twice.
-fn dedupe_recent(recent: &mut Vec<String>) {
-    let mut seen = std::collections::HashSet::new();
+/// before the migration ran would otherwise be listed twice. Returns whether
+/// any was dropped.
+fn dedupe_recent(recent: &mut Vec<String>) -> bool {
+    let before = recent.len();
+    let mut seen = HashSet::new();
     recent.retain(|p| seen.insert(p.clone()));
+    recent.len() != before
 }
 
 /// Calls into the Kotlin side that `scripts/android-post-init.mjs` injects
@@ -464,20 +467,23 @@ mod tests {
 
     #[test]
     fn a_vault_reopened_before_the_update_is_followed_is_listed_once_in_recent() {
-        let tmp = std::env::temp_dir().join(format!("synesis-ios-dup-{}", std::process::id()));
-        let container =
-            tmp.join("Containers/Data/Application/FFFFFFFF-0000-1111-2222-333333333333");
-        let vault = container.join("Documents/Synesis/main");
-        std::fs::create_dir_all(&vault).unwrap();
-        let data_dir = container.join("Library/Application Support/app");
-        let old = format!("{OLD}/Documents/Synesis/main");
-        let new = vault.to_string_lossy().to_string();
+        let u = Update::new("dup");
+        std::fs::create_dir_all(&u.vault).unwrap();
+        let new = u.vault.to_string_lossy().to_string();
 
         let mut s: crate::Settings = serde_json::from_str("{}").unwrap();
-        s.recent = vec![new.clone(), "/elsewhere/gone".into(), old];
-        assert!(follow_moved_container(&mut s, &container, &data_dir));
+        s.recent = vec![new.clone(), "/elsewhere/gone".into(), u.old.clone()];
+        assert!(follow_moved_container(&mut s, &u.container, &u.data_dir));
         assert_eq!(s.recent, vec![new, "/elsewhere/gone".into()]);
-        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn a_duplicate_in_recent_is_dropped_and_saved_even_when_nothing_follows() {
+        let u = Update::new("dup-only");
+        let mut s: crate::Settings = serde_json::from_str("{}").unwrap();
+        s.recent = vec!["/elsewhere/main".into(), "/elsewhere/main".into()];
+        assert!(follow_moved_container(&mut s, &u.container, &u.data_dir));
+        assert_eq!(s.recent, vec!["/elsewhere/main".to_string()]);
     }
 
     /// A temp root holding the current container, its data dir, and the
@@ -585,6 +591,12 @@ mod tests {
         // A read-only parent makes the rename fail.
         let parent = from.parent().unwrap().to_path_buf();
         std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o555)).unwrap();
+        // Root writes through a read-only folder, so the rename cannot be
+        // made to fail that way: nothing to test.
+        if std::fs::write(parent.join("probe"), "").is_ok() {
+            std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755)).unwrap();
+            return;
+        }
 
         let mut s = u.settings_at(&u.old);
         s.vaults = vec![crate::KnownVault {
