@@ -160,6 +160,10 @@ pub fn rebase_on_container(stored: &str, container: &Path) -> Option<PathBuf> {
         w[0] == "Containers" && w[1] == "Data" && w[2] == "Application" && is_uuid(w[3])
     })?;
     let rest = &parts[at + 4..];
+    // '..' or '.' could lead out of the container; a real saved path has none.
+    if rest.iter().any(|p| *p == ".." || *p == ".") {
+        return None;
+    }
     let rebased = rest
         .iter()
         .filter(|p| !p.is_empty())
@@ -207,6 +211,7 @@ pub fn follow_moved_container(
     }
     settings.recent.iter_mut().for_each(&mut follow);
     settings.vaults.iter_mut().for_each(|v| follow(&mut v.path));
+    dedupe_recent(&mut settings.recent);
     for (old, new) in &moved {
         let from = engine::vault::local_dir_for(data_dir, Path::new(old));
         let to = engine::vault::local_dir_for(data_dir, Path::new(new));
@@ -215,6 +220,13 @@ pub fn follow_moved_container(
         }
     }
     !moved.is_empty()
+}
+
+/// Keep the first occurrence of each path: a Vault reopened at its new path
+/// before the migration ran would otherwise be listed twice.
+fn dedupe_recent(recent: &mut Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    recent.retain(|p| seen.insert(p.clone()));
 }
 
 /// Calls into the Kotlin side that `scripts/android-post-init.mjs` injects
@@ -388,6 +400,15 @@ mod tests {
             rebase_on_container("/x/Containers/Data/Application/main/Documents", now),
             None
         );
+        // '..' or '.' could lead outside the container: refused.
+        assert_eq!(
+            rebase_on_container(&format!("{OLD}/Documents/../../../etc"), now),
+            None
+        );
+        assert_eq!(
+            rebase_on_container(&format!("{OLD}/Documents/./Synesis"), now),
+            None
+        );
     }
 
     #[test]
@@ -422,6 +443,24 @@ mod tests {
             .is_file());
         // Run again: nothing left to follow.
         assert!(!follow_moved_container(&mut s, &container, &data_dir));
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn a_vault_reopened_before_the_update_is_followed_is_listed_once_in_recent() {
+        let tmp = std::env::temp_dir().join(format!("synesis-ios-dup-{}", std::process::id()));
+        let container =
+            tmp.join("Containers/Data/Application/FFFFFFFF-0000-1111-2222-333333333333");
+        let vault = container.join("Documents/Synesis/main");
+        std::fs::create_dir_all(&vault).unwrap();
+        let data_dir = container.join("Library/Application Support/app");
+        let old = format!("{OLD}/Documents/Synesis/main");
+        let new = vault.to_string_lossy().to_string();
+
+        let mut s: crate::Settings = serde_json::from_str("{}").unwrap();
+        s.recent = vec![new.clone(), "/elsewhere/gone".into(), old];
+        assert!(follow_moved_container(&mut s, &container, &data_dir));
+        assert_eq!(s.recent, vec![new, "/elsewhere/gone".into()]);
         std::fs::remove_dir_all(&tmp).ok();
     }
 
