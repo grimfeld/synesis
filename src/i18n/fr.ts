@@ -123,6 +123,7 @@ export const fr: Dict = {
   // engine (`date_words`), not from here.
   bce: "av. n. è.",
   ce: "de n. è.",
+  outline: "Plan",
   backlinks: "Liens entrants",
   no_backlinks: "Rien ne pointe ici pour l’instant.",
   backlink_mentions: (n: number) => `${n} mention${n === 1 ? "" : "s"}`,
@@ -825,6 +826,9 @@ export const fr: Dict = {
   new_clipping_from: "Nouvel extrait de cette source",
   new_note_from: "Nouvelle note sur cette source",
   capture_here: "Capturer depuis cette source",
+  study_note: "Note d’étude",
+  study_note_title: (source: string) => `Notes — ${source}`,
+  study_note_locked: "Pas encore de note d’étude. Quittez le mode lecture pour en commencer une.",
   capture_hint: "Gardez un passage, ou notez une idée, sans quitter la page.",
   capture_from: (n: string) => `Depuis ${n}`,
   capture_clipping_placeholder: "Collez ou saisissez les mots que vous gardez.",

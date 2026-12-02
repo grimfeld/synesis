@@ -357,7 +357,9 @@
 
 /* ------------------------------------------------------------------ leaflet */
 /* Leaflet stacks its panes at z-index 400+ and its controls at 1000. Isolate the map so those
-   stay inside it and never cover the mobile sidebar sheet or the dialogs (z-50). */
+   stay inside it and never cover the mobile sidebar sheet or the dialogs (z-50). The whole Map
+   area (MapView's wrapper, `isolate`) is isolated too, so the overlays drawn over the map at
+   z-1000 (legend, pin card, empty-Period message, border-drawing bar) stay under them as well. */
 .leaflet-container { background: var(--muted); font-family: var(--font-sans); isolation: isolate; }
 .leaflet-popup-content-wrapper { background: var(--popover); color: var(--popover-foreground); }
 .leaflet-popup-tip { background: var(--popover); }

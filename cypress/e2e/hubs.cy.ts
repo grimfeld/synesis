@@ -205,4 +205,219 @@ describe("Hub pages", () => {
     );
     cy.get("button[aria-label=Delete]").should("not.exist");
   });
+
+  describe("Section entries among a Passage's mentions (PLAN §35.2)", () => {
+    const filler = (n: number) =>
+      Array.from({ length: n }, (_, i) => `Filler paragraph ${i + 1}, long enough to take its own line.`).join("\n\n");
+    // A long Note, its title heading on top (no Section), one Mention above
+    // the first Section, two in `## par. 12` (one under `### Hope`), two in
+    // `## par. 14`, and a fenced `# comment` that is no heading.
+    const article = (title: string) =>
+      cy
+        .bridge("create_document", {
+          docType: "note",
+          title,
+          fields: {},
+          body: [
+            `# ${title}`,
+            "John 3:16 above every Section.",
+            filler(20),
+            "## par. 12",
+            "John 3:16 in twelve.",
+            filler(20),
+            "### Hope",
+            "John 3:16 under hope.",
+            filler(20),
+            "## par. 14",
+            "```\n# comment\n```",
+            "John 3:16 in fourteen.",
+            "John 3:16 again in fourteen.",
+            filler(20),
+          ].join("\n\n") + "\n",
+        })
+        .then(() => cy.openApp());
+    const openVerse = () => {
+      cy.runCommand("Open a Passage");
+      cy.get("[data-testid=goto-passage] input").type("John 3:16");
+      cy.get("[data-testid=goto-passage]").contains("button", "Open").click();
+      cy.hubTitle("John 3:16");
+    };
+    const row = (title: string) =>
+      cy.get("[data-testid=hub-mentions] [data-testid=mention-row]").filter(`:contains("${title}")`);
+    const atTop = (heading: string) =>
+      cy.get("[data-testid=talk]").should(($talk) => {
+        const talk = $talk[0];
+        expect(talk.scrollTop, "scrolled down").to.be.greaterThan(0);
+        const line = [...talk.querySelectorAll(".cm-line")].find(
+          (l) => l.textContent?.trim().replace(/^#+\s*/, "") === heading,
+        );
+        expect(line, `the ${heading} heading is drawn`).to.exist;
+        const gap = line!.getBoundingClientRect().top - talk.getBoundingClientRect().top;
+        expect(Math.abs(gap), "the heading is at the top").to.be.lessThan(40);
+      });
+
+    it("lists a Note once, with one entry per Section it Mentions the Verse in", () => {
+      article("Cy sectioned article");
+      openVerse();
+      row("Cy sectioned article").should("have.length", 1).as("row");
+      // The row itself shows the Mention above every Section.
+      cy.get("@row").find("> button").should("contain", "John 3:16 above every Section.");
+      cy.get("@row")
+        .find("[data-testid=section-entry]")
+        .should("have.length", 3)
+        .then(($e) => {
+          const labels = [...$e].map((e) => e.querySelector("[data-testid=section-label]")!.textContent);
+          const excerpts = [...$e].map((e) => e.querySelector("[data-testid=section-excerpt]")!.textContent);
+          expect(labels).to.deep.equal(["par. 12", "par. 12 › Hope", "par. 14"]);
+          // Each with the excerpt around its own (first) Mention.
+          expect(excerpts).to.deep.equal([
+            "John 3:16 in twelve.",
+            "John 3:16 under hope.",
+            "John 3:16 in fourteen.",
+          ]);
+        });
+    });
+
+    it("opens the Note at the Section from an entry, and at the top from its row", () => {
+      article("Cy opened article");
+      openVerse();
+      row("Cy opened article").find("[data-testid=section-entry]").contains("Hope").click();
+      cy.get("[data-testid=talk] .cm-content", { timeout: 10000 }).should("contain", "Filler paragraph 1,");
+      atTop("Hope");
+
+      openVerse();
+      row("Cy opened article").find("> button").click();
+      cy.get("[data-testid=talk] .cm-content", { timeout: 10000 }).should("contain", "Filler paragraph 1,");
+      cy.wait(300); // a scroll, if any, would have landed by now
+      cy.get("[data-testid=talk]").should(($talk) => expect($talk[0].scrollTop).to.equal(0));
+    });
+
+    it("opens a Section entry in the other Pane with Cmd/Ctrl, at the Section", () => {
+      cy.viewport(1400, 900);
+      article("Cy other-pane article");
+      openVerse();
+      row("Cy other-pane article")
+        .find("[data-testid=section-entry]")
+        .contains("par. 14")
+        .click({ ctrlKey: true });
+      cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+      cy.get("[data-testid=pane][data-pane=1] [data-testid=talk] .cm-content", { timeout: 10000 }).should(
+        "contain",
+        "Filler paragraph 1,",
+      );
+      cy.get("[data-testid=pane][data-pane=1]").within(() => atTop("par. 14"));
+      // The layout is kept per Device: leave one Pane for the next test.
+      cy.get("[data-testid=pane-close]").last().click();
+      cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
+    });
+
+    it("shows the demo Study note's nested Section on Romans 5:3", () => {
+      cy.runCommand("Open a Passage");
+      cy.get("[data-testid=goto-passage] input").type("Romans 5:3");
+      cy.get("[data-testid=goto-passage]").contains("button", "Open").click();
+      row("Notes — Keep Enduring with Joy")
+        .find("[data-testid=section-label]")
+        .should("have.text", "par. 12 › Hope");
+      row("Endurance in trials").find("[data-testid=section-label]").should("have.text", "Cross-references");
+    });
+  });
+
+  describe("Section entries in Backlinks (PLAN §35.2)", () => {
+    const filler = (n: number) =>
+      Array.from({ length: n }, (_, i) => `Filler paragraph ${i + 1}, long enough to take its own line.`).join("\n\n");
+    const backlinkRow = (title: string) =>
+      cy.get("[data-testid=backlinks] [data-testid=backlink-row]").filter(`:contains("${title}")`);
+    const labels = ($e: JQuery<HTMLElement>) =>
+      [...$e].map((e) => e.querySelector("[data-testid=section-label]")!.textContent);
+
+    it("gives a link or inline Tag inside a Section its entry; front matter stays whole-Note", () => {
+      // A front-matter Tag and a link Property name Corinth for the whole
+      // Note; a link above the first Section shows on the row; a link and an
+      // inline Tag inside Sections each get an entry.
+      cy.bridge("create_document", {
+        docType: "note",
+        title: "Cy backlinked article",
+        fields: { tags: ["corinth"], visited: "[[Corinth]]" },
+        body: [
+          "# Cy backlinked article",
+          "[[Corinth]] above every Section.",
+          filler(20),
+          "## Letters",
+          "Paul wrote to [[Corinth]] twice.",
+          filler(20),
+          "### The second",
+          "#corinth again, in tears.",
+          filler(20),
+        ].join("\n\n") + "\n",
+      }).then(() => cy.openApp());
+      cy.openDoc("Corinth");
+      cy.hubTitle("Corinth");
+      // One row: counts are per document, however many places name the Hub.
+      backlinkRow("Cy backlinked article").should("have.length", 1).as("row");
+      cy.get("@row").find("button").first().should("contain", "[[Corinth]] above every Section.");
+      cy.get("@row")
+        .find("[data-testid=section-entry]")
+        .should("have.length", 2)
+        .then(($e) => {
+          expect(labels($e)).to.deep.equal(["Letters", "Letters › The second"]);
+          const excerpts = [...$e].map((e) => e.querySelector("[data-testid=section-excerpt]")!.textContent);
+          expect(excerpts).to.deep.equal(["Paul wrote to [[Corinth]] twice.", "#corinth again, in tears."]);
+        });
+
+      // An entry opens the Note at its Section; the row at the top.
+      cy.get("@row").find("[data-testid=section-entry]").contains("The second").click();
+      cy.get("[data-testid=talk] .cm-content", { timeout: 10000 }).should("contain", "Filler paragraph 1,");
+      cy.get("[data-testid=talk]").should(($talk) => {
+        const talk = $talk[0];
+        expect(talk.scrollTop, "scrolled down").to.be.greaterThan(0);
+        const line = [...talk.querySelectorAll(".cm-line")].find(
+          (l) => l.textContent?.trim().replace(/^#+\s*/, "") === "The second",
+        );
+        expect(line, "the heading is drawn").to.exist;
+        const gap = line!.getBoundingClientRect().top - talk.getBoundingClientRect().top;
+        expect(Math.abs(gap), "the heading is at the top").to.be.lessThan(40);
+      });
+    });
+
+    it("gives a Note that names the Hub only in front matter no entries", () => {
+      cy.bridge("create_document", {
+        docType: "note",
+        title: "Cy front-matter only",
+        fields: { tags: ["corinth"], visited: "[[Corinth]]" },
+        body: "# Cy front-matter only\n\n## Letters\n\nNothing named here.\n",
+      }).then(() => cy.openApp());
+      cy.openDoc("Corinth");
+      backlinkRow("Cy front-matter only").should("have.length", 1).find("[data-testid=section-entries]").should("not.exist");
+    });
+
+    it("labels a Composition's Section as on any Writing", () => {
+      cy.bridge("create_document", {
+        docType: "composition",
+        title: "Cy talk",
+        fields: {},
+        body: "## Introduction\n\nWhen [[Corinth]] heard the letter.\n\n## Close\n\nAmen.\n",
+      }).then(() => cy.openApp());
+      cy.openDoc("Corinth");
+      backlinkRow("Cy talk")
+        .should("contain", "Cy talk")
+        .find("[data-testid=section-label]")
+        .should("have.text", "Introduction");
+    });
+
+    it("shows the demo Sections in Paul's Backlinks, grouped by Book, and in the side panel", () => {
+      cy.openDoc("Paul");
+      cy.hubTitle("Paul");
+      backlinkRow("Endurance in trials").should("have.length", 1).find("[data-testid=section-label]").should("have.text", "Cross-references");
+      backlinkRow("Talk on endurance").find("[data-testid=section-label]").should("have.text", "Body");
+      backlinkRow("Notes — Keep Enduring with Joy").find("[data-testid=section-label]").should("have.text", "par. 15");
+
+      // The side panel's Backlinks share the list: "Endurance in trials"
+      // links this Note from its `## To do`.
+      cy.openDoc("Undeserved kindness in Romans");
+      cy.get("[data-testid=right-panel] [data-testid=backlink-row]")
+        .filter(':contains("Endurance in trials")')
+        .find("[data-testid=section-label]")
+        .should("have.text", "To do");
+    });
+  });
 });

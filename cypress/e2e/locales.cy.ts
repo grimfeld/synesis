@@ -491,6 +491,40 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // The Outline (spec #243) at 375px, the narrowest phone: a long French
+      // heading, with a word too long for the line, wraps at two lines then
+      // truncates inside the sheet, and nothing is laid out wider than it.
+      it("keeps a long heading in the Outline inside its sheet at 375px", () => {
+        const long =
+          "Paragraphes 12 et 13 : l’endurance dans les épreuves produit une qualité approuvée, " +
+          "anticonstitutionnellementinébranlable, et l’espérance qui ne déçoit pas";
+        cy.viewport(375, 812);
+        cy.bridge("create_document", {
+          docType: "note",
+          title: `Outlined ${lang}`,
+          fields: {},
+          body: `Words above.\n\n# ${long}\n\nText.\n\n#### ${long}\n\nMore text.\n`,
+        });
+        cy.openApp();
+        cy.openDoc(`Outlined ${lang}`);
+        cy.get("[data-testid=talk] .cm-content", { timeout: 10000 }).should("contain", "Words above");
+        cy.get("[data-testid=toggle-panel]").click();
+        const entry = "[data-slot=sheet-content] [data-testid=outline] [data-testid=outline-entry]";
+        cy.get(entry).should("have.length", 2);
+        cy.get(entry).each(($e) => {
+          const box = $e[0].getBoundingClientRect();
+          const sheet = $e[0].closest("[data-slot=sheet-content]")!.getBoundingClientRect();
+          expect(box.right, "entry inside the sheet").to.be.lte(sheet.right + 1);
+          const text = $e[0].querySelector("span")!;
+          const lineHeight = parseFloat($e[0].ownerDocument.defaultView!.getComputedStyle(text).lineHeight);
+          // Wrapped onto more than one line, but never past two.
+          expect(text.getBoundingClientRect().height, "two lines at most").to.be.lte(lineHeight * 2 + 1);
+          expect(text.getBoundingClientRect().height, "wraps").to.be.greaterThan(lineHeight + 1);
+          expect(text.getBoundingClientRect().right, "text inside its entry").to.be.lte(box.right + 1);
+        });
+        expectNoOverflow();
+      });
+
       it("keeps the Board toolbar inside the screen", () => {
         // The mode toggle carries a word, not just an icon, and "Disposition"
         // is half again as long as "Arranging".
@@ -783,6 +817,9 @@ describe("Locale layout", () => {
         cy.openDoc("Keep Enduring with Joy");
         cy.get("[data-testid=hub-breadcrumb]").should("exist");
         cy.get("[data-testid=hub-source-kind]").should("exist");
+        // The header's actions, the Study note among them (spec #244), in one
+        // row that fits a phone.
+        cy.get("[data-testid=study-note]").should("be.visible");
         expectNoOverflow();
         cy.get("[data-testid=part-of-edit]").click();
         cy.get("[data-testid=part-of-popover]").should("be.visible");
@@ -805,6 +842,61 @@ describe("Locale layout", () => {
         expectNoOverflow();
         cy.get("[data-testid=backlink-expand]").first().click();
         cy.get("[data-testid=backlink-occurrences]").should("exist");
+        expectNoOverflow();
+      });
+
+      // PLAN §35.2: a deep breadcrumb drops its outer parents to an ellipsis
+      // and keeps the deepest heading whole, here in long French headings.
+      it("keeps a deep Section breadcrumb under a Verse's mention inside the screen", () => {
+        const deepest = "Ce qui entretient l’espérance quand l’épreuve dure plus longtemps que prévu";
+        cy.bridge("create_document", {
+          docType: "note",
+          title: "Cy notes d’étude sur l’endurance",
+          fields: {},
+          body: [
+            "# Cy notes d’étude sur l’endurance",
+            "## Paragraphe 12 : l’endurance dans les épreuves de la vie",
+            "### Ce que Paul écrit aux Romains sur la tribulation",
+            `#### ${deepest}`,
+            "Romains 5:3 relie la tribulation à l’endurance.",
+          ].join("\n\n"),
+        });
+        cy.openApp();
+        cy.palette(">verse");
+        cy.get("[data-testid=palette] [cmdk-item][data-value='nav.passage']").click();
+        cy.get("[data-testid=goto-passage] input").type("Romans 5:3{enter}");
+        cy.get("[data-testid=hub-mentions] [data-testid=mention-row]")
+          .filter(':contains("Cy notes d’étude")')
+          .find("[data-testid=section-label]")
+          .should("be.visible")
+          .and("contain", "…")
+          .and("contain", deepest);
+        expectNoOverflow();
+      });
+
+      it("keeps an Unlinked mention's expanded occurrences inside the screen", () => {
+        cy.bridge("create_document", {
+          docType: "note",
+          title: "Cy occurrences d’un nom non lié",
+          fields: {},
+          body: [
+            "# Cy occurrences d’un nom non lié",
+            "Troas, au-dessus de toute section.",
+            "## Le voyage de Paul et de ses compagnons vers la Macédoine",
+            "Ils descendirent à Troas pendant la nuit.",
+            "Troas encore, plus tard.",
+          ].join("\n\n"),
+        });
+        cy.openApp();
+        cy.openDoc("Troas");
+        cy.get("[data-testid=unlinked-mentions] [data-testid=unlinked-row]")
+          .filter(':contains("Cy occurrences")')
+          .find("[data-testid=unlinked-expand]")
+          .click();
+        cy.get("[data-testid=unlinked-occurrence]")
+          .should("have.length", 3)
+          .find("[data-testid=unlinked-occurrence-link]")
+          .should("be.visible");
         expectNoOverflow();
       });
 
