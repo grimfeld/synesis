@@ -226,6 +226,168 @@ describe("Moving documents into Folders", () => {
   });
 });
 
+// "Move to folder…" opens beside the row it was chosen from, on desktop (spec
+// #200); from the palette it stays at the top centre.
+describe("Where the Folder picker opens", () => {
+  beforeEach(() => cy.openApp());
+  const docRow = (title: string) => cy.contains("[data-testid=folder-tree-note] [data-testid=doc-row]", title);
+  /** The picker stands to the right of `$row`, its top level with the row's. */
+  const besideRow = ($row: JQuery<HTMLElement>) =>
+    cy.get("[data-testid=folder-picker]").should(($p) => {
+      expect($p).to.have.attr("data-shell", "popover");
+      const r = $row[0].getBoundingClientRect();
+      const p = $p[0].getBoundingClientRect();
+      expect(p.left, "picker left").to.be.gte(r.right - 1);
+      expect(Math.abs(p.top - r.top), "top edges").to.be.lte(4);
+    });
+  const closePicker = () => {
+    cy.get("[data-testid=folder-picker-find]").should("have.focus").type("{esc}");
+    cy.get("[data-testid=folder-picker]").should("not.exist");
+  };
+
+  it("opens beside a document row, from its … menu and from a right-click", () => {
+    docRow("Reading plan").find("[data-testid=doc-menu]").click();
+    cy.get("[data-testid=doc-menu-move]").click();
+    docRow("Reading plan").then(besideRow);
+    closePicker();
+
+    docRow("Reading plan").rightclick();
+    cy.get("[data-testid=doc-menu-move]").click();
+    docRow("Reading plan").then(besideRow);
+  });
+
+  it("opens beside a Folder's own row, from its … menu and from a right-click", () => {
+    cy.get(`${folder("Sermons")} > [data-testid=folder-menu]`).click();
+    cy.get("[data-testid=folder-menu-move]").click();
+    cy.get(row("Sermons")).then(besideRow);
+    closePicker();
+
+    cy.get(row("Sermons")).rightclick();
+    cy.get("[data-testid=folder-menu-move]").click();
+    cy.get(row("Sermons")).then(besideRow);
+  });
+
+  it("shifts up for a row near the bottom, staying inside the window", () => {
+    cy.viewport(1280, 520);
+    cy.get("[data-testid=folder-tree-composition] [data-testid=doc-row]").last().as("last");
+    cy.get("@last").then(($row) => {
+      $row[0].scrollIntoView({ block: "end" });
+      // A row in the lower half: a picker level with it would run off the bottom.
+      expect($row[0].getBoundingClientRect().top).to.be.gt($row[0].ownerDocument.documentElement.clientHeight / 2);
+    });
+    cy.get("@last").find("[data-testid=doc-menu]").click();
+    cy.get("[data-testid=doc-menu-move]").click();
+    cy.get("@last").then(($row) => {
+      cy.get("[data-testid=folder-picker]").should(($p) => {
+        const r = $row[0].getBoundingClientRect();
+        const p = $p[0].getBoundingClientRect();
+        expect(p.left, "picker left").to.be.gte(r.right - 1);
+        expect(p.top, "picker top").to.be.gte(0);
+        expect(p.bottom, "picker bottom").to.be.lte($p[0].ownerDocument.documentElement.clientHeight);
+      });
+    });
+  });
+
+  it("opens at the top centre from the palette", () => {
+    cy.openDoc("Reading plan");
+    cy.palette(">Move to folder");
+    cy.get("[data-testid=palette] [cmdk-item]").contains("Move to folder").click();
+    cy.get("[data-testid=folder-picker]").should(($p) => {
+      expect($p).to.have.attr("data-shell", "popover");
+      const p = $p[0].getBoundingClientRect();
+      const centre = p.left + p.width / 2;
+      expect(Math.abs(centre - $p[0].ownerDocument.documentElement.clientWidth / 2), "horizontal centre").to.be.lte(2);
+    });
+  });
+
+  // Ticket #211: the row leaves the sidebar while the picker is open. The
+  // folds and the collapse are done with a DOM click, which has no pointerdown,
+  // so the picker's own click-outside does not close it first: only the row
+  // going can.
+  const openFromRow = (title: string) => {
+    docRow(title).find("[data-testid=doc-menu]").click();
+    cy.get("[data-testid=doc-menu-move]").click();
+    cy.get("[data-testid=folder-picker-find]").should("have.focus");
+  };
+  const nativeClick = (selector: string) => cy.get(selector).first().then(($el) => $el[0].click());
+
+  it("closes when the row's Folder folds, moving nothing", () => {
+    cy.openDoc("Week 2");
+    cy.get(row("Sermons")).should("have.attr", "aria-expanded", "true");
+    openFromRow("Week 2");
+    nativeClick(row("Sermons"));
+    cy.get(row("Sermons")).should("have.attr", "aria-expanded", "false");
+    cy.get("[data-testid=folder-picker]").should("not.exist");
+    cy.docByTitle("Week 2").its("path").should("equal", "Notes/Sermons/2026/week 2.md");
+  });
+
+  it("closes when the row's group folds, moving nothing", () => {
+    openFromRow("Reading plan");
+    nativeClick("[data-testid=group-note]");
+    cy.get("[data-testid=folder-tree-note]").should("not.exist");
+    cy.get("[data-testid=folder-picker]").should("not.exist");
+    cy.docByTitle("Reading plan").its("path").should("equal", "Notes/reading plan.md");
+  });
+
+  it("closes when the sidebar collapses, moving nothing", () => {
+    openFromRow("Reading plan");
+    nativeClick("[data-sidebar=trigger]");
+    cy.get("[data-testid=folder-picker]").should("not.exist");
+    cy.docByTitle("Reading plan").its("path").should("equal", "Notes/reading plan.md");
+    // Shown again, the sidebar holds the row where it was, with no picker.
+    nativeClick("[data-sidebar=trigger]");
+    docRow("Reading plan").should("be.visible");
+    cy.get("[data-testid=folder-picker]").should("not.exist");
+  });
+
+  it("closes when sync removes the row", () => {
+    cy.bridge<{ summary: { path: string } }>("create_document", {
+      docType: "note",
+      title: "Synced away",
+      fields: {},
+      body: "Gone on another Device.\n",
+    }).then(({ summary }) => {
+      cy.openApp();
+      openFromRow("Synced away");
+      cy.task("file:remove", `${Cypress.env("vault")}/${summary.path}`);
+      // The watcher's event does not reach a plain browser (src/lib/devbridge.ts):
+      // wait until the engine has forgotten the Note, then play the event.
+      const forgotten = (tries = 30): void => {
+        cy.query<{ title: string }[]>({ kind: "list", docType: null }).then((docs) => {
+          if (!docs.some((d) => d.title === "Synced away")) return;
+          if (tries <= 0) throw new Error("the watcher never forgot the Note");
+          cy.wait(250);
+          forgotten(tries - 1);
+        });
+      };
+      forgotten();
+      cy.window().then((win) =>
+        (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit("vault:changed", {
+          changed: [],
+          removed: [summary.path],
+          boards: [],
+          folders: [],
+        }),
+      );
+      docRow("Synced away").should("not.exist");
+      cy.get("[data-testid=folder-picker]").should("not.exist");
+    });
+    // Nothing else moved: the Notes beside it are where they were.
+    cy.docByTitle("Reading plan").its("path").should("equal", "Notes/reading plan.md");
+  });
+
+  it("stays open from the palette while the sidebar collapses", () => {
+    cy.openDoc("Reading plan");
+    cy.palette(">Move to folder");
+    cy.get("[data-testid=palette] [cmdk-item]").contains("Move to folder").click();
+    cy.get("[data-testid=folder-picker-find]").should("have.focus");
+    nativeClick("[data-sidebar=trigger]");
+    // Past the sidebar's 200ms slide.
+    cy.wait(400);
+    cy.get("[data-testid=folder-picker]").should("be.visible");
+  });
+});
+
 describe("Renaming and moving Folders", () => {
   beforeEach(() => cy.openApp());
   const vaultDir = (rel: string) => `${Cypress.env("vault")}/${rel}`;

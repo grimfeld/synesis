@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +17,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { anchorGone } from "@/lib/anchorGone";
 
 /**
  * Touch-sized in the phone Sheet, like the calendar's days; the Popover's
@@ -49,6 +50,7 @@ export function PickerShell({
   onOpenChange,
   disabled,
   triggerless,
+  anchor,
   className,
   children,
 }: {
@@ -67,15 +69,40 @@ export function PickerShell({
   disabled?: boolean;
   /**
    * No button: the picker is opened by something else (a menu, a Command)
-   * and only `open` shows it. On a desktop it stands near the top of the
-   * window, where a dialog would.
+   * and only `open` shows it. On a desktop it stands beside `anchor` when
+   * there is one (the row whose menu opened it), otherwise near the top of
+   * the window, where a dialog would.
    */
   triggerless?: boolean;
+  /**
+   * With `triggerless`, on a desktop: the element the picker opens beside,
+   * to its right with top edges level, shifted to stay inside the window.
+   * If it leaves the sidebar while the picker is open (sync removes the row,
+   * its group folds, the sidebar collapses), the picker closes through
+   * `onOpenChange(false)`. A phone ignores it (the bottom Sheet).
+   */
+  anchor?: HTMLElement;
   /** For the picker's content box. */
   className?: string;
   children: ReactNode;
 }) {
   const mobile = useIsMobile();
+  const beside = useMemo(() => (triggerless && anchor ? { current: anchor } : null), [triggerless, anchor]);
+  const closeRef = useRef(onOpenChange);
+  closeRef.current = onOpenChange;
+  // Close once the row it stands beside has gone, checked each frame while
+  // open: a removal, a fold and the sidebar sliding away all show here first.
+  const watched = !mobile && open ? beside?.current : undefined;
+  useEffect(() => {
+    if (!watched) return;
+    let frame = 0;
+    const check = () => {
+      if (anchorGone(watched, { width: document.documentElement.clientWidth })) closeRef.current(false);
+      else frame = requestAnimationFrame(check);
+    };
+    frame = requestAnimationFrame(check);
+    return () => cancelAnimationFrame(frame);
+  }, [watched]);
   const trigger = customTrigger ?? (
     <Button
       type="button"
@@ -115,13 +142,17 @@ export function PickerShell({
   }
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      {triggerless ? (
-        <PopoverAnchor className="pointer-events-none fixed top-24 left-1/2 size-0" />
-      ) : (
+      {!triggerless ? (
         <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      ) : beside ? (
+        <PopoverAnchor virtualRef={beside} />
+      ) : (
+        <PopoverAnchor className="pointer-events-none fixed top-24 left-1/2 size-0" />
       )}
       <PopoverContent
-        align={triggerless ? "center" : "end"}
+        side={beside ? "right" : undefined}
+        align={beside ? "start" : triggerless ? "center" : "end"}
+        collisionPadding={beside ? 8 : undefined}
         // Opened from a menu, whose closing hands focus back to its own
         // button: that is not the person leaving the picker.
         onFocusOutside={triggerless ? (e) => e.preventDefault() : undefined}

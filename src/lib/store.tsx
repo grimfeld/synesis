@@ -83,8 +83,11 @@ export type Dialog =
       folder?: string;
     }
   | { kind: "quick" }
-  /** "Move to folder…" (PLAN §31): the Folder picker for one document. */
-  | { kind: "move-to-folder"; id: string }
+  /**
+   * "Move to folder…" (PLAN §31): the Folder picker for one document, opened
+   * beside `anchor` (the sidebar row whose menu chose it) on a desktop.
+   */
+  | { kind: "move-to-folder"; id: string; anchor?: HTMLElement }
   | { kind: "search"; query?: string }
   | { kind: "goto-passage" }
   | { kind: "sync" }
