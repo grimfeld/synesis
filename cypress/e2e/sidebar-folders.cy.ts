@@ -350,6 +350,25 @@ describe("Where the Folder picker opens", () => {
       cy.openApp();
       openFromRow("Synced away");
       cy.task("file:remove", `${Cypress.env("vault")}/${summary.path}`);
+      // The watcher's event does not reach a plain browser (src/lib/devbridge.ts):
+      // wait until the engine has forgotten the Note, then play the event.
+      const forgotten = (tries = 30): void => {
+        cy.query<{ title: string }[]>({ kind: "list", docType: null }).then((docs) => {
+          if (!docs.some((d) => d.title === "Synced away")) return;
+          if (tries <= 0) throw new Error("the watcher never forgot the Note");
+          cy.wait(250);
+          forgotten(tries - 1);
+        });
+      };
+      forgotten();
+      cy.window().then((win) =>
+        (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit("vault:changed", {
+          changed: [],
+          removed: [summary.path],
+          boards: [],
+          folders: [],
+        }),
+      );
       docRow("Synced away").should("not.exist");
       cy.get("[data-testid=folder-picker]").should("not.exist");
     });
