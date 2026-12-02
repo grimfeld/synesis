@@ -5,10 +5,10 @@ describe("Tutorial: Timeline", () => {
   // Kinds and the cull persist in settings, so start and end unfiltered, as
   // timeline.cy.ts does.
   beforeEach(() => {
-    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true });
+    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true });
     cy.openApp();
   });
-  afterEach(() => cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true }));
+  afterEach(() => cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true }));
 
   const span = ($svg: JQuery) => Number($svg.attr("data-to")) - Number($svg.attr("data-from"));
 
@@ -22,6 +22,8 @@ describe("Tutorial: Timeline", () => {
     cy.tutorialCommand("nav.timeline");
     cy.get("[data-testid=tl-lane]").first().should("have.attr", "data-lane", "events");
     cy.get("[data-testid=tl-lane][data-type=character]").should("have.length.greaterThan", 1);
+    // Each Event shown draws its faint line down through the Lanes.
+    cy.get("[data-testid=tl-event-line]").should("have.length.greaterThan", 1);
     cy.tutorialNext();
 
     // 2. Zoom in and fit back; crowded Dates form Clusters at fit zoom.

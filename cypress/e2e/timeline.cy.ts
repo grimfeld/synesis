@@ -1,15 +1,15 @@
 // Timeline view: lanes by Subject, Events lane on top, zoom and pan.
 describe("Timeline", () => {
   beforeEach(() => {
-    // The type chips and the viewport cull persist in settings, so reset them
+    // The type chips, the viewport cull and Event lines persist in settings, so reset them
     // before each test rather than inheriting the previous one's filters.
-    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true });
+    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true });
     cy.openApp();
   });
 
   // The chips and the cull persist, so no test may leave the Vault filtered.
   afterEach(() =>
-    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true }),
+    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true }),
   );
 
   it("draws an Events lane and one lane per dated Subject, earliest first", () => {
@@ -330,6 +330,122 @@ describe("Timeline", () => {
         .should("have.length", 1)
         .and("have.attr", "data-id", p.id);
     });
+  });
+
+  it("draws a faint line for each Event shown, following the Events Lane", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    // One line per Event on the Events Lane, each Cluster member its own.
+    cy.get("[data-testid=tl-lane][data-lane=events]").then(($lane) => {
+      const single = $lane.find("[data-testid=tl-mark]").length;
+      const clustered = [...$lane.find("[data-testid=tl-cluster]")].reduce(
+        (n, el) => n + Number(el.getAttribute("data-count")),
+        0,
+      );
+      expect(clustered, "Events in Clusters at fit zoom").to.be.greaterThan(0);
+      cy.get("[data-testid=tl-event-line]").should("have.length", single + clustered);
+    });
+    // One layer, inside the plot clip, blind to the pointer, and drawn before
+    // every Lane's marks so it sits behind them.
+    cy.get("[data-testid=tl-event-lines]")
+      .should("have.attr", "clip-path", "url(#tl-plot)")
+      .and("have.css", "pointer-events", "none")
+      .then(($layer) => {
+        const lane = Cypress.$("[data-testid=tl-lane]").first()[0];
+        expect(
+          $layer[0].compareDocumentPosition(lane) & Node.DOCUMENT_POSITION_FOLLOWING,
+          "the Lanes come after the lines",
+        ).to.not.equal(0);
+      });
+    // A search narrows the lines with the marks; an approximate Date is dashed.
+    cy.get("[data-testid=tl-search]").type("anointed");
+    cy.docByTitle("David anointed king").then((ev) => {
+      cy.get("[data-testid=tl-event-line]")
+        .should("have.length", 1)
+        .and("have.attr", "data-doc", ev.id)
+        .and("have.attr", "data-approx", "true")
+        .and("have.attr", "stroke-dasharray");
+      // Clicking the mark still opens its Hub.
+      cy.get(
+        `[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`,
+      ).click({ force: true });
+      cy.hubTitle("David anointed king");
+    });
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-search]").clear();
+    cy.get("[data-testid=tl-event-line]").should("have.length.greaterThan", 1);
+    // Hiding the Events kind removes every line.
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-slot=popover-content]").contains("button", "Events").click();
+    cy.get("[data-testid=tl-lane][data-lane=events]").should("not.exist");
+    cy.get("[data-testid=tl-event-line]").should("not.exist");
+  });
+
+  it("turns Event lines off from Filter, remembers it, and leaves the badge alone", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-event-line]").should("have.length.greaterThan", 1);
+    cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0").click();
+    cy.get("[data-testid=tl-event-lines-toggle]").should("be.checked").uncheck();
+    cy.get("[data-testid=tl-event-line]").should("not.exist");
+    // A display option, not a restriction: no badge, so no Clear either.
+    cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0");
+    cy.get("[data-testid=tl-filter-clear]").should("not.exist");
+    // Clear leaves it as it is.
+    cy.get("[data-testid=tl-search]").type("Paul");
+    cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1").click();
+    cy.get("[data-testid=tl-filter-clear]").click();
+    cy.get("[data-testid=tl-event-lines-toggle]").should("not.be.checked");
+    // Remembered across a restart.
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-lane][data-lane=events]").should("exist");
+    cy.get("[data-testid=tl-event-line]").should("not.exist");
+    cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0").click();
+    cy.get("[data-testid=tl-event-lines-toggle]").should("not.be.checked").check();
+    cy.get("[data-testid=tl-event-line]").should("have.length.greaterThan", 1);
+  });
+
+  it("strengthens an Event's line while a mouse is over its mark, never on touch", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-event-line][data-active]").should("not.exist");
+    cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark]")
+      .first()
+      .as("mark")
+      .invoke("attr", "data-doc")
+      .then((id) => {
+        // Hovered with a mouse: that Event's line, and only it.
+        cy.get("@mark").trigger("pointerover", { force: true, pointerType: "mouse" });
+        cy.get("[data-testid=tl-event-line][data-active=true]")
+          .should("have.length", 1)
+          .and("have.attr", "data-doc", id);
+        // Leaving returns it to faint.
+        cy.get("@mark").trigger("pointerout", { force: true, pointerType: "mouse" });
+        cy.get("[data-testid=tl-event-line][data-active]").should("not.exist");
+        // Touch gets no emphasis.
+        cy.get("@mark").trigger("pointerover", { force: true, pointerType: "touch" });
+        cy.get("[data-testid=tl-event-line][data-active]").should("not.exist");
+        cy.get("@mark").trigger("pointerout", { force: true, pointerType: "touch" });
+        // Clicking still opens the Hub.
+        cy.get("@mark").click({ force: true });
+        cy.get("[data-testid=hub-header]").should("exist");
+      });
+    // A Cluster lights every member's line while its card is open.
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]")
+      .first()
+      .as("cluster")
+      .invoke("attr", "data-count")
+      .then((n) => {
+        cy.get("@cluster").trigger("pointerover", { force: true, pointerType: "mouse" });
+        cy.get("@cluster").trigger("pointerout", { force: true, pointerType: "mouse" });
+        cy.get("[data-testid=tl-cluster-card]").should("be.visible");
+        cy.get("[data-testid=tl-event-line][data-active=true]").should(
+          "have.length",
+          Number(n),
+        );
+        cy.get("[data-testid=tl-cluster-card]").trigger("pointerout", { force: true });
+        cy.get("[data-testid=tl-cluster-card]").should("not.exist");
+        cy.get("[data-testid=tl-event-line][data-active]").should("not.exist");
+      });
   });
 
   it("gathers crowded Dates into a Cluster that opens and zooms apart", () => {

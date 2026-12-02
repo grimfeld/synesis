@@ -19,6 +19,9 @@ import {
   activeCount,
   buildLanes,
   cullToView,
+  emphasizedLines,
+  eventLines,
+  type Emphasis,
   extentOf,
   filterRows,
   formatYear,
@@ -27,6 +30,7 @@ import {
   runsOnAttr,
   propertyNames,
   resolveLabels,
+  type EventLine,
   type Lane,
   type Placed,
 } from "@/lib/timeline";
@@ -58,6 +62,72 @@ function capture(el: Element, id: number) {
   } catch {
     /* synthetic pointer, or already released */
   }
+}
+
+/**
+ * Each shown Event's faint line (a band for a Span) from the Events Lane down
+ * through every Lane below (PLAN §14). One layer inside the plot clip, above
+ * the stripes and ticks and behind every mark, and blind to the pointer so
+ * panning, zooming and the marks work as if it were not there.
+ */
+function EventLinesLayer({
+  lines,
+  top,
+  bottom,
+  active,
+}: {
+  lines: EventLine[];
+  top: number;
+  bottom: number;
+  /** Keys of the lines to strengthen (a hovered Event, a Cluster's members). */
+  active?: ReadonlySet<string>;
+}) {
+  return (
+    <g
+      data-testid="tl-event-lines"
+      clipPath="url(#tl-plot)"
+      className="pointer-events-none"
+    >
+      {lines.map((l) => {
+        const on = active?.has(l.key) ?? false;
+        const common = {
+          "data-testid": "tl-event-line",
+          "data-doc": l.doc,
+          "data-approx": l.approx ? "true" : "false",
+          "data-active": on ? "true" : undefined,
+        };
+        return l.x2 != null ? (
+          <rect
+            key={l.key}
+            {...common}
+            x={l.x}
+            y={top}
+            width={l.x2 - l.x}
+            height={bottom - top}
+            fill="var(--c-event)"
+            fillOpacity={on ? 0.16 : 0.06}
+            // A band is treated as its bar is: dashed edges when approximate.
+            stroke={l.approx ? "var(--c-event)" : "none"}
+            strokeOpacity={on ? 0.5 : 0.2}
+            strokeDasharray={l.approx ? "3 3" : undefined}
+          />
+        ) : (
+          <line
+            key={l.key}
+            {...common}
+            x1={l.x}
+            x2={l.x}
+            y1={top}
+            y2={bottom}
+            stroke="var(--c-event)"
+            strokeOpacity={on ? 0.7 : 0.25}
+            strokeWidth={on ? 1.5 : 1}
+            strokeDasharray={l.approx ? "3 3" : undefined}
+          />
+        );
+      })}
+    </g>
+  );
 }
 
 /** The members of a Cluster, listed where the pointer met it (PLAN §16.7). */
@@ -277,7 +347,11 @@ export function TimelineView() {
   };
 
   // Cluster members shown on hover, or on tap where there is no hover.
-  const [card, setCard] = useState<{ p: Placed; x: number; y: number } | null>(
+  const [card, setCard] = useState<
+    { p: Placed; x: number; y: number; on: Emphasis } | null
+  >(null);
+  // The mark a mouse is over, for its Event line's emphasis; never remembered.
+  const [hover, setHover] = useState<{ key: string; on: Emphasis } | null>(
     null,
   );
   const placedFor = useCallback(
@@ -285,8 +359,8 @@ export function TimelineView() {
       resolveLabels(placeMarks(lane.marks, x, GUTTER + plotW), labelWidth, GUTTER + plotW),
     [x, GUTTER, plotW],
   );
-  const showCard = (p: Placed, cx: number, cy: number) =>
-    setCard(p.marks.length > 1 ? { p, x: cx, y: cy } : null);
+  const showCard = (p: Placed, cx: number, cy: number, on: Emphasis) =>
+    setCard(p.marks.length > 1 ? { p, x: cx, y: cy, on } : null);
   /** Zoom to a Cluster's own extent, which splits it unless the Dates are identical. */
   const zoomToCluster = useCallback(
     (p: Placed) => {
@@ -305,6 +379,20 @@ export function TimelineView() {
     () => (f.inView ? cullToView(matched, from, to) : matched),
     [matched, f.inView, from, to],
   );
+  // Placed once per render: the Events Lane's marks are also where its lines go.
+  const placed = lanes.map((lane) => placedFor(lane));
+  const eventsAt = lanes.findIndex((l) => l.id === "events");
+  const lines =
+    f.eventLines && eventsAt >= 0
+      ? eventLines(placed[eventsAt], x, [GUTTER, GUTTER + plotW])
+      : [];
+  // A mark unmounted under the pointer (a zoom split its Cluster) gets no
+  // pointerleave, so only a mark still drawn keeps its emphasis.
+  const hovered =
+    hover && placed[eventsAt]?.some((p) => p.key === hover.key)
+      ? hover.on
+      : null;
+  const active = emphasizedLines([hovered, card?.on ?? null]);
   const filtered = isFiltered(pf, activeCount(f));
   const tagChips = useMemo(
     () => [...new Set(docTags.map((d) => d.tag))],
@@ -441,6 +529,28 @@ export function TimelineView() {
                 </g>
               ))}
             </g>
+            {/* stripes: drawn before the Event lines, which sit above them */}
+            {lanes.map((lane, i) =>
+              i % 2 === 1 ? (
+                <rect
+                  key={lane.id}
+                  x={0}
+                  y={AXIS_H + i * LANE_H}
+                  width={Math.max(width, 320)}
+                  height={LANE_H}
+                  className="fill-muted/40"
+                />
+              ) : null,
+            )}
+            {lines.length > 0 && (
+              <EventLinesLayer
+                lines={lines}
+                // From the Events Lane's centre to the bottom of the last Lane.
+                top={AXIS_H + eventsAt * LANE_H + LANE_H / 2}
+                bottom={AXIS_H + lanes.length * LANE_H}
+                active={active}
+              />
+            )}
             {/* lanes */}
             {lanes.map((lane, i) => {
               const top = AXIS_H + i * LANE_H;
@@ -452,15 +562,6 @@ export function TimelineView() {
                   data-lane={lane.id}
                   data-type={lane.type}
                 >
-                  {i % 2 === 1 && (
-                    <rect
-                      x={0}
-                      y={top}
-                      width={Math.max(width, 320)}
-                      height={LANE_H}
-                      className="fill-muted/40"
-                    />
-                  )}
                   <text
                     x={GUTTER - 8}
                     y={mid + 4}
@@ -480,7 +581,7 @@ export function TimelineView() {
                     })()}
                   </text>
                   <g clipPath="url(#tl-plot)">
-                    {placedFor(lane).map((p) => {
+                    {placed[i].map((p) => {
                       const [m] = p.marks;
                       const cluster = p.marks.length > 1;
                       const color = `var(--c-${m.type === "other" ? "note" : m.type})`;
@@ -503,9 +604,16 @@ export function TimelineView() {
                           data-runs-on={runsOnAttr(p)}
                           className="cursor-pointer"
                           onClick={open}
-                          onPointerEnter={(e) =>
-                            showCard(p, e.clientX, e.clientY)
-                          }
+                          onPointerEnter={(e) => {
+                            const on = {
+                              lane: lane.id,
+                              pointer: e.pointerType,
+                              marks: p.marks,
+                            };
+                            setHover({ key: p.key, on });
+                            showCard(p, e.clientX, e.clientY, on);
+                          }}
+                          onPointerLeave={() => setHover(null)}
                           opacity={m.approx && !cluster ? 0.55 : 1}
                         >
                           {!cluster && <title>{`${m.label} · ${m.text}`}</title>}

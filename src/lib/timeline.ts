@@ -360,6 +360,72 @@ function clusterPoints(points: Mark[], x: (year: number) => number): Placed[] {
   });
 }
 
+/**
+ * The faint line (or band, for a Span) an Event draws down through every Lane
+ * below the Events Lane, so the reader sees what else stood at that moment.
+ */
+export interface EventLine {
+  /** The Event mark's key: stable while the view pans. */
+  key: string;
+  /** The Event's document id. */
+  doc: string;
+  /** Plot x of the line, or of the band's start. */
+  x: number;
+  /** Plot x of the band's end; null for a line. */
+  x2: number | null;
+  approx: boolean;
+}
+
+/**
+ * The Event lines for the Events Lane's placed marks. Derived from the very
+ * marks the Lane draws, after filters, the Period and the cull, so the two
+ * can never disagree; a Cluster gives one line per member, at its own Date.
+ * `plot` is the plot's [left, right]: a line wholly outside it is dropped.
+ */
+export function eventLines(
+  placed: Placed[],
+  x: (year: number) => number,
+  plot: [number, number],
+): EventLine[] {
+  const [left, right] = plot;
+  const out: EventLine[] = [];
+  for (const p of placed)
+    for (const m of p.marks) {
+      const line = {
+        key: m.key,
+        doc: m.doc.id,
+        x: p.marks.length > 1 ? x(m.from) : p.x,
+        x2: p.x2,
+        approx: m.approx,
+      };
+      // Culled to the view like the marks: nothing is drawn only to be clipped.
+      if ((line.x2 ?? line.x) >= left && line.x <= right) out.push(line);
+    }
+  return out;
+}
+
+/** What the pointer is on: a mark or Cluster, the Lane it sits on, and how it got there. */
+export interface Emphasis {
+  lane: string;
+  /** `PointerEvent.pointerType`: only "mouse" hovers. */
+  pointer: string;
+  marks: { key: string }[];
+}
+
+/**
+ * The keys of the Event lines to strengthen (PLAN §14): those of an Event mark
+ * or Cluster on the Events Lane that a mouse is over, or whose card is open.
+ * Touch and pen get none, and a Subject Lane's marks carry their own keys, not
+ * line keys, so they light nothing. View state only, never remembered.
+ */
+export function emphasizedLines(on: (Emphasis | null)[]): Set<string> {
+  const out = new Set<string>();
+  for (const e of on)
+    if (e && e.lane === "events" && e.pointer === "mouse")
+      for (const m of e.marks) out.add(m.key);
+  return out;
+}
+
 /** How much horizontal room a mark's own shape takes, label aside. */
 function footprint(p: Placed): [number, number] {
   if (p.x2 != null) return [p.x, p.x2];
@@ -422,6 +488,8 @@ export interface Filters {
   props: string[];
   search: string;
   inView: boolean;
+  /** Draw a faint line through every Lane at each Event shown: a display option, not a restriction. */
+  eventLines: boolean;
 }
 
 export const NO_FILTERS: Filters = {
@@ -429,9 +497,13 @@ export const NO_FILTERS: Filters = {
   props: [],
   search: "",
   inView: true,
+  eventLines: true,
 };
 
-/** How many restrictions the user added; the viewport cull is a mode, not a restriction. */
+/**
+ * How many restrictions the user added; the viewport cull is a mode and Event
+ * lines a display option, neither a restriction.
+ */
 export function activeCount(f: Filters): number {
   return (
     f.hiddenTypes.length +

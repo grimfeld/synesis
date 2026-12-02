@@ -206,6 +206,7 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
             state,
             arg(&a, "hiddenTypes")?,
             arg(&a, "inView")?,
+            arg(&a, "eventLines")?,
         )?),
         "set_map_filters" => ok(set_map_filters(
             state,
