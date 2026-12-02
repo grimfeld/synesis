@@ -34,6 +34,7 @@ import { COLOR_BY, NO_MAP_FILTERS, type ColorBy, type CustomKind, type MapFilter
 import { RELOAD_EVERYTHING } from "./query";
 import {
   activePane,
+  docView,
   initialPanes,
   panesReducer,
   otherPane,
@@ -46,6 +47,7 @@ import {
   type PanesState,
   type View,
 } from "./panes";
+import type { SectionPath } from "./headings";
 import { flushPending } from "./pending";
 import { createLatest } from "./latest";
 import { closeOtherWindows, isSecondaryWindow, windowStart } from "./windows";
@@ -81,8 +83,11 @@ export type Dialog =
       folder?: string;
     }
   | { kind: "quick" }
-  /** "Move to folder…" (PLAN §31): the Folder picker for one document. */
-  | { kind: "move-to-folder"; id: string }
+  /**
+   * "Move to folder…" (PLAN §31): the Folder picker for one document, opened
+   * beside `anchor` (the sidebar row whose menu chose it) on a desktop.
+   */
+  | { kind: "move-to-folder"; id: string; anchor?: HTMLElement }
   | { kind: "search"; query?: string }
   | { kind: "goto-passage" }
   | { kind: "sync" }
@@ -217,11 +222,14 @@ interface Store {
   replaceView: (v: View) => void;
   back: () => void;
   forward: () => void;
-  /** `other`: in the other Pane (Cmd/Ctrl-click, spec #35). */
-  openDoc: (id: string, other?: boolean) => void;
+  /**
+   * `other`: in the other Pane (Cmd/Ctrl-click, spec #35). `section`: with
+   * that heading scrolled to the top (PLAN §35.2), at the top when it is gone.
+   */
+  openDoc: (id: string, other?: boolean, section?: SectionPath) => void;
   openLink: (target: string, other?: boolean) => Promise<void>;
-  /** A click handler opening `id`: in the other Pane on Cmd/Ctrl-click (spec #35). */
-  openDocOnClick: (id: string) => (e: ModifierClick) => void;
+  /** A click handler opening `id` (at `section`): in the other Pane on Cmd/Ctrl-click (spec #35). */
+  openDocOnClick: (id: string, section?: SectionPath) => (e: ModifierClick) => void;
   /** A click handler following a link: in the other Pane on Cmd/Ctrl-click. */
   openLinkOnClick: (target: string) => (e: ModifierClick) => void;
   openPassage: (p: PassageInfo) => Promise<void>;
@@ -543,7 +551,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const openDoc = useCallback(
-    (id: string, other = false) => (other ? openInOther : navigate)({ kind: "doc", id }),
+    (id: string, other = false, section?: SectionPath) => (other ? openInOther : navigate)(docView(id, section)),
     [navigate, openInOther],
   );
 
@@ -750,7 +758,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [panes, vaultRoot]);
 
   const openDocOnClick = useCallback(
-    (id: string) => (e: ModifierClick) => openDoc(id, otherPane(e)),
+    (id: string, section?: SectionPath) => (e: ModifierClick) => openDoc(id, otherPane(e), section),
     [openDoc],
   );
   const openLinkOnClick = useCallback(

@@ -15,4 +15,5 @@ Tapez une référence biblique comme vous l'écrivez d'habitude : l'application 
 - `v. 17` après un passage, dans la même section (depuis le dernier titre, même par-delà des lignes vides), compte aussi, avec un autre soulignement. Un nouveau titre y met fin.
 - Une plage couvre chacun de ses versets, même d'un chapitre à l'autre : `Gn 1:1-2:3`.
 - Le soulignement n'est qu'une décoration. Le fichier garde ce que vous avez tapé, et Obsidian l'affiche tel quel.
+- Sur la page d'un verset, une Note qui le mentionne sous l'un de ses titres affiche cette section sous sa ligne, comme `par. 12 › Espérance` : cliquez dessus pour ouvrir la Note à cet endroit. La ligne de la Note l'ouvre en haut.
 - [Aller à Couverture](command:nav.coverage) colore chaque chapitre selon ce que vous avez écrit dessus.

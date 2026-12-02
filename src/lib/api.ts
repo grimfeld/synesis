@@ -191,6 +191,11 @@ export interface Backlink {
   excerpt: string;
   start: number;
   inferred: boolean;
+  /**
+   * The Section the occurrence sits in, as a heading path (outermost first);
+   * empty when it belongs to the whole document (PLAN §35.2).
+   */
+  section: string[];
 }
 
 export interface UnlinkedMention {
@@ -201,6 +206,8 @@ export interface UnlinkedMention {
   /** The text as written, which the inserted link preserves. */
   matched: string;
   excerpt: string;
+  /** The Section the occurrence sits in, as on `Backlink.section`. */
+  section: string[];
 }
 
 export interface UnlinkedMentions {

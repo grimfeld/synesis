@@ -39,6 +39,19 @@ describe("Tutorial: Reading mode", () => {
     });
     cy.tutorialCommand("nav.back");
     cy.get("[data-testid=doc-title-fixed]").should("contain", "Endurance in trials");
+    // The Outline still jumps: the heading's Section comes to the top, still locked.
+    cy.get("body").then(($b) => {
+      if (!$b.find("[data-testid=right-panel]:visible").length) cy.get("[data-testid=toggle-panel]").click();
+    });
+    cy.contains("[data-testid=outline] [data-testid=outline-entry]", "To do").click();
+    cy.get("[data-testid=talk]").should(($talk) => {
+      const line = [...$talk[0].querySelectorAll(".cm-line")].find((l) => l.textContent?.trim().replace(/^#+\s*/, "") === "To do");
+      expect(line, "the To do heading is drawn").to.exist;
+      const gap = line!.getBoundingClientRect().top - $talk[0].getBoundingClientRect().top;
+      // A short Note may end before its last heading reaches the very top.
+      expect(gap, "the heading is in view").to.be.within(-1, $talk[0].clientHeight);
+    });
+    cy.get(".cm-content").should("have.attr", "contenteditable", "false");
     cy.tutorialNext();
 
     // 3. A Composition's Board opens for reading, and a card opens its document.

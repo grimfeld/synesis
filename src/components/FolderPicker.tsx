@@ -1,6 +1,6 @@
 // "Move to folder…" (PLAN §31): pick a Folder of the document's own type and
 // move it there. A Popover on a desktop, the full-width picker Sheet on a
-// phone (`PickerShell`), opened by the Command or a document row's menu.
+// phone (`PickerShell`), opened by the Command or a sidebar row's menu.
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Folder, FolderRoot } from "lucide-react";
@@ -25,8 +25,20 @@ export interface MovingFolder {
 /**
  * Pick where a document goes (`id`), or where a Folder goes (`folder`, #150):
  * a Folder never into itself or one of its own Folders, which are not offered.
+ * `anchor` is the sidebar row whose menu opened it: on a desktop the picker
+ * opens beside it; without one (the Command) it stands at the top centre.
  */
-export function FolderPicker({ id, folder, onClose }: { id?: string; folder?: MovingFolder; onClose: () => void }) {
+export function FolderPicker({
+  id,
+  folder,
+  anchor,
+  onClose,
+}: {
+  id?: string;
+  folder?: MovingFolder;
+  anchor?: HTMLElement;
+  onClose: () => void;
+}) {
   const s = useStore();
   const t = useT();
   const doc = id ? s.docsById.get(id) : undefined;
@@ -84,6 +96,7 @@ export function FolderPicker({ id, folder, onClose }: { id?: string; folder?: Mo
       open
       onOpenChange={(o) => !o && onClose()}
       triggerless
+      anchor={anchor}
       className="flex max-h-[min(70vh,28rem)] flex-col gap-2"
     >
       <Input
