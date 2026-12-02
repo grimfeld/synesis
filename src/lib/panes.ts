@@ -7,13 +7,19 @@
 import { DEFAULT_RATIO, splitFits } from "./split";
 import { isSimpleKind } from "./views";
 import { generations, type Generations } from "./familyTree";
+import type { SectionPath } from "./headings";
 
 /** Which face of a Composition is showing (PLAN §22.2). */
 export type DocTab = "talk" | "split" | "board";
 
 export type View =
   | { kind: "home" }
-  | { kind: "doc"; id: string }
+  /**
+   * `section`: open the Writing with this heading scrolled to the top, its
+   * heading path outermost first (PLAN §35.2); resolved against the text when
+   * the view shows, so a heading renamed since opens at the top.
+   */
+  | { kind: "doc"; id: string; section?: SectionPath }
   /** `focus`: the local graph of that document (PLAN §10). */
   | { kind: "graph"; focus?: string }
   | { kind: "library" }
@@ -80,6 +86,11 @@ export type PaneAction =
   | { type: "reset" }
   /** A layout restored from `restoreLayout`. */
   | { type: "load"; state: PanesState };
+
+/** The view of document `id`, at `section` when one is named. */
+export function docView(id: string, section?: SectionPath): View {
+  return section?.length ? { kind: "doc", id, section } : { kind: "doc", id };
+}
 
 /** A click's modifier keys, as React and the DOM both give them. */
 export interface ModifierClick {

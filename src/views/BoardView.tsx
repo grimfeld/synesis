@@ -56,6 +56,8 @@ import {
   type Viewport,
 } from "@/lib/board";
 import { useStore } from "@/lib/store";
+import { docView } from "@/lib/panes";
+import { subpathSection } from "@/lib/headings";
 import { useT } from "@/i18n";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { IconButton } from "@/components/IconButton";
@@ -723,8 +725,9 @@ export function BoardView({
         onPeek?.({ kind: "link", target: n.file.replace(/\.md$/i, ""), ...lastPress.current });
         return;
       }
+      // A card pinned to `[[Note#Heading]]` opens at that Section (PLAN §35.2).
       const doc = byPath.get(n.file);
-      if (doc) s.navigate({ kind: "doc", id: doc.id });
+      if (doc) s.navigate(docView(doc.id, subpathSection(n.subpath)));
     },
     [byPath, s, delivering, onPeek],
   );
