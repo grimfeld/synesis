@@ -50,6 +50,18 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/ship-cloud-setup.sh\"",
+            "timeout": 600
+          }
+        ]
+      }
     ]
   },
   "extraKnownMarketplaces": {
