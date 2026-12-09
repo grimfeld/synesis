@@ -1,4 +1,4 @@
-# ship.yml version: 3
+# ship.yml version: 9
 # Installed by /ship:setup-ship. The rules it enforces are in docs/agents/shipping.md.
 #
 # A PR reaches main only once a person has reviewed it and added the `ship` label.
