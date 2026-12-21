@@ -208,7 +208,14 @@ static SKIP_RE: Lazy<Regex> = Lazy::new(|| {
     ))
     .unwrap()
 });
-static FM_KEY_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^([A-Za-z0-9_\-]+)\s*:").unwrap());
+/// A top-level front-matter key: any plain YAML key at the margin, up to its
+/// first `:` (spaces and any letters kept, trailing blanks dropped), as a
+/// Property name is the user's own words (ADR 0026). A line that opens with a
+/// YAML indicator is no plain key: `- ` and `? ` items, `#` comments, quoted
+/// or flow keys, anchors, tags and block scalars.
+static FM_KEY_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r#"(?m)^((?:[^\s#:\-?"'\[\]{},&*!|>%@`]|[\-?][^\s:])[^:\r\n]*?)[ \t]*:"#).unwrap()
+});
 
 /// Split a file into its YAML frontmatter (raw) and the byte offset of the body.
 pub fn split_frontmatter(text: &str) -> (Option<&str>, usize) {
@@ -731,6 +738,58 @@ mod tests {
         assert_eq!(
             &text[d.references[0].start..d.references[0].end],
             "John 3:16"
+        );
+    }
+
+    #[test]
+    fn a_frontmatter_link_belongs_to_its_key_with_spaces_or_accents() {
+        // Keys are the user's own words (ADR 0026): a link under `anointed by:`
+        // or `entrée à Jérusalem:` is that key's, not the key above's.
+        let text = "---\ntype: character\nmentor: \"[[Elijah]]\"\nanointed by: \"[[Samuel]]\"\nentrée à Jérusalem: \"[[Jerusalem]]\"\nAnointed King :\n  - \"[[Saul]]\"\nreign_start: c. 1010 BCE\nfather-in-law: \"[[Saul]]\"\n---\n";
+        let d = parse("Characters/David.md", text);
+        let props: Vec<_> = d
+            .links
+            .iter()
+            .map(|l| (l.target.as_str(), l.property.as_deref()))
+            .collect();
+        assert_eq!(
+            props,
+            vec![
+                ("Elijah", Some("mentor")),
+                ("Samuel", Some("anointed by")),
+                ("Jerusalem", Some("entrée à Jérusalem")),
+                ("Saul", Some("Anointed King")),
+                ("Saul", Some("father-in-law")),
+            ]
+        );
+    }
+
+    #[test]
+    fn list_items_and_comments_at_the_margin_are_not_keys() {
+        // A block list may sit at column 0 under its key; a comment is no key.
+        let text = "---\nplaces:\n- \"[[Ur]]\"\n# note: aside\n- \"[[Haran]]\"\n---\n";
+        let d = parse("Characters/Abraham.md", text);
+        let props: Vec<_> = d.links.iter().map(|l| l.property.as_deref()).collect();
+        assert_eq!(props, vec![Some("places"), Some("places")]);
+    }
+
+    #[test]
+    fn a_key_with_spaces_and_accents_round_trips_through_set_frontmatter_field() {
+        let text = "---\nid: X\ntype: character\n---\nbody\n";
+        let with = set_frontmatter_field(text, "entrée à Jérusalem", Some("c. 30 CE"));
+        assert_eq!(
+            with,
+            "---\nid: X\ntype: character\nentrée à Jérusalem: c. 30 CE\n---\nbody\n"
+        );
+        assert_eq!(
+            parse("Characters/Jesus.md", &with).frontmatter["entrée à Jérusalem"],
+            "c. 30 CE"
+        );
+        let replaced = set_frontmatter_field(&with, "entrée à Jérusalem", Some("c. 33 CE"));
+        assert!(replaced.contains("\nentrée à Jérusalem: c. 33 CE\n"));
+        assert_eq!(
+            set_frontmatter_field(&replaced, "entrée à Jérusalem", None),
+            text
         );
     }
 
