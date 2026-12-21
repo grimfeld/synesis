@@ -18866,7 +18866,7 @@ For these and/or other purposes and motivations, and without any expectation of 
      d. Affirmer understands and acknowledges that Creative Commons is not a party to this document and has no duty or obligation with respect to this CC0 or use of the Work.
 
 ==============================================================================
-notify-debouncer-mini 0.5.0 (crate)
+notify-types 1.0.1 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/notify-rs/notify.git
 
@@ -19099,15 +19099,6 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
-
-==============================================================================
-notify-types 1.0.1 (crate)
-Licence: MIT OR Apache-2.0
-Source: https://github.com/notify-rs/notify.git
-
-LICENSE-APACHE: same text as notify-debouncer-mini 0.5.0 / LICENSE-APACHE.
-
-LICENSE-MIT: same text as notify-debouncer-mini 0.5.0 / LICENSE-MIT.
 
 ==============================================================================
 nu-ansi-term 0.50.3 (crate)
