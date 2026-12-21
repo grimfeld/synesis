@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs the project's build toolchains at the start of a Claude Code cloud session.
-# Written by /ship:setup-ship, run by the SessionStart hook in .claude/settings.json.
+# Written by /swe-factory:setup-ship, run by the SessionStart hook in .claude/settings.json.
 #
 #   bash ship-cloud-setup.sh [shipping.md]   (default: $CLAUDE_PROJECT_DIR/docs/agents/shipping.md)
 #
@@ -10,8 +10,8 @@
 # (so a cargo command can follow a rustup install). It always exits 0, so the session starts
 # even when a command fails: it prints the failing ones, and the builder's own Check decides.
 #
-# It needs nothing from the ship plugin, and reads the section as the plugin's parser does
-# (parseBuildEnvironment in skills/day-shift/scripts/day-shift.mjs): only lines after the
+# It needs nothing from the swe-factory plugin, and reads the section as the plugin's parser does
+# (parseBuildEnvironment in skills/build-spec/scripts/environment-check.mjs): only lines after the
 # first "## Build environment" heading (any case) and before the next "## " heading count. A
 # line is an optional "-" or "*" bullet, then the label (any case) with optional ** around it
 # or its colon, then its value. The Setup commands are the backticked spans of the last Setup
