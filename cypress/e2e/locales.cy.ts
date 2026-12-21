@@ -114,7 +114,7 @@ describe("Locale layout", () => {
           .and("have.text", "Entrée triomphale à Jérusalem sur un ânon");
         expectNoOverflow();
         cy.get(`[data-testid='property-${name}']`).scrollIntoView().should("be.visible");
-        cy.get("[data-testid=add-property] input").type("entrée : Jérusalem{enter}");
+        cy.get("[data-testid=add-property-input]").type("entrée : Jérusalem{enter}");
         cy.get("[data-testid=add-property-error]").should("be.visible");
         expectNoOverflow();
       });

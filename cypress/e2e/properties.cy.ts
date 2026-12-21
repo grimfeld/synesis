@@ -255,12 +255,12 @@ describe("Properties", () => {
 
   it("a new name asks for a type, which is saved vault-wide and persists", () => {
     cy.openDoc("Ephesus");
-    cy.get("[data-testid=add-property] input").type("founded");
+    cy.get("[data-testid=add-property-input]").type("founded");
     cy.get(
       "[data-testid=add-property] button[aria-label='Property type']",
     ).click();
     cy.get("[role=option]").contains("Date (Bible)").click();
-    cy.get("[data-testid=add-property] input").type("{enter}");
+    cy.get("[data-testid=add-property-input]").type("{enter}");
     cy.get("[data-testid=property-founded]").should(
       "have.attr",
       "data-prop-type",
@@ -279,16 +279,16 @@ describe("Properties", () => {
       expect(JSON.parse(text).types.founded).to.equal("date");
     });
     cy.openDoc("Corinth");
-    cy.get("[data-testid=add-property] input").type("founded");
+    cy.get("[data-testid=add-property-input]").type("founded");
     cy.get("[data-testid=add-property]").should("contain", "Date (Bible)");
   });
 
   it("a new name is saved as typed and labelled from it", () => {
     cy.openDoc("Ephesus");
-    cy.get("[data-testid=add-property] input").type("modern capital{enter}");
+    cy.get("[data-testid=add-property-input]").type("modern capital{enter}");
     cy.get("[data-testid='property-modern capital']")
       .should("have.attr", "data-prop-type", "text")
-      .find("button[aria-label='modern capital: Property type']")
+      .find("[data-testid=property-label]")
       .should("have.text", "Modern capital");
     cy.get("[data-testid='property-modern capital'] input").type("Selçuk").blur();
     cy.wait(800);
@@ -314,13 +314,13 @@ describe("Properties", () => {
 
   it("a name YAML would misread is refused, with the character, and nothing is written", () => {
     cy.openDoc("Ephesus");
-    cy.get("[data-testid=add-property] input").type("temple #2{enter}");
+    cy.get("[data-testid=add-property-input]").type("temple #2{enter}");
     cy.get("[data-testid=add-property-error]").should("contain", "can’t contain “#”");
     cy.get("[data-testid='property-temple #2']").should("not.exist");
-    cy.get("[data-testid=add-property] input").clear();
+    cy.get("[data-testid=add-property-input]").clear();
     // Editing the name clears the message.
     cy.get("[data-testid=add-property-error]").should("not.exist");
-    cy.get("[data-testid=add-property] input").type("true{enter}");
+    cy.get("[data-testid=add-property-input]").type("true{enter}");
     cy.get("[data-testid=add-property-error]").should("contain", "reads as a value");
     cy.wait(800);
     cy.docByTitle("Ephesus").then((d) => {
@@ -343,7 +343,7 @@ describe("Properties", () => {
       );
     });
     cy.get(
-      "[data-testid=property-modern_name] button[aria-label='modern_name: Property type']",
+      "[data-testid=property-modern_name] [data-testid=property-label]",
     ).click();
     cy.get("[role=menuitemradio]").contains("Link").click();
     cy.get("[data-testid=property-modern_name]").should(
@@ -354,7 +354,7 @@ describe("Properties", () => {
     // Radix keeps pointer events off for a moment after a menu closes.
     cy.wait(500);
     cy.get(
-      "[data-testid=property-modern_name] button[aria-label='modern_name: Property type']",
+      "[data-testid=property-modern_name] [data-testid=property-label]",
     ).click();
     cy.get("[role=menuitemradio]").contains("Text").click();
     cy.get("[data-testid=property-modern_name]").should(
@@ -368,7 +368,7 @@ describe("Properties", () => {
     cy.openDoc("Ephesus");
     cy.get("[data-testid=property-modern_name]").should("exist");
     cy.get(
-      "[data-testid=property-modern_name] button[aria-label='modern_name: Property type']",
+      "[data-testid=property-modern_name] [data-testid=property-label]",
     ).click();
     cy.get("[data-testid=remove-property-modern_name]").click();
     cy.get("[data-testid=property-modern_name]").should("not.exist");
@@ -424,12 +424,12 @@ describe("Date preview", () => {
     // `founded` is declared a Date here, so it is edited in the panel, not
     // in the Hub's Span.
     cy.openDoc("Ephesus");
-    cy.get("[data-testid=add-property] input").type("founded");
+    cy.get("[data-testid=add-property-input]").type("founded");
     cy.get(
       "[data-testid=add-property] button[aria-label='Property type']",
     ).click();
     cy.get("[role=option]").contains("Date (Bible)").click();
-    cy.get("[data-testid=add-property] input").type("{enter}");
+    cy.get("[data-testid=add-property-input]").type("{enter}");
     cy.get("[data-testid=property-founded] input").type("c. 1000 BCE");
     cy.get("[data-testid=date-preview-founded]").should(
       "contain",

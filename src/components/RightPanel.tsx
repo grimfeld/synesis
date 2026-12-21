@@ -609,7 +609,8 @@ function PropertyRow({
               <button
                 type="button"
                 className="flex w-24 shrink-0 items-center text-left hover:text-foreground"
-                aria-label={`${name}: ${t.property_type}`}
+                aria-label={`${propertyLabel(name, t)}: ${t.property_type}`}
+                data-testid="property-label"
               >
                 {label}
               </button>
