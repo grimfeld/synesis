@@ -80,7 +80,7 @@ describe("Tutorial: Family", () => {
     });
     cy.tutorialNext();
 
-    // 6. Elisha's Relations: "mentor: Elijah", and "mentor of: Elisha" on Elijah.
+    // 6. Elisha's Relations: "Mentor: Elijah", and "Mentor of: Elisha" on Elijah.
     cy.tutorialStep(5);
     fileOf("Elijah").then((elijahBefore) => {
       cy.tutorialCommand("nav.search");
@@ -90,13 +90,13 @@ describe("Tutorial: Family", () => {
       cy.hubTitle("Elisha");
       cy.get("[data-testid=hub-relations] [data-testid=hub-relation]")
         .should("have.length", 1)
-        .and("contain", "mentor:")
+        .and("contain", "Mentor:")
         .find("button")
         .should("contain", "Elijah")
         .click();
       cy.hubTitle("Elijah");
       cy.get("[data-testid=hub-relations] [data-testid=hub-relation][data-direction=in]")
-        .should("contain", "mentor of:")
+        .should("contain", "Mentor of:")
         .and("contain", "Elisha");
       fileOf("Elijah").should("equal", elijahBefore);
     });

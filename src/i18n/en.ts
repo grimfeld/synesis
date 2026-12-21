@@ -279,9 +279,9 @@ export const en = {
    *
    * The name in the file never changes — the vault stays Obsidian-compatible
    * (ADR 0003) and a file written here opens the same on a Device in another
-   * language. Only the label does. A Property the user invented has no entry
-   * and shows as they named it, which is the honest answer: the app did not
-   * name it and cannot translate it.
+   * language. Only the label does. A Property the user invented has no entry:
+   * the app did not name it and cannot translate it, so `propertyLabel`
+   * humanizes its name instead (`reign_start` → "Reign start").
    *
    * Every name in `BUILTIN` (crates/engine/src/properties.rs) belongs here; a
    * Vitest test fails when one is missing, because TypeScript cannot check it

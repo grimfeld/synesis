@@ -1,7 +1,7 @@
 // Timeline: every dated thing along the Bible's chronology (PLAN §14).
 // Events lane on top, then one lane per Subject carrying at least one Date.
 // A span (start+end, born+died) is a bar; any other Date Property is a mark
-// labelled by its key; an Event is also drawn on the lanes of the Characters
+// labelled by its name (`propertyLabel`); an Event is also drawn on the lanes of the Characters
 // and Place it names. Wheel / pinch zooms around the cursor, drag pans.
 import {
   useCallback,
