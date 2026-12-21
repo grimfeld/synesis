@@ -45,6 +45,12 @@ describe("checkNewProperty", () => {
       ["a\tb", "\t"],
       ["a\nb", "\n"],
       ["a\r\nb", "\r"],
+      ["a\u0001b", "\u0001"],
+      ["a\u007fb", "\u007f"],
+      ["a\u0085b", "\u0085"],
+      ["a\u2028b", "\u2028"],
+      ["a\u2029b", "\u2029"],
+      ["a\ufeffb", "\ufeff"],
     ]) {
       expect(checkNewProperty(raw, types)).toEqual({
         ok: false,
@@ -201,6 +207,15 @@ describe("nameProblem", () => {
     );
     expect(problem("a\tb")).toContain("can’t contain a tab");
     expect(problem("a\nb", fr)).toContain("ne peut pas contenir de saut de ligne");
+  });
+
+  it("calls a Unicode line separator a line break, and shows any other invisible character by its code point", () => {
+    expect(problem("a\u2028b")).toContain("can’t contain a line break");
+    expect(problem("a\u0085b", fr)).toContain("ne peut pas contenir de saut de ligne");
+    expect(problem("a\u0001b")).toBe(
+      "A Property name can’t contain “U+0001”: it would break the document’s properties.",
+    );
+    expect(problem("a\ufeffb", fr)).toContain("« U+FEFF »");
   });
 
   it("names the indicator a name starts with", () => {

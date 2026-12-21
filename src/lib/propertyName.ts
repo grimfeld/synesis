@@ -17,11 +17,15 @@ export type NameCheck =
   | { ok: false; reason: "taken"; name: string; type: PropertyType };
 
 /**
- * Characters YAML reads as syntax anywhere in a plain key. Names holding one
- * are refused rather than quoted, so the front-matter writers and the
- * engine's key matcher (`FM_KEY_RE`) only ever meet plain keys.
+ * Characters YAML reads as syntax anywhere in a plain key, and the invisible
+ * ones it refuses or breaks a line on: every control character, U+2028,
+ * U+2029 and a byte-order mark. Names holding one are refused rather than
+ * quoted, so the front-matter writers and the engine's key matcher
+ * (`FM_KEY_RE`) only ever meet plain keys.
  */
-const SYNTAX = /[:#"'[\]{},\t\r\n]/;
+const SYNTAX = /[:#"'[\]{},\p{Cc}\u2028\u2029\ufeff]/u;
+/** What a reader takes for a line break: what `nameProblem` calls one. */
+const LINE_BREAK = /^[\n\r\u0085\u2028\u2029]$/u;
 /** Indicators that change what a plain scalar is when it starts with one. */
 const INDICATOR = /^[-?&*!|>%@`]/;
 /** Scalars YAML reads as a boolean, a null or a number, not as a string. */
@@ -60,6 +64,11 @@ export function checkNewProperty(
   return { ok: true, name, known };
 }
 
+/** An invisible character as people can read it: `U+0001`. */
+function codePoint(c: string): string {
+  return `U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
+}
+
 /** The name among `names` that `typed` is, ignoring case and accents; an exact match first. */
 function sameName(typed: string, names: readonly string[]): string | undefined {
   if (names.includes(typed)) return typed;
@@ -88,7 +97,12 @@ export function nameProblem(check: NameCheck, t: Dict): string | null {
       return null;
     case "character": {
       const c = check.char;
-      const what = c === "\t" ? e.tab : c === "\n" || c === "\r" ? e.line_break : e.quoted(c);
+      const what =
+        c === "\t"
+          ? e.tab
+          : LINE_BREAK.test(c)
+            ? e.line_break
+            : e.quoted(/^[\p{Cc}\ufeff]$/u.test(c) ? codePoint(c) : c);
       return e.contains(what);
     }
     case "start":
