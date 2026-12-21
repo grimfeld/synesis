@@ -355,6 +355,20 @@ export const en = {
     `“${name}” is already a ${type} Property in this vault. A name has one type everywhere; choose another.`,
   date_name_reserved: (name: string) =>
     `“${name}” is reserved and cannot be a Property.`,
+  /**
+   * Why a new Property name was refused (`checkNewProperty`): the name is
+   * saved as typed (ADR 0026), so one YAML would read as syntax is refused.
+   */
+  property_name_errors: {
+    contains: (what: string) =>
+      `A Property name can’t contain ${what}: it would break the document’s properties.`,
+    quoted: (char: string) => `“${char}”`,
+    tab: "a tab",
+    line_break: "a line break",
+    starts: (char: string) =>
+      `A Property name can’t start with “${char}”: it would break the document’s properties.`,
+    value: (name: string) => `“${name}” reads as a value, not a name. Choose another.`,
+  },
   date_precision: { year: "year", month: "month", day: "day" },
   /** Why a Date field's value is not a Date, under the field as you type. */
   date_errors: {

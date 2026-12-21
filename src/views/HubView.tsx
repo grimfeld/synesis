@@ -44,7 +44,7 @@ import {
   LINKABLE_TARGET_TYPES,
 } from "@/lib/api";
 import { SPAN, dateAdds, dateRows, type SectionProps } from "@/lib/docTypes";
-import { checkNewProperty } from "@/lib/propertyName";
+import { checkNewProperty, nameProblem } from "@/lib/propertyName";
 import { useQuery } from "@/lib/useQuery";
 import { hubTies } from "@/lib/ties";
 import { formatShortcut, shortcut } from "@/lib/keys";
@@ -1780,7 +1780,9 @@ function afterMenu(f: () => void) {
  * The Dates section's "Add Date" menu, and the name field its "Date…" opens.
  *
  * Naming follows the Properties panel's rule (`checkNewProperty`) with the
- * type fixed to Date: a name the Vault already types otherwise is refused,
+ * type fixed to Date: the name is kept as typed (ADR 0026), one YAML would
+ * read as syntax is refused, `Born` is the built-in `born`, and a name the
+ * Vault already types otherwise is refused,
  * since a name has one type everywhere (ADR 0006). A new name is typed Date
  * once its first value is written (`DatesSection`), not here.
  */
@@ -1807,9 +1809,7 @@ function AddDate({
   const submit = () => {
     const check = checkNewProperty(name, s.schema.types, "date");
     if (!check.ok) {
-      if (check.reason === "taken")
-        setError(t.date_name_taken(check.name, t.property_types[check.type]));
-      else if (check.reason === "reserved") setError(t.date_name_reserved(check.name));
+      setError(nameProblem(check, t));
       return;
     }
     close();
