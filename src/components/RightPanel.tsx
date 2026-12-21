@@ -428,6 +428,13 @@ export function Properties({
             setAddError(nameProblem(check, t));
             return;
           }
+          // `Born` on a page holding `born` is that Property, already here:
+          // adding it again would blank its value.
+          if (Object.hasOwn(doc.frontmatter, newName)) {
+            setAdding("");
+            setAddingType("text");
+            return;
+          }
           const type = knownType ?? addingType;
           if (!knownType) await s.setPropertyType(newName, type);
           onFmChange(

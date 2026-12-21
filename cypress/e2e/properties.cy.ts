@@ -298,6 +298,19 @@ describe("Properties", () => {
     });
   });
 
+  it("a name the page already holds in another spelling keeps its value", () => {
+    cy.openDoc("Moses");
+    cy.get("[data-testid=add-property-input]").type("Born{enter}");
+    cy.get("[data-testid=add-property-input]").should("have.value", "");
+    cy.wait(800);
+    cy.docByTitle("Moses").then((d) => {
+      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).then((text) => {
+        expect(text).to.contain('born: "1593 BCE"\n');
+        expect(text).not.to.match(/^Born:/m);
+      });
+    });
+  });
+
   it("a name YAML would misread is refused, with the character, and nothing is written", () => {
     cy.openDoc("Ephesus");
     cy.get("[data-testid=add-property] input").type("temple #2{enter}");
