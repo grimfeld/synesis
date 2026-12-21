@@ -94,6 +94,31 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // A Property name is kept as typed and is its own label (ADR 0026), so a
+      // long French name reaches the Dates row's label column, the mini
+      // Timeline and the Properties panel as it is; the refusal of a name
+      // with a colon wraps under the add field.
+      it("keeps a long humanized Property label and a refused name inside the Hub", () => {
+        const name = "entrée triomphale à Jérusalem sur un ânon";
+        cy.bridge("set_property_type", { name, propType: "date" });
+        cy.bridge("create_document", {
+          docType: "character",
+          title: "Zacharie",
+          fields: { [name]: "c. 30 CE" },
+        });
+        cy.openApp();
+        cy.openDoc("Zacharie");
+        cy.get(`[data-testid='date-${name}'] span[title='${name}']`)
+          .scrollIntoView()
+          .should("be.visible")
+          .and("have.text", "Entrée triomphale à Jérusalem sur un ânon");
+        expectNoOverflow();
+        cy.get(`[data-testid='property-${name}']`).scrollIntoView().should("be.visible");
+        cy.get("[data-testid=add-property] input").type("entrée : Jérusalem{enter}");
+        cy.get("[data-testid=add-property-error]").should("be.visible");
+        expectNoOverflow();
+      });
+
       // The Date preview's Span hint is the longest line under a field, and
       // it sits beside a label on a 390px screen.
       it("keeps the Date preview inside its row on a phone", () => {

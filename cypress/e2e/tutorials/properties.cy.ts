@@ -39,9 +39,22 @@ describe("Tutorial: Properties & Dates", () => {
     cy.get("[role=option]").contains("Date (Bible)").click();
     cy.get("[data-testid=add-property] input").type("{enter}");
     cy.get("[data-testid=property-founded]").should("have.attr", "data-prop-type", "date");
+    // A name is kept as typed, spaces included, and labelled with a capital
+    // first letter; the label's menu button names the key as the file has it.
+    cy.get("[data-testid=add-property] input").type("city walls{enter}");
+    cy.get("[data-testid='property-city walls']")
+      .should("have.attr", "data-prop-type", "text")
+      .find("button[aria-label='city walls: Property type']")
+      .should("have.text", "City walls");
+    // A character the file would read as syntax is refused, and named.
+    cy.get("[data-testid=add-property] input").type("walls: north{enter}");
+    cy.get("[data-testid=add-property-error]").should("contain", "“:”");
+    cy.get("[data-testid='property-walls: north']").should("not.exist");
+    cy.get("[data-testid=add-property] input").clear();
     openByTitle("Corinth");
     cy.hubTitle("Corinth");
-    cy.get("[data-testid=add-property] input").type("founded");
+    // Another page knows the name's type, whatever its case.
+    cy.get("[data-testid=add-property] input").type("Founded");
     cy.get("[data-testid=add-property]").should("contain", "Date (Bible)");
     cy.get("[data-testid=add-property] input").clear();
     // The label opens the menu that retypes or removes a Property.

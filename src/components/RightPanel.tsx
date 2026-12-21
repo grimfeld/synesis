@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronRight, ExternalLink, LayoutDashboard, Link2, Trash2 } from "lucide-react";
+import { ChevronRight, CircleAlert, ExternalLink, LayoutDashboard, Link2, Trash2 } from "lucide-react";
 import { cn } from "cn";
 import {
   api,
@@ -33,7 +33,7 @@ import {
   type BacklinkGroup,
 } from "@/lib/backlinks";
 import { removeField, setField } from "@/lib/frontmatter";
-import { checkNewProperty, nameTyped } from "@/lib/propertyName";
+import { checkNewProperty, nameProblem, nameTyped } from "@/lib/propertyName";
 import { resolve } from "@/lib/findOccurrence";
 import { CRUMB, sectionEntries, wholeExcerpt } from "@/lib/sections";
 import { groupUnlinked, type UnlinkedGroup } from "@/lib/unlinked";
@@ -349,6 +349,8 @@ export function Properties({
   const t = useT();
   const [adding, setAdding] = useState("");
   const [addingType, setAddingType] = useState<PropertyType>("text");
+  // Why the name just submitted was refused; cleared as soon as it is edited.
+  const [addError, setAddError] = useState<string | null>(null);
   const hidden = useMemo(() => new Set(hide ?? []), [hide]);
   const entries = useMemo(
     () =>
@@ -418,11 +420,14 @@ export function Properties({
         ))}
       {!locked && (
       <form
-        className="flex items-center gap-1 pt-1"
+        className="flex min-w-0 flex-wrap items-center gap-1 pt-1"
         data-testid="add-property"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!check.ok) return;
+          if (!check.ok) {
+            setAddError(nameProblem(check, t));
+            return;
+          }
           const type = knownType ?? addingType;
           if (!knownType) await s.setPropertyType(newName, type);
           onFmChange(
@@ -440,7 +445,11 @@ export function Properties({
           className="h-7 min-w-0 flex-1 text-xs"
           placeholder={`+ ${t.add_property}`}
           value={adding}
-          onChange={(e) => setAdding(e.target.value)}
+          onChange={(e) => {
+            setAdding(e.target.value);
+            setAddError(null);
+          }}
+          data-testid="add-property-input"
         />
         {newName &&
           (knownType ? (
@@ -468,6 +477,15 @@ export function Properties({
               </SelectContent>
             </Select>
           ))}
+        {addError && (
+          <p
+            className="flex w-full min-w-0 items-start gap-1 text-xs text-destructive"
+            data-testid="add-property-error"
+          >
+            <CircleAlert className="mt-px size-3.5 shrink-0" />
+            <span className="min-w-0">{addError}</span>
+          </p>
+        )}
       </form>
       )}
     </fieldset>

@@ -1,21 +1,93 @@
 // Naming a new Property (ADR 0006): one name, one type, vault-wide.
 import { describe, expect, it } from "vitest";
-import { checkNewProperty, nameTyped } from "../propertyName";
+import { checkNewProperty, nameProblem, nameTyped } from "../propertyName";
+import { en } from "@/i18n/en";
+import { fr } from "@/i18n/fr";
 import type { PropertyType } from "../api";
 
 const types: Record<string, PropertyType> = {
   born: "date",
   anointed: "date",
   kind: "text",
+  "entrée à Jérusalem": "date",
 };
 
 describe("checkNewProperty", () => {
-  it("keeps only the characters a front-matter key can hold", () => {
-    expect(checkNewProperty(" fou nded! ", types)).toEqual({
+  it("keeps the name as typed, trimmed, with its spaces, accents and case", () => {
+    expect(checkNewProperty("  anointed king ", types)).toEqual({
       ok: true,
-      name: "founded",
+      name: "anointed king",
       known: undefined,
     });
+    expect(checkNewProperty("Traversée du Jourdain", types)).toEqual({
+      ok: true,
+      name: "Traversée du Jourdain",
+      known: undefined,
+    });
+    expect(checkNewProperty("crossed_euphrates!", types)).toEqual({
+      ok: true,
+      name: "crossed_euphrates!",
+      known: undefined,
+    });
+  });
+
+  it("refuses a name holding a character YAML reads as syntax, naming it", () => {
+    for (const [raw, char] of [
+      ["anointed: king", ":"],
+      ["king #2", "#"],
+      ['the "king"', '"'],
+      ["king's", "'"],
+      ["a[b", "["],
+      ["a]b", "]"],
+      ["a{b", "{"],
+      ["a}b", "}"],
+      ["one, two", ","],
+      ["a\tb", "\t"],
+      ["a\nb", "\n"],
+      ["a\r\nb", "\r"],
+    ]) {
+      expect(checkNewProperty(raw, types)).toEqual({
+        ok: false,
+        reason: "character",
+        name: raw.trim(),
+        char,
+      });
+    }
+  });
+
+  it("names the first such character", () => {
+    expect(checkNewProperty("a, b: c", types)).toMatchObject({ reason: "character", char: "," });
+  });
+
+  it("refuses a name starting with a YAML indicator, naming it", () => {
+    for (const char of ["-", "?", "&", "*", "!", "|", ">", "%", "@", "`"]) {
+      expect(checkNewProperty(` ${char}king`, types)).toEqual({
+        ok: false,
+        reason: "start",
+        name: `${char}king`,
+        char,
+      });
+    }
+  });
+
+  it("accepts those indicators inside a name", () => {
+    expect(checkNewProperty("king-elect?", types)).toMatchObject({ ok: true, name: "king-elect?" });
+    expect(checkNewProperty("rock & roll", types)).toMatchObject({ ok: true });
+  });
+
+  it("refuses a name that reads as a value", () => {
+    for (const raw of [
+      "true", "False", "NULL", "~", "12", "1.5", "+3", ".5", "1e3", "0x1F", "0o17", "1_000",
+      ".inf", ".NaN",
+    ]) {
+      expect(checkNewProperty(raw, types)).toEqual({ ok: false, reason: "value", name: raw });
+    }
+  });
+
+  it("accepts a name that only begins like a value", () => {
+    for (const raw of ["truely", "null hypothesis", "12 tribes", "1st", "Infinity"]) {
+      expect(checkNewProperty(raw, types)).toMatchObject({ ok: true, name: raw });
+    }
   });
 
   it("refuses an empty name and a reserved one", () => {
@@ -53,14 +125,102 @@ describe("checkNewProperty", () => {
   });
 });
 
+describe("a name the Vault already knows apart from case or accents", () => {
+  it("is the built-in name", () => {
+    expect(checkNewProperty("Born", types, "date")).toEqual({
+      ok: true,
+      name: "born",
+      known: "date",
+    });
+  });
+
+  it("is the schema's name, spelt as the Vault has it", () => {
+    expect(checkNewProperty("Anointed", types, "date")).toMatchObject({ ok: true, name: "anointed" });
+    expect(checkNewProperty("ENTREE A JERUSALEM", types, "date")).toMatchObject({
+      ok: true,
+      name: "entrée à Jérusalem",
+      known: "date",
+    });
+  });
+
+  it("is taken when the existing name has another type", () => {
+    expect(checkNewProperty("Kínd", types, "date")).toEqual({
+      ok: false,
+      reason: "taken",
+      name: "kind",
+      type: "text",
+    });
+  });
+
+  it("is reserved when it folds to a reserved name", () => {
+    expect(checkNewProperty("Title", types)).toEqual({
+      ok: false,
+      reason: "reserved",
+      name: "title",
+    });
+  });
+
+  it("prefers the exact spelling when two exist", () => {
+    const both: Record<string, PropertyType> = { Anointed: "text", anointed: "date" };
+    expect(checkNewProperty("anointed", both)).toMatchObject({ name: "anointed", known: "date" });
+  });
+});
+
 describe("nameTyped", () => {
   const types: Record<string, PropertyType> = { kind: "text" };
-  it("is the cleaned name, whether or not it can be added", () => {
-    expect(nameTyped(checkNewProperty(" anointed! ", types))).toBe("anointed");
+  it("is the trimmed name, whether or not it can be added", () => {
+    expect(nameTyped(checkNewProperty(" anointed king ", types))).toBe("anointed king");
     expect(nameTyped(checkNewProperty("title", types))).toBe("title");
     expect(nameTyped(checkNewProperty("kind", types, "date"))).toBe("kind");
   });
+  it("is empty when the name cannot be a key at all", () => {
+    expect(nameTyped(checkNewProperty("a: b", types))).toBe("");
+    expect(nameTyped(checkNewProperty("-a", types))).toBe("");
+    expect(nameTyped(checkNewProperty("null", types))).toBe("");
+  });
   it("is empty when nothing usable was typed", () => {
-    expect(nameTyped(checkNewProperty(" !! ", types))).toBe("");
+    expect(nameTyped(checkNewProperty("  ", types))).toBe("");
+  });
+});
+
+describe("nameProblem", () => {
+  const problem = (raw: string, t = en, fixed?: PropertyType) =>
+    nameProblem(checkNewProperty(raw, types, fixed), t);
+
+  it("is nothing for a name that can be added, or for an empty field", () => {
+    expect(problem("anointed king")).toBeNull();
+    expect(problem("  ")).toBeNull();
+  });
+
+  it("names the offending character, in en and fr", () => {
+    expect(problem("a: b")).toBe(
+      "A Property name can’t contain “:”: it would break the document’s properties.",
+    );
+    expect(problem("a: b", fr)).toBe(
+      "Un nom de Propriété ne peut pas contenir « : » : cela casserait les propriétés du document.",
+    );
+    expect(problem("a\tb")).toContain("can’t contain a tab");
+    expect(problem("a\nb", fr)).toContain("ne peut pas contenir de saut de ligne");
+  });
+
+  it("names the indicator a name starts with", () => {
+    expect(problem("@home")).toBe(
+      "A Property name can’t start with “@”: it would break the document’s properties.",
+    );
+    expect(problem("*star", fr)).toContain("ne peut pas commencer par « * »");
+  });
+
+  it("says a value word reads as a value", () => {
+    expect(problem("Null")).toBe("“Null” reads as a value, not a name. Choose another.");
+    expect(problem("42", fr)).toBe(
+      "« 42 » se lit comme une valeur, pas comme un nom. Choisissez-en un autre.",
+    );
+  });
+
+  it("keeps the reserved and taken messages", () => {
+    expect(problem("Title")).toBe("“title” is reserved and cannot be a Property.");
+    expect(problem("Kind", en, "date")).toBe(
+      "“kind” is already a Text Property in this vault. A name has one type everywhere; choose another.",
+    );
   });
 });
