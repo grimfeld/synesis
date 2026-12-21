@@ -771,6 +771,15 @@ mod tests {
         let d = parse("Characters/Abraham.md", text);
         let props: Vec<_> = d.links.iter().map(|l| l.property.as_deref()).collect();
         assert_eq!(props, vec![Some("places"), Some("places")]);
+        // A flow list may run on at the margin, its items quoted even when
+        // they hold a colon, and may hold a `? ` pair: none of those is a key.
+        let text = "---\ncharacters: [\"[[David]]\",\n\"[[Saul]]: rival\",\n? note: \"[[Jonathan]]\"]\n---\n";
+        let d = parse("Characters/Samuel.md", text);
+        let props: Vec<_> = d.links.iter().map(|l| l.property.as_deref()).collect();
+        assert_eq!(
+            props,
+            vec![Some("characters"), Some("characters"), Some("characters")]
+        );
     }
 
     #[test]
