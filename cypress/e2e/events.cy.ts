@@ -47,9 +47,9 @@ describe("Events and Dates", () => {
       .find("span[title=anointed]")
       .should("have.text", "Anointed");
     // The mini Timeline's mark carries the same label (a cluster's title
-    // lists each of its marks the same way).
+    // lists each of its marks the same way), and names the stored key.
     cy.get("[data-testid=hub-minitimeline] [data-lane=own] title").should(($t) =>
-      expect($t.text()).to.contain("Anointed · "),
+      expect($t.text()).to.match(/Anointed · [^\n]* \(anointed\)/),
     );
     cy.get("[data-testid=hub-events]").should("contain", "David anointed king");
     cy.openDoc("Bethlehem");

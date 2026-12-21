@@ -7,6 +7,7 @@ import {
   clearFilters,
   hiddenLaneList,
   hiddenMatches,
+  markTitle,
   cullToView,
   emphasizedLines,
   eventLines,
@@ -165,6 +166,33 @@ describe("buildLanes", () => {
       (name) => (name === "born" ? "Naissance" : name),
     );
     expect(lanes[0].marks[0].label).to.equal("Naissance");
+  });
+
+  it("keeps a point's stored name, and its tooltip shows it when the label differs", () => {
+    const lanes = buildLanes(
+      [dated(david, "reign_start", -1010), dated(david, "anointed", -1025)],
+      [],
+      "Events",
+      (name) => (name === "reign_start" ? "Reign start" : name),
+    );
+    const reign = lanes[0].marks.find((m) => m.name === "reign_start") as Mark;
+    expect(reign.label).to.equal("Reign start");
+    expect(markTitle(reign)).to.equal(`Reign start · ${reign.text} (reign_start)`);
+    // A label that is the key already says it once.
+    const anointed = lanes[0].marks.find((m) => m.name === "anointed") as Mark;
+    expect(markTitle(anointed)).to.equal(`anointed · ${anointed.text}`);
+  });
+
+  it("gives a span and an Event mark no stored name to show", () => {
+    const lanes = buildLanes(
+      [dated(david, "born", -1107), dated(david, "died", -1037), dated(flood, "start", -2370)],
+      [],
+      "Events",
+    );
+    for (const m of lanes.flatMap((l) => l.marks)) {
+      expect(m.name).to.equal(undefined);
+      expect(markTitle(m)).to.equal(`${m.label} · ${m.text}`);
+    }
   });
 
   it("labels a span by its Subject, never by the labeller", () => {

@@ -28,6 +28,7 @@ import {
   hiddenMatches,
   clearFilters,
   leastCertain,
+  markTitle,
   formatYear,
   niceStep,
   placeMarks,
@@ -195,7 +196,9 @@ function ClusterCard({
               }}
             >
               <TypeDot type={m.type} />
-              <span className="truncate">{m.label}</span>
+              <span className="truncate" title={m.name}>
+                {m.label}
+              </span>
               <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
                 {m.text}
               </span>
@@ -696,7 +699,7 @@ export function TimelineView() {
                           // A span fades along its bar instead (`bar`).
                           opacity={cluster || p.x2 != null ? 1 : look.opacity}
                         >
-                          {!cluster && <title>{`${m.label} · ${m.text}`}</title>}
+                          {!cluster && <title>{markTitle(m)}</title>}
                           {bar?.def}
                           {p.x2 != null ? (
                             <rect

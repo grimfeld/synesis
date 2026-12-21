@@ -145,6 +145,7 @@ describe("Add Date", () => {
       cy.get(`${lane} [data-testid=tl-mark] title`).should(($t) => {
         expect($t.text()).to.contain("Anointed king · ");
         expect($t.text()).to.contain("Entrée à Jérusalem · ");
+        expect($t.text()).to.contain("(anointed king)");
       });
     });
   });
