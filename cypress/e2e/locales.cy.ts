@@ -648,12 +648,13 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
-      // Relations (#153): "mentor de :" and the Character's chip share a
-      // wrapping row; a long user-chosen Property name is the longest label.
+      // Relations (#153): "Mentor de :" and the Character's chip share a
+      // wrapping row; a long user-chosen Property name, humanized ("Attendant
+      // in the house of"), is the longest label.
       it("keeps a Character's Relations section inside the screen", () => {
         cy.openDoc("Elijah", { exact: true });
         cy.get("[data-testid=hub-relations]").scrollIntoView().should("be.visible");
-        cy.get("[data-testid=hub-relation][data-direction=in]").should("contain", "mentor");
+        cy.get("[data-testid=hub-relation][data-direction=in]").should("contain", "Mentor");
         expectNoOverflow();
         cy.bridge("create_document", {
           docType: "character",
@@ -667,7 +668,8 @@ describe("Locale layout", () => {
         // language left its Gehazi too: count at least, not exactly.
         cy.get("[data-testid=hub-relation][data-direction=in][data-property=attendant_in_the_house_of]")
           .should("have.length.at.least", 1)
-          .and("contain", "Gehazi, the servant of Elisha the man of God");
+          .and("contain", "Gehazi, the servant of Elisha the man of God")
+          .and("contain", "Attendant in the house of");
         cy.get("[data-testid=hub-relation][data-direction=out][data-property=mentor]").should("have.length", 1);
         expectNoOverflow();
       });

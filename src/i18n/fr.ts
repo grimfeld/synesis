@@ -265,8 +265,9 @@ export const fr: Dict = {
    * Le nom dans le fichier ne change jamais : le coffre reste compatible avec
    * Obsidian (ADR 0003) et un fichier écrit ici s'ouvre à l'identique sur un
    * appareil dans une autre langue. Seul le libellé change. Une Propriété
-   * inventée par l'utilisateur n'a pas d'entrée et s'affiche telle qu'il l'a
-   * nommée : l'app ne l'a pas nommée et ne peut pas la traduire.
+   * inventée par l'utilisateur n'a pas d'entrée : l'app ne l'a pas nommée et
+   * ne peut pas la traduire, donc `propertyLabel` humanise son nom
+   * (`reign_start` → « Reign start »).
    */
   property_labels: {
     aliases: "Aussi appelé",
