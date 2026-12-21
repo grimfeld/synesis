@@ -53,8 +53,5 @@ export function propertyLabel(name: string, t: Dict): string {
 
 /** `reign_start` → "Reign start": `_`/`-` as spaces, first letter upper-cased. */
 function humanize(name: string): string {
-  const spaced = name.replace(/[_-]/g, " ");
-  // By code point, so a name that starts outside the BMP is not split.
-  const first = String.fromCodePoint(spaced.codePointAt(0) ?? 0);
-  return spaced ? first.toUpperCase() + spaced.slice(first.length) : spaced;
+  return name.replace(/[_-]/g, " ").replace(/^./u, (c) => c.toUpperCase());
 }
