@@ -3876,6 +3876,30 @@ tags: [judgment]
     }
 
     #[test]
+    fn a_relation_named_in_words_with_spaces_is_that_property() {
+        // `anointed by:` names Samuel; the Relation is `anointed by`, not the
+        // key above it, and both Hubs read it from the one row.
+        let k = idx_with(&[
+            ("samuel", "Characters/Samuel.md", "---\ntype: character\n---\n"),
+            ("jesse", "Characters/Jesse.md", "---\ntype: character\n---\n"),
+            (
+                "david",
+                "Characters/David.md",
+                "---\ntype: character\nfriend of: \"[[Jesse]]\"\nanointed by: \"[[Samuel]]\"\n---\n",
+            ),
+        ])
+        .kinship()
+        .unwrap();
+        assert_eq!(
+            relation_rows(&k),
+            vec![
+                ("david", "friend of", "jesse"),
+                ("david", "anointed by", "samuel"),
+            ]
+        );
+    }
+
+    #[test]
     fn kinship_aliases_places_and_non_characters_are_not_relations() {
         let k = kin_vault(&[
             (
