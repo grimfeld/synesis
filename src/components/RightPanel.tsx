@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronRight, CircleAlert, ExternalLink, LayoutDashboard, Link2, Trash2 } from "lucide-react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { ChevronRight, ExternalLink, LayoutDashboard, Link2, Trash2 } from "lucide-react";
 import { cn } from "cn";
 import {
   api,
@@ -75,7 +75,7 @@ import { useDocDrag } from "@/lib/useDocDrag";
 import { DatePreview } from "./DatePreview";
 import { CalendarPicker } from "./CalendarPicker";
 import { DatePicker } from "./DatePicker";
-import { PanelTitle } from "./Field";
+import { FieldError, PanelTitle } from "./Field";
 import { SourcesRow } from "./CompositionSources";
 import { OutlineList } from "./Outline";
 import { outline } from "@/lib/outline";
@@ -351,6 +351,7 @@ export function Properties({
   const [addingType, setAddingType] = useState<PropertyType>("text");
   // Why the name just submitted was refused; cleared as soon as it is edited.
   const [addError, setAddError] = useState<string | null>(null);
+  const addErrorId = useId();
   const hidden = useMemo(() => new Set(hide ?? []), [hide]);
   const entries = useMemo(
     () =>
@@ -457,6 +458,8 @@ export function Properties({
             setAddError(null);
           }}
           data-testid="add-property-input"
+          aria-invalid={addError ? true : undefined}
+          aria-describedby={addError ? addErrorId : undefined}
         />
         {newName &&
           (knownType ? (
@@ -485,13 +488,9 @@ export function Properties({
             </Select>
           ))}
         {addError && (
-          <p
-            className="flex w-full min-w-0 items-start gap-1 text-xs text-destructive"
-            data-testid="add-property-error"
-          >
-            <CircleAlert className="mt-px size-3.5 shrink-0" />
-            <span className="min-w-0">{addError}</span>
-          </p>
+          <FieldError id={addErrorId} testId="add-property-error">
+            {addError}
+          </FieldError>
         )}
       </form>
       )}
