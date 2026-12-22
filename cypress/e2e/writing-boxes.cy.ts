@@ -8,7 +8,7 @@
 // with the same helpers.
 
 const HOME = "[data-testid=home-quick]";
-const vaultFile = (rel: string) => `${Cypress.env("vault")}/${rel}`;
+const vaultFile = (rel: string) => `${Cypress.expose("vault")}/${rel}`;
 
 /** The editable text of the box inside `box`. */
 const content = (box: string) => cy.get(`${box} .cm-content`);
@@ -21,7 +21,7 @@ const typeSlowly = (box: string, text: string) => content(box).type(text, { dela
 
 /** Paste a picture the way a screenshot arrives: a File and no text. */
 function pastePicture(selector: string) {
-  cy.fixture("athens.png", null).then((bytes: Uint8Array) => {
+  cy.fixture("athens.png", null).then((bytes: Uint8Array<ArrayBuffer>) => {
     cy.window().then((win) => {
       const dt = new win.DataTransfer();
       dt.items.add(new win.File([bytes], "image.png", { type: "image/png" }));
@@ -791,7 +791,7 @@ describe("Writing boxes: a Board's bubbles", () => {
     const MARK = "Also changed outside.";
     const editOutside = () =>
       cy.docByTitle("Talk on endurance").then((talk) => {
-        const file = `${Cypress.env("vault")}/${talk.path.replace(/\.md$/, ".canvas")}`;
+        const file = `${Cypress.expose("vault")}/${talk.path.replace(/\.md$/, ".canvas")}`;
         cy.task<string>("file:read", file).then((text) => {
           const board = JSON.parse(text);
           board.nodes = board.nodes.map((n: { id: string }) =>

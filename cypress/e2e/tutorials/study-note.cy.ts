@@ -17,14 +17,14 @@ describe("Tutorial: Study note", () => {
     // "Endurance in trials" cites the article with no Locator too, and a test
     // copy gives every file about the same time: rewrite the demo Study note
     // so it is the one edited last, as sources.cy does.
-    const path = `${Cypress.env("vault")}/${DEMO_STUDY_FILE}`;
+    const path = `${Cypress.expose("vault")}/${DEMO_STUDY_FILE}`;
     cy.task<string>("file:read", path).then((text) => cy.task("file:write", { path, text }));
     cy.reload();
     cy.get("[data-testid=home-recent]", { timeout: 15000 }).should("exist");
   });
 
   const fileOf = (title: string) =>
-    cy.docByTitle(title).then((d) => cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`));
+    cy.docByTitle(title).then((d) => cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`));
 
   const titled = (title: string) =>
     cy

@@ -24,5 +24,5 @@ export function dragRowOntoLine(row: string, line: string, within = "") {
 export function storedText(title: string) {
   return cy
     .docByTitle(title)
-    .then((d) => cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`));
+    .then((d) => cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`));
 }

@@ -45,7 +45,7 @@ describe("Sidebar Folders", () => {
   });
 
   it("remembers open Folders in both groups", () => {
-    cy.task("dir:make", `${Cypress.env("vault")}/Compositions/Talks`);
+    cy.task("dir:make", `${Cypress.expose("vault")}/Compositions/Talks`);
     cy.reload();
     cy.get(row("Sermons")).click();
     cy.get('[data-testid=folder-tree-composition] [data-folder="Talks"] > [data-testid=folder-row]').click();
@@ -64,7 +64,7 @@ describe("Sidebar Folders", () => {
   });
 
   it("shows a Folder made outside the app, and one holding nothing", () => {
-    const root = Cypress.env("vault");
+    const root = Cypress.expose("vault");
     cy.task("dir:make", `${root}/Notes/Kept empty`);
     cy.task("file:write", { path: `${root}/Notes/Outside/Deep/found.md`, text: "Made in Finder.\n" });
     // A page on the dev bridge hears no `vault:changed`; the watcher's half
@@ -78,7 +78,7 @@ describe("Sidebar Folders", () => {
 
 describe("Making and deleting Folders", () => {
   beforeEach(() => cy.openApp());
-  const vaultDir = (rel: string) => `${Cypress.env("vault")}/${rel}`;
+  const vaultDir = (rel: string) => `${Cypress.expose("vault")}/${rel}`;
   const nameIt = (name: string) => {
     cy.get("[data-testid=folder-name-input]").clear().type(name);
     cy.get("[data-testid=folder-name-submit]").click();
@@ -156,7 +156,7 @@ describe("Making and deleting Folders", () => {
 
 describe("Moving documents into Folders", () => {
   beforeEach(() => cy.openApp());
-  const vaultFile = (rel: string) => `${Cypress.env("vault")}/${rel}`;
+  const vaultFile = (rel: string) => `${Cypress.expose("vault")}/${rel}`;
   const docRow = (title: string) => cy.contains("[data-testid=folder-tree-note] [data-testid=doc-row]", title);
 
   it("moves a Note into a Folder from its … menu", () => {
@@ -349,7 +349,7 @@ describe("Where the Folder picker opens", () => {
     }).then(({ summary }) => {
       cy.openApp();
       openFromRow("Synced away");
-      cy.task("file:remove", `${Cypress.env("vault")}/${summary.path}`);
+      cy.task("file:remove", `${Cypress.expose("vault")}/${summary.path}`);
       // The watcher's event does not reach a plain browser (src/lib/devbridge.ts):
       // wait until the engine has forgotten the Note, then play the event.
       const forgotten = (tries = 30): void => {
@@ -390,7 +390,7 @@ describe("Where the Folder picker opens", () => {
 
 describe("Renaming and moving Folders", () => {
   beforeEach(() => cy.openApp());
-  const vaultDir = (rel: string) => `${Cypress.env("vault")}/${rel}`;
+  const vaultDir = (rel: string) => `${Cypress.expose("vault")}/${rel}`;
   const nameIt = (name: string) => {
     cy.get("[data-testid=folder-name-input]").clear().type(name);
     cy.get("[data-testid=folder-name-submit]").click();
