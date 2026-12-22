@@ -1728,12 +1728,19 @@ function DatesSection({
   const t = useT();
   const id = doc.summary.id;
   const isEvent = doc.summary.type === "event";
+  const s = useStore();
   // The mini-timeline needs each Event's own Dates, which `eventsNaming` omits.
   // This document's own Dates, and — unless it is an Event itself — every
   // Event naming it, each with the Dates the mini-timeline needs. One answer,
   // so an Event can never appear without the Dates that place it.
   const { data } = useQuery({
-    key: [id, isEvent, doc.summary.mtime],
+    // A retype changes which of the page's values are Dates, not its mtime.
+    key: [
+      id,
+      isEvent,
+      doc.summary.mtime,
+      Object.keys(doc.frontmatter).map((k) => s.schema.types[k]),
+    ],
     deps: { types: ["event"] },
     fetch: async () => {
       const dates = await api.datesOf(id);
@@ -1748,7 +1755,6 @@ function DatesSection({
   const dates = useMemo(() => data?.dates ?? [], [data]);
   const events = useMemo(() => data?.events ?? [], [data]);
   const eventDates = useMemo(() => data?.eventDates ?? [], [data]);
-  const s = useStore();
   // The suggested pair first, then the page's other Dates in the file's
   // order, then a Date just named — each one a field (`dateRows`).
   const { present, rows } = dateRows({

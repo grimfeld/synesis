@@ -383,10 +383,11 @@ describe("Add Date", () => {
 
   it("moves a Date retyped under Dates to Properties, and back, at once", () => {
     cy.bridge("set_property_type", { name: "sealed", propType: "date" });
+    cy.bridge("set_property_type", { name: "forsaken", propType: "text" });
     cy.bridge("create_document", {
       docType: "place",
       title: "Shiloh",
-      fields: { sealed: "c. 1050 BCE" },
+      fields: { sealed: "c. 1050 BCE", forsaken: "c. 586 BCE" },
     });
     cy.openApp();
     cy.openDoc("Shiloh");
@@ -409,6 +410,13 @@ describe("Add Date", () => {
       "c. 1050 BCE",
     );
     cy.get("[data-testid=hub-properties] [data-testid=property-sealed]").should("not.exist");
+    // A Property that was not a Date when the page opened is read as one at once.
+    cy.wait(500);
+    cy.get(
+      "[data-testid=hub-properties] [data-testid=property-forsaken] [data-testid=property-label]",
+    ).click();
+    cy.get("[data-testid=property-type-date]").click();
+    cy.get("[data-testid=date-forsaken]").should("have.attr", "data-valid", "true");
     // A type change rewrites no document.
     cy.docByTitle("Shiloh").then((d) => {
       cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).should(
