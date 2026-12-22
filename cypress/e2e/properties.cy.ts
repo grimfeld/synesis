@@ -360,6 +360,90 @@ describe("Add Date", () => {
     cy.get("[data-testid=date-rebuilt]").should("have.attr", "data-valid", "true");
     cy.get("[data-testid=date-input-rebuilt]").should("not.have.class", "border-destructive");
   });
+
+  it("opens the Properties menu from a named Date's label, and none from a Span half", () => {
+    cy.bridge("set_property_type", { name: "crowned", propType: "date" });
+    cy.bridge("create_document", {
+      docType: "character",
+      title: "Joash",
+      fields: { born: "c. 840 BCE", crowned: "c. 835 BCE" },
+    });
+    cy.openApp();
+    cy.openDoc("Joash");
+    // Hovering either label shows the stored name.
+    cy.get("[data-testid=date-born] [title=born]").should("exist");
+    cy.get("[data-testid=date-crowned] [title=crowned]").should("exist");
+    cy.get("[data-testid=date-born] [data-testid=property-label]").should("not.exist");
+    cy.get("[data-testid=date-crowned] [data-testid=property-label]").click();
+    cy.get("[role=menuitemradio]").should("have.length.at.least", 2);
+    cy.get("[role=menuitemradio][data-state=checked]").should("contain", "Date (Bible)");
+    cy.get("[data-testid=remove-property-crowned]").should("exist");
+    cy.get("body").type("{esc}");
+  });
+
+  it("moves a Date retyped under Dates to Properties, and back, at once", () => {
+    cy.bridge("set_property_type", { name: "sealed", propType: "date" });
+    cy.bridge("create_document", {
+      docType: "place",
+      title: "Shiloh",
+      fields: { sealed: "c. 1050 BCE" },
+    });
+    cy.openApp();
+    cy.openDoc("Shiloh");
+    cy.get("[data-testid=date-sealed] [data-testid=property-label]").click();
+    cy.get("[role=menuitemradio]").contains("Text").click();
+    cy.get("[data-testid=date-sealed]").should("not.exist");
+    cy.get("[data-testid=hub-properties] [data-testid=property-sealed]").should(
+      "have.attr",
+      "data-prop-type",
+      "text",
+    );
+    // Radix keeps pointer events off for a moment after a menu closes.
+    cy.wait(500);
+    cy.get(
+      "[data-testid=hub-properties] [data-testid=property-sealed] [data-testid=property-label]",
+    ).click();
+    cy.get("[role=menuitemradio]").contains("Date (Bible)").click();
+    cy.get("[data-testid=hub-dates] [data-testid=date-input-sealed]").should(
+      "have.value",
+      "c. 1050 BCE",
+    );
+    cy.get("[data-testid=hub-properties] [data-testid=property-sealed]").should("not.exist");
+    // A type change rewrites no document.
+    cy.docByTitle("Shiloh").then((d) => {
+      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).should(
+        "contain",
+        "sealed: c. 1050 BCE\n",
+      );
+    });
+  });
+
+  it("removes a named Date from its label menu under Dates", () => {
+    cy.bridge("set_property_type", { name: "burned", propType: "date" });
+    cy.bridge("create_document", {
+      docType: "place",
+      title: "Gibeon",
+      fields: { burned: "c. 1000 BCE", start: "c. 1200 BCE" },
+    });
+    cy.openApp();
+    cy.openDoc("Gibeon");
+    cy.get("[data-testid=date-burned] [data-testid=property-label]").click();
+    cy.get("[data-testid=remove-property-burned]").click();
+    cy.get("[data-testid=date-burned]").should("not.exist");
+    cy.get("[data-testid=hub-properties] [data-testid=property-burned]").should("not.exist");
+    cy.wait(800);
+    cy.docByTitle("Gibeon").then((d) => {
+      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).then((text) => {
+        expect(text).not.to.contain("burned");
+        // Only that line went.
+        expect(text).to.contain("start: c. 1200 BCE\n");
+      });
+    });
+    // Removing a value leaves its Vault-wide type alone.
+    cy.bridge<{ types: Record<string, string> }>("property_schema").then((s) => {
+      expect(s.types.burned).to.equal("date");
+    });
+  });
 });
 
 describe("Properties", () => {

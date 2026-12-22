@@ -41,6 +41,13 @@ describe("Tutorial: Properties & Dates", () => {
     // A Date on a Place's page is edited under Dates, not in Properties.
     cy.get("[data-testid=hub-dates] [data-testid=date-input-founded]").should("exist");
     cy.get("[data-testid=hub-properties] [data-testid=property-founded]").should("not.exist");
+    // Its label under Dates opens the same menu as a Property's.
+    cy.get("[data-testid=date-founded] [data-testid=property-label]").click();
+    cy.get("[data-testid=remove-property-founded]").should("contain", "Remove property");
+    cy.get("body").type("{esc}");
+    cy.get("[data-testid=remove-property-founded]").should("not.exist");
+    // Radix keeps pointer events off for a moment after a menu closes.
+    cy.wait(500);
     // A name is kept as typed, spaces included, and labelled with a capital
     // first letter; its tooltip keeps the key as the file has it.
     cy.get("[data-testid=add-property-input]").type("city walls{enter}");

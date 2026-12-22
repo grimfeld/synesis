@@ -117,6 +117,15 @@ describe("Locale layout", () => {
         cy.get(`[data-testid='hub-date-picker-${name}-open']`).should("be.visible");
         cy.get(`[data-testid='date-preview-${name}']`).should("be.visible");
         expectNoOverflow();
+        // Its label opens the Properties menu, whose types and "Supprimer la
+        // propriété" fit on the phone too.
+        cy.get(`[data-testid='date-${name}'] [data-testid=property-label]`).click();
+        cy.get(`[data-testid='remove-property-${name}']`).should("be.visible");
+        expectNoOverflow();
+        cy.get("body").type("{esc}");
+        cy.get(`[data-testid='remove-property-${name}']`).should("not.exist");
+        // Radix keeps pointer events off for a moment after a menu closes.
+        cy.wait(500);
         cy.get(`[data-testid='property-${name}']`).should("not.exist");
         cy.get("[data-testid=add-property-input]").type("entrée : Jérusalem{enter}");
         cy.get("[data-testid=add-property-error]").should("be.visible");
