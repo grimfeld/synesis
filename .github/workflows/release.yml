@@ -774,8 +774,10 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          # With the version in the signature, installed apps refuse an older
+          # installer announced as a newer one. `tauri build` adds it by itself.
           for f in out/*-setup.exe out/*.msi; do
-            npm run --silent tauri -- signer sign "$f"
+            npm run --silent tauri -- signer sign --app-version "$VERSION" "$f"
           done
           ls -l out
 

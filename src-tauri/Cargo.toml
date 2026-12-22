@@ -2,6 +2,8 @@
 name = "synesis"
 version = "0.0.28"
 edition.workspace = true
+# The highest any dependency asks for (tauri-plugin-dialog); scripts/dev reads it.
+rust-version = "1.94"
 license.workspace = true
 
 [lib]
@@ -27,7 +29,7 @@ hex = "0.4"
 
 # The auto-updater is desktop only: phones update through their stores.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-updater = "~2.12"
+tauri-plugin-updater = "~2.14"
 tauri-plugin-process = "~2.3"
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
