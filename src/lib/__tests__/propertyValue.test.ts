@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inputTypeFor, isNumberText } from "./propertyValue";
+import { inputTypeFor, isNumberText } from "../propertyValue";
 
 describe("isNumberText", () => {
   it("accepts exactly what a number input shows", () => {

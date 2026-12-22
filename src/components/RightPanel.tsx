@@ -599,6 +599,7 @@ function PropertyRow({
                 type="button"
                 className="flex w-24 shrink-0 items-center text-left hover:text-foreground"
                 aria-label={`${name}: ${t.property_type}`}
+                data-testid="property-label"
               >
                 {label}
               </button>
@@ -612,7 +613,7 @@ function PropertyRow({
                 }
               >
                 {PROPERTY_TYPES.map((x) => (
-                  <DropdownMenuRadioItem key={x} value={x}>
+                  <DropdownMenuRadioItem key={x} value={x} data-testid={`property-type-${x}`}>
                     {t.property_types[x]}
                   </DropdownMenuRadioItem>
                 ))}
@@ -635,6 +636,7 @@ function PropertyRow({
           <input
             type="checkbox"
             className="size-4"
+            aria-label={propertyLabel(name, t)}
             checked={value === true || shown === "true"}
             onChange={(e) => onFmChange(setField(fm, name, e.target.checked))}
           />
@@ -643,6 +645,7 @@ function PropertyRow({
             className="h-7 min-w-0 flex-1 text-xs"
             key={name + shown}
             defaultValue={shown}
+            aria-label={propertyLabel(name, t)}
             type={inputType}
             step={inputType === "number" ? "any" : undefined}
             placeholder={placeholderFor(propType, t)}
@@ -651,7 +654,10 @@ function PropertyRow({
               entered.current = e.target.value;
             }}
             onBlur={(e) => {
-              if (e.target.value !== entered.current) commit(e.target.value);
+              // A number left half-typed ("5e") reads as "", like a field
+              // emptied on purpose: put the value back rather than blank it.
+              if (e.target.validity.badInput) e.target.value = shown;
+              else if (e.target.value !== entered.current) commit(e.target.value);
             }}
           />
         )}
