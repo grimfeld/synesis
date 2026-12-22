@@ -57,9 +57,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -75,6 +72,7 @@ import { useDocDrag } from "@/lib/useDocDrag";
 import { DatePreview } from "./DatePreview";
 import { CalendarPicker } from "./CalendarPicker";
 import { DatePicker } from "./DatePicker";
+import { PropertyMenu } from "./PropertyMenu";
 import { FieldError, PanelTitle } from "./Field";
 import { SourcesRow } from "./CompositionSources";
 import { OutlineList } from "./Outline";
@@ -605,42 +603,13 @@ function PropertyRow({
     >
       <div className="flex items-center gap-2 text-sm">
         {retypable ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className="flex w-24 shrink-0 items-center text-left hover:text-foreground"
-                aria-label={`${propertyLabel(name, t)}: ${t.property_type}`}
-                data-testid="property-label"
-              >
-                {label}
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <DropdownMenuLabel>{t.property_type}</DropdownMenuLabel>
-              <DropdownMenuRadioGroup
-                value={propType}
-                onValueChange={(v) =>
-                  s.setPropertyType(name, v as PropertyType).catch(console.error)
-                }
-              >
-                {PROPERTY_TYPES.map((x) => (
-                  <DropdownMenuRadioItem key={x} value={x}>
-                    {t.property_types[x]}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="destructive"
-                data-testid={`remove-property-${name}`}
-                onSelect={() => onFmChange(removeField(fm, name))}
-              >
-                <Trash2 />
-                {t.remove_property}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <PropertyMenu
+            name={name}
+            propType={propType}
+            onRemove={() => onFmChange(removeField(fm, name))}
+          >
+            {label}
+          </PropertyMenu>
         ) : (
           label
         )}

@@ -46,6 +46,7 @@ import {
 import {
   dateAdds,
   dateRows,
+  SPAN,
   propertiesLeftOut,
   type SectionProps,
 } from "@/lib/docTypes";
@@ -104,6 +105,7 @@ import { DocLink } from "@/components/DocLink";
 import { Input } from "@/components/ui/input";
 import { MiniTimeline } from "@/components/MiniTimeline";
 import { DatePreview } from "@/components/DatePreview";
+import { PropertyMenu } from "@/components/PropertyMenu";
 import { DatePicker } from "@/components/DatePicker";
 import { Alert, AlertAction, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -1708,6 +1710,26 @@ function DatesSection({
     if (value != null && !s.schema.types[name]) await s.setPropertyType(name, "date");
     onFmChange(setField(fm, name, value));
   };
+  // Removing from the label menu: the key leaves the file, a name not yet
+  // written leaves the page, and the Vault-wide type stays.
+  const remove = (name: string) => {
+    setAdded((a) => a.filter((n) => n !== name));
+    const next = removeField(fm, name);
+    if (next !== fm) onFmChange(next);
+  };
+  // The type's Span halves are the page's own: no menu to retype or remove
+  // them. Every other Date opens the Properties menu from its label, and a
+  // retyped one moves to Properties at once, since both sections follow the
+  // schema. Either way, hovering a label shows the stored name.
+  const span: readonly string[] = SPAN[doc.summary.type] ?? [];
+  const label = (name: string, className?: string) => (
+    <span
+      className={cn("w-24 shrink-0 truncate text-xs text-muted-foreground", className)}
+      title={name}
+    >
+      {propertyLabel(name, t)}
+    </span>
+  );
   const anyParsed =
     dates.some((d) => d.date) ||
     eventDates.some((e) => e.dates.some((d) => d.date));
@@ -1730,12 +1752,18 @@ function DatesSection({
                 data-testid={`date-${name}`}
                 data-valid={row?.date ? "true" : "false"}
               >
-                <span
-                  className="w-24 shrink-0 truncate pt-1.5 text-xs text-muted-foreground"
-                  title={name}
-                >
-                  {propertyLabel(name, t)}
-                </span>
+                {span.includes(name) ? (
+                  label(name, "pt-1.5")
+                ) : (
+                  <PropertyMenu
+                    name={name}
+                    propType={s.schema.types[name] ?? "date"}
+                    onRemove={() => remove(name)}
+                    className="pt-1.5"
+                  >
+                    {label(name)}
+                  </PropertyMenu>
+                )}
                 <DateField
                   name={name}
                   value={value}
