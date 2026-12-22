@@ -446,18 +446,16 @@ export function Properties({
           const type = knownType ?? addingType;
           if (type === "date" && onAddDate) {
             onAddDate(newName);
-            setAdding("");
-            setAddingType("text");
-            return;
+          } else {
+            if (!knownType) await s.setPropertyType(newName, type);
+            onFmChange(
+              setField(
+                fm,
+                newName,
+                type === "checkbox" ? false : type === "list" ? [] : "",
+              ),
+            );
           }
-          if (!knownType) await s.setPropertyType(newName, type);
-          onFmChange(
-            setField(
-              fm,
-              newName,
-              type === "checkbox" ? false : type === "list" ? [] : "",
-            ),
-          );
           setAdding("");
           setAddingType("text");
         }}
