@@ -37,6 +37,7 @@ import {
   type DocumentPayload,
   type Journey,
   type GazetteerHit,
+  type Frontmatter,
   type LibraryEntry,
   type TrailEntry,
   type UnlinkedMentions as UnlinkedMentionsData,
@@ -145,7 +146,7 @@ export function HubView({ id }: { id: string }) {
   const d = useDocument(id);
   const [hover, setHover] = useState<HoverState | null>(null);
   // Above both the Dates and the Properties sections: either may name a Date.
-  const added = useAddedDates(id);
+  const added = useAddedDates(id, d.doc?.frontmatter);
   const doc = d.doc;
   const mtime = doc?.summary.mtime;
 
@@ -1645,10 +1646,12 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
 
 /**
  * The Dates named on this Hub and not yet typed into (`AddedDates`), from
- * "Add Date" or from "Add property", and the one to focus. Forgotten when
- * another page opens.
+ * "Add Date" or from "Add property", and the one to focus. A name is forgotten
+ * once the file holds it (not before, so its row never blinks), so that one
+ * emptied or removed later leaves no row behind; all are when another page
+ * opens.
  */
-function useAddedDates(id: string): AddedDates {
+function useAddedDates(id: string, frontmatter?: Frontmatter): AddedDates {
   const [names, setNames] = useState<string[]>([]);
   const [focus, setFocus] = useState<string | null>(null);
   useEffect(() => {
@@ -1662,6 +1665,9 @@ function useAddedDates(id: string): AddedDates {
   const drop = useCallback((name: string) => {
     setNames((a) => a.filter((n) => n !== name));
   }, []);
+  useEffect(() => {
+    names.filter((n) => Object.hasOwn(frontmatter ?? {}, n)).forEach(drop);
+  }, [names, frontmatter, drop]);
   return useMemo(() => ({ names, focus, add, drop }), [names, focus, add, drop]);
 }
 

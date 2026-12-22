@@ -418,6 +418,41 @@ describe("Add Date", () => {
     });
   });
 
+  it("shows a Date added on the page once, after it is retyped or emptied", () => {
+    cy.bridge("create_document", { docType: "place", title: "Mizpah", fields: {} });
+    cy.openApp();
+    cy.openDoc("Mizpah");
+    const addDate = (name: string) => {
+      cy.get("[data-testid=add-date]").click();
+      cy.get("[data-testid=add-date-named]").click();
+      cy.get("[data-testid=date-name-input]").type(`${name}{enter}`);
+      cy.focused().should("have.attr", "data-testid", `date-input-${name}`);
+    };
+    const toText = (name: string) => {
+      cy.get(`[data-testid=date-${name}] [data-testid=property-label]`).click();
+      cy.get("[data-testid=property-type-text]").click();
+      cy.get(`[data-testid=date-${name}]`).should("not.exist");
+      // Radix keeps pointer events off for a moment after a menu closes.
+      cy.wait(500);
+    };
+    // Written, then retyped: in Properties, and only there.
+    addDate("raised");
+    cy.focused().type("33 CE").blur();
+    cy.get("[data-testid=date-raised]").should("have.attr", "data-valid", "true");
+    toText("raised");
+    cy.get("[data-testid=hub-properties] [data-testid=property-raised]").should("have.length", 1);
+    // Retyped before anything is written: nowhere, the file holds nothing.
+    addDate("unwritten");
+    toText("unwritten");
+    cy.get("[data-testid=hub-properties] [data-testid=property-unwritten]").should("not.exist");
+    // Written, then emptied: the row goes, as for a Date the page opened with.
+    addDate("lowered");
+    cy.focused().type("34 CE").blur();
+    cy.get("[data-testid=date-lowered]").should("have.attr", "data-valid", "true");
+    cy.get("[data-testid=date-input-lowered]").clear().blur();
+    cy.get("[data-testid=date-lowered]").should("not.exist");
+  });
+
   it("removes a named Date from its label menu under Dates", () => {
     cy.bridge("set_property_type", { name: "burned", propType: "date" });
     cy.bridge("create_document", {

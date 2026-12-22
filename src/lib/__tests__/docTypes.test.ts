@@ -316,6 +316,28 @@ describe("dateRows", () => {
     expect(r.rows.map((x) => x.name)).toEqual(["start"]);
   });
 
+  it("forgets a just-added Date once written and retyped, or retyped before", () => {
+    const retyped = { ...types, founded: "text", born: "text" } as const;
+    for (const frontmatter of [{ founded: "33 CE", born: "1000 BCE" }, {}]) {
+      const r = dateRows({
+        type: "character",
+        frontmatter,
+        types: retyped,
+        owned: [],
+        dates: [],
+        added: ["born", "founded"],
+      });
+      expect(r.rows).toEqual([]);
+      expect(r.present).toEqual([]);
+    }
+  });
+
+  it("keeps a just-added Date whose name the Vault does not type yet", () => {
+    expect(rows("concept", {}, ["rebuilt"]).rows).toEqual([
+      { name: "rebuilt", value: "", row: null },
+    ]);
+  });
+
   it("names each Date once, written or just added", () => {
     const r = rows("place", { start: "33 CE" }, ["start", "end"]);
     expect(r.present).toEqual(["start", "end"]);

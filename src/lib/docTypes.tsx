@@ -210,7 +210,10 @@ function datesInFile({ frontmatter, types, owned }: HubDates): string[] {
  * refetched when a type changes; `dates` only says whether a saved value reads
  * as a Date. Order: the Span the type suggests, in the Span's order, then the
  * other Dates in the file's order, then the names just added through "Add
- * Date" and not yet typed into (`added`). `present` is every name the page has
+ * Date" and not yet typed into (`added`). An added name counts only while the
+ * front matter lacks it and the schema types it Date or not at all: once
+ * written or retyped, the file and the schema alone say where it is shown.
+ * `present` is every name the page has
  * or was just given, once each — what `dateAdds` reads.
  */
 export function dateRows<R extends { name: string }>(
@@ -221,10 +224,14 @@ export function dateRows<R extends { name: string }>(
 } {
   const span: readonly string[] = SPAN[hub.type] ?? [];
   const inFile = datesInFile(hub);
+  const pending = hub.added.filter(
+    (n) =>
+      !Object.hasOwn(hub.frontmatter, n) && (hub.types[n] ?? "date") === "date",
+  );
   const names = [
-    ...span.filter((n) => inFile.includes(n) || hub.added.includes(n)),
+    ...span.filter((n) => inFile.includes(n) || pending.includes(n)),
     ...inFile.filter((n) => !span.includes(n)),
-    ...hub.added.filter((n) => !span.includes(n) && !inFile.includes(n)),
+    ...pending.filter((n) => !span.includes(n)),
   ];
   const present = [...new Set(names)];
   const byName = new Map(hub.dates.map((d) => [d.name, d]));
