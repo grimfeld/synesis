@@ -14,6 +14,7 @@ Properties are the named values a document carries besides its text: a Place's l
 - Choose **Date (Bible)** for Scripture chronology and **Calendar date** for today's world.
 - On a phone, both pickers open from the bottom of the screen.
 - A Date the picker writes is always one the app can read. The app never rewrites a Date on its own: only your pick or your typing changes it.
+- Changing a Property's type never changes its values. A value the new type cannot show, such as `c. 1050 BCE` in a **Number**, stays in a text field until you edit it.
 - A Span is never declared: any page with `born` and `died`, or `start` and `end`, has one. Any other Date is a single mark on its Lane.
 - A Place with a **Start** and no **End** is drawn running on to the edge of the Timeline: a city still standing.
 - A name the Vault already uses with another type cannot become a Date: a name has one type everywhere.

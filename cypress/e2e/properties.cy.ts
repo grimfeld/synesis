@@ -250,6 +250,88 @@ describe("Properties", () => {
   });
 });
 
+// A Property's text outlives a retype: a widget that cannot show the value gives
+// way to a text field, and a field only visited never writes to the file.
+describe("Retyped Properties keep their text", () => {
+  const TEXT = "c. 1050 BCE";
+
+  /** The document's file, as it is on disk. */
+  const fileOf = (title: string) =>
+    cy
+      .docByTitle(title)
+      .then((d) => cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`));
+
+  /** A Place with `name: value`, opened. */
+  const open = (title: string, name: string, value: string) => {
+    cy.bridge("create_document", { docType: "place", title, fields: { [name]: value } });
+    cy.openApp();
+    cy.openDoc(title);
+  };
+
+  const retype = (name: string, type: string) => {
+    cy.get(`[data-testid=property-${name}] button[aria-label='${name}: Property type']`).click();
+    cy.get("[role=menuitemradio]").contains(type).click();
+    cy.get(`[data-testid=property-${name}]`).should("have.attr", "data-prop-type", type.toLowerCase());
+    // Radix keeps pointer events off for a moment after a menu closes.
+    cy.wait(500);
+  };
+
+  /** Focus and leave the field, and check the file is the same to the byte. */
+  const visitChangesNothing = (title: string, name: string) => {
+    fileOf(title).then((before) => {
+      cy.get(`[data-testid=property-${name}] input`).focus().blur();
+      cy.wait(800);
+      fileOf(title).should("equal", before);
+    });
+  };
+
+  it("as a Number, text stays visible and is not blanked by a visit", () => {
+    open("Gibeah Fort", "settled", TEXT);
+    retype("settled", "Number");
+    visitChangesNothing("Gibeah Fort", "settled");
+    cy.get("[data-testid=property-settled] input").should("have.value", TEXT);
+    // Edited into a number, it is written bare and gets the number field.
+    cy.get("[data-testid=property-settled] input").clear().type("1050").blur();
+    cy.get("[data-testid=property-settled] input").should("have.attr", "type", "number");
+    cy.wait(800);
+    fileOf("Gibeah Fort").should("contain", "settled: 1050\n");
+    visitChangesNothing("Gibeah Fort", "settled");
+  });
+
+  it("as a Checkbox, text stays visible instead of a box that would replace it", () => {
+    open("Mizpah Fort", "walled", TEXT);
+    retype("walled", "Checkbox");
+    visitChangesNothing("Mizpah Fort", "walled");
+    cy.get("[data-testid=property-walled] input")
+      .should("have.attr", "type", "text")
+      .and("have.value", TEXT);
+    // Edited into a boolean, it is written bare and gets the box.
+    cy.get("[data-testid=property-walled] input").clear().type("true").blur();
+    cy.get("[data-testid=property-walled] input").should("have.attr", "type", "checkbox").and("be.checked");
+    cy.wait(800);
+    fileOf("Mizpah Fort").should("contain", "walled: true\n");
+  });
+
+  it("text over several lines is not joined by a visit", () => {
+    open("Ramah Fort", "remarks", "PLACEHOLDER");
+    cy.docByTitle("Ramah Fort").then((d) => {
+      const path = `${Cypress.env("vault")}/${d.path}`;
+      cy.task<string>("file:read", path).then((text) => {
+        cy.task("file:write", {
+          path,
+          text: text.replace("remarks: PLACEHOLDER", "remarks: |-\n  first line\n  second line"),
+        });
+      });
+    });
+    // Let the watcher index the outside edit, then load the page from it.
+    cy.wait(1500);
+    cy.openApp();
+    cy.openDoc("Ramah Fort");
+    cy.get("[data-testid=property-remarks] input").should("have.value", "first linesecond line");
+    visitChangesNothing("Ramah Fort", "remarks");
+  });
+});
+
 // The live Date preview (ADR 0005): under each Date field, how the engine reads
 // the value as typed, or why it is not a Date. The text itself is never touched.
 describe("Date preview", () => {

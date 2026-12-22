@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, ExternalLink, LayoutDashboard, Link2, Trash2 } from "lucide-react";
 import { cn } from "cn";
 import {
@@ -34,6 +34,7 @@ import {
 } from "@/lib/backlinks";
 import { removeField, setField } from "@/lib/frontmatter";
 import { checkNewProperty, nameTyped } from "@/lib/propertyName";
+import { inputTypeFor, isNumberText } from "@/lib/propertyValue";
 import { resolve } from "@/lib/findOccurrence";
 import { CRUMB, sectionEntries, wholeExcerpt } from "@/lib/sections";
 import { groupUnlinked, type UnlinkedGroup } from "@/lib/unlinked";
@@ -542,8 +543,15 @@ function PropertyRow({
         );
         break;
       case "number": {
-        const n = Number(val);
-        onFmChange(setField(fm, name, val.trim() === "" || isNaN(n) ? val : n));
+        const text = val.trim();
+        onFmChange(setField(fm, name, isNumberText(text) ? Number(text) : val));
+        break;
+      }
+      case "checkbox": {
+        const text = val.trim();
+        onFmChange(
+          setField(fm, name, text === "true" || text === "false" ? text === "true" : val),
+        );
         break;
       }
       case "link":
@@ -561,6 +569,11 @@ function PropertyRow({
         onFmChange(setField(fm, name, val));
     }
   };
+  const inputType = inputTypeFor(propType, shown);
+  // What the field itself held when it was entered. An input can hold less than
+  // `shown` (a text input drops line breaks), so only a difference from this is
+  // an edit; leaving an untouched field writes nothing.
+  const entered = useRef<string | null>(null);
   const retypable = !RESERVED_PROPERTIES.includes(name);
   // The label is translated for a built-in; the tooltip keeps the front-matter
   // name, so what to search the vault for is always a hover away.
@@ -618,7 +631,7 @@ function PropertyRow({
         ) : (
           label
         )}
-        {propType === "checkbox" ? (
+        {inputType === "checkbox" ? (
           <input
             type="checkbox"
             className="size-4"
@@ -630,11 +643,16 @@ function PropertyRow({
             className="h-7 min-w-0 flex-1 text-xs"
             key={name + shown}
             defaultValue={shown}
-            type={propType === "number" ? "number" : "text"}
-            step={propType === "number" ? "any" : undefined}
+            type={inputType}
+            step={inputType === "number" ? "any" : undefined}
             placeholder={placeholderFor(propType, t)}
             onChange={tracksTyped ? (e) => setTyped(e.target.value) : undefined}
-            onBlur={(e) => commit(e.target.value)}
+            onFocus={(e) => {
+              entered.current = e.target.value;
+            }}
+            onBlur={(e) => {
+              if (e.target.value !== entered.current) commit(e.target.value);
+            }}
           />
         )}
         {propType === "date" && (
