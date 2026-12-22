@@ -1,6 +1,6 @@
 // Hub page: a Source or a Subject. The page gathers what points at it; the
 // markdown body is an optional "About" at the bottom.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import L from "leaflet";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
@@ -37,14 +37,23 @@ import {
   type DocumentPayload,
   type Journey,
   type GazetteerHit,
+  type Frontmatter,
   type LibraryEntry,
   type TrailEntry,
   type UnlinkedMentions as UnlinkedMentionsData,
   type VerseCount,
   LINKABLE_TARGET_TYPES,
 } from "@/lib/api";
-import { SPAN, dateAdds, dateRows, type SectionProps } from "@/lib/docTypes";
-import { checkNewProperty } from "@/lib/propertyName";
+import {
+  dateAdds,
+  dateRows,
+  HAS_DATES_SECTION,
+  SPAN,
+  propertiesLeftOut,
+  type AddedDates,
+  type SectionProps,
+} from "@/lib/docTypes";
+import { checkNewProperty, nameProblem } from "@/lib/propertyName";
 import { useQuery } from "@/lib/useQuery";
 import { hubTies } from "@/lib/ties";
 import { formatShortcut, shortcut } from "@/lib/keys";
@@ -87,7 +96,7 @@ import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { FamilySection, FamilyTreeButton } from "@/components/FamilySection";
 import { RelationsSection } from "@/components/RelationsSection";
 import { IconButton } from "@/components/IconButton";
-import { PanelTitle } from "@/components/Field";
+import { FieldError, PanelTitle } from "@/components/Field";
 import {
   Backlinks,
   Properties,
@@ -99,6 +108,7 @@ import { DocLink } from "@/components/DocLink";
 import { Input } from "@/components/ui/input";
 import { MiniTimeline } from "@/components/MiniTimeline";
 import { DatePreview } from "@/components/DatePreview";
+import { PropertyMenu } from "@/components/PropertyMenu";
 import { DatePicker } from "@/components/DatePicker";
 import { Alert, AlertAction, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -135,6 +145,8 @@ export function HubView({ id }: { id: string }) {
   const t = useT();
   const d = useDocument(id);
   const [hover, setHover] = useState<HoverState | null>(null);
+  // Above both the Dates and the Properties sections: either may name a Date.
+  const added = useAddedDates(id, d.doc?.frontmatter);
   const doc = d.doc;
   const mtime = doc?.summary.mtime;
 
@@ -469,6 +481,7 @@ export function HubView({ id }: { id: string }) {
               title={title}
               fm={d.fm}
               onFmChange={d.onFmChange}
+              added={added}
             />
             {boards.length > 0 && (
               <Section
@@ -516,6 +529,11 @@ export function HubView({ id }: { id: string }) {
                 fm={d.fm}
                 onFmChange={d.onFmChange}
                 library={library}
+                onAddDate={
+                  HAS_DATES_SECTION.includes(type)
+                    ? (name) => added.add([name])
+                    : undefined
+                }
               />
             )}
             <About
@@ -748,12 +766,13 @@ const KINSHIP_PROPERTIES = ["father", "mother", "spouses"];
 const HAS_ALIASES: readonly DocType[] = ["place", "character", "concept", "event", "journey"];
 
 /**
- * Properties this page edits somewhere of its own, so the Properties section
- * leaves them out rather than offering the same value a second time.
+ * Properties this page edits with a control of their own, so neither the
+ * Properties section nor the Dates section offers the same value a second
+ * time. The Dates are not here: what the Dates section shows is decided per
+ * page (`propertiesLeftOut`).
  */
 function ownedProperties(type: DocType): string[] {
   return [
-    ...(SPAN[type] ?? []),
     ...(HAS_ALIASES.includes(type) ? ["aliases"] : []),
     // A Place's kind has its own picker (PLAN §27.12), and so has a
     // Source's (§28.1), with its Cover and its "Part of" (§28.3).
@@ -774,15 +793,30 @@ function HubProperties({
   fm,
   onFmChange,
   library,
+  onAddDate,
 }: {
   doc: DocumentPayload;
   fm: string;
   onFmChange: (fm: string) => void;
   library: LibraryEntry[];
+  /** Where a Date named in "Add property" goes, on a Hub with a Dates section. */
+  onAddDate?: (name: string) => void;
 }) {
+  const s = useStore();
   const t = useT();
   const type = doc.summary.type;
-  const owned = useMemo(() => ownedProperties(type), [type]);
+  // Exactly what the Dates section shows, and what the page's own controls
+  // edit: never offered twice, never offered nowhere.
+  const leftOut = useMemo(
+    () =>
+      propertiesLeftOut({
+        type,
+        frontmatter: doc.frontmatter,
+        types: s.schema.types,
+        owned: ownedProperties(type),
+      }),
+    [type, doc.frontmatter, s.schema.types],
+  );
   // A Source inside another changes that from its breadcrumb; one that
   // stands alone has no breadcrumb, so its "Part of" is here (§28.3).
   const own = library.find((e) => e.id === doc.summary.id);
@@ -800,14 +834,15 @@ function HubProperties({
           </div>
         </div>
       )}
-      {/* Whatever the rest of this page already edits: the Span in the Dates
+      {/* Whatever the rest of this page already edits: every Date in the Dates
           section, the Aliases in their own row. Offering the same value twice
           is how one of them comes to disagree. */}
       <Properties
         doc={doc}
         fm={fm}
         onFmChange={onFmChange}
-        hide={owned}
+        hide={leftOut}
+        onAddDate={onAddDate}
         inline
       />
     </section>
@@ -1090,49 +1125,57 @@ function MiniMap({ lat, lon, kind }: { lat: number; lon: number; kind: KindDef |
 // -------------------------------------------------------------- type section
 
 /**
- * Which sections each type's Hub shows.
+ * Which sections each type's Hub shows around its Dates section. Whether there
+ * is a Dates section, between `before` and `after`, is `HAS_DATES_SECTION`'s
+ * to say: the Properties section reads the same list to leave those Dates out.
  *
  * A total map rather than a switch with a `default: return null`: a type added
  * to `DocType` without an entry here is a compile error naming the missing
  * key, where before it rendered an empty Hub in silence.
  *
- * `null` is a type that shows no type-specific section, said out loud.
+ * `null` is a type that shows no type-specific section but the Dates one, if
+ * it has that, said out loud.
  */
-const HUB_SECTIONS: Record<DocType, ((p: SectionProps) => ReactNode) | null> = {
-  source: ({ doc }) => <SourceSection doc={doc} />,
-  book: ({ doc, book, title }) =>
-    book ? <ScriptureSection doc={doc} book={book} title={title} /> : null,
-  chapter: ({ doc, book, title }) =>
-    book ? <ScriptureSection doc={doc} book={book} title={title} /> : null,
-  verse: ({ doc, book, title }) =>
-    book ? <ScriptureSection doc={doc} book={book} title={title} /> : null,
-  journey: ({ doc, fm, onFmChange }) => (
-    <>
+const HUB_SECTIONS: Record<
+  DocType,
+  {
+    before?: (p: SectionProps) => ReactNode;
+    after?: (p: SectionProps) => ReactNode;
+  } | null
+> = {
+  source: { before: ({ doc }) => <SourceSection doc={doc} /> },
+  book: {
+    before: ({ doc, book, title }) =>
+      book ? <ScriptureSection doc={doc} book={book} title={title} /> : null,
+  },
+  chapter: {
+    before: ({ doc, book, title }) =>
+      book ? <ScriptureSection doc={doc} book={book} title={title} /> : null,
+  },
+  verse: {
+    before: ({ doc, book, title }) =>
+      book ? <ScriptureSection doc={doc} book={book} title={title} /> : null,
+  },
+  journey: {
+    before: ({ doc, fm, onFmChange }) => (
       <JourneySection doc={doc} fm={fm} onFmChange={onFmChange} />
-      <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} />
-    </>
-  ),
-  event: ({ doc, fm, onFmChange }) => (
-    <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} />
-  ),
-  character: ({ doc, fm, onFmChange }) => (
-    <>
-      <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} />
-      <FamilySection doc={doc} fm={fm} onFmChange={onFmChange} />
-      <RelationsSection doc={doc} />
-      <TiesSection doc={doc} />
-    </>
-  ),
-  place: ({ doc, fm, onFmChange }) => (
-    <>
-      <BorderSection doc={doc} />
-      <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} />
-      <TiesSection doc={doc} />
-    </>
-  ),
-  concept: ({ doc, fm, onFmChange }) => (
-    <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} />
-  ),
+    ),
+  },
+  event: null,
+  character: {
+    after: ({ doc, fm, onFmChange }) => (
+      <>
+        <FamilySection doc={doc} fm={fm} onFmChange={onFmChange} />
+        <RelationsSection doc={doc} />
+        <TiesSection doc={doc} />
+      </>
+    ),
+  },
+  place: {
+    before: ({ doc }) => <BorderSection doc={doc} />,
+    after: ({ doc }) => <TiesSection doc={doc} />,
+  },
+  concept: null,
   // Writings open in the editor and have no Hub of their own (CONTEXT.md).
   note: null,
   clipping: null,
@@ -1141,8 +1184,22 @@ const HUB_SECTIONS: Record<DocType, ((p: SectionProps) => ReactNode) | null> = {
 };
 
 function TypeSection(p: SectionProps) {
-  const render = HUB_SECTIONS[p.doc.summary.type];
-  return render ? render(p) : null;
+  const type = p.doc.summary.type;
+  const sections = HUB_SECTIONS[type];
+  return (
+    <>
+      {sections?.before?.(p)}
+      {HAS_DATES_SECTION.includes(type) && (
+        <DatesSection
+          doc={p.doc}
+          fm={p.fm}
+          onFmChange={p.onFmChange}
+          added={p.added}
+        />
+      )}
+      {sections?.after?.(p)}
+    </>
+  );
 }
 
 /** The list a `places` Property holds, whatever shape YAML gave it. */
@@ -1442,7 +1499,8 @@ function StopPicker({ onAdd }: { onAdd: (title: string) => void }) {
 }
 
 /**
- * One half of a Span, editable in place.
+ * One Date of a Hub's Dates section, editable in place: a half of the Span or
+ * a Date the user named.
  *
  * Local state with a commit on blur, like `TitleEditor`: the saved value comes
  * back through the document and would fight the cursor on every keystroke.
@@ -1451,7 +1509,7 @@ function StopPicker({ onAdd }: { onAdd: (title: string) => void }) {
  * blank Date is not a Date, and a key with nothing after it would be parsed
  * back as an invalid one and flagged.
  */
-function SpanDate({
+function DateField({
   name,
   value,
   invalid,
@@ -1468,6 +1526,7 @@ function SpanDate({
 }) {
   const t = useT();
   const [text, setText] = useState(value);
+  const previewId = useId();
   useEffect(() => setText(value), [value]);
   const commit = () => {
     const next = text.trim();
@@ -1490,6 +1549,8 @@ function SpanDate({
           placeholder={t.date_placeholder}
           aria-label={propertyLabel(name, t)}
           data-testid={`date-input-${name}`}
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? previewId : undefined}
           autoFocus={autoFocus}
           className={cn(
             "h-7 max-w-52 min-w-0 text-sm tabular-nums",
@@ -1506,7 +1567,7 @@ function SpanDate({
           }}
         />
       </div>
-      <DatePreview text={text} testId={`date-preview-${name}`} />
+      <DatePreview id={previewId} text={text} testId={`date-preview-${name}`} />
     </div>
   );
 }
@@ -1609,6 +1670,33 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
 }
 
 /**
+ * The Dates named on this Hub and not yet typed into (`AddedDates`), from
+ * "Add Date" or from "Add property", and the one to focus. A name is forgotten
+ * once the file holds it (not before, so its row never blinks), so that one
+ * emptied or removed later leaves no row behind; all are when another page
+ * opens.
+ */
+function useAddedDates(id: string, frontmatter?: Frontmatter): AddedDates {
+  const [names, setNames] = useState<string[]>([]);
+  const [focus, setFocus] = useState<string | null>(null);
+  useEffect(() => {
+    setNames([]);
+    setFocus(null);
+  }, [id]);
+  const add = useCallback((more: readonly string[]) => {
+    setNames((a) => [...a, ...more.filter((n) => !a.includes(n))]);
+    setFocus(more[0] ?? null);
+  }, []);
+  const drop = useCallback((name: string) => {
+    setNames((a) => a.filter((n) => n !== name));
+  }, []);
+  useEffect(() => {
+    names.filter((n) => Object.hasOwn(frontmatter ?? {}, n)).forEach(drop);
+  }, [names, frontmatter, drop]);
+  return useMemo(() => ({ names, focus, add, drop }), [names, focus, add, drop]);
+}
+
+/**
  * Dates on a Subject (ADR 0005) and, for anything but an Event, the Events
  * naming it.
  *
@@ -1622,28 +1710,40 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
  * What is added is local until typed: a blank Date is not a Date, and
  * writing `born:` with nothing after it would be read back as an invalid one.
  * The row appears, focused, and the first value typed writes the Property.
+ * A Date named in the Properties section's "Add property" arrives the same
+ * way (`AddedDates`, held by the Hub above both sections).
  *
- * These Properties are edited here, so the Properties panel is told to leave
- * the Span out rather than offer the same value twice.
+ * Every Date of the page is edited here, whether the app or the user named
+ * it, so the Properties section leaves out exactly these
+ * (`propertiesLeftOut`) rather than offer the same value twice.
  */
 function DatesSection({
   doc,
   fm,
   onFmChange,
+  added: { names: added, focus, add, drop },
 }: {
   doc: DocumentPayload;
   fm: string;
   onFmChange: (fm: string) => void;
+  added: AddedDates;
 }) {
   const t = useT();
   const id = doc.summary.id;
   const isEvent = doc.summary.type === "event";
+  const s = useStore();
   // The mini-timeline needs each Event's own Dates, which `eventsNaming` omits.
   // This document's own Dates, and — unless it is an Event itself — every
   // Event naming it, each with the Dates the mini-timeline needs. One answer,
   // so an Event can never appear without the Dates that place it.
   const { data } = useQuery({
-    key: [id, isEvent, doc.summary.mtime],
+    // A retype changes which of the page's values are Dates, not its mtime.
+    key: [
+      id,
+      isEvent,
+      doc.summary.mtime,
+      Object.keys(doc.frontmatter).map((k) => s.schema.types[k]),
+    ],
     deps: { types: ["event"] },
     fetch: async () => {
       const dates = await api.datesOf(id);
@@ -1658,23 +1758,16 @@ function DatesSection({
   const dates = useMemo(() => data?.dates ?? [], [data]);
   const events = useMemo(() => data?.events ?? [], [data]);
   const eventDates = useMemo(() => data?.eventDates ?? [], [data]);
-  const s = useStore();
-  // Names added through "Add Date" and not yet typed into, and the one to
-  // focus. Forgotten when another page opens.
-  const [added, setAdded] = useState<string[]>([]);
-  const [focus, setFocus] = useState<string | null>(null);
-  useEffect(() => {
-    setAdded([]);
-    setFocus(null);
-  }, [id]);
-  const add = (names: readonly string[]) => {
-    setAdded((a) => [...a, ...names.filter((n) => !a.includes(n))]);
-    setFocus(names[0] ?? null);
-  };
-  // The suggested pair first, then a Date just named, then any other Date the
-  // document carries — a Character's `reign_start` keeps its place below the
-  // lifespan (`dateRows`).
-  const { present, editable, others } = dateRows(doc.summary.type, dates, added);
+  // The suggested pair first, then the page's other Dates in the file's
+  // order, then a Date just named — each one a field (`dateRows`).
+  const { present, rows } = dateRows({
+    type: doc.summary.type,
+    frontmatter: doc.frontmatter,
+    types: s.schema.types,
+    owned: ownedProperties(doc.summary.type),
+    dates,
+    added,
+  });
   // A name is typed Date for the whole Vault (ADR 0006) when its first value
   // is written, not when it is named: a Date named and left empty leaves no
   // trace.
@@ -1682,6 +1775,26 @@ function DatesSection({
     if (value != null && !s.schema.types[name]) await s.setPropertyType(name, "date");
     onFmChange(setField(fm, name, value));
   };
+  // Removing from the label menu: the key leaves the file, a name not yet
+  // written leaves the page, and the Vault-wide type stays.
+  const remove = (name: string) => {
+    drop(name);
+    const next = removeField(fm, name);
+    if (next !== fm) onFmChange(next);
+  };
+  // The type's Span halves are the page's own: no menu to retype or remove
+  // them. Every other Date opens the Properties menu from its label, and a
+  // retyped one moves to Properties at once, since both sections follow the
+  // schema. Either way, hovering a label shows the stored name.
+  const span: readonly string[] = SPAN[doc.summary.type] ?? [];
+  const label = (name: string, className?: string) => (
+    <span
+      className={cn("w-24 shrink-0 truncate text-xs text-muted-foreground", className)}
+      title={name}
+    >
+      {propertyLabel(name, t)}
+    </span>
+  );
   const anyParsed =
     dates.some((d) => d.date) ||
     eventDates.some((e) => e.dates.some((d) => d.date));
@@ -1695,57 +1808,34 @@ function DatesSection({
           <PanelTitle className="min-w-0">{t.dates}</PanelTitle>
           <AddDate type={doc.summary.type} present={present} onAdd={add} />
         </div>
-        {(editable.length > 0 || others.length > 0) && (
+        {rows.length > 0 && (
           <ul className="space-y-1">
-            {editable.map(({ name, row }) => (
+            {rows.map(({ name, value, row }) => (
               <li
                 key={name}
                 className="flex min-w-0 items-start gap-3 text-sm"
                 data-testid={`date-${name}`}
                 data-valid={row?.date ? "true" : "false"}
               >
-                <span
-                  className="w-24 shrink-0 truncate pt-1.5 text-xs text-muted-foreground"
-                  title={name}
-                >
-                  {propertyLabel(name, t)}
-                </span>
-                <SpanDate
+                {span.includes(name) ? (
+                  label(name, "pt-1.5")
+                ) : (
+                  <PropertyMenu
+                    name={name}
+                    propType={s.schema.types[name] ?? "date"}
+                    onRemove={() => remove(name)}
+                    className="pt-1.5"
+                  >
+                    {label(name)}
+                  </PropertyMenu>
+                )}
+                <DateField
                   name={name}
-                  value={row?.text ?? ""}
-                  invalid={row != null && !row.date}
+                  value={value}
+                  invalid={value.trim() !== "" && row != null && !row.date}
                   onWrite={(v) => write(name, v).catch(console.error)}
                   autoFocus={focus === name}
                 />
-              </li>
-            ))}
-            {others.map((d) => (
-              <li
-                key={d.name}
-                className="flex min-w-0 items-baseline gap-3 text-sm"
-                data-testid={`date-${d.name}`}
-                data-valid={d.date ? "true" : "false"}
-              >
-                <span
-                  className="w-24 shrink-0 truncate text-xs text-muted-foreground"
-                  title={d.name}
-                >
-                  {propertyLabel(d.name, t)}
-                </span>
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <span
-                    className={cn(
-                      "break-words tabular-nums",
-                      !d.date && "text-destructive",
-                    )}
-                  >
-                    {d.text}
-                  </span>
-                  {/* Why it is not a Date, as the field's own preview says it. */}
-                  {!d.date && (
-                    <DatePreview text={d.text} testId={`date-preview-${d.name}`} />
-                  )}
-                </div>
               </li>
             ))}
           </ul>
@@ -1780,7 +1870,9 @@ function afterMenu(f: () => void) {
  * The Dates section's "Add Date" menu, and the name field its "Date…" opens.
  *
  * Naming follows the Properties panel's rule (`checkNewProperty`) with the
- * type fixed to Date: a name the Vault already types otherwise is refused,
+ * type fixed to Date: the name is kept as typed (ADR 0026), one YAML would
+ * read as syntax is refused, `Born` is the built-in `born`, and a name the
+ * Vault already types otherwise is refused,
  * since a name has one type everywhere (ADR 0006). A new name is typed Date
  * once its first value is written (`DatesSection`), not here.
  */
@@ -1798,6 +1890,7 @@ function AddDate({
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const errorId = useId();
   const offers = dateAdds(type, present);
   const close = () => {
     setNaming(false);
@@ -1807,9 +1900,7 @@ function AddDate({
   const submit = () => {
     const check = checkNewProperty(name, s.schema.types, "date");
     if (!check.ok) {
-      if (check.reason === "taken")
-        setError(t.date_name_taken(check.name, t.property_types[check.type]));
-      else if (check.reason === "reserved") setError(t.date_name_reserved(check.name));
+      setError(nameProblem(check, t));
       return;
     }
     close();
@@ -1883,6 +1974,8 @@ function AddDate({
             placeholder={t.date_name_placeholder}
             aria-label={t.add_date_named}
             data-testid="date-name-input"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
             className="h-7 min-w-0 max-w-52 flex-1 text-sm"
           />
           <Button type="submit" size="sm" variant="outline" data-testid="date-name-submit">
@@ -1892,13 +1985,9 @@ function AddDate({
             <X />
           </IconButton>
           {error && (
-            <p
-              className="flex w-full min-w-0 items-start gap-1 text-xs text-destructive"
-              data-testid="date-name-error"
-            >
-              <CircleAlert className="mt-px size-3.5 shrink-0" />
-              <span className="min-w-0">{error}</span>
-            </p>
+            <FieldError id={errorId} testId="date-name-error">
+              {error}
+            </FieldError>
           )}
         </form>
       )}

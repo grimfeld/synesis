@@ -1,10 +1,10 @@
-# ship.yml version: 9
-# Installed by /ship:setup-ship. The rules it enforces are in docs/agents/shipping.md.
+# ship.yml version: 12
+# Installed by /swe-factory:setup-ship. The rules it enforces are in docs/agents/shipping.md.
 #
 # A PR reaches main only once a person has reviewed it and added the `ship` label.
-# This workflow lands nothing: /ship:land merges every `ship` PR itself.
+# This workflow lands nothing: /swe-factory:land merges every `ship` PR itself.
 # - `gate` sets the required `ship` commit status: pending until labelled, success after.
-# - `dependabot` labels low-risk dependency PRs `ship`, so the next /ship:land merges them.
+# - `dependabot` labels low-risk dependency PRs `ship`, so the next /swe-factory:land merges them.
 #
 # SHIP_TOKEN is a fine-grained token (pull requests: read and write), saved as a Dependabot secret. A label
 # added with the default GITHUB_TOKEN doesn't start other workflows, so `dependabot` uses it to start `gate`.
@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   gate:
-    # Approval is the label: /ship:land merges a PR only while it carries `ship`, and the ruleset requires this status.
+    # Approval is the label: /swe-factory:land merges a PR only while it carries `ship`, and the ruleset requires this status.
     runs-on: ubuntu-latest
     permissions:
       statuses: write
@@ -65,5 +65,5 @@ jobs:
               fi ;;
           esac
           [ -n "$GH_TOKEN" ] || { echo "::warning::Add SHIP_TOKEN as a Dependabot secret; skipping the label."; exit 0; }
-          # The label approves it; the next /ship:land merges it.
+          # The label approves it; the next /swe-factory:land merges it.
           gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f "labels[]=$SHIP_LABEL" >/dev/null

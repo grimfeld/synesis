@@ -38,16 +38,33 @@ describe("Add Date", () => {
 
   it("offers only the missing half of a pair already half there", () => {
     cy.bridge("create_document", {
+      docType: "character",
+      title: "Rahab",
+      fields: { born: "c. 1500 BCE" },
+    });
+    cy.openApp();
+    cy.openDoc("Rahab");
+    cy.get("[data-testid=hub-dates] [data-testid=add-date]").click();
+    cy.get("[data-testid=add-date-pair]").should("not.exist");
+    cy.get("[data-testid=add-date-half]").should("have.attr", "data-name", "died").click();
+    cy.focused().should("have.attr", "data-testid", "date-input-died");
+  });
+
+  it("shows a new Event's empty Span as fields, and offers no half of it", () => {
+    // A new Event's file starts with `start: ""` and `end: ""`.
+    cy.bridge("create_document", {
       docType: "event",
       title: "Siege of Jericho",
       fields: { start: "c. 1473 BCE" },
     });
     cy.openApp();
     cy.openDoc("Siege of Jericho");
+    cy.get("[data-testid=date-input-end]").should("have.value", "");
     cy.get("[data-testid=hub-dates] [data-testid=add-date]").click();
     cy.get("[data-testid=add-date-pair]").should("not.exist");
-    cy.get("[data-testid=add-date-half]").should("have.attr", "data-name", "end").click();
-    cy.focused().should("have.attr", "data-testid", "date-input-end");
+    cy.get("[data-testid=add-date-half]").should("not.exist");
+    cy.get("[data-testid=add-date-named]").should("exist");
+    cy.get("body").type("{esc}");
   });
 
   it("adds a Span on a Place and shows it on the Timeline, running on with start only", () => {
@@ -97,13 +114,220 @@ describe("Add Date", () => {
     cy.bridge<{ types: Record<string, string> }>("property_schema").then((s) => {
       expect(s.types.destroyed_by_goths).to.equal("date");
     });
-    // Written, it is a Property like any other: one field, in Properties,
-    // and a read-only line under Dates.
-    cy.get("[data-testid=date-input-destroyed_by_goths]").should("not.exist");
+    // Written, it stays an editable field under Dates, the one place it is
+    // edited: the Properties section does not offer it again.
+    cy.get("[data-testid=date-input-destroyed_by_goths]").should("have.value", "262 CE");
+    cy.get("[data-testid=hub-date-picker-destroyed_by_goths-open]").should("exist");
     cy.get("[data-testid=hub-properties] [data-testid=property-destroyed_by_goths]").should(
-      "have.length",
-      1,
+      "not.exist",
     );
+  });
+
+  it("edits a named Date in place, and removes it once emptied", () => {
+    cy.bridge("set_property_type", { name: "rebuilt", propType: "date" });
+    cy.bridge("create_document", {
+      docType: "place",
+      title: "Jericho Again",
+      fields: { rebuilt: "c. 870 BCE" },
+    });
+    cy.openApp();
+    cy.openDoc("Jericho Again");
+    cy.get("[data-testid=date-rebuilt]").should("have.attr", "data-valid", "true");
+    cy.get("[data-testid=date-input-rebuilt]").clear().type("c. 860 BCE").blur();
+    cy.docByTitle("Jericho Again").then((d) => {
+      const path = `${Cypress.env("vault")}/${d.path}`;
+      // Saving is debounced.
+      cy.wait(800);
+      cy.task<string>("file:read", path).should("contain", "rebuilt: c. 860 BCE\n");
+      cy.get("[data-testid=date-input-rebuilt]").clear().blur();
+      cy.wait(800);
+      cy.task<string>("file:read", path).should("not.contain", "rebuilt");
+    });
+    cy.get("[data-testid=date-rebuilt]").should("not.exist");
+    // Its type stays the Vault's.
+    cy.bridge<{ types: Record<string, string> }>("property_schema").then((s) => {
+      expect(s.types.rebuilt).to.equal("date");
+    });
+  });
+
+  it("shows a Date with no value as an empty field, and writes nothing for it", () => {
+    cy.bridge("set_property_type", { name: "walls_built", propType: "date" });
+    cy.bridge<{ summary: { path: string } }>("create_document", {
+      docType: "place",
+      title: "Lystra",
+      fields: {},
+    }).then((d) => {
+      const path = `${Cypress.env("vault")}/${d.summary.path}`;
+      cy.task<string>("file:read", path).then((text) => {
+        cy.task("file:write", {
+          path,
+          text: text.replace(/^type: place$/m, 'type: place\nwalls_built:\nend: ""'),
+        });
+      });
+      cy.openApp();
+      cy.openDoc("Lystra");
+      for (const name of ["walls_built", "end"]) {
+        cy.get(`[data-testid=date-input-${name}]`)
+          .should("have.value", "")
+          .and("not.have.class", "border-destructive");
+        cy.get(`[data-testid=date-preview-${name}]`).should("not.exist");
+        cy.get(`[data-testid=hub-properties] [data-testid=property-${name}]`).should("not.exist");
+      }
+      cy.get("[data-testid=date-input-end]").focus().blur();
+      cy.get("[data-testid=date-input-walls_built]").focus().blur();
+      cy.wait(800);
+      cy.task<string>("file:read", path).should("match", /^walls_built:$/m).and("contain", 'end: ""');
+      // Add Date offers only the half that is missing.
+      cy.get("[data-testid=hub-dates] [data-testid=add-date]").click();
+      cy.get("[data-testid=add-date-pair]").should("not.exist");
+      cy.get("[data-testid=add-date-half]").should("have.attr", "data-name", "start");
+      cy.get("body").type("{esc}");
+    });
+  });
+
+  it("leaves every Date its Dates section shows out of a Hub's Properties", () => {
+    cy.bridge("set_property_type", { name: "consecrated", propType: "date" });
+    cy.bridge("set_property_type", { name: "sightings", propType: "date" });
+    const kinds = ["character", "event", "journey", "place", "concept"] as const;
+    for (const docType of kinds) {
+      cy.bridge("create_document", {
+        docType,
+        title: `Dated ${docType}`,
+        fields: { consecrated: "33 CE", sightings: ["33 CE", "34 CE"] },
+      });
+    }
+    cy.bridge("create_document", {
+      docType: "source",
+      title: "Dated source",
+      fields: { kind: "book", consecrated: "33 CE" },
+    });
+    cy.openApp();
+    for (const docType of kinds) {
+      cy.openDoc(`Dated ${docType}`);
+      cy.get("[data-testid=hub-dates] [data-testid=date-input-consecrated]").should("have.value", "33 CE");
+      cy.get("[data-testid=hub-properties] [data-testid=property-consecrated]").should("not.exist");
+      // A list is not one Date: it stays in Properties.
+      cy.get("[data-testid=date-input-sightings]").should("not.exist");
+      cy.get("[data-testid=hub-properties] [data-testid=property-sightings]").should("exist");
+    }
+    // A Source's Hub has no Dates section: its Dates stay in Properties, with their picker.
+    cy.openDoc("Dated source");
+    cy.get("[data-testid=hub-dates]").should("not.exist");
+    cy.get("[data-testid=hub-properties] [data-testid=property-consecrated]").should(
+      "have.attr",
+      "data-prop-type",
+      "date",
+    );
+    cy.get("[data-testid=date-picker-consecrated-open]").should("exist");
+  });
+
+  it("leaves a Span half no longer typed Date to Properties", () => {
+    cy.bridge("create_document", {
+      docType: "place",
+      title: "Ur",
+      fields: { start: "c. 2100 BCE" },
+    });
+    cy.bridge("set_property_type", { name: "start", propType: "text" });
+    cy.openApp();
+    cy.openDoc("Ur");
+    cy.get("[data-testid=date-input-start]").should("not.exist");
+    cy.get("[data-testid=hub-properties] [data-testid=property-start]").should(
+      "have.attr",
+      "data-prop-type",
+      "text",
+    );
+    // The Vault is shared by this spec's tests: `start` is a Date again.
+    cy.bridge("set_property_type", { name: "start", propType: "date" });
+  });
+
+  it("keeps a named Date's own words in the file, and labels it from them", () => {
+    cy.bridge("create_document", { docType: "character", title: "Jehoash", fields: {} });
+    cy.openApp();
+    cy.openDoc("Jehoash");
+    cy.get("[data-testid=hub-dates] [data-testid=add-date]").click();
+    cy.get("[data-testid=add-date-named]").click();
+    cy.get("[data-testid=date-name-input]").type("  anointed king {enter}");
+    // Trimmed, and nothing else: its space is kept.
+    cy.focused()
+      .should("have.attr", "data-testid", "date-input-anointed king")
+      .type("c. 835 BCE")
+      .blur();
+    cy.get("[data-testid='date-anointed king']")
+      .should("have.attr", "data-valid", "true")
+      .find("span[title='anointed king']")
+      .should("have.text", "Anointed king");
+    // Accents and spaces in a second name are kept the same way.
+    cy.get("[data-testid=hub-dates] [data-testid=add-date]").click();
+    cy.get("[data-testid=add-date-named]").click();
+    cy.get("[data-testid=date-name-input]").type("entrée à Jérusalem{enter}");
+    cy.focused().type("c. 600 BCE").blur();
+    cy.get("[data-testid='date-entrée à Jérusalem'] span[title='entrée à Jérusalem']").should(
+      "have.text",
+      "Entrée à Jérusalem",
+    );
+    // Read back once saved.
+    cy.get("[data-testid='date-entrée à Jérusalem']").should("have.attr", "data-valid", "true");
+    cy.docByTitle("Jehoash").then((d) => {
+      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).then((text) => {
+        expect(text).to.contain("anointed king: c. 835 BCE\n");
+        expect(text).to.contain("entrée à Jérusalem: c. 600 BCE\n");
+      });
+    });
+    // The marks on the Hub's mini Timeline and on the Character's Lane read the same.
+    cy.get("[data-testid=hub-minitimeline] [data-lane=own] title").should(($t) =>
+      expect($t.text()).to.contain("Anointed king · "),
+    );
+    timelineLane("Jehoash").then((lane) => {
+      cy.get(`${lane} [data-testid=tl-mark] title`).should(($t) => {
+        expect($t.text()).to.contain("Anointed king · ");
+        expect($t.text()).to.contain("Entrée à Jérusalem · ");
+        expect($t.text()).to.contain("(anointed king)");
+      });
+    });
+  });
+
+  it("takes a name the vault knows apart from case or accents as that name", () => {
+    cy.bridge("create_document", { docType: "character", title: "Jehoiada", fields: {} });
+    cy.openApp();
+    cy.openDoc("Jehoiada");
+    // `Born` is the built-in `born`, the half of a lifespan.
+    cy.get("[data-testid=hub-dates] [data-testid=add-date]").click();
+    cy.get("[data-testid=add-date-named]").click();
+    cy.get("[data-testid=date-name-input]").type("Born{enter}");
+    cy.focused().should("have.attr", "data-testid", "date-input-born");
+    cy.get("[data-testid=date-input-Born]").should("not.exist");
+    // `Anointed` is the demo vault's `anointed`.
+    cy.get("[data-testid=hub-dates] [data-testid=add-date]").click();
+    cy.get("[data-testid=add-date-named]").click();
+    cy.get("[data-testid=date-name-input]").type("Anointed{enter}");
+    cy.focused().should("have.attr", "data-testid", "date-input-anointed");
+    // A case-only match of a name of another type is taken.
+    cy.get("[data-testid=hub-dates] [data-testid=add-date]").click();
+    cy.get("[data-testid=add-date-named]").click();
+    cy.get("[data-testid=date-name-input]").type("Modern_Name{enter}");
+    cy.get("[data-testid=date-name-error]").should("contain", "modern_name").and("contain", "Text");
+  });
+
+  it("refuses a name YAML would read as syntax or as a value, writing nothing", () => {
+    cy.openDoc("Ephesus");
+    cy.get("[data-testid=hub-dates] [data-testid=add-date]").click();
+    cy.get("[data-testid=add-date-named]").click();
+    cy.get("[data-testid=date-name-input]").type("taken: by Goths{enter}");
+    cy.get("[data-testid=date-name-error]").should("contain", "can’t contain “:”");
+    cy.get("[data-testid=date-name-input]").clear().type("@harbour{enter}");
+    cy.get("[data-testid=date-name-error]").should("contain", "can’t start with “@”");
+    cy.get("[data-testid=date-name-input]").clear().type("NULL{enter}");
+    cy.get("[data-testid=date-name-error]").should("contain", "reads as a value");
+    // The error wraps under the field rather than widening the row.
+    cy.get("[data-testid=date-name-form]").then(($form) => {
+      const form = $form[0].getBoundingClientRect();
+      const error = $form.find("[data-testid=date-name-error]")[0].getBoundingClientRect();
+      expect(error.right).to.be.at.most(form.right + 0.5);
+    });
+    cy.get("[data-testid=date-name-form]").should("exist");
+    cy.bridge<{ types: Record<string, string> }>("property_schema").then((s) => {
+      expect(Object.keys(s.types)).not.to.include.members(["taken: by Goths", "@harbour", "NULL"]);
+    });
   });
 
   it("records nothing when a named Date is left empty", () => {
@@ -120,7 +344,7 @@ describe("Add Date", () => {
     });
   });
 
-  it("says why a read-only Date under Dates is not one", () => {
+  it("says why a named Date under Dates is not one, and is corrected there", () => {
     cy.bridge("set_property_type", { name: "rebuilt", propType: "date" });
     cy.bridge("create_document", {
       docType: "place",
@@ -130,7 +354,144 @@ describe("Add Date", () => {
     cy.openApp();
     cy.openDoc("Jericho Rebuilt");
     cy.get("[data-testid=date-rebuilt]").should("have.attr", "data-valid", "false");
+    cy.get("[data-testid=date-input-rebuilt]").should("have.class", "border-destructive");
+    // A screen reader is told too: the field is invalid, the preview says why.
+    cy.get("[data-testid=date-input-rebuilt]")
+      .should("have.attr", "aria-invalid", "true")
+      .invoke("attr", "aria-describedby")
+      .then((id) => cy.get(`[id="${id}"]`).should("have.attr", "data-testid", "date-preview-rebuilt"));
     cy.get("[data-testid=date-preview-rebuilt]").should("have.attr", "data-error", "no_era");
+    cy.get("[data-testid=date-input-rebuilt]").clear().type("c. 870 BCE").blur();
+    cy.get("[data-testid=date-rebuilt]").should("have.attr", "data-valid", "true");
+    cy.get("[data-testid=date-input-rebuilt]").should("not.have.class", "border-destructive");
+    cy.get("[data-testid=date-input-rebuilt]").should("not.have.attr", "aria-invalid");
+  });
+
+  it("opens the Properties menu from a named Date's label, and none from a Span half", () => {
+    cy.bridge("set_property_type", { name: "crowned", propType: "date" });
+    cy.bridge("create_document", {
+      docType: "character",
+      title: "Joash",
+      fields: { born: "c. 840 BCE", crowned: "c. 835 BCE" },
+    });
+    cy.openApp();
+    cy.openDoc("Joash");
+    // Hovering either label shows the stored name.
+    cy.get("[data-testid=date-born] [title=born]").should("exist");
+    cy.get("[data-testid=date-crowned] [title=crowned]").should("exist");
+    cy.get("[data-testid=date-born] [data-testid=property-label]").should("not.exist");
+    cy.get("[data-testid=date-crowned] [data-testid=property-label]").click();
+    cy.get("[role=menuitemradio]").should("have.length.at.least", 2);
+    cy.get("[data-testid=property-type-date]").should("have.attr", "data-state", "checked");
+    cy.get("[data-testid=remove-property-crowned]").should("exist");
+    cy.get("body").type("{esc}");
+  });
+
+  it("moves a Date retyped under Dates to Properties, and back, at once", () => {
+    cy.bridge("set_property_type", { name: "sealed", propType: "date" });
+    cy.bridge("set_property_type", { name: "forsaken", propType: "text" });
+    cy.bridge("create_document", {
+      docType: "place",
+      title: "Shiloh",
+      fields: { sealed: "c. 1050 BCE", forsaken: "c. 586 BCE" },
+    });
+    cy.openApp();
+    cy.openDoc("Shiloh");
+    cy.get("[data-testid=date-sealed] [data-testid=property-label]").click();
+    cy.get("[data-testid=property-type-text]").click();
+    cy.get("[data-testid=date-sealed]").should("not.exist");
+    cy.get("[data-testid=hub-properties] [data-testid=property-sealed]").should(
+      "have.attr",
+      "data-prop-type",
+      "text",
+    );
+    // Radix keeps pointer events off for a moment after a menu closes.
+    cy.wait(500);
+    cy.get(
+      "[data-testid=hub-properties] [data-testid=property-sealed] [data-testid=property-label]",
+    ).click();
+    cy.get("[data-testid=property-type-date]").click();
+    cy.get("[data-testid=hub-dates] [data-testid=date-input-sealed]").should(
+      "have.value",
+      "c. 1050 BCE",
+    );
+    cy.get("[data-testid=hub-properties] [data-testid=property-sealed]").should("not.exist");
+    // A Property that was not a Date when the page opened is read as one at once.
+    cy.wait(500);
+    cy.get(
+      "[data-testid=hub-properties] [data-testid=property-forsaken] [data-testid=property-label]",
+    ).click();
+    cy.get("[data-testid=property-type-date]").click();
+    cy.get("[data-testid=date-forsaken]").should("have.attr", "data-valid", "true");
+    // A type change rewrites no document.
+    cy.docByTitle("Shiloh").then((d) => {
+      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).should(
+        "contain",
+        "sealed: c. 1050 BCE\n",
+      );
+    });
+  });
+
+  it("shows a Date added on the page once, after it is retyped or emptied", () => {
+    cy.bridge("create_document", { docType: "place", title: "Mizpah", fields: {} });
+    cy.openApp();
+    cy.openDoc("Mizpah");
+    const addDate = (name: string) => {
+      cy.get("[data-testid=add-date]").click();
+      cy.get("[data-testid=add-date-named]").click();
+      cy.get("[data-testid=date-name-input]").type(`${name}{enter}`);
+      cy.focused().should("have.attr", "data-testid", `date-input-${name}`);
+    };
+    const toText = (name: string) => {
+      cy.get(`[data-testid=date-${name}] [data-testid=property-label]`).click();
+      cy.get("[data-testid=property-type-text]").click();
+      cy.get(`[data-testid=date-${name}]`).should("not.exist");
+      // Radix keeps pointer events off for a moment after a menu closes.
+      cy.wait(500);
+    };
+    // Written, then retyped: in Properties, and only there.
+    addDate("raised");
+    cy.focused().type("33 CE").blur();
+    cy.get("[data-testid=date-raised]").should("have.attr", "data-valid", "true");
+    toText("raised");
+    cy.get("[data-testid=hub-properties] [data-testid=property-raised]").should("have.length", 1);
+    // Retyped before anything is written: nowhere, the file holds nothing.
+    addDate("unwritten");
+    toText("unwritten");
+    cy.get("[data-testid=hub-properties] [data-testid=property-unwritten]").should("not.exist");
+    // Written, then emptied: the row goes, as for a Date the page opened with.
+    addDate("lowered");
+    cy.focused().type("34 CE").blur();
+    cy.get("[data-testid=date-lowered]").should("have.attr", "data-valid", "true");
+    cy.get("[data-testid=date-input-lowered]").clear().blur();
+    cy.get("[data-testid=date-lowered]").should("not.exist");
+  });
+
+  it("removes a named Date from its label menu under Dates", () => {
+    cy.bridge("set_property_type", { name: "burned", propType: "date" });
+    cy.bridge("create_document", {
+      docType: "place",
+      title: "Gibeon",
+      fields: { burned: "c. 1000 BCE", start: "c. 1200 BCE" },
+    });
+    cy.openApp();
+    cy.openDoc("Gibeon");
+    cy.get("[data-testid=date-burned] [data-testid=property-label]").click();
+    cy.get("[data-testid=remove-property-burned]").click();
+    cy.get("[data-testid=date-burned]").should("not.exist");
+    cy.get("[data-testid=hub-properties] [data-testid=property-burned]").should("not.exist");
+    cy.wait(800);
+    cy.docByTitle("Gibeon").then((d) => {
+      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).then((text) => {
+        expect(text).not.to.contain("burned");
+        // Only that line went.
+        expect(text).to.contain("start: c. 1200 BCE\n");
+      });
+    });
+    // Removing a value leaves its Vault-wide type alone.
+    cy.bridge<{ types: Record<string, string> }>("property_schema").then((s) => {
+      expect(s.types.burned).to.equal("date");
+    });
   });
 });
 
@@ -165,25 +526,36 @@ describe("Properties", () => {
     );
   });
 
-  it("a new name asks for a type, which is saved vault-wide and persists", () => {
+  it("hands a new Date to the Dates section, focused, and records it with its first value", () => {
     cy.openDoc("Ephesus");
-    cy.get("[data-testid=add-property] input").type("founded");
+    cy.get("[data-testid=add-property-input]").type("founded");
     cy.get(
       "[data-testid=add-property] button[aria-label='Property type']",
     ).click();
     cy.get("[role=option]").contains("Date (Bible)").click();
-    cy.get("[data-testid=add-property] input").type("{enter}");
-    cy.get("[data-testid=property-founded]").should(
-      "have.attr",
-      "data-prop-type",
-      "date",
-    );
-    cy.get("[data-testid=property-founded] input").should(
-      "have.attr",
-      "placeholder",
-      "c. 1513 BCE",
-    );
-    // Declared once: the schema file records it and another page knows the name.
+    cy.get("[data-testid=add-property-input]").type("{enter}");
+    // An empty field under Dates, ready to type in, as Add Date opens one.
+    cy.focused()
+      .should("have.attr", "data-testid", "date-input-founded")
+      .and("have.value", "")
+      .and("have.attr", "placeholder", "c. 1513 BCE");
+    cy.get("[data-testid=hub-dates] [data-testid=date-input-founded]").should("exist");
+    cy.get("[data-testid=hub-properties] [data-testid=property-founded]").should("not.exist");
+    cy.get("[data-testid=add-property-input]").should("have.value", "");
+    // Nothing is written until it holds a value: not the page, not the schema.
+    cy.wait(800);
+    cy.docByTitle("Ephesus").then((d) => {
+      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).then((text) => {
+        expect(text).not.to.match(/^founded:/m);
+      });
+    });
+    cy.bridge<{ types: Record<string, string> }>("property_schema").then((s) => {
+      expect(s.types.founded).to.equal(undefined);
+    });
+    cy.focused().type("c. 1050 BCE").blur();
+    cy.get("[data-testid=date-founded]", { timeout: 10000 }).should("have.attr", "data-valid", "true");
+    // Declared with its first value: the schema file records it and another
+    // page knows the name, whose Date goes under Dates there too.
     cy.task<string>(
       "file:read",
       `${Cypress.env("vault")}/.bible-study/properties.json`,
@@ -191,8 +563,98 @@ describe("Properties", () => {
       expect(JSON.parse(text).types.founded).to.equal("date");
     });
     cy.openDoc("Corinth");
-    cy.get("[data-testid=add-property] input").type("founded");
+    cy.get("[data-testid=add-property-input]").type("Founded");
     cy.get("[data-testid=add-property]").should("contain", "Date (Bible)");
+    cy.get("[data-testid=add-property-input]").type("{enter}");
+    cy.focused().should("have.attr", "data-testid", "date-input-founded");
+    cy.get("[data-testid=hub-properties] [data-testid=property-founded]").should("not.exist");
+  });
+
+  it("hands a Date name the Vault knows, Born included, to Dates, and an abandoned one leaves no trace", () => {
+    cy.bridge("create_document", { docType: "character", title: "Ehud", fields: {} });
+    cy.openApp();
+    cy.openDoc("Ehud");
+    cy.get("[data-testid=add-property-input]").type("Born");
+    cy.get("[data-testid=add-property]").should("contain", "Date (Bible)");
+    cy.get("[data-testid=add-property-input]").type("{enter}");
+    cy.focused().should("have.attr", "data-testid", "date-input-born").and("have.value", "");
+    cy.get("[data-testid=hub-properties] [data-testid=property-born]").should("not.exist");
+    // Left empty: the page is never written, and the field goes with the page.
+    cy.focused().blur();
+    cy.wait(800);
+    cy.docByTitle("Ehud").then((d) => {
+      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).then((text) => {
+        expect(text).not.to.match(/^born:/m);
+      });
+    });
+    cy.openDoc("Paul");
+    cy.openDoc("Ehud");
+    cy.get("[data-testid=date-input-born]").should("not.exist");
+  });
+
+  it("records nothing for a new Date added from Properties and left empty", () => {
+    cy.openDoc("Ephesus");
+    cy.get("[data-testid=add-property-input]").type("forgotten_moment");
+    cy.get(
+      "[data-testid=add-property] button[aria-label='Property type']",
+    ).click();
+    cy.get("[role=option]").contains("Date (Bible)").click();
+    cy.get("[data-testid=add-property-input]").type("{enter}");
+    cy.get("[data-testid=date-input-forgotten_moment]").should("be.visible");
+    cy.openDoc("Paul");
+    cy.openDoc("Ephesus");
+    cy.get("[data-testid=date-input-forgotten_moment]").should("not.exist");
+    cy.bridge<{ types: Record<string, string> }>("property_schema").then((s) => {
+      expect(s.types.forgotten_moment).to.equal(undefined);
+    });
+  });
+
+  it("a new name is saved as typed and labelled from it", () => {
+    cy.openDoc("Ephesus");
+    cy.get("[data-testid=add-property-input]").type("modern capital{enter}");
+    cy.get("[data-testid='property-modern capital']")
+      .should("have.attr", "data-prop-type", "text")
+      .find("[data-testid=property-label]")
+      .should("have.text", "Modern capital");
+    cy.get("[data-testid='property-modern capital'] input").type("Selçuk").blur();
+    cy.wait(800);
+    cy.docByTitle("Ephesus").then((d) => {
+      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).then((text) => {
+        expect(text).to.contain("modern capital: Selçuk\n");
+      });
+    });
+  });
+
+  it("a name the page already holds in another spelling keeps its value", () => {
+    cy.openDoc("Moses");
+    cy.get("[data-testid=add-property-input]").type("Born{enter}");
+    cy.get("[data-testid=add-property-input]").should("have.value", "");
+    cy.wait(800);
+    cy.docByTitle("Moses").then((d) => {
+      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).then((text) => {
+        expect(text).to.contain('born: "1593 BCE"\n');
+        expect(text).not.to.match(/^Born:/m);
+      });
+    });
+  });
+
+  it("a name YAML would misread is refused, with the character, and nothing is written", () => {
+    cy.openDoc("Ephesus");
+    cy.get("[data-testid=add-property-input]").type("temple #2{enter}");
+    cy.get("[data-testid=add-property-error]").should("contain", "can’t contain “#”");
+    cy.get("[data-testid='property-temple #2']").should("not.exist");
+    cy.get("[data-testid=add-property-input]").clear();
+    // Editing the name clears the message.
+    cy.get("[data-testid=add-property-error]").should("not.exist");
+    cy.get("[data-testid=add-property-input]").type("true{enter}");
+    cy.get("[data-testid=add-property-error]").should("contain", "reads as a value");
+    cy.wait(800);
+    cy.docByTitle("Ephesus").then((d) => {
+      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).then((text) => {
+        expect(text).not.to.contain("temple #2");
+        expect(text).not.to.match(/^true:/m);
+      });
+    });
   });
 
   it("number values are written bare and a name can be retyped from its label", () => {
@@ -207,9 +669,9 @@ describe("Properties", () => {
       );
     });
     cy.get(
-      "[data-testid=property-modern_name] button[aria-label='modern_name: Property type']",
+      "[data-testid=property-modern_name] [data-testid=property-label]",
     ).click();
-    cy.get("[role=menuitemradio]").contains("Link").click();
+    cy.get("[data-testid=property-type-link]").click();
     cy.get("[data-testid=property-modern_name]").should(
       "have.attr",
       "data-prop-type",
@@ -218,9 +680,9 @@ describe("Properties", () => {
     // Radix keeps pointer events off for a moment after a menu closes.
     cy.wait(500);
     cy.get(
-      "[data-testid=property-modern_name] button[aria-label='modern_name: Property type']",
+      "[data-testid=property-modern_name] [data-testid=property-label]",
     ).click();
-    cy.get("[role=menuitemradio]").contains("Text").click();
+    cy.get("[data-testid=property-type-text]").click();
     cy.get("[data-testid=property-modern_name]").should(
       "have.attr",
       "data-prop-type",
@@ -232,7 +694,7 @@ describe("Properties", () => {
     cy.openDoc("Ephesus");
     cy.get("[data-testid=property-modern_name]").should("exist");
     cy.get(
-      "[data-testid=property-modern_name] button[aria-label='modern_name: Property type']",
+      "[data-testid=property-modern_name] [data-testid=property-label]",
     ).click();
     cy.get("[data-testid=remove-property-modern_name]").click();
     cy.get("[data-testid=property-modern_name]").should("not.exist");
@@ -285,22 +747,30 @@ describe("Date preview", () => {
   });
 
   it("shows under a Date in the Properties panel too", () => {
-    // `founded` is declared a Date here, so it is edited in the panel, not
-    // in the Hub's Span.
-    cy.openDoc("Ephesus");
-    cy.get("[data-testid=add-property] input").type("founded");
+    // Beside a Writing there is no Dates section: its Dates are edited in the
+    // panel, as they always were.
+    cy.openDoc("Endurance in trials");
+    cy.get("[data-testid=add-property-input]").type("dedicated");
     cy.get(
       "[data-testid=add-property] button[aria-label='Property type']",
     ).click();
     cy.get("[role=option]").contains("Date (Bible)").click();
-    cy.get("[data-testid=add-property] input").type("{enter}");
-    cy.get("[data-testid=property-founded] input").type("c. 1000 BCE");
-    cy.get("[data-testid=date-preview-founded]").should(
+    cy.get("[data-testid=add-property-input]").type("{enter}");
+    // Written at once, empty, as it always was.
+    cy.get("[data-testid=property-dedicated]").should("have.attr", "data-prop-type", "date");
+    cy.wait(800);
+    cy.docByTitle("Endurance in trials").then((d) => {
+      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).then((text) => {
+        expect(text).to.match(/^dedicated:( ""| '')?$/m);
+      });
+    });
+    cy.get("[data-testid=property-dedicated] input").type("c. 1000 BCE");
+    cy.get("[data-testid=date-preview-dedicated]").should(
       "contain",
       "c. 1000 BCE · year",
     );
-    cy.get("[data-testid=property-founded] input").clear().type("1000 to 900 BCE");
-    cy.get("[data-testid=date-preview-founded]").should(
+    cy.get("[data-testid=property-dedicated] input").clear().type("1000 to 900 BCE");
+    cy.get("[data-testid=date-preview-dedicated]").should(
       "have.attr",
       "data-error",
       "span_in_one_value",

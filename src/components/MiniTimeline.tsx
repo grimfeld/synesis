@@ -8,6 +8,7 @@ import {
   buildLanes,
   extentOf,
   formatYear,
+  markTitle,
   placeMarks,
   runsOnAttr,
   resolveLabels,
@@ -188,8 +189,8 @@ function MiniMark({
     >
       <title>
         {cluster
-          ? p.marks.map((k) => `${k.label} · ${k.text}`).join("\n")
-          : `${m.label} · ${m.text}`}
+          ? p.marks.map(markTitle).join("\n")
+          : markTitle(m)}
       </title>
       {bar?.def}
       {p.x2 != null ? (

@@ -14,10 +14,13 @@ import { useLang, useT } from "@/i18n";
  */
 export function DatePreview({
   text,
+  id,
   testId,
   className,
 }: {
   text: string;
+  /** For the field to name it as its description. */
+  id?: string;
   testId: string;
   className?: string;
 }) {
@@ -48,6 +51,7 @@ export function DatePreview({
   const shown = datePreviewText(reading, t);
   return (
     <p
+      id={id}
       data-testid={testId}
       data-ok={shown.ok ? "true" : "false"}
       data-error={reading.ok ? undefined : reading.error}
