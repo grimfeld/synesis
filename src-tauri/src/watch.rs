@@ -9,7 +9,8 @@ use notify::{EventKind, RecursiveMode, Watcher as _};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -33,8 +34,20 @@ const QUIET: Duration = Duration::from_millis(400);
 const MAX_WAIT: Duration = Duration::from_secs(2);
 
 pub struct Watcher {
-    // Dropping the watcher drops the sender, which ends the batching thread.
+    // Dropping the backend drops the sender, which ends the batching thread:
+    // at once, except on iOS, where the polling thread keeps the sender until
+    // it next wakes (`POLL_EVERY`). `closed` covers that wait.
     _watcher: Backend,
+    closed: Arc<AtomicBool>,
+}
+
+/// A batch gathered in one Vault must never be applied to the next: its paths
+/// are relative to the closed one. `handle` reads this once it holds the Vault,
+/// and a Vault is replaced only after its watcher is dropped.
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        self.closed.store(true, Ordering::SeqCst);
+    }
 }
 
 /// Whether an event can mean the file changed. On Linux and Android, notify
@@ -107,60 +120,84 @@ fn folder_event(rel: &str, is_dir: bool, exists: bool) -> FolderEvent {
 
 impl Watcher {
     pub fn start(app: AppHandle, root: PathBuf) -> Result<Watcher, String> {
+        let folder = root.clone();
+        Watcher::watch(&folder, move |paths, closed| {
+            handle(&app, &root, closed, paths)
+        })
+    }
+
+    /// Watch `root` and pass each batch of changes to `on_batch`, on a thread
+    /// of its own, with whether the watcher has been closed since.
+    fn watch(
+        root: &Path,
+        on_batch: impl Fn(Vec<PathBuf>, &AtomicBool) + Send + 'static,
+    ) -> Result<Watcher, String> {
         let (tx, rx) = mpsc::channel::<PathBuf>();
         let mut watcher = Backend::new(
-            move |res: notify::Result<notify::Event>| {
-                let Ok(ev) = res else { return };
-                if !is_change(&ev.kind) {
-                    return;
-                }
-                for p in ev.paths {
-                    let _ = tx.send(p);
-                }
-            },
+            move |res| forward(res, &tx),
             notify::Config::default().with_poll_interval(POLL_EVERY),
         )
         .map_err(|e| e.to_string())?;
         watcher
-            .watch(&root, RecursiveMode::Recursive)
+            .watch(root, RecursiveMode::Recursive)
             .map_err(|e| e.to_string())?;
+        let closed = Arc::new(AtomicBool::new(false));
+        let seen_by_thread = closed.clone();
         std::thread::Builder::new()
             .name("vault-watch".into())
             .spawn(move || {
-                while let Some(paths) = next_batch(&rx) {
-                    handle(&app, &root, paths);
+                while let Some(paths) = next_batch(&rx, QUIET, MAX_WAIT) {
+                    on_batch(paths, &seen_by_thread);
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Watcher { _watcher: watcher })
+        Ok(Watcher {
+            _watcher: watcher,
+            closed,
+        })
+    }
+}
+
+/// Queue the paths of an event that can mean a change; drop every other one.
+fn forward(res: notify::Result<notify::Event>, tx: &mpsc::Sender<PathBuf>) {
+    let Ok(ev) = res else { return };
+    if !is_change(&ev.kind) {
+        return;
+    }
+    for p in ev.paths {
+        let _ = tx.send(p);
     }
 }
 
 /// The next batch of changed paths, each once, in arrival order: everything
-/// that arrives until the folder is quiet for `QUIET`, at most `MAX_WAIT`.
-/// `None` once the watcher is gone.
-fn next_batch(rx: &mpsc::Receiver<PathBuf>) -> Option<Vec<PathBuf>> {
+/// that arrives until the folder is quiet for `quiet`, at most `max_wait`.
+/// `None` once the watcher is gone, whatever was still waiting: opening a
+/// Vault scans it.
+fn next_batch(
+    rx: &mpsc::Receiver<PathBuf>,
+    quiet: Duration,
+    max_wait: Duration,
+) -> Option<Vec<PathBuf>> {
     let first = rx.recv().ok()?;
     let started = Instant::now();
     let mut seen = HashSet::from([first.clone()]);
     let mut paths = vec![first];
     loop {
-        let left = MAX_WAIT.saturating_sub(started.elapsed());
-        match rx.recv_timeout(QUIET.min(left)) {
+        let left = max_wait.saturating_sub(started.elapsed());
+        match rx.recv_timeout(quiet.min(left)) {
             Ok(p) => {
                 if seen.insert(p.clone()) {
                     paths.push(p);
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => return Some(paths),
-            // The watcher is gone: hand over what came in before it went.
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Some(paths),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
         }
     }
 }
 
 /// Re-index what changed and tell the UI.
-fn handle(app: &AppHandle, root_for_events: &Path, paths: Vec<PathBuf>) {
+fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>) {
     let state = app.state::<AppState>();
     let mut changed = Vec::new();
     let mut removed = Vec::new();
@@ -170,14 +207,16 @@ fn handle(app: &AppHandle, root_for_events: &Path, paths: Vec<PathBuf>) {
         Ok(g) => g,
         Err(_) => return,
     };
+    if closed.load(Ordering::SeqCst) {
+        return;
+    }
     let vault = match guard.as_mut() {
         Some(v) => v,
         None => return,
     };
-    let mut seen = HashSet::new();
     let mut sync_touched = false;
     for p in paths {
-        let rel = match p.strip_prefix(root_for_events) {
+        let rel = match p.strip_prefix(root) {
             Ok(r) => r.to_string_lossy().replace('\\', "/"),
             Err(_) => continue,
         };
@@ -200,10 +239,7 @@ fn handle(app: &AppHandle, root_for_events: &Path, paths: Vec<PathBuf>) {
         // under it are found again, each keeping its id.
         let kind = folder_event(&rel, p.is_dir(), p.exists());
         if kind != FolderEvent::No {
-            if rel.split('/').any(|seg| seg.starts_with('.'))
-                || engine::vault_path::is_link(&p)
-                || !seen.insert(rel.clone())
-            {
+            if rel.split('/').any(|seg| seg.starts_with('.')) || engine::vault_path::is_link(&p) {
                 continue;
             }
             let mut forgot = false;
@@ -222,7 +258,7 @@ fn handle(app: &AppHandle, root_for_events: &Path, paths: Vec<PathBuf>) {
         // the Places inside it are recomputed, and the regions
         // whose containment changed are announced.
         if ext == engine::border::EXT {
-            if engine::border::is_synced(&rel) && seen.insert(rel.clone()) {
+            if engine::border::is_synced(&rel) {
                 if let Ok(regions) = vault.border_file_changed() {
                     changed.extend(regions);
                 }
@@ -232,10 +268,7 @@ fn handle(app: &AppHandle, root_for_events: &Path, paths: Vec<PathBuf>) {
         if ext != "md" && ext != "canvas" {
             continue;
         }
-        if rel.starts_with(HIDDEN_DIR)
-            || rel.split('/').any(|seg| seg.starts_with('.'))
-            || !seen.insert(rel.clone())
-        {
+        if rel.starts_with(HIDDEN_DIR) || rel.split('/').any(|seg| seg.starts_with('.')) {
             continue;
         }
         // A Board edited in Obsidian (ADR 0009): folded in node by
@@ -286,11 +319,16 @@ fn handle(app: &AppHandle, root_for_events: &Path, paths: Vec<PathBuf>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{folder_event, is_change, next_batch, FolderEvent};
+    use super::{folder_event, forward, is_change, next_batch, FolderEvent, Watcher};
     use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind};
-    use notify::EventKind;
+    use notify::{Event, EventKind};
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    const SHORT: Duration = Duration::from_millis(50);
+    const LONG: Duration = Duration::from_secs(20);
 
     #[test]
     fn reading_a_file_is_not_a_change() {
@@ -317,12 +355,91 @@ mod tests {
         for p in ["a.md", "b.md", "a.md"] {
             tx.send(PathBuf::from(p)).unwrap();
         }
-        drop(tx);
         assert_eq!(
-            next_batch(&rx),
+            next_batch(&rx, SHORT, LONG),
             Some(vec![PathBuf::from("a.md"), PathBuf::from("b.md")])
         );
-        assert_eq!(next_batch(&rx), None);
+    }
+
+    #[test]
+    fn a_closed_watcher_hands_over_nothing() {
+        let (tx, rx) = mpsc::channel();
+        tx.send(PathBuf::from("a.md")).unwrap();
+        drop(tx);
+        assert_eq!(next_batch(&rx, SHORT, LONG), None);
+    }
+
+    #[test]
+    fn closing_a_watcher_marks_it_for_the_batch_being_handled() {
+        let dir = std::env::temp_dir().join(format!("synesis-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (started_tx, started) = mpsc::channel();
+        let (go, go_rx) = mpsc::channel::<()>();
+        let (seen_tx, seen) = mpsc::channel();
+        // Like `handle`: busy (waiting for the Vault) while the watcher goes.
+        let watcher = Watcher::watch(&dir, move |_, closed: &AtomicBool| {
+            let _ = started_tx.send(closed.load(Ordering::SeqCst));
+            let _ = go_rx.recv();
+            let _ = seen_tx.send(closed.load(Ordering::SeqCst));
+        })
+        .unwrap();
+        std::fs::write(dir.join("a.md"), "text").unwrap();
+        assert_eq!(started.recv_timeout(LONG), Ok(false));
+        drop(watcher);
+        go.send(()).unwrap();
+        assert_eq!(seen.recv_timeout(LONG), Ok(true));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_batch_ends_once_the_folder_is_quiet() {
+        let (tx, rx) = mpsc::channel();
+        tx.send(PathBuf::from("a.md")).unwrap();
+        let started = Instant::now();
+        assert_eq!(
+            next_batch(&rx, SHORT, LONG),
+            Some(vec![PathBuf::from("a.md")])
+        );
+        let took = started.elapsed();
+        assert!(took >= SHORT && took < LONG / 2, "{took:?}");
+        // Still open: the batch did not end because the watcher went.
+        drop(tx);
+    }
+
+    #[test]
+    fn a_batch_is_cut_off_while_changes_keep_arriving() {
+        let (tx, rx) = mpsc::channel();
+        let sender = std::thread::spawn(move || {
+            // Never quiet; ends when the receiver goes, or well after the cut.
+            let started = Instant::now();
+            for n in 0.. {
+                let sent = tx.send(PathBuf::from(format!("{n}.md")));
+                if sent.is_err() || started.elapsed() > LONG {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        let started = Instant::now();
+        let batch = next_batch(&rx, LONG, Duration::from_millis(300)).unwrap();
+        let took = started.elapsed();
+        assert!(batch.len() > 1, "{batch:?}");
+        assert!(took < LONG / 2, "{took:?}");
+        drop(rx);
+        sender.join().unwrap();
+    }
+
+    #[test]
+    fn only_changes_are_queued() {
+        let (tx, rx) = mpsc::channel();
+        let event = |kind| Ok(Event::new(kind).add_path(PathBuf::from("a.md")));
+        forward(
+            event(EventKind::Access(AccessKind::Open(AccessMode::Any))),
+            &tx,
+        );
+        assert!(rx.try_recv().is_err());
+        forward(event(EventKind::Modify(ModifyKind::Any)), &tx);
+        assert_eq!(rx.try_recv(), Ok(PathBuf::from("a.md")));
     }
 
     #[test]
