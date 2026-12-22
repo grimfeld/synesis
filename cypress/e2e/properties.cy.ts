@@ -1,5 +1,7 @@
 // Typed Properties (ADR 0006): one type per name, vault-wide, widgets by type,
 // new names declared with a type the first time they are used.
+import type { PropertyType } from "../../src/lib/api";
+import { storedText } from "../support/drag";
 
 // "Add Date" in a Hub's Dates area: the kind's Span pair, its missing half, or
 // a Date the user names (CONTEXT.md, Span).
@@ -709,6 +711,127 @@ describe("Properties", () => {
         },
       );
     });
+  });
+});
+
+// A Property's text outlives a retype: a widget that cannot show the value gives
+// way to a text field, and a field only visited never writes to the file.
+describe("Retyped Properties keep their text", () => {
+  const TEXT = "c. 1050 BCE";
+
+  /** A Place with `name: value`, opened. */
+  const open = (title: string, name: string, value: string) => {
+    cy.bridge("create_document", { docType: "place", title, fields: { [name]: value } });
+    cy.openApp();
+    cy.openDoc(title);
+  };
+
+  const retype = (name: string, type: PropertyType) => {
+    cy.get(`[data-testid=property-${name}] [data-testid=property-label]`).click();
+    cy.get(`[data-testid=property-type-${type}]`).click();
+    cy.get(`[data-testid=property-${name}]`).should("have.attr", "data-prop-type", type);
+    // Radix keeps pointer events off for a moment after a menu closes.
+    cy.wait(500);
+  };
+
+  /** Focus and leave the field, and check the file is the same to the byte. */
+  const visitChangesNothing = (title: string, name: string) => {
+    storedText(title).then((before) => {
+      cy.get(`[data-testid=property-${name}] input`).focus().blur();
+      cy.wait(800);
+      storedText(title).should("equal", before);
+    });
+  };
+
+  it("as a Number, text stays visible and is not blanked by a visit", () => {
+    open("Gibeah Fort", "settled", TEXT);
+    retype("settled", "number");
+    visitChangesNothing("Gibeah Fort", "settled");
+    cy.get("[data-testid=property-settled] input").should("have.value", TEXT);
+    // Edited into a number, it is written bare and gets the number field.
+    cy.get("[data-testid=property-settled] input").clear().type("1050").blur();
+    cy.get("[data-testid=property-settled] input").should("have.attr", "type", "number");
+    cy.wait(800);
+    storedText("Gibeah Fort").should("contain", "settled: 1050\n");
+    visitChangesNothing("Gibeah Fort", "settled");
+  });
+
+  it("as a Checkbox, text stays visible instead of a box that would replace it", () => {
+    open("Mizpah Fort", "walled", TEXT);
+    retype("walled", "checkbox");
+    visitChangesNothing("Mizpah Fort", "walled");
+    cy.get("[data-testid=property-walled] input")
+      .should("have.attr", "type", "text")
+      .and("have.value", TEXT);
+    // Edited into a boolean, it is written bare and gets the box.
+    cy.get("[data-testid=property-walled] input").clear().type("true").blur();
+    cy.get("[data-testid=property-walled] input").should("have.attr", "type", "checkbox").and("be.checked");
+    cy.wait(800);
+    storedText("Mizpah Fort").should("contain", "walled: true\n");
+  });
+
+  it("as a Number, a half-typed number is put back instead of blanking the value", () => {
+    open("Geba Fort", "settled", "1050");
+    retype("settled", "number");
+    const field = "[data-testid=property-settled] input";
+    cy.get(field).should("have.attr", "type", "number");
+    storedText("Geba Fort").then((before) => {
+      // "1050e" is not a number yet: the browser reports the field as empty.
+      // Typed through the browser itself, since `type` only simulates the keys
+      // and never leaves a number field holding text it cannot read.
+      cy.get(field).focus().type("{end}");
+      cy.then(() =>
+        Cypress.automation("remote:debugger:protocol", {
+          command: "Input.insertText",
+          params: { text: "e" },
+        }),
+      );
+      cy.get(field).should(($i) => {
+        expect(($i[0] as HTMLInputElement).validity.badInput).to.equal(true);
+      });
+      cy.get(field).blur();
+      cy.wait(800);
+      cy.get(field).should("have.value", "1050");
+      storedText("Geba Fort").should("equal", before);
+    });
+    // Emptied on purpose, the value goes.
+    cy.get(field).clear().blur();
+    cy.wait(800);
+    storedText("Geba Fort").should("contain", 'settled: ""\n');
+  });
+
+  it("names each field after its Property, whichever control it gets", () => {
+    const named = () =>
+      cy.get("[data-testid=property-paved]").then(($row) => {
+        const label = $row.find("[data-testid=property-label]").text();
+        expect(label).to.not.equal("");
+        cy.wrap($row.find("input")).should("have.attr", "aria-label", label);
+      });
+    open("Beeroth Fort", "paved", "true");
+    cy.get("[data-testid=property-paved] input").should("have.attr", "type", "text");
+    named();
+    retype("paved", "checkbox");
+    cy.get("[data-testid=property-paved] input").should("have.attr", "type", "checkbox");
+    named();
+  });
+
+  it("text over several lines is not joined by a visit", () => {
+    open("Ramah Fort", "remarks", "PLACEHOLDER");
+    cy.docByTitle("Ramah Fort").then((d) => {
+      const path = `${Cypress.env("vault")}/${d.path}`;
+      cy.task<string>("file:read", path).then((text) => {
+        cy.task("file:write", {
+          path,
+          text: text.replace("remarks: PLACEHOLDER", "remarks: |-\n  first line\n  second line"),
+        });
+      });
+    });
+    // Let the watcher index the outside edit, then load the page from it.
+    cy.wait(1500);
+    cy.openApp();
+    cy.openDoc("Ramah Fort");
+    cy.get("[data-testid=property-remarks] input").should("have.value", "first linesecond line");
+    visitChangesNothing("Ramah Fort", "remarks");
   });
 });
 
