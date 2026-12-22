@@ -163,8 +163,8 @@ export function dateAdds(type: DocType, present: readonly string[]): DateAdd[] {
 }
 
 /**
- * The types whose Hub has a Dates section (`HUB_SECTIONS` in `HubView`). A
- * Source's or a Scripture Hub's Dates stay in its Properties section.
+ * The types whose Hub has a Dates section: `HubView` renders it from this
+ * list. A Source's or a Scripture Hub's Dates stay in its Properties section.
  */
 export const HAS_DATES_SECTION: readonly DocType[] = [
   "character",

@@ -1125,49 +1125,57 @@ function MiniMap({ lat, lon, kind }: { lat: number; lon: number; kind: KindDef |
 // -------------------------------------------------------------- type section
 
 /**
- * Which sections each type's Hub shows.
+ * Which sections each type's Hub shows around its Dates section. Whether there
+ * is a Dates section, between `before` and `after`, is `HAS_DATES_SECTION`'s
+ * to say: the Properties section reads the same list to leave those Dates out.
  *
  * A total map rather than a switch with a `default: return null`: a type added
  * to `DocType` without an entry here is a compile error naming the missing
  * key, where before it rendered an empty Hub in silence.
  *
- * `null` is a type that shows no type-specific section, said out loud.
+ * `null` is a type that shows no type-specific section but the Dates one, if
+ * it has that, said out loud.
  */
-const HUB_SECTIONS: Record<DocType, ((p: SectionProps) => ReactNode) | null> = {
-  source: ({ doc }) => <SourceSection doc={doc} />,
-  book: ({ doc, book, title }) =>
-    book ? <ScriptureSection doc={doc} book={book} title={title} /> : null,
-  chapter: ({ doc, book, title }) =>
-    book ? <ScriptureSection doc={doc} book={book} title={title} /> : null,
-  verse: ({ doc, book, title }) =>
-    book ? <ScriptureSection doc={doc} book={book} title={title} /> : null,
-  journey: ({ doc, fm, onFmChange, added }) => (
-    <>
+const HUB_SECTIONS: Record<
+  DocType,
+  {
+    before?: (p: SectionProps) => ReactNode;
+    after?: (p: SectionProps) => ReactNode;
+  } | null
+> = {
+  source: { before: ({ doc }) => <SourceSection doc={doc} /> },
+  book: {
+    before: ({ doc, book, title }) =>
+      book ? <ScriptureSection doc={doc} book={book} title={title} /> : null,
+  },
+  chapter: {
+    before: ({ doc, book, title }) =>
+      book ? <ScriptureSection doc={doc} book={book} title={title} /> : null,
+  },
+  verse: {
+    before: ({ doc, book, title }) =>
+      book ? <ScriptureSection doc={doc} book={book} title={title} /> : null,
+  },
+  journey: {
+    before: ({ doc, fm, onFmChange }) => (
       <JourneySection doc={doc} fm={fm} onFmChange={onFmChange} />
-      <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} added={added} />
-    </>
-  ),
-  event: ({ doc, fm, onFmChange, added }) => (
-    <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} added={added} />
-  ),
-  character: ({ doc, fm, onFmChange, added }) => (
-    <>
-      <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} added={added} />
-      <FamilySection doc={doc} fm={fm} onFmChange={onFmChange} />
-      <RelationsSection doc={doc} />
-      <TiesSection doc={doc} />
-    </>
-  ),
-  place: ({ doc, fm, onFmChange, added }) => (
-    <>
-      <BorderSection doc={doc} />
-      <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} added={added} />
-      <TiesSection doc={doc} />
-    </>
-  ),
-  concept: ({ doc, fm, onFmChange, added }) => (
-    <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} added={added} />
-  ),
+    ),
+  },
+  event: null,
+  character: {
+    after: ({ doc, fm, onFmChange }) => (
+      <>
+        <FamilySection doc={doc} fm={fm} onFmChange={onFmChange} />
+        <RelationsSection doc={doc} />
+        <TiesSection doc={doc} />
+      </>
+    ),
+  },
+  place: {
+    before: ({ doc }) => <BorderSection doc={doc} />,
+    after: ({ doc }) => <TiesSection doc={doc} />,
+  },
+  concept: null,
   // Writings open in the editor and have no Hub of their own (CONTEXT.md).
   note: null,
   clipping: null,
@@ -1176,8 +1184,22 @@ const HUB_SECTIONS: Record<DocType, ((p: SectionProps) => ReactNode) | null> = {
 };
 
 function TypeSection(p: SectionProps) {
-  const render = HUB_SECTIONS[p.doc.summary.type];
-  return render ? render(p) : null;
+  const type = p.doc.summary.type;
+  const sections = HUB_SECTIONS[type];
+  return (
+    <>
+      {sections?.before?.(p)}
+      {HAS_DATES_SECTION.includes(type) && (
+        <DatesSection
+          doc={p.doc}
+          fm={p.fm}
+          onFmChange={p.onFmChange}
+          added={p.added}
+        />
+      )}
+      {sections?.after?.(p)}
+    </>
+  );
 }
 
 /** The list a `places` Property holds, whatever shape YAML gave it. */
