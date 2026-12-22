@@ -20,6 +20,9 @@ function stubUpdater(found: boolean) {
         return found
           ? { rid: 1, currentVersion: "0.0.1", version: FAKE, date: null, body: "Notes", rawJson: {} }
           : null;
+      // The bridge answers this with an error (a browser is no Tauri window),
+      // which the app logs and the console.error guard turns into a failure.
+      if (cmd === "flush_all_windows") return null;
       if (cmd === "plugin:updater|download_and_install" || cmd === "plugin:process|restart") return null;
       return real(cmd, args, options);
     };
