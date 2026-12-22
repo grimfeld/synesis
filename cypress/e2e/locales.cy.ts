@@ -95,8 +95,9 @@ describe("Locale layout", () => {
       });
 
       // A Property name is kept as typed and is its own label (ADR 0026), so a
-      // long French name reaches the Dates row's label column, the mini
-      // Timeline and the Properties panel as it is; the refusal of a name
+      // long French name reaches the Dates row's label column and the mini
+      // Timeline as it is; the row's field, picker and preview fit beside it,
+      // and the Properties section leaves it to Dates. The refusal of a name
       // with a colon wraps under the add field.
       it("keeps a long humanized Property label and a refused name inside the Hub", () => {
         const name = "entrée triomphale à Jérusalem sur un ânon";
@@ -112,8 +113,20 @@ describe("Locale layout", () => {
           .scrollIntoView()
           .should("be.visible")
           .and("have.text", "Entrée triomphale à Jérusalem sur un ânon");
+        cy.get(`[data-testid='date-input-${name}']`).should("be.visible").and("have.value", "c. 30 CE");
+        cy.get(`[data-testid='hub-date-picker-${name}-open']`).should("be.visible");
+        cy.get(`[data-testid='date-preview-${name}']`).should("be.visible");
         expectNoOverflow();
-        cy.get(`[data-testid='property-${name}']`).scrollIntoView().should("be.visible");
+        // Its label opens the Properties menu, whose types and "Supprimer la
+        // propriété" fit on the phone too.
+        cy.get(`[data-testid='date-${name}'] [data-testid=property-label]`).click();
+        cy.get(`[data-testid='remove-property-${name}']`).should("be.visible");
+        expectNoOverflow();
+        cy.get("body").type("{esc}");
+        cy.get(`[data-testid='remove-property-${name}']`).should("not.exist");
+        // Radix keeps pointer events off for a moment after a menu closes.
+        cy.wait(500);
+        cy.get(`[data-testid='property-${name}']`).should("not.exist");
         cy.get("[data-testid=add-property-input]").type("entrée : Jérusalem{enter}");
         cy.get("[data-testid=add-property-error]").should("be.visible");
         expectNoOverflow();

@@ -57,9 +57,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -75,6 +72,7 @@ import { useDocDrag } from "@/lib/useDocDrag";
 import { DatePreview } from "./DatePreview";
 import { CalendarPicker } from "./CalendarPicker";
 import { DatePicker } from "./DatePicker";
+import { PropertyMenu } from "./PropertyMenu";
 import { FieldError, PanelTitle } from "./Field";
 import { SourcesRow } from "./CompositionSources";
 import { OutlineList } from "./Outline";
@@ -326,6 +324,7 @@ export function Properties({
   onFmChange,
   inline,
   hide,
+  onAddDate,
   locked = false,
 }: {
   doc: DocumentPayload;
@@ -339,11 +338,19 @@ export function Properties({
    * value is not offered twice.
    *
    * Hidden because *owned here*, not because of what the Property is: a Hub
-   * hands over the Span its Dates section edits, while the same document in
-   * the editor's panel — where no Dates section exists — still shows them, so
+   * hands over every Date its Dates section edits (`propertiesLeftOut`), while
+   * the same document in the editor's panel — where no Dates section exists —
+   * still shows them, so
    * a Property is never left with nothing to edit it.
    */
   hide?: readonly string[];
+  /**
+   * Where a Date named in "Add property" goes instead of the file, on a Hub
+   * whose Dates section edits it: there it opens an empty field, and nothing
+   * is written, type included, until a value is typed. Beside a Writing there
+   * is none, and the Date is written at once, empty, like any other type.
+   */
+  onAddDate?: (name: string) => void;
 }) {
   const s = useStore();
   const t = useT();
@@ -437,14 +444,18 @@ export function Properties({
             return;
           }
           const type = knownType ?? addingType;
-          if (!knownType) await s.setPropertyType(newName, type);
-          onFmChange(
-            setField(
-              fm,
-              newName,
-              type === "checkbox" ? false : type === "list" ? [] : "",
-            ),
-          );
+          if (type === "date" && onAddDate) {
+            onAddDate(newName);
+          } else {
+            if (!knownType) await s.setPropertyType(newName, type);
+            onFmChange(
+              setField(
+                fm,
+                newName,
+                type === "checkbox" ? false : type === "list" ? [] : "",
+              ),
+            );
+          }
           setAdding("");
           setAddingType("text");
         }}
@@ -480,7 +491,7 @@ export function Properties({
               </SelectTrigger>
               <SelectContent>
                 {PROPERTY_TYPES.map((x) => (
-                  <SelectItem key={x} value={x}>
+                  <SelectItem key={x} value={x} data-testid={`property-type-${x}`}>
                     {t.property_types[x]}
                   </SelectItem>
                 ))}
@@ -604,42 +615,13 @@ function PropertyRow({
     >
       <div className="flex items-center gap-2 text-sm">
         {retypable ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className="flex w-24 shrink-0 items-center text-left hover:text-foreground"
-                aria-label={`${propertyLabel(name, t)}: ${t.property_type}`}
-                data-testid="property-label"
-              >
-                {label}
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <DropdownMenuLabel>{t.property_type}</DropdownMenuLabel>
-              <DropdownMenuRadioGroup
-                value={propType}
-                onValueChange={(v) =>
-                  s.setPropertyType(name, v as PropertyType).catch(console.error)
-                }
-              >
-                {PROPERTY_TYPES.map((x) => (
-                  <DropdownMenuRadioItem key={x} value={x}>
-                    {t.property_types[x]}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="destructive"
-                data-testid={`remove-property-${name}`}
-                onSelect={() => onFmChange(removeField(fm, name))}
-              >
-                <Trash2 />
-                {t.remove_property}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <PropertyMenu
+            name={name}
+            propType={propType}
+            onRemove={() => onFmChange(removeField(fm, name))}
+          >
+            {label}
+          </PropertyMenu>
         ) : (
           label
         )}
