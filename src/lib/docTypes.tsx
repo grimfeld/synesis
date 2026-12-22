@@ -23,6 +23,22 @@ export interface SectionProps {
   title: string;
   fm: string;
   onFmChange: (fm: string) => void;
+  /** Dates named on this page and not yet written (`AddedDates`). */
+  added: AddedDates;
+}
+
+/**
+ * The Dates a Hub's user has named and not yet typed into, and the one to
+ * focus. Local to the page until a value is typed: a blank Date is not a Date,
+ * so neither the file nor the Vault's schema hears of it. Shared by the Dates
+ * section's "Add Date" and the Properties section's "Add property", which
+ * hands a Date over rather than write it.
+ */
+export interface AddedDates {
+  names: readonly string[];
+  focus: string | null;
+  add: (names: readonly string[]) => void;
+  drop: (name: string) => void;
 }
 
 /** The form state of the New dialog, as the user has filled it in so far. */
