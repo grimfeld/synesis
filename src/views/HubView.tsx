@@ -1,6 +1,6 @@
 // Hub page: a Source or a Subject. The page gathers what points at it; the
 // markdown body is an optional "About" at the bottom.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import L from "leaflet";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
@@ -44,7 +44,7 @@ import {
   LINKABLE_TARGET_TYPES,
 } from "@/lib/api";
 import { SPAN, dateAdds, dateRows, type SectionProps } from "@/lib/docTypes";
-import { checkNewProperty } from "@/lib/propertyName";
+import { checkNewProperty, nameProblem } from "@/lib/propertyName";
 import { useQuery } from "@/lib/useQuery";
 import { hubTies } from "@/lib/ties";
 import { formatShortcut, shortcut } from "@/lib/keys";
@@ -87,7 +87,7 @@ import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { FamilySection, FamilyTreeButton } from "@/components/FamilySection";
 import { RelationsSection } from "@/components/RelationsSection";
 import { IconButton } from "@/components/IconButton";
-import { PanelTitle } from "@/components/Field";
+import { FieldError, PanelTitle } from "@/components/Field";
 import {
   Backlinks,
   Properties,
@@ -1780,7 +1780,9 @@ function afterMenu(f: () => void) {
  * The Dates section's "Add Date" menu, and the name field its "Date…" opens.
  *
  * Naming follows the Properties panel's rule (`checkNewProperty`) with the
- * type fixed to Date: a name the Vault already types otherwise is refused,
+ * type fixed to Date: the name is kept as typed (ADR 0026), one YAML would
+ * read as syntax is refused, `Born` is the built-in `born`, and a name the
+ * Vault already types otherwise is refused,
  * since a name has one type everywhere (ADR 0006). A new name is typed Date
  * once its first value is written (`DatesSection`), not here.
  */
@@ -1798,6 +1800,7 @@ function AddDate({
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const errorId = useId();
   const offers = dateAdds(type, present);
   const close = () => {
     setNaming(false);
@@ -1807,9 +1810,7 @@ function AddDate({
   const submit = () => {
     const check = checkNewProperty(name, s.schema.types, "date");
     if (!check.ok) {
-      if (check.reason === "taken")
-        setError(t.date_name_taken(check.name, t.property_types[check.type]));
-      else if (check.reason === "reserved") setError(t.date_name_reserved(check.name));
+      setError(nameProblem(check, t));
       return;
     }
     close();
@@ -1883,6 +1884,8 @@ function AddDate({
             placeholder={t.date_name_placeholder}
             aria-label={t.add_date_named}
             data-testid="date-name-input"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
             className="h-7 min-w-0 max-w-52 flex-1 text-sm"
           />
           <Button type="submit" size="sm" variant="outline" data-testid="date-name-submit">
@@ -1892,13 +1895,9 @@ function AddDate({
             <X />
           </IconButton>
           {error && (
-            <p
-              className="flex w-full min-w-0 items-start gap-1 text-xs text-destructive"
-              data-testid="date-name-error"
-            >
-              <CircleAlert className="mt-px size-3.5 shrink-0" />
-              <span className="min-w-0">{error}</span>
-            </p>
+            <FieldError id={errorId} testId="date-name-error">
+              {error}
+            </FieldError>
           )}
         </form>
       )}

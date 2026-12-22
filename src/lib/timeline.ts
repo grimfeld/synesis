@@ -11,6 +11,11 @@ export interface Mark {
   doc: DocSummary;
   /** Property name for a point, "span" for a bar, the Event title on a Subject Lane. */
   label: string;
+  /**
+   * The Property name as the file stores it, on a point Date only: what the
+   * tooltip shows beside a humanized label (`markTitle`).
+   */
+  name?: string;
   text: string;
   from: number;
   to: number | null;
@@ -27,6 +32,15 @@ export interface Mark {
   fromCertainty: Certainty;
   toCertainty: Certainty;
   type: DocType;
+}
+
+/**
+ * A mark's tooltip: its label and Date, then the stored name when the label
+ * is not it already, so what to search the Vault for is a hover away.
+ */
+export function markTitle(m: Mark): string {
+  const base = `${m.label} · ${m.text}`;
+  return m.name && m.name !== m.label ? `${base} (${m.name})` : base;
 }
 
 /** One row of the Timeline: the Events Lane, or a dated Subject. */
@@ -140,7 +154,7 @@ function eventMark(doc: DocSummary, dates: DatedProperty[]): Mark | null {
     ms.find((x) => x.to != null) ??
     ms.find((x) => x.key.endsWith(":start")) ??
     ms[0];
-  return m ? { ...m, label: doc.title } : null;
+  return m ? { ...m, label: doc.title, name: undefined } : null;
 }
 
 /** A Subject's own Lane, or null when none of its Dates reads. */
@@ -180,6 +194,7 @@ function marksFor(
       key: `${doc.id}:${d.name}`,
       doc,
       label: label(d.name),
+      name: d.name,
       text: d.text,
       from: yearOf(d.date),
       to: null,

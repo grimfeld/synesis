@@ -39,10 +39,18 @@ describe("Events and Dates", () => {
     cy.get("[data-testid=date-input-died]").should("have.value", "1037 BCE");
     // "anointed" is a user-declared Date in .bible-study/properties.json. It is
     // not part of the Span a Character suggests, so it stays a read-only row
-    // below — and reads as the user named it, having no label of the app's.
+    // below. Having no label of the app's, its name is humanized, and the
+    // front-matter key is a hover away.
     cy.get("[data-testid=hub-dates] [data-testid=date-anointed]")
       .should("have.attr", "data-valid", "true")
-      .and("contain", "anointed");
+      .and("contain", "Anointed")
+      .find("span[title=anointed]")
+      .should("have.text", "Anointed");
+    // The mini Timeline's mark carries the same label (a cluster's title
+    // lists each of its marks the same way), and names the stored key.
+    cy.get("[data-testid=hub-minitimeline] [data-lane=own] title").should(($t) =>
+      expect($t.text()).to.match(/Anointed · [^\n]* \(anointed\)/),
+    );
     cy.get("[data-testid=hub-events]").should("contain", "David anointed king");
     cy.openDoc("Bethlehem");
     cy.get("[data-testid=hub-events]").should("contain", "David anointed king");

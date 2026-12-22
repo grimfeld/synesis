@@ -265,8 +265,9 @@ export const fr: Dict = {
    * Le nom dans le fichier ne change jamais : le coffre reste compatible avec
    * Obsidian (ADR 0003) et un fichier écrit ici s'ouvre à l'identique sur un
    * appareil dans une autre langue. Seul le libellé change. Une Propriété
-   * inventée par l'utilisateur n'a pas d'entrée et s'affiche telle qu'il l'a
-   * nommée : l'app ne l'a pas nommée et ne peut pas la traduire.
+   * inventée par l'utilisateur n'a pas d'entrée : l'app ne l'a pas nommée et
+   * ne peut pas la traduire, donc `propertyLabel` humanise son nom
+   * (`reign_start` → « Reign start »).
    */
   property_labels: {
     aliases: "Aussi appelé",
@@ -331,6 +332,17 @@ export const fr: Dict = {
     `« ${name} » est déjà une Propriété de type ${type} dans ce coffre. Un nom a le même type partout ; choisissez-en un autre.`,
   date_name_reserved: (name: string) =>
     `« ${name} » est réservé et ne peut pas être une Propriété.`,
+  property_name_errors: {
+    contains: (what: string) =>
+      `Un nom de Propriété ne peut pas contenir ${what} : cela casserait les propriétés du document.`,
+    quoted: (char: string) => `« ${char} »`,
+    tab: "de tabulation",
+    line_break: "de saut de ligne",
+    starts: (char: string) =>
+      `Un nom de Propriété ne peut pas commencer par « ${char} » : cela casserait les propriétés du document.`,
+    value: (name: string) =>
+      `« ${name} » se lit comme une valeur, pas comme un nom. Choisissez-en un autre.`,
+  },
   date_precision: { year: "année", month: "mois", day: "jour" },
   date_errors: {
     no_era: "Pas une Date : ère manquante. Ajoutez av. n. è. ou de n. è., comme dans « vers 1513 av. n. è. ».",

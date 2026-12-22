@@ -67,17 +67,30 @@ describe("propertyLabel", () => {
     expect(propertyLabel("born", fr)).toBe("Naissance");
   });
 
-  it("shows a Property the user invented exactly as they named it", () => {
+  it("humanizes a Property the user invented", () => {
     // The demo vault has both: a Character's `reign_start`, a Place's
-    // `destroyed`. The app did not name them and cannot translate them.
-    expect(propertyLabel("reign_start", fr)).toBe("reign_start");
-    expect(propertyLabel("destroyed", en)).toBe("destroyed");
+    // `destroyed`. The app did not name them and cannot translate them, so
+    // `_` and `-` read as spaces and the first letter is capitalised, in
+    // every language alike.
+    expect(propertyLabel("reign_start", fr)).toBe("Reign start");
+    expect(propertyLabel("reign_start", en)).toBe("Reign start");
+    expect(propertyLabel("destroyed", en)).toBe("Destroyed");
+    expect(propertyLabel("mentor-of", en)).toBe("Mentor of");
+  });
+
+  it("changes nothing else in the name", () => {
+    expect(propertyLabel("anointed king", en)).toBe("Anointed king");
+    expect(propertyLabel("entrée à Jérusalem", fr)).toBe("Entrée à Jérusalem");
+    expect(propertyLabel("éclipse", fr)).toBe("Éclipse");
+    expect(propertyLabel("crossedEuphrates", en)).toBe("CrossedEuphrates");
+    expect(propertyLabel("Already Capital", en)).toBe("Already Capital");
+    expect(propertyLabel("year2", en)).toBe("Year2");
   });
 
   it("does not mistake a Property for something inherited from Object", () => {
     // `"constructor" in dict.property_labels` is true for every object, so a
-    // Property so named must still fall through to its own name.
-    expect(propertyLabel("constructor", en)).toBe("constructor");
-    expect(propertyLabel("toString", en)).toBe("toString");
+    // Property so named must still fall through to its own (humanized) name.
+    expect(propertyLabel("constructor", en)).toBe("Constructor");
+    expect(propertyLabel("toString", en)).toBe("ToString");
   });
 });

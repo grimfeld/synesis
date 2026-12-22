@@ -94,6 +94,31 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // A Property name is kept as typed and is its own label (ADR 0026), so a
+      // long French name reaches the Dates row's label column, the mini
+      // Timeline and the Properties panel as it is; the refusal of a name
+      // with a colon wraps under the add field.
+      it("keeps a long humanized Property label and a refused name inside the Hub", () => {
+        const name = "entrée triomphale à Jérusalem sur un ânon";
+        cy.bridge("set_property_type", { name, propType: "date" });
+        cy.bridge("create_document", {
+          docType: "character",
+          title: "Zacharie",
+          fields: { [name]: "c. 30 CE" },
+        });
+        cy.openApp();
+        cy.openDoc("Zacharie");
+        cy.get(`[data-testid='date-${name}'] span[title='${name}']`)
+          .scrollIntoView()
+          .should("be.visible")
+          .and("have.text", "Entrée triomphale à Jérusalem sur un ânon");
+        expectNoOverflow();
+        cy.get(`[data-testid='property-${name}']`).scrollIntoView().should("be.visible");
+        cy.get("[data-testid=add-property-input]").type("entrée : Jérusalem{enter}");
+        cy.get("[data-testid=add-property-error]").should("be.visible");
+        expectNoOverflow();
+      });
+
       // The Date preview's Span hint is the longest line under a field, and
       // it sits beside a label on a 390px screen.
       it("keeps the Date preview inside its row on a phone", () => {
@@ -648,12 +673,13 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
-      // Relations (#153): "mentor de :" and the Character's chip share a
-      // wrapping row; a long user-chosen Property name is the longest label.
+      // Relations (#153): "Mentor de :" and the Character's chip share a
+      // wrapping row; a long user-chosen Property name, humanized ("Attendant
+      // in the house of"), is the longest label.
       it("keeps a Character's Relations section inside the screen", () => {
         cy.openDoc("Elijah", { exact: true });
         cy.get("[data-testid=hub-relations]").scrollIntoView().should("be.visible");
-        cy.get("[data-testid=hub-relation][data-direction=in]").should("contain", "mentor");
+        cy.get("[data-testid=hub-relation][data-direction=in]").should("contain", "Mentor");
         expectNoOverflow();
         cy.bridge("create_document", {
           docType: "character",
@@ -667,7 +693,8 @@ describe("Locale layout", () => {
         // language left its Gehazi too: count at least, not exactly.
         cy.get("[data-testid=hub-relation][data-direction=in][data-property=attendant_in_the_house_of]")
           .should("have.length.at.least", 1)
-          .and("contain", "Gehazi, the servant of Elisha the man of God");
+          .and("contain", "Gehazi, the servant of Elisha the man of God")
+          .and("contain", "Attendant in the house of");
         cy.get("[data-testid=hub-relation][data-direction=out][data-property=mentor]").should("have.length", 1);
         expectNoOverflow();
       });

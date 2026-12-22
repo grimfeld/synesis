@@ -34,6 +34,8 @@ export function RelationsSection({ doc }: { doc: DocumentPayload }) {
             >
               <span
                 data-testid="hub-relation-label"
+                // The label is humanized; the front-matter key is a hover away.
+                title={r.property}
                 className="min-w-0 break-words pl-2 text-sm text-muted-foreground"
               >
                 {r.inverse ? t.relations.named_by(label) : t.relations.named(label)}

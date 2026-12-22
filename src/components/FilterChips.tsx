@@ -15,6 +15,7 @@ export function Chips({
   onChange,
   dot,
   name = (v: string) => v,
+  hint,
   testid,
 }: {
   label: string;
@@ -23,6 +24,8 @@ export function Chips({
   onChange: (v: string[]) => void;
   dot?: (v: string) => ReactNode;
   name?: (v: string) => string;
+  /** A chip's tooltip, such as the raw Property key behind a humanized name. */
+  hint?: (v: string) => string;
   testid?: string;
 }) {
   if (values.length === 0) return null;
@@ -42,6 +45,7 @@ export function Chips({
           <ToggleGroupItem
             key={v}
             value={v}
+            title={hint?.(v)}
             className="h-7 gap-1.5 text-xs data-[state=off]:opacity-45"
           >
             {dot?.(v)}

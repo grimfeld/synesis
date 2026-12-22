@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, ExternalLink, LayoutDashboard, Link2, Trash2 } from "lucide-react";
 import { cn } from "cn";
 import {
@@ -33,7 +33,7 @@ import {
   type BacklinkGroup,
 } from "@/lib/backlinks";
 import { removeField, setField } from "@/lib/frontmatter";
-import { checkNewProperty, nameTyped } from "@/lib/propertyName";
+import { checkNewProperty, nameProblem, nameTyped } from "@/lib/propertyName";
 import { resolve } from "@/lib/findOccurrence";
 import { CRUMB, sectionEntries, wholeExcerpt } from "@/lib/sections";
 import { groupUnlinked, type UnlinkedGroup } from "@/lib/unlinked";
@@ -75,7 +75,7 @@ import { useDocDrag } from "@/lib/useDocDrag";
 import { DatePreview } from "./DatePreview";
 import { CalendarPicker } from "./CalendarPicker";
 import { DatePicker } from "./DatePicker";
-import { PanelTitle } from "./Field";
+import { FieldError, PanelTitle } from "./Field";
 import { SourcesRow } from "./CompositionSources";
 import { OutlineList } from "./Outline";
 import { outline } from "@/lib/outline";
@@ -349,6 +349,9 @@ export function Properties({
   const t = useT();
   const [adding, setAdding] = useState("");
   const [addingType, setAddingType] = useState<PropertyType>("text");
+  // Why the name just submitted was refused; cleared as soon as it is edited.
+  const [addError, setAddError] = useState<string | null>(null);
+  const addErrorId = useId();
   const hidden = useMemo(() => new Set(hide ?? []), [hide]);
   const entries = useMemo(
     () =>
@@ -418,11 +421,21 @@ export function Properties({
         ))}
       {!locked && (
       <form
-        className="flex items-center gap-1 pt-1"
+        className="flex min-w-0 flex-wrap items-center gap-1 pt-1"
         data-testid="add-property"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!check.ok) return;
+          if (!check.ok) {
+            setAddError(nameProblem(check, t));
+            return;
+          }
+          // `Born` on a page holding `born` is that Property, already here:
+          // adding it again would blank its value.
+          if (Object.hasOwn(doc.frontmatter, newName)) {
+            setAdding("");
+            setAddingType("text");
+            return;
+          }
           const type = knownType ?? addingType;
           if (!knownType) await s.setPropertyType(newName, type);
           onFmChange(
@@ -440,7 +453,13 @@ export function Properties({
           className="h-7 min-w-0 flex-1 text-xs"
           placeholder={`+ ${t.add_property}`}
           value={adding}
-          onChange={(e) => setAdding(e.target.value)}
+          onChange={(e) => {
+            setAdding(e.target.value);
+            setAddError(null);
+          }}
+          data-testid="add-property-input"
+          aria-invalid={addError ? true : undefined}
+          aria-describedby={addError ? addErrorId : undefined}
         />
         {newName &&
           (knownType ? (
@@ -468,6 +487,11 @@ export function Properties({
               </SelectContent>
             </Select>
           ))}
+        {addError && (
+          <FieldError id={addErrorId} testId="add-property-error">
+            {addError}
+          </FieldError>
+        )}
       </form>
       )}
     </fieldset>
@@ -585,7 +609,8 @@ function PropertyRow({
               <button
                 type="button"
                 className="flex w-24 shrink-0 items-center text-left hover:text-foreground"
-                aria-label={`${name}: ${t.property_type}`}
+                aria-label={`${propertyLabel(name, t)}: ${t.property_type}`}
+                data-testid="property-label"
               >
                 {label}
               </button>

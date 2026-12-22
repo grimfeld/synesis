@@ -34,18 +34,32 @@ describe("Tutorial: Properties & Dates", () => {
 
     // 2. A new name asks for a type once; the Vault then knows it.
     cy.tutorialStep(1);
-    cy.get("[data-testid=add-property] input").type("founded");
+    cy.get("[data-testid=add-property-input]").type("founded");
     cy.get("[data-testid=add-property] button[aria-label='Property type']").click();
     cy.get("[role=option]").contains("Date (Bible)").click();
-    cy.get("[data-testid=add-property] input").type("{enter}");
+    cy.get("[data-testid=add-property-input]").type("{enter}");
     cy.get("[data-testid=property-founded]").should("have.attr", "data-prop-type", "date");
+    // A name is kept as typed, spaces included, and labelled with a capital
+    // first letter; its tooltip keeps the key as the file has it.
+    cy.get("[data-testid=add-property-input]").type("city walls{enter}");
+    cy.get("[data-testid='property-city walls']")
+      .should("have.attr", "data-prop-type", "text")
+      .find("[data-testid=property-label]")
+      .should("have.text", "City walls");
+    cy.get("[data-testid='property-city walls'] [title^='city walls · ']").should("exist");
+    // A character the file would read as syntax is refused, and named.
+    cy.get("[data-testid=add-property-input]").type("walls: north{enter}");
+    cy.get("[data-testid=add-property-error]").should("contain", "“:”");
+    cy.get("[data-testid='property-walls: north']").should("not.exist");
+    cy.get("[data-testid=add-property-input]").clear();
     openByTitle("Corinth");
     cy.hubTitle("Corinth");
-    cy.get("[data-testid=add-property] input").type("founded");
+    // Another page knows the name's type, whatever its case.
+    cy.get("[data-testid=add-property-input]").type("Founded");
     cy.get("[data-testid=add-property]").should("contain", "Date (Bible)");
-    cy.get("[data-testid=add-property] input").clear();
+    cy.get("[data-testid=add-property-input]").clear();
     // The label opens the menu that retypes or removes a Property.
-    cy.get("[data-testid=property-modern_name] button[aria-label='modern_name: Property type']").click();
+    cy.get("[data-testid=property-modern_name] [data-testid=property-label]").click();
     cy.get("[data-testid=remove-property-modern_name]").should("contain", "Remove property");
     cy.get("body").type("{esc}");
     cy.get("[data-testid=remove-property-modern_name]").should("not.exist");
@@ -93,10 +107,10 @@ describe("Tutorial: Properties & Dates", () => {
     cy.get("[data-testid=date-picker-founded]").should("not.exist");
     cy.get("[data-testid=hub-dates] [data-testid=date-founded]", { timeout: 10000 }).should("contain", "c. 14 Nisan 1040 BC (Acts 19)");
     // A calendar date: Today writes the day as ISO.
-    cy.get("[data-testid=add-property] input").type("visited");
+    cy.get("[data-testid=add-property-input]").type("visited");
     cy.get("[data-testid=add-property] button[aria-label='Property type']").click();
     cy.get("[role=option]").contains("Calendar date").click();
-    cy.get("[data-testid=add-property] input").type("{enter}");
+    cy.get("[data-testid=add-property-input]").type("{enter}");
     cy.get("[data-testid=property-visited]").should("have.attr", "data-prop-type", "calendar");
     cy.get("[data-testid=calendar-picker-visited-open]").click();
     cy.get("[data-testid=calendar-picker-visited-today]").click();
