@@ -1526,6 +1526,7 @@ function DateField({
 }) {
   const t = useT();
   const [text, setText] = useState(value);
+  const previewId = useId();
   useEffect(() => setText(value), [value]);
   const commit = () => {
     const next = text.trim();
@@ -1548,6 +1549,8 @@ function DateField({
           placeholder={t.date_placeholder}
           aria-label={propertyLabel(name, t)}
           data-testid={`date-input-${name}`}
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? previewId : undefined}
           autoFocus={autoFocus}
           className={cn(
             "h-7 max-w-52 min-w-0 text-sm tabular-nums",
@@ -1564,7 +1567,7 @@ function DateField({
           }}
         />
       </div>
-      <DatePreview text={text} testId={`date-preview-${name}`} />
+      <DatePreview id={previewId} text={text} testId={`date-preview-${name}`} />
     </div>
   );
 }

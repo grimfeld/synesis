@@ -355,10 +355,16 @@ describe("Add Date", () => {
     cy.openDoc("Jericho Rebuilt");
     cy.get("[data-testid=date-rebuilt]").should("have.attr", "data-valid", "false");
     cy.get("[data-testid=date-input-rebuilt]").should("have.class", "border-destructive");
+    // A screen reader is told too: the field is invalid, the preview says why.
+    cy.get("[data-testid=date-input-rebuilt]")
+      .should("have.attr", "aria-invalid", "true")
+      .invoke("attr", "aria-describedby")
+      .then((id) => cy.get(`[id="${id}"]`).should("have.attr", "data-testid", "date-preview-rebuilt"));
     cy.get("[data-testid=date-preview-rebuilt]").should("have.attr", "data-error", "no_era");
     cy.get("[data-testid=date-input-rebuilt]").clear().type("c. 870 BCE").blur();
     cy.get("[data-testid=date-rebuilt]").should("have.attr", "data-valid", "true");
     cy.get("[data-testid=date-input-rebuilt]").should("not.have.class", "border-destructive");
+    cy.get("[data-testid=date-input-rebuilt]").should("not.have.attr", "aria-invalid");
   });
 
   it("opens the Properties menu from a named Date's label, and none from a Span half", () => {
