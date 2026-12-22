@@ -4,12 +4,14 @@
 
 use crate::AppState;
 use engine::vault::HIDDEN_DIR;
-use notify_debouncer_mini::{
-    new_debouncer_opt, notify::RecursiveMode, Config, DebounceEventResult, Debouncer,
-};
+use notify::event::{AccessKind, AccessMode};
+use notify::{EventKind, RecursiveMode, Watcher as _};
 use serde::Serialize;
-use std::path::PathBuf;
-use std::time::Duration;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 /// What notices changes. iOS has no FSEvents, and notify's kqueue backend
@@ -18,15 +20,47 @@ use tauri::{AppHandle, Emitter, Manager};
 /// the index and every read fail with "Too many open files" and the app
 /// crashes. Polling holds nothing open.
 #[cfg(target_os = "ios")]
-type Backend = notify_debouncer_mini::notify::PollWatcher;
+type Backend = notify::PollWatcher;
 #[cfg(not(target_os = "ios"))]
-type Backend = notify_debouncer_mini::notify::RecommendedWatcher;
+type Backend = notify::RecommendedWatcher;
 
 /// How often iOS looks for changes. Only a polling backend reads it.
 const POLL_EVERY: Duration = Duration::from_secs(2);
 
+/// A batch is handled once the folder has been quiet this long...
+const QUIET: Duration = Duration::from_millis(400);
+/// ...or once it has been gathering this long, so a long run of arrivals
+/// (a first Pairing) is still taken in as it comes.
+const MAX_WAIT: Duration = Duration::from_secs(2);
+
 pub struct Watcher {
-    _debouncer: Debouncer<Backend>,
+    // Dropping the backend drops the sender, which ends the batching thread:
+    // at once, except on iOS, where the polling thread keeps the sender until
+    // it next wakes (`POLL_EVERY`). `closed` covers that wait.
+    _watcher: Backend,
+    closed: Arc<AtomicBool>,
+}
+
+/// A batch gathered in one Vault must never be applied to the next: its paths
+/// are relative to the closed one. See `lock_unless_closed`.
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        self.closed.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Whether an event can mean the file changed. On Linux and Android, notify
+/// reports every open and every close of a file read (inotify's `IN_OPEN`,
+/// `IN_CLOSE_NOWRITE`), and handling an event reads files: taken as changes,
+/// the handler's own reads woke it again, forever, re-reading every sync
+/// snapshot several times a second and holding the Vault lock while it did.
+/// A file closed after writing is still a change.
+fn is_change(kind: &EventKind) -> bool {
+    match kind {
+        EventKind::Access(AccessKind::Close(AccessMode::Write)) => true,
+        EventKind::Access(_) => false,
+        _ => true,
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -85,159 +119,353 @@ fn folder_event(rel: &str, is_dir: bool, exists: bool) -> FolderEvent {
 
 impl Watcher {
     pub fn start(app: AppHandle, root: PathBuf) -> Result<Watcher, String> {
-        let root_for_events = root.clone();
-        let config = Config::default()
-            .with_timeout(Duration::from_millis(400))
-            .with_notify_config(
-                notify_debouncer_mini::notify::Config::default().with_poll_interval(POLL_EVERY),
-            );
-        let mut debouncer =
-            new_debouncer_opt::<_, Backend>(config, move |res: DebounceEventResult| {
-                let events = match res {
-                    Ok(e) => e,
-                    Err(_) => return,
-                };
-                let state = app.state::<AppState>();
-                let mut changed = Vec::new();
-                let mut removed = Vec::new();
-                let mut boards = Vec::new();
-                let mut folders = Vec::new();
-                let mut guard = match state.vault.lock() {
-                    Ok(g) => g,
-                    Err(_) => return,
-                };
-                let vault = match guard.as_mut() {
-                    Some(v) => v,
-                    None => return,
-                };
-                let mut seen = std::collections::HashSet::new();
-                let mut sync_touched = false;
-                for ev in events {
-                    let p = ev.path;
-                    let rel = match p.strip_prefix(&root_for_events) {
-                        Ok(r) => r.to_string_lossy().replace('\\', "/"),
-                        Err(_) => continue,
-                    };
-                    // iCloud evicted something, or is bringing it back: ask
-                    // for it. The real file's own event follows on arrival.
-                    if engine::cloud::is_placeholder(&p) {
-                        if p.is_file() {
-                            if let Some(orig) = engine::cloud::original_of(&p) {
-                                crate::icloud::download(&[orig]);
-                            }
-                        }
-                        continue;
-                    }
-                    if rel.starts_with(&format!("{HIDDEN_DIR}/sync/")) {
-                        sync_touched = true;
-                        continue;
-                    }
-                    // A Folder made, renamed or removed in Finder or Obsidian:
-                    // its own event is often all there is, so the documents
-                    // under it are found again, each keeping its id.
-                    let kind = folder_event(&rel, p.is_dir(), p.exists());
-                    if kind != FolderEvent::No {
-                        if rel.split('/').any(|seg| seg.starts_with('.'))
-                            || engine::vault_path::is_link(&p)
-                            || !seen.insert(rel.clone())
-                        {
-                            continue;
-                        }
-                        let mut forgot = false;
-                        if let Ok((c, r)) = vault.folder_changed(&rel) {
-                            forgot = !r.is_empty();
-                            changed.extend(c);
-                            removed.extend(r);
-                        }
-                        if kind == FolderEvent::Folder || forgot {
-                            folders.push(rel);
-                        }
-                        continue;
-                    }
-                    let ext = p.extension().and_then(|x| x.to_str()).unwrap_or_default();
-                    // A region's Border edited, arrived or removed (ADR 0023):
-                    // the Places inside it are recomputed, and the regions
-                    // whose containment changed are announced.
-                    if ext == engine::border::EXT {
-                        if engine::border::is_synced(&rel) && seen.insert(rel.clone()) {
-                            if let Ok(regions) = vault.border_file_changed() {
-                                changed.extend(regions);
-                            }
-                        }
-                        continue;
-                    }
-                    if ext != "md" && ext != "canvas" {
-                        continue;
-                    }
-                    if rel.starts_with(HIDDEN_DIR)
-                        || rel.split('/').any(|seg| seg.starts_with('.'))
-                        || !seen.insert(rel.clone())
-                    {
-                        continue;
-                    }
-                    // A Board edited in Obsidian (ADR 0009): folded in node by
-                    // node, and announced only when it really changed, so this
-                    // app's own Board saves do not echo back. A deleted canvas
-                    // is left to the CRDT, which still holds the Board.
-                    if ext == "canvas" {
-                        if p.is_file() {
-                            if let Ok(Some(comp)) = vault.fold_board_file(&rel) {
-                                boards.push(comp.id);
-                            }
-                        }
-                        continue;
-                    }
-                    // `is_file` follows a link; the engine refuses one, and
-                    // leaving it out here keeps it from looking vanished.
-                    if engine::vault_path::is_link(&p) {
-                        continue;
-                    }
-                    if p.is_file() {
-                        if let Ok(Some(d)) = vault.index_file(&rel) {
-                            changed.push(d);
-                        }
-                    } else if vault.vanished(&rel).unwrap_or(false) {
-                        // Only a file that is really gone; an evicted one
-                        // stays listed (engine::cloud).
-                        removed.push(rel);
-                    }
-                }
-                if sync_touched {
-                    if let Ok(docs) = vault.apply_remote() {
-                        changed.extend(docs);
-                    }
-                }
-                drop(guard);
-                if !changed.is_empty()
-                    || !removed.is_empty()
-                    || !boards.is_empty()
-                    || !folders.is_empty()
-                {
-                    let _ = app.emit(
-                        "vault:changed",
-                        ChangedPayload {
-                            changed,
-                            removed,
-                            boards,
-                            folders,
-                        },
-                    );
+        let folder = root.clone();
+        Watcher::watch(&folder, move |paths, closed| {
+            handle(&app, &root, closed, paths)
+        })
+    }
+
+    /// Watch `root` and pass each batch of changes to `on_batch`, on a thread
+    /// of its own, with whether the watcher has been closed since.
+    fn watch(
+        root: &Path,
+        on_batch: impl Fn(Vec<PathBuf>, &AtomicBool) + Send + 'static,
+    ) -> Result<Watcher, String> {
+        let (tx, rx) = mpsc::channel::<PathBuf>();
+        let mut watcher = Backend::new(
+            move |res| forward(res, &tx),
+            notify::Config::default().with_poll_interval(POLL_EVERY),
+        )
+        .map_err(|e| e.to_string())?;
+        watcher
+            .watch(root, RecursiveMode::Recursive)
+            .map_err(|e| e.to_string())?;
+        let closed = Arc::new(AtomicBool::new(false));
+        let closed_for_thread = closed.clone();
+        std::thread::Builder::new()
+            .name("vault-watch".into())
+            .spawn(move || {
+                while let Some(paths) = next_batch(&rx, QUIET, MAX_WAIT) {
+                    on_batch(paths, &closed_for_thread);
                 }
             })
             .map_err(|e| e.to_string())?;
-        debouncer
-            .watcher()
-            .watch(&root, RecursiveMode::Recursive)
-            .map_err(|e| e.to_string())?;
         Ok(Watcher {
-            _debouncer: debouncer,
+            _watcher: watcher,
+            closed,
         })
+    }
+}
+
+/// Queue the paths of an event that can mean a change; drop every other one.
+fn forward(res: notify::Result<notify::Event>, tx: &mpsc::Sender<PathBuf>) {
+    let Ok(ev) = res else { return };
+    if !is_change(&ev.kind) {
+        return;
+    }
+    for p in ev.paths {
+        let _ = tx.send(p);
+    }
+}
+
+/// The next batch of changed paths, each once, in arrival order: everything
+/// that arrives until the folder is quiet for `quiet`, at most `max_wait`.
+/// `None` once the watcher is gone, whatever was still waiting: opening a
+/// Vault scans it.
+fn next_batch(
+    rx: &mpsc::Receiver<PathBuf>,
+    quiet: Duration,
+    max_wait: Duration,
+) -> Option<Vec<PathBuf>> {
+    let first = rx.recv().ok()?;
+    let started = Instant::now();
+    let mut seen = HashSet::from([first.clone()]);
+    let mut paths = vec![first];
+    loop {
+        let left = max_wait.saturating_sub(started.elapsed());
+        match rx.recv_timeout(quiet.min(left)) {
+            Ok(p) => {
+                if seen.insert(p.clone()) {
+                    paths.push(p);
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => return Some(paths),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+        }
+    }
+}
+
+/// Take the Vault for a batch, or `None` if its watcher has been closed. The
+/// mark is read once the Vault is held: a Vault is replaced only after its
+/// watcher is dropped, so a batch that waited for the lock sees the mark before
+/// it can reach the next Vault.
+fn lock_unless_closed<'a, T>(
+    vault: &'a Mutex<Option<T>>,
+    closed: &AtomicBool,
+) -> Option<MutexGuard<'a, Option<T>>> {
+    let guard = vault.lock().ok()?;
+    if closed.load(Ordering::SeqCst) {
+        return None;
+    }
+    Some(guard)
+}
+
+/// Re-index what changed and tell the UI.
+fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>) {
+    let state = app.state::<AppState>();
+    let mut changed = Vec::new();
+    let mut removed = Vec::new();
+    let mut boards = Vec::new();
+    let mut folders = Vec::new();
+    let Some(mut guard) = lock_unless_closed(&state.vault, closed) else {
+        return;
+    };
+    let vault = match guard.as_mut() {
+        Some(v) => v,
+        None => return,
+    };
+    let mut sync_touched = false;
+    for p in paths {
+        let rel = match p.strip_prefix(root) {
+            Ok(r) => r.to_string_lossy().replace('\\', "/"),
+            Err(_) => continue,
+        };
+        // iCloud evicted something, or is bringing it back: ask
+        // for it. The real file's own event follows on arrival.
+        if engine::cloud::is_placeholder(&p) {
+            if p.is_file() {
+                if let Some(orig) = engine::cloud::original_of(&p) {
+                    crate::icloud::download(&[orig]);
+                }
+            }
+            continue;
+        }
+        if rel.starts_with(&format!("{HIDDEN_DIR}/sync/")) {
+            sync_touched = true;
+            continue;
+        }
+        // A Folder made, renamed or removed in Finder or Obsidian:
+        // its own event is often all there is, so the documents
+        // under it are found again, each keeping its id.
+        let kind = folder_event(&rel, p.is_dir(), p.exists());
+        if kind != FolderEvent::No {
+            if rel.split('/').any(|seg| seg.starts_with('.')) || engine::vault_path::is_link(&p) {
+                continue;
+            }
+            let mut forgot = false;
+            if let Ok((c, r)) = vault.folder_changed(&rel) {
+                forgot = !r.is_empty();
+                changed.extend(c);
+                removed.extend(r);
+            }
+            if kind == FolderEvent::Folder || forgot {
+                folders.push(rel);
+            }
+            continue;
+        }
+        let ext = p.extension().and_then(|x| x.to_str()).unwrap_or_default();
+        // A region's Border edited, arrived or removed (ADR 0023):
+        // the Places inside it are recomputed, and the regions
+        // whose containment changed are announced.
+        if ext == engine::border::EXT {
+            if engine::border::is_synced(&rel) {
+                if let Ok(regions) = vault.border_file_changed() {
+                    changed.extend(regions);
+                }
+            }
+            continue;
+        }
+        if ext != "md" && ext != "canvas" {
+            continue;
+        }
+        if rel.starts_with(HIDDEN_DIR) || rel.split('/').any(|seg| seg.starts_with('.')) {
+            continue;
+        }
+        // A Board edited in Obsidian (ADR 0009): folded in node by
+        // node, and announced only when it really changed, so this
+        // app's own Board saves do not echo back. A deleted canvas
+        // is left to the CRDT, which still holds the Board.
+        if ext == "canvas" {
+            if p.is_file() {
+                if let Ok(Some(comp)) = vault.fold_board_file(&rel) {
+                    boards.push(comp.id);
+                }
+            }
+            continue;
+        }
+        // `is_file` follows a link; the engine refuses one, and
+        // leaving it out here keeps it from looking vanished.
+        if engine::vault_path::is_link(&p) {
+            continue;
+        }
+        if p.is_file() {
+            if let Ok(Some(d)) = vault.index_file(&rel) {
+                changed.push(d);
+            }
+        } else if vault.vanished(&rel).unwrap_or(false) {
+            // Only a file that is really gone; an evicted one
+            // stays listed (engine::cloud).
+            removed.push(rel);
+        }
+    }
+    if sync_touched {
+        if let Ok(docs) = vault.apply_remote() {
+            changed.extend(docs);
+        }
+    }
+    drop(guard);
+    if !changed.is_empty() || !removed.is_empty() || !boards.is_empty() || !folders.is_empty() {
+        let _ = app.emit(
+            "vault:changed",
+            ChangedPayload {
+                changed,
+                removed,
+                boards,
+                folders,
+            },
+        );
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{folder_event, FolderEvent};
+    use super::{
+        folder_event, forward, is_change, lock_unless_closed, next_batch, FolderEvent, Watcher,
+    };
+    use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind};
+    use notify::{Event, EventKind};
+    use std::path::PathBuf;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{mpsc, Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    const SHORT: Duration = Duration::from_millis(50);
+    const LONG: Duration = Duration::from_secs(20);
+
+    #[test]
+    fn reading_a_file_is_not_a_change() {
+        // What the handler's own reads raise on Linux and Android.
+        for kind in [
+            AccessKind::Open(AccessMode::Any),
+            AccessKind::Close(AccessMode::Read),
+            AccessKind::Read,
+            AccessKind::Any,
+        ] {
+            assert!(!is_change(&EventKind::Access(kind)), "{kind:?}");
+        }
+        assert!(is_change(&EventKind::Access(AccessKind::Close(
+            AccessMode::Write
+        ))));
+        assert!(is_change(&EventKind::Create(CreateKind::File)));
+        assert!(is_change(&EventKind::Modify(ModifyKind::Any)));
+        assert!(is_change(&EventKind::Remove(RemoveKind::File)));
+    }
+
+    #[test]
+    fn a_batch_holds_each_path_once_in_arrival_order() {
+        let (tx, rx) = mpsc::channel();
+        for p in ["a.md", "b.md", "a.md"] {
+            tx.send(PathBuf::from(p)).unwrap();
+        }
+        assert_eq!(
+            next_batch(&rx, SHORT, LONG),
+            Some(vec![PathBuf::from("a.md"), PathBuf::from("b.md")])
+        );
+    }
+
+    #[test]
+    fn a_closed_watcher_hands_over_nothing() {
+        let (tx, rx) = mpsc::channel();
+        tx.send(PathBuf::from("a.md")).unwrap();
+        drop(tx);
+        assert_eq!(next_batch(&rx, SHORT, LONG), None);
+    }
+
+    #[test]
+    fn a_batch_waiting_for_the_vault_never_reaches_the_next_one() {
+        let dir = std::env::temp_dir().join(format!("synesis-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let vault = Arc::new(Mutex::new(Some("first")));
+        let for_batch = vault.clone();
+        let (started_tx, started) = mpsc::channel();
+        let (got_tx, got) = mpsc::channel();
+        // Like `handle`, with a name in place of the Vault.
+        let watcher = Watcher::watch(&dir, move |_, closed: &AtomicBool| {
+            let _ = started_tx.send(());
+            let _ = got_tx.send(lock_unless_closed(&for_batch, closed).and_then(|g| *g));
+        })
+        .unwrap();
+
+        let mut held = vault.lock().unwrap();
+        std::fs::write(dir.join("a.md"), "text").unwrap();
+        started.recv_timeout(LONG).unwrap();
+        // Let the batch get as far as waiting for the Vault.
+        std::thread::sleep(SHORT);
+        // As `do_open_vault` does: close the watcher, then swap the Vault.
+        drop(watcher);
+        *held = Some("next");
+        drop(held);
+        assert_eq!(got.recv_timeout(LONG), Ok(None));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_batch_gets_the_vault_while_its_watcher_is_open() {
+        let vault = Mutex::new(Some("first"));
+        let got = lock_unless_closed(&vault, &AtomicBool::new(false)).and_then(|g| *g);
+        assert_eq!(got, Some("first"));
+    }
+
+    #[test]
+    fn a_batch_ends_once_the_folder_is_quiet() {
+        let (tx, rx) = mpsc::channel();
+        tx.send(PathBuf::from("a.md")).unwrap();
+        let started = Instant::now();
+        assert_eq!(
+            next_batch(&rx, SHORT, LONG),
+            Some(vec![PathBuf::from("a.md")])
+        );
+        let took = started.elapsed();
+        assert!(took >= SHORT && took < LONG / 2, "{took:?}");
+        // Still open: the batch did not end because the watcher went.
+        drop(tx);
+    }
+
+    #[test]
+    fn a_batch_is_cut_off_while_changes_keep_arriving() {
+        let (tx, rx) = mpsc::channel();
+        let sender = std::thread::spawn(move || {
+            // Never quiet; ends when the receiver goes, or well after the cut.
+            let started = Instant::now();
+            for n in 0.. {
+                let sent = tx.send(PathBuf::from(format!("{n}.md")));
+                if sent.is_err() || started.elapsed() > LONG {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        let started = Instant::now();
+        let batch = next_batch(&rx, LONG, Duration::from_millis(300)).unwrap();
+        let took = started.elapsed();
+        assert!(batch.len() > 1, "{batch:?}");
+        assert!(took < LONG / 2, "{took:?}");
+        drop(rx);
+        sender.join().unwrap();
+    }
+
+    #[test]
+    fn only_changes_are_queued() {
+        let (tx, rx) = mpsc::channel();
+        let event = |kind| Ok(Event::new(kind).add_path(PathBuf::from("a.md")));
+        forward(
+            event(EventKind::Access(AccessKind::Open(AccessMode::Any))),
+            &tx,
+        );
+        assert!(rx.try_recv().is_err());
+        forward(event(EventKind::Modify(ModifyKind::Any)), &tx);
+        assert_eq!(rx.try_recv(), Ok(PathBuf::from("a.md")));
+    }
 
     #[test]
     fn a_save_is_not_a_folder_event() {
