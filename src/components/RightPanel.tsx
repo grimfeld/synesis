@@ -339,8 +339,9 @@ export function Properties({
    * value is not offered twice.
    *
    * Hidden because *owned here*, not because of what the Property is: a Hub
-   * hands over the Span its Dates section edits, while the same document in
-   * the editor's panel — where no Dates section exists — still shows them, so
+   * hands over every Date its Dates section edits (`propertiesLeftOut`), while
+   * the same document in the editor's panel — where no Dates section exists —
+   * still shows them, so
    * a Property is never left with nothing to edit it.
    */
   hide?: readonly string[];

@@ -38,14 +38,24 @@ describe("Events and Dates", () => {
     cy.get("[data-testid=date-input-born]").should("have.value", "c. 1107 BCE");
     cy.get("[data-testid=date-input-died]").should("have.value", "1037 BCE");
     // "anointed" is a user-declared Date in .bible-study/properties.json. It is
-    // not part of the Span a Character suggests, so it stays a read-only row
-    // below. Having no label of the app's, its name is humanized, and the
-    // front-matter key is a hover away.
+    // not part of the Span a Character suggests, yet it is edited in place as
+    // Born is, after the Span. Having no label of the app's, its name is
+    // humanized, and the front-matter key is a hover away.
     cy.get("[data-testid=hub-dates] [data-testid=date-anointed]")
       .should("have.attr", "data-valid", "true")
       .and("contain", "Anointed")
       .find("span[title=anointed]")
       .should("have.text", "Anointed");
+    cy.get("[data-testid=hub-dates] li[data-testid^=date-]").then(($rows) =>
+      expect([...$rows].map((r) => r.dataset.testid)).to.deep.equal([
+        "date-born",
+        "date-died",
+        "date-anointed",
+      ]),
+    );
+    cy.get("[data-testid=date-input-anointed]").should("have.value", "c. 1077 BCE");
+    cy.get("[data-testid=hub-date-picker-anointed-open]").should("exist");
+    cy.get("[data-testid=date-preview-anointed]").should("contain", "c. 1077 BCE · year");
     // The mini Timeline's mark carries the same label (a cluster's title
     // lists each of its marks the same way), and names the stored key.
     cy.get("[data-testid=hub-minitimeline] [data-lane=own] title").should(($t) =>
@@ -227,11 +237,36 @@ describe("Events listed elsewhere carry their Date", () => {
     cy.get("[data-testid=hub-minitimeline]").should("be.visible");
   });
 
-  it("keeps the Span out of the Properties panel, which edits it above", () => {
+  it("keeps every Date out of the Properties section, which Dates edits above", () => {
     cy.openDoc("David");
     cy.get("[data-testid=property-born]").should("not.exist");
     cy.get("[data-testid=property-died]").should("not.exist");
-    // A Date the app does not own is still the panel's to offer.
-    cy.get("[data-testid=property-anointed]").should("exist");
+    // A Date the user named is the Dates section's too.
+    cy.get("[data-testid=property-anointed]").should("not.exist");
+    cy.get("[data-testid=hub-properties] [data-testid=property-places]").should("exist");
+  });
+
+  it("edits a named Date in place: typed, picked, or put back with Escape", () => {
+    cy.openDoc("David");
+    const title = "[data-testid=hub-minitimeline] [data-lane=own] title";
+    cy.get(title).should(($t) => expect($t.text()).to.contain("Anointed · c. 1077 BCE"));
+    cy.get("[data-testid=date-input-anointed]").clear().type("c. 1070 BCE").blur();
+    cy.get(title).should(($t) => expect($t.text()).to.contain("Anointed · c. 1070 BCE"));
+    cy.docByTitle("David").then((d) => {
+      const path = `${Cypress.env("vault")}/${d.path}`;
+      cy.wait(800);
+      cy.task<string>("file:read", path).should("match", /^anointed: "?c\. 1070 BCE"?$/m);
+      // Escape puts the saved value back.
+      cy.get("[data-testid=date-input-anointed]").clear().type("whenever{esc}");
+      cy.get("[data-testid=date-input-anointed]").should("have.value", "c. 1070 BCE");
+      // A pick is written at once.
+      cy.get("[data-testid=hub-date-picker-anointed-open]").click();
+      cy.get("[data-testid=hub-date-picker-anointed-year]").clear().type("1065{enter}");
+      cy.get("body").type("{esc}");
+      cy.get("[data-testid=date-input-anointed]").should("have.value", "c. 1065 BCE");
+      cy.wait(800);
+      cy.task<string>("file:read", path).should("match", /^anointed: "?c\. 1065 BCE"?$/m);
+      cy.get(title).should(($t) => expect($t.text()).to.contain("Anointed · c. 1065 BCE"));
+    });
   });
 });

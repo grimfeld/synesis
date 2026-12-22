@@ -14,7 +14,7 @@
 // ScriptureSection's own logic and already sits in one place; splitting it
 // across three descriptors would move complexity rather than concentrate it.
 import type { ReactNode } from "react";
-import type { DocType, DocumentPayload, Frontmatter } from "@/lib/api";
+import type { DocType, DocumentPayload, Frontmatter, PropertyType } from "@/lib/api";
 
 /** Everything a Hub section might need, whatever the type turns out to be. */
 export interface SectionProps {
@@ -147,36 +147,90 @@ export function dateAdds(type: DocType, present: readonly string[]): DateAdd[] {
 }
 
 /**
- * The rows of a Hub's Dates section, from the page's Date Properties (`dates`)
- * and the names just added through "Add Date" and not yet typed into
- * (`added`).
+ * The types whose Hub has a Dates section (`HUB_SECTIONS` in `HubView`). A
+ * Source's or a Scripture Hub's Dates stay in its Properties section.
+ */
+export const HAS_DATES_SECTION: readonly DocType[] = [
+  "character",
+  "event",
+  "journey",
+  "place",
+  "concept",
+];
+
+/** What a Dates field can hold as one text: text, a number, or nothing yet. */
+function dateText(v: unknown): string | null {
+  if (v == null) return "";
+  if (typeof v === "string") return v;
+  if (typeof v === "number") return String(v);
+  return null;
+}
+
+/** What `dateRows` and `propertiesLeftOut` read about a Hub. */
+export interface HubDates {
+  type: DocType;
+  /** The page's own front matter, as parsed: the rows follow it. */
+  frontmatter: Frontmatter;
+  /** The Vault's Property types (ADR 0006). */
+  types: Readonly<Record<string, PropertyType>>;
+  /** Properties the page edits with a control of its own (a Place's kind, Aliases). */
+  owned: readonly string[];
+}
+
+/** The page's Dates in the file's order: typed Date, one text or number or empty, not owned. */
+function datesInFile({ frontmatter, types, owned }: HubDates): string[] {
+  return Object.entries(frontmatter)
+    .filter(
+      ([k, v]) => types[k] === "date" && dateText(v) != null && !owned.includes(k),
+    )
+    .map(([k]) => k);
+}
+
+/**
+ * The rows of a Hub's Dates section, every one an editable field.
  *
- * `editable` has a field each: the Span its type suggests, in the Span's
- * order, for the halves that are there or were just added, then a Date just
- * named. A named Date is edited there only until it is written; from then on
- * it is a Property like any other, edited in the Properties section and listed
- * read-only in `others`, so no value has two fields to disagree. `present` is
- * every name the page has or was just given, once each — what `dateAdds`
- * reads.
+ * The rows follow the page's front matter and the Vault's schema rather than
+ * the engine's list of Dates (`dates`), which skips an empty value and is not
+ * refetched when a type changes; `dates` only says whether a saved value reads
+ * as a Date. Order: the Span the type suggests, in the Span's order, then the
+ * other Dates in the file's order, then the names just added through "Add
+ * Date" and not yet typed into (`added`). `present` is every name the page has
+ * or was just given, once each — what `dateAdds` reads.
  */
 export function dateRows<R extends { name: string }>(
-  type: DocType,
-  dates: readonly R[],
-  added: readonly string[],
+  hub: HubDates & { dates: readonly R[]; added: readonly string[] },
 ): {
   present: string[];
-  editable: { name: string; row: R | null }[];
-  others: R[];
+  rows: { name: string; value: string; row: R | null }[];
 } {
-  const span: readonly string[] = SPAN[type] ?? [];
-  const present = [...new Set([...dates.map((d) => d.name), ...added])];
-  const byName = new Map(dates.map((d) => [d.name, d]));
-  const editable = [
-    ...span.filter((n) => present.includes(n)),
-    ...added.filter((n) => !span.includes(n) && !byName.has(n)),
-  ].map((name) => ({ name, row: byName.get(name) ?? null }));
-  const others = dates.filter((d) => !span.includes(d.name));
-  return { present, editable, others };
+  const span: readonly string[] = SPAN[hub.type] ?? [];
+  const inFile = datesInFile(hub);
+  const names = [
+    ...span.filter((n) => inFile.includes(n) || hub.added.includes(n)),
+    ...inFile.filter((n) => !span.includes(n)),
+    ...hub.added.filter((n) => !span.includes(n) && !inFile.includes(n)),
+  ];
+  const present = [...new Set(names)];
+  const byName = new Map(hub.dates.map((d) => [d.name, d]));
+  const rows = present.map((name) => ({
+    name,
+    value: dateText(hub.frontmatter[name]) ?? "",
+    row: byName.get(name) ?? null,
+  }));
+  return { present, rows };
+}
+
+/**
+ * What a Hub's Properties section leaves out: what the page edits with a
+ * control of its own, and exactly the Dates its Dates section shows, so no
+ * value is offered twice and none is offered nowhere. A Hub without a Dates
+ * section keeps its Dates in Properties.
+ */
+export function propertiesLeftOut(hub: HubDates): string[] {
+  return [
+    ...hub.owned,
+    ...(HAS_DATES_SECTION.includes(hub.type) ? datesInFile(hub) : []),
+  ];
 }
 
 /** Whichever halves of a type's Span the user filled in. */

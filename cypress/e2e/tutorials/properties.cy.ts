@@ -38,7 +38,9 @@ describe("Tutorial: Properties & Dates", () => {
     cy.get("[data-testid=add-property] button[aria-label='Property type']").click();
     cy.get("[role=option]").contains("Date (Bible)").click();
     cy.get("[data-testid=add-property-input]").type("{enter}");
-    cy.get("[data-testid=property-founded]").should("have.attr", "data-prop-type", "date");
+    // A Date on a Place's page is edited under Dates, not in Properties.
+    cy.get("[data-testid=hub-dates] [data-testid=date-input-founded]").should("exist");
+    cy.get("[data-testid=hub-properties] [data-testid=property-founded]").should("not.exist");
     // A name is kept as typed, spaces included, and labelled with a capital
     // first letter; its tooltip keeps the key as the file has it.
     cy.get("[data-testid=add-property-input]").type("city walls{enter}");
@@ -72,40 +74,41 @@ describe("Tutorial: Properties & Dates", () => {
     openByTitle("Ephesus");
     cy.hubTitle("Ephesus");
     // Two Dates in one value are not a Date: the preview says a Span is two.
-    cy.get("[data-testid=property-founded] input").should("have.attr", "placeholder", "c. 1513 BCE").type("1050–1000 BCE");
+    cy.get("[data-testid=date-input-founded]").should("have.attr", "placeholder", "c. 1513 BCE").type("1050–1000 BCE");
     cy.get("[data-testid=date-preview-founded]").should("have.attr", "data-error", "span_in_one_value");
-    cy.get("[data-testid=property-founded] input").clear().type("c. 1050 BCE");
+    cy.get("[data-testid=date-input-founded]").clear().type("c. 1050 BCE");
     // Read as typed, before it is saved.
     cy.get("[data-testid=date-preview-founded]").should("contain", "c. 1050 BCE · year");
     // Requeried: the Hub can re-render the field while it is typed into.
-    cy.get("[data-testid=property-founded] input").blur();
+    cy.get("[data-testid=date-input-founded]").blur();
     cy.get("[data-testid=hub-dates] [data-testid=date-founded]", { timeout: 10000 })
-      .should("have.attr", "data-valid", "true")
-      .and("contain", "c. 1050 BCE");
+      .should("have.attr", "data-valid", "true");
+    cy.get("[data-testid=date-input-founded]").should("have.value", "c. 1050 BCE");
     cy.tutorialNext();
 
     // 4. The Date picker writes the Date into the field, keeping its era words and note;
     //    a calendar date has a calendar that writes ISO.
     cy.tutorialStep(3);
-    cy.get("[data-testid=property-founded] input").clear().type("c. 1050 BC (Acts 19)").blur();
-    cy.get("[data-testid=date-picker-founded-open]").click();
+    cy.get("[data-testid=date-input-founded]").clear().type("c. 1050 BC (Acts 19)").blur();
+    cy.get("[data-testid=hub-date-picker-founded-open]").click();
     // It opens on the Date the field holds.
-    cy.get("[data-testid=date-picker-founded-year]").should("have.value", "1050");
-    cy.get("[data-testid=date-picker-founded-certainty-approximate]").should("have.attr", "data-state", "on");
-    cy.get("[data-testid=date-picker-founded-era-bce]").should("have.attr", "data-state", "on").and("contain", "BC");
+    cy.get("[data-testid=hub-date-picker-founded-year]").should("have.value", "1050");
+    cy.get("[data-testid=hub-date-picker-founded-certainty-approximate]").should("have.attr", "data-state", "on");
+    cy.get("[data-testid=hub-date-picker-founded-era-bce]").should("have.attr", "data-state", "on").and("contain", "BC");
     // A Hebrew month and a day; the day waits for the month.
-    cy.get("[data-testid=date-picker-founded-day]").should("be.disabled");
-    cy.get("[data-testid=date-picker-founded-calendar-hebrew]").click();
-    cy.get("[data-testid=date-picker-founded-month]").click();
-    cy.get("[data-testid=date-picker-founded-month-nisan]").click();
-    cy.get("[data-testid=date-picker-founded-day]").click();
-    cy.get("[data-testid=date-picker-founded-day-14]").click();
-    cy.get("[data-testid=date-picker-founded-year]").clear().type("1040{enter}");
-    cy.get("[data-testid=property-founded] input").should("have.value", "c. 14 Nisan 1040 BC (Acts 19)");
+    cy.get("[data-testid=hub-date-picker-founded-day]").should("be.disabled");
+    cy.get("[data-testid=hub-date-picker-founded-calendar-hebrew]").click();
+    cy.get("[data-testid=hub-date-picker-founded-month]").click();
+    cy.get("[data-testid=hub-date-picker-founded-month-nisan]").click();
+    cy.get("[data-testid=hub-date-picker-founded-day]").click();
+    cy.get("[data-testid=hub-date-picker-founded-day-14]").click();
+    cy.get("[data-testid=hub-date-picker-founded-year]").clear().type("1040{enter}");
+    cy.get("[data-testid=date-input-founded]").should("have.value", "c. 14 Nisan 1040 BC (Acts 19)");
     cy.get("[data-testid=date-preview-founded]").should("have.attr", "data-ok", "true");
     cy.get("body").type("{esc}");
-    cy.get("[data-testid=date-picker-founded]").should("not.exist");
-    cy.get("[data-testid=hub-dates] [data-testid=date-founded]", { timeout: 10000 }).should("contain", "c. 14 Nisan 1040 BC (Acts 19)");
+    cy.get("[data-testid=hub-date-picker-founded]").should("not.exist");
+    cy.get("[data-testid=hub-dates] [data-testid=date-founded]", { timeout: 10000 }).should("have.attr", "data-valid", "true");
+    cy.get("[data-testid=date-input-founded]").should("have.value", "c. 14 Nisan 1040 BC (Acts 19)");
     // A calendar date: Today writes the day as ISO.
     cy.get("[data-testid=add-property-input]").type("visited");
     cy.get("[data-testid=add-property] button[aria-label='Property type']").click();
