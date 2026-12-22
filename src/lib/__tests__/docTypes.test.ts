@@ -2,7 +2,15 @@
 // live inside an async submit handler beside four engine calls, so the only
 // way to check them was to drive the app.
 import { describe, expect, it } from "vitest";
-import { FRONTMATTER, RUNS_ON, SPAN, dateAdds, dateRows, titleFor } from "../docTypes";
+import {
+  FRONTMATTER,
+  RUNS_ON,
+  SPAN,
+  dateAdds,
+  dateRows,
+  propertiesLeftOut,
+  titleFor,
+} from "../docTypes";
 import type { DocType } from "../api";
 
 const stamp = () => "2026-09-17 14.30";
@@ -209,44 +217,163 @@ describe("dateAdds", () => {
 
 describe("dateRows", () => {
   const row = (name: string, text = "33 CE") => ({ name, text });
+  const types = {
+    born: "date",
+    died: "date",
+    start: "date",
+    end: "date",
+    anointed: "date",
+    reign_start: "date",
+    founded: "date",
+    kind: "date",
+    note: "text",
+  } as const;
+  const rows = (
+    type: Parameters<typeof dateRows>[0]["type"],
+    frontmatter: Record<string, unknown>,
+    added: string[] = [],
+    dates: { name: string; text: string }[] = [],
+    owned: string[] = [],
+  ) => dateRows({ type, frontmatter, types, owned, dates, added });
 
   it("shows no Span field until one half is there or was just added", () => {
-    const r = dateRows("character", [], []);
-    expect(r.editable).toEqual([]);
-    expect(r.others).toEqual([]);
+    const r = rows("character", { type: "character" });
+    expect(r.rows).toEqual([]);
     expect(r.present).toEqual([]);
   });
 
   it("puts a Span added through Add Date first, empty, in the Span's order", () => {
-    const r = dateRows("character", [], ["died", "born"]);
-    expect(r.editable).toEqual([
-      { name: "born", row: null },
-      { name: "died", row: null },
+    const r = rows("character", {}, ["died", "born"]);
+    expect(r.rows).toEqual([
+      { name: "born", value: "", row: null },
+      { name: "died", value: "", row: null },
     ]);
   });
 
-  it("edits a written Span half in place and lists other Dates read-only", () => {
+  it("edits the Span first, then every other Date in the file's order", () => {
     const born = row("born", "c. 1037 BCE");
     const reign = row("reign_start", "1077 BCE");
-    const r = dateRows("character", [reign, born], []);
-    expect(r.editable).toEqual([{ name: "born", row: born }]);
-    expect(r.others).toEqual([reign]);
-    expect(r.present).toEqual(["reign_start", "born"]);
+    const r = rows(
+      "character",
+      {
+        type: "character",
+        reign_start: "1077 BCE",
+        note: "a text",
+        died: 970,
+        anointed: "c. 1077 BCE",
+        born: "c. 1037 BCE",
+      },
+      [],
+      [reign, born],
+    );
+    expect(r.rows).toEqual([
+      { name: "born", value: "c. 1037 BCE", row: born },
+      { name: "died", value: "970", row: null },
+      { name: "reign_start", value: "1077 BCE", row: reign },
+      { name: "anointed", value: "c. 1077 BCE", row: null },
+    ]);
+    expect(r.present).toEqual(["born", "died", "reign_start", "anointed"]);
   });
 
-  it("edits a just-named Date until it is written, then leaves it to Properties", () => {
-    expect(dateRows("concept", [], ["founded"]).editable).toEqual([
-      { name: "founded", row: null },
+  it("keeps a just-named Date editable before and after it is written", () => {
+    expect(rows("concept", {}, ["founded"]).rows).toEqual([
+      { name: "founded", value: "", row: null },
     ]);
     const founded = row("founded");
-    const r = dateRows("concept", [founded], ["founded"]);
-    expect(r.editable).toEqual([]);
-    expect(r.others).toEqual([founded]);
+    const r = rows("concept", { founded: "33 CE" }, ["founded"], [founded]);
+    expect(r.rows).toEqual([{ name: "founded", value: "33 CE", row: founded }]);
+  });
+
+  it("puts Dates just added after those in the file", () => {
+    const r = rows("concept", { founded: "33 CE" }, ["anointed"]);
+    expect(r.rows.map((x) => x.name)).toEqual(["founded", "anointed"]);
+  });
+
+  it("shows a Date with no value as an empty field", () => {
+    const r = rows("place", { founded: null, end: "" });
+    expect(r.rows).toEqual([
+      { name: "end", value: "", row: null },
+      { name: "founded", value: "", row: null },
+    ]);
+    expect(r.present).toEqual(["end", "founded"]);
+  });
+
+  it("leaves a list value and a Span half no longer typed Date to Properties", () => {
+    const r = dateRows({
+      type: "character",
+      frontmatter: { born: "c. 1037 BCE", anointed: ["1077 BCE", "1070 BCE"] },
+      types: { ...types, born: "text" },
+      owned: [],
+      dates: [],
+      added: [],
+    });
+    expect(r.rows).toEqual([]);
+    expect(r.present).toEqual([]);
+  });
+
+  it("leaves a Property the page edits with its own control to that control", () => {
+    const r = rows("place", { kind: "1000 BCE", start: "1000 BCE" }, [], [], ["kind"]);
+    expect(r.rows.map((x) => x.name)).toEqual(["start"]);
+  });
+
+  it("forgets a just-added Date once written and retyped, or retyped before", () => {
+    const retyped = { ...types, founded: "text", born: "text" } as const;
+    for (const frontmatter of [{ founded: "33 CE", born: "1000 BCE" }, {}]) {
+      const r = dateRows({
+        type: "character",
+        frontmatter,
+        types: retyped,
+        owned: [],
+        dates: [],
+        added: ["born", "founded"],
+      });
+      expect(r.rows).toEqual([]);
+      expect(r.present).toEqual([]);
+    }
+  });
+
+  it("keeps a just-added Date whose name the Vault does not type yet", () => {
+    expect(rows("concept", {}, ["rebuilt"]).rows).toEqual([
+      { name: "rebuilt", value: "", row: null },
+    ]);
   });
 
   it("names each Date once, written or just added", () => {
-    const r = dateRows("place", [row("start")], ["start", "end"]);
+    const r = rows("place", { start: "33 CE" }, ["start", "end"]);
     expect(r.present).toEqual(["start", "end"]);
-    expect(r.editable.map((e) => e.name)).toEqual(["start", "end"]);
+    expect(r.rows.map((e) => e.name)).toEqual(["start", "end"]);
+  });
+});
+
+describe("propertiesLeftOut", () => {
+  const types = { born: "date", anointed: "date", founded: "date", note: "text" } as const;
+
+  it("leaves out exactly the Dates a Hub's Dates section shows, and what the page owns", () => {
+    const frontmatter = {
+      born: "c. 1037 BCE",
+      anointed: "c. 1077 BCE",
+      founded: ["33 CE"],
+      note: "a text",
+    };
+    expect(
+      propertiesLeftOut({ type: "character", frontmatter, types, owned: ["aliases"] }).sort(),
+    ).toEqual(["aliases", "anointed", "born"]);
+  });
+
+  it("leaves a Date with no value out too, since Dates shows it", () => {
+    expect(
+      propertiesLeftOut({ type: "concept", frontmatter: { founded: null }, types, owned: [] }),
+    ).toEqual(["founded"]);
+  });
+
+  it("keeps every Date in Properties on a Hub with no Dates section", () => {
+    expect(
+      propertiesLeftOut({
+        type: "source",
+        frontmatter: { founded: "33 CE" },
+        types,
+        owned: ["kind"],
+      }),
+    ).toEqual(["kind"]);
   });
 });

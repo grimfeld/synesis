@@ -763,7 +763,8 @@ fn number_field(fm: &serde_json::Map<String, Value>, key: &str) -> Option<f64> {
 ///
 /// History: 1 — bare verses resolve within the section, not the paragraph.
 /// 2 — a Date may be a guess.
-pub const PARSER_VERSION: i64 = 2;
+/// 3 — a front-matter key may hold spaces and non-ASCII letters (ADR 0026).
+pub const PARSER_VERSION: i64 = 3;
 
 impl Index {
     pub fn open(path: &Path) -> Result<Index> {
@@ -3873,6 +3874,30 @@ tags: [judgment]
             ]
         );
         assert!(k.edges.is_empty() && k.warnings.is_empty());
+    }
+
+    #[test]
+    fn a_relation_named_in_words_with_spaces_is_that_property() {
+        // `anointed by:` names Samuel; the Relation is `anointed by`, not the
+        // key above it, and both Hubs read it from the one row.
+        let k = idx_with(&[
+            ("samuel", "Characters/Samuel.md", "---\ntype: character\n---\n"),
+            ("jesse", "Characters/Jesse.md", "---\ntype: character\n---\n"),
+            (
+                "david",
+                "Characters/David.md",
+                "---\ntype: character\nfriend of: \"[[Jesse]]\"\nanointed by: \"[[Samuel]]\"\n---\n",
+            ),
+        ])
+        .kinship()
+        .unwrap();
+        assert_eq!(
+            relation_rows(&k),
+            vec![
+                ("david", "friend of", "jesse"),
+                ("david", "anointed by", "samuel"),
+            ]
+        );
     }
 
     #[test]

@@ -446,6 +446,33 @@ describe("Date picker beyond the right panel", () => {
     );
   });
 
+  it("sets a named Date in a Hub's Dates section the way the right panel does", () => {
+    const name = `Hub Named ${made++}`;
+    cy.bridge("set_property_type", { name: "anointed", propType: "date" });
+    cy.bridge("create_document", {
+      docType: "character",
+      title: name,
+      fields: { anointed: "1000 BC (1 Sam 16)" },
+    });
+    cy.viewport(1280, 800);
+    cy.openApp();
+    cy.searchDoc(name);
+    const hub = (suffix = "") => `[data-testid=hub-date-picker-anointed${suffix}]`;
+    cy.get(`[data-testid=hub-dates] ${hub("-open")}`).click();
+    cy.get(hub()).should("have.attr", "data-shell", "popover");
+    cy.get(hub("-year")).should("have.value", "1000");
+    cy.get(hub("-year")).clear().type("1010{enter}");
+    cy.get("[data-testid=date-input-anointed]").should("have.value", "1010 BC (1 Sam 16)");
+    cy.get("body").type("{esc}");
+    cy.get(hub()).should("not.exist");
+    cy.docByTitle(name).then((d) =>
+      cy
+        .bridge<{ text: string }>("get_document", { id: d.id })
+        .its("text")
+        .should("contain", "anointed: 1010 BC (1 Sam 16)"),
+    );
+  });
+
   it("gives an Event's start and end each a picker, and the Event lands on the Timeline", () => {
     const name = `Picked Event ${made++}`;
     cy.viewport(1280, 800);

@@ -168,8 +168,8 @@ The stretch between a pair of Dates: a Character's lifespan, an Event's or a Jou
 _Avoid_: Lifespan or duration (both are what a particular Span is of, not a second term), period, range, interval
 
 **Property**:
-A named, typed value on a document's front matter, such as a Place's latitude or a Character's `born` Date. A property name means the same thing and has the same type everywhere in the Vault; the user chooses the type once, the first time the name is used. Types: text, number, Date, calendar date (today's world), link, list, checkbox.
-_Avoid_: Field, attribute, metadata (Source metadata is a set of Properties)
+A named, typed value on a document's front matter, such as a Place's latitude or a Character's `born` Date. Its name is the user's own words, kept as they typed them ("anointed king", "entrée à Jérusalem"); two names differing only in case or accents are the same Property. A property name means the same thing and has the same type everywhere in the Vault; the user chooses the type once, the first time the name is used. Types: text, number, Date, calendar date (today's world), link, list, checkbox.
+_Avoid_: Field, attribute, metadata (Source metadata is a set of Properties), key (that is how the file stores the name)
 
 ### Kinds of page
 

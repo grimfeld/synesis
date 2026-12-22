@@ -104,8 +104,10 @@ export function TimelineFilters({
           selected={filters.props}
           onChange={(v) => onChange({ ...filters, props: v })}
           // The chip is a Property name: a built-in reads in the current
-          // language, one the user invented reads as they named it.
+          // language, one the user invented is humanized; the hover keeps the
+          // front-matter key.
           name={(v) => propertyLabel(v, t)}
+          hint={(v) => v}
         />
         <Chips
           label={t.tl_filter_tags}
