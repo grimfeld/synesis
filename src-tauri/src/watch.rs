@@ -10,7 +10,7 @@ use serde::Serialize;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -42,8 +42,7 @@ pub struct Watcher {
 }
 
 /// A batch gathered in one Vault must never be applied to the next: its paths
-/// are relative to the closed one. `handle` reads this once it holds the Vault,
-/// and a Vault is replaced only after its watcher is dropped.
+/// are relative to the closed one. See `lock_unless_closed`.
 impl Drop for Watcher {
     fn drop(&mut self) {
         self.closed.store(true, Ordering::SeqCst);
@@ -142,12 +141,12 @@ impl Watcher {
             .watch(root, RecursiveMode::Recursive)
             .map_err(|e| e.to_string())?;
         let closed = Arc::new(AtomicBool::new(false));
-        let seen_by_thread = closed.clone();
+        let closed_for_thread = closed.clone();
         std::thread::Builder::new()
             .name("vault-watch".into())
             .spawn(move || {
                 while let Some(paths) = next_batch(&rx, QUIET, MAX_WAIT) {
-                    on_batch(paths, &seen_by_thread);
+                    on_batch(paths, &closed_for_thread);
                 }
             })
             .map_err(|e| e.to_string())?;
@@ -196,6 +195,21 @@ fn next_batch(
     }
 }
 
+/// Take the Vault for a batch, or `None` if its watcher has been closed. The
+/// mark is read once the Vault is held: a Vault is replaced only after its
+/// watcher is dropped, so a batch that waited for the lock sees the mark before
+/// it can reach the next Vault.
+fn lock_unless_closed<'a, T>(
+    vault: &'a Mutex<Option<T>>,
+    closed: &AtomicBool,
+) -> Option<MutexGuard<'a, Option<T>>> {
+    let guard = vault.lock().ok()?;
+    if closed.load(Ordering::SeqCst) {
+        return None;
+    }
+    Some(guard)
+}
+
 /// Re-index what changed and tell the UI.
 fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>) {
     let state = app.state::<AppState>();
@@ -203,13 +217,9 @@ fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>
     let mut removed = Vec::new();
     let mut boards = Vec::new();
     let mut folders = Vec::new();
-    let mut guard = match state.vault.lock() {
-        Ok(g) => g,
-        Err(_) => return,
-    };
-    if closed.load(Ordering::SeqCst) {
+    let Some(mut guard) = lock_unless_closed(&state.vault, closed) else {
         return;
-    }
+    };
     let vault = match guard.as_mut() {
         Some(v) => v,
         None => return,
@@ -319,12 +329,14 @@ fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>
 
 #[cfg(test)]
 mod tests {
-    use super::{folder_event, forward, is_change, next_batch, FolderEvent, Watcher};
+    use super::{
+        folder_event, forward, is_change, lock_unless_closed, next_batch, FolderEvent, Watcher,
+    };
     use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind};
     use notify::{Event, EventKind};
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::mpsc;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{mpsc, Arc, Mutex};
     use std::time::{Duration, Instant};
 
     const SHORT: Duration = Duration::from_millis(50);
@@ -370,25 +382,38 @@ mod tests {
     }
 
     #[test]
-    fn closing_a_watcher_marks_it_for_the_batch_being_handled() {
+    fn a_batch_waiting_for_the_vault_never_reaches_the_next_one() {
         let dir = std::env::temp_dir().join(format!("synesis-watch-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        let vault = Arc::new(Mutex::new(Some("first")));
+        let for_batch = vault.clone();
         let (started_tx, started) = mpsc::channel();
-        let (go, go_rx) = mpsc::channel::<()>();
-        let (seen_tx, seen) = mpsc::channel();
-        // Like `handle`: busy (waiting for the Vault) while the watcher goes.
+        let (got_tx, got) = mpsc::channel();
+        // Like `handle`, with a name in place of the Vault.
         let watcher = Watcher::watch(&dir, move |_, closed: &AtomicBool| {
-            let _ = started_tx.send(closed.load(Ordering::SeqCst));
-            let _ = go_rx.recv();
-            let _ = seen_tx.send(closed.load(Ordering::SeqCst));
+            let _ = started_tx.send(());
+            let _ = got_tx.send(lock_unless_closed(&for_batch, closed).and_then(|g| *g));
         })
         .unwrap();
+
+        let mut held = vault.lock().unwrap();
         std::fs::write(dir.join("a.md"), "text").unwrap();
-        assert_eq!(started.recv_timeout(LONG), Ok(false));
+        started.recv_timeout(LONG).unwrap();
+        // Let the batch get as far as waiting for the Vault.
+        std::thread::sleep(SHORT);
+        // As `do_open_vault` does: close the watcher, then swap the Vault.
         drop(watcher);
-        go.send(()).unwrap();
-        assert_eq!(seen.recv_timeout(LONG), Ok(true));
+        *held = Some("next");
+        drop(held);
+        assert_eq!(got.recv_timeout(LONG), Ok(None));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_batch_gets_the_vault_while_its_watcher_is_open() {
+        let vault = Mutex::new(Some("first"));
+        let got = lock_unless_closed(&vault, &AtomicBool::new(false)).and_then(|g| *g);
+        assert_eq!(got, Some("first"));
     }
 
     #[test]
