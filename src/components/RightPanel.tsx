@@ -493,7 +493,7 @@ export function Properties({
               </SelectTrigger>
               <SelectContent>
                 {PROPERTY_TYPES.map((x) => (
-                  <SelectItem key={x} value={x}>
+                  <SelectItem key={x} value={x} data-testid={`property-type-${x}`}>
                     {t.property_types[x]}
                   </SelectItem>
                 ))}

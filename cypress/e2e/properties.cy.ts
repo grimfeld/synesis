@@ -376,7 +376,7 @@ describe("Add Date", () => {
     cy.get("[data-testid=date-born] [data-testid=property-label]").should("not.exist");
     cy.get("[data-testid=date-crowned] [data-testid=property-label]").click();
     cy.get("[role=menuitemradio]").should("have.length.at.least", 2);
-    cy.get("[role=menuitemradio][data-state=checked]").should("contain", "Date (Bible)");
+    cy.get("[data-testid=property-type-date]").should("have.attr", "data-state", "checked");
     cy.get("[data-testid=remove-property-crowned]").should("exist");
     cy.get("body").type("{esc}");
   });
@@ -391,7 +391,7 @@ describe("Add Date", () => {
     cy.openApp();
     cy.openDoc("Shiloh");
     cy.get("[data-testid=date-sealed] [data-testid=property-label]").click();
-    cy.get("[role=menuitemradio]").contains("Text").click();
+    cy.get("[data-testid=property-type-text]").click();
     cy.get("[data-testid=date-sealed]").should("not.exist");
     cy.get("[data-testid=hub-properties] [data-testid=property-sealed]").should(
       "have.attr",
@@ -403,7 +403,7 @@ describe("Add Date", () => {
     cy.get(
       "[data-testid=hub-properties] [data-testid=property-sealed] [data-testid=property-label]",
     ).click();
-    cy.get("[role=menuitemradio]").contains("Date (Bible)").click();
+    cy.get("[data-testid=property-type-date]").click();
     cy.get("[data-testid=hub-dates] [data-testid=date-input-sealed]").should(
       "have.value",
       "c. 1050 BCE",
@@ -622,7 +622,7 @@ describe("Properties", () => {
     cy.get(
       "[data-testid=property-modern_name] [data-testid=property-label]",
     ).click();
-    cy.get("[role=menuitemradio]").contains("Link").click();
+    cy.get("[data-testid=property-type-link]").click();
     cy.get("[data-testid=property-modern_name]").should(
       "have.attr",
       "data-prop-type",
@@ -633,7 +633,7 @@ describe("Properties", () => {
     cy.get(
       "[data-testid=property-modern_name] [data-testid=property-label]",
     ).click();
-    cy.get("[role=menuitemradio]").contains("Text").click();
+    cy.get("[data-testid=property-type-text]").click();
     cy.get("[data-testid=property-modern_name]").should(
       "have.attr",
       "data-prop-type",

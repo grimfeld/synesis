@@ -63,7 +63,7 @@ export function PropertyMenu({
           }
         >
           {PROPERTY_TYPES.map((x) => (
-            <DropdownMenuRadioItem key={x} value={x}>
+            <DropdownMenuRadioItem key={x} value={x} data-testid={`property-type-${x}`}>
               {t.property_types[x]}
             </DropdownMenuRadioItem>
           ))}

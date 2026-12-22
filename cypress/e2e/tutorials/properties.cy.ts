@@ -68,7 +68,7 @@ describe("Tutorial: Properties & Dates", () => {
     // in, and is not in Properties.
     cy.get("[data-testid=add-property-input]").type("founded");
     cy.get("[data-testid=add-property] button[aria-label='Property type']").click();
-    cy.get("[role=option]").contains("Date (Bible)").click();
+    cy.get("[data-testid=property-type-date]").click();
     cy.get("[data-testid=add-property-input]").type("{enter}");
     cy.focused().should("have.attr", "data-testid", "date-input-founded").and("have.value", "");
     cy.get("[data-testid=hub-dates] [data-testid=date-input-founded]").should("exist");
@@ -132,7 +132,7 @@ describe("Tutorial: Properties & Dates", () => {
     // A calendar date: Today writes the day as ISO.
     cy.get("[data-testid=add-property-input]").type("visited");
     cy.get("[data-testid=add-property] button[aria-label='Property type']").click();
-    cy.get("[role=option]").contains("Calendar date").click();
+    cy.get("[data-testid=property-type-calendar]").click();
     cy.get("[data-testid=add-property-input]").type("{enter}");
     cy.get("[data-testid=property-visited]").should("have.attr", "data-prop-type", "calendar");
     cy.get("[data-testid=calendar-picker-visited-open]").click();
