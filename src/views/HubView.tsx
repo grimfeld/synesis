@@ -46,8 +46,10 @@ import {
 import {
   dateAdds,
   dateRows,
+  HAS_DATES_SECTION,
   SPAN,
   propertiesLeftOut,
+  type AddedDates,
   type SectionProps,
 } from "@/lib/docTypes";
 import { checkNewProperty, nameProblem } from "@/lib/propertyName";
@@ -142,6 +144,8 @@ export function HubView({ id }: { id: string }) {
   const t = useT();
   const d = useDocument(id);
   const [hover, setHover] = useState<HoverState | null>(null);
+  // Above both the Dates and the Properties sections: either may name a Date.
+  const added = useAddedDates(id);
   const doc = d.doc;
   const mtime = doc?.summary.mtime;
 
@@ -476,6 +480,7 @@ export function HubView({ id }: { id: string }) {
               title={title}
               fm={d.fm}
               onFmChange={d.onFmChange}
+              added={added}
             />
             {boards.length > 0 && (
               <Section
@@ -523,6 +528,11 @@ export function HubView({ id }: { id: string }) {
                 fm={d.fm}
                 onFmChange={d.onFmChange}
                 library={library}
+                onAddDate={
+                  HAS_DATES_SECTION.includes(type)
+                    ? (name) => added.add([name])
+                    : undefined
+                }
               />
             )}
             <About
@@ -782,11 +792,14 @@ function HubProperties({
   fm,
   onFmChange,
   library,
+  onAddDate,
 }: {
   doc: DocumentPayload;
   fm: string;
   onFmChange: (fm: string) => void;
   library: LibraryEntry[];
+  /** Where a Date named in "Add property" goes, on a Hub with a Dates section. */
+  onAddDate?: (name: string) => void;
 }) {
   const s = useStore();
   const t = useT();
@@ -828,6 +841,7 @@ function HubProperties({
         fm={fm}
         onFmChange={onFmChange}
         hide={leftOut}
+        onAddDate={onAddDate}
         inline
       />
     </section>
@@ -1126,32 +1140,32 @@ const HUB_SECTIONS: Record<DocType, ((p: SectionProps) => ReactNode) | null> = {
     book ? <ScriptureSection doc={doc} book={book} title={title} /> : null,
   verse: ({ doc, book, title }) =>
     book ? <ScriptureSection doc={doc} book={book} title={title} /> : null,
-  journey: ({ doc, fm, onFmChange }) => (
+  journey: ({ doc, fm, onFmChange, added }) => (
     <>
       <JourneySection doc={doc} fm={fm} onFmChange={onFmChange} />
-      <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} />
+      <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} added={added} />
     </>
   ),
-  event: ({ doc, fm, onFmChange }) => (
-    <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} />
+  event: ({ doc, fm, onFmChange, added }) => (
+    <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} added={added} />
   ),
-  character: ({ doc, fm, onFmChange }) => (
+  character: ({ doc, fm, onFmChange, added }) => (
     <>
-      <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} />
+      <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} added={added} />
       <FamilySection doc={doc} fm={fm} onFmChange={onFmChange} />
       <RelationsSection doc={doc} />
       <TiesSection doc={doc} />
     </>
   ),
-  place: ({ doc, fm, onFmChange }) => (
+  place: ({ doc, fm, onFmChange, added }) => (
     <>
       <BorderSection doc={doc} />
-      <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} />
+      <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} added={added} />
       <TiesSection doc={doc} />
     </>
   ),
-  concept: ({ doc, fm, onFmChange }) => (
-    <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} />
+  concept: ({ doc, fm, onFmChange, added }) => (
+    <DatesSection doc={doc} fm={fm} onFmChange={onFmChange} added={added} />
   ),
   // Writings open in the editor and have no Hub of their own (CONTEXT.md).
   note: null,
@@ -1630,6 +1644,28 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
 }
 
 /**
+ * The Dates named on this Hub and not yet typed into (`AddedDates`), from
+ * "Add Date" or from "Add property", and the one to focus. Forgotten when
+ * another page opens.
+ */
+function useAddedDates(id: string): AddedDates {
+  const [names, setNames] = useState<string[]>([]);
+  const [focus, setFocus] = useState<string | null>(null);
+  useEffect(() => {
+    setNames([]);
+    setFocus(null);
+  }, [id]);
+  const add = useCallback((more: readonly string[]) => {
+    setNames((a) => [...a, ...more.filter((n) => !a.includes(n))]);
+    setFocus(more[0] ?? null);
+  }, []);
+  const drop = useCallback((name: string) => {
+    setNames((a) => a.filter((n) => n !== name));
+  }, []);
+  return useMemo(() => ({ names, focus, add, drop }), [names, focus, add, drop]);
+}
+
+/**
  * Dates on a Subject (ADR 0005) and, for anything but an Event, the Events
  * naming it.
  *
@@ -1643,6 +1679,8 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
  * What is added is local until typed: a blank Date is not a Date, and
  * writing `born:` with nothing after it would be read back as an invalid one.
  * The row appears, focused, and the first value typed writes the Property.
+ * A Date named in the Properties section's "Add property" arrives the same
+ * way (`AddedDates`, held by the Hub above both sections).
  *
  * Every Date of the page is edited here, whether the app or the user named
  * it, so the Properties section leaves out exactly these
@@ -1652,10 +1690,12 @@ function DatesSection({
   doc,
   fm,
   onFmChange,
+  added: { names: added, focus, add, drop },
 }: {
   doc: DocumentPayload;
   fm: string;
   onFmChange: (fm: string) => void;
+  added: AddedDates;
 }) {
   const t = useT();
   const id = doc.summary.id;
@@ -1681,18 +1721,6 @@ function DatesSection({
   const events = useMemo(() => data?.events ?? [], [data]);
   const eventDates = useMemo(() => data?.eventDates ?? [], [data]);
   const s = useStore();
-  // Names added through "Add Date" and not yet typed into, and the one to
-  // focus. Forgotten when another page opens.
-  const [added, setAdded] = useState<string[]>([]);
-  const [focus, setFocus] = useState<string | null>(null);
-  useEffect(() => {
-    setAdded([]);
-    setFocus(null);
-  }, [id]);
-  const add = (names: readonly string[]) => {
-    setAdded((a) => [...a, ...names.filter((n) => !a.includes(n))]);
-    setFocus(names[0] ?? null);
-  };
   // The suggested pair first, then the page's other Dates in the file's
   // order, then a Date just named — each one a field (`dateRows`).
   const { present, rows } = dateRows({
@@ -1713,7 +1741,7 @@ function DatesSection({
   // Removing from the label menu: the key leaves the file, a name not yet
   // written leaves the page, and the Vault-wide type stays.
   const remove = (name: string) => {
-    setAdded((a) => a.filter((n) => n !== name));
+    drop(name);
     const next = removeField(fm, name);
     if (next !== fm) onFmChange(next);
   };

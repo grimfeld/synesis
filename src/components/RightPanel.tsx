@@ -324,6 +324,7 @@ export function Properties({
   onFmChange,
   inline,
   hide,
+  onAddDate,
   locked = false,
 }: {
   doc: DocumentPayload;
@@ -343,6 +344,13 @@ export function Properties({
    * a Property is never left with nothing to edit it.
    */
   hide?: readonly string[];
+  /**
+   * Where a Date named in "Add property" goes instead of the file, on a Hub
+   * whose Dates section edits it: there it opens an empty field, and nothing
+   * is written, type included, until a value is typed. Beside a Writing there
+   * is none, and the Date is written at once, empty, like any other type.
+   */
+  onAddDate?: (name: string) => void;
 }) {
   const s = useStore();
   const t = useT();
@@ -436,6 +444,12 @@ export function Properties({
             return;
           }
           const type = knownType ?? addingType;
+          if (type === "date" && onAddDate) {
+            onAddDate(newName);
+            setAdding("");
+            setAddingType("text");
+            return;
+          }
           if (!knownType) await s.setPropertyType(newName, type);
           onFmChange(
             setField(

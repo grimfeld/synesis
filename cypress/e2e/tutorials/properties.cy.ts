@@ -32,22 +32,9 @@ describe("Tutorial: Properties & Dates", () => {
     cy.get("[data-testid=property-modern_name]").should("have.attr", "data-prop-type", "text");
     cy.tutorialNext();
 
-    // 2. A new name asks for a type once; the Vault then knows it.
+    // 2. A new name asks for a type once; the Vault then knows it. A Date
+    //    added here opens its field under Dates, written once it holds a value.
     cy.tutorialStep(1);
-    cy.get("[data-testid=add-property-input]").type("founded");
-    cy.get("[data-testid=add-property] button[aria-label='Property type']").click();
-    cy.get("[role=option]").contains("Date (Bible)").click();
-    cy.get("[data-testid=add-property-input]").type("{enter}");
-    // A Date on a Place's page is edited under Dates, not in Properties.
-    cy.get("[data-testid=hub-dates] [data-testid=date-input-founded]").should("exist");
-    cy.get("[data-testid=hub-properties] [data-testid=property-founded]").should("not.exist");
-    // Its label under Dates opens the same menu as a Property's.
-    cy.get("[data-testid=date-founded] [data-testid=property-label]").click();
-    cy.get("[data-testid=remove-property-founded]").should("contain", "Remove property");
-    cy.get("body").type("{esc}");
-    cy.get("[data-testid=remove-property-founded]").should("not.exist");
-    // Radix keeps pointer events off for a moment after a menu closes.
-    cy.wait(500);
     // A name is kept as typed, spaces included, and labelled with a capital
     // first letter; its tooltip keeps the key as the file has it.
     cy.get("[data-testid=add-property-input]").type("city walls{enter}");
@@ -64,8 +51,9 @@ describe("Tutorial: Properties & Dates", () => {
     openByTitle("Corinth");
     cy.hubTitle("Corinth");
     // Another page knows the name's type, whatever its case.
-    cy.get("[data-testid=add-property-input]").type("Founded");
-    cy.get("[data-testid=add-property]").should("contain", "Date (Bible)");
+    cy.get("[data-testid=add-property-input]").type("City Walls");
+    cy.get("[data-testid=add-property]").should("contain", "Text");
+    cy.get("[data-testid=add-property] button[aria-label='Property type']").should("not.exist");
     cy.get("[data-testid=add-property-input]").clear();
     // The label opens the menu that retypes or removes a Property.
     cy.get("[data-testid=property-modern_name] [data-testid=property-label]").click();
@@ -74,12 +62,33 @@ describe("Tutorial: Properties & Dates", () => {
     cy.get("[data-testid=remove-property-modern_name]").should("not.exist");
     // Radix keeps pointer events off for a moment after a menu closes.
     cy.wait(500);
+    openByTitle("Ephesus");
+    cy.hubTitle("Ephesus");
+    // A Date on a Place's page opens an empty field under Dates, ready to type
+    // in, and is not in Properties.
+    cy.get("[data-testid=add-property-input]").type("founded");
+    cy.get("[data-testid=add-property] button[aria-label='Property type']").click();
+    cy.get("[role=option]").contains("Date (Bible)").click();
+    cy.get("[data-testid=add-property-input]").type("{enter}");
+    cy.focused().should("have.attr", "data-testid", "date-input-founded").and("have.value", "");
+    cy.get("[data-testid=hub-dates] [data-testid=date-input-founded]").should("exist");
+    cy.get("[data-testid=hub-properties] [data-testid=property-founded]").should("not.exist");
+    // Nothing written yet, not even the name's type.
+    cy.bridge<{ types: Record<string, string> }>("property_schema").then((sc) => {
+      expect(sc.types.founded).to.equal(undefined);
+    });
+    // Its label under Dates opens the same menu as a Property's.
+    cy.get("[data-testid=date-founded] [data-testid=property-label]").click();
+    cy.get("[data-testid=remove-property-founded]").should("contain", "Remove property");
+    cy.get("body").type("{esc}");
+    cy.get("[data-testid=remove-property-founded]").should("not.exist");
+    // Radix keeps pointer events off for a moment after a menu closes.
+    cy.wait(500);
     cy.tutorialNext();
 
     // 3. A Date written as a reader says it is read, kept as typed, and shown under Dates.
     cy.tutorialStep(2);
-    openByTitle("Ephesus");
-    cy.hubTitle("Ephesus");
+    // Still on Ephesus, where `founded` waits under Dates for its first value.
     // Two Dates in one value are not a Date: the preview says a Span is two.
     cy.get("[data-testid=date-input-founded]").should("have.attr", "placeholder", "c. 1513 BCE").type("1050–1000 BCE");
     cy.get("[data-testid=date-preview-founded]").should("have.attr", "data-error", "span_in_one_value");
@@ -91,6 +100,10 @@ describe("Tutorial: Properties & Dates", () => {
     cy.get("[data-testid=hub-dates] [data-testid=date-founded]", { timeout: 10000 })
       .should("have.attr", "data-valid", "true");
     cy.get("[data-testid=date-input-founded]").should("have.value", "c. 1050 BCE");
+    // Its first value recorded its type, for the whole Vault.
+    cy.bridge<{ types: Record<string, string> }>("property_schema").then((sc) => {
+      expect(sc.types.founded).to.equal("date");
+    });
     cy.tutorialNext();
 
     // 4. The Date picker writes the Date into the field, keeping its era words and note;
