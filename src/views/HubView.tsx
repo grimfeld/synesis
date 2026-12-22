@@ -43,7 +43,12 @@ import {
   type VerseCount,
   LINKABLE_TARGET_TYPES,
 } from "@/lib/api";
-import { SPAN, dateAdds, dateRows, type SectionProps } from "@/lib/docTypes";
+import {
+  dateAdds,
+  dateRows,
+  propertiesLeftOut,
+  type SectionProps,
+} from "@/lib/docTypes";
 import { checkNewProperty, nameProblem } from "@/lib/propertyName";
 import { useQuery } from "@/lib/useQuery";
 import { hubTies } from "@/lib/ties";
@@ -748,12 +753,13 @@ const KINSHIP_PROPERTIES = ["father", "mother", "spouses"];
 const HAS_ALIASES: readonly DocType[] = ["place", "character", "concept", "event", "journey"];
 
 /**
- * Properties this page edits somewhere of its own, so the Properties section
- * leaves them out rather than offering the same value a second time.
+ * Properties this page edits with a control of their own, so neither the
+ * Properties section nor the Dates section offers the same value a second
+ * time. The Dates are not here: what the Dates section shows is decided per
+ * page (`propertiesLeftOut`).
  */
 function ownedProperties(type: DocType): string[] {
   return [
-    ...(SPAN[type] ?? []),
     ...(HAS_ALIASES.includes(type) ? ["aliases"] : []),
     // A Place's kind has its own picker (PLAN §27.12), and so has a
     // Source's (§28.1), with its Cover and its "Part of" (§28.3).
@@ -780,9 +786,21 @@ function HubProperties({
   onFmChange: (fm: string) => void;
   library: LibraryEntry[];
 }) {
+  const s = useStore();
   const t = useT();
   const type = doc.summary.type;
-  const owned = useMemo(() => ownedProperties(type), [type]);
+  // Exactly what the Dates section shows, and what the page's own controls
+  // edit: never offered twice, never offered nowhere.
+  const leftOut = useMemo(
+    () =>
+      propertiesLeftOut({
+        type,
+        frontmatter: doc.frontmatter,
+        types: s.schema.types,
+        owned: ownedProperties(type),
+      }),
+    [type, doc.frontmatter, s.schema.types],
+  );
   // A Source inside another changes that from its breadcrumb; one that
   // stands alone has no breadcrumb, so its "Part of" is here (§28.3).
   const own = library.find((e) => e.id === doc.summary.id);
@@ -800,14 +818,14 @@ function HubProperties({
           </div>
         </div>
       )}
-      {/* Whatever the rest of this page already edits: the Span in the Dates
+      {/* Whatever the rest of this page already edits: every Date in the Dates
           section, the Aliases in their own row. Offering the same value twice
           is how one of them comes to disagree. */}
       <Properties
         doc={doc}
         fm={fm}
         onFmChange={onFmChange}
-        hide={owned}
+        hide={leftOut}
         inline
       />
     </section>
@@ -1442,7 +1460,8 @@ function StopPicker({ onAdd }: { onAdd: (title: string) => void }) {
 }
 
 /**
- * One half of a Span, editable in place.
+ * One Date of a Hub's Dates section, editable in place: a half of the Span or
+ * a Date the user named.
  *
  * Local state with a commit on blur, like `TitleEditor`: the saved value comes
  * back through the document and would fight the cursor on every keystroke.
@@ -1451,7 +1470,7 @@ function StopPicker({ onAdd }: { onAdd: (title: string) => void }) {
  * blank Date is not a Date, and a key with nothing after it would be parsed
  * back as an invalid one and flagged.
  */
-function SpanDate({
+function DateField({
   name,
   value,
   invalid,
@@ -1623,8 +1642,9 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
  * writing `born:` with nothing after it would be read back as an invalid one.
  * The row appears, focused, and the first value typed writes the Property.
  *
- * These Properties are edited here, so the Properties panel is told to leave
- * the Span out rather than offer the same value twice.
+ * Every Date of the page is edited here, whether the app or the user named
+ * it, so the Properties section leaves out exactly these
+ * (`propertiesLeftOut`) rather than offer the same value twice.
  */
 function DatesSection({
   doc,
@@ -1671,10 +1691,16 @@ function DatesSection({
     setAdded((a) => [...a, ...names.filter((n) => !a.includes(n))]);
     setFocus(names[0] ?? null);
   };
-  // The suggested pair first, then a Date just named, then any other Date the
-  // document carries — a Character's `reign_start` keeps its place below the
-  // lifespan (`dateRows`).
-  const { present, editable, others } = dateRows(doc.summary.type, dates, added);
+  // The suggested pair first, then the page's other Dates in the file's
+  // order, then a Date just named — each one a field (`dateRows`).
+  const { present, rows } = dateRows({
+    type: doc.summary.type,
+    frontmatter: doc.frontmatter,
+    types: s.schema.types,
+    owned: ownedProperties(doc.summary.type),
+    dates,
+    added,
+  });
   // A name is typed Date for the whole Vault (ADR 0006) when its first value
   // is written, not when it is named: a Date named and left empty leaves no
   // trace.
@@ -1695,9 +1721,9 @@ function DatesSection({
           <PanelTitle className="min-w-0">{t.dates}</PanelTitle>
           <AddDate type={doc.summary.type} present={present} onAdd={add} />
         </div>
-        {(editable.length > 0 || others.length > 0) && (
+        {rows.length > 0 && (
           <ul className="space-y-1">
-            {editable.map(({ name, row }) => (
+            {rows.map(({ name, value, row }) => (
               <li
                 key={name}
                 className="flex min-w-0 items-start gap-3 text-sm"
@@ -1710,42 +1736,13 @@ function DatesSection({
                 >
                   {propertyLabel(name, t)}
                 </span>
-                <SpanDate
+                <DateField
                   name={name}
-                  value={row?.text ?? ""}
-                  invalid={row != null && !row.date}
+                  value={value}
+                  invalid={value.trim() !== "" && row != null && !row.date}
                   onWrite={(v) => write(name, v).catch(console.error)}
                   autoFocus={focus === name}
                 />
-              </li>
-            ))}
-            {others.map((d) => (
-              <li
-                key={d.name}
-                className="flex min-w-0 items-baseline gap-3 text-sm"
-                data-testid={`date-${d.name}`}
-                data-valid={d.date ? "true" : "false"}
-              >
-                <span
-                  className="w-24 shrink-0 truncate text-xs text-muted-foreground"
-                  title={d.name}
-                >
-                  {propertyLabel(d.name, t)}
-                </span>
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <span
-                    className={cn(
-                      "break-words tabular-nums",
-                      !d.date && "text-destructive",
-                    )}
-                  >
-                    {d.text}
-                  </span>
-                  {/* Why it is not a Date, as the field's own preview says it. */}
-                  {!d.date && (
-                    <DatePreview text={d.text} testId={`date-preview-${d.name}`} />
-                  )}
-                </div>
               </li>
             ))}
           </ul>
