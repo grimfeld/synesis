@@ -27924,7 +27924,7 @@ Source: https://github.com/unicode-org/icu4x
 LICENSE: same text as icu_collections 2.3.0 / LICENSE.
 
 ==============================================================================
-zip 9.10.0 (crate)
+zip 9.9.0 (crate)
 Licence: MIT
 Source: https://github.com/zip-rs/zip2
 
