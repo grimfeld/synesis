@@ -1006,7 +1006,7 @@ impl Vault {
         wanted.dedup();
         for (b, c, v) in wanted {
             let rel = templates::scripture_path(b, c, v);
-            if self.index.get_by_path(&rel)?.is_some() || cloud::occupied(&self.abs(&rel)?) {
+            if self.index.has_path(&rel)? || cloud::occupied(&self.abs(&rel)?) {
                 continue;
             }
             let id = new_id();

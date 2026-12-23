@@ -406,12 +406,22 @@ pub struct Index {
 
 const SCHEMA: &str = r#"
 PRAGMA journal_mode=WAL;
+-- Flush at checkpoints, not on every commit. In WAL mode a power cut can then
+-- lose the last commits but not corrupt the database, and the next scan reads
+-- those files again. Safe only because everything here is derived from the
+-- Vault: nothing that is the sole copy of the user's data may live in it.
+PRAGMA synchronous=NORMAL;
 PRAGMA foreign_keys=OFF;
 CREATE TABLE IF NOT EXISTS documents(
   id TEXT PRIMARY KEY,
   path TEXT NOT NULL UNIQUE,
   title TEXT NOT NULL,
   title_norm TEXT NOT NULL,
+  -- This document's row in `docs_fts`, whose `id` column has no index: finding
+  -- the row by it reads the whole table. FTS5 keeps its rowid in an INTEGER
+  -- PRIMARY KEY, so VACUUM does not renumber it. NULL only on rows an older
+  -- build wrote, until `migrate` links them.
+  fts_rowid INTEGER,
   -- What to show where only one line fits. A copy of `title` for every type
   -- but Clipping, which has no title and is known by its own text (ADR 0013).
   -- Deliberately not `title`: `title_norm` resolves `[[links]]`, and quoted
@@ -514,6 +524,52 @@ fn migrate(conn: &Connection) -> Result<()> {
                WHERE year IS NOT NULL",
         )?;
     }
+    let has_fts_rowid = conn
+        .prepare("SELECT 1 FROM pragma_table_info('documents') WHERE name = 'fts_rowid'")?
+        .exists([])?;
+    if !has_fts_rowid {
+        conn.execute_batch("ALTER TABLE documents ADD COLUMN fts_rowid INTEGER")?;
+    }
+    link_search_rows(conn)
+}
+
+/// Give every document without one the `fts_rowid` of its search row: all of
+/// them in an index from before the column, and those an older build has
+/// written since (it does not name the column, so its rows hold NULL).
+fn link_search_rows(conn: &Connection) -> Result<()> {
+    // Partial, so it is empty, and this check free, once every row is linked.
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS documents_unlinked ON documents(id) WHERE fts_rowid IS NULL",
+    )?;
+    let unlinked = conn
+        .prepare("SELECT 1 FROM documents WHERE fts_rowid IS NULL")?
+        .exists([])?;
+    if unlinked {
+        // CROSS JOIN fixes the order: the search table is read once, and each
+        // of its rows finds its document by key.
+        conn.execute_batch(
+            "UPDATE documents SET fts_rowid = found.fts_rowid
+               FROM (SELECT d.id AS id, f.rowid AS fts_rowid
+                       FROM docs_fts f CROSS JOIN documents d ON d.id = f.id
+                      WHERE d.fts_rowid IS NULL) AS found
+              WHERE documents.id = found.id",
+        )?;
+    }
+    Ok(())
+}
+
+/// Delete a document's row and its search row, found through `fts_rowid`.
+fn delete_document(tx: &rusqlite::Transaction, id: &str) -> rusqlite::Result<()> {
+    let fts_rowid: Option<i64> = tx
+        .query_row("SELECT fts_rowid FROM documents WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .flatten();
+    if let Some(rowid) = fts_rowid {
+        tx.execute("DELETE FROM docs_fts WHERE rowid = ?1", [rowid])?;
+    }
+    tx.execute("DELETE FROM documents WHERE id = ?1", [id])?;
     Ok(())
 }
 
@@ -814,6 +870,15 @@ impl Index {
             .optional()?)
     }
 
+    /// Whether a document is indexed at `path`. Asked for every Verse a file
+    /// mentions, so it reads nothing else about it.
+    pub fn has_path(&self, path: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT 1 FROM documents WHERE path = ?1")?
+            .exists([path])?)
+    }
+
     pub fn all_paths(&self) -> Result<Vec<String>> {
         self.strings("SELECT path FROM documents")
     }
@@ -847,8 +912,7 @@ impl Index {
                 "DELETE FROM links WHERE from_id = ?1 AND kind = 'prose'",
                 [&victim],
             )?;
-            tx.execute("DELETE FROM docs_fts WHERE id = ?1", [&victim])?;
-            tx.execute("DELETE FROM documents WHERE id = ?1", [&victim])?;
+            delete_document(&tx, &victim)?;
             // Where it lies is recomputed from its new coordinates by the
             // Vault (`index_containment`); what it contains only changes with
             // its Border, unless it is no longer that Place at all.
@@ -867,15 +931,17 @@ impl Index {
         } else {
             (None, None)
         };
-        let label = label_for(
-            doc.doc_type,
-            &doc.title,
-            &text[doc.body_offset.min(text.len())..],
-        );
+        let body = &text[doc.body_offset.min(text.len())..];
+        let label = label_for(doc.doc_type, &doc.title, body);
         tx.execute(
-            "INSERT INTO documents(id, path, title, title_norm, label, type, mtime, frontmatter, text, body_offset, book, chapter, verse, lat, lon)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
-            params![id, path, doc.title, norm(&doc.title), label, doc.doc_type.as_str(), mtime, Value::Object(fm.clone()).to_string(), text, doc.body_offset as i64, book, chapter, verse, lat, lon],
+            "INSERT INTO docs_fts(id, title, body) VALUES(?1, ?2, ?3)",
+            params![id, doc.title, body],
+        )?;
+        let fts_rowid = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO documents(id, path, title, title_norm, label, type, mtime, frontmatter, text, body_offset, book, chapter, verse, lat, lon, fts_rowid)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+            params![id, path, doc.title, norm(&doc.title), label, doc.doc_type.as_str(), mtime, Value::Object(fm.clone()).to_string(), text, doc.body_offset as i64, book, chapter, verse, lat, lon, fts_rowid],
         )?;
         for a in &doc.aliases {
             tx.execute(
@@ -946,10 +1012,6 @@ impl Index {
                 }
             }
         }
-        tx.execute(
-            "INSERT INTO docs_fts(id, title, body) VALUES(?1, ?2, ?3)",
-            params![id, doc.title, &text[doc.body_offset.min(text.len())..]],
-        )?;
         tx.commit()?;
         Ok(())
     }
@@ -978,8 +1040,7 @@ impl Index {
             [id],
         )?;
         tx.execute("DELETE FROM region_borders WHERE region = ?1", [id])?;
-        tx.execute("DELETE FROM docs_fts WHERE id = ?1", [id])?;
-        tx.execute("DELETE FROM documents WHERE id = ?1", [id])?;
+        delete_document(&tx, id)?;
         tx.commit()?;
         Ok(())
     }
@@ -4327,6 +4388,159 @@ tags: [judgment]
         assert!(idx.parser_stale().unwrap());
         idx.set_parser_version(PARSER_VERSION).unwrap();
         assert!(!idx.parser_stale().unwrap());
+    }
+
+    /// The index is derived from the files, so a commit may be lost to a power
+    /// cut (the next scan re-reads the file) but not cost a disk flush each:
+    /// one per file made the first open of a Vault wait on the disk.
+    #[test]
+    fn the_index_does_not_flush_to_disk_on_every_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let idx = Index::open(&dir.path().join("index.sqlite")).unwrap();
+        let pragma = |name: &str| -> String {
+            idx.conn
+                .query_row(&format!("PRAGMA {name}"), [], |r| {
+                    r.get::<_, rusqlite::types::Value>(0)
+                })
+                .map(|v| match v {
+                    rusqlite::types::Value::Integer(i) => i.to_string(),
+                    rusqlite::types::Value::Text(t) => t,
+                    other => format!("{other:?}"),
+                })
+                .unwrap()
+        };
+        assert_eq!(pragma("synchronous"), "1", "1 is NORMAL");
+        // NORMAL cannot corrupt the database in WAL mode only.
+        assert_eq!(pragma("journal_mode"), "wal");
+    }
+
+    /// `(id, body)` of every row of the search table, so a row left behind by
+    /// a re-index or a removal shows as a duplicate or a stranger.
+    fn search_rows(idx: &Index) -> Vec<(String, String)> {
+        let mut st = idx
+            .conn
+            .prepare("SELECT id, body FROM docs_fts ORDER BY id, body")
+            .unwrap();
+        let rows = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        rows
+    }
+
+    fn put(idx: &mut Index, id: &str, text: &str) {
+        let path = format!("Notes/{id}.md");
+        idx.upsert(id, &path, 1, text, &document::parse(&path, text), &[])
+            .unwrap();
+    }
+
+    fn row(id: &str, body: &str) -> (String, String) {
+        (id.to_string(), body.to_string())
+    }
+
+    /// Every document's `fts_rowid` names its own row of the search table.
+    fn assert_linked(idx: &Index) {
+        let (docs, linked): (i64, i64) = idx
+            .conn
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM documents),
+                        (SELECT COUNT(*) FROM documents d JOIN docs_fts f ON f.rowid = d.fts_rowid WHERE f.id = d.id)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(docs, linked, "a document without its search row");
+    }
+
+    #[test]
+    fn a_document_keeps_exactly_one_search_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut idx = Index::open(&dir.path().join("index.sqlite")).unwrap();
+        for id in ["a", "b", "c", "d"] {
+            put(&mut idx, id, "one");
+        }
+        put(&mut idx, "b", "two");
+        idx.remove_id("a").unwrap();
+        // Rowids now have gaps, which VACUUM may close in a table without an
+        // integer key; the link must still name the same rows after it.
+        idx.conn.execute_batch("VACUUM").unwrap();
+        assert_linked(&idx);
+        put(&mut idx, "c", "three");
+        idx.remove_id("d").unwrap();
+        // Another document takes over a path: the old one's row goes with it.
+        idx.upsert(
+            "e",
+            "Notes/b.md",
+            1,
+            "four",
+            &document::parse("Notes/b.md", "four"),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(search_rows(&idx), vec![row("c", "three"), row("e", "four")]);
+        assert_linked(&idx);
+        assert_eq!(idx.search("one", &[], 10).unwrap().len(), 0);
+        assert_eq!(idx.search("three", &[], 10).unwrap().len(), 1);
+    }
+
+    /// The index as every release before the link wrote it.
+    fn unlink_search_rows(path: &Path) {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch(
+            "DROP INDEX documents_unlinked; ALTER TABLE documents DROP COLUMN fts_rowid;",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn an_index_predating_the_search_link_is_linked_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.sqlite");
+        let mut idx = Index::open(&path).unwrap();
+        for id in ["a", "b", "c"] {
+            put(&mut idx, id, "one");
+        }
+        idx.remove_id("a").unwrap();
+        drop(idx);
+        unlink_search_rows(&path);
+
+        let mut idx = Index::open(&path).unwrap();
+        // Linked in place: nothing is read from the Vault again for it.
+        assert!(!idx.parser_stale().unwrap());
+        assert_linked(&idx);
+        put(&mut idx, "b", "two");
+        idx.remove_id("c").unwrap();
+        assert_eq!(search_rows(&idx), vec![row("b", "two")]);
+    }
+
+    /// An older build given the index back (a downgrade) writes documents
+    /// without the link. The next open by this build links those rows.
+    #[test]
+    fn rows_an_older_build_wrote_are_linked_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.sqlite");
+        let mut idx = Index::open(&path).unwrap();
+        for id in ["a", "b"] {
+            put(&mut idx, id, "one");
+        }
+        // How older builds replace a document, `fts_rowid` unnamed.
+        idx.conn
+            .execute_batch(
+                "CREATE TEMP TABLE was AS SELECT * FROM documents WHERE id = 'a';
+                 DELETE FROM docs_fts WHERE id = 'a';
+                 DELETE FROM documents WHERE id = 'a';
+                 INSERT INTO documents(id, path, title, title_norm, label, type, mtime, frontmatter, text, body_offset)
+                   SELECT id, path, title, title_norm, label, type, mtime, frontmatter, text, body_offset FROM was;
+                 INSERT INTO docs_fts(id, title, body) VALUES('a', 'a', 'older');",
+            )
+            .unwrap();
+        drop(idx);
+
+        let mut idx = Index::open(&path).unwrap();
+        assert_linked(&idx);
+        put(&mut idx, "a", "newer");
+        assert_eq!(search_rows(&idx), vec![row("a", "newer"), row("b", "one")]);
     }
 
     #[test]
