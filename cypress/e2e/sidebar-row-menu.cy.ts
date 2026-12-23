@@ -68,6 +68,28 @@ describe("The rows' shared menu", () => {
     cy.get(`${folder("Sermons")} > [data-testid=folder-menu]`).then(besideButton);
   });
 
+  it("moves to another row right-clicked while it is open", () => {
+    cy.openApp();
+    docRow("Reading plan").find("[data-testid=doc-menu]").click();
+    cy.get("[data-testid=doc-menu-move]").should("be.visible");
+    cy.get(row("Sermons")).then(($r) => {
+      const doc = $r[0].ownerDocument;
+      // Cypress scrolled the list to click the first row.
+      $r[0].scrollIntoView({ block: "center" });
+      const { left, top } = $r[0].getBoundingClientRect();
+      const [clientX, clientY] = [left + 20, top + 10];
+      // What is under the pointer, asked again for each event as the browser
+      // does. `rightclick()` would send both to the row, open menu or not.
+      const send = (type: string, Kind: typeof MouseEvent) =>
+        doc.elementFromPoint(clientX, clientY)!.dispatchEvent(new Kind(type, { bubbles: true, cancelable: true, button: 2, clientX, clientY }));
+      send("pointerdown", PointerEvent);
+      // macOS and Linux send `contextmenu` with the press: only microtasks run between.
+      return Promise.resolve().then(() => void send("contextmenu", MouseEvent));
+    });
+    cy.get("[data-testid=folder-menu-rename]").should("be.visible");
+    cy.get("[data-testid=doc-menu-move]").should("not.exist");
+  });
+
   it("goes when its row does", () => {
     cy.openApp();
     cy.openDoc("Week 2");

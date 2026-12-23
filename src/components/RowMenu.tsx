@@ -38,10 +38,17 @@ export function RowMenuProvider({ children }: { children: ReactNode }) {
   const hide = useCallback((button: HTMLElement) => setOpenAt((at) => (at === button ? null : at)), []);
   // Never changes, so opening the menu re-renders no row but the one it is for.
   const menus = useMemo(() => ({ show, hide }), [show, hide]);
+  const onOpenChange = (o: boolean) => {
+    // Closed here as well as by the row, whose own closing reaches this menu a
+    // render later. Until then the page takes no clicks, so a right-click on
+    // another row, sent right after its press, would miss that row.
+    if (!o) setOpenAt(null);
+    menu?.onOpenChange(o);
+  };
   return (
     <RowMenusContext.Provider value={menus}>
       {children}
-      <DropdownMenu open={open} onOpenChange={(o) => menu?.onOpenChange(o)}>
+      <DropdownMenu open={open} onOpenChange={onOpenChange}>
         <DropdownMenuTrigger asChild>
           <StandIn for={menu?.button ?? null} />
         </DropdownMenuTrigger>
