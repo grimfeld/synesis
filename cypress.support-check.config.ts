@@ -21,10 +21,16 @@ export default defineConfig({
         req.on("data", (chunk) => (body += chunk));
         req.on("end", () => {
           const cmd = req.url?.match(/^\/invoke\/(\w+)$/)?.[1];
+          if (!cmd) {
+            res.setHeader("content-type", "text/html");
+            res.end("<p>support check</p>");
+            return;
+          }
           if (cmd === "open_vault") vault = (JSON.parse(body) as { path: string }).path;
           if (cmd === "close_vault") vault = null;
-          res.setHeader("content-type", cmd ? "application/json" : "text/html");
-          res.end(cmd ? JSON.stringify(cmd === "get_settings" ? { vault_path: vault, lang: "en", vaults: [] } : null) : "<p>support check</p>");
+          const settings = { vault_path: vault, lang: "en", vaults: [] };
+          res.setHeader("content-type", "application/json");
+          res.end(JSON.stringify(cmd === "get_settings" ? settings : null));
         });
       });
       await new Promise<void>((ready) => bridge.listen(0, "127.0.0.1", ready));
