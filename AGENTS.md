@@ -19,7 +19,7 @@ Read `docs/PLAN.md` for the design and `CONTEXT.md` for vocabulary before changi
 
 - `cargo test -p engine` — engine tests. The Passage parser is the most-tested code; add a case for every bug.
 - `npm run tauri dev` — run the desktop app.
-- `npm run typecheck` — typecheck the UI.
+- `npm run typecheck` — typecheck the UI and the Cypress specs.
 
 ## UI smoke testing without the Tauri window
 
