@@ -38,6 +38,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { SidebarMenu, SidebarMenuAction, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { TypeDot } from "./DocLink";
+import { RowMenuButton, RowMenuProvider } from "./RowMenu";
 
 export type FolderType = "note" | "composition";
 
@@ -442,14 +443,16 @@ export function FolderTreeView({ type, docs, activeId }: { type: FolderType; doc
   };
   return (
     <DropContext.Provider value={drop}>
-      <SidebarMenu
-        data-testid={`folder-tree-${type}`}
-        data-drop-target={over === "" || undefined}
-        className={cn("rounded-md", over === "" && dropHighlight)}
-        {...dropHandlers("")}
-      >
-        <FolderLevel folders={tree.folders} docs={tree.docs} depth={0} type={type} open={open} toggle={toggle} activeId={activeId} />
-      </SidebarMenu>
+      <RowMenuProvider>
+        <SidebarMenu
+          data-testid={`folder-tree-${type}`}
+          data-drop-target={over === "" || undefined}
+          className={cn("rounded-md", over === "" && dropHighlight)}
+          {...dropHandlers("")}
+        >
+          <FolderLevel folders={tree.folders} docs={tree.docs} depth={0} type={type} open={open} toggle={toggle} activeId={activeId} />
+        </SidebarMenu>
+      </RowMenuProvider>
     </DropContext.Provider>
   );
 }
@@ -582,51 +585,48 @@ function FolderRow({ folder, type, ours, children }: { folder: FolderNode<DocSum
           >
             <Plus />
           </SidebarMenuAction>
-          <DropdownMenu open={menu} onOpenChange={setMenu}>
-            <DropdownMenuTrigger asChild>
-              <SidebarMenuAction data-testid="folder-menu" className="top-0.5 w-6" aria-label={t.folders.menu(folder.name)}>
-                <MoreHorizontal />
-              </SidebarMenuAction>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              side="right"
-              align="start"
-              className="max-w-[min(18rem,calc(100vw-2rem))]"
-              onCloseAutoFocus={(e) => {
-                if (opensDialog.current) e.preventDefault();
-                opensDialog.current = false;
-                // As for a document's row: the picker opens once the menu has let go of focus.
-                const open = opening.current;
-                opening.current = null;
-                open?.();
-              }}
-            >
-              <DropdownMenuItem data-testid="folder-menu-new-here" onSelect={() => act({ kind: "new-here", type, folder: folder.key })}>
-                {t.folders.new_here[type]}
-              </DropdownMenuItem>
-              <DropdownMenuItem data-testid="folder-menu-new-folder" onSelect={() => act({ kind: "new-folder", type, parent: folder.key })}>
-                {t.folders.new_folder}
-              </DropdownMenuItem>
-              <DropdownMenuItem data-testid="folder-menu-rename" onSelect={() => {
-                  opensDialog.current = true;
-                  act({ kind: "rename", type, folder: folder.key });
-                }}>
-                {t.folders.rename}
-              </DropdownMenuItem>
-              <DropdownMenuItem data-testid="folder-menu-move" onSelect={() => {
-                  opensDialog.current = true;
-                  // Beside this Folder's own row, not its whole unfolded subtree.
-                  const anchor = item.current?.querySelector<HTMLElement>(":scope > [data-testid=folder-row]") ?? undefined;
-                  opening.current = () => act({ kind: "move-folder", type, folder: folder.key, anchor });
-                }}>
-                {t.folders.move_command}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem data-testid="folder-menu-delete" variant="destructive" onSelect={() => act({ kind: "delete", type, folder: folder.key })}>
-                {t.folders.delete}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <RowMenuButton
+            data-testid="folder-menu"
+            label={t.folders.menu(folder.name)}
+            open={menu}
+            onOpenChange={setMenu}
+            onCloseAutoFocus={(e) => {
+              if (opensDialog.current) e.preventDefault();
+              opensDialog.current = false;
+              // As for a document's row: the picker opens once the menu has let go of focus.
+              const open = opening.current;
+              opening.current = null;
+              open?.();
+            }}
+            items={
+              <>
+                <DropdownMenuItem data-testid="folder-menu-new-here" onSelect={() => act({ kind: "new-here", type, folder: folder.key })}>
+                  {t.folders.new_here[type]}
+                </DropdownMenuItem>
+                <DropdownMenuItem data-testid="folder-menu-new-folder" onSelect={() => act({ kind: "new-folder", type, parent: folder.key })}>
+                  {t.folders.new_folder}
+                </DropdownMenuItem>
+                <DropdownMenuItem data-testid="folder-menu-rename" onSelect={() => {
+                    opensDialog.current = true;
+                    act({ kind: "rename", type, folder: folder.key });
+                  }}>
+                  {t.folders.rename}
+                </DropdownMenuItem>
+                <DropdownMenuItem data-testid="folder-menu-move" onSelect={() => {
+                    opensDialog.current = true;
+                    // Beside this Folder's own row, not its whole unfolded subtree.
+                    const anchor = item.current?.querySelector<HTMLElement>(":scope > [data-testid=folder-row]") ?? undefined;
+                    opening.current = () => act({ kind: "move-folder", type, folder: folder.key, anchor });
+                  }}>
+                  {t.folders.move_command}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem data-testid="folder-menu-delete" variant="destructive" onSelect={() => act({ kind: "delete", type, folder: folder.key })}>
+                  {t.folders.delete}
+                </DropdownMenuItem>
+              </>
+            }
+          />
         </>
       )}
     </SidebarMenuItem>
@@ -665,23 +665,18 @@ function DocRow({ doc, type, children }: { doc: DocSummary; type: FolderType; ch
       }}
     >
       {children}
-      <DropdownMenu open={menu} onOpenChange={setMenu}>
-        <DropdownMenuTrigger asChild>
-          <SidebarMenuAction data-testid="doc-menu" className="top-0.5 w-6" aria-label={t.folders.doc_menu(doc.label)}>
-            <MoreHorizontal />
-          </SidebarMenuAction>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          side="right"
-          align="start"
-          className="max-w-[min(18rem,calc(100vw-2rem))]"
-          onCloseAutoFocus={(e) => {
-            e.preventDefault();
-            const open = opening.current;
-            opening.current = null;
-            open?.();
-          }}
-        >
+      <RowMenuButton
+        data-testid="doc-menu"
+        label={t.folders.doc_menu(doc.label)}
+        open={menu}
+        onOpenChange={setMenu}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          const open = opening.current;
+          opening.current = null;
+          open?.();
+        }}
+        items={
           <DropdownMenuItem
             data-testid="doc-menu-move"
             onSelect={() => {
@@ -690,8 +685,8 @@ function DocRow({ doc, type, children }: { doc: DocSummary; type: FolderType; ch
           >
             {t.folders.move_command}
           </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+        }
+      />
     </SidebarMenuItem>
   );
 }
