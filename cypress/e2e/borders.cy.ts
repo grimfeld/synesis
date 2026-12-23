@@ -22,7 +22,6 @@ describe("Borders", () => {
     cy.openApp();
   });
 
-
   /** Place three corners around the middle of the Map and double-click a fourth. */
   const drawSquare = () => {
     cy.get("[data-testid=map]").click(200, 150);
