@@ -2,6 +2,8 @@
 // step on the demo vault's "Talk on endurance" (`duration: 25`), so a change
 // to the view that outdates the Tutorial fails here (PLAN §25.13). The view
 // covers the Tutorial panel, so every step exits before the next.
+import { vaultFile } from "../../support/vault";
+
 describe("Tutorial: The Delivery view", () => {
   beforeEach(() => cy.openApp());
 
@@ -92,7 +94,7 @@ describe("Tutorial: The Delivery view", () => {
     // 4. Do it once: Deliver, Start, Exit. The Composition is unchanged.
     cy.tutorialStep(3);
     cy.docByTitle("Talk on endurance").then((d) => {
-      const file = `${Cypress.expose("vault")}/${d.path}`;
+      const file = vaultFile(d.path);
       cy.task<string>("file:read", file).then((before) => {
         deliver();
         cy.get("[data-testid=delivery-timer-toggle]").click();

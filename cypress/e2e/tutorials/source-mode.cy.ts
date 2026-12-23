@@ -1,6 +1,8 @@
 // Walks the Live Preview & Source mode Tutorial
 // (docs/tutorials/source-mode.en.md) step by step, doing what each step says,
 // so a change to the editor that outdates the Tutorial fails here (PLAN §25.13).
+import { vaultFile } from "../../support/vault";
+
 describe("Tutorial: Live Preview & Source mode", () => {
   beforeEach(() => cy.openApp());
 
@@ -43,7 +45,7 @@ describe("Tutorial: Live Preview & Source mode", () => {
     // The file holds exactly what was typed: switching modes changed nothing.
     cy.wait(1000);
     cy.docByTitle("Trying Source mode").then((d) => {
-      cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`).then((text) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).to.contain("## A heading\n**some bold words**");
       });
     });

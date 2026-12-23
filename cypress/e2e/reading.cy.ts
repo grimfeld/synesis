@@ -1,6 +1,8 @@
 // Reading mode (PLAN §23): the Device's lock on every Writing. Nothing can be
 // typed, the title, Tags and Properties are fixed, a checkbox still ticks, and
 // links still open.
+import { vaultFile } from "../support/vault";
+
 describe("Reading mode", () => {
   beforeEach(() => {
     cy.openApp();
@@ -34,7 +36,7 @@ describe("Reading mode", () => {
     // focus, and locking moves focus, so the screen changes either way.
     cy.openDoc("Talk on endurance");
     cy.docByTitle("Talk on endurance").then((d) => {
-      const file = `${Cypress.expose("vault")}/${d.path}`;
+      const file = vaultFile(d.path);
       cy.task<string>("file:read", file).then((before) => {
         lock();
         cy.palette(">Bold");

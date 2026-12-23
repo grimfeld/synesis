@@ -3,6 +3,7 @@
 // the overflow (Card is overflow-hidden). Every view must stay inside its box in
 // every language, at phone width as well as on a desktop window.
 import { expectNoOverflow } from "../support/layout";
+import { vaultFile } from "../support/vault";
 
 const LANGS = ["en", "fr"] as const;
 
@@ -395,7 +396,7 @@ describe("Locale layout", () => {
       // The seeded vault has no other Device, so one is planted: the dialog's
       // label is long in French and it is the only place it is seen.
       it("keeps the evict-device dialog inside the screen", () => {
-        const dir = `${Cypress.expose("vault")}/.bible-study/sync/01LOCALESGHOSTDEVICE00000`;
+        const dir = vaultFile(".bible-study/sync/01LOCALESGHOSTDEVICE00000");
         cy.task("file:write", {
           path: `${dir}/device.json`,
           text: JSON.stringify({ name: "Ancien téléphone", platform: "android" }),

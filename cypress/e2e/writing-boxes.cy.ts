@@ -6,9 +6,9 @@
 // Home's quick-capture box (#223), the Quick capture dialog and the New
 // document dialog's Clipping text (#224), and the Source capture box (#225),
 // with the same helpers.
+import { vaultFile } from "../support/vault";
 
 const HOME = "[data-testid=home-quick]";
-const vaultFile = (rel: string) => `${Cypress.expose("vault")}/${rel}`;
 
 /** The editable text of the box inside `box`. */
 const content = (box: string) => cy.get(`${box} .cm-content`);
@@ -791,7 +791,7 @@ describe("Writing boxes: a Board's bubbles", () => {
     const MARK = "Also changed outside.";
     const editOutside = () =>
       cy.docByTitle("Talk on endurance").then((talk) => {
-        const file = `${Cypress.expose("vault")}/${talk.path.replace(/\.md$/, ".canvas")}`;
+        const file = vaultFile(talk.path.replace(/\.md$/, ".canvas"));
         cy.task<string>("file:read", file).then((text) => {
           const board = JSON.parse(text);
           board.nodes = board.nodes.map((n: { id: string }) =>

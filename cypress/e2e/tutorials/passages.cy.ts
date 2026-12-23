@@ -2,6 +2,8 @@
 // doing what each step says, so a change to Passage detection, the hover card
 // or the Open a Passage dialog that outdates the Tutorial fails here
 // (PLAN §25.13).
+import { vaultFile } from "../../support/vault";
+
 describe("Tutorial: Passages", () => {
   beforeEach(() => cy.openApp());
 
@@ -46,7 +48,7 @@ describe("Tutorial: Passages", () => {
     cy.get("[data-testid=save-status]").should("have.attr", "data-status", "saved");
     // Never rewritten: the file holds the words as typed.
     cy.docByTitle("Passage practice").then((d) => {
-      cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`).then((text) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).to.contain("Ro 12:2 and Jean 3,16.");
       });
     });

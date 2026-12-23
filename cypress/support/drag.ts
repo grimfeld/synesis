@@ -1,4 +1,5 @@
 /// <reference types="cypress" />
+import { vaultFile } from "./vault";
 
 // Dragging a document row into a Composition's text (spec #202), the way the
 // browser would: one DataTransfer from `dragstart` to `dragend`. Cypress
@@ -24,5 +25,5 @@ export function dragRowOntoLine(row: string, line: string, within = "") {
 export function storedText(title: string) {
   return cy
     .docByTitle(title)
-    .then((d) => cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`));
+    .then((d) => cy.task<string>("file:read", vaultFile(d.path)));
 }

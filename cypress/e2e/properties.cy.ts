@@ -2,6 +2,7 @@
 // new names declared with a type the first time they are used.
 import type { PropertyType } from "../../src/lib/api";
 import { storedText } from "../support/drag";
+import { vaultFile } from "../support/vault";
 
 // "Add Date" in a Hub's Dates area: the kind's Span pair, its missing half, or
 // a Date the user names (CONTEXT.md, Span).
@@ -137,7 +138,7 @@ describe("Add Date", () => {
     cy.get("[data-testid=date-rebuilt]").should("have.attr", "data-valid", "true");
     cy.get("[data-testid=date-input-rebuilt]").clear().type("c. 860 BCE").blur();
     cy.docByTitle("Jericho Again").then((d) => {
-      const path = `${Cypress.expose("vault")}/${d.path}`;
+      const path = vaultFile(d.path);
       // Saving is debounced.
       cy.wait(800);
       cy.task<string>("file:read", path).should("contain", "rebuilt: c. 860 BCE\n");
@@ -159,7 +160,7 @@ describe("Add Date", () => {
       title: "Lystra",
       fields: {},
     }).then((d) => {
-      const path = `${Cypress.expose("vault")}/${d.summary.path}`;
+      const path = vaultFile(d.summary.path);
       cy.task<string>("file:read", path).then((text) => {
         cy.task("file:write", {
           path,
@@ -270,7 +271,7 @@ describe("Add Date", () => {
     // Read back once saved.
     cy.get("[data-testid='date-entrée à Jérusalem']").should("have.attr", "data-valid", "true");
     cy.docByTitle("Jehoash").then((d) => {
-      cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`).then((text) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).to.contain("anointed king: c. 835 BCE\n");
         expect(text).to.contain("entrée à Jérusalem: c. 600 BCE\n");
       });
@@ -427,7 +428,7 @@ describe("Add Date", () => {
     cy.get("[data-testid=date-forsaken]").should("have.attr", "data-valid", "true");
     // A type change rewrites no document.
     cy.docByTitle("Shiloh").then((d) => {
-      cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`).should(
+      cy.task<string>("file:read", vaultFile(d.path)).should(
         "contain",
         "sealed: c. 1050 BCE\n",
       );
@@ -484,7 +485,7 @@ describe("Add Date", () => {
     cy.get("[data-testid=hub-properties] [data-testid=property-burned]").should("not.exist");
     cy.wait(800);
     cy.docByTitle("Gibeon").then((d) => {
-      cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`).then((text) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).not.to.contain("burned");
         // Only that line went.
         expect(text).to.contain("start: c. 1200 BCE\n");
@@ -547,7 +548,7 @@ describe("Properties", () => {
     // Nothing is written until it holds a value: not the page, not the schema.
     cy.wait(800);
     cy.docByTitle("Ephesus").then((d) => {
-      cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`).then((text) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).not.to.match(/^founded:/m);
       });
     });
@@ -560,7 +561,7 @@ describe("Properties", () => {
     // page knows the name, whose Date goes under Dates there too.
     cy.task<string>(
       "file:read",
-      `${Cypress.expose("vault")}/.bible-study/properties.json`,
+      vaultFile(".bible-study/properties.json"),
     ).then((text) => {
       expect(JSON.parse(text).types.founded).to.equal("date");
     });
@@ -585,7 +586,7 @@ describe("Properties", () => {
     cy.focused().blur();
     cy.wait(800);
     cy.docByTitle("Ehud").then((d) => {
-      cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`).then((text) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).not.to.match(/^born:/m);
       });
     });
@@ -621,7 +622,7 @@ describe("Properties", () => {
     cy.get("[data-testid='property-modern capital'] input").type("Selçuk").blur();
     cy.wait(800);
     cy.docByTitle("Ephesus").then((d) => {
-      cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`).then((text) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).to.contain("modern capital: Selçuk\n");
       });
     });
@@ -633,7 +634,7 @@ describe("Properties", () => {
     cy.get("[data-testid=add-property-input]").should("have.value", "");
     cy.wait(800);
     cy.docByTitle("Moses").then((d) => {
-      cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`).then((text) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).to.contain('born: "1593 BCE"\n');
         expect(text).not.to.match(/^Born:/m);
       });
@@ -652,7 +653,7 @@ describe("Properties", () => {
     cy.get("[data-testid=add-property-error]").should("contain", "reads as a value");
     cy.wait(800);
     cy.docByTitle("Ephesus").then((d) => {
-      cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`).then((text) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).not.to.contain("temple #2");
         expect(text).not.to.match(/^true:/m);
       });
@@ -664,7 +665,7 @@ describe("Properties", () => {
     cy.get("[data-testid=property-lat] input").clear().type("38.5").blur();
     cy.wait(800);
     cy.docByTitle("Ephesus").then((d) => {
-      cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`).then(
+      cy.task<string>("file:read", vaultFile(d.path)).then(
         (text) => {
           expect(text).to.contain("lat: 38.5\n");
         },
@@ -702,7 +703,7 @@ describe("Properties", () => {
     cy.get("[data-testid=property-modern_name]").should("not.exist");
     cy.wait(800);
     cy.docByTitle("Ephesus").then((d) => {
-      cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`).then(
+      cy.task<string>("file:read", vaultFile(d.path)).then(
         (text) => {
           expect(text).not.to.contain("modern_name:");
           // Only that line went: its neighbours are untouched (ADR 0003).
@@ -818,7 +819,7 @@ describe("Retyped Properties keep their text", () => {
   it("text over several lines is not joined by a visit", () => {
     open("Ramah Fort", "remarks", "PLACEHOLDER");
     cy.docByTitle("Ramah Fort").then((d) => {
-      const path = `${Cypress.expose("vault")}/${d.path}`;
+      const path = vaultFile(d.path);
       cy.task<string>("file:read", path).then((text) => {
         cy.task("file:write", {
           path,
@@ -883,7 +884,7 @@ describe("Date preview", () => {
     cy.get("[data-testid=property-dedicated]").should("have.attr", "data-prop-type", "date");
     cy.wait(800);
     cy.docByTitle("Endurance in trials").then((d) => {
-      cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`).then((text) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).to.match(/^dedicated:( ""| '')?$/m);
       });
     });

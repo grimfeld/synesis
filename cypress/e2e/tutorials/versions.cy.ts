@@ -1,6 +1,8 @@
 // Walks the Versions Tutorial (docs/tutorials/versions.en.md) step by step on
 // the demo vault's "Talk on endurance", so a change to Versions that outdates
 // the Tutorial fails here (PLAN §25.13).
+import { vaultFile } from "../../support/vault";
+
 describe("Tutorial: Versions", () => {
   beforeEach(() => cy.openApp());
 
@@ -40,7 +42,7 @@ describe("Tutorial: Versions", () => {
     cy.get(".cm-content").should("not.contain", "Added for the Tutorial.");
     cy.wait(1000);
     cy.docByTitle("Talk on endurance").then((d) => {
-      cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`).then((text) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).not.to.contain("Added for the Tutorial.");
       });
     });

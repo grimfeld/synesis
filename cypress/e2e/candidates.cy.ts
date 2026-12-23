@@ -1,6 +1,7 @@
 // Candidates on a Composition: shared material the Composition does not yet
 // link, versus material it already links, embeds or tags ("Used").
 import { dragRowOntoLine, storedText } from "../support/drag";
+import { vaultFile } from "../support/vault";
 
 /** A Candidate row's button in the panel, by document id. */
 const candidateRow = (id: string) =>
@@ -69,10 +70,10 @@ describe("Candidates", () => {
     // It is a card on the Board file, not a Mention in the talk.
     cy.docByTitle("Undeserved kindness in Romans").then((note) => {
       cy.docByTitle("Talk on endurance").then((talk) => {
-        cy.task<string>("file:read", `${Cypress.expose("vault")}/${talk.path.replace(/\.md$/, ".canvas")}`).then((text) => {
+        cy.task<string>("file:read", vaultFile(talk.path.replace(/\.md$/, ".canvas"))).then((text) => {
           expect(text).to.contain(note.path);
         });
-        cy.task<string>("file:read", `${Cypress.expose("vault")}/${talk.path}`).then((text) => {
+        cy.task<string>("file:read", vaultFile(talk.path)).then((text) => {
           expect(text).not.to.contain("Undeserved kindness in Romans");
         });
       });

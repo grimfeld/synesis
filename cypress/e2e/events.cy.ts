@@ -1,4 +1,6 @@
 // Events (a Topical Subject) and Dates (ADR 0005) on Hub pages.
+import { vaultFile } from "../support/vault";
+
 describe("Events and Dates", () => {
   beforeEach(() => cy.openApp());
 
@@ -253,7 +255,7 @@ describe("Events listed elsewhere carry their Date", () => {
     cy.get("[data-testid=date-input-anointed]").clear().type("c. 1070 BCE").blur();
     cy.get(title).should(($t) => expect($t.text()).to.contain("Anointed · c. 1070 BCE"));
     cy.docByTitle("David").then((d) => {
-      const path = `${Cypress.expose("vault")}/${d.path}`;
+      const path = vaultFile(d.path);
       cy.wait(800);
       cy.task<string>("file:read", path).should("match", /^anointed: "?c\. 1070 BCE"?$/m);
       // Escape puts the saved value back.

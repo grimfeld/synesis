@@ -1,6 +1,8 @@
 // Walks the Hubs & Backlinks Tutorial (docs/tutorials/hubs.en.md) step by step
 // on the demo vault, so a change to Hubs that outdates the Tutorial fails here
 // (PLAN §25.13).
+import { vaultFile } from "../../support/vault";
+
 describe("Tutorial: Hubs & Backlinks", () => {
   beforeEach(() => cy.openApp());
 
@@ -50,7 +52,7 @@ describe("Tutorial: Hubs & Backlinks", () => {
     cy.get("[data-testid=hub-about] .cm-passage").should("contain", "Ac 16:1");
     cy.wait(1000); // the Hub's save is debounced
     cy.docByTitle("Timothy").then((d) => {
-      cy.task<string>("file:read", `${Cypress.expose("vault")}/${d.path}`).then((text) =>
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) =>
         expect(text).to.contain("Paul's companion from Lystra"),
       );
     });
