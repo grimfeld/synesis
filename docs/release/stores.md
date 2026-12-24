@@ -92,8 +92,13 @@ Sources:
    uninstalling. This cannot be undone. Keep a copy of the key offline.
 3. Get the bundle: open the release's run in GitHub Actions and download the artifact
    **google-play-app-bundle** (kept for a limited time, and only for people signed in to GitHub). It is
-   signed with the same key. Upload it to the closed test, then to production.
-4. Fill in App content: privacy policy, Data safety, all files access, ads, audience, rating.
+   signed with the same key. Upload it to the closed test, then to production. **Never upload the
+   bundle of a `-pre` version**, to any track: 0.1.0-pre and 0.1.0 have the same version code, and
+   Google Play refuses a code it has already seen, so the real 0.1.0 could no longer be uploaded. If
+   the artifact is missing, the run has a warning saying so; the release itself is not affected.
+4. Fill in App content: privacy policy, Data safety (first compare the answers in
+   [store-privacy.md](store-privacy.md) with
+   [Google's list for ML Kit](https://developers.google.com/ml-kit/android-data-disclosure)), all files access, ads, audience, rating.
 5. Fill in the listing, with a 512 × 512 icon, a 1024 × 500 feature graphic and phone screenshots.
 6. Put the listing's address in `GOOGLE_PLAY_URL` in `site/src/lib/stores.ts`. The APK stays offered.
 
@@ -106,7 +111,7 @@ By a person who knows the law, or on the page named. Each is also marked `UNSURE
 
 1. The legal bases in the privacy policy, and that the app's own connections (relays, map tiles,
    GitHub) are not processing you answer for.
-2. That n0, OpenStreetMap and GitHub act on their own account, not as your processors.
+2. That n0, OpenStreetMap, GitHub and Google act on their own account, not as your processors.
 3. That Vercel is still certified under the EU-US Data Privacy Framework
    (<https://www.dataprivacyframework.gov/list>), and that your Vercel plan includes its data
    processing agreement.
@@ -122,3 +127,6 @@ By a person who knows the law, or on the page named. Each is also marked `UNSURE
 8. The dates and addresses of the hosts: Vercel's and GitHub's.
 9. **Android backup.** The Android app does not turn off Google's system backup, so the Pairing key
    may be in it. The privacy policy says so. Decide whether to exclude it.
+10. **ML Kit.** What Google's code scanner sends on Android, against
+    [Google's own page](https://developers.google.com/ml-kit/android-data-disclosure). The privacy
+    policy and the Data safety answers were written from a search summary of it.

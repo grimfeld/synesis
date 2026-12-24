@@ -410,24 +410,18 @@ jobs:
       - name: Adjust the generated Android project (icons, window insets, keyboard)
         run: npm run android:post-init
 
-      # One command makes both packages: the APK for the GitHub release and the
-      # AAB Google Play asks for. Gradle runs once for each, but Cargo finds
-      # the library already built the second time.
-      - name: Build the APK and the App Bundle
+      - name: Build the APK
         env:
           NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/26.3.11579264
-        run: npm run tauri -- android build --apk --aab --target aarch64
+        run: npm run tauri -- android build --apk --target aarch64
 
       # Without --split-per-abi Tauri builds the "universal" flavor whatever
       # the target list, but the glob does not depend on that.
-      - name: Locate the APK and the App Bundle
+      - name: Locate the APK
         run: |
           APK=$(find src-tauri/gen/android/app/build/outputs/apk -path '*/release/*.apk' | head -1)
           [ -n "$APK" ] || { echo "::error::No release APK under src-tauri/gen/android/app/build/outputs/apk"; exit 1; }
           echo "APK=$APK" >> "$GITHUB_ENV"
-          AAB=$(find src-tauri/gen/android/app/build/outputs/bundle -name '*release*.aab' | head -1)
-          [ -n "$AAB" ] || { echo "::error::No release AAB under src-tauri/gen/android/app/build/outputs/bundle"; exit 1; }
-          echo "AAB=$AAB" >> "$GITHUB_ENV"
 
       - name: Sign the APK (when ANDROID_* secrets are set)
         if: needs.version.outputs.has_android_key == 'true'
@@ -470,7 +464,7 @@ jobs:
       # 4 KB ones, and Google Play refuses it. src-tauri/build.rs sets the
       # linker flags; this looks at every 64-bit library that ships.
       - name: Check the libraries for 16 KB pages
-        run: node scripts/check-page-size.mjs "out/Synesis_${VERSION}_android.apk" "$AAB"
+        run: node scripts/check-page-size.mjs "out/Synesis_${VERSION}_android.apk"
 
       # gh finds a draft release by its tag; no third-party action needed.
       - name: Upload to the release
@@ -478,12 +472,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" out/*.apk --clobber --repo "$GITHUB_REPOSITORY"
 
+      # From here on, Google Play's App Bundle. The APK is already on the
+      # release, and `publish` needs this job to succeed, so nothing below may
+      # fail it: a Play-only problem must not keep a version from desktop and
+      # APK users. Each step runs only if the one before it worked, and the
+      # last one says when there is no bundle. Cargo finds the library already
+      # built; only Gradle's packaging runs again.
+      - name: Build the App Bundle
+        id: aab
+        continue-on-error: true
+        timeout-minutes: 45
+        env:
+          NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/26.3.11579264
+        run: |
+          npm run tauri -- android build --aab --target aarch64
+          AAB=$(find src-tauri/gen/android/app/build/outputs/bundle -name '*release*.aab' | head -1)
+          [ -n "$AAB" ] || { echo "::error::No release AAB under src-tauri/gen/android/app/build/outputs/bundle"; exit 1; }
+          node scripts/check-page-size.mjs "$AAB"
+          echo "AAB=$AAB" >> "$GITHUB_ENV"
+
       # apksigner signs APKs only; a bundle is signed as a jar. The key here
       # becomes the upload key when the app is set up in Google Play, which
       # then signs what phones install (docs/release/stores.md). `jarsigner
       # -verify` also exits 0 on an unsigned file, hence the grep.
       - name: Sign the App Bundle
-        if: needs.version.outputs.has_android_key == 'true'
+        id: aab-sign
+        if: steps.aab.outcome == 'success'
+        continue-on-error: true
         env:
           ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -503,12 +518,27 @@ jobs:
       # For Google Play only, uploaded there by hand (docs/release/stores.md):
       # nobody can install an AAB, so it stays off the GitHub release.
       - name: Keep the App Bundle as a workflow artifact
+        id: aab-keep
+        if: steps.aab-sign.outcome == 'success'
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: google-play-app-bundle
           path: play/*.aab
           if-no-files-found: error
           overwrite: true # a re-run of this job replaces it
+
+      # Tauri makes the version code from X.Y.Z alone, so X.Y.Z-pre and X.Y.Z
+      # share it, and Google Play takes each code only once.
+      - name: Say what to do with the App Bundle
+        env:
+          KEPT: ${{ steps.aab-keep.outcome }}
+        run: |
+          if [ "$KEPT" != "success" ]; then
+            echo "::warning::No App Bundle for Google Play: see the App Bundle steps of this job. The APK and the release are not affected."
+          elif [[ "$VERSION" == *-* ]]; then
+            echo "::warning::Do not upload this App Bundle to Google Play: $VERSION has the same version code as the final version, which Play would then refuse."
+          fi
 
   ios:
     name: iOS
