@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { LEGAL_PAGES, legal, legalPath } from "./legal.ts";
+import { LEGAL_PAGES, legal, legalFor, legalPath } from "./legal.ts";
 import { html } from "../lib/publisher.ts";
 
 const lines = (lang: "en" | "fr") => LEGAL_PAGES.flatMap((id) => legal[lang].pages[id].sections.flatMap((s) => s.body.flat().map((l) => ({ id, section: s.id, l }))));
@@ -25,6 +25,23 @@ describe("legal pages", () => {
           if (hash) assert.ok(legal[lang].pages[LEGAL_PAGES[paths.indexOf(path!)]!].sections.some((s) => s.id === hash), href);
         }
       }
+    }
+  });
+
+  it("show the address and phone when given, and say the host holds the address when not", () => {
+    const who = { name: "Name N", status: { en: "s", fr: "s" }, country: { en: "Land", fr: "Pays-X" }, email: "e@example.com" };
+    const shown = legalFor({ ...who, address: "1 Street", phone: "555" });
+    const kept = legalFor({ ...who, address: "", phone: "" });
+    for (const lang of ["en", "fr"] as const) {
+      const notice = (l: typeof shown) => l[lang].pages.legal.sections[0]!.body;
+      const country = who.country[lang];
+      assert.match(JSON.stringify(notice(shown)), new RegExp(`1 Street, ${country}.*555`));
+      assert.equal(notice(shown).length, 1);
+      assert.match(notice(kept)[1] as string, lang === "en" ? /host/ : /hébergeur/);
+      // Named once as publisher, once as the person responsible for publication.
+      assert.equal(JSON.stringify(notice(kept)).split("Name N").length - 1, 2);
+      assert.match(kept[lang].pages.privacy.sections[0]!.body[0] as string, new RegExp(`\\(s\\), ${country}\\.`));
+      assert.doesNotMatch(JSON.stringify(kept[lang]), /\*\*(Phone|Téléphone|Address|Adresse)|, ,|undefined/);
     }
   });
 });

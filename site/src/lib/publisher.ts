@@ -13,27 +13,38 @@
 const MARK = "\u2047"; // unlikely in a real name or address
 const TO_FILL = (what: string) => `${MARK}${what}${MARK}`;
 
-export const publisher = {
-  /** Legal name: the person's first and last name, or the company's name. */
-  name: TO_FILL("publisher’s legal name"),
-  /** What the publisher is, in each language: a private individual, a sole trader with its registration number, a company with its form, capital and number… */
-  status: { en: TO_FILL("publisher’s status"), fr: TO_FILL("statut de l’éditeur") },
-  /** Postal address, without the country. */
-  address: TO_FILL("postal address"),
-  country: { en: TO_FILL("country"), fr: TO_FILL("pays") },
+export interface Publisher {
+  /** Legal name: first and last name. Also the person responsible for publication ("directeur de la publication"). */
+  name: string;
+  /** What the publisher is, in each language, as it reads in "published by <name> (<status>)". */
+  status: { en: string; fr: string };
+  /**
+   * Postal address, without the country, and phone number. Optional: French
+   * law lets a person who does not publish as a business keep them off the
+   * site if the host has them (docs/release/stores.md). Left empty, their
+   * lines are left out of every page and the build does not ask for them.
+   */
+  address: string;
+  phone: string;
+  country: { en: string; fr: string };
   /** Read by a person: privacy requests and support arrive here. */
+  email: string;
+}
+
+export const publisher: Publisher = {
+  name: TO_FILL("publisher’s legal name"),
+  status: { en: "a private individual", fr: "un particulier" },
+  address: "",
+  phone: "",
+  country: { en: TO_FILL("country"), fr: TO_FILL("pays") },
   email: TO_FILL("contact email"),
-  /** French law asks a publisher acting professionally for one. */
-  phone: TO_FILL("phone number"),
-  /** The person answerable for what the site publishes ("directeur de la publication"): the publisher, or a company's legal representative. */
-  director: TO_FILL("person responsible for publication"),
 };
 
-export type Publisher = typeof publisher;
+const OPTIONAL = ["address", "phone"];
 
 /** The names of the facts still missing, for the banner and the gate. */
 export function unfilled(p: unknown = publisher, at = ""): string[] {
-  if (typeof p === "string") return p.includes(MARK) || p.trim() === "" ? [at] : [];
+  if (typeof p === "string") return p.includes(MARK) || (p.trim() === "" && !OPTIONAL.includes(at)) ? [at] : [];
   return Object.entries(p as object).flatMap(([k, v]) => unfilled(v, at ? `${at}.${k}` : k));
 }
 
@@ -53,7 +64,7 @@ export function html(text: string): string {
 }
 
 /** The contact address, as a link once it is filled in. */
-export function emailLink(email: string = publisher.email): string {
+export function emailLink(email: string): string {
   return email.includes(MARK) ? email : `[${email}](mailto:${email})`;
 }
 

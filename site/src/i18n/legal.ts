@@ -11,7 +11,7 @@
 // gathered in docs/release/stores.md. These comments never reach the page.
 //
 // A line may use **bold** and [label](address): see `html` in publisher.ts.
-import { emailLink, publisher } from "../lib/publisher.ts";
+import { emailLink, publisher, type Publisher } from "../lib/publisher.ts";
 
 export const LEGAL_PAGES = ["privacy", "terms", "legal", "support"] as const;
 export type LegalPageId = (typeof LEGAL_PAGES)[number];
@@ -43,11 +43,12 @@ interface LegalText {
 
 const REPO = "https://github.com/grimfeld/synesis";
 const ISSUES = `${REPO}/issues`;
-const mail = emailLink();
-
 const VERCEL = "Vercel Inc., 440 N Barranca Ave #4133, Covina, CA 91723";
 
-const en: LegalText = {
+/** "12 Some Street, France", or the country alone when the address is kept off the site. */
+const where = (publisher: Publisher, lang: "en" | "fr") => [publisher.address, publisher.country[lang]].filter(Boolean).join(", ");
+
+const english = (publisher: Publisher, mail = emailLink(publisher.email)): LegalText => ({
   updated: "Last updated",
   draft: "Draft. The highlighted details are still to be filled in by the publisher. This page is not in force.",
   home: "Back to Synesis",
@@ -63,7 +64,7 @@ const en: LegalText = {
           id: "who",
           title: "Who is responsible",
           body: [
-            `Synesis is published by ${publisher.name} (${publisher.status.en}), ${publisher.address}, ${publisher.country.en}. For any question about your data, or to use your rights, write to ${mail}.`,
+            `Synesis is published by ${publisher.name} (${publisher.status.en}), ${where(publisher, "en")}. For any question about your data, or to use your rights, write to ${mail}.`,
           ],
         },
         {
@@ -235,12 +236,13 @@ const en: LegalText = {
             [
               `**Name**: ${publisher.name}`,
               `**Status**: ${publisher.status.en}`,
-              `**Address**: ${publisher.address}, ${publisher.country.en}`,
+              publisher.address ? `**Address**: ${where(publisher, "en")}` : `**Country**: ${publisher.country.en}`,
               `**Email**: ${mail}`,
-              `**Phone**: ${publisher.phone}`,
-              // UNSURE: for a company this is its legal representative, not the company itself.
-              `**Person responsible for publication**: ${publisher.director}`,
+              ...(publisher.phone ? [`**Phone**: ${publisher.phone}`] : []),
+              `**Person responsible for publication**: ${publisher.name}`,
             ],
+            // UNSURE: that the publisher counts as non-professional, and that the host does hold these details (docs/release/stores.md).
+            ...(publisher.address ? [] : ["The publisher does not publish this site as a business. As French law allows in that case, their address is not shown here; the host named below holds it."]),
           ],
         },
         {
@@ -298,9 +300,9 @@ const en: LegalText = {
       ],
     },
   },
-};
+});
 
-const fr: LegalText = {
+const french = (publisher: Publisher, mail = emailLink(publisher.email)): LegalText => ({
   updated: "Dernière mise à jour",
   draft: "Brouillon. L’éditeur doit encore compléter les informations surlignées. Cette page n’est pas en vigueur.",
   home: "Retour à Synesis",
@@ -316,7 +318,7 @@ const fr: LegalText = {
           id: "who",
           title: "Qui est responsable",
           body: [
-            `Synesis est édité par ${publisher.name} (${publisher.status.fr}), ${publisher.address}, ${publisher.country.fr}. Pour toute question sur vos données, ou pour exercer vos droits, écrivez à ${mail}.`,
+            `Synesis est édité par ${publisher.name} (${publisher.status.fr}), ${where(publisher, "fr")}. Pour toute question sur vos données, ou pour exercer vos droits, écrivez à ${mail}.`,
           ],
         },
         {
@@ -486,11 +488,13 @@ const fr: LegalText = {
             [
               `**Nom** : ${publisher.name}`,
               `**Statut** : ${publisher.status.fr}`,
-              `**Adresse** : ${publisher.address}, ${publisher.country.fr}`,
+              publisher.address ? `**Adresse** : ${where(publisher, "fr")}` : `**Pays** : ${publisher.country.fr}`,
               `**E-mail** : ${mail}`,
-              `**Téléphone** : ${publisher.phone}`,
-              `**Directeur ou directrice de la publication** : ${publisher.director}`,
+              ...(publisher.phone ? [`**Téléphone** : ${publisher.phone}`] : []),
+              `**Directeur ou directrice de la publication** : ${publisher.name}`,
             ],
+            // UNSURE: as in English.
+            ...(publisher.address ? [] : ["Ce site n’est pas publié à titre professionnel. Comme la loi française le permet dans ce cas, l’adresse de l’éditeur n’est pas affichée ici ; l’hébergeur indiqué ci-dessous la détient."]),
           ],
         },
         {
@@ -547,9 +551,11 @@ const fr: LegalText = {
       ],
     },
   },
-};
+});
 
-export const legal = { en, fr };
+/** The pages as `publisher` signs them. */
+export const legalFor = (publisher: Publisher) => ({ en: english(publisher), fr: french(publisher) });
+export const legal = legalFor(publisher);
 
 /** Where a page is, in a language: `/privacy/`, `/fr/privacy/`. */
 export const legalPath = (lang: keyof typeof legal, id: LegalPageId) => `${lang === "en" ? "" : `/${lang}`}/${id}/`;

@@ -5,14 +5,25 @@ privacy answers in [store-privacy.md](store-privacy.md).
 
 ## 1. Before anything else
 
-1. **Say who publishes Synesis** in `site/src/lib/publisher.ts`: legal name, status, address,
-   country, email, phone, and the person responsible for publication. While one is missing, Vercel's
-   production build of the site stops with "The legal pages are not finished"; the site already
+1. **Say who publishes Synesis** in `site/src/lib/publisher.ts`: legal name, country and
+   contact email. The status is set to a private individual, and you are also the person responsible
+   for publication. Address and phone are optional and left empty: see
+   [Keeping your address off the site](#keeping-your-address-off-the-site). While a required fact is
+   missing, Vercel's production build of the site stops with "The legal pages are not finished"; the site already
    online stays as it was, and previews and CI still build.
 2. **Have the legal pages read**, above all the points under [To be checked](#to-be-checked). The
    words are in `site/src/i18n/legal.ts`; update `LEGAL_UPDATED` there with them.
 3. **Check on the deployed site** that `/privacy/`, `/terms/`, `/legal/`, `/support/` and their
    `/fr/` versions open.
+
+### Keeping your address off the site
+
+French law (LCEN, article 1-1) lets a person who does not publish as a business keep their details
+off the site, provided the host holds them. So the site shows your name, country and email, and
+says that the host holds your address. **That is only true if your Vercel account holds your real
+name and postal address**: check them there before publishing. The stores ask for your details
+themselves and have their own rules about showing them. To show an address or phone after all, fill
+it in in `publisher.ts` and its line comes back.
 
 ## 2. App Store
 
@@ -20,19 +31,31 @@ privacy answers in [store-privacy.md](store-privacy.md).
    agreements in App Store Connect. An individual account shows your legal name as the seller.
 2. Create the app record: bundle ID `tech.grimfeld.synesis`, primary language, name. The iCloud
    container `iCloud.tech.grimfeld.synesis` must be assigned to the App ID (ADR 0022).
-3. Declare your **trader status** under the EU Digital Services Act. A trader's address, phone and
-   email are shown on the App Store in the EU; without an answer the app is not offered there.
+3. Declare your **trader status** under the EU Digital Services Act. It is your own declaration:
+   Apple says a hobbyist who made the app "with no intention of commercializing it" may not be a
+   trader
+   ([Apple](https://developer.apple.com/help/app-store-connect/manage-compliance-information/manage-european-union-digital-services-act-trader-requirements/)).
+   A non-trader gives no contact details; a trader's address, phone and email are shown on the App
+   Store in the EU.
 4. Fill in the listing, the App Privacy answers, the privacy policy and support addresses, the age
    rating and the price (free).
 5. Make screenshots on an iPhone and an iPad, in both languages, with a sample Vault.
-6. Answer the **encryption** questions (below) for the first build. The app deliberately does not
-   set `ITSAppUsesNonExemptEncryption`, so App Store Connect asks at each upload.
+6. **Encryption: done** by the publisher, who has given Apple the paperwork (as reported in December
+   2026). The app sets no encryption key in its `Info.plist`, so App Store Connect still asks at each
+   upload; see below to stop that.
 7. In the review notes, say there is no account, how to try Pairing with two devices, and that the
    app contains no Bible text.
 8. Put the public address in `APP_STORE_OR_TESTFLIGHT_URL` in `site/src/lib/stores.ts`. A public
    TestFlight link works too. Until then the site shows iPhone and iPad as not available yet.
 
 ### Encryption
+
+If Apple sent you an **export compliance code** after reviewing the paperwork, it can go in
+`src-tauri/Info.plist` as `ITSEncryptionExportComplianceCode`, together with
+`ITSAppUsesNonExemptEncryption` set to `YES`, so that App Store Connect stops asking
+([Apple](https://developer.apple.com/documentation/bundleresources/information-property-list/itsencryptionexportcompliancecode)).
+Without a code, leave both out. The rest of this section is for checking the paperwork against what
+the code uses.
 
 Synesis uses, besides what iOS provides, standard published algorithms: QUIC with TLS 1.3 between
 paired Devices (iroh) and HTTPS, through rustls and ring. That is AES-GCM, ChaCha20-Poly1305,
@@ -61,12 +84,14 @@ Sources:
 1. Create a [Play Console](https://play.google.com/console) account and verify your identity. A
    personal account made since November 2023 must first run a **closed test with 12 testers for 14
    days in a row** before it can publish. Start this early.
-2. Create the app. In **Play App Signing**, choose to give Google your **existing key**, the one in
-   the `ANDROID_KEYSTORE` secret, instead of letting Google make one. Otherwise the APK from GitHub
+2. Create the app. In **Play App Signing**, give Google your **existing key** (decided) instead of
+   letting Google make one. You need the **original keystore file** and its passwords: Google's PEPK
+   tool, offered on that page, reads the key from the file. GitHub never shows a secret again, so
+   the copy in `ANDROID_KEYSTORE` cannot be read back. With any other key, the APK from GitHub
    and the app from Play are signed differently, and nobody can move from one to the other without
    uninstalling. This cannot be undone. Keep a copy of the key offline.
 3. Get the bundle: open the release's run in GitHub Actions and download the artifact
-   **google-play-app-bundle** (kept for a limited time, only for people signed in to GitHub). It is
+   **google-play-app-bundle** (kept for a limited time, and only for people signed in to GitHub). It is
    signed with the same key. Upload it to the closed test, then to production.
 4. Fill in App content: privacy policy, Data safety, all files access, ads, audience, rating.
 5. Fill in the listing, with a 512 × 512 icon, a 1024 × 500 feature graphic and phone screenshots.
@@ -87,8 +112,9 @@ By a person who knows the law, or on the page named. Each is also marked `UNSURE
    processing agreement.
 4. That Vercel Web Analytics needs no consent banner where you and your visitors are.
 5. The legal notice. French law wants the host's phone number too; no official one was found for
-   Vercel. A private person who does not publish as a business may keep their identity off the site
-   if the host has it, but the stores and the GDPR still ask for a name and a contact.
+   Vercel. That you count as a non-professional publisher, and the exact words and number of the
+   article, which were read only in secondary sources. Also that a name, country and email are
+   enough for the "identity and contact details" the GDPR asks for.
 6. The "no warranty" section against consumer law. The terms name no governing law or court, since
    that depends on your country.
 7. The App Store's standard licence beside the AGPL. `CONTRIBUTING.md` lets the author publish
