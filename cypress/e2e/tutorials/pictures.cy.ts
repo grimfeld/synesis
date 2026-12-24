@@ -3,6 +3,8 @@
 // the Tutorial fails here (PLAN §25.13).
 // `a35094` in a stored name: the first hex digits of the fixture's SHA-256.
 // It is 64×40, so it is stored byte for byte (ADR 0019).
+import { vaultFile } from "../../support/vault";
+
 describe("Tutorial: Pictures", () => {
   beforeEach(() => cy.openApp());
 
@@ -42,7 +44,7 @@ describe("Tutorial: Pictures", () => {
     cy.tutorialCommand("editor.picture");
     cy.get("[data-testid=picture-input]").selectFile("cypress/fixtures/athens.png", { force: true });
     cy.get("[data-testid=picture][data-state=shown]").should("exist");
-    cy.task<boolean>("file:exists", `${Cypress.env("vault")}/Attachments/trying pictures a35094.png`).should("eq", true);
+    cy.task<boolean>("file:exists", vaultFile("Attachments/trying pictures a35094.png")).should("eq", true);
     cy.tutorialDone();
   });
 });

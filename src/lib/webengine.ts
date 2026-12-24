@@ -10,9 +10,9 @@ declare global {
   }
 }
 
-type VaultFiles = Record<string, { text: string } | { base64: string }>;
+export type VaultFiles = Record<string, { text: string } | { base64: string }>;
 
-interface Exports {
+export interface Exports {
   memory: WebAssembly.Memory;
   web_alloc(len: number): number;
   web_free(ptr: number, len: number): void;
@@ -20,12 +20,17 @@ interface Exports {
 }
 
 async function load(): Promise<Exports> {
-  const { WASI, File, Directory, OpenFile, PreopenDirectory, ConsoleStdout } = await import("@bjorn3/browser_wasi_shim");
   const base = import.meta.env.BASE_URL;
   const [wasm, files] = await Promise.all([
     WebAssembly.compileStreaming(fetch(`${base}synesis.wasm`)),
     fetch(`${base}demo-vault.json`).then((r) => r.json() as Promise<VaultFiles>),
   ]);
+  return start(wasm, files);
+}
+
+/** Start the engine on an in-memory copy of `files`. CI's smoke test (`scripts/web-smoke.ts`) starts it here too. */
+export async function start(wasm: WebAssembly.Module, files: VaultFiles): Promise<Exports> {
+  const { WASI, File, Directory, OpenFile, PreopenDirectory, ConsoleStdout } = await import("@bjorn3/browser_wasi_shim");
 
   // Unpack the vault into nested directories: the shim wants a tree.
   type Tree = Map<string, InstanceType<typeof File> | Tree>;
@@ -56,7 +61,8 @@ async function load(): Promise<Exports> {
   return instance.exports as unknown as Exports;
 }
 
-function call(e: Exports, cmd: string, args: unknown): unknown {
+/** Run one command through the wasm's `web_invoke` export; throws the engine's error. */
+export function call(e: Exports, cmd: string, args: unknown): unknown {
   const enc = new TextEncoder();
   const put = (s: string): [number, number] => {
     const bytes = enc.encode(s);
@@ -99,5 +105,3 @@ if (import.meta.env.MODE === "web" && !("__TAURI_INTERNALS__" in window)) {
   };
   w.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
 }
-
-export {};

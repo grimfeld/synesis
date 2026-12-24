@@ -1,6 +1,8 @@
 // Walks the Folders Tutorial (docs/tutorials/folders.en.md) step by step,
 // doing what each step says, so a change to the sidebar's Folders that
 // outdates the Tutorial fails here (PLAN §25.13).
+import { vaultFile } from "../../support/vault";
+
 const row = (key: string) => `[data-testid=folder-tree-note] [data-testid=folder][data-folder="${key}"] > [data-testid=folder-row]`;
 
 const clearOpenFolders = () =>
@@ -47,7 +49,7 @@ describe("Tutorial: Folders", () => {
     cy.get("[data-testid=folder-name-input]").type("Sermons 2026");
     cy.get("[data-testid=folder-name-submit]").click();
     cy.get(`${row("Sermons 2026")}`).should("exist");
-    cy.task("file:exists", `${Cypress.env("vault")}/Notes/Sermons 2026`).should("equal", true);
+    cy.task("file:exists", vaultFile("Notes/Sermons 2026")).should("equal", true);
     cy.contains("[data-testid=folder-tree-note] [data-testid=doc-row]", "Reading plan").find("[data-testid=doc-menu]").click();
     cy.get("[data-testid=doc-menu-move]").click();
     cy.get("[data-testid=folder-pick][data-folder='Sermons 2026']").click();

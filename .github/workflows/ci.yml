@@ -53,6 +53,9 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm run test:unit
+      # The suite itself does not run here (#115): this only loads its support
+      # files in the installed Cypress, so an upgrade that breaks them fails.
+      - run: npm run test:cypress-support
       - run: npm run build
       - run: cargo fmt --all -- --check
       # The engine and the desktop shell (src-tauri); crates/web is a
@@ -91,6 +94,8 @@ jobs:
         env:
           CYPRESS_INSTALL_BINARY: 0
       - run: npm run build:web
+      # Open the demo Vault in what was just built, and write a Note to it.
+      - run: npm run smoke:web
 
   site:
     name: Landing page

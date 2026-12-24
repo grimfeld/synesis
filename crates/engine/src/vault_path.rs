@@ -73,6 +73,7 @@ impl fmt::Display for VaultPath {
 /// Whether `abs`, a path under `root`, stays inside `root` once symbolic links
 /// are followed. A path that does not exist yet is judged by the nearest folder
 /// above it that does, since that is where a write would land.
+#[cfg(not(target_os = "wasi"))]
 pub fn confined(root: &Path, abs: &Path) -> bool {
     let Ok(root) = root.canonicalize() else {
         return false;
@@ -89,6 +90,30 @@ pub fn confined(root: &Path, abs: &Path) -> bool {
             None => return false,
         }
     }
+}
+
+/// WASI is the web test build, whose in-memory filesystem
+/// (`src/lib/webengine.ts`) has no links and answers `readlink` with "not
+/// supported", so `canonicalize` always fails there and would refuse the whole
+/// Vault (#129). The choice is made at compile time, so no other target can
+/// fall back to this.
+#[cfg(target_os = "wasi")]
+pub fn confined(root: &Path, abs: &Path) -> bool {
+    confined_without_links(root, abs)
+}
+
+/// [`confined`] where links cannot be resolved: `abs` must be under `root` by
+/// its names, and nothing on the way may be a link, even one that stays inside.
+#[cfg(any(test, target_os = "wasi"))]
+fn confined_without_links(root: &Path, abs: &Path) -> bool {
+    let Ok(rel) = abs.strip_prefix(root) else {
+        return false;
+    };
+    let mut at = root.to_path_buf();
+    rel.components().all(|part| {
+        at.push(part);
+        matches!(part, std::path::Component::Normal(_)) && !is_link(&at)
+    })
 }
 
 /// Whether the file at `abs` is itself a symbolic link. The Vault's walk does
@@ -127,6 +152,51 @@ mod tests {
             "Notes/..a.md",
         ] {
             assert!(VaultPath::parse(good).is_ok(), "{good:?} refused");
+        }
+    }
+
+    #[test]
+    fn a_root_that_cannot_be_resolved_confines_nothing() {
+        // Off WASI a failed `canonicalize` is a refusal, never the fallback.
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join("gone");
+        assert!(!confined(&gone, &gone.join("Notes/a.md")));
+    }
+
+    #[test]
+    fn without_link_resolution_a_path_is_judged_by_its_names() {
+        let vault = tempfile::tempdir().unwrap();
+        let root = vault.path();
+        std::fs::create_dir_all(root.join("Notes")).unwrap();
+        std::fs::write(root.join("Notes/real.md"), "x").unwrap();
+
+        assert!(confined_without_links(root, root));
+        assert!(confined_without_links(root, &root.join("Notes/real.md")));
+        assert!(confined_without_links(root, &root.join("Notes/new.md")));
+        assert!(confined_without_links(root, &root.join("New/new.md")));
+
+        assert!(!confined_without_links(root, Path::new("/etc/passwd")));
+        assert!(!confined_without_links(root, root.parent().unwrap()));
+        assert!(!confined_without_links(root, &root.join("../x.md")));
+        assert!(!confined_without_links(root, &root.join("Notes/../../x")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn without_link_resolution_every_link_is_refused() {
+        let vault = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = vault.path();
+        std::fs::create_dir_all(root.join("Notes")).unwrap();
+        std::fs::write(root.join("Notes/real.md"), "x").unwrap();
+        let link = |to: &Path, at: &str| std::os::unix::fs::symlink(to, root.join(at)).unwrap();
+        link(outside.path(), "Elsewhere");
+        link(&outside.path().join("gone"), "Notes/dangling.md");
+        // Even one that stays inside: nothing here can tell where it leads.
+        link(&root.join("Notes/real.md"), "Notes/alias.md");
+
+        for rel in ["Elsewhere/new.md", "Notes/dangling.md", "Notes/alias.md"] {
+            assert!(!confined_without_links(root, &root.join(rel)), "{rel}");
         }
     }
 

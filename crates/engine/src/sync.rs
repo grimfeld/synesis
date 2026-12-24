@@ -1187,7 +1187,6 @@ impl Sync {
         // A removal may have landed since this Sync opened.
         self.roster = Roster::beside(&self.local_dir);
         self.flush_deferred()?;
-        let mut touched: Vec<String> = Vec::new();
         for (dev_name, dir) in self.other_device_dirs() {
             if !dir.is_dir() || !self.trusts(&dev_name) {
                 continue;
@@ -1246,8 +1245,18 @@ impl Sync {
                     )
                 };
                 self.persist(&id, false)?;
-                if before != after && !touched.contains(&id) {
-                    touched.push(id.clone());
+                if before == after {
+                    continue;
+                }
+                // Another Device's snapshot of the same document may follow in
+                // this pass: the change carries the state after the last one,
+                // or `apply_remote` would write a text that lacks its edits and
+                // so delete them. `before` stays what this Device held first.
+                if let Some(change) = out.iter_mut().find(|c: &&mut RemoteChange| c.id == id) {
+                    change.text = after.0;
+                    change.path = after.1;
+                    change.deleted = after.2;
+                } else {
                     out.push(RemoteChange {
                         id,
                         text: after.0,

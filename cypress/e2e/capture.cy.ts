@@ -2,6 +2,8 @@
 // leaving the work being read. The Source is settled by standing on its page,
 // so the box shows it rather than asking for it, and a Clipping is stored as a
 // blockquote with no title at all (ADR 0013).
+import { vaultFile } from "../support/vault";
+
 describe("Capture on a Source Hub", () => {
   beforeEach(() => cy.openApp());
 
@@ -59,7 +61,7 @@ describe("Capture on a Source Hub", () => {
         expect(kept[0].path).to.contain("keep enduring with joy par. 7");
         cy.task<string>(
           "file:read",
-          `${Cypress.env("vault")}/${kept[0].path}`,
+          vaultFile(kept[0].path),
         ).then((text) => {
           expect(text).to.contain("> Borrowed words, kept as-is.");
           expect(text).to.contain("locator: par. 7");

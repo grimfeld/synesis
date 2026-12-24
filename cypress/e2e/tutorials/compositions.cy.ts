@@ -1,6 +1,8 @@
 // Walks the Compositions & Embeds Tutorial (docs/tutorials/compositions.en.md)
 // step by step, doing what each step says, so a change to Compositions or
 // Embeds that outdates the Tutorial fails here (PLAN §25.13).
+import { vaultFile } from "../../support/vault";
+
 describe("Tutorial: Compositions & Embeds", () => {
   beforeEach(() => cy.openApp());
 
@@ -45,7 +47,7 @@ describe("Tutorial: Compositions & Embeds", () => {
     cy.get(".cm-embed-box").should("contain", "Endurance is not merely putting up");
     cy.wait(1000);
     cy.docByTitle("A Talk of My Own").then((d) => {
-      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).then((text) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).to.contain("Trials can be faced with joy.");
         expect(text).to.match(/!\[\[Keep enduring with joy par\. 12[^\]]*\]\]/i);
       });
