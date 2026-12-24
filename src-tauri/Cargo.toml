@@ -1,6 +1,6 @@
 [package]
 name = "synesis"
-version = "0.0.28"
+version = "0.0.29"
 edition.workspace = true
 # The highest any dependency asks for (tauri-plugin-dialog); scripts/dev reads it.
 rust-version = "1.94"
