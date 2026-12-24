@@ -27,6 +27,7 @@ pub mod scripture;
 pub mod skin;
 pub mod sync;
 pub mod templates;
+pub mod turns;
 pub mod unlinked;
 pub mod vault;
 pub mod vault_path;

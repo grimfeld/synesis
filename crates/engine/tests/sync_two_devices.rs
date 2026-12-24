@@ -2084,3 +2084,164 @@ fn an_older_snapshot_never_replaces_a_newer_one() {
         "{text}"
     );
 }
+
+/// Three Notes made on the second Device, mirrored to the first: a batch of
+/// three documents waiting there.
+fn three_arrived(t: &mut Three) -> Vec<String> {
+    let ids: Vec<String> = ["One", "Two", "Three"]
+        .iter()
+        .map(|title| {
+            t.vaults[1]
+                .create(DocType::Note, title, &Map::new(), &format!("{title} body."))
+                .unwrap()
+                .summary
+                .id
+        })
+        .collect();
+    t.mirror(1, 0);
+    ids
+}
+
+/// With no time to spare, a step merges one document and gives the Vault
+/// back: never none, so a merge always moves on, and never two.
+#[test]
+fn a_step_with_no_time_merges_one_document() {
+    let mut t = Three::new();
+    let ids = three_arrived(&mut t);
+    let files = arrived(&t, 0);
+    let mut batch = t.vaults[0].start_merge(&files).unwrap();
+    assert_eq!(batch.len(), 3);
+
+    for left in [2, 1, 0] {
+        let changed = t.vaults[0]
+            .merge_step(&mut batch, std::time::Duration::ZERO)
+            .unwrap();
+        assert_eq!(changed.len(), 1, "one document per step");
+        assert_eq!(batch.len(), left);
+    }
+    assert!(batch.is_empty());
+    for id in &ids {
+        assert!(t.vaults[0].get(id).unwrap().is_some(), "{id} not merged");
+    }
+    // The batch is recorded as imported once it is done.
+    t.restart(0);
+    assert!(t.vaults[0].merge_arrived(&files).unwrap().is_empty());
+}
+
+/// A step with time to spare merges the whole batch at once.
+#[test]
+fn a_step_with_time_merges_the_batch() {
+    let mut t = Three::new();
+    three_arrived(&mut t);
+    let files = arrived(&t, 0);
+    let mut batch = t.vaults[0].start_merge(&files).unwrap();
+    let changed = t.vaults[0]
+        .merge_step(&mut batch, std::time::Duration::from_secs(60))
+        .unwrap();
+    assert_eq!(changed.len(), 3);
+    assert!(batch.is_empty());
+}
+
+/// Merging in steps gives the Vault back between two steps, and a caller
+/// waiting for it (typing, opening, searching) gets it before the next step,
+/// even though the merge asks for it again at once: every caller that was
+/// waiting, not only the first one woken.
+#[test]
+fn a_caller_waiting_for_the_vault_gets_it_between_two_steps() {
+    use engine::turns::{merge_in_steps, FairLock};
+    use std::sync::Mutex;
+    let mut t = Three::new();
+    let ids = three_arrived(&mut t);
+    let files = arrived(&t, 0);
+    let batch = t.vaults[0].start_merge(&files).unwrap();
+    let lock = FairLock::new(&mut t.vaults[0]);
+    let log = Mutex::new(Vec::new());
+
+    std::thread::scope(|s| {
+        let mut steps = 0;
+        merge_in_steps(
+            &lock,
+            batch,
+            std::time::Duration::ZERO,
+            |v| Some(&mut **v),
+            |_, changed| {
+                steps += 1;
+                log.lock().unwrap().push(format!("step {}", changed.len()));
+                if steps == 1 {
+                    // Three commands ask for the Vault while the step holds it.
+                    for n in 1..=3 {
+                        let (lock, log, ids) = (&lock, &log, &ids);
+                        s.spawn(move || {
+                            let v = lock.lock().unwrap();
+                            let seen = ids.iter().filter(|id| v.get(id).unwrap().is_some());
+                            log.lock()
+                                .unwrap()
+                                .push(format!("caller sees {}", seen.count()));
+                        });
+                        while lock.waiting() < n {
+                            std::thread::yield_now();
+                        }
+                    }
+                }
+            },
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        log.into_inner().unwrap(),
+        [
+            "step 1",
+            "caller sees 1",
+            "caller sees 1",
+            "caller sees 1",
+            "step 1",
+            "step 1"
+        ]
+    );
+}
+
+/// A save made between two merge steps, of a document the batch has not
+/// reached yet, is kept: the next step merges it with the arriving edit
+/// instead of writing the arriving text over it.
+#[test]
+fn a_save_between_two_steps_is_merged_with_the_arriving_edit() {
+    let mut t = Three::new();
+    let shared = t.note("Shared");
+    let other = t.note("Other");
+    t.share();
+    t.append(1, &other.id, "B elsewhere.");
+    t.append(1, &shared.id, "B line.");
+    t.mirror(1, 0);
+    // The shared document comes last in the batch.
+    let mut files = arrived(&t, 0);
+    files.sort_by_key(|f| f.id == shared.id);
+    let mut batch = t.vaults[0].start_merge(&files).unwrap();
+
+    t.vaults[0]
+        .merge_step(&mut batch, std::time::Duration::ZERO)
+        .unwrap();
+    assert!(t.text(0, &other.id).contains("B elsewhere."));
+    assert!(
+        !t.text(0, &shared.id).contains("B line."),
+        "merged too soon"
+    );
+    t.append(0, &shared.id, "A typed between two steps.");
+    while !batch.is_empty() {
+        t.vaults[0]
+            .merge_step(&mut batch, std::time::Duration::ZERO)
+            .unwrap();
+    }
+
+    let text = t.text(0, &shared.id);
+    for line in ["A typed between two steps.", "B line."] {
+        assert_eq!(text.matches(line).count(), 1, "{text}");
+    }
+    let file = t
+        .root(0)
+        .join(&t.vaults[0].get(&shared.id).unwrap().unwrap().path);
+    assert_eq!(fs::read_to_string(file).unwrap(), text);
+    // And the other Device gets the save too.
+    t.mirror(0, 1);
+    t.vaults[1].apply_remote().unwrap();
+    assert_eq!(t.text(1, &shared.id), text);
+}
