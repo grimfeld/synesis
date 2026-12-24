@@ -2,6 +2,10 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { LEGAL_PAGES, legal, legalFor, legalPath } from "./legal.ts";
 import { html } from "../lib/publisher.ts";
+// The app's side, free of imports: this runs without the app's packages.
+import { en } from "../../../src/i18n/en.ts";
+import { fr } from "../../../src/i18n/fr.ts";
+import { LEGAL_PAGES as APP_PAGES, legalUrl } from "../../../src/lib/legalPages.ts";
 
 const lines = (lang: "en" | "fr") => LEGAL_PAGES.flatMap((id) => legal[lang].pages[id].sections.flatMap((s) => s.body.flat().map((l) => ({ id, section: s.id, l }))));
 
@@ -42,6 +46,14 @@ describe("legal pages", () => {
       assert.equal(JSON.stringify(notice(kept)).split("Name N").length - 1, 2);
       assert.match(kept[lang].pages.privacy.sections[0]!.body[0] as string, new RegExp(`\\(s\\), ${country}\\.`));
       assert.doesNotMatch(JSON.stringify(kept[lang]), /\*\*(Phone|Téléphone|Address|Adresse)|, ,|undefined/);
+    }
+  });
+
+  it("are where the app's Settings → About links to, in the app's language", () => {
+    assert.deepEqual(APP_PAGES, LEGAL_PAGES);
+    for (const page of APP_PAGES) {
+      assert.equal(new URL(legalUrl(en.demo_site, page)).pathname, legalPath("en", page));
+      assert.equal(new URL(legalUrl(fr.demo_site, page)).pathname, legalPath("fr", page));
     }
   });
 });
