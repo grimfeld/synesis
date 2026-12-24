@@ -33,7 +33,7 @@ Pair devices with a QR code / pairing code (Settings → Sync): paired devices s
 
 ## Releasing
 
-[.github/workflows/release.yml](.github/workflows/release.yml) is started by `npm run release` (or the Actions tab) on the branch you are on, normally `main`, with a version: it tags the commit `vX.Y.Z`, creates the GitHub Release, builds macOS (Apple Silicon and Intel), Windows, Linux and Android (arm64), and attaches the installers. It is not triggered by a tag push because a run on a new tag cannot see the caches of earlier runs, which made every release a cold 15-minute build per platform; from `main` the previous release's `target/` is reused. The Windows installers are signed through SignPath once it is set up ([docs/release/signpath.md](docs/release/signpath.md)) and ship unsigned, with a warning in the run, until then; the Android job fails rather than publish an unsigned file. The iOS job runs only when the App Store Connect key is set.
+[.github/workflows/release.yml](.github/workflows/release.yml) is started by `npm run release` (or the Actions tab) on the branch you are on, normally `main`, with a version: it tags the commit `vX.Y.Z`, creates the GitHub Release, builds macOS (Apple Silicon and Intel), Windows, Linux and Android (arm64), and attaches the installers. It is not triggered by a tag push because a run on a new tag cannot see the caches of earlier runs, which made every release a cold 15-minute build per platform; from `main` the previous release's `target/` is reused. The Windows installers are signed through SignPath once it is set up ([docs/release/signpath.md](docs/release/signpath.md)) and ship unsigned, with a warning in the run, until then; the Android job fails rather than publish an unsigned file. The iOS job runs only when the App Store Connect key is set. The Android job also builds a signed App Bundle for Google Play, kept as the run's `google-play-app-bundle` artifact and never attached to the release, and fails if a 64-bit library is not aligned for 16 KB pages (`scripts/check-page-size.mjs`). What to do in the stores themselves is in [docs/release/stores.md](docs/release/stores.md).
 
 ```sh
 npm run release -- 0.2.0   # sets the version in package.json, package-lock.json, tauri.conf.json, Cargo.toml; commits; pushes; starts the workflow
@@ -57,7 +57,7 @@ Each desktop job signs its updater bundle with the updater key, and tauri-action
 | `SIGNPATH_API_TOKEN` (secret), `SIGNPATH_ORGANIZATION_ID` (variable) | Signing the Windows installers; without them they ship unsigned ([docs/release/signpath.md](docs/release/signpath.md)). |
 | `MACOS_PROVISION_PROFILE` | A Developer ID provisioning profile for `tech.grimfeld.synesis` carrying iCloud, base64-encoded (optional). With it the Mac app can create the iCloud container itself; without it the Mac uses the container once an iPhone has made it. |
 | `IOS_CERTIFICATE`, `IOS_CERTIFICATE_PASSWORD`, `IOS_MOBILE_PROVISION` | Signing iOS with your own Apple Distribution certificate instead of Xcode cloud signing (optional). |
-| `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Signing the APK; the job fails without them. |
+| `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Signing the APK and the App Bundle; the job fails without them. |
 | `VERCEL_SITE_DEPLOY_HOOK` | Rebuilding the landing page after a release (optional). |
 
 A local `npm run tauri build` needs `TAURI_SIGNING_PRIVATE_KEY` set too, since `bundle.createUpdaterArtifacts` is on.
@@ -89,15 +89,17 @@ To uninstall on Windows, use Settings → Apps → Installed apps → Synesis �
 
 ## Privacy
 
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. There is no account, no telemetry and no analytics in the app. What it does reach, and when:
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. The one connection it makes by default is the desktop update check, which you can turn off. There is no account, no telemetry and no analytics in the app, and nothing it sends goes to its author. The full text is the [privacy policy](https://synesis-app.vercel.app/privacy/) ([site/src/i18n/legal.ts](site/src/i18n/legal.ts)). What the app reaches, and when:
 
-- **Pairing** connects your own Devices directly over [Iroh](https://iroh.computer), through n0's public relays or a relay you set in Settings → Sync. The connection between Devices is encrypted.
-- **Source details**: when you paste a link into a Clipping or Source, the app fetches that page to read its title.
+- **Pairing** connects your own Devices directly over [Iroh](https://iroh.computer), or through n0's public relays or a relay you set in Settings → Sync. The connection is encrypted from one Device to the other; a relay sees IP addresses, times and volume. Your Device's public key and its relay's address are published in n0's directory, also when you set your own relay. Once a Vault is paired this starts when you open it. Iroh may ask your router to open a port, and uses a public DNS service (Cloudflare, Google, Quad9) if yours does not answer.
+- **Link details**: when you press the button on a Clipping or Source, the app fetches that page to read its title, date, site and description, and its picture if you ask for it.
 - **Map close-ups**: zooming the Map in past the bundled atlas loads [OpenStreetMap](https://www.openstreetmap.org) tiles.
-- **Skin gallery**: opening it downloads the list of Skins from this repository on GitHub.
-- **Updates** (desktop): the app asks GitHub for the latest release; turn this off in Settings.
+- **Skin gallery**: opening it downloads the list of Skins from this repository on GitHub, and trying or installing a Skin downloads that Skin.
+- **Updates** (desktop only): at start-up the app asks GitHub for the latest release; turn this off in Settings.
 
-The landing page (synesis-app.vercel.app) counts visits with Vercel Web Analytics, without cookies.
+A Vault you keep in iCloud or another synced folder is handled by that service. The app asks for the camera (phones, to scan a pairing code), all files access (Android, to keep the Vault in shared Documents; refusable) and the local network (Apple, for Pairing).
+
+The landing page (synesis-app.vercel.app) counts visits with Vercel Web Analytics, without cookies. The browser demo keeps nothing you write, and loads OpenStreetMap tiles.
 
 ## Testing
 
