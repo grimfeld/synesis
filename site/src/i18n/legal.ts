@@ -75,7 +75,8 @@ const english = (publisher: Publisher, mail = emailLink(publisher.email)): Legal
             [
               "**Your Vault**: your Notes, Clippings, Compositions, Sources, Boards and pictures, as plain files in a folder. They are not encrypted by Synesis; your device’s own lock and encryption protect them. What you write can show your religious beliefs, so choose carefully who can open that folder.",
               "**Your Device’s name and platform**, written in the Vault so that your other Devices can recognise it.",
-              "**Settings, a search index and sync history**, in the app’s own storage.",
+              "**Settings and a search index**, in the app’s own storage.",
+              "**Sync history**: the past wording of your documents, deleted Notes included. It is kept in the app’s own storage and in a hidden folder of the Vault (.bible-study), so it goes wherever the Vault goes.",
               "**Pairing keys and the list of your paired Devices**, in the app’s own storage.",
             ],
             "If you keep your Vault in a folder synced by iCloud, OneDrive, Google Drive, Dropbox, Syncthing or a similar service, that service handles your files under its own terms. On iPhone, iPad and Mac, a Vault you choose to keep in iCloud is stored in your own iCloud account. Your device’s own backups (iCloud or Google, for example) may also include the app’s data.",
@@ -87,7 +88,9 @@ const english = (publisher: Publisher, mail = emailLink(publisher.email)): Legal
           body: [
             "Synesis works offline. It connects only for the features below. As with any connection, the service at the other end sees your IP address and the time. None of these connections goes to us.",
             [
-              "**Pairing your Devices.** Your Devices exchange your Vault directly, or through a relay when they cannot reach each other. The exchange is encrypted from one Device to the other. The relays and the directory that help Devices find each other are run by [n0, the makers of iroh](https://iroh.computer); you can set another relay in Settings. The relay sees IP addresses, times and the amount of data, never your notes. The directory receives your Device’s public key and the address of its relay, even if you set your own relay. Once a Vault is paired, this starts when you open it. To find a way through, the app may ask your router to open a port, and may use a public DNS service (Cloudflare, Google or Quad9) if your own does not answer.",
+              "**Pairing your Devices.** Your Devices exchange your Vault directly, or through a relay when they cannot reach each other. The exchange is encrypted from one Device to the other. The relays and the directory that help Devices find each other are run by [n0, the makers of iroh](https://iroh.computer); you can set another relay in Settings. The relay sees your Devices’ public keys and IP addresses, which Device talks to which, the times and the amount of data, never your notes. The directory receives your Device’s public key and the address of its relay, even if you set your own relay. This starts when you show or enter a pairing code and, once a Vault is paired, each time you open it. On a computer it goes on in the background after you close the window, until you quit Synesis; you can turn that off in Settings. To find a way through, the app may ask your router to open a port, and may use a public DNS service (Cloudflare, Google or Quad9) if your own does not answer.",
+              // UNSURE: what ML Kit sends was seen only in a search summary of Google's disclosure page (docs/release/stores.md).
+              "**Scanning a pairing code, on Android only.** The scanner is [Google’s ML Kit](https://developers.google.com/ml-kit/android-data-disclosure). It reads the picture on your device, but may send Google technical data to diagnose and measure it: your device’s model and system, the app’s name and version, a device identifier and how well the scanner performed. You can paste the pairing code instead of scanning it.",
               "**Link details.** When you press the button to fetch the details of a link, the app opens that page to read its title, date, site name, description and picture address. The picture is downloaded only if you ask for it. That website sees the visit.",
               "**Map close-ups.** Zooming in loads map tiles from [OpenStreetMap](https://osmfoundation.org/wiki/Privacy_Policy), which sees the area you look at.",
               "**Skin gallery.** Opening it, and trying or installing a Skin, downloads files from [GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).",
@@ -102,7 +105,7 @@ const english = (publisher: Publisher, mail = emailLink(publisher.email)): Legal
           body: [
             [
               "**Camera** (phones and tablets): only to scan the pairing code of another Device. The picture is read on your device and not kept.",
-              "**All files access** (Android): to keep your Vault in your shared Documents folder, where you and other apps can open it, and to find Vaults you already have there or in a Sync folder. You can refuse; your Vault then stays in the app’s private folder.",
+              "**All files access** (Android): to keep your Vault in your shared Documents folder, where you and other apps can open it, and to find Vaults you already have there or in a Sync folder. You can refuse; your Vault then stays in the app’s private folder, which Android deletes when you uninstall the app.",
               "**Local network** (iPhone, iPad, Mac): to reach your paired Devices directly on the same network.",
               "**iCloud** (Apple devices): only if you choose to keep a Vault there.",
             ],
@@ -123,7 +126,7 @@ const english = (publisher: Publisher, mail = emailLink(publisher.email)): Legal
           title: "When you write to us",
           body: [
             "If you email us, we use your address and message to answer you, and delete them when they are no longer needed for that. Issues opened on GitHub are public: do not put private notes in them.",
-            "The app stores and TestFlight may give us crash reports and statistics if you agreed to share them with developers in your device’s settings. Synesis itself sends none.",
+            "The app stores and TestFlight may give us crash reports and statistics if you agreed to share them with developers in your device’s settings. Synesis itself sends us none. On Android, Google’s code scanner may send some to Google: see [when the app goes online](/privacy/#online).",
           ],
         },
         {
@@ -132,8 +135,8 @@ const english = (publisher: Publisher, mail = emailLink(publisher.email)): Legal
           body: [
             // UNSURE: the legal bases, and whether the app's direct connections are processing the publisher answers for at all.
             "For the website (hosting, security and visit counting) and for answering messages, we rely on our legitimate interest in running the site, seeing whether it is useful, and helping people who write to us. The app’s connections happen to provide the feature you use.",
-            // UNSURE: that n0, OSMF and GitHub act on their own account rather than as processors.
-            "We never sell data and share none for advertising. Vercel handles website data on our behalf. n0, the OpenStreetMap Foundation, GitHub and the websites you ask the app to read receive what is described above directly from your device, and handle it under their own policies.",
+            // UNSURE: that n0, OSMF, GitHub and Google act on their own account rather than as processors.
+            "We never sell data and share none for advertising. Vercel handles website data on our behalf. n0, the OpenStreetMap Foundation, GitHub, Google and the websites you ask the app to read receive what is described above directly from your device, and handle it under their own policies.",
             // UNSURE: DPF certification seen in search results only; check the list at dataprivacyframework.gov before publishing.
             "Some of these services are in the United States or use servers there. Vercel states that it is certified under the EU-US Data Privacy Framework.",
           ],
@@ -143,7 +146,10 @@ const english = (publisher: Publisher, mail = emailLink(publisher.email)): Legal
           title: "How long, and how to delete",
           body: [
             [
-              "**On your device**, everything stays until you delete it. Delete your Vault’s folder to delete your notes. Uninstalling the app removes its own storage; on iPhone and iPad this also deletes Vaults kept only on that device. A Vault in a folder you chose, in iCloud or on your other Devices stays there until you delete it there.",
+              "**On your device**, everything stays until you delete it. To delete a Vault, use Leave on it in Settings and choose to delete the documents: this also removes its history and search index from that Device. If you only delete the Vault’s folder, the text of your notes stays in the app’s own storage. A Vault in iCloud, in another synced folder or on your other Devices stays there until you delete it there.",
+              "**One Note or one picture.** The past text of a deleted Note stays in the sync history. A deleted picture comes back from any paired Device that still has it, so delete it on each one.",
+              "**Uninstalling, on phones and tablets**, removes the app’s own storage and every Vault inside it: on iPhone and iPad, the Vaults kept only on that device; on Android, those in the app’s private folder, where they are if you refused access to all files. Copy them elsewhere first.",
+              "**Uninstalling, on computers**, leaves your Vaults and may leave the app’s own storage, which holds the text of your notes and your pairing keys. On Windows, tick the option to delete the app’s data in the uninstaller. On Mac and Linux, delete the folder tech.grimfeld.synesis yourself, in ~/Library/Application Support (Mac) or ~/.local/share (Linux).",
               "**To stop syncing**, use Leave on the Vault, or stop syncing with a Device in Settings. Files already received by another Device stay on it.",
               "**Website statistics** cannot be linked back to you, so we cannot find or delete yours.",
               "**Messages**: ask us, and we delete them.",
@@ -200,13 +206,13 @@ const english = (publisher: Publisher, mail = emailLink(publisher.email)): Legal
           title: "Your notes",
           body: [
             "What you write is yours. We claim no rights over it and never receive it. You are responsible for it, and for having the right to keep and share the texts and pictures you copy into it.",
-            "**Keep a backup.** Syncing is not a backup: a deletion on one Device reaches the others.",
+            "**Keep a backup.** Syncing is not a backup: a Note deleted on one Device is deleted on the others.",
           ],
         },
         {
           id: "services",
           title: "Services run by others",
-          body: ["Pairing, the Map’s close-ups, the Skin gallery, link details and updates use services run by others, listed in the [privacy policy](/privacy/). They have their own terms and may change or stop, and we do not control them. Your notes stay usable without them."],
+          body: ["Pairing, its code scanner on Android, the Map’s close-ups, the Skin gallery, link details and updates use services run by others, listed in the [privacy policy](/privacy/). They have their own terms and may change or stop, and we do not control them. Your notes stay usable without them."],
         },
         {
           id: "warranty",
@@ -329,7 +335,8 @@ const french = (publisher: Publisher, mail = emailLink(publisher.email)): LegalT
             [
               "**Votre coffre** : vos notes, extraits, compositions, sources, tableaux et images, sous forme de simples fichiers dans un dossier. Synesis ne les chiffre pas ; ce sont le verrouillage et le chiffrement de votre appareil qui les protègent. Ce que vous écrivez peut révéler vos convictions religieuses : choisissez avec soin qui peut ouvrir ce dossier.",
               "**Le nom et la plateforme de votre appareil**, écrits dans le coffre pour que vos autres appareils le reconnaissent.",
-              "**Les réglages, un index de recherche et l’historique de synchronisation**, dans l’espace propre à l’application.",
+              "**Les réglages et un index de recherche**, dans l’espace propre à l’application.",
+              "**L’historique de synchronisation** : les versions passées de vos documents, notes supprimées comprises. Il est gardé dans l’espace propre à l’application et dans un dossier caché du coffre (.bible-study) ; il va donc partout où va le coffre.",
               "**Les clés d’appairage et la liste de vos appareils appairés**, dans l’espace propre à l’application.",
             ],
             "Si vous gardez votre coffre dans un dossier synchronisé par iCloud, OneDrive, Google Drive, Dropbox, Syncthing ou un service semblable, ce service traite vos fichiers selon ses propres conditions. Sur iPhone, iPad et Mac, un coffre que vous choisissez de garder dans iCloud est stocké dans votre propre compte iCloud. Les sauvegardes de votre appareil (iCloud ou Google, par exemple) peuvent aussi contenir les données de l’application.",
@@ -341,7 +348,9 @@ const french = (publisher: Publisher, mail = emailLink(publisher.email)): LegalT
           body: [
             "Synesis fonctionne hors ligne. Il ne se connecte que pour les fonctions ci-dessous. Comme pour toute connexion, le service à l’autre bout voit votre adresse IP et l’heure. Aucune de ces connexions ne passe par nous.",
             [
-              "**L’appairage de vos appareils.** Vos appareils échangent votre coffre directement, ou par un relais quand ils ne peuvent pas se joindre. L’échange est chiffré d’un appareil à l’autre. Les relais et l’annuaire qui aident les appareils à se trouver sont gérés par [n0, les créateurs d’iroh](https://iroh.computer) ; vous pouvez indiquer un autre relais dans les réglages. Le relais voit les adresses IP, les heures et la quantité de données, jamais vos notes. L’annuaire reçoit la clé publique de votre appareil et l’adresse de son relais, même si vous indiquez votre propre relais. Une fois un coffre appairé, cela démarre quand vous l’ouvrez. Pour trouver un passage, l’application peut demander à votre routeur d’ouvrir un port, et utiliser un service DNS public (Cloudflare, Google ou Quad9) si le vôtre ne répond pas.",
+              "**L’appairage de vos appareils.** Vos appareils échangent votre coffre directement, ou par un relais quand ils ne peuvent pas se joindre. L’échange est chiffré d’un appareil à l’autre. Les relais et l’annuaire qui aident les appareils à se trouver sont gérés par [n0, les créateurs d’iroh](https://iroh.computer) ; vous pouvez indiquer un autre relais dans les réglages. Le relais voit les clés publiques et les adresses IP de vos appareils, lequel échange avec lequel, les heures et la quantité de données, jamais vos notes. L’annuaire reçoit la clé publique de votre appareil et l’adresse de son relais, même si vous indiquez votre propre relais. Cela démarre quand vous affichez ou saisissez un code d’appairage et, une fois un coffre appairé, chaque fois que vous l’ouvrez. Sur ordinateur, cela continue en arrière-plan après la fermeture de la fenêtre, jusqu’à ce que vous quittiez Synesis ; vous pouvez désactiver cela dans les réglages. Pour trouver un passage, l’application peut demander à votre routeur d’ouvrir un port, et utiliser un service DNS public (Cloudflare, Google ou Quad9) si le vôtre ne répond pas.",
+              // UNSURE: as in English.
+              "**Le scan d’un code d’appairage, sur Android seulement.** Le lecteur de codes est [ML Kit, de Google](https://developers.google.com/ml-kit/android-data-disclosure). Il lit l’image sur votre appareil, mais peut envoyer à Google des données techniques pour le diagnostiquer et le mesurer : le modèle et le système de votre appareil, le nom et la version de l’application, un identifiant d’appareil et le bon fonctionnement du lecteur. Vous pouvez coller le code d’appairage au lieu de le scanner.",
               "**Les détails d’un lien.** Quand vous appuyez sur le bouton qui récupère les détails d’un lien, l’application ouvre cette page pour lire son titre, sa date, le nom du site, sa description et l’adresse de son image. L’image n’est téléchargée que si vous le demandez. Ce site voit la visite.",
               "**La Carte vue de près.** Zoomer charge des tuiles d’[OpenStreetMap](https://osmfoundation.org/wiki/Privacy_Policy), qui voit la zone que vous regardez.",
               "**La galerie d’habillages.** L’ouvrir, essayer ou installer un habillage télécharge des fichiers depuis [GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).",
@@ -356,7 +365,7 @@ const french = (publisher: Publisher, mail = emailLink(publisher.email)): LegalT
           body: [
             [
               "**Appareil photo** (téléphones et tablettes) : uniquement pour scanner le code d’appairage d’un autre appareil. L’image est lue sur votre appareil et n’est pas gardée.",
-              "**Accès à tous les fichiers** (Android) : pour garder votre coffre dans le dossier Documents partagé, où vous et d’autres applications pouvez l’ouvrir, et pour trouver les coffres que vous y avez déjà ou dans un dossier Sync. Vous pouvez refuser ; votre coffre reste alors dans le dossier privé de l’application.",
+              "**Accès à tous les fichiers** (Android) : pour garder votre coffre dans le dossier Documents partagé, où vous et d’autres applications pouvez l’ouvrir, et pour trouver les coffres que vous y avez déjà ou dans un dossier Sync. Vous pouvez refuser ; votre coffre reste alors dans le dossier privé de l’application, qu’Android supprime quand vous désinstallez l’application.",
               "**Réseau local** (iPhone, iPad, Mac) : pour joindre directement vos appareils appairés sur le même réseau.",
               "**iCloud** (appareils Apple) : seulement si vous choisissez d’y garder un coffre.",
             ],
@@ -377,7 +386,7 @@ const french = (publisher: Publisher, mail = emailLink(publisher.email)): LegalT
           title: "Quand vous nous écrivez",
           body: [
             "Si vous nous envoyez un e-mail, nous utilisons votre adresse et votre message pour vous répondre, puis nous les supprimons quand ils ne servent plus à cela. Les tickets ouverts sur GitHub sont publics : n’y mettez pas de notes privées.",
-            "Les boutiques d’applications et TestFlight peuvent nous transmettre des rapports de plantage et des statistiques si vous avez accepté, dans les réglages de votre appareil, de les partager avec les développeurs. Synesis lui-même n’en envoie aucun.",
+            "Les boutiques d’applications et TestFlight peuvent nous transmettre des rapports de plantage et des statistiques si vous avez accepté, dans les réglages de votre appareil, de les partager avec les développeurs. Synesis lui-même ne nous en envoie aucun. Sur Android, le lecteur de codes de Google peut en envoyer à Google : voir [quand l’application se connecte](/fr/privacy/#online).",
           ],
         },
         {
@@ -386,7 +395,7 @@ const french = (publisher: Publisher, mail = emailLink(publisher.email)): LegalT
           body: [
             // UNSURE: same three points as in English.
             "Pour le site (hébergement, sécurité et comptage des visites) et pour répondre aux messages, nous nous appuyons sur notre intérêt légitime à faire fonctionner le site, à savoir s’il est utile et à aider ceux qui nous écrivent. Les connexions de l’application servent à fournir la fonction que vous utilisez.",
-            "Nous ne vendons aucune donnée et n’en partageons aucune pour la publicité. Vercel traite les données du site pour notre compte. n0, la Fondation OpenStreetMap, GitHub et les sites que vous demandez à l’application de lire reçoivent ce qui est décrit plus haut directement de votre appareil, et le traitent selon leurs propres politiques.",
+            "Nous ne vendons aucune donnée et n’en partageons aucune pour la publicité. Vercel traite les données du site pour notre compte. n0, la Fondation OpenStreetMap, GitHub, Google et les sites que vous demandez à l’application de lire reçoivent ce qui est décrit plus haut directement de votre appareil, et le traitent selon leurs propres politiques.",
             "Certains de ces services se trouvent aux États-Unis ou y utilisent des serveurs. Vercel déclare être certifié au titre du cadre de protection des données UE-États-Unis (Data Privacy Framework).",
           ],
         },
@@ -395,7 +404,10 @@ const french = (publisher: Publisher, mail = emailLink(publisher.email)): LegalT
           title: "Durée de conservation et suppression",
           body: [
             [
-              "**Sur votre appareil**, tout reste jusqu’à ce que vous le supprimiez. Supprimez le dossier de votre coffre pour supprimer vos notes. Désinstaller l’application efface son espace propre ; sur iPhone et iPad, cela supprime aussi les coffres gardés seulement sur cet appareil. Un coffre placé dans un dossier que vous avez choisi, dans iCloud ou sur vos autres appareils y reste jusqu’à ce que vous l’y supprimiez.",
+              "**Sur votre appareil**, tout reste jusqu’à ce que vous le supprimiez. Pour supprimer un coffre, utilisez Quitter sur ce coffre dans les réglages et choisissez de supprimer les documents : cela efface aussi son historique et son index de recherche de cet appareil. Si vous supprimez seulement le dossier du coffre, le texte de vos notes reste dans l’espace propre à l’application. Un coffre placé dans iCloud, dans un autre dossier synchronisé ou sur vos autres appareils y reste jusqu’à ce que vous l’y supprimiez.",
+              "**Une note ou une image.** Le texte passé d’une note supprimée reste dans l’historique de synchronisation. Une image supprimée revient depuis tout appareil appairé qui l’a encore : supprimez-la sur chacun.",
+              "**Désinstaller, sur téléphone et tablette**, efface l’espace propre à l’application et tous les coffres qui s’y trouvent : sur iPhone et iPad, les coffres gardés seulement sur cet appareil ; sur Android, ceux du dossier privé de l’application, où ils se trouvent si vous avez refusé l’accès à tous les fichiers. Copiez-les ailleurs avant.",
+              "**Désinstaller, sur ordinateur**, laisse vos coffres et peut laisser l’espace propre à l’application, qui contient le texte de vos notes et vos clés d’appairage. Sur Windows, cochez l’option qui supprime les données de l’application dans le programme de désinstallation. Sur Mac et Linux, supprimez vous-même le dossier tech.grimfeld.synesis, dans ~/Library/Application Support (Mac) ou ~/.local/share (Linux).",
               "**Pour arrêter la synchronisation**, quittez le coffre, ou arrêtez la synchronisation avec un appareil dans les réglages. Les fichiers déjà reçus par un autre appareil y restent.",
               "**Les statistiques du site** ne peuvent pas être reliées à vous ; nous ne pouvons donc ni retrouver ni supprimer les vôtres.",
               "**Les messages** : demandez-le-nous et nous les supprimons.",
@@ -439,7 +451,7 @@ const french = (publisher: Publisher, mail = emailLink(publisher.email)): LegalT
             `Synesis est un logiciel libre sous [licence publique générale GNU Affero, version 3](${REPO}/blob/main/LICENSE) (en anglais). Cette licence vous donne le droit de l’utiliser, de l’étudier, de le modifier et de le partager. Rien sur cette page ne limite ces droits ; en cas de désaccord au sujet du logiciel, c’est la licence qui l’emporte.`,
             `Le nom Synesis, son logo et son icône ne sont pas couverts par cette licence. [Leurs règles d’utilisation](${REPO}/blob/main/TRADEMARKS.md) (en anglais) sont dans le code source. Synesis contient aussi des logiciels et des données d’autres auteurs, sous leurs propres licences, dont la liste est dans Réglages → À propos.`,
             // UNSURE: as in English.
-            "Si vous avez obtenu Synesis par une boutique d’applications, les conditions de cette boutique s’appliquent aussi à l’usage que vous en faites.",
+            "Si vous avez obtenu Synesis par une boutique d’applications, les conditions de cette boutique s’appliquent aussi à votre utilisation de cette boutique.",
           ],
         },
         {
@@ -452,13 +464,13 @@ const french = (publisher: Publisher, mail = emailLink(publisher.email)): LegalT
           title: "Vos notes",
           body: [
             "Ce que vous écrivez est à vous. Nous ne revendiquons aucun droit dessus et ne le recevons jamais. Vous en êtes responsable, et vous devez avoir le droit de garder et de partager les textes et les images que vous y copiez.",
-            "**Gardez une sauvegarde.** La synchronisation n’en est pas une : ce qui est supprimé sur un appareil l’est aussi sur les autres.",
+            "**Gardez une sauvegarde.** La synchronisation n’en est pas une : une note supprimée sur un appareil l’est aussi sur les autres.",
           ],
         },
         {
           id: "services",
           title: "Services tenus par d’autres",
-          body: ["L’appairage, la Carte vue de près, la galerie d’habillages, les détails des liens et les mises à jour utilisent des services tenus par d’autres, énumérés dans la [politique de confidentialité](/fr/privacy/). Ils ont leurs propres conditions, peuvent changer ou s’arrêter, et nous ne les contrôlons pas. Vos notes restent utilisables sans eux."],
+          body: ["L’appairage, son lecteur de codes sur Android, la Carte vue de près, la galerie d’habillages, les détails des liens et les mises à jour utilisent des services tenus par d’autres, énumérés dans la [politique de confidentialité](/fr/privacy/). Ils ont leurs propres conditions, peuvent changer ou s’arrêter, et nous ne les contrôlons pas. Vos notes restent utilisables sans eux."],
         },
         {
           id: "warranty",

@@ -10,15 +10,19 @@ together. **(unsure)** marks what nobody qualified has confirmed.
 | Feature | Goes to | What it sees | Where in the code |
 |---|---|---|---|
 | Pairing | the user's own Devices | the Vault, Device name and platform; end-to-end encrypted | `src-tauri/src/pairing.rs` |
-| Pairing, relay | n0's public relays, or the one set in Settings | IP addresses, times, volume | iroh, N0 preset |
+| Pairing, relay | n0's public relays, or the one set in Settings | both Devices' public keys and IP addresses, which talks to which, times, volume | iroh, N0 preset |
 | Pairing, directory | `dns.iroh.link`, even with another relay | the Device's public key, its relay's address, the IP address of the request | iroh, N0 preset |
 | Pairing, DNS | the system's DNS, else Cloudflare, Google or Quad9 | the relay and directory names looked up | iroh's resolver (inferred from its source, not observed) |
+| Pairing code scanner, Android only | Google (ML Kit, through Play services) | **(unsure)** device model and system, the app's name and version, a device identifier, performance and usage figures; the picture is read on the device | `tauri-plugin-barcode-scanner`, `src/lib/pairing.ts` |
+| iCloud or another synced folder, if the user keeps a Vault there | the user's own account with that service | the whole Vault, with its sync history (`.bible-study`) | `src-tauri/src/icloud.rs`, the Vault's folder |
 | Link details | the page the user names, its picture if asked | an ordinary visit | `src-tauri/src/remote.rs` |
 | Map close-ups | OpenStreetMap tile servers | the area looked at | the Map view, from zoom 8 |
 | Skin gallery | raw.githubusercontent.com | the Skins looked at | the gallery |
 | Updates | GitHub, desktop only | a request at start-up | `src/lib/updater.ts` |
 
-There is no analytics, crash reporting, advertising or account in the app, and no server of ours.
+We put no analytics, crash reporting, advertising or account in the app, and have no server. The one
+library that reports on itself is Google's ML Kit, on Android only; iPhone and iPad scan with Apple's
+own camera framework.
 
 ## Apple: App Privacy
 
@@ -26,7 +30,8 @@ There is no analytics, crash reporting, advertising or account in the app, and n
 
 Apple counts data as collected when it is sent off the device in a way that lets the developer or
 its partners keep it longer than it takes to answer the request. We receive nothing. The services
-above answer a request the user made.
+above answer a request the user made. A Vault in iCloud sits in the user's own account, which we
+cannot open.
 
 - **(unsure)** The iroh directory keeps a Device's public key and relay for a while, so that other
   Devices can find it. The key is random and tied to no account, and n0 is a service the feature
@@ -53,16 +58,28 @@ first TestFlight upload that has this manifest.
 
 ## Google Play: Data safety
 
-- **Does your app collect or share any of the required user data types? No.**
-  Google leaves out data processed only on the device, and data sent end-to-end encrypted that
-  nobody but the sender and recipient can read, which covers the Vault. **(unsure)** The IP
+- **Does your app collect or share any of the required user data types? Yes**, because of ML Kit, the
+  library that scans pairing codes. Google counts what a library in the app collects as the app's own
+  ([its rule](https://developer.android.com/guide/topics/data/collect-share)). Declare, **(unsure)**
+  until you have compared it with
+  [Google's own list for ML Kit](https://developers.google.com/ml-kit/android-data-disclosure), which
+  could not be opened when this was written:
+  - *Device or other IDs*: collected, not shared, purpose *Analytics*;
+  - *App info and performance → Diagnostics* and *Other app performance data*: collected, not shared,
+    purpose *Analytics*;
+  - optional, since a pairing code can be pasted instead. **(unsure)** Check that ML Kit sends nothing
+    before the first scan.
+- Nothing else is declared. Google leaves out data processed only on the device, and data sent
+  end-to-end encrypted that nobody but the sender and recipient can read, which covers the Vault. **(unsure)** The IP
   addresses, public key and map area that third parties see are not declared types unless used to
   identify or locate the user; confirm against the form's help text.
-- If you prefer to be cautious: *Device or other IDs*, collected, not shared, purpose *App
-  functionality*, optional, encrypted in transit.
-- Is all data encrypted in transit? The app's connections use TLS or QUIC. A link the user typed
+- If you prefer to be cautious about Pairing too, add the purpose *App functionality* to *Device or
+  other IDs*.
+- Is all data encrypted in transit? **(unsure)** ML Kit's is, over HTTPS; check on the same page. The
+  app's own connections use TLS or QUIC. A link the user typed
   with `http://` is fetched without encryption, so do not claim more than the form asks.
-- Can users ask for deletion? There is no account and we hold nothing; the
+- Can users ask for deletion? **No**: there is no account, we hold nothing, and what ML Kit sends goes
+  to Google; the
   [privacy policy](https://synesis-app.vercel.app/privacy/#retention) says how to delete.
 - Independent security review: No.
 
