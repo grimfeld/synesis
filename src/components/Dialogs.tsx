@@ -99,6 +99,7 @@ import { keepZoneClosed } from "@/editor/active";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import L from "leaflet";
 import { diffLines, diffStats } from "@/lib/diff";
+import { highlightedRow, movedTo, type Moved } from "@/lib/paletteHighlight";
 import { Field } from "./Field";
 import { SyncSetup } from "./SyncSetup";
 import { PairingPanel } from "./Pairing";
@@ -1477,6 +1478,12 @@ function matchesCommand(c: Command, q: string): boolean {
     .every((w) => hay.includes(w));
 }
 
+// The palette rows' values. Trimmed, as cmdk trims the ones it hands back.
+const typedRow = (d: DocSummary) => `t:${d.id}`;
+const titleRow = (n: NameEntry) => `n:${n.id}:${n.name}`.trim();
+const contentRow = (h: SearchHit) => `d:${h.doc.id}`;
+const CREATE_ROW = "__create__";
+
 /** The Command Palette: documents by default, Commands when the query starts with ">". */
 function Palette({
   initial,
@@ -1576,6 +1583,16 @@ function Palette({
     }
     return out;
   }, [commands, query]);
+  // Every row's value, in the order drawn, and the one highlighted.
+  const rows = commandMode
+    ? grouped.flatMap(({ items }) => items.map((c) => c.id))
+    : [
+        ...typedDocs.map((d) => typedRow(d)),
+        ...titleHits.map((n) => titleRow(n)),
+        ...contentHits.map((h) => contentRow(h)),
+        ...(query ? [CREATE_ROW] : []),
+      ];
+  const [moved, setMoved] = useState<Moved | null>(null);
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -1593,6 +1610,8 @@ function Palette({
         </DialogDescription>
         <CommandRoot
           shouldFilter={false}
+          value={highlightedRow(rows, moved, q)}
+          onValueChange={(v) => setMoved(movedTo(rows, v, q))}
           className="[&_[cmdk-input-wrapper]]:h-12"
         >
           <CommandInput
@@ -1675,7 +1694,7 @@ function Palette({
                     {typedDocs.map((d) => (
                       <CommandItem
                         key={d.id}
-                        value={"t:" + d.id}
+                        value={typedRow(d)}
                         data-testid="palette-doc"
                         onSelect={() => go(d.id)}
                       >
@@ -1691,7 +1710,7 @@ function Palette({
                     {titleHits.map((n) => (
                       <CommandItem
                         key={n.id + ":" + n.name}
-                        value={"n:" + n.id + ":" + n.name}
+                        value={titleRow(n)}
                         data-testid="palette-doc"
                         onSelect={() => go(n.id)}
                       >
@@ -1717,7 +1736,7 @@ function Palette({
                     {contentHits.map((h) => (
                       <CommandItem
                         key={h.doc.id}
-                        value={"d:" + h.doc.id}
+                        value={contentRow(h)}
                         data-testid="palette-doc"
                         onSelect={() => go(h.doc.id)}
                         className="items-start"
@@ -1741,7 +1760,7 @@ function Palette({
                 {query && (
                   <CommandGroupUi>
                     <CommandItem
-                      value="__create__"
+                      value={CREATE_ROW}
                       data-testid="palette-create"
                       onSelect={() =>
                         s.setDialog({ kind: "new", title: query, type: createType })
