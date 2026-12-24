@@ -1964,6 +1964,39 @@ fn a_change_still_waits_after_the_sync_folder_was_out_of_reach() {
     );
 }
 
+/// iCloud evicts the waiting snapshot during one import: the change still
+/// waits, and an edit made here before it comes back is kept with it.
+#[test]
+fn a_change_still_waits_while_its_snapshot_is_evicted() {
+    let mut v = edited_on_b();
+    let mended = v.text.replace("Alpha's words.", "Alpha's words, mended.");
+    let broken = mended.replacen("---\n", "---\ntitle: [unclosed\n", 1);
+    fs::write(&v.file, broken).unwrap();
+    v.a.scan().unwrap();
+    assert!(v.a.changes_waiting());
+
+    let snapshot = v
+        ._tmp
+        .path()
+        .join("vault/.bible-study/sync")
+        .join(v.b.device_id().unwrap())
+        .join(format!("{}.loro", v.id));
+    let evicted = engine::cloud::placeholder_of(&snapshot).unwrap();
+    fs::rename(&snapshot, &evicted).unwrap();
+    v.a.apply_remote().unwrap();
+    assert!(v.a.changes_waiting());
+
+    fs::rename(&evicted, &snapshot).unwrap();
+    fs::write(&v.file, &mended).unwrap();
+    v.a.scan().unwrap();
+    assert!(!v.a.changes_waiting());
+    let text = v.a.read(&v.id).unwrap().text;
+    assert!(
+        text.contains("Alpha's words, mended.") && text.contains("B's line."),
+        "{text}"
+    );
+}
+
 /// A path the walk would never index is refused as the place of a document,
 /// also when a change is tried again: a file in a hidden folder stays out.
 #[test]
@@ -2383,4 +2416,47 @@ fn a_rename_or_delete_arriving_with_another_devices_edit_is_kept() {
         );
         assert!(!t.root(0).join(&deleted.path).exists());
     }
+}
+
+/// A change that cannot land (a file where its Folder should go) waits, and
+/// the others that came with it land whatever their order.
+#[test]
+fn a_move_that_fails_waits_and_leaves_the_other_changes_alone() {
+    let mut t = Three::new();
+    let moved = t.note("Moved");
+    let edited: Vec<_> = (0..6).map(|i| t.note(&format!("Edited {i}"))).collect();
+    t.share();
+    t.vaults[1].create_folder(DocType::Note, "", "Sub").unwrap();
+    let to = t.vaults[1].move_document(&moved.id, "Sub").unwrap();
+    for d in &edited {
+        t.append(1, &d.id, "B's line.");
+    }
+    let obstacle = t.root(0).join("Notes/Sub");
+    fs::write(&obstacle, "in the way").unwrap();
+
+    t.mirror(1, 0);
+    t.vaults[0].apply_remote().unwrap();
+    assert!(t.vaults[0].changes_waiting());
+    assert_eq!(fs::read_to_string(&obstacle).unwrap(), "in the way");
+    for d in &edited {
+        t.append(0, &d.id, "A's line.");
+        let text = t.text(0, &d.id);
+        assert!(
+            text.contains("A's line.") && text.contains("B's line."),
+            "{text}"
+        );
+    }
+    // The Note stays where it is, and an edit made to it here is kept.
+    t.append(0, &moved.id, "A's line.");
+    assert!(t.root(0).join(&moved.path).exists());
+
+    fs::remove_file(&obstacle).unwrap();
+    t.vaults[0].apply_remote().unwrap();
+    assert!(!t.vaults[0].changes_waiting());
+    assert_eq!(
+        t.vaults[0].get(&moved.id).unwrap().unwrap().path,
+        to.summary.path
+    );
+    assert!(!t.root(0).join(&moved.path).exists());
+    assert!(t.text(0, &moved.id).contains("A's line."));
 }

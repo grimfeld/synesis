@@ -402,7 +402,8 @@ impl Roster {
 struct Manifest {
     /// "<device>/<file>" -> (mtime ms, len)
     imported: HashMap<String, (i64, u64)>,
-    /// Documents with a snapshot the last `import_remote` left to wait. Kept
+    /// Documents with a snapshot `import_remote` left to wait, or an import
+    /// `put_back` undid. Kept
     /// across restarts: a file mended while the app was closed has to be
     /// recorded before the change that waited for it is imported.
     #[serde(default)]
@@ -1160,7 +1161,7 @@ impl Sync {
             })
     }
 
-    /// Whether the last `import_remote` left a snapshot to wait.
+    /// Whether a snapshot is waiting, left by `import_remote` or `put_back`.
     pub fn changes_waiting(&self) -> bool {
         !self.manifest.waiting.is_empty()
     }
@@ -1268,16 +1269,43 @@ impl Sync {
                 }
             }
         }
+        // A snapshot that waited and could not be read this time (evicted by
+        // iCloud, half delivered) waits on.
+        let unread: Vec<String> = self
+            .manifest
+            .waiting
+            .iter()
+            .filter(|id| self.has_unread_snapshot(id))
+            .cloned()
+            .collect();
+        waiting.extend(unread);
         // Only now: an import cut short leaves what waited still waiting.
         self.manifest.waiting = waiting;
         self.write_manifest()?;
         Ok(out)
     }
 
+    /// Whether a trusted Device's snapshot of `id` is there and not imported.
+    fn has_unread_snapshot(&self, id: &str) -> bool {
+        self.other_device_dirs().iter().any(|(dev, dir)| {
+            let path = dir.join(format!("{id}.loro"));
+            self.trusts(dev)
+                && match fs::metadata(&path) {
+                    Ok(m) => {
+                        self.manifest.imported.get(&format!("{dev}/{id}.loro"))
+                            != Some(&(mtime_ms(&path), m.len()))
+                    }
+                    Err(_) => crate::cloud::is_evicted(&path),
+                }
+        })
+    }
+
     /// Undo the last import of `id` and leave its snapshots to wait, as if
-    /// `must_wait` had said so: for a file that stopped being readable, or
-    /// became another one, between the import and the write. Left imported,
-    /// the change would be undone by the next fold of the user's file.
+    /// `must_wait` had said so: for a file that could not be read, moved,
+    /// written or deleted, or became another one, after the import. Left
+    /// imported, the change would be undone by the next fold of the user's
+    /// file. Only while nothing has been recorded for `id` since the import:
+    /// what other Devices already have cannot be taken back.
     pub fn put_back(&mut self, id: &str) -> Result<()> {
         let Some(before) = self.before_import.remove(id) else {
             return Ok(());

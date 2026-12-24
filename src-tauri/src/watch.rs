@@ -157,13 +157,22 @@ impl Watcher {
     }
 }
 
+/// The engine's own temporary file, `<name>.md.tmp-<ulid>`: renamed over the
+/// file it is for, whose own event says what changed, or removed again.
+fn is_temporary(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|x| x.to_string_lossy().starts_with("tmp-"))
+}
+
 /// Queue the paths of an event that can mean a change; drop every other one.
+/// A write that failed is tried again on every batch while its change waits
+/// (`handle`), so its temporary file must not start the next batch.
 fn forward(res: notify::Result<notify::Event>, tx: &mpsc::Sender<PathBuf>) {
     let Ok(ev) = res else { return };
     if !is_change(&ev.kind) {
         return;
     }
-    for p in ev.paths {
+    for p in ev.paths.into_iter().filter(|p| !is_temporary(p)) {
         let _ = tx.send(p);
     }
 }
@@ -453,6 +462,30 @@ mod tests {
         assert!(took < LONG / 2, "{took:?}");
         drop(rx);
         sender.join().unwrap();
+    }
+
+    /// A write that fails is tried again when files change: the engine's own
+    /// temporary file must not count as one, or each try would start the next.
+    #[test]
+    fn the_engines_temporary_files_are_not_queued() {
+        let (tx, rx) = mpsc::channel();
+        let tmp = PathBuf::from("Notes/a.md.tmp-01MAN36TBKW42253SYMKMPF2GJ");
+        // The user's own file, whatever its name.
+        let note = PathBuf::from("Notes/plan.tmp-1.md");
+        for paths in [
+            vec![tmp.clone()],
+            vec![tmp, "Notes/a.md".into()],
+            vec![note.clone()],
+        ] {
+            let mut event = Event::new(EventKind::Modify(ModifyKind::Any));
+            event.paths = paths;
+            forward(Ok(event), &tx);
+        }
+        drop(tx);
+        assert_eq!(
+            rx.iter().collect::<Vec<_>>(),
+            vec![PathBuf::from("Notes/a.md"), note]
+        );
     }
 
     #[test]
