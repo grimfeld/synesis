@@ -1662,3 +1662,65 @@ fn an_obsidian_edit_survives_a_snapshot_stamped_a_day_ahead() {
     );
     assert!(b.read(&id).unwrap().text.contains("Edited in Obsidian."));
 }
+
+/// Mirror the snapshots one Vault folder holds into another, every Device's,
+/// as Pairing does. The receiver's own folder is its own to write.
+fn mirror(from: &std::path::Path, to: &std::path::Path, receiver: &Vault) {
+    let sync = std::path::Path::new(engine::vault::HIDDEN_DIR).join("sync");
+    for dev in fs::read_dir(from.join(&sync)).unwrap().flatten() {
+        if !dev.path().is_dir() || dev.file_name().to_str() == receiver.device_id() {
+            continue;
+        }
+        let dir = to.join(&sync).join(dev.file_name());
+        fs::create_dir_all(&dir).unwrap();
+        for f in fs::read_dir(dev.path()).unwrap().flatten() {
+            fs::copy(f.path(), dir.join(f.file_name())).unwrap();
+        }
+    }
+}
+
+/// #295: only the first Device's snapshot reached the file; saving that text
+/// back then removed the second Device's edit everywhere.
+#[test]
+fn edits_from_two_other_devices_arriving_together_are_both_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let device = |name: &str| {
+        let root = tmp.path().join(name);
+        fs::create_dir_all(&root).unwrap();
+        let vault = open(&root, &tmp.path().join(format!("data-{name}")));
+        (vault, root)
+    };
+    let (mut a, root_a) = device("a");
+    let (mut b, root_b) = device("b");
+    let (mut c, root_c) = device("c");
+
+    let id = a
+        .create(DocType::Note, "Shared", &Map::new(), "Base line.")
+        .unwrap()
+        .summary
+        .id;
+    for (v, root, line) in [(&mut b, &root_b, "B line."), (&mut c, &root_c, "C line.")] {
+        mirror(&root_a, root, v);
+        v.apply_remote().unwrap();
+        let base = v.read(&id).unwrap().text;
+        v.write(&id, &format!("{base}{line}\n")).unwrap();
+    }
+    mirror(&root_b, &root_a, &a);
+    mirror(&root_c, &root_a, &a);
+
+    // Both snapshots are there before A merges once.
+    let changed = a.apply_remote().unwrap();
+    assert_eq!(changed.len(), 1, "one document changed, reported once");
+    let merged = a.read(&id).unwrap().text;
+    assert!(
+        merged.contains("B line.") && merged.contains("C line."),
+        "an edit was lost: {merged}"
+    );
+
+    // And nobody loses their own words when A's merge comes back.
+    for (v, root) in [(&mut b, &root_b), (&mut c, &root_c)] {
+        mirror(&root_a, root, v);
+        v.apply_remote().unwrap();
+        assert_eq!(v.read(&id).unwrap().text, merged);
+    }
+}
