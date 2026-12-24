@@ -1679,48 +1679,149 @@ fn mirror(from: &std::path::Path, to: &std::path::Path, receiver: &Vault) {
     }
 }
 
+/// Three Devices, each with a Vault folder of its own, as Pairing leaves them.
+struct Three {
+    tmp: tempfile::TempDir,
+    vaults: [Vault; 3],
+}
+
+impl Three {
+    fn new() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let vaults = [0, 1, 2].map(|i| {
+            let root = tmp.path().join(format!("vault{i}"));
+            fs::create_dir_all(&root).unwrap();
+            open(&root, &tmp.path().join(format!("data{i}")))
+        });
+        Three { tmp, vaults }
+    }
+
+    fn root(&self, i: usize) -> std::path::PathBuf {
+        self.tmp.path().join(format!("vault{i}"))
+    }
+
+    /// A Note made on the first Device.
+    fn note(&mut self, title: &str) -> engine::index::DocSummary {
+        self.vaults[0]
+            .create(DocType::Note, title, &Map::new(), "Base line.")
+            .unwrap()
+            .summary
+    }
+
+    fn mirror(&self, from: usize, to: usize) {
+        mirror(&self.root(from), &self.root(to), &self.vaults[to]);
+    }
+
+    /// The first Device's snapshots reach the other two, which merge them.
+    fn share(&mut self) {
+        for i in [1, 2] {
+            self.mirror(0, i);
+            self.vaults[i].apply_remote().unwrap();
+        }
+    }
+
+    /// Both other Devices' snapshots are there before the first merges once.
+    fn merge_together(&mut self) -> Vec<engine::index::DocSummary> {
+        self.mirror(1, 0);
+        self.mirror(2, 0);
+        self.vaults[0].apply_remote().unwrap()
+    }
+
+    fn append(&mut self, i: usize, id: &str, line: &str) {
+        let base = self.text(i, id);
+        self.vaults[i]
+            .write(id, &format!("{base}{line}\n"))
+            .unwrap();
+    }
+
+    fn text(&self, i: usize, id: &str) -> String {
+        self.vaults[i].read(id).unwrap().text
+    }
+}
+
 /// #295: only the first Device's snapshot reached the file; saving that text
 /// back then removed the second Device's edit everywhere.
 #[test]
 fn edits_from_two_other_devices_arriving_together_are_both_kept() {
-    let tmp = tempfile::tempdir().unwrap();
-    let device = |name: &str| {
-        let root = tmp.path().join(name);
-        fs::create_dir_all(&root).unwrap();
-        let vault = open(&root, &tmp.path().join(format!("data-{name}")));
-        (vault, root)
-    };
-    let (mut a, root_a) = device("a");
-    let (mut b, root_b) = device("b");
-    let (mut c, root_c) = device("c");
+    let mut t = Three::new();
+    let id = t.note("Shared").id;
+    t.share();
+    t.append(1, &id, "B line.");
+    t.append(2, &id, "C line.");
 
-    let id = a
-        .create(DocType::Note, "Shared", &Map::new(), "Base line.")
-        .unwrap()
-        .summary
-        .id;
-    for (v, root, line) in [(&mut b, &root_b, "B line."), (&mut c, &root_c, "C line.")] {
-        mirror(&root_a, root, v);
-        v.apply_remote().unwrap();
-        let base = v.read(&id).unwrap().text;
-        v.write(&id, &format!("{base}{line}\n")).unwrap();
-    }
-    mirror(&root_b, &root_a, &a);
-    mirror(&root_c, &root_a, &a);
-
-    // Both snapshots are there before A merges once.
-    let changed = a.apply_remote().unwrap();
+    let changed = t.merge_together();
     assert_eq!(changed.len(), 1, "one document changed, reported once");
-    let merged = a.read(&id).unwrap().text;
+    let merged = t.text(0, &id);
     assert!(
         merged.contains("B line.") && merged.contains("C line."),
         "an edit was lost: {merged}"
     );
 
-    // And nobody loses their own words when A's merge comes back.
-    for (v, root) in [(&mut b, &root_b), (&mut c, &root_c)] {
-        mirror(&root_a, root, v);
-        v.apply_remote().unwrap();
-        assert_eq!(v.read(&id).unwrap().text, merged);
+    // And nobody loses their own words when the merge comes back.
+    t.share();
+    assert_eq!(t.text(1, &id), merged);
+    assert_eq!(t.text(2, &id), merged);
+}
+
+/// #295: this Device's own last save, newer on disk than both snapshots, is
+/// still recognised as such and not folded back in over the second one.
+#[test]
+fn edits_arriving_together_survive_a_file_saved_after_them() {
+    let mut t = Three::new();
+    let note = t.note("Shared");
+    t.share();
+    t.append(1, &note.id, "B line.");
+    t.append(2, &note.id, "C line.");
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    fs::File::options()
+        .write(true)
+        .open(t.root(0).join(&note.path))
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+
+    t.merge_together();
+    let merged = t.text(0, &note.id);
+    assert!(
+        merged.contains("B line.") && merged.contains("C line."),
+        "an edit was lost: {merged}"
+    );
+}
+
+/// #295: a rename or a delete counts whichever Device's snapshot is read
+/// last. That order is the folder's, so each is made once on either Device,
+/// with the other one editing.
+#[test]
+fn a_rename_or_delete_arriving_with_another_devices_edit_is_kept() {
+    let mut t = Three::new();
+    let made: Vec<_> = [(1, 2), (2, 1)]
+        .into_iter()
+        .map(|(by, editor)| {
+            let renamed = t.note(&format!("Old name {by}"));
+            let deleted = t.note(&format!("Doomed {by}"));
+            (by, editor, renamed, deleted)
+        })
+        .collect();
+    t.share();
+    for (by, editor, renamed, deleted) in &made {
+        t.vaults[*by]
+            .rename(&renamed.id, &format!("New name {by}"))
+            .unwrap();
+        t.vaults[*by].delete(&deleted.id).unwrap();
+        t.append(*editor, &renamed.id, "Edited.");
+        t.append(*editor, &deleted.id, "Edited.");
+    }
+
+    t.merge_together();
+    for (by, _, renamed, deleted) in &made {
+        let here = t.vaults[0].get(&renamed.id).unwrap().unwrap();
+        assert_eq!(here.path, format!("Notes/new name {by}.md"));
+        assert!(!t.root(0).join(&renamed.path).exists());
+        assert!(t.text(0, &renamed.id).contains("Edited."));
+        assert!(
+            t.vaults[0].get(&deleted.id).unwrap().is_none(),
+            "a Note deleted on Device {by} came back"
+        );
+        assert!(!t.root(0).join(&deleted.path).exists());
     }
 }
