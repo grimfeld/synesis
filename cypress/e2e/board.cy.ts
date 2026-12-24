@@ -1,5 +1,7 @@
 // The Board of a Composition: a JSON Canvas laid out by hand (ADR 0009).
 // The demo vault's "Talk on endurance" ships a Board with every node type.
+import { vaultFile } from "../support/vault";
+
 describe("Board", () => {
   // Every test starts from the demo Board as shipped: several of them add,
   // move or recolour nodes, and the ones that aim at a spot on the canvas
@@ -568,7 +570,7 @@ describe("Board", () => {
             .query<{ id: string }[]>({ kind: "boardsReferencing", id: note.id })
             .then((docs) => docs.some((d) => d.id === talk.id));
         onBoards().should("equal", false);
-        const file = `${Cypress.env("vault")}/${talk.path.replace(/\.md$/, ".canvas")}`;
+        const file = vaultFile(talk.path.replace(/\.md$/, ".canvas"));
         cy.task<string>("file:read", file).then((text) => {
           const board = JSON.parse(text);
           board.nodes.push({

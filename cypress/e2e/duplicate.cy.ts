@@ -1,5 +1,7 @@
 // "Duplicate as new Composition" (PLAN §14.8, ADR 0007): a talk adapted to a
 // new occasion is a fork — a new Composition with the same text and Board.
+import { vaultFile } from "../support/vault";
+
 describe("Duplicate as new Composition", () => {
   beforeEach(() => cy.openApp());
 
@@ -13,8 +15,8 @@ describe("Duplicate as new Composition", () => {
       cy.docByTitle("Talk on endurance").then((orig) => {
         expect(copy.id).not.to.equal(orig.id);
         expect(copy.type).to.equal("composition");
-        cy.task<string>("file:read", `${Cypress.env("vault")}/${orig.path}`).then((before) => {
-          cy.task<string>("file:read", `${Cypress.env("vault")}/${copy.path}`).then((after) => {
+        cy.task<string>("file:read", vaultFile(orig.path)).then((before) => {
+          cy.task<string>("file:read", vaultFile(copy.path)).then((after) => {
             // The frontmatter differs by design (title, id, created); the
             // demo file may have CRLF line breaks on Windows.
             const body = (t: string) => t.replace(/^---[\s\S]*?\r?\n---\r?\n/, "");

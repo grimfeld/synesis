@@ -2,6 +2,8 @@
 // on the demo vault, so a change to the Map that outdates the Tutorial fails
 // here (PLAN §25.13). The walk asserts on pins, names and routes, never on
 // the atlas under them.
+import { vaultFile } from "../../support/vault";
+
 describe("Tutorial: Map & Journeys", () => {
   // Map filters and Colour by are this Device's real settings, kept across
   // runs: start each test from none, and put the user's back afterwards.
@@ -280,7 +282,7 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map] .map-name").should("contain", "Philippi");
     pin("Philippi").should("have.attr", "data-kind", "settlement");
     cy.docByTitle("Paul's first journey").then((d) => {
-      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).then((text) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).to.contain('places: ["[[Antioch]]", "[[Philippi]]", "[[Corinth]]"]');
       });
     });

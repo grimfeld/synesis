@@ -55,7 +55,7 @@ declare global {
   }
 }
 
-const bridge = Cypress.env("bridge") as string;
+const bridge = Cypress.expose("bridge") as string;
 
 const invoke = (cmd: string, args: Record<string, unknown> = {}) =>
   cy.request({ method: "POST", url: `${bridge}/invoke/${cmd}`, body: args, headers: { "content-type": "application/json" } }).then((r) => r.body);
@@ -176,7 +176,8 @@ Cypress.Commands.add("docByTitle", (title) =>
   cy.query<{ id: string; path: string; title: string; type: string }[]>({ kind: "list", docType: null }).then((docs) => {
     const d = docs.find((x) => x.title === title);
     expect(d, `document "${title}"`).to.exist;
-    return d!;
+    // `T` is the caller's to name, so what is found is unknown here.
+    return d as unknown;
   }),
 );
 
