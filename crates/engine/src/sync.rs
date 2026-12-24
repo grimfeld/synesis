@@ -18,7 +18,7 @@ use crate::Result;
 use loro::{ExportMode, Frontiers, LoroDoc, LoroValue, UpdateOptions, ValueOrContainer, ID};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -229,6 +229,8 @@ pub struct RemoteChange {
     /// The text this Device's CRDT held before the import. A file equal to it
     /// holds nothing the merge has not already seen.
     pub before: String,
+    /// The path this Device had recorded before the import.
+    pub path_before: Option<String>,
     pub path: Option<String>,
     pub deleted: bool,
 }
@@ -404,7 +406,14 @@ struct Manifest {
     /// across restarts: a file mended while the app was closed has to be
     /// recorded before the change that waited for it is imported.
     #[serde(default)]
-    waiting: std::collections::HashSet<String>,
+    waiting: HashSet<String>,
+}
+
+/// What `put_back` needs to undo the last import of one document.
+struct BeforeImport {
+    version: Frontiers,
+    /// `Manifest::imported` as it was, for each snapshot imported since.
+    stamps: Vec<(String, Option<(i64, u64)>)>,
 }
 
 pub struct Sync {
@@ -422,7 +431,9 @@ pub struct Sync {
     /// placeholder makes iCloud keep both files as a conflict, so the publish
     /// waits until the old snapshot is back (`flush_deferred`). The local
     /// snapshot is always written, so nothing is lost meanwhile.
-    deferred: std::collections::HashSet<String>,
+    deferred: HashSet<String>,
+    /// Each document the last `import_remote` changed, as it was before.
+    before_import: HashMap<String, BeforeImport>,
 }
 
 fn mtime_ms(p: &Path) -> i64 {
@@ -553,6 +564,7 @@ impl Sync {
             manifest,
             roster,
             deferred: Default::default(),
+            before_import: HashMap::new(),
         })
     }
 
@@ -605,13 +617,18 @@ impl Sync {
             .join(format!("{id}.loro"))
     }
 
+    /// Make `doc` one this Device writes to.
+    fn set_up(&self, doc: &LoroDoc) {
+        let _ = doc.set_peer_id(self.peer);
+        doc.set_record_timestamp(true);
+        // Every save is its own change, so history can be browsed save by save.
+        doc.set_change_merge_interval(-1);
+    }
+
     fn doc(&mut self, id: &str) -> &LoroDoc {
         if !self.docs.contains_key(id) {
             let doc = LoroDoc::new();
-            let _ = doc.set_peer_id(self.peer);
-            doc.set_record_timestamp(true);
-            // Every save is its own change, so history can be browsed save by save.
-            doc.set_change_merge_interval(-1);
+            self.set_up(&doc);
             if let Ok(bytes) = fs::read(self.local_snapshot_path(id)) {
                 let _ = doc.import(&bytes);
                 let _ = doc.set_peer_id(self.peer);
@@ -1113,10 +1130,7 @@ impl Sync {
             .imported
             .retain(|k, _| !k.starts_with(&prefix));
         if self.manifest.imported.len() != before {
-            write_atomic(
-                &self.local_dir.join("imported.json"),
-                serde_json::to_string(&self.manifest)?.as_bytes(),
-            )?;
+            self.write_manifest()?;
         }
         Ok(existed)
     }
@@ -1164,7 +1178,8 @@ impl Sync {
         &mut self,
         must_wait: impl Fn(&str, Option<&str>) -> bool,
     ) -> Result<Vec<RemoteChange>> {
-        self.manifest.waiting.clear();
+        self.before_import.clear();
+        let mut waiting = HashSet::new();
         let mut out = Vec::new();
         if !self.vault_sync_dir.is_dir() {
             return Ok(out);
@@ -1205,14 +1220,23 @@ impl Sync {
                     )
                 };
                 if must_wait(&id, before.1.as_deref()) {
-                    self.manifest.waiting.insert(id);
+                    waiting.insert(id);
                     continue;
                 }
                 let doc = self.doc(&id);
+                let version = doc.oplog_frontiers();
                 if doc.import(&bytes).is_err() {
                     continue;
                 }
-                self.manifest.imported.insert(key, stamp);
+                let replaced = self.manifest.imported.insert(key.clone(), stamp);
+                self.before_import
+                    .entry(id.clone())
+                    .or_insert_with(|| BeforeImport {
+                        version,
+                        stamps: Vec::new(),
+                    })
+                    .stamps
+                    .push((key, replaced));
                 let after = {
                     let doc = &self.docs[&id];
                     (
@@ -1228,17 +1252,52 @@ impl Sync {
                         id,
                         text: after.0,
                         before: before.0,
+                        path_before: before.1,
                         path: after.1,
                         deleted: after.2,
                     });
                 }
             }
         }
+        // Only now: an import cut short leaves what waited still waiting.
+        self.manifest.waiting = waiting;
+        self.write_manifest()?;
+        Ok(out)
+    }
+
+    /// Undo the last import of `id` and leave its snapshots to wait, as if
+    /// `must_wait` had said so: for a file that stopped being readable, or
+    /// became another one, between the import and the write. Left imported,
+    /// the change would be undone by the next fold of the user's file.
+    pub fn put_back(&mut self, id: &str) -> Result<()> {
+        let Some(before) = self.before_import.remove(id) else {
+            return Ok(());
+        };
+        let doc = if before.version.is_empty() {
+            LoroDoc::new()
+        } else {
+            self.doc(id)
+                .fork_at(&before.version)
+                .map_err(|e| crate::Error::Invalid(e.to_string()))?
+        };
+        self.set_up(&doc);
+        self.docs.insert(id.to_string(), doc);
+        self.persist(id, false)?;
+        for (key, stamp) in before.stamps {
+            match stamp {
+                Some(s) => self.manifest.imported.insert(key, s),
+                None => self.manifest.imported.remove(&key),
+            };
+        }
+        self.manifest.waiting.insert(id.to_string());
+        self.write_manifest()
+    }
+
+    fn write_manifest(&self) -> Result<()> {
         write_atomic(
             &self.local_dir.join("imported.json"),
             serde_json::to_string(&self.manifest)?.as_bytes(),
-        )?;
-        Ok(out)
+        )
     }
 }
 

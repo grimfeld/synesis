@@ -1768,8 +1768,42 @@ fn a_remote_edit_never_lands_in_a_file_that_took_the_old_name() {
 
 #[test]
 fn a_remote_delete_never_removes_a_file_that_took_the_old_name() {
-    let v = index_behind_a_reused_name(true, |b, id| b.delete(id).unwrap());
-    v.assert_other_untouched();
+    for b_hears_of_it in [true, false] {
+        let v = index_behind_a_reused_name(b_hears_of_it, |b, id| b.delete(id).unwrap());
+        v.assert_other_untouched();
+        // The Note B deleted is the one that goes.
+        assert!(
+            v.a.get(&v.id).unwrap().is_none(),
+            "B heard of the rename: {b_hears_of_it}"
+        );
+        assert!(!v.old.with_file_name("beta.md").exists());
+    }
+}
+
+/// The renamed Note was edited here after B's edit arrived: the change waits
+/// for the walk to find the Note, and both sides' words are kept.
+#[test]
+fn a_remote_edit_and_a_later_one_here_both_reach_a_note_whose_old_name_was_taken() {
+    let mut v = edited_on_b();
+    let beta = v.file.with_file_name("beta.md");
+    fs::write(&beta, v.text.replace("Alpha's", "A's own")).unwrap();
+    fs::write(&v.file, OTHER).unwrap();
+    v.a.apply_remote().unwrap();
+    assert!(v.a.changes_waiting());
+    v.a.scan().unwrap();
+    assert!(!v.a.changes_waiting());
+    let d = v.a.read(&v.id).unwrap();
+    assert_eq!(d.summary.path, "Notes/beta.md");
+    assert!(
+        d.text.contains("A's own words.") && d.text.contains("B's line."),
+        "{}",
+        d.text
+    );
+    let other = fs::read_to_string(&v.file).unwrap();
+    assert!(
+        other.ends_with(OTHER) && !other.contains(&v.id),
+        "it took the renamed Note's id or words:\n{other}"
+    );
 }
 
 /// Files that cannot say which document they are: YAML that does not parse,
@@ -1902,6 +1936,63 @@ fn a_waiting_edit_survives_a_restart() {
     );
 }
 
+/// The sync folder is out of reach for a moment (a drive unplugged, the
+/// provider restarting): what waited is still known to be waiting.
+#[test]
+fn a_change_still_waits_after_the_sync_folder_was_out_of_reach() {
+    let mut v = edited_on_b();
+    let mended = v.text.replace("Alpha's words.", "Alpha's words, mended.");
+    let broken = mended.replacen("---\n", "---\ntitle: [unclosed\n", 1);
+    fs::write(&v.file, broken).unwrap();
+    v.a.scan().unwrap();
+    assert!(v.a.changes_waiting());
+
+    let sync = v._tmp.path().join("vault/.bible-study/sync");
+    let away = v._tmp.path().join("away");
+    fs::rename(&sync, &away).unwrap();
+    v.a.apply_remote().unwrap();
+    assert!(v.a.changes_waiting());
+
+    fs::rename(&away, &sync).unwrap();
+    fs::write(&v.file, &mended).unwrap();
+    v.a.apply_remote().unwrap();
+    assert!(!v.a.changes_waiting());
+    let text = v.a.read(&v.id).unwrap().text;
+    assert!(
+        text.contains("Alpha's words, mended.") && text.contains("B's line."),
+        "{text}"
+    );
+}
+
+/// A path the walk would never index is refused as the place of a document,
+/// also when a change is tried again: a file in a hidden folder stays out.
+#[test]
+fn a_change_never_waits_for_a_file_in_a_hidden_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("vault");
+    fs::create_dir_all(root.join(".trash")).unwrap();
+    let mut a = open(&root, &tmp.path().join("devA"));
+    let mut b = open(&root, &tmp.path().join("devB"));
+    let doc = b
+        .create(DocType::Note, "Alpha", &Map::new(), "Alpha's words.")
+        .unwrap();
+    let id = doc.summary.id;
+    fs::remove_file(root.join(&doc.summary.path)).unwrap();
+    let hidden = root.join(".trash/x.md");
+    let broken = doc.text.replacen("---\n", "---\ntitle: [unclosed\n", 1);
+    fs::write(&hidden, broken).unwrap();
+    // Refused, but recorded as where the document is; then B edits it again.
+    for _ in 0..2 {
+        forge_path(&root, &b, &id, ".trash/x.md");
+        a.apply_remote().unwrap();
+    }
+    assert!(!a.changes_waiting());
+    fs::write(&hidden, &doc.text).unwrap();
+    a.apply_remote().unwrap();
+    assert!(a.get(&id).unwrap().is_none(), "a hidden file was indexed");
+    assert_eq!(fs::read_to_string(&hidden).unwrap(), doc.text);
+}
+
 /// The provider replaces the broken file with B's own: B's edit is in the file
 /// and in the waiting snapshot, and lands once.
 #[test]
@@ -1973,6 +2064,49 @@ fn a_remote_change_waits_for_a_file_that_cannot_be_read() {
         v.a.write(&v.id, &v.text.replace("Alpha's", "A's own"))
             .unwrap();
         v.a.apply_remote().unwrap();
+        let text = v.a.read(&v.id).unwrap().text;
+        assert!(
+            text.contains("A's own words.") && text.contains("B's line."),
+            "{text}"
+        );
+    }
+}
+
+/// The file can be read but not replaced or removed for now (another program
+/// holds it, a read-only folder): the change waits, and an edit made in the
+/// file meanwhile is kept with it.
+#[cfg(unix)]
+#[test]
+fn a_remote_change_waits_for_a_file_that_cannot_be_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let allow = |f: &std::path::Path, mode| {
+        fs::set_permissions(f, fs::Permissions::from_mode(mode)).unwrap()
+    };
+    for delete in [false, true] {
+        let mut v = edited_on_b();
+        if delete {
+            v.b.delete(&v.id).unwrap();
+            fs::write(&v.file, &v.text).unwrap();
+        }
+        let folder = v.file.parent().unwrap().to_path_buf();
+        allow(&folder, 0o555);
+        if fs::write(folder.join("probe"), "").is_ok() {
+            // Root writes everywhere: nothing to test as root.
+            return;
+        }
+        let applied = v.a.apply_remote();
+        allow(&folder, 0o755);
+        applied.unwrap();
+        assert!(v.a.changes_waiting());
+        assert_eq!(fs::read_to_string(&v.file).unwrap(), v.text);
+
+        fs::write(&v.file, v.text.replace("Alpha's", "A's own")).unwrap();
+        v.a.apply_remote().unwrap();
+        assert!(!v.a.changes_waiting());
+        if delete {
+            assert!(!v.file.exists());
+            continue;
+        }
         let text = v.a.read(&v.id).unwrap().text;
         assert!(
             text.contains("A's own words.") && text.contains("B's line."),
