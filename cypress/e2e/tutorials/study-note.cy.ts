@@ -10,6 +10,9 @@ describe("Tutorial: Study note", () => {
   const DEMO_STUDY_FILE = "Notes/notes — keep enduring with joy.md";
 
   beforeEach(() => {
+    // Room for the sidebar, two Panes of 320, the side panel and the Tutorial:
+    // short of it, opening the panel for the Outline leaves one Pane.
+    cy.viewport(1680, 900);
     // One Pane and unlocked to start: both are kept per Device.
     cy.on("window:before:load", (w) => {
       for (const k of Object.keys(w.localStorage)) if (k.startsWith("synesis.panes:")) w.localStorage.removeItem(k);

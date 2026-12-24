@@ -6,7 +6,7 @@ A Study note is the one Note you write alongside a whole Source, such as the art
 2. Write one Section per paragraph you want to comment on. On a new line, type the paragraph, such as `par. 18`, and run [Cycle heading](command:editor.heading) twice: the line becomes the heading `## par. 18`. A `###` heading under it holds one point of that paragraph. Passages, links and Tags work as in any Note, and the headings are plain markdown, so Obsidian shows them the same.
 3. Jump between Sections with the side panel's **Outline**: it lists the Note's headings, each `###` point indented under its paragraph. Click `par. 12` and its Section comes to the top of the Note, highlighted in the Outline; as you scroll on, the highlight follows the Section you are in.
 4. Click the article's page and run [Study note](command:source.studyNote) again. The same Note opens rather than a second one: the article keeps one Study note, however often you come back to it.
-5. Try it once: open a Source you are reading with [Search](command:nav.search), or add one with [New Source](command:create.source), run [Study note](command:source.studyNote) and write your first Section under a heading of your own. To remove the Note, use the **Delete** button in its header.
+5. Try it once: open a Source you are reading with [Search](command:nav.search), or add one with [New Source](command:create.source), run [Study note](command:source.studyNote) and write your first Section under a heading of your own, made with [Cycle heading](command:editor.heading). To remove the Note, use the **Delete** button in its header.
 
 ## Good to know
 
