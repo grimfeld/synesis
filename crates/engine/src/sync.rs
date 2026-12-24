@@ -28,6 +28,12 @@ pub const SYNC_DIR: &str = "sync";
 const DEVICE_FILE: &str = "device.json";
 /// Written by `p2p` beside the Vault's CRDT state; read here for the roster.
 const ROSTER_FILE: &str = "pairing.json";
+/// Which snapshot files this Device has imported, beside its CRDT state.
+const IMPORTED_FILE: &str = "imported.json";
+/// Documents a merge took in but could not write to disk yet, with the state
+/// from before the merge. Beside the CRDT state, never in the Vault; absent
+/// when nothing is waiting, and unknown to (so ignored by) older versions.
+const MERGING_FILE: &str = "merging.json";
 
 /// What a Device writes about itself into its sync folder, so other Devices
 /// can name it ("synced from Paul's MacBook").
@@ -418,6 +424,10 @@ pub struct Sync {
     /// waits until the old snapshot is back (`flush_deferred`). The local
     /// snapshot is always written, so nothing is lost meanwhile.
     deferred: std::collections::HashSet<String>,
+    /// Documents merged but not on disk yet ([`MERGING_FILE`]).
+    merging: Merging,
+    manifest_dirty: bool,
+    merging_dirty: bool,
 }
 
 fn mtime_ms(p: &Path) -> i64 {
@@ -526,7 +536,11 @@ impl Sync {
         let peer = u64::from_le_bytes(digest[..8].try_into().unwrap()) | 1;
         let local_dir = vault_local_dir.join("crdt");
         fs::create_dir_all(&local_dir)?;
-        let manifest = fs::read_to_string(local_dir.join("imported.json"))
+        let manifest = fs::read_to_string(local_dir.join(IMPORTED_FILE))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let merging = fs::read_to_string(local_dir.join(MERGING_FILE))
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
@@ -548,6 +562,9 @@ impl Sync {
             manifest,
             roster,
             deferred: Default::default(),
+            merging,
+            manifest_dirty: false,
+            merging_dirty: false,
         })
     }
 
@@ -1099,96 +1116,335 @@ impl Sync {
             .retain(|k, _| !k.starts_with(&prefix));
         if self.manifest.imported.len() != before {
             write_atomic(
-                &self.local_dir.join("imported.json"),
+                &self.local_dir.join(IMPORTED_FILE),
                 serde_json::to_string(&self.manifest)?.as_bytes(),
             )?;
         }
         Ok(existed)
     }
 
-    /// Import every new or changed snapshot from other devices. Returns the
-    /// documents whose merged state differs from what this device last knew.
-    pub fn import_remote(&mut self) -> Result<Vec<RemoteChange>> {
-        let mut out = Vec::new();
+    /// Make ready for a merge: a removal may have landed since this Sync
+    /// opened, and an evicted snapshot iCloud has brought back can go out.
+    pub(crate) fn begin_merge(&mut self) -> Result<bool> {
         if !self.vault_sync_dir.is_dir() {
-            return Ok(out);
+            return Ok(false);
         }
-        // A removal may have landed since this Sync opened.
         self.roster = Roster::beside(&self.local_dir);
         self.flush_deferred()?;
-        for (dev_name, dir) in self.other_device_dirs() {
-            if !dir.is_dir() || !self.trusts(&dev_name) {
+        Ok(true)
+    }
+
+    /// Every trusted Device's snapshot not imported as it is now: the full
+    /// comparison, for opening a Vault and for folder sync.
+    pub(crate) fn unimported(&self) -> Vec<Arrived> {
+        let mut out = Vec::new();
+        for (dev, dir) in self.other_device_dirs() {
+            if !dir.is_dir() || !self.trusts(&dev) {
                 continue;
             }
-            for f in fs::read_dir(&dir)?.flatten() {
+            let Ok(entries) = fs::read_dir(&dir) else {
+                continue;
+            };
+            let folder = dir
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            for f in entries.flatten() {
                 let name = f.file_name().to_string_lossy().to_string();
-                let id = match name.strip_suffix(".loro") {
-                    Some(id) => id.to_string(),
-                    None => continue,
+                let Some(id) = name.strip_suffix(".loro") else {
+                    continue;
                 };
-                let key = format!("{dev_name}/{name}");
-                let meta = match f.metadata() {
-                    Ok(m) => m,
-                    Err(_) => continue,
-                };
+                let Ok(meta) = f.metadata() else { continue };
                 let stamp = (mtime_ms(&f.path()), meta.len());
-                if self.manifest.imported.get(&key) == Some(&stamp) {
+                if self.manifest.imported.get(&format!("{dev}/{name}")) == Some(&stamp) {
                     continue;
                 }
-                let bytes = match fs::read(f.path()) {
-                    Ok(b) => b,
-                    Err(_) => continue,
-                };
-                let before = {
-                    let doc = self.doc(&id);
-                    (
-                        doc.get_text("body").to_string(),
-                        map_string(doc, "path"),
-                        map_bool(doc, "deleted"),
-                    )
-                };
-                let doc = self.doc(&id);
-                if doc.import(&bytes).is_err() {
-                    continue;
-                }
-                self.manifest.imported.insert(key, stamp);
-                let after = {
-                    let doc = &self.docs[&id];
-                    (
-                        doc.get_text("body").to_string(),
-                        map_string(doc, "path"),
-                        map_bool(doc, "deleted"),
-                    )
-                };
-                self.persist(&id, false)?;
-                if before == after {
-                    continue;
-                }
-                // Another Device's snapshot of the same document may follow in
-                // this pass: the change carries the state after the last one,
-                // or `apply_remote` would write a text that lacks its edits and
-                // so delete them. `before` stays what this Device held first.
-                if let Some(change) = out.iter_mut().find(|c: &&mut RemoteChange| c.id == id) {
-                    change.text = after.0;
-                    change.path = after.1;
-                    change.deleted = after.2;
-                } else {
-                    out.push(RemoteChange {
-                        id,
-                        text: after.0,
-                        before: before.0,
-                        path: after.1,
-                        deleted: after.2,
-                    });
+                out.push(Arrived::new(&folder, id));
+            }
+        }
+        out
+    }
+
+    /// The documents a merge took in but could not write yet, by id: the
+    /// next merge takes them again.
+    pub(crate) fn held(&self) -> Vec<String> {
+        self.merging.docs.keys().cloned().collect()
+    }
+
+    /// The snapshot files a held document is waiting on: every trusted
+    /// Device's, as any of them may be the one not imported yet.
+    fn snapshots_of(&self, id: &str) -> Vec<(DeviceId, PathBuf)> {
+        self.other_device_dirs()
+            .into_iter()
+            .filter(|(dev, _)| self.trusts(dev))
+            .map(|(dev, dir)| (dev, dir.join(format!("{id}.loro"))))
+            .filter(|(_, p)| p.is_file())
+            .collect()
+    }
+
+    /// Import every snapshot of one document that `files` names, and every
+    /// one a held document waits on, into its CRDT, in memory only. `None`
+    /// when nothing was imported and nothing was waiting.
+    pub(crate) fn merge_document(&mut self, id: &str, files: &[Arrived]) -> Option<DocMerge> {
+        let mut snapshots: Vec<(DeviceId, PathBuf)> = files
+            .iter()
+            .filter(|f| f.id == id && valid_doc_id(id))
+            .filter_map(|f| {
+                let dev = DeviceId::parse(&f.device)?;
+                (dev != self.device_id && self.trusts(&dev)).then(|| {
+                    let path = self
+                        .vault_sync_dir
+                        .join(&f.device)
+                        .join(format!("{id}.loro"));
+                    (dev, path)
+                })
+            })
+            .collect();
+        let held = self.merging.docs.get(id).cloned();
+        if held.is_some() {
+            snapshots.extend(self.snapshots_of(id));
+        }
+        let before = match &held {
+            Some(h) => h.clone(),
+            None => DocState::of(self.doc(id)),
+        };
+        let mut stamps = Vec::new();
+        for (dev, path) in snapshots {
+            let key = format!("{dev}/{id}.loro");
+            let Ok(meta) = fs::metadata(&path) else {
+                continue;
+            };
+            let stamp = (mtime_ms(&path), meta.len());
+            if self.manifest.imported.get(&key) == Some(&stamp)
+                || stamps.iter().any(|(k, _)| *k == key)
+            {
+                continue;
+            }
+            let Ok(bytes) = fs::read(&path) else { continue };
+            if self.doc(id).import(&bytes).is_err() {
+                continue;
+            }
+            stamps.push((key, stamp));
+        }
+        if stamps.is_empty() && held.is_none() {
+            return None;
+        }
+        let after = DocState::of(self.doc(id));
+        let change = (held.is_some() || after != before).then(|| RemoteChange {
+            id: id.to_string(),
+            text: after.text,
+            before: before.text.clone(),
+            path: after.path,
+            deleted: after.deleted,
+        });
+        Some(DocMerge {
+            id: id.to_string(),
+            before,
+            change,
+            stamps,
+        })
+    }
+
+    /// The document of `merged` is on disk, or skipped on purpose: its CRDT
+    /// is kept and its snapshots count as imported from now on. Recorded in
+    /// the files at [`Sync::end_merge`].
+    pub(crate) fn settle(&mut self, merged: DocMerge) -> Result<()> {
+        self.doc(&merged.id);
+        self.persist(&merged.id, false)?;
+        self.manifest.imported.extend(merged.stamps);
+        if self.merging.docs.remove(&merged.id).is_some() {
+            self.merging_dirty = true;
+        }
+        self.manifest_dirty = true;
+        Ok(())
+    }
+
+    /// [`Sync::settle`], or [`Sync::hold`] when the CRDT cannot be kept (a
+    /// full disk). Whether it settled.
+    pub(crate) fn settle_or_hold(&mut self, merged: DocMerge) -> bool {
+        let id = merged.id.clone();
+        let before = merged.before.clone();
+        match self.settle(merged) {
+            Ok(()) => true,
+            Err(_) => {
+                self.hold(DocMerge {
+                    id,
+                    before,
+                    change: None,
+                    stamps: Vec::new(),
+                });
+                false
+            }
+        }
+    }
+
+    /// The document of `merged` could not be written: its snapshots stay
+    /// unimported, and the record keeps the text from before the merge, so
+    /// the next merge (in this run or after a restart) takes it again and
+    /// still tells this Device's own last save from an outside edit.
+    ///
+    /// The CRDT is kept only once the record is on disk: a CRDT ahead of the
+    /// file with no record would make the merged text look like nothing new.
+    pub(crate) fn hold(&mut self, merged: DocMerge) {
+        self.merging
+            .docs
+            .entry(merged.id.clone())
+            .or_insert(merged.before);
+        self.merging_dirty = true;
+        if self.write_merging().is_ok() {
+            let _ = self.persist(&merged.id, false);
+        }
+    }
+
+    /// Write what the merge changed in the import list and the record, once
+    /// per batch.
+    pub(crate) fn end_merge(&mut self) -> Result<()> {
+        if self.manifest_dirty {
+            write_atomic(
+                &self.local_dir.join(IMPORTED_FILE),
+                serde_json::to_string(&self.manifest)?.as_bytes(),
+            )?;
+            self.manifest_dirty = false;
+        }
+        if self.merging_dirty {
+            self.write_merging()?;
+        }
+        Ok(())
+    }
+
+    /// The record of documents merged but not on disk yet. No file when
+    /// there are none, which is how an older app, or a missing file, reads.
+    fn write_merging(&mut self) -> Result<()> {
+        let path = self.local_dir.join(MERGING_FILE);
+        if self.merging.docs.is_empty() {
+            match fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+        } else {
+            write_durable(&path, serde_json::to_string(&self.merging)?.as_bytes())?;
+        }
+        self.merging_dirty = false;
+        Ok(())
+    }
+}
+
+/// A snapshot file another Device delivered into this Vault:
+/// `sync/<device>/<id>.loro`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Arrived {
+    /// The Device's folder name in `sync/`.
+    pub device: String,
+    /// The document id, the file name without `.loro`.
+    pub id: String,
+}
+
+impl Arrived {
+    pub fn new(device: &str, id: &str) -> Arrived {
+        Arrived {
+            device: device.to_string(),
+            id: id.to_string(),
+        }
+    }
+}
+
+/// The documents one merge takes, each with the snapshot files of it that
+/// arrived, so several Devices' snapshots of one document are merged before
+/// its file is written once. Documents an earlier merge held come first:
+/// they have waited longest.
+#[derive(Debug, Default)]
+pub struct MergeBatch {
+    docs: std::collections::VecDeque<(String, Vec<Arrived>)>,
+}
+
+impl MergeBatch {
+    pub(crate) fn new(files: &[Arrived], held: Vec<String>) -> MergeBatch {
+        let mut at: HashMap<String, usize> = HashMap::new();
+        let mut docs: Vec<(String, Vec<Arrived>)> = Vec::new();
+        let ids = held
+            .into_iter()
+            .map(|id| (id, None))
+            .chain(files.iter().map(|f| (f.id.clone(), Some(f))));
+        for (id, file) in ids {
+            let i = *at.entry(id.clone()).or_insert_with(|| {
+                docs.push((id, Vec::new()));
+                docs.len() - 1
+            });
+            if let Some(f) = file {
+                if !docs[i].1.contains(f) {
+                    docs[i].1.push(f.clone());
                 }
             }
         }
-        write_atomic(
-            &self.local_dir.join("imported.json"),
-            serde_json::to_string(&self.manifest)?.as_bytes(),
-        )?;
-        Ok(out)
+        MergeBatch { docs: docs.into() }
     }
+
+    /// How many documents are left to merge.
+    pub fn len(&self) -> usize {
+        self.docs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.docs.is_empty()
+    }
+
+    /// The next document to merge, with its arrived files.
+    pub(crate) fn next(&mut self) -> Option<(String, Vec<Arrived>)> {
+        self.docs.pop_front()
+    }
+}
+
+/// Where [`crate::Vault::merge_arrived_until`] stops, as a killed app would.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Interrupt {
+    /// The snapshots are merged into the CRDT; the file is not written.
+    AfterMerging,
+    /// The file is written; nothing is recorded as imported yet.
+    AfterWriting,
+}
+
+/// Whether `id` can name a snapshot file inside a Device's folder, and no
+/// other file: an arriving name comes from the network.
+fn valid_doc_id(id: &str) -> bool {
+    !id.is_empty() && !id.starts_with('.') && !id.contains(['/', '\\', '\0'])
+}
+
+/// What a document's CRDT says the file should be.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct DocState {
+    text: String,
+    path: Option<String>,
+    deleted: bool,
+}
+
+impl DocState {
+    fn of(doc: &LoroDoc) -> DocState {
+        DocState {
+            text: doc.get_text("body").to_string(),
+            path: map_string(doc, "path"),
+            deleted: map_bool(doc, "deleted"),
+        }
+    }
+}
+
+/// One document's snapshots, imported into its CRDT and not yet settled.
+pub(crate) struct DocMerge {
+    id: String,
+    /// What this Device held before the merge: the state the record kept,
+    /// when the document was waiting.
+    before: DocState,
+    /// What to write, when the merge changed the document (or it waited).
+    pub(crate) change: Option<RemoteChange>,
+    /// The import list entries this merge earns once settled.
+    stamps: Vec<(String, (i64, u64))>,
+}
+
+/// The record of documents merged but not yet written to disk
+/// ([`MERGING_FILE`]), by id.
+#[derive(Default, Serialize, Deserialize)]
+struct Merging {
+    docs: std::collections::BTreeMap<String, DocState>,
 }
 
 #[cfg(test)]
