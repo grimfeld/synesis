@@ -1679,6 +1679,14 @@ struct Behind {
 const OTHER: &str = "Another Note altogether.\n";
 
 fn index_behind_a_reused_name(b_hears_of_it: bool, on_b: impl FnOnce(&mut Vault, &str)) -> Behind {
+    index_behind_a_name_reused_by(OTHER.as_bytes(), b_hears_of_it, on_b)
+}
+
+fn index_behind_a_name_reused_by(
+    other: &[u8],
+    b_hears_of_it: bool,
+    on_b: impl FnOnce(&mut Vault, &str),
+) -> Behind {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("vault");
     fs::create_dir_all(&root).unwrap();
@@ -1706,7 +1714,7 @@ fn index_behind_a_reused_name(b_hears_of_it: bool, on_b: impl FnOnce(&mut Vault,
         on_b(&mut b, &id);
     }
     drop(a);
-    fs::write(&old, OTHER).unwrap();
+    fs::write(&old, other).unwrap();
     for f in ["index.sqlite-wal", "index.sqlite-shm"] {
         let _ = fs::remove_file(index.with_file_name(f));
     }
@@ -1762,4 +1770,321 @@ fn a_remote_edit_never_lands_in_a_file_that_took_the_old_name() {
 fn a_remote_delete_never_removes_a_file_that_took_the_old_name() {
     let v = index_behind_a_reused_name(true, |b, id| b.delete(id).unwrap());
     v.assert_other_untouched();
+}
+
+/// Files that cannot say which document they are: YAML that does not parse,
+/// an `id` holding nothing usable, bytes that are not UTF-8.
+const UNIDENTIFIED: [&[u8]; 4] = [
+    b"---\ntitle: [unclosed\n---\nAnother Note.\n",
+    b"---\nid:\n---\nAnother Note.\n",
+    b"---\nid: []\n---\nAnother Note.\n",
+    b"Another Note, in Latin-1: \xe9t\xe9.\n",
+];
+
+#[test]
+fn a_remote_edit_never_lands_in_a_file_that_cannot_say_what_it_is() {
+    for other in UNIDENTIFIED {
+        for b_hears_of_it in [true, false] {
+            let case = format!(
+                "{:?}, B heard of the rename: {b_hears_of_it}",
+                String::from_utf8_lossy(other)
+            );
+            let mut v = index_behind_a_name_reused_by(other, b_hears_of_it, |b, id| {
+                let text = b.read(id).unwrap().text;
+                b.write(id, &format!("{text}B's line.\n")).unwrap();
+            });
+            assert_eq!(fs::read(&v.old).unwrap(), other, "{case}");
+            v.a.scan().unwrap();
+            assert_eq!(fs::read(&v.old).unwrap(), other, "{case}");
+            // B's edit reached the Note it was made to, under its new name.
+            let d = v.a.read(&v.id).expect(&case);
+            assert_eq!(d.summary.title, "Beta", "{case}");
+            assert!(
+                d.text.contains("Alpha's words.") && d.text.contains("B's line."),
+                "{case}\n{}",
+                d.text
+            );
+        }
+    }
+}
+
+#[test]
+fn a_remote_delete_never_removes_a_file_that_cannot_say_what_it_is() {
+    for other in UNIDENTIFIED {
+        let v = index_behind_a_name_reused_by(other, true, |b, id| b.delete(id).unwrap());
+        let case = String::from_utf8_lossy(other);
+        assert_eq!(fs::read(&v.old).ok().as_deref(), Some(other), "{case}");
+        // The Note B deleted is the one that goes.
+        assert!(v.a.get(&v.id).unwrap().is_none(), "{case}");
+    }
+}
+
+/// A Note both Devices hold, edited by B. The shared file is as A left it:
+/// only B's snapshot has reached A.
+struct Edited {
+    _tmp: tempfile::TempDir,
+    a: Vault,
+    b: Vault,
+    id: String,
+    file: std::path::PathBuf,
+    text: String,
+}
+
+fn edited_on_b() -> Edited {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("vault");
+    fs::create_dir_all(&root).unwrap();
+    let mut a = open(&root, &tmp.path().join("devA"));
+    let doc = a
+        .create(DocType::Note, "Alpha", &Map::new(), "Alpha's words.")
+        .unwrap();
+    let (id, file) = (doc.summary.id.clone(), root.join(&doc.summary.path));
+    let mut b = open(&root, &tmp.path().join("devB"));
+    let text = b.read(&id).unwrap().text;
+    b.write(&id, &format!("{text}B's line.\n")).unwrap();
+    fs::write(&file, &text).unwrap();
+    Edited {
+        _tmp: tmp,
+        a,
+        b,
+        id,
+        file,
+        text,
+    }
+}
+
+/// The file is the Note after all, its YAML broken by hand. B's edit waits,
+/// and once the YAML is mended both sides' words are there, on both Devices.
+#[test]
+fn a_remote_edit_waits_for_a_note_whose_yaml_is_broken() {
+    let mut v = edited_on_b();
+    let mended = v.text.replace("Alpha's words.", "Alpha's words, mended.");
+    let broken = mended.replacen("---\n", "---\ntitle: [unclosed\n", 1);
+    fs::write(&v.file, &broken).unwrap();
+    v.a.scan().unwrap();
+    v.a.apply_remote().unwrap();
+    assert_eq!(fs::read_to_string(&v.file).unwrap(), broken);
+    assert!(v.a.changes_waiting());
+
+    fs::write(&v.file, &mended).unwrap();
+    v.a.scan().unwrap();
+    assert!(!v.a.changes_waiting());
+    let on_a = v.a.read(&v.id).unwrap().text;
+    assert!(
+        on_a.contains("Alpha's words, mended.") && on_a.contains("B's line."),
+        "{on_a}"
+    );
+    v.b.apply_remote().unwrap();
+    assert_eq!(v.b.read(&v.id).unwrap().text, on_a);
+}
+
+/// The same, with everything done to the file while the app was closed.
+#[test]
+fn a_waiting_edit_survives_a_restart() {
+    let v = edited_on_b();
+    let Edited { _tmp: tmp, a, .. } = v;
+    let (root, data) = (tmp.path().join("vault"), tmp.path().join("devA"));
+    let mended = v.text.replace("Alpha's words.", "Alpha's words, mended.");
+    drop(a);
+    fs::write(
+        &v.file,
+        mended.replacen("---\n", "---\ntitle: [unclosed\n", 1),
+    )
+    .unwrap();
+    assert!(open(&root, &data).changes_waiting());
+    fs::write(&v.file, &mended).unwrap();
+    let a = open(&root, &data);
+    assert!(!a.changes_waiting());
+    let text = a.read(&v.id).unwrap().text;
+    assert!(
+        text.contains("Alpha's words, mended.") && text.contains("B's line."),
+        "{text}"
+    );
+}
+
+/// The provider replaces the broken file with B's own: B's edit is in the file
+/// and in the waiting snapshot, and lands once.
+#[test]
+fn a_waiting_edit_the_provider_already_delivered_lands_once() {
+    for watcher_first in [true, false] {
+        let mut v = edited_on_b();
+        let broken = v.text.replacen("---\n", "---\ntitle: [unclosed\n", 1);
+        fs::write(&v.file, &broken).unwrap();
+        v.a.scan().unwrap();
+        assert!(v.a.changes_waiting());
+        let from_b = format!("{}B's line.\n", v.text);
+        fs::write(&v.file, &from_b).unwrap();
+        if watcher_first {
+            v.a.index_file("Notes/alpha.md").unwrap();
+        }
+        v.a.apply_remote().unwrap();
+        assert_eq!(fs::read_to_string(&v.file).unwrap(), from_b);
+        assert_eq!(v.a.read(&v.id).unwrap().text, from_b);
+    }
+}
+
+/// The same under a new name given here: the name is kept.
+#[test]
+fn a_rename_here_is_kept_when_the_file_already_holds_the_waiting_edit() {
+    let mut v = edited_on_b();
+    let from_b = format!("{}B's line.\n", v.text);
+    fs::write(&v.file, UNIDENTIFIED[0]).unwrap();
+    let beta = v.file.with_file_name("beta.md");
+    fs::write(&beta, &from_b).unwrap();
+    v.a.scan().unwrap();
+    assert!(!v.a.changes_waiting());
+    assert_eq!(v.a.get(&v.id).unwrap().unwrap().path, "Notes/beta.md");
+    assert_eq!(fs::read_to_string(&beta).unwrap(), from_b);
+    assert_eq!(fs::read(&v.file).unwrap(), UNIDENTIFIED[0]);
+}
+
+/// A file that cannot be read for now (a lock, permissions) is neither
+/// overwritten nor deleted, and the change lands once it can be, though the
+/// file itself has not moved since.
+#[cfg(unix)]
+#[test]
+fn a_remote_change_waits_for_a_file_that_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let allow = |f: &std::path::Path, mode| {
+        fs::set_permissions(f, fs::Permissions::from_mode(mode)).unwrap()
+    };
+    for delete in [false, true] {
+        let mut v = edited_on_b();
+        if delete {
+            v.b.delete(&v.id).unwrap();
+            fs::write(&v.file, &v.text).unwrap();
+        }
+        allow(&v.file, 0o000);
+        if fs::read(&v.file).is_ok() {
+            // Root reads everything: nothing to test as root.
+            return;
+        }
+        v.a.apply_remote().unwrap();
+        allow(&v.file, 0o644);
+        assert_eq!(fs::read_to_string(&v.file).unwrap(), v.text);
+
+        if delete {
+            v.a.apply_remote().unwrap();
+            assert!(!v.file.exists());
+            assert!(v.a.get(&v.id).unwrap().is_none());
+            continue;
+        }
+        // A save made here before the change lands does not undo it.
+        v.a.write(&v.id, &v.text.replace("Alpha's", "A's own"))
+            .unwrap();
+        v.a.apply_remote().unwrap();
+        let text = v.a.read(&v.id).unwrap().text;
+        assert!(
+            text.contains("A's own words.") && text.contains("B's line."),
+            "{text}"
+        );
+    }
+}
+
+/// While B's change waits, its snapshot says nothing about how fresh A's file
+/// is: an edit made here before that snapshot arrived is kept.
+#[test]
+fn an_edit_made_here_survives_while_a_newer_remote_change_waits() {
+    let mut v = edited_on_b();
+    let beta = v.file.with_file_name("beta.md");
+    fs::write(&beta, v.text.replace("Alpha's", "A's own")).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&beta)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+        .unwrap();
+    fs::write(&v.file, UNIDENTIFIED[0]).unwrap();
+    v.a.scan().unwrap();
+    assert_eq!(fs::read(&v.file).unwrap(), UNIDENTIFIED[0]);
+    let text = v.a.read(&v.id).unwrap().text;
+    assert!(
+        text.contains("A's own words.") && text.contains("B's line."),
+        "{text}"
+    );
+}
+
+/// A Note whose file never took an `id` is known by its path, and the file at
+/// that path is that Note: another Device's edit and delete of it apply.
+#[test]
+fn remote_changes_reach_a_note_that_has_no_id_in_its_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("vault");
+    fs::create_dir_all(root.join("Notes")).unwrap();
+    let file = root.join("Notes/alpha.md");
+    let text = "---\ntitle: [unclosed\n---\nAlpha's words.\n";
+    fs::write(&file, text).unwrap();
+    let mut a = open(&root, &tmp.path().join("devA"));
+    let id = a.get_by_path("Notes/alpha.md").unwrap().unwrap().id;
+    let mut b = open(&root, &tmp.path().join("devB"));
+    fs::write(&file, format!("{text}B's line.\n")).unwrap();
+    b.index_file("Notes/alpha.md").unwrap();
+    fs::write(&file, text).unwrap();
+
+    a.apply_remote().unwrap();
+    assert!(!a.changes_waiting());
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        format!("{text}B's line.\n")
+    );
+    b.delete(&id).unwrap();
+    fs::write(&file, format!("{text}B's line.\n")).unwrap();
+    a.apply_remote().unwrap();
+    assert!(!file.exists());
+}
+
+/// A file that is gone is not one that cannot be identified: an edit from
+/// another Device puts the Note back, a delete drops it from the index.
+#[test]
+fn remote_changes_apply_when_the_file_is_already_gone() {
+    let mut v = edited_on_b();
+    fs::remove_file(&v.file).unwrap();
+    v.a.apply_remote().unwrap();
+    assert!(fs::read_to_string(&v.file).unwrap().contains("B's line."));
+    v.b.delete(&v.id).unwrap();
+    v.a.apply_remote().unwrap();
+    assert!(v.a.get(&v.id).unwrap().is_none());
+}
+
+// ---- Paths that differ only by case ------------------------------------------
+
+/// B holds the Note at `Alpha.md`, A's index says `alpha.md`, and on A both
+/// name one file, holding `on_a` (the Note's own text when `None`). A hard
+/// link stands in for a case-insensitive disk.
+#[cfg(unix)]
+fn case_only_rename(on_a: Option<&[u8]>) -> (Edited, std::path::PathBuf) {
+    let v = edited_on_b();
+    let upper = v.file.with_file_name("Alpha.md");
+    let mut v = v;
+    fs::rename(&v.file, &upper).unwrap();
+    fs::write(&upper, format!("{}B's line.\n", v.text)).unwrap();
+    v.b.scan().unwrap();
+    assert_eq!(v.b.get(&v.id).unwrap().unwrap().path, "Notes/Alpha.md");
+    fs::remove_file(&upper).unwrap();
+    fs::write(&v.file, on_a.unwrap_or(v.text.as_bytes())).unwrap();
+    fs::hard_link(&v.file, &upper).unwrap();
+    (v, upper)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_path_that_differs_by_case_never_overwrites_another_file() {
+    let named: &[u8] = b"---\nid: 01OTHER\n---\nAnother Note.\n";
+    for other in [OTHER.as_bytes(), named].into_iter().chain(UNIDENTIFIED) {
+        let (mut v, upper) = case_only_rename(Some(other));
+        v.a.apply_remote().unwrap();
+        let case = String::from_utf8_lossy(other);
+        assert_eq!(fs::read(&v.file).unwrap(), other, "{case}");
+        assert_eq!(fs::read(&upper).unwrap(), other, "{case}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rename_that_only_changes_case_still_applies() {
+    let (mut v, upper) = case_only_rename(None);
+    v.a.apply_remote().unwrap();
+    assert!(!v.a.changes_waiting());
+    assert_eq!(v.a.get(&v.id).unwrap().unwrap().path, "Notes/Alpha.md");
+    assert!(fs::read_to_string(&upper).unwrap().contains("B's line."));
 }

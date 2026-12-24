@@ -299,6 +299,21 @@ pub fn parse_frontmatter(yaml: &str) -> Map<String, Value> {
     }
 }
 
+fn id_in(frontmatter: &Map<String, Value>) -> Option<String> {
+    match frontmatter.get("id")? {
+        // An empty id would make every such file the same document.
+        Value::String(s) if s.trim().is_empty() => None,
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+/// The id a file gives itself, as [`parse`] reads it, without parsing the rest.
+pub fn id_of(text: &str) -> Option<String> {
+    id_in(&parse_frontmatter(split_frontmatter(text).0?))
+}
+
 fn string_list(v: Option<&Value>) -> Vec<String> {
     match v {
         Some(Value::String(s)) => vec![s.trim().to_string()],
@@ -519,13 +534,7 @@ pub fn parse(path: &str, text: &str) -> ParsedDoc {
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| display_title(&title_from_path(path)));
-    let id = frontmatter.get("id").and_then(|v| match v {
-        // An empty id would make every such file the same document.
-        Value::String(s) if s.trim().is_empty() => None,
-        Value::String(s) => Some(s.clone()),
-        Value::Number(n) => Some(n.to_string()),
-        _ => None,
-    });
+    let id = id_in(&frontmatter);
     let folder = path
         .split('/')
         .next()

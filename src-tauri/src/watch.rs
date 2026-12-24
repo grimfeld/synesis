@@ -308,7 +308,8 @@ fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>
             removed.push(rel);
         }
     }
-    if sync_touched {
+    // A change that waited for one of these files may land now.
+    if sync_touched || vault.changes_waiting() {
         if let Ok(docs) = vault.apply_remote() {
             changed.extend(docs);
         }

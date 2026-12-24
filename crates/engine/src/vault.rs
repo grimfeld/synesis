@@ -161,6 +161,48 @@ fn path_id(rel: &str) -> String {
     format!("path-{}", &hex::encode(digest)[..26])
 }
 
+/// What the file at a path is to a document that was last seen there. The
+/// index can be behind the files: a rename made while the app was closed, or
+/// one whose commit a power cut lost (`synchronous=NORMAL`), and then another
+/// file under the old name. So the file is asked, and only [`FileIs::This`]
+/// may be written over or deleted on another Device's word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FileIs {
+    /// No file there: deleted, renamed, or evicted by iCloud.
+    Gone,
+    /// The document's own file: it holds its id, or the document is one known
+    /// by its path (`path_id`) because its file cannot take an id.
+    This,
+    /// A file with another id, or one that has yet to be given its first.
+    Another,
+    /// A file that cannot say: YAML that does not parse, an `id` holding
+    /// nothing usable, bytes that are not UTF-8.
+    Unidentified,
+    /// A file that cannot be read for now: a lock, permissions.
+    Unreadable,
+}
+
+fn file_is(root: &Path, id: &str, path: &str) -> FileIs {
+    let Ok(abs) = VaultPath::parse(path).and_then(|p| p.under(root)) else {
+        return FileIs::Gone;
+    };
+    let bytes = match fs::read(abs) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return FileIs::Gone,
+        Err(_) => return FileIs::Unreadable,
+    };
+    let Ok(text) = String::from_utf8(bytes) else {
+        return FileIs::Unidentified;
+    };
+    match document::id_of(&text) {
+        Some(found) if found == id => FileIs::This,
+        Some(_) => FileIs::Another,
+        None if document::can_add_field(&text, "id") => FileIs::Another,
+        None if path_id(path) == id => FileIs::This,
+        None => FileIs::Unidentified,
+    }
+}
+
 fn mtime_of(p: &Path) -> i64 {
     fs::metadata(p)
         .and_then(|m| m.modified())
@@ -493,19 +535,35 @@ impl Vault {
 
     /// Merge every new snapshot from other devices and materialise the result
     /// to disk. Returns the documents that changed.
+    ///
+    /// A change to a document whose file is there but cannot be told for that
+    /// document's waits (`changes_waiting`): the file may be another one, and
+    /// may equally be the document with its YAML broken by hand. It lands once
+    /// the file is mended, read or gone, or the document is found elsewhere.
     pub fn apply_remote(&mut self) -> Result<Vec<DocSummary>> {
+        let awaited = self.index_awaited()?;
+        let (index, root) = (&self.index, &self.root);
+        let must_wait = |id: &str, recorded: Option<&str>| {
+            let indexed = index.get(id).ok().flatten().map(|d| d.path);
+            indexed.as_deref().or(recorded).is_some_and(|p| {
+                matches!(
+                    file_is(root, id, p),
+                    FileIs::Unidentified | FileIs::Unreadable
+                )
+            })
+        };
         let changes: Vec<RemoteChange> = match self.sync.as_mut() {
-            Some(s) => s.import_remote()?,
+            Some(s) => s.import_remote(must_wait)?,
             None => return Ok(vec![]),
         };
-        let mut out = Vec::new();
+        let mut out: Vec<DocSummary> = Vec::new();
         for c in changes {
             // Not by a path another file has taken since: what is done to this
             // document must not be done to that one.
             let current = self
                 .index
                 .get(&c.id)?
-                .filter(|d| !self.taken_over(&c.id, &d.path));
+                .filter(|d| matches!(self.file_is(&c.id, &d.path), FileIs::This | FileIs::Gone));
             if c.deleted {
                 if let Some(d) = current {
                     let p = self.abs(&d.path)?;
@@ -558,7 +616,12 @@ impl Vault {
                 (None, true) => continue,
             };
             let abs = self.abs(&here)?;
-            let on_disk = fs::read_to_string(&abs).unwrap_or_default();
+            let on_disk = match fs::read_to_string(&abs) {
+                Ok(t) => t,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                // Readable a moment ago: never written over unseen.
+                Err(_) => continue,
+            };
             if on_disk != c.text {
                 // A file edited after the newest remote snapshot arrived (in
                 // Obsidian, or while this device had never imported it) holds
@@ -598,7 +661,41 @@ impl Vault {
                 out.push(d);
             }
         }
+        for d in awaited {
+            if !out.iter().any(|o| o.id == d.id) {
+                out.push(d);
+            }
+        }
         Ok(out)
+    }
+
+    /// Index each file a change was waiting for that says which document it
+    /// is by now, before that change is imported: what the user did to the
+    /// file meanwhile is then this Device's own edit, and the two merge.
+    fn index_awaited(&mut self) -> Result<Vec<DocSummary>> {
+        let waiting = self.sync.as_mut().map(Sync::waiting).unwrap_or_default();
+        let mut out = Vec::new();
+        for (id, recorded) in waiting {
+            let indexed = self.index.get(&id)?.map(|d| d.path);
+            let Some(path) = indexed.or(recorded) else {
+                continue;
+            };
+            if self.file_is(&id, &path) == FileIs::This {
+                out.extend(self.index_file(&path)?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Whether another Device's change is waiting for a file this Device
+    /// cannot identify or read. `scan` and `apply_remote` try it again.
+    pub fn changes_waiting(&self) -> bool {
+        self.sync.as_ref().is_some_and(|s| s.changes_waiting())
+    }
+
+    /// What the file at `path` is to the document `id` (see [`FileIs`]).
+    fn file_is(&self, id: &str, path: &str) -> FileIs {
+        file_is(&self.root, id, path)
     }
 
     pub fn root(&self) -> &Path {
@@ -654,6 +751,10 @@ impl Vault {
             files.iter().map(|(rel, _)| rel.clone()).collect();
         changed.extend(self.reindex(files, all)?);
         self.forget_vanished(&walked)?;
+        // The walk may have found where a waiting change belongs.
+        if self.changes_waiting() {
+            changed.extend(self.apply_remote()?);
+        }
         self.index_boards()?;
         // A Border file can change while the app is closed, with its Place
         // untouched (another tool, Pairing, iCloud): every one is read again.
@@ -999,24 +1100,13 @@ impl Vault {
         if other.path.to_lowercase() == rel.to_lowercase() {
             return Ok(false);
         }
+        // A file there that is another, or cannot say, does not hold the id
+        // against `rel`, which does say; one that cannot be read may.
         Ok(self.abs(&other.path).is_ok_and(|p| cloud::occupied(&p))
-            && !self.taken_over(id, &other.path))
-    }
-
-    /// Whether the file at `path`, where the index last saw document `id`, is
-    /// another document by now. The index can be behind the files: a rename
-    /// made while the app was closed, or one whose commit a power cut lost
-    /// (`synchronous=NORMAL`), and then a new file under the old name.
-    /// Only a file that says so counts: one that is missing, evicted or whose
-    /// frontmatter cannot be read is still taken for `id`.
-    fn taken_over(&self, id: &str, path: &str) -> bool {
-        let Ok(text) = self.abs(path).and_then(|p| Ok(fs::read_to_string(p)?)) else {
-            return false;
-        };
-        match document::parse(path, &text).id {
-            Some(found) => found != id,
-            None => document::can_add_field(&text, "id"),
-        }
+            && !matches!(
+                self.file_is(id, &other.path),
+                FileIs::Another | FileIs::Unidentified
+            ))
     }
 
     /// Create the Book / Chapter / Verse pages a set of Passages implies.
@@ -2027,26 +2117,25 @@ impl Vault {
     }
 
     /// Whether `to` is a file other than the document `id`: indexed as
-    /// another document, or a file whose own `id` is not this one. A file
-    /// that is `id` itself (the provider delivered it first) is not other,
-    /// and neither is `to` when it differs from where `id` is only by case.
+    /// another document, or a file that does not identify itself as this one.
+    /// A file that is `id` itself (the provider delivered it first, or `to`
+    /// differs from where `id` is only by case) is not other.
     fn held_by_other(&self, id: &str, to: &str) -> Result<bool> {
         let abs = self.abs(to)?;
         if !abs.exists() {
             return Ok(false);
         }
-        if let Some(d) = self.index.get_by_path(to)? {
-            return Ok(d.id != id || self.taken_over(id, to));
+        if self.index.get_by_path(to)?.is_some_and(|d| d.id != id) {
+            return Ok(true);
         }
-        // A rename that only changes case: on a case-insensitive disk `to`
-        // is the document's own file.
-        if let Some(d) = self.index.get(id)? {
-            if same_file(&self.abs(&d.path)?, &abs) {
-                return Ok(false);
-            }
-        }
-        let text = fs::read_to_string(&abs).unwrap_or_default();
-        Ok(document::parse(to, &text).id.as_deref() != Some(id))
+        // A rename that only changes case: on a case-insensitive disk `to` is
+        // the file at the path the index holds. One known by its path is
+        // known by that one. Which file it is still has to be asked.
+        let known_at = match self.index.get(id)? {
+            Some(d) if same_file(&self.abs(&d.path)?, &abs) => d.path,
+            _ => to.to_string(),
+        };
+        Ok(self.file_is(id, &known_at) != FileIs::This)
     }
 
     /// Remove the folder that held `file`, and each parent above it, while

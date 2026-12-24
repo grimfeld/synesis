@@ -400,6 +400,11 @@ impl Roster {
 struct Manifest {
     /// "<device>/<file>" -> (mtime ms, len)
     imported: HashMap<String, (i64, u64)>,
+    /// Documents with a snapshot the last `import_remote` left to wait. Kept
+    /// across restarts: a file mended while the app was closed has to be
+    /// recorded before the change that waited for it is imported.
+    #[serde(default)]
+    waiting: std::collections::HashSet<String>,
 }
 
 pub struct Sync {
@@ -682,11 +687,13 @@ impl Sync {
     }
 
     pub fn record_local(&mut self, id: &str, text: &str, path: &str) -> Result<bool> {
+        // Recorded as this Device's own, the same words would merge in twice.
+        let already_said = self.waiting_says(id, text);
         let doc = self.doc(id);
         let body = doc.get_text("body");
         let meta = doc.get_map("meta");
         let mut changed = false;
-        if body.to_string() != text {
+        if !already_said && body.to_string() != text {
             body.update(text, UpdateOptions::default())
                 .map_err(|e| crate::Error::Invalid(e.to_string()))?;
             changed = true;
@@ -1008,7 +1015,9 @@ impl Sync {
 
     /// Newest time among other devices' published snapshots for `id`, for
     /// telling a stale copy of the file from one edited since: the snapshot's
-    /// mtime, but never later than when it reached this Device.
+    /// mtime, but never later than when it reached this Device. A snapshot
+    /// that waits to be imported counts as the one imported before it: this
+    /// Device's merged text holds nothing newer.
     pub fn remote_mtime(&self, id: &str) -> Option<i64> {
         let mut best = None;
         for (dev, dir) in self.other_device_dirs() {
@@ -1017,7 +1026,13 @@ impl Sync {
             }
             let p = dir.join(format!("{id}.loro"));
             if p.is_file() {
-                let m = arrived_ms(&p);
+                let mut m = arrived_ms(&p);
+                if self.manifest.waiting.contains(id) {
+                    match self.manifest.imported.get(&format!("{dev}/{id}.loro")) {
+                        Some((imported, _)) => m = m.min(*imported),
+                        None => continue,
+                    }
+                }
                 best = Some(best.map_or(m, |b: i64| b.max(m)));
             }
         }
@@ -1106,9 +1121,50 @@ impl Sync {
         Ok(existed)
     }
 
+    /// The documents with a waiting snapshot, each with the path this Device
+    /// last recorded for it.
+    pub fn waiting(&mut self) -> Vec<(String, Option<String>)> {
+        let ids: Vec<String> = self.manifest.waiting.iter().cloned().collect();
+        ids.into_iter()
+            .map(|id| {
+                let path = map_string(self.doc(&id), "path");
+                (id, path)
+            })
+            .collect()
+    }
+
+    /// Whether a snapshot waiting for `id` holds exactly `text`: the provider
+    /// brought the other Device's file, and importing says the rest.
+    fn waiting_says(&self, id: &str, text: &str) -> bool {
+        self.manifest.waiting.contains(id)
+            && self.other_device_dirs().iter().any(|(dev, dir)| {
+                let doc = LoroDoc::new();
+                self.trusts(dev)
+                    && fs::read(dir.join(format!("{id}.loro")))
+                        .is_ok_and(|b| doc.import(&b).is_ok())
+                    && doc.get_text("body").to_string() == text
+            })
+    }
+
+    /// Whether the last `import_remote` left a snapshot to wait.
+    pub fn changes_waiting(&self) -> bool {
+        !self.manifest.waiting.is_empty()
+    }
+
     /// Import every new or changed snapshot from other devices. Returns the
     /// documents whose merged state differs from what this device last knew.
-    pub fn import_remote(&mut self) -> Result<Vec<RemoteChange>> {
+    ///
+    /// `must_wait` is asked, with the document's id and the path this Device
+    /// last recorded for it, before a snapshot is imported. One that must wait
+    /// is left where it is and met again by the next call, after a restart
+    /// too. Not importing it is what keeps it safe: this Device's state stays
+    /// at what the user's file was based on, so an edit folded in meanwhile
+    /// merges with the change instead of undoing it.
+    pub fn import_remote(
+        &mut self,
+        must_wait: impl Fn(&str, Option<&str>) -> bool,
+    ) -> Result<Vec<RemoteChange>> {
+        self.manifest.waiting.clear();
         let mut out = Vec::new();
         if !self.vault_sync_dir.is_dir() {
             return Ok(out);
@@ -1148,6 +1204,10 @@ impl Sync {
                         map_bool(doc, "deleted"),
                     )
                 };
+                if must_wait(&id, before.1.as_deref()) {
+                    self.manifest.waiting.insert(id);
+                    continue;
+                }
                 let doc = self.doc(&id);
                 if doc.import(&bytes).is_err() {
                     continue;
