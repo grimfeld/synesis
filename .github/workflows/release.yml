@@ -44,9 +44,10 @@
 #   Linux   .AppImage / .deb / .rpm
 #   Android .apk, signed with the ANDROID_* secrets. Android cannot install an
 #           unsigned package, so the job fails rather than publish one.
-#           The same build makes the .aab for Google Play, signed with the same
-#           key and kept as the run's `google-play-app-bundle` artifact, not on
-#           the release (docs/release/stores.md).
+#           Once the .apk is on the release, a second build makes the .aab for
+#           Google Play, signed with the same key and kept as the run's
+#           `google-play-app-bundle` artifact, not on the release
+#           (docs/release/stores.md). A failure there only warns.
 #   iOS     .ipa, only when the App Store Connect key (APPLE_API_KEY,
 #           APPLE_API_ISSUER, APPLE_API_KEY_P8) and APPLE_TEAM_ID are all set;
 #           without them the job is skipped, not failed. Xcode then signs in
@@ -362,6 +363,9 @@ jobs:
     runs-on: ubuntu-22.04
     permissions:
       contents: write # upload to the release
+    env:
+      NDK_VERSION: 26.3.11579264
+      NO_UI_BUILD: '{"build":{"beforeBuildCommand":null}}'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -379,7 +383,10 @@ jobs:
 
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
-          packages: "platform-tools platforms;android-34 build-tools;35.0.0 ndk;26.3.11579264"
+          packages: "platform-tools platforms;android-34 build-tools;35.0.0 ndk;${{ env.NDK_VERSION }}"
+
+      - name: Say where the NDK is
+        run: echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
       # 64-bit ARM only. Every phone sold since about 2017 is arm64, Google
       # Play has required 64-bit since 2019, and each extra target is another
@@ -402,18 +409,21 @@ jobs:
           CYPRESS_INSTALL_BINARY: 0
 
       - name: Generate the Android project
-        env:
-          NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/26.3.11579264
         run: npm run tauri -- android init --ci
 
       # `android init` ships Tauri's default icon and an edge-to-edge activity; fix both.
       - name: Adjust the generated Android project (icons, window insets, keyboard)
         run: npm run android:post-init
 
+      # Built once, here, and not by each `tauri android build` below: the UI
+      # is compiled into the library, so building it again would compile and
+      # link the whole app again for the App Bundle. Both builds must get the
+      # same --config, since a change of configuration also recompiles the app.
+      - name: Build the UI
+        run: npm run build
+
       - name: Build the APK
-        env:
-          NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/26.3.11579264
-        run: npm run tauri -- android build --apk --target aarch64
+        run: npm run tauri -- android build --apk --target aarch64 --config "$NO_UI_BUILD"
 
       # Without --split-per-abi Tauri builds the "universal" flavor whatever
       # the target list, but the glob does not depend on that.
@@ -476,16 +486,14 @@ jobs:
       # release, and `publish` needs this job to succeed, so nothing below may
       # fail it: a Play-only problem must not keep a version from desktop and
       # APK users. Each step runs only if the one before it worked, and the
-      # last one says when there is no bundle. Cargo finds the library already
-      # built; only Gradle's packaging runs again.
+      # last one says when there is no bundle. Cargo should find the library
+      # already built (see "Build the UI"), leaving only Gradle's packaging.
       - name: Build the App Bundle
         id: aab
         continue-on-error: true
         timeout-minutes: 45
-        env:
-          NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/26.3.11579264
         run: |
-          npm run tauri -- android build --aab --target aarch64
+          npm run tauri -- android build --aab --target aarch64 --config "$NO_UI_BUILD"
           AAB=$(find src-tauri/gen/android/app/build/outputs/bundle -name '*release*.aab' | head -1)
           [ -n "$AAB" ] || { echo "::error::No release AAB under src-tauri/gen/android/app/build/outputs/bundle"; exit 1; }
           node scripts/check-page-size.mjs "$AAB"
