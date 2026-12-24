@@ -11,7 +11,8 @@
 // To fill one, replace TO_FILL("…") with a plain string.
 
 const MARK = "\u2047"; // unlikely in a real name or address
-const TO_FILL = (what: string) => `${MARK}${what}${MARK}`;
+/** Marks a fact still missing. Exported so that it stays here, unused, once every fact is filled in. */
+export const TO_FILL = (what: string) => `${MARK}${what}${MARK}`;
 
 export interface Publisher {
   /** Legal name: first and last name. Also the person responsible for publication ("directeur de la publication"). */
@@ -32,12 +33,12 @@ export interface Publisher {
 }
 
 export const publisher: Publisher = {
-  name: TO_FILL("publisher’s legal name"),
+  name: "Paul Person",
   status: { en: "a private individual", fr: "un particulier" },
   address: "",
   phone: "",
-  country: { en: TO_FILL("country"), fr: TO_FILL("pays") },
-  email: TO_FILL("contact email"),
+  country: { en: "France", fr: "France" },
+  email: "paulperson.pro@gmail.com",
 };
 
 const OPTIONAL = ["address", "phone"];
