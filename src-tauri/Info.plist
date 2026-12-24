@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Merged into the generated iOS Info.plist by Tauri, which reads any plist
-  sitting beside tauri.conf.json.
+  Merged into the generated Info.plist by Tauri, for iOS and macOS, which reads
+  any plist sitting beside tauri.conf.json.
 
   A Vault must be a folder the user can reach (ADR 0015). On iOS that needs no
   permission: these two keys publish the app's Documents container to the Files
   app, so Vaults under <Documents>/Synesis are browsable, and other apps can
   open the markdown in place rather than on a copy.
+
+  Pairing connects two Devices directly when they share a network, which iOS
+  14+ and macOS 15+ allow only after asking; NSLocalNetworkUsageDescription is
+  the sentence they show
+  (https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy).
+  Refused, Pairing still works through a relay.
 -->
 <plist version="1.0">
   <dict>
@@ -15,5 +21,7 @@
     <true/>
     <key>LSSupportsOpeningDocumentsInPlace</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Synesis connects directly to your own paired devices on this network to keep your notes in sync.</string>
   </dict>
 </plist>
