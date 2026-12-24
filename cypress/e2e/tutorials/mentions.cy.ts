@@ -1,6 +1,8 @@
 // Walks the Mentions & Tags Tutorial (docs/tutorials/mentions.en.md) step by
 // step, doing what each step says, so a change to links, Tags or Backlinks
 // that outdates the Tutorial fails here (PLAN §25.13).
+import { vaultFile } from "../../support/vault";
+
 describe("Tutorial: Mentions & Tags", () => {
   beforeEach(() => cy.openApp());
 
@@ -56,7 +58,7 @@ describe("Tutorial: Mentions & Tags", () => {
     cy.focused().type("{enter}");
     saved();
     cy.docByTitle("Mention practice").then((d) => {
-      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).then((text) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).to.contain("Jesus prayed in [[Gethsemane]]");
       });
     });

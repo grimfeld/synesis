@@ -2,6 +2,8 @@
 // to close, and the region is drawn filled; the Border is a `.geojson` file
 // beside the Place, named in its `border` Property. Egypt is the demo vault's
 // region with coordinates and no Border (Judah has one already).
+import { vaultFile } from "../support/vault";
+
 describe("Borders", () => {
   // Map filters and Colour by are this Device's real settings: start from
   // none, so the region wears its kind's colour, and put them back after.
@@ -19,8 +21,6 @@ describe("Borders", () => {
     cy.docByTitle("Egypt").then((egypt) => cy.bridge("delete_border", { id: egypt.id }));
     cy.openApp();
   });
-
-  const vaultFile = (rel: string) => `${Cypress.env("vault")}/${rel}`;
 
   /** Place three corners around the middle of the Map and double-click a fourth. */
   const drawSquare = () => {

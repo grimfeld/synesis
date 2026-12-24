@@ -3,7 +3,7 @@
 // line and drawn in Live Preview.
 // `a35094` in a stored name: the first hex digits of the fixture's SHA-256.
 // It is 64×40, so it is stored byte for byte (ADR 0019).
-const vaultFile = (rel: string) => `${Cypress.env("vault")}/${rel}`;
+import { vaultFile } from "../support/vault";
 
 /** The stored text of a document, once the save has landed. */
 function fileOf(title: string) {
@@ -12,7 +12,7 @@ function fileOf(title: string) {
 
 /** Paste a picture the way a screenshot arrives: a File and no text. */
 function pastePicture(selector: string) {
-  cy.fixture("athens.png", null).then((bytes: Uint8Array) => {
+  cy.fixture("athens.png", null).then((bytes: Uint8Array<ArrayBuffer>) => {
     cy.window().then((win) => {
       const dt = new win.DataTransfer();
       dt.items.add(new win.File([bytes], "image.png", { type: "image/png" }));
