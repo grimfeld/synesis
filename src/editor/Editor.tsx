@@ -28,6 +28,7 @@ import { searchKeymap } from "@codemirror/search";
 import {
   closeBrackets,
   closeBracketsKeymap,
+  closeCompletion,
   completionKeymap,
 } from "@codemirror/autocomplete";
 import { markdownHighlight } from "./highlight";
@@ -236,6 +237,13 @@ function nameAttrs(label?: string, labelledBy?: string) {
   });
 }
 
+/**
+ * Whether the autocomplete popup is on screen. Not `completionStatus`, which
+ * says "pending" both with no popup yet and with one being refreshed; the
+ * editor names its popup's listbox only while there is one.
+ */
+const popupOpen = (view: EditorView) => view.contentDOM.getAttribute("aria-haspopup") === "listbox";
+
 /** Shortcuts from the Command registry, bound inside the editor so they win over CodeMirror's defaults. */
 const editorKeymap = keymap.of(
   EDITOR_COMMANDS.filter((c) => c.shortcut).map((c) => ({
@@ -400,6 +408,22 @@ export function Editor({
         passageField,
         embedField,
         interactions,
+        // Before the autocomplete, whose Escape also takes the key while it is
+        // only looking for completions, with no popup to close: right after
+        // typing, Escape would do nothing. An open popup still has it first.
+        Prec.highest(
+          keymap.of([
+            {
+              key: "Escape",
+              run: (view) => {
+                const escape = onEscapeRef.current;
+                if (!escape || popupOpen(view)) return false;
+                closeCompletion(view);
+                return escape() !== false;
+              },
+            },
+          ]),
+        ),
         makeAutocomplete(
           () => namesRef.current,
           () => tagsRef.current,
@@ -416,14 +440,6 @@ export function Editor({
                 if (!submit) return false;
                 submit();
                 return true;
-              },
-            },
-            {
-              key: "Escape",
-              run: () => {
-                const escape = onEscapeRef.current;
-                if (!escape) return false;
-                return escape() !== false;
               },
             },
           ]),

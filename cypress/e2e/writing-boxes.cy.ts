@@ -719,6 +719,24 @@ describe("Writing boxes: a Board's bubbles", () => {
     bubble("Trials feel like").find(".cm-wikilink").should("contain", "Gethsemane");
   });
 
+  it("closes on an Escape right after typing, and only the popup when one is open", () => {
+    // Right after a letter the autocomplete is still looking, with nothing shown.
+    bubble("Trials feel like").dblclick();
+    cy.get(`${editingBox} .cm-content`).type(" in haste{esc}", { delay: 0 });
+    cy.get(editingBox).should("not.exist");
+    cy.get("[data-testid=board-root]").should("have.focus");
+    saved((b) => expect(b.nodes.find((x) => x.id === TRIALS)!.text).to.contain("in haste"));
+    // An open popup has Escape first, even while a letter refreshes it.
+    bubble("Trials feel like").dblclick();
+    cy.get(`${editingBox} .cm-content`).type(" [[Get", { delay: 150 });
+    cy.get(".cm-tooltip-autocomplete").should("be.visible");
+    cy.get(`${editingBox} .cm-content`).type("h{esc}", { delay: 0 });
+    cy.get(".cm-tooltip-autocomplete").should("not.exist");
+    cy.get(editingBox).should("have.length", 1);
+    cy.get(`${editingBox} .cm-content`).type("{esc}");
+    cy.get(editingBox).should("not.exist");
+  });
+
   it("runs editor Commands in the bubble and saves on a click elsewhere", () => {
     bubble("Trials feel like").dblclick();
     cy.get(`${editingBox} .cm-content`).type("{ctrl}{end}{enter}bold me{shift}{home}{ctrl}b");
