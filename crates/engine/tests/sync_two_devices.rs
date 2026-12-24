@@ -1662,3 +1662,104 @@ fn an_obsidian_edit_survives_a_snapshot_stamped_a_day_ahead() {
     );
     assert!(b.read(&id).unwrap().text.contains("Edited in Obsidian."));
 }
+
+// ---- An index behind the files (a power cut loses its last commits) ----------
+
+/// Device A holds "Alpha" on file and in its index, B has it too. Then, with
+/// A's index put back afterwards as a power cut would leave it: Alpha is
+/// renamed to Beta, and another Note is made under the file name it had.
+/// `on_b` is what B does to Alpha, before or after it hears of the rename.
+struct Behind {
+    _tmp: tempfile::TempDir,
+    a: Vault,
+    id: String,
+    old: std::path::PathBuf,
+}
+
+const OTHER: &str = "Another Note altogether.\n";
+
+fn index_behind_a_reused_name(b_hears_of_it: bool, on_b: impl FnOnce(&mut Vault, &str)) -> Behind {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("vault");
+    fs::create_dir_all(&root).unwrap();
+    let (da, db) = (tmp.path().join("devA"), tmp.path().join("devB"));
+    let mut a = open(&root, &da);
+    let doc = a
+        .create(DocType::Note, "Alpha", &Map::new(), "Alpha's words.")
+        .unwrap();
+    let id = doc.summary.id.clone();
+    let old = root.join(&doc.summary.path);
+    let mut b = open(&root, &db);
+    drop(a);
+    let index = engine::vault::local_dir_for(&da, &root).join("index.sqlite");
+    let before = fs::read(&index).unwrap();
+
+    let mut a = open(&root, &da);
+    if !b_hears_of_it {
+        on_b(&mut b, &id);
+        // What B did to the shared file has not reached A, only its snapshot.
+        fs::write(&old, &doc.text).unwrap();
+        a.rename(&id, "Beta").unwrap();
+    } else {
+        a.rename(&id, "Beta").unwrap();
+        b.scan().unwrap();
+        on_b(&mut b, &id);
+    }
+    drop(a);
+    fs::write(&old, OTHER).unwrap();
+    for f in ["index.sqlite-wal", "index.sqlite-shm"] {
+        let _ = fs::remove_file(index.with_file_name(f));
+    }
+    fs::write(&index, before).unwrap();
+    Behind {
+        a: open(&root, &da),
+        _tmp: tmp,
+        id,
+        old,
+    }
+}
+
+impl Behind {
+    /// The other Note is its own document, its words untouched.
+    fn assert_other_untouched(&self) {
+        let text = fs::read_to_string(&self.old).expect("the other Note's file is gone");
+        assert!(text.ends_with(OTHER), "{text}");
+        assert!(!text.contains(&self.id), "it took the renamed Note's id");
+    }
+}
+
+#[test]
+fn a_renamed_note_keeps_its_id_when_the_index_missed_the_rename() {
+    let v = index_behind_a_reused_name(true, |_, _| {});
+    let d =
+        v.a.get(&v.id)
+            .unwrap()
+            .expect("the renamed Note lost its id");
+    assert_eq!(d.title, "Beta");
+    assert!(v.a.read(&v.id).unwrap().text.contains("Alpha's words."));
+    v.assert_other_untouched();
+}
+
+#[test]
+fn a_remote_edit_never_lands_in_a_file_that_took_the_old_name() {
+    for b_hears_of_it in [true, false] {
+        let mut v = index_behind_a_reused_name(b_hears_of_it, |b, id| {
+            let text = b.read(id).unwrap().text;
+            b.write(id, &format!("{text}B's line.\n")).unwrap();
+        });
+        v.assert_other_untouched();
+        v.a.scan().unwrap();
+        v.assert_other_untouched();
+        let text = v.a.read(&v.id).unwrap().text;
+        assert!(
+            text.contains("Alpha's words.") && text.contains("B's line."),
+            "B heard of the rename: {b_hears_of_it}\n{text}"
+        );
+    }
+}
+
+#[test]
+fn a_remote_delete_never_removes_a_file_that_took_the_old_name() {
+    let v = index_behind_a_reused_name(true, |b, id| b.delete(id).unwrap());
+    v.assert_other_untouched();
+}

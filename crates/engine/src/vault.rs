@@ -500,7 +500,12 @@ impl Vault {
         };
         let mut out = Vec::new();
         for c in changes {
-            let current = self.index.get(&c.id)?;
+            // Not by a path another file has taken since: what is done to this
+            // document must not be done to that one.
+            let current = self
+                .index
+                .get(&c.id)?
+                .filter(|d| !self.taken_over(&c.id, &d.path));
             if c.deleted {
                 if let Some(d) = current {
                     let p = self.abs(&d.path)?;
@@ -994,7 +999,24 @@ impl Vault {
         if other.path.to_lowercase() == rel.to_lowercase() {
             return Ok(false);
         }
-        Ok(self.abs(&other.path).is_ok_and(|p| cloud::occupied(&p)))
+        Ok(self.abs(&other.path).is_ok_and(|p| cloud::occupied(&p))
+            && !self.taken_over(id, &other.path))
+    }
+
+    /// Whether the file at `path`, where the index last saw document `id`, is
+    /// another document by now. The index can be behind the files: a rename
+    /// made while the app was closed, or one whose commit a power cut lost
+    /// (`synchronous=NORMAL`), and then a new file under the old name.
+    /// Only a file that says so counts: one that is missing, evicted or whose
+    /// frontmatter cannot be read is still taken for `id`.
+    fn taken_over(&self, id: &str, path: &str) -> bool {
+        let Ok(text) = self.abs(path).and_then(|p| Ok(fs::read_to_string(p)?)) else {
+            return false;
+        };
+        match document::parse(path, &text).id {
+            Some(found) => found != id,
+            None => document::can_add_field(&text, "id"),
+        }
     }
 
     /// Create the Book / Chapter / Verse pages a set of Passages implies.
@@ -2014,7 +2036,7 @@ impl Vault {
             return Ok(false);
         }
         if let Some(d) = self.index.get_by_path(to)? {
-            return Ok(d.id != id);
+            return Ok(d.id != id || self.taken_over(id, to));
         }
         // A rename that only changes case: on a case-insensitive disk `to`
         // is the document's own file.

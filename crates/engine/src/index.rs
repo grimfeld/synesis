@@ -408,7 +408,8 @@ const SCHEMA: &str = r#"
 PRAGMA journal_mode=WAL;
 -- Flush at checkpoints, not on every commit. In WAL mode a power cut can then
 -- lose the last commits but not corrupt the database, and the next scan reads
--- those files again. Safe only because everything here is derived from the
+-- those files again. Until it has, a path here may name a file that is now
+-- another document (`Vault::taken_over`). Safe only because everything here is derived from the
 -- Vault: nothing that is the sole copy of the user's data may live in it.
 PRAGMA synchronous=NORMAL;
 PRAGMA foreign_keys=OFF;
