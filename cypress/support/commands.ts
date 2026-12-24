@@ -29,6 +29,16 @@ declare global {
       shortcut(keys: string): Chainable<void>;
       /** Assert the Hub header shows this title (input for editable pages, heading for Scripture). */
       hubTitle(title: string): Chainable<void>;
+      /**
+       * Wait until a menu just used is gone. Until then Radix keeps pointer
+       * events off the page and still means to move the focus.
+       */
+      menuClosed(): Chainable<void>;
+      /**
+       * Escape out of the open popover, and wait until it is gone: as it goes
+       * it hands the focus back to its button, which closes one opened since.
+       */
+      closePopover(): Chainable<void>;
       /** Open a Tutorial from the current view's "?" (through its list when the view has several). */
       openTutorial(id: string): Chainable<void>;
       /** Assert the Tutorial panel is on this step (0-based). */
@@ -122,7 +132,14 @@ Cypress.Commands.add("openApp", () => {
   refuseUnlessTestVault();
 });
 
+/** A popup on its way out. As it goes it hands the focus back to its button. */
+const CLOSING = ["dialog", "sheet", "popover", "dropdown-menu", "select"]
+  .map((p) => `[data-slot=${p}-content][data-state=closed]`)
+  .join(", ");
+
 Cypress.Commands.add("palette", (query) => {
+  // The palette would lose the focus to a popup still closing, and close.
+  cy.get(CLOSING).should("not.exist");
   cy.get("body").type("{ctrl}k");
   cy.get("[data-testid=palette]").should("be.visible");
   return cy.get("[data-testid=palette] input[cmdk-input]").clear().type(query);
@@ -162,6 +179,16 @@ Cypress.Commands.add("runCommand", (title) => {
 
 Cypress.Commands.add("shortcut", (keys) => {
   cy.get("body").type(keys);
+});
+
+Cypress.Commands.add("menuClosed", () => {
+  cy.get("[role=menu]").should("not.exist");
+  cy.get("body").should("not.have.css", "pointer-events", "none");
+});
+
+Cypress.Commands.add("closePopover", () => {
+  cy.get("body").type("{esc}");
+  cy.get("[data-slot=popover-content]").should("not.exist");
 });
 
 Cypress.Commands.add("hubTitle", (title) => {

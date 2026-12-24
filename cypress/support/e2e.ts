@@ -1,11 +1,15 @@
 /// <reference types="cypress" />
 import "./commands";
+import { openFreshVault } from "./vault";
+
+// Cypress 16 types with no pause between keys, faster than the app can draw a
+// frame; 10 ms is what it waited before, and still faster than anyone types.
+Cypress.Keyboard.defaults({ keystrokeDelay: 10 });
 
 // Each spec gets a fresh copy of the demo vault opened through the engine's
 // dev bridge; the vault that was open before the spec is reopened afterwards.
 let original: string | null = null;
 let originalLang = "en";
-let vault = "";
 type MapFilters = { books: number[]; mentionedOnly: boolean; colorBy: string };
 const NO_MAP_FILTERS: MapFilters = { books: [], mentionedOnly: false, colorBy: "kind" };
 let originalMap: MapFilters = NO_MAP_FILTERS;
@@ -24,11 +28,7 @@ before(() => {
   cy.bridge("set_map_filters", NO_MAP_FILTERS);
   // Specs assert English strings; the app may have been left in another language.
   cy.bridge("set_language", { lang: "en" });
-  cy.task<string>("vault:seed").then((dir) => {
-    vault = dir;
-    Cypress.expose("vault", dir);
-    cy.bridge("open_vault", { path: dir });
-  });
+  openFreshVault();
 });
 
 after(() => {
@@ -55,7 +55,7 @@ after(() => {
       }
     });
   });
-  cy.task("vault:remove", vault);
+  cy.task("vault:remove", Cypress.expose("vault"));
 });
 
 // The app forwards console errors to the terminal; fail fast on any of them.
