@@ -24,7 +24,7 @@ use serde_json::{Map, Value};
 use std::fs;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 pub const HIDDEN_DIR: &str = ".bible-study";
 
@@ -497,21 +497,73 @@ impl Vault {
     /// every snapshot, for opening a Vault and for folder sync; files known
     /// to have arrived go through [`Vault::merge_arrived`].
     pub fn apply_remote(&mut self) -> Result<Vec<DocSummary>> {
-        let Some(sync) = self.sync.as_mut() else {
-            return Ok(vec![]);
-        };
-        if !sync.begin_merge()? {
-            return Ok(vec![]);
-        }
-        let batch = MergeBatch::new(&sync.unimported(), sync.held());
-        self.merge_batch(batch, None)
+        let mut batch = self.start_full_merge()?;
+        self.merge_step(&mut batch, Duration::MAX)
     }
 
     /// Merge the snapshot files that arrived, and only those (plus any
     /// document an earlier merge could not write), and materialise the
     /// result to disk. Returns the documents that changed.
     pub fn merge_arrived(&mut self, files: &[Arrived]) -> Result<Vec<DocSummary>> {
-        self.merge_arrived_until(files, None)
+        let mut batch = self.start_merge(files)?;
+        self.merge_step(&mut batch, Duration::MAX)
+    }
+
+    /// The batch that merges the snapshot files that arrived, plus any
+    /// document an earlier merge could not write, for
+    /// [`Vault::merge_step`]. Nothing is merged yet. Empty when this Vault
+    /// does not sync.
+    pub fn start_merge(&mut self, files: &[Arrived]) -> Result<MergeBatch> {
+        let Some(sync) = self.sync.as_mut() else {
+            return Ok(MergeBatch::default());
+        };
+        if !sync.begin_merge()? {
+            return Ok(MergeBatch::default());
+        }
+        Ok(MergeBatch::new(files, sync.held()))
+    }
+
+    /// [`Vault::start_merge`] for every trusted Device's snapshot not
+    /// imported yet: the full comparison of [`Vault::apply_remote`], in
+    /// steps.
+    pub fn start_full_merge(&mut self) -> Result<MergeBatch> {
+        let Some(sync) = self.sync.as_mut() else {
+            return Ok(MergeBatch::default());
+        };
+        if !sync.begin_merge()? {
+            return Ok(MergeBatch::default());
+        }
+        Ok(MergeBatch::new(&sync.unimported(), sync.held()))
+    }
+
+    /// Merge documents of `batch` until `budget` is spent, at least one, so
+    /// the caller can give the Vault to others between two steps. One
+    /// document is never split over two steps: reading its file, merging
+    /// and writing it happen in one, so a save made between two steps is
+    /// merged with what arrives, not written over. What was imported is
+    /// recorded once, by the step that empties the batch. Returns the
+    /// documents that changed in this step.
+    pub fn merge_step(
+        &mut self,
+        batch: &mut MergeBatch,
+        budget: Duration,
+    ) -> Result<Vec<DocSummary>> {
+        let started = Instant::now();
+        let mut out = Vec::new();
+        while let Some((id, files)) = batch.next() {
+            if let ControlFlow::Continue(Some(d)) = self.merge_one(&id, &files, None)? {
+                out.push(d);
+            }
+            if started.elapsed() >= budget {
+                break;
+            }
+        }
+        if batch.is_empty() {
+            if let Some(sync) = self.sync.as_mut() {
+                sync.end_merge()?;
+            }
+        }
+        Ok(out)
     }
 
     /// [`Vault::merge_arrived`], stopped dead at `stop` in the first
@@ -523,27 +575,13 @@ impl Vault {
         files: &[Arrived],
         stop: Option<Interrupt>,
     ) -> Result<Vec<DocSummary>> {
-        let Some(sync) = self.sync.as_mut() else {
-            return Ok(vec![]);
+        let Some(stop) = stop else {
+            return self.merge_arrived(files);
         };
-        if !sync.begin_merge()? {
-            return Ok(vec![]);
-        }
-        let batch = MergeBatch::new(files, sync.held());
-        self.merge_batch(batch, stop)
-    }
-
-    /// Merge each document of `batch` in turn, then record what was imported
-    /// once. A document that cannot be written is held for the next merge
-    /// and the rest go on.
-    fn merge_batch(
-        &mut self,
-        mut batch: MergeBatch,
-        stop: Option<Interrupt>,
-    ) -> Result<Vec<DocSummary>> {
+        let mut batch = self.start_merge(files)?;
         let mut out = Vec::new();
         while let Some((id, files)) = batch.next() {
-            match self.merge_one(&id, &files, stop)? {
+            match self.merge_one(&id, &files, Some(stop))? {
                 ControlFlow::Continue(Some(d)) => out.push(d),
                 ControlFlow::Continue(None) => {}
                 ControlFlow::Break(()) => return Ok(out),
