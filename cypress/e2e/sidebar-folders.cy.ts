@@ -150,13 +150,13 @@ describe("Making and deleting Folders", () => {
     cy.get("[data-testid=new-doc-form] [data-testid=new-doc-title]").type("Week 11");
     cy.get("[data-testid=submit-doc]").click();
     cy.get("[data-testid=doc-title]").should("have.value", "Week 11");
-    cy.docByTitle("Week 11").its("path").should("equal", "Notes/Sermons/2026/week 11.md");
+    cy.docAt("Week 11", "Notes/Sermons/2026/week 11.md");
 
     cy.get("[data-testid=sidebar-new]").click();
     cy.get("[data-testid=new-doc-folder]").should("not.exist");
     cy.get("[data-testid=new-doc-form] [data-testid=new-doc-title]").type("Loose thought");
     cy.get("[data-testid=submit-doc]").click();
-    cy.docByTitle("Loose thought").its("path").should("equal", "Notes/loose thought.md");
+    cy.docAt("Loose thought", "Notes/loose thought.md");
   });
 });
 
@@ -169,7 +169,7 @@ describe("Moving documents into Folders", () => {
     cy.get("[data-testid=doc-menu-move]").click();
     cy.get("[data-testid=folder-picker] [data-testid=folder-pick][data-folder='Sermons/2026']").click();
     cy.get("[data-testid=folder-picker]").should("not.exist");
-    cy.docByTitle("Reading plan").its("path").should("equal", "Notes/Sermons/2026/reading plan.md");
+    cy.docAt("Reading plan", "Notes/Sermons/2026/reading plan.md");
     cy.task("file:exists", vaultFile("Notes/reading plan.md")).should("equal", false);
   });
 
@@ -178,7 +178,7 @@ describe("Moving documents into Folders", () => {
     cy.palette(">Move to folder");
     cy.get("[data-testid=palette] [cmdk-item]").contains("Move to folder").click();
     cy.get("[data-testid=folder-pick][data-folder='Sermons']").click();
-    cy.docByTitle("Reading plan").its("path").should("equal", "Notes/Sermons/reading plan.md");
+    cy.docAt("Reading plan", "Notes/Sermons/reading plan.md");
   });
 
   it("refuses a Folder that already holds a file of that name, adding no number", () => {
@@ -204,7 +204,7 @@ describe("Moving documents into Folders", () => {
     cy.get("[data-testid=folder-tree-composition]").trigger("drop", { dataTransfer: data });
     cy.docByTitle("Reading plan").its("path").should("equal", "Notes/reading plan.md");
     cy.get('[data-testid=folder-tree-note] [data-folder="Sermons"]').trigger("drop", { dataTransfer: data });
-    cy.docByTitle("Reading plan").its("path").should("equal", "Notes/Sermons/reading plan.md");
+    cy.docAt("Reading plan", "Notes/Sermons/reading plan.md");
   });
 
   it("moves a Note back to the top by dropping it on its group", () => {
@@ -215,7 +215,7 @@ describe("Moving documents into Folders", () => {
     cy.get("[data-testid=folder-tree-note]").trigger("dragover", { dataTransfer: data });
     cy.get("[data-testid=folder-tree-note]").should("have.attr", "data-drop-target", "true");
     cy.get("[data-testid=folder-tree-note]").trigger("drop", { dataTransfer: data });
-    cy.docByTitle("Week 2").its("path").should("equal", "Notes/week 2.md");
+    cy.docAt("Week 2", "Notes/week 2.md");
   });
 
   it("moves a Composition with its Board", () => {
@@ -224,7 +224,7 @@ describe("Moving documents into Folders", () => {
     cy.contains("[data-testid=folder-tree-composition] [data-testid=doc-row]", "Talk on endurance").find("[data-testid=doc-menu]").click();
     cy.get("[data-testid=doc-menu-move]").click();
     cy.get("[data-testid=folder-pick][data-folder='Talks']").click();
-    cy.docByTitle("Talk on endurance").its("path").should("equal", "Compositions/Talks/talk on endurance.md");
+    cy.docAt("Talk on endurance", "Compositions/Talks/talk on endurance.md");
     // Its Board went with it.
     cy.task("file:exists", vaultFile("Compositions/Talks/talk on endurance.canvas")).should("equal", true);
     cy.task("file:exists", vaultFile("Compositions/talk on endurance.canvas")).should("equal", false);
@@ -412,7 +412,7 @@ describe("Renaming and moving Folders", () => {
     // The row that opened the dialog was replaced; focus goes to the renamed one.
     cy.get(row("Talks given")).should("have.focus");
     cy.get(row("Sermons")).should("not.exist");
-    cy.docByTitle("Week 2").its("path").should("equal", "Notes/Talks given/2026/week 2.md");
+    cy.docAt("Week 2", "Notes/Talks given/2026/week 2.md");
     cy.task("file:exists", vaultFile("Notes/Sermons")).should("equal", false);
   });
 
@@ -436,7 +436,7 @@ describe("Renaming and moving Folders", () => {
     cy.get("[data-testid=folder-pick][data-folder='Sermons']").should("not.exist");
     cy.get("[data-testid=folder-pick][data-folder='Sermons/2026']").should("not.exist");
     cy.get("[data-testid=folder-pick][data-folder='Archive']").click();
-    cy.docByTitle("Week 10").its("path").should("equal", "Notes/Archive/Sermons/2026/week 10.md");
+    cy.docAt("Week 10", "Notes/Archive/Sermons/2026/week 10.md");
     // Archive is folded, so focus goes to it rather than to the page.
     cy.get(row("Archive")).should("have.focus");
   });
@@ -454,14 +454,14 @@ describe("Renaming and moving Folders", () => {
     cy.get(folder("Archive")).trigger("dragover", { dataTransfer: data });
     cy.get(folder("Archive")).should("have.attr", "data-drop-target", "true");
     cy.get(folder("Archive")).trigger("drop", { dataTransfer: data });
-    cy.docByTitle("Week 2").its("path").should("equal", "Notes/Archive/Sermons/2026/week 2.md");
+    cy.docAt("Week 2", "Notes/Archive/Sermons/2026/week 2.md");
 
     cy.get(row("Archive")).click();
     const back = new DataTransfer();
     cy.get(folder("Archive/Sermons")).trigger("dragstart", { dataTransfer: back, force: true });
     cy.get("[data-testid=folder-tree-note]").trigger("dragover", { dataTransfer: back });
     cy.get("[data-testid=folder-tree-note]").trigger("drop", { dataTransfer: back });
-    cy.docByTitle("Week 2").its("path").should("equal", "Notes/Sermons/2026/week 2.md");
+    cy.docAt("Week 2", "Notes/Sermons/2026/week 2.md");
   });
 
   it("keeps a Composition's Board beside it when its Folder moves", () => {
@@ -474,7 +474,7 @@ describe("Renaming and moving Folders", () => {
     cy.get('[data-testid=folder-tree-composition] [data-folder="Talks"] > [data-testid=folder-menu]').click();
     cy.get("[data-testid=folder-menu-move]").click();
     cy.get("[data-testid=folder-pick][data-folder='Given']").click();
-    cy.docByTitle("Talk on endurance").its("path").should("equal", "Compositions/Given/Talks/talk on endurance.md");
+    cy.docAt("Talk on endurance", "Compositions/Given/Talks/talk on endurance.md");
     cy.task("file:exists", vaultFile("Compositions/Given/Talks/talk on endurance.canvas")).should("equal", true);
   });
 });

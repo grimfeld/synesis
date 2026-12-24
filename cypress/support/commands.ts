@@ -61,6 +61,8 @@ declare global {
       resetTimelineFilters(): Chainable<void>;
       /** Find a document summary by title in the engine. */
       docByTitle<T = { id: string; path: string; title: string; type: string }>(title: string): Chainable<T>;
+      /** Wait until the document with this title is the file at `path`: a move is written a moment after the click or drop. */
+      docAt(title: string, path: string): Chainable<void>;
     }
   }
 }
@@ -207,6 +209,20 @@ Cypress.Commands.add("docByTitle", (title) =>
     return d as unknown;
   }),
 );
+
+Cypress.Commands.add("docAt", (title, path) => {
+  // The bridge answers once, so ask again until the file has moved.
+  const check = (tries: number): void => {
+    cy.docByTitle(title).then((d) => {
+      if (tries > 0 && d.path !== path) {
+        cy.wait(250);
+        return check(tries - 1);
+      }
+      expect(d.path).to.equal(path);
+    });
+  };
+  check(20);
+});
 
 export {};
 
