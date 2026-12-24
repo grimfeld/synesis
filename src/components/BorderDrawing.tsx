@@ -19,6 +19,7 @@ export function BorderDrawing({
   host,
   ready,
   borders,
+  settled,
   regions,
   skinTick,
 }: {
@@ -27,6 +28,8 @@ export function BorderDrawing({
   /** Whether the Map exists yet: it is made after this mounts. */
   ready: boolean;
   borders: Border[];
+  /** Whether `borders` is current: a Border is neither edited nor saved over until it is. */
+  settled: boolean;
   /** Every region Place, the only Places that take a Border, by title. */
   regions: { id: string; title: string }[];
   /** Bumped when the Skin changes, so the outline takes its new colour. */
@@ -44,15 +47,27 @@ export function BorderDrawing({
   cornersRef.current = corners;
 
   // Start from the region's own Border when it can be edited corner by corner.
-  // Only when the region changes: a refetch mid-drawing must not undo it.
-  const borderOfRef = useRef(borderOf);
-  borderOfRef.current = borderOf;
+  // The Hub's Edit Border opens the Map before the Borders have loaded, so that
+  // waits for them: `known` is the region whose Border, or lack of one, has been
+  // read, and nothing is saved before it, so no Border is replaced unseen.
+  // Read once per region: a refetch mid-drawing must not undo it.
+  const [known, setKnown] = useState<string | null>(null);
   useEffect(() => {
-    const b = drawing ? borderOfRef.current.get(drawing) : undefined;
-    const c = b ? editableCorners(b) : null;
-    setCorners(c ?? []);
-    setClosed(!!c);
+    setCorners([]);
+    setClosed(false);
+    setKnown(null);
   }, [drawing]);
+  useEffect(() => {
+    if (!drawing || !settled || known === drawing) return;
+    const b = borderOf.get(drawing);
+    const c = b ? editableCorners(b) : null;
+    // With none to edit, corners already placed while it loaded stay.
+    if (c) {
+      setCorners(c);
+      setClosed(true);
+    }
+    setKnown(drawing);
+  }, [drawing, known, settled, borderOf]);
 
   // The Border being drawn: its outline so far and a handle on each corner,
   // above the pins.
@@ -100,14 +115,15 @@ export function BorderDrawing({
   }, [ready, drawing, corners, closed, skinTick]);
 
   const saveBorder = (id: string, cs: LatLon[]) => {
-    if (saving) return;
+    if (saving || known !== id) return;
     setSaving(true);
     api
       .saveBorder(id, cs)
       .then(() => {
         toast(t.border_saved, { id: "border" });
-        s.setBorderDraw(null);
-        return s.announceChanged([id]);
+        // Before the drawing mode closes, so that opening it again waits for
+        // the Border just saved rather than starting from the one before.
+        return s.announceChanged([id]).finally(() => s.setBorderDraw(null));
       })
       .catch((e) => toast.error(String(e)))
       .finally(() => setSaving(false));
@@ -208,7 +224,7 @@ export function BorderDrawing({
             size="sm"
             className="h-auto min-h-8"
             data-testid="border-save"
-            disabled={!canClose(corners) || saving}
+            disabled={known !== drawing || !canClose(corners) || saving}
             onClick={() => saveBorder(drawing, corners)}
           >
             {t.border_save}

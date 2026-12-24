@@ -1580,7 +1580,7 @@ function DateField({
  */
 function BorderSection({ doc }: { doc: DocumentPayload }) {
   const t = useT();
-  const borders = useBorders();
+  const { borders } = useBorders();
   const confirmDelete = useDeleteBorder();
   const importBorder = useImportBorder();
   const drawBorder = useDrawBorder();

@@ -102,6 +102,36 @@ describe("Borders", () => {
     });
   });
 
+  it("saves nothing over a Border that has not loaded, and edits it once it has", () => {
+    // The Hub's Edit Border opens the Map before the Borders have loaded.
+    cy.openDoc("Judah");
+    cy.get("[data-testid=hub-border-draw]").should("contain", "Edit Border");
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    cy.intercept("POST", "**/invoke/query", (req) => {
+      if ((req.body as { query: { kind: string } }).query.kind === "borders") return held.then(() => req.continue());
+    });
+    cy.get("[data-testid=hub-border-draw]").click();
+    cy.get("[data-testid=border-toolbar]").should("be.visible");
+    cy.get("[data-testid=map]").click(200, 150);
+    cy.get("[data-testid=map]").click(320, 150);
+    cy.get("[data-testid=map]").click(320, 260);
+    // Three corners would do for a Border, but Judah's own is still on its way.
+    cy.get("[data-testid=border-corner]").should("have.length", 3);
+    cy.get("[data-testid=border-save]").should("be.disabled").then(() => answer());
+    // It opens with the corners it was saved with, ready to edit.
+    cy.docByTitle("Judah").then((judah) => {
+      cy.readFile("examples/demo-vault/Places/judah.geojson").then((raw) => {
+        const geo = typeof raw === "string" ? JSON.parse(raw) : raw;
+        const ring = (geo.features ? geo.features[0].geometry : (geo.geometry ?? geo)).coordinates[0] as unknown[];
+        cy.get("[data-testid=border-region]").should("have.value", judah.id);
+        cy.get("[data-testid=border-corner]").should("have.length", ring.length - 1);
+        cy.get("[data-testid=border-save]").should("be.enabled");
+      });
+    });
+    cy.get("[data-testid=border-cancel]").click();
+  });
+
   it("imports a Border from a .geojson file, every piece kept", () => {
     cy.openDoc("Egypt");
     cy.hubTitle("Egypt");
