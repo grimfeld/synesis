@@ -30,8 +30,7 @@ describe("Add Date", () => {
     cy.get("[data-testid=add-date-pair]").should("not.exist");
     cy.get("[data-testid=add-date-half]").should("not.exist");
     cy.get("body").type("{esc}");
-    // Radix keeps pointer events off for a moment after a menu closes.
-    cy.wait(500);
+    cy.menuClosed();
     cy.get("[data-testid=date-input-died]").type("c. 1370 BCE").blur();
     cy.get("[data-testid=date-died]").should("have.attr", "data-valid", "true");
     timelineLane("Othniel").then((lane) => {
@@ -408,8 +407,7 @@ describe("Add Date", () => {
       "data-prop-type",
       "text",
     );
-    // Radix keeps pointer events off for a moment after a menu closes.
-    cy.wait(500);
+    cy.menuClosed();
     cy.get(
       "[data-testid=hub-properties] [data-testid=property-sealed] [data-testid=property-label]",
     ).click();
@@ -420,7 +418,7 @@ describe("Add Date", () => {
     );
     cy.get("[data-testid=hub-properties] [data-testid=property-sealed]").should("not.exist");
     // A Property that was not a Date when the page opened is read as one at once.
-    cy.wait(500);
+    cy.menuClosed();
     cy.get(
       "[data-testid=hub-properties] [data-testid=property-forsaken] [data-testid=property-label]",
     ).click();
@@ -449,8 +447,7 @@ describe("Add Date", () => {
       cy.get(`[data-testid=date-${name}] [data-testid=property-label]`).click();
       cy.get("[data-testid=property-type-text]").click();
       cy.get(`[data-testid=date-${name}]`).should("not.exist");
-      // Radix keeps pointer events off for a moment after a menu closes.
-      cy.wait(500);
+      cy.menuClosed();
     };
     // Written, then retyped: in Properties, and only there.
     addDate("raised");
@@ -500,6 +497,16 @@ describe("Add Date", () => {
 
 describe("Properties", () => {
   beforeEach(() => cy.openApp());
+
+  /**
+   * Ephesus's Hub with all its sections in. Properties come last, so one that
+   * loads later pushes them down, and an open label menu goes off the screen.
+   */
+  const openEphesus = () => {
+    cy.openDoc("Ephesus");
+    for (const section of ["hub-dates", "hub-events", "hub-ties", "unlinked-mentions"])
+      cy.get(`[data-testid=${section}]`).should("exist");
+  };
 
   it("built-in names get their widget: lat is a number, source a link", () => {
     cy.openDoc("Ephesus");
@@ -661,7 +668,7 @@ describe("Properties", () => {
   });
 
   it("number values are written bare and a name can be retyped from its label", () => {
-    cy.openDoc("Ephesus");
+    openEphesus();
     cy.get("[data-testid=property-lat] input").clear().type("38.5").blur();
     cy.wait(800);
     cy.docByTitle("Ephesus").then((d) => {
@@ -680,8 +687,7 @@ describe("Properties", () => {
       "data-prop-type",
       "link",
     );
-    // Radix keeps pointer events off for a moment after a menu closes.
-    cy.wait(500);
+    cy.menuClosed();
     cy.get(
       "[data-testid=property-modern_name] [data-testid=property-label]",
     ).click();
@@ -694,7 +700,7 @@ describe("Properties", () => {
   });
 
   it("a Property can be removed from its label menu, and leaves the file", () => {
-    cy.openDoc("Ephesus");
+    openEphesus();
     cy.get("[data-testid=property-modern_name]").should("exist");
     cy.get(
       "[data-testid=property-modern_name] [data-testid=property-label]",
@@ -731,8 +737,10 @@ describe("Retyped Properties keep their text", () => {
     cy.get(`[data-testid=property-${name}] [data-testid=property-label]`).click();
     cy.get(`[data-testid=property-type-${type}]`).click();
     cy.get(`[data-testid=property-${name}]`).should("have.attr", "data-prop-type", type);
-    // Radix keeps pointer events off for a moment after a menu closes.
-    cy.wait(500);
+    cy.menuClosed();
+    // The menu gives the focus back to its label last of all; a field focused
+    // before that would lose it.
+    cy.get(`[data-testid=property-${name}] [data-testid=property-label]`).should("have.focus");
   };
 
   /** Focus and leave the field, and check the file is the same to the byte. */

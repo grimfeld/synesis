@@ -67,6 +67,9 @@ describe("Leaving a vault", () => {
         cy.get("[data-testid=vault-leave-name]").type("not the name");
         cy.get("[data-testid=vault-leave-delete]").should("be.disabled");
         cy.get("[data-testid=vault-leave-name]").clear().type(info.meta.name);
+        // Deleting keeps any file the Vault does not own (#91), and the marker
+        // of a test copy is one: taken away first, only the Vault is left.
+        cy.task("file:remove", `${dir}/.synesis-cy`);
         cy.get("[data-testid=vault-leave-delete]").should("not.be.disabled").click();
         // `cy.task` does not retry: wait for the leave to finish first.
         cy.get("[data-testid=vault-leave-confirm]").should("not.exist");
@@ -80,7 +83,8 @@ describe("Removing a device from a vault", () => {
   beforeEach(() => cy.openApp());
 
   /** A folder in `sync/` for a device that is not this one, as a retired phone leaves. */
-  const ghost = "01GHOSTDEVICEGHOSTDEVICE00";
+  // Shaped like a ULID (no I, L, O or U), or the engine does not read it as a Device.
+  const ghost = "01GH0STDEV1CEGH0STDEV1CE00";
   const ghostDir = () => vaultFile(`.bible-study/sync/${ghost}`);
 
   it("evicts a device, removes its folder, and does not trust it again", () => {

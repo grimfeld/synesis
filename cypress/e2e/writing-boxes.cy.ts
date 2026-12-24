@@ -122,7 +122,7 @@ describe("Writing boxes: Home's quick capture", () => {
       content(HOME).should("contain", "**bold me**").and("contain", "- [ ] a task");
     });
     // From the palette: focus leaves the box for the palette and the Command still reaches it.
-    content(HOME).click().type("{ctrl}{end}{enter}lean");
+    content(HOME).click().type("{ctrl}{end}").type("{enter}lean");
     content(HOME).type("{ctrl}a");
     cy.runCommand("Italic");
     inSource(HOME, () => {
@@ -692,7 +692,7 @@ describe("Writing boxes: a Board's bubbles", () => {
     bubble("Trials feel like").dblclick();
     cy.get(editingBox).should("have.length", 1).and("contain", "Trials feel like");
     cy.get(`${editingBox} .cm-content`).should("have.attr", "contenteditable", "true");
-    cy.get(`${editingBox} .cm-content`).type("{ctrl}{end} See [[Geth", { delay: 150 });
+    cy.get(`${editingBox} .cm-content`).type("{ctrl}{end}").type(" See [[Geth", { delay: 150 });
     cy.get(".cm-tooltip-autocomplete").should("be.visible").and("contain", "Gethsemane");
     cy.get(`${editingBox} .cm-content`).type("{enter}");
     cy.get(`${editingBox} .cm-wikilink`).should("contain", "Gethsemane");
@@ -721,7 +721,7 @@ describe("Writing boxes: a Board's bubbles", () => {
 
   it("runs editor Commands in the bubble and saves on a click elsewhere", () => {
     bubble("Trials feel like").dblclick();
-    cy.get(`${editingBox} .cm-content`).type("{ctrl}{end}{enter}bold me{shift}{home}{ctrl}b");
+    cy.get(`${editingBox} .cm-content`).type("{ctrl}{end}").type("{enter}bold me").type("{shift}{home}").type("{ctrl}b");
     cy.get("[data-testid=board-canvas]").click("bottom");
     cy.get(editingBox).should("not.exist");
     saved((b) => {
@@ -766,6 +766,8 @@ describe("Writing boxes: a Board's bubbles", () => {
     cy.get("[data-testid=board-add-note]").focus().trigger("keydown", { key: "Enter" });
     cy.get(editingBox).should("not.exist");
     cy.get("[data-testid=board-add-note]").should("have.focus").click();
+    // The button's tooltip takes an Escape for itself until it has faded out.
+    cy.get("[data-slot=tooltip-content]").should("not.exist");
     cy.get(editingBox).should("have.length", 1).and("not.contain", "Trials feel like");
     cy.get(`${editingBox} .cm-content`).should("have.focus").type("{esc}");
     cy.get(editingBox).should("not.exist");
@@ -821,7 +823,7 @@ describe("Writing boxes: a Board's bubbles", () => {
 
     it("saves what was typed over the outside text", () => {
       bubble("Trials feel like").dblclick();
-      cy.get(`${editingBox} .cm-content`).type("{ctrl}{end} typed in the app", { delay: 50 });
+      cy.get(`${editingBox} .cm-content`).type("{ctrl}{end}").type(" typed in the app", { delay: 50 });
       editOutside();
       // Still being typed, as typed.
       cy.get(editingBox).should("contain", "typed in the app").and("not.contain", OUTSIDE);
@@ -852,7 +854,7 @@ describe("Writing boxes: a Board's bubbles", () => {
 
   it("keeps what was typed when a palette Command leaves the Board with the bubble open", () => {
     bubble("Trials feel like").dblclick();
-    cy.get(`${editingBox} .cm-content`).type("{ctrl}{end} kept on leaving", { delay: 50 });
+    cy.get(`${editingBox} .cm-content`).type("{ctrl}{end}").type(" kept on leaving", { delay: 50 });
     // The palette keeps the bubble open, so a Command picked there reaches
     // it; this one switches to the talk, taking the Board off screen.
     cy.palette(">Talk");

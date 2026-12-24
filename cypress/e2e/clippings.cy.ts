@@ -67,13 +67,12 @@ describe("Clippings", () => {
     cy.get(
       "[data-testid=new-doc-form] input[placeholder*='Existing Source']",
     ).type("Keep Enduring");
-    // The picker's rows commit on mousedown, before the input loses focus.
     // The list is a sibling of the input, not a child, so it is scoped by the
     // picker's wrapper rather than by the testid on the input itself.
     cy.get("[data-testid=source-picker]")
       .parent()
-      .contains("li button", "Keep Enduring with Joy")
-      .trigger("mousedown");
+      .contains("[data-testid=picker-option]", "Keep Enduring with Joy")
+      .click();
     cy.get("[data-testid=new-doc-form] input[placeholder^='par. 12']").type(
       "par. 20",
     );

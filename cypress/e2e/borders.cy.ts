@@ -2,6 +2,7 @@
 // to close, and the region is drawn filled; the Border is a `.geojson` file
 // beside the Place, named in its `border` Property. Egypt is the demo vault's
 // region with coordinates and no Border (Judah has one already).
+import { placeCorners } from "../support/map";
 import { vaultFile } from "../support/vault";
 
 describe("Borders", () => {
@@ -23,14 +24,7 @@ describe("Borders", () => {
   });
 
   /** Place three corners around the middle of the Map and double-click a fourth. */
-  const drawSquare = () => {
-    cy.get("[data-testid=map]").click(200, 150);
-    cy.get("[data-testid=border-corner]").should("have.length", 1);
-    cy.get("[data-testid=map]").click(320, 150);
-    cy.get("[data-testid=map]").click(320, 260);
-    cy.get("[data-testid=border-corner]").should("have.length", 3);
-    cy.get("[data-testid=map]").dblclick(200, 260);
-  };
+  const drawSquare = () => placeCorners([[200, 150], [320, 150], [320, 260], [200, 260]]);
 
   it("draws a Border from the region's Hub and shows the region filled", () => {
     cy.openDoc("Egypt");
@@ -192,7 +186,7 @@ describe("Borders", () => {
     cy.get("[data-testid=border-warning]").should("have.attr", "data-status", "malformed").and("contain", ".geojson");
     cy.get("[data-testid=hub-border-draw]").click();
     cy.get("[data-testid=border-toolbar]").should("exist");
-    cy.get("[data-testid=map]").click(300, 200).click(400, 200).dblclick(350, 300);
+    placeCorners([[300, 200], [400, 200], [350, 300]]);
     // The engine refuses; the note is untouched.
     cy.docByTitle("Jerusalem").then((j) =>
       cy.task<string>("file:read", vaultFile(j.path)).should("not.contain", "FeatureCollection"),

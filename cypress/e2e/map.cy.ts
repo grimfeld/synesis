@@ -107,7 +107,7 @@ describe("Map", () => {
     cy.get("[data-testid=map-filter]").click();
     // Book chips are only offered for Books that some Place is mentioned in.
     cy.get("[data-testid=map-filter-books] button").first().click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get<number>("@all").then((n) =>
       markers().its("length").should("be.lessThan", n + 1),
     );
@@ -119,7 +119,7 @@ describe("Map", () => {
     cy.get("[data-testid=map] .map-route").should("not.exist");
     cy.get("[data-testid=map-filter]").click();
     cy.contains("button", "Paul's second missionary journey").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     // One polyline per drawable leg, plus an arrowhead on each.
     cy.get("[data-testid=map] .map-route").should("have.length.greaterThan", 0);
     cy.get("[data-testid=map] .map-arrow").should("have.length.greaterThan", 0);
@@ -131,7 +131,7 @@ describe("Map", () => {
     cy.runCommand("Go to Map");
     cy.get("[data-testid=map-filter]").click();
     cy.contains("button", "Paul's second missionary journey").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     // Antioch opens and closes the route: one pin carrying both numbers, in
     // the badge on its edge rather than in its name (§27.7).
     cy.contains("[data-testid=map-pin]", "Antioch")
@@ -147,7 +147,7 @@ describe("Map", () => {
     cy.get("[data-testid=map-empty]").should("be.visible");
     cy.get("[data-testid=map-filter]").click();
     cy.contains("button", "Paul's second missionary journey").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     // The route's Stops come back regardless (§19.7).
     cy.get("[data-testid=map-empty]").should("not.exist");
     cy.get("[data-testid=map] .map-name").should("contain", "Antioch");
@@ -223,7 +223,7 @@ describe("Map", () => {
     cy.runCommand("Go to Map");
     cy.get("[data-testid=map-filter]").click();
     cy.get("[data-testid=map-mentioned-only]").check();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "1");
     cy.openDoc("Corinth");
     cy.hubTitle("Corinth");
@@ -266,7 +266,7 @@ describe("Map", () => {
     cy.get("[data-testid=map-color-by-book]").click();
     cy.get("[data-testid=map-color-values] button").contains("Exodus").click();
     cy.get("[data-testid=map-color-values] button").contains("1 Kings").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     // Colour hides nothing, so it does not count as a filter.
     cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "0");
     cy.contains("[data-testid=map-pin]", "Jerusalem")
@@ -287,7 +287,7 @@ describe("Map", () => {
     cy.get("[data-testid=map-filter]").click();
     cy.get("[data-testid=map-color-by-none]").click();
     cy.get("[data-testid=map-filter-journeys] button").contains("Paul's second missionary journey").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.contains("[data-testid=map-pin]", "Antioch").should("have.attr", "data-colors").and("match", /--c-route-/);
     cy.contains("[data-testid=map-pin]", "Babylon").should("have.attr", "data-colors", "--c-place");
     cy.get("[data-testid=map-legend-journey]").should("contain", "Paul's second missionary journey");
@@ -297,7 +297,7 @@ describe("Map", () => {
     cy.runCommand("Go to Map");
     cy.get("[data-testid=map-filter]").click();
     cy.get("[data-testid=map-color-by-tag]").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=map-legend-close]").click();
     cy.get("[data-testid=map-legend]").should("not.exist");
     cy.openDoc("Corinth");
@@ -389,7 +389,7 @@ describe("Map", () => {
     cy.get("[data-testid=period]").click();
     cy.get("[data-testid=period-from]").clear().type(from);
     cy.get("[data-testid=period-to]").clear().type(to);
-    cy.get("body").type("{esc}");
+    cy.closePopover();
   };
 
   it("keeps a Period set on the Timeline when the Map opens, and the other way round", () => {
@@ -416,9 +416,9 @@ describe("Map", () => {
         .trigger("pointermove", { clientX: x + 40, clientY: y, pointerId: 1, force: true })
         .trigger("pointerup", { clientX: x + 40, clientY: y, pointerId: 1, force: true });
     });
-    cy.get("[data-testid=period-slider-to]")
-      .invoke("attr", "data-year")
-      .then((y) => expect(Number(y)).to.be.greaterThan(-989));
+    cy.get("[data-testid=period-slider-to]").should(($h) =>
+      expect(Number($h.attr("data-year"))).to.be.greaterThan(-989),
+    );
     // Set on the Map, shown on the Timeline.
     cy.get("[data-testid=period-slider-middle]").focus().type("{home}");
     cy.get("[data-testid=period-text]").invoke("text").then((text) => {
@@ -460,7 +460,7 @@ describe("Map", () => {
     cy.runCommand("Go to Map");
     cy.get("[data-testid=map-filter]").click();
     cy.contains("button", "Paul's second missionary journey").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=map] .map-route").should("have.length.greaterThan", 0);
     // The Exodus route's years: Paul's journey lies wholly outside them.
     setPeriod("1520", "1470");
@@ -468,7 +468,7 @@ describe("Map", () => {
     cy.get("[data-testid=map-filter]").click();
     cy.get("[data-testid=map-filter-journeys]").should("contain", "The Exodus route");
     cy.get("[data-testid=map-filter-journeys]").should("not.contain", "Paul's second missionary journey");
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     // Cleared, Paul's route comes back: its chip was never switched off.
     cy.get("[data-testid=period-clear]").click();
     cy.get("[data-testid=map] .map-route").should("have.length.greaterThan", 0);
@@ -481,7 +481,7 @@ describe("Map", () => {
     cy.docByTitle(title).then((p) =>
       cy.get(`[data-testid=period-place-option][data-id="${p.id}"]`).click(),
     );
-    cy.get("body").type("{esc}");
+    cy.closePopover();
   };
   const pinIds = () =>
     cy
@@ -542,7 +542,7 @@ describe("Map", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-filter]").click();
     cy.get("[data-slot=popover-content]").contains("button", "prayer").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.runCommand("Go to Map");
     cy.get("[data-testid=period-tag][data-id=prayer]").should("exist");
     cy.docByTitle("Jerusalem").then((p) =>

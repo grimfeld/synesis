@@ -124,12 +124,21 @@ describe("Board", () => {
     cy.focused().type("And the next one");
     cy.get("[data-testid=board-canvas]").click("bottom");
     cy.get("[data-testid=board-save-status]").should("not.exist");
+    // The new bubble is saved at once and its words a moment later: ask until
+    // they are there, since the bridge answers only the once.
     cy.docByTitle("Talk on endurance").then((d) => {
-      cy.bridge<{ nodes: { text?: string }[] }>("get_board", { id: d.id }).should((b) => {
-        const texts = b.nodes.map((n) => n.text);
-        expect(texts).to.include("Kept through a failure");
-        expect(texts).to.include("And the next one");
-      });
+      const check = (tries: number): void => {
+        cy.bridge<{ nodes: { text?: string }[] }>("get_board", { id: d.id }).then((b) => {
+          const texts = b.nodes.map((n) => n.text);
+          if (tries > 0 && !texts.includes("And the next one")) {
+            cy.wait(250);
+            return check(tries - 1);
+          }
+          expect(texts).to.include("Kept through a failure");
+          expect(texts).to.include("And the next one");
+        });
+      };
+      check(20);
     });
   });
 

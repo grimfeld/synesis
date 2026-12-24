@@ -3,7 +3,7 @@
 // the overflow (Card is overflow-hidden). Every view must stay inside its box in
 // every language, at phone width as well as on a desktop window.
 import { expectNoOverflow } from "../support/layout";
-import { vaultFile } from "../support/vault";
+import { freshVaultEachTest, vaultFile } from "../support/vault";
 
 const LANGS = ["en", "fr"] as const;
 
@@ -44,6 +44,8 @@ function jaelWithALifespan() {
 }
 
 describe("Locale layout", () => {
+  // The languages run the same tests, which make the same documents.
+  freshVaultEachTest();
   // Every other spec asserts English strings, so never leave the app in French.
   afterEach(() => {
     cy.bridge("set_language", { lang: "en" });
@@ -125,8 +127,7 @@ describe("Locale layout", () => {
         expectNoOverflow();
         cy.get("body").type("{esc}");
         cy.get(`[data-testid='remove-property-${name}']`).should("not.exist");
-        // Radix keeps pointer events off for a moment after a menu closes.
-        cy.wait(500);
+        cy.menuClosed();
         cy.get(`[data-testid='property-${name}']`).should("not.exist");
         cy.get("[data-testid=add-property-input]").type("entrée : Jérusalem{enter}");
         cy.get("[data-testid=add-property-error]").should("be.visible");
@@ -342,6 +343,9 @@ describe("Locale layout", () => {
           );
           expectNoOverflow();
           cy.get("body").type("{esc}");
+          // Closed for good: as it goes it hands the focus back to its button,
+          // which would close the next popover were it already open.
+          cy.get("[data-testid=period-places-search]").should("not.exist");
         }
         cy.get("[data-testid=period-place]").should("have.length", 3);
         cy.get("[data-testid=period]").click();
@@ -396,7 +400,8 @@ describe("Locale layout", () => {
       // The seeded vault has no other Device, so one is planted: the dialog's
       // label is long in French and it is the only place it is seen.
       it("keeps the evict-device dialog inside the screen", () => {
-        const dir = vaultFile(".bible-study/sync/01LOCALESGHOSTDEVICE00000");
+        // Shaped like a ULID (no I, L, O or U), or the engine does not read it as a Device.
+        const dir = vaultFile(".bible-study/sync/01N0CANESGH0STDEV1CE000000");
         cy.task("file:write", {
           path: `${dir}/device.json`,
           text: JSON.stringify({ name: "Ancien téléphone", platform: "android" }),
@@ -492,6 +497,9 @@ describe("Locale layout", () => {
         cy.get("[data-testid=folder-menu-delete]").should("be.visible");
         expectNoOverflow();
         cy.get("[data-testid=folder-menu-new-folder]").click();
+        // The menu this came from takes the focus as it goes, and the dialog selects
+        // its text as it takes it back: a letter typed before that is lost.
+        cy.get("[role=menu]").should("not.exist");
         cy.get("[data-testid=folder-name-input]").type(".x");
         cy.get("[data-testid=folder-name-submit]").click();
         cy.get("[data-testid=folder-name-error]").should("be.visible");
