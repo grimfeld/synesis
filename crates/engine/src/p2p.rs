@@ -2828,3 +2828,244 @@ mod tests {
         node.shutdown().await;
     }
 }
+
+/// The bytes two Devices exchange, pinned as they were in v0.0.29 (#300).
+/// A Device on this version must speak to one on v0.0.29 byte for byte, so
+/// every `Request` and `Response` variant is encoded here and compared with
+/// the bytes it had then, and those bytes must decode back to the same value.
+/// A failure here means the wire format changed: older Devices would stop
+/// syncing documents, settings files, Pictures or Borders. Never update a pin
+/// to make it pass; add a new variant at the end of its enum instead.
+#[cfg(test)]
+mod wire_bytes {
+    use super::*;
+    use serde::de::DeserializeOwned;
+
+    /// Every variant's name; no wildcard, so a new variant fails to compile
+    /// here until it is pinned below.
+    fn request_name(r: &Request) -> &'static str {
+        match r {
+            Request::Join { .. } => "Join",
+            Request::Membership(_) => "Membership",
+            Request::Manifest(_) => "Manifest",
+            Request::GetFile { .. } => "GetFile",
+            Request::PutFile { .. } => "PutFile",
+            Request::Hello(_) => "Hello",
+            Request::ConfigManifest(_) => "ConfigManifest",
+            Request::GetConfig(_) => "GetConfig",
+            Request::PutConfig { .. } => "PutConfig",
+            Request::AttachmentManifest(_) => "AttachmentManifest",
+            Request::GetAttachment(_) => "GetAttachment",
+            Request::PutAttachment { .. } => "PutAttachment",
+            Request::BorderManifest(_) => "BorderManifest",
+            Request::GetBorder(_) => "GetBorder",
+            Request::PutBorder { .. } => "PutBorder",
+            Request::DeleteBorder(_) => "DeleteBorder",
+        }
+    }
+    const REQUESTS: usize = 16;
+
+    fn response_name(r: &Response) -> &'static str {
+        match r {
+            Response::Pending => "Pending",
+            Response::Approved(_) => "Approved",
+            Response::Denied => "Denied",
+            Response::Membership(_) => "Membership",
+            Response::Manifest(_) => "Manifest",
+            Response::File(_) => "File",
+            Response::Ok => "Ok",
+            Response::Hello(_) => "Hello",
+            Response::ConfigManifest(_) => "ConfigManifest",
+            Response::AttachmentManifest(_) => "AttachmentManifest",
+            Response::BorderManifest(_) => "BorderManifest",
+            Response::Expired => "Expired",
+        }
+    }
+    const RESPONSES: usize = 12;
+
+    fn device() -> DeviceId {
+        DeviceId::parse("01JABCDEFGHJKMNPQRSTVWXYZ0").unwrap()
+    }
+
+    fn member() -> Member {
+        Member {
+            node: [3; 32],
+            device_id: device(),
+            name: "Ana's phone".into(),
+            platform: "android".into(),
+        }
+    }
+
+    fn membership() -> Membership {
+        Membership {
+            version: 300,
+            vault_key: Some([5; 32]),
+            invite_secret: None,
+            members: vec![member()],
+            removed: vec![[6; 32]],
+            removed_devices: vec![DeviceId::parse("01JZZZZZZZZZZZZZZZZZZZZZZZ").unwrap()],
+        }
+    }
+
+    fn entry() -> Entry {
+        Entry {
+            device: device().to_string(),
+            name: "01JNOTE.loro".into(),
+            size: 1234,
+            mtime_ms: 1_700_000_000_123,
+        }
+    }
+
+    fn addr() -> EndpointAddr {
+        let id = SecretKey::from_bytes(&[1; 32]).public();
+        EndpointAddr::new(id)
+            .with_relay_url("https://relay.example/".parse().unwrap())
+            .with_ip_addr("192.168.1.20:4433".parse().unwrap())
+    }
+
+    fn config() -> ConfigEntry {
+        ConfigEntry {
+            name: "skins/sepia.json".into(),
+            stamp: 1_700_000_000_456,
+            size: 42,
+        }
+    }
+
+    fn attachment() -> AttachmentEntry {
+        AttachmentEntry {
+            name: "athens 2.png".into(),
+            size: 4096,
+            hash: [8; 32],
+        }
+    }
+
+    fn border(deleted: bool) -> BorderEntry {
+        BorderEntry {
+            name: "Places/Judah.geojson".into(),
+            stamp: 1_700_000_000_789,
+            size: if deleted { 0 } else { 77 },
+            deleted,
+        }
+    }
+
+    fn requests() -> Vec<(Request, &'static str)> {
+        vec![
+            (Request::Join { secret: [9; 32], member: member() }, "00090909090909090909090909090909090909090909090909090909090909090903030303030303030303030303030303030303030303030303030303030303031a30314a41424344454647484a4b4d4e5051525354565758595a300b416e6127732070686f6e6507616e64726f6964"),
+            (Request::Membership(membership()), "01ac02010505050505050505050505050505050505050505050505050505050505050505000103030303030303030303030303030303030303030303030303030303030303031a30314a41424344454647484a4b4d4e5051525354565758595a300b416e6127732070686f6e6507616e64726f6964010606060606060606060606060606060606060606060606060606060606060606011a30314a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"),
+            (Request::Manifest(vec![entry()]), "02011a30314a41424344454647484a4b4d4e5051525354565758595a300c30314a4e4f54452e6c6f726fd209f6a1abfef962"),
+            (
+                Request::GetFile {
+                    device: device().to_string(),
+                    name: "01JNOTE.loro".into(),
+                },
+                "031a30314a41424344454647484a4b4d4e5051525354565758595a300c30314a4e4f54452e6c6f726f",
+            ),
+            (Request::PutFile { entry: entry(), bytes: b"loro".to_vec() }, "041a30314a41424344454647484a4b4d4e5051525354565758595a300c30314a4e4f54452e6c6f726fd209f6a1abfef962046c6f726f"),
+            (Request::Hello(addr()), "058a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c02001668747470733a2f2f72656c61792e6578616d706c652f0100c0a80114d122"),
+            (Request::ConfigManifest(vec![config()]), "060110736b696e732f73657069612e6a736f6e90a7abfef9622a"),
+            (Request::GetConfig("skins/sepia.json".into()), "0710736b696e732f73657069612e6a736f6e"),
+            (
+                Request::PutConfig {
+                    name: "skins/sepia.json".into(),
+                    bytes: b"{}".to_vec(),
+                },
+                "0810736b696e732f73657069612e6a736f6e027b7d",
+            ),
+            (Request::AttachmentManifest(vec![attachment()]), "09010c617468656e7320322e706e6780200808080808080808080808080808080808080808080808080808080808080808"),
+            (Request::GetAttachment("athens 2.png".into()), "0a0c617468656e7320322e706e67"),
+            (
+                Request::PutAttachment {
+                    entry: attachment(),
+                    bytes: b"\x89PNG".to_vec(),
+                },
+                "0b0c617468656e7320322e706e67802008080808080808080808080808080808080808080808080808080808080808080489504e47",
+            ),
+            (Request::BorderManifest(vec![border(false), border(true)]), "0c0214506c616365732f4a756461682e67656f6a736f6eaaacabfef9624d0014506c616365732f4a756461682e67656f6a736f6eaaacabfef9620001"),
+            (Request::GetBorder("Places/Judah.geojson".into()), "0d14506c616365732f4a756461682e67656f6a736f6e"),
+            (
+                Request::PutBorder {
+                    entry: border(false),
+                    bytes: b"{\"type\":\"Polygon\"}".to_vec(),
+                },
+                "0e14506c616365732f4a756461682e67656f6a736f6eaaacabfef9624d00127b2274797065223a22506f6c79676f6e227d",
+            ),
+            (Request::DeleteBorder(border(true)), "0f14506c616365732f4a756461682e67656f6a736f6eaaacabfef9620001"),
+        ]
+    }
+
+    fn responses() -> Vec<(Response, &'static str)> {
+        vec![
+            (Response::Pending, "00"),
+            (Response::Approved(membership()), "01ac02010505050505050505050505050505050505050505050505050505050505050505000103030303030303030303030303030303030303030303030303030303030303031a30314a41424344454647484a4b4d4e5051525354565758595a300b416e6127732070686f6e6507616e64726f6964010606060606060606060606060606060606060606060606060606060606060606011a30314a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"),
+            (Response::Denied, "02"),
+            (Response::Membership(membership()), "03ac02010505050505050505050505050505050505050505050505050505050505050505000103030303030303030303030303030303030303030303030303030303030303031a30314a41424344454647484a4b4d4e5051525354565758595a300b416e6127732070686f6e6507616e64726f6964010606060606060606060606060606060606060606060606060606060606060606011a30314a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"),
+            (Response::Manifest(vec![entry()]), "04011a30314a41424344454647484a4b4d4e5051525354565758595a300c30314a4e4f54452e6c6f726fd209f6a1abfef962"),
+            (Response::File(Some(b"loro".to_vec())), "0501046c6f726f"),
+            (Response::File(None), "0500"),
+            (Response::Ok, "06"),
+            (Response::Hello(addr()), "078a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c02001668747470733a2f2f72656c61792e6578616d706c652f0100c0a80114d122"),
+            (Response::ConfigManifest(vec![config()]), "080110736b696e732f73657069612e6a736f6e90a7abfef9622a"),
+            (Response::AttachmentManifest(vec![attachment()]), "09010c617468656e7320322e706e6780200808080808080808080808080808080808080808080808080808080808080808"),
+            (Response::BorderManifest(vec![border(false), border(true)]), "0a0214506c616365732f4a756461682e67656f6a736f6eaaacabfef9624d0014506c616365732f4a756461682e67656f6a736f6eaaacabfef9620001"),
+            (Response::Expired, "0b"),
+        ]
+    }
+
+    /// `value` encodes to `pinned`, and `pinned` decodes to a value that
+    /// encodes to `pinned` again. Returns a mismatch line, if any.
+    fn check<T: Serialize + DeserializeOwned>(
+        name: &str,
+        value: &T,
+        pinned: &str,
+    ) -> Option<String> {
+        let bytes = postcard::to_allocvec(value).unwrap();
+        let got = hex::encode(&bytes);
+        if got != pinned {
+            return Some(format!("{name}: encodes to {got}, pinned {pinned}"));
+        }
+        let back: T = match postcard::from_bytes(&hex::decode(pinned).unwrap()) {
+            Ok(v) => v,
+            Err(e) => return Some(format!("{name}: pinned bytes do not decode: {e}")),
+        };
+        let again = hex::encode(postcard::to_allocvec(&back).unwrap());
+        (again != pinned).then(|| format!("{name}: decodes to a value that encodes to {again}"))
+    }
+
+    #[test]
+    fn every_request_keeps_its_bytes() {
+        let cases = requests();
+        let names: HashSet<_> = cases.iter().map(|(r, _)| request_name(r)).collect();
+        assert_eq!(names.len(), REQUESTS, "every Request variant is pinned");
+        let bad: Vec<_> = cases
+            .iter()
+            .filter_map(|(r, hex)| check(request_name(r), r, hex))
+            .collect();
+        assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn every_reply_keeps_its_bytes() {
+        let cases = responses();
+        let names: HashSet<_> = cases.iter().map(|(r, _)| response_name(r)).collect();
+        assert_eq!(names.len(), RESPONSES, "every Response variant is pinned");
+        let bad: Vec<_> = cases
+            .iter()
+            .filter_map(|(r, hex)| check(response_name(r), r, hex))
+            .collect();
+        assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn an_invite_keeps_its_bytes() {
+        let invite = Invite {
+            host: [7; 32],
+            relay: Some("https://relay.example".into()),
+            secret: [9; 32],
+            vault_id: "01JVAULT0000000000000000000".into(),
+            vault_name: "Étude".into(),
+        };
+        if let Some(bad) = check("Invite", &invite, "0707070707070707070707070707070707070707070707070707070707070707011568747470733a2f2f72656c61792e6578616d706c6509090909090909090909090909090909090909090909090909090909090909091b30314a5641554c543030303030303030303030303030303030303006c38974756465") {
+            panic!("{bad}");
+        }
+    }
+}
