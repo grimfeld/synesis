@@ -2073,7 +2073,16 @@ function AddChildren({
   const input = useRef<HTMLInputElement>(null);
   const kind = childKindFor(parentKind);
 
+  // The confirm takes the field's place; when it goes, the focus comes back.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (busy || pending || !refocus.current) return;
+    refocus.current = false;
+    input.current?.focus();
+  }, [busy, pending]);
+
   const create = async (titles: string[]) => {
+    if (busy) return;
     setBusy(true);
     try {
       for (const title of titles) {
@@ -2090,10 +2099,8 @@ function AddChildren({
       setValue("");
       setPending(null);
     } finally {
+      refocus.current = true;
       setBusy(false);
-      // After re-enabling, not before: a disabled input cannot take focus, and
-      // keeping it is what makes a run of a dozen parts one keystroke each.
-      requestAnimationFrame(() => input.current?.focus());
     }
   };
 
@@ -2122,10 +2129,13 @@ function AddChildren({
       data-testid="add-child-input"
       className="h-8 text-sm"
       value={value}
-      disabled={busy}
+      // Not `disabled`, which drops the focus: keeping it is what makes a run
+      // of a dozen parts one keystroke each.
+      readOnly={busy}
       placeholder={t.add_child_placeholder}
       onChange={(e) => setValue(e.target.value)}
       onPaste={(e) => {
+        if (busy) return;
         const lines = e.clipboardData
           .getData("text")
           .split(/\r?\n/)
