@@ -1002,6 +1002,9 @@ function SourceKindLine({
 }) {
   const t = useT();
   const [ask, setAsk] = useState<SourceKind | null>(null);
+  /** What to ask for once the menu of kinds has gone. */
+  const toAsk = useRef<SourceKind | null>(null);
+  const kindButton = useRef<HTMLButtonElement>(null);
   const raw = fmString(doc.frontmatter.kind).trim();
   const kind = raw.toLowerCase();
   const known = isSourceKind(kind);
@@ -1019,20 +1022,29 @@ function SourceKindLine({
               onValueChange={(k) => {
                 onFmChange(setField(fm, "kind", k));
                 const holder = holderKindFor(k);
-                // After the menu has closed and handed focus back to its
-                // trigger: opened sooner, that focus move dismisses it.
-                if (holder && !hasParent) setTimeout(() => setAsk(holder), 0);
+                toAsk.current = holder && !hasParent ? holder : null;
               }}
             >
               <SelectTrigger
                 size="sm"
                 aria-label={t.kind}
+                ref={kindButton}
                 data-testid="hub-source-kind"
                 className="h-auto min-h-7 max-w-full text-xs whitespace-normal"
               >
                 <SelectValue placeholder={t.kind} />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent
+                onCloseAutoFocus={(e) => {
+                  if (!toAsk.current) return;
+                  // The menu hands the focus back to its button only now, and
+                  // that move would dismiss a question asked any sooner.
+                  e.preventDefault();
+                  kindButton.current?.focus({ preventScroll: true });
+                  setAsk(toAsk.current);
+                  toAsk.current = null;
+                }}
+              >
                 {/* A hand-written kind is shown as written, never rewritten
                     until the user picks one of the nine (ADR 0003). */}
                 {raw && !known && (
