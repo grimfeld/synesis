@@ -39,15 +39,18 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: process.env.CI ? undefined : "chrome" });
 const problems = [];
+const pages = [["en", "/"], ["fr", "/fr/"]];
+for (const id of ["privacy", "terms", "legal", "support"]) pages.push([`en-${id}`, `/${id}/`], [`fr-${id}`, `/fr/${id}/`]);
 try {
-  for (const [lang, url] of [["en", "/"], ["fr", "/fr/"]]) {
+  for (const [name, url] of pages) {
     for (const [device, viewport] of [["phone", { width: 360, height: 780 }], ["desktop", { width: 1280, height: 860 }]]) {
       for (const theme of ["light", "dark"]) {
         const context = await browser.newContext({ viewport, colorScheme: theme, deviceScaleFactor: 1 });
         const page = await context.newPage();
         const errors = [];
         page.on("pageerror", (e) => errors.push(String(e)));
-        await page.goto(base + url, { waitUntil: "networkidle" });
+        const answer = await page.goto(base + url, { waitUntil: "networkidle" });
+        if (!answer.ok()) errors.push(`${url} answered ${answer.status()}`);
         // Open every question, so long answers are measured too.
         await page.evaluate(() => document.querySelectorAll("details").forEach((d) => (d.open = true)));
         // Pictures load as they near the screen: scroll through so each one is
@@ -79,10 +82,10 @@ try {
           }
           return [...new Set(out)].slice(0, 12);
         });
-        for (const f of [...found, ...errors]) problems.push(`${lang} ${device} ${theme}: ${f}`);
+        for (const f of [...found, ...errors]) problems.push(`${name} ${device} ${theme}: ${f}`);
         if (shots) {
           fs.mkdirSync(shots, { recursive: true });
-          await page.screenshot({ path: path.join(shots, `${lang}-${device}-${theme}.png`), fullPage: true });
+          await page.screenshot({ path: path.join(shots, `${name}-${device}-${theme}.png`), fullPage: true });
         }
         await context.close();
       }
@@ -96,4 +99,4 @@ if (problems.length) {
   console.error(problems.join("\n"));
   process.exit(1);
 }
-console.log("layout ok: en, fr × phone, desktop × light, dark");
+console.log("layout ok: en, fr × landing, privacy, terms, legal, support × phone, desktop × light, dark");

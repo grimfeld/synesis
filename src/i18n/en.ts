@@ -747,6 +747,7 @@ export const en = {
     third_party: "Third-party licences",
     third_party_body: "Synesis is built with free software by others. Each package below keeps its own licence.",
     third_party_error: "The notices could not be loaded.",
+    pages: { privacy: "Privacy policy", terms: "Terms of use", legal: "Legal notice", support: "Support" },
     data_title: "Bundled data",
     data: {
       openbible: "Bible places, by Stephen Smith, CC BY 4.0",

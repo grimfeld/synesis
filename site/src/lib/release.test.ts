@@ -38,4 +38,41 @@ describe("fromRelease", () => {
       ["intel"],
     );
   });
+
+  const mobile = [...assets, asset("Synesis_0.1.0_android.apk"), asset("Synesis_0.1.0_ios.ipa")];
+  const none = { ios: "", android: "" };
+  const store = (r: ReturnType<typeof fromRelease>, id: string) => r.platforms.find((p) => p.id === id)!.store;
+
+  it("never offers the .ipa, whatever the store links", () => {
+    const links = { ios: "https://testflight.apple.com/join/abc", android: "" };
+    for (const r of [fromRelease("v0.1.0", mobile, none), fromRelease("v1.2.3", mobile, links)]) {
+      assert.deepEqual(files(r, "ios"), []);
+      assert.ok(!JSON.stringify(r).includes(".ipa"));
+    }
+  });
+
+  it("opens iPhone and iPad only through a store link", () => {
+    assert.equal(store(fromRelease("v0.1.0", mobile, none), "ios"), null);
+    const at = (ios: string) => store(fromRelease("v0.1.0", mobile, { ...none, ios }), "ios");
+    assert.deepEqual(at("https://testflight.apple.com/join/abc"), { id: "testFlight", url: "https://testflight.apple.com/join/abc" });
+    assert.deepEqual(at("https://apps.apple.com/app/id1"), { id: "appStore", url: "https://apps.apple.com/app/id1" });
+  });
+
+  it("offers Google Play beside the APK, not instead of it", () => {
+    const android = "https://play.google.com/store/apps/details?id=tech.grimfeld.synesis";
+    const r = fromRelease("v0.1.0", mobile, { ...none, android });
+    assert.deepEqual(store(r, "android"), { id: "googlePlay", url: android });
+    assert.equal(files(r, "android")[0].name, "Synesis_0.1.0_android.apk");
+    assert.equal(store(fromRelease("v0.1.0", mobile, none), "android"), null);
+  });
+
+  it("keeps the stores closed below 0.1.0 too", () => {
+    const r = fromRelease("v0.0.30", mobile, { ios: "https://apps.apple.com/app/id1", android: "" });
+    assert.ok(r.platforms.every((p) => p.store === null));
+  });
+
+  it("refuses a link that is not the right store's", () => {
+    for (const ios of ["https://example.com/Synesis.ipa", "http://apps.apple.com/app/id1", "https://play.google.com/store/apps/details?id=x"])
+      assert.throws(() => fromRelease("v0.1.0", mobile, { ...none, ios }), /not a store link/);
+  });
 });

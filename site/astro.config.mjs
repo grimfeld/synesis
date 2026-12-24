@@ -3,6 +3,7 @@
 // script is the platform guess in the download section.
 import { defineConfig } from "astro/config";
 import tailwindcss from "@tailwindcss/vite";
+import { publisherGate } from "./src/lib/publisher.ts";
 
 export default defineConfig({
   site: "https://synesis-app.vercel.app",
@@ -11,6 +12,8 @@ export default defineConfig({
     locales: ["en", "fr"],
     routing: { prefixDefaultLocale: false },
   },
+  // No production build while the legal pages lack who publishes Synesis.
+  integrations: [{ name: "publisher-gate", hooks: { "astro:build:start": () => publisherGate(process.env) } }],
   vite: {
     plugins: [tailwindcss()],
     // The logo and the screenshots' sources live outside site/ (branding/).

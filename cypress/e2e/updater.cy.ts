@@ -83,6 +83,10 @@ describe("About", () => {
     cy.get("[data-testid=about-licence]").should("contain", "AGPL");
     cy.get("[data-testid=about-source]").should("have.attr", "href", "https://github.com/grimfeld/synesis");
     cy.get("[data-testid=about-licence-text]").should("have.attr", "href").and("contain", "LICENSE");
+    // The stores ask for the privacy policy inside the app; support is asked for on the listing.
+    for (const page of ["privacy", "terms", "legal", "support"]) {
+      cy.get(`[data-testid=about-${page}]`).should("have.attr", "href", `https://synesis-app.vercel.app/${page}/`);
+    }
     cy.get("[data-testid=about-data]").should("contain", "OpenBible.info").and("contain", "Natural Earth").and("contain", "Mapzen");
   });
 

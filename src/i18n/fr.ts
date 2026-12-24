@@ -719,6 +719,7 @@ export const fr: Dict = {
     third_party_body: "Synesis est construit avec des logiciels libres écrits par d'autres. Chaque paquet ci-dessous garde sa propre licence.",
     third_party_error: "Impossible de charger les mentions.",
     licence_text: "Texte de la licence",
+    pages: { privacy: "Politique de confidentialité", terms: "Conditions d'utilisation", legal: "Mentions légales", support: "Assistance" },
     data_title: "Données incluses",
     data: {
       openbible: "lieux bibliques, par Stephen Smith, CC BY 4.0",

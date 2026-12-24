@@ -67,3 +67,11 @@ body {
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 }
+
+/* The legal pages: their text comes as HTML (src/lib/publisher.ts), so it is
+   styled by element rather than by class. */
+.legal p, .legal ul { margin-top: 1rem; line-height: 1.7; overflow-wrap: anywhere; }
+.legal ul { list-style: disc; padding-left: 1.25rem; }
+.legal li + li { margin-top: 0.6rem; }
+.legal a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+.legal mark { background: #fde68a; color: #451a03; padding: 0 0.25em; border-radius: 4px; }
