@@ -13,7 +13,7 @@ use crate::parser::Detected;
 use crate::properties::{PropertySchema, PropertyType};
 use crate::query::{Answer, Query};
 use crate::scripture::{Lang, Passage};
-use crate::sync::{HistoryPoint, RemoteChange, Sync, Version};
+use crate::sync::{Arrived, HistoryPoint, Interrupt, MergeBatch, RemoteChange, Sync, Version};
 use crate::templates;
 use crate::unlinked;
 use crate::vault_path::VaultPath;
@@ -22,6 +22,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::fs;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -492,108 +493,204 @@ impl Vault {
     }
 
     /// Merge every new snapshot from other devices and materialise the result
-    /// to disk. Returns the documents that changed.
+    /// to disk. Returns the documents that changed. The full comparison with
+    /// every snapshot, for opening a Vault and for folder sync; files known
+    /// to have arrived go through [`Vault::merge_arrived`].
     pub fn apply_remote(&mut self) -> Result<Vec<DocSummary>> {
-        let changes: Vec<RemoteChange> = match self.sync.as_mut() {
-            Some(s) => s.import_remote()?,
-            None => return Ok(vec![]),
+        let Some(sync) = self.sync.as_mut() else {
+            return Ok(vec![]);
         };
+        if !sync.begin_merge()? {
+            return Ok(vec![]);
+        }
+        let batch = MergeBatch::new(&sync.unimported(), sync.held());
+        self.merge_batch(batch, None)
+    }
+
+    /// Merge the snapshot files that arrived, and only those (plus any
+    /// document an earlier merge could not write), and materialise the
+    /// result to disk. Returns the documents that changed.
+    pub fn merge_arrived(&mut self, files: &[Arrived]) -> Result<Vec<DocSummary>> {
+        self.merge_arrived_until(files, None)
+    }
+
+    /// [`Vault::merge_arrived`], stopped dead at `stop` in the first
+    /// document, as a killed app would stop: for the tests of what the next
+    /// start makes of an interrupted merge. Nothing more is written.
+    #[doc(hidden)]
+    pub fn merge_arrived_until(
+        &mut self,
+        files: &[Arrived],
+        stop: Option<Interrupt>,
+    ) -> Result<Vec<DocSummary>> {
+        let Some(sync) = self.sync.as_mut() else {
+            return Ok(vec![]);
+        };
+        if !sync.begin_merge()? {
+            return Ok(vec![]);
+        }
+        let batch = MergeBatch::new(files, sync.held());
+        self.merge_batch(batch, stop)
+    }
+
+    /// Merge each document of `batch` in turn, then record what was imported
+    /// once. A document that cannot be written is held for the next merge
+    /// and the rest go on.
+    fn merge_batch(
+        &mut self,
+        mut batch: MergeBatch,
+        stop: Option<Interrupt>,
+    ) -> Result<Vec<DocSummary>> {
         let mut out = Vec::new();
-        for c in changes {
-            let current = self.index.get(&c.id)?;
-            if c.deleted {
-                if let Some(d) = current {
-                    let p = self.abs(&d.path)?;
-                    if p.exists() {
-                        fs::remove_file(p)?;
-                    }
-                    self.index.remove_id(&c.id)?;
-                }
-                continue;
-            }
-            let rel = match (c.path.clone(), current.as_ref()) {
-                (Some(p), _) => p,
-                (None, Some(d)) => d.path.clone(),
-                (None, None) => continue,
-            };
-            // The path comes from another Device's snapshot: write and move
-            // only to a place `scan` would index itself. The merged text stays
-            // in the CRDT; this Device's next save puts its own path back.
-            if !is_document_path(&rel) {
-                continue;
-            }
-            // Never write over, or move, a file iCloud has evicted: the merged
-            // text is in the CRDT, and `index_file` folds it in once the file
-            // is back (a copy older than the snapshot is replaced there).
-            let current_abs = current.as_ref().map(|d| self.abs(&d.path)).transpose()?;
-            if cloud::is_evicted(&self.abs(&rel)?)
-                || current_abs.as_deref().is_some_and(cloud::is_evicted)
-            {
-                continue;
-            }
-            // A move is made once the text is settled: the merge below works
-            // on the file where it is, and `relocate` then carries it, its
-            // Board and other Boards' cards for it to the new path.
-            //
-            // A path another document holds here is never written over: the
-            // text is merged where the document already is, or, with no file
-            // of its own here, left in the CRDT; this Device's next save puts
-            // its own path back.
-            let moved_from = current
-                .as_ref()
-                .map(|d| d.path.clone())
-                .filter(|p| *p != rel);
-            let old_on_disk = moved_from
-                .as_deref()
-                .filter(|p| self.abs(p).is_ok_and(|a| a.exists()));
-            let held = self.held_by_other(&c.id, &rel)?;
-            let here = match (old_on_disk, held) {
-                (Some(old), _) => old.to_string(),
-                (None, false) => rel.clone(),
-                (None, true) => continue,
-            };
-            let abs = self.abs(&here)?;
-            let on_disk = fs::read_to_string(&abs).unwrap_or_default();
-            if on_disk != c.text {
-                // A file edited after the newest remote snapshot arrived (in
-                // Obsidian, or while this device had never imported it) holds
-                // the user's latest words: fold it into the merged state as a
-                // diff instead of overwriting it. Only a file older than the
-                // snapshot is a stale copy the provider has not replaced yet.
-                // A file equal to what this Device held before the import is
-                // its own last save, however recent: folding that back in
-                // would delete every remote edit the merge just brought.
-                let file_newer = abs.is_file()
-                    && !on_disk.is_empty()
-                    && on_disk != c.before
-                    && self
-                        .sync
-                        .as_ref()
-                        .and_then(|s| s.remote_mtime(&c.id))
-                        .is_some_and(|m| mtime_of(&abs) > m);
-                if file_newer {
-                    if let Some(sync) = self.sync.as_mut() {
-                        // Where the document will be: `rel`, unless another
-                        // document holds it and this one stays put.
-                        let dest = if held { &here } else { &rel };
-                        sync.record_local(&c.id, &on_disk, dest)?;
-                    }
-                } else {
-                    write_atomic(&abs, &c.text)?;
-                }
-            }
-            // Relocated even when the provider already moved the file: the
-            // index and other Boards' cards still name the old path.
-            let summary = match moved_from {
-                Some(_) if held => self.index_file(&here)?,
-                Some(old) => self.relocate(&c.id, &old, &rel, false, Origin::Remote)?,
-                None => self.index_file(&rel)?,
-            };
-            if let Some(d) = summary {
-                out.push(d);
+        while let Some((id, files)) = batch.next() {
+            match self.merge_one(&id, &files, stop)? {
+                ControlFlow::Continue(Some(d)) => out.push(d),
+                ControlFlow::Continue(None) => {}
+                ControlFlow::Break(()) => return Ok(out),
             }
         }
+        if let Some(sync) = self.sync.as_mut() {
+            sync.end_merge()?;
+        }
         Ok(out)
+    }
+
+    /// Merge one document: import its snapshots, write the result, and only
+    /// then count them as imported. Reading the file, merging and writing it
+    /// happen in this one call, so nothing can be saved in between.
+    /// `Break` when `stop` was reached.
+    fn merge_one(
+        &mut self,
+        id: &str,
+        files: &[Arrived],
+        stop: Option<Interrupt>,
+    ) -> Result<ControlFlow<(), Option<DocSummary>>> {
+        let Some(sync) = self.sync.as_mut() else {
+            return Ok(ControlFlow::Continue(None));
+        };
+        let Some(merged) = sync.merge_document(id, files) else {
+            return Ok(ControlFlow::Continue(None));
+        };
+        if stop == Some(Interrupt::AfterMerging) {
+            return Ok(ControlFlow::Break(()));
+        }
+        let written = match &merged.change {
+            Some(change) => self.write_change(change),
+            None => Ok(None),
+        };
+        if stop == Some(Interrupt::AfterWriting) {
+            return Ok(ControlFlow::Break(()));
+        }
+        let Some(sync) = self.sync.as_mut() else {
+            return Ok(ControlFlow::Continue(None));
+        };
+        match written {
+            Ok(summary) => match sync.settle_or_hold(merged) {
+                true => Ok(ControlFlow::Continue(summary)),
+                false => Ok(ControlFlow::Continue(None)),
+            },
+            Err(_) => {
+                sync.hold(merged);
+                Ok(ControlFlow::Continue(None))
+            }
+        }
+    }
+
+    /// Materialise one merged document: write, move or remove its file, as
+    /// the merge says and as far as this Device may. A document skipped on
+    /// purpose (an evicted file, a refused path, a path another document
+    /// holds) is `Ok(None)`, as one with nothing to write.
+    fn write_change(&mut self, c: &RemoteChange) -> Result<Option<DocSummary>> {
+        let current = self.index.get(&c.id)?;
+        if c.deleted {
+            if let Some(d) = current {
+                let p = self.abs(&d.path)?;
+                if p.exists() {
+                    fs::remove_file(p)?;
+                }
+                self.index.remove_id(&c.id)?;
+            }
+            return Ok(None);
+        }
+        let rel = match (c.path.clone(), current.as_ref()) {
+            (Some(p), _) => p,
+            (None, Some(d)) => d.path.clone(),
+            (None, None) => return Ok(None),
+        };
+        // The path comes from another Device's snapshot: write and move
+        // only to a place `scan` would index itself. The merged text stays
+        // in the CRDT; this Device's next save puts its own path back.
+        if !is_document_path(&rel) {
+            return Ok(None);
+        }
+        // Never write over, or move, a file iCloud has evicted: the merged
+        // text is in the CRDT, and `index_file` folds it in once the file
+        // is back (a copy older than the snapshot is replaced there).
+        let current_abs = current.as_ref().map(|d| self.abs(&d.path)).transpose()?;
+        if cloud::is_evicted(&self.abs(&rel)?)
+            || current_abs.as_deref().is_some_and(cloud::is_evicted)
+        {
+            return Ok(None);
+        }
+        // A move is made once the text is settled: the merge below works
+        // on the file where it is, and `relocate` then carries it, its
+        // Board and other Boards' cards for it to the new path.
+        //
+        // A path another document holds here is never written over: the
+        // text is merged where the document already is, or, with no file
+        // of its own here, left in the CRDT; this Device's next save puts
+        // its own path back.
+        let moved_from = current
+            .as_ref()
+            .map(|d| d.path.clone())
+            .filter(|p| *p != rel);
+        let old_on_disk = moved_from
+            .as_deref()
+            .filter(|p| self.abs(p).is_ok_and(|a| a.exists()));
+        let held = self.held_by_other(&c.id, &rel)?;
+        let here = match (old_on_disk, held) {
+            (Some(old), _) => old.to_string(),
+            (None, false) => rel.clone(),
+            (None, true) => return Ok(None),
+        };
+        let abs = self.abs(&here)?;
+        let on_disk = fs::read_to_string(&abs).unwrap_or_default();
+        if on_disk != c.text {
+            // A file edited after the newest remote snapshot arrived (in
+            // Obsidian, or while this device had never imported it) holds
+            // the user's latest words: fold it into the merged state as a
+            // diff instead of overwriting it. Only a file older than the
+            // snapshot is a stale copy the provider has not replaced yet.
+            // A file equal to what this Device held before the import is
+            // its own last save, however recent: folding that back in
+            // would delete every remote edit the merge just brought.
+            let file_newer = abs.is_file()
+                && !on_disk.is_empty()
+                && on_disk != c.before
+                && self
+                    .sync
+                    .as_ref()
+                    .and_then(|s| s.remote_mtime(&c.id))
+                    .is_some_and(|m| mtime_of(&abs) > m);
+            if file_newer {
+                if let Some(sync) = self.sync.as_mut() {
+                    // Where the document will be: `rel`, unless another
+                    // document holds it and this one stays put.
+                    let dest = if held { &here } else { &rel };
+                    sync.record_local(&c.id, &on_disk, dest)?;
+                }
+            } else {
+                write_atomic(&abs, &c.text)?;
+            }
+        }
+        // Relocated even when the provider already moved the file: the
+        // index and other Boards' cards still name the old path.
+        let summary = match moved_from {
+            Some(_) if held => self.index_file(&here)?,
+            Some(old) => self.relocate(&c.id, &old, &rel, false, Origin::Remote)?,
+            None => self.index_file(&rel)?,
+        };
+        Ok(summary)
     }
 
     pub fn root(&self) -> &Path {

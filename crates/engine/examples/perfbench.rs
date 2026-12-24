@@ -8,9 +8,9 @@
 //! `perfbench run <vault> <data> [--keep]`: print `name<TAB>median ms` lines.
 //! Without `--keep` the data folder is wiped first and `open_cold` is timed.
 //!
-//! Only `Vault::open`, `scan` and `query` are used, and queries are read from
-//! JSON, so this file builds at older commits too: a query an older engine
-//! does not know prints `n/a`.
+//! Only `Vault::open`, `scan`, `apply_remote` and `query` are used, and
+//! queries are read from JSON, so this file builds at older commits too: a
+//! query an older engine does not know prints `n/a`.
 use engine::query::Query;
 use engine::scripture::Lang;
 use engine::Vault;
@@ -108,6 +108,52 @@ fn run(root: &Path, data: &Path, keep: bool) {
             .map(|q| median_ms(10, || drop(v.query(q.clone()).expect(name))));
         report(name, ms);
     }
+    report(
+        "merge_1000_snapshots",
+        Some(merge_snapshots(&data.with_extension("merge"), 1000)),
+    );
+}
+
+/// The merge of `n` Notes' snapshots from another Device into an empty
+/// Vault, as a first sync delivers them: the median of three merges, each
+/// into a fresh Vault and data folder.
+fn merge_snapshots(work: &Path, n: usize) -> f64 {
+    let _ = std::fs::remove_dir_all(work);
+    let (from, from_data) = (work.join("from"), work.join("from-data"));
+    for i in 0..n {
+        write(
+            &from,
+            &format!("Notes/merged {i}.md"),
+            &format!("---\ntype: note\ntitle: \"Merged {i}\"\n---\nArrived from the other Device, on Rom {}:1.\n", 1 + i % 16),
+        );
+    }
+    // Opening indexes every Note, which publishes its snapshot.
+    let other = Vault::open(&from, &from_data, Lang::En).expect("open the other Device");
+    let device = other.device_id().expect("a device id").to_string();
+    drop(other);
+    let sync = Path::new(engine::vault::HIDDEN_DIR).join("sync");
+    let snapshots = from.join(&sync).join(&device);
+    let mut times: Vec<f64> = (0..3)
+        .map(|k| {
+            let (root, data) = (
+                work.join(format!("to-{k}")),
+                work.join(format!("to-data-{k}")),
+            );
+            std::fs::create_dir_all(&root).expect("mkdir");
+            let mut v = Vault::open(&root, &data, Lang::En).expect("open");
+            let dir = root.join(&sync).join(&device);
+            std::fs::create_dir_all(&dir).expect("mkdir");
+            for f in std::fs::read_dir(&snapshots).expect("snapshots").flatten() {
+                std::fs::copy(f.path(), dir.join(f.file_name())).expect("copy");
+            }
+            let t = Instant::now();
+            v.apply_remote().expect("merge");
+            t.elapsed().as_secs_f64() * 1e3
+        })
+        .collect();
+    let _ = std::fs::remove_dir_all(work);
+    times.sort_by(f64::total_cmp);
+    times[1]
 }
 
 // ---- the Vault ------------------------------------------------------------
