@@ -93,6 +93,23 @@ describe("Writing boxes: Home's quick capture", () => {
     cy.get(`${HOME} .cm-line`).should("have.length", 1);
   });
 
+  it("keeps every letter typed while the names are reloading", () => {
+    const text = "Every letter typed here has to be kept, whatever the Vault announces meanwhile.";
+    let timer = 0;
+    cy.window().then((win) => {
+      const announce = () =>
+        (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit("vault:changed", {
+          changed: [],
+          removed: [],
+          boards: [],
+        });
+      timer = win.setInterval(announce, 25);
+    });
+    content(HOME).click().type(text);
+    cy.window().then((win) => win.clearInterval(timer));
+    content(HOME).should("have.text", text);
+  });
+
   it("decorates a Passage and shows its hover card", () => {
     content(HOME).click().type("Read Jas 1:2-4 today");
     cy.get(`${HOME} .cm-passage`).should("contain", "Jas 1:2-4").trigger("mouseover");

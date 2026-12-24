@@ -583,7 +583,10 @@ export function Editor({
   useEffect(() => {
     namesRef.current = names;
     tagsRef.current = tags;
-    viewRef.current?.dispatch({ effects: namesChanged.of(null) });
+    // In a microtask: names arrive while the user types, and an update drops a
+    // character the browser has put in the page but CodeMirror has not read
+    // yet. It reads them in a microtask of its own, queued before this one.
+    queueMicrotask(() => viewRef.current?.dispatch({ effects: namesChanged.of(null) }));
   }, [names, tags]);
 
   useEffect(() => {
