@@ -602,7 +602,6 @@ export function DocPicker({
   onChange,
   onCreate,
   placeholder,
-  disabled,
   testId,
   filter,
   autoFocus,
@@ -619,7 +618,6 @@ export function DocPicker({
   /** Offered as an explicit row when the typed name matches nothing. */
   onCreate?: (title: string) => void;
   placeholder?: string;
-  disabled?: boolean;
   testId?: string;
   /**
    * Also find a document by its Aliases, accent-insensitive (`matchByName`):
@@ -693,7 +691,6 @@ export function DocPicker({
       <Input
         value={draft}
         placeholder={placeholder}
-        disabled={disabled}
         data-testid={testId}
         autoFocus={autoFocus}
         role="combobox"
@@ -1011,6 +1008,13 @@ async function createSource(s: ReturnType<typeof useStore>, draft: SourceDraft):
   return created.summary;
 }
 
+/**
+ * A Cover picked before its document existed, copied in now under `title`:
+ * from disk, or a copy of the page's picture (ADR 0012).
+ */
+const storeCover = (title: string, staged: { path?: string; url?: string }): Promise<string> =>
+  staged.path ? api.attachImage(title, staged.path) : api.saveRemoteCover(title, staged.url!);
+
 /** `docs` with `doc` in it: a Source created this instant is not in the store's list yet. */
 const withDoc = (docs: DocSummary[], doc: DocSummary | undefined) =>
   doc && !docs.some((d) => d.id === doc.id) ? [...docs, doc] : docs;
@@ -1172,6 +1176,12 @@ function NewDocument({
   const sourceRef = useRef<SourcePickerHandle>(null);
   const parentRef = useRef<SourcePickerHandle>(null);
   const clippingRef = useRef<SourcePickerHandle>(null);
+  // The picker whose panel the dialog's Create confirms, by type.
+  const pickerFor: Partial<Record<DocType, RefObject<SourcePickerHandle | null>>> = {
+    note: sourceRef,
+    source: parentRef,
+    clipping: clippingRef,
+  };
   const clippingLabel = useId();
 
   const fetchMeta = async () => {
@@ -1213,19 +1223,18 @@ function NewDocument({
     try {
       // An open create panel counts as confirmed: the page is never saved
       // without the Source being made. A failed one shows why in the panel.
-      const panelRef =
-        type === "note" ? sourceRef : type === "source" ? parentRef : type === "clipping" ? clippingRef : null;
-      const confirmed = await panelRef?.current?.confirm();
+      const confirmed = await pickerFor[type]?.current?.confirm();
       if (confirmed === null) return;
       const created = confirmed ?? undefined;
       const docs = withDoc(s.docs, created);
+      // The Source picked, or the one a panel has just created: never a name
+      // typed and left there (spec #324).
+      const pickedSource = (id?: string) => created ?? (id ? s.docsById.get(id) : undefined);
       const fields: Frontmatter = {};
       let finalTitle = title.trim();
       if (type === "clipping") {
-        // The Source picked, or the one its panel has just created: never
-        // a name typed and left there (spec #324). Linked by `sourceLink`, a
-        // path link when its title is shared.
-        const picked = created ?? (f.source_id ? s.docsById.get(f.source_id) : undefined);
+        // Linked by `sourceLink`, a path link when its title is shared.
+        const picked = pickedSource(f.source_id);
         if (picked) fields.source = sourceLink(picked, docs);
         if (f.locator) fields.locator = f.locator;
         // No title is invented here, and none is sent: the engine names the
@@ -1239,11 +1248,11 @@ function NewDocument({
         // A Source's Part of is linked the same way.
         let form = f;
         if (type === "note") {
-          const picked = created ?? (f.source_id ? s.docsById.get(f.source_id) : undefined);
-          if (picked) form = { ...f, source: picked.title, source_link: sourceLink(picked, docs) };
+          const picked = pickedSource(f.source_id);
+          if (picked) form = { ...f, source_link: sourceLink(picked, docs) };
         } else if (type === "source") {
-          const parent = created ?? (f.parent_id ? s.docsById.get(f.parent_id) : undefined);
-          if (parent) form = { ...f, parent: parent.title, parent_link: sourceLink(parent, docs) };
+          const parent = pickedSource(f.parent_id);
+          if (parent) form = { ...f, parent_link: sourceLink(parent, docs) };
         }
         Object.assign(fields, FRONTMATTER[type]?.(form) ?? {});
       }
@@ -1252,11 +1261,7 @@ function NewDocument({
       // that identifies it. Before this point there was nothing to name it
       // after (ADR 0012).
       // A Clipping's staged Cover was its new Source's, written with it.
-      if (stagedCover && type !== "clipping") {
-        fields.cover = stagedCover.path
-          ? await api.attachImage(finalTitle, stagedCover.path)
-          : await api.saveRemoteCover(finalTitle, stagedCover.url!);
-      }
+      if (stagedCover && type !== "clipping") fields.cover = await storeCover(finalTitle, stagedCover);
       // Someone else's words are stored as a blockquote, so the file reads as
       // a quotation in Obsidian too (ADR 0013, ADR 0003).
       await s.createDoc(
@@ -1281,11 +1286,7 @@ function NewDocument({
    * picked from disk is copied in now, named after the Source (ADR 0012).
    */
   const createClippingSource = async (draft: SourceDraft): Promise<DocSummary> => {
-    const cover = stagedCover
-      ? stagedCover.path
-        ? await api.attachImage(draft.title, stagedCover.path)
-        : await api.saveRemoteCover(draft.title, stagedCover.url!)
-      : f.cover;
+    const cover = stagedCover ? await storeCover(draft.title, stagedCover) : f.cover;
     const created = await createSource(s, { ...draft, url: f.url, date: f.date, cover });
     setStagedCover(null);
     return created;

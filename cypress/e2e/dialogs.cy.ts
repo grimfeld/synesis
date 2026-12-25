@@ -311,7 +311,7 @@ describe("Dialogs", () => {
 
   it("creates a new Source's Part of from the picker, a book by default", () => {
     cy.get("[data-testid=sidebar-new]").click();
-    cy.get("[data-testid=new-doc-form]").contains("button", "Source").click();
+    cy.get("[data-testid=new-doc-type-source]").click();
     cy.get("[data-testid=new-doc-title]").type("Cy part");
     cy.get("[data-testid=parent-picker]").type("Cy new book");
     cy.get("[data-testid=picker-create]").click();
@@ -331,7 +331,7 @@ describe("Dialogs", () => {
   it("names a picked Part of whose title is shared by its path", () => {
     cy.wrap(intros).then(({ second }) => {
       cy.get("[data-testid=sidebar-new]").click();
-      cy.get("[data-testid=new-doc-form]").contains("button", "Source").click();
+      cy.get("[data-testid=new-doc-type-source]").click();
       cy.get("[data-testid=new-doc-title]").type("Cy section");
       cy.get("[data-testid=parent-picker]").type("Introduction");
       cy.get(`[data-testid=picker-option][data-id="${second.id}"]`).click();

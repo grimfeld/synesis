@@ -11,7 +11,7 @@
 import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Plus, X } from "lucide-react";
 import { cn } from "cn";
-import { api, namesApi, type DocSummary, type LibraryEntry, type NameEntry } from "@/lib/api";
+import { api, type DocSummary, type LibraryEntry } from "@/lib/api";
 import { keepsValue, moveActive } from "@/lib/docPicker";
 import { SOURCE_KINDS, type SourceKind } from "@/lib/library";
 import {
@@ -27,13 +27,12 @@ import {
   type SourceLineWords,
   type SourcePlace,
 } from "@/lib/sourcePicker";
+import { useNames } from "@/lib/useNames";
 import { useStore } from "@/lib/store";
 import { useQuery } from "@/lib/useQuery";
 import { useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-
-export type { SourceDraft };
 
 /**
  * What a dialog asks of its Source picker before it saves: an open create
@@ -97,7 +96,6 @@ export function SourcePicker({
   placeholder,
   disabled,
   testId = "source-picker",
-  autoFocus,
 }: {
   /** What this place hides, creates and allows (`SourcePlace`). */
   place: SourcePlace;
@@ -124,7 +122,6 @@ export function SourcePicker({
   placeholder?: string;
   disabled?: boolean;
   testId?: string;
-  autoFocus?: boolean;
 }) {
   const s = useStore();
   const t = useT();
@@ -132,10 +129,7 @@ export function SourcePicker({
   // Built once per answer of the Library query: every row's line and every
   // keystroke's search by parent read it.
   const index = useMemo(() => libraryIndex(library), [library]);
-  const [names, setNames] = useState<NameEntry[]>([]);
-  useEffect(() => {
-    namesApi.names().then(setNames).catch(console.error);
-  }, [s.docs]);
+  const names = useNames().entries;
   const words: SourceLineWords = useMemo(() => ({ kinds: t.kinds, within: t.source_within }), [t]);
 
   // What the user is typing, kept apart from the chosen Source: the box may
@@ -185,11 +179,14 @@ export function SourcePicker({
     setFocus(false);
     onChange(d);
   };
-  const openPanel = () => {
-    if (!create) return;
+  // The create panel, freshly open on the place's default kind.
+  const showPanel = () => {
     setFocus(false);
     setPanelError(null);
     setPanel({ kind: place.defaultKind, parent: null });
+  };
+  const openPanel = () => {
+    if (create) showPanel();
   };
   const backOut = () => {
     setPanel(null);
@@ -233,15 +230,14 @@ export function SourcePicker({
     openPanel: (title: string) => {
       if (!onCreate || !title.trim()) return;
       setDraft(title);
-      setFocus(false);
-      setPanelError(null);
-      setPanel({ kind: place.defaultKind, parent: null });
+      showPanel();
       if (value) onChange(null);
     },
   }));
   // The box keeps the focus while an option is clicked.
   const hold = (e: React.MouseEvent) => e.preventDefault();
 
+  const createLabel = (create === "another" ? t.create_another_named : t.create_named)(q);
   const chosenLine = valueId && draft === value ? sourceLine(index, valueId, words) : null;
   const row = "flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm";
   const twoLines = (title: string, line: string | null, extra?: string | null) => (
@@ -268,7 +264,6 @@ export function SourcePicker({
           data-testid={testId}
           {...{ [MARK]: "" }}
           data-panel-open={panelOpen ? "" : undefined}
-          autoFocus={autoFocus}
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={open}
@@ -388,7 +383,7 @@ export function SourcePicker({
             >
               <Plus className="mt-0.5 size-3.5 shrink-0" />
               <span className="min-w-0 break-words">
-                {(create === "another" ? t.create_another_named : t.create_named)(q)}
+                {createLabel}
               </span>
             </li>
           )}
@@ -406,7 +401,7 @@ export function SourcePicker({
           }}
         >
           <p className="min-w-0 break-words text-sm font-medium">
-            {(create === "another" ? t.create_another_named : t.create_named)(q)}
+            {createLabel}
           </p>
           <div className="grid min-w-0 gap-1.5">
             <span className="text-xs font-medium text-muted-foreground">{t.kind}</span>
