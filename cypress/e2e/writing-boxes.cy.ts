@@ -314,7 +314,7 @@ describe("Writing boxes: the Source capture box", () => {
       }),
     );
     // And the next one goes straight in.
-    cy.focused().type("Another{ctrl}{enter}");
+    cy.focused().type("Another").type("{ctrl}{enter}");
     cy.get(`${BOX} .cm-placeholder`).should("exist");
   });
 
