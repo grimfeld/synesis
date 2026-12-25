@@ -305,7 +305,10 @@ export const FRONTMATTER: Record<
     if (f.place) out.place = `[[${f.place}]]`;
     return out;
   },
-  note: (f) => (f.source ? { source: `[[${f.source}]]` } : {}),
+  // `source_link` is what the Source picker wrote for the Source picked
+  // (`sourceLink`: a path link when its title is shared); a bare title, as
+  // "New Note from" a Source passes, is linked by name.
+  note: (f) => (f.source_link ? { source: f.source_link } : f.source ? { source: `[[${f.source}]]` } : {}),
   composition: (f) => {
     const out: Frontmatter = {};
     if (f.occasion) out.occasion = f.occasion;

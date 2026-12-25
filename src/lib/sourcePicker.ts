@@ -1,0 +1,186 @@
+// What `SourcePicker` (src/components/SourcePicker.tsx) lists for what was
+// typed, what Enter chooses, and the line that tells two Sources apart
+// (spec #324). Pure, so it is tested without a Vault.
+//
+// The generic `DocPicker` (src/lib/docPicker.ts) stays for the other types;
+// this one knows Sources only: their kinds and parents, from the Library
+// query the sidebar uses.
+import type { DocSummary, LibraryEntry, NameEntry } from "./api";
+import { enterChoice, type PickerChoice } from "./docPicker";
+import { ancestorsOf, isSourceKind, type SourceKind } from "./library";
+import { fold } from "./names";
+
+/** How a row was found: its own title, one of its Aliases, or a parent's title. */
+export type SourceVia = "title" | "alias" | "parent";
+
+export interface SourceRow {
+  doc: DocSummary;
+  /** The Alias it was found by, when found by one. */
+  alias: string | null;
+  via: SourceVia;
+}
+
+export interface SourceSearch {
+  /** The rows shown, the allowed ones, in order. */
+  matches: SourceRow[];
+  /** The allowed Sources whose title or Alias is exactly what was typed. */
+  exact: DocSummary[];
+  /** A Source named exactly so but not allowed here, shown greyed, when no allowed one is. */
+  excluded: DocSummary | null;
+  /** Whether a Source, allowed or not, already has the title typed. */
+  taken: boolean;
+}
+
+/** The Library's entries by id, and each Source's parents' titles, outermost first. */
+function parentsOf(library: LibraryEntry[] | null | undefined): (id: string) => string[] {
+  if (!library) return () => [];
+  const cache = new Map<string, string[]>();
+  return (id) => {
+    let p = cache.get(id);
+    if (!p) cache.set(id, (p = ancestorsOf(library, id).map((e) => e.title)));
+    return p;
+  };
+}
+
+const byRecency = (a: { doc: DocSummary }, b: { doc: DocSummary }) => b.doc.mtime - a.doc.mtime;
+
+/**
+ * Search `docs` (every Source) for `q`, ignoring case and accents: by own
+ * title, then by Alias (`entries`), then by a parent's title (`library`),
+ * each group most recently edited first. With nothing typed, every allowed
+ * Source, most recently edited first. Never cut: the list scrolls.
+ */
+export function searchSources(
+  docs: DocSummary[],
+  q: string,
+  o: {
+    allowed?: (d: DocSummary) => boolean;
+    entries?: NameEntry[] | null;
+    library?: LibraryEntry[] | null;
+  } = {},
+): SourceSearch {
+  const allowed = o.allowed ?? (() => true);
+  const f = fold(q.trim());
+  const sources = docs.filter((d) => d.type === "source");
+  if (!f) {
+    const matches = sources
+      .filter(allowed)
+      .map((doc): SourceRow => ({ doc, alias: null, via: "title" }))
+      .sort(byRecency);
+    return { matches, exact: [], excluded: null, taken: false };
+  }
+  const byId = new Map(sources.map((d) => [d.id, d]));
+  const parents = parentsOf(o.library);
+  const titled: SourceRow[] = [];
+  const aliased: SourceRow[] = [];
+  const nested: SourceRow[] = [];
+  const exactIds = new Set<string>();
+  const seen = new Set<string>();
+  for (const d of sources) {
+    const t = fold(d.title);
+    if (t === f) exactIds.add(d.id);
+    if (t.includes(f)) {
+      titled.push({ doc: d, alias: null, via: "title" });
+      seen.add(d.id);
+    }
+  }
+  const taken = exactIds.size > 0;
+  for (const e of o.entries ?? []) {
+    if (!e.alias) continue;
+    const d = byId.get(e.id);
+    const a = fold(e.name);
+    if (!d || !a.includes(f)) continue;
+    if (a === f) exactIds.add(d.id);
+    if (seen.has(d.id)) continue;
+    aliased.push({ doc: d, alias: e.name, via: "alias" });
+    seen.add(d.id);
+  }
+  for (const d of sources) {
+    if (seen.has(d.id)) continue;
+    if (parents(d.id).some((p) => fold(p).includes(f))) {
+      nested.push({ doc: d, alias: null, via: "parent" });
+      seen.add(d.id);
+    }
+  }
+  const all = [...titled.sort(byRecency), ...aliased.sort(byRecency), ...nested.sort(byRecency)];
+  const matches = all.filter((m) => allowed(m.doc));
+  const exact = matches.filter((m) => exactIds.has(m.doc.id)).map((m) => m.doc);
+  const excluded = exact.length
+    ? null
+    : (all.find((m) => exactIds.has(m.doc.id) && !allowed(m.doc))?.doc ?? null);
+  return { matches, exact, excluded, taken };
+}
+
+/** The last row's offer: "Create '<name>'", "Create another '<name>'", or none. */
+export type SourceCreate = "new" | "another" | null;
+
+/**
+ * Whether the last row offers to create a Source named `q`: "another" when a
+ * Source already has that title, even one hidden here, so a second
+ * "Introduction" is a deliberate choice.
+ */
+export function sourceCreate(s: SourceSearch, q: string, creates: boolean): SourceCreate {
+  if (!creates || q.trim() === "") return null;
+  return s.taken ? "another" : "new";
+}
+
+/**
+ * What Enter chooses (`enterChoice`): the option the arrows moved to, else
+ * only what is unambiguous. Two Sources with the very title typed are no
+ * exact pick, and "Create another" is never chosen without pointing at it.
+ */
+export function sourceEnter(s: SourceSearch, create: SourceCreate, active: number | null): PickerChoice {
+  const docs = s.matches.map((m) => m.doc);
+  const exact = s.exact.length === 1 ? s.exact[0] : null;
+  const choice = enterChoice(docs, exact, create !== null, active);
+  if (choice?.kind === "create" && create === "another" && active !== docs.length) return null;
+  return choice;
+}
+
+/** The words of the second line, in the app's language. */
+export interface SourceLineWords {
+  /** The nine kinds' names (`t.kinds`). */
+  kinds: Partial<Record<string, string>>;
+  /** "in Book › Part", given the parents joined. */
+  within: (parents: string) => string;
+}
+
+/**
+ * The muted line under a Source's title: its kind, then "in" and its parents,
+ * outermost first ("Chapter · in Keep Enduring with Joy › Part 2"). A kind
+ * the app does not know is shown as written, a missing one is left out.
+ * `null` while the Library does not know the Source: the row shows its title
+ * alone.
+ */
+export function sourceLine(
+  library: LibraryEntry[] | null | undefined,
+  id: string,
+  words: SourceLineWords,
+): string | null {
+  const entry = library?.find((e) => e.id === id);
+  if (!library || !entry) return null;
+  const kind = entry.kind.trim();
+  const lower = kind.toLowerCase();
+  const kindWord = isSourceKind(lower) ? (words.kinds[lower] ?? kind) : kind;
+  const parents = ancestorsOf(library, id).map((e) => e.title);
+  return [kindWord, parents.length ? words.within(parents.join(" › ")) : ""].filter(Boolean).join(" · ");
+}
+
+/**
+ * What a place that chooses a Source sets, and nothing else (spec #324): the
+ * picker is the same everywhere. Later places (a Clipping's Source, a
+ * Source's Part of, a Source's page, the `source` Property) add an entry.
+ */
+export interface SourcePlace {
+  /** Sources this place never offers (a Source inside itself, one already attached). */
+  hide?: (d: DocSummary) => boolean;
+  /** The kind a Source created here starts as. */
+  defaultKind: SourceKind;
+  /** Whether creating here also asks which book or periodical the new one is part of. */
+  partOf: boolean;
+  /** Whether a chosen Source can be taken back, leaving the field empty. */
+  clearable: boolean;
+}
+
+/** New dialog → Note → Source. */
+export const NOTE_SOURCE: SourcePlace = { defaultKind: "article", partOf: true, clearable: true };

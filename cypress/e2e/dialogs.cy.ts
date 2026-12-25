@@ -1,3 +1,9 @@
+import { pathLink, twoIntroductions } from "../support/sameTitled";
+import { vaultFile } from "../support/vault";
+
+const noteFile = (title: string) =>
+  cy.docByTitle<{ path: string }>(title).then((d) => cy.task<string>("file:read", vaultFile(d.path)));
+
 describe("Dialogs", () => {
   beforeEach(() => cy.openApp());
 
@@ -62,6 +68,64 @@ describe("Dialogs", () => {
     ).should("exist");
     cy.get("[data-testid=right-panel] input[value='p. 3']").should("exist");
     cy.docByTitle("Brand new source").its("type").should("equal", "source");
+  });
+
+  // Spec #324: the Source picker tells two "Introduction" chapters apart, and
+  // the Note names the one picked, by a path link since the title is shared.
+  it("tells two same-titled Sources apart in a Note's Source picker and links the one picked", () => {
+    twoIntroductions().then(({ first, second }) => {
+      cy.get("[data-testid=sidebar-new]").click();
+      cy.get("[data-testid=new-doc-title]").type("Cy note on an Introduction");
+      cy.get("[data-testid=source-picker]").type("Introduction");
+      cy.get(`[data-testid=picker-option][data-id="${first.id}"] [data-testid=source-line]`).should(
+        "contain",
+        "Cy Book A",
+      );
+      cy.get(`[data-testid=picker-option][data-id="${second.id}"] [data-testid=source-line]`)
+        .should("contain", "Chapter")
+        .and("contain", "Cy Book B");
+      // The title is taken: a second one is a deliberate last row.
+      cy.get("[data-testid=picker-create]").should("contain", "Create another “Introduction”");
+      // Two Sources with the very title typed: Enter chooses neither.
+      cy.get("[data-testid=source-picker]").type("{enter}");
+      cy.get("[data-testid=source-picker-line]").should("not.exist");
+      cy.get(`[data-testid=picker-option][data-id="${second.id}"]`).click();
+      cy.get("[data-testid=source-picker]").should("have.value", "Introduction");
+      cy.get("[data-testid=source-picker-line]").should("contain", "Cy Book B");
+      cy.get("[data-testid=submit-doc]").click();
+      cy.get("[data-testid=doc-title]").should("have.value", "Cy note on an Introduction");
+      noteFile("Cy note on an Introduction").should("contain", `source: "${pathLink(second)}"`);
+    });
+  });
+
+  it("lists a book's chapters after the Sources its title matches", () => {
+    twoIntroductions().then(({ first }) => {
+      cy.get("[data-testid=sidebar-new]").click();
+      cy.get("[data-testid=source-picker]").type("cy book a");
+      cy.get("[data-testid=picker-option]").eq(0).should("contain", "Cy Book A");
+      cy.get("[data-testid=picker-option]").eq(1).should("have.attr", "data-id", first.id);
+      // Arrows and Enter pick without a mouse.
+      cy.get("[data-testid=source-picker]").type("{downarrow}{downarrow}{enter}");
+      cy.get("[data-testid=source-picker]").should("have.value", "Introduction");
+      cy.get("[data-testid=source-picker-line]").should("contain", "Cy Book A");
+      // Escape closes the list, not the dialog.
+      cy.get("[data-testid=source-picker]").clear().type("cy book");
+      cy.get("[data-testid=picker-option]").should("exist");
+      cy.get("[data-testid=source-picker]").type("{esc}");
+      cy.get("[data-testid=picker-option]").should("not.exist");
+      cy.get("[data-testid=new-doc-form]").should("exist");
+    });
+  });
+
+  it("writes no source for a Source name typed and not picked", () => {
+    twoIntroductions().then(() => {
+      cy.get("[data-testid=sidebar-new]").click();
+      cy.get("[data-testid=new-doc-title]").type("Cy note without a Source");
+      cy.get("[data-testid=source-picker]").type("Introduction");
+      cy.get("[data-testid=submit-doc]").click();
+      cy.get("[data-testid=doc-title]").should("have.value", "Cy note without a Source");
+      noteFile("Cy note without a Source").should("not.contain", "source:");
+    });
   });
 
   it("creates a page for an unresolved link", () => {
