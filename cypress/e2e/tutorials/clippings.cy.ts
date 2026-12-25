@@ -32,8 +32,21 @@ describe("Tutorial: Clippings", () => {
     cy.get("[data-testid=doc-title]").should("not.exist");
     cy.tutorialNext();
 
-    // 3. A Source from the Library; its page has the capture box.
+    // 3. New Clipping: its Source picker's rows show kind and place; close.
     cy.tutorialStep(2);
+    cy.tutorialCommand("create.clipping");
+    cy.get("[data-testid=source-picker]").type("Keep Enduring");
+    cy.contains("[data-testid=picker-option]", "Keep Enduring with Joy")
+      .find("[data-testid=source-line]")
+      .should("not.be.empty");
+    cy.get("[data-testid=source-picker]").type("{esc}");
+    cy.get("[data-testid=picker-option]").should("not.exist");
+    cy.get("body").type("{esc}");
+    cy.get("[data-testid=new-doc-form]").should("not.exist");
+    cy.tutorialNext();
+
+    // 4. A Source from the Library; its page has the capture box.
+    cy.tutorialStep(3);
     cy.tutorialCommand("nav.library");
     cy.get("[data-testid=shelf-book]")
       .contains("[data-testid=library-card]", "Jesus, the Way")
@@ -43,8 +56,8 @@ describe("Tutorial: Clippings", () => {
     cy.get("[data-testid=hub-capture]").should("exist");
     cy.tutorialNext();
 
-    // 4. Do it once: keep a Clipping from the box, then find it in Clippings.
-    cy.tutorialStep(3);
+    // 5. Do it once: keep a Clipping from the box, then find it in Clippings.
+    cy.tutorialStep(4);
     cy.tutorialCommand("doc.capture");
     cy.focused().should("have.class", "cm-content").closest("[data-testid=capture-text]").should("exist");
     cy.get("[data-testid=capture-as-clipping]").should("have.attr", "aria-pressed", "true");

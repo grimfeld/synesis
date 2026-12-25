@@ -99,7 +99,7 @@ import {
 } from "@/components/ui/select";
 import { CaptureBox, closeBoxPopup } from "@/components/CaptureBox";
 import { SourcePicker, closePickerList, type SourcePickerHandle } from "@/components/SourcePicker";
-import { NOTE_SOURCE, PART_OF_SOURCE, newSourceFields, type SourceDraft } from "@/lib/sourcePicker";
+import { CLIPPING_SOURCE, NOTE_SOURCE, PART_OF_SOURCE, newSourceFields, type SourceDraft } from "@/lib/sourcePicker";
 import { keepZoneClosed } from "@/editor/active";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import L from "leaflet";
@@ -576,6 +576,7 @@ function TypePicker({
         <ToggleGroupItem
           key={x}
           value={x}
+          data-testid={`new-doc-type-${x}`}
           className="gap-1.5 data-[state=on]:bg-accent"
         >
           <TypeDot type={x} />
@@ -1170,6 +1171,7 @@ function NewDocument({
   // The Source pickers whose create panel the dialog's Create confirms first.
   const sourceRef = useRef<SourcePickerHandle>(null);
   const parentRef = useRef<SourcePickerHandle>(null);
+  const clippingRef = useRef<SourcePickerHandle>(null);
   const clippingLabel = useId();
 
   const fetchMeta = async () => {
@@ -1190,10 +1192,11 @@ function NewDocument({
           // remote until the user asks to keep a copy (ADR 0012).
           if (m.image) set("cover", m.image);
         } else {
-          if (m.title) set("source", m.title);
+          // A page that is not a Source yet: the create panel opens filled
+          // with it, and nothing is written until it is confirmed (#331).
           if (m.date) set("date", m.date);
           if (m.image) set("cover", m.image);
-          set("source_id", "");
+          if (m.title) clippingRef.current?.openPanel(m.title);
         }
       }
     } catch (e) {
@@ -1210,7 +1213,8 @@ function NewDocument({
     try {
       // An open create panel counts as confirmed: the page is never saved
       // without the Source being made. A failed one shows why in the panel.
-      const panelRef = type === "note" ? sourceRef : type === "source" ? parentRef : null;
+      const panelRef =
+        type === "note" ? sourceRef : type === "source" ? parentRef : type === "clipping" ? clippingRef : null;
       const confirmed = await panelRef?.current?.confirm();
       if (confirmed === null) return;
       const created = confirmed ?? undefined;
@@ -1218,30 +1222,11 @@ function NewDocument({
       const fields: Frontmatter = {};
       let finalTitle = title.trim();
       if (type === "clipping") {
-        // Source: existing by title, or create from URL metadata.
-        let sourceTitle = f.source?.trim();
-        if (sourceTitle) {
-          const existing = f.source_id
-            ? s.docsById.get(f.source_id)
-            : ((await api.resolveLink(sourceTitle)) ?? undefined);
-          if (existing) sourceTitle = existing.title;
-          else {
-            const created = await s.createDoc(
-              "source",
-              sourceTitle,
-              {
-                kind: f.kind || "article",
-                url: f.url ?? "",
-                date: f.date ?? "",
-                cover: f.cover ?? "",
-              },
-              "",
-              false,
-            );
-            sourceTitle = created.summary.title;
-          }
-          fields.source = `[[${sourceTitle}]]`;
-        }
+        // The Source picked, or the one its panel has just created: never
+        // a name typed and left there (spec #324). Linked by `sourceLink`, a
+        // path link when its title is shared.
+        const picked = created ?? (f.source_id ? s.docsById.get(f.source_id) : undefined);
+        if (picked) fields.source = sourceLink(picked, docs);
         if (f.locator) fields.locator = f.locator;
         // No title is invented here, and none is sent: the engine names the
         // file from the Citation in these fields (ADR 0013).
@@ -1266,7 +1251,8 @@ function NewDocument({
       // Now the title is final, so the picture can be copied in under a name
       // that identifies it. Before this point there was nothing to name it
       // after (ADR 0012).
-      if (stagedCover) {
+      // A Clipping's staged Cover was its new Source's, written with it.
+      if (stagedCover && type !== "clipping") {
         fields.cover = stagedCover.path
           ? await api.attachImage(finalTitle, stagedCover.path)
           : await api.saveRemoteCover(finalTitle, stagedCover.url!);
@@ -1289,6 +1275,22 @@ function NewDocument({
     }
   };
 
+  /**
+   * A Clipping's new Source, from its picker's panel: its kind and Part of,
+   * the page it came from, and the date and Cover the panel holds. A Cover
+   * picked from disk is copied in now, named after the Source (ADR 0012).
+   */
+  const createClippingSource = async (draft: SourceDraft): Promise<DocSummary> => {
+    const cover = stagedCover
+      ? stagedCover.path
+        ? await api.attachImage(draft.title, stagedCover.path)
+        : await api.saveRemoteCover(draft.title, stagedCover.url!)
+      : f.cover;
+    const created = await createSource(s, { ...draft, url: f.url, date: f.date, cover });
+    setStagedCover(null);
+    return created;
+  };
+
   const urlField = (
     <Field label={type === "source" ? t.url : t.clipping_url}>
       <div className="flex gap-2">
@@ -1301,6 +1303,7 @@ function NewDocument({
         <Button
           type="button"
           variant="outline"
+          data-testid="fetch-metadata"
           onClick={fetchMeta}
           disabled={busy || !f.url}
         >
@@ -1341,6 +1344,9 @@ function NewDocument({
       focusOnOpen={titleRef}
       onClose={onClose}
       wide={type === "clipping"}
+      // A Source picker's create panel, with a Clipping's date and Cover, can
+      // make the form taller than the screen: it scrolls, its Create reachable.
+      className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
     >
       <form ref={formRef} data-testid="new-doc-form" onSubmit={submit} className="grid gap-4">
         <TypePicker value={type} onChange={setType} />
@@ -1386,32 +1392,38 @@ function NewDocument({
             </div>
             {urlField}
             <Field label={t.source}>
-              <DocPicker
-                types={["source"]}
-                testId="source-picker"
+              <SourcePicker
+                place={CLIPPING_SOURCE}
                 value={f.source ?? ""}
-                onChange={(v, d) => {
-                  set("source", d ? d.title : v);
+                valueId={f.source_id}
+                onChange={(d) => {
+                  set("source", d?.title ?? "");
                   set("source_id", d?.id ?? "");
                 }}
-                // Creating the Source here is what the dialog is for; the row
-                // only makes it deliberate rather than a consequence of typing.
-                // It is marked `new` so the kind and date fields appear, and
-                // the Source itself is written on submit with them.
-                onCreate={(name) => {
-                  set("source", name);
-                  set("source_id", "");
-                  set("source_new", "1");
-                }}
+                // Creating the Source here is what the dialog is for; its
+                // panel also holds the date and Cover (the page's, after a
+                // Fetch), written with the Source on its Create.
+                onCreate={createClippingSource}
+                handle={clippingRef}
+                panelExtra={(name) => (
+                  <>
+                    <Field label={t.date}>
+                      <CalendarDateField value={f.date ?? ""} onChange={(v) => set("date", v)} />
+                    </Field>
+                    <Field label={t.cover}>
+                      <CoverField
+                        title={name}
+                        value={f.cover ?? ""}
+                        onChange={(v) => set("cover", v)}
+                        staged={stagedCover}
+                        onStage={setStagedCover}
+                      />
+                    </Field>
+                  </>
+                )}
                 placeholder={t.source_existing + " / " + t.source_new}
               />
             </Field>
-            {f.source_new === "1" && !f.source_id && f.source && (
-              <>
-                {sourceMeta}
-                {coverField}
-              </>
-            )}
             <Field label={t.locator}>
               <Input
                 value={f.locator ?? ""}

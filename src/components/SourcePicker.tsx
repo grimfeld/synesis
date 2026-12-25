@@ -8,7 +8,7 @@
 // the place's default chosen, a Part of for a chapter or an issue where the
 // place asks, and a Create button. Nothing is written until it is pressed, or
 // until the dialog's own Create asks the picker to (`SourcePickerHandle`).
-import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Plus, X } from "lucide-react";
 import { cn } from "cn";
 import { api, namesApi, type DocSummary, type LibraryEntry, type NameEntry } from "@/lib/api";
@@ -46,6 +46,12 @@ export interface SourcePickerHandle {
    * created, which is also handed to `onChange`.
    */
   confirm(): Promise<DocSummary | null | undefined>;
+  /**
+   * Open the create panel for a Source named `title`, as "Create '<title>'"
+   * does: a Clipping's "Fetch" on a page that is not a Source yet (#331).
+   * Nothing is written until the panel is confirmed.
+   */
+  openPanel(title: string): void;
 }
 
 /**
@@ -86,6 +92,7 @@ export function SourcePicker({
   onChange,
   onCreate,
   handle,
+  panelExtra,
   placeholder,
   disabled,
   testId = "source-picker",
@@ -107,6 +114,12 @@ export function SourcePicker({
   onCreate?: (draft: SourceDraft) => Promise<DocSummary>;
   /** For the dialog's own Create to confirm an open panel. */
   handle?: Ref<SourcePickerHandle>;
+  /**
+   * More fields for the create panel, under the kinds, given the name typed:
+   * a Clipping's Source adds its date and Cover. The place keeps their values
+   * and writes them in `onCreate`.
+   */
+  panelExtra?: (title: string) => ReactNode;
   placeholder?: string;
   disabled?: boolean;
   testId?: string;
@@ -128,7 +141,6 @@ export function SourcePicker({
   // A blur closes the list a moment later, so a click on a row lands first;
   // focusing again within that moment keeps it open.
   const blurTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => setDraft(value), [value]);
 
   const q = draft.trim();
   const allowed = useMemo(() => placeAllows(place, library), [place, library]);
@@ -150,6 +162,14 @@ export function SourcePicker({
   const [panel, setPanel] = useState<{ kind: SourceKind; parent: DocSummary | null } | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [panelBusy, setPanelBusy] = useState(false);
+  // A Source picked from outside (a Fetch that finds it) shows in the box and
+  // closes the panel. A choice taken back keeps what is typed: it is what
+  // took it back.
+  useEffect(() => {
+    if (!value) return;
+    setDraft(value);
+    setPanel(null);
+  }, [value]);
   const panelOpen = !!panel && q !== "" && !!onCreate;
   const open = focus && !panelOpen && (count > 0 || !!found.excluded);
   useEffect(() => {
@@ -191,7 +211,17 @@ export function SourcePicker({
       setPanelBusy(false);
     }
   };
-  useImperativeHandle(handle, () => ({ confirm }));
+  useImperativeHandle(handle, () => ({
+    confirm,
+    openPanel: (title: string) => {
+      if (!onCreate || !title.trim()) return;
+      setDraft(title);
+      setFocus(false);
+      setPanelError(null);
+      setPanel({ kind: place.defaultKind, parent: null });
+      if (value) onChange(null);
+    },
+  }));
   // The box keeps the focus while an option is clicked.
   const hold = (e: React.MouseEvent) => e.preventDefault();
 
@@ -396,6 +426,7 @@ export function SourcePicker({
               />
             </div>
           )}
+          {panelExtra?.(q)}
           {panelError && (
             <p data-testid={`${testId}-error`} role="alert" className="min-w-0 break-words text-sm text-destructive">
               {panelError}
