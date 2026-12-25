@@ -3170,34 +3170,51 @@ Antioch is where they met.
 
     /// #323: renaming the second of two same-titled Sources rewrites the path
     /// links to it, and the words after `|` only where they were its title.
+    /// Every view still finds what the path links tie to it.
     #[test]
     fn a_rename_rewrites_the_path_links_to_a_shared_title() {
+        rename_rewrites_path_links("Introduction", "introduction");
+        rename_rewrites_path_links("Insight: Ephesus", "insight ephesus");
+    }
+
+    fn rename_rewrites_path_links(title: &str, stem: &str) {
         let (dir, mut v) = vault();
-        let first = v
-            .create(DocType::Source, "Introduction", &Map::new(), "")
-            .unwrap();
-        let second = v
-            .create(DocType::Source, "Introduction", &Map::new(), "")
-            .unwrap();
-        assert_eq!(second.summary.path, "Sources/introduction 2.md");
-        let to_second = "[[Sources/introduction 2|Introduction]]";
+        // Written by hand: `create` takes a colon out of a title, and the
+        // demo Vault's "Insight: Ephesus" keeps it in its `title`.
+        fs::create_dir_all(dir.path().join("Sources")).unwrap();
+        let mut source = |path: String| {
+            let text = format!("---\ntype: source\ntitle: \"{title}\"\n---\n");
+            fs::write(dir.path().join(&path), text).unwrap();
+            let d = v.index_file(&path).unwrap().unwrap();
+            assert_eq!(d.title, title);
+            d
+        };
+        let first = source(format!("Sources/{stem}.md"));
+        let second = source(format!("Sources/{stem} 2.md"));
+        let second_path = format!("Sources/{stem} 2");
+        let to_second = format!("[[{second_path}|{title}]]");
         let mut fields = Map::new();
-        fields.insert("source".into(), to_second.into());
+        fields.insert("source".into(), to_second.clone().into());
         let clip = v.create(DocType::Clipping, "", &fields, "> Kept.").unwrap();
         let note = v
             .create(
                 DocType::Note,
                 "Reading",
                 &Map::new(),
-                &format!("{to_second}, [[Sources/introduction 2#Start|the opening]] and [[Introduction]]."),
+                &format!("{to_second}, [[{second_path}#Start|the opening]] and [[{title}]]."),
             )
             .unwrap();
+        let mut fields = Map::new();
+        fields.insert("sources".into(), Value::Array(vec![to_second.into()]));
+        let talk = v.create(DocType::Composition, "Talk", &fields, "").unwrap();
 
-        let id = second.summary.id.clone();
+        let id = second.id.clone();
         v.rename(&id, "Opening").unwrap();
         let text = fs::read_to_string(dir.path().join(&note.summary.path)).unwrap();
         assert!(
-            text.contains("[[Sources/opening|Opening]], [[Sources/opening#Start|the opening]] and [[Introduction]]."),
+            text.contains(&format!(
+                "[[Sources/opening|Opening]], [[Sources/opening#Start|the opening]] and [[{title}]]."
+            )),
             "got {text}"
         );
         let clip_text = fs::read_to_string(dir.path().join(&clip.summary.path)).unwrap();
@@ -3205,11 +3222,13 @@ Antioch is where they met.
             clip_text.contains("[[Sources/opening|Opening]]"),
             "got {clip_text}"
         );
-        // The plain link opened the first "Introduction" and still does.
-        assert_eq!(
-            v.resolve("Introduction").unwrap().unwrap().id,
-            first.summary.id
+        let talk_text = fs::read_to_string(dir.path().join(&talk.summary.path)).unwrap();
+        assert!(
+            talk_text.contains("[[Sources/opening|Opening]]"),
+            "got {talk_text}"
         );
+        // The plain link opened the first one and still does.
+        assert_eq!(v.resolve(title).unwrap().unwrap().id, first.id);
 
         let clips: Vec<_> = v.index.clippings(Some(&id)).unwrap();
         assert_eq!(clips.len(), 1);
@@ -3223,7 +3242,23 @@ Antioch is where they met.
             .collect();
         assert_eq!(
             trail,
-            std::collections::HashSet::from([clip.summary.id.clone(), note.summary.id.clone()])
+            std::collections::HashSet::from([
+                clip.summary.id.clone(),
+                note.summary.id.clone(),
+                talk.summary.id.clone()
+            ])
+        );
+        let candidates: std::collections::HashSet<_> = v
+            .candidates(&talk.summary.id)
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|c| c.doc.id)
+            .collect();
+        assert_eq!(
+            candidates,
+            std::collections::HashSet::from([clip.summary.id.clone(), note.summary.id.clone()]),
+            "the Composition attached by the path link still draws on its trail"
         );
         let back: std::collections::HashSet<_> = v
             .backlinks(&id)
@@ -3233,7 +3268,7 @@ Antioch is where they met.
             .collect();
         assert_eq!(
             back,
-            std::collections::HashSet::from([clip.summary.id, note.summary.id])
+            std::collections::HashSet::from([clip.summary.id, note.summary.id, talk.summary.id])
         );
     }
 
