@@ -105,7 +105,9 @@ describe("Writing boxes: Home's quick capture", () => {
         });
       timer = win.setInterval(announce, 25);
     });
-    content(HOME).click().type(text);
+    // No pause between keys, whatever the suite's own: with one, the page draws
+    // between two letters and none is at risk.
+    content(HOME).click().type(text, { delay: 0 });
     cy.window().then((win) => win.clearInterval(timer));
     content(HOME).should("have.text", text);
   });
