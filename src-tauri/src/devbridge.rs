@@ -307,10 +307,12 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
         )?),
         "delete_folder" => ok(delete_folder(state, arg(&a, "docType")?, arg(&a, "path")?)?),
         "save_document" => ok(save_document(
+            app.clone(),
             state,
             app.state::<crate::windows::WindowState>(),
             arg(&a, "id")?,
             arg(&a, "text")?,
+            arg(&a, "base")?,
         )?),
         "create_document" => ok(create_document(
             state,

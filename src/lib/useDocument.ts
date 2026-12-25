@@ -63,7 +63,6 @@ export function useDocument(id: string) {
     body: snap.body,
     revision: snap.revision,
     status: snap.status,
-    external: snap.external,
     names,
     /** The live text, for an editor to join so it sees other Panes' typing. */
     live: d as LiveBody,

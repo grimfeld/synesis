@@ -2245,3 +2245,72 @@ fn a_save_between_two_steps_is_merged_with_the_arriving_edit() {
     t.vaults[1].apply_remote().unwrap();
     assert_eq!(t.text(1, &shared.id), text);
 }
+
+/// #316: the editor started from the text before an arriving edit was merged
+/// in; its save is merged with the file, not written over it.
+#[test]
+fn a_save_made_from_an_older_text_keeps_the_arriving_edit() {
+    let mut t = Three::new();
+    let shared = t.note("Shared");
+    t.share();
+    // The editor on Device 0 reads the Note, then its user types.
+    let base = t.text(0, &shared.id);
+    let typed = base.replacen("Base line.", "Base line, typed here.", 1);
+    // Meanwhile Device 1's edit arrives and is merged into the file.
+    t.append(1, &shared.id, "B line.");
+    t.mirror(1, 0);
+    t.vaults[0].apply_remote().unwrap();
+    assert!(t.text(0, &shared.id).contains("B line."));
+
+    let saved = t.vaults[0]
+        .write_from(&shared.id, &typed, Some(&base))
+        .unwrap();
+
+    let text = t.text(0, &shared.id);
+    assert_eq!(saved.view.text, text);
+    assert!(saved.outside.is_some(), "the save was merged");
+    for line in ["Base line, typed here.", "B line."] {
+        assert_eq!(text.matches(line).count(), 1, "{text}");
+    }
+    assert!(!text.contains("Base line.\n"), "{text}");
+    // Both edits reach the other Device.
+    t.mirror(0, 1);
+    t.vaults[1].apply_remote().unwrap();
+    assert_eq!(t.text(1, &shared.id), text);
+}
+
+/// A save from the text the file still holds is written as it is.
+#[test]
+fn a_save_from_the_current_text_is_written_as_it_is() {
+    let mut t = Three::new();
+    let n = t.note("Plain");
+    let base = t.text(0, &n.id);
+    let typed = format!("{base}More.\n");
+    let saved = t.vaults[0].write_from(&n.id, &typed, Some(&base)).unwrap();
+    assert!(saved.outside.is_none());
+    assert_eq!(t.text(0, &n.id), typed);
+    // With no base, as before.
+    let again = format!("{typed}Again.\n");
+    t.vaults[0].write_from(&n.id, &again, None).unwrap();
+    assert_eq!(t.text(0, &n.id), again);
+}
+
+/// A file written with CRLF keeps its line breaks through a merged save.
+#[test]
+fn a_merged_save_keeps_crlf_line_breaks() {
+    let mut t = Three::new();
+    let n = t.note("Windows");
+    let lf = t.text(0, &n.id);
+    let crlf = lf.replace('\n', "\r\n");
+    t.vaults[0].write(&n.id, &crlf).unwrap();
+    let base = t.text(0, &n.id);
+    // An edit lands in the file (another Device, Obsidian).
+    let path = t.root(0).join(&n.path);
+    fs::write(&path, format!("{base}From elsewhere.\r\n")).unwrap();
+    let typed = base.replacen("Base line.", "Base line!", 1);
+    t.vaults[0].write_from(&n.id, &typed, Some(&base)).unwrap();
+    let text = t.text(0, &n.id);
+    assert!(text.contains("Base line!\r\n"), "{text:?}");
+    assert!(text.ends_with("From elsewhere.\r\n"), "{text:?}");
+    assert!(!text.replace("\r\n", "").contains('\n'), "{text:?}");
+}

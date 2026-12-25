@@ -18,7 +18,6 @@ import {
   LockOpen,
   PanelRight,
   Presentation,
-  RefreshCw,
   Trash2,
   Waypoints,
 } from "lucide-react";
@@ -42,7 +41,6 @@ import { TutorialButton } from "@/components/TutorialPanel";
 import { tutorial, tutorialsFor, type TutorialPlace } from "@/lib/tutorials";
 import { useTutorials } from "@/lib/tutorialState";
 import { TypeDot } from "@/components/DocLink";
-import { Alert, AlertAction, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -473,17 +471,6 @@ export function DocView({ id }: { id: string }) {
             </>
           )}
         </header>
-        {d.external && (
-          <Alert className="mx-auto mt-3 w-[min(720px,calc(100%-2rem))]">
-            <RefreshCw />
-            <AlertTitle>{t.external_change}</AlertTitle>
-            <AlertAction>
-              <Button size="sm" variant="outline" onClick={() => d.load()}>
-                {t.reload}
-              </Button>
-            </AlertAction>
-          </Alert>
-        )}
         {showBoard ? (
           <BoardView id={id} docs={s.docs} />
         ) : (

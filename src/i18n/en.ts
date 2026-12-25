@@ -673,8 +673,6 @@ export const en = {
   shortcut_search: "Search: ⌘K",
   saving: "Saving…",
   saved: "Saved",
-  external_change: "This file changed on disk.",
-  reload: "Reload",
   empty_doc:
     "Start writing. Scripture references like Ro 8:28 become links as you type.",
   embed_missing: (t: string) => `Embed not found: ${t}`,

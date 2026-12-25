@@ -2,6 +2,7 @@
 //! (ADR 0004), keeps the vault open in app state, watches the folder for
 //! external edits and forwards changes to the UI as events.
 
+use engine::announce::Announcer;
 use engine::api::{
     self, BookMeta, DetectedRange, DocumentPayload, LinkResult, MentionRef, NameEntry,
 };
@@ -22,7 +23,8 @@ use engine::Vault;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 #[cfg(debug_assertions)]
@@ -175,29 +177,69 @@ impl AppState {
 /// the life of the app; a batch of a Vault that was closed meanwhile stops at
 /// its next step.
 fn start_merge_worker(app: AppHandle) {
-    std::thread::Builder::new()
-        .name("vault-merge".into())
-        .spawn(move || {
+    // What merges change is announced at most once a second, the documents
+    // open in a Window at once (`engine::announce`).
+    let announcer = Arc::new(Mutex::new(Announcer::new(|d: &DocSummary| d.id.as_str())));
+    let worker = {
+        let (app, announcer) = (app.clone(), Arc::clone(&announcer));
+        move || {
             let state = app.state::<AppState>();
             state.merges.run(
                 &state.vault,
                 |v| v.as_mut(),
                 |_, changed| {
-                    if !changed.is_empty() {
-                        let _ = app.emit(
-                            "vault:changed",
-                            watch::ChangedPayload {
-                                changed,
-                                removed: vec![],
-                                boards: vec![],
-                                folders: vec![],
-                            },
-                        );
-                    }
+                    let now = match announcer.lock() {
+                        Ok(mut a) => {
+                            a.changed(changed, |id| windows::is_open(&app, id), Instant::now())
+                        }
+                        Err(_) => return,
+                    };
+                    announce_merged(&app, now);
                 },
             );
-        })
+        }
+    };
+    std::thread::Builder::new()
+        .name("vault-merge".into())
+        .spawn(worker)
         .expect("the merge worker starts");
+    std::thread::Builder::new()
+        .name("vault-announce".into())
+        .spawn(move || loop {
+            // What waits goes out once due, whether or not a merge step follows.
+            let wait = match announcer.lock() {
+                Ok(a) => a.next_due(),
+                Err(_) => return,
+            }
+            .map_or(ANNOUNCE_IDLE, |due| {
+                due.saturating_duration_since(Instant::now())
+            });
+            std::thread::sleep(wait.min(ANNOUNCE_IDLE));
+            let due = match announcer.lock() {
+                Ok(mut a) => a.due(Instant::now()),
+                Err(_) => return,
+            };
+            announce_merged(&app, due);
+        })
+        .expect("the merge announcer starts");
+}
+
+/// How long the announcer sleeps when nothing waits.
+const ANNOUNCE_IDLE: Duration = Duration::from_millis(200);
+
+/// Tell the interface the documents a merge changed.
+fn announce_merged(app: &AppHandle, changed: Vec<DocSummary>) {
+    if !changed.is_empty() {
+        let _ = app.emit(
+            "vault:changed",
+            watch::ChangedPayload {
+                changed,
+                removed: vec![],
+                boards: vec![],
+                folders: vec![],
+            },
+        );
+    }
 }
 
 // ---- commands ---------------------------------------------------------------
@@ -849,20 +891,34 @@ fn list_folders(state: State<AppState>, doc_type: DocType) -> CmdResult<Vec<Stri
     state.with_vault(|v| v.folders(doc_type))
 }
 
+/// Save a document typed from `base`, the text the editor last read or
+/// wrote (#316). A file that changed since is merged with the save, not
+/// written over (`Vault::write_from`).
 #[tauri::command]
 fn save_document(
+    app: AppHandle,
     state: State<AppState>,
     windows: State<windows::WindowState>,
     id: String,
     text: String,
+    base: Option<String>,
 ) -> CmdResult<DocumentPayload> {
     let r = state.with_vault_mut(|v| {
-        let view = v.write(&id, &text)?;
-        Ok(api::payload(v, view))
+        // The Windows' session knows what the file held when any of them last
+        // saved it, which one Window's base may not: a save another Window
+        // made of this Window's typing would otherwise read as an outside edit.
+        let base = windows::disk_text(&windows, &id).or(base);
+        let saved = v.write_from(&id, &text, base.as_deref())?;
+        let p = api::payload(v, saved.view);
+        // Told while the Vault is still held, so the next save starts from it.
+        match &saved.outside {
+            Some(edit) => windows::merged(&app, &windows, &id, edit, &p.text),
+            // The other Windows showing it will see this save on disk: it is theirs too.
+            None => windows::saved(&windows, &id, &p.text),
+        }
+        Ok(p)
     });
-    if let Ok(p) = &r {
-        // The other Windows showing it will see this save on disk: it is theirs too.
-        windows::saved(&windows, &id, &p.text);
+    if r.is_ok() {
         pairing::after_write(&state);
     }
     r
