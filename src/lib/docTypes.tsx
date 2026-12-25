@@ -286,8 +286,10 @@ export const FRONTMATTER: Record<
     if (f.url) out.url = f.url;
     if (f.date) out.date = f.date;
     if (f.cover) out.cover = f.cover;
-    // Only ever a Source the picker resolved, so the link cannot dangle.
-    if (f.parent) out.parent = `[[${f.parent}]]`;
+    // Only ever a Source the picker resolved, so the link cannot dangle;
+    // `parent_link` is the link it chose (a path link when the title is shared).
+    if (f.parent_link) out.parent = f.parent_link;
+    else if (f.parent) out.parent = `[[${f.parent}]]`;
     return out;
   },
   place: (f) => {

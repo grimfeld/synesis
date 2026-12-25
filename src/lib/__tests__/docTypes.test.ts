@@ -52,6 +52,15 @@ describe("FRONTMATTER", () => {
     expect(fm.parent).toBe("[[The Watchtower]]");
   });
 
+  it("writes a Source's picked parent as the link the picker chose", () => {
+    // Part of a book whose title is shared: a path link (#323, spec #324).
+    const fm = FRONTMATTER.source!({
+      parent: "Introduction",
+      parent_link: "[[Sources/introduction 2|Introduction]]",
+    });
+    expect(fm.parent).toBe("[[Sources/introduction 2|Introduction]]");
+  });
+
   it("leaves out what the user did not fill in", () => {
     // An empty string is absence, not a value: a blank url must not write
     // `url: ""` into the file the user opens in Obsidian.

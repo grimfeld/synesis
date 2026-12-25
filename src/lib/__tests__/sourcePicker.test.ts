@@ -2,7 +2,18 @@
 // order, what Enter chooses, and the line that tells two Sources apart.
 import { describe, expect, it } from "vitest";
 import type { DocSummary, LibraryEntry, NameEntry } from "../api";
-import { searchSources, sourceCreate, sourceEnter, sourceLine } from "../sourcePicker";
+import {
+  NOTE_SOURCE,
+  PART_OF_SOURCE,
+  holderFor,
+  holderPlace,
+  newSourceFields,
+  placeAllows,
+  searchSources,
+  sourceCreate,
+  sourceEnter,
+  sourceLine,
+} from "../sourcePicker";
 
 const src = (id: string, title: string, mtime = 0): DocSummary =>
   ({ id, title, label: title, type: "source", path: `Sources/${id}.md`, mtime }) as DocSummary;
@@ -146,5 +157,52 @@ describe("sourceLine", () => {
   it("is null until the Library knows the Source", () => {
     expect(sourceLine(null, "intro1", words)).toBeNull();
     expect(sourceLine(library, "unknown", words)).toBeNull();
+  });
+});
+
+describe("the create panel", () => {
+  it("asks for Part of only for a chapter or an issue, where the place allows it", () => {
+    expect(holderFor(NOTE_SOURCE, "chapter")).toBe("book");
+    expect(holderFor(NOTE_SOURCE, "issue")).toBe("periodical");
+    expect(holderFor(NOTE_SOURCE, "article")).toBeNull();
+    expect(holderFor(NOTE_SOURCE, "book")).toBeNull();
+    expect(holderFor(PART_OF_SOURCE, "chapter")).toBeNull();
+  });
+
+  it("starts with the place's kind: article for a Note, book for Part of", () => {
+    expect(NOTE_SOURCE.defaultKind).toBe("article");
+    expect(PART_OF_SOURCE.defaultKind).toBe("book");
+  });
+
+  it("offers only books, or only periodicals, as Part of, and nothing it can't vouch for", () => {
+    const docsWithIssue = [...docs, src("wt", "The Watchtower", 7), src("unknown", "Not in the Library", 8)];
+    const libWithIssue = [...library, lib("wt", "The Watchtower", "periodical")];
+    const books = placeAllows(holderPlace("book"), libWithIssue);
+    expect(docsWithIssue.filter(books).map((d) => d.id)).toEqual(["book"]);
+    const periodicals = placeAllows(holderPlace("periodical"), libWithIssue);
+    expect(docsWithIssue.filter(periodicals).map((d) => d.id)).toEqual(["wt"]);
+    expect(docsWithIssue.filter(placeAllows(holderPlace("book"), null))).toEqual([]);
+  });
+
+  it("allows what the place does not hide, when it asks for no kind", () => {
+    const allows = placeAllows({ ...NOTE_SOURCE, hide: (d) => d.id === "book" }, null);
+    expect(docs.filter(allows).map((d) => d.id)).not.toContain("book");
+    expect(docs.filter(placeAllows(NOTE_SOURCE, null))).toHaveLength(docs.length);
+  });
+
+  it("writes the new Source's kind, and its parent as a link only for a kind that takes one", () => {
+    expect(newSourceFields({ title: "x", kind: "article" }, docs)).toEqual({ kind: "article" });
+    expect(newSourceFields({ title: "x", kind: "chapter", parent: book }, docs)).toEqual({
+      kind: "chapter",
+      parent: "[[Keep Enduring with Joy]]",
+    });
+    // A parent left over from a kind chosen before is not written.
+    expect(newSourceFields({ title: "x", kind: "article", parent: book }, docs)).toEqual({ kind: "article" });
+  });
+
+  it("links a parent whose title is shared by its path", () => {
+    const shared = { ...intro2, path: "Sources/introduction 2.md" };
+    const fields = newSourceFields({ title: "x", kind: "chapter", parent: shared }, [...docs, shared]);
+    expect(fields.parent).toBe("[[Sources/introduction 2|Introduction]]");
   });
 });

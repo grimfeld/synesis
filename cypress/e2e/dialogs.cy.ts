@@ -1,10 +1,17 @@
-import { pathLink, twoIntroductions } from "../support/sameTitled";
+import { pathLink, twoIntroductions, type Introductions } from "../support/sameTitled";
 import { vaultFile } from "../support/vault";
 
 const noteFile = (title: string) =>
   cy.docByTitle<{ path: string }>(title).then((d) => cy.task<string>("file:read", vaultFile(d.path)));
+const sourceTitles = () =>
+  cy.query<{ title: string }[]>({ kind: "list", docType: "source" }).then((xs) => xs.map((x) => x.title));
 
 describe("Dialogs", () => {
+  // Two "Introduction" chapters, in "Cy Book A" and "Cy Book B": made once,
+  // before the app loads, so its list of Sources has them (the Vault is the
+  // spec's, so a second pair would be "Cy Book A 2").
+  let intros: Introductions;
+  before(() => twoIntroductions().then((x) => (intros = x)));
   beforeEach(() => cy.openApp());
 
   it("creates and deletes a Note", () => {
@@ -73,7 +80,7 @@ describe("Dialogs", () => {
   // Spec #324: the Source picker tells two "Introduction" chapters apart, and
   // the Note names the one picked, by a path link since the title is shared.
   it("tells two same-titled Sources apart in a Note's Source picker and links the one picked", () => {
-    twoIntroductions().then(({ first, second }) => {
+    cy.wrap(intros).then(({ first, second }) => {
       cy.get("[data-testid=sidebar-new]").click();
       cy.get("[data-testid=new-doc-title]").type("Cy note on an Introduction");
       cy.get("[data-testid=source-picker]").type("Introduction");
@@ -99,7 +106,7 @@ describe("Dialogs", () => {
   });
 
   it("lists a book's chapters after the Sources its title matches", () => {
-    twoIntroductions().then(({ first }) => {
+    cy.wrap(intros).then(({ first }) => {
       cy.get("[data-testid=sidebar-new]").click();
       cy.get("[data-testid=source-picker]").type("cy book a");
       cy.get("[data-testid=picker-option]").eq(0).should("contain", "Cy Book A");
@@ -118,13 +125,149 @@ describe("Dialogs", () => {
   });
 
   it("writes no source for a Source name typed and not picked", () => {
-    twoIntroductions().then(() => {
+    cy.wrap(intros).then(() => {
       cy.get("[data-testid=sidebar-new]").click();
       cy.get("[data-testid=new-doc-title]").type("Cy note without a Source");
-      cy.get("[data-testid=source-picker]").type("Introduction");
+      // The list closes (it covers the dialog's buttons); nothing is picked.
+      cy.get("[data-testid=source-picker]").type("Introduction{esc}");
+      cy.get("[data-testid=picker-option]").should("not.exist");
       cy.get("[data-testid=submit-doc]").click();
       cy.get("[data-testid=doc-title]").should("have.value", "Cy note without a Source");
-      noteFile("Cy note without a Source").should("not.contain", "source:");
+      // The Note template's empty `source: ""` stays empty: no link.
+      noteFile("Cy note without a Source").should("not.contain", "source: \"[[");
+    });
+  });
+
+  // Spec #324, #330: "Create '<name>'" opens a panel in place; nothing is
+  // written until its Create.
+  it("creates a Note's Source from the picker's panel, and writes nothing when backed out of", () => {
+    cy.get("[data-testid=sidebar-new]").click();
+    cy.get("[data-testid=new-doc-title]").type("Cy note on a new article");
+    cy.get("[data-testid=source-picker]").type("Cy new article");
+    cy.get("[data-testid=picker-create]").click();
+    cy.get("[data-testid=source-picker-panel]").should("be.visible");
+    cy.get("[data-testid=source-picker-kind-article]").should("have.attr", "aria-checked", "true");
+    cy.get("[data-testid^=source-picker-kind-]").should("have.length", 9);
+    // Escape backs out of the panel, not out of the dialog.
+    cy.get("[data-testid=source-picker]").type("{esc}");
+    cy.get("[data-testid=source-picker-panel]").should("not.exist");
+    cy.get("[data-testid=new-doc-form]").should("exist");
+    // The arrows open the list again, on its one row.
+    cy.get("[data-testid=source-picker]").type("{downarrow}{enter}");
+    cy.get("[data-testid=source-picker-panel]").should("be.visible");
+    cy.get("[data-testid=source-picker-back]").click();
+    cy.get("[data-testid=source-picker-panel]").should("not.exist");
+    sourceTitles().should("not.include", "Cy new article");
+    cy.get("[data-testid=source-picker]").focus();
+    cy.get("[data-testid=picker-create]").click();
+    cy.get("[data-testid=source-picker-confirm]").click();
+    cy.get("[data-testid=source-picker-panel]").should("not.exist");
+    cy.get("[data-testid=source-picker]").should("have.value", "Cy new article");
+    cy.get("[data-testid=source-picker-line]").should("contain", "Article");
+    cy.get("[data-testid=submit-doc]").click();
+    cy.get("[data-testid=doc-title]").should("have.value", "Cy note on a new article");
+    noteFile("Cy note on a new article").should("contain", "source: \"[[Cy new article]]\"");
+    noteFile("Cy new article").should("contain", "kind: article");
+  });
+
+  it("puts a new chapter inside the book picked as Part of, on the dialog's own Create", () => {
+    cy.wrap(intros).then(() => {
+      cy.get("[data-testid=sidebar-new]").click();
+      cy.get("[data-testid=new-doc-title]").type("Cy note on a new chapter");
+      cy.get("[data-testid=source-picker]").type("Cy new chapter");
+      cy.get("[data-testid=picker-create]").click();
+      cy.get("[data-testid=source-picker-part-of]").should("not.exist");
+      cy.get("[data-testid=source-picker-kind-chapter]").click();
+      // Part of offers books only: the chapters inside them are not offered.
+      cy.get("[data-testid=source-picker-part-of]").type("Cy Book");
+      cy.get("[data-testid=picker-option]").should("have.length", 2).each(($li) => {
+        expect($li.text()).to.match(/^Cy Book [AB]/);
+      });
+      cy.get("[data-testid=picker-create]").should("not.exist");
+      cy.get("[data-testid=picker-option]").contains("Cy Book B").click();
+      cy.get("[data-testid=source-picker-part-of]").should("have.value", "Cy Book B");
+      // The panel is still open: the dialog's Create confirms it first.
+      cy.get("[data-testid=submit-doc]").click();
+      cy.get("[data-testid=doc-title]").should("have.value", "Cy note on a new chapter");
+      noteFile("Cy note on a new chapter").should("contain", "source: \"[[Cy new chapter]]\"");
+      noteFile("Cy new chapter").should("contain", "kind: chapter").and("contain", "parent: \"[[Cy Book B]]\"");
+    });
+  });
+
+  it("leaves a new issue with no Part of on Unshelved", () => {
+    cy.get("[data-testid=sidebar-new]").click();
+    cy.get("[data-testid=new-doc-title]").type("Cy note on a new issue");
+    cy.get("[data-testid=source-picker]").type("Cy new issue");
+    cy.get("[data-testid=picker-create]").click();
+    cy.get("[data-testid=source-picker-kind-issue]").click();
+    cy.get("[data-testid=source-picker-part-of]").should("be.visible");
+    cy.get("[data-testid=source-picker-confirm]").click();
+    cy.get("[data-testid=submit-doc]").click();
+    cy.get("[data-testid=doc-title]").should("have.value", "Cy note on a new issue");
+    // The engine writes the empty field a Source's template has: no link.
+    noteFile("Cy new issue").should("contain", "kind: issue").and("not.contain", "parent: \"[[");
+  });
+
+  it("shows a failed Create in the panel and keeps what was entered", () => {
+    // Longer than a file name may be.
+    const long = "Cy " + "long ".repeat(60);
+    cy.get("[data-testid=sidebar-new]").click();
+    cy.get("[data-testid=source-picker]").type(long, { delay: 0 });
+    cy.get("[data-testid=picker-create]").click();
+    cy.get("[data-testid=source-picker-kind-video]").click();
+    cy.get("[data-testid=source-picker-confirm]").click();
+    cy.get("[data-testid=source-picker-error]").should("be.visible").and("not.be.empty");
+    cy.get("[data-testid=source-picker-panel]").should("be.visible");
+    cy.get("[data-testid=source-picker-kind-video]").should("have.attr", "aria-checked", "true");
+    cy.get("[data-testid=source-picker]").should("have.value", long);
+    // The dialog's own Create stops there too, and makes no Note.
+    cy.get("[data-testid=submit-doc]").click();
+    cy.get("[data-testid=new-doc-form]").should("exist");
+    cy.get("[data-testid=source-picker-error]").should("be.visible");
+  });
+
+  it("creates a new Source's Part of from the picker, a book by default", () => {
+    cy.get("[data-testid=sidebar-new]").click();
+    cy.get("[data-testid=new-doc-form]").contains("button", "Source").click();
+    cy.get("[data-testid=new-doc-title]").type("Cy part");
+    cy.get("[data-testid=parent-picker]").type("Cy new book");
+    cy.get("[data-testid=picker-create]").click();
+    cy.get("[data-testid=parent-picker-kind-book]").should("have.attr", "aria-checked", "true");
+    // Part of a new Source is asked here once, not again for the parent.
+    cy.get("[data-testid=parent-picker-kind-chapter]").click();
+    cy.get("[data-testid=parent-picker-part-of]").should("not.exist");
+    cy.get("[data-testid=parent-picker-kind-book]").click();
+    cy.get("[data-testid=parent-picker-confirm]").click();
+    cy.get("[data-testid=parent-picker]").should("have.value", "Cy new book");
+    cy.get("[data-testid=submit-doc]").click();
+    cy.hubTitle("Cy part");
+    noteFile("Cy part").should("contain", "parent: \"[[Cy new book]]\"");
+    noteFile("Cy new book").should("contain", "kind: book");
+  });
+
+  it("names a picked Part of whose title is shared by its path", () => {
+    cy.wrap(intros).then(({ second }) => {
+      cy.get("[data-testid=sidebar-new]").click();
+      cy.get("[data-testid=new-doc-form]").contains("button", "Source").click();
+      cy.get("[data-testid=new-doc-title]").type("Cy section");
+      cy.get("[data-testid=parent-picker]").type("Introduction");
+      cy.get(`[data-testid=picker-option][data-id="${second.id}"]`).click();
+      cy.get("[data-testid=submit-doc]").click();
+      cy.hubTitle("Cy section");
+      noteFile("Cy section").should("contain", `parent: "${pathLink(second)}"`);
+    });
+  });
+
+  it("keeps the parent of a New Source opened from a Source's page filled in and locked", () => {
+    cy.wrap(intros).then(() => {
+      cy.openDoc("Cy Book A");
+      cy.get("[data-testid=hub-add-child]").click();
+      cy.get("[data-testid=parent-picker]").should("have.value", "Cy Book A").and("be.disabled");
+      cy.get("[data-testid=parent-picker-clear]").should("not.exist");
+      cy.get("[data-testid=new-doc-title]").type("Cy child");
+      cy.get("[data-testid=submit-doc]").click();
+      cy.hubTitle("Cy child");
+      noteFile("Cy child").should("contain", "parent: \"[[Cy Book A]]\"");
     });
   });
 
