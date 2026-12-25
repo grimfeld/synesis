@@ -81,7 +81,8 @@ fn forge_path(root: &std::path::Path, b: &Vault, id: &str, path: &str) {
     let doc = loro::LoroDoc::new();
     doc.import(&fs::read(&snap).unwrap()).unwrap();
     doc.get_map("meta").insert("path", path).unwrap();
-    doc.get_text("body").insert(0, "Forged. ").unwrap();
+    let body = doc.get_text("body");
+    body.insert(body.len_unicode(), "Forged.\n").unwrap();
     doc.commit();
     fs::write(&snap, doc.export(loro::ExportMode::Snapshot).unwrap()).unwrap();
 }
@@ -2459,4 +2460,416 @@ fn a_move_that_fails_waits_and_leaves_the_other_changes_alone() {
     );
     assert!(!t.root(0).join(&moved.path).exists());
     assert!(t.text(0, &moved.id).contains("A's line."));
+}
+
+/// The clock moves on: what was saved before a snapshot arrived, and what
+/// after, is told by the times on the files.
+fn tick() {
+    std::thread::sleep(std::time::Duration::from_millis(4));
+}
+
+/// A path this Device cannot use (a control character, a Folder that is a link
+/// out of the Vault here) is refused, not tried for ever: the Vault opens, the
+/// other changes land, and the words that came with it are in the Note.
+#[cfg(unix)]
+#[test]
+fn a_peer_path_this_device_cannot_use_never_blocks_the_vault() {
+    for path in ["Notes/a\u{1}b.md", "Notes/Out/x.md"] {
+        let mut v = edited_on_b();
+        let root = v._tmp.path().join("vault");
+        let outside = v._tmp.path().join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("Notes/Out")).unwrap();
+        let other =
+            v.b.create(DocType::Note, "Other", &Map::new(), "Other words.")
+                .unwrap()
+                .summary;
+        fs::remove_file(root.join(&other.path)).unwrap();
+        forge_path(&root, &v.b, &v.id, path);
+
+        v.a.apply_remote().unwrap();
+        assert!(!v.a.changes_waiting(), "{path:?}");
+        assert!(v.a.get(&other.id).unwrap().is_some(), "{path:?}");
+        drop(v.a);
+        let mut a = open(&root, &v._tmp.path().join("devA"));
+        assert_eq!(a.get(&v.id).unwrap().unwrap().path, "Notes/alpha.md");
+        // Kept through a save made here, too.
+        let text = a.read(&v.id).unwrap().text;
+        let text = a.write(&v.id, &format!("{text}A's line.\n")).unwrap().text;
+        for words in ["Forged.", "B's line.", "A's line."] {
+            assert!(text.contains(words), "{path:?}: {words} lost: {text}");
+        }
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+    }
+}
+
+/// One file that cannot be indexed (here, a Verse page that cannot be made)
+/// holds back neither the other changes nor its own Vault's opening.
+#[test]
+fn a_waiting_note_that_cannot_be_indexed_leaves_the_others_alone() {
+    let mut t = Three::new();
+    let (waits, other) = (t.note("Waits"), t.note("Other"));
+    t.share();
+    let file = t.root(0).join(&waits.path);
+    let text = t.text(0, &waits.id);
+    fs::write(&file, text.replacen("---\n", "---\ntitle: [unclosed\n", 1)).unwrap();
+    t.append(1, &waits.id, "B's line.");
+    t.mirror(1, 0);
+    t.vaults[0].apply_remote().unwrap();
+    assert!(t.vaults[0].changes_waiting());
+
+    let page = engine::templates::scripture_path(43, None, None);
+    let folder = t.root(0).join(page.split('/').next().unwrap());
+    let _ = fs::remove_dir_all(&folder);
+    fs::write(&folder, "in the way").unwrap();
+    tick();
+    fs::write(&file, format!("{text}A's line, on John 3:16.\n")).unwrap();
+    t.append(1, &other.id, "B's line.");
+    t.mirror(1, 0);
+    assert!(t.vaults[0].apply_remote().is_err());
+    assert!(t.text(0, &other.id).contains("B's line."));
+
+    fs::remove_file(&folder).unwrap();
+    t.vaults[0].scan().unwrap();
+    assert!(!t.vaults[0].changes_waiting());
+    let text = t.text(0, &waits.id);
+    assert!(
+        text.contains("A's line, on John 3:16.") && text.contains("B's line."),
+        "{text}"
+    );
+}
+
+/// The broken Note is mended to the very text B sent. Whether that text was
+/// merged here before or waits with C's, C's edit is kept.
+#[test]
+fn a_waiting_edit_survives_a_note_restored_to_another_devices_text() {
+    for b_waits in [false, true] {
+        let mut t = Three::new();
+        let d = t.note("Shared");
+        t.share();
+        let file = t.root(0).join(&d.path);
+        t.append(1, &d.id, "B line.");
+        let from_b = t.text(1, &d.id);
+        if !b_waits {
+            t.mirror(1, 0);
+            t.vaults[0].apply_remote().unwrap();
+            t.append(0, &d.id, "A line.");
+        }
+        fs::write(
+            &file,
+            from_b.replacen("---\n", "---\ntitle: [unclosed\n", 1),
+        )
+        .unwrap();
+        t.append(2, &d.id, "C line.");
+        if b_waits {
+            t.mirror(1, 0);
+        }
+        t.mirror(2, 0);
+        t.vaults[0].apply_remote().unwrap();
+        assert!(t.vaults[0].changes_waiting());
+
+        tick();
+        fs::write(&file, &from_b).unwrap();
+        t.vaults[0].apply_remote().unwrap();
+        let text = t.text(0, &d.id);
+        assert!(!t.vaults[0].changes_waiting());
+        assert!(
+            text.contains("C line.") && text.matches("B line.").count() == 1,
+            "b_waits: {b_waits}: {text}"
+        );
+        assert!(!text.contains("A line."), "the user took it out: {text}");
+    }
+}
+
+/// Random edits, renames, deletes and mishaps on three Devices whose snapshots
+/// reach each other in any order. Every line is unique, so each can be looked
+/// for: when all is mended and sent, every Vault opens, nothing waits, the
+/// three hold the same text, and no line is gone that nobody took out.
+/// `SYNC_SEED=n` runs one seed, `SYNC_SEEDS=n` that many.
+#[test]
+fn no_line_is_ever_lost_whatever_happens_on_three_devices() {
+    let var = |k: &str| std::env::var(k).ok().and_then(|s| s.parse::<u64>().ok());
+    let seeds = match var("SYNC_SEED") {
+        Some(s) => s..s + 1,
+        None => 0..var("SYNC_SEEDS").unwrap_or(12),
+    };
+    for seed in seeds {
+        Storm::new(seed).run();
+    }
+}
+
+const BROKEN: &str = "title: [unclosed\n";
+
+struct Storm {
+    t: Three,
+    rng: rand::rngs::StdRng,
+    ids: Vec<String>,
+    /// Lines that must be there at the end, by document.
+    lines: std::collections::HashSet<(usize, String)>,
+    /// Documents deleted on some Device: their lines may go.
+    deleted: std::collections::HashSet<usize>,
+    /// `(Device, document)` -> the broken file and the text before it broke.
+    broken: std::collections::HashMap<(usize, usize), (std::path::PathBuf, String)>,
+    evicted: Vec<(std::path::PathBuf, std::path::PathBuf)>,
+    log: Vec<String>,
+}
+
+impl Storm {
+    fn new(seed: u64) -> Self {
+        let mut t = Three::new();
+        let ids = (0..3).map(|i| t.note(&format!("Note {i}")).id).collect();
+        t.share();
+        Storm {
+            t,
+            rng: rand::SeedableRng::seed_from_u64(seed),
+            ids,
+            lines: Default::default(),
+            deleted: Default::default(),
+            broken: Default::default(),
+            evicted: vec![],
+            log: vec![format!("seed {seed}")],
+        }
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        rand::Rng::gen_range(&mut self.rng, 0..n)
+    }
+
+    /// What the app does when a file changes while it runs.
+    fn watcher(&mut self, dev: usize, file: &std::path::Path) {
+        let rel = file.strip_prefix(self.t.root(dev)).unwrap();
+        let rel = rel.to_string_lossy().to_string();
+        self.t.vaults[dev].index_file(&rel).unwrap();
+        if self.t.vaults[dev].changes_waiting() {
+            self.t.vaults[dev].apply_remote().unwrap();
+        }
+    }
+
+    fn reopen(&mut self, dev: usize) {
+        let (root, data) = (
+            self.t.root(dev),
+            self.t.tmp.path().join(format!("data{dev}")),
+        );
+        self.t.vaults[dev] =
+            Vault::open(&root, &data, Lang::En).unwrap_or_else(|e| panic!("{e}: {:#?}", self.log));
+    }
+
+    fn mend(&mut self, dev: usize, doc: usize, restore: bool) {
+        let Some((file, before)) = self.broken.remove(&(dev, doc)) else {
+            return;
+        };
+        let now = fs::read_to_string(&file).unwrap();
+        assert!(now.contains(BROKEN), "a broken file was written to");
+        let mut mended = now.replacen(BROKEN, "", 1);
+        let from = (dev + 1) % 3;
+        if restore && self.t.vaults[from].get(&self.ids[doc]).unwrap().is_some() {
+            // The user puts back a text another Device has: what this Device
+            // held and that text does not is taken out by hand.
+            mended = self.t.text(from, &self.ids[doc]);
+            let gone = |l: &String| (before.contains(l) || now.contains(l)) && !mended.contains(l);
+            self.lines.retain(|(d, l)| *d != doc || !gone(l));
+        }
+        fs::write(&file, mended).unwrap();
+        self.watcher(dev, &file);
+    }
+
+    fn step(&mut self, n: usize) {
+        tick();
+        // Mostly one Note, so that what happens to it piles up.
+        let (dev, doc) = (self.below(3), self.below(6).saturating_sub(3));
+        let id = self.ids[doc].clone();
+        let here = self.t.vaults[dev].get(&id).unwrap();
+        let here = here.filter(|_| !self.broken.contains_key(&(dev, doc)));
+        // Letters of its own: a merge is by character, and lines that look
+        // alike would be spliced into each other.
+        let letter = char::from_u32(0x4e00 + n as u32).unwrap();
+        let line = String::from_iter([letter; 3]);
+        let op = self.below(26);
+        self.log
+            .push(format!("{n}: op {op} on Device {dev}, Note {doc}"));
+        match (op, here) {
+            (0..=4, Some(_)) => {
+                self.t.append(dev, &id, &line);
+                self.lines.insert((doc, line));
+            }
+            // In another app.
+            (5..=6, Some(d)) => {
+                let file = self.t.root(dev).join(d.path);
+                let text = fs::read_to_string(&file).unwrap();
+                fs::write(&file, format!("{text}{line}\n")).unwrap();
+                self.watcher(dev, &file);
+                self.lines.insert((doc, line));
+            }
+            // Into a Folder: where a file is in the way of it, the move waits.
+            (7, Some(_)) if n.is_multiple_of(2) => {
+                let v = &mut self.t.vaults[dev];
+                if v.create_folder(DocType::Note, "", "Sub").is_ok()
+                    || v.root().join("Notes/Sub").is_dir()
+                {
+                    // Refused when a file of that name is there.
+                    let _ = v.move_document(&id, "Sub");
+                }
+            }
+            (7, Some(_)) => {
+                self.t.vaults[dev]
+                    .rename(&id, &format!("Renamed {n}"))
+                    .unwrap();
+            }
+            (8, Some(_)) if self.below(8) == 0 => {
+                self.t.vaults[dev].delete(&id).unwrap();
+                self.deleted.insert(doc);
+            }
+            // On one Device at a time: a file that cannot say which document
+            // it is goes by its path, on every Device, and two of them would
+            // be one document.
+            (9..=10, Some(d)) if !self.broken.keys().any(|(_, o)| *o == doc) => {
+                let file = self.t.root(dev).join(d.path);
+                let text = fs::read_to_string(&file).unwrap();
+                let broken = text.replacen("---\n", &format!("---\n{BROKEN}"), 1);
+                fs::write(&file, format!("{broken}{line}\n")).unwrap();
+                self.watcher(dev, &file);
+                self.lines.insert((doc, line));
+                self.broken.insert((dev, doc), (file, text));
+            }
+            (11, _) => self.mend(dev, doc, false),
+            (12, _) => self.mend(dev, doc, true),
+            (13, _) => self.reopen(dev),
+            // iCloud takes a snapshot away for a while.
+            (14, _) => {
+                let from = self.t.vaults[(dev + 1) % 3].device_id().unwrap();
+                let snap = self
+                    .t
+                    .root(dev)
+                    .join(".bible-study/sync")
+                    .join(from)
+                    .join(format!("{id}.loro"));
+                let away = engine::cloud::placeholder_of(&snap).unwrap();
+                if snap.exists() {
+                    fs::rename(&snap, &away).unwrap();
+                    self.evicted.push((away, snap));
+                }
+            }
+            (15, _) => {
+                let sub = self.t.root(dev).join("Notes/Sub");
+                if !sub.exists() {
+                    fs::write(&sub, "in the way").unwrap();
+                }
+            }
+            (16..=18, _) => self.mend(dev, doc, true),
+            // A path no Device can use.
+            (19, _) => {
+                let from = &self.t.vaults[(dev + 1) % 3];
+                let snap = std::path::Path::new(".bible-study/sync")
+                    .join(from.device_id().unwrap())
+                    .join(format!("{id}.loro"));
+                if self.t.root(dev).join(snap).exists() {
+                    forge_path(&self.t.root(dev), from, &id, "Notes/a\u{1}b.md");
+                    self.t.vaults[dev].apply_remote().unwrap();
+                    self.reopen(dev);
+                }
+            }
+            _ => {
+                let to = (dev + 1 + self.below(2)) % 3;
+                self.send(dev, to);
+                if self.below(3) > 0 {
+                    self.t.vaults[to].apply_remote().unwrap();
+                }
+            }
+        }
+    }
+
+    /// One Device's own snapshots reach another, those that changed.
+    fn send(&mut self, from: usize, to: usize) {
+        let own = std::path::Path::new(".bible-study/sync")
+            .join(self.t.vaults[from].device_id().unwrap());
+        let dir = self.t.root(to).join(&own);
+        fs::create_dir_all(&dir).unwrap();
+        for f in fs::read_dir(self.t.root(from).join(&own))
+            .unwrap()
+            .flatten()
+        {
+            let there = dir.join(f.file_name());
+            let away = engine::cloud::placeholder_of(&there).unwrap();
+            let sent = fs::read(f.path()).unwrap();
+            let had = fs::read(&there).or_else(|_| fs::read(&away)).ok();
+            if had.as_ref() != Some(&sent) {
+                let _ = fs::remove_file(away);
+                fs::write(there, sent).unwrap();
+            }
+        }
+    }
+
+    fn run(mut self) {
+        let in_the_way = [0, 1, 2].map(|dev| self.t.root(dev).join("Notes/Sub"));
+        for n in 0..60 {
+            self.step(n);
+        }
+        for (away, snap) in std::mem::take(&mut self.evicted) {
+            if away.exists() {
+                fs::rename(away, snap).unwrap();
+            }
+        }
+        for sub in in_the_way.iter().filter(|s| s.is_file()) {
+            fs::remove_file(sub).unwrap();
+        }
+        for dev in 0..3 {
+            for doc in 0..3 {
+                tick();
+                self.mend(dev, doc, false);
+            }
+        }
+        for _ in 0..4 {
+            // A broken file reached a Device that had deleted the Note.
+            for dev in 0..3 {
+                let files: Vec<_> = ["Notes", "Notes/Sub"]
+                    .iter()
+                    .filter_map(|d| fs::read_dir(self.t.root(dev).join(d)).ok())
+                    .flat_map(|d| d.map(|f| f.unwrap().path()))
+                    .collect();
+                for file in files {
+                    let text = fs::read_to_string(&file).unwrap_or_default();
+                    if text.contains(BROKEN) {
+                        tick();
+                        fs::write(&file, text.replacen(BROKEN, "", 1)).unwrap();
+                        self.watcher(dev, &file);
+                    }
+                }
+            }
+            for (from, to) in [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)] {
+                tick();
+                self.send(from, to);
+                self.t.vaults[to].apply_remote().unwrap();
+            }
+        }
+        for dev in 0..3 {
+            self.reopen(dev);
+            assert!(
+                !self.t.vaults[dev].changes_waiting(),
+                "Device {dev} still waits\n{:#?}",
+                self.log
+            );
+        }
+        for doc in (0..3).filter(|d| !self.deleted.contains(d)) {
+            // What was forged is in one Device's copy of a snapshot only, and
+            // its sender never had it.
+            let texts = [0, 1, 2].map(|dev| {
+                let text = self.t.text(dev, &self.ids[doc]);
+                text.replace("Forged.\n", "")
+            });
+            for (_, line) in self.lines.iter().filter(|(d, _)| *d == doc) {
+                for (dev, text) in texts.iter().enumerate() {
+                    assert!(
+                        text.contains(line),
+                        "Device {dev}, Note {doc}: {line} is gone\n{text}\n{:#?}",
+                        self.log
+                    );
+                }
+            }
+            assert!(
+                texts[0] == texts[1] && texts[1] == texts[2],
+                "Note {doc} differs: {texts:#?}\n{:#?}",
+                self.log
+            );
+        }
+    }
 }

@@ -400,21 +400,27 @@ impl Roster {
 
 #[derive(Default, Serialize, Deserialize)]
 struct Manifest {
-    /// "<device>/<file>" -> (mtime ms, len)
-    imported: HashMap<String, (i64, u64)>,
+    /// `snapshot_key` -> the stamp of the snapshot last imported.
+    imported: HashMap<String, Stamp>,
     /// Documents with a snapshot `import_remote` left to wait, or an import
-    /// `put_back` undid. Kept
-    /// across restarts: a file mended while the app was closed has to be
-    /// recorded before the change that waited for it is imported.
+    /// `put_back` undid. Kept across restarts: a file mended while the app was
+    /// closed has to be recorded before the change that waited for it is
+    /// imported.
     #[serde(default)]
     waiting: HashSet<String>,
 }
 
-/// What `put_back` needs to undo the last import of one document.
-struct BeforeImport {
-    version: Frontiers,
-    /// `Manifest::imported` as it was, for each snapshot imported since.
-    stamps: Vec<(String, Option<(i64, u64)>)>,
+/// What tells one state of a snapshot file from the next: mtime (ms) and length.
+type Stamp = (i64, u64);
+
+fn stamp_of(snapshot: &Path) -> std::io::Result<Stamp> {
+    let meta = fs::metadata(snapshot)?;
+    Ok((mtime_ms(snapshot), meta.len()))
+}
+
+/// A Device's snapshot of a document, as `Manifest::imported` names it.
+fn snapshot_key(device: &DeviceId, id: &str) -> String {
+    format!("{device}/{id}.loro")
 }
 
 pub struct Sync {
@@ -433,8 +439,9 @@ pub struct Sync {
     /// waits until the old snapshot is back (`flush_deferred`). The local
     /// snapshot is always written, so nothing is lost meanwhile.
     deferred: HashSet<String>,
-    /// Each document the last `import_remote` changed, as it was before.
-    before_import: HashMap<String, BeforeImport>,
+    /// Each document imported since the last `commit_import`, in memory only,
+    /// with `Manifest::imported` as it was for each snapshot.
+    uncommitted: HashMap<String, Vec<(String, Option<Stamp>)>>,
 }
 
 fn mtime_ms(p: &Path) -> i64 {
@@ -565,7 +572,7 @@ impl Sync {
             manifest,
             roster,
             deferred: Default::default(),
-            before_import: HashMap::new(),
+            uncommitted: HashMap::new(),
         })
     }
 
@@ -1046,7 +1053,7 @@ impl Sync {
             if p.is_file() {
                 let mut m = arrived_ms(&p);
                 if self.manifest.waiting.contains(id) {
-                    match self.manifest.imported.get(&format!("{dev}/{id}.loro")) {
+                    match self.manifest.imported.get(&snapshot_key(&dev, id)) {
                         Some((imported, _)) => m = m.min(*imported),
                         None => continue,
                     }
@@ -1149,16 +1156,31 @@ impl Sync {
     }
 
     /// Whether a snapshot waiting for `id` holds exactly `text`: the provider
-    /// brought the other Device's file, and importing says the rest.
+    /// brought the other Device's file, and importing says the rest. One
+    /// imported before says nothing: the user went back to that text.
     fn waiting_says(&self, id: &str, text: &str) -> bool {
         self.manifest.waiting.contains(id)
             && self.other_device_dirs().iter().any(|(dev, dir)| {
-                let doc = LoroDoc::new();
-                self.trusts(dev)
-                    && fs::read(dir.join(format!("{id}.loro")))
-                        .is_ok_and(|b| doc.import(&b).is_ok())
-                    && doc.get_text("body").to_string() == text
+                self.is_unread(dev, dir, id) && self.snapshot_says(dev, dir, id, text)
             })
+    }
+
+    /// Whether a snapshot imported since the last `commit_import` holds exactly
+    /// `text`. The merge has all of it, and maybe another Device's edit too.
+    pub fn just_imported(&self, id: &str, text: &str) -> bool {
+        self.uncommitted.get(id).is_some_and(|stamps| {
+            self.other_device_dirs().iter().any(|(dev, dir)| {
+                let key = snapshot_key(dev, id);
+                stamps.iter().any(|(k, _)| *k == key) && self.snapshot_says(dev, dir, id, text)
+            })
+        })
+    }
+
+    fn snapshot_says(&self, dev: &DeviceId, dir: &Path, id: &str, text: &str) -> bool {
+        let doc = LoroDoc::new();
+        self.trusts(dev)
+            && fs::read(dir.join(format!("{id}.loro"))).is_ok_and(|b| doc.import(&b).is_ok())
+            && doc.get_text("body").to_string() == text
     }
 
     /// Whether a snapshot is waiting, left by `import_remote` or `put_back`.
@@ -1175,11 +1197,16 @@ impl Sync {
     /// too. Not importing it is what keeps it safe: this Device's state stays
     /// at what the user's file was based on, so an edit folded in meanwhile
     /// merges with the change instead of undoing it.
+    ///
+    /// Only in memory until `commit_import`, once the files are written: the
+    /// app may stop in between, and must then meet the change again.
     pub fn import_remote(
         &mut self,
         must_wait: impl Fn(&str, Option<&str>) -> bool,
     ) -> Result<Vec<RemoteChange>> {
-        self.before_import.clear();
+        for id in self.uncommitted.keys().cloned().collect::<Vec<_>>() {
+            self.put_back(&id);
+        }
         let mut waiting = HashSet::new();
         let mut out = Vec::new();
         if !self.vault_sync_dir.is_dir() {
@@ -1192,18 +1219,20 @@ impl Sync {
             if !dir.is_dir() || !self.trusts(&dev_name) {
                 continue;
             }
-            for f in fs::read_dir(&dir)?.flatten() {
+            // One that cannot be read holds back none of the others.
+            let Ok(files) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for f in files.flatten() {
                 let name = f.file_name().to_string_lossy().to_string();
                 let id = match name.strip_suffix(".loro") {
                     Some(id) => id.to_string(),
                     None => continue,
                 };
-                let key = format!("{dev_name}/{name}");
-                let meta = match f.metadata() {
-                    Ok(m) => m,
-                    Err(_) => continue,
+                let key = snapshot_key(&dev_name, &id);
+                let Ok(stamp) = stamp_of(&f.path()) else {
+                    continue;
                 };
-                let stamp = (mtime_ms(&f.path()), meta.len());
                 if self.manifest.imported.get(&key) == Some(&stamp) {
                     continue;
                 }
@@ -1224,18 +1253,13 @@ impl Sync {
                     continue;
                 }
                 let doc = self.doc(&id);
-                let version = doc.oplog_frontiers();
                 if doc.import(&bytes).is_err() {
                     continue;
                 }
                 let replaced = self.manifest.imported.insert(key.clone(), stamp);
-                self.before_import
+                self.uncommitted
                     .entry(id.clone())
-                    .or_insert_with(|| BeforeImport {
-                        version,
-                        stamps: Vec::new(),
-                    })
-                    .stamps
+                    .or_default()
                     .push((key, replaced));
                 let after = {
                     let doc = &self.docs[&id];
@@ -1245,7 +1269,6 @@ impl Sync {
                         map_bool(doc, "deleted"),
                     )
                 };
-                self.persist(&id, false)?;
                 if before == after {
                     continue;
                 }
@@ -1279,55 +1302,66 @@ impl Sync {
             .cloned()
             .collect();
         waiting.extend(unread);
-        // Only now: an import cut short leaves what waited still waiting.
         self.manifest.waiting = waiting;
-        self.write_manifest()?;
         Ok(out)
     }
 
     /// Whether a trusted Device's snapshot of `id` is there and not imported.
     fn has_unread_snapshot(&self, id: &str) -> bool {
-        self.other_device_dirs().iter().any(|(dev, dir)| {
-            let path = dir.join(format!("{id}.loro"));
-            self.trusts(dev)
-                && match fs::metadata(&path) {
-                    Ok(m) => {
-                        self.manifest.imported.get(&format!("{dev}/{id}.loro"))
-                            != Some(&(mtime_ms(&path), m.len()))
-                    }
-                    Err(_) => crate::cloud::is_evicted(&path),
-                }
-        })
+        self.other_device_dirs()
+            .iter()
+            .any(|(dev, dir)| self.is_unread(dev, dir, id))
     }
 
-    /// Undo the last import of `id` and leave its snapshots to wait, as if
+    fn is_unread(&self, dev: &DeviceId, dir: &Path, id: &str) -> bool {
+        let path = dir.join(format!("{id}.loro"));
+        self.trusts(dev)
+            && match stamp_of(&path) {
+                Ok(stamp) => self.manifest.imported.get(&snapshot_key(dev, id)) != Some(&stamp),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    crate::cloud::is_evicted(&path)
+                }
+                Err(_) => true,
+            }
+    }
+
+    /// Undo the import of `id` and leave its snapshots to wait, as if
     /// `must_wait` had said so: for a file that could not be read, moved,
     /// written or deleted, or became another one, after the import. Left
     /// imported, the change would be undone by the next fold of the user's
-    /// file. Only while nothing has been recorded for `id` since the import:
-    /// what other Devices already have cannot be taken back.
-    pub fn put_back(&mut self, id: &str) -> Result<()> {
-        let Some(before) = self.before_import.remove(id) else {
-            return Ok(());
+    /// file. Only before `commit_import`: the document is read from disk
+    /// again, where it is as it was.
+    pub fn put_back(&mut self, id: &str) {
+        let Some(stamps) = self.uncommitted.remove(id) else {
+            return;
         };
-        let doc = if before.version.is_empty() {
-            LoroDoc::new()
-        } else {
-            self.doc(id)
-                .fork_at(&before.version)
-                .map_err(|e| crate::Error::Invalid(e.to_string()))?
-        };
-        self.set_up(&doc);
-        self.docs.insert(id.to_string(), doc);
-        self.persist(id, false)?;
-        for (key, stamp) in before.stamps {
+        self.docs.remove(id);
+        self.restore_stamps(stamps);
+        self.manifest.waiting.insert(id.to_string());
+    }
+
+    fn restore_stamps(&mut self, stamps: Vec<(String, Option<Stamp>)>) {
+        // Latest first, so that the oldest of two for one snapshot stands.
+        for (key, stamp) in stamps.into_iter().rev() {
             match stamp {
                 Some(s) => self.manifest.imported.insert(key, s),
                 None => self.manifest.imported.remove(&key),
             };
         }
-        self.manifest.waiting.insert(id.to_string());
-        self.write_manifest()
+    }
+
+    /// Keep what was imported and not put back, and what waits. A document
+    /// that cannot be saved is imported again by the next `import_remote`.
+    pub fn commit_import(&mut self) -> Result<()> {
+        let mut first_err = None;
+        for (id, stamps) in std::mem::take(&mut self.uncommitted) {
+            if let Err(e) = self.persist(&id, false) {
+                self.restore_stamps(stamps);
+                first_err.get_or_insert(e);
+            }
+        }
+        let written = self.write_manifest();
+        first_err.map_or(written, Err)
     }
 
     fn write_manifest(&self) -> Result<()> {

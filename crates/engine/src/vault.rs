@@ -21,6 +21,7 @@ use crate::{Error, Result};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -252,6 +253,15 @@ enum Landing {
     /// The file cannot be told or used for now, and is as it was, or already
     /// at its new path.
     Wait,
+}
+
+/// What `Vault::index_awaited` made of the files changes were waiting for.
+#[derive(Default)]
+struct Awaited {
+    indexed: Vec<DocSummary>,
+    /// Documents whose file could not be indexed, and the first reason why.
+    failed: HashSet<String>,
+    first_err: Option<Error>,
 }
 
 struct Landed {
@@ -605,9 +615,12 @@ impl Vault {
     /// the document elsewhere.
     pub fn apply_remote(&mut self) -> Result<Vec<DocSummary>> {
         let awaited = self.index_awaited()?;
-        let changes = self.import_changes()?;
+        let changes = self.import_changes(&awaited.failed)?;
         let mut out = self.land_changes(changes)?;
-        for d in awaited {
+        if let Some(e) = awaited.first_err {
+            return Err(e);
+        }
+        for d in awaited.indexed {
             if !out.iter().any(|o| o.id == d.id) {
                 out.push(d);
             }
@@ -615,10 +628,15 @@ impl Vault {
         Ok(out)
     }
 
-    /// Merge every new snapshot that need not wait into the CRDT.
-    fn import_changes(&mut self) -> Result<Vec<RemoteChange>> {
+    /// Merge every new snapshot that need not wait into the CRDT. One for a
+    /// document in `failed` waits: what the user did to its file is not
+    /// recorded yet.
+    fn import_changes(&mut self, failed: &HashSet<String>) -> Result<Vec<RemoteChange>> {
         let (index, root) = (&self.index, &self.root);
         let must_wait = |id: &str, recorded: Option<&str>| {
+            if failed.contains(id) {
+                return true;
+            }
             match LastKnown::find(index, root, id, recorded) {
                 Ok(known) => known.is_some_and(|k| k.must_wait()),
                 // Imported now, the change would have nowhere to land.
@@ -635,30 +653,33 @@ impl Vault {
     /// file cannot be used now is put back to wait, and the others go on; an
     /// error is returned once all of them have been tried.
     ///
-    /// All the files first, then the CRDT and the index. Indexing one document
-    /// can write to another (a Board's card for a renamed Note) and publishes
-    /// that at once, so by then nothing may be left to put back: `put_back`
-    /// would take back what other Devices already have.
+    /// All the files first, then the CRDT and the index. The merge is saved
+    /// only between the two (`Sync::commit_import`), so the app may stop at any
+    /// point and the change is met again. Indexing one document can write to
+    /// another (a Board's card for a renamed Note) and publishes that at once,
+    /// so by then nothing may be left to put back: `put_back` would take back
+    /// what other Devices already have.
     fn land_changes(&mut self, changes: Vec<RemoteChange>) -> Result<Vec<DocSummary>> {
         let mut first_err = None;
         let mut landed = Vec::new();
         for c in changes {
-            let put_back = match self.land_files(&c) {
+            match self.land_files(&c) {
                 Ok(Landing::Done) => continue,
                 Ok(Landing::Landed(l)) => {
                     landed.push(l);
                     continue;
                 }
-                Ok(Landing::Wait) => Ok(()),
-                Err(e) => Err(e),
+                Ok(Landing::Wait) => {}
+                Err(e) => {
+                    first_err.get_or_insert(e);
+                }
             }
-            .and(match self.sync.as_mut() {
-                Some(sync) => sync.put_back(&c.id),
-                None => Ok(()),
-            });
-            if let Err(e) = put_back {
-                first_err.get_or_insert(e);
+            if let Some(sync) = self.sync.as_mut() {
+                sync.put_back(&c.id);
             }
+        }
+        if let Some(Err(e)) = self.sync.as_mut().map(Sync::commit_import) {
+            first_err.get_or_insert(e);
         }
         let mut moves = Vec::with_capacity(landed.len());
         for l in landed {
@@ -701,16 +722,14 @@ impl Vault {
             (None, None) => return Ok(Landing::Done),
         };
         // The path comes from another Device's snapshot: write and move
-        // only to a place `scan` would index itself. The merged text stays
-        // in the CRDT; this Device's next save puts its own path back.
-        if !is_document_path(&rel) {
-            return Ok(Landing::Done);
-        }
+        // only to a place `scan` would index itself, and never through a link
+        // out of the Vault. Any other counts as held below.
+        let rel_abs = self.abs(&rel).ok().filter(|_| is_document_path(&rel));
         // Never write over, or move, a file iCloud has evicted: the merged
         // text is in the CRDT, and `index_file` folds it in once the file
         // is back (a copy older than the snapshot is replaced there).
         let current_abs = current.as_ref().map(|d| self.abs(&d.path)).transpose()?;
-        if cloud::is_evicted(&self.abs(&rel)?)
+        if rel_abs.as_deref().is_some_and(cloud::is_evicted)
             || current_abs.as_deref().is_some_and(cloud::is_evicted)
         {
             return Ok(Landing::Done);
@@ -730,7 +749,7 @@ impl Vault {
         let old_on_disk = moved_from
             .as_deref()
             .filter(|p| self.abs(p).is_ok_and(|a| a.exists()));
-        let held = self.held_by_other(&c.id, &rel)?;
+        let held = rel_abs.is_none() || self.held_by_other(&c.id, &rel)?;
         let here = match (old_on_disk, held) {
             (Some(old), _) => old.to_string(),
             (None, false) => rel.clone(),
@@ -751,6 +770,8 @@ impl Vault {
         // A file equal to what this Device held before the import is
         // its own last save, however recent: folding that back in
         // would delete every remote edit the merge just brought.
+        // So would folding in one that is a snapshot just imported, word for
+        // word, when another Device's edit came with it.
         let file_newer = on_disk != c.text
             && abs.is_file()
             && !on_disk.is_empty()
@@ -759,7 +780,11 @@ impl Vault {
                 .sync
                 .as_ref()
                 .and_then(|s| s.remote_mtime(&c.id))
-                .is_some_and(|m| mtime_of(&abs) > m);
+                .is_some_and(|m| mtime_of(&abs) > m)
+            && !self
+                .sync
+                .as_ref()
+                .is_some_and(|s| s.just_imported(&c.id, &on_disk));
         // Where the document will be: `rel`, unless another document holds it
         // and this one stays put.
         let to = if held { here } else { rel };
@@ -790,13 +815,20 @@ impl Vault {
     /// Index each file a change was waiting for that says which document it
     /// is by now, before that change is imported: what the user did to the
     /// file meanwhile is then this Device's own edit, and the two merge.
-    fn index_awaited(&mut self) -> Result<Vec<DocSummary>> {
+    fn index_awaited(&mut self) -> Result<Awaited> {
         let waiting = self.sync.as_mut().map(Sync::waiting).unwrap_or_default();
-        let mut out = Vec::new();
+        let mut out = Awaited::default();
         for (id, recorded) in waiting {
             let known = LastKnown::find(&self.index, &self.root, &id, recorded.as_deref())?;
-            if let Some(k) = known.filter(|k| k.file == FileIs::This) {
-                out.extend(self.index_file(&k.path)?);
+            let Some(k) = known.filter(|k| k.file == FileIs::This) else {
+                continue;
+            };
+            match self.index_file(&k.path) {
+                Ok(d) => out.indexed.extend(d),
+                Err(e) => {
+                    out.failed.insert(id);
+                    out.first_err.get_or_insert(e);
+                }
             }
         }
         Ok(out)
@@ -860,7 +892,7 @@ impl Vault {
     /// [`Vault::scan`], re-parsing every file when `all` is set rather than
     /// only those whose mtime moved.
     fn scan_files(&mut self, all: bool) -> Result<Vec<DocSummary>> {
-        let mut changed = self.apply_remote()?;
+        let mut changed = self.apply_remote_if_it_can();
         let files = self.markdown_files();
         let walked: std::collections::HashSet<String> =
             files.iter().map(|(rel, _)| rel.clone()).collect();
@@ -868,13 +900,22 @@ impl Vault {
         self.forget_vanished(&walked)?;
         // The walk may have found where a waiting change belongs.
         if self.changes_waiting() {
-            changed.extend(self.apply_remote()?);
+            changed.extend(self.apply_remote_if_it_can());
         }
         self.index_boards()?;
         // A Border file can change while the app is closed, with its Place
         // untouched (another tool, Pairing, iCloud): every one is read again.
         self.refresh_borders()?;
         Ok(changed)
+    }
+
+    /// `apply_remote` for the walk. What one change cannot do leaves it
+    /// waiting, or in the history: never a Vault that does not open.
+    fn apply_remote_if_it_can(&mut self) -> Vec<DocSummary> {
+        self.apply_remote().unwrap_or_else(|e| {
+            eprintln!("another Device's change could not be applied: {e}");
+            Vec::new()
+        })
     }
 
     /// Parse each of `files` whose mtime moved since it was indexed, or
@@ -2793,7 +2834,7 @@ mod tests {
                 }
                 fs::write(&file, &doc.text).unwrap();
 
-                let changes = a.import_changes().unwrap();
+                let changes = a.import_changes(&HashSet::new()).unwrap();
                 assert_eq!(changes.len(), 1, "{case}");
                 fs::write(&file, spoilt).unwrap();
                 assert!(a.land_changes(changes).unwrap().is_empty(), "{case}");
@@ -2818,6 +2859,34 @@ mod tests {
                 b.apply_remote().unwrap();
                 assert_eq!(b.read(&id).unwrap().text, text, "{case}");
             }
+        }
+    }
+
+    /// The app stops after an import, before or after the change's file was
+    /// written: the change is met again on the next open, with nothing lost.
+    #[test]
+    fn a_change_survives_a_stop_before_it_has_landed() {
+        for written in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().join("vault");
+            fs::create_dir_all(&root).unwrap();
+            let open = |d: &str| Vault::open(&root, &tmp.path().join(d), Lang::En).unwrap();
+            let mut a = open("devA");
+            let doc = a
+                .create(DocType::Note, "Alpha", &Map::new(), "Alpha's words.")
+                .unwrap();
+            let (id, file) = (doc.summary.id, root.join(&doc.summary.path));
+            let mut b = open("devB");
+            b.write(&id, &format!("{}B's line.\n", doc.text)).unwrap();
+            fs::write(&file, &doc.text).unwrap();
+
+            let changes = a.import_changes(&HashSet::new()).unwrap();
+            if written {
+                assert!(matches!(a.land_files(&changes[0]), Ok(Landing::Landed(_))));
+            }
+            drop(a);
+            let text = open("devA").read(&id).unwrap().text;
+            assert_eq!(text, format!("{}B's line.\n", doc.text), "{written}");
         }
     }
 
@@ -2863,7 +2932,7 @@ mod tests {
         b.rename(&note.id, "Renamed").unwrap();
         b.write(&id, &format!("{}B's line.\n", talk.text)).unwrap();
         send(&b, &a);
-        let mut changes = a.import_changes().unwrap();
+        let mut changes = a.import_changes(&HashSet::new()).unwrap();
         assert_eq!(changes.len(), 2);
         changes.sort_by_key(|c| c.id == id);
         let file = a.root().join(&talk.summary.path);
@@ -2922,9 +2991,9 @@ mod tests {
             .unwrap();
         fs::remove_file(root.join(&doc.summary.path)).unwrap();
         let id = doc.summary.id;
-        assert_eq!(a.import_changes().unwrap().len(), 1);
+        assert_eq!(a.import_changes(&HashSet::new()).unwrap().len(), 1);
         let sync = a.sync.as_mut().unwrap();
-        sync.put_back(&id).unwrap();
+        sync.put_back(&id);
         assert!(sync.changes_waiting());
         assert_eq!(sync.text_of(&id), None);
         a.apply_remote().unwrap();
