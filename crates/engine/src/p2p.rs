@@ -408,6 +408,11 @@ pub enum Event {
         device: String,
         name: String,
     },
+    /// A round that pulled files is over: every file the peer had newer
+    /// when it began has landed. For the merge queue, not the UI: the shell
+    /// hands it to `MergeQueue::push_round_end`, so the Scripture pages the
+    /// round's documents cite are created once the peer's own have arrived.
+    RoundEnded,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1410,6 +1415,7 @@ impl Node {
             }
         }
         if pulled > 0 {
+            self.emit(Event::RoundEnded).await;
             self.emit(Event::Synced { files: pulled }).await;
         }
         // A peer on an older version cannot answer this; its snapshots synced
@@ -2908,6 +2914,7 @@ mod tests {
                             q.push([file]);
                         }
                     }
+                    Event::RoundEnded => q.push_round_end(),
                     other => {
                         let _ = to_test.try_send(other);
                     }
@@ -2951,14 +2958,24 @@ mod tests {
     /// documents; the joiner ends up with every one, with the same text,
     /// merged in batches through the merge queue while files still arrive.
     /// One document is edited on both Devices during the sync: both edits
-    /// end up on both.
+    /// end up on both. Some documents cite Verses (#315): every Scripture
+    /// page ends up once on the joiner, with the host's id, and the joiner
+    /// does not publish what it received again under its own name, so
+    /// "Sync now" finds nothing to send.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_first_sync_merges_in_batches_while_files_arrive() {
         // Measured on the build machine (debug build, this test alone),
-        // three runs: 7.91 s, 8.14 s, 8.20 s; median 8.14 s. The limit is
-        // three times the median.
-        const LIMIT: Duration = Duration::from_millis(24_430);
+        // three runs with the cited Verses: 8.64 s, 9.11 s, 9.76 s; median
+        // 9.11 s. The limit is three times the median.
+        const LIMIT: Duration = Duration::from_millis(27_330);
         const DOCS: usize = 1_000;
+        // One Note in 20 cites a Verse of Psalm 119: the host holds its
+        // Book, Chapter and Verse pages, which the joiner must not make
+        // again under ids of its own before the host's arrive.
+        let cited = |i: usize| match i % 20 {
+            0 => format!("Line {i}. See Psalm 119:{}.", i / 20 + 1),
+            _ => format!("Line {i}."),
+        };
         let started = Instant::now();
         let dir = tempfile::tempdir().unwrap();
         let (root_a, data_a) = (dir.path().join("host"), dir.path().join("host-data"));
@@ -2973,7 +2990,7 @@ mod tests {
                     crate::document::DocType::Note,
                     &format!("Note {i}"),
                     &serde_json::Map::new(),
-                    &format!("Line {i}."),
+                    &cited(i),
                 )
                 .unwrap();
         }
@@ -3081,6 +3098,58 @@ mod tests {
         let batches = joiner.queue.batches();
         assert!(batches <= 30, "{batches} merge batches");
         assert!(batches > 1, "merged in one go, not while files arrived");
+
+        // Every Scripture page once, with the host's id: none made again
+        // on the joiner, even once the round has ended or paused.
+        use crate::document::DocType;
+        let pages = |r: &Running| {
+            let mut out: Vec<(String, String)> = r
+                .vault
+                .lock()
+                .unwrap()
+                .list(None)
+                .unwrap()
+                .into_iter()
+                .filter(|d| {
+                    matches!(
+                        d.doc_type,
+                        DocType::Book | DocType::Chapter | DocType::Verse
+                    )
+                })
+                .map(|d| (d.path, d.id))
+                .collect();
+            out.sort();
+            out
+        };
+        let host_pages = pages(&host);
+        assert_eq!(host_pages.len(), 52, "Psalms, Psalm 119 and 50 Verses");
+        tokio::time::sleep(crate::merge_queue::ROUND_PAUSE * 2).await;
+        assert_eq!(pages(&joiner), host_pages);
+
+        // "Sync now" on the joiner finds nothing to send: what it received
+        // is not published again under its own name. Only the document it
+        // edited is in its own folder.
+        let published = crate::turns::publish_in_steps(
+            &joiner.vault,
+            crate::turns::MERGE_STEP,
+            |v| Some(v),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(published, 0, "documents published again by the joiner");
+        let joiner_device = joiner
+            .vault
+            .lock()
+            .unwrap()
+            .device_id()
+            .unwrap()
+            .to_string();
+        let own: Vec<_> = fs::read_dir(root_b.join(HIDDEN_DIR).join("sync").join(&joiner_device))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".loro"))
+            .collect();
+        assert_eq!(own.len(), 1, "the joiner published only what it edited");
 
         for r in [host, joiner] {
             r.queue.close();

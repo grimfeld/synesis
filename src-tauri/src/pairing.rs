@@ -19,7 +19,7 @@ pub async fn ensure_started(app: &AppHandle, state: &AppState) -> CmdResult<Arc<
         return Ok(n);
     }
     // Every document needs a snapshot before another Device can receive it.
-    state.with_vault_mut(|v| v.publish_missing())?;
+    publish_missing(state)?;
     let (root, device_id) =
         state.with_vault(|v| Ok((v.root().to_path_buf(), v.device_id().map(str::to_string))))?;
     let device_id = device_id
@@ -47,6 +47,13 @@ pub async fn ensure_started(app: &AppHandle, state: &AppState) -> CmdResult<Arc<
                 if let Some(file) = engine::sync::Arrived::of_file(device, name) {
                     forward.state::<AppState>().merges.push([file]);
                 }
+                continue;
+            }
+            // The round is over: once what it brought is merged, the
+            // Scripture pages its documents cite are created (the peer's own
+            // pages have arrived by then). For the queue only.
+            if let Event::RoundEnded = &ev {
+                forward.state::<AppState>().merges.push_round_end();
                 continue;
             }
             // Border files that just arrived (ADR 0023): which Places lie
@@ -114,15 +121,27 @@ pub async fn stop(state: &AppState) {
     }
 }
 
-/// After a document was written: make sure it has a snapshot, then push.
+/// Publish a snapshot of every document no trusted Device has published,
+/// in the short steps merges take, so commands get the Vault in between.
+fn publish_missing(state: &AppState) -> CmdResult<usize> {
+    engine::turns::publish_in_steps(
+        &state.vault,
+        engine::turns::MERGE_STEP,
+        |v| v.as_mut(),
+        |_| {},
+    )
+    .map_err(err)
+}
+
+/// After a document was written: push. The save itself published the
+/// snapshot of what it wrote, and checked only that (`Vault::write`).
 pub fn after_write(state: &AppState) {
-    let _ = state.with_vault_mut(|v| v.publish_missing());
     notify(state);
 }
 
 #[tauri::command]
 pub async fn pairing_sync_now(state: tauri::State<'_, AppState>) -> CmdResult<Option<Status>> {
-    let _ = state.with_vault_mut(|v| v.publish_missing());
+    let _ = publish_missing(&state);
     let n = state.p2p.lock().map_err(err)?.clone();
     Ok(n.map(|n| {
         n.notify_changed();
