@@ -2314,3 +2314,193 @@ fn a_merged_save_keeps_crlf_line_breaks() {
     assert!(text.ends_with("From elsewhere.\r\n"), "{text:?}");
     assert!(!text.replace("\r\n", "").contains('\n'), "{text:?}");
 }
+
+// ---- missing snapshots (#315) ------------------------------------------------
+
+/// Whether `v`'s own folder in `sync/` holds a snapshot of `id`.
+fn published_by(root: &std::path::Path, v: &Vault, id: &str) -> bool {
+    root.join(engine::vault::HIDDEN_DIR)
+        .join("sync")
+        .join(v.device_id().unwrap())
+        .join(format!("{id}.loro"))
+        .is_file()
+}
+
+/// A document another trusted Device already published is not missing: the
+/// Device that received it does not publish it again under its own name.
+/// Once that Device is removed, the documents only it had published are
+/// published by this one.
+#[test]
+fn a_document_another_device_published_is_not_missing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("vault");
+    fs::create_dir_all(&root).unwrap();
+    let (da, db) = (tmp.path().join("devA"), tmp.path().join("devB"));
+
+    let mut b = open(&root, &db);
+    let doc = b
+        .create(DocType::Note, "From B", &Map::new(), "B's words.")
+        .unwrap();
+    let id = doc.summary.id.clone();
+    let retired = b.device_id().unwrap().to_string();
+    drop(b);
+
+    let mut a = open(&root, &da);
+    assert!(a.read(&id).unwrap().text.contains("B's words."));
+    assert_eq!(a.publish_missing().unwrap(), 0, "B already published it");
+    assert!(!published_by(&root, &a, &id));
+
+    retire(&da, &root, &[&retired]);
+    assert_eq!(
+        a.publish_missing().unwrap(),
+        1,
+        "only the removed Device had published it"
+    );
+    assert!(published_by(&root, &a, &id));
+    assert_eq!(a.publish_missing().unwrap(), 0);
+}
+
+/// Missing snapshots are published in short steps, the Vault given back
+/// between two: a caller waiting for it is served before the next step.
+#[test]
+fn missing_snapshots_are_published_in_steps() {
+    use engine::turns::{publish_in_steps, FairLock};
+    use std::time::Duration;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("vault");
+    fs::create_dir_all(&root).unwrap();
+    let mut v = open(&root, &tmp.path().join("data"));
+    let ids: Vec<String> = (0..3)
+        .map(|i| {
+            v.create(DocType::Note, &format!("Note {i}"), &Map::new(), "Words.")
+                .unwrap()
+                .summary
+                .id
+        })
+        .collect();
+    for id in &ids {
+        fs::remove_file(
+            root.join(engine::vault::HIDDEN_DIR)
+                .join("sync")
+                .join(v.device_id().unwrap())
+                .join(format!("{id}.loro")),
+        )
+        .unwrap();
+    }
+    let lock = FairLock::new(v);
+    let mut steps = 0;
+    let n = publish_in_steps(&lock, Duration::ZERO, |v| Some(v), |_| steps += 1).unwrap();
+    assert_eq!(n, 3);
+    assert_eq!(steps, 3, "one document per step with no time");
+    let v = lock.into_inner().unwrap();
+    assert!(ids.iter().all(|id| published_by(&root, &v, id)));
+}
+
+// ---- Scripture pages cited by arriving documents (#315) ----------------------
+
+/// The Book, Chapter and Verse pages "John 3:16" implies.
+const JOHN_3_16: [&str; 3] = [
+    "Scripture/John/john.md",
+    "Scripture/John/John 3/john 3.md",
+    "Scripture/John/John 3/john 3.16.md",
+];
+
+/// Copy one document's snapshot from `from`'s folder for `device` into
+/// `to`'s, as one file of a Pairing round lands, and name it as arrived.
+fn deliver(
+    from: &std::path::Path,
+    to: &std::path::Path,
+    device: &str,
+    id: &str,
+) -> engine::sync::Arrived {
+    let rel = std::path::Path::new(engine::vault::HIDDEN_DIR)
+        .join("sync")
+        .join(device);
+    fs::create_dir_all(to.join(&rel)).unwrap();
+    let name = format!("{id}.loro");
+    fs::copy(from.join(&rel).join(&name), to.join(&rel).join(&name)).unwrap();
+    engine::sync::Arrived::new(device, id)
+}
+
+/// Two Devices with a Vault folder each; the first holds a Note citing
+/// John 3:16, and so its pages. Returns the Note's id and the pages' ids.
+fn host_citing_john() -> (tempfile::TempDir, Vault, Vault, String, Vec<String>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    fs::create_dir_all(&ra).unwrap();
+    fs::create_dir_all(&rb).unwrap();
+    let mut a = open(&ra, &tmp.path().join("da"));
+    let b = open(&rb, &tmp.path().join("db"));
+    let note = a
+        .create(DocType::Note, "Love", &Map::new(), "See John 3:16.\n")
+        .unwrap()
+        .summary
+        .id;
+    let pages = JOHN_3_16
+        .iter()
+        .map(|p| a.get_by_path(p).unwrap().expect("the host's page").id)
+        .collect();
+    (tmp, a, b, note, pages)
+}
+
+/// The pages of John 3:16 on `v`: each path's id, `None` when absent.
+fn john_pages(v: &Vault) -> Vec<Option<String>> {
+    JOHN_3_16
+        .iter()
+        .map(|p| v.get_by_path(p).unwrap().map(|d| d.id))
+        .collect()
+}
+
+/// A Note citing a Verse arrives before the host's own pages of it: the
+/// pages are not created on arrival but when the round ends, by which time
+/// the host's pages have arrived, so each exists once with the host's id.
+#[test]
+fn scripture_pages_cited_by_an_arriving_document_keep_the_hosts_ids() {
+    let (tmp, a, mut b, note, pages) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let dev = a.device_id().unwrap().to_string();
+
+    let arrived = deliver(&ra, &rb, &dev, &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    assert!(b.read(&note).unwrap().text.contains("John 3:16"));
+    assert_eq!(john_pages(&b), [None, None, None], "created on arrival");
+
+    let arrived: Vec<_> = pages.iter().map(|p| deliver(&ra, &rb, &dev, p)).collect();
+    b.merge_arrived(&arrived).unwrap();
+    assert!(
+        b.materialise_pending().unwrap().is_empty(),
+        "nothing left to create"
+    );
+    let want: Vec<_> = pages.iter().cloned().map(Some).collect();
+    assert_eq!(john_pages(&b), want, "each page once, with the host's id");
+    let scripture = fs::read_dir(rb.join("Scripture/John/John 3"))
+        .unwrap()
+        .count();
+    assert_eq!(scripture, 2, "no second copy of a page");
+}
+
+/// Pages whose host copy never arrives are created when the round ends.
+#[test]
+fn scripture_pages_no_device_sent_are_created_when_the_round_ends() {
+    let (tmp, a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let arrived = deliver(&ra, &rb, a.device_id().unwrap(), &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let created = b.materialise_pending().unwrap();
+    assert_eq!(created.len(), 3);
+    assert!(john_pages(&b).iter().all(Option::is_some));
+    assert!(b.materialise_pending().unwrap().is_empty(), "once");
+}
+
+/// A round cut short (the app quit) leaves its pages to the next opening.
+#[test]
+fn scripture_pages_left_by_a_cut_round_are_created_at_the_next_opening() {
+    let (tmp, a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let arrived = deliver(&ra, &rb, a.device_id().unwrap(), &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    assert_eq!(john_pages(&b), [None, None, None]);
+    drop(b);
+    let b = open(&rb, &tmp.path().join("db"));
+    assert!(john_pages(&b).iter().all(Option::is_some));
+}

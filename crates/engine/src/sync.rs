@@ -428,6 +428,10 @@ pub struct Sync {
     merging: Merging,
     manifest_dirty: bool,
     merging_dirty: bool,
+    /// How many documents were checked for a missing snapshot, one by one,
+    /// since this Sync opened: what a test counts to see that a save checks
+    /// only the documents it wrote.
+    snapshot_checks: usize,
 }
 
 fn mtime_ms(p: &Path) -> i64 {
@@ -565,6 +569,7 @@ impl Sync {
             merging,
             manifest_dirty: false,
             merging_dirty: false,
+            snapshot_checks: 0,
         })
     }
 
@@ -687,6 +692,61 @@ impl Sync {
     pub fn is_published(&self, id: &str) -> bool {
         // An evicted snapshot is published; iCloud is holding it.
         crate::cloud::occupied(&self.published_path(id))
+    }
+
+    /// Whether `id` is missing a snapshot: no trusted Device's folder in the
+    /// Vault holds one, this Device's included. A document another Device
+    /// published is not published again under this Device's name; one only
+    /// a removed Device had published is. Counted ([`Sync::snapshot_checks`]).
+    pub fn is_missing(&mut self, id: &str) -> bool {
+        self.snapshot_checks += 1;
+        if self.is_published(id) {
+            return false;
+        }
+        let name = format!("{id}.loro");
+        !self
+            .other_device_dirs()
+            .into_iter()
+            .any(|(dev, dir)| self.trusts(&dev) && crate::cloud::occupied(&dir.join(&name)))
+    }
+
+    /// Every document some trusted Device's folder holds a snapshot of,
+    /// this Device's included, read once for the whole Vault. The roster is
+    /// read again first: a removal may have landed since this Sync opened.
+    pub fn published_somewhere(&mut self) -> std::collections::HashSet<String> {
+        self.roster = Roster::beside(&self.local_dir);
+        let mut dirs = vec![self.vault_sync_dir.join(&self.device_id)];
+        dirs.extend(
+            self.other_device_dirs()
+                .into_iter()
+                .filter(|(dev, _)| self.trusts(dev))
+                .map(|(_, dir)| dir),
+        );
+        let mut out = std::collections::HashSet::new();
+        for dir in dirs {
+            let Ok(entries) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for e in entries.flatten() {
+                let path = e.path();
+                // An evicted snapshot is there; iCloud is holding it.
+                let path = crate::cloud::original_of(&path).unwrap_or(path);
+                if let Some(id) = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .and_then(|n| n.strip_suffix(".loro"))
+                {
+                    out.insert(id.to_string());
+                }
+            }
+        }
+        out
+    }
+
+    /// How many documents [`Sync::is_missing`] has checked since this Sync
+    /// opened.
+    pub fn snapshot_checks(&self) -> usize {
+        self.snapshot_checks
     }
 
     /// Record the text like `record_local`, then make sure the published
