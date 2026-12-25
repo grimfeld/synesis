@@ -1,6 +1,6 @@
 // Text operations (spec #35): Vitest, `npm run test:unit`.
 import { describe, expect, it } from "vitest";
-import { apply, compose, diff, transform, type Op } from "../textOp";
+import { apply, compose, diff, diffRegions, transform, type Op } from "../textOp";
 import { randomEdit, rng } from "./randomText";
 
 describe("a text operation", () => {
@@ -93,5 +93,30 @@ describe("a text operation", () => {
     expect(compose([-1, 2], [-1, 1])).toEqual([-2, 1]);
     expect(compose([-1, 2], ["x", 2])).toEqual(["x", -1, 2]);
     expect(compose(["a", -1, 1], [1, "b", 1])).toEqual(["ab", -1, 1]);
+  });
+});
+
+describe("a change made region by region", () => {
+  it("has one part per region, and rebases typing between them in place", () => {
+    const sent = "one\ntwo\nthree\nfour\nfive\n";
+    const merged = diffRegions(sent, "one\nTWO\nthree\nfour\nFIVE\n")!;
+    expect(merged).toEqual([4, "TWO", -3, 12, "FIVE", -4, 1]);
+    const typed = diffRegions(sent, "one\ntwo\nthree typed\nfour\nfive\n")!;
+    expect(apply(transform(typed, merged)[1], "one\ntwo\nthree typed\nfour\nfive\n")).toBe(
+      "one\nTWO\nthree typed\nfour\nFIVE\n",
+    );
+    expect(diffRegions(sent, sent)).toBeNull();
+  });
+
+  it("turns any text into any other (seeded)", () => {
+    const r = rng(316);
+    for (let n = 0; n < 300; n++) {
+      let a = "";
+      for (let k = Math.floor(r() * 10); k > 0; k--) a += ["ab\n", "\n", "cd", "é\n"][Math.floor(r() * 4)];
+      let b = a;
+      for (let k = 1 + Math.floor(r() * 3); k > 0; k--) b = randomEdit(b, r);
+      const op = diffRegions(a, b);
+      expect(op ? apply(op, a) : a).toBe(b);
+    }
   });
 });

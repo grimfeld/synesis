@@ -6,6 +6,8 @@ import type { DocumentPayload } from "../api";
 import { FakeEngine, run } from "./fakeWindows";
 import { rng } from "./randomText";
 import { apply, diff, transform } from "../textOp";
+import { EditorSelection, EditorState } from "@codemirror/state";
+import { textChanges } from "@/editor/textChange";
 
 /**
  * A stand-in for the engine's merged save (`Vault::write_from`, tested in
@@ -580,6 +582,40 @@ describe("a change on disk", () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(left.snapshot().body).toBe("zero\none\ntwo\nthree\n");
     expect(files.a).toBe("zero\none\ntwo\nthree\n");
+  });
+
+  it("keeps typing on its line and the caret in place when the merge changed lines above and below", async () => {
+    const { left, engine, files } = await opened("one\ntwo\nthree\nfour\nfive\n");
+    // An editor as the Editor applies arriving bodies: as changes, so its caret is mapped through them.
+    let view = EditorState.create({ doc: "" });
+    const e = left.join((body) => {
+      const cs = textChanges(view.doc.toString(), body);
+      if (cs.length) view = view.update({ changes: cs }).state;
+    });
+    const type = (at: number, s: string) => {
+      view = view.update({ changes: { from: at, insert: s }, selection: EditorSelection.cursor(at + s.length) }).state;
+      e.write(view.doc.toString());
+    };
+    const save = engine.saveDocument;
+    let duringSave = () => {};
+    engine.saveDocument = async (id, text, base) => {
+      duringSave();
+      duringSave = () => {};
+      return save(id, text, base);
+    };
+    type(3, "!");
+    // While the save is on its way the file gains edits on lines 2 and 5, and line 3 is typed on.
+    duringSave = () => {
+      files.a = "one\nTWO\nthree\nfour\nFIVE\n";
+      type("one!\ntwo\nthree".length, " typed");
+    };
+    await left.flush();
+    const both = "one!\nTWO\nthree typed\nfour\nFIVE\n";
+    expect(left.snapshot().body).toBe(both);
+    expect(view.doc.toString()).toBe(both);
+    expect(view.selection.main.head).toBe("one!\nTWO\nthree typed".length);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(files.a).toBe(both);
   });
 
   it("merges an edit noticed while a save is on its way", async () => {

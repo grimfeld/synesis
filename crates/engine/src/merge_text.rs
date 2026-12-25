@@ -117,7 +117,7 @@ fn diff3<'a, T: Eq>(
 }
 
 /// For each token of `a`, the token of `b` it is kept as, if any.
-fn matched<T: Eq>(a: &[T], b: &[T]) -> Vec<Option<usize>> {
+pub(crate) fn matched<T: Eq>(a: &[T], b: &[T]) -> Vec<Option<usize>> {
     let mut to = vec![None; a.len()];
     let start = a.iter().zip(b).take_while(|(x, y)| x == y).count();
     let end = a[start..]
