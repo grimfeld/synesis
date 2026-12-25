@@ -124,6 +124,52 @@ describe("Graph", () => {
     });
   });
 
+  describe("search", () => {
+    const search = "[data-testid=graph-search]";
+    const title = "Psalm 23 reflections";
+
+    /**
+     * Put each value in the search box within one task, so no frame can run
+     * between them. The awaited microtask lets React render each one.
+     */
+    const searchWithinOneFrame = (...values: string[]) =>
+      cy.get<HTMLInputElement>(search).then(async ($i) => {
+        const input = $i[0];
+        const win = input.ownerDocument.defaultView!;
+        const set = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")!.set!;
+        for (const value of values) {
+          set.call(input, value);
+          input.dispatchEvent(new win.Event("input", { bubbles: true }));
+          await Promise.resolve();
+        }
+      });
+
+    beforeEach(() => {
+      waitForRest();
+      cy.get("[data-testid=graph-fit]").click();
+      waitForRest();
+    });
+
+    it("draws the last search when several land within one frame", () => {
+      searchWithinOneFrame(title);
+      waitForRest().then((expected) => {
+        searchWithinOneFrame("");
+        waitForRest().should("not.equal", expected);
+        searchWithinOneFrame("p", title);
+        cy.get(search).should("have.value", title);
+        waitForRest().should("equal", expected);
+      });
+    });
+
+    it("keeps the search drawn when Fit all redraws the Graph", () => {
+      searchWithinOneFrame(title);
+      waitForRest().then((expected) => {
+        cy.get("[data-testid=graph-fit]").click();
+        waitForRest().should("equal", expected);
+      });
+    });
+  });
+
   // PLAN §10: a local graph per document, reached from the document.
   describe("local graph", () => {
     const counts = () =>
