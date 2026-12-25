@@ -54,6 +54,7 @@ import {
   type SectionProps,
 } from "@/lib/docTypes";
 import { checkNewProperty, nameProblem } from "@/lib/propertyName";
+import { useBoxText } from "@/lib/useBoxText";
 import { useQuery } from "@/lib/useQuery";
 import { hubTies } from "@/lib/ties";
 import { formatShortcut, shortcut } from "@/lib/keys";
@@ -2187,13 +2188,7 @@ function SourceCapture({ source }: { source: DocSummary }) {
   const s = useStore();
   const t = useT();
   const [type, setType] = useState<"clipping" | "note">("clipping");
-  const [text, setText] = useState("");
-  // The box's text as of now, which a create in flight reads when it ends.
-  const textRef = useRef("");
-  const change = (v: string) => {
-    textRef.current = v;
-    setText(v);
-  };
+  const { text, change, current } = useBoxText();
   const [locator, setLocator] = useState("");
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
@@ -2203,7 +2198,7 @@ function SourceCapture({ source }: { source: DocSummary }) {
   const clipping = type === "clipping";
 
   const submit = async () => {
-    const submitted = textRef.current;
+    const submitted = current();
     if (!submitted.trim() || busy) return;
     setBusy(true);
     try {
@@ -2224,7 +2219,7 @@ function SourceCapture({ source }: { source: DocSummary }) {
         false,
       );
       // The box stays editable meanwhile: keep what was typed since.
-      change(captureRest(submitted, textRef.current));
+      change(captureRest(submitted, current()));
       setRevision((r) => r + 1);
       setLocator("");
       setTitle("");

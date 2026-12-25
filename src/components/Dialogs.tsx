@@ -39,6 +39,7 @@ import { diffBoards, type BoardChange } from "@/lib/board";
 import { useCommands, type Command, type CommandGroup } from "@/lib/commands";
 import { formatShortcut, shortcut } from "@/lib/keys";
 import { FRONTMATTER, SPAN, titleFor } from "@/lib/docTypes";
+import { useBoxText } from "@/lib/useBoxText";
 import { useQuery } from "@/lib/useQuery";
 import { NameIndex } from "@/lib/names";
 import {
@@ -1136,7 +1137,7 @@ function NewDocument({
   const [type, setType] = useState<DocType>(initial ?? "note");
   const inFolder = folder && type === initial ? folder : undefined;
   const [title, setTitle] = useState(initialTitle ?? "");
-  const [body, setBody] = useState(initialBody ?? "");
+  const { text: body, change: setBody, current: currentBody } = useBoxText(initialBody);
   const [f, setF] = useState<Record<string, string>>({
     kind: "article",
     ...fields,
@@ -1187,6 +1188,7 @@ function NewDocument({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const submitted = currentBody();
     setBusy(true);
     setError(null);
     try {
@@ -1241,7 +1243,7 @@ function NewDocument({
         type,
         finalTitle,
         fields,
-        type === "clipping" ? quoteBody(body) : body,
+        type === "clipping" ? quoteBody(submitted) : submitted,
         true,
         inFolder,
       );
@@ -1433,10 +1435,11 @@ function NewDocument({
 function QuickCapture({ onClose }: { onClose: () => void }) {
   const s = useStore();
   const t = useT();
-  const [text, setText] = useState("");
+  const { text, change, current } = useBoxText();
   const submit = async () => {
-    if (!text.trim()) return onClose();
-    await s.createDoc("note", stamp(), {}, text.trim() + "\n");
+    const submitted = current().trim();
+    if (!submitted) return onClose();
+    await s.createDoc("note", stamp(), {}, submitted + "\n");
     onClose();
   };
   return (
@@ -1454,7 +1457,7 @@ function QuickCapture({ onClose }: { onClose: () => void }) {
         data-testid="quick-capture-box"
         className="flex min-h-0 flex-col [&_.cm-editor]:min-h-0"
         value={text}
-        onChange={setText}
+        onChange={change}
         onSubmit={submit}
         ariaLabel={t.quick_capture_box}
         minLines={6}

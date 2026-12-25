@@ -35,7 +35,10 @@ export interface CaptureBoxProps {
   /** Bump to replace the text wholesale (clearing the box after a capture). */
   revision?: number;
   onChange: (text: string) => void;
-  /** Ctrl/⌘+Enter. */
+  /**
+   * Ctrl/⌘+Enter. It can come before the last change has rendered, so read the
+   * text from `useBoxText`'s `current()`, never from `value`'s state.
+   */
   onSubmit: () => void;
   placeholder?: string;
   /**

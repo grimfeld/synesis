@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { House, PenLine, Zap } from "lucide-react";
 import { api, WRITING_TYPES, type DocSummary } from "@/lib/api";
 import { useQuery } from "@/lib/useQuery";
 import { shortcut } from "@/lib/keys";
 import { useStore } from "@/lib/store";
+import { useBoxText } from "@/lib/useBoxText";
 import { useT } from "@/i18n";
 import { stamp } from "@/components/Dialogs";
 import { DocLink } from "@/components/DocLink";
@@ -108,24 +109,18 @@ function Empty() {
 function QuickCapture() {
   const s = useStore();
   const t = useT();
-  const [text, setText] = useState("");
-  // The box's text as of now, which a create in flight reads when it ends.
-  const textRef = useRef("");
-  const change = (v: string) => {
-    textRef.current = v;
-    setText(v);
-  };
+  const { text, change, current } = useBoxText();
   // Bumped to empty the box after a capture, which keeps its focus.
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const submit = async () => {
-    const submitted = textRef.current;
+    const submitted = current();
     if (!submitted.trim() || busy) return;
     setBusy(true);
     try {
       await s.createDoc("note", stamp(), {}, submitted.trim() + "\n", false);
       // The box stays editable meanwhile: keep what was typed since.
-      change(captureRest(submitted, textRef.current));
+      change(captureRest(submitted, current()));
       setRevision((r) => r + 1);
     } finally {
       setBusy(false);
