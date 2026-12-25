@@ -1156,6 +1156,23 @@ impl Vault {
         Ok(d)
     }
 
+    /// A markdown file the folder watcher saw change: indexed, unless the
+    /// index already holds it as it is on disk. Most of what the watcher
+    /// sees is this app's own writes, a merge's or a save's, indexed as they
+    /// were written; taking each in again would cost a first sync its every
+    /// document twice. `None` for a file passed over.
+    pub fn file_changed(&mut self, rel: &str) -> Result<Option<DocSummary>> {
+        let on_disk = self
+            .abs(rel)
+            .ok()
+            .filter(|abs| !crate::vault_path::is_link(abs))
+            .and_then(|abs| fs::read_to_string(abs).ok());
+        if on_disk.is_some() && self.index.text_at(rel)? == on_disk {
+            return Ok(None);
+        }
+        self.index_file(rel)
+    }
+
     /// Whether Scripture pages wait for a round's end
     /// ([`Vault::materialise_pending`]).
     pub fn has_pending_pages(&self) -> bool {

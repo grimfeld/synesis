@@ -2543,3 +2543,27 @@ fn a_scan_without_merging_leaves_arrived_snapshots_to_the_merge_queue() {
     b.apply_remote().unwrap();
     assert!(b.read(&note).unwrap().text.contains("John 3:16"));
 }
+
+/// The folder watcher sees every file a merge or a save wrote, already
+/// indexed as it is on disk: those are passed over, an outside edit is not.
+#[test]
+fn the_watcher_passes_over_a_file_the_index_already_holds() {
+    let (tmp, a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let arrived = deliver(&ra, &rb, a.device_id().unwrap(), &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let path = b.read(&note).unwrap().summary.path;
+
+    assert_eq!(
+        b.file_changed(&path).unwrap(),
+        None,
+        "the merge's own write"
+    );
+
+    let text = fs::read_to_string(rb.join(&path)).unwrap();
+    fs::write(rb.join(&path), text.replace("See", "Read")).unwrap();
+    let d = b.file_changed(&path).unwrap().expect("an outside edit");
+    assert_eq!(d.id, note);
+    assert!(b.read(&note).unwrap().text.contains("Read John 3:16"));
+    assert_eq!(b.file_changed(&path).unwrap(), None, "taken in once");
+}

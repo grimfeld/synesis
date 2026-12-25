@@ -23,7 +23,7 @@ use engine::Vault;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -138,6 +138,9 @@ pub struct AppState {
     /// The one merge queue (`engine::merge_queue`): Pairing, the watcher and
     /// the iCloud arrival check hand it what arrived; `merge_worker` merges.
     merges: MergeQueue,
+    /// What merges and the watcher change, announced at most once a second,
+    /// the documents open in a Window at once (`engine::announce`).
+    announcer: Mutex<Announcer<DocSummary>>,
     settings: Mutex<Settings>,
     settings_path: PathBuf,
     watcher: Mutex<Option<watch::Watcher>>,
@@ -173,29 +176,18 @@ impl AppState {
 }
 
 /// The one merge worker: batch after batch from `AppState::merges`, merged in
-/// short steps, each step's documents announced as `vault:changed`. Runs for
-/// the life of the app; a batch of a Vault that was closed meanwhile stops at
-/// its next step.
+/// short steps, each step's documents announced as `vault:changed` through
+/// `announce_changed`. Runs for the life of the app; a batch of a Vault that
+/// was closed meanwhile stops at its next step.
 fn start_merge_worker(app: AppHandle) {
-    // What merges change is announced at most once a second, the documents
-    // open in a Window at once (`engine::announce`).
-    let announcer = Arc::new(Mutex::new(Announcer::new(|d: &DocSummary| d.id.as_str())));
     let worker = {
-        let (app, announcer) = (app.clone(), Arc::clone(&announcer));
+        let app = app.clone();
         move || {
             let state = app.state::<AppState>();
             state.merges.run(
                 &state.vault,
                 |v| v.as_mut(),
-                |_, changed| {
-                    let now = match announcer.lock() {
-                        Ok(mut a) => {
-                            a.changed(changed, |id| windows::is_open(&app, id), Instant::now())
-                        }
-                        Err(_) => return,
-                    };
-                    announce_merged(&app, now);
-                },
+                |_, changed| announce_changed(&app, changed),
             );
         }
     };
@@ -207,7 +199,8 @@ fn start_merge_worker(app: AppHandle) {
         .name("vault-announce".into())
         .spawn(move || loop {
             // What waits goes out once due, whether or not a merge step follows.
-            let wait = match announcer.lock() {
+            let state = app.state::<AppState>();
+            let wait = match state.announcer.lock() {
                 Ok(a) => a.next_due(),
                 Err(_) => return,
             }
@@ -215,13 +208,25 @@ fn start_merge_worker(app: AppHandle) {
                 due.saturating_duration_since(Instant::now())
             });
             std::thread::sleep(wait.min(ANNOUNCE_IDLE));
-            let due = match announcer.lock() {
+            let due = match state.announcer.lock() {
                 Ok(mut a) => a.due(Instant::now()),
                 Err(_) => return,
             };
             announce_merged(&app, due);
         })
         .expect("the merge announcer starts");
+}
+
+/// Documents a merge step or the watcher changed: those open in a Window
+/// are announced at once, the rest at most once a second (the announcer
+/// thread sends what waits once it is due).
+pub(crate) fn announce_changed(app: &AppHandle, changed: Vec<DocSummary>) {
+    let state = app.state::<AppState>();
+    let now = match state.announcer.lock() {
+        Ok(mut a) => a.changed(changed, |id| windows::is_open(app, id), Instant::now()),
+        Err(_) => return,
+    };
+    announce_merged(app, now);
 }
 
 /// How long the announcer sleeps when nothing waits.
@@ -1643,6 +1648,7 @@ pub fn run() {
             app.manage(AppState {
                 vault: FairLock::new(None),
                 merges: MergeQueue::new(),
+                announcer: Mutex::new(Announcer::new(|d: &DocSummary| d.id.as_str())),
                 settings: Mutex::new(settings),
                 settings_path: sp,
                 watcher: Mutex::new(None),

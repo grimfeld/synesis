@@ -8,7 +8,7 @@
 
 use std::ops::{Deref, DerefMut};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::index::DocSummary;
 use crate::sync::MergeBatch;
@@ -173,10 +173,112 @@ pub fn publish_in_steps<T>(
     Ok(n)
 }
 
+/// Handle `items` one by one with the value behind `lock`, in steps of at
+/// most `budget` per hold of the lock (at least one item), as
+/// [`merge_in_steps`] merges: the folder watcher's way through a batch of
+/// changed files. `open` finds the value in what the lock guards, on every
+/// hold; when it finds none (the Vault was closed), the rest is dropped.
+/// `after_step` runs after each step, still holding the lock. Returns how
+/// many items were handled.
+pub fn each_in_steps<T, V: ?Sized, I>(
+    lock: &FairLock<T>,
+    items: impl IntoIterator<Item = I>,
+    budget: Duration,
+    mut open: impl FnMut(&mut T) -> Option<&mut V>,
+    mut each: impl FnMut(&mut V, I),
+    mut after_step: impl FnMut(&mut V),
+) -> Result<usize> {
+    let mut items = items.into_iter().peekable();
+    let mut n = 0;
+    while items.peek().is_some() {
+        let mut held = lock.lock().map_err(|e| Error::Invalid(e.to_string()))?;
+        let Some(v) = open(&mut held) else {
+            return Ok(n);
+        };
+        let started = Instant::now();
+        for item in items.by_ref() {
+            each(v, item);
+            n += 1;
+            if started.elapsed() >= budget {
+                break;
+            }
+        }
+        after_step(v);
+    }
+    Ok(n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    /// With no time, one item per hold of the lock, and a caller waiting
+    /// for the lock gets it between two steps.
+    #[test]
+    fn each_step_handles_one_item_with_no_time_and_others_get_turns() {
+        let lock = Arc::new(FairLock::new(Vec::<String>::new()));
+        let mut steps = 0;
+        let mut other = None;
+        let n = each_in_steps(
+            &lock,
+            ["a", "b", "c"],
+            Duration::ZERO,
+            |v| Some(v),
+            |v: &mut Vec<String>, item| v.push(item.to_string()),
+            |_| {
+                steps += 1;
+                if other.is_none() {
+                    // Asks while this step still holds the lock.
+                    let l = Arc::clone(&lock);
+                    other = Some(std::thread::spawn(move || {
+                        l.lock().unwrap().push("other".into())
+                    }));
+                    while lock.waiting() == 0 {
+                        std::thread::yield_now();
+                    }
+                }
+            },
+        )
+        .unwrap();
+        other.unwrap().join().unwrap();
+        assert_eq!((n, steps), (3, 3));
+        assert_eq!(*lock.lock().unwrap(), ["a", "other", "b", "c"]);
+    }
+
+    /// The value gone (the Vault closed) between two steps: the rest is
+    /// dropped.
+    #[test]
+    fn each_in_steps_stops_once_the_value_is_gone() {
+        let lock = FairLock::new(Some(Vec::new()));
+        let n = each_in_steps(
+            &lock,
+            [1, 2, 3],
+            Duration::ZERO,
+            |v: &mut Option<Vec<i32>>| v.as_mut(),
+            |v, item| v.push(item),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(n, 3);
+        let mut first = true;
+        let n = each_in_steps(
+            &lock,
+            [4, 5, 6],
+            Duration::ZERO,
+            |v: &mut Option<Vec<i32>>| {
+                // Gone after the first step.
+                if !std::mem::take(&mut first) {
+                    *v = None;
+                }
+                v.as_mut()
+            },
+            |v, item| v.push(item),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(n, 1);
+    }
 
     /// Callers are served in the order they asked, even when the holder asks
     /// again the moment it lets go.
