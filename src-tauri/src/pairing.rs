@@ -39,23 +39,15 @@ pub async fn ensure_started(app: &AppHandle, state: &AppState) -> CmdResult<Arc<
     let forward = app.clone();
     tauri::async_runtime::spawn(async move {
         while let Some(ev) = rx.recv().await {
-            // Snapshots that just arrived: merge and materialise them now rather
-            // than waiting for the file watcher (which mobile may not deliver).
-            if let Event::Synced { .. } = ev {
-                let state = forward.state::<AppState>();
-                if let Ok(changed) = state.with_vault_mut(|v| v.apply_remote()) {
-                    if !changed.is_empty() {
-                        let _ = forward.emit(
-                            "vault:changed",
-                            crate::watch::ChangedPayload {
-                                changed,
-                                removed: vec![],
-                                boards: vec![],
-                                folders: vec![],
-                            },
-                        );
-                    }
+            // A snapshot file that just landed: the merge queue takes it in
+            // with the others arriving now (rather than waiting for the file
+            // watcher, which mobile may not deliver). For the queue only, so
+            // a first sync does not send the UI one event per file.
+            if let Event::Arrived { device, name } = &ev {
+                if let Some(file) = engine::sync::Arrived::of_file(device, name) {
+                    forward.state::<AppState>().merges.push([file]);
                 }
+                continue;
             }
             // Border files that just arrived (ADR 0023): which Places lie
             // inside each region is recomputed now, not at the next scan.

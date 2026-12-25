@@ -1346,6 +1346,13 @@ impl Arrived {
             id: id.to_string(),
         }
     }
+
+    /// The snapshot a file in `sync/<device>/` holds, by its file name:
+    /// `None` for a file that is no snapshot (`<id>.loro`).
+    pub fn of_file(device: &str, name: &str) -> Option<Arrived> {
+        let id = name.strip_suffix(".loro")?;
+        valid_doc_id(id).then(|| Arrived::new(device, id))
+    }
 }
 
 /// The documents one merge takes, each with the snapshot files of it that
