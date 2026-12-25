@@ -157,6 +157,13 @@ export interface PickState {
   wrote: readonly string[];
   /** The text the latest write landed, for the field. */
   landed: { ticket: number; text: string } | null;
+  /** The field's text as last read, until a write replaces it. */
+  read: string | null;
+  /**
+   * Something was picked since the picker opened. Opening reads the field
+   * again, and an answer that comes after a pick would undo it.
+   */
+  picked: boolean;
 }
 
 export type PickAction =
@@ -200,7 +207,20 @@ export const INITIAL_PICK: PickState = {
   ticket: 0,
   wrote: [],
   landed: null,
+  read: null,
+  picked: false,
 };
+
+/** The actions that change a segment by hand. */
+const PICKS: ReadonlySet<PickAction["type"]> = new Set([
+  "certainty",
+  "era",
+  "calendar",
+  "month",
+  "hebrewMonth",
+  "day",
+  "typeYear",
+]);
 
 /** Set the segments and ask to write the Date they make, when they make one. */
 function pick(state: PickState, segments: DateSegments): PickState {
@@ -211,19 +231,21 @@ function pick(state: PickState, segments: DateSegments): PickState {
 }
 
 /** The Date picker's reducer. */
-export function datePick(state: PickState, action: PickAction): PickState {
-  const s = state.segments;
+export function datePick(before: PickState, action: PickAction): PickState {
+  const s = before.segments;
+  const state = PICKS.has(action.type) && !before.picked ? { ...before, picked: true } : before;
   switch (action.type) {
     case "opened":
-      return { ...state, wrote: [] };
+      return { ...state, wrote: [], picked: false };
     case "cleared":
-      return { ...state, segments: EMPTY_SEGMENTS, reckoning: "common", yearTyped: false };
+      return { ...state, segments: EMPTY_SEGMENTS, reckoning: "common", yearTyped: false, read: null };
     case "read":
-      if (state.wrote.includes(action.text)) return state;
+      if (state.wrote.includes(action.text) || (state.picked && action.text === state.read)) return state;
       return {
         ...state,
         segments: segmentsOf(action.reading),
         reckoning: action.reading.reckoning,
+        read: action.text,
       };
     case "certainty":
       return pick(state, { ...s, certainty: action.certainty });
@@ -250,7 +272,7 @@ export function datePick(state: PickState, action: PickAction): PickState {
       // Only the latest write lands, once, and only when it changed the text.
       const stale = ticket !== state.ticket || state.landed?.ticket === ticket;
       if (stale || text === previous) return state;
-      return { ...state, wrote: [...state.wrote, text], landed: { ticket, text } };
+      return { ...state, wrote: [...state.wrote, text], landed: { ticket, text }, read: null };
     }
   }
 }

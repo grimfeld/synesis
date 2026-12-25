@@ -319,6 +319,25 @@ describe("datePick", () => {
     expect(datePick(hebrewPick, { type: "month", month: 4 })).toBe(hebrewPick);
   });
 
+  it("keeps a pick made before the read it opened with answers", () => {
+    const opened = after(read("1000 BC"), { type: "opened" });
+    const calendar = datePick(opened, { type: "calendar", calendar: "hebrew", months: [] });
+    expect(datePick(calendar, read("1000 BC")).segments.calendar).toBe("hebrew");
+    const year = datePick(opened, { type: "typeYear", year: "12" });
+    expect(datePick(year, read("1000 BC")).segments.year).toBe("12");
+    // Other text in the field is read, pick or no pick.
+    expect(datePick(calendar, read("900 BC", 900)).segments).toMatchObject({ year: "900", calendar: "civil" });
+  });
+
+  it("reads the text again when it comes back after a pick, or the picker reopens", () => {
+    const s = after(read("1000 BC"), { type: "opened" }, { type: "era", bce: false });
+    const landed = datePick(s, { type: "written", ticket: s.ticket, previous: "1000 BC", text: "1000 AD" });
+    // Undone in the field: the old text is the Date again.
+    expect(datePick(landed, read("1000 BC")).segments.bce).toBe(true);
+    const reopened = datePick(s, { type: "opened" });
+    expect(datePick(reopened, read("1000 BC")).segments.bce).toBe(true);
+  });
+
   it("starts afresh on an empty field", () => {
     const s = after(read("1000 BC"), { type: "typeYear", year: "12" }, { type: "cleared" });
     expect(s.segments).toEqual(INITIAL_PICK.segments);
