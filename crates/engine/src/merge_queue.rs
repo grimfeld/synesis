@@ -142,6 +142,14 @@ impl MergeQueue {
         self.more.notify_all();
     }
 
+    /// Scripture pages wait for a round's end outside any batch (the
+    /// watcher took in a merged document's file): make sure one comes, once
+    /// nothing has arrived for the pause, even when nothing else is merged.
+    pub fn pages_wait(&self) {
+        self.waiting().round_open = true;
+        self.more.notify_all();
+    }
+
     /// The Vault was closed or another opened: what waits is dropped (its
     /// files are on disk and are merged at that Vault's next opening), and
     /// a batch already taken stops at its next step.
@@ -433,6 +441,19 @@ mod tests {
         std::thread::sleep(pause * 3);
         q.close();
         assert_eq!(next.join().unwrap().0, None);
+    }
+
+    #[test]
+    fn pages_waiting_outside_a_batch_get_a_round_end() {
+        let pause = Duration::from_millis(100);
+        let q = Arc::new(MergeQueue::with_limits(Duration::ZERO, 100).with_pause(pause));
+        let next = next_in_background(&q);
+        std::thread::sleep(pause / 2);
+        q.pages_wait();
+        let (batch, took) = next.join().unwrap();
+        let batch = batch.unwrap();
+        assert!(batch.round_end && batch.files.is_empty() && !batch.full);
+        assert!(took < LONG / 2, "{took:?}");
     }
 
     #[test]

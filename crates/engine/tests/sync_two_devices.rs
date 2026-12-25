@@ -2504,3 +2504,66 @@ fn scripture_pages_left_by_a_cut_round_are_created_at_the_next_opening() {
     let b = open(&rb, &tmp.path().join("db"));
     assert!(john_pages(&b).iter().all(Option::is_some));
 }
+
+/// On desktop the folder watcher indexes the file a merge just wrote, after
+/// the merge and before the host's pages arrive: that echo must not create
+/// the pages either, or the host's own pages are refused when they come
+/// (their path is held) and each page keeps an id of this Device's.
+#[test]
+fn the_watchers_echo_of_a_merged_document_keeps_the_hosts_page_ids() {
+    let (tmp, a, mut b, note, pages) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let dev = a.device_id().unwrap().to_string();
+
+    let arrived = deliver(&ra, &rb, &dev, &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let path = b.read(&note).unwrap().summary.path;
+    b.index_file(&path).unwrap();
+    assert_eq!(john_pages(&b), [None, None, None], "created by the echo");
+
+    let arrived: Vec<_> = pages.iter().map(|p| deliver(&ra, &rb, &dev, p)).collect();
+    b.merge_arrived(&arrived).unwrap();
+    assert!(b.materialise_pending().unwrap().is_empty());
+    let want: Vec<_> = pages.iter().cloned().map(Some).collect();
+    assert_eq!(john_pages(&b), want, "each page once, with the host's id");
+}
+
+/// The iCloud arrival check and the rescan command reindex the folder and
+/// leave merging to the merge queue, in its short steps: a scan that merged
+/// would hold the Vault for every snapshot that arrived at once.
+#[test]
+fn a_scan_without_merging_leaves_arrived_snapshots_to_the_merge_queue() {
+    let (tmp, a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    deliver(&ra, &rb, a.device_id().unwrap(), &note);
+
+    b.scan_without_merging().unwrap();
+    assert!(b.read(&note).is_err(), "merged by the scan");
+
+    b.apply_remote().unwrap();
+    assert!(b.read(&note).unwrap().text.contains("John 3:16"));
+}
+
+/// The folder watcher sees every file a merge or a save wrote, already
+/// indexed as it is on disk: those are passed over, an outside edit is not.
+#[test]
+fn the_watcher_passes_over_a_file_the_index_already_holds() {
+    let (tmp, a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let arrived = deliver(&ra, &rb, a.device_id().unwrap(), &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let path = b.read(&note).unwrap().summary.path;
+
+    assert_eq!(
+        b.file_changed(&path).unwrap(),
+        None,
+        "the merge's own write"
+    );
+
+    let text = fs::read_to_string(rb.join(&path)).unwrap();
+    fs::write(rb.join(&path), text.replace("See", "Read")).unwrap();
+    let d = b.file_changed(&path).unwrap().expect("an outside edit");
+    assert_eq!(d.id, note);
+    assert!(b.read(&note).unwrap().text.contains("Read John 3:16"));
+    assert_eq!(b.file_changed(&path).unwrap(), None, "taken in once");
+}

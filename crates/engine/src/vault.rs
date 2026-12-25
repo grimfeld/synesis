@@ -413,7 +413,7 @@ impl Vault {
     /// keep the old rows forever.
     fn catch_up(&mut self) -> Result<()> {
         let stale = self.index.parser_stale()?;
-        self.scan_files(stale)?;
+        self.scan_files(stale, true)?;
         if stale {
             self.index.set_parser_version(index::PARSER_VERSION)?;
         }
@@ -887,13 +887,24 @@ impl Vault {
     /// Walk the folder and bring the index up to date. Files whose mtime is
     /// unchanged are skipped; files that vanished are forgotten.
     pub fn scan(&mut self) -> Result<Vec<DocSummary>> {
-        self.scan_files(false)
+        self.scan_files(false, true)
+    }
+
+    /// [`Vault::scan`] without merging what other Devices sent: their
+    /// snapshots are left to the merge queue (`merge_queue`), which merges
+    /// in short steps. For the app's rescans while a Vault is open.
+    pub fn scan_without_merging(&mut self) -> Result<Vec<DocSummary>> {
+        self.scan_files(false, false)
     }
 
     /// [`Vault::scan`], re-parsing every file when `all` is set rather than
-    /// only those whose mtime moved.
-    fn scan_files(&mut self, all: bool) -> Result<Vec<DocSummary>> {
-        let mut changed = self.apply_remote()?;
+    /// only those whose mtime moved, and merging every new snapshot first
+    /// when `merge` is set.
+    fn scan_files(&mut self, all: bool, merge: bool) -> Result<Vec<DocSummary>> {
+        let mut changed = match merge {
+            true => self.apply_remote()?,
+            false => Vec::new(),
+        };
         let files = self.markdown_files();
         let walked: std::collections::HashSet<String> =
             files.iter().map(|(rel, _)| rel.clone()).collect();
@@ -903,6 +914,7 @@ impl Vault {
         // A Border file can change while the app is closed, with its Place
         // untouched (another tool, Pairing, iCloud): every one is read again.
         self.refresh_borders()?;
+        self.save_pending_pages()?;
         Ok(changed)
     }
 
@@ -1138,7 +1150,33 @@ impl Vault {
         if d.as_ref().is_some_and(|d| d.doc_type == DocType::Place) {
             self.note_border_names()?;
         }
+        if !self.merging {
+            self.save_pending_pages()?;
+        }
         Ok(d)
+    }
+
+    /// A markdown file the folder watcher saw change: indexed, unless the
+    /// index already holds it as it is on disk. Most of what the watcher
+    /// sees is this app's own writes, a merge's or a save's, indexed as they
+    /// were written; taking each in again would cost a first sync its every
+    /// document twice. `None` for a file passed over.
+    pub fn file_changed(&mut self, rel: &str) -> Result<Option<DocSummary>> {
+        let on_disk = self
+            .abs(rel)
+            .ok()
+            .filter(|abs| !crate::vault_path::is_link(abs))
+            .and_then(|abs| fs::read_to_string(abs).ok());
+        if on_disk.is_some() && self.index.text_at(rel)? == on_disk {
+            return Ok(None);
+        }
+        self.index_file(rel)
+    }
+
+    /// Whether Scripture pages wait for a round's end
+    /// ([`Vault::materialise_pending`]).
+    pub fn has_pending_pages(&self) -> bool {
+        !self.pending_pages.is_empty()
     }
 
     /// `index_file`, told whether the file was just written by this app from
@@ -1168,11 +1206,18 @@ impl Vault {
         };
         let (mut text, mut parsed, id) = self.ensure_id(rel, text)?;
         let mut mtime = mtime_of(&abs);
+        // The file holds what merging another Device's edits gave, and
+        // nothing of this Device's since: the echo of a merge's write (the
+        // folder watcher sees each one). Its pages wait like the merge's.
+        let mut merged_echo = false;
         if let Some(sync) = self.sync.as_mut() {
             // A file older than another device's snapshot is a stale copy the
             // cloud has not finished replacing: prefer the merged CRDT text.
             if let Some(crdt) = sync.text_of(&id) {
-                if !own_write && crdt != text && sync.remote_mtime(&id).is_some_and(|m| m > mtime) {
+                let remote = sync.remote_mtime(&id);
+                let stale = !own_write && crdt != text && remote.is_some_and(|m| m > mtime);
+                merged_echo = !own_write && remote.is_some() && (stale || crdt == text);
+                if stale {
                     write_atomic(&abs, &crdt)?;
                     text = crdt;
                     parsed = document::parse(rel, &text);
@@ -1199,7 +1244,7 @@ impl Vault {
             .iter()
             .flat_map(|d| d.passages.iter().copied())
             .collect();
-        if self.merging {
+        if self.merging || merged_echo {
             let before = self.pending_pages.len();
             self.pending_pages
                 .extend(passages.iter().flat_map(templates::pages_for));

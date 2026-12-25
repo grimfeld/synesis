@@ -1006,6 +1006,16 @@ impl Index {
             .optional()?)
     }
 
+    /// The text indexed for the file at `path`.
+    pub fn text_at(&self, path: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT text FROM documents WHERE path = ?1", [path], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
     pub fn text_of(&self, id: &str) -> Result<Option<(String, String)>> {
         Ok(self
             .conn

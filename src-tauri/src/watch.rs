@@ -3,8 +3,9 @@
 //! are documents; a `.canvas` beside a Composition is its Board (ADR 0009).
 
 use crate::AppState;
-use engine::turns::{FairGuard, FairLock};
+use engine::turns::{each_in_steps, MERGE_STEP};
 use engine::vault::HIDDEN_DIR;
+use engine::Vault;
 use notify::event::{AccessKind, AccessMode};
 use notify::{EventKind, RecursiveMode, Watcher as _};
 use serde::Serialize;
@@ -43,7 +44,7 @@ pub struct Watcher {
 }
 
 /// A batch gathered in one Vault must never be applied to the next: its paths
-/// are relative to the closed one. See `lock_unless_closed`.
+/// are relative to the closed one. See `unless_closed`.
 impl Drop for Watcher {
     fn drop(&mut self) {
         self.closed.store(true, Ordering::SeqCst);
@@ -115,6 +116,41 @@ fn folder_event(rel: &str, is_dir: bool, exists: bool) -> FolderEvent {
             FolderEvent::No
         }
         Some(_) => FolderEvent::Maybe,
+    }
+}
+
+/// What a path under `sync/` asks of the merge queue.
+#[derive(Debug, PartialEq, Eq)]
+enum SyncEvent {
+    /// Nothing: this Device's own snapshot, or a file on its way in (a
+    /// `.part` Pairing renames, a `.tmp-` the engine renames), whose rename
+    /// raises its own event.
+    Nothing,
+    /// Another Device's snapshot arrived: merge that file only.
+    Snapshot(engine::sync::Arrived),
+    /// Something that names no snapshot (a Device's folder appeared or
+    /// went): the full comparison with every snapshot.
+    Full,
+}
+
+/// Classify a path relative to the Vault's `sync/` folder, for this Device
+/// (`own`, its folder's name there).
+fn sync_event(rel: &str, own: Option<&str>) -> SyncEvent {
+    let mut parts = rel.split('/').filter(|s| !s.is_empty());
+    let (device, name) = (parts.next(), parts.next());
+    let is_own = device.is_some_and(|d| own.is_some_and(|o| o.eq_ignore_ascii_case(d)));
+    if is_own {
+        return SyncEvent::Nothing;
+    }
+    let (Some(device), Some(name), None) = (device, name, parts.next()) else {
+        return SyncEvent::Full;
+    };
+    if name.ends_with(".part") || name.contains(".tmp-") {
+        return SyncEvent::Nothing;
+    }
+    match engine::sync::Arrived::of_file(device, name) {
+        Some(a) => SyncEvent::Snapshot(a),
+        None => SyncEvent::Full,
     }
 }
 
@@ -196,144 +232,173 @@ fn next_batch(
     }
 }
 
-/// Take the Vault for a batch, or `None` if its watcher has been closed. The
-/// mark is read once the Vault is held: a Vault is replaced only after its
-/// watcher is dropped, so a batch that waited for the lock sees the mark before
-/// it can reach the next Vault.
-fn lock_unless_closed<'a, T>(
-    vault: &'a FairLock<Option<T>>,
-    closed: &AtomicBool,
-) -> Option<FairGuard<'a, Option<T>>> {
-    let guard = vault.lock().ok()?;
+/// The Vault behind the lock, held, or `None` if its watcher has been
+/// closed. The mark is read once the Vault is held, at each step: a Vault is
+/// replaced only after its watcher is dropped, so a batch that waited for the
+/// lock sees the mark before it can reach the next Vault.
+fn unless_closed<'a, T>(held: &'a mut Option<T>, closed: &AtomicBool) -> Option<&'a mut T> {
     if closed.load(Ordering::SeqCst) {
         return None;
     }
-    Some(guard)
+    held.as_mut()
 }
 
-/// Re-index what changed and tell the UI.
+/// What a batch found, to announce and to hand the merge queue.
+#[derive(Default)]
+struct Found {
+    changed: Vec<engine::index::DocSummary>,
+    removed: Vec<String>,
+    boards: Vec<String>,
+    folders: Vec<String>,
+    /// Other Devices' snapshots that arrived.
+    arrived: Vec<engine::sync::Arrived>,
+    /// Something in `sync/` that names no snapshot.
+    full: bool,
+}
+
+/// Re-index what changed, in the short steps merges take ([`MERGE_STEP`]),
+/// so typing, opening and searching get the Vault between two; then hand
+/// arrived snapshots to the merge queue and tell the UI, changed documents
+/// through the same once-a-second announcer as merges.
 fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>) {
     let state = app.state::<AppState>();
-    let mut changed = Vec::new();
-    let mut removed = Vec::new();
-    let mut boards = Vec::new();
-    let mut folders = Vec::new();
-    let Some(mut guard) = lock_unless_closed(&state.vault, closed) else {
-        return;
-    };
-    let vault = match guard.as_mut() {
-        Some(v) => v,
-        None => return,
-    };
-    let mut sync_touched = false;
-    for p in paths {
-        let rel = match p.strip_prefix(root) {
-            Ok(r) => r.to_string_lossy().replace('\\', "/"),
-            Err(_) => continue,
-        };
-        // iCloud evicted something, or is bringing it back: ask
-        // for it. The real file's own event follows on arrival.
-        if engine::cloud::is_placeholder(&p) {
-            if p.is_file() {
-                if let Some(orig) = engine::cloud::original_of(&p) {
-                    crate::icloud::download(&[orig]);
-                }
-            }
-            continue;
-        }
-        if rel.starts_with(&format!("{HIDDEN_DIR}/sync/")) {
-            sync_touched = true;
-            continue;
-        }
-        // A Folder made, renamed or removed in Finder or Obsidian:
-        // its own event is often all there is, so the documents
-        // under it are found again, each keeping its id.
-        let kind = folder_event(&rel, p.is_dir(), p.exists());
-        if kind != FolderEvent::No {
-            if rel.split('/').any(|seg| seg.starts_with('.')) || engine::vault_path::is_link(&p) {
-                continue;
-            }
-            let mut forgot = false;
-            if let Ok((c, r)) = vault.folder_changed(&rel) {
-                forgot = !r.is_empty();
-                changed.extend(c);
-                removed.extend(r);
-            }
-            if kind == FolderEvent::Folder || forgot {
-                folders.push(rel);
-            }
-            continue;
-        }
-        let ext = p.extension().and_then(|x| x.to_str()).unwrap_or_default();
-        // A region's Border edited, arrived or removed (ADR 0023):
-        // the Places inside it are recomputed, and the regions
-        // whose containment changed are announced.
-        if ext == engine::border::EXT {
-            if engine::border::is_synced(&rel) {
-                if let Ok(regions) = vault.border_file_changed() {
-                    changed.extend(regions);
-                }
-            }
-            continue;
-        }
-        if ext != "md" && ext != "canvas" {
-            continue;
-        }
-        if rel.starts_with(HIDDEN_DIR) || rel.split('/').any(|seg| seg.starts_with('.')) {
-            continue;
-        }
-        // A Board edited in Obsidian (ADR 0009): folded in node by
-        // node, and announced only when it really changed, so this
-        // app's own Board saves do not echo back. A deleted canvas
-        // is left to the CRDT, which still holds the Board.
-        if ext == "canvas" {
-            if p.is_file() {
-                if let Ok(Some(comp)) = vault.fold_board_file(&rel) {
-                    boards.push(comp.id);
-                }
-            }
-            continue;
-        }
-        // `is_file` follows a link; the engine refuses one, and
-        // leaving it out here keeps it from looking vanished.
-        if engine::vault_path::is_link(&p) {
-            continue;
-        }
-        if p.is_file() {
-            if let Ok(Some(d)) = vault.index_file(&rel) {
-                changed.push(d);
-            }
-        } else if vault.vanished(&rel).unwrap_or(false) {
-            // Only a file that is really gone; an evicted one
-            // stays listed (engine::cloud).
-            removed.push(rel);
-        }
+    let mut found = Found::default();
+    let mut pages_wait = false;
+    let _ = each_in_steps(
+        &state.vault,
+        paths,
+        MERGE_STEP,
+        |held| unless_closed(held, closed),
+        |vault, p| take_in(vault, root, &p, &mut found),
+        // A merged document's file: the pages it cites wait for the round's
+        // end, as the merge's own do.
+        |vault| pages_wait |= vault.has_pending_pages(),
+    );
+    // Snapshots arrived (folder sync, or Pairing's own arrivals on desktop):
+    // the merge queue merges those files, in steps, and a file Pairing
+    // already handed it only once. Only an event that names no snapshot
+    // asks for the full comparison with every snapshot.
+    if !found.arrived.is_empty() {
+        state.merges.push(found.arrived);
     }
-    drop(guard);
-    // Snapshots changed (folder sync, or Pairing's own arrivals on desktop):
-    // the merge queue compares with every snapshot, in steps, and merges a
-    // file Pairing already handed it only once.
-    if sync_touched {
+    if found.full {
         state.merges.push_full();
     }
-    if !changed.is_empty() || !removed.is_empty() || !boards.is_empty() || !folders.is_empty() {
+    if pages_wait {
+        state.merges.pages_wait();
+    }
+    crate::announce_changed(app, found.changed);
+    if !found.removed.is_empty() || !found.boards.is_empty() || !found.folders.is_empty() {
         let _ = app.emit(
             "vault:changed",
             ChangedPayload {
-                changed,
-                removed,
-                boards,
-                folders,
+                changed: vec![],
+                removed: found.removed,
+                boards: found.boards,
+                folders: found.folders,
             },
         );
+    }
+}
+
+/// Take in one changed path.
+fn take_in(vault: &mut Vault, root: &Path, p: &Path, found: &mut Found) {
+    let rel = match p.strip_prefix(root) {
+        Ok(r) => r.to_string_lossy().replace('\\', "/"),
+        Err(_) => return,
+    };
+    // iCloud evicted something, or is bringing it back: ask
+    // for it. The real file's own event follows on arrival.
+    if engine::cloud::is_placeholder(p) {
+        if p.is_file() {
+            if let Some(orig) = engine::cloud::original_of(p) {
+                crate::icloud::download(&[orig]);
+            }
+        }
+        return;
+    }
+    if let Some(in_sync) = rel.strip_prefix(&format!("{HIDDEN_DIR}/sync/")) {
+        match sync_event(in_sync, vault.device_id()) {
+            SyncEvent::Nothing => {}
+            SyncEvent::Snapshot(a) => found.arrived.push(a),
+            SyncEvent::Full => found.full = true,
+        }
+        return;
+    }
+    // A Folder made, renamed or removed in Finder or Obsidian:
+    // its own event is often all there is, so the documents
+    // under it are found again, each keeping its id.
+    let kind = folder_event(&rel, p.is_dir(), p.exists());
+    if kind != FolderEvent::No {
+        if rel.split('/').any(|seg| seg.starts_with('.')) || engine::vault_path::is_link(p) {
+            return;
+        }
+        let mut forgot = false;
+        if let Ok((c, r)) = vault.folder_changed(&rel) {
+            forgot = !r.is_empty();
+            found.changed.extend(c);
+            found.removed.extend(r);
+        }
+        if kind == FolderEvent::Folder || forgot {
+            found.folders.push(rel);
+        }
+        return;
+    }
+    let ext = p.extension().and_then(|x| x.to_str()).unwrap_or_default();
+    // A region's Border edited, arrived or removed (ADR 0023):
+    // the Places inside it are recomputed, and the regions
+    // whose containment changed are announced.
+    if ext == engine::border::EXT {
+        if engine::border::is_synced(&rel) {
+            if let Ok(regions) = vault.border_file_changed() {
+                found.changed.extend(regions);
+            }
+        }
+        return;
+    }
+    if ext != "md" && ext != "canvas" {
+        return;
+    }
+    if rel.starts_with(HIDDEN_DIR) || rel.split('/').any(|seg| seg.starts_with('.')) {
+        return;
+    }
+    // A Board edited in Obsidian (ADR 0009): folded in node by
+    // node, and announced only when it really changed, so this
+    // app's own Board saves do not echo back. A deleted canvas
+    // is left to the CRDT, which still holds the Board.
+    if ext == "canvas" {
+        if p.is_file() {
+            if let Ok(Some(comp)) = vault.fold_board_file(&rel) {
+                found.boards.push(comp.id);
+            }
+        }
+        return;
+    }
+    // `is_file` follows a link; the engine refuses one, and
+    // leaving it out here keeps it from looking vanished.
+    if engine::vault_path::is_link(p) {
+        return;
+    }
+    if p.is_file() {
+        // A file the index already holds as it is (a merge's or a save's
+        // own write) is passed over.
+        if let Ok(Some(d)) = vault.file_changed(&rel) {
+            found.changed.push(d);
+        }
+    } else if vault.vanished(&rel).unwrap_or(false) {
+        // Only a file that is really gone; an evicted one
+        // stays listed (engine::cloud).
+        found.removed.push(rel);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        folder_event, forward, is_change, lock_unless_closed, next_batch, FolderEvent, Watcher,
+        folder_event, forward, is_change, next_batch, sync_event, unless_closed, FolderEvent,
+        SyncEvent, Watcher,
     };
+    use engine::sync::Arrived;
     use engine::turns::FairLock;
     use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind};
     use notify::{Event, EventKind};
@@ -395,7 +460,8 @@ mod tests {
         // Like `handle`, with a name in place of the Vault.
         let watcher = Watcher::watch(&dir, move |_, closed: &AtomicBool| {
             let _ = started_tx.send(());
-            let _ = got_tx.send(lock_unless_closed(&for_batch, closed).and_then(|g| *g));
+            let mut held = for_batch.lock().unwrap();
+            let _ = got_tx.send(unless_closed(&mut *held, closed).copied());
         })
         .unwrap();
 
@@ -415,7 +481,8 @@ mod tests {
     #[test]
     fn a_batch_gets_the_vault_while_its_watcher_is_open() {
         let vault = FairLock::new(Some("first"));
-        let got = lock_unless_closed(&vault, &AtomicBool::new(false)).and_then(|g| *g);
+        let mut held = vault.lock().unwrap();
+        let got = unless_closed(&mut *held, &AtomicBool::new(false)).copied();
         assert_eq!(got, Some("first"));
     }
 
@@ -516,5 +583,46 @@ mod tests {
         assert_eq!(folder_event("Sources/Books", true, true), FolderEvent::No);
         assert_eq!(folder_event("Notes/.hidden", true, true), FolderEvent::No);
         assert_eq!(folder_event("Notes", true, true), FolderEvent::No);
+    }
+
+    const OWN: &str = "01OWNDEVICE0000000000000000";
+    const OTHER: &str = "01OTHERDEVICE00000000000000";
+
+    #[test]
+    fn a_snapshot_from_another_device_is_merged_alone() {
+        assert_eq!(
+            sync_event(&format!("{OTHER}/01DOC.loro"), Some(OWN)),
+            SyncEvent::Snapshot(Arrived::new(OTHER, "01DOC"))
+        );
+    }
+
+    #[test]
+    fn this_devices_own_snapshots_and_files_on_their_way_ask_nothing() {
+        for rel in [
+            format!("{OWN}/01DOC.loro"),
+            OWN.to_lowercase() + "/01DOC.loro",
+            OWN.to_string(),
+            format!("{OTHER}/01DOC.loro.part"),
+            format!("{OTHER}/01DOC.tmp-01JABC"),
+        ] {
+            assert_eq!(sync_event(&rel, Some(OWN)), SyncEvent::Nothing, "{rel}");
+        }
+    }
+
+    #[test]
+    fn only_what_names_no_snapshot_asks_for_the_full_comparison() {
+        for rel in [
+            OTHER.to_string(),
+            format!("{OTHER}/notes.txt"),
+            format!("{OTHER}/deep/01DOC.loro"),
+            "roster.json".to_string(),
+        ] {
+            assert_eq!(sync_event(&rel, Some(OWN)), SyncEvent::Full, "{rel}");
+        }
+        // Not knowing its own folder, a Device cannot skip it.
+        assert_eq!(
+            sync_event(&format!("{OWN}/01DOC.loro"), None),
+            SyncEvent::Snapshot(Arrived::new(OWN, "01DOC"))
+        );
     }
 }
