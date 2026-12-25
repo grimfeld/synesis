@@ -60,11 +60,13 @@ export function BorderDrawing({
   useEffect(() => {
     if (!drawing || !settled || known === drawing) return;
     const b = borderOf.get(drawing);
-    const c = b ? editableCorners(b) : null;
-    // With none to edit, corners already placed while it loaded stay.
-    if (c) {
-      setCorners(c);
-      setClosed(true);
+    // Corners placed while it loaded stay where there is no Border, or one that
+    // could not be read. One in pieces starts from none, so its notice is read
+    // before it is drawn over.
+    if (b?.status === "ok") {
+      const c = editableCorners(b);
+      setCorners(c ?? []);
+      setClosed(!!c);
     }
     setKnown(drawing);
   }, [drawing, known, settled, borderOf]);
