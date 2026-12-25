@@ -172,6 +172,11 @@ describe("Dialogs", () => {
       cy.get("[data-testid=source-picker]").type("cy book a");
       cy.get("[data-testid=picker-option]").eq(0).should("contain", "Cy Book A");
       cy.get("[data-testid=picker-option]").eq(1).should("have.attr", "data-id", first.id);
+      // Several matches, one with the very title typed, none pointed at:
+      // Enter chooses nothing.
+      cy.get("[data-testid=source-picker]").type("{enter}");
+      cy.get("[data-testid=source-picker-line]").should("not.exist");
+      cy.get("[data-testid=source-picker]").should("have.value", "cy book a");
       // Arrows and Enter pick without a mouse.
       cy.get("[data-testid=source-picker]").type("{downarrow}{downarrow}{enter}");
       cy.get("[data-testid=source-picker]").should("have.value", "Introduction");

@@ -135,14 +135,15 @@ export function sourceCreate(s: SourceSearch, q: string, creates: boolean): Sour
 }
 
 /**
- * What Enter chooses (`enterChoice`): the option the arrows moved to, else
- * only what is unambiguous. Two Sources with the very title typed are no
- * exact pick, and "Create another" is never chosen without pointing at it.
+ * What Enter chooses: the option the arrows moved to, else only what is
+ * unambiguous, the one match, or Create when nothing matches. Several
+ * matches and none pointed at choose nothing, even when one of them, or two,
+ * has the very title typed (spec #324; `enterChoice` without its exact pick).
+ * "Create another" is never chosen without pointing at it.
  */
 export function sourceEnter(s: SourceSearch, create: SourceCreate, active: number | null): PickerChoice {
   const docs = s.matches.map((m) => m.doc);
-  const exact = s.exact.length === 1 ? s.exact[0] : null;
-  const choice = enterChoice(docs, exact, create !== null, active);
+  const choice = enterChoice(docs, null, create !== null, active);
   if (choice?.kind === "create" && create === "another" && active !== docs.length) return null;
   return choice;
 }

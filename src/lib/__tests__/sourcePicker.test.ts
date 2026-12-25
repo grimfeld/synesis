@@ -116,12 +116,18 @@ describe("sourceEnter", () => {
     expect(sourceEnter(s, "another", 0)).toEqual({ kind: "create" });
   });
 
-  it("chooses the one exact title among several matches, and Create when nothing matches", () => {
+  it("chooses nothing among several matches, even with one exact title; Create when nothing matches", () => {
     const s = searchSources(docs, "Keep Enduring with Joy", { library: idx });
     expect(ids(s.matches)).toEqual(["book", "intro1", "part"]);
-    expect(sourceEnter(s, "another", null)).toEqual({ kind: "doc", doc: book });
+    expect(sourceEnter(s, "another", null)).toBeNull();
+    expect(sourceEnter(s, "another", 0)).toEqual({ kind: "doc", doc: book });
     const none = searchSources(docs, "Psalms", { library: idx });
     expect(sourceEnter(none, "new", null)).toEqual({ kind: "create" });
+  });
+
+  it("chooses the one match", () => {
+    const s = searchSources(docs, "daily", { library: idx });
+    expect(sourceEnter(s, "new", null)).toEqual({ kind: "doc", doc: daily });
   });
 
   it("chooses nothing among several matches none of which is exact", () => {
