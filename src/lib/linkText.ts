@@ -34,15 +34,16 @@ export function fileStem(path: string): string {
 }
 
 /**
- * The Source a Clipping names. The `source` property is a wikilink, and
- * neither its brackets nor its alias are the Source's name.
+ * The Source a Clipping names, as its Citation says it. The `source` property
+ * is a wikilink: a plain one shows its target (its alias is not the Source's
+ * name), a path link its words, or its last part when it has none, never its
+ * folders (#323). The mirror of the engine's `link_words`.
  */
 export function clippingSourceName(fm: Frontmatter): string {
-  return fmString(fm.source)
-    .trim()
-    .replace(/^\[\[|\]\]$/g, "")
-    .split("|")[0]
-    .trim();
+  const inner = fmString(fm.source).trim().replace(/^\[\[|\]\]$/g, "");
+  const [target, words = ""] = inner.split(/\|(.*)/s);
+  if (!target.includes("/")) return target.trim();
+  return words.trim() || (target.split("/").pop() ?? "").trim();
 }
 
 /**

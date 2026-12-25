@@ -1,3 +1,4 @@
+import { openIntroduction, pathLink, twoIntroductions } from "../support/sameTitled";
 import { vaultFile } from "../support/vault";
 
 describe("Hub pages", () => {
@@ -206,6 +207,32 @@ describe("Hub pages", () => {
       "not.exist",
     );
     cy.get("button[aria-label=Delete]").should("not.exist");
+  });
+
+  // #323: a Note naming the second of two "Introduction" chapters by a path
+  // link is in that one's reading trail and Backlinks, not the first one's.
+  it("Source hub: a path link counts for the Source it opens, not one sharing its title", () => {
+    twoIntroductions().then(({ second }) => {
+      cy.bridge("create_document", {
+        docType: "note",
+        title: "Cy on the second introduction",
+        fields: { source: pathLink(second) },
+        body: "",
+      });
+      cy.bridge("create_document", {
+        docType: "note",
+        title: "Cy reading the second introduction",
+        fields: {},
+        body: `As ${pathLink(second)} puts it.\n`,
+      });
+      cy.openApp();
+      openIntroduction("Cy Book B");
+      cy.get("[data-testid=hub-trail]").should("contain", "Cy on the second introduction");
+      cy.get("[data-testid=backlinks]").should("contain", "Cy reading the second introduction");
+      openIntroduction("Cy Book A");
+      cy.get("[data-testid=hub-trail]").should("not.contain", "Cy on the second introduction");
+      cy.get("[data-testid=backlinks]").should("not.contain", "Cy reading the second introduction");
+    });
   });
 
   describe("Section entries among a Passage's mentions (PLAN §35.2)", () => {

@@ -1,6 +1,7 @@
 // Candidates on a Composition: shared material the Composition does not yet
 // link, versus material it already links, embeds or tags ("Used").
 import { dragRowOntoLine, storedText } from "../support/drag";
+import { pathLink, twoIntroductions } from "../support/sameTitled";
 import { vaultFile } from "../support/vault";
 
 /** A Candidate row's button in the panel, by document id. */
@@ -376,6 +377,40 @@ describe("Candidates", () => {
         .parent()
         .find(`[data-doc="${summary.id}"]`)
         .should("exist");
+    });
+  });
+
+  // #323: a Composition drawing on the second of two "Introduction" chapters
+  // gets what cites that one, and its Embed says "Introduction", never a path.
+  it("offers what cites the attached Source by a path link, and embeds it by its words", () => {
+    twoIntroductions().then(({ first, second }) => {
+      cy.bridge("create_document", {
+        docType: "composition",
+        title: "Cy intro talk",
+        fields: { sources: [pathLink(second)] },
+        body: "The opening line.\n",
+      });
+      const clip = (of: { path: string }, locator: string, words: string) =>
+        cy.bridge<{ summary: { id: string; path: string } }>("create_document", {
+          docType: "clipping",
+          title: "",
+          fields: { source: pathLink(of), locator },
+          body: `> ${words}\n`,
+        }).then((r) => r.summary);
+      clip(first, "p. 1", "From the first introduction.").then((other) =>
+        clip(second, "p. 2", "From the second introduction.").then((mine) => {
+          cy.openApp();
+          cy.openDoc("Cy intro talk");
+          cy.get(`[data-testid=right-panel] [data-testid=candidate][data-doc="${other.id}"]`).should("not.exist");
+          cy.get(`[data-testid=right-panel] [data-testid=candidate][data-doc="${mine.id}"]`)
+            .find("[data-testid=candidate-from-source]")
+            .should("contain", "Introduction")
+            .and("not.contain", "/");
+          const stem = mine.path.replace(/\.md$/, "").split("/").pop();
+          dragOntoLine(mine.id, "The opening line.");
+          cy.get(".cm-content").should("contain", `![[${stem}|Introduction · p. 2]]`);
+        }),
+      );
     });
   });
 

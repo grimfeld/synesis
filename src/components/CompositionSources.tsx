@@ -9,7 +9,7 @@ import { linkTarget, namesApi, type DocSummary, type DocType, type NameEntry, ty
 import { addSourceFilter, resolveSourceName, sourceEntry, sourceNames, sourcesEntries } from "@/lib/docPicker";
 import { readField, setField } from "@/lib/frontmatter";
 import { live } from "@/lib/live";
-import { NameIndex } from "@/lib/names";
+import { NameIndex, titleNames } from "@/lib/names";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
@@ -155,9 +155,7 @@ export function AddSource({ id, onClose }: { id: string; onClose: () => void }) 
   // ambiguous title, which is all the write needs.
   const names = useMemo(
     () =>
-      new NameIndex(
-        entries.length ? entries : s.docs.map((d) => ({ name: d.title, id: d.id, type: d.type, alias: false })),
-      ),
+      entries.length ? new NameIndex(entries) : titleNames(s.docs),
     [entries, s.docs],
   );
   const current = () => {
