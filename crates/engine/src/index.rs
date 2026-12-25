@@ -400,12 +400,44 @@ fn last_segment(target: &str) -> &str {
     target.rsplit('/').next().unwrap_or(target)
 }
 
+/// Is the link row `l` a path link whose path opens the document row `d`?
+/// `lower(d.path)` goes through `documents_path_lower`.
+fn path_opens(d: &str, l: &str) -> String {
+    format!(
+        "(instr({l}.target, '/') > 0 \
+         AND lower({d}.path) IN (lower({l}.target), lower({l}.target) || '.md'))"
+    )
+}
+
 /// Is the link row `l` a path link whose path opens a file? Such a link
-/// counts for that file alone, never by its last part (#323).
+/// counts for that file alone, never by its last part (#323). The exact
+/// complement of a join on [`path_opens`].
 fn path_hit(l: &str) -> String {
     format!(
-        "(instr({l}.target, '/') > 0 AND EXISTS (SELECT 1 FROM documents x \
-         WHERE lower(x.path) IN (lower({l}.target), lower({l}.target) || '.md')))"
+        "EXISTS (SELECT 1 FROM documents x WHERE {})",
+        path_opens("x", l)
+    )
+}
+
+/// The `linkers(place, doc)` CTE of [`Index::place_facts`]: each Place and
+/// the documents whose prose links to it. Takes `?1`, a JSON array of
+/// `[place id, file stem]`.
+fn place_linkers_sql() -> String {
+    format!(
+        "WITH names(place, norm) AS ( \
+           SELECT id, title_norm FROM documents WHERE type = 'place' \
+           UNION SELECT a.doc_id, a.norm FROM aliases a \
+             JOIN documents d ON d.id = a.doc_id WHERE d.type = 'place'), \
+         stems(place, norm) AS ( \
+           SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?1)), \
+         linkers(place, doc) AS ( \
+           SELECT n.place, l.from_id FROM names n \
+           JOIN links l ON l.norm = n.norm AND +l.kind = 'prose' WHERE NOT {hit} \
+           UNION SELECT s.place, l.from_id FROM stems s \
+           JOIN links l ON l.norm IN (s.norm, s.norm || '.md') AND +l.kind = 'prose' \
+           JOIN documents p ON p.id = s.place WHERE {opens}) ",
+        hit = path_hit("l"),
+        opens = path_opens("p", "l"),
     )
 }
 
@@ -2067,11 +2099,22 @@ impl Index {
     pub fn place_facts(&self) -> Result<Vec<PlaceFact>> {
         let mut facts: Vec<PlaceFact> = Vec::new();
         let mut at: HashMap<String, usize> = HashMap::new();
+        // Each Place's file stem, the `links.norm` a path link to it is
+        // stored under, for the path half of LINKERS below.
+        let mut stems: Vec<[String; 2]> = Vec::new();
         let mut st = self.conn.prepare(
-            "SELECT d.id, d.frontmatter FROM documents d WHERE d.type = 'place' ORDER BY d.title",
+            "SELECT d.id, d.frontmatter, d.path FROM documents d WHERE d.type = 'place' ORDER BY d.title",
         )?;
-        for row in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
-            let (id, fm) = row?;
+        for row in st.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })? {
+            let (id, fm, path) = row?;
+            let bare = path.strip_suffix(".md").unwrap_or(&path);
+            stems.push([id.clone(), norm(last_segment(bare))]);
             at.insert(id.clone(), facts.len());
             facts.push(PlaceFact {
                 doc: id,
@@ -2103,19 +2146,20 @@ impl Index {
         // SQLite scan every link once per Place, minutes on a large Vault (#59).
         // `+l.kind` keeps the planner off `links_kind`, which would walk every
         // prose link instead.
-        const LINKERS: &str = "WITH names(place, norm) AS ( \
-               SELECT id, title_norm FROM documents WHERE type = 'place' \
-               UNION SELECT a.doc_id, a.norm FROM aliases a \
-                 JOIN documents d ON d.id = a.doc_id WHERE d.type = 'place'), \
-             linkers(place, doc) AS ( \
-               SELECT DISTINCT n.place, l.from_id FROM names n \
-               JOIN links l ON l.norm = n.norm AND +l.kind = 'prose') ";
+        //
+        // A path link whose path opens a file counts for that file alone
+        // (#323): the path half finds a Place's path links by its file stem
+        // (`?1`, a JSON array of `[id, stem]`), the name half skips them.
+        let linkers = place_linkers_sql();
+        let stems = serde_json::to_string(&stems)?;
         let mut st = self.conn.prepare(&format!(
-            "{LINKERS}, books(doc, book) AS (SELECT DISTINCT doc_id, book FROM mentions) \
+            "{linkers}, books(doc, book) AS (SELECT DISTINCT doc_id, book FROM mentions) \
              SELECT DISTINCT k.place, b.book FROM linkers k JOIN books b ON b.doc = k.doc \
              ORDER BY k.place, b.book"
         ))?;
-        for row in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
+        for row in st.query_map([&stems], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })? {
             let (doc, book) = row?;
             if let Some(&i) = at.get(&doc) {
                 facts[i].books.push(book as u8);
@@ -2123,9 +2167,11 @@ impl Index {
         }
 
         let mut st = self.conn.prepare(&format!(
-            "{LINKERS} SELECT place, COUNT(*) FROM linkers GROUP BY place"
+            "{linkers} SELECT place, COUNT(*) FROM linkers GROUP BY place"
         ))?;
-        for row in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
+        for row in st.query_map([&stems], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })? {
             let (doc, n) = row?;
             if let Some(&i) = at.get(&doc) {
                 facts[i].mentions = n as u32;
@@ -3477,22 +3523,66 @@ To the congregation in [[Ephesus]] (Re 2:1).
     }
 
     #[test]
+    fn a_path_link_counts_for_the_place_it_opens_alone() {
+        // #323: two Places share a title; a path link names one of them.
+        let idx = idx_with(&[
+            (
+                "a1",
+                "Places/antioch.md",
+                "---\ntype: place\ntitle: Antioch\n---\n",
+            ),
+            (
+                "a2",
+                "Places/antioch 2.md",
+                "---\ntype: place\ntitle: Antioch\n---\n",
+            ),
+            (
+                "n",
+                "Notes/n.md",
+                "---\ntype: note\n---\n[[Places/antioch 2|Antioch]] (Ac 11:26).\n",
+            ),
+            (
+                "m",
+                "Notes/m.md",
+                "---\ntype: note\n---\n[[Places/antioch|Antioch]] (Ga 2:11).\n",
+            ),
+            (
+                "p",
+                "Notes/p.md",
+                "---\ntype: note\n---\n[[Places/Antioch.md]] (Ac 13:1).\n",
+            ),
+        ]);
+        let facts = idx.place_facts().unwrap();
+        let by = |id: &str| facts.iter().find(|f| f.doc == id).unwrap();
+        assert_eq!(by("a1").mentions, 2, "m and p open the first");
+        assert_eq!(by("a1").books, vec![44, 48]);
+        assert_eq!(by("a2").mentions, 1, "n opens the second");
+        assert_eq!(by("a2").books, vec![44]);
+    }
+
+    #[test]
     fn place_facts_look_links_up_by_norm() {
         // #59: the query once scanned every link for every Place.
         let idx = Index::in_memory().unwrap();
         let mut st = idx
             .conn
-            .prepare(
-                "EXPLAIN QUERY PLAN WITH names(place, norm) AS (SELECT id, title_norm FROM documents WHERE type = 'place') \
-                 SELECT DISTINCT n.place, l.from_id FROM names n JOIN links l ON l.norm = n.norm AND +l.kind = 'prose'",
-            )
+            .prepare(&format!(
+                "EXPLAIN QUERY PLAN {} SELECT place, COUNT(*) FROM linkers GROUP BY place",
+                place_linkers_sql()
+            ))
             .unwrap();
         let plan: Vec<String> = st
-            .query_map([], |r| r.get::<_, String>(3))
+            .query_map(["[]"], |r| r.get::<_, String>(3))
             .unwrap()
             .map(|r| r.unwrap())
             .collect();
-        assert!(plan.iter().any(|l| l.contains("links_norm")), "{plan:#?}");
+        // Both halves, the name links and the path links (#323).
+        let on_links: Vec<&String> = plan.iter().filter(|l| l.contains(" l ")).collect();
+        assert_eq!(on_links.len(), 2, "{plan:#?}");
+        assert!(
+            on_links.iter().all(|l| l.contains("links_norm")),
+            "{plan:#?}"
+        );
     }
 
     #[test]
