@@ -9,17 +9,19 @@
 //
 // It also adds all-files access (ADR 0015) and the small Tauri plugin that
 // checks and requests it, because a Vault must live where the Files app can
-// browse it and Obsidian can open it.
+// browse it and Obsidian can open it, and keeps the pairing keys out of
+// Android's backup (src-tauri/android/).
 //
 // `src-tauri/gen/` is generated and gitignored, so everything the app needs in
 // that project has to be re-applied here after every `init`. Idempotent
-// (npm run android:post-init).
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+// (npm run android:post-init). An argument names another project folder, for
+// the test (src/lib/androidPostInit.test.ts).
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const android = join(root, "src-tauri", "gen", "android", "app", "src", "main");
+const android = process.argv[2] ?? join(root, "src-tauri", "gen", "android", "app", "src", "main");
 if (!existsSync(android)) {
   console.log("android-post-init: no src-tauri/gen/android, nothing to do");
   process.exit(0);
@@ -54,6 +56,27 @@ if (!manifest.includes("MANAGE_EXTERNAL_STORAGE")) {
   }
   writeFileSync(manifestPath, manifest);
   console.log("android-post-init: AndroidManifest.xml -> MANAGE_EXTERNAL_STORAGE");
+}
+
+// 1c. Backup rules: the pairing keys, and the Device identity and history that
+// go with them, stay on this phone (src-tauri/android/data_extraction_rules.xml).
+const xmlDir = join(android, "res", "xml");
+mkdirSync(xmlDir, { recursive: true });
+for (const name of ["backup_rules.xml", "data_extraction_rules.xml"]) {
+  copyFileSync(join(root, "src-tauri", "android", name), join(xmlDir, name));
+}
+if (!manifest.includes("android:dataExtractionRules")) {
+  const before = manifest;
+  manifest = manifest.replace(
+    /<application(\r?\n)(\s*)/,
+    '<application$1$2android:fullBackupContent="@xml/backup_rules"$1$2android:dataExtractionRules="@xml/data_extraction_rules"$1$2',
+  );
+  if (manifest === before) {
+    console.error("android-post-init: could not find the <application> element in " + manifestPath);
+    process.exit(1);
+  }
+  writeFileSync(manifestPath, manifest);
+  console.log("android-post-init: AndroidManifest.xml -> backup rules");
 }
 
 // 2. MainActivity: pad the content view by the system bars and the keyboard.

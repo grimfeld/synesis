@@ -125,8 +125,9 @@ By a person who knows the law, or on the page named. Each is also marked `UNSURE
 7. The App Store's standard licence beside the AGPL. `CONTRIBUTING.md` lets the author publish
    contributions under a store's terms; check that every outside contribution came under it.
 8. The dates and addresses of the hosts: Vercel's and GitHub's.
-9. **Android backup.** The Android app does not turn off Google's system backup, so the Pairing key
-   may be in it. The privacy policy says so. Decide whether to exclude it.
+9. **Android backup.** The pairing keys, the Device's identity and its sync history are left out of
+   Google's backup and of the copy to a new phone (`src-tauri/android/`). Not tried on a phone yet:
+   restore one and check that Synesis starts there as a new Device and pairs again.
 10. **ML Kit.** What Google's code scanner sends on Android, against
     [Google's own page](https://developers.google.com/ml-kit/android-data-disclosure). The privacy
     policy and the Data safety answers were written from a search summary of it.

@@ -79,7 +79,7 @@ const english = (publisher: Publisher, mail = emailLink(publisher.email)): Legal
               "**Sync history**: the past wording of your documents, deleted Notes included. It is kept in the app’s own storage and in a hidden folder of the Vault (.bible-study), so it goes wherever the Vault goes.",
               "**Pairing keys and the list of your paired Devices**, in the app’s own storage.",
             ],
-            "If you keep your Vault in a folder synced by iCloud, OneDrive, Google Drive, Dropbox, Syncthing or a similar service, that service handles your files under its own terms. On iPhone, iPad and Mac, a Vault you choose to keep in iCloud is stored in your own iCloud account. Your device’s own backups (iCloud or Google, for example) may also include the app’s data.",
+            "If you keep your Vault in a folder synced by iCloud, OneDrive, Google Drive, Dropbox, Syncthing or a similar service, that service handles your files under its own terms. On iPhone, iPad and Mac, a Vault you choose to keep in iCloud is stored in your own iCloud account. Your device’s own backups (iCloud or Google, for example) may also include the app’s data. On Android, your pairing keys are left out of them, so a new or restored phone has to be paired again.",
           ],
         },
         {
@@ -339,7 +339,7 @@ const french = (publisher: Publisher, mail = emailLink(publisher.email)): LegalT
               "**L’historique de synchronisation** : les versions passées de vos documents, notes supprimées comprises. Il est gardé dans l’espace propre à l’application et dans un dossier caché du coffre (.bible-study) ; il va donc partout où va le coffre.",
               "**Les clés d’appairage et la liste de vos appareils appairés**, dans l’espace propre à l’application.",
             ],
-            "Si vous gardez votre coffre dans un dossier synchronisé par iCloud, OneDrive, Google Drive, Dropbox, Syncthing ou un service semblable, ce service traite vos fichiers selon ses propres conditions. Sur iPhone, iPad et Mac, un coffre que vous choisissez de garder dans iCloud est stocké dans votre propre compte iCloud. Les sauvegardes de votre appareil (iCloud ou Google, par exemple) peuvent aussi contenir les données de l’application.",
+            "Si vous gardez votre coffre dans un dossier synchronisé par iCloud, OneDrive, Google Drive, Dropbox, Syncthing ou un service semblable, ce service traite vos fichiers selon ses propres conditions. Sur iPhone, iPad et Mac, un coffre que vous choisissez de garder dans iCloud est stocké dans votre propre compte iCloud. Les sauvegardes de votre appareil (iCloud ou Google, par exemple) peuvent aussi contenir les données de l’application. Sur Android, vos clés d’appairage n’y sont pas incluses : il faut donc appairer à nouveau un téléphone neuf ou restauré.",
           ],
         },
         {
