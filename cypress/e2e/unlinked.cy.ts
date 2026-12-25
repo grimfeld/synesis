@@ -70,6 +70,10 @@ describe("Unlinked mentions", () => {
   });
 
   it("never counts the Book name inside a Passage, on the Hub or in the editor", () => {
+    // The panel offers Linkables on Writing only, so a Note that names the
+    // Character is needed beside the demo's: Patmos is a Hub.
+    cy.bridge("create_document", { docType: "note", title: "An exile", fields: {}, body: "John wrote from the island." });
+    cy.openApp();
     // "Psalm 23 reflections" writes "John 10:11-15": the Book, not the
     // Character John. Patmos writes "John's exile": the Character. The Hub
     // and the editor's Linkables must agree on both.
@@ -78,8 +82,8 @@ describe("Unlinked mentions", () => {
       .should("contain", "Patmos")
       .and("not.contain", "Psalm 23 reflections");
 
-    // Patmos first, so the panel is known to offer John where he is named.
-    cy.openDoc("Patmos");
+    // The new Note first, so the panel is known to offer John where he is named.
+    cy.openDoc("An exile");
     cy.get("[data-testid=linkable-link][data-target='John']", { timeout: 10000 }).should(
       "exist",
     );

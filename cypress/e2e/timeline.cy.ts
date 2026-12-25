@@ -153,7 +153,7 @@ describe("Timeline", () => {
 
   it("filters Lanes by kind, Tag, Date Property and title, and clears them", () => {
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=tl-lane]").its("length").as("all");
+    cy.get("[data-testid=tl-lane]").its("length").as("all", { type: "static" });
     // Title search narrows to the Lanes that match, badge counts the restriction.
     cy.get("[data-testid=tl-search]").type("Paul");
     cy.get("[data-testid=tl-lane][data-type=character]")
@@ -221,7 +221,7 @@ describe("Timeline", () => {
     // Nothing hidden: no section.
     cy.get("[data-testid=tl-event-lines-toggle]").should("be.visible");
     cy.get("[data-testid=tl-hidden-lanes]").should("not.exist");
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.docByTitle("Timothy").then((timothy) => {
       cy.docByTitle("Paul").then((paul) => {
         for (const d of [timothy, paul]) {
@@ -243,7 +243,7 @@ describe("Timeline", () => {
         cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}]`).should("not.exist");
         cy.get("[data-testid=tl-hidden-lane]").should("have.length", 1);
         // Hide Paul again, then Show all.
-        cy.get("body").type("{esc}");
+        cy.closePopover();
         cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`).click({ force: true });
         cy.get("[data-testid=tl-filter]").click();
         cy.get("[data-testid=tl-hidden-lane]").should("have.length", 2);
@@ -253,7 +253,7 @@ describe("Timeline", () => {
         cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("exist");
         cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}]`).should("exist");
         // Clear brings hidden Lanes back too.
-        cy.get("body").type("{esc}");
+        cy.closePopover();
         cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`).click({ force: true });
         cy.get("[data-testid=tl-filter]").click();
         cy.get("[data-testid=tl-filter-clear]").click();
@@ -373,7 +373,7 @@ describe("Timeline", () => {
     cy.get("[data-testid=period-from-era]").should("have.attr", "data-bce", "true");
     cy.get("[data-testid=period-from]").type("1100");
     cy.get("[data-testid=period-to]").type("1000");
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
     cy.docByTitle("David").then((david) =>
       cy.get(`[data-testid=tl-lane][data-lane=${david.id}]`).should("exist"),
@@ -390,7 +390,7 @@ describe("Timeline", () => {
     // within the Period, and no Character carries it.
     cy.get("[data-testid=tl-filter]").click();
     cy.get("[data-slot=popover-content]").contains("button", "prayer").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=tl-lane][data-type=character]").should("not.exist");
     cy.docByTitle("Solomon's temple built").then((ev) =>
       cy
@@ -418,7 +418,7 @@ describe("Timeline", () => {
     cy.docByTitle(title).then((p) =>
       cy.get(`[data-testid=period-place-option][data-id="${p.id}"]`).click(),
     );
-    cy.get("body").type("{esc}");
+    cy.closePopover();
   };
   const lane = (title: string) =>
     cy.docByTitle(title).then((d) => cy.get(`[data-testid=tl-lane][data-lane=${d.id}]`));
@@ -447,7 +447,7 @@ describe("Timeline", () => {
     cy.get("[data-testid=period]").click();
     cy.get("[data-testid=period-from]").type("1100");
     cy.get("[data-testid=period-to]").type("1000");
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     lane("David").should("exist");
     lane("Paul").should("not.exist");
     // Removing Bethlehem leaves nothing tied to Ephesus in those years.
@@ -472,13 +472,13 @@ describe("Timeline", () => {
     lane("Moses").should("not.exist");
     cy.get("[data-testid=tl-filter]").click();
     cy.get("[data-slot=popover-content]").contains("button", "prophet").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     lane("David").should("not.exist");
     lane("Isaiah").should("exist");
     cy.get("[data-testid=period]").click();
     cy.get("[data-testid=period-from]").type("640");
     cy.get("[data-testid=period-to]").type("580");
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=period-text]").should("contain", "640–580 BCE");
     // Isaiah died long before; Jeremiah is the prophet of those years.
     cy.get("[data-testid=tl-lane][data-type=character]")
