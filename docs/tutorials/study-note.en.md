@@ -11,6 +11,7 @@ A Study note is the one Note you write alongside a whole Source, such as the art
 ## Good to know
 
 - The Note opened is the most recently edited one citing this whole Source with no Locator. A Note with a Locator (`par. 12`) is about one place in the Source and never counts, nor does a Note citing only a part of it.
+- A Note made with [New Note](command:create.note) can cite its Source from the dialog's Source field. Each Source in its list shows its kind and the Sources it sits in, so two chapters called "Introduction" are told apart; typing a book's title also lists its chapters, after the Sources whose own title matches.
 - Rename the Study note as you like: it is found by its `source` Property, not by its title.
 - A heading that reads like a Locator (`par. 12`) is only a heading: Sections stay where you wrote them.
 - On a phone the **Outline** is in the side panel's sheet, which closes as you choose a heading.

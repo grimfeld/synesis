@@ -47,6 +47,7 @@ import {
   keepsValue,
   moveActive,
   searchPicker,
+  sourceLink,
 } from "@/lib/docPicker";
 import {
   parsePaletteQuery,
@@ -97,6 +98,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { CaptureBox, closeBoxPopup } from "@/components/CaptureBox";
+import { SourcePicker, closePickerList } from "@/components/SourcePicker";
+import { NOTE_SOURCE } from "@/lib/sourcePicker";
 import { keepZoneClosed } from "@/editor/active";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import L from "leaflet";
@@ -534,7 +537,7 @@ export function Shell({
         // A capture box's autocomplete popup has Escape first: the first
         // Escape closes only the popup, the next one the dialog (spec #206).
         onEscapeKeyDown={(e) => {
-          if (closeBoxPopup(e)) e.preventDefault();
+          if (closeBoxPopup(e) || closePickerList(e)) e.preventDefault();
         }}
       >
         <DialogHeader className="shrink-0">
@@ -1011,18 +1014,16 @@ const TYPE_FIELDS: Record<
 > = {
   note: ({ f, set, s, t }) => (
     <Field label={t.source}>
-      <DocPicker
-        types={["source"]}
-        testId="source-picker"
+      <SourcePicker
+        place={NOTE_SOURCE}
         value={f.source ?? ""}
-        onChange={(v, d) => {
-          set("source", d ? d.title : v);
+        valueId={f.source_id}
+        onChange={(d) => {
+          set("source", d?.title ?? "");
           set("source_id", d?.id ?? "");
         }}
-        onCreate={async (name) => {
-          const created = await s.createDoc("source", name, {
-            kind: "article",
-          });
+        onCreate={async ({ title, kind }) => {
+          const created = await s.createDoc("source", title, { kind });
           set("source", created.summary.title);
           set("source_id", created.summary.id);
         }}
@@ -1226,7 +1227,11 @@ function NewDocument({
       } else {
         // Every other type's fields are a pure function of the form
         // (src/lib/docTypes.tsx), tested without a dialog or a vault.
-        Object.assign(fields, FRONTMATTER[type]?.(f) ?? {});
+        // A Note names the Source picked by the link that opens it, also
+        // when its title is shared (`sourceLink`, a path link then).
+        const picked = type === "note" && f.source_id ? s.docsById.get(f.source_id) : undefined;
+        const form = picked ? { ...f, source_link: sourceLink(picked, s.docs) } : f;
+        Object.assign(fields, FRONTMATTER[type]?.(form) ?? {});
       }
       finalTitle = titleFor(type, finalTitle, stamp, t.untitled);
       // Now the title is final, so the picture can be copied in under a name

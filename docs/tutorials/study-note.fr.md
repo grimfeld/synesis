@@ -11,6 +11,7 @@ Une note d’étude est la seule note que vous écrivez à côté d’une Source
 ## À savoir
 
 - La note ouverte est la plus récemment modifiée qui cite toute cette Source sans repère. Une note avec un repère (`par. 12`) porte sur un seul endroit de la Source et ne compte jamais, pas plus qu’une note qui cite seulement une de ses parties.
+- Une note créée avec [Nouvelle note](command:create.note) peut citer sa Source depuis le champ Source de la fenêtre. Chaque Source de la liste montre son genre et les Sources où elle se trouve, ce qui distingue deux chapitres « Introduction » ; taper le titre d’un livre liste aussi ses chapitres, après les Sources dont le titre correspond.
 - Renommez la note d’étude comme vous voulez : elle est retrouvée par sa propriété `source`, pas par son titre.
 - Un titre qui ressemble à un repère (`par. 12`) n’est qu’un titre : les sections restent là où vous les avez écrites.
 - Sur un téléphone, le **Plan** est dans le volet coulissant du panneau latéral, qui se ferme quand vous choisissez un titre.

@@ -90,6 +90,16 @@ describe("FRONTMATTER", () => {
     );
   });
 
+  it("writes a Note's picked Source as the link the picker chose", () => {
+    // A title shared with another document is written as a path (#323).
+    const fm = FRONTMATTER.note!({
+      source: "Introduction",
+      source_link: "[[Sources/introduction 2|Introduction]]",
+    });
+    expect(fm.source).toBe("[[Sources/introduction 2|Introduction]]");
+    expect(FRONTMATTER.note!({ source: "", source_link: "" })).toEqual({});
+  });
+
   it("has no builder for the types whose New dialog adds no fields", () => {
     // Said with null rather than left out, so adding a type to DocType without
     // deciding this is a compile error. Character and Journey left this list
