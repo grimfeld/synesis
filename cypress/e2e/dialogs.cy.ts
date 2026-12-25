@@ -84,6 +84,20 @@ describe("Dialogs", () => {
     cy.get(".cm-content").should("contain", "From the quick capture dialog");
   });
 
+  it("quick capture creates one Note, however often the key is pressed", () => {
+    // A slow save, so the second press comes while the first is running.
+    cy.intercept("POST", "**/invoke/create_document", (req) =>
+      req.continue((res) => {
+        res.setDelay(500);
+      }),
+    ).as("create");
+    cy.get("body").type("{ctrl}{shift}n");
+    cy.get("[data-testid=quick-capture-box] .cm-content").type("Pressed twice{ctrl}{enter}{enter}");
+    cy.get("[role=dialog]").should("not.exist");
+    cy.get(".cm-content").should("contain", "Pressed twice");
+    cy.get("@create.all").should("have.length", 1);
+  });
+
   it("changing the type property moves the document between groups", () => {
     cy.openDoc("2026-09-01 10.30");
     cy.get("[data-testid=right-panel] [data-slot=select-trigger]").click();

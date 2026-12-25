@@ -39,6 +39,8 @@ import { diffBoards, type BoardChange } from "@/lib/board";
 import { useCommands, type Command, type CommandGroup } from "@/lib/commands";
 import { formatShortcut, shortcut } from "@/lib/keys";
 import { FRONTMATTER, SPAN, titleFor } from "@/lib/docTypes";
+import { useBoxText } from "@/lib/useBoxText";
+import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
 import { NameIndex } from "@/lib/names";
 import {
@@ -1136,18 +1138,14 @@ function NewDocument({
   const [type, setType] = useState<DocType>(initial ?? "note");
   const inFolder = folder && type === initial ? folder : undefined;
   const [title, setTitle] = useState(initialTitle ?? "");
-  const [body, setBody] = useState(initialBody ?? "");
-  // The box's text as of now: Ctrl/⌘+Enter can come before the last words render.
-  const bodyRef = useRef(body);
-  const changeBody = (v: string) => {
-    bodyRef.current = v;
-    setBody(v);
-  };
+  const { text: body, textRef: bodyRef, change: changeBody } = useBoxText(initialBody);
   const [f, setF] = useState<Record<string, string>>({
     kind: "article",
     ...fields,
   });
-  const [busy, setBusy] = useState(false);
+  const [fetching, setFetching] = useState(false);
+  const { busy: saving, once } = useOnce();
+  const busy = fetching || saving;
   const [error, setError] = useState<string | null>(null);
   // A Cover picked before the Source exists waits here: the file it becomes is
   // named after the title, which is not settled until submit (ADR 0012).
@@ -1162,7 +1160,7 @@ function NewDocument({
 
   const fetchMeta = async () => {
     if (!f.url) return;
-    setBusy(true);
+    setFetching(true);
     try {
       const existing = await api.findSourceByUrl(f.url);
       if (existing) {
@@ -1187,14 +1185,16 @@ function NewDocument({
     } catch (e) {
       setError(String(e));
     } finally {
-      setBusy(false);
+      setFetching(false);
     }
   };
 
-  const submit = async (e: React.FormEvent) => {
+  const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    void once(save);
+  };
+  const save = async () => {
     const submitted = bodyRef.current;
-    setBusy(true);
     setError(null);
     try {
       const fields: Frontmatter = {};
@@ -1255,8 +1255,6 @@ function NewDocument({
       onClose();
     } catch (err) {
       setError(String(err));
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -1440,19 +1438,14 @@ function NewDocument({
 function QuickCapture({ onClose }: { onClose: () => void }) {
   const s = useStore();
   const t = useT();
-  const [text, setText] = useState("");
-  // The box's text as of now: Ctrl/⌘+Enter can come before the last words render.
-  const textRef = useRef("");
-  const change = (v: string) => {
-    textRef.current = v;
-    setText(v);
-  };
-  const submit = async () => {
-    const submitted = textRef.current;
-    if (!submitted.trim()) return onClose();
-    await s.createDoc("note", stamp(), {}, submitted.trim() + "\n");
-    onClose();
-  };
+  const { text, textRef, change } = useBoxText();
+  const { busy, once } = useOnce();
+  const submit = () =>
+    once(async () => {
+      const submitted = textRef.current;
+      if (submitted.trim()) await s.createDoc("note", stamp(), {}, submitted.trim() + "\n");
+      onClose();
+    });
   return (
     <Shell
       title={t.quick_capture}
@@ -1479,7 +1472,7 @@ function QuickCapture({ onClose }: { onClose: () => void }) {
         <Button variant="outline" onClick={onClose}>
           {t.cancel}
         </Button>
-        <Button data-testid="quick-capture-create" onClick={submit}>
+        <Button data-testid="quick-capture-create" onClick={submit} disabled={busy}>
           {t.create}
           <Kbd className="bg-primary-foreground/20 text-primary-foreground">
             {shortcut("↵")}

@@ -631,6 +631,26 @@ describe("Writing boxes: the New document dialog's Clipping text", () => {
     cy.get(".cm-content").should("contain", "Typed in one breath");
   });
 
+  it("creates one Clipping, however often the key is pressed, and again after a failure", () => {
+    let failing = true;
+    cy.intercept("POST", "**/invoke/create_document", (req) => {
+      if (failing) return req.reply({ statusCode: 500, body: { error: "disk full" }, delay: 500 });
+      req.continue((res) => {
+        res.setDelay(500);
+      });
+    }).as("create");
+    openClipping();
+    pickSource("Keep Enduring with Joy");
+    content(CLIP).click().type("Pressed twice{ctrl}{enter}{enter}");
+    cy.get("[role=dialog]").should("contain", "disk full");
+    cy.get("@create.all").should("have.length", 1);
+    cy.then(() => (failing = false));
+    content(CLIP).type("{ctrl}{enter}{enter}");
+    cy.get("[role=dialog]").should("not.exist");
+    cy.get(".cm-content").should("contain", "Pressed twice");
+    cy.get("@create.all").should("have.length", 2);
+  });
+
   it("names a pasted picture after the chosen Source", () => {
     openClipping();
     pickSource("Keep Enduring with Joy");
