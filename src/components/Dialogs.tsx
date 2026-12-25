@@ -44,6 +44,7 @@ import { NameIndex } from "@/lib/names";
 import {
   canCreate as offersCreate,
   enterChoice,
+  keepsValue,
   moveActive,
   searchPicker,
 } from "@/lib/docPicker";
@@ -714,6 +715,7 @@ export function DocPicker({
           }
           if (e.key !== "Enter") return;
           e.preventDefault();
+          if (keepsValue(draft, value, active)) return setFocus(false);
           const choice = enterChoice(matches, exact, canCreate, active);
           if (choice?.kind === "doc") pick(choice.doc);
           else if (choice?.kind === "create") create();

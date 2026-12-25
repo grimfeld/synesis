@@ -4,6 +4,7 @@ import {
   addSourceFilter,
   canCreate,
   enterChoice,
+  keepsValue,
   moveActive,
   resolveSourceName,
   resolveTarget,
@@ -90,6 +91,19 @@ describe("picker keys", () => {
     // Several matches and no exact title: nothing, never a new document.
     expect(enterChoice([jacob, jael], null, true, null)).toBeNull();
     expect(enterChoice([], null, false, null)).toBeNull();
+  });
+});
+
+describe("keepsValue", () => {
+  it("is Enter on a prefilled box nobody touched", () => {
+    expect(keepsValue("Introduction", "Introduction", null)).toBe(true);
+  });
+
+  it("is not Enter on an edited or empty box, nor on an option the arrows moved to", () => {
+    expect(keepsValue("Intro", "Introduction", null)).toBe(false);
+    expect(keepsValue("", "Introduction", null)).toBe(false);
+    expect(keepsValue("", "", null)).toBe(false);
+    expect(keepsValue("Introduction", "Introduction", 0)).toBe(false);
   });
 });
 

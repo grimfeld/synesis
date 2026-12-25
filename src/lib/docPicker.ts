@@ -66,6 +66,16 @@ export function moveActive(active: number | null, count: number, dir: 1 | -1): n
 export type PickerChoice = { kind: "doc"; doc: DocSummary } | { kind: "create" } | null;
 
 /**
+ * Enter on a prefilled box nobody touched keeps the value: nothing is chosen.
+ * The box shows a title, and another document may share it (#323), so picking
+ * by it could swap the value for that other one. An option the arrows moved to
+ * is a deliberate pick.
+ */
+export function keepsValue(draft: string, value: string, active: number | null): boolean {
+  return active === null && value !== "" && draft === value;
+}
+
+/**
  * What Enter chooses. The active option, when the arrows moved to one.
  * Otherwise only what is unambiguous: the one match, an exact title, or
  * "Create" when nothing matches. Several matches and no exact title choose

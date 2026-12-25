@@ -199,6 +199,14 @@ describe("Sources", () => {
         .should("have.value", "Introduction")
         .invoke("val")
         .should("not.contain", "/");
+      // Enter on the untouched box keeps the parent: picking by the shown
+      // title could move the part under the first "Introduction".
+      cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").focus().type("{enter}");
+      // Long enough for a wrong write to be saved.
+      cy.wait(2000);
+      cy.docByTitle<{ path: string }>("Cy Part 1").then((d) =>
+        cy.task<string>("file:read", vaultFile(d.path)).should("contain", `parent: "${pathLink(second)}"`),
+      );
     });
   });
 
