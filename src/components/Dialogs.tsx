@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { FolderPicker } from "@/components/FolderPicker";
 import { leaf } from "@/lib/folders";
@@ -507,6 +508,7 @@ export function Shell({
   description,
   wide,
   className,
+  focusOnOpen,
   onClose,
   children,
 }: {
@@ -514,6 +516,8 @@ export function Shell({
   description?: string;
   wide?: boolean;
   className?: string;
+  /** What takes the focus as it opens, rather than the first control. */
+  focusOnOpen?: RefObject<HTMLElement | null>;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -521,6 +525,11 @@ export function Shell({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent
         className={cn(wide && "sm:max-w-2xl", className)}
+        onOpenAutoFocus={(e) => {
+          if (!focusOnOpen?.current) return;
+          e.preventDefault();
+          focusOnOpen.current.focus();
+        }}
         // A capture box's autocomplete popup has Escape first: the first
         // Escape closes only the popup, the next one the dialog (spec #206).
         onEscapeKeyDown={(e) => {
@@ -1142,7 +1151,6 @@ function NewDocument({
   } | null>(null);
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
   const titleRef = useRef<HTMLInputElement>(null);
-  useEffect(() => titleRef.current?.focus(), []);
   const formRef = useRef<HTMLFormElement>(null);
   const clippingLabel = useId();
 
@@ -1294,6 +1302,7 @@ function NewDocument({
   return (
     <Shell
       title={`${t.new} · ${t.types[type]}`}
+      focusOnOpen={titleRef}
       onClose={onClose}
       wide={type === "clipping"}
     >

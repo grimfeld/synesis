@@ -538,7 +538,7 @@ function FolderRow({ folder, type, ours, children }: { folder: FolderNode<DocSum
   const drop = useContext(DropContext);
   const mobile = useIsMobile();
   const [menu, setMenu] = useState(false);
-  /** New folder, Rename and Move open a dialog that takes focus; only then must the menu not take it back. */
+  /** New here, New folder, Rename and Move open a dialog that takes focus; only then must the menu not take it back. */
   const opensDialog = useRef(false);
   /** Move to folder…, run once the menu has closed (see `DocRow`). */
   const opening = useRef<(() => void) | null>(null);
@@ -601,7 +601,10 @@ function FolderRow({ folder, type, ours, children }: { folder: FolderNode<DocSum
                 open?.();
               }}
             >
-              <DropdownMenuItem data-testid="folder-menu-new-here" onSelect={() => act({ kind: "new-here", type, folder: folder.key })}>
+              <DropdownMenuItem data-testid="folder-menu-new-here" onSelect={() => {
+                  opensDialog.current = true;
+                  act({ kind: "new-here", type, folder: folder.key });
+                }}>
                 {t.folders.new_here[type]}
               </DropdownMenuItem>
               <DropdownMenuItem data-testid="folder-menu-new-folder" onSelect={() => {
