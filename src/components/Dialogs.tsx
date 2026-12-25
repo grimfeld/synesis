@@ -1137,6 +1137,12 @@ function NewDocument({
   const inFolder = folder && type === initial ? folder : undefined;
   const [title, setTitle] = useState(initialTitle ?? "");
   const [body, setBody] = useState(initialBody ?? "");
+  // The box's text as of now: Ctrl/⌘+Enter can come before the last words render.
+  const bodyRef = useRef(body);
+  const changeBody = (v: string) => {
+    bodyRef.current = v;
+    setBody(v);
+  };
   const [f, setF] = useState<Record<string, string>>({
     kind: "article",
     ...fields,
@@ -1187,6 +1193,7 @@ function NewDocument({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const submitted = bodyRef.current;
     setBusy(true);
     setError(null);
     try {
@@ -1241,7 +1248,7 @@ function NewDocument({
         type,
         finalTitle,
         fields,
-        type === "clipping" ? quoteBody(body) : body,
+        type === "clipping" ? quoteBody(submitted) : submitted,
         true,
         inFolder,
       );
@@ -1340,7 +1347,7 @@ function NewDocument({
                 data-testid="clipping-text"
                 ariaLabelledBy={clippingLabel}
                 value={body}
-                onChange={setBody}
+                onChange={changeBody}
                 onSubmit={() => formRef.current?.requestSubmit()}
                 minLines={6}
                 maxLines={12}
@@ -1434,9 +1441,16 @@ function QuickCapture({ onClose }: { onClose: () => void }) {
   const s = useStore();
   const t = useT();
   const [text, setText] = useState("");
+  // The box's text as of now: Ctrl/⌘+Enter can come before the last words render.
+  const textRef = useRef("");
+  const change = (v: string) => {
+    textRef.current = v;
+    setText(v);
+  };
   const submit = async () => {
-    if (!text.trim()) return onClose();
-    await s.createDoc("note", stamp(), {}, text.trim() + "\n");
+    const submitted = textRef.current;
+    if (!submitted.trim()) return onClose();
+    await s.createDoc("note", stamp(), {}, submitted.trim() + "\n");
     onClose();
   };
   return (
@@ -1454,7 +1468,7 @@ function QuickCapture({ onClose }: { onClose: () => void }) {
         data-testid="quick-capture-box"
         className="flex min-h-0 flex-col [&_.cm-editor]:min-h-0"
         value={text}
-        onChange={setText}
+        onChange={change}
         onSubmit={submit}
         ariaLabel={t.quick_capture_box}
         minLines={6}

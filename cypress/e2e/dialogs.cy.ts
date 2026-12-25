@@ -77,11 +77,9 @@ describe("Dialogs", () => {
 
   it("quick capture dialog creates and opens a Note", () => {
     cy.get("body").type("{ctrl}{shift}n");
-    // The words first, then the key: a box sends the text of its last render, so
-    // a key right behind the words would send the box without them.
-    cy.get("[data-testid=quick-capture-box] .cm-content")
-      .type("From the quick capture dialog")
-      .type("{ctrl}{enter}");
+    cy.get("[data-testid=quick-capture-box] .cm-content").type(
+      "From the quick capture dialog{ctrl}{enter}",
+    );
     cy.get("[role=dialog]").should("not.exist");
     cy.get(".cm-content").should("contain", "From the quick capture dialog");
   });

@@ -66,6 +66,25 @@ describe("Graph", () => {
     expectAtRest();
   });
 
+  it("is drawn for the whole search, however fast it is typed", () => {
+    const search = "[data-testid=graph-search]";
+    waitForRest();
+    // A letter at a time, each one drawn: what the search looks like.
+    for (const letter of "paul") {
+      cy.get(search).type(letter);
+      cy.wait(200);
+    }
+    waitForRest().then((drawn) => {
+      cy.get(search).clear();
+      cy.wait(200);
+      frame().should("not.equal", drawn);
+      // At once: every letter lands within a frame or two.
+      cy.get(search).type("paul").should("have.value", "paul");
+      cy.wait(500);
+      frame().should("equal", drawn);
+    });
+  });
+
   it("keeps the layout when the vault changes under it", () => {
     waitForRest();
     frame().then((before) => {

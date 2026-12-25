@@ -314,7 +314,7 @@ describe("Writing boxes: the Source capture box", () => {
       }),
     );
     // And the next one goes straight in.
-    cy.focused().type("Another").type("{ctrl}{enter}");
+    cy.focused().type("Another{ctrl}{enter}");
     cy.get(`${BOX} .cm-placeholder`).should("exist");
   });
 
@@ -620,6 +620,15 @@ describe("Writing boxes: the New document dialog's Clipping text", () => {
         expect(mine).to.contain("> *A line* worth\n> keeping, see [[Paul]]");
       });
     });
+  });
+
+  it("keeps the words typed right before Ctrl/⌘+Enter", () => {
+    openClipping();
+    pickSource("Keep Enduring with Joy");
+    content(CLIP).click().type("Typed in one breath{ctrl}{enter}");
+    cy.get("[role=dialog]").should("not.exist");
+    cy.get("[data-testid=doc-citation]").should("contain", "Keep Enduring with Joy");
+    cy.get(".cm-content").should("contain", "Typed in one breath");
   });
 
   it("names a pasted picture after the chosen Source", () => {
