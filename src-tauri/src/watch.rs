@@ -3,6 +3,7 @@
 //! are documents; a `.canvas` beside a Composition is its Board (ADR 0009).
 
 use crate::AppState;
+use engine::turns::{FairGuard, FairLock};
 use engine::vault::HIDDEN_DIR;
 use notify::event::{AccessKind, AccessMode};
 use notify::{EventKind, RecursiveMode, Watcher as _};
@@ -10,7 +11,7 @@ use serde::Serialize;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -200,9 +201,9 @@ fn next_batch(
 /// watcher is dropped, so a batch that waited for the lock sees the mark before
 /// it can reach the next Vault.
 fn lock_unless_closed<'a, T>(
-    vault: &'a Mutex<Option<T>>,
+    vault: &'a FairLock<Option<T>>,
     closed: &AtomicBool,
-) -> Option<MutexGuard<'a, Option<T>>> {
+) -> Option<FairGuard<'a, Option<T>>> {
     let guard = vault.lock().ok()?;
     if closed.load(Ordering::SeqCst) {
         return None;
@@ -308,12 +309,13 @@ fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>
             removed.push(rel);
         }
     }
-    if sync_touched {
-        if let Ok(docs) = vault.apply_remote() {
-            changed.extend(docs);
-        }
-    }
     drop(guard);
+    // Snapshots changed (folder sync, or Pairing's own arrivals on desktop):
+    // the merge queue compares with every snapshot, in steps, and merges a
+    // file Pairing already handed it only once.
+    if sync_touched {
+        state.merges.push_full();
+    }
     if !changed.is_empty() || !removed.is_empty() || !boards.is_empty() || !folders.is_empty() {
         let _ = app.emit(
             "vault:changed",
@@ -332,11 +334,12 @@ mod tests {
     use super::{
         folder_event, forward, is_change, lock_unless_closed, next_batch, FolderEvent, Watcher,
     };
+    use engine::turns::FairLock;
     use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind};
     use notify::{Event, EventKind};
     use std::path::PathBuf;
     use std::sync::atomic::AtomicBool;
-    use std::sync::{mpsc, Arc, Mutex};
+    use std::sync::{mpsc, Arc};
     use std::time::{Duration, Instant};
 
     const SHORT: Duration = Duration::from_millis(50);
@@ -385,7 +388,7 @@ mod tests {
     fn a_batch_waiting_for_the_vault_never_reaches_the_next_one() {
         let dir = std::env::temp_dir().join(format!("synesis-watch-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let vault = Arc::new(Mutex::new(Some("first")));
+        let vault = Arc::new(FairLock::new(Some("first")));
         let for_batch = vault.clone();
         let (started_tx, started) = mpsc::channel();
         let (got_tx, got) = mpsc::channel();
@@ -411,7 +414,7 @@ mod tests {
 
     #[test]
     fn a_batch_gets_the_vault_while_its_watcher_is_open() {
-        let vault = Mutex::new(Some("first"));
+        let vault = FairLock::new(Some("first"));
         let got = lock_unless_closed(&vault, &AtomicBool::new(false)).and_then(|g| *g);
         assert_eq!(got, Some("first"));
     }

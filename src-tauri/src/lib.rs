@@ -8,12 +8,14 @@ use engine::api::{
 use engine::canvas::Canvas;
 use engine::document::DocType;
 use engine::index::{DocSummary, GraphLevel, Linkable};
+use engine::merge_queue::MergeQueue;
 use engine::place_kinds::{self, CustomKind};
 use engine::properties::{PropertySchema, PropertyType};
 use engine::query::{Answer, Query};
 use engine::scripture::Lang;
 use engine::skin::{self, Appearance, Skin};
 use engine::sync::{HistoryPoint, Version};
+use engine::turns::FairLock;
 use engine::vault::{FillResult, KindSuggestion};
 use engine::vault::{VaultInfo, HIDDEN_DIR};
 use engine::Vault;
@@ -128,7 +130,12 @@ pub struct KnownVault {
 }
 
 pub struct AppState {
-    vault: Mutex<Option<Vault>>,
+    /// The open Vault. A fair lock (`engine::turns`), so a command waiting
+    /// for it gets it between two merge steps.
+    vault: FairLock<Option<Vault>>,
+    /// The one merge queue (`engine::merge_queue`): Pairing, the watcher and
+    /// the iCloud arrival check hand it what arrived; `merge_worker` merges.
+    merges: MergeQueue,
     settings: Mutex<Settings>,
     settings_path: PathBuf,
     watcher: Mutex<Option<watch::Watcher>>,
@@ -161,6 +168,36 @@ impl AppState {
         let json = serde_json::to_string_pretty(&*s).map_err(err)?;
         write_replacing(&self.settings_path, json.as_bytes()).map_err(err)
     }
+}
+
+/// The one merge worker: batch after batch from `AppState::merges`, merged in
+/// short steps, each step's documents announced as `vault:changed`. Runs for
+/// the life of the app; a batch of a Vault that was closed meanwhile stops at
+/// its next step.
+fn start_merge_worker(app: AppHandle) {
+    std::thread::Builder::new()
+        .name("vault-merge".into())
+        .spawn(move || {
+            let state = app.state::<AppState>();
+            state.merges.run(
+                &state.vault,
+                |v| v.as_mut(),
+                |_, changed| {
+                    if !changed.is_empty() {
+                        let _ = app.emit(
+                            "vault:changed",
+                            watch::ChangedPayload {
+                                changed,
+                                removed: vec![],
+                                boards: vec![],
+                                folders: vec![],
+                            },
+                        );
+                    }
+                },
+            );
+        })
+        .expect("the merge worker starts");
 }
 
 // ---- commands ---------------------------------------------------------------
@@ -281,6 +318,8 @@ pub(crate) fn do_open_vault(
     let data_dir = app.path().app_data_dir().map_err(err)?;
     let vault = Vault::open(&root, &data_dir, lang).map_err(err)?;
     let info = vault.info().map_err(err)?;
+    // A batch belongs to its Vault: what waits for the last one is dropped.
+    state.merges.clear();
     *state.vault.lock().map_err(err)? = Some(vault);
     windows::vault_changed(&app);
     {
@@ -540,6 +579,7 @@ fn leave_vault(
     // Both must let go before the engine can remove anything.
     tauri::async_runtime::block_on(pairing::stop(&state));
     *state.watcher.lock().map_err(err)? = None;
+    state.merges.clear();
     let vault = state
         .vault
         .lock()
@@ -706,6 +746,7 @@ pub struct InviteInfo {
 fn close_vault(app: AppHandle, state: State<AppState>) -> CmdResult<()> {
     tauri::async_runtime::block_on(pairing::stop(&state));
     *state.watcher.lock().map_err(err)? = None;
+    state.merges.clear();
     *state.vault.lock().map_err(err)? = None;
     windows::vault_changed(&app);
     state.settings.lock().map_err(err)?.vault_path = None;
@@ -1540,7 +1581,8 @@ pub fn run() {
                 _ => false,
             };
             app.manage(AppState {
-                vault: Mutex::new(None),
+                vault: FairLock::new(None),
+                merges: MergeQueue::new(),
                 settings: Mutex::new(settings),
                 settings_path: sp,
                 watcher: Mutex::new(None),
@@ -1557,6 +1599,7 @@ pub fn run() {
             pairing::setup_tray(app.handle())?;
             pairing::autostart(app.handle().clone());
             icloud::start(app.handle().clone());
+            start_merge_worker(app.handle().clone());
             #[cfg(debug_assertions)]
             devbridge::start(app.handle().clone());
             Ok(())

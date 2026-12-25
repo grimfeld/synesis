@@ -400,6 +400,14 @@ pub enum Event {
     /// The Invite this Device is joining through has expired or was already
     /// used (#89): a new one is needed.
     InviteExpired,
+    /// One snapshot file a peer delivered into `sync/<device>/<name>`, as
+    /// it lands, so the merge queue takes it in while the rest is still
+    /// arriving. For the merge queue, not the UI: the shell hands it to
+    /// `MergeQueue::push` and does not forward it.
+    Arrived {
+        device: String,
+        name: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -914,6 +922,16 @@ impl Node {
         let _ = self.events.send(e).await;
     }
 
+    /// A snapshot file landed: tell the merge queue now, not at the end of
+    /// the round.
+    async fn arrived(&self, e: &Entry) {
+        self.emit(Event::Arrived {
+            device: e.device.clone(),
+            name: e.name.clone(),
+        })
+        .await;
+    }
+
     // ---------------------------------------------------------------- server
 
     async fn serve(
@@ -997,7 +1015,9 @@ impl Node {
             Request::Manifest(_) => Response::Manifest(self.manifest()),
             Request::GetFile { device, name } => Response::File(self.read_file(&device, &name)),
             Request::PutFile { entry, bytes } => {
-                self.write_file(&entry, &bytes);
+                if self.write_file(&entry, &bytes) {
+                    self.arrived(&entry).await;
+                }
                 self.emit(Event::Synced { files: 1 }).await;
                 Response::Ok
             }
@@ -1349,7 +1369,9 @@ impl Node {
                 )
                 .await?
                 {
-                    self.write_file(e, &bytes);
+                    if self.write_file(e, &bytes) {
+                        self.arrived(e).await;
+                    }
                     pulled += 1;
                 }
             }
@@ -1632,12 +1654,14 @@ impl Node {
     /// Store a snapshot a peer sent. The folder is named by a Device id,
     /// compared case-blind with this Device's own and the retired ones, since
     /// the disk may not tell `01abc` from `01ABC` (#90).
-    fn write_file(&self, e: &Entry, bytes: &[u8]) {
+    /// Write a peer's file into its Device's folder. True when new bytes
+    /// landed: an unchanged or refused file is not news.
+    fn write_file(&self, e: &Entry, bytes: &[u8]) -> bool {
         let Some(device) = DeviceId::parse(&e.device) else {
-            return;
+            return false;
         };
         if !Self::safe(&e.name) || device == self.me.device_id {
-            return;
+            return false;
         }
         // A peer that has not yet merged the removal will still offer the
         // retired Device's snapshots; refusing them here is what keeps the
@@ -1650,7 +1674,7 @@ impl Node {
             .removed_devices
             .contains(&device)
         {
-            return;
+            return false;
         }
         let dir = self.sync_dir.join(&device);
         let _ = fs::create_dir_all(&dir);
@@ -1666,12 +1690,14 @@ impl Node {
             if config::plausible(e.mtime_ms) && e.mtime_ms > mtime_ms(&path) {
                 Self::set_mtime(&path, mtime);
             }
-            return;
+            return false;
         }
         let tmp = dir.join(format!("{}.part", e.name));
         if fs::write(&tmp, bytes).is_ok() && fs::rename(&tmp, &path).is_ok() {
             Self::set_mtime(&path, mtime);
+            return true;
         }
+        false
     }
 
     fn set_mtime(path: &Path, ms: i64) {
@@ -2826,6 +2852,241 @@ mod tests {
         node.write_file(&update, b"abcd");
         assert_eq!(fs::read(&path).unwrap(), b"abcd");
         node.shutdown().await;
+    }
+    /// A Device as the app runs one: its Vault behind the lock, its node, and
+    /// the merge worker the node's arrivals are handed to.
+    struct Running {
+        vault: Arc<crate::turns::FairLock<crate::Vault>>,
+        queue: Arc<crate::merge_queue::MergeQueue>,
+        node: Arc<Node>,
+        worker: std::thread::JoinHandle<()>,
+        /// Every snapshot file the node delivered so far.
+        arrived: Arc<std::sync::atomic::AtomicUsize>,
+        /// The node's other events.
+        events: mpsc::Receiver<Event>,
+    }
+
+    type OnStep = Box<dyn FnMut(&mut crate::Vault, Vec<crate::index::DocSummary>, usize) + Send>;
+
+    /// Start the node and the merge worker for the Vault `vault` opened at
+    /// `root` with `data`, as the shell does. `on_step` runs after each
+    /// merge step, the Vault held, with what the step changed and how many
+    /// files had arrived by then.
+    async fn run_device(
+        vault: crate::Vault,
+        root: &Path,
+        data: &Path,
+        name: &str,
+        mut on_step: OnStep,
+    ) -> Running {
+        use std::sync::atomic::Ordering;
+        let device = DeviceId::parse(vault.device_id().unwrap()).unwrap();
+        let (tx, mut rx) = mpsc::channel(256);
+        let node = Node::start(
+            root,
+            &data.join("device"),
+            &crate::vault::local_dir_for(data, root),
+            member(&device, name),
+            Some(String::new()),
+            tx,
+        )
+        .await
+        .unwrap();
+        let vault = Arc::new(crate::turns::FairLock::new(vault));
+        let queue = Arc::new(crate::merge_queue::MergeQueue::new());
+        let arrived = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        // The shell's Pairing event handler: arrivals go to the queue, the
+        // rest on to the UI (here, the test).
+        let (to_test, events) = mpsc::channel(256);
+        let (q, n) = (queue.clone(), arrived.clone());
+        tokio::spawn(async move {
+            while let Some(ev) = rx.recv().await {
+                match ev {
+                    Event::Arrived { device, name } => {
+                        if let Some(file) = crate::sync::Arrived::of_file(&device, &name) {
+                            n.fetch_add(1, Ordering::SeqCst);
+                            q.push([file]);
+                        }
+                    }
+                    other => {
+                        let _ = to_test.try_send(other);
+                    }
+                }
+            }
+        });
+        let (q, lock, n) = (queue.clone(), vault.clone(), arrived.clone());
+        let worker = std::thread::spawn(move || {
+            q.run(
+                &lock,
+                |v| Some(v),
+                |v, changed| on_step(v, changed, n.load(Ordering::SeqCst)),
+            );
+        });
+        Running {
+            vault,
+            queue,
+            node,
+            worker,
+            arrived,
+            events,
+        }
+    }
+
+    async fn next_event(r: &mut Running, want: impl Fn(&Event) -> bool) -> Event {
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                if let Some(e) = r.events.recv().await {
+                    if want(&e) {
+                        return e;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("the event came")
+    }
+
+    /// The first sync of a joining Device (#314): two nodes in one process,
+    /// relays off, each with a real Vault behind it. The host holds 1,000
+    /// documents; the joiner ends up with every one, with the same text,
+    /// merged in batches through the merge queue while files still arrive.
+    /// One document is edited on both Devices during the sync: both edits
+    /// end up on both.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_first_sync_merges_in_batches_while_files_arrive() {
+        // Measured on the build machine (debug build, this test alone),
+        // three runs: 7.91 s, 8.14 s, 8.20 s; median 8.14 s. The limit is
+        // three times the median.
+        const LIMIT: Duration = Duration::from_millis(24_430);
+        const DOCS: usize = 1_000;
+        let started = Instant::now();
+        let dir = tempfile::tempdir().unwrap();
+        let (root_a, data_a) = (dir.path().join("host"), dir.path().join("host-data"));
+        let (root_b, data_b) = (dir.path().join("joiner"), dir.path().join("joiner-data"));
+        for r in [&root_a, &root_b] {
+            fs::create_dir_all(r).unwrap();
+        }
+        let mut host_vault = crate::Vault::open(&root_a, &data_a, crate::Lang::En).unwrap();
+        for i in 0..DOCS {
+            host_vault
+                .create(
+                    crate::document::DocType::Note,
+                    &format!("Note {i}"),
+                    &serde_json::Map::new(),
+                    &format!("Line {i}."),
+                )
+                .unwrap();
+        }
+        let ids: Vec<String> = host_vault
+            .list(None)
+            .unwrap()
+            .into_iter()
+            .map(|d| d.id)
+            .collect();
+        assert!(ids.len() >= DOCS);
+        let meta = host_vault.info().unwrap().meta;
+        let mut joiner_vault = crate::Vault::open(&root_b, &data_b, crate::Lang::En).unwrap();
+        // As `pairing_join` does: the folder is the host's Vault from here on.
+        joiner_vault.adopt_identity(&meta.id, &meta.name).unwrap();
+
+        // What the joiner's merge steps saw: how many files had arrived when
+        // the first document became readable, and the document it edits.
+        let first_readable = Arc::new(Mutex::new(None::<usize>));
+        let shared = Arc::new(Mutex::new(None::<String>));
+        let (seen, edit) = (first_readable.clone(), shared.clone());
+        let on_joiner_step: OnStep = Box::new(move |v, changed, arrived| {
+            let Some(d) = changed.first() else { return };
+            assert!(v.read(&d.id).is_ok(), "a merged document reads back");
+            seen.lock().unwrap().get_or_insert(arrived);
+            let mut edit = edit.lock().unwrap();
+            if edit.is_none() {
+                let text = v.read(&d.id).unwrap().text;
+                v.write(&d.id, &format!("{text}Joiner line.\n")).unwrap();
+                *edit = Some(d.id.clone());
+            }
+        });
+        let mut host =
+            run_device(host_vault, &root_a, &data_a, "Host", Box::new(|_, _, _| {})).await;
+        let mut joiner = run_device(joiner_vault, &root_b, &data_b, "Joiner", on_joiner_step).await;
+
+        // Invite, join, approve, as `pair_and_mirror_locally` does.
+        let mut invite = host.node.invite().0;
+        invite.relay = None;
+        joiner
+            .node
+            .endpoint
+            .connect(host.node.addr(), ALPN)
+            .await
+            .ok();
+        joiner.node.join(invite);
+        let Event::JoinRequest { node, .. } =
+            next_event(&mut host, |e| matches!(e, Event::JoinRequest { .. })).await
+        else {
+            unreachable!()
+        };
+        let node_b: NodeId = hex::decode(node).unwrap().try_into().unwrap();
+        assert!(host.node.approve(&node_b, true));
+        next_event(&mut joiner, |e| matches!(e, Event::Approved)).await;
+
+        let text = |r: &Running, id: &str| r.vault.lock().unwrap().read(id).map(|d| d.text);
+        let synced = tokio::time::timeout(LIMIT.saturating_sub(started.elapsed()), async {
+            let mut host_edited = false;
+            loop {
+                let id = shared.lock().unwrap().clone();
+                if let (Some(id), false) = (&id, host_edited) {
+                    // The host edits the same document while the sync runs.
+                    let mut v = host.vault.lock().unwrap();
+                    let base = v.read(id).unwrap().text;
+                    v.write(id, &format!("{base}Host line.\n")).unwrap();
+                    host_edited = true;
+                }
+                if let (Some(id), true) = (&id, host_edited) {
+                    let both = |t: Result<String, _>| {
+                        t.is_ok_and(|t: String| {
+                            t.contains("Joiner line.") && t.contains("Host line.")
+                        })
+                    };
+                    if both(text(&host, id))
+                        && both(text(&joiner, id))
+                        && ids
+                            .iter()
+                            .all(|i| text(&joiner, i).ok() == text(&host, i).ok())
+                    {
+                        return;
+                    }
+                }
+                // What the shell does after a save.
+                host.node.notify_changed();
+                joiner.node.notify_changed();
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+        })
+        .await;
+        assert!(
+            synced.is_ok(),
+            "the first sync took longer than {LIMIT:?}: {:?}",
+            started.elapsed()
+        );
+
+        let total = joiner.arrived.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(total >= DOCS, "{total} files arrived");
+        let first = first_readable
+            .lock()
+            .unwrap()
+            .expect("a document was merged");
+        assert!(
+            first < DOCS,
+            "the first document was readable only once {first} of {total} files had arrived"
+        );
+        let batches = joiner.queue.batches();
+        assert!(batches <= 30, "{batches} merge batches");
+        assert!(batches > 1, "merged in one go, not while files arrived");
+
+        for r in [host, joiner] {
+            r.queue.close();
+            r.worker.join().unwrap();
+            r.node.shutdown().await;
+        }
     }
 }
 
