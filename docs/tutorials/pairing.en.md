@@ -12,5 +12,6 @@ Pairing makes two of your Devices trust each other for one Vault, so they sync d
 
 - Anyone with the code can ask to join while it lasts, so keep it private; revoking makes a new one and the old one stops working.
 - A Device you remove stays removed. To bring it back, reset it and pair it again: it then joins as a new Device.
+- An edit that arrives for the Note you are typing in appears in it, and your next save keeps both: what arrived and what you typed. The same holds for an edit made in Obsidian.
 - **Keep syncing in the background** lets this Device keep syncing after you close its window.
 - On a Device that already has a Vault open, press **Close this vault** in Settings first. The start screen then lists **Your vaults**; press **New vault** to reach **Pair with another device**.

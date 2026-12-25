@@ -5,9 +5,24 @@ import { createLiveDocuments, type LiveEngine } from "../liveDocument";
 import type { DocumentPayload } from "../api";
 import { FakeEngine, run } from "./fakeWindows";
 import { rng } from "./randomText";
+import { apply, diff, transform } from "../textOp";
+
+/**
+ * A stand-in for the engine's merged save (`Vault::write_from`, tested in
+ * Rust): `mine` and the file, both made from `base`, the save's change first.
+ */
+function mergeFrom(base: string, file: string, mine: string): string {
+  const a = diff(base, mine);
+  const b = diff(base, file);
+  if (!a) return file;
+  if (!b) return mine;
+  return apply(transform(a, b)[1], mine);
+}
 
 function fakeEngine(files: Record<string, string>) {
   const saves: { id: string; text: string }[] = [];
+  /** The base each save was made from. */
+  const bases: (string | undefined)[] = [];
   const payload = (id: string, mtime = 1): DocumentPayload =>
     ({
       summary: { id, title: id, mtime },
@@ -20,13 +35,15 @@ function fakeEngine(files: Record<string, string>) {
     }) as unknown as DocumentPayload;
   const engine: LiveEngine = {
     getDocument: async (id) => payload(id),
-    saveDocument: async (id, text) => {
+    saveDocument: async (id, text, base) => {
       saves.push({ id, text });
-      files[id] = text;
+      bases.push(base);
+      const file = files[id];
+      files[id] = base !== undefined && file !== base ? mergeFrom(base, file, text) : text;
       return payload(id, saves.length + 1);
     },
   };
-  return { engine, saves, files };
+  return { engine, saves, bases, files };
 }
 
 /** Let the engine's promises settle, without moving the clock. */
@@ -173,32 +190,37 @@ describe("one live document per id", () => {
   });
 });
 
-describe("a document held by two Windows (#51)", () => {
-  /** Two Windows on one vault: each its own live documents, one engine between them. */
-  async function twoWindows(text: string) {
-    const f = fakeEngine({ a: text });
-    const windows = new FakeEngine();
-    const engine: LiveEngine = {
-      getDocument: f.engine.getDocument,
-      // The Tauri command tells the sessions what it wrote (`save_document`).
-      saveDocument: async (id, t) => {
-        const d = await f.engine.saveDocument(id, t);
-        windows.saved(id, t);
-        return d;
-      },
-    };
-    const main = createLiveDocuments(engine, { sync: windows.transport("main") });
-    const other = createLiveDocuments(engine, { sync: windows.transport("doc-1") });
-    windows.pokes.set("main", (id) => main.peek(id)?.poke());
-    windows.pokes.set("doc-1", (id) => other.peek(id)?.poke());
-    const a = main.open("a");
-    const b = other.open("a");
-    const loaded = Promise.all([a.load({ once: true }), b.load({ once: true })]);
-    await run(windows);
-    await loaded;
-    return { ...f, windows, main, other, a, b };
-  }
+/** Two Windows on one vault: each its own live documents, one engine between them. */
+async function twoWindows(text: string) {
+  const f = fakeEngine({ a: text });
+  const windows = new FakeEngine();
+  const engine: LiveEngine = {
+    getDocument: f.engine.getDocument,
+    // The Tauri command saves from the sessions' base and tells them what
+    // it wrote (`save_document`).
+    saveDocument: async (id, t, base) => {
+      const from = windows.diskText(id) ?? base;
+      const before = f.files[id];
+      const d = await f.engine.saveDocument(id, t, from);
+      if (from !== undefined && before !== from && before !== t)
+        windows.outside(id, from, before, d.text);
+      else windows.saved(id, d.text);
+      return d;
+    },
+  };
+  const main = createLiveDocuments(engine, { sync: windows.transport("main") });
+  const other = createLiveDocuments(engine, { sync: windows.transport("doc-1") });
+  windows.pokes.set("main", (id) => main.peek(id)?.poke());
+  windows.pokes.set("doc-1", (id) => other.peek(id)?.poke());
+  const a = main.open("a");
+  const b = other.open("a");
+  const loaded = Promise.all([a.load({ once: true }), b.load({ once: true })]);
+  await run(windows);
+  await loaded;
+  return { ...f, windows, main, other, a, b };
+}
 
+describe("a document held by two Windows (#51)", () => {
   it("keeps every keystroke typed in both at the same instant", async () => {
     const r = rng(7);
     const { windows, a, b } = await twoWindows("---\ntype: note\n---\n");
@@ -264,7 +286,7 @@ describe("a document held by two Windows (#51)", () => {
   });
 
   it("takes the other Window's save as nothing new", async () => {
-    const { windows, a, b, files } = await twoWindows("one");
+    const { windows, a, b, files, saves } = await twoWindows("one");
     a.join(() => {}).write("one two");
     await run(windows);
     const flushed = a.flush();
@@ -272,20 +294,44 @@ describe("a document held by two Windows (#51)", () => {
     await flushed;
     b.noticeChange([{ id: "a", mtime: 99 }]);
     await run(windows);
+    await vi.advanceTimersByTimeAsync(2000);
     expect(files.a).toBe("one two");
-    expect(b.snapshot().external).toBe(false);
+    // Whichever Window saved, it wrote the text they share.
+    expect(saves.map((s) => s.text)).toEqual(saves.map(() => "one two"));
     expect(b.snapshot().body).toBe("one two");
   });
 
   it("takes an edit made outside the app in both", async () => {
-    const { windows, a, b, files } = await twoWindows("one");
+    const { windows, a, b, files, saves } = await twoWindows("one");
     files.a = "from Obsidian";
     a.noticeChange([{ id: "a", mtime: 99 }]);
     b.noticeChange([{ id: "a", mtime: 99 }]);
     await run(windows);
     expect(a.snapshot().body).toBe("from Obsidian");
     expect(b.snapshot().body).toBe("from Obsidian");
-    expect(a.snapshot().external || b.snapshot().external).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    // Nothing typed, nothing to merge: no save.
+    expect(saves).toEqual([]);
+  });
+});
+
+describe("an edit that lands while two Windows type (#316)", () => {
+  it("survives in both, with what each typed", async () => {
+    const { windows, a, b, files } = await twoWindows("one\n\ntwo\n");
+    a.join(() => {}).write("one, in main\n\ntwo\n");
+    await run(windows);
+    b.join(() => {}).write("one, in main\n\ntwo, in the other\n");
+    files.a = "zero\none\n\ntwo\n";
+    a.noticeChange([{ id: "a", mtime: 99 }]);
+    b.noticeChange([{ id: "a", mtime: 99 }]);
+    for (let i = 0; i < 4; i++) {
+      await run(windows);
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    const all = "zero\none, in main\n\ntwo, in the other\n";
+    expect(a.snapshot().body).toBe(all);
+    expect(b.snapshot().body).toBe(all);
+    expect(files.a).toBe(all);
   });
 });
 
@@ -448,8 +494,8 @@ describe("a file written with CRLF (issue #61)", () => {
     ]);
     // Its own save, heard back from the watcher, is no change.
     left.noticeChange([{ id: "a", mtime: 99 }]);
-    await settle();
-    expect(left.snapshot().external).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(saves.length).toBe(1);
     expect(left.snapshot().body).toBe("line one\nline two\nline three");
   });
 
@@ -478,17 +524,84 @@ describe("a Vault change", () => {
 });
 
 describe("a change on disk", () => {
-  it("reloads when nothing is pending, and warns instead when there is typing", async () => {
+  it("reloads when nothing is pending", async () => {
     const { left, files } = await opened("hello");
     files.a = "from elsewhere";
     left.noticeChange([{ id: "a", mtime: 99 }]);
     await settle();
     expect(left.snapshot().body).toBe("from elsewhere");
-    left.join(() => {}).write("mine");
-    files.a = "elsewhere again";
-    left.noticeChange([{ id: "a", mtime: 100 }]);
+  });
+
+  it("saves from the text it last read, so the engine can merge", async () => {
+    const { left, bases } = await opened("one");
+    left.write("one two");
+    await left.flush();
+    left.write("one two three");
+    await left.flush();
+    expect(bases).toEqual(["one", "one two"]);
+  });
+
+  it("keeps an edit that lands while typing, and the typing (#316)", async () => {
+    const { left, files } = await opened("first\n\nsecond\n");
+    const heard: string[] = [];
+    const e = left.join((b) => heard.push(b));
+    e.write("first\n\nsecond, typed\n");
+    // An arriving edit is merged into the file before the debounce runs out.
+    files.a = "first, from the phone\n\nsecond\n";
+    left.noticeChange([{ id: "a", mtime: 99 }]);
     await settle();
-    expect(left.snapshot().body).toBe("mine");
-    expect(left.snapshot().external).toBe(true);
+    // Saved at once and merged: the editor shows both, and so does the file.
+    const both = "first, from the phone\n\nsecond, typed\n";
+    expect(files.a).toBe(both);
+    expect(left.snapshot().body).toBe(both);
+    expect(heard.at(-1)).toBe(both);
+    expect(left.snapshot().status).toBe("saved");
+    // Nothing left to save.
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(files.a).toBe(both);
+  });
+
+  it("keeps typing made while a merged save was on its way", async () => {
+    const { left, engine, files } = await opened("one\n");
+    const save = engine.saveDocument;
+    let typeDuringSave = () => {};
+    engine.saveDocument = async (id, text, base) => {
+      typeDuringSave();
+      return save(id, text, base);
+    };
+    const e = left.join(() => {});
+    e.write("one\ntwo\n");
+    files.a = "zero\none\n";
+    typeDuringSave = () => {
+      typeDuringSave = () => {};
+      e.write("one\ntwo\nthree\n");
+    };
+    await left.flush();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(left.snapshot().body).toBe("zero\none\ntwo\nthree\n");
+    expect(files.a).toBe("zero\none\ntwo\nthree\n");
+  });
+
+  it("merges an edit noticed while a save is on its way", async () => {
+    const { left, engine, files, saves } = await opened("one\n");
+    const save = engine.saveDocument;
+    let release = () => {};
+    engine.saveDocument = (id, text, base) =>
+      new Promise((done) => {
+        release = () => done(save(id, text, base));
+      });
+    left.join(() => {}).write("one\ntwo\n");
+    await vi.advanceTimersByTimeAsync(700);
+    // The save waits for the Vault; an arriving edit lands, and the watcher says so.
+    files.a = "zero\none\n";
+    left.noticeChange([{ id: "a", mtime: 99 }]);
+    await settle();
+    release();
+    await settle();
+    release();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(left.snapshot().body).toBe("zero\none\ntwo\n");
+    expect(files.a).toBe("zero\none\ntwo\n");
+    expect(saves.length).toBeLessThanOrEqual(2);
   });
 });

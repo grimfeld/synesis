@@ -20,6 +20,8 @@
 //! The Tauri shell sends the events; this is kept free of Tauri so it can be
 //! tested.
 
+use crate::merge_text::merge3;
+use crate::vault::OutsideEdit;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, VecDeque};
@@ -212,7 +214,8 @@ struct Session {
     saved: VecDeque<u64>,
     /// What the file holds as far as this session knows: its text when the
     /// session began, the last save, or the last edit taken from the disk.
-    on_disk: u64,
+    /// The base a save from these Windows is merged from (#316).
+    on_disk: String,
 }
 
 impl Session {
@@ -253,7 +256,7 @@ impl Session {
     fn take_disk(&mut self, disk: &str, force: bool) -> Result<(bool, bool), String> {
         let h = hash_text(disk);
         let own_save = self.saved.contains(&h);
-        if !force && (own_save || self.on_disk != hash_text(&self.text())) {
+        if !force && (own_save || self.on_disk != self.text()) {
             return Ok((false, !own_save));
         }
         // Everything the Windows agreed on is saved, so the file is newer:
@@ -264,7 +267,7 @@ impl Session {
         if let Some(op) = op {
             self.push(Entry { op, disk: true })?;
         }
-        self.on_disk = h;
+        self.on_disk = disk.to_string();
         Ok((changed, false))
     }
 
@@ -326,7 +329,7 @@ impl Windows {
                 log_start: 0,
                 members: BTreeMap::new(),
                 saved: VecDeque::new(),
-                on_disk: hash_text(text),
+                on_disk: text.to_string(),
             });
         s.members.insert(member(window, client), s.rev);
         Joined {
@@ -374,8 +377,35 @@ impl Windows {
             while s.saved.len() > SAVES_KEPT {
                 s.saved.pop_front();
             }
-            s.on_disk = h;
+            s.on_disk = text.to_string();
         }
+    }
+
+    /// What the file held when these Windows last saved `id` or read it,
+    /// if a session holds it: the text a save from them started from.
+    pub fn disk_text(&self, id: &str) -> Option<String> {
+        self.sessions.get(id).map(|s| s.on_disk.clone())
+    }
+
+    /// A save of `id` was merged with an edit the file held (#316) and wrote
+    /// `saved`. The edit goes into the text the Windows share, over whatever
+    /// they typed since, as a change every Window saves, so the file keeps it
+    /// whichever saves next. Returns the Windows to tell, the saver included.
+    pub fn outside(&mut self, id: &str, edit: &OutsideEdit, saved: &str) -> Vec<String> {
+        let Some(s) = self.sessions.get_mut(id) else {
+            return Vec::new();
+        };
+        let lf = |t: &str| t.replace("\r\n", "\n");
+        let merged = merge3(&lf(&edit.base), &lf(&edit.file), &s.text());
+        let new: Vec<u16> = merged.encode_utf16().collect();
+        if let Some(op) = diff(&s.text, &new) {
+            // `diff` fits the text it was made from, so `push` cannot refuse it.
+            let _ = s.push(Entry { op, disk: false });
+        }
+        let mut tell: Vec<String> = s.members.keys().map(|(w, _)| w.clone()).collect();
+        tell.dedup();
+        self.saved(id, saved);
+        tell
     }
 
     /// The Windows other than `from` showing `id`: the ones to tell it changed.
@@ -820,6 +850,75 @@ mod tests {
             .unwrap();
         assert!(!r.external && changed);
         assert_eq!(w.text("a").unwrap(), "uno");
+    }
+
+    #[test]
+    fn a_session_knows_what_the_file_held_last() {
+        let mut w = Windows::new();
+        assert_eq!(w.disk_text("a"), None);
+        w.join("main", 0, "a", "one");
+        assert_eq!(w.disk_text("a").as_deref(), Some("one"));
+        w.sync(
+            "main",
+            SyncRequest {
+                disk: Some("one!".into()),
+                ..req("a", 0)
+            },
+        )
+        .unwrap();
+        assert_eq!(w.disk_text("a").as_deref(), Some("one!"));
+        w.saved("a", "one two");
+        assert_eq!(w.disk_text("a").as_deref(), Some("one two"));
+    }
+
+    #[test]
+    fn a_merged_save_hands_the_outside_edit_to_every_window() {
+        let mut w = Windows::new();
+        w.join("main", 0, "a", "one\n");
+        w.join("doc-1", 0, "a", "one\n");
+        // main typed and saved from "one\n"; the file had gained a line.
+        w.sync(
+            "main",
+            SyncRequest {
+                op: Some(ins(4, "me\n", 0)),
+                ..req("a", 0)
+            },
+        )
+        .unwrap();
+        // doc-1 typed since the save left.
+        w.sync(
+            "doc-1",
+            SyncRequest {
+                op: Some(ins(0, "# ", 7)),
+                ..req("a", 1)
+            },
+        )
+        .unwrap();
+        let edit = OutsideEdit {
+            base: "one\n".into(),
+            file: "one\nthem\n".into(),
+        };
+        let tell = w.outside("a", &edit, "one\nme\nthem\n");
+        assert_eq!(tell, vec!["doc-1".to_string(), "main".to_string()]);
+        assert_eq!(w.text("a").unwrap(), "# one\nme\nthem\n");
+        // A change every Window saves: the file must end up with it whoever saves next.
+        let (r, _) = w.sync("main", req("a", 2)).unwrap();
+        assert_eq!(r.ops.len(), 1);
+        assert!(!r.ops[0].disk);
+        assert_eq!(w.disk_text("a").as_deref(), Some("one\nme\nthem\n"));
+        // Its echo from the watcher is no edit from outside.
+        let (r, changed) = w
+            .sync(
+                "main",
+                SyncRequest {
+                    disk: Some("one\nme\nthem\n".into()),
+                    ..req("a", 3)
+                },
+            )
+            .unwrap();
+        assert!(!r.external && !changed);
+        // No session, nobody to tell.
+        assert!(w.outside("b", &edit, "x").is_empty());
     }
 
     #[test]

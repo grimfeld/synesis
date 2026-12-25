@@ -42,6 +42,22 @@ pub fn is_document_path(rel: &str) -> bool {
             .all(|seg| !seg.is_empty() && !seg.starts_with('.'))
 }
 
+/// What [`Vault::write_from`] wrote.
+#[derive(Debug, Clone)]
+pub struct Saved {
+    pub view: DocumentView,
+    /// The file had changed since the editor's base: the save was merged with it.
+    pub outside: Option<OutsideEdit>,
+}
+
+/// An edit the file held that the editor had not seen: the file went from
+/// `base` to `file` while the user typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutsideEdit {
+    pub base: String,
+    pub file: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DocumentView {
     pub summary: DocSummary,
@@ -1722,6 +1738,47 @@ impl Vault {
             self.note_border_names()?;
         }
         self.read(id)
+    }
+
+    /// Save a document typed from `base`, the text the editor started from
+    /// (#316). When the file has changed since (an arriving edit was merged
+    /// in, or it was edited outside the app), the save is merged with it
+    /// rather than written over it, so neither the edit nor the typing is
+    /// lost. Without a base, the same as [`Vault::write`].
+    pub fn write_from(&mut self, id: &str, text: &str, base: Option<&str>) -> Result<Saved> {
+        let summary = self
+            .index
+            .get(id)?
+            .ok_or_else(|| Error::NotFound(id.into()))?;
+        let abs = self.abs(&summary.path)?;
+        let lf = |s: &str| s.replace("\r\n", "\n");
+        let file = match base {
+            Some(_) if !cloud::is_evicted(&abs) => fs::read_to_string(&abs).ok(),
+            _ => None,
+        };
+        let outside = match (base, file) {
+            (Some(base), Some(file)) if lf(&file) != lf(base) && lf(&file) != lf(text) => {
+                Some(OutsideEdit {
+                    base: base.to_string(),
+                    file,
+                })
+            }
+            _ => None,
+        };
+        let view = match &outside {
+            Some(o) => {
+                // Merged with "\n" line breaks, then given the save's own.
+                let merged = crate::merge_text::merge3(&lf(&o.base), &lf(&o.file), &lf(text));
+                let merged = if text.contains("\r\n") {
+                    merged.replace('\n', "\r\n")
+                } else {
+                    merged
+                };
+                self.write(id, &merged)?
+            }
+            None => self.write(id, text)?,
+        };
+        Ok(Saved { view, outside })
     }
 
     /// The Board of a Composition, or `None` when it has none yet.
