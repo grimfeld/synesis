@@ -743,9 +743,27 @@ impl Vault {
                 false => Ok(ControlFlow::Continue(None)),
             },
             Err(_) => {
-                sync.hold(merged);
+                let on_disk = merged.change.as_ref().is_some_and(|c| self.holds_change(c));
+                if let Some(sync) = self.sync.as_mut() {
+                    sync.hold(merged, on_disk);
+                }
                 Ok(ControlFlow::Continue(None))
             }
+        }
+    }
+
+    /// Whether the file of `c`'s document already is what the merge says,
+    /// though writing it failed further on (a move that could not be made).
+    fn holds_change(&self, c: &RemoteChange) -> bool {
+        let Ok(Some(d)) = self.index.get(&c.id) else {
+            return false;
+        };
+        let Ok(abs) = self.abs(&d.path) else {
+            return false;
+        };
+        match c.deleted {
+            true => !abs.exists(),
+            false => fs::read_to_string(abs).is_ok_and(|t| t == c.text),
         }
     }
 

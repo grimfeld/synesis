@@ -779,9 +779,23 @@ impl Sync {
             changed = true;
         }
         if changed {
+            self.saved_while_held(id)?;
             self.persist(id, true)?;
         }
         Ok(changed)
+    }
+
+    /// A document waiting to be written was saved here: the record's text
+    /// from before the merge becomes this save, so the next merge tells it
+    /// from an outside edit and does not fold it back in over the arriving
+    /// one. Recorded before the CRDT is.
+    fn saved_while_held(&mut self, id: &str) -> Result<()> {
+        if !self.merging.docs.contains_key(id) {
+            return Ok(());
+        }
+        let now = DocState::of(self.doc(id));
+        self.merging.docs.insert(id.to_string(), now);
+        self.write_merging()
     }
 
     fn known(&self, id: &str) -> bool {
@@ -1080,6 +1094,7 @@ impl Sync {
         doc.get_map("meta")
             .insert("deleted", true)
             .map_err(|e| crate::Error::Invalid(e.to_string()))?;
+        self.saved_while_held(id)?;
         self.persist(id, true)
     }
 
@@ -1327,12 +1342,15 @@ impl Sync {
         match self.settle(merged) {
             Ok(()) => true,
             Err(_) => {
-                self.hold(DocMerge {
-                    id,
-                    before,
-                    change: None,
-                    stamps: Vec::new(),
-                });
+                self.hold(
+                    DocMerge {
+                        id,
+                        before,
+                        change: None,
+                        stamps: Vec::new(),
+                    },
+                    true,
+                );
                 false
             }
         }
@@ -1343,15 +1361,23 @@ impl Sync {
     /// the next merge (in this run or after a restart) takes it again and
     /// still tells this Device's own last save from an outside edit.
     ///
-    /// The CRDT is kept only once the record is on disk: a CRDT ahead of the
-    /// file with no record would make the merged text look like nothing new.
-    pub(crate) fn hold(&mut self, merged: DocMerge) {
+    /// `on_disk`: the file holds the merged text all the same (a move that
+    /// failed after the text was written). The CRDT is then kept, once the
+    /// record is on disk: a CRDT ahead of the file with no record would make
+    /// the merged text look like nothing new. Otherwise the import is
+    /// dropped, never persisted, and the CRDT stays where the file is: a save
+    /// of the file before the retry would diff against the arriving text and
+    /// record it as deleted here. The retry imports the snapshots again.
+    pub(crate) fn hold(&mut self, merged: DocMerge, on_disk: bool) {
         self.merging
             .docs
             .entry(merged.id.clone())
             .or_insert(merged.before);
         self.merging_dirty = true;
-        if self.write_merging().is_ok() {
+        let recorded = self.write_merging().is_ok();
+        if !on_disk {
+            self.docs.remove(&merged.id);
+        } else if recorded {
             let _ = self.persist(&merged.id, false);
         }
     }
