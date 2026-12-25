@@ -1138,7 +1138,16 @@ impl Vault {
         if d.as_ref().is_some_and(|d| d.doc_type == DocType::Place) {
             self.note_border_names()?;
         }
+        if !self.merging {
+            self.save_pending_pages()?;
+        }
         Ok(d)
+    }
+
+    /// Whether Scripture pages wait for a round's end
+    /// ([`Vault::materialise_pending`]).
+    pub fn has_pending_pages(&self) -> bool {
+        !self.pending_pages.is_empty()
     }
 
     /// `index_file`, told whether the file was just written by this app from
@@ -1168,11 +1177,18 @@ impl Vault {
         };
         let (mut text, mut parsed, id) = self.ensure_id(rel, text)?;
         let mut mtime = mtime_of(&abs);
+        // The file holds what merging another Device's edits gave, and
+        // nothing of this Device's since: the echo of a merge's write (the
+        // folder watcher sees each one). Its pages wait like the merge's.
+        let mut merged_echo = false;
         if let Some(sync) = self.sync.as_mut() {
             // A file older than another device's snapshot is a stale copy the
             // cloud has not finished replacing: prefer the merged CRDT text.
             if let Some(crdt) = sync.text_of(&id) {
-                if !own_write && crdt != text && sync.remote_mtime(&id).is_some_and(|m| m > mtime) {
+                let remote = sync.remote_mtime(&id);
+                let stale = !own_write && crdt != text && remote.is_some_and(|m| m > mtime);
+                merged_echo = !own_write && remote.is_some() && (stale || crdt == text);
+                if stale {
                     write_atomic(&abs, &crdt)?;
                     text = crdt;
                     parsed = document::parse(rel, &text);
@@ -1199,7 +1215,7 @@ impl Vault {
             .iter()
             .flat_map(|d| d.passages.iter().copied())
             .collect();
-        if self.merging {
+        if self.merging || merged_echo {
             let before = self.pending_pages.len();
             self.pending_pages
                 .extend(passages.iter().flat_map(templates::pages_for));

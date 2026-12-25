@@ -226,6 +226,7 @@ fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>
         None => return,
     };
     let mut sync_touched = false;
+    let mut pages_wait = false;
     for p in paths {
         let rel = match p.strip_prefix(root) {
             Ok(r) => r.to_string_lossy().replace('\\', "/"),
@@ -303,6 +304,9 @@ fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>
             if let Ok(Some(d)) = vault.index_file(&rel) {
                 changed.push(d);
             }
+            // A merged document's file: the pages it cites wait for the
+            // round's end, as the merge's own do.
+            pages_wait |= vault.has_pending_pages();
         } else if vault.vanished(&rel).unwrap_or(false) {
             // Only a file that is really gone; an evicted one
             // stays listed (engine::cloud).
@@ -315,6 +319,9 @@ fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>
     // file Pairing already handed it only once.
     if sync_touched {
         state.merges.push_full();
+    }
+    if pages_wait {
+        state.merges.pages_wait();
     }
     if !changed.is_empty() || !removed.is_empty() || !boards.is_empty() || !folders.is_empty() {
         let _ = app.emit(

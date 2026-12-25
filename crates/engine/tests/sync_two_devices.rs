@@ -2504,3 +2504,26 @@ fn scripture_pages_left_by_a_cut_round_are_created_at_the_next_opening() {
     let b = open(&rb, &tmp.path().join("db"));
     assert!(john_pages(&b).iter().all(Option::is_some));
 }
+
+/// On desktop the folder watcher indexes the file a merge just wrote, after
+/// the merge and before the host's pages arrive: that echo must not create
+/// the pages either, or the host's own pages are refused when they come
+/// (their path is held) and each page keeps an id of this Device's.
+#[test]
+fn the_watchers_echo_of_a_merged_document_keeps_the_hosts_page_ids() {
+    let (tmp, a, mut b, note, pages) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let dev = a.device_id().unwrap().to_string();
+
+    let arrived = deliver(&ra, &rb, &dev, &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let path = b.read(&note).unwrap().summary.path;
+    b.index_file(&path).unwrap();
+    assert_eq!(john_pages(&b), [None, None, None], "created by the echo");
+
+    let arrived: Vec<_> = pages.iter().map(|p| deliver(&ra, &rb, &dev, p)).collect();
+    b.merge_arrived(&arrived).unwrap();
+    assert!(b.materialise_pending().unwrap().is_empty());
+    let want: Vec<_> = pages.iter().cloned().map(Some).collect();
+    assert_eq!(john_pages(&b), want, "each page once, with the host's id");
+}
