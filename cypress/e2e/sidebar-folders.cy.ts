@@ -84,6 +84,54 @@ describe("Making and deleting Folders", () => {
     cy.get("[data-testid=folder-name-submit]").click();
   };
 
+  // The menu gave its button the focus back once the dialog was open; the
+  // dialog took it again and selected the name, and the next letter replaced it.
+  for (const from of ["the group's menu", "a Folder's menu"])
+    it(`leaves the focus in the name dialog opened from ${from}`, () => {
+      if (from === "the group's menu") {
+        cy.get("[data-testid=group-menu-note]").click();
+        cy.get("[data-testid=group-menu-new-folder]").should("be.visible");
+      } else {
+        cy.get('[data-testid=folder-tree-note] [data-folder="Sermons"] > [data-testid=folder-menu]').click();
+        cy.get("[data-testid=folder-menu-new-folder]").should("be.visible");
+      }
+      const left: string[] = [];
+      cy.document().then((d) =>
+        d.addEventListener("focusout", (e) => {
+          const el = e.target as HTMLElement;
+          if (el.dataset.testid === "folder-name-input") left.push((e.relatedTarget as HTMLElement | null)?.dataset.testid ?? "nothing");
+        }),
+      );
+      cy.get(from === "the group's menu" ? "[data-testid=group-menu-new-folder]" : "[data-testid=folder-menu-new-folder]").click();
+      cy.get("[data-testid=folder-name-input]").should("have.focus");
+      cy.get("[role=menu]").should("not.exist");
+      // Long enough for a focus still on its way to land.
+      cy.wait(500);
+      cy.then(() => expect(left).to.deep.equal([]));
+      cy.get("[data-testid=folder-name-input]").should("have.focus");
+    });
+
+  it("opens New here with the focus in the title, from a Folder's button and its menu", () => {
+    const sermons = '[data-testid=folder-tree-note] [data-folder="Sermons"]';
+    cy.get(`${sermons} > [data-testid=folder-new-here]`).click({ force: true });
+    cy.get("[data-testid=new-doc-title]").should("have.focus").type("{esc}");
+    cy.get("[data-testid=new-doc-title]").should("not.exist");
+    const left: string[] = [];
+    cy.document().then((d) =>
+      d.addEventListener("focusout", (e) => {
+        const el = e.target as HTMLElement;
+        if (el.dataset.testid === "new-doc-title") left.push((e.relatedTarget as HTMLElement | null)?.dataset.testid ?? "nothing");
+      }),
+    );
+    cy.get(`${sermons} > [data-testid=folder-menu]`).click();
+    cy.get("[data-testid=folder-menu-new-here]").click();
+    cy.get("[role=menu]").should("not.exist");
+    // Long enough for a focus still on its way to land.
+    cy.wait(500);
+    cy.then(() => expect(left).to.deep.equal([]));
+    cy.get("[data-testid=new-doc-title]").should("have.focus");
+  });
+
   it("makes a Folder from the group's menu, keeping its capitals", () => {
     cy.get("[data-testid=group-menu-note]").click();
     cy.get("[data-testid=group-menu-new-folder]").click();

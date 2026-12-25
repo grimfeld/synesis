@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { FolderPicker } from "@/components/FolderPicker";
 import { leaf } from "@/lib/folders";
@@ -99,6 +100,7 @@ import { keepZoneClosed } from "@/editor/active";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import L from "leaflet";
 import { diffLines, diffStats } from "@/lib/diff";
+import { highlightedRow, movedTo, type Moved } from "@/lib/paletteHighlight";
 import { Field } from "./Field";
 import { SyncSetup } from "./SyncSetup";
 import { PairingPanel } from "./Pairing";
@@ -506,6 +508,7 @@ export function Shell({
   description,
   wide,
   className,
+  focusOnOpen,
   onClose,
   children,
 }: {
@@ -513,6 +516,8 @@ export function Shell({
   description?: string;
   wide?: boolean;
   className?: string;
+  /** What takes the focus as it opens, rather than the first control. */
+  focusOnOpen?: RefObject<HTMLElement | null>;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -520,6 +525,11 @@ export function Shell({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent
         className={cn(wide && "sm:max-w-2xl", className)}
+        onOpenAutoFocus={(e) => {
+          if (!focusOnOpen?.current) return;
+          e.preventDefault();
+          focusOnOpen.current.focus();
+        }}
         // A capture box's autocomplete popup has Escape first: the first
         // Escape closes only the popup, the next one the dialog (spec #206).
         onEscapeKeyDown={(e) => {
@@ -1141,7 +1151,6 @@ function NewDocument({
   } | null>(null);
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
   const titleRef = useRef<HTMLInputElement>(null);
-  useEffect(() => titleRef.current?.focus(), []);
   const formRef = useRef<HTMLFormElement>(null);
   const clippingLabel = useId();
 
@@ -1293,6 +1302,7 @@ function NewDocument({
   return (
     <Shell
       title={`${t.new} · ${t.types[type]}`}
+      focusOnOpen={titleRef}
       onClose={onClose}
       wide={type === "clipping"}
     >
@@ -1477,6 +1487,12 @@ function matchesCommand(c: Command, q: string): boolean {
     .every((w) => hay.includes(w));
 }
 
+// The palette rows' values. Trimmed, as cmdk trims the ones it hands back.
+const typedRow = (d: DocSummary) => `t:${d.id}`;
+const titleRow = (n: NameEntry) => `n:${n.id}:${n.name}`.trim();
+const contentRow = (h: SearchHit) => `d:${h.doc.id}`;
+const CREATE_ROW = "__create__";
+
 /** The Command Palette: documents by default, Commands when the query starts with ">". */
 function Palette({
   initial,
@@ -1576,6 +1592,16 @@ function Palette({
     }
     return out;
   }, [commands, query]);
+  // Every row's value, in the order drawn, and the one highlighted.
+  const rows = commandMode
+    ? grouped.flatMap(({ items }) => items.map((c) => c.id))
+    : [
+        ...typedDocs.map((d) => typedRow(d)),
+        ...titleHits.map((n) => titleRow(n)),
+        ...contentHits.map((h) => contentRow(h)),
+        ...(query ? [CREATE_ROW] : []),
+      ];
+  const [moved, setMoved] = useState<Moved | null>(null);
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -1593,6 +1619,8 @@ function Palette({
         </DialogDescription>
         <CommandRoot
           shouldFilter={false}
+          value={highlightedRow(rows, moved, q)}
+          onValueChange={(v) => setMoved(movedTo(rows, v, q))}
           className="[&_[cmdk-input-wrapper]]:h-12"
         >
           <CommandInput
@@ -1675,7 +1703,7 @@ function Palette({
                     {typedDocs.map((d) => (
                       <CommandItem
                         key={d.id}
-                        value={"t:" + d.id}
+                        value={typedRow(d)}
                         data-testid="palette-doc"
                         onSelect={() => go(d.id)}
                       >
@@ -1691,7 +1719,7 @@ function Palette({
                     {titleHits.map((n) => (
                       <CommandItem
                         key={n.id + ":" + n.name}
-                        value={"n:" + n.id + ":" + n.name}
+                        value={titleRow(n)}
                         data-testid="palette-doc"
                         onSelect={() => go(n.id)}
                       >
@@ -1717,7 +1745,7 @@ function Palette({
                     {contentHits.map((h) => (
                       <CommandItem
                         key={h.doc.id}
-                        value={"d:" + h.doc.id}
+                        value={contentRow(h)}
                         data-testid="palette-doc"
                         onSelect={() => go(h.doc.id)}
                         className="items-start"
@@ -1741,7 +1769,7 @@ function Palette({
                 {query && (
                   <CommandGroupUi>
                     <CommandItem
-                      value="__create__"
+                      value={CREATE_ROW}
                       data-testid="palette-create"
                       onSelect={() =>
                         s.setDialog({ kind: "new", title: query, type: createType })

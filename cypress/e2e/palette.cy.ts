@@ -40,6 +40,27 @@ describe("Command Palette", () => {
     cy.get("[data-testid=palette-types]").should("not.exist");
   });
 
+  it("highlights the match, not Create, when the results come after the last keystroke", () => {
+    // A word only inside a Note: nothing but the search finds it, and it
+    // answers once "New · auditorium" is already there and highlighted.
+    cy.intercept("POST", "**/invoke/query", (req) => {
+      if ((req.body as { query: { kind: string } }).query.kind !== "search") return;
+      req.alias = "search";
+      req.on("response", (res) => void res.setDelay(400));
+    });
+    cy.palette("auditorium");
+    cy.get("[data-testid=palette-create]").should("have.attr", "aria-selected", "true");
+    cy.wait("@search");
+    cy.get("[data-testid=palette] [data-testid=palette-doc]").first().should("contain", "Paul in Ephesus").and("have.attr", "aria-selected", "true");
+    cy.get("[data-testid=palette-create]").should("have.attr", "aria-selected", "false");
+    // Moved to by hand, a row keeps the highlight.
+    cy.get("[data-testid=palette] input[cmdk-input]").type("{downArrow}");
+    cy.get("[data-testid=palette-create]").should("have.attr", "aria-selected", "true");
+    cy.get("[data-testid=palette] input[cmdk-input]").type("{upArrow}{enter}");
+    cy.get("[data-testid=palette]").should("not.exist");
+    cy.get("[data-testid=doc-title]").should("have.value", "Paul in Ephesus");
+  });
+
   it("opens a document from the results", () => {
     cy.openDoc("Psalm 23 reflections");
     cy.get("[data-testid=doc-title]").should(
