@@ -1,3 +1,5 @@
+import { vaultFile } from "../support/vault";
+
 describe("Home", () => {
   beforeEach(() => cy.openApp());
 
@@ -10,7 +12,7 @@ describe("Home", () => {
     // Recent is the ten newest, and the seeded copy gives every file about the
     // same time, so which ten is luck: make these two the newest first.
     for (const rel of ["Notes/endurance in trials.md", "Compositions/talk on endurance.md"]) {
-      const path = `${Cypress.env("vault")}/${rel}`;
+      const path = vaultFile(rel);
       cy.task<string>("file:read", path).then((text) => cy.task("file:write", { path, text }));
     }
     cy.reload();

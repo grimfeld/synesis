@@ -298,7 +298,7 @@ describe("Timeline", () => {
           cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0");
           // Back to this spec's copy, which still hides both. The support
           // hooks forget and remove the second copy.
-          cy.bridge("open_vault", { path: Cypress.env("vault") as string });
+          cy.bridge("open_vault", { path: Cypress.expose("vault") as string });
           cy.openApp();
           cy.get("[data-testid=nav-timeline]").click();
           cy.get("[data-testid=tl-lane]").should("exist");

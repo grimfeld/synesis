@@ -1,5 +1,7 @@
 // Sources (PLAN §28): a kind picker of nine, Properties out of the header, the
 // page in the order a sitting uses it, and the sidebar's Shelf folders.
+import { vaultFile } from "../support/vault";
+
 describe("Sources", () => {
   beforeEach(() => cy.openApp());
 
@@ -203,7 +205,7 @@ describe("Study note", () => {
    * Study notes is newest is otherwise luck.
    */
   const touch = (rel: string) => {
-    const path = `${Cypress.env("vault")}/${rel}`;
+    const path = vaultFile(rel);
     cy.task<string>("file:read", path).then((text) => cy.task("file:write", { path, text }));
     cy.reload();
     cy.get("[data-testid=home-recent]", { timeout: 15000 }).should("exist");
@@ -225,7 +227,7 @@ describe("Study note", () => {
     cy.get(`${pane(1)} [data-testid=doc-title]`).should("have.value", "Notes — A Study Source");
     cy.docByTitle("Notes — A Study Source").then((d) => {
       expect(d.type).to.equal("note");
-      cy.task<string>("file:read", `${Cypress.env("vault")}/${d.path}`).then((text) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).to.match(/\nsource: "?\[\[A Study Source\]\]"?\n/);
         expect(text).not.to.contain("locator");
       });

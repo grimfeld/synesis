@@ -1,6 +1,8 @@
 // Folders in the sidebar (PLAN §31): Notes and Compositions drawn as a tree of
 // the folders inside `Notes/` and `Compositions/`, read-only here. The demo
 // Vault has a hand-made `Notes/Sermons/2026/` holding "Week 2" and "Week 10".
+import { vaultFile } from "../support/vault";
+
 const folder = (key: string) => `[data-testid=folder-tree-note] [data-testid=folder][data-folder="${key}"]`;
 const row = (key: string) => `${folder(key)} > [data-testid=folder-row]`;
 
@@ -45,7 +47,7 @@ describe("Sidebar Folders", () => {
   });
 
   it("remembers open Folders in both groups", () => {
-    cy.task("dir:make", `${Cypress.env("vault")}/Compositions/Talks`);
+    cy.task("dir:make", vaultFile("Compositions/Talks"));
     cy.reload();
     cy.get(row("Sermons")).click();
     cy.get('[data-testid=folder-tree-composition] [data-folder="Talks"] > [data-testid=folder-row]').click();
@@ -64,9 +66,8 @@ describe("Sidebar Folders", () => {
   });
 
   it("shows a Folder made outside the app, and one holding nothing", () => {
-    const root = Cypress.env("vault");
-    cy.task("dir:make", `${root}/Notes/Kept empty`);
-    cy.task("file:write", { path: `${root}/Notes/Outside/Deep/found.md`, text: "Made in Finder.\n" });
+    cy.task("dir:make", vaultFile("Notes/Kept empty"));
+    cy.task("file:write", { path: vaultFile("Notes/Outside/Deep/found.md"), text: "Made in Finder.\n" });
     // A page on the dev bridge hears no `vault:changed`; the watcher's half
     // (`Vault::folder_changed`) is tested in the engine.
     cy.reload();
@@ -78,7 +79,6 @@ describe("Sidebar Folders", () => {
 
 describe("Making and deleting Folders", () => {
   beforeEach(() => cy.openApp());
-  const vaultDir = (rel: string) => `${Cypress.env("vault")}/${rel}`;
   const nameIt = (name: string) => {
     cy.get("[data-testid=folder-name-input]").clear().type(name);
     cy.get("[data-testid=folder-name-submit]").click();
@@ -139,7 +139,7 @@ describe("Making and deleting Folders", () => {
     cy.get("[data-testid=folder-name-dialog]").should("not.exist");
     cy.get(row("Sermons 2026")).should("exist");
     cy.get(`${folder("Sermons 2026")} > [data-testid=folder-count]`).should("have.text", "0");
-    cy.task("file:exists", vaultDir("Notes/Sermons 2026")).should("equal", true);
+    cy.task("file:exists", vaultFile("Notes/Sermons 2026")).should("equal", true);
   });
 
   it("makes a Folder inside a Folder, from its menu and by right-click", () => {
@@ -162,27 +162,27 @@ describe("Making and deleting Folders", () => {
     cy.get("[data-testid=folder-name-input]").clear();
     cy.get("[data-testid=folder-name-submit]").click();
     cy.get("[data-testid=folder-name-error]").should("be.visible");
-    cy.task("file:exists", vaultDir("Notes/.hidden")).should("equal", false);
-    cy.task("file:exists", vaultDir("Notes/SERMONS")).then((exists) => {
+    cy.task("file:exists", vaultFile("Notes/.hidden")).should("equal", false);
+    cy.task("file:exists", vaultFile("Notes/SERMONS")).then((exists) => {
       // On a case-insensitive disk `SERMONS` is `Sermons`, which is there.
-      if (exists) cy.task("file:exists", vaultDir("Notes/Sermons")).should("equal", true);
+      if (exists) cy.task("file:exists", vaultFile("Notes/Sermons")).should("equal", true);
     });
   });
 
   it("deletes an empty Folder and refuses one that holds anything", () => {
-    cy.task("dir:make", vaultDir("Notes/Tidy"));
-    cy.task("file:write", { path: vaultDir("Notes/Tidy/.DS_Store"), text: "x" });
+    cy.task("dir:make", vaultFile("Notes/Tidy"));
+    cy.task("file:write", { path: vaultFile("Notes/Tidy/.DS_Store"), text: "x" });
     cy.reload();
     cy.get(`${folder("Tidy")} > [data-testid=folder-menu]`).click();
     cy.get("[data-testid=folder-menu-delete]").click();
     cy.get(row("Tidy")).should("not.exist");
-    cy.task("file:exists", vaultDir("Notes/Tidy")).should("equal", false);
+    cy.task("file:exists", vaultFile("Notes/Tidy")).should("equal", false);
 
     cy.get(`${folder("Sermons")} > [data-testid=folder-menu]`).click();
     cy.get("[data-testid=folder-menu-delete]").click();
     cy.contains("[data-sonner-toast]", "week 10.md").should("be.visible");
     cy.get(row("Sermons")).should("exist");
-    cy.task("file:exists", vaultDir("Notes/Sermons/2026/week 2.md")).should("equal", true);
+    cy.task("file:exists", vaultFile("Notes/Sermons/2026/week 2.md")).should("equal", true);
   });
 
   it("writes a new Note inside a Folder from its +, and at the top from New", () => {
@@ -204,7 +204,6 @@ describe("Making and deleting Folders", () => {
 
 describe("Moving documents into Folders", () => {
   beforeEach(() => cy.openApp());
-  const vaultFile = (rel: string) => `${Cypress.env("vault")}/${rel}`;
   const docRow = (title: string) => cy.contains("[data-testid=folder-tree-note] [data-testid=doc-row]", title);
 
   it("moves a Note into a Folder from its … menu", () => {
@@ -397,7 +396,7 @@ describe("Where the Folder picker opens", () => {
     }).then(({ summary }) => {
       cy.openApp();
       openFromRow("Synced away");
-      cy.task("file:remove", `${Cypress.env("vault")}/${summary.path}`);
+      cy.task("file:remove", vaultFile(summary.path));
       // The watcher's event does not reach a plain browser (src/lib/devbridge.ts):
       // wait until the engine has forgotten the Note, then play the event.
       const forgotten = (tries = 30): void => {
@@ -438,7 +437,6 @@ describe("Where the Folder picker opens", () => {
 
 describe("Renaming and moving Folders", () => {
   beforeEach(() => cy.openApp());
-  const vaultDir = (rel: string) => `${Cypress.env("vault")}/${rel}`;
   const nameIt = (name: string) => {
     cy.get("[data-testid=folder-name-input]").clear().type(name);
     cy.get("[data-testid=folder-name-submit]").click();
@@ -454,21 +452,21 @@ describe("Renaming and moving Folders", () => {
     cy.get(row("Talks given")).should("have.focus");
     cy.get(row("Sermons")).should("not.exist");
     cy.docByTitle("Week 2").its("path").should("equal", "Notes/Talks given/2026/week 2.md");
-    cy.task("file:exists", vaultDir("Notes/Sermons")).should("equal", false);
+    cy.task("file:exists", vaultFile("Notes/Sermons")).should("equal", false);
   });
 
   it("refuses renaming a Folder onto a sibling's name", () => {
-    cy.task("dir:make", vaultDir("Notes/Archive"));
+    cy.task("dir:make", vaultFile("Notes/Archive"));
     cy.reload();
     cy.get(`${folder("Sermons")} > [data-testid=folder-menu]`).click();
     cy.get("[data-testid=folder-menu-rename]").click();
     nameIt("ARCHIVE");
     cy.get("[data-testid=folder-name-error]").should("be.visible");
-    cy.task("file:exists", vaultDir("Notes/Sermons/2026/week 2.md")).should("equal", true);
+    cy.task("file:exists", vaultFile("Notes/Sermons/2026/week 2.md")).should("equal", true);
   });
 
   it("moves a Folder from its menu, never into itself", () => {
-    cy.task("dir:make", vaultDir("Notes/Archive"));
+    cy.task("dir:make", vaultFile("Notes/Archive"));
     cy.reload();
     cy.get(`${folder("Sermons")} > [data-testid=folder-menu]`).click();
     cy.get("[data-testid=folder-menu-move]").click();
@@ -483,7 +481,7 @@ describe("Renaming and moving Folders", () => {
   });
 
   it("moves a Folder by dragging it onto another, and back onto the group", () => {
-    cy.task("dir:make", vaultDir("Notes/Archive"));
+    cy.task("dir:make", vaultFile("Notes/Archive"));
     cy.reload();
     const data = new DataTransfer();
     cy.get(folder("Sermons")).trigger("dragstart", { dataTransfer: data });
@@ -504,8 +502,8 @@ describe("Renaming and moving Folders", () => {
   });
 
   it("keeps a Composition's Board beside it when its Folder moves", () => {
-    cy.task("dir:make", vaultDir("Compositions/Talks"));
-    cy.task("dir:make", vaultDir("Compositions/Given"));
+    cy.task("dir:make", vaultFile("Compositions/Talks"));
+    cy.task("dir:make", vaultFile("Compositions/Given"));
     cy.reload();
     cy.contains("[data-testid=folder-tree-composition] [data-testid=doc-row]", "Talk on endurance").find("[data-testid=doc-menu]").click();
     cy.get("[data-testid=doc-menu-move]").click();
@@ -514,6 +512,6 @@ describe("Renaming and moving Folders", () => {
     cy.get("[data-testid=folder-menu-move]").click();
     cy.get("[data-testid=folder-pick][data-folder='Given']").click();
     cy.docByTitle("Talk on endurance").its("path").should("equal", "Compositions/Given/Talks/talk on endurance.md");
-    cy.task("file:exists", vaultDir("Compositions/Given/Talks/talk on endurance.canvas")).should("equal", true);
+    cy.task("file:exists", vaultFile("Compositions/Given/Talks/talk on endurance.canvas")).should("equal", true);
   });
 });
