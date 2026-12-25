@@ -2279,6 +2279,55 @@ fn a_save_made_from_an_older_text_keeps_the_arriving_edit() {
     assert_eq!(t.text(1, &shared.id), text);
 }
 
+/// A merge whose file cannot be written (a full disk) leaves the CRDT where
+/// the file is: a save of the file as it is then adds the typing to it and
+/// removes nothing, and the merge tried again, in this run or after a
+/// restart, writes both.
+#[test]
+fn a_save_while_a_merge_waits_to_be_written_keeps_both_edits() {
+    for restart in [false, true] {
+        let mut t = Three::new();
+        let shared = t.note("Shared");
+        t.share();
+        let base = t.text(0, &shared.id);
+        t.append(1, &shared.id, "B line.");
+        t.mirror(1, 0);
+        // A folder where the file is: the merge's write is refused.
+        let file = t.root(0).join(&shared.path);
+        fs::remove_file(&file).unwrap();
+        fs::create_dir_all(file.join("blocker")).unwrap();
+
+        t.vaults[0].apply_remote().unwrap();
+        assert_eq!(merging_record(&t, 0).len(), 1, "the merge waits");
+
+        // The disk has room again; the file is as it was, and its editor saves.
+        fs::remove_dir_all(&file).unwrap();
+        fs::write(&file, &base).unwrap();
+        let typed = format!("{base}A line.\n");
+        let saved = t.vaults[0]
+            .write_from(&shared.id, &typed, Some(&base))
+            .unwrap();
+        assert!(saved.outside.is_none(), "the file had not changed");
+        if restart {
+            t.restart(0);
+        }
+
+        t.vaults[0].apply_remote().unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        for line in ["A line.", "B line."] {
+            assert_eq!(text.matches(line).count(), 1, "restart {restart}: {text}");
+        }
+        assert!(
+            merging_record(&t, 0).is_empty(),
+            "the record outlived the merge"
+        );
+        // And the other Device gets both.
+        t.mirror(0, 1);
+        t.vaults[1].apply_remote().unwrap();
+        assert_eq!(t.text(1, &shared.id), text);
+    }
+}
+
 /// A save from the text the file still holds is written as it is.
 #[test]
 fn a_save_from_the_current_text_is_written_as_it_is() {
