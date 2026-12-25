@@ -2567,7 +2567,7 @@ fn the_watchers_echo_of_a_merged_document_keeps_the_hosts_page_ids() {
     let arrived = deliver(&ra, &rb, &dev, &note);
     b.merge_arrived(&[arrived]).unwrap();
     let path = b.read(&note).unwrap().summary.path;
-    b.index_file(&path).unwrap();
+    b.file_changed(&path).unwrap();
     assert_eq!(john_pages(&b), [None, None, None], "created by the echo");
 
     let arrived: Vec<_> = pages.iter().map(|p| deliver(&ra, &rb, &dev, p)).collect();
