@@ -1603,7 +1603,8 @@ impl Node {
     /// must stay one on every platform. On Windows `c:x` joins as a
     /// drive-relative path, `x:y` names an alternate data stream, and `CON` or
     /// a trailing dot is not the file it says; none of them is a name this app
-    /// ever makes.
+    /// ever makes, except from an `id` the user or another tool wrote
+    /// (`document::is_usable_id`): such a snapshot does not travel.
     fn safe(name: &str) -> bool {
         const RESERVED: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
         let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
