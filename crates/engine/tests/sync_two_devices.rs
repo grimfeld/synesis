@@ -2593,6 +2593,50 @@ fn a_scan_without_merging_leaves_arrived_snapshots_to_the_merge_queue() {
     assert!(b.read(&note).unwrap().text.contains("John 3:16"));
 }
 
+/// Folder sync brings another Device's edit of a document this Device holds:
+/// the file first, then its snapshot. A scan that meets the file before the
+/// merge must keep it as it arrived, not take it for a stale copy of this
+/// Device's older text; the merge then holds both Devices' lines.
+#[test]
+fn a_scan_keeps_an_arrived_file_whose_snapshot_waits_for_the_merge() {
+    let (tmp, mut a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let dev = a.device_id().unwrap().to_string();
+    let arrived = deliver(&ra, &rb, &dev, &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let base = b.read(&note).unwrap().text;
+    b.write(&note, &format!("{base}B line.\n")).unwrap();
+    a.write(&note, &format!("{base}A line.\n")).unwrap();
+
+    let path = a.read(&note).unwrap().summary.path;
+    let file = rb.join(&path);
+    fs::copy(ra.join(&path), &file).unwrap();
+    let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(earlier)
+        .unwrap();
+    deliver(&ra, &rb, &dev, &note);
+
+    b.scan_without_merging().unwrap();
+    let on_disk = fs::read_to_string(&file).unwrap();
+    assert!(
+        on_disk.contains("A line."),
+        "rewritten by the scan: {on_disk}"
+    );
+    assert!(b.read(&note).unwrap().text.contains("A line."));
+
+    b.apply_remote().unwrap();
+    let merged = b.read(&note).unwrap().text;
+    assert!(
+        merged.contains("A line.") && merged.contains("B line."),
+        "{merged}"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), merged);
+}
+
 /// The folder watcher sees every file a merge or a save wrote, already
 /// indexed as it is on disk: those are not indexed again, an outside edit
 /// is. Either way the summary comes back, for the watcher to announce: a
@@ -2625,5 +2669,9 @@ fn the_watcher_passes_over_a_file_the_index_already_holds() {
     assert_eq!(d.id, note);
     assert!(b.read(&note).unwrap().text.contains("Read John 3:16"));
     let indexed = b.read(&note).unwrap().summary;
-    assert_eq!(b.file_changed(&path).unwrap(), Some(indexed), "taken in once");
+    assert_eq!(
+        b.file_changed(&path).unwrap(),
+        Some(indexed),
+        "taken in once"
+    );
 }
