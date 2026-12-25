@@ -802,7 +802,11 @@ fn vault_info(state: State<AppState>) -> CmdResult<VaultInfo> {
 
 #[tauri::command]
 fn rescan(state: State<AppState>) -> CmdResult<Vec<DocSummary>> {
-    state.with_vault_mut(|v| v.scan())
+    // Snapshots that arrived are merged by the merge queue, in steps,
+    // never by the scan in one hold of the Vault.
+    let changed = state.with_vault_mut(|v| v.scan_without_merging())?;
+    state.merges.push_full();
+    Ok(changed)
 }
 
 /// Every read the index can answer, as one command (`engine::query`).

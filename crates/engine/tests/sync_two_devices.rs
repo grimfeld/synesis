@@ -2527,3 +2527,19 @@ fn the_watchers_echo_of_a_merged_document_keeps_the_hosts_page_ids() {
     let want: Vec<_> = pages.iter().cloned().map(Some).collect();
     assert_eq!(john_pages(&b), want, "each page once, with the host's id");
 }
+
+/// The iCloud arrival check and the rescan command reindex the folder and
+/// leave merging to the merge queue, in its short steps: a scan that merged
+/// would hold the Vault for every snapshot that arrived at once.
+#[test]
+fn a_scan_without_merging_leaves_arrived_snapshots_to_the_merge_queue() {
+    let (tmp, a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    deliver(&ra, &rb, a.device_id().unwrap(), &note);
+
+    b.scan_without_merging().unwrap();
+    assert!(b.read(&note).is_err(), "merged by the scan");
+
+    b.apply_remote().unwrap();
+    assert!(b.read(&note).unwrap().text.contains("John 3:16"));
+}

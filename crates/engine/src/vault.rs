@@ -413,7 +413,7 @@ impl Vault {
     /// keep the old rows forever.
     fn catch_up(&mut self) -> Result<()> {
         let stale = self.index.parser_stale()?;
-        self.scan_files(stale)?;
+        self.scan_files(stale, true)?;
         if stale {
             self.index.set_parser_version(index::PARSER_VERSION)?;
         }
@@ -887,13 +887,24 @@ impl Vault {
     /// Walk the folder and bring the index up to date. Files whose mtime is
     /// unchanged are skipped; files that vanished are forgotten.
     pub fn scan(&mut self) -> Result<Vec<DocSummary>> {
-        self.scan_files(false)
+        self.scan_files(false, true)
+    }
+
+    /// [`Vault::scan`] without merging what other Devices sent: their
+    /// snapshots are left to the merge queue (`merge_queue`), which merges
+    /// in short steps. For the app's rescans while a Vault is open.
+    pub fn scan_without_merging(&mut self) -> Result<Vec<DocSummary>> {
+        self.scan_files(false, false)
     }
 
     /// [`Vault::scan`], re-parsing every file when `all` is set rather than
-    /// only those whose mtime moved.
-    fn scan_files(&mut self, all: bool) -> Result<Vec<DocSummary>> {
-        let mut changed = self.apply_remote()?;
+    /// only those whose mtime moved, and merging every new snapshot first
+    /// when `merge` is set.
+    fn scan_files(&mut self, all: bool, merge: bool) -> Result<Vec<DocSummary>> {
+        let mut changed = match merge {
+            true => self.apply_remote()?,
+            false => Vec::new(),
+        };
         let files = self.markdown_files();
         let walked: std::collections::HashSet<String> =
             files.iter().map(|(rel, _)| rel.clone()).collect();
@@ -903,6 +914,7 @@ impl Vault {
         // A Border file can change while the app is closed, with its Place
         // untouched (another tool, Pairing, iCloud): every one is read again.
         self.refresh_borders()?;
+        self.save_pending_pages()?;
         Ok(changed)
     }
 

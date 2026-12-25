@@ -152,9 +152,10 @@ fn rescan(app: &AppHandle, root: &Path) {
     if vault.root() != root {
         return;
     }
-    let changed = vault.scan().unwrap_or_default();
+    let changed = vault.scan_without_merging().unwrap_or_default();
     drop(guard);
-    // Snapshots that came back are merged by the merge queue, in steps.
+    // Snapshots that came back are merged by the merge queue, in steps,
+    // never by the scan in one hold of the Vault.
     state.merges.push_full();
     if !changed.is_empty() {
         let _ = app.emit(
