@@ -109,7 +109,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ==============================================================================
-@codemirror/autocomplete 6.20.3 (npm)
+@codemirror/autocomplete 6.20.4 (npm)
 Licence: MIT
 Source: https://code.haverbeke.berlin/codemirror/autocomplete.git
 
@@ -137,74 +137,81 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
-@codemirror/commands 6.11.0 (npm)
+@codemirror/commands 6.11.2 (npm)
 Licence: MIT
 Source: https://code.haverbeke.berlin/codemirror/commands.git
 
-LICENSE: same text as @codemirror/autocomplete 6.20.3 / LICENSE.
+LICENSE: same text as @codemirror/autocomplete 6.20.4 / LICENSE.
 
 ==============================================================================
 @codemirror/lang-css 6.3.1 (npm)
 Licence: MIT
 Source: https://github.com/codemirror/lang-css.git
 
-LICENSE: same text as @codemirror/autocomplete 6.20.3 / LICENSE.
+LICENSE: same text as @codemirror/autocomplete 6.20.4 / LICENSE.
 
 ==============================================================================
 @codemirror/lang-html 6.4.12 (npm)
 Licence: MIT
 Source: https://code.haverbeke.berlin/codemirror/lang-html.git
 
-LICENSE: same text as @codemirror/autocomplete 6.20.3 / LICENSE.
+LICENSE: same text as @codemirror/autocomplete 6.20.4 / LICENSE.
 
 ==============================================================================
 @codemirror/lang-javascript 6.2.5 (npm)
 Licence: MIT
 Source: https://github.com/codemirror/lang-javascript.git
 
-LICENSE: same text as @codemirror/autocomplete 6.20.3 / LICENSE.
+LICENSE: same text as @codemirror/autocomplete 6.20.4 / LICENSE.
 
 ==============================================================================
-@codemirror/lang-markdown 6.5.2 (npm)
+@codemirror/lang-markdown 6.5.3 (npm)
 Licence: MIT
 Source: https://code.haverbeke.berlin/codemirror/lang-markdown.git
 
-LICENSE: same text as @codemirror/autocomplete 6.20.3 / LICENSE.
+LICENSE: same text as @codemirror/autocomplete 6.20.4 / LICENSE.
 
 ==============================================================================
-@codemirror/language 6.12.4 (npm)
+@codemirror/language 6.13.1 (npm)
 Licence: MIT
 Source: https://code.haverbeke.berlin/codemirror/language.git
 
-LICENSE: same text as @codemirror/autocomplete 6.20.3 / LICENSE.
+LICENSE: same text as @codemirror/autocomplete 6.20.4 / LICENSE.
 
 ==============================================================================
 @codemirror/lint 6.9.7 (npm)
 Licence: MIT
 Source: https://code.haverbeke.berlin/codemirror/lint.git
 
-LICENSE: same text as @codemirror/autocomplete 6.20.3 / LICENSE.
+LICENSE: same text as @codemirror/autocomplete 6.20.4 / LICENSE.
 
 ==============================================================================
-@codemirror/search 6.7.2 (npm)
+@codemirror/search 6.7.3 (npm)
 Licence: MIT
 Source: https://code.haverbeke.berlin/codemirror/search.git
 
-LICENSE: same text as @codemirror/autocomplete 6.20.3 / LICENSE.
+LICENSE: same text as @codemirror/autocomplete 6.20.4 / LICENSE.
 
 ==============================================================================
-@codemirror/state 6.7.4 (npm)
+@codemirror/state 6.7.6 (npm)
 Licence: MIT
 Source: https://code.haverbeke.berlin/codemirror/state.git
 
-LICENSE: same text as @codemirror/autocomplete 6.20.3 / LICENSE.
+LICENSE: same text as @codemirror/autocomplete 6.20.4 / LICENSE.
 
 ==============================================================================
-@codemirror/view 6.43.11 (npm)
+@codemirror/streamparser 6.0.0 (npm)
+Licence: MIT
+Source: https://code.haverbeke.berlin/codemirror/streamparser.git
+
+LICENSE: same text as @codemirror/autocomplete 6.20.4 / LICENSE.
+
+==============================================================================
+@codemirror/view 6.44.4 (npm)
 Licence: MIT
 Source: https://code.haverbeke.berlin/codemirror/view.git
 
-LICENSE: same text as @codemirror/autocomplete 6.20.3 / LICENSE.
+LICENSE: same text as @codemirror/autocomplete 6.20.4 / LICENSE.
 
 ==============================================================================
 @date-fns/tz 1.5.0 (npm)
@@ -223,7 +230,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-@floating-ui/core 1.8.0 (npm)
+@floating-ui/core 1.8.1 (npm)
 Licence: MIT
 Source: https://github.com/floating-ui/floating-ui.git
 
@@ -250,28 +257,28 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-@floating-ui/dom 1.8.0 (npm)
+@floating-ui/dom 1.8.1 (npm)
 Licence: MIT
 Source: https://github.com/floating-ui/floating-ui.git
 
-LICENSE: same text as @floating-ui/core 1.8.0 / LICENSE.
+LICENSE: same text as @floating-ui/core 1.8.1 / LICENSE.
 
 ==============================================================================
-@floating-ui/react-dom 2.1.9 (npm)
+@floating-ui/react-dom 2.1.10 (npm)
 Licence: MIT
 Source: https://github.com/floating-ui/floating-ui.git
 
-LICENSE: same text as @floating-ui/core 1.8.0 / LICENSE.
+LICENSE: same text as @floating-ui/core 1.8.1 / LICENSE.
 
 ==============================================================================
-@floating-ui/utils 0.2.12 (npm)
+@floating-ui/utils 0.2.13 (npm)
 Licence: MIT
 Source: https://github.com/floating-ui/floating-ui.git
 
-LICENSE: same text as @floating-ui/core 1.8.0 / LICENSE.
+LICENSE: same text as @floating-ui/core 1.8.1 / LICENSE.
 
 ==============================================================================
-@fontsource-variable/geist 5.3.0 (npm)
+@fontsource-variable/geist 5.3.1 (npm)
 Licence: OFL-1.1
 Source: https://github.com/fontsource/font-files.git
 
@@ -371,7 +378,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ==============================================================================
-@fontsource-variable/inter 5.3.0 (npm)
+@fontsource-variable/inter 5.3.2 (npm)
 Licence: OFL-1.1
 Source: https://github.com/fontsource/font-files.git
 
@@ -471,7 +478,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ==============================================================================
-@fontsource-variable/literata 5.3.0 (npm)
+@fontsource-variable/literata 5.3.1 (npm)
 Licence: OFL-1.1
 Source: https://github.com/fontsource/font-files.git
 
@@ -571,7 +578,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ==============================================================================
-@fontsource-variable/source-serif-4 5.3.0 (npm)
+@fontsource-variable/source-serif-4 5.3.2 (npm)
 Licence: OFL-1.1
 Source: https://github.com/fontsource/font-files.git
 
@@ -706,9 +713,9 @@ Source: https://code.haverbeke.berlin/lezer/css.git
 LICENSE: same text as @lezer/common 1.5.2 / LICENSE.
 
 ==============================================================================
-@lezer/highlight 1.2.3 (npm)
+@lezer/highlight 1.2.5 (npm)
 Licence: MIT
-Source: https://github.com/lezer-parser/highlight.git
+Source: https://code.haverbeke.berlin/lezer/highlight.git
 
 LICENSE: same text as @lezer/common 1.5.2 / LICENSE.
 
@@ -790,7 +797,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
-@radix-ui/number 1.1.3 (npm)
+@radix-ui/react-accessible-icon 1.2.5 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
@@ -818,417 +825,396 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-@radix-ui/primitive 1.1.7 (npm)
+@radix-ui/react-accordion 1.3.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-accessible-icon 1.1.15 (npm)
+@radix-ui/react-alert-dialog 1.2.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-accordion 1.2.20 (npm)
+@radix-ui/react-arrow 1.1.21 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-alert-dialog 1.1.23 (npm)
+@radix-ui/react-aspect-ratio 1.2.4 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-arrow 1.1.15 (npm)
+@radix-ui/react-avatar 1.3.5 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-aspect-ratio 1.1.15 (npm)
+@radix-ui/react-checkbox 1.4.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-avatar 1.2.6 (npm)
+@radix-ui/react-collapsible 1.2.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-checkbox 1.3.11 (npm)
+@radix-ui/react-collection 1.2.4 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-collapsible 1.1.20 (npm)
+@radix-ui/react-compose-refs 1.1.7 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-collection 1.1.15 (npm)
+@radix-ui/react-context 1.3.2 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-compose-refs 1.1.5 (npm)
+@radix-ui/react-context-menu 2.5.1 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-context 1.2.2 (npm)
+@radix-ui/react-dialog 1.3.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-context-menu 2.3.7 (npm)
+@radix-ui/react-direction 1.2.2 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-dialog 1.1.23 (npm)
+@radix-ui/react-dismissable-layer 1.2.5 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-direction 1.1.4 (npm)
+@radix-ui/react-dropdown-menu 2.3.1 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-dismissable-layer 1.1.19 (npm)
+@radix-ui/react-focus-guards 1.2.2 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-dropdown-menu 2.1.24 (npm)
+@radix-ui/react-focus-scope 1.3.5 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-focus-guards 1.1.6 (npm)
+@radix-ui/react-form 0.3.5 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-focus-scope 1.1.16 (npm)
+@radix-ui/react-hover-card 1.3.1 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-form 0.1.16 (npm)
+@radix-ui/react-id 1.1.7 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-hover-card 1.1.23 (npm)
+@radix-ui/react-label 2.1.21 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-id 1.1.4 (npm)
+@radix-ui/react-menu 2.3.1 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-label 2.1.15 (npm)
+@radix-ui/react-menubar 1.3.1 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-menu 2.1.24 (npm)
+@radix-ui/react-navigation-menu 1.4.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-menubar 1.1.24 (npm)
+@radix-ui/react-one-time-password-field 0.2.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-navigation-menu 1.2.22 (npm)
+@radix-ui/react-password-toggle-field 0.2.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-one-time-password-field 0.1.16 (npm)
+@radix-ui/react-popover 1.4.1 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-password-toggle-field 0.1.11 (npm)
+@radix-ui/react-popper 1.5.1 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-popover 1.1.23 (npm)
+@radix-ui/react-portal 1.3.1 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-popper 1.3.7 (npm)
+@radix-ui/react-presence 1.1.15 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-portal 1.1.17 (npm)
+@radix-ui/react-primitive 2.2.4 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-presence 1.1.10 (npm)
+@radix-ui/react-progress 1.2.5 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-primitive 2.1.10 (npm)
+@radix-ui/react-radio-group 1.5.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-progress 1.1.16 (npm)
+@radix-ui/react-roving-focus 1.2.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-radio-group 1.4.7 (npm)
+@radix-ui/react-scroll-area 1.4.5 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-roving-focus 1.1.19 (npm)
+@radix-ui/react-select 2.5.1 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-scroll-area 1.2.18 (npm)
+@radix-ui/react-separator 1.2.4 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-select 2.3.7 (npm)
+@radix-ui/react-slider 1.7.1 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-separator 1.1.15 (npm)
+@radix-ui/react-slot 1.5.4 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-slider 1.4.7 (npm)
+@radix-ui/react-switch 1.4.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-slot 1.3.3 (npm)
+@radix-ui/react-tabs 1.2.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-switch 1.3.7 (npm)
+@radix-ui/react-toast 1.3.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-tabs 1.1.21 (npm)
+@radix-ui/react-toggle 1.2.5 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-toast 1.2.23 (npm)
+@radix-ui/react-toggle-group 1.2.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-toggle 1.1.18 (npm)
+@radix-ui/react-toolbar 1.2.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-toggle-group 1.1.19 (npm)
+@radix-ui/react-tooltip 1.5.1 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-toolbar 1.1.19 (npm)
+@radix-ui/react-use-callback-ref 1.1.7 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-tooltip 1.2.16 (npm)
+@radix-ui/react-use-controllable-state 1.3.4 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-use-callback-ref 1.1.4 (npm)
+@radix-ui/react-use-effect-event 0.0.7 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-use-controllable-state 1.2.6 (npm)
+@radix-ui/react-use-escape-keydown 1.1.8 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-use-effect-event 0.0.5 (npm)
+@radix-ui/react-use-is-hydrated 0.1.5 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-use-escape-keydown 1.1.5 (npm)
+@radix-ui/react-use-layout-effect 1.1.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-use-is-hydrated 0.1.3 (npm)
+@radix-ui/react-use-previous 1.1.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-use-layout-effect 1.1.4 (npm)
+@radix-ui/react-use-size 1.1.8 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-use-previous 1.1.4 (npm)
+@radix-ui/react-visually-hidden 1.2.17 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-@radix-ui/react-use-rect 1.1.4 (npm)
+@radix-ui/utils 0.0.6 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
-
-==============================================================================
-@radix-ui/react-use-size 1.1.4 (npm)
-Licence: MIT
-Source: https://github.com/radix-ui/primitives.git
-
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
-
-==============================================================================
-@radix-ui/react-visually-hidden 1.2.11 (npm)
-Licence: MIT
-Source: https://github.com/radix-ui/primitives.git
-
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
-
-==============================================================================
-@radix-ui/rect 1.1.3 (npm)
-Licence: MIT
-Source: https://github.com/radix-ui/primitives.git
-
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
 @tauri-apps/api 2.13.0 (npm)
@@ -1437,7 +1423,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-@tauri-apps/plugin-barcode-scanner 2.4.6 (npm)
+@tauri-apps/plugin-barcode-scanner 2.5.3 (npm)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/tauri-apps/plugins-workspace
 
@@ -1468,28 +1454,28 @@ Creator: Person: Daniel Thompson-Yvetot
 Licence: MIT OR Apache-2.0
 Source: https://github.com/tauri-apps/plugins-workspace
 
-LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.4.6 / LICENSE.spdx.
+LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.5.3 / LICENSE.spdx.
 
 ==============================================================================
-@tauri-apps/plugin-opener 2.5.5 (npm)
+@tauri-apps/plugin-opener 2.7.3 (npm)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/tauri-apps/plugins-workspace
 
-LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.4.6 / LICENSE.spdx.
+LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.5.3 / LICENSE.spdx.
 
 ==============================================================================
-@tauri-apps/plugin-process 2.3.1 (npm)
+@tauri-apps/plugin-process 2.4.0 (npm)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/tauri-apps/plugins-workspace
 
-LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.4.6 / LICENSE.spdx.
+LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.5.3 / LICENSE.spdx.
 
 ==============================================================================
 @tauri-apps/plugin-updater 2.14.1 (npm)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/tauri-apps/plugins-workspace
 
-LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.4.6 / LICENSE.spdx.
+LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.5.3 / LICENSE.spdx.
 
 ==============================================================================
 ansi-regex 5.0.1 (npm)
@@ -1513,34 +1499,6 @@ Licence: MIT
 Source: chalk/ansi-styles
 
 license: same text as ansi-regex 5.0.1 / license.
-
-==============================================================================
-aria-hidden 1.2.6 (npm)
-Licence: MIT
-Source: https://github.com/theKashey/aria-hidden.git
-
---- LICENSE ---
-MIT License
-
-Copyright (c) 2017 Anton Korzunov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 ==============================================================================
 camelcase 5.3.1 (npm)
@@ -1812,7 +1770,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-cn 0.2.6 (npm)
+cn 0.5.2 (npm)
 Licence: MIT
 Source: https://github.com/shadcn-ui/cn.git
 
@@ -1928,11 +1886,24 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 
 ==============================================================================
-d3-force 3.0.0 (npm)
+d3-force 3.0.1 (npm)
 Licence: ISC
 Source: https://github.com/d3/d3-force.git
 
-LICENSE: same text as d3-dispatch 3.0.1 / LICENSE.
+--- LICENSE ---
+Copyright 2010-2026 Mike Bostock
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
 
 ==============================================================================
 d3-quadtree 3.0.1 (npm)
@@ -2188,7 +2159,7 @@ Source: sindresorhus/locate-path
 license: same text as ansi-regex 5.0.1 / license.
 
 ==============================================================================
-lucide-react 1.44.0 (npm)
+lucide-react 1.95.0 (npm)
 Licence: ISC
 Source: https://github.com/lucide-icons/lucide.git
 
@@ -2309,14 +2280,14 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-radix-ui 1.6.7 (npm)
+radix-ui 1.9.1 (npm)
 Licence: MIT
 Source: https://github.com/radix-ui/primitives.git
 
-LICENSE: same text as @radix-ui/number 1.1.3 / LICENSE.
+LICENSE: same text as @radix-ui/react-accessible-icon 1.2.5 / LICENSE.
 
 ==============================================================================
-react 19.2.8 (npm)
+react 19.3.1 (npm)
 Licence: MIT
 Source: https://github.com/react/react.git
 
@@ -2344,7 +2315,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-react-day-picker 10.0.2 (npm)
+react-day-picker 10.0.3 (npm)
 Licence: MIT
 Source: https://github.com/gpbl/react-day-picker.git
 
@@ -2372,18 +2343,39 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-react-dom 19.2.8 (npm)
+react-dom 19.3.1 (npm)
 Licence: MIT
 Source: https://github.com/react/react.git
 
-LICENSE: same text as react 19.2.8 / LICENSE.
+LICENSE: same text as react 19.3.1 / LICENSE.
 
 ==============================================================================
 react-remove-scroll 2.7.2 (npm)
 Licence: MIT
 Source: https://github.com/theKashey/react-remove-scroll
 
-LICENSE: same text as aria-hidden 1.2.6 / LICENSE.
+--- LICENSE ---
+MIT License
+
+Copyright (c) 2017 Anton Korzunov
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ==============================================================================
 react-remove-scroll-bar 2.3.8 (npm)
@@ -2395,7 +2387,7 @@ react-style-singleton 2.2.3 (npm)
 Licence: MIT
 Source: https://github.com/theKashey/react-style-singleton
 
-LICENSE: same text as aria-hidden 1.2.6 / LICENSE.
+LICENSE: same text as react-remove-scroll 2.7.2 / LICENSE.
 
 ==============================================================================
 require-directory 2.1.1 (npm)
@@ -2448,11 +2440,11 @@ WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
 ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ==============================================================================
-scheduler 0.27.0 (npm)
+scheduler 0.28.0 (npm)
 Licence: MIT
-Source: https://github.com/facebook/react.git
+Source: https://github.com/react/react.git
 
-LICENSE: same text as react 19.2.8 / LICENSE.
+LICENSE: same text as react 19.3.1 / LICENSE.
 
 ==============================================================================
 set-blocking 2.0.0 (npm)
@@ -2556,7 +2548,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 
 ==============================================================================
-tw-animate-css 1.4.0 (npm)
+tw-animate-css 1.5.0 (npm)
 Licence: MIT
 Source: Wombosvideo/tw-animate-css
 
@@ -2588,14 +2580,14 @@ use-callback-ref 1.3.3 (npm)
 Licence: MIT
 Source: https://github.com/theKashey/use-callback-ref/
 
-LICENSE: same text as aria-hidden 1.2.6 / LICENSE.
+LICENSE: same text as react-remove-scroll 2.7.2 / LICENSE.
 
 ==============================================================================
 use-sidecar 1.1.3 (npm)
 Licence: MIT
 Source: https://github.com/theKashey/use-sidecar
 
-LICENSE: same text as aria-hidden 1.2.6 / LICENSE.
+LICENSE: same text as react-remove-scroll 2.7.2 / LICENSE.
 
 ==============================================================================
 w3c-keyname 2.2.8 (npm)
@@ -24138,11 +24130,11 @@ LICENSE-APACHE-2.0: same text as @tauri-apps/api 2.13.0 / LICENSE-APACHE-2.0.
 LICENSE-MIT: same text as @tauri-apps/api 2.13.0 / LICENSE-MIT.
 
 ==============================================================================
-tauri-plugin-barcode-scanner 2.4.6 (crate)
+tauri-plugin-barcode-scanner 2.5.3 (crate)
 Licence: Apache-2.0 OR MIT
 Source: https://github.com/tauri-apps/plugins-workspace
 
-LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.4.6 / LICENSE.spdx.
+LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.5.3 / LICENSE.spdx.
 
 LICENSE_APACHE-2.0: same text as @tauri-apps/api 2.13.0 / LICENSE-APACHE-2.0.
 
@@ -24153,7 +24145,7 @@ tauri-plugin-dialog 2.9.0 (crate)
 Licence: Apache-2.0 OR MIT
 Source: https://github.com/tauri-apps/plugins-workspace
 
-LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.4.6 / LICENSE.spdx.
+LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.5.3 / LICENSE.spdx.
 
 LICENSE_APACHE-2.0: same text as @tauri-apps/api 2.13.0 / LICENSE-APACHE-2.0.
 
@@ -24164,29 +24156,29 @@ tauri-plugin-fs 2.8.0 (crate)
 Licence: Apache-2.0 OR MIT
 Source: https://github.com/tauri-apps/plugins-workspace
 
-LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.4.6 / LICENSE.spdx.
+LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.5.3 / LICENSE.spdx.
 
 LICENSE_APACHE-2.0: same text as @tauri-apps/api 2.13.0 / LICENSE-APACHE-2.0.
 
 LICENSE_MIT: same text as @tauri-apps/api 2.13.0 / LICENSE-MIT.
 
 ==============================================================================
-tauri-plugin-opener 2.5.5 (crate)
+tauri-plugin-opener 2.7.3 (crate)
 Licence: Apache-2.0 OR MIT
 Source: https://github.com/tauri-apps/plugins-workspace
 
-LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.4.6 / LICENSE.spdx.
+LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.5.3 / LICENSE.spdx.
 
 LICENSE_APACHE-2.0: same text as @tauri-apps/api 2.13.0 / LICENSE-APACHE-2.0.
 
 LICENSE_MIT: same text as @tauri-apps/api 2.13.0 / LICENSE-MIT.
 
 ==============================================================================
-tauri-plugin-process 2.3.1 (crate)
+tauri-plugin-process 2.4.0 (crate)
 Licence: Apache-2.0 OR MIT
 Source: https://github.com/tauri-apps/plugins-workspace
 
-LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.4.6 / LICENSE.spdx.
+LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.5.3 / LICENSE.spdx.
 
 LICENSE_APACHE-2.0: same text as @tauri-apps/api 2.13.0 / LICENSE-APACHE-2.0.
 
@@ -24197,7 +24189,7 @@ tauri-plugin-updater 2.14.1 (crate)
 Licence: Apache-2.0 OR MIT
 Source: https://github.com/tauri-apps/plugins-workspace
 
-LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.4.6 / LICENSE.spdx.
+LICENSE.spdx: same text as @tauri-apps/plugin-barcode-scanner 2.5.3 / LICENSE.spdx.
 
 LICENSE_APACHE-2.0: same text as @tauri-apps/api 2.13.0 / LICENSE-APACHE-2.0.
 
@@ -26469,7 +26461,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 
 ==============================================================================
-windows 0.61.3 (crate)
+windows 0.62.2 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
@@ -26700,373 +26692,292 @@ MIT License
     SOFTWARE
 
 ==============================================================================
-windows 0.62.2 (crate)
-Licence: MIT OR Apache-2.0
-Source: https://github.com/microsoft/windows-rs
-
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
-
-license-mit: same text as windows 0.61.3 / license-mit.
-
-==============================================================================
 windows_aarch64_gnullvm 0.42.2 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows_aarch64_gnullvm 0.52.6 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows_aarch64_msvc 0.42.2 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows_aarch64_msvc 0.52.6 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows_i686_gnu 0.42.2 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows_i686_gnu 0.52.6 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows_i686_gnullvm 0.52.6 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows_i686_msvc 0.42.2 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows_i686_msvc 0.52.6 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows_x86_64_gnu 0.42.2 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows_x86_64_gnu 0.52.6 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows_x86_64_gnullvm 0.42.2 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows_x86_64_gnullvm 0.52.6 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows_x86_64_msvc 0.42.2 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows_x86_64_msvc 0.52.6 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
-
-==============================================================================
-windows-collections 0.2.0 (crate)
-Licence: MIT OR Apache-2.0
-Source: https://github.com/microsoft/windows-rs
-
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
-
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-collections 0.3.2 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
-
-==============================================================================
-windows-core 0.61.2 (crate)
-Licence: MIT OR Apache-2.0
-Source: https://github.com/microsoft/windows-rs
-
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
-
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-core 0.62.2 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
-
-==============================================================================
-windows-future 0.2.1 (crate)
-Licence: MIT OR Apache-2.0
-Source: https://github.com/microsoft/windows-rs
-
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
-
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-future 0.3.2 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-implement 0.60.2 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-interface 0.59.3 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
-
-==============================================================================
-windows-link 0.1.3 (crate)
-Licence: MIT OR Apache-2.0
-Source: https://github.com/microsoft/windows-rs
-
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
-
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-link 0.2.1 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
-
-==============================================================================
-windows-numerics 0.2.0 (crate)
-Licence: MIT OR Apache-2.0
-Source: https://github.com/microsoft/windows-rs
-
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
-
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-numerics 0.3.1 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-registry 0.6.1 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
-
-==============================================================================
-windows-result 0.3.4 (crate)
-Licence: MIT OR Apache-2.0
-Source: https://github.com/microsoft/windows-rs
-
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
-
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-result 0.4.1 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
-
-==============================================================================
-windows-strings 0.4.2 (crate)
-Licence: MIT OR Apache-2.0
-Source: https://github.com/microsoft/windows-rs
-
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
-
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-strings 0.5.1 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-sys 0.45.0 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-sys 0.52.0 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-sys 0.61.2 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-targets 0.42.2 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-targets 0.52.6 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
-
-==============================================================================
-windows-threading 0.1.0 (crate)
-Licence: MIT OR Apache-2.0
-Source: https://github.com/microsoft/windows-rs
-
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
-
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-threading 0.2.1 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 windows-version 0.1.7 (crate)
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 
-license-apache-2.0: same text as windows 0.61.3 / license-apache-2.0.
+license-apache-2.0: same text as windows 0.62.2 / license-apache-2.0.
 
-license-mit: same text as windows 0.61.3 / license-mit.
+license-mit: same text as windows 0.62.2 / license-mit.
 
 ==============================================================================
 winnow 1.0.4 (crate)
