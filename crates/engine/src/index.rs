@@ -400,6 +400,62 @@ fn last_segment(target: &str) -> &str {
     target.rsplit('/').next().unwrap_or(target)
 }
 
+/// Is the link row `l` a path link whose path opens a file? Such a link
+/// counts for that file alone, never by its last part (#323).
+fn path_hit(l: &str) -> String {
+    format!(
+        "(instr({l}.target, '/') > 0 AND EXISTS (SELECT 1 FROM documents x \
+         WHERE lower(x.path) IN (lower({l}.target), lower({l}.target) || '.md')))"
+    )
+}
+
+/// Which `links` rows point at one document, the way `resolve` reads a link:
+/// a path link whose path opens a file counts for that file alone (#323);
+/// any other link counts by name (title or alias), as it always has.
+struct LinksTo {
+    /// The document's names: title and aliases, normalised.
+    names: Vec<String>,
+    /// `links.norm` of a path link to it (its file stem), with and without
+    /// `.md`, then its path, lowercase, with and without `.md`.
+    path_keys: [String; 4],
+}
+
+impl LinksTo {
+    /// How many `?N` parameters [`LinksTo::sql`] takes: the next is this + 1.
+    fn len(&self) -> usize {
+        self.names.len() + self.path_keys.len()
+    }
+
+    /// The condition on the link row `l`, over parameters `?1..=?len`.
+    /// `links_norm` finds the rows: a path link to the document is stored
+    /// under its file stem.
+    fn sql(&self, l: &str) -> String {
+        let n = self.names.len();
+        let names = (1..=n)
+            .map(|i| format!("?{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            "({l}.norm IN ({names},?{s},?{s_md}) AND ( \
+               (instr({l}.target, '/') > 0 AND lower({l}.target) IN (?{p},?{bare})) \
+               OR ({l}.norm IN ({names}) AND NOT {hit})))",
+            s = n + 1,
+            s_md = n + 2,
+            p = n + 3,
+            bare = n + 4,
+            hit = path_hit(l),
+        )
+    }
+
+    fn args(&self) -> Vec<&dyn rusqlite::ToSql> {
+        self.names
+            .iter()
+            .chain(&self.path_keys)
+            .map(|x| x as &dyn rusqlite::ToSql)
+            .collect()
+    }
+}
+
 pub struct Index {
     conn: Connection,
 }
@@ -426,6 +482,8 @@ CREATE TABLE IF NOT EXISTS documents(
   lat REAL, lon REAL
 );
 CREATE INDEX IF NOT EXISTS documents_title_norm ON documents(title_norm);
+-- How `resolve` and a path link find a file (#323): case-insensitively.
+CREATE INDEX IF NOT EXISTS documents_path_lower ON documents(lower(path));
 CREATE INDEX IF NOT EXISTS documents_type ON documents(type);
 CREATE INDEX IF NOT EXISTS documents_scripture ON documents(book, chapter, verse);
 CREATE TABLE IF NOT EXISTS aliases(doc_id TEXT NOT NULL, alias TEXT NOT NULL, norm TEXT NOT NULL);
@@ -1147,6 +1205,16 @@ impl Index {
         Ok(names)
     }
 
+    fn links_to(&self, doc: &DocSummary) -> Result<LinksTo> {
+        let path = doc.path.to_ascii_lowercase();
+        let bare = path.strip_suffix(".md").unwrap_or(&path).to_string();
+        let stem = norm(last_segment(&bare));
+        Ok(LinksTo {
+            names: self.names_of(doc)?,
+            path_keys: [stem.clone(), format!("{stem}.md"), path, bare],
+        })
+    }
+
     fn placeholders(n: usize) -> String {
         (0..n).map(|_| "?").collect::<Vec<_>>().join(",")
     }
@@ -1216,14 +1284,13 @@ impl Index {
             Some(d) => d,
             None => return Ok(0),
         };
-        let names = self.names_of(&doc)?;
-        let ph = Self::placeholders(names.len());
+        let to = self.links_to(&doc)?;
         let sql = format!(
-            "SELECT COUNT(DISTINCT from_id) FROM links WHERE norm IN ({ph}) AND from_id != ?{}",
-            names.len() + 1
+            "SELECT COUNT(DISTINCT l.from_id) FROM links l WHERE {} AND l.from_id != ?{}",
+            to.sql("l"),
+            to.len() + 1
         );
-        let mut args: Vec<&dyn rusqlite::ToSql> =
-            names.iter().map(|n| n as &dyn rusqlite::ToSql).collect();
+        let mut args = to.args();
         args.push(&id);
         let n: i64 = self.conn.query_row(&sql, args.as_slice(), |r| r.get(0))?;
         Ok(n as usize)
@@ -1238,15 +1305,16 @@ impl Index {
         };
         let names = self.names_of(&doc)?;
         let ph = Self::placeholders(names.len());
+        let to = self.links_to(&doc)?;
         let mut out = Vec::new();
         let mut st = self.conn.prepare(&format!(
-            "SELECT {SUMMARY_COLS}, l.embed, l.property, l.start, d.text, d.body_offset FROM links l JOIN documents d ON d.id = l.from_id WHERE l.norm IN ({ph}) AND l.from_id != ?{} ORDER BY d.id",
-            names.len() + 1
+            "SELECT {SUMMARY_COLS}, l.embed, l.property, l.start, d.text, d.body_offset FROM links l JOIN documents d ON d.id = l.from_id WHERE {} AND l.from_id != ?{} ORDER BY d.id",
+            to.sql("l"),
+            to.len() + 1
         ))?;
-        let mut args: Vec<&dyn rusqlite::ToSql> =
-            names.iter().map(|n| n as &dyn rusqlite::ToSql).collect();
-        args.push(&id);
-        let rows = st.query_map(args.as_slice(), |r| {
+        let mut link_args = to.args();
+        link_args.push(&id);
+        let rows = st.query_map(link_args.as_slice(), |r| {
             let d = row_summary(r)?;
             let embed: i64 = r.get("embed")?;
             let property: Option<String> = r.get("property")?;
@@ -1291,6 +1359,9 @@ impl Index {
                 section,
             });
         }
+        let mut args: Vec<&dyn rusqlite::ToSql> =
+            names.iter().map(|n| n as &dyn rusqlite::ToSql).collect();
+        args.push(&id);
         let mut st = self.conn.prepare(&format!(
             "SELECT {SUMMARY_COLS}, t.start, t.in_frontmatter, d.text, d.body_offset FROM tags t JOIN documents d ON d.id = t.doc_id WHERE t.norm IN ({ph}) AND t.doc_id != ?{} ORDER BY d.id",
             names.len() + 1
@@ -1758,13 +1829,12 @@ impl Index {
             Some(d) => d,
             None => return Ok(vec![]),
         };
-        let names = self.names_of(&doc)?;
-        let ph = Self::placeholders(names.len());
+        let to = self.links_to(&doc)?;
         let mut st = self.conn.prepare(&format!(
-            "SELECT DISTINCT {SUMMARY_COLS}, (SELECT sk.sort_key FROM dates sk WHERE sk.doc_id = d.id AND sk.name = 'start' LIMIT 1) AS start_sort FROM links l JOIN documents d ON d.id = l.from_id WHERE d.type = 'event' AND l.property IN ('place', 'characters') AND l.norm IN ({ph}) ORDER BY start_sort IS NULL, start_sort, d.title COLLATE NOCASE"
+            "SELECT DISTINCT {SUMMARY_COLS}, (SELECT sk.sort_key FROM dates sk WHERE sk.doc_id = d.id AND sk.name = 'start' LIMIT 1) AS start_sort FROM links l JOIN documents d ON d.id = l.from_id WHERE d.type = 'event' AND l.property IN ('place', 'characters') AND {} ORDER BY start_sort IS NULL, start_sort, d.title COLLATE NOCASE",
+            to.sql("l")
         ))?;
-        let args: Vec<&dyn rusqlite::ToSql> =
-            names.iter().map(|n| n as &dyn rusqlite::ToSql).collect();
+        let args = to.args();
         let rows = st.query_map(args.as_slice(), row_summary)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -2375,14 +2445,13 @@ impl Index {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
         for s in &sources {
-            let names = self.names_of(s)?;
-            let ph = Self::placeholders(names.len());
+            let to = self.links_to(s)?;
             let mut st = self.conn.prepare(&format!(
-                "SELECT DISTINCT {SUMMARY_COLS}, d.frontmatter FROM links l JOIN documents d ON d.id = l.from_id WHERE l.norm IN ({ph}) AND l.from_id != ?{} AND d.type != 'source'",
-                names.len() + 1
+                "SELECT DISTINCT {SUMMARY_COLS}, d.frontmatter FROM links l JOIN documents d ON d.id = l.from_id WHERE {} AND l.from_id != ?{} AND d.type != 'source'",
+                to.sql("l"),
+                to.len() + 1
             ))?;
-            let mut args: Vec<&dyn rusqlite::ToSql> =
-                names.iter().map(|n| n as &dyn rusqlite::ToSql).collect();
+            let mut args = to.args();
             args.push(&s.id);
             let rows = st.query_map(args.as_slice(), |r| {
                 let d = row_summary(r)?;
@@ -2428,17 +2497,27 @@ impl Index {
     /// articles, the same rolling-up the reading trail does.
     pub fn clippings(&self, source_id: Option<&str>) -> Result<Vec<TrailEntry>> {
         // A Clipping cites its Source by name, so the join resolves that name
-        // the way `resolve` does: `links.norm` against the Source's
-        // `title_norm`, plus its aliases.
+        // the way `resolve` does: a path link that opens a file names that
+        // file (#323); any other link, `links.norm` against the Source's
+        // `title_norm`, plus its aliases. Two halves rather than one `OR`, so
+        // each joins through an index.
+        let hit = path_hit("l");
         let mut st = self.conn.prepare(&format!(
-            "SELECT {SUMMARY_COLS}, d.frontmatter, s.id AS src_id
+            "SELECT * FROM (SELECT {SUMMARY_COLS}, d.frontmatter, s.id AS src_id
+             FROM documents d
+             JOIN links l ON l.from_id = d.id AND l.property = 'source' AND l.kind = 'prose'
+             JOIN documents s ON s.type = 'source' AND instr(l.target, '/') > 0
+               AND lower(s.path) IN (lower(l.target), lower(l.target) || '.md')
+             WHERE d.type = 'clipping'
+             UNION ALL
+             SELECT {SUMMARY_COLS}, d.frontmatter, s.id AS src_id
              FROM documents d
              JOIN links l ON l.from_id = d.id AND l.property = 'source' AND l.kind = 'prose'
              JOIN documents s ON s.type = 'source'
                AND (s.title_norm = l.norm
                     OR EXISTS (SELECT 1 FROM aliases a WHERE a.doc_id = s.id AND a.norm = l.norm))
-             WHERE d.type = 'clipping'
-             ORDER BY d.mtime DESC"
+             WHERE d.type = 'clipping' AND NOT {hit})
+             ORDER BY mtime DESC"
         ))?;
         let rows: Vec<(DocSummary, String, String)> = st
             .query_map([], |r| {
@@ -2793,12 +2872,17 @@ impl Index {
     fn linking_docs(&self, doc: &DocSummary) -> Result<HashSet<String>> {
         let names = self.names_of(doc)?;
         let ph = Self::placeholders(names.len());
-        let args: Vec<&dyn rusqlite::ToSql> =
-            names.iter().map(|n| n as &dyn rusqlite::ToSql).collect();
+        let to = self.links_to(doc)?;
         let mut out = HashSet::new();
-        for sql in [
-            format!("SELECT from_id FROM links WHERE norm IN ({ph})"),
-            format!("SELECT doc_id FROM tags WHERE norm IN ({ph})"),
+        for (sql, args) in [
+            (
+                format!("SELECT l.from_id FROM links l WHERE {}", to.sql("l")),
+                to.args(),
+            ),
+            (
+                format!("SELECT doc_id FROM tags WHERE norm IN ({ph})"),
+                names.iter().map(|n| n as &dyn rusqlite::ToSql).collect(),
+            ),
         ] {
             let mut st = self.conn.prepare(&sql)?;
             for r in st.query_map(args.as_slice(), |r| r.get::<_, String>(0))? {
@@ -3084,6 +3168,82 @@ mod tests {
             HashSet::from(["c1", "c2"]),
             "the article's Clipping rolls up"
         );
+    }
+
+    /// Two Sources titled `title`, one per book (#323): "a" at
+    /// `Sources/book a/<stem>.md`, "b" at `Sources/book b/<stem> 2.md`. A
+    /// Clipping and a Note name "b" by a path link, a Clipping names "a" by
+    /// one, a Note names `[[title]]` plainly, and a Composition draws on "b".
+    fn same_titled(title: &str, stem: &str) -> Index {
+        let to_a = format!("[[Sources/book a/{stem}|{title}]]");
+        let to_b = format!("[[Sources/book b/{stem} 2|{title}]]");
+        idx_with(&[
+            ("a", &format!("Sources/book a/{stem}.md"), &format!("---\ntype: source\ntitle: \"{title}\"\n---\n")),
+            ("b", &format!("Sources/book b/{stem} 2.md"), &format!("---\ntype: source\ntitle: \"{title}\"\n---\n")),
+            ("clip_a", "Clippings/a p. 1.md", &format!("---\ntype: clipping\nsource: \"{to_a}\"\n---\n> From the first.")),
+            ("clip_b", "Clippings/b p. 4.md", &format!("---\ntype: clipping\nsource: \"{to_b}\"\nlocator: \"p. 4\"\n---\n> From the second.")),
+            ("note_b", "Notes/on b.md", &format!("Reading {to_b} today.")),
+            ("plain", "Notes/plain.md", &format!("See [[{title}]].")),
+            ("comp", "Compositions/talk.md", &format!("---\ntype: composition\nsources: [\"{to_b}\"]\n---\nBody")),
+        ])
+    }
+
+    fn ids<'a>(it: impl Iterator<Item = &'a DocSummary>) -> HashSet<String> {
+        it.map(|d| d.id.clone()).collect()
+    }
+
+    fn set(xs: &[&str]) -> HashSet<String> {
+        xs.iter().map(|x| x.to_string()).collect()
+    }
+
+    /// #323: a path link counts for the document it opens, and only that one.
+    #[test]
+    fn a_path_link_counts_for_the_document_it_opens() {
+        for (title, stem) in [
+            ("Introduction", "introduction"),
+            ("Insight: Ephesus", "insight ephesus"),
+        ] {
+            let idx = same_titled(title, stem);
+            let clips = |s| ids(idx.clippings(Some(s)).unwrap().iter().map(|e| &e.doc));
+            assert_eq!(clips("b"), set(&["clip_b"]), "{title}");
+            assert_eq!(clips("a"), set(&["clip_a"]), "{title}");
+            let all = idx.clippings(None).unwrap();
+            assert_eq!(all.len(), 2, "{title}: each Clipping once");
+            let trail = |s| ids(idx.source_trail(s).unwrap().iter().map(|e| &e.doc));
+            assert_eq!(
+                trail("b"),
+                set(&["clip_b", "note_b", "comp", "plain"]),
+                "{title}"
+            );
+            assert_eq!(trail("a"), set(&["clip_a", "plain"]), "{title}");
+            let back = |s| ids(idx.backlinks(s, Lang::En).unwrap().iter().map(|b| &b.doc));
+            assert_eq!(
+                back("b"),
+                set(&["clip_b", "note_b", "comp", "plain"]),
+                "{title}"
+            );
+            assert_eq!(back("a"), set(&["clip_a", "plain"]), "{title}");
+            assert_eq!(idx.backlink_count("b").unwrap(), 4, "{title}");
+            assert_eq!(idx.backlink_count("a").unwrap(), 2, "{title}");
+            // A Composition drawing on "b" gets what cites "b", not "a".
+            let c = idx.candidates("comp", Lang::En, 50).unwrap();
+            assert_eq!(
+                ids(c.items.iter().map(|x| &x.doc)),
+                set(&["clip_b", "note_b", "plain"]),
+                "{title}"
+            );
+        }
+    }
+
+    /// #323: a plain `[[Title]]` is read as before, also with a shared title.
+    #[test]
+    fn a_plain_link_to_a_shared_title_reads_as_before() {
+        let idx = same_titled("Introduction", "introduction");
+        assert_eq!(idx.resolve("Introduction").unwrap().unwrap().id, "a");
+        for s in ["a", "b"] {
+            let back = idx.backlinks(s, Lang::En).unwrap();
+            assert!(back.iter().any(|b| b.doc.id == "plain"), "{s}");
+        }
     }
 
     fn idx_with(docs: &[(&str, &str, &str)]) -> Index {
