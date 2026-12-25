@@ -400,6 +400,13 @@ fn last_segment(target: &str) -> &str {
     target.rsplit('/').next().unwrap_or(target)
 }
 
+/// The stem of the document at `path`, as the `links.norm` a path link to it
+/// is stored under.
+fn path_stem(path: &str) -> String {
+    let lower = path.to_ascii_lowercase();
+    norm(last_segment(lower.strip_suffix(".md").unwrap_or(&lower)))
+}
+
 /// Is the link row `l` a path link whose path opens the document row `d`?
 /// `lower(d.path)` goes through `documents_path_lower`.
 fn path_opens(d: &str, l: &str) -> String {
@@ -1240,7 +1247,7 @@ impl Index {
     fn links_to(&self, doc: &DocSummary) -> Result<LinksTo> {
         let path = doc.path.to_ascii_lowercase();
         let bare = path.strip_suffix(".md").unwrap_or(&path).to_string();
-        let stem = norm(last_segment(&bare));
+        let stem = path_stem(&path);
         Ok(LinksTo {
             names: self.names_of(doc)?,
             path_keys: [stem.clone(), format!("{stem}.md"), path, bare],
@@ -2099,8 +2106,7 @@ impl Index {
     pub fn place_facts(&self) -> Result<Vec<PlaceFact>> {
         let mut facts: Vec<PlaceFact> = Vec::new();
         let mut at: HashMap<String, usize> = HashMap::new();
-        // Each Place's file stem, the `links.norm` a path link to it is
-        // stored under, for the path half of LINKERS below.
+        // Each Place's [`path_stem`], for the path half of `place_linkers_sql`.
         let mut stems: Vec<[String; 2]> = Vec::new();
         let mut st = self.conn.prepare(
             "SELECT d.id, d.frontmatter, d.path FROM documents d WHERE d.type = 'place' ORDER BY d.title",
@@ -2113,8 +2119,7 @@ impl Index {
             ))
         })? {
             let (id, fm, path) = row?;
-            let bare = path.strip_suffix(".md").unwrap_or(&path);
-            stems.push([id.clone(), norm(last_segment(bare))]);
+            stems.push([id.clone(), path_stem(&path)]);
             at.insert(id.clone(), facts.len());
             facts.push(PlaceFact {
                 doc: id,
