@@ -421,13 +421,14 @@ pub struct Sync {
     /// Documents whose published snapshot iCloud has evicted. Writing over a
     /// placeholder makes iCloud keep both files as a conflict, so the publish
     /// waits until the old snapshot is back (`flush_deferred`). The local
-    /// snapshot is always written, so nothing is lost meanwhile.
+    /// snapshot is written, so nothing is lost meanwhile. Each of them is in
+    /// `unsaved` too, which a restart keeps.
     deferred: std::collections::HashSet<String>,
     /// Documents with a snapshot, local or published, that could not be
-    /// written since their last change. Tried again by the next `record_*`,
-    /// even when nothing changed, and by `flush_unsaved`. Kept on disk
-    /// (`UNSAVED`): after a restart the local snapshot may hold what the
-    /// published one still lacks, with nothing else to tell.
+    /// written since their last change. Tried again by `flush_unsaved`, and by
+    /// the next `record_local` or `record_canvas` even when nothing changed.
+    /// Kept on disk (`UNSAVED`): after a restart the local snapshot may hold
+    /// what the published one still lacks, with nothing else to tell.
     unsaved: std::collections::BTreeSet<String>,
 }
 
@@ -651,23 +652,29 @@ impl Sync {
         match done {
             // Written here only: the others may still miss an earlier change.
             Ok(()) if !publish => {}
-            Ok(()) => self.set_unsaved(id, false),
-            Err(_) => self.set_unsaved(id, true),
+            Ok(()) => self.set_unsaved(id, self.deferred.contains(id)),
+            Err(_) => {
+                // The local snapshot may be what failed: not only waiting.
+                self.deferred.remove(id);
+                self.set_unsaved(id, true);
+            }
         }
         done
     }
 
     fn set_unsaved(&mut self, id: &str, unsaved: bool) {
         let dir = self.local_dir.join(UNSAVED);
-        let note = dir.join(format!("{id}.unsaved"));
-        // What the caller hears about is the write that failed, not this note
-        // of it: without the note, the retry lasts until the app is closed.
+        let marker = dir.join(format!("{id}.unsaved"));
         if unsaved {
-            if self.unsaved.insert(id.to_string()) && is_usable_id(id) {
-                let _ = fs::create_dir_all(&dir).and_then(|()| fs::write(note, b""));
+            self.unsaved.insert(id.to_string());
+            // What the caller hears about is the write that failed, not this
+            // one. It is tried at each failure: until the marker is there, the
+            // retry lasts only until the app is closed.
+            if is_usable_id(id) && !marker.exists() {
+                let _ = fs::create_dir_all(&dir).and_then(|()| fs::write(marker, b""));
             }
         } else if self.unsaved.remove(id) {
-            let _ = fs::remove_file(note);
+            let _ = fs::remove_file(marker);
         }
     }
 
@@ -675,6 +682,11 @@ impl Sync {
     /// document's included: no file is left to lead a scan back to it.
     pub fn flush_unsaved(&mut self) {
         for id in self.unsaved.clone() {
+            if self.deferred.contains(&id) && crate::cloud::is_evicted(&self.published_path(&id)) {
+                // Written here, and still waiting for iCloud.
+                self.set_unsaved(&id, true);
+                continue;
+            }
             let held = self.docs.contains_key(&id);
             if map_string(self.doc(&id), "path").is_none() {
                 // Nothing of it could be read here, so there is nothing to
@@ -711,14 +723,16 @@ impl Sync {
                 self.deferred.insert(id.to_string());
             } else {
                 write_atomic(&published, &bytes)?;
+                self.deferred.remove(id);
             }
         }
         Ok(())
     }
 
     /// Publish what `persist` had to hold back, for each document whose
-    /// evicted snapshot iCloud has since brought back. Returns how many went out.
-    pub fn flush_deferred(&mut self) -> Result<usize> {
+    /// evicted snapshot iCloud has since brought back. One that fails is left
+    /// to `flush_unsaved`, and stops no other.
+    fn flush_deferred(&mut self) {
         let ready: Vec<String> = self
             .deferred
             .iter()
@@ -726,11 +740,11 @@ impl Sync {
             .cloned()
             .collect();
         for id in &ready {
-            self.deferred.remove(id);
             self.doc(id);
-            self.persist(id, true)?;
+            if let Err(e) = self.persist(id, true) {
+                eprintln!("could not save the history of {id}: {e}");
+            }
         }
-        Ok(ready.len())
     }
 
     /// The text this device's CRDT currently holds, if the document is known.
@@ -1079,11 +1093,10 @@ impl Sync {
 
     pub fn record_delete(&mut self, id: &str) -> Result<()> {
         let doc = self.doc(id);
-        if map_bool(doc, "deleted") && !self.unsaved.contains(id) {
+        if map_bool(doc, "deleted") {
             return Ok(());
         }
-        self.docs[id]
-            .get_map("meta")
+        doc.get_map("meta")
             .insert("deleted", true)
             .map_err(|e| crate::Error::Invalid(e.to_string()))?;
         self.persist(id, true)
@@ -1198,7 +1211,7 @@ impl Sync {
         }
         // A removal may have landed since this Sync opened.
         self.roster = Roster::beside(&self.local_dir);
-        self.flush_deferred()?;
+        self.flush_deferred();
         for (dev_name, dir) in self.other_device_dirs() {
             if !dir.is_dir() || !self.trusts(&dev_name) {
                 continue;

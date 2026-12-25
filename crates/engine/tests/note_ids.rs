@@ -286,11 +286,76 @@ fn a_history_that_cannot_be_read_is_never_published_empty() {
     v.scan().unwrap();
     assert_eq!(fs::read(&local).unwrap(), b"not a history");
     assert_eq!(fs::read(&file).ok(), old);
+
+    // Readable again: the next scan reads it, without a restart.
+    fs::write(&local, good).unwrap();
+    v.scan().unwrap();
+    assert!(is_deleted(&file));
+}
+
+/// Where this Device notes that `id`'s history is still to be written.
+fn marker(root: &Path, data: &Path, id: &str) -> PathBuf {
+    let history = history_file(root, data, id);
+    history
+        .with_file_name("unsaved")
+        .join(format!("{id}.unsaved"))
+}
+
+/// Pairing sends what could not be sent before, without waiting for a scan.
+#[test]
+fn pairing_starts_with_what_could_not_be_published() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, data) = (tmp.path().join("vault"), tmp.path().join("data"));
+    write(&root, "Notes/a.md", "---\nid: X1\n---\nWords.\n");
+    let mut v = open(&root, &data);
+    let file = published(&root, &v, "X1");
+    let old = block(&file);
+    v.write("X1", "---\nid: X1\n---\nWords.\nMore.\n").unwrap();
+    unblock(&file, old);
+    v.publish_missing().unwrap();
+    let body = snapshot(&file).get_text("body").to_string();
+    assert!(body.contains("More."), "{body}");
+}
+
+/// The disk may refuse the marker of a failed save along with the save. The
+/// marker is then written at a later try, so a restart forgets nothing.
+#[test]
+fn a_marker_that_could_not_be_written_is_written_later() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, data) = (tmp.path().join("vault"), tmp.path().join("data"));
+    write(&root, "Notes/a.md", "---\nid: X1\n---\nWords.\n");
+    let mut v = open(&root, &data);
+    let file = published(&root, &v, "X1");
+    let markers = marker(&root, &data, "X1").parent().unwrap().to_path_buf();
+    let _ = fs::remove_dir(&markers);
+    fs::write(&markers, b"in the way").unwrap();
+    let old = block(&file);
+    v.write("X1", "---\nid: X1\n---\nWords.\nMore.\n").unwrap();
+    fs::remove_file(&markers).unwrap();
+    v.scan().unwrap();
     drop(v);
 
-    fs::write(&local, good).unwrap();
+    unblock(&file, old);
     drop(open(&root, &data));
-    assert!(is_deleted(&file));
+    let body = snapshot(&file).get_text("body").to_string();
+    assert!(body.contains("More."), "{body}");
+}
+
+/// A Note removed before any of its history was written leaves nothing to try.
+#[test]
+fn a_marker_with_nothing_behind_it_is_dropped() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, data) = (tmp.path().join("vault"), tmp.path().join("data"));
+    write(&root, "Notes/a.md", "---\nid: X1\n---\nWords.\n");
+    let (local, marker) = (history_file(&root, &data, "X1"), marker(&root, &data, "X1"));
+    block(&local);
+    drop(open(&root, &data));
+    assert!(marker.exists());
+    fs::remove_file(root.join("Notes/a.md")).unwrap();
+    unblock(&local, None);
+    let v = open(&root, &data);
+    assert!(!marker.exists());
+    assert!(!published(&root, &v, "X1").exists());
 }
 
 /// Another Device's change to the same Note, arriving in between, does not

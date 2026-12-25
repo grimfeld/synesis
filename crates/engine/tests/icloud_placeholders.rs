@@ -178,6 +178,99 @@ fn an_evicted_snapshot_is_never_written_over_and_is_published_once_back() {
     );
 }
 
+/// An edit waiting for the snapshot to come back outlives the app, and a
+/// publish that then fails keeps no other file from being read.
+#[test]
+fn an_edit_held_back_for_an_evicted_snapshot_survives_a_restart() {
+    let (tmp, root, mut v) = setup();
+    let data = tmp.path().join("dev");
+    let doc = v
+        .create(DocType::Note, "Snap", &Map::new(), "One.")
+        .unwrap();
+    let id = doc.summary.id.clone();
+    let snap = root
+        .join(".bible-study/sync")
+        .join(v.device_id().unwrap())
+        .join(format!("{id}.loro"));
+    let before = fs::read(&snap).unwrap();
+    let ph = evict(&snap);
+    let text = v.read(&id).unwrap().text;
+    v.write(&id, &format!("{text}Two.\n")).unwrap();
+    drop(v);
+
+    let mut v = open(&root, &data);
+    v.scan().unwrap();
+    assert!(!snap.exists(), "still iCloud's");
+    assert!(ph.is_file());
+
+    // Back, but it cannot be written over yet.
+    fs::remove_file(&ph).unwrap();
+    fs::create_dir(&snap).unwrap();
+    fs::write(root.join("Notes/other.md"), "Other words.\n").unwrap();
+    v.scan().unwrap();
+    assert_eq!(v.list(Some(DocType::Note)).unwrap().len(), 2);
+    drop(v);
+
+    fs::remove_dir(&snap).unwrap();
+    fs::write(&snap, &before).unwrap();
+    drop(open(&root, &data));
+    let sent = loro::LoroDoc::new();
+    sent.import(&fs::read(&snap).unwrap()).unwrap();
+    let body = sent.get_text("body").to_string();
+    assert!(body.contains("Two."), "the edit went out: {body}");
+}
+
+/// Waiting for the published snapshot does not hide that the one kept here
+/// failed as well; and once that is written, a scan has nothing to write.
+#[test]
+fn a_deletion_that_failed_while_waiting_for_icloud_is_kept() {
+    let (tmp, root, mut v) = setup();
+    let data = tmp.path().join("dev");
+    let doc = v
+        .create(DocType::Note, "Snap", &Map::new(), "One.")
+        .unwrap();
+    let id = doc.summary.id.clone();
+    let name = format!("{id}.loro");
+    let snap = root
+        .join(".bible-study/sync")
+        .join(v.device_id().unwrap())
+        .join(&name);
+    let local = walkdir::WalkDir::new(&data)
+        .into_iter()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy() == name)
+        .unwrap()
+        .into_path();
+    let before = fs::read(&snap).unwrap();
+    let ph = evict(&snap);
+    let text = v.read(&id).unwrap().text;
+    v.write(&id, &format!("{text}Two.\n")).unwrap();
+
+    let written = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
+    let first = written(&local);
+    v.scan().unwrap();
+    assert_eq!(written(&local), first, "nothing new to write");
+
+    let kept = fs::read(&local).unwrap();
+    fs::remove_file(&local).unwrap();
+    fs::create_dir(&local).unwrap();
+    v.delete(&id).unwrap();
+    fs::remove_dir(&local).unwrap();
+    fs::write(&local, kept).unwrap();
+    v.scan().unwrap();
+    drop(v);
+
+    fs::remove_file(&ph).unwrap();
+    fs::write(&snap, &before).unwrap();
+    drop(open(&root, &data));
+    let sent = loro::LoroDoc::new();
+    sent.import(&fs::read(&snap).unwrap()).unwrap();
+    assert!(matches!(
+        sent.get_map("meta").get("deleted"),
+        Some(loro::ValueOrContainer::Value(loro::LoroValue::Bool(true)))
+    ));
+}
+
 #[test]
 fn an_evicted_vault_identity_is_not_replaced() {
     let (tmp, root, v) = setup();
