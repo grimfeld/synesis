@@ -77,6 +77,7 @@ import { deliverLatest } from "@/lib/latest";
 import { editableCorners, isRegion } from "@/lib/border";
 import { useBorders, useDeleteBorder, useDrawBorder, useImportBorder } from "@/lib/useBorders";
 import { useDocument } from "@/lib/useDocument";
+import { sourceLink } from "@/lib/docPicker";
 import { findStudyNote, openStudyNote } from "@/lib/openStudyNote";
 import { toast } from "sonner";
 import type { LiveBody } from "@/lib/liveDocument";
@@ -2108,7 +2109,7 @@ function AddChildren({
         await s.createDoc(
           "source",
           title,
-          { kind, parent: `[[${parent.title}]]` },
+          { kind, parent: sourceLink(parent, s.docs) },
           "",
           // Stay on the parent: the point of the row is to add a dozen parts
           // without leaving the page, and opening each one defeats it.
@@ -2208,7 +2209,7 @@ function SourceCapture({ source }: { source: DocSummary }) {
     setBusy(true);
     try {
       const fields: Record<string, string> = {
-        source: `[[${source.title}]]`,
+        source: sourceLink(source, s.docs),
       };
       if (clipping && locator.trim()) fields.locator = locator.trim();
       await s.createDoc(

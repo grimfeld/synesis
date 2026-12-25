@@ -2,7 +2,7 @@
 // what its keys choose. Pure, so the choices are tested without a Vault.
 import { linkTarget, type DocSummary, type NameEntry } from "./api";
 import { linkText } from "./linkText";
-import { fold, matchByName, norm, type NameIndex, type NameMatch } from "./names";
+import { fold, matchByName, norm, titleNames, type NameIndex, type NameMatch } from "./names";
 
 export interface PickerSearch {
   /** The candidates shown, those the picker's filter allows. */
@@ -157,6 +157,15 @@ export function addSourceFilter(
  */
 export function sourceEntry(source: DocSummary, names: NameIndex): string {
   return linkText(source, source.title, names.ambiguous(source.title));
+}
+
+/**
+ * `sourceEntry` over the store's documents, for the writers that have no
+ * name index of their own: a Source's capture box, Study note and new parts
+ * (#323). The titles are all `ambiguous` needs, and they are there at once.
+ */
+export function sourceLink(source: DocSummary, docs: DocSummary[]): string {
+  return sourceEntry(source, titleNames(docs));
 }
 
 /**

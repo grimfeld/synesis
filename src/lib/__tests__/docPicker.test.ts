@@ -9,6 +9,7 @@ import {
   resolveTarget,
   searchPicker,
   sourceEntry,
+  sourceLink,
   sourceNames,
 } from "../docPicker";
 import { NameIndex } from "../names";
@@ -174,5 +175,21 @@ describe("Add Source picker", () => {
     const attached = sourceNames([entry]);
     expect(resolveSourceName(attached[0], all, names)?.id).toBe("ch1");
     expect(all.filter(addSourceFilter(attached, all, names)).map((x) => x.id)).toEqual(["joy"]);
+  });
+});
+
+describe("sourceLink", () => {
+  const intro = (id: string, path: string) =>
+    ({ id, title: "Introduction", label: "Introduction", type: "source", path }) as DocSummary;
+  const first = intro("a", "Sources/introduction.md");
+  const second = intro("b", "Sources/introduction 2.md");
+
+  it("writes [[Title]] for a title no other document has", () => {
+    expect(sourceLink(first, [first, isaac])).toBe("[[Introduction]]");
+  });
+
+  it("writes a path link to the one picked when two documents share the title", () => {
+    expect(sourceLink(second, [first, second, isaac])).toBe("[[Sources/introduction 2|Introduction]]");
+    expect(sourceLink(first, [first, second])).toBe("[[Sources/introduction|Introduction]]");
   });
 });
