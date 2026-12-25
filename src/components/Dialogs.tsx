@@ -98,8 +98,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { CaptureBox, closeBoxPopup } from "@/components/CaptureBox";
-import { SourcePicker, closePickerList } from "@/components/SourcePicker";
-import { NOTE_SOURCE } from "@/lib/sourcePicker";
+import { SourcePicker, closePickerList, type SourcePickerHandle } from "@/components/SourcePicker";
+import { NOTE_SOURCE, PART_OF_SOURCE, newSourceFields, type SourceDraft } from "@/lib/sourcePicker";
 import { keepZoneClosed } from "@/editor/active";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import L from "leaflet";
@@ -1001,6 +1001,19 @@ function SpanFields({
   );
 }
 
+/**
+ * Write the Source a Source picker's create panel describes, without leaving
+ * the dialog for it: its kind and, for a chapter or an issue, its Part of.
+ */
+async function createSource(s: ReturnType<typeof useStore>, draft: SourceDraft): Promise<DocSummary> {
+  const created = await s.createDoc("source", draft.title, newSourceFields(draft, s.docs), "", false);
+  return created.summary;
+}
+
+/** `docs` with `doc` in it: a Source created this instant is not in the store's list yet. */
+const withDoc = (docs: DocSummary[], doc: DocSummary | undefined) =>
+  doc && !docs.some((d) => d.id === doc.id) ? [...docs, doc] : docs;
+
 const TYPE_FIELDS: Record<
   DocType,
   ((p: {
@@ -1010,9 +1023,11 @@ const TYPE_FIELDS: Record<
     setTitle: (t: string) => void;
     s: ReturnType<typeof useStore>;
     t: ReturnType<typeof useT>;
+    /** The Note's Source picker, for the dialog's Create to confirm its panel. */
+    sourceRef: RefObject<SourcePickerHandle | null>;
   }) => ReactNode) | null
 > = {
-  note: ({ f, set, s, t }) => (
+  note: ({ f, set, s, t, sourceRef }) => (
     <Field label={t.source}>
       <SourcePicker
         place={NOTE_SOURCE}
@@ -1022,11 +1037,8 @@ const TYPE_FIELDS: Record<
           set("source", d?.title ?? "");
           set("source_id", d?.id ?? "");
         }}
-        onCreate={async ({ title, kind }) => {
-          const created = await s.createDoc("source", title, { kind });
-          set("source", created.summary.title);
-          set("source_id", created.summary.id);
-        }}
+        onCreate={(draft) => createSource(s, draft)}
+        handle={sourceRef}
         placeholder="(optional)"
       />
     </Field>
@@ -1155,6 +1167,9 @@ function NewDocument({
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
   const titleRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  // The Source pickers whose create panel the dialog's Create confirms first.
+  const sourceRef = useRef<SourcePickerHandle>(null);
+  const parentRef = useRef<SourcePickerHandle>(null);
   const clippingLabel = useId();
 
   const fetchMeta = async () => {
@@ -1193,6 +1208,13 @@ function NewDocument({
     setBusy(true);
     setError(null);
     try {
+      // An open create panel counts as confirmed: the page is never saved
+      // without the Source being made. A failed one shows why in the panel.
+      const panelRef = type === "note" ? sourceRef : type === "source" ? parentRef : null;
+      const confirmed = await panelRef?.current?.confirm();
+      if (confirmed === null) return;
+      const created = confirmed ?? undefined;
+      const docs = withDoc(s.docs, created);
       const fields: Frontmatter = {};
       let finalTitle = title.trim();
       if (type === "clipping") {
@@ -1229,8 +1251,15 @@ function NewDocument({
         // (src/lib/docTypes.tsx), tested without a dialog or a vault.
         // A Note names the Source picked by the link that opens it, also
         // when its title is shared (`sourceLink`, a path link then).
-        const picked = type === "note" && f.source_id ? s.docsById.get(f.source_id) : undefined;
-        const form = picked ? { ...f, source_link: sourceLink(picked, s.docs) } : f;
+        // A Source's Part of is linked the same way.
+        let form = f;
+        if (type === "note") {
+          const picked = created ?? (f.source_id ? s.docsById.get(f.source_id) : undefined);
+          if (picked) form = { ...f, source: picked.title, source_link: sourceLink(picked, docs) };
+        } else if (type === "source") {
+          const parent = created ?? (f.parent_id ? s.docsById.get(f.parent_id) : undefined);
+          if (parent) form = { ...f, parent: parent.title, parent_link: sourceLink(parent, docs) };
+        }
         Object.assign(fields, FRONTMATTER[type]?.(form) ?? {});
       }
       finalTitle = titleFor(type, finalTitle, stamp, t.untitled);
@@ -1398,31 +1427,27 @@ function NewDocument({
             {sourceMeta}
             {coverField}
             <Field label={t.parent_source}>
-              <DocPicker
-                types={["source"]}
+              <SourcePicker
+                place={PART_OF_SOURCE}
                 testId="parent-picker"
                 // Opened from a Source's own page, the parent is already
                 // settled; leaving it editable invites changing it by accident.
                 disabled={!!fields?.parent_id}
                 value={f.parent ?? ""}
+                valueId={f.parent_id}
                 // The title is what the wikilink needs; the id proves the
                 // Source exists, so a typo can never become a parent.
-                onChange={(v, d) => {
-                  set("parent", d ? d.title : v);
+                onChange={(d) => {
+                  set("parent", d?.title ?? "");
                   set("parent_id", d?.id ?? "");
                 }}
-                onCreate={async (name) => {
-                  const created = await s.createDoc("source", name, {
-                    kind: "book",
-                  });
-                  set("parent", created.summary.title);
-                  set("parent_id", created.summary.id);
-                }}
+                onCreate={(draft) => createSource(s, draft)}
+                handle={parentRef}
               />
             </Field>
           </>
         )}
-        {TYPE_FIELDS[type]?.({ f, set, title, setTitle, s, t })}
+        {TYPE_FIELDS[type]?.({ f, set, title, setTitle, s, t, sourceRef })}
         {error && <div className="text-sm text-destructive">{error}</div>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>

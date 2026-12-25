@@ -3,29 +3,49 @@
 // and where it sits, so two chapters called "Introduction" can be told apart.
 // What a place may change is its `SourcePlace` (src/lib/sourcePicker.ts);
 // the search and the keys are pure and tested there.
-import { useEffect, useId, useMemo, useState } from "react";
+//
+// "Create '<name>'" opens the create panel in place (#330): the nine kinds,
+// the place's default chosen, a Part of for a chapter or an issue where the
+// place asks, and a Create button. Nothing is written until it is pressed, or
+// until the dialog's own Create asks the picker to (`SourcePickerHandle`).
+import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { Plus, X } from "lucide-react";
 import { cn } from "cn";
 import { api, namesApi, type DocSummary, type LibraryEntry, type NameEntry } from "@/lib/api";
 import { keepsValue, moveActive } from "@/lib/docPicker";
-import type { SourceKind } from "@/lib/library";
+import { SOURCE_KINDS, type SourceKind } from "@/lib/library";
 import {
+  holderFor,
+  holderPlace,
+  placeAllows,
   searchSources,
   sourceCreate,
   sourceEnter,
   sourceLine,
+  type SourceDraft,
   type SourceLineWords,
   type SourcePlace,
 } from "@/lib/sourcePicker";
 import { useStore } from "@/lib/store";
 import { useQuery } from "@/lib/useQuery";
 import { useT } from "@/i18n";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-/** A Source to create, as the picker hands it to its place. */
-export interface SourceDraft {
-  title: string;
-  kind: SourceKind;
+export type { SourceDraft };
+
+/**
+ * What a dialog asks of its Source picker before it saves: an open create
+ * panel counts as confirmed, so a page is never saved without the Source the
+ * user was making.
+ */
+export interface SourcePickerHandle {
+  /**
+   * Confirm the create panel if it is open. `undefined`: no panel was open.
+   * `null`: the Create failed, and the panel shows why. Otherwise the Source
+   * created, which is also handed to `onChange`.
+   */
+  confirm(): Promise<DocSummary | null | undefined>;
 }
 
 /**
@@ -34,14 +54,17 @@ export interface SourceDraft {
  */
 const MARK = "data-source-picker";
 
+/** The create panel marks itself so the dialog's Escape backs out of it alone. */
+const PANEL = "data-source-panel";
+
 /**
- * A dialog's Escape with a Source picker's list open: the picker closes its
- * list, and the dialog stays open. A Radix dialog hears Escape before the
- * box does, so it asks here first.
+ * A dialog's Escape with a Source picker's list or create panel open: the
+ * picker closes its list or backs out of the panel, and the dialog stays
+ * open. A Radix dialog hears Escape before the box does, so it asks here first.
  */
 export function closePickerList(e: KeyboardEvent): boolean {
   const el = e.target instanceof Element ? e.target : null;
-  return !!el?.matches(`[${MARK}][aria-expanded=true]`);
+  return !!el && (el.matches(`[${MARK}][aria-expanded=true], [${MARK}][data-panel-open]`) || !!el.closest(`[${PANEL}]`));
 }
 
 /** Every Source's kind and parent, from the Library query the sidebar uses. */
@@ -62,6 +85,7 @@ export function SourcePicker({
   valueId,
   onChange,
   onCreate,
+  handle,
   placeholder,
   disabled,
   testId = "source-picker",
@@ -75,8 +99,14 @@ export function SourcePicker({
   valueId?: string;
   /** A Source picked, or `null` when the choice is taken back or typed over. */
   onChange: (doc: DocSummary | null) => void;
-  /** Offered as the last row once something is typed; absent, nothing is created here. */
-  onCreate?: (draft: SourceDraft) => void | Promise<void>;
+  /**
+   * Writes the Source the create panel describes, and yields it; it is then
+   * picked. Offered as the last row once something is typed; absent, nothing
+   * is created here. A rejection shows its message in the panel.
+   */
+  onCreate?: (draft: SourceDraft) => Promise<DocSummary>;
+  /** For the dialog's own Create to confirm an open panel. */
+  handle?: Ref<SourcePickerHandle>;
   placeholder?: string;
   disabled?: boolean;
   testId?: string;
@@ -95,17 +125,15 @@ export function SourcePicker({
   // show a half-typed name that is not yet any Source's title.
   const [draft, setDraft] = useState(value);
   const [focus, setFocus] = useState(false);
+  // A blur closes the list a moment later, so a click on a row lands first;
+  // focusing again within that moment keeps it open.
+  const blurTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => setDraft(value), [value]);
 
   const q = draft.trim();
-  const allowed = place.hide;
+  const allowed = useMemo(() => placeAllows(place, library), [place, library]);
   const found = useMemo(
-    () =>
-      searchSources(s.docs, q, {
-        allowed: allowed ? (d) => !allowed(d) : undefined,
-        entries: names,
-        library,
-      }),
+    () => searchSources(s.docs, q, { allowed, entries: names, library }),
     [s.docs, q, allowed, names, library],
   );
   const create = sourceCreate(found, q, !!onCreate);
@@ -117,7 +145,13 @@ export function SourcePicker({
   const count = matches.length + (create ? 1 : 0);
   const listId = useId();
   const optionId = (i: number) => `${listId}-${i}`;
-  const open = focus && (count > 0 || !!found.excluded);
+  // The create panel, open from "Create '<name>'" until its Create or Back.
+  // Its name is what the box says, so it can still be corrected.
+  const [panel, setPanel] = useState<{ kind: SourceKind; parent: DocSummary | null } | null>(null);
+  const [panelError, setPanelError] = useState<string | null>(null);
+  const [panelBusy, setPanelBusy] = useState(false);
+  const panelOpen = !!panel && q !== "" && !!onCreate;
+  const open = focus && !panelOpen && (count > 0 || !!found.excluded);
   useEffect(() => {
     if (active !== null) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
   }, [active, listId]);
@@ -127,11 +161,37 @@ export function SourcePicker({
     setFocus(false);
     onChange(d);
   };
-  const createNow = () => {
+  const openPanel = () => {
     if (!create) return;
     setFocus(false);
-    void onCreate!({ title: q, kind: place.defaultKind });
+    setPanelError(null);
+    setPanel({ kind: place.defaultKind, parent: null });
   };
+  const backOut = () => {
+    setPanel(null);
+    setPanelError(null);
+  };
+  const holder = panel ? holderFor(place, panel.kind) : null;
+  const partOf = useMemo(() => (holder ? holderPlace(holder) : null), [holder]);
+  const confirm = async (): Promise<DocSummary | null | undefined> => {
+    if (!panelOpen || !panel) return undefined;
+    setPanelBusy(true);
+    setPanelError(null);
+    try {
+      const created = await onCreate!({ title: q, kind: panel.kind, parent: holder ? panel.parent : null });
+      setPanel(null);
+      setDraft(created.title);
+      onChange(created);
+      return created;
+    } catch (err) {
+      // The panel keeps what was entered, so the name can be corrected.
+      setPanelError(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      setPanelBusy(false);
+    }
+  };
+  useImperativeHandle(handle, () => ({ confirm }));
   // The box keeps the focus while an option is clicked.
   const hold = (e: React.MouseEvent) => e.preventDefault();
 
@@ -160,6 +220,7 @@ export function SourcePicker({
           disabled={disabled}
           data-testid={testId}
           {...{ [MARK]: "" }}
+          data-panel-open={panelOpen ? "" : undefined}
           autoFocus={autoFocus}
           role="combobox"
           aria-autocomplete="list"
@@ -169,16 +230,26 @@ export function SourcePicker({
           onChange={(e) => {
             setDraft(e.target.value);
             setFocus(true);
+            if (!e.target.value.trim()) backOut();
             // Typing takes the choice back: the value is only ever a Source
             // the user picked, never the characters they left behind.
             if (value) onChange(null);
           }}
-          onFocus={() => setFocus(true)}
-          onBlur={() => setTimeout(() => setFocus(false), 150)}
+          onFocus={() => {
+            clearTimeout(blurTimer.current);
+            setFocus(true);
+          }}
+          onBlur={() => {
+            blurTimer.current = setTimeout(() => setFocus(false), 150);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Escape") {
               // The dialog has let this one through (`closePickerList`).
               if (open) setFocus(false);
+              else if (panelOpen) backOut();
+              else return;
+              // A Part of inside a panel closes its own list, not the panel.
+              e.stopPropagation();
               return;
             }
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -189,10 +260,11 @@ export function SourcePicker({
             }
             if (e.key !== "Enter") return;
             e.preventDefault();
+            if (panelOpen) return void confirm();
             if (keepsValue(draft, value, active)) return setFocus(false);
             const choice = sourceEnter(found, create, active);
             if (choice?.kind === "doc") pick(choice.doc);
-            else if (choice?.kind === "create") createNow();
+            else if (choice?.kind === "create") openPanel();
           }}
         />
         {place.clearable && value && !disabled && (
@@ -265,7 +337,7 @@ export function SourcePicker({
               )}
               onMouseDown={hold}
               onMouseEnter={() => setActive(matches.length)}
-              onClick={createNow}
+              onClick={openPanel}
             >
               <Plus className="mt-0.5 size-3.5 shrink-0" />
               <span className="min-w-0 break-words">
@@ -274,6 +346,77 @@ export function SourcePicker({
             </li>
           )}
         </ul>
+      )}
+      {panelOpen && panel && (
+        <div
+          data-testid={`${testId}-panel`}
+          {...{ [PANEL]: "" }}
+          className="mt-2 grid w-full min-w-0 gap-3 rounded-lg border bg-muted/40 p-3"
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.stopPropagation();
+            backOut();
+          }}
+        >
+          <p className="min-w-0 break-words text-sm font-medium">
+            {(create === "another" ? t.create_another_named : t.create_named)(q)}
+          </p>
+          <div className="grid min-w-0 gap-1.5">
+            <span className="text-xs font-medium text-muted-foreground">{t.kind}</span>
+            <div role="radiogroup" aria-label={t.kind} className="grid min-w-0 grid-cols-3 gap-1">
+              {SOURCE_KINDS.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={panel.kind === k}
+                  data-testid={`${testId}-kind-${k}`}
+                  className={cn(
+                    "min-h-8 min-w-0 rounded-md border px-2 py-1 text-xs break-words",
+                    panel.kind === k ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-accent",
+                  )}
+                  // A book picked for a chapter is no periodical for an issue.
+                  onClick={() => setPanel({ kind: k, parent: holderFor(place, k) === holder ? panel.parent : null })}
+                >
+                  {t.kinds[k]}
+                </button>
+              ))}
+            </div>
+          </div>
+          {partOf && (
+            <div className="grid min-w-0 gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground">{t.parent_source}</span>
+              {/* Existing books or periodicals only: no Create of its own. */}
+              <SourcePicker
+                place={partOf}
+                value={panel.parent?.title ?? ""}
+                valueId={panel.parent?.id}
+                onChange={(d) => setPanel((p) => (p ? { ...p, parent: d } : p))}
+                testId={`${testId}-part-of`}
+              />
+            </div>
+          )}
+          {panelError && (
+            <p data-testid={`${testId}-error`} role="alert" className="min-w-0 break-words text-sm text-destructive">
+              {panelError}
+            </p>
+          )}
+          <div className="flex min-w-0 flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" className="h-auto min-h-8" data-testid={`${testId}-back`} onClick={backOut}>
+              {t.back}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="h-auto min-h-8"
+              data-testid={`${testId}-confirm`}
+              disabled={panelBusy}
+              onClick={() => void confirm()}
+            >
+              {t.create}
+            </Button>
+          </div>
+        </div>
       )}
     </div>
   );

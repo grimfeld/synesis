@@ -5,9 +5,9 @@
 // The generic `DocPicker` (src/lib/docPicker.ts) stays for the other types;
 // this one knows Sources only: their kinds and parents, from the Library
 // query the sidebar uses.
-import type { DocSummary, LibraryEntry, NameEntry } from "./api";
-import { enterChoice, type PickerChoice } from "./docPicker";
-import { ancestorsOf, isSourceKind, type SourceKind } from "./library";
+import type { DocSummary, Frontmatter, LibraryEntry, NameEntry } from "./api";
+import { enterChoice, sourceLink, type PickerChoice } from "./docPicker";
+import { ancestorsOf, holderKindFor, isSourceKind, type SourceKind } from "./library";
 import { fold } from "./names";
 
 /** How a row was found: its own title, one of its Aliases, or a parent's title. */
@@ -169,14 +169,16 @@ export function sourceLine(
 /**
  * What a place that chooses a Source sets, and nothing else (spec #324): the
  * picker is the same everywhere. Later places (a Clipping's Source, a
- * Source's Part of, a Source's page, the `source` Property) add an entry.
+ * Source's page, the `source` Property) add an entry.
  */
 export interface SourcePlace {
   /** Sources this place never offers (a Source inside itself, one already attached). */
   hide?: (d: DocSummary) => boolean;
-  /** The kind a Source created here starts as. */
+  /** Offers only Sources of this kind (the create panel's Part of: books, or periodicals). */
+  only?: SourceKind;
+  /** The kind a Source created here starts as, chosen already in the create panel. */
   defaultKind: SourceKind;
-  /** Whether creating here also asks which book or periodical the new one is part of. */
+  /** Whether the create panel asks which book or periodical a new chapter or issue is part of. */
   partOf: boolean;
   /** Whether a chosen Source can be taken back, leaving the field empty. */
   clearable: boolean;
@@ -184,3 +186,56 @@ export interface SourcePlace {
 
 /** New dialog → Note → Source. */
 export const NOTE_SOURCE: SourcePlace = { defaultKind: "article", partOf: true, clearable: true };
+
+/**
+ * New dialog → Source → Part of. A new Source made here is what the one being
+ * made sits inside, so its own panel does not ask for a Part of again. A
+ * Source's page adds `hide` (itself and what is inside it).
+ */
+export const PART_OF_SOURCE: SourcePlace = { defaultKind: "book", partOf: false, clearable: true };
+
+/**
+ * The create panel's Part of, for a new Source of a kind that sits inside
+ * `holder`: existing books, or existing periodicals, and no Create of its own.
+ */
+export function holderPlace(holder: SourceKind): SourcePlace {
+  return { only: holder, defaultKind: holder, partOf: false, clearable: true };
+}
+
+/**
+ * The kind of Source the create panel offers as Part of for a new Source of
+ * `kind`: a book for a chapter, a periodical for an issue. `null` when the
+ * kind stands on its own, or the place does not ask.
+ */
+export function holderFor(place: SourcePlace, kind: SourceKind): SourceKind | null {
+  return place.partOf ? holderKindFor(kind) : null;
+}
+
+/**
+ * Which Sources a place offers: not what it hides and, when it asks for one
+ * kind, only Sources the Library knows to be of that kind. Until the Library
+ * loads, such a place offers nothing rather than something of the wrong kind.
+ */
+export function placeAllows(place: SourcePlace, library: LibraryEntry[] | null | undefined): (d: DocSummary) => boolean {
+  const kinds = place.only ? new Map((library ?? []).map((e) => [e.id, e.kind.trim().toLowerCase()])) : null;
+  return (d) => !place.hide?.(d) && (!kinds || kinds.get(d.id) === place.only);
+}
+
+/** A Source to create, as the create panel hands it to its place. */
+export interface SourceDraft {
+  title: string;
+  kind: SourceKind;
+  /** The book or periodical it is part of; written only for a kind that takes one. */
+  parent?: DocSummary | null;
+}
+
+/**
+ * The front matter of the Source a draft becomes: its kind and, for a chapter
+ * or an issue, the Source it is part of, linked as `sourceLink` links (a path
+ * link when the title is shared). Without a parent it stands on Unshelved.
+ */
+export function newSourceFields(draft: SourceDraft, docs: DocSummary[]): Frontmatter {
+  const out: Frontmatter = { kind: draft.kind };
+  if (draft.parent && holderKindFor(draft.kind)) out.parent = sourceLink(draft.parent, docs);
+  return out;
+}
