@@ -299,6 +299,20 @@ pub fn parse_frontmatter(yaml: &str) -> Map<String, Value> {
     }
 }
 
+/// Whether an `id` can name the files that hold a document's history, on every
+/// platform: no path, no Windows drive (`c:x`), nothing no disk takes. The
+/// length leaves room for what is added to it. Anything else is let through:
+/// other tools write ids of their own (`2024-01-01T10:00`), and a document
+/// whose id is no longer used is cut off from its history.
+pub fn is_usable_id(id: &str) -> bool {
+    let b = id.as_bytes();
+    let drive = b.len() > 1 && b[0].is_ascii_alphabetic() && b[1] == b':';
+    !id.trim().is_empty()
+        && b.len() <= 200
+        && !drive
+        && !id.chars().any(|c| c == '/' || c == '\\' || c.is_control())
+}
+
 fn string_list(v: Option<&Value>) -> Vec<String> {
     match v {
         Some(Value::String(s)) => vec![s.trim().to_string()],
@@ -526,6 +540,7 @@ pub fn parse(path: &str, text: &str) -> ParsedDoc {
         Value::Number(n) => Some(n.to_string()),
         _ => None,
     });
+    let id = id.filter(|id| is_usable_id(id));
     let folder = path
         .split('/')
         .next()

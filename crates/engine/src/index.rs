@@ -814,6 +814,10 @@ impl Index {
             .optional()?)
     }
 
+    pub fn all_ids(&self) -> Result<Vec<String>> {
+        self.strings("SELECT id FROM documents")
+    }
+
     pub fn all_paths(&self) -> Result<Vec<String>> {
         self.strings("SELECT path FROM documents")
     }

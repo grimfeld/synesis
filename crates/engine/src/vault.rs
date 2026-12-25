@@ -353,6 +353,12 @@ impl Vault {
     /// keep the old rows forever.
     fn catch_up(&mut self) -> Result<()> {
         let stale = self.index.parser_stale()?;
+        // An older build took any `id`; the walk indexes these files again.
+        for id in self.index.all_ids()? {
+            if !document::is_usable_id(&id) {
+                self.index.remove_id(&id)?;
+            }
+        }
         self.scan_files(stale)?;
         if stale {
             self.index.set_parser_version(index::PARSER_VERSION)?;
@@ -670,8 +676,19 @@ impl Vault {
                 continue;
             }
             // The Border names are noted once, after the walk.
-            if let Some(d) = self.index_file_as(&rel, false)? {
-                changed.push(d);
+            match self.index_file_as(&rel, false) {
+                Ok(d) => changed.extend(d),
+                // The index itself is failing, not this file.
+                Err(e @ Error::Sqlite(_)) => return Err(e),
+                // One file never keeps the Vault from opening. Its mtime still
+                // differs from the index's, so the next scan tries it again;
+                // when all are read anew it may not, and the old row goes.
+                Err(e) => {
+                    eprintln!("could not index {rel}: {e}");
+                    if all {
+                        self.index.remove_path(&rel)?;
+                    }
+                }
             }
         }
         Ok(changed)
@@ -3308,6 +3325,40 @@ Antioch is where they met.
         .unwrap();
         let d = v.index_file("Notes/moved.md").unwrap().unwrap();
         assert_eq!(d.id, "X1");
+    }
+
+    /// An index an older build wrote, with an id that is no longer used: the
+    /// Note is indexed again under another one, though its file is unchanged.
+    #[test]
+    fn an_index_holding_an_unusable_id_is_put_right_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data) = (dir.path().join("vault"), dir.path().join("data"));
+        fs::create_dir_all(root.join("Notes")).unwrap();
+        let file = root.join("Notes/odd.md");
+        let text = "---\nid: ../../escaped\n---\nWords.\n";
+        fs::write(&file, text).unwrap();
+        let mut v = Vault::open(&root, &data, Lang::En).unwrap();
+        let parsed = document::parse("Notes/odd.md", text);
+        v.index.remove_path("Notes/odd.md").unwrap();
+        v.index
+            .upsert(
+                "../../escaped",
+                "Notes/odd.md",
+                mtime_of(&file),
+                text,
+                &parsed,
+                &v.schema.date_names(),
+            )
+            .unwrap();
+        drop(v);
+
+        let mut v = Vault::open(&root, &data, Lang::En).unwrap();
+        assert!(v.get("../../escaped").unwrap().is_none());
+        let docs = v.list(Some(DocType::Note)).unwrap();
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].id, path_id("Notes/odd.md"));
+        v.publish_missing().unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), text);
     }
 
     #[test]

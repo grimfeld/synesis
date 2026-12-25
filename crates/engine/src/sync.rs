@@ -14,6 +14,7 @@
 
 use crate::canvas::{self, Canvas};
 use crate::device_id::DeviceId;
+use crate::document::is_usable_id;
 use crate::Result;
 use loro::{ExportMode, Frontiers, LoroDoc, LoroValue, UpdateOptions, ValueOrContainer, ID};
 use serde::{Deserialize, Serialize};
@@ -617,6 +618,10 @@ impl Sync {
     }
 
     fn persist(&mut self, id: &str, publish: bool) -> Result<()> {
+        // `document::parse` gives out no such id; a last check before writing.
+        if !is_usable_id(id) {
+            return Err(crate::Error::Invalid(format!("not a usable id: {id:?}")));
+        }
         let doc = &self.docs[id];
         doc.commit();
         let bytes = doc
@@ -1123,8 +1128,8 @@ impl Sync {
             for f in fs::read_dir(&dir)?.flatten() {
                 let name = f.file_name().to_string_lossy().to_string();
                 let id = match name.strip_suffix(".loro") {
-                    Some(id) => id.to_string(),
-                    None => continue,
+                    Some(id) if is_usable_id(id) => id.to_string(),
+                    _ => continue,
                 };
                 let key = format!("{dev_name}/{name}");
                 let meta = match f.metadata() {
