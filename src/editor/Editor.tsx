@@ -583,10 +583,14 @@ export function Editor({
   useEffect(() => {
     namesRef.current = names;
     tagsRef.current = tags;
-    // In a microtask: names arrive while the user types, and an update drops a
-    // character the browser has put in the page but CodeMirror has not read
-    // yet. It reads them in a microtask of its own, queued before this one.
-    queueMicrotask(() => viewRef.current?.dispatch({ effects: namesChanged.of(null) }));
+    // Names arrive while the user types, and an update drops what the browser
+    // has put in the page but CodeMirror has not read yet. It reads it all before
+    // it measures, even a composed change on iOS, which it otherwise leaves for a
+    // frame. No update is allowed while it measures: hence the microtask.
+    viewRef.current?.requestMeasure({
+      key: namesChanged,
+      read: () => queueMicrotask(() => viewRef.current?.dispatch({ effects: namesChanged.of(null) })),
+    });
   }, [names, tags]);
 
   useEffect(() => {
