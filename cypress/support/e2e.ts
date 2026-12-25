@@ -2,9 +2,8 @@
 import "./commands";
 import { openFreshVault } from "./vault";
 
-// Cypress 16 types with no pause between keys, faster than the app can draw a
-// frame; 10 ms is what it waited before, and still faster than anyone types.
-Cypress.Keyboard.defaults({ keystrokeDelay: 10 });
+// No `keystrokeDelay` here: a pause is a timer per key, and Chromium at times
+// slows timers to one a second, which leaves a test typing until it times out.
 
 // Each spec gets a fresh copy of the demo vault opened through the engine's
 // dev bridge; the vault that was open before the spec is reopened afterwards.
@@ -15,6 +14,14 @@ const NO_MAP_FILTERS: MapFilters = { books: [], mentionedOnly: false, colorBy: "
 let originalMap: MapFilters = NO_MAP_FILTERS;
 
 before(() => {
+  // A phone draws its scrollbars over the page. Here they would take 10 px of
+  // its width on some systems, and a view that fits a phone would not fit.
+  cy.then(() =>
+    Cypress.automation("remote:debugger:protocol", {
+      command: "Emulation.setScrollbarsHidden",
+      params: { hidden: true },
+    }),
+  );
   cy.bridge<{ vault_path: string | null; lang: string; map_books?: number[]; map_mentioned_only?: boolean; map_color_by?: string }>(
     "get_settings",
   ).then((s) => {
@@ -35,6 +42,11 @@ after(() => {
   // The editor and the Board save on a debounce (700 ms): a spec that ends
   // right after typing would have that save land in a vault already closed.
   cy.wait(1000);
+  // Leave the page: one still reading a Vault that closes under it logs an error.
+  cy.window().then((win) => {
+    win.location.href = "about:blank";
+  });
+  cy.location("href").should("equal", "about:blank");
   cy.bridge("set_language", { lang: originalLang });
   cy.bridge("set_map_filters", originalMap);
   // Let go of the copy first: its index cannot be removed while it is open.
