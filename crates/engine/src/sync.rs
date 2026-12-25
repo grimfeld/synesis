@@ -1240,6 +1240,19 @@ impl Sync {
         out
     }
 
+    /// Whether a trusted Device's snapshot of `id` is here and not imported
+    /// as it is now: the merge has yet to take it in, so this CRDT's text is
+    /// not the document's latest.
+    pub fn awaits_import(&self, id: &str) -> bool {
+        self.snapshots_of(id).iter().any(|(dev, path)| {
+            let Ok(meta) = fs::metadata(path) else {
+                return false;
+            };
+            let key = format!("{dev}/{id}.loro");
+            self.manifest.imported.get(&key) != Some(&(mtime_ms(path), meta.len()))
+        })
+    }
+
     /// The documents a merge took in but could not write yet, by id: the
     /// next merge takes them again.
     pub(crate) fn held(&self) -> Vec<String> {

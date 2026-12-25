@@ -381,7 +381,8 @@ fn take_in(vault: &mut Vault, root: &Path, p: &Path, found: &mut Found) {
     }
     if p.is_file() {
         // A file the index already holds as it is (a merge's or a save's
-        // own write) is passed over.
+        // own write) is not indexed again, but still announced: a save
+        // emits nothing itself.
         if let Ok(Some(d)) = vault.file_changed(&rel) {
             found.changed.push(d);
         }

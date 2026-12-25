@@ -56,6 +56,9 @@ struct Waiting {
     round_end: bool,
     /// A batch was handed over since the round last ended: a pause ends it.
     round_open: bool,
+    /// When Scripture pages last waited outside a batch
+    /// ([`MergeQueue::pages_wait`]): the pause runs from then at the earliest.
+    pages_since: Option<Instant>,
     /// When the first file of the waiting batch arrived.
     since: Option<Instant>,
     generation: u64,
@@ -146,7 +149,10 @@ impl MergeQueue {
     /// watcher took in a merged document's file): make sure one comes, once
     /// nothing has arrived for the pause, even when nothing else is merged.
     pub fn pages_wait(&self) {
-        self.waiting().round_open = true;
+        let mut w = self.waiting();
+        w.round_open = true;
+        w.pages_since = Some(Instant::now());
+        drop(w);
         self.more.notify_all();
     }
 
@@ -160,6 +166,7 @@ impl MergeQueue {
         w.full = false;
         w.round_end = false;
         w.round_open = false;
+        w.pages_since = None;
         w.since = None;
         w.generation += 1;
     }
@@ -194,9 +201,12 @@ impl MergeQueue {
             }
             match w.since {
                 None if w.round_open => {
-                    let waited = idle.elapsed();
+                    // From when the worker went idle, or when pages last
+                    // waited if that is later.
+                    let waited = w.pages_since.map_or(idle, |p| p.max(idle)).elapsed();
                     if waited >= self.pause {
                         w.round_open = false;
+                        w.pages_since = None;
                         return Some(Batch {
                             files: Vec::new(),
                             full: false,
@@ -454,6 +464,22 @@ mod tests {
         let batch = batch.unwrap();
         assert!(batch.round_end && batch.files.is_empty() && !batch.full);
         assert!(took < LONG / 2, "{took:?}");
+    }
+
+    /// The pause runs from when pages started waiting, however long the
+    /// worker had been idle before.
+    #[test]
+    fn pages_waiting_on_an_idle_queue_wait_for_the_pause() {
+        let pause = Duration::from_millis(100);
+        let q = Arc::new(MergeQueue::with_limits(Duration::ZERO, 100).with_pause(pause));
+        let next = next_in_background(&q);
+        std::thread::sleep(pause * 3);
+        let called = Instant::now();
+        q.pages_wait();
+        let batch = next.join().unwrap().0.unwrap();
+        let took = called.elapsed();
+        assert!(batch.round_end && batch.files.is_empty());
+        assert!(took >= pause && took < LONG / 2, "{took:?}");
     }
 
     #[test]

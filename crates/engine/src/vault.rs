@@ -1178,7 +1178,9 @@ impl Vault {
     /// index already holds it as it is on disk. Most of what the watcher
     /// sees is this app's own writes, a merge's or a save's, indexed as they
     /// were written; taking each in again would cost a first sync its every
-    /// document twice. `None` for a file passed over.
+    /// document twice. Such a file still gives its indexed summary, for the
+    /// watcher to announce: a save announces nothing itself, and the other
+    /// Panes and Windows refresh only on the announcement.
     pub fn file_changed(&mut self, rel: &str) -> Result<Option<DocSummary>> {
         let on_disk = self
             .abs(rel)
@@ -1186,7 +1188,7 @@ impl Vault {
             .filter(|abs| !crate::vault_path::is_link(abs))
             .and_then(|abs| fs::read_to_string(abs).ok());
         if on_disk.is_some() && self.index.text_at(rel)? == on_disk {
-            return Ok(None);
+            return self.index.get_by_path(rel);
         }
         self.index_file(rel)
     }
@@ -1228,7 +1230,14 @@ impl Vault {
         // nothing of this Device's since: the echo of a merge's write (the
         // folder watcher sees each one). Its pages wait like the merge's.
         let mut merged_echo = false;
-        if let Some(sync) = self.sync.as_mut() {
+        // Another Device's snapshot of this document waits for the merge (a
+        // scan that does not merge met its file first): the file may hold
+        // that Device's edit, which this CRDT has not seen. Neither rewritten
+        // nor recorded; the merge settles both. Not the merge's own write,
+        // indexed before its snapshots count as imported.
+        let awaits_merge =
+            !own_write && !self.merging && self.sync.as_ref().is_some_and(|s| s.awaits_import(&id));
+        if let Some(sync) = self.sync.as_mut().filter(|_| !awaits_merge) {
             // A file older than another device's snapshot is a stale copy the
             // cloud has not finished replacing: prefer the merged CRDT text.
             if let Some(crdt) = sync.text_of(&id) {
