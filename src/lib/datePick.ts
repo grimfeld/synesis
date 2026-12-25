@@ -157,7 +157,7 @@ export interface PickState {
   wrote: readonly string[];
   /** The text the latest write landed, for the field. */
   landed: { ticket: number; text: string } | null;
-  /** The field's text as last read, until a write replaces it. */
+  /** The field's text the segments show: as last read, or as last written. */
   read: string | null;
   /**
    * Something was picked since the picker opened. Opening reads the field
@@ -272,7 +272,7 @@ export function datePick(before: PickState, action: PickAction): PickState {
       // Only the latest write lands, once, and only when it changed the text.
       const stale = ticket !== state.ticket || state.landed?.ticket === ticket;
       if (stale || text === previous) return state;
-      return { ...state, wrote: [...state.wrote, text], landed: { ticket, text }, read: null };
+      return { ...state, wrote: [...state.wrote, text], landed: { ticket, text }, read: text };
     }
   }
 }
