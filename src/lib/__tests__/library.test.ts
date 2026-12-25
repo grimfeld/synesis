@@ -15,6 +15,7 @@ import {
   isContainerKind,
   isSourceKind,
   isShelfKind,
+  partOfName,
   SHELF_KINDS,
   shelfOf,
   shelve,
@@ -276,5 +277,27 @@ describe("a Source's ancestors and descendants", () => {
   it("collects a Source and everything inside it", () => {
     expect([...descendantIds(all, "wt")].sort()).toEqual(["a1", "i1", "wt"]);
     expect([...descendantIds(all, "a1")]).toEqual(["a1"]);
+  });
+});
+
+describe("partOfName", () => {
+  const all = [
+    entry({ id: "s1", title: "Introduction" }),
+    entry({ id: "s2", title: "Introduction" }),
+    entry({ id: "p", kind: "chapter", parent_id: "s2" }),
+    entry({ id: "lost", kind: "chapter", parent_id: null }),
+  ];
+
+  it("is the parent Source's title, never the path its link was written with", () => {
+    // #323: a part of the second "Introduction" names it by a path link.
+    expect(partOfName(all, "p", "[[Sources/introduction 2|Introduction]]")).toBe("Introduction");
+    expect(partOfName(all, "p", "[[Sources/introduction 2]]")).toBe("Introduction");
+  });
+
+  it("falls back to the link's words when the parent is not in the Library", () => {
+    expect(partOfName(all, "lost", "[[Sources/introduction 3|Preface]]")).toBe("Preface");
+    expect(partOfName(all, "lost", "[[Sources/a/Insight: Ephesus]]")).toBe("Insight: Ephesus");
+    expect(partOfName(all, "lost", "[[Keep Enduring#Ch 1|KEJ]]")).toBe("Keep Enduring");
+    expect(partOfName(all, "lost", "")).toBeNull();
   });
 });

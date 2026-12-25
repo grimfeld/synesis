@@ -64,6 +64,7 @@ import {
   holderKindFor,
   isContainerKind,
   isSourceKind,
+  partOfName,
   SOURCE_KINDS,
   type SourceKind,
 } from "@/lib/library";
@@ -875,7 +876,7 @@ function PartOfPicker({
 }) {
   const s = useStore();
   const id = doc.summary.id;
-  const current = linkTarget(fmString(doc.frontmatter.parent));
+  const current = partOfName(library, id, fmString(doc.frontmatter.parent)) ?? "";
   const kindOfId = useMemo(() => new Map(library.map((e) => [e.id, e.kind.trim().toLowerCase()])), [library]);
   const inside = useMemo(() => descendantIds(library, id), [library, id]);
   const filter = useCallback(

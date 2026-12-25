@@ -187,6 +187,21 @@ describe("Sources", () => {
     });
   });
 
+  // #323: a part of the second "Introduction" names it by a path link; its
+  // Part-of box shows the Source's title, never that path.
+  it("shows a part's parent by its title when the parent is named by a path link", () => {
+    twoIntroductions().then(({ second }) => {
+      cy.bridge("create_document", { docType: "source", title: "Cy Part 1", fields: { parent: pathLink(second) }, body: "" });
+      cy.openDoc("Cy Part 1");
+      cy.get("[data-testid=hub-breadcrumb]").should("contain", "Introduction");
+      cy.get("[data-testid=part-of-edit]").click();
+      cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]")
+        .should("have.value", "Introduction")
+        .invoke("val")
+        .should("not.contain", "/");
+    });
+  });
+
   it("puts capture, Contains and Clippings first", () => {
     cy.openDoc("The Watchtower");
     top("hub-capture").then((capture) => top("hub-contains").should("be.greaterThan", capture));
