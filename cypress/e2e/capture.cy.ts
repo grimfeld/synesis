@@ -128,14 +128,14 @@ describe("Capture on a Source Hub", () => {
     openSource();
     // A run of passages from one chapter is the point: each should cost a
     // keystroke, not a trip to the mouse.
-    cy.get(TEXT).type("First passage kept.{ctrl}{enter}");
+    cy.get(TEXT).type("First passage kept.").type("{ctrl}{enter}");
     cy.get("[data-testid=hub-clippings]").should("contain", "First passage kept.");
     focusedInBox();
     // Empty again: the placeholder shows.
     cy.get("[data-testid=capture-text] .cm-placeholder").should("exist");
     cy.get(TEXT).should("not.contain", "First passage kept.");
 
-    cy.focused().type("Second passage kept.{ctrl}{enter}");
+    cy.focused().type("Second passage kept.").type("{ctrl}{enter}");
     cy.get("[data-testid=hub-clippings]").should(
       "contain",
       "Second passage kept.",

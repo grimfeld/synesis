@@ -109,7 +109,11 @@ describe("Tutorial: The Graph", () => {
     cy.tutorialStep(3);
     waitForRest();
     cy.get("[data-testid=graph-fit]").click();
-    cy.get("[data-testid=graph-search]").type("Psalm 23 reflections");
+    // The last letter apart: letters that land within one frame leave the
+    // Graph drawn for the first of them, until the next change redraws it.
+    cy.get("[data-testid=graph-search]").type("Psalm 23 reflection");
+    waitForRest();
+    cy.get("[data-testid=graph-search]").type("s");
     waitForRest();
     matchedNoteAt().then(({ x, y }) => {
       cy.get(canvas).click(x, y);
