@@ -96,6 +96,36 @@ describe("Borders", () => {
     });
   });
 
+  it("saves nothing over a Border that has not loaded, and edits it once it has", () => {
+    // The Hub's Edit Border opens the Map before the Borders have loaded.
+    cy.openDoc("Judah");
+    cy.get("[data-testid=hub-border-draw]").should("contain", "Edit Border");
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    cy.intercept("POST", "**/invoke/query", (req) => {
+      if ((req.body as { query: { kind: string } }).query.kind === "borders") return held.then(() => req.continue());
+    });
+    cy.get("[data-testid=hub-border-draw]").click();
+    cy.get("[data-testid=border-toolbar]").should("be.visible");
+    cy.get("[data-testid=map]").click(200, 150);
+    cy.get("[data-testid=map]").click(320, 150);
+    cy.get("[data-testid=map]").click(320, 260);
+    // Three corners would do for a Border, but Judah's own is still on its way.
+    cy.get("[data-testid=border-corner]").should("have.length", 3);
+    cy.get("[data-testid=border-save]").should("be.disabled").then(() => answer());
+    // It opens with the corners it was saved with, ready to edit.
+    cy.docByTitle("Judah").then((judah) => {
+      cy.readFile("examples/demo-vault/Places/judah.geojson").then((raw) => {
+        const geo = typeof raw === "string" ? JSON.parse(raw) : raw;
+        const ring = (geo.features ? geo.features[0].geometry : (geo.geometry ?? geo)).coordinates[0] as unknown[];
+        cy.get("[data-testid=border-region]").should("have.value", judah.id);
+        cy.get("[data-testid=border-corner]").should("have.length", ring.length - 1);
+        cy.get("[data-testid=border-save]").should("be.enabled");
+      });
+    });
+    cy.get("[data-testid=border-cancel]").click();
+  });
+
   it("imports a Border from a .geojson file, every piece kept", () => {
     cy.openDoc("Egypt");
     cy.hubTitle("Egypt");
@@ -122,6 +152,55 @@ describe("Borders", () => {
         .invoke("attr", "d")
         .then((d) => expect(String(d).match(/M/g)).to.have.length(2));
     });
+  });
+
+  /** Open the drawing mode on Egypt and place three corners before the Borders load. */
+  const drawBeforeBordersLoad = () => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    cy.intercept("POST", "**/invoke/query", (req) => {
+      if ((req.body as { query: { kind: string } }).query.kind === "borders") return held.then(() => req.continue());
+    });
+    cy.get("[data-testid=hub-border-draw]").click();
+    cy.get("[data-testid=border-toolbar]").should("be.visible");
+    cy.get("[data-testid=map]").click(200, 150);
+    cy.get("[data-testid=map]").click(320, 150);
+    cy.get("[data-testid=map]").click(320, 260);
+    cy.get("[data-testid=border-corner]").should("have.length", 3).then(() => answer());
+  };
+
+  it("says a Border has several pieces before it can be drawn over, however early the drawing", () => {
+    cy.openDoc("Egypt");
+    cy.hubTitle("Egypt");
+    cy.get("[data-testid=hub-border-import]").click();
+    cy.get("[data-testid=border-input]").selectFile("cypress/fixtures/egypt.geojson", { force: true });
+    cy.get("[data-testid=border-file]").should("contain", "Egypt.geojson");
+    drawBeforeBordersLoad();
+    // The corners go, so that nothing can be saved before the notice is read.
+    cy.get("[data-testid=border-hint]").should("contain", "several pieces");
+    cy.get("[data-testid=border-corner]").should("not.exist");
+    cy.get("[data-testid=border-save]").should("be.disabled");
+    cy.get("[data-testid=border-cancel]").click();
+  });
+
+  it("keeps the corners placed early over a Border that cannot be read", () => {
+    cy.docByTitle("Egypt").then((egypt) => {
+      const dir = egypt.path.replace(/[^/]+$/, "");
+      cy.task("file:write", { path: vaultFile(`${dir}Egypt.geojson`), text: '{"type":"Polygon"}' });
+      cy.task<string>("file:read", vaultFile(egypt.path)).then((text) => {
+        cy.task("file:write", {
+          path: vaultFile(egypt.path),
+          text: text.replace(/^kind: region$/m, 'kind: region\nborder: "[[Egypt.geojson]]"'),
+        });
+      });
+    });
+    cy.openDoc("Egypt");
+    cy.get("[data-testid=border-warning]").should("have.attr", "data-status", "malformed");
+    drawBeforeBordersLoad();
+    // Save waits for the Borders, so by now they have loaded.
+    cy.get("[data-testid=border-save]").should("be.enabled");
+    cy.get("[data-testid=border-corner]").should("have.length", 3);
+    cy.get("[data-testid=border-cancel]").click();
   });
 
   it("refuses a .geojson file with no area in it, saying why", () => {

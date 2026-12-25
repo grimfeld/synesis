@@ -430,6 +430,8 @@
 .cm-line:has(> .cm-md-task:checked) { color: var(--muted-foreground); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted-foreground) 60%, transparent); }
 /* Pictures (ADR 0019): fit the column, never upscaled. */
 .cm-picture { padding: 6px 0; }
+/* Padding, not margin: CodeMirror does not measure a block widget's margins. */
+.cm-embed-block { padding: 6px 0 10px; }
 .cm-picture img, .cm-embed-picture { display: block; max-width: 100%; height: auto; border-radius: 6px; cursor: text; }
 .cm-embed-picture { margin: 6px 0; }
 .cm-picture[data-state="loading"] { min-height: 48px; }

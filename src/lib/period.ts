@@ -72,7 +72,7 @@ export interface Span {
 /** One thing the filter decides on: a document, its Span and its Tags. */
 export interface PeriodItem {
   doc: DocSummary;
-  /** Null when the document carries no Date at all. */
+  /** Null when the document carries no Date, or is a Place whose Dates make no Span. */
   span: Span | null;
   tags: string[];
 }
@@ -81,9 +81,11 @@ export interface PeriodItem {
  * The Span of one document's Dates. Every Date counts, so a Character's
  * `anointed` stretches it like `born` does. Only a Place's pair with one end
  * (`start` without `end`) runs on without limit the other way: a city founded
- * in 1000 BCE still stands in 500 BCE. Anything else counts only at the Dates
- * it has, so a Character with only `died` is there in that year alone, and an
- * Event's `start` alone is the moment it happened.
+ * in 1000 BCE still stands in 500 BCE. A Place whose Dates are none of a
+ * pair's (`destroyed`) has no Span, and does not start or stop existing at
+ * them. Anything else counts only at the Dates it has, so a Character with
+ * only `died` is there in that year alone, and an Event's `start` alone is the
+ * moment it happened.
  */
 export function spanOf(type: DocType, dates: DatedProperty[]): Span | null {
   const parsed = dates.filter((d) => d.date);
@@ -93,6 +95,7 @@ export function spanOf(type: DocType, dates: DatedProperty[]): Span | null {
   let to = Math.max(...ys);
   if (type === "place") {
     const has = new Set(parsed.map((d) => d.name));
+    if (!SPAN_PAIRS.some(([a, b]) => has.has(a) || has.has(b))) return null;
     for (const [a, b] of SPAN_PAIRS) {
       if (has.has(a) && !has.has(b)) to = Infinity;
       if (has.has(b) && !has.has(a)) from = -Infinity;

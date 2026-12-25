@@ -93,6 +93,25 @@ describe("Writing boxes: Home's quick capture", () => {
     cy.get(`${HOME} .cm-line`).should("have.length", 1);
   });
 
+  it("keeps every letter typed while the names are reloading", () => {
+    const text = "Every letter typed here has to be kept, whatever the Vault announces meanwhile.";
+    let timer = 0;
+    cy.window().then((win) => {
+      const announce = () =>
+        (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit("vault:changed", {
+          changed: [],
+          removed: [],
+          boards: [],
+        });
+      timer = win.setInterval(announce, 25);
+    });
+    // No pause between keys, whatever the suite's own: with one, the page draws
+    // between two letters and none is at risk.
+    content(HOME).click().type(text, { delay: 0 });
+    cy.window().then((win) => win.clearInterval(timer));
+    content(HOME).should("have.text", text);
+  });
+
   it("decorates a Passage and shows its hover card", () => {
     content(HOME).click().type("Read Jas 1:2-4 today");
     cy.get(`${HOME} .cm-passage`).should("contain", "Jas 1:2-4").trigger("mouseover");
@@ -717,6 +736,24 @@ describe("Writing boxes: a Board's bubbles", () => {
     cy.openApp();
     openBoard();
     bubble("Trials feel like").find(".cm-wikilink").should("contain", "Gethsemane");
+  });
+
+  it("closes on an Escape right after typing, and only the popup when one is open", () => {
+    // Right after a letter the autocomplete is still looking, with nothing shown.
+    bubble("Trials feel like").dblclick();
+    cy.get(`${editingBox} .cm-content`).type(" in haste{esc}", { delay: 0 });
+    cy.get(editingBox).should("not.exist");
+    cy.get("[data-testid=board-root]").should("have.focus");
+    saved((b) => expect(b.nodes.find((x) => x.id === TRIALS)!.text).to.contain("in haste"));
+    // An open popup has Escape first, even while a letter refreshes it.
+    bubble("Trials feel like").dblclick();
+    cy.get(`${editingBox} .cm-content`).type(" [[Get", { delay: 150 });
+    cy.get(".cm-tooltip-autocomplete").should("be.visible");
+    cy.get(`${editingBox} .cm-content`).type("h{esc}", { delay: 0 });
+    cy.get(".cm-tooltip-autocomplete").should("not.exist");
+    cy.get(editingBox).should("have.length", 1);
+    cy.get(`${editingBox} .cm-content`).type("{esc}");
+    cy.get(editingBox).should("not.exist");
   });
 
   it("runs editor Commands in the bubble and saves on a click elsewhere", () => {
