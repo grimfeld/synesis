@@ -1335,9 +1335,9 @@ impl Index {
             Some(d) => d,
             None => return Ok(vec![]),
         };
-        let names = self.names_of(&doc)?;
-        let ph = Self::placeholders(names.len());
         let to = self.links_to(&doc)?;
+        let names = &to.names;
+        let ph = Self::placeholders(names.len());
         let mut out = Vec::new();
         let mut st = self.conn.prepare(&format!(
             "SELECT {SUMMARY_COLS}, l.embed, l.property, l.start, d.text, d.body_offset FROM links l JOIN documents d ON d.id = l.from_id WHERE {} AND l.from_id != ?{} ORDER BY d.id",
@@ -2929,9 +2929,9 @@ impl Index {
     /// Ids of every document that already Mentions `doc`, by link, Tag or —
     /// for Scripture — a detected Passage.
     fn linking_docs(&self, doc: &DocSummary) -> Result<HashSet<String>> {
-        let names = self.names_of(doc)?;
-        let ph = Self::placeholders(names.len());
         let to = self.links_to(doc)?;
+        let names = &to.names;
+        let ph = Self::placeholders(names.len());
         let mut out = HashSet::new();
         for (sql, args) in [
             (
