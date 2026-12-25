@@ -118,6 +118,41 @@ fn folder_event(rel: &str, is_dir: bool, exists: bool) -> FolderEvent {
     }
 }
 
+/// What a path under `sync/` asks of the merge queue.
+#[derive(Debug, PartialEq, Eq)]
+enum SyncEvent {
+    /// Nothing: this Device's own snapshot, or a file on its way in (a
+    /// `.part` Pairing renames, a `.tmp-` the engine renames), whose rename
+    /// raises its own event.
+    Nothing,
+    /// Another Device's snapshot arrived: merge that file only.
+    Snapshot(engine::sync::Arrived),
+    /// Something that names no snapshot (a Device's folder appeared or
+    /// went): the full comparison with every snapshot.
+    Full,
+}
+
+/// Classify a path relative to the Vault's `sync/` folder, for this Device
+/// (`own`, its folder's name there).
+fn sync_event(rel: &str, own: Option<&str>) -> SyncEvent {
+    let mut parts = rel.split('/').filter(|s| !s.is_empty());
+    let (device, name) = (parts.next(), parts.next());
+    let is_own = device.is_some_and(|d| own.is_some_and(|o| o.eq_ignore_ascii_case(d)));
+    if is_own {
+        return SyncEvent::Nothing;
+    }
+    let (Some(device), Some(name), None) = (device, name, parts.next()) else {
+        return SyncEvent::Full;
+    };
+    if name.ends_with(".part") || name.contains(".tmp-") {
+        return SyncEvent::Nothing;
+    }
+    match engine::sync::Arrived::of_file(device, name) {
+        Some(a) => SyncEvent::Snapshot(a),
+        None => SyncEvent::Full,
+    }
+}
+
 impl Watcher {
     pub fn start(app: AppHandle, root: PathBuf) -> Result<Watcher, String> {
         let folder = root.clone();
@@ -225,8 +260,10 @@ fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>
         Some(v) => v,
         None => return,
     };
-    let mut sync_touched = false;
+    let mut full = false;
+    let mut arrived = Vec::new();
     let mut pages_wait = false;
+    let sync_dir = format!("{HIDDEN_DIR}/sync/");
     for p in paths {
         let rel = match p.strip_prefix(root) {
             Ok(r) => r.to_string_lossy().replace('\\', "/"),
@@ -242,8 +279,12 @@ fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>
             }
             continue;
         }
-        if rel.starts_with(&format!("{HIDDEN_DIR}/sync/")) {
-            sync_touched = true;
+        if let Some(in_sync) = rel.strip_prefix(&sync_dir) {
+            match sync_event(in_sync, vault.device_id()) {
+                SyncEvent::Nothing => {}
+                SyncEvent::Snapshot(a) => arrived.push(a),
+                SyncEvent::Full => full = true,
+            }
             continue;
         }
         // A Folder made, renamed or removed in Finder or Obsidian:
@@ -314,10 +355,14 @@ fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>
         }
     }
     drop(guard);
-    // Snapshots changed (folder sync, or Pairing's own arrivals on desktop):
-    // the merge queue compares with every snapshot, in steps, and merges a
-    // file Pairing already handed it only once.
-    if sync_touched {
+    // Snapshots arrived (folder sync, or Pairing's own arrivals on desktop):
+    // the merge queue merges those files, in steps, and a file Pairing
+    // already handed it only once. Only an event that names no snapshot
+    // asks for the full comparison with every snapshot.
+    if !arrived.is_empty() {
+        state.merges.push(arrived);
+    }
+    if full {
         state.merges.push_full();
     }
     if pages_wait {
@@ -339,8 +384,10 @@ fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>
 #[cfg(test)]
 mod tests {
     use super::{
-        folder_event, forward, is_change, lock_unless_closed, next_batch, FolderEvent, Watcher,
+        folder_event, forward, is_change, lock_unless_closed, next_batch, sync_event, FolderEvent,
+        SyncEvent, Watcher,
     };
+    use engine::sync::Arrived;
     use engine::turns::FairLock;
     use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind};
     use notify::{Event, EventKind};
@@ -523,5 +570,46 @@ mod tests {
         assert_eq!(folder_event("Sources/Books", true, true), FolderEvent::No);
         assert_eq!(folder_event("Notes/.hidden", true, true), FolderEvent::No);
         assert_eq!(folder_event("Notes", true, true), FolderEvent::No);
+    }
+
+    const OWN: &str = "01OWNDEVICE0000000000000000";
+    const OTHER: &str = "01OTHERDEVICE00000000000000";
+
+    #[test]
+    fn a_snapshot_from_another_device_is_merged_alone() {
+        assert_eq!(
+            sync_event(&format!("{OTHER}/01DOC.loro"), Some(OWN)),
+            SyncEvent::Snapshot(Arrived::new(OTHER, "01DOC"))
+        );
+    }
+
+    #[test]
+    fn this_devices_own_snapshots_and_files_on_their_way_ask_nothing() {
+        for rel in [
+            format!("{OWN}/01DOC.loro"),
+            OWN.to_lowercase() + "/01DOC.loro",
+            OWN.to_string(),
+            format!("{OTHER}/01DOC.loro.part"),
+            format!("{OTHER}/01DOC.tmp-01JABC"),
+        ] {
+            assert_eq!(sync_event(&rel, Some(OWN)), SyncEvent::Nothing, "{rel}");
+        }
+    }
+
+    #[test]
+    fn only_what_names_no_snapshot_asks_for_the_full_comparison() {
+        for rel in [
+            OTHER.to_string(),
+            format!("{OTHER}/notes.txt"),
+            format!("{OTHER}/deep/01DOC.loro"),
+            "roster.json".to_string(),
+        ] {
+            assert_eq!(sync_event(&rel, Some(OWN)), SyncEvent::Full, "{rel}");
+        }
+        // Not knowing its own folder, a Device cannot skip it.
+        assert_eq!(
+            sync_event(&format!("{OWN}/01DOC.loro"), None),
+            SyncEvent::Snapshot(Arrived::new(OWN, "01DOC"))
+        );
     }
 }
