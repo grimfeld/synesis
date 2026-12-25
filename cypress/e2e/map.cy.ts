@@ -69,7 +69,7 @@ describe("Map", () => {
 
   it("narrows to matching titles as you search", () => {
     cy.runCommand("Go to Map");
-    markers().its("length").as("all");
+    markers().its("length").as("all", { type: "static" });
     cy.get("[data-testid=map-search]").type("corin");
     markers().should("have.length", 1);
     cy.get("[data-testid=map] .map-name").should("contain", "Corinth");
@@ -103,14 +103,16 @@ describe("Map", () => {
 
   it("filters to the Places a Book mentions", () => {
     cy.runCommand("Go to Map");
-    markers().its("length").as("all");
+    markers().its("length").as("all", { type: "static" });
     cy.get("[data-testid=map-filter]").click();
     // Book chips are only offered for Books that some Place is mentioned in.
-    cy.get("[data-testid=map-filter-books] button").first().click();
+    cy.contains("[data-testid=map-filter-books] button", "Exodus").click();
     cy.closePopover();
     cy.get<number>("@all").then((n) =>
-      markers().its("length").should("be.lessThan", n + 1),
+      markers().its("length").should("be.within", 1, n - 1),
     );
+    cy.contains("[data-testid=map-pin]", "Mount Sinai").should("exist");
+    cy.contains("[data-testid=map-pin]", "Rome").should("not.exist");
   });
 
   // Journeys drawn as routes (PLAN §19.3, §19.7, §19.10).
