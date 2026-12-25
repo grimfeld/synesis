@@ -2252,15 +2252,26 @@ impl Index {
             }
             sources.push(SourceRef { name, doc });
         }
-        // Names the Composition itself points at in its prose: link targets
+        // What the Composition itself points at in its prose: link targets
         // (inline and Embed) and Tags. Board refs are deliberately excluded —
-        // material on the Board is placed, not used (PLAN §17.6).
+        // material on the Board is placed, not used (PLAN §17.6). A path link
+        // whose path opens a file uses that file alone (#323); any other link,
+        // and a Tag, uses whatever has its name.
         let mut linked: HashSet<String> = HashSet::new();
-        let mut st = self.conn.prepare(
-            "SELECT norm FROM links WHERE from_id = ?1 AND kind = 'prose' UNION SELECT norm FROM tags WHERE doc_id = ?1",
-        )?;
-        for r in st.query_map([id], |r| r.get::<_, String>(0))? {
-            linked.insert(r?);
+        let mut opened: HashSet<String> = HashSet::new();
+        let mut st = self.conn.prepare(&format!(
+            "SELECT l.norm, (SELECT x.id FROM documents x WHERE {} LIMIT 1) \
+             FROM links l WHERE l.from_id = ?1 AND l.kind = 'prose' \
+             UNION SELECT norm, NULL FROM tags WHERE doc_id = ?1",
+            path_opens("x", "l")
+        ))?;
+        for r in st.query_map([id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+        })? {
+            match r? {
+                (_, Some(doc)) => opened.insert(doc),
+                (norm, None) => linked.insert(norm),
+            };
         }
         let on_board: HashSet<String> = self.board_targets(id)?.into_iter().collect();
         let mut out = Vec::new();
@@ -2276,7 +2287,8 @@ impl Index {
                 if doc.doc_type.is_scripture() {
                     continue;
                 }
-                let used = self.names_of(&doc)?.iter().any(|n| linked.contains(n));
+                let used = opened.contains(&doc.id)
+                    || self.names_of(&doc)?.iter().any(|n| linked.contains(n));
                 let placed = on_board.contains(&doc.id);
                 let score =
                     (why.tags.len() * 2 + why.passages.len() + why.sources.len() * 2) as u32;
@@ -4954,6 +4966,53 @@ Ro 5:3",
                 ("c1", true),
                 ("k", true)
             ]
+        );
+    }
+
+    #[test]
+    fn a_path_link_marks_used_the_candidate_it_opens_alone() {
+        // #323: two Notes share a title; a path link names one of them.
+        let idx = idx_with(&[
+            (
+                "n1",
+                "Notes/introduction.md",
+                "---\ntitle: Introduction\ntags: [grace]\n---\nOne",
+            ),
+            (
+                "n2",
+                "Notes/introduction 2.md",
+                "---\ntitle: Introduction\ntags: [grace]\n---\nTwo",
+            ),
+            (
+                "second",
+                "Compositions/Second.md",
+                "---\ntype: composition\ntags: [grace]\n---\n[[Notes/introduction 2|Introduction]]",
+            ),
+            (
+                "first",
+                "Compositions/First.md",
+                "---\ntype: composition\ntags: [grace]\n---\n![[Notes/Introduction.md]]",
+            ),
+        ]);
+        let used = |comp: &str| {
+            let mut v: Vec<(String, bool)> = idx
+                .candidates(comp, Lang::En, 10)
+                .unwrap()
+                .items
+                .into_iter()
+                .filter(|c| c.doc.doc_type != DocType::Composition)
+                .map(|c| (c.doc.id, c.used))
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(
+            used("second"),
+            vec![("n1".into(), false), ("n2".into(), true)]
+        );
+        assert_eq!(
+            used("first"),
+            vec![("n1".into(), true), ("n2".into(), false)]
         );
     }
 
