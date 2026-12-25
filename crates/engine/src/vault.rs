@@ -189,7 +189,15 @@ fn file_is(root: &Path, id: &str, path: &str) -> FileIs {
     };
     let bytes = match fs::read(abs) {
         Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return FileIs::Gone,
+        // Nothing is ever there under a name the disk cannot hold.
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidFilename
+            ) =>
+        {
+            return FileIs::Gone
+        }
         Err(_) => return FileIs::Unreadable,
     };
     let Ok(text) = String::from_utf8(bytes) else {
@@ -262,6 +270,16 @@ struct Awaited {
     /// Documents whose file could not be indexed, and the first reason why.
     failed: HashSet<String>,
     first_err: Option<Error>,
+}
+
+/// What `Vault::apply_remote` returns when a change failed. The others landed
+/// all the same, and whoever shows documents has to hear of them: an open Note
+/// left with its old text would be saved back over the new words.
+#[derive(Debug)]
+pub struct PartlyApplied {
+    pub changed: Vec<DocSummary>,
+    /// The first failure.
+    pub error: Error,
 }
 
 struct Landed {
@@ -423,7 +441,11 @@ fn write_atomic(path: &Path, text: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension(format!("md.tmp-{}", ulid::Ulid::new()));
+    // Only the start of the name: whole, with this ending, a long one that the
+    // disk can hold would not fit.
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    let start: String = name.chars().take(40).collect();
+    let tmp = path.with_file_name(format!("{start}.md.tmp-{}", ulid::Ulid::new()));
     crate::sync::replace_with(&tmp, path, text.as_bytes())
 }
 
@@ -626,7 +648,8 @@ impl Vault {
     }
 
     /// Merge every new snapshot from other devices and materialise the result
-    /// to disk. Returns the documents that changed.
+    /// to disk. Returns the documents that changed, with the error too when
+    /// one of the changes failed.
     ///
     /// A change waits (`changes_waiting`) while the file where the document
     /// was cannot be told for that document's: it may be another one, and may
@@ -634,19 +657,31 @@ impl Vault {
     /// the file is plainly another one and the index still has the document
     /// there. It lands once the file is mended, read or gone, or a scan finds
     /// the document elsewhere.
-    pub fn apply_remote(&mut self) -> Result<Vec<DocSummary>> {
-        let awaited = self.index_awaited()?;
-        let changes = self.import_changes(&awaited.failed)?;
-        let mut out = self.land_changes(changes)?;
-        if let Some(e) = awaited.first_err {
-            return Err(e);
-        }
+    pub fn apply_remote(&mut self) -> std::result::Result<Vec<DocSummary>, PartlyApplied> {
+        let awaited = self.index_awaited();
+        let (mut changed, failed) = match self.import_changes(&awaited.failed) {
+            Ok(changes) => self.land_changes(changes),
+            Err(e) => (Vec::new(), Some(e)),
+        };
         for d in awaited.indexed {
-            if !out.iter().any(|o| o.id == d.id) {
-                out.push(d);
+            if !changed.iter().any(|o| o.id == d.id) {
+                changed.push(d);
             }
         }
-        Ok(out)
+        match awaited.first_err.or(failed) {
+            Some(error) => Err(PartlyApplied { changed, error }),
+            None => Ok(changed),
+        }
+    }
+
+    /// [`Vault::apply_remote`] for a caller with nobody to tell of a failure:
+    /// what one change cannot do is logged, and leaves it waiting or in the
+    /// history. Returns the documents that changed all the same.
+    pub fn apply_remote_if_it_can(&mut self) -> Vec<DocSummary> {
+        self.apply_remote().unwrap_or_else(|e| {
+            eprintln!("another Device's change could not be applied: {}", e.error);
+            e.changed
+        })
     }
 
     /// Merge every new snapshot that need not wait into the CRDT. One for a
@@ -671,8 +706,8 @@ impl Vault {
     }
 
     /// Bring the files and the index to what the CRDT merged. A change whose
-    /// file cannot be used now is put back to wait, and the others go on; an
-    /// error is returned once all of them have been tried.
+    /// file cannot be used now is put back to wait, and the others go on.
+    /// Returns every document whose file was written, and the first error.
     ///
     /// All the files first, then the CRDT and the index. The merge is saved
     /// only between the two (`Sync::commit_import`), so the app may stop at any
@@ -680,7 +715,7 @@ impl Vault {
     /// another (a Board's card for a renamed Note) and publishes that at once,
     /// so by then nothing may be left to put back: `put_back` would take back
     /// what other Devices already have.
-    fn land_changes(&mut self, changes: Vec<RemoteChange>) -> Result<Vec<DocSummary>> {
+    fn land_changes(&mut self, changes: Vec<RemoteChange>) -> (Vec<DocSummary>, Option<Error>) {
         let mut first_err = None;
         let mut landed = Vec::new();
         for c in changes {
@@ -711,11 +746,14 @@ impl Vault {
             }
             moves.push((l.id, l.from, l.to));
         }
-        let indexed = self.reindex_moved(&moves, false);
-        match first_err {
-            Some(e) => Err(e),
-            None => Ok(indexed?.into_iter().flatten().collect()),
-        }
+        let (indexed, failed) = self.reindex_moved(&moves, false);
+        // A file that could not be indexed whole was written all the same.
+        let changed = moves
+            .iter()
+            .zip(indexed)
+            .filter_map(|((id, _, _), d)| d.or_else(|| self.index.get(id).ok().flatten()))
+            .collect();
+        (changed, first_err.or(failed))
     }
 
     /// The files' half of one change: nothing here writes to the CRDT.
@@ -770,7 +808,16 @@ impl Vault {
         let old_on_disk = moved_from
             .as_deref()
             .filter(|p| self.abs(p).is_ok_and(|a| a.exists()));
-        let held = rel_abs.is_none() || self.held_by_other(&c.id, &rel)?;
+        // So is a path whose name the disk cannot hold, for the file or its Board.
+        let board = current
+            .as_ref()
+            .filter(|d| d.doc_type == DocType::Composition)
+            .filter(|d| self.root.join(canvas::board_path(&d.path)).exists())
+            .map(|_| canvas::board_path(&rel));
+        let held = rel_abs.is_none()
+            || self.disk_refuses(&rel)
+            || board.is_some_and(|b| self.disk_refuses(&b))
+            || self.held_by_other(&c.id, &rel)?;
         let here = match (old_on_disk, held) {
             (Some(old), _) => old.to_string(),
             (None, false) => rel.clone(),
@@ -833,18 +880,29 @@ impl Vault {
         }))
     }
 
+    /// Whether this Device's disk cannot hold a file named `rel`: a name too
+    /// long for it, or with a character it refuses. Each name is asked for by
+    /// itself: in a folder yet to be made, the disk only says there is none.
+    fn disk_refuses(&self, rel: &str) -> bool {
+        rel.split('/').chain([rel]).any(|name| {
+            fs::symlink_metadata(self.root.join(name))
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::InvalidFilename)
+        })
+    }
+
     /// Index each file a change was waiting for that says which document it
     /// is by now, before that change is imported: what the user did to the
     /// file meanwhile is then this Device's own edit, and the two merge.
-    fn index_awaited(&mut self) -> Result<Awaited> {
+    fn index_awaited(&mut self) -> Awaited {
         let waiting = self.sync.as_mut().map(Sync::waiting).unwrap_or_default();
         let mut out = Awaited::default();
         for (id, recorded) in waiting {
-            let known = LastKnown::find(&self.index, &self.root, &id, recorded.as_deref())?;
-            let Some(k) = known.filter(|k| k.file == FileIs::This) else {
-                continue;
-            };
-            match self.index_file(&k.path) {
+            let known = LastKnown::find(&self.index, &self.root, &id, recorded.as_deref());
+            let indexed = known.and_then(|k| match k {
+                Some(k) if k.file == FileIs::This => self.index_file(&k.path),
+                _ => Ok(None),
+            });
+            match indexed {
                 Ok(d) => out.indexed.extend(d),
                 Err(e) => {
                     out.failed.insert(id);
@@ -852,7 +910,7 @@ impl Vault {
                 }
             }
         }
-        Ok(out)
+        out
     }
 
     /// Whether another Device's change is waiting for its file (see
@@ -931,15 +989,6 @@ impl Vault {
         // untouched (another tool, Pairing, iCloud): every one is read again.
         self.refresh_borders()?;
         Ok(changed)
-    }
-
-    /// `apply_remote` for the walk. What one change cannot do leaves it
-    /// waiting, or in the history: never a Vault that does not open.
-    fn apply_remote_if_it_can(&mut self) -> Vec<DocSummary> {
-        self.apply_remote().unwrap_or_else(|e| {
-            eprintln!("another Device's change could not be applied: {e}");
-            Vec::new()
-        })
     }
 
     /// Parse each of `files` whose mtime moved since it was indexed, or
@@ -1652,7 +1701,7 @@ impl Vault {
         for (_, from, _) in &moves {
             self.index.remove_path(from)?;
         }
-        self.reindex_moved(&moves, false)?;
+        self.reindex_moved(&moves, false).1.map_or(Ok(()), Err)?;
         Ok(to_path)
     }
 
@@ -2212,18 +2261,21 @@ impl Vault {
                 self.relocate_files(id, from, to, origin)?;
             }
         }
-        self.reindex_moved(moves, own_write)
+        match self.reindex_moved(moves, own_write) {
+            (_, Some(e)) => Err(e),
+            (indexed, None) => Ok(indexed),
+        }
     }
 
     /// The index half of [`Vault::relocate_all`], for documents whose files
     /// are already at `to` and whose `from` has left the index. Every step
-    /// runs for every document; the first error is returned at the end, so
-    /// one unreadable Board never leaves the others unindexed.
+    /// runs for every document; the first error is returned beside what was
+    /// indexed, so one unreadable Board never leaves the others unindexed.
     fn reindex_moved(
         &mut self,
         moves: &[(String, String, String)],
         own_write: bool,
-    ) -> Result<Vec<Option<DocSummary>>> {
+    ) -> (Vec<Option<DocSummary>>, Option<Error>) {
         let mut first_err = None;
         let mut keep = |r: Result<()>| {
             if let Err(e) = r {
@@ -2269,10 +2321,7 @@ impl Vault {
                 keep(self.read_board(&id).map(|_| ()));
             }
         }
-        match first_err {
-            Some(e) => Err(e),
-            None => Ok(out),
-        }
+        (out, first_err)
     }
 
     /// The file half of a relocation: the files move, the old path leaves the
@@ -2883,7 +2932,8 @@ mod tests {
                 let changes = a.import_changes(&HashSet::new()).unwrap();
                 assert_eq!(changes.len(), 1, "{case}");
                 fs::write(&file, spoilt).unwrap();
-                assert!(a.land_changes(changes).unwrap().is_empty(), "{case}");
+                let (landed, failed) = a.land_changes(changes);
+                assert!(landed.is_empty() && failed.is_none(), "{case}");
                 assert_eq!(fs::read(&file).unwrap(), spoilt, "{case}");
                 assert!(a.changes_waiting(), "{case}");
 
@@ -2983,7 +3033,7 @@ mod tests {
         changes.sort_by_key(|c| c.id == id);
         let file = a.root().join(&talk.summary.path);
         fs::write(&file, "---\ntitle: [unclosed\n---\nThe words.\n").unwrap();
-        a.land_changes(changes).unwrap();
+        assert!(a.land_changes(changes).1.is_none());
         assert!(a.changes_waiting());
         // B hears from A while the change waits.
         send(&a, &b);
@@ -3904,11 +3954,26 @@ Antioch is where they met.
     #[test]
     fn a_file_that_fails_in_a_full_reread_is_read_by_the_next_scan() {
         let dir = tempfile::tempdir().unwrap();
-        let (root, data) = (dir.path().join("vault"), dir.path().join("data"));
-        fs::create_dir_all(root.join("Notes")).unwrap();
-        // No room beside it for the temporary file that would give it an id.
-        let rel = format!("Notes/{}.md", "x".repeat(250));
-        let file = root.join(&rel);
+        let dir = dir.path().canonicalize().unwrap();
+        let (root, data) = (dir.join("vault"), dir.join("data"));
+        fs::create_dir_all(&root).unwrap();
+        // In Folders so deep that the disk takes its path, and no longer one:
+        // no room beside it for the temporary file that would give it an id.
+        let fits = |rel: &str| {
+            fs::symlink_metadata(root.join(rel))
+                .map_or_else(|e| e.kind() == std::io::ErrorKind::NotFound, |_| true)
+        };
+        let mut folder = "Notes".to_string();
+        while fits(&format!("{folder}/{0}/{0}.md", "x".repeat(40))) {
+            folder = format!("{folder}/{}", "x".repeat(40));
+            fs::create_dir_all(root.join(&folder)).unwrap();
+        }
+        let file = (1..=40)
+            .rev()
+            .map(|n| format!("{folder}/{}.md", "x".repeat(n)))
+            .find(|rel| fits(rel))
+            .map(|rel| root.join(rel))
+            .unwrap();
         let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
         let put = |text: &str| {
             fs::write(&file, text).unwrap();

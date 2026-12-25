@@ -2503,6 +2503,148 @@ fn a_peer_path_this_device_cannot_use_never_blocks_the_vault() {
     }
 }
 
+/// A name this disk cannot hold (300 characters) is a path this Device cannot
+/// use like any other: the other Device's words reach the Note where it is.
+/// One it can hold (240) is taken, however little room it leaves beside it.
+#[test]
+fn a_note_renamed_to_a_very_long_name_still_receives_edits() {
+    let long = "n".repeat(300);
+    for (to, kept) in [
+        (format!("Notes/{}.md", "n".repeat(240)), true),
+        (format!("Notes/{long}.md"), false),
+        (format!("Notes/{long}/x.md"), false),
+    ] {
+        let mut t = Three::new();
+        let (note, other) = (t.note("Shared"), t.note("Other"));
+        t.share();
+        t.append(1, &note.id, "B's line.");
+        t.append(1, &other.id, "B's line.");
+        t.mirror(1, 0);
+        forge_path(&t.root(0), &t.vaults[1], &note.id, &to);
+        t.vaults[0].apply_remote().unwrap();
+
+        let case = to.len();
+        assert!(!t.vaults[0].changes_waiting(), "{case}");
+        let path = t.vaults[0].get(&note.id).unwrap().unwrap().path;
+        assert_eq!(path, if kept { to } else { note.path.clone() }, "{case}");
+        t.append(0, &note.id, "A's line.");
+        let text = t.text(0, &note.id);
+        for words in ["Base line.", "B's line.", "A's line."] {
+            assert!(text.contains(words), "{case}: {words} lost: {text}");
+        }
+        assert!(t.text(0, &other.id).contains("B's line."), "{case}");
+        // Only the two Notes: nothing half made is left beside them.
+        let files = fs::read_dir(t.root(0).join("Notes")).unwrap().count();
+        assert_eq!(files, 2, "{case}");
+
+        // The other Devices take the name that works everywhere, and nobody
+        // loses a word.
+        t.share();
+        assert_eq!(t.text(1, &note.id), text, "{case}");
+    }
+}
+
+/// A Note this Device never had, under a name its disk cannot hold, has no
+/// place here. It arrives, whole, once it is given one that has.
+#[test]
+fn a_new_note_with_a_very_long_name_arrives_once_it_is_renamed() {
+    let mut t = Three::new();
+    let id = t.note("New").id;
+    t.mirror(0, 1);
+    forge_path(
+        &t.root(1),
+        &t.vaults[0],
+        &id,
+        &format!("Notes/{}.md", "n".repeat(300)),
+    );
+    t.vaults[1].apply_remote().unwrap();
+    assert!(t.vaults[1].get(&id).unwrap().is_none());
+    assert!(!t.vaults[1].changes_waiting());
+    t.vaults[1].scan().unwrap();
+
+    t.append(0, &id, "A's line.");
+    t.mirror(0, 1);
+    forge_path(&t.root(1), &t.vaults[0], &id, "Notes/short.md");
+    t.vaults[1].apply_remote().unwrap();
+    assert!(!t.vaults[1].changes_waiting());
+    assert_eq!(
+        t.vaults[1].get(&id).unwrap().unwrap().path,
+        "Notes/short.md"
+    );
+    let text = t.text(1, &id);
+    assert!(
+        text.contains("Base line.") && text.contains("A's line."),
+        "{text}"
+    );
+}
+
+/// A Board's name is a little longer than its Composition's: one that does not
+/// fit keeps the two where they are, together.
+#[test]
+fn a_board_is_never_left_behind_by_a_name_too_long_for_it() {
+    let mut t = Three::new();
+    let talk = t.vaults[0]
+        .create(DocType::Composition, "Talk", &Map::new(), "The words.")
+        .unwrap()
+        .summary;
+    let mut board = engine::canvas::Canvas::default();
+    board.nodes.push(engine::canvas::Node::new(
+        "n1",
+        engine::canvas::NodeKind::Text,
+        0,
+        0,
+        300,
+        120,
+    ));
+    t.vaults[0].write_board(&talk.id, &board).unwrap();
+    t.share();
+    t.append(1, &talk.id, "B's line.");
+    t.mirror(1, 0);
+    let long = format!("Compositions/{}.md", "n".repeat(250));
+    forge_path(&t.root(0), &t.vaults[1], &talk.id, &long);
+    t.vaults[0].apply_remote().unwrap();
+
+    assert!(!t.vaults[0].changes_waiting());
+    assert_eq!(t.vaults[0].get(&talk.id).unwrap().unwrap().path, talk.path);
+    assert!(t.text(0, &talk.id).contains("B's line."));
+    let kept = t.vaults[0].read_board(&talk.id).unwrap().unwrap();
+    assert_eq!(kept.nodes.len(), 1);
+    assert!(t
+        .root(0)
+        .join(engine::canvas::board_path(&talk.path))
+        .exists());
+}
+
+/// One change fails (its Verse page cannot be made). The app hears of every
+/// file that was written all the same, that Note's own too: an open Note it
+/// did not hear of would be saved back over the other Device's words.
+#[test]
+fn a_change_that_fails_never_hides_the_ones_that_landed() {
+    let mut t = Three::new();
+    let fails = t.note("Fails");
+    let others: Vec<_> = (0..4).map(|i| t.note(&format!("Other {i}"))).collect();
+    t.share();
+    let page = engine::templates::scripture_path(43, None, None);
+    let folder = t.root(0).join(page.split('/').next().unwrap());
+    let _ = fs::remove_dir_all(&folder);
+    fs::write(&folder, "in the way").unwrap();
+    t.append(1, &fails.id, "B's line, on John 3:16.");
+    for d in &others {
+        t.append(1, &d.id, "B's line.");
+    }
+    t.mirror(1, 0);
+
+    let applied = t.vaults[0].apply_remote().unwrap_err();
+    for d in others.iter().chain([&fails]) {
+        assert!(t.text(0, &d.id).contains("B's line"), "{}", d.title);
+        assert!(
+            applied.changed.iter().any(|c| c.id == d.id),
+            "{} was written and not said",
+            d.title
+        );
+    }
+}
+
 /// One file that cannot be indexed (here, a Verse page that cannot be made)
 /// holds back neither the other changes nor its own Vault's opening.
 #[test]
@@ -2756,14 +2898,19 @@ impl Storm {
                 }
             }
             (16..=18, _) => self.mend(dev, doc, true),
-            // A path no Device can use.
+            // A path no Device can use, or one with little room beside it.
             (19, _) => {
                 let from = &self.t.vaults[(dev + 1) % 3];
                 let snap = std::path::Path::new(".bible-study/sync")
                     .join(from.device_id().unwrap())
                     .join(format!("{id}.loro"));
                 if self.t.root(dev).join(snap).exists() {
-                    forge_path(&self.t.root(dev), from, &id, "Notes/a\u{1}b.md");
+                    let path = match n % 3 {
+                        0 => "Notes/a\u{1}b.md".to_string(),
+                        1 => format!("Notes/{}.md", "n".repeat(300)),
+                        _ => format!("Notes/{n}{}.md", "n".repeat(240)),
+                    };
+                    forge_path(&self.t.root(dev), from, &id, &path);
                     self.t.vaults[dev].apply_remote().unwrap();
                     self.reopen(dev);
                 }
