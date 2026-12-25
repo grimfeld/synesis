@@ -236,6 +236,23 @@ describe("Dialogs", () => {
     noteFile("Cy new article").should("contain", "kind: article");
   });
 
+  it("creates the panel's Source once when it is confirmed twice quickly", () => {
+    // Each Create answers late, so the second confirm lands while the first runs.
+    cy.intercept("POST", "**/invoke/create_document", (req) => req.on("response", (res) => void res.setDelay(600)));
+    cy.get("[data-testid=sidebar-new]").click();
+    cy.get("[data-testid=new-doc-title]").type("Cy note on a twice-confirmed Source");
+    cy.get("[data-testid=source-picker]").type("Cy twice confirmed");
+    cy.get("[data-testid=picker-create]").click();
+    cy.get("[data-testid=source-picker]").type("{enter}");
+    cy.get("[data-testid=source-picker]").type("{enter}");
+    cy.get("[data-testid=submit-doc]").click();
+    cy.get("[data-testid=doc-title]").should("have.value", "Cy note on a twice-confirmed Source");
+    sourceTitles().then((titles) => {
+      expect(titles.filter((x) => x.startsWith("Cy twice confirmed"))).to.deep.equal(["Cy twice confirmed"]);
+    });
+    noteFile("Cy note on a twice-confirmed Source").should("contain", "source: \"[[Cy twice confirmed]]\"");
+  });
+
   it("puts a new chapter inside the book picked as Part of, on the dialog's own Create", () => {
     cy.wrap(intros).then(() => {
       cy.get("[data-testid=sidebar-new]").click();

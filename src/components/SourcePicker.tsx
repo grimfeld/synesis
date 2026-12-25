@@ -197,23 +197,36 @@ export function SourcePicker({
   };
   const holder = panel ? holderFor(place, panel.kind) : null;
   const partOf = useMemo(() => (holder ? holderPlace(holder) : null), [holder]);
-  const confirm = async (): Promise<DocSummary | null | undefined> => {
-    if (!panelOpen || !panel) return undefined;
-    setPanelBusy(true);
-    setPanelError(null);
-    try {
-      const created = await onCreate!({ title: q, kind: panel.kind, parent: holder ? panel.parent : null });
-      setPanel(null);
-      setDraft(created.title);
-      onChange(created);
-      return created;
-    } catch (err) {
-      // The panel keeps what was entered, so the name can be corrected.
-      setPanelError(err instanceof Error ? err.message : String(err));
-      return null;
-    } finally {
-      setPanelBusy(false);
-    }
+  // The Create under way, if any: Enter in the box, the panel's Create and
+  // the dialog's own Create all wait on it rather than writing a second
+  // "<name> 2" while the first is still being written.
+  const inFlight = useRef<Promise<DocSummary | null> | null>(null);
+  const confirm = (): Promise<DocSummary | null | undefined> => {
+    if (inFlight.current) return inFlight.current;
+    if (!panelOpen || !panel || !onCreate) return Promise.resolve(undefined);
+    const run = async (): Promise<DocSummary | null> => {
+      setPanelBusy(true);
+      setPanelError(null);
+      try {
+        const created = await onCreate({ title: q, kind: panel.kind, parent: holder ? panel.parent : null });
+        setPanel(null);
+        setDraft(created.title);
+        onChange(created);
+        return created;
+      } catch (err) {
+        // The panel keeps what was entered, so the name can be corrected.
+        setPanelError(err instanceof Error ? err.message : String(err));
+        return null;
+      } finally {
+        setPanelBusy(false);
+      }
+    };
+    const running = run();
+    inFlight.current = running;
+    void running.finally(() => {
+      if (inFlight.current === running) inFlight.current = null;
+    });
+    return running;
   };
   useImperativeHandle(handle, () => ({
     confirm,
