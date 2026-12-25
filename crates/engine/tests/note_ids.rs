@@ -138,33 +138,169 @@ fn an_id_sent_by_another_device_cannot_leave_the_vault() {
     assert_eq!(a.list(Some(DocType::Note)).unwrap().len(), 1);
 }
 
+fn write(root: &Path, rel: &str, text: &str) {
+    let p = root.join(rel);
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(p, text).unwrap();
+}
+
+fn paths(v: &Vault, t: DocType) -> Vec<String> {
+    let mut p: Vec<_> = v
+        .list(Some(t))
+        .unwrap()
+        .into_iter()
+        .map(|d| d.path)
+        .collect();
+    p.sort();
+    p
+}
+
+/// Where this Device keeps the history of the document `id`.
+fn history_file(root: &Path, data: &Path, id: &str) -> PathBuf {
+    engine::vault::local_dir_for(data, &root.canonicalize().unwrap())
+        .join("crdt")
+        .join(format!("{id}.loro"))
+}
+
+fn published(root: &Path, v: &Vault, id: &str) -> PathBuf {
+    root.join(engine::vault::HIDDEN_DIR)
+        .join("sync")
+        .join(v.device_id().unwrap())
+        .join(format!("{id}.loro"))
+}
+
+/// A Note whose history cannot be saved (an `id` Windows takes for no file
+/// name, a full disk) is listed and edited all the same, and its history is
+/// saved by the first scan that can, after a restart too.
+#[test]
+fn a_note_whose_history_cannot_be_saved_is_still_there() {
+    for restart in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, data) = (tmp.path().join("vault"), tmp.path().join("data"));
+        write(&root, "Notes/a.md", "---\nid: X1\n---\nWords.\n");
+        write(&root, "Notes/b.md", "Other words.\n");
+        // A folder where the history goes.
+        let file = history_file(&root, &data, "X1");
+        fs::create_dir_all(&file).unwrap();
+
+        let mut v = open(&root, &data);
+        assert_eq!(paths(&v, DocType::Note), ["Notes/a.md", "Notes/b.md"]);
+        let edited = "---\nid: X1\n---\nWords.\nMore.\n";
+        v.write("X1", edited).unwrap();
+        assert_eq!(fs::read_to_string(root.join("Notes/a.md")).unwrap(), edited);
+
+        if restart {
+            drop(v);
+            v = open(&root, &data);
+            assert_eq!(paths(&v, DocType::Note), ["Notes/a.md", "Notes/b.md"]);
+        }
+        fs::remove_dir(&file).unwrap();
+        v.scan().unwrap();
+        assert!(file.is_file(), "restart {restart}: not saved");
+        assert!(published(&root, &v, "X1").is_file(), "not published");
+        drop(v);
+        let mut v = open(&root, &data);
+        assert!(!v.history("X1").unwrap().is_empty(), "restart {restart}");
+        assert!(v.scan().unwrap().is_empty(), "read again for nothing");
+    }
+}
+
+/// The same when only the copy for the other Devices could not be written.
+#[test]
+fn a_snapshot_that_could_not_be_published_is_published_later() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, data) = (tmp.path().join("vault"), tmp.path().join("data"));
+    fs::create_dir_all(&root).unwrap();
+    let mut v = open(&root, &data);
+    write(&root, "Notes/a.md", "---\nid: X1\n---\nWords.\n");
+    let file = published(&root, &v, "X1");
+    fs::create_dir_all(&file).unwrap();
+    v.scan().unwrap();
+    assert_eq!(paths(&v, DocType::Note), ["Notes/a.md"]);
+    fs::remove_dir(&file).unwrap();
+    v.scan().unwrap();
+    assert!(file.is_file());
+}
+
+/// Such a document's Board does not stop the Vault from opening, nor does it
+/// keep the other documents from being published for Pairing.
+#[test]
+fn a_history_that_cannot_be_saved_stops_nothing_else() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, data) = (tmp.path().join("vault"), tmp.path().join("data"));
+    write(&root, "Compositions/talk.md", "---\nid: X1\n---\nTalk.\n");
+    write(
+        &root,
+        "Compositions/talk.canvas",
+        r#"{"nodes":[{"id":"n","type":"text","text":"Hi","x":0,"y":0,"width":9,"height":9}],"edges":[]}"#,
+    );
+    for n in ["X0", "X2"] {
+        write(
+            &root,
+            &format!("Notes/{n}.md"),
+            &format!("---\nid: {n}\n---\nWords.\n"),
+        );
+    }
+    let file = history_file(&root, &data, "X1");
+    fs::create_dir_all(&file).unwrap();
+    let mut v = open(&root, &data);
+    assert_eq!(paths(&v, DocType::Composition), ["Compositions/talk.md"]);
+
+    for n in ["X0", "X2"] {
+        fs::remove_file(published(&root, &v, n)).unwrap();
+    }
+    v.publish_missing().unwrap();
+    for n in ["X0", "X2"] {
+        assert!(published(&root, &v, n).is_file(), "{n}");
+    }
+    // Its Board is opened and saved too.
+    let mut board = v.read_board("X1").unwrap().unwrap();
+    board.nodes[0].x = 7.into();
+    v.write_board("X1", &board).unwrap();
+    let text = fs::read_to_string(root.join("Compositions/talk.canvas")).unwrap();
+    assert!(
+        text.contains("\"x\":7") || text.contains("\"x\": 7"),
+        "{text}"
+    );
+    fs::remove_dir(&file).unwrap();
+    v.scan().unwrap();
+    drop(v);
+    let mut v = open(&root, &data);
+    let now = v.history("X1").unwrap()[0].frontier.clone();
+    let board = v.board_at("X1", &now).unwrap().unwrap();
+    assert_eq!(board.nodes.len(), 1);
+}
+
+/// A Note whose Scripture pages could not be written gets them later.
+#[test]
+fn scripture_pages_that_could_not_be_written_are_written_later() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, data) = (tmp.path().join("vault"), tmp.path().join("data"));
+    write(&root, "Notes/a.md", "---\nid: X1\n---\nRomans 8:28.\n");
+    write(&root, "Scripture", "a file where the folder goes");
+    drop(open(&root, &data));
+    let v = open(&root, &data);
+    assert_eq!(paths(&v, DocType::Note), ["Notes/a.md"]);
+    drop(v);
+    fs::remove_file(root.join("Scripture")).unwrap();
+    let v = open(&root, &data);
+    assert!(root.join("Scripture").is_dir(), "the pages are missing");
+    assert_eq!(paths(&v, DocType::Note), ["Notes/a.md"]);
+}
+
 /// A file the scan cannot index is left out and tried again: the Vault opens
-/// with all the others.
+/// with all the others. Here a file with no `id`, whose name leaves no room
+/// for the temporary file that would give it one.
 #[test]
 fn a_file_that_cannot_be_indexed_never_keeps_the_vault_shut() {
     let tmp = tempfile::tempdir().unwrap();
     let (root, data) = (tmp.path().join("vault"), tmp.path().join("data"));
-    fs::create_dir_all(root.join("Notes")).unwrap();
-    fs::write(root.join("Notes/a.md"), "---\nid: X1\n---\nWords.\n").unwrap();
-    fs::write(root.join("Notes/b.md"), "Other words.\n").unwrap();
-    // A folder where the Note's history goes.
-    let real = root.canonicalize().unwrap();
-    let taken = engine::vault::local_dir_for(&data, &real).join("crdt/X1.loro");
-    fs::create_dir_all(&taken).unwrap();
-
+    let long = format!("Notes/{}.md", "x".repeat(250));
+    write(&root, &long, "Words.\n");
+    write(&root, "Notes/b.md", "Other words.\n");
     let mut v = open(&root, &data);
-    let paths = |v: &Vault| {
-        let mut p: Vec<_> = v
-            .list(Some(DocType::Note))
-            .unwrap()
-            .into_iter()
-            .map(|d| d.path)
-            .collect();
-        p.sort();
-        p
-    };
-    assert_eq!(paths(&v), ["Notes/b.md"]);
-    fs::remove_dir(&taken).unwrap();
+    assert_eq!(paths(&v, DocType::Note), ["Notes/b.md"]);
+    fs::rename(root.join(&long), root.join("Notes/a.md")).unwrap();
     v.scan().unwrap();
-    assert_eq!(paths(&v), ["Notes/a.md", "Notes/b.md"]);
+    assert_eq!(paths(&v, DocType::Note), ["Notes/a.md", "Notes/b.md"]);
 }

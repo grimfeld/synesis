@@ -419,6 +419,9 @@ pub struct Sync {
     /// waits until the old snapshot is back (`flush_deferred`). The local
     /// snapshot is always written, so nothing is lost meanwhile.
     deferred: std::collections::HashSet<String>,
+    /// Documents whose snapshot could not be written since their last change:
+    /// the next `record_*` writes it even when the text is the same.
+    unsaved: std::collections::HashSet<String>,
 }
 
 fn mtime_ms(p: &Path) -> i64 {
@@ -549,6 +552,7 @@ impl Sync {
             manifest,
             roster,
             deferred: Default::default(),
+            unsaved: Default::default(),
         })
     }
 
@@ -618,6 +622,15 @@ impl Sync {
     }
 
     fn persist(&mut self, id: &str, publish: bool) -> Result<()> {
+        let done = self.write_snapshots(id, publish);
+        match done {
+            Ok(()) => self.unsaved.remove(id),
+            Err(_) => self.unsaved.insert(id.to_string()),
+        };
+        done
+    }
+
+    fn write_snapshots(&mut self, id: &str, publish: bool) -> Result<()> {
         // `document::parse` gives out no such id; a last check before writing.
         if !is_usable_id(id) {
             return Err(crate::Error::Invalid(format!("not a usable id: {id:?}")));
@@ -706,7 +719,7 @@ impl Sync {
                 .map_err(|e| crate::Error::Invalid(e.to_string()))?;
             changed = true;
         }
-        if changed {
+        if changed || self.unsaved.contains(id) {
             self.persist(id, true)?;
         }
         Ok(changed)
@@ -893,7 +906,7 @@ impl Sync {
             changed = true;
         }
 
-        if changed {
+        if changed || self.unsaved.contains(id) {
             self.persist(id, true)?;
         }
         Ok(changed)

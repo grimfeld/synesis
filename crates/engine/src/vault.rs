@@ -318,6 +318,20 @@ fn write_atomic(path: &Path, text: &str) -> Result<()> {
     Ok(())
 }
 
+/// What a `record_*` returned, or `None` when the disk refused the history (an
+/// `id` Windows takes in no file name, a full disk): the document itself is
+/// fine and is used without it, until a later scan can save it.
+fn history_saved(rel: &str, recorded: Result<bool>) -> Result<Option<bool>> {
+    match recorded {
+        Ok(changed) => Ok(Some(changed)),
+        Err(Error::Io(e)) => {
+            eprintln!("could not save the history of {rel}: {e}");
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 impl Vault {
     /// Open a vault. `data_dir` is the app's per-device data directory: the
     /// index and CRDT state live there, never inside the synced folder.
@@ -486,8 +500,10 @@ impl Vault {
                 continue;
             };
             if let Some(sync) = self.sync.as_mut() {
-                sync.republish(&d.id, &text, &d.path)?;
-                n += 1;
+                let done = sync.republish(&d.id, &text, &d.path).map(|_| true);
+                if history_saved(&d.path, done)?.is_some() {
+                    n += 1;
+                }
             }
         }
         Ok(n)
@@ -680,14 +696,11 @@ impl Vault {
                 Ok(d) => changed.extend(d),
                 // The index itself is failing, not this file.
                 Err(e @ Error::Sqlite(_)) => return Err(e),
-                // One file never keeps the Vault from opening. Its mtime still
-                // differs from the index's, so the next scan tries it again;
-                // when all are read anew it may not, and the old row goes.
+                // One file never keeps the Vault from opening. What the index
+                // holds of it stays, and the next scan tries it again.
                 Err(e) => {
                     eprintln!("could not index {rel}: {e}");
-                    if all {
-                        self.index.remove_path(&rel)?;
-                    }
+                    self.index.mark_stale(&rel, mtime)?;
                 }
             }
         }
@@ -891,7 +904,7 @@ impl Vault {
                 continue;
             };
             if let Some(sync) = self.sync.as_mut() {
-                sync.record_canvas(&comp.id, &board)?;
+                history_saved(&rel, sync.record_canvas(&comp.id, &board))?;
             }
             self.record_board_refs(&comp.id, &board)?;
         }
@@ -935,6 +948,7 @@ impl Vault {
         };
         let (mut text, mut parsed, id) = self.ensure_id(rel, text)?;
         let mut mtime = mtime_of(&abs);
+        let mut saved = true;
         if let Some(sync) = self.sync.as_mut() {
             // A file older than another device's snapshot is a stale copy the
             // cloud has not finished replacing: prefer the merged CRDT text.
@@ -946,13 +960,23 @@ impl Vault {
                     mtime = mtime_of(&abs);
                 }
             }
-            sync.record_local(&id, &text, rel)?;
+            saved = history_saved(rel, sync.record_local(&id, &text, rel))?.is_some();
         }
         let date_names = self.schema.date_names();
         self.index
             .upsert(&id, rel, mtime, &text, &parsed, &date_names)?;
+        let done = self.index_rest(&id, rel, &parsed);
+        if !saved || done.is_err() {
+            self.index.mark_stale(rel, mtime)?;
+        }
+        done?;
+        self.index.get(&id)
+    }
+
+    /// What indexing a file does once its own row is written.
+    fn index_rest(&mut self, id: &str, rel: &str, parsed: &ParsedDoc) -> Result<()> {
         if parsed.doc_type == DocType::Place {
-            self.index_containment(&id, rel, &parsed.frontmatter)?;
+            self.index_containment(id, rel, &parsed.frontmatter)?;
         }
         let passages: Vec<Passage> = parsed
             .references
@@ -960,7 +984,7 @@ impl Vault {
             .flat_map(|d| d.passages.iter().copied())
             .collect();
         self.materialise(&passages)?;
-        self.index.get(&id)
+        Ok(())
     }
 
     /// The document's id, giving the file one when it has none. A file whose
@@ -1481,7 +1505,7 @@ impl Vault {
             // Structural reconcile (PLAN §17.14): diff the file against the
             // map node by node, so an untouched node records no operation and
             // a concurrent remote edit to it survives.
-            sync.record_canvas(id, &parsed)?;
+            history_saved(&rel, sync.record_canvas(id, &parsed))?;
             match sync.canvas_of(id) {
                 Some(merged) => {
                     if merged != parsed {
@@ -1535,7 +1559,8 @@ impl Vault {
         };
         let (changed, board) = match self.sync.as_mut() {
             Some(sync) => {
-                let changed = sync.record_canvas(&comp.id, &parsed)?;
+                let recorded = sync.record_canvas(&comp.id, &parsed);
+                let changed = history_saved(&comp.path, recorded)?.unwrap_or(true);
                 let merged = sync.canvas_of(&comp.id).unwrap_or_else(|| parsed.clone());
                 if merged != parsed {
                     write_atomic(&abs, &merged.to_json())?;
@@ -1572,7 +1597,7 @@ impl Vault {
             return Err(cloud::downloading(&abs));
         }
         if let Some(sync) = self.sync.as_mut() {
-            sync.record_canvas(id, board)?;
+            history_saved(&rel, sync.record_canvas(id, board))?;
         }
         self.record_board_refs(id, board)?;
         if board.is_empty() && !abs.exists() {
@@ -3359,6 +3384,53 @@ Antioch is where they met.
         assert_eq!(docs[0].id, path_id("Notes/odd.md"));
         v.publish_missing().unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), text);
+    }
+
+    /// A file that fails while the whole Vault is read again (a new parser)
+    /// keeps its row, and the next scan reads it though its mtime is the same.
+    #[test]
+    fn a_file_that_fails_in_a_full_reread_is_read_by_the_next_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data) = (dir.path().join("vault"), dir.path().join("data"));
+        fs::create_dir_all(root.join("Notes")).unwrap();
+        // No room beside it for the temporary file that would give it an id.
+        let rel = format!("Notes/{}.md", "x".repeat(250));
+        let file = root.join(&rel);
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let put = |text: &str| {
+            fs::write(&file, text).unwrap();
+            let f = fs::File::options().write(true).open(&file).unwrap();
+            f.set_modified(at).unwrap();
+        };
+        put("---\nid: X1\ntitle: Old\n---\nWords.\n");
+        let v = Vault::open(&root, &data, Lang::En).unwrap();
+        assert_eq!(v.get("X1").unwrap().unwrap().title, "Old");
+        v.index
+            .set_parser_version(index::PARSER_VERSION - 1)
+            .unwrap();
+        drop(v);
+        put("---\ntitle: New\n---\nWords.\n");
+
+        let mut v = Vault::open(&root, &data, Lang::En).unwrap();
+        assert_eq!(v.get("X1").unwrap().unwrap().title, "Old");
+        put("---\nid: X1\ntitle: New\n---\nWords.\n");
+        v.scan().unwrap();
+        assert_eq!(v.get("X1").unwrap().unwrap().title, "New");
+    }
+
+    /// An index that cannot be written is no fault of one file: the scan stops
+    /// and says so.
+    #[test]
+    fn a_failing_index_stops_the_scan() {
+        let (dir, mut v) = vault();
+        let db = rusqlite::Connection::open(v.local_dir().join("index.sqlite")).unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON documents
+             BEGIN SELECT RAISE(ABORT, 'full'); END",
+        )
+        .unwrap();
+        fs::write(dir.path().join("Notes/a.md"), "Words.\n").unwrap();
+        assert!(matches!(v.scan(), Err(Error::Sqlite(_))));
     }
 
     #[test]
