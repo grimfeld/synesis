@@ -400,6 +400,19 @@ pub enum Event {
     /// The Invite this Device is joining through has expired or was already
     /// used (#89): a new one is needed.
     InviteExpired,
+    /// One snapshot file a peer delivered into `sync/<device>/<name>`, as
+    /// it lands, so the merge queue takes it in while the rest is still
+    /// arriving. For the merge queue, not the UI: the shell hands it to
+    /// `MergeQueue::push` and does not forward it.
+    Arrived {
+        device: String,
+        name: String,
+    },
+    /// A round that pulled files is over: every file the peer had newer
+    /// when it began has landed. For the merge queue, not the UI: the shell
+    /// hands it to `MergeQueue::push_round_end`, so the Scripture pages the
+    /// round's documents cite are created once the peer's own have arrived.
+    RoundEnded,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -914,6 +927,16 @@ impl Node {
         let _ = self.events.send(e).await;
     }
 
+    /// A snapshot file landed: tell the merge queue now, not at the end of
+    /// the round.
+    async fn arrived(&self, e: &Entry) {
+        self.emit(Event::Arrived {
+            device: e.device.clone(),
+            name: e.name.clone(),
+        })
+        .await;
+    }
+
     // ---------------------------------------------------------------- server
 
     async fn serve(
@@ -997,7 +1020,9 @@ impl Node {
             Request::Manifest(_) => Response::Manifest(self.manifest()),
             Request::GetFile { device, name } => Response::File(self.read_file(&device, &name)),
             Request::PutFile { entry, bytes } => {
-                self.write_file(&entry, &bytes);
+                if self.write_file(&entry, &bytes) {
+                    self.arrived(&entry).await;
+                }
                 self.emit(Event::Synced { files: 1 }).await;
                 Response::Ok
             }
@@ -1349,7 +1374,9 @@ impl Node {
                 )
                 .await?
                 {
-                    self.write_file(e, &bytes);
+                    if self.write_file(e, &bytes) {
+                        self.arrived(e).await;
+                    }
                     pulled += 1;
                 }
             }
@@ -1388,6 +1415,7 @@ impl Node {
             }
         }
         if pulled > 0 {
+            self.emit(Event::RoundEnded).await;
             self.emit(Event::Synced { files: pulled }).await;
         }
         // A peer on an older version cannot answer this; its snapshots synced
@@ -1632,12 +1660,14 @@ impl Node {
     /// Store a snapshot a peer sent. The folder is named by a Device id,
     /// compared case-blind with this Device's own and the retired ones, since
     /// the disk may not tell `01abc` from `01ABC` (#90).
-    fn write_file(&self, e: &Entry, bytes: &[u8]) {
+    /// Write a peer's file into its Device's folder. True when new bytes
+    /// landed: an unchanged or refused file is not news.
+    fn write_file(&self, e: &Entry, bytes: &[u8]) -> bool {
         let Some(device) = DeviceId::parse(&e.device) else {
-            return;
+            return false;
         };
         if !Self::safe(&e.name) || device == self.me.device_id {
-            return;
+            return false;
         }
         // A peer that has not yet merged the removal will still offer the
         // retired Device's snapshots; refusing them here is what keeps the
@@ -1650,7 +1680,7 @@ impl Node {
             .removed_devices
             .contains(&device)
         {
-            return;
+            return false;
         }
         let dir = self.sync_dir.join(&device);
         let _ = fs::create_dir_all(&dir);
@@ -1666,12 +1696,14 @@ impl Node {
             if config::plausible(e.mtime_ms) && e.mtime_ms > mtime_ms(&path) {
                 Self::set_mtime(&path, mtime);
             }
-            return;
+            return false;
         }
         let tmp = dir.join(format!("{}.part", e.name));
         if fs::write(&tmp, bytes).is_ok() && fs::rename(&tmp, &path).is_ok() {
             Self::set_mtime(&path, mtime);
+            return true;
         }
+        false
     }
 
     fn set_mtime(path: &Path, ms: i64) {
@@ -2826,5 +2858,544 @@ mod tests {
         node.write_file(&update, b"abcd");
         assert_eq!(fs::read(&path).unwrap(), b"abcd");
         node.shutdown().await;
+    }
+    /// A Device as the app runs one: its Vault behind the lock, its node, and
+    /// the merge worker the node's arrivals are handed to.
+    struct Running {
+        vault: Arc<crate::turns::FairLock<crate::Vault>>,
+        queue: Arc<crate::merge_queue::MergeQueue>,
+        node: Arc<Node>,
+        worker: std::thread::JoinHandle<()>,
+        /// Every snapshot file the node delivered so far.
+        arrived: Arc<std::sync::atomic::AtomicUsize>,
+        /// The node's other events.
+        events: mpsc::Receiver<Event>,
+    }
+
+    type OnStep = Box<dyn FnMut(&mut crate::Vault, Vec<crate::index::DocSummary>, usize) + Send>;
+
+    /// Start the node and the merge worker for the Vault `vault` opened at
+    /// `root` with `data`, as the shell does. `on_step` runs after each
+    /// merge step, the Vault held, with what the step changed and how many
+    /// files had arrived by then.
+    async fn run_device(
+        vault: crate::Vault,
+        root: &Path,
+        data: &Path,
+        name: &str,
+        mut on_step: OnStep,
+    ) -> Running {
+        use std::sync::atomic::Ordering;
+        let device = DeviceId::parse(vault.device_id().unwrap()).unwrap();
+        let (tx, mut rx) = mpsc::channel(256);
+        let node = Node::start(
+            root,
+            &data.join("device"),
+            &crate::vault::local_dir_for(data, root),
+            member(&device, name),
+            Some(String::new()),
+            tx,
+        )
+        .await
+        .unwrap();
+        let vault = Arc::new(crate::turns::FairLock::new(vault));
+        let queue = Arc::new(crate::merge_queue::MergeQueue::new());
+        let arrived = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        // The shell's Pairing event handler: arrivals go to the queue, the
+        // rest on to the UI (here, the test).
+        let (to_test, events) = mpsc::channel(256);
+        let (q, n) = (queue.clone(), arrived.clone());
+        tokio::spawn(async move {
+            while let Some(ev) = rx.recv().await {
+                match ev {
+                    Event::Arrived { device, name } => {
+                        if let Some(file) = crate::sync::Arrived::of_file(&device, &name) {
+                            n.fetch_add(1, Ordering::SeqCst);
+                            q.push([file]);
+                        }
+                    }
+                    Event::RoundEnded => q.push_round_end(),
+                    other => {
+                        let _ = to_test.try_send(other);
+                    }
+                }
+            }
+        });
+        let (q, lock, n) = (queue.clone(), vault.clone(), arrived.clone());
+        let worker = std::thread::spawn(move || {
+            q.run(
+                &lock,
+                |v| Some(v),
+                |v, changed| on_step(v, changed, n.load(Ordering::SeqCst)),
+            );
+        });
+        Running {
+            vault,
+            queue,
+            node,
+            worker,
+            arrived,
+            events,
+        }
+    }
+
+    async fn next_event(r: &mut Running, want: impl Fn(&Event) -> bool) -> Event {
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                if let Some(e) = r.events.recv().await {
+                    if want(&e) {
+                        return e;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("the event came")
+    }
+
+    /// The first sync of a joining Device (#314): two nodes in one process,
+    /// relays off, each with a real Vault behind it. The host holds 1,000
+    /// documents; the joiner ends up with every one, with the same text,
+    /// merged in batches through the merge queue while files still arrive.
+    /// One document is edited on both Devices during the sync: both edits
+    /// end up on both. Some documents cite Verses (#315): every Scripture
+    /// page ends up once on the joiner, with the host's id, and the joiner
+    /// does not publish what it received again under its own name, so
+    /// "Sync now" finds nothing to send.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_first_sync_merges_in_batches_while_files_arrive() {
+        // Measured on the build machine (debug build, this test alone),
+        // three runs with the cited Verses: 8.64 s, 9.11 s, 9.76 s; median
+        // 9.11 s. The limit is three times the median.
+        const LIMIT: Duration = Duration::from_millis(27_330);
+        const DOCS: usize = 1_000;
+        // One Note in 20 cites a Verse of Psalm 119: the host holds its
+        // Book, Chapter and Verse pages, which the joiner must not make
+        // again under ids of its own before the host's arrive.
+        let cited = |i: usize| match i % 20 {
+            0 => format!("Line {i}. See Psalm 119:{}.", i / 20 + 1),
+            _ => format!("Line {i}."),
+        };
+        let started = Instant::now();
+        let dir = tempfile::tempdir().unwrap();
+        let (root_a, data_a) = (dir.path().join("host"), dir.path().join("host-data"));
+        let (root_b, data_b) = (dir.path().join("joiner"), dir.path().join("joiner-data"));
+        for r in [&root_a, &root_b] {
+            fs::create_dir_all(r).unwrap();
+        }
+        let mut host_vault = crate::Vault::open(&root_a, &data_a, crate::Lang::En).unwrap();
+        for i in 0..DOCS {
+            host_vault
+                .create(
+                    crate::document::DocType::Note,
+                    &format!("Note {i}"),
+                    &serde_json::Map::new(),
+                    &cited(i),
+                )
+                .unwrap();
+        }
+        let ids: Vec<String> = host_vault
+            .list(None)
+            .unwrap()
+            .into_iter()
+            .map(|d| d.id)
+            .collect();
+        assert!(ids.len() >= DOCS);
+        let meta = host_vault.info().unwrap().meta;
+        let mut joiner_vault = crate::Vault::open(&root_b, &data_b, crate::Lang::En).unwrap();
+        // As `pairing_join` does: the folder is the host's Vault from here on.
+        joiner_vault.adopt_identity(&meta.id, &meta.name).unwrap();
+
+        // What the joiner's merge steps saw: how many files had arrived when
+        // the first document became readable, and the document it edits.
+        let first_readable = Arc::new(Mutex::new(None::<usize>));
+        let shared = Arc::new(Mutex::new(None::<String>));
+        let (seen, edit) = (first_readable.clone(), shared.clone());
+        let on_joiner_step: OnStep = Box::new(move |v, changed, arrived| {
+            let Some(d) = changed.first() else { return };
+            assert!(v.read(&d.id).is_ok(), "a merged document reads back");
+            seen.lock().unwrap().get_or_insert(arrived);
+            let mut edit = edit.lock().unwrap();
+            if edit.is_none() {
+                let text = v.read(&d.id).unwrap().text;
+                v.write(&d.id, &format!("{text}Joiner line.\n")).unwrap();
+                *edit = Some(d.id.clone());
+            }
+        });
+        let mut host =
+            run_device(host_vault, &root_a, &data_a, "Host", Box::new(|_, _, _| {})).await;
+        let mut joiner = run_device(joiner_vault, &root_b, &data_b, "Joiner", on_joiner_step).await;
+
+        // Invite, join, approve, as `pair_and_mirror_locally` does.
+        let mut invite = host.node.invite().0;
+        invite.relay = None;
+        joiner
+            .node
+            .endpoint
+            .connect(host.node.addr(), ALPN)
+            .await
+            .ok();
+        joiner.node.join(invite);
+        let Event::JoinRequest { node, .. } =
+            next_event(&mut host, |e| matches!(e, Event::JoinRequest { .. })).await
+        else {
+            unreachable!()
+        };
+        let node_b: NodeId = hex::decode(node).unwrap().try_into().unwrap();
+        assert!(host.node.approve(&node_b, true));
+        next_event(&mut joiner, |e| matches!(e, Event::Approved)).await;
+
+        let text = |r: &Running, id: &str| r.vault.lock().unwrap().read(id).map(|d| d.text);
+        let synced = tokio::time::timeout(LIMIT.saturating_sub(started.elapsed()), async {
+            let mut host_edited = false;
+            loop {
+                let id = shared.lock().unwrap().clone();
+                if let (Some(id), false) = (&id, host_edited) {
+                    // The host edits the same document while the sync runs.
+                    let mut v = host.vault.lock().unwrap();
+                    let base = v.read(id).unwrap().text;
+                    v.write(id, &format!("{base}Host line.\n")).unwrap();
+                    host_edited = true;
+                }
+                if let (Some(id), true) = (&id, host_edited) {
+                    let both = |t: Result<String, _>| {
+                        t.is_ok_and(|t: String| {
+                            t.contains("Joiner line.") && t.contains("Host line.")
+                        })
+                    };
+                    if both(text(&host, id))
+                        && both(text(&joiner, id))
+                        && ids
+                            .iter()
+                            .all(|i| text(&joiner, i).ok() == text(&host, i).ok())
+                    {
+                        return;
+                    }
+                }
+                // What the shell does after a save.
+                host.node.notify_changed();
+                joiner.node.notify_changed();
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+        })
+        .await;
+        assert!(
+            synced.is_ok(),
+            "the first sync took longer than {LIMIT:?}: {:?}",
+            started.elapsed()
+        );
+
+        let total = joiner.arrived.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(total >= DOCS, "{total} files arrived");
+        let first = first_readable
+            .lock()
+            .unwrap()
+            .expect("a document was merged");
+        assert!(
+            first < DOCS,
+            "the first document was readable only once {first} of {total} files had arrived"
+        );
+        let batches = joiner.queue.batches();
+        assert!(batches <= 30, "{batches} merge batches");
+        assert!(batches > 1, "merged in one go, not while files arrived");
+
+        // Every Scripture page once, with the host's id: none made again
+        // on the joiner, even once the round has ended or paused.
+        use crate::document::DocType;
+        let pages = |r: &Running| {
+            let mut out: Vec<(String, String)> = r
+                .vault
+                .lock()
+                .unwrap()
+                .list(None)
+                .unwrap()
+                .into_iter()
+                .filter(|d| {
+                    matches!(
+                        d.doc_type,
+                        DocType::Book | DocType::Chapter | DocType::Verse
+                    )
+                })
+                .map(|d| (d.path, d.id))
+                .collect();
+            out.sort();
+            out
+        };
+        let host_pages = pages(&host);
+        assert_eq!(host_pages.len(), 52, "Psalms, Psalm 119 and 50 Verses");
+        tokio::time::sleep(crate::merge_queue::ROUND_PAUSE * 2).await;
+        assert_eq!(pages(&joiner), host_pages);
+
+        // "Sync now" on the joiner finds nothing to send: what it received
+        // is not published again under its own name. Only the document it
+        // edited is in its own folder.
+        let published = crate::turns::publish_in_steps(
+            &joiner.vault,
+            crate::turns::MERGE_STEP,
+            |v| Some(v),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(published, 0, "documents published again by the joiner");
+        let joiner_device = joiner
+            .vault
+            .lock()
+            .unwrap()
+            .device_id()
+            .unwrap()
+            .to_string();
+        let own: Vec<_> = fs::read_dir(root_b.join(HIDDEN_DIR).join("sync").join(&joiner_device))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".loro"))
+            .collect();
+        assert_eq!(own.len(), 1, "the joiner published only what it edited");
+
+        for r in [host, joiner] {
+            r.queue.close();
+            r.worker.join().unwrap();
+            r.node.shutdown().await;
+        }
+    }
+}
+
+/// The bytes two Devices exchange, pinned as they were in v0.0.29 (#300).
+/// A Device on this version must speak to one on v0.0.29 byte for byte, so
+/// every `Request` and `Response` variant is encoded here and compared with
+/// the bytes it had then, and those bytes must decode back to the same value.
+/// A failure here means the wire format changed: older Devices would stop
+/// syncing documents, settings files, Pictures or Borders. Never update a pin
+/// to make it pass; add a new variant at the end of its enum instead.
+#[cfg(test)]
+mod wire_bytes {
+    use super::*;
+    use serde::de::DeserializeOwned;
+
+    /// Every variant's name; no wildcard, so a new variant fails to compile
+    /// here until it is pinned below.
+    fn request_name(r: &Request) -> &'static str {
+        match r {
+            Request::Join { .. } => "Join",
+            Request::Membership(_) => "Membership",
+            Request::Manifest(_) => "Manifest",
+            Request::GetFile { .. } => "GetFile",
+            Request::PutFile { .. } => "PutFile",
+            Request::Hello(_) => "Hello",
+            Request::ConfigManifest(_) => "ConfigManifest",
+            Request::GetConfig(_) => "GetConfig",
+            Request::PutConfig { .. } => "PutConfig",
+            Request::AttachmentManifest(_) => "AttachmentManifest",
+            Request::GetAttachment(_) => "GetAttachment",
+            Request::PutAttachment { .. } => "PutAttachment",
+            Request::BorderManifest(_) => "BorderManifest",
+            Request::GetBorder(_) => "GetBorder",
+            Request::PutBorder { .. } => "PutBorder",
+            Request::DeleteBorder(_) => "DeleteBorder",
+        }
+    }
+    const REQUESTS: usize = 16;
+
+    fn response_name(r: &Response) -> &'static str {
+        match r {
+            Response::Pending => "Pending",
+            Response::Approved(_) => "Approved",
+            Response::Denied => "Denied",
+            Response::Membership(_) => "Membership",
+            Response::Manifest(_) => "Manifest",
+            Response::File(_) => "File",
+            Response::Ok => "Ok",
+            Response::Hello(_) => "Hello",
+            Response::ConfigManifest(_) => "ConfigManifest",
+            Response::AttachmentManifest(_) => "AttachmentManifest",
+            Response::BorderManifest(_) => "BorderManifest",
+            Response::Expired => "Expired",
+        }
+    }
+    const RESPONSES: usize = 12;
+
+    fn device() -> DeviceId {
+        DeviceId::parse("01JABCDEFGHJKMNPQRSTVWXYZ0").unwrap()
+    }
+
+    fn member() -> Member {
+        Member {
+            node: [3; 32],
+            device_id: device(),
+            name: "Ana's phone".into(),
+            platform: "android".into(),
+        }
+    }
+
+    fn membership() -> Membership {
+        Membership {
+            version: 300,
+            vault_key: Some([5; 32]),
+            invite_secret: None,
+            members: vec![member()],
+            removed: vec![[6; 32]],
+            removed_devices: vec![DeviceId::parse("01JZZZZZZZZZZZZZZZZZZZZZZZ").unwrap()],
+        }
+    }
+
+    fn entry() -> Entry {
+        Entry {
+            device: device().to_string(),
+            name: "01JNOTE.loro".into(),
+            size: 1234,
+            mtime_ms: 1_700_000_000_123,
+        }
+    }
+
+    fn addr() -> EndpointAddr {
+        let id = SecretKey::from_bytes(&[1; 32]).public();
+        EndpointAddr::new(id)
+            .with_relay_url("https://relay.example/".parse().unwrap())
+            .with_ip_addr("192.168.1.20:4433".parse().unwrap())
+    }
+
+    fn config() -> ConfigEntry {
+        ConfigEntry {
+            name: "skins/sepia.json".into(),
+            stamp: 1_700_000_000_456,
+            size: 42,
+        }
+    }
+
+    fn attachment() -> AttachmentEntry {
+        AttachmentEntry {
+            name: "athens 2.png".into(),
+            size: 4096,
+            hash: [8; 32],
+        }
+    }
+
+    fn border(deleted: bool) -> BorderEntry {
+        BorderEntry {
+            name: "Places/Judah.geojson".into(),
+            stamp: 1_700_000_000_789,
+            size: if deleted { 0 } else { 77 },
+            deleted,
+        }
+    }
+
+    fn requests() -> Vec<(Request, &'static str)> {
+        vec![
+            (Request::Join { secret: [9; 32], member: member() }, "00090909090909090909090909090909090909090909090909090909090909090903030303030303030303030303030303030303030303030303030303030303031a30314a41424344454647484a4b4d4e5051525354565758595a300b416e6127732070686f6e6507616e64726f6964"),
+            (Request::Membership(membership()), "01ac02010505050505050505050505050505050505050505050505050505050505050505000103030303030303030303030303030303030303030303030303030303030303031a30314a41424344454647484a4b4d4e5051525354565758595a300b416e6127732070686f6e6507616e64726f6964010606060606060606060606060606060606060606060606060606060606060606011a30314a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"),
+            (Request::Manifest(vec![entry()]), "02011a30314a41424344454647484a4b4d4e5051525354565758595a300c30314a4e4f54452e6c6f726fd209f6a1abfef962"),
+            (
+                Request::GetFile {
+                    device: device().to_string(),
+                    name: "01JNOTE.loro".into(),
+                },
+                "031a30314a41424344454647484a4b4d4e5051525354565758595a300c30314a4e4f54452e6c6f726f",
+            ),
+            (Request::PutFile { entry: entry(), bytes: b"loro".to_vec() }, "041a30314a41424344454647484a4b4d4e5051525354565758595a300c30314a4e4f54452e6c6f726fd209f6a1abfef962046c6f726f"),
+            (Request::Hello(addr()), "058a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c02001668747470733a2f2f72656c61792e6578616d706c652f0100c0a80114d122"),
+            (Request::ConfigManifest(vec![config()]), "060110736b696e732f73657069612e6a736f6e90a7abfef9622a"),
+            (Request::GetConfig("skins/sepia.json".into()), "0710736b696e732f73657069612e6a736f6e"),
+            (
+                Request::PutConfig {
+                    name: "skins/sepia.json".into(),
+                    bytes: b"{}".to_vec(),
+                },
+                "0810736b696e732f73657069612e6a736f6e027b7d",
+            ),
+            (Request::AttachmentManifest(vec![attachment()]), "09010c617468656e7320322e706e6780200808080808080808080808080808080808080808080808080808080808080808"),
+            (Request::GetAttachment("athens 2.png".into()), "0a0c617468656e7320322e706e67"),
+            (
+                Request::PutAttachment {
+                    entry: attachment(),
+                    bytes: b"\x89PNG".to_vec(),
+                },
+                "0b0c617468656e7320322e706e67802008080808080808080808080808080808080808080808080808080808080808080489504e47",
+            ),
+            (Request::BorderManifest(vec![border(false), border(true)]), "0c0214506c616365732f4a756461682e67656f6a736f6eaaacabfef9624d0014506c616365732f4a756461682e67656f6a736f6eaaacabfef9620001"),
+            (Request::GetBorder("Places/Judah.geojson".into()), "0d14506c616365732f4a756461682e67656f6a736f6e"),
+            (
+                Request::PutBorder {
+                    entry: border(false),
+                    bytes: b"{\"type\":\"Polygon\"}".to_vec(),
+                },
+                "0e14506c616365732f4a756461682e67656f6a736f6eaaacabfef9624d00127b2274797065223a22506f6c79676f6e227d",
+            ),
+            (Request::DeleteBorder(border(true)), "0f14506c616365732f4a756461682e67656f6a736f6eaaacabfef9620001"),
+        ]
+    }
+
+    fn responses() -> Vec<(Response, &'static str)> {
+        vec![
+            (Response::Pending, "00"),
+            (Response::Approved(membership()), "01ac02010505050505050505050505050505050505050505050505050505050505050505000103030303030303030303030303030303030303030303030303030303030303031a30314a41424344454647484a4b4d4e5051525354565758595a300b416e6127732070686f6e6507616e64726f6964010606060606060606060606060606060606060606060606060606060606060606011a30314a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"),
+            (Response::Denied, "02"),
+            (Response::Membership(membership()), "03ac02010505050505050505050505050505050505050505050505050505050505050505000103030303030303030303030303030303030303030303030303030303030303031a30314a41424344454647484a4b4d4e5051525354565758595a300b416e6127732070686f6e6507616e64726f6964010606060606060606060606060606060606060606060606060606060606060606011a30314a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"),
+            (Response::Manifest(vec![entry()]), "04011a30314a41424344454647484a4b4d4e5051525354565758595a300c30314a4e4f54452e6c6f726fd209f6a1abfef962"),
+            (Response::File(Some(b"loro".to_vec())), "0501046c6f726f"),
+            (Response::File(None), "0500"),
+            (Response::Ok, "06"),
+            (Response::Hello(addr()), "078a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c02001668747470733a2f2f72656c61792e6578616d706c652f0100c0a80114d122"),
+            (Response::ConfigManifest(vec![config()]), "080110736b696e732f73657069612e6a736f6e90a7abfef9622a"),
+            (Response::AttachmentManifest(vec![attachment()]), "09010c617468656e7320322e706e6780200808080808080808080808080808080808080808080808080808080808080808"),
+            (Response::BorderManifest(vec![border(false), border(true)]), "0a0214506c616365732f4a756461682e67656f6a736f6eaaacabfef9624d0014506c616365732f4a756461682e67656f6a736f6eaaacabfef9620001"),
+            (Response::Expired, "0b"),
+        ]
+    }
+
+    /// `value` encodes to `pinned`, and `pinned` decodes to a value that
+    /// encodes to `pinned` again. Returns a mismatch line, if any.
+    fn check<T: Serialize + DeserializeOwned>(
+        name: &str,
+        value: &T,
+        pinned: &str,
+    ) -> Option<String> {
+        let bytes = postcard::to_allocvec(value).unwrap();
+        let got = hex::encode(&bytes);
+        if got != pinned {
+            return Some(format!("{name}: encodes to {got}, pinned {pinned}"));
+        }
+        let back: T = match postcard::from_bytes(&hex::decode(pinned).unwrap()) {
+            Ok(v) => v,
+            Err(e) => return Some(format!("{name}: pinned bytes do not decode: {e}")),
+        };
+        let again = hex::encode(postcard::to_allocvec(&back).unwrap());
+        (again != pinned).then(|| format!("{name}: decodes to a value that encodes to {again}"))
+    }
+
+    #[test]
+    fn every_request_keeps_its_bytes() {
+        let cases = requests();
+        let names: HashSet<_> = cases.iter().map(|(r, _)| request_name(r)).collect();
+        assert_eq!(names.len(), REQUESTS, "every Request variant is pinned");
+        let bad: Vec<_> = cases
+            .iter()
+            .filter_map(|(r, hex)| check(request_name(r), r, hex))
+            .collect();
+        assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn every_reply_keeps_its_bytes() {
+        let cases = responses();
+        let names: HashSet<_> = cases.iter().map(|(r, _)| response_name(r)).collect();
+        assert_eq!(names.len(), RESPONSES, "every Response variant is pinned");
+        let bad: Vec<_> = cases
+            .iter()
+            .filter_map(|(r, hex)| check(response_name(r), r, hex))
+            .collect();
+        assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn an_invite_keeps_its_bytes() {
+        let invite = Invite {
+            host: [7; 32],
+            relay: Some("https://relay.example".into()),
+            secret: [9; 32],
+            vault_id: "01JVAULT0000000000000000000".into(),
+            vault_name: "Étude".into(),
+        };
+        if let Some(bad) = check("Invite", &invite, "0707070707070707070707070707070707070707070707070707070707070707011568747470733a2f2f72656c61792e6578616d706c6509090909090909090909090909090909090909090909090909090909090909091b30314a5641554c543030303030303030303030303030303030303006c38974756465") {
+            panic!("{bad}");
+        }
     }
 }

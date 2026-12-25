@@ -651,8 +651,6 @@ export const fr: Dict = {
   shortcut_search: "Recherche : ⌘K",
   saving: "Enregistrement…",
   saved: "Enregistré",
-  external_change: "Ce fichier a changé sur le disque.",
-  reload: "Recharger",
   empty_doc:
     "Commencez à écrire. Les références comme Ro 8:28 deviennent des liens en tapant.",
   embed_missing: (t: string) => `Extrait introuvable : ${t}`,

@@ -2,18 +2,21 @@
 //! (ADR 0004), keeps the vault open in app state, watches the folder for
 //! external edits and forwards changes to the UI as events.
 
+use engine::announce::Announcer;
 use engine::api::{
     self, BookMeta, DetectedRange, DocumentPayload, LinkResult, MentionRef, NameEntry,
 };
 use engine::canvas::Canvas;
 use engine::document::DocType;
 use engine::index::{DocSummary, GraphLevel, Linkable};
+use engine::merge_queue::MergeQueue;
 use engine::place_kinds::{self, CustomKind};
 use engine::properties::{PropertySchema, PropertyType};
 use engine::query::{Answer, Query};
 use engine::scripture::Lang;
 use engine::skin::{self, Appearance, Skin};
 use engine::sync::{HistoryPoint, Version};
+use engine::turns::FairLock;
 use engine::vault::{FillResult, KindSuggestion};
 use engine::vault::{VaultInfo, HIDDEN_DIR};
 use engine::Vault;
@@ -21,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 #[cfg(debug_assertions)]
@@ -128,7 +132,15 @@ pub struct KnownVault {
 }
 
 pub struct AppState {
-    vault: Mutex<Option<Vault>>,
+    /// The open Vault. A fair lock (`engine::turns`), so a command waiting
+    /// for it gets it between two merge steps.
+    vault: FairLock<Option<Vault>>,
+    /// The one merge queue (`engine::merge_queue`): Pairing, the watcher and
+    /// the iCloud arrival check hand it what arrived; `merge_worker` merges.
+    merges: MergeQueue,
+    /// What merges and the watcher change, announced at most once a second,
+    /// the documents open in a Window at once (`engine::announce`).
+    announcer: Mutex<Announcer<DocSummary>>,
     settings: Mutex<Settings>,
     settings_path: PathBuf,
     watcher: Mutex<Option<watch::Watcher>>,
@@ -160,6 +172,78 @@ impl AppState {
         let s = self.settings.lock().map_err(err)?;
         let json = serde_json::to_string_pretty(&*s).map_err(err)?;
         write_replacing(&self.settings_path, json.as_bytes()).map_err(err)
+    }
+}
+
+/// The one merge worker: batch after batch from `AppState::merges`, merged in
+/// short steps, each step's documents announced as `vault:changed` through
+/// `announce_changed`. Runs for the life of the app; a batch of a Vault that
+/// was closed meanwhile stops at its next step.
+fn start_merge_worker(app: AppHandle) {
+    let worker = {
+        let app = app.clone();
+        move || {
+            let state = app.state::<AppState>();
+            state.merges.run(
+                &state.vault,
+                |v| v.as_mut(),
+                |_, changed| announce_changed(&app, changed),
+            );
+        }
+    };
+    std::thread::Builder::new()
+        .name("vault-merge".into())
+        .spawn(worker)
+        .expect("the merge worker starts");
+    std::thread::Builder::new()
+        .name("vault-announce".into())
+        .spawn(move || loop {
+            // What waits goes out once due, whether or not a merge step follows.
+            let state = app.state::<AppState>();
+            let wait = match state.announcer.lock() {
+                Ok(a) => a.next_due(),
+                Err(_) => return,
+            }
+            .map_or(ANNOUNCE_IDLE, |due| {
+                due.saturating_duration_since(Instant::now())
+            });
+            std::thread::sleep(wait.min(ANNOUNCE_IDLE));
+            let due = match state.announcer.lock() {
+                Ok(mut a) => a.due(Instant::now()),
+                Err(_) => return,
+            };
+            announce_merged(&app, due);
+        })
+        .expect("the merge announcer starts");
+}
+
+/// Documents a merge step or the watcher changed: those open in a Window
+/// are announced at once, the rest at most once a second (the announcer
+/// thread sends what waits once it is due).
+pub(crate) fn announce_changed(app: &AppHandle, changed: Vec<DocSummary>) {
+    let state = app.state::<AppState>();
+    let now = match state.announcer.lock() {
+        Ok(mut a) => a.changed(changed, |id| windows::is_open(app, id), Instant::now()),
+        Err(_) => return,
+    };
+    announce_merged(app, now);
+}
+
+/// How long the announcer sleeps when nothing waits.
+const ANNOUNCE_IDLE: Duration = Duration::from_millis(200);
+
+/// Tell the interface the documents a merge changed.
+fn announce_merged(app: &AppHandle, changed: Vec<DocSummary>) {
+    if !changed.is_empty() {
+        let _ = app.emit(
+            "vault:changed",
+            watch::ChangedPayload {
+                changed,
+                removed: vec![],
+                boards: vec![],
+                folders: vec![],
+            },
+        );
     }
 }
 
@@ -281,6 +365,8 @@ pub(crate) fn do_open_vault(
     let data_dir = app.path().app_data_dir().map_err(err)?;
     let vault = Vault::open(&root, &data_dir, lang).map_err(err)?;
     let info = vault.info().map_err(err)?;
+    // A batch belongs to its Vault: what waits for the last one is dropped.
+    state.merges.clear();
     *state.vault.lock().map_err(err)? = Some(vault);
     windows::vault_changed(&app);
     {
@@ -540,6 +626,7 @@ fn leave_vault(
     // Both must let go before the engine can remove anything.
     tauri::async_runtime::block_on(pairing::stop(&state));
     *state.watcher.lock().map_err(err)? = None;
+    state.merges.clear();
     let vault = state
         .vault
         .lock()
@@ -706,6 +793,7 @@ pub struct InviteInfo {
 fn close_vault(app: AppHandle, state: State<AppState>) -> CmdResult<()> {
     tauri::async_runtime::block_on(pairing::stop(&state));
     *state.watcher.lock().map_err(err)? = None;
+    state.merges.clear();
     *state.vault.lock().map_err(err)? = None;
     windows::vault_changed(&app);
     state.settings.lock().map_err(err)?.vault_path = None;
@@ -719,7 +807,11 @@ fn vault_info(state: State<AppState>) -> CmdResult<VaultInfo> {
 
 #[tauri::command]
 fn rescan(state: State<AppState>) -> CmdResult<Vec<DocSummary>> {
-    state.with_vault_mut(|v| v.scan())
+    // Snapshots that arrived are merged by the merge queue, in steps,
+    // never by the scan in one hold of the Vault.
+    let changed = state.with_vault_mut(|v| v.scan_without_merging())?;
+    state.merges.push_full();
+    Ok(changed)
 }
 
 /// Every read the index can answer, as one command (`engine::query`).
@@ -808,20 +900,34 @@ fn list_folders(state: State<AppState>, doc_type: DocType) -> CmdResult<Vec<Stri
     state.with_vault(|v| v.folders(doc_type))
 }
 
+/// Save a document typed from `base`, the text the editor last read or
+/// wrote (#316). A file that changed since is merged with the save, not
+/// written over (`Vault::write_from`).
 #[tauri::command]
 fn save_document(
+    app: AppHandle,
     state: State<AppState>,
     windows: State<windows::WindowState>,
     id: String,
     text: String,
+    base: Option<String>,
 ) -> CmdResult<DocumentPayload> {
     let r = state.with_vault_mut(|v| {
-        let view = v.write(&id, &text)?;
-        Ok(api::payload(v, view))
+        // The Windows' session knows what the file held when any of them last
+        // saved it, which one Window's base may not: a save another Window
+        // made of this Window's typing would otherwise read as an outside edit.
+        let base = windows::disk_text(&windows, &id).or(base);
+        let saved = v.write_from(&id, &text, base.as_deref())?;
+        let p = api::payload(v, saved.view);
+        // Told while the Vault is still held, so the next save starts from it.
+        match &saved.outside {
+            Some(edit) => windows::merged(&app, &windows, &id, edit, &p.text),
+            // The other Windows showing it will see this save on disk: it is theirs too.
+            None => windows::saved(&windows, &id, &p.text),
+        }
+        Ok(p)
     });
-    if let Ok(p) = &r {
-        // The other Windows showing it will see this save on disk: it is theirs too.
-        windows::saved(&windows, &id, &p.text);
+    if r.is_ok() {
         pairing::after_write(&state);
     }
     r
@@ -1540,7 +1646,9 @@ pub fn run() {
                 _ => false,
             };
             app.manage(AppState {
-                vault: Mutex::new(None),
+                vault: FairLock::new(None),
+                merges: MergeQueue::new(),
+                announcer: Mutex::new(Announcer::new(|d: &DocSummary| d.id.as_str())),
                 settings: Mutex::new(settings),
                 settings_path: sp,
                 watcher: Mutex::new(None),
@@ -1557,6 +1665,7 @@ pub fn run() {
             pairing::setup_tray(app.handle())?;
             pairing::autostart(app.handle().clone());
             icloud::start(app.handle().clone());
+            start_merge_worker(app.handle().clone());
             #[cfg(debug_assertions)]
             devbridge::start(app.handle().clone());
             Ok(())

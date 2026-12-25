@@ -141,8 +141,8 @@ pub fn start(app: AppHandle) {
     });
 }
 
-/// Index what arrived and merge any snapshots that came with it, announcing
-/// it the way the watcher does.
+/// Index what arrived, announcing it the way the watcher does, and hand any
+/// snapshots that came with it to the merge queue.
 fn rescan(app: &AppHandle, root: &Path) {
     let state = app.state::<AppState>();
     let Ok(mut guard) = state.vault.lock() else {
@@ -152,11 +152,11 @@ fn rescan(app: &AppHandle, root: &Path) {
     if vault.root() != root {
         return;
     }
-    let mut changed = vault.scan().unwrap_or_default();
-    if let Ok(docs) = vault.apply_remote() {
-        changed.extend(docs);
-    }
+    let changed = vault.scan_without_merging().unwrap_or_default();
     drop(guard);
+    // Snapshots that came back are merged by the merge queue, in steps,
+    // never by the scan in one hold of the Vault.
+    state.merges.push_full();
     if !changed.is_empty() {
         let _ = app.emit(
             "vault:changed",

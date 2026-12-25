@@ -1825,3 +1825,853 @@ fn a_rename_or_delete_arriving_with_another_devices_edit_is_kept() {
         assert!(!t.root(0).join(&deleted.path).exists());
     }
 }
+
+impl Three {
+    /// The Device quits and starts again: what it held only in memory is gone.
+    fn restart(&mut self, i: usize) {
+        self.vaults[i] = open(&self.root(i), &self.tmp.path().join(format!("data{i}")));
+    }
+}
+
+/// A Note made in the Folder `folder` on Device `i`.
+fn note_in(t: &mut Three, i: usize, folder: &str, title: &str, body: &str) -> String {
+    let v = &mut t.vaults[i];
+    if !v
+        .folders(DocType::Note)
+        .unwrap()
+        .iter()
+        .any(|f| f == folder)
+    {
+        v.create_folder(DocType::Note, "", folder).unwrap();
+    }
+    v.create_in(DocType::Note, Some(folder), title, &Map::new(), body)
+        .unwrap()
+        .summary
+        .id
+}
+
+/// A document that cannot be written (its folder cannot be made here, as a
+/// full disk would refuse it) is skipped for now: the rest of what arrived
+/// with it is written, and it is written itself once it can be.
+#[test]
+fn a_document_that_cannot_be_written_does_not_stop_the_rest() {
+    let mut t = Three::new();
+    let fine = t.vaults[1]
+        .create(DocType::Note, "Fine", &Map::new(), "Arrives.")
+        .unwrap()
+        .summary
+        .id;
+    let stuck = note_in(&mut t, 1, "Stuck", "Waits", "Waits its turn.");
+    let blocker = t.root(0).join("Notes/Stuck");
+    fs::create_dir_all(blocker.parent().unwrap()).unwrap();
+    fs::write(&blocker, "a file where the folder should be").unwrap();
+    t.mirror(1, 0);
+
+    t.vaults[0].apply_remote().unwrap();
+    assert!(
+        t.text(0, &fine).contains("Arrives."),
+        "the rest was dropped"
+    );
+    assert!(t.vaults[0].get(&stuck).unwrap().is_none());
+
+    // The next round, once the disk has room again.
+    fs::remove_file(&blocker).unwrap();
+    t.vaults[0].apply_remote().unwrap();
+    assert!(
+        t.text(0, &stuck).contains("Waits its turn."),
+        "the document that could not be written was forgotten"
+    );
+}
+
+/// What the other Devices' folders hold, as files that arrived at Device `to`.
+fn arrived(t: &Three, to: usize) -> Vec<engine::sync::Arrived> {
+    let sync = t.root(to).join(engine::vault::HIDDEN_DIR).join("sync");
+    let mut out = Vec::new();
+    for dev in fs::read_dir(sync).unwrap().flatten() {
+        let device = dev.file_name().to_string_lossy().to_string();
+        if Some(device.as_str()) == t.vaults[to].device_id() || !dev.path().is_dir() {
+            continue;
+        }
+        for f in fs::read_dir(dev.path()).unwrap().flatten() {
+            let name = f.file_name().to_string_lossy().to_string();
+            if let Some(id) = name.strip_suffix(".loro") {
+                out.push(engine::sync::Arrived::new(&device, id));
+            }
+        }
+    }
+    out
+}
+
+/// The record of documents merged but not written yet, in Device `i`'s
+/// data folder.
+fn merging_record(t: &Three, i: usize) -> Vec<std::path::PathBuf> {
+    walkdir::WalkDir::new(t.tmp.path().join(format!("data{i}")))
+        .into_iter()
+        .flatten()
+        .filter(|e| e.file_name() == "merging.json")
+        .map(|e| e.path().to_path_buf())
+        .collect()
+}
+
+/// A move that cannot be made here waits with the text from before the
+/// merge, and is made after a restart: the file, which already holds the
+/// merged text, is not mistaken for nothing new.
+#[test]
+fn a_held_document_is_finished_after_a_restart() {
+    let mut t = Three::new();
+    let note = t.note("Shared");
+    t.share();
+    t.append(0, &note.id, "A line.");
+    t.append(1, &note.id, "B line.");
+    t.vaults[1]
+        .create_folder(DocType::Note, "", "Moved")
+        .unwrap();
+    t.vaults[1].move_document(&note.id, "Moved").unwrap();
+    let blocker = t.root(0).join("Notes/Moved");
+    fs::write(&blocker, "a file where the folder should be").unwrap();
+    t.mirror(1, 0);
+
+    t.vaults[0].apply_remote().unwrap();
+    assert_eq!(
+        merging_record(&t, 0).len(),
+        1,
+        "the waiting move is recorded"
+    );
+    fs::remove_file(&blocker).unwrap();
+    t.restart(0);
+
+    let here = t.vaults[0].get(&note.id).unwrap().unwrap();
+    assert_eq!(here.path, "Notes/Moved/shared.md");
+    let text = t.text(0, &note.id);
+    assert_eq!(text.matches("A line.").count(), 1, "{text}");
+    assert_eq!(text.matches("B line.").count(), 1, "{text}");
+    assert!(
+        merging_record(&t, 0).is_empty(),
+        "the record outlived the merge"
+    );
+}
+
+/// Only the files named are merged; the rest wait for their own batch.
+#[test]
+fn a_batch_merges_only_the_files_that_arrived() {
+    let mut t = Three::new();
+    let first = t.vaults[1]
+        .create(DocType::Note, "First", &Map::new(), "One.")
+        .unwrap()
+        .summary
+        .id;
+    let second = t.vaults[1]
+        .create(DocType::Note, "Second", &Map::new(), "Two.")
+        .unwrap()
+        .summary
+        .id;
+    t.mirror(1, 0);
+    let files: Vec<_> = arrived(&t, 0)
+        .into_iter()
+        .filter(|f| f.id == first)
+        .collect();
+
+    let changed = t.vaults[0].merge_arrived(&files).unwrap();
+    assert_eq!(changed.len(), 1);
+    assert!(t.text(0, &first).contains("One."));
+    assert!(t.vaults[0].get(&second).unwrap().is_none());
+
+    let changed = t.vaults[0].apply_remote().unwrap();
+    assert_eq!(changed.len(), 1, "the first was merged twice");
+    assert!(t.text(0, &second).contains("Two."));
+}
+
+/// #295, through a batch: two other Devices' snapshots of one document in
+/// one batch give one result with both edits.
+#[test]
+fn a_batch_writes_one_result_per_document() {
+    let mut t = Three::new();
+    let id = t.note("Shared").id;
+    t.share();
+    t.append(1, &id, "B line.");
+    t.append(2, &id, "C line.");
+    t.mirror(1, 0);
+    t.mirror(2, 0);
+    let files = arrived(&t, 0);
+
+    let changed = t.vaults[0].merge_arrived(&files).unwrap();
+    assert_eq!(changed.len(), 1, "one document changed, reported once");
+    let merged = t.text(0, &id);
+    assert!(
+        merged.contains("B line.") && merged.contains("C line."),
+        "{merged}"
+    );
+    assert!(t.vaults[0].apply_remote().unwrap().is_empty());
+}
+
+/// Whatever point a merge is killed at, the next start ends where an
+/// uninterrupted merge would have: both Devices' edits, each once, on both.
+#[test]
+fn an_interrupted_merge_ends_as_an_uninterrupted_one() {
+    use engine::sync::Interrupt;
+    for stop in [
+        None,
+        Some(Interrupt::AfterMerging),
+        Some(Interrupt::AfterWriting),
+    ] {
+        let mut t = Three::new();
+        let shared = t.note("Shared");
+        let other = t.note("Other");
+        t.share();
+        t.append(0, &shared.id, "A line.");
+        t.append(1, &shared.id, "B line.");
+        t.append(1, &other.id, "B again.");
+        t.mirror(1, 0);
+        let files = arrived(&t, 0);
+        // `None`: killed after receiving, before any merge.
+        if let Some(stop) = stop {
+            t.vaults[0].merge_arrived_until(&files, Some(stop)).unwrap();
+        }
+        t.restart(0);
+
+        for (id, lines) in [
+            (&shared.id, &["A line.", "B line."][..]),
+            (&other.id, &["B again."][..]),
+        ] {
+            let text = t.text(0, id);
+            for line in lines {
+                assert_eq!(text.matches(line).count(), 1, "{stop:?}: {text}");
+            }
+            let on_disk =
+                fs::read_to_string(t.root(0).join(&t.vaults[0].get(id).unwrap().unwrap().path))
+                    .unwrap();
+            assert_eq!(on_disk, text, "{stop:?}");
+        }
+        t.mirror(0, 1);
+        t.vaults[1].apply_remote().unwrap();
+        assert_eq!(t.text(1, &shared.id), t.text(0, &shared.id), "{stop:?}");
+        assert!(merging_record(&t, 0).is_empty(), "{stop:?}");
+    }
+}
+
+/// An older snapshot from a Device, arriving after its newer one was merged,
+/// never takes the newer edit back.
+#[test]
+fn an_older_snapshot_never_replaces_a_newer_one() {
+    let mut t = Three::new();
+    let id = t.note("Shared").id;
+    t.share();
+    let snap = t
+        .root(1)
+        .join(engine::vault::HIDDEN_DIR)
+        .join("sync")
+        .join(t.vaults[1].device_id().unwrap())
+        .join(format!("{id}.loro"));
+    t.append(1, &id, "First edit.");
+    let older = fs::read(&snap).unwrap();
+    t.append(1, &id, "Second edit.");
+    t.mirror(1, 0);
+    t.vaults[0].merge_arrived(&arrived(&t, 0)).unwrap();
+    assert!(t.text(0, &id).contains("Second edit."));
+
+    let late = t
+        .root(0)
+        .join(engine::vault::HIDDEN_DIR)
+        .join("sync")
+        .join(t.vaults[1].device_id().unwrap())
+        .join(format!("{id}.loro"));
+    fs::write(&late, older).unwrap();
+    t.vaults[0].merge_arrived(&arrived(&t, 0)).unwrap();
+    t.restart(0);
+    let text = t.text(0, &id);
+    assert!(
+        text.contains("First edit.") && text.contains("Second edit."),
+        "{text}"
+    );
+}
+
+/// Three Notes made on the second Device, mirrored to the first: a batch of
+/// three documents waiting there.
+fn three_arrived(t: &mut Three) -> Vec<String> {
+    let ids: Vec<String> = ["One", "Two", "Three"]
+        .iter()
+        .map(|title| {
+            t.vaults[1]
+                .create(DocType::Note, title, &Map::new(), &format!("{title} body."))
+                .unwrap()
+                .summary
+                .id
+        })
+        .collect();
+    t.mirror(1, 0);
+    ids
+}
+
+/// With no time to spare, a step merges one document and gives the Vault
+/// back: never none, so a merge always moves on, and never two.
+#[test]
+fn a_step_with_no_time_merges_one_document() {
+    let mut t = Three::new();
+    let ids = three_arrived(&mut t);
+    let files = arrived(&t, 0);
+    let mut batch = t.vaults[0].start_merge(&files).unwrap();
+    assert_eq!(batch.len(), 3);
+
+    for left in [2, 1, 0] {
+        let changed = t.vaults[0]
+            .merge_step(&mut batch, std::time::Duration::ZERO)
+            .unwrap();
+        assert_eq!(changed.len(), 1, "one document per step");
+        assert_eq!(batch.len(), left);
+    }
+    assert!(batch.is_empty());
+    for id in &ids {
+        assert!(t.vaults[0].get(id).unwrap().is_some(), "{id} not merged");
+    }
+    // The batch is recorded as imported once it is done.
+    t.restart(0);
+    assert!(t.vaults[0].merge_arrived(&files).unwrap().is_empty());
+}
+
+/// A step with time to spare merges the whole batch at once.
+#[test]
+fn a_step_with_time_merges_the_batch() {
+    let mut t = Three::new();
+    three_arrived(&mut t);
+    let files = arrived(&t, 0);
+    let mut batch = t.vaults[0].start_merge(&files).unwrap();
+    let changed = t.vaults[0]
+        .merge_step(&mut batch, std::time::Duration::from_secs(60))
+        .unwrap();
+    assert_eq!(changed.len(), 3);
+    assert!(batch.is_empty());
+}
+
+/// Merging in steps gives the Vault back between two steps, and a caller
+/// waiting for it (typing, opening, searching) gets it before the next step,
+/// even though the merge asks for it again at once: every caller that was
+/// waiting, not only the first one woken.
+#[test]
+fn a_caller_waiting_for_the_vault_gets_it_between_two_steps() {
+    use engine::turns::{merge_in_steps, FairLock};
+    use std::sync::Mutex;
+    let mut t = Three::new();
+    let ids = three_arrived(&mut t);
+    let files = arrived(&t, 0);
+    let batch = t.vaults[0].start_merge(&files).unwrap();
+    let lock = FairLock::new(&mut t.vaults[0]);
+    let log = Mutex::new(Vec::new());
+
+    std::thread::scope(|s| {
+        let mut steps = 0;
+        merge_in_steps(
+            &lock,
+            batch,
+            std::time::Duration::ZERO,
+            |v| Some(&mut **v),
+            |_, changed| {
+                steps += 1;
+                log.lock().unwrap().push(format!("step {}", changed.len()));
+                if steps == 1 {
+                    // Three commands ask for the Vault while the step holds it.
+                    for n in 1..=3 {
+                        let (lock, log, ids) = (&lock, &log, &ids);
+                        s.spawn(move || {
+                            let v = lock.lock().unwrap();
+                            let seen = ids.iter().filter(|id| v.get(id).unwrap().is_some());
+                            log.lock()
+                                .unwrap()
+                                .push(format!("caller sees {}", seen.count()));
+                        });
+                        while lock.waiting() < n {
+                            std::thread::yield_now();
+                        }
+                    }
+                }
+            },
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        log.into_inner().unwrap(),
+        [
+            "step 1",
+            "caller sees 1",
+            "caller sees 1",
+            "caller sees 1",
+            "step 1",
+            "step 1"
+        ]
+    );
+}
+
+/// A save made between two merge steps, of a document the batch has not
+/// reached yet, is kept: the next step merges it with the arriving edit
+/// instead of writing the arriving text over it.
+#[test]
+fn a_save_between_two_steps_is_merged_with_the_arriving_edit() {
+    let mut t = Three::new();
+    let shared = t.note("Shared");
+    let other = t.note("Other");
+    t.share();
+    t.append(1, &other.id, "B elsewhere.");
+    t.append(1, &shared.id, "B line.");
+    t.mirror(1, 0);
+    // The shared document comes last in the batch.
+    let mut files = arrived(&t, 0);
+    files.sort_by_key(|f| f.id == shared.id);
+    let mut batch = t.vaults[0].start_merge(&files).unwrap();
+
+    t.vaults[0]
+        .merge_step(&mut batch, std::time::Duration::ZERO)
+        .unwrap();
+    assert!(t.text(0, &other.id).contains("B elsewhere."));
+    assert!(
+        !t.text(0, &shared.id).contains("B line."),
+        "merged too soon"
+    );
+    t.append(0, &shared.id, "A typed between two steps.");
+    while !batch.is_empty() {
+        t.vaults[0]
+            .merge_step(&mut batch, std::time::Duration::ZERO)
+            .unwrap();
+    }
+
+    let text = t.text(0, &shared.id);
+    for line in ["A typed between two steps.", "B line."] {
+        assert_eq!(text.matches(line).count(), 1, "{text}");
+    }
+    let file = t
+        .root(0)
+        .join(&t.vaults[0].get(&shared.id).unwrap().unwrap().path);
+    assert_eq!(fs::read_to_string(file).unwrap(), text);
+    // And the other Device gets the save too.
+    t.mirror(0, 1);
+    t.vaults[1].apply_remote().unwrap();
+    assert_eq!(t.text(1, &shared.id), text);
+}
+
+/// #316: the editor started from the text before an arriving edit was merged
+/// in; its save is merged with the file, not written over it.
+#[test]
+fn a_save_made_from_an_older_text_keeps_the_arriving_edit() {
+    let mut t = Three::new();
+    let shared = t.note("Shared");
+    t.share();
+    // The editor on Device 0 reads the Note, then its user types.
+    let base = t.text(0, &shared.id);
+    let typed = base.replacen("Base line.", "Base line, typed here.", 1);
+    // Meanwhile Device 1's edit arrives and is merged into the file.
+    t.append(1, &shared.id, "B line.");
+    t.mirror(1, 0);
+    t.vaults[0].apply_remote().unwrap();
+    assert!(t.text(0, &shared.id).contains("B line."));
+
+    let saved = t.vaults[0]
+        .write_from(&shared.id, &typed, Some(&base))
+        .unwrap();
+
+    let text = t.text(0, &shared.id);
+    assert_eq!(saved.view.text, text);
+    assert!(saved.outside.is_some(), "the save was merged");
+    for line in ["Base line, typed here.", "B line."] {
+        assert_eq!(text.matches(line).count(), 1, "{text}");
+    }
+    assert!(!text.contains("Base line.\n"), "{text}");
+    // Both edits reach the other Device.
+    t.mirror(0, 1);
+    t.vaults[1].apply_remote().unwrap();
+    assert_eq!(t.text(1, &shared.id), text);
+}
+
+/// A merge whose file cannot be written (a full disk) leaves the CRDT where
+/// the file is: a save of the file as it is then adds the typing to it and
+/// removes nothing, and the merge tried again, in this run or after a
+/// restart, writes both.
+#[test]
+fn a_save_while_a_merge_waits_to_be_written_keeps_both_edits() {
+    for restart in [false, true] {
+        let mut t = Three::new();
+        let shared = t.note("Shared");
+        t.share();
+        let base = t.text(0, &shared.id);
+        t.append(1, &shared.id, "B line.");
+        t.mirror(1, 0);
+        // A folder where the file is: the merge's write is refused.
+        let file = t.root(0).join(&shared.path);
+        fs::remove_file(&file).unwrap();
+        fs::create_dir_all(file.join("blocker")).unwrap();
+
+        t.vaults[0].apply_remote().unwrap();
+        assert_eq!(merging_record(&t, 0).len(), 1, "the merge waits");
+
+        // The disk has room again; the file is as it was, and its editor saves.
+        fs::remove_dir_all(&file).unwrap();
+        fs::write(&file, &base).unwrap();
+        let typed = format!("{base}A line.\n");
+        let saved = t.vaults[0]
+            .write_from(&shared.id, &typed, Some(&base))
+            .unwrap();
+        assert!(saved.outside.is_none(), "the file had not changed");
+        if restart {
+            t.restart(0);
+        }
+
+        t.vaults[0].apply_remote().unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        for line in ["A line.", "B line."] {
+            assert_eq!(text.matches(line).count(), 1, "restart {restart}: {text}");
+        }
+        assert!(
+            merging_record(&t, 0).is_empty(),
+            "the record outlived the merge"
+        );
+        // And the other Device gets both.
+        t.mirror(0, 1);
+        t.vaults[1].apply_remote().unwrap();
+        assert_eq!(t.text(1, &shared.id), text);
+    }
+}
+
+/// A save from the text the file still holds is written as it is.
+#[test]
+fn a_save_from_the_current_text_is_written_as_it_is() {
+    let mut t = Three::new();
+    let n = t.note("Plain");
+    let base = t.text(0, &n.id);
+    let typed = format!("{base}More.\n");
+    let saved = t.vaults[0].write_from(&n.id, &typed, Some(&base)).unwrap();
+    assert!(saved.outside.is_none());
+    assert_eq!(t.text(0, &n.id), typed);
+    // With no base, as before.
+    let again = format!("{typed}Again.\n");
+    t.vaults[0].write_from(&n.id, &again, None).unwrap();
+    assert_eq!(t.text(0, &n.id), again);
+}
+
+/// A file written with CRLF keeps its line breaks through a merged save.
+#[test]
+fn a_merged_save_keeps_crlf_line_breaks() {
+    let mut t = Three::new();
+    let n = t.note("Windows");
+    let lf = t.text(0, &n.id);
+    let crlf = lf.replace('\n', "\r\n");
+    t.vaults[0].write(&n.id, &crlf).unwrap();
+    let base = t.text(0, &n.id);
+    // An edit lands in the file (another Device, Obsidian).
+    let path = t.root(0).join(&n.path);
+    fs::write(&path, format!("{base}From elsewhere.\r\n")).unwrap();
+    let typed = base.replacen("Base line.", "Base line!", 1);
+    t.vaults[0].write_from(&n.id, &typed, Some(&base)).unwrap();
+    let text = t.text(0, &n.id);
+    assert!(text.contains("Base line!\r\n"), "{text:?}");
+    assert!(text.ends_with("From elsewhere.\r\n"), "{text:?}");
+    assert!(!text.replace("\r\n", "").contains('\n'), "{text:?}");
+}
+
+// ---- missing snapshots (#315) ------------------------------------------------
+
+/// Whether `v`'s own folder in `sync/` holds a snapshot of `id`.
+fn published_by(root: &std::path::Path, v: &Vault, id: &str) -> bool {
+    root.join(engine::vault::HIDDEN_DIR)
+        .join("sync")
+        .join(v.device_id().unwrap())
+        .join(format!("{id}.loro"))
+        .is_file()
+}
+
+/// A document another trusted Device already published is not missing: the
+/// Device that received it does not publish it again under its own name.
+/// Once that Device is removed, the documents only it had published are
+/// published by this one.
+#[test]
+fn a_document_another_device_published_is_not_missing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("vault");
+    fs::create_dir_all(&root).unwrap();
+    let (da, db) = (tmp.path().join("devA"), tmp.path().join("devB"));
+
+    let mut b = open(&root, &db);
+    let doc = b
+        .create(DocType::Note, "From B", &Map::new(), "B's words.")
+        .unwrap();
+    let id = doc.summary.id.clone();
+    let retired = b.device_id().unwrap().to_string();
+    drop(b);
+
+    let mut a = open(&root, &da);
+    assert!(a.read(&id).unwrap().text.contains("B's words."));
+    assert_eq!(a.publish_missing().unwrap(), 0, "B already published it");
+    assert!(!published_by(&root, &a, &id));
+
+    retire(&da, &root, &[&retired]);
+    assert_eq!(
+        a.publish_missing().unwrap(),
+        1,
+        "only the removed Device had published it"
+    );
+    assert!(published_by(&root, &a, &id));
+    assert_eq!(a.publish_missing().unwrap(), 0);
+}
+
+/// Missing snapshots are published in short steps, the Vault given back
+/// between two: a caller waiting for it is served before the next step.
+#[test]
+fn missing_snapshots_are_published_in_steps() {
+    use engine::turns::{publish_in_steps, FairLock};
+    use std::time::Duration;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("vault");
+    fs::create_dir_all(&root).unwrap();
+    let mut v = open(&root, &tmp.path().join("data"));
+    let ids: Vec<String> = (0..3)
+        .map(|i| {
+            v.create(DocType::Note, &format!("Note {i}"), &Map::new(), "Words.")
+                .unwrap()
+                .summary
+                .id
+        })
+        .collect();
+    for id in &ids {
+        fs::remove_file(
+            root.join(engine::vault::HIDDEN_DIR)
+                .join("sync")
+                .join(v.device_id().unwrap())
+                .join(format!("{id}.loro")),
+        )
+        .unwrap();
+    }
+    let lock = FairLock::new(v);
+    let mut steps = 0;
+    let n = publish_in_steps(&lock, Duration::ZERO, |v| Some(v), |_| steps += 1).unwrap();
+    assert_eq!(n, 3);
+    assert_eq!(steps, 3, "one document per step with no time");
+    let v = lock.into_inner().unwrap();
+    assert!(ids.iter().all(|id| published_by(&root, &v, id)));
+}
+
+// ---- Scripture pages cited by arriving documents (#315) ----------------------
+
+/// The Book, Chapter and Verse pages "John 3:16" implies.
+const JOHN_3_16: [&str; 3] = [
+    "Scripture/John/john.md",
+    "Scripture/John/John 3/john 3.md",
+    "Scripture/John/John 3/john 3.16.md",
+];
+
+/// Copy one document's snapshot from `from`'s folder for `device` into
+/// `to`'s, as one file of a Pairing round lands, and name it as arrived.
+fn deliver(
+    from: &std::path::Path,
+    to: &std::path::Path,
+    device: &str,
+    id: &str,
+) -> engine::sync::Arrived {
+    let rel = std::path::Path::new(engine::vault::HIDDEN_DIR)
+        .join("sync")
+        .join(device);
+    fs::create_dir_all(to.join(&rel)).unwrap();
+    let name = format!("{id}.loro");
+    fs::copy(from.join(&rel).join(&name), to.join(&rel).join(&name)).unwrap();
+    engine::sync::Arrived::new(device, id)
+}
+
+/// Two Devices with a Vault folder each; the first holds a Note citing
+/// John 3:16, and so its pages. Returns the Note's id and the pages' ids.
+fn host_citing_john() -> (tempfile::TempDir, Vault, Vault, String, Vec<String>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    fs::create_dir_all(&ra).unwrap();
+    fs::create_dir_all(&rb).unwrap();
+    let mut a = open(&ra, &tmp.path().join("da"));
+    let b = open(&rb, &tmp.path().join("db"));
+    let note = a
+        .create(DocType::Note, "Love", &Map::new(), "See John 3:16.\n")
+        .unwrap()
+        .summary
+        .id;
+    let pages = JOHN_3_16
+        .iter()
+        .map(|p| a.get_by_path(p).unwrap().expect("the host's page").id)
+        .collect();
+    (tmp, a, b, note, pages)
+}
+
+/// The pages of John 3:16 on `v`: each path's id, `None` when absent.
+fn john_pages(v: &Vault) -> Vec<Option<String>> {
+    JOHN_3_16
+        .iter()
+        .map(|p| v.get_by_path(p).unwrap().map(|d| d.id))
+        .collect()
+}
+
+/// A Note citing a Verse arrives before the host's own pages of it: the
+/// pages are not created on arrival but when the round ends, by which time
+/// the host's pages have arrived, so each exists once with the host's id.
+#[test]
+fn scripture_pages_cited_by_an_arriving_document_keep_the_hosts_ids() {
+    let (tmp, a, mut b, note, pages) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let dev = a.device_id().unwrap().to_string();
+
+    let arrived = deliver(&ra, &rb, &dev, &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    assert!(b.read(&note).unwrap().text.contains("John 3:16"));
+    assert_eq!(john_pages(&b), [None, None, None], "created on arrival");
+
+    let arrived: Vec<_> = pages.iter().map(|p| deliver(&ra, &rb, &dev, p)).collect();
+    b.merge_arrived(&arrived).unwrap();
+    assert!(
+        b.materialise_pending().unwrap().is_empty(),
+        "nothing left to create"
+    );
+    let want: Vec<_> = pages.iter().cloned().map(Some).collect();
+    assert_eq!(john_pages(&b), want, "each page once, with the host's id");
+    let scripture = fs::read_dir(rb.join("Scripture/John/John 3"))
+        .unwrap()
+        .count();
+    assert_eq!(scripture, 2, "no second copy of a page");
+}
+
+/// Pages whose host copy never arrives are created when the round ends.
+#[test]
+fn scripture_pages_no_device_sent_are_created_when_the_round_ends() {
+    let (tmp, a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let arrived = deliver(&ra, &rb, a.device_id().unwrap(), &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let created = b.materialise_pending().unwrap();
+    assert_eq!(created.len(), 3);
+    assert!(john_pages(&b).iter().all(Option::is_some));
+    assert!(b.materialise_pending().unwrap().is_empty(), "once");
+}
+
+/// A round cut short (the app quit) leaves its pages to the next opening.
+#[test]
+fn scripture_pages_left_by_a_cut_round_are_created_at_the_next_opening() {
+    let (tmp, a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let arrived = deliver(&ra, &rb, a.device_id().unwrap(), &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    assert_eq!(john_pages(&b), [None, None, None]);
+    drop(b);
+    let b = open(&rb, &tmp.path().join("db"));
+    assert!(john_pages(&b).iter().all(Option::is_some));
+}
+
+/// On desktop the folder watcher indexes the file a merge just wrote, after
+/// the merge and before the host's pages arrive: that echo must not create
+/// the pages either, or the host's own pages are refused when they come
+/// (their path is held) and each page keeps an id of this Device's.
+#[test]
+fn the_watchers_echo_of_a_merged_document_keeps_the_hosts_page_ids() {
+    let (tmp, a, mut b, note, pages) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let dev = a.device_id().unwrap().to_string();
+
+    let arrived = deliver(&ra, &rb, &dev, &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let path = b.read(&note).unwrap().summary.path;
+    b.file_changed(&path).unwrap();
+    assert_eq!(john_pages(&b), [None, None, None], "created by the echo");
+
+    let arrived: Vec<_> = pages.iter().map(|p| deliver(&ra, &rb, &dev, p)).collect();
+    b.merge_arrived(&arrived).unwrap();
+    assert!(b.materialise_pending().unwrap().is_empty());
+    let want: Vec<_> = pages.iter().cloned().map(Some).collect();
+    assert_eq!(john_pages(&b), want, "each page once, with the host's id");
+}
+
+/// The iCloud arrival check and the rescan command reindex the folder and
+/// leave merging to the merge queue, in its short steps: a scan that merged
+/// would hold the Vault for every snapshot that arrived at once.
+#[test]
+fn a_scan_without_merging_leaves_arrived_snapshots_to_the_merge_queue() {
+    let (tmp, a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    deliver(&ra, &rb, a.device_id().unwrap(), &note);
+
+    b.scan_without_merging().unwrap();
+    assert!(b.read(&note).is_err(), "merged by the scan");
+
+    b.apply_remote().unwrap();
+    assert!(b.read(&note).unwrap().text.contains("John 3:16"));
+}
+
+/// Folder sync brings another Device's edit of a document this Device holds:
+/// the file first, then its snapshot. A scan that meets the file before the
+/// merge must keep it as it arrived, not take it for a stale copy of this
+/// Device's older text; the merge then holds both Devices' lines.
+#[test]
+fn a_scan_keeps_an_arrived_file_whose_snapshot_waits_for_the_merge() {
+    let (tmp, mut a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let dev = a.device_id().unwrap().to_string();
+    let arrived = deliver(&ra, &rb, &dev, &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let base = b.read(&note).unwrap().text;
+    b.write(&note, &format!("{base}B line.\n")).unwrap();
+    a.write(&note, &format!("{base}A line.\n")).unwrap();
+
+    let path = a.read(&note).unwrap().summary.path;
+    let file = rb.join(&path);
+    fs::copy(ra.join(&path), &file).unwrap();
+    let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(earlier)
+        .unwrap();
+    deliver(&ra, &rb, &dev, &note);
+
+    b.scan_without_merging().unwrap();
+    let on_disk = fs::read_to_string(&file).unwrap();
+    assert!(
+        on_disk.contains("A line."),
+        "rewritten by the scan: {on_disk}"
+    );
+    assert!(b.read(&note).unwrap().text.contains("A line."));
+
+    b.apply_remote().unwrap();
+    let merged = b.read(&note).unwrap().text;
+    assert!(
+        merged.contains("A line.") && merged.contains("B line."),
+        "{merged}"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), merged);
+}
+
+/// The folder watcher sees every file a merge or a save wrote, already
+/// indexed as it is on disk: those are not indexed again, an outside edit
+/// is. Either way the summary comes back, for the watcher to announce: a
+/// save emits nothing itself, and the other Panes and Windows refresh only
+/// on that announcement.
+#[test]
+fn the_watcher_passes_over_a_file_the_index_already_holds() {
+    let (tmp, a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let arrived = deliver(&ra, &rb, a.device_id().unwrap(), &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let held = b.read(&note).unwrap().summary;
+    let path = held.path.clone();
+    // A later mtime on the same text: indexing it again would record it.
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(120);
+    fs::File::options()
+        .write(true)
+        .open(rb.join(&path))
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+
+    let d = b.file_changed(&path).unwrap().expect("announced");
+    assert_eq!(d, held, "the merge's own write, not indexed again");
+    assert_eq!(b.read(&note).unwrap().summary.mtime, held.mtime);
+
+    let text = fs::read_to_string(rb.join(&path)).unwrap();
+    fs::write(rb.join(&path), text.replace("See", "Read")).unwrap();
+    let d = b.file_changed(&path).unwrap().expect("an outside edit");
+    assert_eq!(d.id, note);
+    assert!(b.read(&note).unwrap().text.contains("Read John 3:16"));
+    let indexed = b.read(&note).unwrap().summary;
+    assert_eq!(
+        b.file_changed(&path).unwrap(),
+        Some(indexed),
+        "taken in once"
+    );
+}

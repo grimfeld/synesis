@@ -57,7 +57,7 @@ import { toCodeMirrorKey } from "@/lib/keys";
 import { api, type DetectedRange, type TagCount } from "@/lib/api";
 import type { NameIndex } from "@/lib/names";
 import type { LiveBody, LiveMember } from "@/lib/liveDocument";
-import { textChange } from "./textChange";
+import { textChanges } from "./textChange";
 
 /** A change that came from another editor on the same live document. */
 const fromLive = Annotation.define<true>();
@@ -475,18 +475,19 @@ export function Editor({
   }, []);
 
   // Join the live document: what the other editors type is applied here as
-  // the smallest change, out of this editor's undo history, so the caret and
-  // Undo here stay where they were. Through the lock: a Pane in Reading mode
+  // the smallest changes, one per region that differs, out of this editor's
+  // undo history, so the caret and Undo here stay where they were, even
+  // between two places a merged edit changed. Through the lock: a Pane in Reading mode
   // still shows what is typed elsewhere.
   useEffect(() => {
     if (!live) return;
     const m = live.join((body) => {
       const v = viewRef.current;
       if (!v) return;
-      const change = textChange(v.state.doc.toString(), body);
-      if (!change) return;
+      const changes = textChanges(v.state.doc.toString(), body);
+      if (!changes.length) return;
       v.dispatch({
-        changes: change,
+        changes,
         annotations: [
           fromLive.of(true),
           throughLock.of("external"),

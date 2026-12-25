@@ -19,16 +19,25 @@
 // (`src/lib/docSync.ts`). A Window saves whatever changed its text, its own
 // typing or another Window's: whichever Window saves last, the file ends up
 // with the text they all show.
+//
+// A save says which text it was typed from (#316): when the file changed since
+// (an arriving edit was merged in, or it was edited outside the app), the
+// engine merges the save with it instead of writing over it, and the editors
+// take the merged text in, over whatever was typed meanwhile. An outside
+// change noticed while there is typing not yet saved is saved over at once,
+// so it reaches the editors without waiting for the next keystroke.
 import { joinFrontmatter, splitFrontmatter } from "@/lib/frontmatter";
 import type { DocumentPayload } from "@/lib/api";
 import { DocSync, type SyncTransport } from "@/lib/docSync";
+import { apply, diffRegions, transform } from "@/lib/textOp";
 
 export type SaveStatus = "idle" | "saving" | "saved" | "error";
 
 /** What a LiveDocument needs from the engine. */
 export interface LiveEngine {
   getDocument(id: string): Promise<DocumentPayload>;
-  saveDocument(id: string, text: string): Promise<DocumentPayload>;
+  /** Save `text`, typed from `base`: a file changed since is merged with it. */
+  saveDocument(id: string, text: string, base?: string): Promise<DocumentPayload>;
 }
 
 export interface LiveSnapshot {
@@ -38,8 +47,6 @@ export interface LiveSnapshot {
   /** Bumped when the text is replaced wholesale, so editors resync even to an equal body. */
   revision: number;
   status: SaveStatus;
-  /** The file changed on disk while there was typing not yet saved. */
-  external: boolean;
 }
 
 /** One editor showing a LiveDocument. */
@@ -118,11 +125,12 @@ export class LiveDocument implements LiveBody {
     body: "",
     revision: 0,
     status: "idle",
-    external: false,
   };
   private listeners = new Set<() => void>();
   private members = new Set<(body: string) => void>();
   private dirty = false;
+  /** The file changed since `known` while there was typing: save, so the engine merges it in. */
+  private behind = false;
   private saving: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** The text as this Window last read or wrote it, to tell an echo of its own save from an edit made elsewhere. */
@@ -191,7 +199,6 @@ export class LiveDocument implements LiveBody {
       fm: sp.fm,
       body: toLf(sp.body),
       revision: this.state.revision + 1,
-      external: false,
     });
   }
 
@@ -216,7 +223,7 @@ export class LiveDocument implements LiveBody {
         this.known = d.text;
         this.eol = eolOf(d.text);
         if (this.text() === text) this.dirty = false;
-        this.set({ doc: d, external: false });
+        this.set({ doc: d });
         return;
       }
       this.apply(d);
@@ -320,31 +327,60 @@ export class LiveDocument implements LiveBody {
   }
 
   private save(): Promise<void> {
-    if (!this.dirty || this.dead) return Promise.resolve();
+    if ((!this.dirty && !this.behind) || this.dead) return Promise.resolve();
     if (this.saving) return this.saving;
     this.saving = this.write_().finally(() => {
       this.saving = null;
-      if (this.dirty && !this.dead) this.schedule();
+      if (this.dead) return;
+      if (this.behind) this.saveNow();
+      else if (this.dirty) this.schedule();
     });
     return this.saving;
   }
 
   private async write_() {
     this.set({ status: "saving" });
+    this.behind = false;
     const text = this.text();
     try {
-      const d = await this.engine.saveDocument(this.id, this.fileText());
+      const d = await this.engine.saveDocument(this.id, this.fileText(), this.known ?? undefined);
       this.known = d.text;
-      this.dirty = this.text() !== text;
-      const patch: Partial<LiveSnapshot> = { doc: d, status: "saved" };
-      const sp = splitFrontmatter(d.text);
-      if (sp.fm !== this.state.fm && !this.dirty) patch.fm = sp.fm;
-      this.set(patch);
+      const written = normalise(d.text);
+      if (written !== text && !this.sync?.active) {
+        // The engine wrote more than was sent: an edit merged in, or a field
+        // it adds. Taken in over whatever was typed meanwhile. (Between
+        // Windows, the engine hands it to every Window's session instead.)
+        this.takeWritten(text, written);
+      } else {
+        this.dirty = this.text() !== text;
+        const sp = splitFrontmatter(d.text);
+        if (sp.fm !== this.state.fm && !this.dirty) this.set({ fm: sp.fm });
+      }
+      this.set({ doc: d, status: "saved" });
       this.registry.saved(this.id);
     } catch (e) {
       console.error(e);
       this.set({ status: "error" });
     }
+  }
+
+  /**
+   * The engine wrote `written` for a save of `sent`: show it, with the typing
+   * made since the save left rebased over it, the typing first where both
+   * insert at one place.
+   */
+  private takeWritten(sent: string, written: string) {
+    // Region by region, so typing between two places the merge changed stays put.
+    const typed = diffRegions(sent, this.text());
+    const merged = diffRegions(sent, written);
+    const text = typed && merged ? apply(transform(typed, merged)[1], this.text()) : written;
+    const sp = splitFrontmatter(text);
+    const patch: Partial<LiveSnapshot> = {};
+    if (sp.fm !== this.state.fm) patch.fm = sp.fm;
+    if (sp.body !== this.state.body) patch.body = sp.body;
+    this.set(patch);
+    if (patch.body !== undefined) this.tellMembers();
+    this.dirty = text !== written;
   }
 
   /**
@@ -386,19 +422,27 @@ export class LiveDocument implements LiveBody {
         }
         if (this.sync?.active) {
           // Another Window's save, a step ahead of or behind this one, or an
-          // edit made outside the app: the engine knows which.
+          // edit made outside the app: the engine knows which. One made over
+          // typing not saved yet is merged in by saving now.
           const { external } = await this.sync.disk(normalise(d.text), false);
-          if (external) this.set({ external: true });
+          if (external) this.catchUp();
           else if (!this.saving) this.set({ doc: d });
           return;
         }
         // Checked now rather than before the read, so a keystroke made while
         // it was on its way is never overwritten.
-        if (this.dirty || this.saving) this.set({ external: true });
+        if (this.dirty || this.saving) this.catchUp();
         else this.apply(d);
       })
       .catch(console.error);
   };
+
+  /** The file moved on under typing not saved yet: save now, and the engine merges the two. */
+  private catchUp() {
+    if (this.dead) return;
+    this.behind = true;
+    this.saveNow();
+  }
 
   // ------------------------------------------------------------- lifetime
 
@@ -441,7 +485,7 @@ export class LiveDocument implements LiveBody {
       if (this.saving) await this.saving;
       if (this.dirty && !this.dead) {
         this.dirty = false;
-        await this.engine.saveDocument(this.id, this.fileText()).then(
+        await this.engine.saveDocument(this.id, this.fileText(), this.known ?? undefined).then(
           () => this.registry.saved(this.id),
           console.error,
         );

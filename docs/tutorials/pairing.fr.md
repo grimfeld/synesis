@@ -12,5 +12,6 @@ L'appairage fait que deux de vos appareils se font confiance pour un coffre : il
 
 - Quiconque a le code peut demander à entrer tant qu'il est valable : gardez-le pour vous. Révoquer en crée un nouveau et l'ancien ne marche plus.
 - Un appareil retiré le reste. Pour le faire revenir, réinitialisez-le et appairez-le à nouveau : il entre alors comme un nouvel appareil.
+- Une modification qui arrive pour la note où vous écrivez y apparaît, et votre prochain enregistrement garde les deux : ce qui est arrivé et ce que vous avez tapé. De même pour une modification faite dans Obsidian.
 - **Continuer la synchronisation en arrière-plan** permet à cet appareil de se synchroniser même fenêtre fermée.
 - Sur un appareil où un coffre est déjà ouvert, appuyez d'abord sur **Fermer ce coffre** dans les réglages. L'écran d'accueil liste alors **Vos coffres** ; **Nouveau coffre** mène à **Associer un autre appareil**.

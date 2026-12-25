@@ -21,7 +21,6 @@ import {
   PenLine,
   Pencil,
   Plus,
-  RefreshCw,
   Trash2,
   Upload,
   X,
@@ -110,7 +109,6 @@ import { MiniTimeline } from "@/components/MiniTimeline";
 import { DatePreview } from "@/components/DatePreview";
 import { PropertyMenu } from "@/components/PropertyMenu";
 import { DatePicker } from "@/components/DatePicker";
-import { Alert, AlertAction, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -452,17 +450,6 @@ export function HubView({ id }: { id: string }) {
           </IconButton>
         )}
       </header>
-      {d.external && (
-        <Alert className="mx-auto mt-3 w-[min(860px,calc(100%-2rem))]">
-          <RefreshCw />
-          <AlertTitle>{t.external_change}</AlertTitle>
-          <AlertAction>
-            <Button size="sm" variant="outline" onClick={() => d.load()}>
-              {t.reload}
-            </Button>
-          </AlertAction>
-        </Alert>
-      )}
       <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[860px] px-8 pt-8 pb-24">
           <HubHeader

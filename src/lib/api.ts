@@ -1070,8 +1070,9 @@ export const api = {
    * empty list means it is gone. OS clutter does not count.
    */
   deleteFolder: (docType: "note" | "composition", path: string) => invoke<string[]>("delete_folder", { docType, path }),
-  saveDocument: (id: string, text: string) =>
-    invoke<DocumentPayload>("save_document", { id, text }),
+  /** Save `text`, typed from `base` (the text last read or written): a file changed since is merged with it (#316). */
+  saveDocument: (id: string, text: string, base?: string) =>
+    invoke<DocumentPayload>("save_document", { id, text, base }),
   createDocument: (
     docType: DocType,
     title: string,

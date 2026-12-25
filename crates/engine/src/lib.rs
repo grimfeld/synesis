@@ -2,6 +2,7 @@
 //! the SQLite index and the Vault itself. Everything that is not UI lives here
 //! (see docs/adr/0004-rust-engine-react-ui.md).
 
+pub mod announce;
 pub mod api;
 pub mod attachments;
 pub mod border;
@@ -15,6 +16,8 @@ pub mod excerpt;
 pub mod gazetteer;
 pub mod index;
 pub mod kinship;
+pub mod merge_queue;
+pub mod merge_text;
 pub mod meta;
 pub mod names;
 #[cfg(feature = "p2p")]
@@ -27,6 +30,7 @@ pub mod scripture;
 pub mod skin;
 pub mod sync;
 pub mod templates;
+pub mod turns;
 pub mod unlinked;
 pub mod vault;
 pub mod vault_path;
