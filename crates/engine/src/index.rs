@@ -1863,7 +1863,7 @@ impl Index {
         };
         let to = self.links_to(&doc)?;
         let mut st = self.conn.prepare(&format!(
-            "SELECT DISTINCT {SUMMARY_COLS}, (SELECT sk.sort_key FROM dates sk WHERE sk.doc_id = d.id AND sk.name = 'start' LIMIT 1) AS start_sort FROM links l JOIN documents d ON d.id = l.from_id WHERE d.type = 'event' AND l.property IN ('place', 'characters') AND {} ORDER BY start_sort IS NULL, start_sort, d.title COLLATE NOCASE",
+            "SELECT DISTINCT {SUMMARY_COLS}, (SELECT sk.sort_key FROM dates sk WHERE sk.doc_id = d.id AND sk.name = 'start' LIMIT 1) AS start_sort FROM links l JOIN documents d ON d.id = l.from_id WHERE +d.type = 'event' AND l.property IN ('place', 'characters') AND {} ORDER BY start_sort IS NULL, start_sort, d.title COLLATE NOCASE",
             to.sql("l")
         ))?;
         let args = to.args();
@@ -2558,14 +2558,15 @@ impl Index {
         // the way `resolve` does: a path link that opens a file names that
         // file (#323); any other link, `links.norm` against the Source's
         // `title_norm`, plus its aliases. Two halves rather than one `OR`, so
-        // each joins through an index.
+        // each joins through an index. `+s.type` keeps the path half on `documents_path_lower`: through
+        // `documents_type` it compared every Clipping with every Source.
         let hit = path_hit("l");
+        let opens = path_opens("s", "l");
         let mut st = self.conn.prepare(&format!(
             "SELECT * FROM (SELECT {SUMMARY_COLS}, d.frontmatter, s.id AS src_id
              FROM documents d
              JOIN links l ON l.from_id = d.id AND l.property = 'source' AND l.kind = 'prose'
-             JOIN documents s ON s.type = 'source' AND instr(l.target, '/') > 0
-               AND lower(s.path) IN (lower(l.target), lower(l.target) || '.md')
+             JOIN documents s ON +s.type = 'source' AND {opens}
              WHERE d.type = 'clipping'
              UNION ALL
              SELECT {SUMMARY_COLS}, d.frontmatter, s.id AS src_id
