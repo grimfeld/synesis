@@ -142,6 +142,37 @@ pub fn merge_in_steps<T>(
     Ok(())
 }
 
+/// Publish every document missing a snapshot (see
+/// [`Vault::start_publish_missing`]) from the Vault behind `lock`, one step
+/// of at most `budget` per hold of the lock, as [`merge_in_steps`] merges.
+/// `vault` finds the Vault in what the lock guards; when it finds none (the
+/// Vault was closed), the rest is left for the next time. `after_step` runs
+/// after each step, still holding the lock. Returns how many were published.
+pub fn publish_in_steps<T>(
+    lock: &FairLock<T>,
+    budget: Duration,
+    mut vault: impl FnMut(&mut T) -> Option<&mut Vault>,
+    mut after_step: impl FnMut(&mut T),
+) -> Result<usize> {
+    let mut batch = {
+        let mut held = lock.lock().map_err(|e| Error::Invalid(e.to_string()))?;
+        let Some(v) = vault(&mut held) else {
+            return Ok(0);
+        };
+        v.start_publish_missing()?
+    };
+    let mut n = 0;
+    while !batch.is_empty() {
+        let mut held = lock.lock().map_err(|e| Error::Invalid(e.to_string()))?;
+        let Some(v) = vault(&mut held) else {
+            return Ok(n);
+        };
+        n += v.publish_step(&mut batch, budget)?;
+        after_step(&mut held);
+    }
+    Ok(n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

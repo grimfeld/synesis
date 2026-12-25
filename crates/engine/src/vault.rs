@@ -119,6 +119,23 @@ impl DocTypeInfo {
     }
 }
 
+/// The documents missing a snapshot, published a few at a time by
+/// [`Vault::publish_step`].
+#[derive(Debug, Default)]
+pub struct PublishBatch {
+    docs: std::collections::VecDeque<(String, String)>,
+}
+
+impl PublishBatch {
+    pub fn len(&self) -> usize {
+        self.docs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.docs.is_empty()
+    }
+}
+
 pub struct Vault {
     root: PathBuf,
     /// Where this Device's state for this Vault lives (`local_dir_for`). Held
@@ -130,7 +147,23 @@ pub struct Vault {
     lang: Lang,
     sync: Option<Sync>,
     schema: PropertySchema,
+    /// Scripture pages cited by documents a merge wrote, not created yet:
+    /// the other Device's own page may still be on its way. Created when the
+    /// round ends or pauses ([`Vault::materialise_pending`]), or at the next
+    /// opening; kept in [`PENDING_PAGES_FILE`] meanwhile.
+    pending_pages: std::collections::BTreeSet<Page>,
+    pending_dirty: bool,
+    /// A merge is writing documents: the pages they cite wait.
+    merging: bool,
 }
+
+/// A Scripture page: Book, Chapter (none for a Book), Verse (none for a
+/// Book or Chapter).
+type Page = (u8, Option<u16>, Option<u16>);
+
+/// The Scripture pages waiting for a round's end, in this Vault's local
+/// folder, so a round cut short leaves them to the next opening.
+const PENDING_PAGES_FILE: &str = "scripture-pending.json";
 
 /// Where per-device state for a vault lives: `<data_dir>/vaults/<hash of root>/`.
 pub fn local_dir_for(data_dir: &Path, root: &Path) -> PathBuf {
@@ -344,8 +377,18 @@ impl Vault {
             lang,
             sync: Some(sync),
             schema,
+            pending_pages: Default::default(),
+            pending_dirty: false,
+            merging: false,
         };
+        // A round cut short left these: created now, after the merges
+        // opening makes, so a page that arrived meanwhile is not doubled.
+        v.pending_pages = fs::read_to_string(v.local_dir.join(PENDING_PAGES_FILE))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
         v.catch_up()?;
+        v.materialise_pending()?;
         Ok(v)
     }
 
@@ -465,27 +508,79 @@ impl Vault {
         self.sync_mut()?.history(id)
     }
 
-    /// Publish a snapshot for every document that has none yet, so a Device
-    /// that pairs (or a cloud folder that starts syncing) receives the whole
-    /// vault and not only what was edited since sync began.
+    /// Publish a snapshot for every document missing one (no trusted
+    /// Device's folder holds one), so a Device that pairs (or a cloud folder
+    /// that starts syncing) receives the whole vault and not only what was
+    /// edited since sync began. All at once; the app goes through
+    /// [`Vault::start_publish_missing`] and [`Vault::publish_step`].
     pub fn publish_missing(&mut self) -> Result<usize> {
+        let mut batch = self.start_publish_missing()?;
+        self.publish_step(&mut batch, Duration::MAX)
+    }
+
+    /// The documents missing a snapshot, for [`Vault::publish_step`]: every
+    /// indexed document no trusted Device's folder holds a snapshot of.
+    /// Each Device folder is read once. Nothing is published yet.
+    pub fn start_publish_missing(&mut self) -> Result<PublishBatch> {
+        let Some(sync) = self.sync.as_mut() else {
+            return Ok(PublishBatch::default());
+        };
+        let published = sync.published_somewhere();
         let docs = self.index.list(None)?;
+        Ok(PublishBatch {
+            docs: docs
+                .into_iter()
+                .filter(|d| !published.contains(&d.id))
+                .map(|d| (d.id, d.path))
+                .collect(),
+        })
+    }
+
+    /// Publish documents of `batch` until `budget` is spent, at least one,
+    /// so the caller can give the Vault to others between two steps. Each
+    /// is checked again first: a save or another Device may have published
+    /// it since the batch was made. Returns how many this step published.
+    pub fn publish_step(&mut self, batch: &mut PublishBatch, budget: Duration) -> Result<usize> {
+        let started = Instant::now();
         let mut n = 0;
-        for d in docs {
-            let missing = self.sync.as_ref().is_some_and(|s| !s.is_published(&d.id));
-            if !missing {
-                continue;
-            }
-            let Ok(abs) = self.abs(&d.path) else { continue };
-            let Ok(text) = fs::read_to_string(abs) else {
-                continue;
-            };
-            if let Some(sync) = self.sync.as_mut() {
-                sync.republish(&d.id, &text, &d.path)?;
+        while let Some((id, path)) = batch.docs.pop_front() {
+            if self.publish_if_missing(&id, &path)? {
                 n += 1;
+            }
+            if started.elapsed() >= budget {
+                break;
             }
         }
         Ok(n)
+    }
+
+    /// Publish this document's snapshot when no trusted Device's folder
+    /// holds one. Whether it did.
+    fn publish_if_missing(&mut self, id: &str, path: &str) -> Result<bool> {
+        let Some(sync) = self.sync.as_mut() else {
+            return Ok(false);
+        };
+        if !sync.is_missing(id) {
+            return Ok(false);
+        }
+        let Ok(abs) = self.abs(path) else {
+            return Ok(false);
+        };
+        let Ok(text) = fs::read_to_string(abs) else {
+            return Ok(false);
+        };
+        if let Some(sync) = self.sync.as_mut() {
+            sync.republish(id, &text, path)?;
+        }
+        Ok(true)
+    }
+
+    /// How many documents were checked for a missing snapshot one by one
+    /// since this Vault opened: for the test that a save checks only what
+    /// it wrote.
+    #[doc(hidden)]
+    pub fn snapshot_checks(&self) -> usize {
+        self.sync.as_ref().map_or(0, |s| s.snapshot_checks())
     }
 
     pub fn device_id(&self) -> Option<&str> {
@@ -563,6 +658,7 @@ impl Vault {
                 sync.end_merge()?;
             }
         }
+        self.save_pending_pages()?;
         Ok(out)
     }
 
@@ -612,10 +708,13 @@ impl Vault {
         if stop == Some(Interrupt::AfterMerging) {
             return Ok(ControlFlow::Break(()));
         }
+        // The pages the document cites wait for the round's end.
+        self.merging = true;
         let written = match &merged.change {
             Some(change) => self.write_change(change),
             None => Ok(None),
         };
+        self.merging = false;
         if stop == Some(Interrupt::AfterWriting) {
             return Ok(ControlFlow::Break(()));
         }
@@ -1064,7 +1163,14 @@ impl Vault {
                     mtime = mtime_of(&abs);
                 }
             }
-            sync.record_local(&id, &text, rel)?;
+            let changed = sync.record_local(&id, &text, rel)?;
+            // A save checks only the document it wrote for a missing
+            // snapshot (a changed one was just published), never the whole
+            // Vault: that is `publish_missing`'s, when Pairing starts and on
+            // "Sync now".
+            if own_write && !changed && sync.is_missing(&id) {
+                sync.republish(&id, &text, rel)?;
+            }
         }
         let date_names = self.schema.date_names();
         self.index
@@ -1077,7 +1183,14 @@ impl Vault {
             .iter()
             .flat_map(|d| d.passages.iter().copied())
             .collect();
-        self.materialise(&passages)?;
+        if self.merging {
+            let before = self.pending_pages.len();
+            self.pending_pages
+                .extend(passages.iter().flat_map(templates::pages_for));
+            self.pending_dirty |= self.pending_pages.len() != before;
+        } else {
+            self.materialise(&passages)?;
+        }
         self.index.get(&id)
     }
 
@@ -1134,11 +1247,46 @@ impl Vault {
 
     /// Create the Book / Chapter / Verse pages a set of Passages implies.
     pub fn materialise(&mut self, passages: &[Passage]) -> Result<Vec<DocSummary>> {
-        let mut created = Vec::new();
-        let mut wanted: Vec<(u8, Option<u16>, Option<u16>)> =
-            passages.iter().flat_map(templates::pages_for).collect();
+        let mut wanted: Vec<Page> = passages.iter().flat_map(templates::pages_for).collect();
         wanted.sort();
         wanted.dedup();
+        self.create_pages(wanted)
+    }
+
+    /// Create the Scripture pages documents written by merges cite, those
+    /// no page has arrived for meanwhile: when the round ends or pauses, so
+    /// the other Device's own page arrives first and each page exists once.
+    /// Returns the pages created.
+    pub fn materialise_pending(&mut self) -> Result<Vec<DocSummary>> {
+        let wanted = std::mem::take(&mut self.pending_pages);
+        let created = self.create_pages(wanted.iter().copied());
+        if created.is_err() {
+            self.pending_pages.extend(wanted);
+        }
+        let created = created?;
+        let file = self.local_dir.join(PENDING_PAGES_FILE);
+        if file.exists() {
+            fs::remove_file(file)?;
+        }
+        self.pending_dirty = false;
+        Ok(created)
+    }
+
+    /// Record the pages waiting for the round's end, when they changed.
+    fn save_pending_pages(&mut self) -> Result<()> {
+        if !self.pending_dirty {
+            return Ok(());
+        }
+        write_atomic(
+            &self.local_dir.join(PENDING_PAGES_FILE),
+            &serde_json::to_string(&self.pending_pages)?,
+        )?;
+        self.pending_dirty = false;
+        Ok(())
+    }
+
+    fn create_pages(&mut self, wanted: impl IntoIterator<Item = Page>) -> Result<Vec<DocSummary>> {
+        let mut created = Vec::new();
         for (b, c, v) in wanted {
             let rel = templates::scripture_path(b, c, v);
             if self.index.get_by_path(&rel)?.is_some() || cloud::occupied(&self.abs(&rel)?) {
@@ -3244,11 +3392,21 @@ Antioch is where they met.
         assert!(!dir.path().join("Characters/paul of tarsus.md").exists());
     }
 
+    /// The snapshot this Device published of a document, in `sync/`.
+    fn snapshot_of(dir: &tempfile::TempDir, v: &Vault, id: &str) -> PathBuf {
+        dir.path()
+            .join(HIDDEN_DIR)
+            .join("sync")
+            .join(v.device_id().unwrap())
+            .join(format!("{id}.loro"))
+    }
+
     #[test]
     fn publish_missing_snapshots_every_document() {
         let (dir, mut v) = vault();
         // A file that arrived outside the app (Obsidian, a cloud folder) gets its snapshot at scan time;
-        // a lost snapshot (older app data, wiped folder) is what publish_missing repairs.
+        // a lost snapshot (older app data, wiped folder) is what publish_missing repairs,
+        // when Pairing starts and on "Sync now", in steps.
         fs::write(
             dir.path().join("Notes/External.md"),
             "Written elsewhere.
@@ -3257,13 +3415,7 @@ Antioch is where they met.
         .unwrap();
         v.scan().unwrap();
         let ext = v.get_by_path("Notes/External.md").unwrap().unwrap().id;
-        let dev = v.device_id().unwrap().to_string();
-        let snap = dir
-            .path()
-            .join(HIDDEN_DIR)
-            .join("sync")
-            .join(&dev)
-            .join(format!("{ext}.loro"));
+        let snap = snapshot_of(&dir, &v, &ext);
         assert!(snap.exists(), "scan snapshots new files");
         assert_eq!(
             v.publish_missing().unwrap(),
@@ -3271,13 +3423,48 @@ Antioch is where they met.
             "nothing missing after a scan"
         );
         fs::remove_file(&snap).unwrap();
-        let n = v.publish_missing().unwrap();
-        assert!(n >= 1, "the missing snapshot is republished");
+        let mut batch = v.start_publish_missing().unwrap();
+        assert_eq!(batch.len(), 1, "only the document missing one");
+        assert_eq!(v.publish_step(&mut batch, Duration::ZERO).unwrap(), 1);
+        assert!(batch.is_empty());
         assert!(snap.exists());
         assert_eq!(
             v.publish_missing().unwrap(),
             0,
             "second call publishes nothing new"
+        );
+    }
+
+    /// A save checks only the document it wrote for a missing snapshot,
+    /// never every document in the Vault, and publishes that one's when it
+    /// was lost.
+    #[test]
+    fn a_save_checks_only_the_document_it_wrote_for_a_missing_snapshot() {
+        let (dir, mut v) = vault();
+        let ids: Vec<String> = (0..20)
+            .map(|i| {
+                v.create(DocType::Note, &format!("Note {i}"), &Map::new(), "Words.")
+                    .unwrap()
+                    .summary
+                    .id
+            })
+            .collect();
+        for id in &ids {
+            fs::remove_file(snapshot_of(&dir, &v, id)).unwrap();
+        }
+        let before = v.snapshot_checks();
+        let text = v.read(&ids[0]).unwrap().text;
+        v.write(&ids[0], &text).unwrap();
+        assert_eq!(v.snapshot_checks() - before, 1, "one document checked");
+        assert!(
+            snapshot_of(&dir, &v, &ids[0]).exists(),
+            "the saved document's lost snapshot is published again"
+        );
+        assert!(
+            ids[1..]
+                .iter()
+                .all(|id| !snapshot_of(&dir, &v, id).exists()),
+            "the other documents were left for publish_missing"
         );
     }
 

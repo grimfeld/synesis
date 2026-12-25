@@ -9,6 +9,11 @@
 //! arrived, or as soon as [`BATCH_FILES`] are waiting. Files that arrive
 //! while a batch is merged wait for the next one; handing files over never
 //! waits for a merge.
+//!
+//! Scripture pages cited by merged documents are created when the round
+//! ends ([`MergeQueue::push_round_end`]) or pauses (nothing arrived for
+//! [`ROUND_PAUSE`] after a batch), so the other Device's own page arrives
+//! first and each page exists once.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -24,6 +29,9 @@ use crate::vault::Vault;
 pub const BATCH_WAIT: Duration = Duration::from_millis(500);
 /// How many waiting files make a batch at once.
 pub const BATCH_FILES: usize = 100;
+/// How long nothing has to arrive after a batch for the round to count as
+/// paused.
+pub const ROUND_PAUSE: Duration = Duration::from_secs(2);
 
 /// What one batch merges.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +43,9 @@ pub struct Batch {
     pub full: bool,
     /// The Vault the batch belongs to, as [`MergeQueue::clear`] counts them.
     pub generation: u64,
+    /// The round ended or paused: once the batch is merged, the Scripture
+    /// pages merged documents cite are created ([`Vault::materialise_pending`]).
+    pub round_end: bool,
 }
 
 #[derive(Debug, Default)]
@@ -42,6 +53,9 @@ struct Waiting {
     files: Vec<Arrived>,
     seen: HashSet<Arrived>,
     full: bool,
+    round_end: bool,
+    /// A batch was handed over since the round last ended: a pause ends it.
+    round_open: bool,
     /// When the first file of the waiting batch arrived.
     since: Option<Instant>,
     generation: u64,
@@ -55,6 +69,7 @@ pub struct MergeQueue {
     more: Condvar,
     wait: Duration,
     most: usize,
+    pause: Duration,
     batches: AtomicUsize,
 }
 
@@ -78,8 +93,16 @@ impl MergeQueue {
             more: Condvar::new(),
             wait,
             most: most.max(1),
+            pause: ROUND_PAUSE,
             batches: AtomicUsize::new(0),
         }
+    }
+
+    /// The same queue, with a round counted as paused once nothing has
+    /// arrived for `pause` after a batch (default [`ROUND_PAUSE`]).
+    pub fn with_pause(mut self, pause: Duration) -> MergeQueue {
+        self.pause = pause;
+        self
     }
 
     fn waiting(&self) -> std::sync::MutexGuard<'_, Waiting> {
@@ -109,6 +132,16 @@ impl MergeQueue {
         self.more.notify_all();
     }
 
+    /// A Pairing round ended: once what it brought is merged, the
+    /// Scripture pages it cites are created.
+    pub fn push_round_end(&self) {
+        let mut w = self.waiting();
+        w.round_end = true;
+        w.since.get_or_insert_with(Instant::now);
+        drop(w);
+        self.more.notify_all();
+    }
+
     /// The Vault was closed or another opened: what waits is dropped (its
     /// files are on disk and are merged at that Vault's next opening), and
     /// a batch already taken stops at its next step.
@@ -117,6 +150,8 @@ impl MergeQueue {
         w.files.clear();
         w.seen.clear();
         w.full = false;
+        w.round_end = false;
+        w.round_open = false;
         w.since = None;
         w.generation += 1;
     }
@@ -138,25 +173,48 @@ impl MergeQueue {
     }
 
     /// Wait for the next batch: everything waiting, once [`BATCH_FILES`]
-    /// wait or [`BATCH_WAIT`] has passed since the first arrived. `None`
-    /// once the queue is closed.
+    /// wait or [`BATCH_WAIT`] has passed since the first arrived. After a
+    /// batch, nothing arriving for the pause (see [`MergeQueue::with_pause`])
+    /// hands over an empty batch that ends the round. `None` once the queue
+    /// is closed.
     pub fn next(&self) -> Option<Batch> {
         let mut w = self.waiting();
+        let idle = Instant::now();
         loop {
             if w.closed {
                 return None;
             }
             match w.since {
+                None if w.round_open => {
+                    let waited = idle.elapsed();
+                    if waited >= self.pause {
+                        w.round_open = false;
+                        return Some(Batch {
+                            files: Vec::new(),
+                            full: false,
+                            generation: w.generation,
+                            round_end: true,
+                        });
+                    }
+                    w = self
+                        .more
+                        .wait_timeout(w, self.pause - waited)
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .0;
+                }
                 None => w = self.more.wait(w).unwrap_or_else(PoisonError::into_inner),
                 Some(since) => {
                     let waited = since.elapsed();
                     if w.files.len() >= self.most || waited >= self.wait {
                         w.since = None;
                         w.seen.clear();
+                        let round_end = std::mem::take(&mut w.round_end);
+                        w.round_open = !round_end;
                         return Some(Batch {
                             files: std::mem::take(&mut w.files),
                             full: std::mem::take(&mut w.full),
                             generation: w.generation,
+                            round_end,
                         });
                     }
                     w = self
@@ -172,8 +230,9 @@ impl MergeQueue {
     /// The worker: merge batch after batch into the Vault behind `lock`, in
     /// steps of [`MERGE_STEP`], until the queue is closed. `vault` finds the
     /// Vault in what the lock guards; `changed` runs after each step, the
-    /// lock still held, with the documents that step changed. A batch that
-    /// fails is given up: its files stay on disk, and the next full
+    /// lock still held, with the documents that step changed, and after a
+    /// batch that ends the round with the Scripture pages created. A batch
+    /// that fails is given up: its files stay on disk, and the next full
     /// comparison (at the latest, the next opening) takes them in.
     pub fn run<T>(
         &self,
@@ -182,37 +241,61 @@ impl MergeQueue {
         mut changed: impl FnMut(&mut T, Vec<DocSummary>),
     ) {
         while let Some(batch) = self.next() {
-            let started = {
+            let generation = batch.generation;
+            if !batch.files.is_empty() || batch.full {
+                self.merge(lock, &batch, &mut vault, &mut changed);
+            }
+            if batch.round_end {
                 let Ok(mut held) = lock.lock() else { continue };
-                if !self.is_current(batch.generation) {
+                if !self.is_current(generation) {
                     continue;
                 }
                 let Some(v) = vault(&mut held) else { continue };
-                // The full comparison takes in every file not imported yet,
-                // so the files that arrived as well.
-                if batch.full {
-                    v.start_full_merge()
-                } else {
-                    v.start_merge(&batch.files)
+                if let Ok(created) = v.materialise_pending() {
+                    changed(&mut held, created);
                 }
-            };
-            let Ok(steps) = started else { continue };
-            self.batches.fetch_add(1, Ordering::SeqCst);
-            let generation = batch.generation;
-            let _ = merge_in_steps(
-                lock,
-                steps,
-                MERGE_STEP,
-                |t| {
-                    if self.is_current(generation) {
-                        vault(t)
-                    } else {
-                        None
-                    }
-                },
-                &mut changed,
-            );
+            }
         }
+    }
+
+    /// Merge one batch in steps, as [`MergeQueue::run`] does.
+    fn merge<T>(
+        &self,
+        lock: &FairLock<T>,
+        batch: &Batch,
+        vault: &mut impl FnMut(&mut T) -> Option<&mut Vault>,
+        changed: &mut impl FnMut(&mut T, Vec<DocSummary>),
+    ) {
+        let started = {
+            let Ok(mut held) = lock.lock() else { return };
+            if !self.is_current(batch.generation) {
+                return;
+            }
+            let Some(v) = vault(&mut held) else { return };
+            // The full comparison takes in every file not imported yet,
+            // so the files that arrived as well.
+            if batch.full {
+                v.start_full_merge()
+            } else {
+                v.start_merge(&batch.files)
+            }
+        };
+        let Ok(steps) = started else { return };
+        self.batches.fetch_add(1, Ordering::SeqCst);
+        let generation = batch.generation;
+        let _ = merge_in_steps(
+            lock,
+            steps,
+            MERGE_STEP,
+            |t| {
+                if self.is_current(generation) {
+                    vault(t)
+                } else {
+                    None
+                }
+            },
+            changed,
+        );
     }
 }
 
@@ -311,6 +394,45 @@ mod tests {
         let next = q.next().unwrap();
         assert_eq!(next.files, [file(3)], "what waited was dropped");
         assert!(q.is_current(next.generation));
+    }
+
+    #[test]
+    fn the_end_of_a_round_comes_with_the_files_it_brought() {
+        let q = MergeQueue::with_limits(Duration::ZERO, 100);
+        q.push([file(1)]);
+        q.push_round_end();
+        let batch = q.next().unwrap();
+        assert!(batch.round_end);
+        assert_eq!(batch.files, [file(1)]);
+        q.push([file(2)]);
+        assert!(!q.next().unwrap().round_end, "told once");
+    }
+
+    #[test]
+    fn a_round_end_alone_is_handed_over_alone() {
+        let q = MergeQueue::with_limits(Duration::ZERO, 100);
+        q.push_round_end();
+        let batch = q.next().unwrap();
+        assert!(batch.round_end && batch.files.is_empty() && !batch.full);
+    }
+
+    /// Nothing arriving for a while after a batch counts as the end of the
+    /// round: a pause.
+    #[test]
+    fn a_pause_after_a_batch_ends_the_round() {
+        let pause = Duration::from_millis(100);
+        let q = Arc::new(MergeQueue::with_limits(Duration::ZERO, 100).with_pause(pause));
+        q.push([file(1)]);
+        assert!(!q.next().unwrap().round_end);
+        let (batch, took) = next_in_background(&q).join().unwrap();
+        let batch = batch.unwrap();
+        assert!(batch.round_end && batch.files.is_empty());
+        assert!(took >= pause && took < LONG / 2, "{took:?}");
+        // Paused once: with nothing merged since, nothing more is handed over.
+        let next = next_in_background(&q);
+        std::thread::sleep(pause * 3);
+        q.close();
+        assert_eq!(next.join().unwrap().0, None);
     }
 
     #[test]
