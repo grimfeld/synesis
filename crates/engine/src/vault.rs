@@ -331,6 +331,19 @@ fn or_unsaved<T>(rel: &str, recorded: Result<T>) -> Result<Option<T>> {
     }
 }
 
+/// The name a Citation shows for a wikilink: `[[Title]]` → `Title`, and a
+/// path link `[[Sources/introduction 2|Introduction]]` → `Introduction`
+/// (#323). A path link without words shows its last part, never its folders.
+pub(crate) fn link_words(link: &str) -> &str {
+    let inner = link.trim().trim_start_matches("[[").trim_end_matches("]]");
+    let (target, words) = inner.split_once('|').unwrap_or((inner, ""));
+    match target.rsplit_once('/') {
+        Some(_) if !words.trim().is_empty() => words.trim(),
+        Some((_, last)) => last.trim(),
+        None => target.trim(),
+    }
+}
+
 impl Vault {
     /// Open a vault. `data_dir` is the app's per-device data directory: the
     /// index and CRDT state live there, never inside the synced folder.
@@ -1672,15 +1685,8 @@ impl Vault {
         };
         // `source` arrives as a wikilink, since that is what is written to
         // frontmatter; the stem wants the Source's name alone.
-        let source = text("source")
-            .trim_start_matches("[[")
-            .trim_end_matches("]]")
-            .split('|')
-            .next()
-            .unwrap_or_default()
-            .trim()
-            .to_string();
-        let parts = [source.as_str(), text("locator"), stamp];
+        let source = link_words(text("source"));
+        let parts = [source, text("locator"), stamp];
         parts
             .iter()
             .filter(|p| !p.is_empty())
@@ -1832,8 +1838,14 @@ impl Vault {
         if new_title == summary.title {
             return self.read(id);
         }
-        // Collect who links here before the title changes.
+        // Collect who links here before the title changes. A plain
+        // `[[Title]]` is rewritten only when it opens this document: with a
+        // shared title it may open another (#323).
         let backlinks = self.index.backlinks(id, self.lang)?;
+        let plain_is_ours = self
+            .index
+            .resolve(&summary.title)?
+            .is_some_and(|d| d.id == id);
         let folder = summary
             .path
             .rsplit_once('/')
@@ -1855,26 +1867,59 @@ impl Vault {
             write_atomic(&p, &updated)?;
         }
         self.relocate(id, &summary.path, &new_rel, written, Origin::Here)?;
-        // Update links in every document that pointed at the old title.
+        // Update links in every document that pointed at the old title, and
+        // the path links to the old path (#323). Words after a path link's
+        // `|` follow only when they were the old title.
         let old = regex::escape(&summary.title);
         let re = Regex::new(&format!(
             r"(?i)\[\[\s*{old}\s*(?P<rest>(?:#[^\]\|]*)?(?:\|[^\]]*)?)\]\]"
         ))
         .unwrap();
+        let old_bare = regex::escape(summary.path.trim_end_matches(".md"));
+        let path_re = Regex::new(&format!(
+            r"(?i)\[\[\s*{old_bare}(?P<ext>\.md)?\s*(?P<anchor>#[^\]\|]*)?(?:\|(?P<words>[^\]]*))?\]\]"
+        ))
+        .unwrap();
+        let new_bare = new_rel.trim_end_matches(".md");
         let final_title = self
             .index
             .get(id)?
             .map(|d| d.title)
             .unwrap_or_else(|| new_title.clone());
+        let to_path = |c: &regex::Captures| {
+            let words = c.name("words").map(|w| {
+                if w.as_str().trim() == summary.title {
+                    format!("|{final_title}")
+                } else {
+                    format!("|{}", w.as_str())
+                }
+            });
+            format!(
+                "[[{new_bare}{}{}{}]]",
+                c.name("ext").map_or("", |m| m.as_str()),
+                c.name("anchor").map_or("", |m| m.as_str()),
+                words.unwrap_or_default()
+            )
+        };
         for bl in backlinks {
             if bl.kind == index::BacklinkKind::Mention || bl.kind == index::BacklinkKind::Tag {
                 continue;
             }
             let p = self.abs(&bl.doc.path)?;
             let text = fs::read_to_string(&p)?;
-            let updated = re.replace_all(&text, |c: &regex::Captures| {
-                format!("[[{final_title}{}]]", &c["rest"])
-            });
+            // A file at the Vault root has no path link: `[[Name]]` is plain.
+            let updated = if summary.path.contains('/') {
+                path_re.replace_all(&text, to_path)
+            } else {
+                std::borrow::Cow::Borrowed(text.as_str())
+            };
+            let updated = if plain_is_ours {
+                re.replace_all(&updated, |c: &regex::Captures| {
+                    format!("[[{final_title}{}]]", &c["rest"])
+                })
+            } else {
+                updated
+            };
             if updated != text {
                 write_atomic(&p, &updated)?;
                 self.index_file_as(&bl.doc.path, true)?;
@@ -3099,6 +3144,96 @@ Antioch is where they met.
         assert!(
             !c.summary.path.contains("  "),
             "no gap where the Locator was"
+        );
+    }
+
+    /// A path link names a Source whose title another shares (#323): the
+    /// file name takes the link's words, never its path.
+    #[test]
+    fn a_clipping_citing_a_path_link_is_named_by_its_words() {
+        let (_dir, mut v) = vault();
+        let mut fields = Map::new();
+        fields.insert(
+            "source".into(),
+            "[[Sources/introduction 2|Introduction]]".into(),
+        );
+        fields.insert("locator".into(), "p. 4".into());
+        let c = v
+            .create(DocType::Clipping, "", &fields, "> Opening words.")
+            .unwrap();
+        assert!(
+            c.summary.path.starts_with("Clippings/introduction p. 4 20"),
+            "got {}",
+            c.summary.path
+        );
+    }
+
+    /// #323: renaming the second of two same-titled Sources rewrites the path
+    /// links to it, and the words after `|` only where they were its title.
+    #[test]
+    fn a_rename_rewrites_the_path_links_to_a_shared_title() {
+        let (dir, mut v) = vault();
+        let first = v
+            .create(DocType::Source, "Introduction", &Map::new(), "")
+            .unwrap();
+        let second = v
+            .create(DocType::Source, "Introduction", &Map::new(), "")
+            .unwrap();
+        assert_eq!(second.summary.path, "Sources/introduction 2.md");
+        let to_second = "[[Sources/introduction 2|Introduction]]";
+        let mut fields = Map::new();
+        fields.insert("source".into(), to_second.into());
+        let clip = v.create(DocType::Clipping, "", &fields, "> Kept.").unwrap();
+        let note = v
+            .create(
+                DocType::Note,
+                "Reading",
+                &Map::new(),
+                &format!("{to_second}, [[Sources/introduction 2#Start|the opening]] and [[Introduction]]."),
+            )
+            .unwrap();
+
+        let id = second.summary.id.clone();
+        v.rename(&id, "Opening").unwrap();
+        let text = fs::read_to_string(dir.path().join(&note.summary.path)).unwrap();
+        assert!(
+            text.contains("[[Sources/opening|Opening]], [[Sources/opening#Start|the opening]] and [[Introduction]]."),
+            "got {text}"
+        );
+        let clip_text = fs::read_to_string(dir.path().join(&clip.summary.path)).unwrap();
+        assert!(
+            clip_text.contains("[[Sources/opening|Opening]]"),
+            "got {clip_text}"
+        );
+        // The plain link opened the first "Introduction" and still does.
+        assert_eq!(
+            v.resolve("Introduction").unwrap().unwrap().id,
+            first.summary.id
+        );
+
+        let clips: Vec<_> = v.index.clippings(Some(&id)).unwrap();
+        assert_eq!(clips.len(), 1);
+        assert_eq!(clips[0].doc.id, clip.summary.id);
+        let trail: std::collections::HashSet<_> = v
+            .index
+            .source_trail(&id)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.doc.id)
+            .collect();
+        assert_eq!(
+            trail,
+            std::collections::HashSet::from([clip.summary.id.clone(), note.summary.id.clone()])
+        );
+        let back: std::collections::HashSet<_> = v
+            .backlinks(&id)
+            .unwrap()
+            .into_iter()
+            .map(|b| b.doc.id)
+            .collect();
+        assert_eq!(
+            back,
+            std::collections::HashSet::from([clip.summary.id, note.summary.id])
         );
     }
 
