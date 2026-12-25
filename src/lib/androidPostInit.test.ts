@@ -51,7 +51,7 @@ describe("android-post-init, backup rules", () => {
 
   // A restored device.id without its history would number new edits like old
   // ones, so the three go together, whatever the Android version or the route.
-  it("leaves the keys, the Device identity and the history out of every backup", () => {
+  it("leaves the keys, the Device identity and the app's copy of the history out of every backup", () => {
     run();
     const all = ["exclude root device", "exclude root device.id", "exclude root vaults"];
     expect(excluded(parse(read("res/xml/backup_rules.xml")).documentElement)).toEqual(all);

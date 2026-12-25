@@ -125,8 +125,10 @@ By a person who knows the law, or on the page named. Each is also marked `UNSURE
 7. The App Store's standard licence beside the AGPL. `CONTRIBUTING.md` lets the author publish
    contributions under a store's terms; check that every outside contribution came under it.
 8. The dates and addresses of the hosts: Vercel's and GitHub's.
-9. **Android backup.** The pairing keys, the Device's identity and its sync history are left out of
-   Google's backup and of the copy to a new phone (`src-tauri/android/`). Not tried on a phone yet:
+9. **Android backup.** The pairing keys, the Device's identity and the app's own copy of the sync
+   history are left out of Google's backup and of the copy to a new phone (`src-tauri/android/`). A
+   Vault in the app's private folder (all files access refused) may still be backed up, with the
+   sync history in its `.bible-study` folder; it holds no pairing key. Not tried on a phone yet:
    restore one and check that Synesis starts there as a new Device and pairs again.
 10. **ML Kit.** What Google's code scanner sends on Android, against
     [Google's own page](https://developers.google.com/ml-kit/android-data-disclosure). The privacy

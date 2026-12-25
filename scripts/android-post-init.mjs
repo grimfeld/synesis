@@ -58,8 +58,9 @@ if (!manifest.includes("MANAGE_EXTERNAL_STORAGE")) {
   console.log("android-post-init: AndroidManifest.xml -> MANAGE_EXTERNAL_STORAGE");
 }
 
-// 1c. Backup rules: the pairing keys, and the Device identity and history that
-// go with them, stay on this phone (src-tauri/android/data_extraction_rules.xml).
+// 1c. Backup rules: the pairing keys stay on this phone, with the Device
+// identity and the app's own copy of the history that go with them
+// (src-tauri/android/data_extraction_rules.xml).
 const xmlDir = join(android, "res", "xml");
 mkdirSync(xmlDir, { recursive: true });
 for (const name of ["backup_rules.xml", "data_extraction_rules.xml"]) {
