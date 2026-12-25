@@ -139,6 +139,19 @@ describe("filterByPeriod", () => {
     expect(run({ period: period(500, 600) }).ids).not.toContain("rome");
   });
 
+  it("keeps a Place whose Dates make no Span in every Period", () => {
+    // Jerusalem has only `destroyed: 607 BCE`, a Date of the user's own naming
+    // and no half of a Span: David's Jerusalem was there, and so was Paul's.
+    const dates = itemsOf([dated(jerusalem, "destroyed", bce(607))], [], tags);
+    const within = (p: Period) =>
+      filterByPeriod(dates, { ...NO_PERIOD_FILTER, period: p }).visible.length;
+    expect(within(period(bce(1100), bce(1000)))).toBe(1);
+    expect(within(period(30, 60))).toBe(1);
+    // Beside a `start` or an `end` it changes nothing about the rule.
+    const ended = itemsOf([dated(jerusalem, "end", 70), dated(jerusalem, "destroyed", bce(607))], [], tags);
+    expect(filterByPeriod(ended, { ...NO_PERIOD_FILTER, period: period(100, 200) }).visible).toEqual([]);
+  });
+
   it("keeps a Character with a single Date at that Date alone", () => {
     // Timothy has only `died: 97 CE`: in a Period only if it contains 97 CE.
     expect(run({ period: period(bce(640), bce(580)) }).ids).not.toContain("timothy");

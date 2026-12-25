@@ -215,8 +215,8 @@ function PersonCard({
   focusAsk: number;
   /** Whether an ask is still pending; consumes it, so a card mounted later never steals the focus. */
   takeFocus: () => boolean;
-  /** The card is going with the focus inside it: whose box takes it. */
-  onLeave: (id: string) => void;
+  /** The card is going with the focus inside it: whose box takes it. Null when it has not gone. */
+  onLeave: (id: string | null) => void;
   onFocus: () => void;
   onOpen: (other: boolean) => void;
   onClose: () => void;
@@ -243,10 +243,17 @@ function PersonCard({
   const id = person.id;
   const leave = useRef(onLeave);
   leave.current = onLeave;
+  const left = useRef(false);
   useLayoutEffect(() => {
     const el = card.current;
+    // In development StrictMode takes the effects down and runs them again on
+    // a card that never went: it keeps its focus.
+    if (left.current) leave.current(null);
+    left.current = false;
     return () => {
-      if (el?.contains(document.activeElement)) leave.current(id);
+      if (!el?.contains(document.activeElement)) return;
+      left.current = true;
+      leave.current(id);
     };
   }, [id]);
   return (
