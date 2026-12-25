@@ -2594,25 +2594,36 @@ fn a_scan_without_merging_leaves_arrived_snapshots_to_the_merge_queue() {
 }
 
 /// The folder watcher sees every file a merge or a save wrote, already
-/// indexed as it is on disk: those are passed over, an outside edit is not.
+/// indexed as it is on disk: those are not indexed again, an outside edit
+/// is. Either way the summary comes back, for the watcher to announce: a
+/// save emits nothing itself, and the other Panes and Windows refresh only
+/// on that announcement.
 #[test]
 fn the_watcher_passes_over_a_file_the_index_already_holds() {
     let (tmp, a, mut b, note, _) = host_citing_john();
     let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
     let arrived = deliver(&ra, &rb, a.device_id().unwrap(), &note);
     b.merge_arrived(&[arrived]).unwrap();
-    let path = b.read(&note).unwrap().summary.path;
+    let held = b.read(&note).unwrap().summary;
+    let path = held.path.clone();
+    // A later mtime on the same text: indexing it again would record it.
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(120);
+    fs::File::options()
+        .write(true)
+        .open(rb.join(&path))
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
 
-    assert_eq!(
-        b.file_changed(&path).unwrap(),
-        None,
-        "the merge's own write"
-    );
+    let d = b.file_changed(&path).unwrap().expect("announced");
+    assert_eq!(d, held, "the merge's own write, not indexed again");
+    assert_eq!(b.read(&note).unwrap().summary.mtime, held.mtime);
 
     let text = fs::read_to_string(rb.join(&path)).unwrap();
     fs::write(rb.join(&path), text.replace("See", "Read")).unwrap();
     let d = b.file_changed(&path).unwrap().expect("an outside edit");
     assert_eq!(d.id, note);
     assert!(b.read(&note).unwrap().text.contains("Read John 3:16"));
-    assert_eq!(b.file_changed(&path).unwrap(), None, "taken in once");
+    let indexed = b.read(&note).unwrap().summary;
+    assert_eq!(b.file_changed(&path).unwrap(), Some(indexed), "taken in once");
 }
