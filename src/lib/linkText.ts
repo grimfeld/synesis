@@ -41,7 +41,9 @@ export function fileStem(path: string): string {
  */
 export function clippingSourceName(fm: Frontmatter): string {
   const inner = fmString(fm.source).trim().replace(/^\[\[|\]\]$/g, "");
-  const [target, words = ""] = inner.split(/\|(.*)/s);
+  const bar = inner.indexOf("|");
+  const target = bar < 0 ? inner : inner.slice(0, bar);
+  const words = bar < 0 ? "" : inner.slice(bar + 1);
   if (!target.includes("/")) return target.trim();
   return words.trim() || (target.split("/").pop() ?? "").trim();
 }
