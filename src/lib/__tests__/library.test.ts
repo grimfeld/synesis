@@ -298,6 +298,7 @@ describe("partOfName", () => {
     expect(partOfName(all, "lost", "[[Sources/introduction 3|Preface]]")).toBe("Preface");
     expect(partOfName(all, "lost", "[[Sources/a/Insight: Ephesus]]")).toBe("Insight: Ephesus");
     expect(partOfName(all, "lost", "[[Keep Enduring#Ch 1|KEJ]]")).toBe("Keep Enduring");
+    expect(partOfName(all, "lost", "[[Sources/a/x#Ch 1]]")).toBe("x");
     expect(partOfName(all, "lost", "")).toBeNull();
   });
 });

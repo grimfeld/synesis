@@ -252,7 +252,8 @@ export function partOfName(entries: LibraryEntry[], id: string, parent: string):
   if (found) return found.title;
   const target = linkTarget(parent);
   if (!target?.includes("/")) return target;
-  return linkWords(parent) || null;
+  // Without its `#heading`, which a path link with no words would keep.
+  return linkWords(parent.replace(/^(\s*\[\[[^\]|#]*)#[^\]|]*/, "$1")) || null;
 }
 
 /** This Source and every Source inside it, at any depth. */
