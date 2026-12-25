@@ -313,17 +313,16 @@ fn write_atomic(path: &Path, text: &str) -> Result<()> {
         fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension(format!("md.tmp-{}", ulid::Ulid::new()));
-    fs::write(&tmp, text)?;
-    fs::rename(&tmp, path)?;
-    Ok(())
+    crate::sync::replace_with(&tmp, path, text.as_bytes())
 }
 
 /// What a `record_*` returned, or `None` when the disk refused the history (an
 /// `id` Windows takes in no file name, a full disk): the document itself is
-/// fine and is used without it, until a later scan can save it.
-fn history_saved(rel: &str, recorded: Result<bool>) -> Result<Option<bool>> {
+/// fine and is used without it, until a later scan can save it
+/// (`Sync::flush_unsaved`).
+fn or_unsaved<T>(rel: &str, recorded: Result<T>) -> Result<Option<T>> {
     match recorded {
-        Ok(changed) => Ok(Some(changed)),
+        Ok(done) => Ok(Some(done)),
         Err(Error::Io(e)) => {
             eprintln!("could not save the history of {rel}: {e}");
             Ok(None)
@@ -488,6 +487,9 @@ impl Vault {
     /// that pairs (or a cloud folder that starts syncing) receives the whole
     /// vault and not only what was edited since sync began.
     pub fn publish_missing(&mut self) -> Result<usize> {
+        if let Some(sync) = self.sync.as_mut() {
+            sync.flush_unsaved();
+        }
         let docs = self.index.list(None)?;
         let mut n = 0;
         for d in docs {
@@ -500,8 +502,7 @@ impl Vault {
                 continue;
             };
             if let Some(sync) = self.sync.as_mut() {
-                let done = sync.republish(&d.id, &text, &d.path).map(|_| true);
-                if history_saved(&d.path, done)?.is_some() {
+                if or_unsaved(&d.path, sync.republish(&d.id, &text, &d.path))?.is_some() {
                     n += 1;
                 }
             }
@@ -672,6 +673,9 @@ impl Vault {
         changed.extend(self.reindex(files, all)?);
         self.forget_vanished(&walked)?;
         self.index_boards()?;
+        if let Some(sync) = self.sync.as_mut() {
+            sync.flush_unsaved();
+        }
         // A Border file can change while the app is closed, with its Place
         // untouched (another tool, Pairing, iCloud): every one is read again.
         self.refresh_borders()?;
@@ -904,7 +908,7 @@ impl Vault {
                 continue;
             };
             if let Some(sync) = self.sync.as_mut() {
-                history_saved(&rel, sync.record_canvas(&comp.id, &board))?;
+                or_unsaved(&rel, sync.record_canvas(&comp.id, &board))?;
             }
             self.record_board_refs(&comp.id, &board)?;
         }
@@ -960,7 +964,7 @@ impl Vault {
                     mtime = mtime_of(&abs);
                 }
             }
-            saved = history_saved(rel, sync.record_local(&id, &text, rel))?.is_some();
+            saved = or_unsaved(rel, sync.record_local(&id, &text, rel))?.is_some();
         }
         let date_names = self.schema.date_names();
         self.index
@@ -1505,7 +1509,7 @@ impl Vault {
             // Structural reconcile (PLAN §17.14): diff the file against the
             // map node by node, so an untouched node records no operation and
             // a concurrent remote edit to it survives.
-            history_saved(&rel, sync.record_canvas(id, &parsed))?;
+            or_unsaved(&rel, sync.record_canvas(id, &parsed))?;
             match sync.canvas_of(id) {
                 Some(merged) => {
                     if merged != parsed {
@@ -1559,8 +1563,10 @@ impl Vault {
         };
         let (changed, board) = match self.sync.as_mut() {
             Some(sync) => {
+                let before = sync.canvas_of(&comp.id);
                 let recorded = sync.record_canvas(&comp.id, &parsed);
-                let changed = history_saved(&comp.path, recorded)?.unwrap_or(true);
+                let changed = or_unsaved(&comp.path, recorded)?
+                    .unwrap_or_else(|| before.as_ref() != Some(&parsed));
                 let merged = sync.canvas_of(&comp.id).unwrap_or_else(|| parsed.clone());
                 if merged != parsed {
                     write_atomic(&abs, &merged.to_json())?;
@@ -1597,7 +1603,7 @@ impl Vault {
             return Err(cloud::downloading(&abs));
         }
         if let Some(sync) = self.sync.as_mut() {
-            history_saved(&rel, sync.record_canvas(id, board))?;
+            or_unsaved(&rel, sync.record_canvas(id, board))?;
         }
         self.record_board_refs(id, board)?;
         if board.is_empty() && !abs.exists() {
@@ -2151,7 +2157,7 @@ impl Vault {
             fs::remove_file(board)?;
         }
         if let Some(sync) = self.sync.as_mut() {
-            sync.record_delete(id)?;
+            or_unsaved(&summary.path, sync.record_delete(id))?;
         }
         self.index.remove_id(id)?;
         self.refresh_borders()?;

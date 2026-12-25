@@ -397,6 +397,10 @@ impl Roster {
     }
 }
 
+/// The folder of `Sync::unsaved`, in the Vault's local state: one empty file
+/// for each document, so noting one costs the same however many there are.
+const UNSAVED: &str = "unsaved";
+
 #[derive(Default, Serialize, Deserialize)]
 struct Manifest {
     /// "<device>/<file>" -> (mtime ms, len)
@@ -419,9 +423,12 @@ pub struct Sync {
     /// waits until the old snapshot is back (`flush_deferred`). The local
     /// snapshot is always written, so nothing is lost meanwhile.
     deferred: std::collections::HashSet<String>,
-    /// Documents whose snapshot could not be written since their last change:
-    /// the next `record_*` writes it even when the text is the same.
-    unsaved: std::collections::HashSet<String>,
+    /// Documents with a snapshot, local or published, that could not be
+    /// written since their last change. Tried again by the next `record_*`,
+    /// even when nothing changed, and by `flush_unsaved`. Kept on disk
+    /// (`UNSAVED`): after a restart the local snapshot may hold what the
+    /// published one still lacks, with nothing else to tell.
+    unsaved: std::collections::BTreeSet<String>,
 }
 
 fn mtime_ms(p: &Path) -> i64 {
@@ -468,9 +475,17 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
         fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension(format!("tmp-{}", ulid::Ulid::new()));
-    fs::write(&tmp, bytes)?;
-    fs::rename(&tmp, path)?;
-    Ok(())
+    replace_with(&tmp, path, bytes)
+}
+
+/// Write `bytes` to `tmp` and move it over `path`. A write that fails leaves
+/// no `tmp` behind: it may be tried again at every scan, on a disk that is full.
+pub(crate) fn replace_with(tmp: &Path, path: &Path, bytes: &[u8]) -> Result<()> {
+    let written = fs::write(tmp, bytes).and_then(|()| fs::rename(tmp, path));
+    if written.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    Ok(written?)
 }
 
 /// [`write_atomic`], with the bytes flushed to disk before the rename, for the
@@ -530,6 +545,16 @@ impl Sync {
         let peer = u64::from_le_bytes(digest[..8].try_into().unwrap()) | 1;
         let local_dir = vault_local_dir.join("crdt");
         fs::create_dir_all(&local_dir)?;
+        let unsaved = fs::read_dir(local_dir.join(UNSAVED))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().to_string();
+                name.strip_suffix(".unsaved").map(str::to_string)
+            })
+            .filter(|id| is_usable_id(id))
+            .collect();
         let manifest = fs::read_to_string(local_dir.join("imported.json"))
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
@@ -552,7 +577,7 @@ impl Sync {
             manifest,
             roster,
             deferred: Default::default(),
-            unsaved: Default::default(),
+            unsaved,
         })
     }
 
@@ -624,10 +649,49 @@ impl Sync {
     fn persist(&mut self, id: &str, publish: bool) -> Result<()> {
         let done = self.write_snapshots(id, publish);
         match done {
-            Ok(()) => self.unsaved.remove(id),
-            Err(_) => self.unsaved.insert(id.to_string()),
-        };
+            // Written here only: the others may still miss an earlier change.
+            Ok(()) if !publish => {}
+            Ok(()) => self.set_unsaved(id, false),
+            Err(_) => self.set_unsaved(id, true),
+        }
         done
+    }
+
+    fn set_unsaved(&mut self, id: &str, unsaved: bool) {
+        let dir = self.local_dir.join(UNSAVED);
+        let note = dir.join(format!("{id}.unsaved"));
+        // What the caller hears about is the write that failed, not this note
+        // of it: without the note, the retry lasts until the app is closed.
+        if unsaved {
+            if self.unsaved.insert(id.to_string()) && is_usable_id(id) {
+                let _ = fs::create_dir_all(&dir).and_then(|()| fs::write(note, b""));
+            }
+        } else if self.unsaved.remove(id) {
+            let _ = fs::remove_file(note);
+        }
+    }
+
+    /// Write again the snapshots that could not be written, a deleted
+    /// document's included: no file is left to lead a scan back to it.
+    pub fn flush_unsaved(&mut self) {
+        for id in self.unsaved.clone() {
+            let held = self.docs.contains_key(&id);
+            if map_string(self.doc(&id), "path").is_none() {
+                // Nothing of it could be read here, so there is nothing to
+                // write, least of all over a snapshot that cannot be read just
+                // now. Its file, if it has one, is recorded by a scan.
+                if !held {
+                    self.docs.remove(&id);
+                }
+                if !self.known(&id) {
+                    self.set_unsaved(&id, false);
+                }
+                continue;
+            }
+            if let Err(e) = self.persist(&id, true) {
+                eprintln!("could not save the history of {id}: {e}");
+            }
+        }
     }
 
     fn write_snapshots(&mut self, id: &str, publish: bool) -> Result<()> {
@@ -682,8 +746,6 @@ impl Sync {
         Some(t.to_string())
     }
 
-    /// Record the current file text and path as this device's state.
-    /// No-op (and no publish) when nothing changed.
     /// Whether this Device has ever published a snapshot for `id`.
     pub fn is_published(&self, id: &str) -> bool {
         // An evicted snapshot is published; iCloud is holding it.
@@ -699,6 +761,8 @@ impl Sync {
         Ok(())
     }
 
+    /// Record the current file text and path as this device's state. No-op (and
+    /// no publish) when nothing changed, unless an earlier write failed.
     pub fn record_local(&mut self, id: &str, text: &str, path: &str) -> Result<bool> {
         let doc = self.doc(id);
         let body = doc.get_text("body");
@@ -1015,10 +1079,11 @@ impl Sync {
 
     pub fn record_delete(&mut self, id: &str) -> Result<()> {
         let doc = self.doc(id);
-        if map_bool(doc, "deleted") {
+        if map_bool(doc, "deleted") && !self.unsaved.contains(id) {
             return Ok(());
         }
-        doc.get_map("meta")
+        self.docs[id]
+            .get_map("meta")
             .insert("deleted", true)
             .map_err(|e| crate::Error::Invalid(e.to_string()))?;
         self.persist(id, true)

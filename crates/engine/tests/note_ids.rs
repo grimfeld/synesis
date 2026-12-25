@@ -205,21 +205,183 @@ fn a_note_whose_history_cannot_be_saved_is_still_there() {
     }
 }
 
-/// The same when only the copy for the other Devices could not be written.
+/// Put a folder where `file` goes, so nothing can be written there. Returns
+/// what was in it.
+fn block(file: &Path) -> Option<Vec<u8>> {
+    let old = fs::read(file).ok();
+    let _ = fs::remove_file(file);
+    fs::create_dir_all(file).unwrap();
+    old
+}
+
+fn unblock(file: &Path, old: Option<Vec<u8>>) {
+    fs::remove_dir(file).unwrap();
+    if let Some(bytes) = old {
+        fs::write(file, bytes).unwrap();
+    }
+}
+
+fn snapshot(file: &Path) -> loro::LoroDoc {
+    let doc = loro::LoroDoc::new();
+    doc.import(&fs::read(file).unwrap()).unwrap();
+    doc
+}
+
+fn is_deleted(file: &Path) -> bool {
+    matches!(
+        snapshot(file).get_map("meta").get("deleted"),
+        Some(loro::ValueOrContainer::Value(loro::LoroValue::Bool(true)))
+    )
+}
+
+/// The same when only the copy for the other Devices could not be written,
+/// whether there was an older one or none, and after a restart too.
 #[test]
-fn a_snapshot_that_could_not_be_published_is_published_later() {
+fn an_edit_that_could_not_be_published_is_published_later() {
+    for (restart, first) in [(false, false), (false, true), (true, false), (true, true)] {
+        let case = format!("restart {restart}, first {first}");
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, data) = (tmp.path().join("vault"), tmp.path().join("data"));
+        fs::create_dir_all(&root).unwrap();
+        let mut v = open(&root, &data);
+        let file = published(&root, &v, "X1");
+        write(&root, "Notes/a.md", "---\nid: X1\n---\nWords.\n");
+        if !first {
+            v.scan().unwrap();
+        }
+        let old = block(&file);
+        v.scan().unwrap();
+        v.write("X1", "---\nid: X1\n---\nWords.\nMore.\n").unwrap();
+        assert_eq!(paths(&v, DocType::Note), ["Notes/a.md"]);
+        if restart {
+            drop(v);
+            v = open(&root, &data);
+        }
+        unblock(&file, old);
+        v.scan().unwrap();
+        let body = snapshot(&file).get_text("body").to_string();
+        assert!(body.contains("More."), "{case}: {body}");
+    }
+}
+
+/// The retry sends only what it can read: a history that cannot be read now is
+/// neither overwritten nor published as an empty one.
+#[test]
+fn a_history_that_cannot_be_read_is_never_published_empty() {
     let tmp = tempfile::tempdir().unwrap();
     let (root, data) = (tmp.path().join("vault"), tmp.path().join("data"));
-    fs::create_dir_all(&root).unwrap();
-    let mut v = open(&root, &data);
     write(&root, "Notes/a.md", "---\nid: X1\n---\nWords.\n");
+    let mut v = open(&root, &data);
+    let (local, file) = (history_file(&root, &data, "X1"), published(&root, &v, "X1"));
+    let old = block(&file);
+    v.write("X1", "---\nid: X1\n---\nWords.\nMore.\n").unwrap();
+    // Only the history is left to retry: no file leads a scan to the Note.
+    v.delete("X1").unwrap();
+    drop(v);
+    let good = fs::read(&local).unwrap();
+    fs::write(&local, b"not a history").unwrap();
+    unblock(&file, old.clone());
+
+    let mut v = open(&root, &data);
+    v.scan().unwrap();
+    assert_eq!(fs::read(&local).unwrap(), b"not a history");
+    assert_eq!(fs::read(&file).ok(), old);
+    drop(v);
+
+    fs::write(&local, good).unwrap();
+    drop(open(&root, &data));
+    assert!(is_deleted(&file));
+}
+
+/// Another Device's change to the same Note, arriving in between, does not
+/// make the edit pass for published.
+#[test]
+fn a_change_arriving_before_the_retry_does_not_cancel_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, data) = (tmp.path().join("vault"), tmp.path().join("data"));
+    write(&root, "Notes/a.md", "---\nid: X1\n---\nWords.\n");
+    let mut v = open(&root, &data);
     let file = published(&root, &v, "X1");
-    fs::create_dir_all(&file).unwrap();
+    let theirs = snapshot(&file);
+    let old = block(&file);
+    v.write("X1", "---\nid: X1\n---\nOurs.\nWords.\n").unwrap();
+    unblock(&file, old);
+
+    let body = theirs.get_text("body");
+    body.insert(body.len_unicode(), "Theirs.\n").unwrap();
+    theirs.commit();
+    let from = file
+        .parent()
+        .unwrap()
+        .with_file_name("01JZZZZZZZZZZZZZZZZZZZZZZZ");
+    fs::create_dir_all(&from).unwrap();
+    let bytes = theirs.export(loro::ExportMode::Snapshot).unwrap();
+    fs::write(from.join("X1.loro"), bytes).unwrap();
+
     v.scan().unwrap();
-    assert_eq!(paths(&v, DocType::Note), ["Notes/a.md"]);
-    fs::remove_dir(&file).unwrap();
+    let merged = fs::read_to_string(root.join("Notes/a.md")).unwrap();
+    assert!(
+        merged.contains("Ours.") && merged.contains("Theirs."),
+        "{merged}"
+    );
+    let body = snapshot(&file).get_text("body").to_string();
+    assert!(body.contains("Ours."), "not published: {body}");
+}
+
+/// Deleting such a Note deletes it, and the other Devices are told once the
+/// history can be written.
+#[test]
+fn a_note_whose_history_cannot_be_saved_is_deleted() {
+    for (local, restart) in [(true, false), (false, false), (false, true)] {
+        let case = format!("local {local}, restart {restart}");
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, data) = (tmp.path().join("vault"), tmp.path().join("data"));
+        write(&root, "Notes/a.md", "---\nid: X1\n---\nWords.\n");
+        let mut v = open(&root, &data);
+        let file = published(&root, &v, "X1");
+        let blocked = if local {
+            history_file(&root, &data, "X1")
+        } else {
+            file.clone()
+        };
+        let old = block(&blocked);
+        v.delete("X1").unwrap();
+        assert!(!root.join("Notes/a.md").exists());
+        assert!(paths(&v, DocType::Note).is_empty(), "{case}: still listed");
+        if restart {
+            drop(v);
+            v = open(&root, &data);
+        }
+        unblock(&blocked, old);
+        v.scan().unwrap();
+        assert!(is_deleted(&file), "{case}: the others are not told");
+        assert!(paths(&v, DocType::Note).is_empty(), "{case}: came back");
+    }
+}
+
+/// A save that fails again and again leaves nothing behind.
+#[test]
+fn a_failed_save_leaves_no_temporary_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, data) = (tmp.path().join("vault"), tmp.path().join("data"));
+    write(&root, "Notes/a.md", "---\nid: X1\n---\nRomans 8:28.\n");
+    // Where the history goes, and where a Scripture page goes.
+    block(&history_file(&root, &data, "X1"));
+    let mut v = open(&root, &data);
+    let page = v.list(Some(DocType::Verse)).unwrap()[0].path.clone();
+    fs::remove_file(root.join(&page)).unwrap();
     v.scan().unwrap();
-    assert!(file.is_file());
+    block(&root.join(&page));
+    for _ in 0..3 {
+        v.scan().unwrap();
+    }
+    let left: Vec<_> = walkdir::WalkDir::new(tmp.path())
+        .into_iter()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().contains("tmp-"))
+        .map(|e| e.path().to_path_buf())
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
 }
 
 /// Such a document's Board does not stop the Vault from opening, nor does it
@@ -257,6 +419,12 @@ fn a_history_that_cannot_be_saved_stops_nothing_else() {
     let mut board = v.read_board("X1").unwrap().unwrap();
     board.nodes[0].x = 7.into();
     v.write_board("X1", &board).unwrap();
+    // The app's own save is not taken for a change made elsewhere.
+    let rel = "Compositions/talk.canvas";
+    assert!(v.fold_board_file(rel).unwrap().is_none());
+    board.nodes[0].y = 8;
+    fs::write(root.join(rel), board.to_json()).unwrap();
+    assert!(v.fold_board_file(rel).unwrap().is_some());
     let text = fs::read_to_string(root.join("Compositions/talk.canvas")).unwrap();
     assert!(
         text.contains("\"x\":7") || text.contains("\"x\": 7"),
