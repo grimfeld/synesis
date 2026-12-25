@@ -300,18 +300,36 @@ pub fn parse_frontmatter(yaml: &str) -> Map<String, Value> {
 }
 
 fn id_in(frontmatter: &Map<String, Value>) -> Option<String> {
-    match frontmatter.get("id")? {
-        // An empty id would make every such file the same document.
-        Value::String(s) if s.trim().is_empty() => None,
-        Value::String(s) => Some(s.clone()),
-        Value::Number(n) => Some(n.to_string()),
-        _ => None,
-    }
+    let id = match frontmatter.get("id")? {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => return None,
+    };
+    // An empty id would also make every such file the same document.
+    is_usable_id(&id).then_some(id)
 }
 
 /// The id a file gives itself, as [`parse`] reads it, without parsing the rest.
 pub fn id_of(text: &str) -> Option<String> {
     id_in(&parse_frontmatter(split_frontmatter(text).0?))
+}
+
+/// Whether an `id` can name the files that hold a document's history: no path,
+/// no Windows drive (`c:x`), nothing no disk takes. The length leaves room for
+/// what is added to it. Anything else is let through: other tools write ids of
+/// their own (`2024-01-01T10:00`), and a document whose id is no longer used is
+/// cut off from its history.
+///
+/// So an id can still hold what Windows takes in no file name (`?`, `*`, `:`).
+/// There its document is listed without a saved history, and Pairing sends its
+/// snapshot nowhere (`p2p::Node::safe`).
+pub fn is_usable_id(id: &str) -> bool {
+    let b = id.as_bytes();
+    let drive = b.len() > 1 && b[0].is_ascii_alphabetic() && b[1] == b':';
+    !id.trim().is_empty()
+        && b.len() <= 200
+        && !drive
+        && !id.chars().any(|c| c == '/' || c == '\\' || c.is_control())
 }
 
 fn string_list(v: Option<&Value>) -> Vec<String> {

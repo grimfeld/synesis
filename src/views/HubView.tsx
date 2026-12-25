@@ -1002,6 +1002,10 @@ function SourceKindLine({
 }) {
   const t = useT();
   const [ask, setAsk] = useState<SourceKind | null>(null);
+  /** What to ask for once the menu of kinds has gone. */
+  const toAsk = useRef<SourceKind | null>(null);
+  const kindButton = useRef<HTMLButtonElement>(null);
+  const kindsOpen = useRef(false);
   const raw = fmString(doc.frontmatter.kind).trim();
   const kind = raw.toLowerCase();
   const known = isSourceKind(kind);
@@ -1016,23 +1020,38 @@ function SourceKindLine({
           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" data-testid="hub-kind-line">
             <Select
               value={known ? kind : raw}
+              onOpenChange={(o) => {
+                kindsOpen.current = o;
+              }}
               onValueChange={(k) => {
                 onFmChange(setField(fm, "kind", k));
-                const holder = holderKindFor(k);
-                // After the menu has closed and handed focus back to its
-                // trigger: opened sooner, that focus move dismisses it.
-                if (holder && !hasParent) setTimeout(() => setAsk(holder), 0);
+                const holder = hasParent ? null : holderKindFor(k);
+                // Typing on the closed button picks a kind too, with no menu to wait
+                // for, only the key: asked sooner, its letter lands in the question.
+                if (kindsOpen.current) toAsk.current = holder;
+                else setTimeout(() => setAsk(holder), 0);
               }}
             >
               <SelectTrigger
                 size="sm"
                 aria-label={t.kind}
+                ref={kindButton}
                 data-testid="hub-source-kind"
                 className="h-auto min-h-7 max-w-full text-xs whitespace-normal"
               >
                 <SelectValue placeholder={t.kind} />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent
+                onCloseAutoFocus={(e) => {
+                  if (!toAsk.current) return;
+                  // The menu hands the focus back to its button only now, and
+                  // that move would dismiss a question asked any sooner.
+                  e.preventDefault();
+                  kindButton.current?.focus({ preventScroll: true });
+                  setAsk(toAsk.current);
+                  toAsk.current = null;
+                }}
+              >
                 {/* A hand-written kind is shown as written, never rewritten
                     until the user picks one of the nine (ADR 0003). */}
                 {raw && !known && (
@@ -1580,7 +1599,7 @@ function DateField({
  */
 function BorderSection({ doc }: { doc: DocumentPayload }) {
   const t = useT();
-  const borders = useBorders();
+  const { borders } = useBorders();
   const confirmDelete = useDeleteBorder();
   const importBorder = useImportBorder();
   const drawBorder = useDrawBorder();
@@ -2073,7 +2092,16 @@ function AddChildren({
   const input = useRef<HTMLInputElement>(null);
   const kind = childKindFor(parentKind);
 
+  // The confirm takes the field's place; when it goes, the focus comes back.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (busy || pending || !refocus.current) return;
+    refocus.current = false;
+    input.current?.focus();
+  }, [busy, pending]);
+
   const create = async (titles: string[]) => {
+    if (busy) return;
     setBusy(true);
     try {
       for (const title of titles) {
@@ -2090,10 +2118,8 @@ function AddChildren({
       setValue("");
       setPending(null);
     } finally {
+      refocus.current = true;
       setBusy(false);
-      // After re-enabling, not before: a disabled input cannot take focus, and
-      // keeping it is what makes a run of a dozen parts one keystroke each.
-      requestAnimationFrame(() => input.current?.focus());
     }
   };
 
@@ -2122,10 +2148,13 @@ function AddChildren({
       data-testid="add-child-input"
       className="h-8 text-sm"
       value={value}
-      disabled={busy}
+      // Not `disabled`, which drops the focus: keeping it is what makes a run
+      // of a dozen parts one keystroke each.
+      readOnly={busy}
       placeholder={t.add_child_placeholder}
       onChange={(e) => setValue(e.target.value)}
       onPaste={(e) => {
+        if (busy) return;
         const lines = e.clipboardData
           .getData("text")
           .split(/\r?\n/)

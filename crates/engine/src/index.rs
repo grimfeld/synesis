@@ -862,6 +862,16 @@ impl Index {
         Ok(idx)
     }
 
+    /// Keep the row of the file at `path` but have the next scan read the file
+    /// again: `mtime` is the file's, and the row takes one that differs.
+    pub fn mark_stale(&self, path: &str, mtime: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE documents SET mtime = ?2 WHERE path = ?1",
+            params![path, mtime - 1],
+        )?;
+        Ok(())
+    }
+
     pub fn mtime_of(&self, path: &str) -> Result<Option<i64>> {
         Ok(self
             .conn
@@ -878,6 +888,10 @@ impl Index {
             .conn
             .prepare_cached("SELECT 1 FROM documents WHERE path = ?1")?
             .exists([path])?)
+    }
+
+    pub fn all_ids(&self) -> Result<Vec<String>> {
+        self.strings("SELECT id FROM documents")
     }
 
     pub fn all_paths(&self) -> Result<Vec<String>> {

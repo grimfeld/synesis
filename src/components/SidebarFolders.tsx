@@ -541,7 +541,7 @@ function FolderRow({ folder, type, ours, children }: { folder: FolderNode<DocSum
   const drop = useContext(DropContext);
   const mobile = useIsMobile();
   const [menu, setMenu] = useState(false);
-  /** Rename and Move open a dialog that takes focus; only then must the menu not take it back. */
+  /** New here, New folder, Rename and Move open a dialog that takes focus; only then must the menu not take it back. */
   const opensDialog = useRef(false);
   /** Move to folder…, run once the menu has closed (see `DocRow`). */
   const opening = useRef<(() => void) | null>(null);
@@ -600,10 +600,16 @@ function FolderRow({ folder, type, ours, children }: { folder: FolderNode<DocSum
             }}
             items={
               <>
-                <DropdownMenuItem data-testid="folder-menu-new-here" onSelect={() => act({ kind: "new-here", type, folder: folder.key })}>
+                <DropdownMenuItem data-testid="folder-menu-new-here" onSelect={() => {
+                    opensDialog.current = true;
+                    act({ kind: "new-here", type, folder: folder.key });
+                  }}>
                   {t.folders.new_here[type]}
                 </DropdownMenuItem>
-                <DropdownMenuItem data-testid="folder-menu-new-folder" onSelect={() => act({ kind: "new-folder", type, parent: folder.key })}>
+                <DropdownMenuItem data-testid="folder-menu-new-folder" onSelect={() => {
+                    opensDialog.current = true;
+                    act({ kind: "new-folder", type, parent: folder.key });
+                  }}>
                   {t.folders.new_folder}
                 </DropdownMenuItem>
                 <DropdownMenuItem data-testid="folder-menu-rename" onSelect={() => {
@@ -695,6 +701,8 @@ function DocRow({ doc, type, children }: { doc: DocSummary; type: FolderType; ch
 export function GroupFolderMenu({ type, label, className }: { type: FolderType; label: string; className?: string }) {
   const t = useT();
   const act = useFolderAct();
+  /** The name dialog takes the focus; the menu must not take it back (see `FolderRow`). */
+  const opensDialog = useRef(false);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -710,8 +718,22 @@ export function GroupFolderMenu({ type, label, className }: { type: FolderType; 
           <MoreHorizontal />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="right" align="start" className="max-w-[min(18rem,calc(100vw-2rem))]">
-        <DropdownMenuItem data-testid="group-menu-new-folder" onSelect={() => act({ kind: "new-folder", type, parent: "" })}>
+      <DropdownMenuContent
+        side="right"
+        align="start"
+        className="max-w-[min(18rem,calc(100vw-2rem))]"
+        onCloseAutoFocus={(e) => {
+          if (opensDialog.current) e.preventDefault();
+          opensDialog.current = false;
+        }}
+      >
+        <DropdownMenuItem
+          data-testid="group-menu-new-folder"
+          onSelect={() => {
+            opensDialog.current = true;
+            act({ kind: "new-folder", type, parent: "" });
+          }}
+        >
           {t.folders.new_folder}
         </DropdownMenuItem>
       </DropdownMenuContent>
