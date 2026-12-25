@@ -106,6 +106,26 @@ describe("Sources", () => {
     cy.get("[data-testid=shelf-unshelved]").should("contain", "Stray Issue");
   });
 
+  it("asks what holds a chapter chosen by typing on the closed kind button", () => {
+    cy.bridge("create_document", { docType: "source", title: "Typed Pages", fields: { kind: "article" }, body: "" });
+    cy.openApp();
+    cy.openDoc("Typed Pages");
+    cy.get("[data-testid=hub-source-kind]").focus();
+    // A real key, whose letter would land in whatever has the focus by then.
+    cy.press("c");
+    cy.get("[data-testid=hub-source-kind]").should("contain", "Chapter");
+    cy.get("[data-testid=part-of-ask] [data-testid=part-of-picker]").should("be.focused").and("have.value", "");
+    cy.get("body").type("{esc}");
+    cy.get("[data-testid=part-of-ask]").should("not.exist");
+    // Asked once: opening the menu and leaving it asks nothing.
+    cy.get("[data-testid=hub-source-kind]").click();
+    cy.get("[data-testid=kind-option-chapter]").should("be.visible");
+    cy.get("body").type("{esc}");
+    cy.get("[data-testid=kind-option-chapter]").should("not.exist");
+    cy.wait(500);
+    cy.get("[data-testid=part-of-ask]").should("not.exist");
+  });
+
   describe("on a slow machine", () => {
     const slowdown = (rate: number) =>
       cy.then(() =>

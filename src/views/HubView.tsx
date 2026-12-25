@@ -1005,6 +1005,7 @@ function SourceKindLine({
   /** What to ask for once the menu of kinds has gone. */
   const toAsk = useRef<SourceKind | null>(null);
   const kindButton = useRef<HTMLButtonElement>(null);
+  const kindsOpen = useRef(false);
   const raw = fmString(doc.frontmatter.kind).trim();
   const kind = raw.toLowerCase();
   const known = isSourceKind(kind);
@@ -1019,10 +1020,16 @@ function SourceKindLine({
           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" data-testid="hub-kind-line">
             <Select
               value={known ? kind : raw}
+              onOpenChange={(o) => {
+                kindsOpen.current = o;
+              }}
               onValueChange={(k) => {
                 onFmChange(setField(fm, "kind", k));
-                const holder = holderKindFor(k);
-                toAsk.current = holder && !hasParent ? holder : null;
+                const holder = hasParent ? null : holderKindFor(k);
+                // Typing on the closed button picks a kind too, with no menu to wait
+                // for, only the key: asked sooner, its letter lands in the question.
+                if (kindsOpen.current) toAsk.current = holder;
+                else setTimeout(() => setAsk(holder), 0);
               }}
             >
               <SelectTrigger
