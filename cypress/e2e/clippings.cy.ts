@@ -66,16 +66,11 @@ describe("Clippings", () => {
     cy.get("[data-testid=clipping-text] .cm-content").type(
       "A borrowed sentence worth keeping.",
     );
-    cy.get(
-      "[data-testid=new-doc-form] input[placeholder*='Existing Source']",
-    ).type("Keep Enduring");
-    // The picker's rows commit on mousedown, before the input loses focus.
-    // The list is a sibling of the input, not a child, so it is scoped by the
-    // picker's wrapper rather than by the testid on the input itself.
-    cy.get("[data-testid=source-picker]")
-      .parent()
-      .contains("li button", "Keep Enduring with Joy")
-      .trigger("mousedown");
+    cy.get("[data-testid=source-picker]").type("Keep Enduring");
+    // The picker's rows are list items, each with the Source's kind under
+    // its title (spec #324).
+    cy.contains("[data-testid=picker-option]", "Keep Enduring with Joy").click();
+    cy.get("[data-testid=source-picker]").should("have.value", "Keep Enduring with Joy");
     cy.get("[data-testid=new-doc-form] input[placeholder^='par. 12']").type(
       "par. 20",
     );

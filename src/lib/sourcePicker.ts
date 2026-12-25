@@ -188,6 +188,12 @@ export interface SourcePlace {
 export const NOTE_SOURCE: SourcePlace = { defaultKind: "article", partOf: true, clearable: true };
 
 /**
+ * New dialog → Clipping → Source. Its create panel also holds the date and
+ * the Cover, which the dialog adds (the page's, after a Fetch).
+ */
+export const CLIPPING_SOURCE: SourcePlace = { defaultKind: "article", partOf: true, clearable: true };
+
+/**
  * New dialog → Source → Part of. A new Source made here is what the one being
  * made sits inside, so its own panel does not ask for a Part of again. A
  * Source's page adds `hide` (itself and what is inside it).
@@ -227,15 +233,25 @@ export interface SourceDraft {
   kind: SourceKind;
   /** The book or periodical it is part of; written only for a kind that takes one. */
   parent?: DocSummary | null;
+  /** The page it was clipped from, its date and its Cover: a Clipping's Source only. */
+  url?: string;
+  date?: string;
+  cover?: string;
 }
 
 /**
  * The front matter of the Source a draft becomes: its kind and, for a chapter
  * or an issue, the Source it is part of, linked as `sourceLink` links (a path
  * link when the title is shared). Without a parent it stands on Unshelved.
+ * A Clipping's Source also carries the page's address, date and Cover, when
+ * given.
  */
 export function newSourceFields(draft: SourceDraft, docs: DocSummary[]): Frontmatter {
   const out: Frontmatter = { kind: draft.kind };
   if (draft.parent && holderKindFor(draft.kind)) out.parent = sourceLink(draft.parent, docs);
+  for (const k of ["url", "date", "cover"] as const) {
+    const v = draft[k]?.trim();
+    if (v) out[k] = v;
+  }
   return out;
 }

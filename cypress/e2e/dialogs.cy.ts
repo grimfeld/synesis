@@ -49,32 +49,93 @@ describe("Dialogs", () => {
     cy.get("[data-testid=map] .map-name").should("contain", "Antioch");
   });
 
-  it("creates a Clipping with a new Source from the same dialog", () => {
+  // Spec #324 (B): a Clipping's Source is the Source picker; its create
+  // panel also holds date and Cover, and nothing is written before Create.
+  const newClipping = (words: string) => {
     cy.runCommand("New Clipping");
-    cy.get("[data-testid=clipping-text] .cm-content").type(
-      "A line worth keeping (Ps 119:105).",
-    );
-    cy.get(
-      "[data-testid=new-doc-form] input[placeholder*='Existing Source']",
-    ).type("Brand new source");
+    cy.get("[data-testid=clipping-text] .cm-content").type(words);
+  };
+
+  it("creates a Clipping with a new Source from the picker's panel, with its date and Cover", () => {
+    newClipping("A line worth keeping (Ps 119:105).");
+    cy.get("[data-testid=source-picker]").type("Brand new source");
     // The Source does not exist yet, so creating it is an explicit choice
     // rather than a consequence of typing (ADR 0012).
     cy.get("[data-testid=picker-create]").click();
-    cy.get("[data-testid=new-doc-form] input[placeholder^='par. 12']").type(
-      "p. 3",
-    );
+    cy.get("[data-testid=source-picker-panel]").within(() => {
+      cy.get("[data-testid=source-picker-kind-article]").should("have.attr", "aria-checked", "true");
+      cy.get("[data-testid=new-doc-date]").type("2026-03-01");
+      cy.get("[data-testid=cover-input]").type("https://example.org/cover.jpg");
+    });
+    sourceTitles().should("not.include", "Brand new source");
+    cy.get("[data-testid=new-doc-form] input[placeholder^='par. 12']").type("p. 3");
+    // The panel is still open: the dialog's Create confirms it first.
     cy.get("[data-testid=submit-doc]").click();
     // A Clipping has no title: no field to fill in the dialog, none to edit on
     // the page, and its Citation in place of the heading (ADR 0013).
     cy.get("[data-testid=doc-title]").should("not.exist");
-    cy.get("[data-testid=doc-citation]")
-      .should("contain", "Brand new source")
-      .and("contain", "p. 3");
-    cy.get(
-      "[data-testid=right-panel] input[value='[[Brand new source]]']",
-    ).should("exist");
+    cy.get("[data-testid=doc-citation]").should("contain", "Brand new source").and("contain", "p. 3");
+    cy.get("[data-testid=right-panel] input[value='[[Brand new source]]']").should("exist");
     cy.get("[data-testid=right-panel] input[value='p. 3']").should("exist");
-    cy.docByTitle("Brand new source").its("type").should("equal", "source");
+    noteFile("Brand new source")
+      .should("contain", "kind: article")
+      .and("contain", "2026-03-01")
+      .and("contain", "https://example.org/cover.jpg");
+  });
+
+  it("names the one picked of two same-titled Sources in a new Clipping, by its path", () => {
+    cy.wrap(intros).then(({ second }) => {
+      newClipping("Kept from the second introduction.");
+      cy.get("[data-testid=source-picker]").type("Introduction");
+      cy.get(`[data-testid=picker-option][data-id="${second.id}"]`).click();
+      cy.get("[data-testid=source-picker-line]").should("contain", "Cy Book B");
+      cy.get("[data-testid=submit-doc]").click();
+      cy.get("[data-testid=doc-citation]").should("contain", "Introduction");
+      cy.get(`[data-testid=right-panel] input[value="${pathLink(second)}"]`).should("exist");
+    });
+  });
+
+  it("opens the create panel filled from a page that is not a Source yet", () => {
+    cy.intercept("POST", "**/invoke/find_source_by_url", { body: "null" });
+    cy.intercept("POST", "**/invoke/fetch_url_metadata", {
+      body: {
+        url: "https://example.org/cy-fetched",
+        title: "Cy fetched page",
+        image: "https://example.org/cy-fetched.jpg",
+        site: null,
+        date: "2025-11-20",
+        description: null,
+      },
+    });
+    newClipping("Words from a fetched page.");
+    cy.get("[data-testid=new-doc-form] input[placeholder='https://']").type("https://example.org/cy-fetched");
+    cy.get("[data-testid=fetch-metadata]").click();
+    cy.get("[data-testid=source-picker]").should("have.value", "Cy fetched page");
+    cy.get("[data-testid=source-picker-panel]").within(() => {
+      cy.get("[data-testid=new-doc-date]").should("have.value", "2025-11-20");
+      cy.get("[data-testid=cover-input]").should("have.value", "https://example.org/cy-fetched.jpg");
+    });
+    sourceTitles().should("not.include", "Cy fetched page");
+    cy.get("[data-testid=source-picker-confirm]").click();
+    cy.get("[data-testid=source-picker-panel]").should("not.exist");
+    cy.get("[data-testid=source-picker-line]").should("contain", "Article");
+    cy.get("[data-testid=submit-doc]").click();
+    cy.get("[data-testid=doc-citation]").should("contain", "Cy fetched page");
+    noteFile("Cy fetched page")
+      .should("contain", "https://example.org/cy-fetched")
+      .and("contain", "2025-11-20")
+      .and("contain", "https://example.org/cy-fetched.jpg");
+  });
+
+  it("writes no Source and no link for a Clipping's Source typed and neither picked nor created", () => {
+    newClipping("Words kept without a Source.");
+    cy.get("[data-testid=source-picker]").type("Cy never made{esc}");
+    cy.get("[data-testid=picker-create]").should("not.exist");
+    cy.get("[data-testid=submit-doc]").click();
+    cy.get("[data-testid=new-doc-form]").should("not.exist");
+    cy.get(".cm-content").should("contain", "Words kept without a Source.");
+    sourceTitles().should("not.include", "Cy never made");
+    cy.get("[data-testid=right-panel] input[value*='Cy never made']").should("not.exist");
   });
 
   // Spec #324: the Source picker tells two "Introduction" chapters apart, and

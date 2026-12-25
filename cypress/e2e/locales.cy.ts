@@ -1070,3 +1070,58 @@ describe("Locale layout: the Source capture box", () => {
     });
   }
 });
+
+// The Source picker in a new Clipping (spec #324): a long title and a long
+// parent line wrap in its list, and its create panel, date and Cover
+// included, takes the dialog's width. Its own describe, so it runs even when
+// a case above stops "Locale layout".
+describe("Locale layout: the Source picker", () => {
+  const book = "The Endurance of the Faithful in Every Trial of This Present Wicked System";
+  const chapter = "How the Faithful Kept Their Integrity Under Long and Severe Persecution";
+  before(() => {
+    cy.bridge("create_document", { docType: "source", title: book, fields: { kind: "book" }, body: "" });
+    cy.bridge("create_document", {
+      docType: "source",
+      title: chapter,
+      fields: { kind: "chapter", parent: `[[${book}]]` },
+      body: "",
+    });
+  });
+  afterEach(() => cy.bridge("set_language", { lang: "en" }));
+
+  /** `inner` spans the width of `outer`, give or take its padding. */
+  const fillsWidth = (inner: string, outer: string) =>
+    cy.get(outer).then(($o) => {
+      const o = $o[0].getBoundingClientRect();
+      cy.get(inner).should(($i) => {
+        const i = $i[0].getBoundingClientRect();
+        expect(i.left, "starts inside").to.be.gte(o.left - 1);
+        expect(i.right, "ends inside").to.be.lte(o.right + 1);
+        expect(i.width, "takes the width").to.be.greaterThan(o.width * 0.85);
+      });
+    });
+
+  for (const lang of LANGS) {
+    it(`keeps the Source picker's list and create panel inside a new Clipping on a phone (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      cy.openApp();
+      cy.get("body").type("{ctrl}n");
+      cy.get("[data-testid=new-doc-type-clipping]").click();
+      cy.get("[data-testid=source-picker]").type("Endurance of the Faithful");
+      cy.get("[data-testid=picker-option] [data-testid=source-line]")
+        .should("be.visible")
+        .and("contain", book);
+      fillsWidth("[role=listbox]", "[data-testid=new-doc-form]");
+      expectNoOverflow();
+      cy.get("[data-testid=source-picker]").clear().type(`${chapter} and Other Long Titles`, { delay: 0 });
+      cy.get("[data-testid=picker-create]").click();
+      cy.get("[data-testid=source-picker-panel] [data-testid=cover-input]").should("be.visible");
+      cy.get("[data-testid=source-picker-kind-chapter]").click();
+      cy.get("[data-testid=source-picker-part-of]").type("Endurance");
+      cy.contains("[data-testid=picker-option]", book).click();
+      fillsWidth("[data-testid=source-picker-panel]", "[data-testid=new-doc-form]");
+      expectNoOverflow();
+    });
+  }
+});

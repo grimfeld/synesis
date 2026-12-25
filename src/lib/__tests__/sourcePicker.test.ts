@@ -205,4 +205,16 @@ describe("the create panel", () => {
     const fields = newSourceFields({ title: "x", kind: "chapter", parent: shared }, [...docs, shared]);
     expect(fields.parent).toBe("[[Sources/introduction 2|Introduction]]");
   });
+
+  it("writes the page's address, date and Cover a Clipping's panel adds, and leaves blank ones out", () => {
+    expect(
+      newSourceFields(
+        { title: "x", kind: "article", url: "https://example.org/a", date: "2026-03-01", cover: "Attachments/x.jpg" },
+        docs,
+      ),
+    ).toEqual({ kind: "article", url: "https://example.org/a", date: "2026-03-01", cover: "Attachments/x.jpg" });
+    expect(newSourceFields({ title: "x", kind: "article", url: " ", date: "", cover: "" }, docs)).toEqual({
+      kind: "article",
+    });
+  });
 });
