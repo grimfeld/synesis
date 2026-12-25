@@ -1,6 +1,7 @@
 // Folders in the sidebar (PLAN §31): Notes and Compositions drawn as a tree of
 // the folders inside `Notes/` and `Compositions/`, read-only here. The demo
 // Vault has a hand-made `Notes/Sermons/2026/` holding "Week 2" and "Week 10".
+import { until } from "../support/until";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
 
 // Every test starts from the demo's own Folders, whatever the ones before moved.
@@ -83,9 +84,6 @@ describe("Sidebar Folders", () => {
 describe("Making and deleting Folders", () => {
   beforeEach(() => cy.openApp());
   const nameIt = (name: string) => {
-    // The menu this came from takes the focus as it goes, and the dialog selects
-    // its text as it takes it back: a letter typed before that is lost.
-    cy.get("[role=menu]").should("not.exist");
     cy.get("[data-testid=folder-name-input]").clear().type(name);
     cy.get("[data-testid=folder-name-submit]").click();
   };
@@ -405,15 +403,11 @@ describe("Where the Folder picker opens", () => {
       cy.task("file:remove", vaultFile(summary.path));
       // The watcher's event does not reach a plain browser (src/lib/devbridge.ts):
       // wait until the engine has forgotten the Note, then play the event.
-      const forgotten = (tries = 30): void => {
-        cy.query<{ title: string }[]>({ kind: "list", docType: null }).then((docs) => {
-          if (!docs.some((d) => d.title === "Synced away")) return;
-          if (tries <= 0) throw new Error("the watcher never forgot the Note");
-          cy.wait(250);
-          forgotten(tries - 1);
-        });
-      };
-      forgotten();
+      until(
+        "the watcher to forget the Note",
+        () => cy.query<{ title: string }[]>({ kind: "list", docType: null }),
+        (docs) => !docs.some((d) => d.title === "Synced away"),
+      );
       cy.window().then((win) =>
         (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit("vault:changed", {
           changed: [],
@@ -444,9 +438,6 @@ describe("Where the Folder picker opens", () => {
 describe("Renaming and moving Folders", () => {
   beforeEach(() => cy.openApp());
   const nameIt = (name: string) => {
-    // The menu this came from takes the focus as it goes, and the dialog selects
-    // its text as it takes it back: a letter typed before that is lost.
-    cy.get("[role=menu]").should("not.exist");
     cy.get("[data-testid=folder-name-input]").clear().type(name);
     cy.get("[data-testid=folder-name-submit]").click();
   };

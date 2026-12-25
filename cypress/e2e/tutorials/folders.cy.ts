@@ -46,9 +46,6 @@ describe("Tutorial: Folders", () => {
     cy.tutorialStep(2);
     cy.get("[data-testid=group-menu-note]").click();
     cy.get("[data-testid=group-menu-new-folder]").click();
-    // The menu this came from takes the focus as it goes, and the dialog selects
-    // its text as it takes it back: a letter typed before that is lost.
-    cy.get("[role=menu]").should("not.exist");
     cy.get("[data-testid=folder-name-input]").type("Sermons 2026");
     cy.get("[data-testid=folder-name-submit]").click();
     cy.get(`${row("Sermons 2026")}`).should("exist");

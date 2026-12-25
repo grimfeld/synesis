@@ -497,9 +497,6 @@ describe("Locale layout", () => {
         cy.get("[data-testid=folder-menu-delete]").should("be.visible");
         expectNoOverflow();
         cy.get("[data-testid=folder-menu-new-folder]").click();
-        // The menu this came from takes the focus as it goes, and the dialog selects
-        // its text as it takes it back: a letter typed before that is lost.
-        cy.get("[role=menu]").should("not.exist");
         cy.get("[data-testid=folder-name-input]").type(".x");
         cy.get("[data-testid=folder-name-submit]").click();
         cy.get("[data-testid=folder-name-error]").should("be.visible");
