@@ -7,6 +7,7 @@ import {
   PART_OF_SOURCE,
   holderFor,
   holderPlace,
+  libraryIndex,
   newSourceFields,
   placeAllows,
   searchSources,
@@ -44,12 +45,13 @@ const library = [
   lib("joyful", joyful.title, "article"),
   lib("daily", daily.title, "sermon"),
 ];
+const idx = libraryIndex(library);
 const entries: NameEntry[] = [{ name: "Enduring Joy", id: "daily", type: "source", alias: true }];
 const ids = (xs: { doc: DocSummary }[]) => xs.map((m) => m.doc.id);
 
 describe("searchSources", () => {
   it("lists own titles, then Aliases, then parents' titles", () => {
-    const s = searchSources(docs, "enduring", { entries, library });
+    const s = searchSources(docs, "enduring", { entries, library: idx });
     expect(ids(s.matches)).toEqual(["joyful", "book", "daily", "intro1", "part"]);
     expect(s.matches.map((m) => m.via)).toEqual(["title", "title", "alias", "parent", "parent"]);
   });
@@ -57,11 +59,11 @@ describe("searchSources", () => {
   it("ignores case and accents, in titles and parents' titles", () => {
     const fr = [src("j", "Jérusalem", 1), src("c", "Chapitre 1", 2)];
     const frLib = [lib("j", "Jérusalem", "book"), lib("c", "Chapitre 1", "chapter", "j")];
-    expect(ids(searchSources(fr, "JERUS", { library: frLib }).matches)).toEqual(["j", "c"]);
+    expect(ids(searchSources(fr, "JERUS", { library: libraryIndex(frLib) }).matches)).toEqual(["j", "c"]);
   });
 
   it("lists every Source, most recently edited first, with nothing typed", () => {
-    const s = searchSources(docs, "  ", { library });
+    const s = searchSources(docs, "  ", { library: idx });
     expect(ids(s.matches)).toEqual(["daily", "joyful", "intro2", "intro1", "part", "book"]);
   });
 
@@ -70,7 +72,7 @@ describe("searchSources", () => {
   });
 
   it("leaves out what the place hides, and greys a hidden exact title", () => {
-    const s = searchSources(docs, "enduring love", { library, allowed: (d) => d.id !== "joyful" });
+    const s = searchSources(docs, "enduring love", { library: idx, allowed: (d) => d.id !== "joyful" });
     expect(ids(s.matches)).toEqual([]);
     expect(s.excluded?.id).toBe("joyful");
     expect(s.taken).toBe(true);
@@ -79,21 +81,21 @@ describe("searchSources", () => {
 
 describe("sourceCreate", () => {
   it("offers Create for a new title, and Create another for a taken one", () => {
-    expect(sourceCreate(searchSources(docs, "Psalms", { library }), "Psalms", true)).toBe("new");
-    expect(sourceCreate(searchSources(docs, "introduction", { library }), "introduction", true)).toBe(
+    expect(sourceCreate(searchSources(docs, "Psalms", { library: idx }), "Psalms", true)).toBe("new");
+    expect(sourceCreate(searchSources(docs, "introduction", { library: idx }), "introduction", true)).toBe(
       "another",
     );
-    expect(sourceCreate(searchSources(docs, "Psalms", { library }), "Psalms", false)).toBeNull();
-    expect(sourceCreate(searchSources(docs, " ", { library }), " ", true)).toBeNull();
+    expect(sourceCreate(searchSources(docs, "Psalms", { library: idx }), "Psalms", false)).toBeNull();
+    expect(sourceCreate(searchSources(docs, " ", { library: idx }), " ", true)).toBeNull();
   });
 
   it("offers Create another also when the taken title is hidden here", () => {
-    const s = searchSources(docs, "Enduring Love", { library, allowed: (d) => d.id !== "joyful" });
+    const s = searchSources(docs, "Enduring Love", { library: idx, allowed: (d) => d.id !== "joyful" });
     expect(sourceCreate(s, "Enduring Love", true)).toBe("another");
   });
 
   it("offers plain Create for a name that is only an Alias", () => {
-    const s = searchSources(docs, "enduring joy", { entries, library });
+    const s = searchSources(docs, "enduring joy", { entries, library: idx });
     expect(s.exact.map((d) => d.id)).toEqual(["daily"]);
     expect(sourceCreate(s, "enduring joy", true)).toBe("new");
   });
@@ -101,29 +103,61 @@ describe("sourceCreate", () => {
 
 describe("sourceEnter", () => {
   it("chooses neither of two Sources with the very title typed", () => {
-    const s = searchSources(docs, "Introduction", { library });
+    const s = searchSources(docs, "Introduction", { library: idx });
     expect(ids(s.matches)).toEqual(["intro2", "intro1"]);
     expect(sourceEnter(s, "another", null)).toBeNull();
     expect(sourceEnter(s, "another", 1)).toEqual({ kind: "doc", doc: intro1 });
   });
 
   it("chooses Create another only when the arrows moved to it", () => {
-    const s = searchSources(docs, "Enduring Love", { library, allowed: (d) => d.id !== "joyful" });
+    const s = searchSources(docs, "Enduring Love", { library: idx, allowed: (d) => d.id !== "joyful" });
     expect(s.matches).toEqual([]);
     expect(sourceEnter(s, "another", null)).toBeNull();
     expect(sourceEnter(s, "another", 0)).toEqual({ kind: "create" });
   });
 
   it("chooses the one exact title among several matches, and Create when nothing matches", () => {
-    const s = searchSources(docs, "Keep Enduring with Joy", { library });
+    const s = searchSources(docs, "Keep Enduring with Joy", { library: idx });
     expect(ids(s.matches)).toEqual(["book", "intro1", "part"]);
     expect(sourceEnter(s, "another", null)).toEqual({ kind: "doc", doc: book });
-    const none = searchSources(docs, "Psalms", { library });
+    const none = searchSources(docs, "Psalms", { library: idx });
     expect(sourceEnter(none, "new", null)).toEqual({ kind: "create" });
   });
 
   it("chooses nothing among several matches none of which is exact", () => {
-    expect(sourceEnter(searchSources(docs, "enduring", { entries, library }), "new", null)).toBeNull();
+    expect(sourceEnter(searchSources(docs, "enduring", { entries, library: idx }), "new", null)).toBeNull();
+  });
+});
+
+describe("libraryIndex", () => {
+  it("is null until the Library is known", () => {
+    expect(libraryIndex(null)).toBeNull();
+    expect(libraryIndex(undefined)).toBeNull();
+  });
+
+  it("knows every entry by id, and each Source's parents' titles, outermost first", () => {
+    const deep = libraryIndex([...library, lib("sub", "Introduction", "chapter", "part")])!;
+    expect(deep.byId.get("intro2")?.title).toBe("Introduction");
+    expect(deep.parents("sub")).toEqual(["Keep Enduring with Joy", "Part 2"]);
+    expect(deep.parents("book")).toEqual([]);
+    expect(deep.parents("unknown")).toEqual([]);
+  });
+
+  it("stops at a loop of parents", () => {
+    const loop = libraryIndex([lib("a", "A", "chapter", "b"), lib("b", "B", "chapter", "a")])!;
+    expect(loop.parents("a")).toEqual(["B"]);
+  });
+
+  it("searches and lines a long chain of parents", () => {
+    // 3000 chapters, each inside the one before.
+    const n = 3000;
+    const many = Array.from({ length: n }, (_, i) => src(`c${i}`, `Chapter ${i}`, i));
+    const chain = libraryIndex(many.map((d, i) => lib(d.id, d.title, "chapter", i ? `c${i - 1}` : null)))!;
+    const found = searchSources(many, "chapter 0", { library: chain });
+    expect(found.matches[0].doc.id).toBe("c0");
+    expect(found.matches).toHaveLength(n);
+    expect(found.matches[1].via).toBe("parent");
+    expect(sourceLine(chain, "c2", { kinds: {}, within: (p) => p })).toBe("chapter · Chapter 0 › Chapter 1");
   });
 });
 
@@ -135,28 +169,28 @@ describe("sourceLine", () => {
   const deep = [...library, lib("sub", "Introduction", "chapter", "part")];
 
   it("tells two same-titled chapters apart by their parents", () => {
-    expect(sourceLine(library, "intro1", words)).toBe("Chapter · in Keep Enduring with Joy");
-    expect(sourceLine(library, "intro2", words)).toBe("Chapter · in Imitate Their Faith");
+    expect(sourceLine(idx, "intro1", words)).toBe("Chapter · in Keep Enduring with Joy");
+    expect(sourceLine(idx, "intro2", words)).toBe("Chapter · in Imitate Their Faith");
   });
 
   it("names every parent, outermost first", () => {
-    expect(sourceLine(deep, "sub", words)).toBe("Chapter · in Keep Enduring with Joy › Part 2");
+    expect(sourceLine(libraryIndex(deep), "sub", words)).toBe("Chapter · in Keep Enduring with Joy › Part 2");
   });
 
   it("shows the kind alone without a parent, an unknown kind as written", () => {
-    expect(sourceLine(library, "joyful", words)).toBe("Article");
-    expect(sourceLine(library, "daily", words)).toBe("sermon");
+    expect(sourceLine(idx, "joyful", words)).toBe("Article");
+    expect(sourceLine(idx, "daily", words)).toBe("sermon");
   });
 
   it("leaves a missing kind out", () => {
     const bare = [...library, lib("x", "X", "  ", "book"), lib("y", "Y", "")];
-    expect(sourceLine(bare, "x", words)).toBe("in Keep Enduring with Joy");
-    expect(sourceLine(bare, "y", words)).toBe("");
+    expect(sourceLine(libraryIndex(bare), "x", words)).toBe("in Keep Enduring with Joy");
+    expect(sourceLine(libraryIndex(bare), "y", words)).toBe("");
   });
 
   it("is null until the Library knows the Source", () => {
     expect(sourceLine(null, "intro1", words)).toBeNull();
-    expect(sourceLine(library, "unknown", words)).toBeNull();
+    expect(sourceLine(idx, "unknown", words)).toBeNull();
   });
 });
 

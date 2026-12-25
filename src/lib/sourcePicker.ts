@@ -7,7 +7,7 @@
 // query the sidebar uses.
 import type { DocSummary, Frontmatter, LibraryEntry, NameEntry } from "./api";
 import { enterChoice, sourceLink, type PickerChoice } from "./docPicker";
-import { ancestorsOf, holderKindFor, isSourceKind, type SourceKind } from "./library";
+import { ancestorsIn, holderKindFor, isSourceKind, type SourceKind } from "./library";
 import { fold } from "./names";
 
 /** How a row was found: its own title, one of its Aliases, or a parent's title. */
@@ -31,15 +31,27 @@ export interface SourceSearch {
   taken: boolean;
 }
 
-/** The Library's entries by id, and each Source's parents' titles, outermost first. */
-function parentsOf(library: LibraryEntry[] | null | undefined): (id: string) => string[] {
-  if (!library) return () => [];
+/**
+ * The Library, built once per answer of its query: its entries by id, and
+ * each Source's parents' titles, outermost first. Every row's line and every
+ * keystroke's search by parent reads it, rather than walking the whole
+ * Library per Source. `null` until the Library is known.
+ */
+export interface LibraryIndex {
+  byId: ReadonlyMap<string, LibraryEntry>;
+  parents: (id: string) => string[];
+}
+
+export function libraryIndex(library: LibraryEntry[] | null | undefined): LibraryIndex | null {
+  if (!library) return null;
+  const byId = new Map(library.map((e) => [e.id, e]));
   const cache = new Map<string, string[]>();
-  return (id) => {
+  const parents = (id: string) => {
     let p = cache.get(id);
-    if (!p) cache.set(id, (p = ancestorsOf(library, id).map((e) => e.title)));
+    if (!p) cache.set(id, (p = ancestorsIn(byId, id).map((e) => e.title)));
     return p;
   };
+  return { byId, parents };
 }
 
 const byRecency = (a: { doc: DocSummary }, b: { doc: DocSummary }) => b.doc.mtime - a.doc.mtime;
@@ -56,7 +68,7 @@ export function searchSources(
   o: {
     allowed?: (d: DocSummary) => boolean;
     entries?: NameEntry[] | null;
-    library?: LibraryEntry[] | null;
+    library?: LibraryIndex | null;
   } = {},
 ): SourceSearch {
   const allowed = o.allowed ?? (() => true);
@@ -70,7 +82,7 @@ export function searchSources(
     return { matches, exact: [], excluded: null, taken: false };
   }
   const byId = new Map(sources.map((d) => [d.id, d]));
-  const parents = parentsOf(o.library);
+  const parents = o.library?.parents ?? (() => []);
   const titled: SourceRow[] = [];
   const aliased: SourceRow[] = [];
   const nested: SourceRow[] = [];
@@ -96,10 +108,8 @@ export function searchSources(
     seen.add(d.id);
   }
   for (const d of sources) {
-    if (seen.has(d.id)) continue;
-    if (parents(d.id).some((p) => fold(p).includes(f))) {
+    if (!seen.has(d.id) && parents(d.id).some((p) => fold(p).includes(f))) {
       nested.push({ doc: d, alias: null, via: "parent" });
-      seen.add(d.id);
     }
   }
   const all = [...titled.sort(byRecency), ...aliased.sort(byRecency), ...nested.sort(byRecency)];
@@ -152,17 +162,13 @@ export interface SourceLineWords {
  * `null` while the Library does not know the Source: the row shows its title
  * alone.
  */
-export function sourceLine(
-  library: LibraryEntry[] | null | undefined,
-  id: string,
-  words: SourceLineWords,
-): string | null {
-  const entry = library?.find((e) => e.id === id);
+export function sourceLine(library: LibraryIndex | null, id: string, words: SourceLineWords): string | null {
+  const entry = library?.byId.get(id);
   if (!library || !entry) return null;
   const kind = entry.kind.trim();
   const lower = kind.toLowerCase();
   const kindWord = isSourceKind(lower) ? (words.kinds[lower] ?? kind) : kind;
-  const parents = ancestorsOf(library, id).map((e) => e.title);
+  const parents = library.parents(id);
   return [kindWord, parents.length ? words.within(parents.join(" › ")) : ""].filter(Boolean).join(" · ");
 }
 

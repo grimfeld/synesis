@@ -17,6 +17,7 @@ import { SOURCE_KINDS, type SourceKind } from "@/lib/library";
 import {
   holderFor,
   holderPlace,
+  libraryIndex,
   placeAllows,
   searchSources,
   sourceCreate,
@@ -128,6 +129,9 @@ export function SourcePicker({
   const s = useStore();
   const t = useT();
   const library = useLibrary();
+  // Built once per answer of the Library query: every row's line and every
+  // keystroke's search by parent read it.
+  const index = useMemo(() => libraryIndex(library), [library]);
   const [names, setNames] = useState<NameEntry[]>([]);
   useEffect(() => {
     namesApi.names().then(setNames).catch(console.error);
@@ -145,8 +149,8 @@ export function SourcePicker({
   const q = draft.trim();
   const allowed = useMemo(() => placeAllows(place, library), [place, library]);
   const found = useMemo(
-    () => searchSources(s.docs, q, { allowed, entries: names, library }),
-    [s.docs, q, allowed, names, library],
+    () => searchSources(s.docs, q, { allowed, entries: names, library: index }),
+    [s.docs, q, allowed, names, index],
   );
   const create = sourceCreate(found, q, !!onCreate);
   const matches = found.matches;
@@ -225,7 +229,7 @@ export function SourcePicker({
   // The box keeps the focus while an option is clicked.
   const hold = (e: React.MouseEvent) => e.preventDefault();
 
-  const chosenLine = valueId && draft === value ? sourceLine(library, valueId, words) : null;
+  const chosenLine = valueId && draft === value ? sourceLine(index, valueId, words) : null;
   const row = "flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm";
   const twoLines = (title: string, line: string | null, extra?: string | null) => (
     <span className="flex min-w-0 flex-1 flex-col">
@@ -337,7 +341,7 @@ export function SourcePicker({
               onMouseEnter={() => setActive(i)}
               onClick={() => pick(d)}
             >
-              {twoLines(d.label, sourceLine(library, d.id, words), alias)}
+              {twoLines(d.label, sourceLine(index, d.id, words), alias)}
             </li>
           ))}
           {found.excluded && (
@@ -350,7 +354,7 @@ export function SourcePicker({
               className={cn(row, "cursor-default text-muted-foreground")}
               onMouseDown={hold}
             >
-              {twoLines(found.excluded.label, sourceLine(library, found.excluded.id, words), t.picker_excluded)}
+              {twoLines(found.excluded.label, sourceLine(index, found.excluded.id, words), t.picker_excluded)}
             </li>
           )}
           {create && (
