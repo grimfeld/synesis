@@ -1,4 +1,5 @@
 /// <reference types="cypress" />
+import { until } from "./until";
 
 declare global {
   namespace Cypress {
@@ -211,17 +212,7 @@ Cypress.Commands.add("docByTitle", (title) =>
 );
 
 Cypress.Commands.add("docAt", (title, path) => {
-  // The bridge answers once, so ask again until the file has moved.
-  const check = (tries: number): void => {
-    cy.docByTitle(title).then((d) => {
-      if (tries > 0 && d.path !== path) {
-        cy.wait(250);
-        return check(tries - 1);
-      }
-      expect(d.path).to.equal(path);
-    });
-  };
-  check(20);
+  until(`"${title}" at ${path}`, () => cy.docByTitle(title), (d) => d.path === path);
 });
 
 export {};

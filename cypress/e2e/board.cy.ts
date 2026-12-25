@@ -1,5 +1,6 @@
 // The Board of a Composition: a JSON Canvas laid out by hand (ADR 0009).
 // The demo vault's "Talk on endurance" ships a Board with every node type.
+import { until } from "../support/until";
 import { vaultFile } from "../support/vault";
 
 describe("Board", () => {
@@ -125,20 +126,15 @@ describe("Board", () => {
     cy.get("[data-testid=board-canvas]").click("bottom");
     cy.get("[data-testid=board-save-status]").should("not.exist");
     // The new bubble is saved at once and its words a moment later: ask until
-    // they are there, since the bridge answers only the once.
+    // they are there.
     cy.docByTitle("Talk on endurance").then((d) => {
-      const check = (tries: number): void => {
-        cy.bridge<{ nodes: { text?: string }[] }>("get_board", { id: d.id }).then((b) => {
-          const texts = b.nodes.map((n) => n.text);
-          if (tries > 0 && !texts.includes("And the next one")) {
-            cy.wait(250);
-            return check(tries - 1);
-          }
-          expect(texts).to.include("Kept through a failure");
-          expect(texts).to.include("And the next one");
-        });
-      };
-      check(20);
+      const texts = () =>
+        cy
+          .bridge<{ nodes: { text?: string }[] }>("get_board", { id: d.id })
+          .then((b) => b.nodes.map((n) => n.text));
+      until("the new bubble's words on the Board", texts, (t) => t.includes("And the next one")).then((t) =>
+        expect(t).to.include("Kept through a failure"),
+      );
     });
   });
 
@@ -564,14 +560,6 @@ describe("Board", () => {
   // index — which only the watcher updates without the Board being opened —
   // rather than watching the canvas redraw.
   it("folds a Board edited outside the app into the index", () => {
-    const until = (check: () => Cypress.Chainable<boolean>, tries = 30): void => {
-      check().then((ok) => {
-        if (ok) return;
-        if (tries <= 0) throw new Error("the watcher never folded the canvas");
-        cy.wait(250);
-        until(check, tries - 1);
-      });
-    };
     cy.docByTitle("Talk on endurance").then((talk) => {
       cy.docByTitle("Psalm 23 reflections").then((note) => {
         const onBoards = () =>
@@ -593,7 +581,7 @@ describe("Board", () => {
           });
           cy.task("file:write", { path: file, text: JSON.stringify(board, null, 2) });
         });
-        until(onBoards);
+        until("the watcher to fold the canvas", onBoards, (on) => on);
         // The card is there when the Board is opened.
         cy.openDoc("Talk on endurance");
         cy.get("[data-testid=tab-board]").click();

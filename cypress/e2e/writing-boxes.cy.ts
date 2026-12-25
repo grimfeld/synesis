@@ -6,6 +6,7 @@
 // Home's quick-capture box (#223), the Quick capture dialog and the New
 // document dialog's Clipping text (#224), and the Source capture box (#225),
 // with the same helpers.
+import { until } from "../support/until";
 import { vaultFile } from "../support/vault";
 
 const HOME = "[data-testid=home-quick]";
@@ -838,15 +839,11 @@ describe("Writing boxes: a Board's bubbles", () => {
           );
           cy.task("file:write", { path: file, text: JSON.stringify(board, null, 2) });
         });
-        const folded = (tries = 30): void => {
-          cy.bridge<Saved>("get_board", { id: talk.id }).then((b) => {
-            if (b.nodes.find((n) => n.id === CLOSE)?.text === MARK) return;
-            if (tries <= 0) throw new Error("the watcher never folded the canvas");
-            cy.wait(250);
-            folded(tries - 1);
-          });
-        };
-        folded();
+        until(
+          "the watcher to fold the canvas",
+          () => cy.bridge<Saved>("get_board", { id: talk.id }),
+          (b) => b.nodes.find((n) => n.id === CLOSE)?.text === MARK,
+        );
         cy.window().then((win) =>
           (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit("vault:changed", {
             changed: [],
