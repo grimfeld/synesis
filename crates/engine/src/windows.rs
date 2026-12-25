@@ -20,7 +20,7 @@
 //! The Tauri shell sends the events; this is kept free of Tauri so it can be
 //! tested.
 
-use crate::merge_text::merge3;
+use crate::merge_text::{matched, merge3};
 use crate::vault::OutsideEdit;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::DefaultHasher;
@@ -137,6 +137,66 @@ pub fn diff(a: &[u16], b: &[u16]) -> Option<Op> {
     let empty =
         |p: &Part| matches!(p, Part::Count(0)) || matches!(p, Part::Insert(s) if s.is_empty());
     Some(parts.into_iter().filter(|p| !empty(p)).collect())
+}
+
+/// Keep `n` more characters, as one part with a keep just before.
+fn keep(parts: &mut Op, n: i64) {
+    if n == 0 {
+        return;
+    }
+    match parts.last_mut() {
+        Some(Part::Count(x)) if *x > 0 => *x += n,
+        _ => parts.push(Part::Count(n)),
+    }
+}
+
+/// Each line of `t` with its line break.
+fn lines(t: &[u16]) -> Vec<&[u16]> {
+    t.split_inclusive(|&c| c == u16::from(b'\n')).collect()
+}
+
+/// The change from `a` to `b` with one part per region that differs: found
+/// line by line, then narrowed character by character. A Window's caret and
+/// typing between two places an edit changed stay where they were, which one
+/// span from the first difference to the last would not leave them. Never
+/// splits a surrogate pair. None when they are equal.
+pub fn diff_regions(a: &[u16], b: &[u16]) -> Option<Op> {
+    if a == b {
+        return None;
+    }
+    let (la, lb) = (lines(a), lines(b));
+    let to = matched(&la, &lb);
+    let mut parts: Op = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < la.len() || j < lb.len() {
+        if i < la.len() && to[i] == Some(j) {
+            keep(&mut parts, la[i].len() as i64);
+            i += 1;
+            j += 1;
+            continue;
+        }
+        let from = i;
+        while i < la.len() && to[i].is_none() {
+            i += 1;
+        }
+        let gone = la[from..i].concat();
+        let next = to.get(i).copied().flatten().unwrap_or(lb.len());
+        let added = lb[j..next].concat();
+        j = next;
+        let start = common_start(&gone, &added);
+        let end = common_end(&gone, &added, start);
+        keep(&mut parts, start as i64);
+        let insert = String::from_utf16_lossy(&added[start..added.len() - end]);
+        if !insert.is_empty() {
+            parts.push(Part::Insert(insert));
+        }
+        let gone = gone.len() - end - start;
+        if gone > 0 {
+            parts.push(Part::Count(-(gone as i64)));
+        }
+        keep(&mut parts, end as i64);
+    }
+    Some(parts)
 }
 
 fn hash_text(s: &str) -> u64 {
@@ -398,8 +458,10 @@ impl Windows {
         let lf = |t: &str| t.replace("\r\n", "\n");
         let merged = merge3(&lf(&edit.base), &lf(&edit.file), &s.text());
         let new: Vec<u16> = merged.encode_utf16().collect();
-        if let Some(op) = diff(&s.text, &new) {
-            // `diff` fits the text it was made from, so `push` cannot refuse it.
+        // One part per place the edit changed, so the Windows' carets and
+        // typing between them stay put.
+        if let Some(op) = diff_regions(&s.text, &new) {
+            // The change fits the text it was made from, so `push` cannot refuse it.
             let _ = s.push(Entry { op, disk: false });
         }
         let mut tell: Vec<String> = s.members.keys().map(|(w, _)| w.clone()).collect();
@@ -919,6 +981,59 @@ mod tests {
         assert!(!r.external && !changed);
         // No session, nobody to tell.
         assert!(w.outside("b", &edit, "x").is_empty());
+    }
+
+    #[test]
+    fn a_merged_edit_in_two_places_reaches_the_windows_as_two_changes() {
+        let mut w = Windows::new();
+        let text = "one\ntwo\nthree\nfour\nfive\n";
+        w.join("main", 0, "a", text);
+        w.join("doc-1", 0, "a", text);
+        let edit = OutsideEdit {
+            base: text.into(),
+            file: "one\nTWO\nthree\nfour\nFIVE\n".into(),
+        };
+        w.outside("a", &edit, "one\nTWO\nthree\nfour\nFIVE\n");
+        // One part per place, so a Window's caret and typing on line 3 stay on line 3.
+        let (r, _) = w.sync("doc-1", req("a", 0)).unwrap();
+        assert_eq!(
+            r.ops[0].op,
+            vec![
+                Part::Count(4),
+                Part::Insert("TWO".into()),
+                Part::Count(-3),
+                Part::Count(12),
+                Part::Insert("FIVE".into()),
+                Part::Count(-4),
+                Part::Count(1),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_change_by_regions_turns_any_text_into_any_other() {
+        assert_eq!(diff_regions(&u("a\nb"), &u("a\nb")), None);
+        // Seeded: a small generator, so a failure replays.
+        let mut s: u32 = 297;
+        let mut r = |n: usize| {
+            s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (s >> 8) as usize % n
+        };
+        let pieces = ["ab\n", "\n", "c", "é😀\n", "ab"];
+        for _ in 0..500 {
+            let a: String = (0..r(12)).map(|_| pieces[r(pieces.len())]).collect();
+            let mut b: Vec<char> = a.chars().collect();
+            for _ in 0..1 + r(4) {
+                let at = r(b.len() + 1);
+                let len = r((b.len() - at).min(3) + 1);
+                let ins: Vec<char> = "xé😃\n".chars().take(r(4)).collect();
+                b.splice(at..at + len, ins);
+            }
+            let b: String = b.into_iter().collect();
+            let (ua, ub) = (u(&a), u(&b));
+            let got = diff_regions(&ua, &ub).map_or(ua.clone(), |op| apply(&op, &ua).unwrap());
+            assert_eq!(String::from_utf16(&got).unwrap(), b, "from {a:?}");
+        }
     }
 
     #[test]

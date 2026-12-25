@@ -29,7 +29,7 @@
 import { joinFrontmatter, splitFrontmatter } from "@/lib/frontmatter";
 import type { DocumentPayload } from "@/lib/api";
 import { DocSync, type SyncTransport } from "@/lib/docSync";
-import { apply, diff, transform } from "@/lib/textOp";
+import { apply, diffRegions, transform } from "@/lib/textOp";
 
 export type SaveStatus = "idle" | "saving" | "saved" | "error";
 
@@ -370,8 +370,9 @@ export class LiveDocument implements LiveBody {
    * insert at one place.
    */
   private takeWritten(sent: string, written: string) {
-    const typed = diff(sent, this.text());
-    const merged = diff(sent, written);
+    // Region by region, so typing between two places the merge changed stays put.
+    const typed = diffRegions(sent, this.text());
+    const merged = diffRegions(sent, written);
     const text = typed && merged ? apply(transform(typed, merged)[1], this.text()) : written;
     const sp = splitFrontmatter(text);
     const patch: Partial<LiveSnapshot> = {};
