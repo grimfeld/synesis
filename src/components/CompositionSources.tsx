@@ -10,6 +10,7 @@ import { resolveSourceName, sourcesEntries } from "@/lib/docPicker";
 import { readField, setField } from "@/lib/frontmatter";
 import { live } from "@/lib/live";
 import { addSourcePlace, attachSource } from "@/lib/sourcePicker";
+import { hold } from "@/lib/useCombobox";
 import { useNames } from "@/lib/useNames";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
@@ -189,7 +190,15 @@ export function AddSource({ id, onClose }: { id: string; onClose: () => void }) 
           onCreate={(draft) => createSource(s, draft)}
         />
         <div className="flex min-w-0 justify-end">
-          <Button type="button" className="h-auto min-h-8" data-testid="add-source-done" onClick={onClose}>
+          <Button
+            type="button"
+            className="h-auto min-h-8"
+            data-testid="add-source-done"
+            // The box keeps its focus, so the list stays and the dialog does
+            // not re-centre under the pointer mid-click.
+            onMouseDown={hold}
+            onClick={onClose}
+          >
             {t.add_source_done}
           </Button>
         </div>
