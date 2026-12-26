@@ -213,6 +213,8 @@ export function SourcePicker({
   // with only typing done puts the stored Source back in the box.
   const leave = (e: FocusEvent<HTMLDivElement>) => {
     if (!restoreOnLeave || panelOpen) return;
+    // Another window took the focus, and the box keeps it for the return.
+    if (document.activeElement instanceof Node && e.currentTarget.contains(document.activeElement)) return;
     if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
     setDraft(value);
   };

@@ -833,6 +833,20 @@ describe("A Note's Source in Properties", () => {
     fileOf("Back note").then((text) => expect(text).to.contain('source: "[[Keep Enduring with Joy]]"'));
   });
 
+  it("keeps a half-typed search when the window loses focus", () => {
+    note("Window note", "[[Keep Enduring with Joy]]");
+    cy.get(PICKER).clear().type("Half typ");
+    // Switching windows: a blur with no relatedTarget, the box still focused.
+    cy.get(PICKER).then(($box) => {
+      const Focus = $box[0].ownerDocument.defaultView!.FocusEvent;
+      $box[0].dispatchEvent(new Focus("blur", { relatedTarget: null }));
+      $box[0].dispatchEvent(new Focus("focusout", { bubbles: true, relatedTarget: null }));
+    });
+    // Give a reset the moment it would take to show.
+    cy.wait(300);
+    cy.get(PICKER).should("have.focus").and("have.value", "Half typ");
+  });
+
   it("Remove empties source and keeps the picker to choose again", () => {
     note("Removed note", "[[Keep Enduring with Joy]]");
     cy.get("[data-testid=property-source-remove]").click();
