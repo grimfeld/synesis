@@ -1,3 +1,4 @@
+import { expectConsoleErrors } from "../support/consoleErrors";
 import { openIntroduction, pathLink, twoIntroductions } from "../support/sameTitled";
 import { until } from "../support/until";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
@@ -452,6 +453,10 @@ describe("Hub pages", () => {
   });
 });
 
+// The Book of Jeremiah carries the same title, so a tie to the Character is
+// written as a path link (PLAN §37, "The link").
+const jeremiahLink = "[[Characters/jeremiah|Jeremiah]]";
+
 // A Character's Events on its Hub (spec #363): Add Event picks an Event or,
 // for a name that matches nothing, opens a short form in place; each row's ×
 // takes the Character out of that Event, never the Event itself.
@@ -511,7 +516,7 @@ describe("Adding an Event from a Character's Hub", () => {
         /^type: event$/m.test(text) &&
         /^start: "?622 BCE"?$/m.test(text) &&
         /^place: "\[\[Jerusalem\]\]"$/m.test(text) &&
-        /^characters: \["\[\[Jeremiah\]\]"\]$/m.test(text),
+        text.includes(`\ncharacters: ["${jeremiahLink}"]\n`),
     );
     // Jerusalem's Hub lists it too.
     cy.openDoc("Jerusalem");
@@ -532,6 +537,7 @@ describe("Adding an Event from a Character's Hub", () => {
 
   it("keeps what was typed and shows the message when the form's write fails", () => {
     cy.intercept("POST", "**/invoke/create_document", { statusCode: 500, body: { error: "disk full" } });
+    expectConsoleErrors("disk full");
     cy.openDoc("Jeremiah");
     openForm(discovery);
     cy.get("[data-testid=hub-event-form-start]").type("622 BCE");
@@ -554,13 +560,13 @@ describe("Adding an Event from a Character's Hub", () => {
     cy.get(row).should("have.length", 1).and("contain", "Destruction of Jerusalem by Babylon");
     cy.get(`${row} [data-testid=event-date]`).should("have.text", "607 BCE");
     fileSays("Destruction of Jerusalem by Babylon", "Jeremiah added", (text) =>
-      /^characters: \["\[\[Jeremiah\]\]"\]$/m.test(text) && /^place: "\[\[Jerusalem\]\]"$/m.test(text),
+      text.includes(`\ncharacters: ["${jeremiahLink}"]\n`) && /^place: "\[\[Jerusalem\]\]"$/m.test(text),
     );
     cy.get(`${row} [data-testid=hub-event-remove]`).click();
     cy.get(row).should("not.exist");
     cy.get(add).should("exist");
     fileSays("Destruction of Jerusalem by Babylon", "Jeremiah taken out", (text) =>
-      !text.includes("[[Jeremiah]]") && /^place: "\[\[Jerusalem\]\]"$/m.test(text),
+      !/^characters:/m.test(text) && !text.includes("|Jeremiah]]") && /^place: "\[\[Jerusalem\]\]"$/m.test(text),
     );
     cy.docByTitle("Destruction of Jerusalem by Babylon").its("type").should("equal", "event");
   });
@@ -579,7 +585,7 @@ describe("Adding an Event from a Character's Hub", () => {
         cy.task("file:write", { path, text: commented });
       }),
     );
-    cy.reload();
+    cy.openApp();
     cy.openDoc("Jeremiah");
     cy.contains(row, "Cy commented").find("[data-testid=hub-event-remove]").click();
     cy.contains("[data-sonner-toast]", "cannot change Characters in Cy commented").should("be.visible");
@@ -650,7 +656,7 @@ describe("Adding an Event from a Place's Hub", () => {
         /^type: event$/m.test(text) &&
         /^start: "?622 BCE"?$/m.test(text) &&
         /^place: "\[\[Jerusalem\]\]"$/m.test(text) &&
-        /^characters: \["\[\[Jeremiah\]\]"\]$/m.test(text),
+        text.includes(`\ncharacters: ["${jeremiahLink}"]\n`),
     );
     // Jeremiah's Hub lists it, in Jerusalem.
     cy.openDoc("Jeremiah");
@@ -711,6 +717,7 @@ describe("Adding an Event from a Place's Hub", () => {
 
   it("keeps the lists as they were when the write fails", () => {
     cy.intercept("POST", "**/invoke/save_document", { statusCode: 500, body: { error: "disk full" } });
+    expectConsoleErrors("disk full", "could not save");
     cy.openDoc("Jerusalem");
     cy.get(row).its("length").then((before) => {
       cy.get(add).click();
@@ -868,6 +875,7 @@ describe("Places on a Character's Hub, Characters here on a Place's (spec #363)"
 
   it("says so when the write fails, and the lists stay as they were", () => {
     cy.intercept("POST", "**/invoke/save_document", { statusCode: 500, body: { error: "disk full" } });
+    expectConsoleErrors("disk full", "could not save");
     cy.openDoc("Jerusalem");
     cy.get(add).click();
     cy.get(search).type("Timoth");

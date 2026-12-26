@@ -75,7 +75,10 @@ describe("Tutorial: Hubs & Backlinks", () => {
       until(
         "the new Event's Place and Characters",
         () => cy.task<string>("file:read", vaultFile(d.path)),
-        (text) => /^place: "\[\[Jerusalem\]\]"$/m.test(text) && /^characters: \["\[\[Jeremiah\]\]"\]$/m.test(text),
+        // The Book of Jeremiah carries the same title: the Character is tied by its path.
+        (text) =>
+          /^place: "\[\[Jerusalem\]\]"$/m.test(text) &&
+          text.includes('\ncharacters: ["[[Characters/jeremiah|Jeremiah]]"]\n'),
       ),
     );
     cy.tutorialNext();
