@@ -204,7 +204,7 @@ pub struct DatedProperty {
 pub struct EventLink {
     pub event: String,
     pub subject: String,
-    /// Which Property names it: what the Timeline's Lane rule (ADR 0028) reads.
+    /// Which Property names it, `place` or `characters`.
     pub tie: EventTie,
 }
 
