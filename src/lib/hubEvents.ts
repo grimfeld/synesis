@@ -1,0 +1,140 @@
+// A Character's or a Place's Events on its Hub (spec #363): the rows, what
+// Add and a row's × write in the Event's file, and the front matter of the
+// short form that makes a missing Event in place. Pure, so it is tested
+// without a Vault; the writes go through `editFrontmatter` and `createDoc`.
+import type { DocSummary, EventLink, Frontmatter } from "./api";
+import { FRONTMATTER, pickTie, type PickedTie } from "./docTypes";
+import type { NameIndex } from "./names";
+import { HUB_TIES, addTie, readTies, removeTie, tieEntry, tieRows, type TieProperty } from "./tieList";
+
+/** One Event on a Hub: its Place and the Characters it names besides this page. */
+export interface HubEventRow {
+  event: DocSummary;
+  /** The Event's first `place` that is a Place, unless it is this page. */
+  place: DocSummary | null;
+  /** The Characters in its `characters`, in the file's order, without this page. */
+  characters: DocSummary[];
+}
+
+/**
+ * Each of `events` (in the order given: the engine's date order, undated
+ * last) with what its row names, from the engine's resolved `links`. A link
+ * to a page of another type, or to no page, is not shown.
+ */
+export function eventRows(
+  events: DocSummary[],
+  links: EventLink[],
+  docsById: Map<string, DocSummary>,
+  hubId: string,
+): HubEventRow[] {
+  return events.map((event) => {
+    let place: DocSummary | null = null;
+    const characters: DocSummary[] = [];
+    for (const l of links) {
+      if (l.event !== event.id || l.subject === hubId) continue;
+      const d = docsById.get(l.subject);
+      if (!d) continue;
+      if (l.tie === "place" && d.type === "place") place ??= d;
+      else if (l.tie === "character" && d.type === "character") characters.push(d);
+    }
+    return { event, place, characters };
+  });
+}
+
+/** Which Hub the Events are listed on: a Character's or a Place's. */
+export type HubSide = "character" | "place";
+
+/** The Event's Property naming a page of each side, as an Event's Hub edits it (`HUB_TIES.event`). */
+export const EVENT_TIE: Record<HubSide, TieProperty> = {
+  character: HUB_TIES.event!.find((t) => t.key === "characters")!,
+  place: HUB_TIES.event!.find((t) => t.key === "place")!,
+};
+
+/**
+ * The edit that ties the Hub's page `hub` to an Event, for `editFrontmatter`
+ * on the Event's file: a Character is added after the Characters already
+ * there (always a list); a Place is set only on an Event that names none, so
+ * an Event's Place is never replaced from another Place's Hub. `null` writes
+ * nothing. The link is `tieEntry`'s: a path link when the title is shared.
+ */
+export function joinEvent(side: HubSide, hub: DocSummary, docs: DocSummary[]): (fm: string) => string | null {
+  const tie = EVENT_TIE[side];
+  const entry = tieEntry(hub, docs);
+  return (fm) => {
+    if (side === "place") {
+      const read = readTies(fm, tie.key);
+      if (!read.readable) return null;
+      if (read.entries.length > 0) return read.entries.includes(entry) ? fm : null;
+    }
+    return addTie(fm, tie.key, entry, tie.shape);
+  };
+}
+
+/**
+ * The edit that takes the Hub's page `hubId` out of an Event: every entry of
+ * its Property naming that page (by title, Alias or path) goes, every other
+ * entry stays as written. `null` when the value cannot be read back safely.
+ */
+export function leaveEvent(
+  side: HubSide,
+  hubId: string,
+  docs: DocSummary[],
+  names?: NameIndex,
+): (fm: string) => string | null {
+  const tie = EVENT_TIE[side];
+  return (fm) => {
+    const read = readTies(fm, tie.key);
+    if (!read.readable) return null;
+    const mine = tieRows(read.entries, tie.type, docs, names).filter((r) => r.doc?.id === hubId);
+    let out = fm;
+    // From the last, so the earlier indexes still point where they did.
+    for (const r of mine.reverse()) {
+      const next = removeTie(out, tie.key, r.index, r.entry, tie.shape);
+      if (next === null) return null;
+      out = next;
+    }
+    return out;
+  };
+}
+
+/**
+ * The short form that makes a missing Event from a Hub, as typed so far.
+ * `characters` is a list field as `pickedTies` reads it (the New dialog's
+ * `TieListField`); `place` the Place picked, its link made when picked.
+ */
+export interface EventForm {
+  title: string;
+  start: string;
+  end: string;
+  place: PickedTie | null;
+  characters: string;
+}
+
+/** The form for an Event named `title`, with the Hub's page already filled in. */
+export function newEventForm(side: HubSide, title: string, hub: DocSummary, docs: DocSummary[]): EventForm {
+  const tie: PickedTie = { id: hub.id, title: hub.title, entry: tieEntry(hub, docs) };
+  return {
+    title: title.trim(),
+    start: "",
+    end: "",
+    place: side === "place" ? tie : null,
+    characters: side === "character" ? pickTie(undefined, tie) : JSON.stringify([]),
+  };
+}
+
+/**
+ * The front matter the form writes: the Span halves filled in, as typed; the
+ * Place as one link; the Characters always a list. The shapes an Event made
+ * in the New dialog has (`FRONTMATTER.event`), with every link `tieEntry`'s.
+ */
+export function eventFormFields(form: EventForm): Frontmatter {
+  const { characters, ...out } = FRONTMATTER.event!({
+    start: form.start,
+    end: form.end,
+    characters: form.characters,
+  });
+  // In the New dialog's order: the Span, the Place, then the Characters.
+  if (form.place) out.place = form.place.entry;
+  if (characters) out.characters = characters;
+  return out;
+}

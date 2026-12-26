@@ -452,6 +452,132 @@ describe("Hub pages", () => {
   });
 });
 
+// A Character's Events on its Hub (spec #363): Add Event picks an Event or,
+// for a name that matches nothing, opens a short form in place; each row's ×
+// takes the Character out of that Event, never the Event itself.
+describe("Adding an Event from a Character's Hub", () => {
+  freshVaultEachTest();
+  beforeEach(() => cy.openApp());
+
+  const section = "[data-testid=hub-events]";
+  const row = "[data-testid=hub-event-row]";
+  const add = "[data-testid=hub-events-add]";
+  const picker = "[data-testid=hub-events-picker]";
+  const search = "[data-testid=tie-picker-input]";
+  const form = "[data-testid=hub-event-form]";
+  const discovery = "Discovery of the book of the law";
+  const fileOf = (title: string) => cy.docByTitle(title).then((d) => vaultFile(d.path));
+  const fileSays = (title: string, what: string, ok: (text: string) => boolean) =>
+    fileOf(title).then((path) => until(what, () => cy.task<string>("file:read", path), ok));
+
+  /** Open the form for `title` from Add Event on the open Hub. */
+  const openForm = (title: string) => {
+    cy.get(add).click();
+    cy.get(search).type(title);
+    cy.get(`${picker} [data-testid=picker-create]`).should("contain", "New Event").click();
+    cy.get(picker).should("not.exist");
+    cy.get("[data-testid=hub-event-form-title]").should("have.value", title);
+  };
+
+  it("Jeremiah adds Discovery of the book of the law, in Jerusalem, and stays on his Hub", () => {
+    cy.openDoc("Jeremiah");
+    // No Event names him yet: the heading and its Add button, no rows.
+    cy.get(section).should("contain", "Events");
+    cy.get(row).should("not.exist");
+    openForm(discovery);
+    // He is already among its Characters.
+    cy.docByTitle("Jeremiah").then((jeremiah) =>
+      cy.get(`${form} [data-testid=hub-event-form-characters-row]`).should("have.length", 1).and("have.attr", "data-id", jeremiah.id),
+    );
+    cy.get("[data-testid=hub-event-form-start]").type("622 BCE");
+    cy.get("[data-testid=hub-event-form-place-add]").click();
+    cy.get("[data-testid=hub-event-form-place-picker]").within(() => {
+      cy.get(search).type("Jerusalem");
+      cy.contains("[data-testid=picker-option]", "Jerusalem").click();
+    });
+    cy.get("[data-testid=hub-event-form-place-row]").should("contain", "Jerusalem");
+    cy.get("[data-testid=hub-event-form-create]").click();
+    cy.get(form).should("not.exist");
+    cy.hubTitle("Jeremiah");
+    cy.get(row).should("have.length", 1).and("contain", discovery);
+    cy.get(`${row} [data-testid=event-date]`).should("have.text", "622 BCE");
+    cy.get(`${row} [data-testid=hub-event-row-place]`).should("contain", "Jerusalem");
+    // His own name is not repeated in his own row.
+    cy.get(`${row} [data-testid=hub-event-row-character]`).should("not.exist");
+    fileSays(
+      discovery,
+      "the new Event's front matter",
+      (text) =>
+        /^type: event$/m.test(text) &&
+        /^start: "?622 BCE"?$/m.test(text) &&
+        /^place: "\[\[Jerusalem\]\]"$/m.test(text) &&
+        /^characters: \["\[\[Jeremiah\]\]"\]$/m.test(text),
+    );
+    // Jerusalem's Hub lists it too.
+    cy.openDoc("Jerusalem");
+    cy.contains(row, discovery).find("[data-testid=hub-event-row-character]").should("contain", "Jeremiah");
+  });
+
+  it("backing out of the form writes nothing", () => {
+    cy.openDoc("Jeremiah");
+    openForm("A day in Anathoth");
+    cy.get("[data-testid=hub-event-form-cancel]").click();
+    cy.get(form).should("not.exist");
+    cy.get(add).should("exist");
+    cy.get(row).should("not.exist");
+    cy.query<{ title: string }[]>({ kind: "list", docType: null }).then((docs) =>
+      expect(docs.map((d) => d.title)).not.to.include("A day in Anathoth"),
+    );
+  });
+
+  it("keeps what was typed and shows the message when the form's write fails", () => {
+    cy.intercept("POST", "**/invoke/create_document", { statusCode: 500, body: { error: "disk full" } });
+    cy.openDoc("Jeremiah");
+    openForm(discovery);
+    cy.get("[data-testid=hub-event-form-start]").type("622 BCE");
+    cy.get("[data-testid=hub-event-form-create]").click();
+    cy.get("[data-testid=hub-event-form-error]").should("contain", "Could not create this Event");
+    cy.get("[data-testid=hub-event-form-title]").should("have.value", discovery);
+    cy.get("[data-testid=hub-event-form-start]").should("have.value", "622 BCE");
+    cy.get(`${form} [data-testid=hub-event-form-characters-row]`).should("have.length", 1);
+    cy.get(row).should("not.exist");
+  });
+
+  it("picks an existing Event, then takes him out of it with its ×, keeping the Event", () => {
+    cy.openDoc("Jeremiah");
+    cy.get(add).click();
+    cy.get(picker).should("have.attr", "data-shell", "popover");
+    cy.get(search).type("Destruction of Jerusalem by Bab");
+    cy.contains(`${picker} [data-testid=picker-option]`, "Destruction of Jerusalem by Babylon").click();
+    cy.get(picker).should("not.exist");
+    cy.hubTitle("Jeremiah");
+    cy.get(row).should("have.length", 1).and("contain", "Destruction of Jerusalem by Babylon");
+    cy.get(`${row} [data-testid=event-date]`).should("have.text", "607 BCE");
+    fileSays("Destruction of Jerusalem by Babylon", "Jeremiah added", (text) =>
+      /^characters: \["\[\[Jeremiah\]\]"\]$/m.test(text) && /^place: "\[\[Jerusalem\]\]"$/m.test(text),
+    );
+    cy.get(`${row} [data-testid=hub-event-remove]`).click();
+    cy.get(row).should("not.exist");
+    cy.get(add).should("exist");
+    fileSays("Destruction of Jerusalem by Babylon", "Jeremiah taken out", (text) =>
+      !text.includes("[[Jeremiah]]") && /^place: "\[\[Jerusalem\]\]"$/m.test(text),
+    );
+    cy.docByTitle("Destruction of Jerusalem by Babylon").its("type").should("equal", "event");
+  });
+
+  it("opens the pickers as a bottom Sheet on a phone", () => {
+    cy.viewport(390, 844);
+    cy.openApp();
+    cy.openDoc("Jeremiah");
+    cy.get(add).scrollIntoView().click();
+    cy.get(picker).should("have.attr", "data-shell", "sheet");
+    cy.get(search).type(discovery);
+    cy.get(`${picker} [data-testid=picker-create]`).click();
+    cy.get("[data-testid=hub-event-form-place-add]").scrollIntoView().click();
+    cy.get("[data-testid=hub-event-form-place-picker]").should("have.attr", "data-shell", "sheet");
+  });
+});
+
 describe("Places on a Character's Hub, Characters here on a Place's (spec #363)", () => {
   freshVaultEachTest();
   beforeEach(() => cy.openApp());

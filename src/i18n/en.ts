@@ -195,6 +195,15 @@ export const en = {
     /** On a Place's Hub, why Add Character or × wrote nothing: that Character's `places` is left as it is. */
     places_unreadable: (character: string) =>
       `${character}'s Places are written in a form the app cannot change without risk. Edit them on ${character}'s page.`,
+    // A Character's or a Place's Events on its Hub (spec #363).
+    add_event: "Add Event",
+    search_events: "Search Events…",
+    /** The picker's row for a name that matches no Event: it opens the short form. */
+    new_event: (name: string) => `New Event “${name}”…`,
+    event_form: "New Event",
+    event_create_failed: (detail: string) => `Could not create this Event: ${detail}`,
+    /** A row's ×: this page leaves the Event; the Event itself stays. */
+    leave_event: (event: string) => `Take this page out of ${event}`,
   },
   /** A Character's Hub, Relations section (CONTEXT.md, Relation; PLAN §32). */
   relations: {
