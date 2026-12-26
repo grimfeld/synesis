@@ -643,11 +643,12 @@ function rowsOf(
    * Each link in turn, settled on the families it joins only (an unrelated
    * family whose rows never settle judges none of them): one that cannot
    * stand its descendant below its ancestor is left out, the rows as they
-   * stood before it. Moving the ancestor gives it away at once: the
-   * descendant's row follows the ancestor's, so the two would push each other
-   * down for ever (the descendant's line already runs through a later
-   * generation of the ancestor's, as a brother named as his brother's
-   * ancestor).
+   * stood before it. A gap between the two rows that stays shut two steps
+   * running gives it away: the descendant's row then follows the ancestor's,
+   * so the two would push each other down for ever (the descendant's line
+   * already runs through a later generation of the ancestor's, as a brother
+   * named as his brother's ancestor). One the ancestor follows only a step or
+   * two, until another tie holds them, still settles.
    */
   const judgeEach = (candidates: [string, string][]) => {
     const fam = new UnionFind();
@@ -656,9 +657,16 @@ function rowsOf(
     for (const [d, a] of candidates) {
       const scope = new Set(ids.filter((id) => fam.find(id) === fam.find(d) || fam.find(id) === fam.find(a)));
       const was = [...scope].map((id) => [id, gen.get(id)!] as const);
-      const atA = gen.get(a)!;
+      let gap = gen.get(d)! - gen.get(a)!;
+      let still = 0; // steps the gap has not grown while shut
+      const shut = () => {
+        const now = gen.get(d)! - gen.get(a)!;
+        still = now <= 0 && now <= gap ? still + 1 : 0;
+        gap = now;
+        return still >= 2;
+      };
       kept.push([d, a]);
-      if (settle(scope, () => gen.get(a)! !== atA) && gen.get(d)! > gen.get(a)!) {
+      if (settle(scope, shut) && gen.get(d)! > gen.get(a)!) {
         fam.union(d, a);
         continue;
       }

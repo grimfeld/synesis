@@ -607,6 +607,26 @@ describe("familyLayout, ancestor links", () => {
     expect(rows.work).toBeLessThan(50 * n);
   });
 
+  it("keeps a link that moves its ancestor down a step before the gap opens", () => {
+    // P2 and P0 have K; P2's row follows his nearest child, and M stands deep
+    // (under F3). P0 named below P2 pushes K down, which moves P2 down once,
+    // then M holds him and P0 settles a row below.
+    const edges: [string, KinRelation, string][] = [
+      ["F2", "father", "F1"],
+      ["F3", "father", "F2"],
+      ["M", "father", "P2"],
+      ["M", "mother", "F3"],
+      ["K", "father", "P2"],
+      ["K", "mother", "P0"],
+      ["P1", "father", "X"],
+      ["P0", "spouse", "P1"],
+      ["P0", "ancestor", "P2"],
+    ];
+    const l = layout(edges);
+    expect(dotted(l)).toEqual(["p2>p0"]);
+    expect(box(l, "p0").generation).toBeGreaterThan(box(l, "p2").generation);
+  });
+
   it("draws a straight line to a lone descendant centred under the ancestor", () => {
     const l = layout([["David", "ancestor", "Judah"]]);
     const [j, d] = [box(l, "judah"), box(l, "david")];
