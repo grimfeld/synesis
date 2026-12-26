@@ -299,6 +299,21 @@ pub fn parse_frontmatter(yaml: &str) -> Map<String, Value> {
     }
 }
 
+fn id_in(frontmatter: &Map<String, Value>) -> Option<String> {
+    let id = match frontmatter.get("id")? {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => return None,
+    };
+    // An empty id would also make every such file the same document.
+    is_usable_id(&id).then_some(id)
+}
+
+/// The id a file gives itself, as [`parse`] reads it, without parsing the rest.
+pub fn id_of(text: &str) -> Option<String> {
+    id_in(&parse_frontmatter(split_frontmatter(text).0?))
+}
+
 /// Whether an `id` can name the files that hold a document's history: no path,
 /// no Windows drive (`c:x`), nothing no disk takes. The length leaves room for
 /// what is added to it. Anything else is let through: other tools write ids of
@@ -537,13 +552,7 @@ pub fn parse(path: &str, text: &str) -> ParsedDoc {
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| display_title(&title_from_path(path)));
-    let id = frontmatter.get("id").and_then(|v| match v {
-        Value::String(s) => Some(s.clone()),
-        Value::Number(n) => Some(n.to_string()),
-        _ => None,
-    });
-    // An empty id would also make every such file the same document.
-    let id = id.filter(|id| is_usable_id(id));
+    let id = id_in(&frontmatter);
     let folder = path
         .split('/')
         .next()

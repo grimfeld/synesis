@@ -153,9 +153,7 @@ fn rescan(app: &AppHandle, root: &Path) {
         return;
     }
     let mut changed = vault.scan().unwrap_or_default();
-    if let Ok(docs) = vault.apply_remote() {
-        changed.extend(docs);
-    }
+    changed.extend(vault.apply_remote_if_it_can());
     drop(guard);
     if !changed.is_empty() {
         let _ = app.emit(
