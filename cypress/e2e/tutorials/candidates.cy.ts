@@ -52,7 +52,12 @@ describe("Tutorial: Candidates", () => {
     cy.tutorialCommand("composition.addSource");
     cy.get("[data-testid=add-source-dialog]").should("be.visible");
     cy.get("[data-testid=add-source-input]").type("Insight on");
-    cy.contains("[data-testid=picker-option]", "Insight on the Scriptures").click();
+    // Its part "Insight: Ephesus" is found by the book's title too, below it.
+    cy.get('[data-testid=picker-option][data-id="01M26CD294EVVTESBDQ0B899XM"]').click();
+    // The dialog stays open for another Source (spec #325); Done closes it.
+    cy.get("[data-testid=add-source-dialog]").should("be.visible");
+    cy.get('[data-testid=picker-option][data-id="01M26CD294EVVTESBDQ0B899XM"]').should("not.exist");
+    cy.get("[data-testid=add-source-done]").click();
     cy.get("[data-testid=add-source-dialog]").should("not.exist");
     cy.get(`${sourcesRow} [data-testid=source-chip]`)
       .should("have.length", 2)

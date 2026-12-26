@@ -160,8 +160,15 @@ describe("Candidates", () => {
         cy.get("[data-testid=picker-option]").should("have.length.greaterThan", 0);
         cy.get(`[data-testid=picker-option][data-id="${clip.id}"]`).should("not.exist");
         cy.contains("[data-testid=picker-option]", "Cy Source Book").click();
-        cy.get("[data-testid=add-source-dialog]").should("not.exist");
+        // Spec #325: the dialog stays open for the next pick, without the
+        // Source just attached; Done closes it.
+        cy.get("[data-testid=add-source-dialog]").should("be.visible");
+        cy.get("[data-testid=add-source-input]").should("have.value", "").and("be.focused");
+        cy.get(`[data-testid=picker-option][data-id="${book.id}"]`).should("not.exist");
+        cy.contains("[data-testid=picker-option]", "Cy Other Source").should("exist");
         cy.get(`${row} [data-testid=source-chip][data-doc="${book.id}"]`).should("contain", "Cy Source Book");
+        cy.get("[data-testid=add-source-done]").click();
+        cy.get("[data-testid=add-source-dialog]").should("not.exist");
         cy.get(`${row} [data-testid=sources-row-hint]`).should("not.exist");
         cy.wait(1000);
         storedText("Sourced talk").should("contain", 'sources: ["[[Cy Source Book]]"]');
@@ -174,8 +181,16 @@ describe("Candidates", () => {
         cy.get("[data-testid=add-source-input]").type("Cy");
         cy.contains("[data-testid=picker-option]", "Cy Other Source").should("exist");
         cy.get(`[data-testid=picker-option][data-id="${book.id}"]`).should("not.exist");
+        // Typed exactly, the attached one is greyed, not offered.
+        cy.get("[data-testid=add-source-input]").clear().type("Cy Source Book");
+        cy.get(`[data-testid=picker-excluded][data-id="${book.id}"]`).should("be.visible");
+        // The first Escape closes the list, the next the dialog, writing nothing.
+        cy.get("[data-testid=add-source-input]").type("{esc}");
+        cy.get("[data-testid=add-source-dialog]").should("be.visible");
         cy.get("[data-testid=add-source-input]").type("{esc}");
         cy.get("[data-testid=add-source-dialog]").should("not.exist");
+        cy.wait(1000);
+        storedText("Sourced talk").should("contain", 'sources: ["[[Cy Source Book]]"]');
         // Removing the chip takes the Source out of the Property, and its
         // Clipping out of the panel; the text is as it was.
         cy.get(`${row} [data-testid=source-chip][data-doc="${book.id}"] [data-testid=source-chip-remove]`).click();
@@ -251,6 +266,7 @@ describe("Candidates", () => {
     cy.get("[data-testid=add-source-dialog]").should("be.visible");
     cy.get("[data-testid=add-source-input]").type("Morning Worship");
     cy.contains("[data-testid=picker-option]", "Morning Worship 2024-05-14").click();
+    cy.get("[data-testid=add-source-done]").click();
     cy.get("[data-testid=add-source-dialog]").should("not.exist");
     cy.get(`${row} [data-testid=source-chip]`).should("have.length", 1).and("contain", "Morning Worship 2024-05-14");
     // Its Clipping (1 Cor 13, #love) shares nothing with this talk.
@@ -377,6 +393,57 @@ describe("Candidates", () => {
         .parent()
         .find(`[data-doc="${summary.id}"]`)
         .should("exist");
+    });
+  });
+
+  // Spec #325: Add Source is the Source picker. Rows tell two "Introduction"
+  // chapters apart and are found by their book; a pick writes a path link
+  // when the title is shared; a Source created from the panel is a book by
+  // default and is attached; backing out or closing writes nothing.
+  it("adds Sources from the Source picker, staying open, and creates one from its panel", () => {
+    twoIntroductions().then(({ first, second }) => {
+      cy.bridge("create_document", { docType: "composition", title: "Cy picker talk", fields: { tags: ["cypicker"] }, body: "" });
+      cy.openApp();
+      cy.openDoc("Cy picker talk");
+      const row = "[data-testid=right-panel] [data-testid=sources-row]";
+      cy.get(`${row} [data-testid=add-source]`).click();
+      // Searched by its book's title, the chapter shows with its line.
+      cy.get("[data-testid=add-source-input]").type("Cy Book B");
+      cy.get(`[data-testid=picker-option][data-id="${second.id}"] [data-testid=source-line]`).should(
+        "contain",
+        "Cy Book B",
+      );
+      cy.get(`[data-testid=picker-option][data-id="${second.id}"]`).click();
+      cy.get("[data-testid=add-source-dialog]").should("be.visible");
+      cy.get(`[data-testid=picker-option][data-id="${second.id}"]`).should("not.exist");
+      cy.get(`[data-testid=picker-option][data-id="${first.id}"]`).should("exist");
+      // Typed and backed out of: nothing is created.
+      cy.get("[data-testid=add-source-input]").type("Cy Never Made");
+      cy.get("[data-testid=picker-create]").click();
+      cy.get("[data-testid=add-source-input-panel]").should("be.visible");
+      cy.get("[data-testid=add-source-input-back]").click();
+      cy.get("[data-testid=add-source-input-panel]").should("not.exist");
+      // Created from the panel: a book unless told otherwise, then attached.
+      cy.get("[data-testid=add-source-input]").clear().type("Cy Fresh Book");
+      cy.get("[data-testid=picker-create]").click();
+      cy.get("[data-testid=add-source-input-kind-book]").should("have.attr", "aria-checked", "true");
+      cy.get("[data-testid=add-source-input-confirm]").click();
+      cy.get("[data-testid=add-source-input-panel]").should("not.exist");
+      cy.get("[data-testid=add-source-dialog]").should("be.visible");
+      cy.get("[data-testid=add-source-input]").should("have.value", "");
+      cy.get(`${row} [data-testid=source-chip]`).should("have.length", 2).and("contain", "Cy Fresh Book");
+      // Typed and closed without picking: nothing more is written.
+      cy.get("[data-testid=add-source-input]").type("Cy Book A");
+      cy.get("[data-testid=add-source-done]").click();
+      cy.get("[data-testid=add-source-dialog]").should("not.exist");
+      cy.wait(1000);
+      storedText("Cy picker talk")
+        .should("contain", pathLink(second))
+        .and("contain", "[[Cy Fresh Book]]")
+        .and("not.contain", pathLink(first))
+        .and("not.contain", "Cy Never Made");
+      cy.task<string | null>("file:read", vaultFile("Sources/cy fresh book.md")).should("contain", "kind: book");
+      cy.task<boolean>("file:exists", vaultFile("Sources/cy never made.md")).should("equal", false);
     });
   });
 

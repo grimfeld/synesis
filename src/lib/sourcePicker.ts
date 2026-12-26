@@ -6,9 +6,9 @@
 // this one knows Sources only: their kinds and parents, from the Library
 // query the sidebar uses.
 import type { DocSummary, Frontmatter, LibraryEntry, NameEntry } from "./api";
-import { enterChoice, sourceLink, type PickerChoice } from "./docPicker";
+import { addSourceFilter, enterChoice, sourceEntry, sourceLink, sourceNames, type PickerChoice } from "./docPicker";
 import { ancestorsIn, holderKindFor, isSourceKind, type SourceKind } from "./library";
-import { fold } from "./names";
+import { fold, NameIndex } from "./names";
 
 /** How a row was found: its own title, one of its Aliases, or a parent's title. */
 export type SourceVia = "title" | "alias" | "parent";
@@ -189,6 +189,11 @@ export interface SourcePlace {
   partOf: boolean;
   /** Whether a chosen Source can be taken back, leaving the field empty. */
   clearable: boolean;
+  /**
+   * Whether a pick, or a Source created, empties the box for the next one
+   * rather than showing what was chosen (Add Source, which stays open).
+   */
+  repeats?: boolean;
 }
 
 /** New dialog → Note → Source. */
@@ -206,6 +211,28 @@ export const CLIPPING_SOURCE: SourcePlace = { defaultKind: "article", partOf: tr
  * Source's page adds `hide` (itself and what is inside it).
  */
 export const PART_OF_SOURCE: SourcePlace = { defaultKind: "book", partOf: false, clearable: true };
+
+/**
+ * A Composition → Sources → Add Source (spec #325): the Sources its `sources`
+ * Property already names (`attached`, its entries as written) are hidden; a
+ * new Source starts as a book; the dialog stays open, so a pick empties the
+ * box for the next.
+ */
+export function addSourcePlace(attached: string[], docs: DocSummary[], names?: NameIndex): SourcePlace {
+  const allowed = addSourceFilter(sourceNames(attached), docs, names);
+  return { hide: (d) => !allowed(d), defaultKind: "book", partOf: true, clearable: false, repeats: true };
+}
+
+/**
+ * The `sources` entries with `doc` attached at the end, as `sourceEntry`
+ * writes it. A Source created this instant is in neither `names` nor `docs`
+ * yet, so it is counted here: a second "Introduction" gets a path link.
+ */
+export function attachSource(list: string[], doc: DocSummary, names: NameIndex, docs: DocSummary[]): string[] {
+  const known = names.entries.length ? names.entries : docs.map((d) => ({ name: d.title, id: d.id, type: d.type, alias: false }));
+  const mine = known.some((e) => e.id === doc.id) ? [] : [{ name: doc.title, id: doc.id, type: doc.type, alias: false }];
+  return [...list, sourceEntry(doc, new NameIndex([...known, ...mine]))];
+}
 
 /**
  * The create panel's Part of, for a new Source of a kind that sits inside

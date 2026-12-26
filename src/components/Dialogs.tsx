@@ -962,7 +962,7 @@ function SpanFields({
  * Write the Source a Source picker's create panel describes, without leaving
  * the dialog for it: its kind and, for a chapter or an issue, its Part of.
  */
-async function createSource(s: ReturnType<typeof useStore>, draft: SourceDraft): Promise<DocSummary> {
+export async function createSource(s: ReturnType<typeof useStore>, draft: SourceDraft): Promise<DocSummary> {
   const created = await s.createDoc("source", draft.title, newSourceFields(draft, s.docs), "", false);
   return created.summary;
 }

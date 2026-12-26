@@ -706,6 +706,7 @@ export const en = {
   add_source: "Add Source",
   add_source_hint: "Only Sources not yet attached to this Composition are offered.",
   add_source_placeholder: "Find a Source…",
+  add_source_done: "Done",
   remove_source: (title: string) => `Remove ${title}`,
   source_not_open: "Open the Composition to attach a Source.",
   source_unresolved: "Not a Source in this Vault",
