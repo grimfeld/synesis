@@ -30,8 +30,8 @@
 use crate::document::DocType;
 use crate::index::{
     AmbiguousTitle, Backlink, BoardExcerpt, CandidateList, CoverageCell, DatedProperty, DocSummary,
-    DocTag, EventLink, Graph, GraphLevel, Journey, LibraryEntry, PlaceFact, PlaceTie, RegionMember,
-    SearchHit, TrailEntry, UnlinkedMentions, UnresolvedLink,
+    DocTag, EventCharacters, EventLink, Graph, GraphLevel, Journey, LibraryEntry, PlaceFact,
+    PlaceTie, RegionMember, SearchHit, TrailEntry, UnlinkedMentions, UnresolvedLink,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -136,6 +136,9 @@ pub enum Query {
     EventsNaming { id: String },
     /// Every (Event, Subject) pair, for the Timeline's Lanes.
     EventLinks,
+    /// Every Event's Character count and `on_all_timelines` overrule, for the
+    /// Timeline's Lane rule (ADR 0028).
+    EventCharacters,
     /// Every (document, Tag) pair over dated documents, for the Timeline filter.
     TimelineTags,
     /// Every Character↔Place tie, from Characters' `places` and from Events,
@@ -202,6 +205,7 @@ pub enum Answer {
     Doc(Option<DocSummary>),
     Dates(Vec<DatedProperty>),
     EventLinks(Vec<EventLink>),
+    EventCharacters(Vec<EventCharacters>),
     PlaceTies(Vec<PlaceTie>),
     Kinship(crate::kinship::Kinship),
     DocTags(Vec<DocTag>),

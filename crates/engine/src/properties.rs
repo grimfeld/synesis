@@ -83,6 +83,9 @@ pub const BUILTIN: &[(&str, PropertyType)] = &[
     ("modern_name", PropertyType::Text),
     ("mother", PropertyType::Link),
     ("occasion", PropertyType::Text),
+    // An Event's overrule of where it shows (ADR 0028): on everyone's Timeline
+    // or only on its Characters'. Written only when it differs from the count.
+    ("on_all_timelines", PropertyType::Checkbox),
     ("parent", PropertyType::Link),
     ("place", PropertyType::Link),
     ("places", PropertyType::List),
@@ -186,6 +189,7 @@ mod tests {
         assert_eq!(s.type_of("source"), PropertyType::Link);
         assert_eq!(s.type_of("sources"), PropertyType::List);
         assert_eq!(s.type_of("duration"), PropertyType::Number);
+        assert_eq!(s.type_of("on_all_timelines"), PropertyType::Checkbox);
         assert_eq!(s.type_of("whatever"), PropertyType::Text);
     }
 

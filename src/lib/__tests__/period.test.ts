@@ -213,8 +213,8 @@ describe("filterByPeriod with Places", () => {
     tie(paul, ephesus, ephesusStay, 52, 55),
   ];
   const eventLinks: EventLink[] = [
-    { event: fall.id, subject: jerusalem.id },
-    { event: ephesusStay.id, subject: ephesus.id },
+    { event: fall.id, subject: jerusalem.id, tie: "place" },
+    { event: ephesusStay.id, subject: ephesus.id, tie: "place" },
   ];
   const ties = tiesOf(placeTies, eventLinks);
   const all = itemsOf(
@@ -321,7 +321,7 @@ describe("filterByPeriod with regions", () => {
     start: null,
     end: null,
   }));
-  const ties = tiesOf(placeTies, [{ event: fall.id, subject: jerusalem.id }]);
+  const ties = tiesOf(placeTies, [{ event: fall.id, subject: jerusalem.id, tie: "place" }]);
   const all = itemsOf(
     [...rows, dated(judah, "start", bce(930)), dated(judah, "end", bce(587))],
     [...undatedDocs, anathoth, samaria],
