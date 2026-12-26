@@ -84,7 +84,7 @@ describe("Dialogs", () => {
     // the page, and its Citation in place of the heading (ADR 0013).
     cy.get("[data-testid=doc-title]").should("not.exist");
     cy.get("[data-testid=doc-citation]").should("contain", "Brand new source").and("contain", "p. 3");
-    cy.get("[data-testid=right-panel] input[value='[[Brand new source]]']").should("exist");
+    cy.get("[data-testid=right-panel] [data-testid=property-source-picker]").should("have.value", "Brand new source");
     cy.get("[data-testid=right-panel] input[value='p. 3']").should("exist");
     noteFile("Brand new source")
       .should("contain", "kind: article")
@@ -118,7 +118,8 @@ describe("Dialogs", () => {
       cy.get("[data-testid=source-picker-line]").should("contain", "Cy Book B");
       cy.get("[data-testid=submit-doc]").click();
       cy.get("[data-testid=doc-citation]").should("contain", "Introduction");
-      cy.get(`[data-testid=right-panel] input[value="${pathLink(second)}"]`).should("exist");
+      cy.get("[data-testid=right-panel] [data-testid=property-source-picker]").should("have.value", "Introduction");
+      cy.get("[data-testid=right-panel] [data-testid=property-source-picker-line]").should("contain", "Cy Book B");
     });
   });
 
