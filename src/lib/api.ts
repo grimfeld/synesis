@@ -441,8 +441,12 @@ export interface PlaceTie {
   end: BibleDate | null;
 }
 
-/** What the Character naming a Kinship tie says the other one is (ADR 0024). */
-export type KinRelation = "father" | "mother" | "spouse";
+/**
+ * What the Character naming a Kinship tie says the other one is (ADR 0024).
+ * `ancestor`: descends from them, the generations between unknown (ADR 0027);
+ * never a parent.
+ */
+export type KinRelation = "father" | "mother" | "spouse" | "ancestor";
 
 /** One Kinship tie as written: `character` names `kin` as its `relation`. */
 export interface KinshipEdge {
@@ -468,7 +472,17 @@ export type KinshipWarning =
       property: string;
       targets: string[];
     }
-  | { kind: "cycle"; character: DocSummary; path: DocSummary[] };
+  | {
+      kind: "cycle";
+      character: DocSummary;
+      path: DocSummary[];
+      /**
+       * Absent: parents alone form the cycle, and its parent ties are left
+       * out. `ancestors`: the link from `character` to `path[1]` is left
+       * out; the parent ties on the path stay (ADR 0027).
+       */
+      property?: "ancestors";
+    };
 
 /**
  * One Relation as written (CONTEXT.md, Relation; PLAN §32): `character`'s

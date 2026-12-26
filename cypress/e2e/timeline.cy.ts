@@ -1,3 +1,5 @@
+import { until } from "../support/until";
+
 // Timeline view: lanes by Subject, Events lane on top, zoom and pan.
 describe("Timeline", () => {
   beforeEach(() => {
@@ -36,14 +38,15 @@ describe("Timeline", () => {
     cy.contains("[data-testid=tl-lane][data-type=place]", "Jerusalem").should("exist");
     cy.contains("[data-testid=tl-lane][data-type=place]", "Judah").should("exist");
     // At fit zoom the 1st-century Events collapse into Clusters, so the Lane's
-    // marks and the counts on its Clusters together still account for all 19.
+    // marks and the counts on its Clusters together still account for all 15:
+    // of the demo's 19 Events, four show on their one Character's Lane only.
     cy.get("[data-testid=tl-lane][data-lane=events]").then(($lane) => {
       const single = $lane.find("[data-testid=tl-mark]").length;
       const clustered = [...$lane.find("[data-testid=tl-cluster]")].reduce(
         (n, el) => n + Number(el.getAttribute("data-count")),
         0,
       );
-      expect(single + clustered).to.equal(19);
+      expect(single + clustered).to.equal(15);
       expect(clustered).to.be.greaterThan(0);
     });
     // Narrowing to Paul leaves few enough Events that none of them Cluster.
@@ -66,10 +69,14 @@ describe("Timeline", () => {
     });
     // Approximate Dates are drawn faded, once nothing Clusters over them.
     cy.get("[data-testid=tl-search]").clear().type("anointed");
+    // This Event names David alone, so it sits on his Lane, not the Events Lane.
     cy.docByTitle("David anointed king").then((ev) => {
-      cy.get(
-        `[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`,
-      ).should("have.attr", "data-certainty", "approximate");
+      cy.docByTitle("David").then((david) =>
+        cy.get(
+          `[data-testid=tl-lane][data-lane=${david.id}] [data-testid=tl-mark][data-doc=${ev.id}]`,
+        ).should("have.attr", "data-certainty", "approximate"),
+      );
+      cy.get(`[data-testid=tl-lane][data-lane=events] [data-doc=${ev.id}]`).should("not.exist");
     });
     cy.get("[data-testid=tl-search]").clear();
   });
@@ -277,7 +284,12 @@ describe("Timeline", () => {
         cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}]`).should("not.exist");
         // Saved for this Vault, under its id.
         cy.bridge<{ meta: { id: string } }>("vault_info").then((info) => {
-          cy.bridge<{ timeline_hidden_lanes: Record<string, string[]> }>("get_settings")
+          // One save per Lane, so the first answer may hold only one of them.
+          until(
+            "both hidden Lanes saved",
+            () => cy.bridge<{ timeline_hidden_lanes: Record<string, string[]> }>("get_settings"),
+            (s) => s.timeline_hidden_lanes[info.meta.id]?.length === 2,
+          )
             .its("timeline_hidden_lanes")
             .its(info.meta.id)
             .should("have.members", [paul.id, timothy.id]);
@@ -525,7 +537,13 @@ describe("Timeline", () => {
     );
     lane("David").should("exist");
     lane("Moses").should("not.exist");
-    eventMark("David anointed king").should("exist");
+    // It names David alone, so it is on his Lane, there inside a Cluster until
+    // a search leaves it by itself.
+    cy.get("[data-testid=tl-search]").type("anointed");
+    cy.docByTitle("David anointed king").then((ev) =>
+      lane("David").find(`[data-doc=${ev.id}]`).should("exist"),
+    );
+    cy.get("[data-testid=tl-search]").clear();
     eventMark("Solomon's temple built").should("not.exist");
     // Several Places are any of them: Paul is in Ephesus during his stay.
     pickPlace("Ephesus");
@@ -603,6 +621,15 @@ describe("Timeline", () => {
   });
 
   it("draws a faint line for each Event shown, following the Events Lane", () => {
+    // An approximate, single Date on the Events Lane: the demo Vault has none.
+    const title = "Famine in Canaan";
+    cy.bridge("create_document", {
+      docType: "event",
+      title,
+      fields: { start: "c. 1200 BCE" },
+      body: "",
+    });
+    cy.openApp();
     cy.get("[data-testid=nav-timeline]").click();
     // One line per Event on the Events Lane, each Cluster member its own.
     cy.get("[data-testid=tl-lane][data-lane=events]").then(($lane) => {
@@ -627,8 +654,8 @@ describe("Timeline", () => {
         ).to.not.equal(0);
       });
     // A search narrows the lines with the marks; an approximate Date is dashed.
-    cy.get("[data-testid=tl-search]").type("anointed");
-    cy.docByTitle("David anointed king").then((ev) => {
+    cy.get("[data-testid=tl-search]").type(title);
+    cy.docByTitle(title).then((ev) => {
       cy.get("[data-testid=tl-event-line]")
         .should("have.length", 1)
         .and("have.attr", "data-doc", ev.id)
@@ -638,7 +665,7 @@ describe("Timeline", () => {
       cy.get(
         `[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`,
       ).click({ force: true });
-      cy.hubTitle("David anointed king");
+      cy.hubTitle(title);
     });
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-search]").clear();

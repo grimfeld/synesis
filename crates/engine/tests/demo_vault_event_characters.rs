@@ -65,8 +65,6 @@ fn one_character_events_are_switched_as_the_spec_says() {
     // No other Event carries the switch: the rest name none or several.
     let switched = all.iter().filter(|x| x.on_all_timelines.is_some()).count();
     assert_eq!(switched, 8);
-    assert!(all
-        .iter()
-        .filter(|x| x.on_all_timelines.is_none())
-        .all(|x| x.count != 1 || x.characters.len() == 1));
+    let one = all.iter().filter(|x| x.count == 1).count();
+    assert_eq!(one, 12, "the 8 switched on, and the 4 above");
 }

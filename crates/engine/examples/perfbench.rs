@@ -24,6 +24,7 @@ const QUERIES: &[(&str, &str)] = &[
     ("q_place_facts", r#"{"kind":"placeFacts"}"#),
     ("q_timeline", r#"{"kind":"timeline"}"#),
     ("q_event_links", r#"{"kind":"eventLinks"}"#),
+    ("q_event_characters", r#"{"kind":"eventCharacters"}"#),
     ("q_journeys", r#"{"kind":"journeys"}"#),
     ("q_place_ties", r#"{"kind":"placeTies","id":null}"#),
     ("q_regions", r#"{"kind":"regions"}"#),

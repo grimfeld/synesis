@@ -228,6 +228,10 @@ export const en = {
     spouses: "Spouses",
     children: "Children",
     siblings: "Siblings",
+    /** Those this Character descends from, the generations between unknown (ADR 0027). */
+    ancestors: "Ancestors",
+    /** Those naming this Character among their ancestors. */
+    descendants: "Descendants",
     /** An empty Father or Mother slot. */
     not_named: "Not named",
     /** Children grouped under the other parent each names. */
@@ -243,6 +247,9 @@ export const en = {
       `${property} holds more than one link (${targets}). A Character has only one, so neither is shown.`,
     warn_cycle: (path: string) =>
       `This Character is their own ancestor: ${path}. Those ties are left out of the family.`,
+    /** An `ancestors` link closing a circle: only that link is left out (ADR 0027). */
+    warn_cycle_ancestor: (path: string, ancestor: string) =>
+      `This Character would be their own ancestor: ${path}. ${ancestor} is left out of their ancestors; father and mother stay.`,
     // Editing (#152).
     /** An empty Father or Mother slot's button, opening the Character picker. */
     choose: "Choose…",
@@ -253,6 +260,13 @@ export const en = {
     add_spouse: "Add spouse",
     add_child: "Add child",
     remove_spouse: (name: string) => `Remove ${name} from the spouses`,
+    /** Add ancestor writes this Character's `ancestors`; Add descendant the picked Character's (#350). */
+    add_ancestor: "Add ancestor",
+    add_descendant: "Add descendant",
+    remove_ancestor: (name: string) => `Remove ${name} from the ancestors`,
+    /** A Kinship value with something the app cannot write back unchanged: nothing is written. */
+    unsafe_value: (property: string, character: string) =>
+      `${character}’s ${property} holds something Synesis cannot write back unchanged, so nothing was written. Edit it in the file.`,
     /** The Character picker's search box. */
     search: "Search Characters…",
     /** The picker's row when no Character has the typed name. */
@@ -341,6 +355,7 @@ export const en = {
    */
   property_labels: {
     aliases: "Also known as",
+    ancestors: "Ancestors",
     border: "Border",
     born: "Born",
     characters: "Characters",
@@ -575,6 +590,16 @@ export const en = {
   add_many_confirm: (n: number) => `Create ${n} Sources?`,
   add_many_hint: "Paste a list of titles to create them all at once.",
   create_named: (n: string) => `Create “${n}”`,
+  /** The Source picker's last row when a Source already has the title typed. */
+  create_another_named: (n: string) => `Create another “${n}”`,
+  /** The Source picker's second line: where a Source sits, its parents joined by › (spec #324). */
+  source_within: (parents: string) => `in ${parents}`,
+  /** The Source picker's button that takes the chosen Source back. */
+  source_clear: "Clear the Source",
+  /** A Note's `source` Property: the button that empties it, leaving the picker to choose again (spec #326). */
+  source_remove: "Remove",
+  /** A `source` Property naming something that is not a Source (a Character, a page never written). */
+  not_a_source: "Not a Source in this Vault",
   /** A picker's row for a document with the typed name that cannot be chosen here. */
   picker_excluded: "Not available here",
   child_count: (n: number) => (n === 1 ? "1 part" : `${n} parts`),

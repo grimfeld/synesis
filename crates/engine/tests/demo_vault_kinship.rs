@@ -1,4 +1,5 @@
-//! The demo vault's patriarchs (ADR 0024) and its one Relation: the Family
+//! The demo vault's patriarchs (ADR 0024), David's ancestor (ADR 0027) and
+//! its one Relation: the Family
 //! and Relations sections, their Tutorial and the Cypress walks read Jacob's
 //! family and Elisha's mentor, so every Kinship edge and Relation must be
 //! readable and none reported. Opened on a copy, never the checked-in folder.
@@ -71,6 +72,10 @@ fn the_patriarchs_kinship_reads_without_a_warning() {
     mothers.sort();
     mothers.dedup();
     assert_eq!(mothers, ["Bilhah", "Leah", "Rachel", "Zilpah"]);
+    // David descends from Judah, the generations between unknown (ADR 0027):
+    // an ancestor link, never a parent, and no Relation.
+    assert_eq!(named("David", Relation::Ancestor), ["Judah (son of Jacob)"]);
+    assert!(named("David", Relation::Father).is_empty());
     // One Relation (PLAN §32): Elisha's mentor is Elijah, named once.
     let relations: Vec<_> = k
         .relations

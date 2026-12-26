@@ -52,6 +52,26 @@ function buildFm(lines: string[]): string {
   return lines.length ? `---\n${lines.join("\n")}\n---\n` : "";
 }
 
+/** A line that carries on the value of the key above it: a block list's item, a nested map. */
+const CONTINUES = /^(\s+\S|\s*-\s)/;
+
+/**
+ * Whether `setField` would replace the whole of `key`'s value. It stops at a
+ * blank line, a comment or a bracket at the start of a line, so a value that
+ * goes on after one would leave its other lines behind, broken YAML; a
+ * quoted key it does not find, and would add again.
+ */
+export function wholeField(fm: string, key: string): boolean {
+  const lines = fmLines(fm);
+  const re = keyRegex(key);
+  let i = lines.findIndex((l) => re.test(l));
+  if (i < 0) return !lines.some((l) => /^["']/.test(l) && re.test(l.replace(/^(["'])(.*?)\1/, "$2")));
+  i++;
+  while (i < lines.length && CONTINUES.test(lines[i])) i++;
+  while (i < lines.length && /^\s*(#.*)?$/.test(lines[i])) i++;
+  return i >= lines.length || !/^(\s|-(\s|$)|[\]}])/.test(lines[i]);
+}
+
 /**
  * Replace or add a value for `key`. A string is written as a YAML scalar
  * (quoted when needed), a string array as a flow list, a number or boolean
@@ -81,7 +101,7 @@ export function setField(
   if (idx >= 0) {
     // Remove continuation lines (block lists / nested maps) under this key.
     let end = idx + 1;
-    while (end < lines.length && /^(\s+\S|\s*-\s)/.test(lines[end])) end++;
+    while (end < lines.length && CONTINUES.test(lines[end])) end++;
     if (rendered === null) lines.splice(idx, end - idx);
     else lines.splice(idx, end - idx, rendered);
   } else if (rendered !== null) {
@@ -94,12 +114,13 @@ export function removeField(fm: string, key: string): string {
   return setField(fm, key, null);
 }
 
-/** `"a \"b\""` → `a "b"`, `'it''s'` → `it's`, `bare # note` → `bare`; `undefined` for a nested list or map. */
+/** `"a \"b\""` → `a "b"`, `'it''s'` → `it's`, `bare # note` → `bare`; `undefined` for a nested list or map, or an escape such as `\u00c9`. */
 function readScalar(raw: string): string | null | undefined {
   const v = raw.trim();
   if (v.startsWith('"')) {
     const m = /^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/.exec(v);
-    return m ? m[1].replace(/\\(.)/g, "$1") : undefined;
+    if (!m || /\\[^"\\]/.test(m[1].replace(/\\\\/g, ""))) return undefined;
+    return m[1].replace(/\\(.)/g, "$1");
   }
   if (v.startsWith("'")) {
     const m = /^'((?:[^']|'')*)'\s*(?:#.*)?$/.exec(v);
@@ -316,7 +337,7 @@ export function readField(fm: string, key: string): string | string[] | null | u
   const rest = lines[idx].slice(lines[idx].indexOf(":") + 1).trim();
   if (rest === "" || rest.startsWith("#")) {
     const items: string[] = [];
-    for (let i = idx + 1; i < lines.length && /^(\s+\S|\s*-\s)/.test(lines[i]); i++) {
+    for (let i = idx + 1; i < lines.length && CONTINUES.test(lines[i]); i++) {
       const m = /^\s*-\s+(.*)$/.exec(lines[i]);
       if (!m) return undefined;
       const v = readScalar(m[1]);

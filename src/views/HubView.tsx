@@ -400,6 +400,7 @@ export function HubView({ id }: { id: string }) {
         {type === "source" && (
           <IconButton
             label={t.add_child_to(sum.title)}
+            data-testid="hub-add-child"
             onClick={() =>
               s.setDialog({
                 kind: "new",
@@ -785,8 +786,8 @@ function HubHeader({
   );
 }
 
-// A Character's Kinship as written in its front matter (ADR 0024).
-const KINSHIP_PROPERTIES = ["father", "mother", "spouses"];
+// A Character's Kinship as written in its front matter (ADR 0024, 0027).
+const KINSHIP_PROPERTIES = ["father", "mother", "spouses", "ancestors"];
 
 // Every Topical Subject may go by other names. Scripture generates its own,
 // and a Source's other names are not something it links by.
