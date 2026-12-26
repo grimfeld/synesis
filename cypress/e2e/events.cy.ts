@@ -348,6 +348,14 @@ describe("Where an Event shows: the Hub's line and switch", () => {
       statusCode: 500,
       body: { error: "disk full" },
     });
+    // The app logs the failed save, which the guard in e2e.ts fails a test for.
+    // Here that one message is expected; any other still fails.
+    cy.window().then((win) => {
+      const guard = win.console.error;
+      win.console.error = (...args: unknown[]) => {
+        if (!args.map(String).join(" ").includes("disk full")) guard(...args);
+      };
+    });
     cy.openDoc("David anointed king");
     cy.get(toggle).should("have.attr", "aria-checked", "false").click();
     cy.contains("[data-sonner-toast]", "Could not save where this Event shows").should(
