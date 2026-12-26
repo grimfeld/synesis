@@ -4,6 +4,8 @@ status: accepted
 
 # Kinship is three built-in link Properties, stored once and derived the other way
 
+Amended by ADR 0027 (`an-ancestor-is-kinship-with-unknown-generations`): `ancestors` is a fourth Kinship Property, for skipped generations.
+
 Characters need family ties so the app can show a family tree and a Character's children and siblings. We decided that Kinship is exactly three built-in Property names on a Character: `father` and `mother` (link) and `spouses` (list of links), written as ordinary front-matter links that Obsidian reads. Each tie is stored once, on the child or on either spouse; children and siblings are never stored, and a spouse named by only one side counts for both. The app derives the other direction at read time and never writes a second document to keep the two ends in step.
 
 ## Considered options
