@@ -86,9 +86,9 @@ import { Editor } from "@/editor/Editor";
 import { attachPictures } from "@/editor/pictures";
 import type { EditorEnv } from "@/editor/decorations";
 import { useEditorEnv } from "@/editor/useEditorEnv";
-import { stamp } from "@/components/Dialogs";
+import { createSource, stamp } from "@/components/Dialogs";
 import { SourcePicker, closePickerList } from "@/components/SourcePicker";
-import { newSourceFields, partOfLink, sourcePagePartOf } from "@/lib/sourcePicker";
+import { partOfLink, sourcePagePartOf } from "@/lib/sourcePicker";
 import { ChipsRow, TagsRow, TitleEditor } from "@/components/DocHeader";
 import { KindPicker } from "@/components/KindPicker";
 import { EventDate, TypeDot } from "@/components/DocLink";
@@ -901,10 +901,7 @@ function PartOfPicker({
         onDone?.();
       }}
       // Its panel asks no Part of: a chapter made here waits on Unshelved.
-      onCreate={async (draft) => {
-        const created = await s.createDoc("source", draft.title, newSourceFields(draft, s.docs), "", false);
-        return created.summary;
-      }}
+      onCreate={(draft) => createSource(s, draft)}
     />
   );
 }
