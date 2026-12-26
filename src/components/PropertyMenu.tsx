@@ -21,7 +21,8 @@ import {
  *
  * Shared by the Properties panel (`PropertyRow`) and a Hub's Dates section,
  * so a Property is retyped or removed the same way wherever it is edited.
- * Retyping rewrites no document; `onRemove` is the page's own removal.
+ * Retyping rewrites no document; `onRemove` is the page's own removal, and
+ * without it the menu offers no removal (a Clipping's Source, spec #326).
  */
 export function PropertyMenu({
   name,
@@ -32,7 +33,8 @@ export function PropertyMenu({
 }: {
   name: string;
   propType: PropertyType;
-  onRemove: () => void;
+  /** Removes the Property from the page; left out when it can't be removed. */
+  onRemove?: () => void;
   className?: string;
   /** The label itself, with its own hover title. */
   children: ReactNode;
@@ -68,15 +70,19 @@ export function PropertyMenu({
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          variant="destructive"
-          data-testid={`remove-property-${name}`}
-          onSelect={onRemove}
-        >
-          <Trash2 />
-          {t.remove_property}
-        </DropdownMenuItem>
+        {onRemove && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              data-testid={`remove-property-${name}`}
+              onSelect={onRemove}
+            >
+              <Trash2 />
+              {t.remove_property}
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
