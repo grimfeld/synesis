@@ -34,17 +34,19 @@ function pastePicture(selector: string) {
 }
 
 /**
- * Paste `text` and press Ctrl+Enter in the same tick: the editor has the text,
- * and React has had no chance to render it. The box must submit it all the same.
+ * Paste `text` and press Ctrl+Enter in the same tick, `presses` times: the
+ * editor has the text, and React has had no chance to render it, or that a save
+ * is running. The box must submit it all the same, and once.
  */
-function pasteAndSubmitAtOnce(box: string, text: string) {
+function pasteAndSubmitAtOnce(box: string, text: string, presses = 1) {
   cy.window().then((win) => {
     const dt = new win.DataTransfer();
     dt.setData("text/plain", text);
     content(box).then(($c) => {
       const init = { bubbles: true, cancelable: true };
+      const ctrlEnter = { ...init, key: "Enter", code: "Enter", keyCode: 13, ctrlKey: true };
       $c[0].dispatchEvent(new win.ClipboardEvent("paste", { ...init, clipboardData: dt }));
-      $c[0].dispatchEvent(new win.KeyboardEvent("keydown", { ...init, key: "Enter", code: "Enter", keyCode: 13, ctrlKey: true }));
+      for (let i = 0; i < presses; i++) $c[0].dispatchEvent(new win.KeyboardEvent("keydown", ctrlEnter));
     });
   });
 }
@@ -329,6 +331,15 @@ describe("Writing boxes: the Source capture box", () => {
     content(BOX).click();
     pasteAndSubmitAtOnce(BOX, "every last letter from the Source");
     cy.get("[data-testid=hub-clippings]").should("contain", "every last letter from the Source");
+  });
+
+  it("creates one Clipping, however often the key is pressed", () => {
+    cy.intercept("POST", "**/invoke/create_document").as("create");
+    content(BOX).click();
+    pasteAndSubmitAtOnce(BOX, "Pressed twice", 2);
+    cy.get(`${BOX} .cm-placeholder`).should("exist");
+    cy.get("[data-testid=hub-clippings]").should("contain", "Pressed twice");
+    cy.get("@create.all").should("have.length", 1);
   });
 
   it("Ctrl/⌘+Enter keeps a Note citing the Source and keeps the focus, empty", () => {
