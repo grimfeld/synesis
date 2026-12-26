@@ -144,12 +144,12 @@ describe("Events listed elsewhere carry their Date", () => {
 
   it("a Place hub lists its Events with their Dates, oldest first", () => {
     cy.openDoc("Jerusalem");
-    cy.get("[data-testid=hub-events] li").first().should("contain", "David king over all Israel");
-    cy.get("[data-testid=hub-events] li").first().find("[data-testid=event-date]").should("have.text", "1070 BCE");
-    cy.get("[data-testid=hub-events] li").last().should("contain", "Destruction of Jerusalem by Rome");
-    cy.get("[data-testid=hub-events] li").last().find("[data-testid=event-date]").should("have.text", "70 CE");
+    cy.get("[data-testid=hub-events] [data-testid=hub-event-row]").first().should("contain", "David king over all Israel");
+    cy.get("[data-testid=hub-events] [data-testid=hub-event-row]").first().find("[data-testid=event-date]").should("have.text", "1070 BCE");
+    cy.get("[data-testid=hub-events] [data-testid=hub-event-row]").last().should("contain", "Destruction of Jerusalem by Rome");
+    cy.get("[data-testid=hub-events] [data-testid=hub-event-row]").last().find("[data-testid=event-date]").should("have.text", "70 CE");
     // A span shows both ends, exactly as written.
-    cy.get("[data-testid=hub-events]").contains("li", "Solomon's temple built").find("[data-testid=event-date]").should("have.text", "1034 BCE – 1027 BCE");
+    cy.get("[data-testid=hub-events]").contains("[data-testid=hub-event-row]", "Solomon's temple built").find("[data-testid=event-date]").should("have.text", "1034 BCE – 1027 BCE");
   });
 
   it("the palette shows an Event's Date next to its title", () => {

@@ -1019,14 +1019,21 @@ function KindSelect({
  * writes: `born`/`died` for a Character, `start`/`end` for an Event or a
  * Journey. One component, because it is one concept whichever page it is on.
  */
-function SpanFields({
+/**
+ * The Span a type suggests, each half its own Date field with its picker:
+ * the New dialog's, and a Hub's short New Event form (spec #363). Test ids
+ * `${prefix}-${name}` and `${prefix}-date-picker-${name}`.
+ */
+export function SpanFields({
   f,
   set,
   type,
+  prefix = "new",
 }: {
   f: Record<string, string>;
   set: (k: string, v: string) => void;
   type: DocType;
+  prefix?: string;
 }) {
   const t = useT();
   const span = SPAN[type];
@@ -1040,12 +1047,12 @@ function SpanFields({
             value={f[name] ?? ""}
             onChange={(v) => set(name, v)}
             placeholder={t.date_placeholder}
-            testId={`new-${name}`}
+            testId={`${prefix}-${name}`}
             picker={
               <DatePicker
                 text={f[name] ?? ""}
                 onPick={(v) => set(name, v)}
-                testId={`new-date-picker-${name}`}
+                testId={`${prefix}-date-picker-${name}`}
               />
             }
           />

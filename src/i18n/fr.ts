@@ -187,6 +187,12 @@ export const fr: Dict = {
     unreadable: (property: string) =>
       `${property} est écrit sous une forme que l’app ne peut pas modifier sans risque. Modifiez-le dans les Propriétés.`,
     save_failed: "Impossible d’enregistrer cette modification",
+    add_event: "Ajouter un Événement",
+    search_events: "Chercher un Événement…",
+    new_event: (name: string) => `Nouvel Événement «\u202f${name}\u202f»…`,
+    event_form: "Nouvel Événement",
+    event_create_failed: (detail: string) => `Impossible de créer cet Événement\u202f: ${detail}`,
+    leave_event: (event: string) => `Retirer cette page de ${event}`,
   },
   relations: {
     title: "Relations",

@@ -104,6 +104,7 @@ import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { FamilySection, FamilyTreeButton } from "@/components/FamilySection";
 import { RelationsSection } from "@/components/RelationsSection";
 import { EventShowsSection } from "@/components/EventShowsSection";
+import { HubEventsSection } from "@/components/HubEventsSection";
 import { CharacterPicker, PlacePicker, TieSection } from "@/components/TieSection";
 import { IconButton } from "@/components/IconButton";
 import { FieldError, PanelTitle } from "@/components/Field";
@@ -1233,6 +1234,7 @@ const HUB_SECTIONS: Record<
   character: {
     after: ({ doc, fm, onFmChange }) => (
       <>
+        <HubEventsSection doc={doc} side="character" />
         <FamilySection doc={doc} fm={fm} onFmChange={onFmChange} />
         <RelationsSection doc={doc} />
         <TiesSection doc={doc} />
@@ -1241,7 +1243,12 @@ const HUB_SECTIONS: Record<
   },
   place: {
     before: ({ doc }) => <BorderSection doc={doc} />,
-    after: ({ doc }) => <TiesSection doc={doc} />,
+    after: ({ doc }) => (
+      <>
+        <HubEventsSection doc={doc} side="place" />
+        <TiesSection doc={doc} />
+      </>
+    ),
   },
   concept: null,
   // Writings open in the editor and have no Hub of their own (CONTEXT.md).
@@ -1847,16 +1854,15 @@ function DatesSection({
     deps: { types: ["event"] },
     fetch: async () => {
       const dates = await api.datesOf(id);
-      if (isEvent) return { dates, events: [], eventDates: [] };
+      if (isEvent) return { dates, eventDates: [] };
       const events = await api.eventsNaming(id);
       const eventDates = await Promise.all(
         events.map(async (e) => ({ doc: e, dates: await api.datesOf(e.id) })),
       );
-      return { dates, events, eventDates };
+      return { dates, eventDates };
     },
   });
   const dates = useMemo(() => data?.dates ?? [], [data]);
-  const events = useMemo(() => data?.events ?? [], [data]);
   const eventDates = useMemo(() => data?.eventDates ?? [], [data]);
   // The suggested pair first, then the page's other Dates in the file's
   // order, then a Date just named — each one a field (`dateRows`).
@@ -1941,18 +1947,6 @@ function DatesSection({
           </ul>
         )}
       </div>
-      {!isEvent && events.length > 0 && (
-        <div data-testid="hub-events">
-          <PanelTitle className="mb-3">{t.events}</PanelTitle>
-          <ul className="space-y-0.5">
-            {events.map((e) => (
-              <li key={e.id}>
-                <DocLink doc={e} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </section>
   );
 }
