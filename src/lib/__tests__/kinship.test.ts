@@ -6,6 +6,7 @@ import {
   ancestorPickerExclude,
   checkAddChild,
   descendantPickerExclude,
+  drawnAncestors,
   removableAncestor,
   writableAncestors,
   writableLinks,
@@ -242,18 +243,82 @@ describe("Ancestors and Descendants", () => {
     expect(parentRoleOf(g, "aaron")).toBeNull();
   });
 
-  it("leaves the Family tree's input as before", () => {
-    // Characters tied only by an ancestor link are not in the tree's graph.
-    expect(g.docs.has("david")).toBe(false);
-    expect(g.docs.has("aaron")).toBe(false);
+  it("puts Characters tied only by an ancestor link in the tree's graph, as no parent", () => {
+    expect(g.docs.has("david")).toBe(true);
+    expect(g.docs.has("aaron")).toBe(true);
     const before = kinGraph(kinship);
-    expect(g.docs).toEqual(before.docs);
     expect(g.father).toEqual(before.father);
     expect(g.mother).toEqual(before.mother);
     expect(g.children).toEqual(before.children);
     expect(g.spouses).toEqual(before.spouses);
-    expect(hasKin(k, "david")).toBe(false);
+  });
+
+  it("counts an ancestor or a descendant as kin, for the tree and the Hub's tree button", () => {
+    expect(hasKin(k, "david")).toBe(true);
+    expect(hasKin(k, "aaron")).toBe(true);
     expect(hasKin(k, "judah")).toBe(true);
+    expect(hasKin(k, "nobody")).toBe(false);
+  });
+});
+
+// Which ancestor links the Family tree draws (#352): judged on the whole graph.
+describe("drawnAncestors", () => {
+  const [jesus, joseph2, jacob2, matthan, aaron, levi, elizabeth, ruth, david] = [
+    "Jesus",
+    "Joseph2",
+    "Jacob2",
+    "Matthan",
+    "Aaron",
+    "Levi",
+    "Elizabeth",
+    "Ruth",
+    "David",
+  ].map((t) => doc(t.toLowerCase(), t));
+  const drawn = (edges: ReturnType<typeof edge>[]) => {
+    const d = drawnAncestors(kinGraph({ edges, warnings: [], relations: [] }));
+    return Object.fromEntries([...d].map(([k, v]) => [k, [...v]]));
+  };
+
+  it("draws a link no other way up joins", () => {
+    expect(drawn([edge(elizabeth, "ancestor", aaron), edge(elizabeth, "ancestor", levi)])).toEqual({
+      elizabeth: ["aaron", "levi"],
+    });
+  });
+
+  it("leaves out a link every parent between already fills in", () => {
+    expect(
+      drawn([
+        edge(jesus, "father", joseph2),
+        edge(joseph2, "father", jacob2),
+        edge(jacob2, "father", matthan),
+        edge(jesus, "ancestor", matthan),
+      ]),
+    ).toEqual({});
+  });
+
+  it("leaves out a link another ancestor link already joins: Jesus names David and Abraham, David names Abraham", () => {
+    expect(
+      drawn([edge(jesus, "ancestor", david), edge(jesus, "ancestor", abraham), edge(david, "ancestor", abraham)]),
+    ).toEqual({ jesus: ["david"], david: ["abraham"] });
+  });
+
+  it("joins through parents and ancestor links together", () => {
+    // Jesus's father Joseph descends from David, who descends from Abraham.
+    expect(
+      drawn([
+        edge(jesus, "father", joseph2),
+        edge(joseph2, "ancestor", david),
+        edge(david, "ancestor", abraham),
+        edge(jesus, "ancestor", abraham),
+      ]),
+    ).toEqual({ joseph2: ["david"], david: ["abraham"] });
+  });
+
+  it("leaves out a link that would make a Character their own ancestor, and keeps the parent ties", () => {
+    // Ruth is David's grandmother here: David as Ruth's ancestor closes a circle.
+    expect(
+      drawn([edge(david, "father", jacob2), edge(jacob2, "mother", ruth), edge(ruth, "ancestor", david)]),
+    ).toEqual({});
   });
 });
 

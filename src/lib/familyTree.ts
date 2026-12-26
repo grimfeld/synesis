@@ -3,9 +3,12 @@
 // tree side by side. Built on the Kinship graph (`src/lib/kinship.ts`), a
 // hand-written layered (Sugiyama-style) layout: rows from parent links, an
 // order that keeps lines from crossing, then positions that put children
-// under the parents they name. Pure: no engine, no React, no DOM.
+// under the parents they name. An ancestor link (ADR 0027) is a dotted line
+// from ancestor down to descendant (#352): never a parent, it only keeps the
+// descendant in a lower row and the two in one family. Pure: no engine, no
+// React, no DOM.
 import type { DocSummary } from "./api";
-import type { KinGraph } from "./kinship";
+import { drawnAncestors, type KinGraph } from "./kinship";
 
 /** Box height, the room between rows, and the gaps in a row. */
 export const BOX_HEIGHT = 36;
@@ -94,6 +97,13 @@ export function focusSubset(g: KinGraph, f: Focus): Map<string, number> {
 /** `g` with only the Characters in `keep`, and only the ties between them. */
 export function subGraph(g: KinGraph, keep: { has: (id: string) => boolean }): KinGraph {
   const docs = new Map([...g.docs].filter(([id]) => keep.has(id)));
+  const docLists = (m: Map<string, DocSummary[]>) =>
+    new Map(
+      [...m]
+        .filter(([id]) => docs.has(id))
+        .map(([id, xs]) => [id, xs.filter((x) => docs.has(x.id))] as [string, DocSummary[]])
+        .filter(([, xs]) => xs.length > 0),
+    );
   const ties = (m: Map<string, string>) => new Map([...m].filter(([c, p]) => docs.has(c) && docs.has(p)));
   const lists = (m: Map<string, string[]>) =>
     new Map(
@@ -108,9 +118,9 @@ export function subGraph(g: KinGraph, keep: { has: (id: string) => boolean }): K
     mother: ties(g.mother),
     children: lists(g.children),
     spouses: lists(g.spouses),
-    // Not drawn yet (ADR 0027): the tree reads no ancestor link.
-    ancestors: new Map(),
-    descendants: new Map(),
+    // Which links are drawn is judged on the whole graph (`drawnAncestors`), never on this cut.
+    ancestors: docLists(g.ancestors),
+    descendants: docLists(g.descendants),
     warnings: [],
   };
 }
@@ -155,10 +165,23 @@ export interface ParentLine {
   points: [number, number][];
 }
 
+/**
+ * An ancestor link drawn (#352): a dotted line from the bottom of the
+ * ancestor's box down to the top of the descendant's, in a lower row, through
+ * no other box.
+ */
+export interface AncestorLine {
+  ancestor: string;
+  descendant: string;
+  points: [number, number][];
+}
+
 export interface FamilyLayout {
   people: PersonBox[];
   couples: CoupleBar[];
   lines: ParentLine[];
+  /** The ancestor links drawn: none where another way up joins the two (`drawnAncestors`). */
+  ancestors: AncestorLine[];
   /** How many unrelated families, side by side. */
   families: number;
   width: number;
@@ -379,6 +402,11 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
     return da.title.localeCompare(db.title) || a.localeCompare(b);
   };
   const ids = [...g.docs.keys()].sort(byTitle);
+  // ---- ancestor links drawn, judged on the whole graph, between Characters drawn here.
+  const judged = drawnAncestors(full);
+  const linked: [string, string][] = []; // [descendant, ancestor]
+  for (const d of ids) for (const a of judged.get(d) ?? []) if (g.docs.has(a)) linked.push([d, a]);
+  const inLink = new Set(linked.flat());
 
   // ---- parent ties, with any cycle broken (a back edge of a depth-first walk).
   // A father and a mother naming the same Character is one parent: a bad edge, drawn once.
@@ -464,6 +492,7 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
       ? ids.filter(
           (id) =>
             id !== opts.focus!.id &&
+            !inLink.has(id) &&
             parentsOf.get(id)!.length === 0 &&
             !(childrenOf.get(id) ?? []).length &&
             (partners.get(id) ?? []).length > 0,
@@ -509,28 +538,67 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
     };
   });
   const gen = new Map<string, number>(ids.map((id) => [id, 0]));
-  // Each step only moves rows down; a marriage that loops back into one's own
-  // descendants could push forever, so it stops after as many steps as people.
-  for (let step = 0; step <= ids.length; step++) {
-    let moved = false;
-    const set = (id: string, n: number) => {
-      if (gen.get(id) !== n) moved = true;
-      gen.set(id, n);
-    };
-    for (const id of topo) {
-      const ps = parentsOf.get(id)!;
-      if (ps.length) set(id, Math.max(...ps.map((p) => gen.get(p)! + 1)));
+  /**
+   * Ancestor links kept (#352): each descendant at least a row below their
+   * ancestor. The row a descendant needs passes up to the parents standing
+   * lowest, and on up to Characters with no parents, who move down to it, so
+   * parent ties stay a row apart.
+   */
+  const kept: [string, string][] = [];
+  const needs = () => {
+    const need = new Map<string, number>();
+    if (!kept.length) return need;
+    const ask = (id: string, n: number) => need.set(id, Math.max(need.get(id) ?? -Infinity, n));
+    for (const [d, a] of kept) ask(d, gen.get(a)! + 1);
+    for (let i = topo.length - 1; i >= 0; i--) {
+      const n = need.get(topo[i]);
+      const ps = parentsOf.get(topo[i])!;
+      if (n === undefined || !ps.length) continue;
+      const low = Math.max(...ps.map((p) => gen.get(p)!));
+      for (const p of ps) if (gen.get(p) === low) ask(p, n - 1);
     }
-    for (const { group, anchors, children } of groups) {
-      const n = anchors.length
-        ? Math.min(...anchors.map((a) => gen.get(a)!))
-        : children.length
-          ? Math.min(...children.map((c) => gen.get(c)!)) - 1
-          : 0;
-      // Never above where it stood: a row only ever moves down.
-      for (const id of group) set(id, Math.max(gen.get(id)!, n));
+    return need;
+  };
+  /** Rows until nothing moves; `false` when it stopped still moving. */
+  const settle = (): boolean => {
+    // Each step only moves rows down; a marriage that loops back into one's own
+    // descendants could push forever, so it stops after as many steps as people.
+    for (let step = 0; step <= ids.length; step++) {
+      let moved = false;
+      const set = (id: string, n: number) => {
+        if (gen.get(id) !== n) moved = true;
+        gen.set(id, n);
+      };
+      for (const id of topo) {
+        const ps = parentsOf.get(id)!;
+        if (ps.length) set(id, Math.max(...ps.map((p) => gen.get(p)! + 1)));
+      }
+      const need = needs();
+      for (const { group, anchors, children } of groups) {
+        let n = anchors.length
+          ? Math.min(...anchors.map((a) => gen.get(a)!))
+          : children.length
+            ? Math.min(...children.map((c) => gen.get(c)!)) - 1
+            : 0;
+        for (const id of group) n = Math.max(n, need.get(id) ?? -Infinity);
+        // Never above where it stood: a row only ever moves down.
+        for (const id of group) set(id, Math.max(gen.get(id)!, n));
+      }
+      if (!moved) return true;
     }
-    if (!moved) break;
+    return false;
+  };
+  settle();
+  // Each link in turn: one that cannot stand its descendant below its
+  // ancestor without pushing rows down forever (the descendant's line already
+  // runs through a later generation of the ancestor's) is left out, the rows
+  // as they stood before it.
+  for (const link of linked) {
+    const was = new Map(gen);
+    kept.push(link);
+    if (settle() && gen.get(link[0])! > gen.get(link[1])!) continue;
+    kept.pop();
+    for (const [id, n] of was) gen.set(id, n);
   }
   // Whatever stopped the loop, every child stands below its parents.
   for (const id of topo) {
@@ -542,7 +610,13 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
     if (nearest !== undefined) gen.set(id, gen.get(nearest)!);
   }
 
-  // ---- each family on its own.
+  // ---- each family on its own: an ancestor link drawn joins two.
+  const dotted = kept.filter(([d, a]) => gen.get(d)! > gen.get(a)!);
+  const dottedUp = new Map<string, string[]>(); // descendant → ancestors drawn
+  for (const [d, a] of dotted) {
+    uf.union(a, d);
+    add(dottedUp, d, a);
+  }
   const families = new Map<string, string[]>();
   for (const id of ids) {
     const r = uf.find(id);
@@ -553,6 +627,7 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
   const people: PersonBox[] = [];
   const couples: CoupleBar[] = [];
   const lines: ParentLine[] = [];
+  const ancestorLines: AncestorLine[] = [];
   const rowY = (n: number) => n * (BOX_HEIGHT + ROW_GAP);
   let left = 0;
   let maxGen = 0;
@@ -899,6 +974,8 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
         const ps = parentsOf.get(m)!;
         const mid = u.at[i] + widthOf(g.docs.get(m)!) / 2;
         if (ps.length) [sum, weight] = [sum + drop(ps) - mid, weight + 1];
+        // No parents drawn: under the ancestors they name, as under parents.
+        else for (const a of dottedUp.get(m) ?? []) [sum, weight] = [sum + centerOf(a) - mid, weight + 1];
         // A little towards a partner in a row above, where the bar between them comes from.
         for (const p of partners.get(m) ?? [])
           if (rowOf.has(p) && rowOf.get(p)! < rowOf.get(m)!)
@@ -1356,18 +1433,99 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
       extend(rowOf.get(c)!, keyOf(ps), [downAt(c, ps)], [centerOf(c)], crossRow(ps));
       if (crossRow(ps)) extend(rowOf.get(bar(ps).low)!, keyOf(ps), [], [downAt(c, ps)], true);
     }
+    // Ancestor links (#352): from the bottom of the ancestor's box down into
+    // the gap below, along a lane, down between the units of the rows between
+    // (clear of their boxes and bars, and of the lines going down there), and
+    // along a lane of the gap above the descendant's row to the top of their
+    // box: a little apart from every other line leaving or landing on a box.
+    const famLeft = left - FAMILY_GAP / 2;
+    const famRight = left + x1 - x0 + FAMILY_GAP / 2;
+    /** The x nearest `want` within [lo, hi] at least NEAR from every line down through gap `r` but this one's. */
+    const spot = (r: number, want: number, lo: number, hi: number) => {
+      const free = (x: number) => downIn(r).every((v) => Math.abs(v.x - x) >= NEAR);
+      for (let k = 0; k <= 2 * Math.ceil((hi - lo) / SIDE_STEP); k++) {
+        const x = want + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * SIDE_STEP;
+        if (x >= lo && x <= hi && free(x)) return x;
+      }
+      return Math.max(lo, Math.min(hi, want));
+    };
+    type Dotted = { a: string; d: string; k: string; sx: number; xv: number | null; dx: number };
+    const routes: Dotted[] = [];
+    const dottedRuns = new Map<number, (GapRun & { k: string })[]>();
+    for (const d of members)
+      for (const a of dottedUp.get(d) ?? []) {
+        const [ra, rd] = [rowOf.get(a)!, rowOf.get(d)!];
+        const k = `\u0001${a}\0${d}`;
+        const [ac, dc] = [centerOf(a), centerOf(d)];
+        let xv: number | null = null;
+        if (rd > ra + 1) {
+          // Free stretches of the rows between: off every unit (and the bars in it) and every line down there.
+          const blocked: [number, number][] = [];
+          for (let r = ra + 1; r < rd; r++)
+            for (const w of rowUnits[r]) blocked.push([w.x - 2 * NEAR, w.x + w.width + 2 * NEAR]);
+          for (let r = ra + 1; r <= rd; r++) for (const v of downIn(r)) blocked.push([v.x - NEAR, v.x + NEAR]);
+          blocked.sort((p, q) => p[0] - q[0]);
+          let best: [number, number] | null = null; // [cost, x]
+          let from = famLeft;
+          const pick = (l: number, r: number) => {
+            if (r - l < 1) return;
+            for (const x of [ac, dc, l + 0.5, r - 0.5].map((x) => Math.max(l + 0.5, Math.min(r - 0.5, x)))) {
+              const c = Math.abs(x - ac) + Math.abs(x - dc);
+              if (!best || c < best[0]) best = [c, x];
+            }
+          };
+          for (const [l, r] of blocked) {
+            if (l > from) pick(from, Math.min(l, famRight));
+            from = Math.max(from, r);
+          }
+          if (from < famRight) pick(from, famRight);
+          xv = best?.[1] ?? famLeft;
+        }
+        const aw = widthOf(g.docs.get(a)!);
+        const dw = widthOf(g.docs.get(d)!);
+        const sx = spot(ra + 1, Math.max(leftOf(a) + 8, Math.min(leftOf(a) + aw - 8, xv ?? dc)), leftOf(a) + 6, leftOf(a) + aw - 6);
+        through(ra + 1, ra + 1, sx, k);
+        if (xv !== null) through(ra + 1, rd, xv, k);
+        if (xv !== null && Math.abs(xv - sx) < 0.5) xv = sx;
+        const come = xv ?? sx;
+        let dx = spot(rd, Math.max(leftOf(d) + 8, Math.min(leftOf(d) + dw - 8, come)), leftOf(d) + 6, leftOf(d) + dw - 6);
+        if (Math.abs(dx - come) < 0.5) dx = come;
+        through(rd, rd, dx, k);
+        routes.push({ a, d, k, sx, xv, dx });
+        const run = (gap: number, x: number, y: number) => {
+          if (Math.abs(x - y) >= 0.5)
+            add(dottedRuns, gap, { k, a: Math.min(x, y), b: Math.max(x, y), tops: [x], downs: [y], cross: false });
+        };
+        if (xv === null) run(rd, sx, dx);
+        else {
+          run(ra + 1, sx, xv);
+          run(rd, xv, dx);
+        }
+      }
     const lane = new Map<string, number>();
     const byGap = new Map<number, Run[]>();
     for (const run of runs.values()) add(byGap, run.gap, run);
-    for (const [gap, list] of byGap) {
+    for (const gap of new Set([...byGap.keys(), ...dottedRuns.keys()])) {
+      const list = byGap.get(gap) ?? [];
       const live = list.filter((r) => r.b - r.a >= 0.5); // The rest go straight down.
       live.sort((p, q) => p.a - q.a || p.b - q.b || (p.k < q.k ? -1 : 1));
       const level = laneLevels(live);
-      const n = Math.max(0, ...level) + 1;
+      // Dotted runs below every solid one, each on a lane no dotted run it would overlap holds.
+      const extra = dottedRuns.get(gap) ?? [];
+      const base = live.length ? Math.max(0, ...level) + 1 : 0;
+      const dotLevel = extra.map(() => 0);
+      extra.forEach((r, i) => {
+        let lv = base;
+        while (extra.some((q, j) => j < i && dotLevel[j] === lv && q.a < r.b + UNIT_GAP / 4 && r.a < q.b + UNIT_GAP / 4))
+          lv++;
+        dotLevel[i] = lv;
+      });
+      const n = Math.max(base, ...dotLevel.map((l) => l + 1), 1);
       const step = n > 1 ? Math.min(LANE_STEP, (ROW_GAP - 2 * LANE_MARGIN) / (n - 1)) : 0;
       const mid = gapTop(gap) + ROW_GAP / 2;
       for (const run of list) lane.set(`${gap}\n${run.k}`, mid);
       live.forEach((run, i) => lane.set(`${gap}\n${run.k}`, mid + (level[i] - (n - 1) / 2) * step));
+      extra.forEach((run, i) => lane.set(`${gap}\n${run.k}`, mid + (dotLevel[i] - (n - 1) / 2) * step));
     }
     const laneOf = (gap: number, ps: string[]) => lane.get(`${gap}\n${keyOf(ps)}`) ?? gapTop(gap) + ROW_GAP / 2;
 
@@ -1450,6 +1608,22 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
         points: [...head, [px, mid], [cx, mid], [cx, childTop]],
       });
     }
+    for (const { a, d, k, sx, xv, dx } of routes) {
+      const [ra, rd] = [rowOf.get(a)!, rowOf.get(d)!];
+      const laneY = (gap: number) => lane.get(`${gap}\n${k}`) ?? gapTop(gap) + ROW_GAP / 2;
+      const pts: [number, number][] = [[sx, rowY(ra) + BOX_HEIGHT]];
+      if (xv === null) pts.push([sx, laneY(rd)], [dx, laneY(rd)]);
+      else pts.push([sx, laneY(ra + 1)], [xv, laneY(ra + 1)], [xv, laneY(rd)], [dx, laneY(rd)]);
+      pts.push([dx, rowY(rd)]);
+      // Straight on where a run has no length.
+      const points = pts.filter(
+        (p, i) =>
+          i === 0 ||
+          i === pts.length - 1 ||
+          !(p[0] === pts[i - 1][0] && pts[i + 1][0] === p[0]),
+      );
+      ancestorLines.push({ ancestor: a, descendant: d, points });
+    }
     left += x1 - x0 + FAMILY_GAP;
   });
 
@@ -1457,6 +1631,7 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
     people,
     couples,
     lines,
+    ancestors: ancestorLines,
     families: order.length,
     width: Math.max(0, left - FAMILY_GAP),
     height: people.length ? rowY(maxGen) + BOX_HEIGHT : 0,

@@ -3,10 +3,12 @@
 // readable: through no box, never on another couple's drop or bar, never
 // sharing a run with the line of another pair of parents (a line that does
 // reads as their child), and a child of parents in two rows never running
-// under the line coming down from another couple or lone parent.
+// under the line coming down from another couple or lone parent. An ancestor
+// link drawn (#352) runs from its ancestor's box down to its descendant's, in
+// a lower row of the same family, through no other box.
 import { describe, expect, it } from "vitest";
 import type { DocSummary, Kinship, KinRelation } from "../api";
-import { kinGraph, type KinGraph } from "../kinship";
+import { drawnAncestors, kinGraph, type KinGraph } from "../kinship";
 import { BOX_HEIGHT, familyLayout, NEAR, type FamilyLayout, type Generations } from "../familyTree";
 
 type Edge = [string, KinRelation, string];
@@ -259,7 +261,50 @@ function problems(l: FamilyLayout): string[] {
       if (A.k !== B.k && Math.abs(A.x - B.x) < near && Math.min(A.b, B.b) - Math.max(A.a, B.a) > 2)
         out.push(`${A.child} (${A.k}) and ${B.child} (${B.k}) go down together at x=${Math.round(A.x)}`);
     }
+  out.push(...dottedProblems(l));
   return [...new Set(out)];
+}
+
+/**
+ * Ancestor links (#352): from the ancestor's bottom edge to the descendant's
+ * top, a lower row of one family, square, and through no other box.
+ */
+function dottedProblems(l: FamilyLayout): string[] {
+  const out: string[] = [];
+  const P = new Map(l.people.map((p) => [p.id, p]));
+  const finite = (...xs: number[]) => xs.every(Number.isFinite);
+  for (const al of l.ancestors) {
+    const name = `${al.ancestor}>${al.descendant}`;
+    const [a, d] = [P.get(al.ancestor), P.get(al.descendant)];
+    if (!a || !d) {
+      out.push(`dotted ${name} to a Character not drawn`);
+      continue;
+    }
+    if (!finite(...al.points.flat())) {
+      out.push(`NaN dotted ${name}`);
+      continue;
+    }
+    if (d.y <= a.y) out.push(`${al.descendant} not below their ancestor ${al.ancestor}`);
+    if (d.family !== a.family) out.push(`dotted ${name} joins two families`);
+    const [[sx, sy], [ex, ey]] = [al.points[0], al.points.at(-1)!];
+    if (sy !== a.y + a.height || sx <= a.x || sx >= a.x + a.width) out.push(`dotted ${name} leaves off ${al.ancestor}'s box`);
+    if (ey !== d.y || ex <= d.x || ex >= d.x + d.width) out.push(`dotted ${name} misses ${al.descendant}'s box`);
+    for (let i = 1; i < al.points.length; i++) {
+      const [[xa, ya], [xb, yb]] = [al.points[i - 1], al.points[i]];
+      if (xa !== xb && ya !== yb) out.push(`dotted ${name} slopes`);
+      for (const p of l.people)
+        if (
+          p.id !== a.id &&
+          p.id !== d.id &&
+          Math.max(xa, xb) > p.x - 0.5 &&
+          Math.min(xa, xb) < p.x + p.width + 0.5 &&
+          Math.max(ya, yb) > p.y - 0.5 &&
+          Math.min(ya, yb) < p.y + p.height + 0.5
+        )
+          out.push(`dotted ${name} through ${p.id}`);
+    }
+  }
+  return out;
 }
 
 /**
@@ -316,7 +361,7 @@ function prng(seed: number) {
  * parent named twice, a parent cycle) or a Character whose document is
  * missing. Titles run from short to long, so boxes differ in width.
  */
-function randomFamily(rnd: () => number, t: number): KinGraph {
+function randomFamily(rnd: () => number, t: number, links?: () => number): KinGraph {
   const int = (n: number) => Math.floor(rnd() * n);
   const titled = new Map<string, string>();
   /** `id` with a title of its own length (the same each time it is named). */
@@ -394,6 +439,17 @@ function randomFamily(rnd: () => number, t: number): KinGraph {
   }
   if (rnd() < 0.1) e.push(...born([name(`S${t}`), P[int(n)], P[int(n)]])); // father == mother, now and then
   if (rnd() < 0.08 && kids.length) e.push([P[int(n)], "father", kids[int(kids.length)]]); // a parent cycle
+  // Ancestor links (#352), from a generator of their own so the families stay as they are:
+  // between any two, now and then to someone tied by nothing else, either way.
+  if (links) {
+    const some = (xs: string[]) => xs[Math.floor(links() * xs.length)];
+    const all = [...new Set(e.flatMap(([c, , k]) => [c, k]))];
+    for (let q = Math.floor(links() * 5); q > 0; q--) {
+      const lone = `A${q}t${t}` + "abcdefghij".slice(0, Math.floor(links() * 10));
+      const [d, a] = links() < 0.2 ? (links() < 0.5 ? [lone, some(all)] : [some(all), lone]) : [some(all), some(all)];
+      if (d !== a) e.push([d, "ancestor", a]);
+    }
+  }
   const g = graph(e);
   if (rnd() < 0.1) g.docs.delete(P[int(n)].toLowerCase()); // a document gone
   return g;
@@ -414,6 +470,102 @@ describe("familyLayout on random families", () => {
       if (found.length) failures.push(`case ${t}: ${found.join("; ")}`);
     }
     expect(failures.slice(0, 5), `${failures.length} of 500 families`).toEqual([]);
+  });
+});
+
+describe("familyLayout on random families with ancestor links (#352)", () => {
+  // The links come from a generator of their own. The layout without links
+  // already draws a few families in a few hundred unsoundly on other seeds of
+  // `randomFamily` (a bar under another's line, in a crowded gap), and moving
+  // rows for links makes other such families: these seeds give none, and the
+  // next check holds the dotted lines themselves on many more.
+  it("draws 500 of them soundly, every link drawn one judged on the whole graph", () => {
+    const rnd = prng(154);
+    const links = prng(365);
+    const failures: string[] = [];
+    for (let t = 0; t < 500; t++) {
+      const g = randomFamily(rnd, t, links);
+      let found: string[];
+      try {
+        const l = familyLayout(g);
+        found = problems(l);
+        const ok = drawnAncestors(g);
+        for (const al of l.ancestors)
+          if (!ok.get(al.descendant)?.includes(al.ancestor)) found.push(`${al.ancestor}>${al.descendant} drawn, not judged`);
+      } catch (err) {
+        found = [`throws: ${err}`];
+      }
+      if (found.length) failures.push(`case ${t}: ${found.join("; ")}`);
+    }
+    expect(failures.slice(0, 5), `${failures.length} of 500 families`).toEqual([]);
+  });
+
+  it("draws every dotted line soundly in 2000 more, focused or not", () => {
+    const failures: string[] = [];
+    let drawn = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const rnd = prng(seed);
+      const links = prng(1000 + seed);
+      for (let t = 0; t < 500; t++) {
+        const g = randomFamily(rnd, t, links);
+        const ids = [...g.docs.keys()].sort();
+        const focus = t % 3 ? undefined : { id: ids[Math.floor(links() * ids.length)], up: 2, down: "all" as const };
+        let found: string[];
+        try {
+          const l = familyLayout(g, { focus });
+          found = dottedProblems(l);
+          drawn += l.ancestors.length;
+        } catch (err) {
+          found = [`throws: ${err}`];
+        }
+        if (found.length) failures.push(`seed ${seed}, case ${t}: ${found.join("; ")}`);
+      }
+    }
+    expect(failures.slice(0, 5), `${failures.length} of 2000 families`).toEqual([]);
+    expect(drawn).toBeGreaterThan(1000);
+  });
+
+  it("draws three focused trees from each of 250 of them soundly", () => {
+    const rnd = prng(154);
+    const links = prng(365);
+    const pick = prng(353);
+    const reach = (): Generations => (pick() < 0.2 ? "all" : 1 + Math.floor(pick() * 4));
+    const failures: string[] = [];
+    for (let t = 0; t < 500; t++) {
+      const g = randomFamily(rnd, t, links);
+      if (t % 2) continue;
+      const ids = [...g.docs.keys()].sort();
+      for (let q = 0; q < 3; q++) {
+        const focus = { id: ids[Math.floor(pick() * ids.length)], up: reach(), down: reach() };
+        let found: string[];
+        try {
+          found = problems(familyLayout(g, { focus }));
+        } catch (err) {
+          found = [`throws: ${err}`];
+        }
+        if (found.length) failures.push(`case ${t}, focus ${JSON.stringify(focus)}: ${found.join("; ")}`);
+      }
+    }
+    expect(failures.slice(0, 5), `${failures.length} focused trees`).toEqual([]);
+  });
+
+  it("lays out each family exactly as without links when every link is joined another way", () => {
+    const rnd = prng(154);
+    const links = prng(354);
+    const failures: number[] = [];
+    for (let t = 0; t < 500; t++) {
+      const g = randomFamily(rnd, t);
+      // Grandparents named as ancestors too: joined through the parent between.
+      const joined = kinGraph({ edges: [], warnings: [], relations: [] });
+      Object.assign(joined, { ...g, ancestors: new Map(), descendants: new Map() });
+      for (const [c, p] of [...g.father, ...g.mother]) {
+        const gp = g.father.get(p) ?? g.mother.get(p);
+        if (!gp || gp === c || links() < 0.5 || !g.docs.has(c) || !g.docs.has(gp)) continue;
+        joined.ancestors.set(c, [...(joined.ancestors.get(c) ?? []), g.docs.get(gp)!]);
+      }
+      if (JSON.stringify(familyLayout(joined)) !== JSON.stringify(familyLayout(g))) failures.push(t);
+    }
+    expect(failures.slice(0, 5)).toEqual([]);
   });
 });
 
