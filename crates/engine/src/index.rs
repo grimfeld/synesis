@@ -400,6 +400,101 @@ fn last_segment(target: &str) -> &str {
     target.rsplit('/').next().unwrap_or(target)
 }
 
+/// The stem of the document at `path`, as the `links.norm` a path link to it
+/// is stored under.
+fn path_stem(path: &str) -> String {
+    let lower = path.to_ascii_lowercase();
+    norm(last_segment(lower.strip_suffix(".md").unwrap_or(&lower)))
+}
+
+/// Is the link row `l` a path link whose path opens the document row `d`?
+/// `lower(d.path)` goes through `documents_path_lower`.
+fn path_opens(d: &str, l: &str) -> String {
+    format!(
+        "(instr({l}.target, '/') > 0 \
+         AND lower({d}.path) IN (lower({l}.target), lower({l}.target) || '.md'))"
+    )
+}
+
+/// Is the link row `l` a path link whose path opens a file? Such a link
+/// counts for that file alone, never by its last part (#323). The exact
+/// complement of a join on [`path_opens`].
+fn path_hit(l: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM documents x WHERE {})",
+        path_opens("x", l)
+    )
+}
+
+/// The `linkers(place, doc)` CTE of [`Index::place_facts`]: each Place and
+/// the documents whose prose links to it. Takes `?1`, a JSON array of
+/// `[place id, file stem]`.
+fn place_linkers_sql() -> String {
+    format!(
+        "WITH names(place, norm) AS ( \
+           SELECT id, title_norm FROM documents WHERE type = 'place' \
+           UNION SELECT a.doc_id, a.norm FROM aliases a \
+             JOIN documents d ON d.id = a.doc_id WHERE d.type = 'place'), \
+         stems(place, norm) AS ( \
+           SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?1)), \
+         linkers(place, doc) AS ( \
+           SELECT n.place, l.from_id FROM names n \
+           JOIN links l ON l.norm = n.norm AND +l.kind = 'prose' WHERE NOT {hit} \
+           UNION SELECT s.place, l.from_id FROM stems s \
+           JOIN links l ON l.norm IN (s.norm, s.norm || '.md') AND +l.kind = 'prose' \
+           JOIN documents p ON p.id = s.place WHERE {opens}) ",
+        hit = path_hit("l"),
+        opens = path_opens("p", "l"),
+    )
+}
+
+/// Which `links` rows point at one document, the way `resolve` reads a link:
+/// a path link whose path opens a file counts for that file alone (#323);
+/// any other link counts by name (title or alias), as it always has.
+struct LinksTo {
+    /// The document's names: title and aliases, normalised.
+    names: Vec<String>,
+    /// `links.norm` of a path link to it (its file stem), with and without
+    /// `.md`, then its path, lowercase, with and without `.md`.
+    path_keys: [String; 4],
+}
+
+impl LinksTo {
+    /// How many `?N` parameters [`LinksTo::sql`] takes: the next is this + 1.
+    fn len(&self) -> usize {
+        self.names.len() + self.path_keys.len()
+    }
+
+    /// The condition on the link row `l`, over parameters `?1..=?len`.
+    /// `links_norm` finds the rows: a path link to the document is stored
+    /// under its file stem.
+    fn sql(&self, l: &str) -> String {
+        let n = self.names.len();
+        let names = (1..=n)
+            .map(|i| format!("?{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            "({l}.norm IN ({names},?{s},?{s_md}) AND ( \
+               (instr({l}.target, '/') > 0 AND lower({l}.target) IN (?{p},?{bare})) \
+               OR ({l}.norm IN ({names}) AND NOT {hit})))",
+            s = n + 1,
+            s_md = n + 2,
+            p = n + 3,
+            bare = n + 4,
+            hit = path_hit(l),
+        )
+    }
+
+    fn args(&self) -> Vec<&dyn rusqlite::ToSql> {
+        self.names
+            .iter()
+            .chain(&self.path_keys)
+            .map(|x| x as &dyn rusqlite::ToSql)
+            .collect()
+    }
+}
+
 pub struct Index {
     conn: Connection,
 }
@@ -437,6 +532,8 @@ CREATE TABLE IF NOT EXISTS documents(
   lat REAL, lon REAL
 );
 CREATE INDEX IF NOT EXISTS documents_title_norm ON documents(title_norm);
+-- How `resolve` and a path link find a file (#323): case-insensitively.
+CREATE INDEX IF NOT EXISTS documents_path_lower ON documents(lower(path));
 CREATE INDEX IF NOT EXISTS documents_type ON documents(type);
 CREATE INDEX IF NOT EXISTS documents_scripture ON documents(book, chapter, verse);
 CREATE TABLE IF NOT EXISTS aliases(doc_id TEXT NOT NULL, alias TEXT NOT NULL, norm TEXT NOT NULL);
@@ -1209,6 +1306,16 @@ impl Index {
         Ok(names)
     }
 
+    fn links_to(&self, doc: &DocSummary) -> Result<LinksTo> {
+        let path = doc.path.to_ascii_lowercase();
+        let bare = path.strip_suffix(".md").unwrap_or(&path).to_string();
+        let stem = path_stem(&path);
+        Ok(LinksTo {
+            names: self.names_of(doc)?,
+            path_keys: [stem.clone(), format!("{stem}.md"), path, bare],
+        })
+    }
+
     fn placeholders(n: usize) -> String {
         (0..n).map(|_| "?").collect::<Vec<_>>().join(",")
     }
@@ -1278,14 +1385,13 @@ impl Index {
             Some(d) => d,
             None => return Ok(0),
         };
-        let names = self.names_of(&doc)?;
-        let ph = Self::placeholders(names.len());
+        let to = self.links_to(&doc)?;
         let sql = format!(
-            "SELECT COUNT(DISTINCT from_id) FROM links WHERE norm IN ({ph}) AND from_id != ?{}",
-            names.len() + 1
+            "SELECT COUNT(DISTINCT l.from_id) FROM links l WHERE {} AND l.from_id != ?{}",
+            to.sql("l"),
+            to.len() + 1
         );
-        let mut args: Vec<&dyn rusqlite::ToSql> =
-            names.iter().map(|n| n as &dyn rusqlite::ToSql).collect();
+        let mut args = to.args();
         args.push(&id);
         let n: i64 = self.conn.query_row(&sql, args.as_slice(), |r| r.get(0))?;
         Ok(n as usize)
@@ -1298,17 +1404,18 @@ impl Index {
             Some(d) => d,
             None => return Ok(vec![]),
         };
-        let names = self.names_of(&doc)?;
+        let to = self.links_to(&doc)?;
+        let names = &to.names;
         let ph = Self::placeholders(names.len());
         let mut out = Vec::new();
         let mut st = self.conn.prepare(&format!(
-            "SELECT {SUMMARY_COLS}, l.embed, l.property, l.start, d.text, d.body_offset FROM links l JOIN documents d ON d.id = l.from_id WHERE l.norm IN ({ph}) AND l.from_id != ?{} ORDER BY d.id",
-            names.len() + 1
+            "SELECT {SUMMARY_COLS}, l.embed, l.property, l.start, d.text, d.body_offset FROM links l JOIN documents d ON d.id = l.from_id WHERE {} AND l.from_id != ?{} ORDER BY d.id",
+            to.sql("l"),
+            to.len() + 1
         ))?;
-        let mut args: Vec<&dyn rusqlite::ToSql> =
-            names.iter().map(|n| n as &dyn rusqlite::ToSql).collect();
-        args.push(&id);
-        let rows = st.query_map(args.as_slice(), |r| {
+        let mut link_args = to.args();
+        link_args.push(&id);
+        let rows = st.query_map(link_args.as_slice(), |r| {
             let d = row_summary(r)?;
             let embed: i64 = r.get("embed")?;
             let property: Option<String> = r.get("property")?;
@@ -1353,6 +1460,9 @@ impl Index {
                 section,
             });
         }
+        let mut args: Vec<&dyn rusqlite::ToSql> =
+            names.iter().map(|n| n as &dyn rusqlite::ToSql).collect();
+        args.push(&id);
         let mut st = self.conn.prepare(&format!(
             "SELECT {SUMMARY_COLS}, t.start, t.in_frontmatter, d.text, d.body_offset FROM tags t JOIN documents d ON d.id = t.doc_id WHERE t.norm IN ({ph}) AND t.doc_id != ?{} ORDER BY d.id",
             names.len() + 1
@@ -1820,13 +1930,12 @@ impl Index {
             Some(d) => d,
             None => return Ok(vec![]),
         };
-        let names = self.names_of(&doc)?;
-        let ph = Self::placeholders(names.len());
+        let to = self.links_to(&doc)?;
         let mut st = self.conn.prepare(&format!(
-            "SELECT DISTINCT {SUMMARY_COLS}, (SELECT sk.sort_key FROM dates sk WHERE sk.doc_id = d.id AND sk.name = 'start' LIMIT 1) AS start_sort FROM links l JOIN documents d ON d.id = l.from_id WHERE d.type = 'event' AND l.property IN ('place', 'characters') AND l.norm IN ({ph}) ORDER BY start_sort IS NULL, start_sort, d.title COLLATE NOCASE"
+            "SELECT DISTINCT {SUMMARY_COLS}, (SELECT sk.sort_key FROM dates sk WHERE sk.doc_id = d.id AND sk.name = 'start' LIMIT 1) AS start_sort FROM links l JOIN documents d ON d.id = l.from_id WHERE +d.type = 'event' AND l.property IN ('place', 'characters') AND {} ORDER BY start_sort IS NULL, start_sort, d.title COLLATE NOCASE",
+            to.sql("l")
         ))?;
-        let args: Vec<&dyn rusqlite::ToSql> =
-            names.iter().map(|n| n as &dyn rusqlite::ToSql).collect();
+        let args = to.args();
         let rows = st.query_map(args.as_slice(), row_summary)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -2059,11 +2168,20 @@ impl Index {
     pub fn place_facts(&self) -> Result<Vec<PlaceFact>> {
         let mut facts: Vec<PlaceFact> = Vec::new();
         let mut at: HashMap<String, usize> = HashMap::new();
+        // Each Place's [`path_stem`], for the path half of `place_linkers_sql`.
+        let mut stems: Vec<[String; 2]> = Vec::new();
         let mut st = self.conn.prepare(
-            "SELECT d.id, d.frontmatter FROM documents d WHERE d.type = 'place' ORDER BY d.title",
+            "SELECT d.id, d.frontmatter, d.path FROM documents d WHERE d.type = 'place' ORDER BY d.title",
         )?;
-        for row in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
-            let (id, fm) = row?;
+        for row in st.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })? {
+            let (id, fm, path) = row?;
+            stems.push([id.clone(), path_stem(&path)]);
             at.insert(id.clone(), facts.len());
             facts.push(PlaceFact {
                 doc: id,
@@ -2095,19 +2213,20 @@ impl Index {
         // SQLite scan every link once per Place, minutes on a large Vault (#59).
         // `+l.kind` keeps the planner off `links_kind`, which would walk every
         // prose link instead.
-        const LINKERS: &str = "WITH names(place, norm) AS ( \
-               SELECT id, title_norm FROM documents WHERE type = 'place' \
-               UNION SELECT a.doc_id, a.norm FROM aliases a \
-                 JOIN documents d ON d.id = a.doc_id WHERE d.type = 'place'), \
-             linkers(place, doc) AS ( \
-               SELECT DISTINCT n.place, l.from_id FROM names n \
-               JOIN links l ON l.norm = n.norm AND +l.kind = 'prose') ";
+        //
+        // A path link whose path opens a file counts for that file alone
+        // (#323): the path half finds a Place's path links by its file stem
+        // (`?1`, a JSON array of `[id, stem]`), the name half skips them.
+        let linkers = place_linkers_sql();
+        let stems = serde_json::to_string(&stems)?;
         let mut st = self.conn.prepare(&format!(
-            "{LINKERS}, books(doc, book) AS (SELECT DISTINCT doc_id, book FROM mentions) \
+            "{linkers}, books(doc, book) AS (SELECT DISTINCT doc_id, book FROM mentions) \
              SELECT DISTINCT k.place, b.book FROM linkers k JOIN books b ON b.doc = k.doc \
              ORDER BY k.place, b.book"
         ))?;
-        for row in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
+        for row in st.query_map([&stems], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })? {
             let (doc, book) = row?;
             if let Some(&i) = at.get(&doc) {
                 facts[i].books.push(book as u8);
@@ -2115,9 +2234,11 @@ impl Index {
         }
 
         let mut st = self.conn.prepare(&format!(
-            "{LINKERS} SELECT place, COUNT(*) FROM linkers GROUP BY place"
+            "{linkers} SELECT place, COUNT(*) FROM linkers GROUP BY place"
         ))?;
-        for row in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
+        for row in st.query_map([&stems], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })? {
             let (doc, n) = row?;
             if let Some(&i) = at.get(&doc) {
                 facts[i].mentions = n as u32;
@@ -2198,15 +2319,26 @@ impl Index {
             }
             sources.push(SourceRef { name, doc });
         }
-        // Names the Composition itself points at in its prose: link targets
+        // What the Composition itself points at in its prose: link targets
         // (inline and Embed) and Tags. Board refs are deliberately excluded —
-        // material on the Board is placed, not used (PLAN §17.6).
+        // material on the Board is placed, not used (PLAN §17.6). A path link
+        // whose path opens a file uses that file alone (#323); any other link,
+        // and a Tag, uses whatever has its name.
         let mut linked: HashSet<String> = HashSet::new();
-        let mut st = self.conn.prepare(
-            "SELECT norm FROM links WHERE from_id = ?1 AND kind = 'prose' UNION SELECT norm FROM tags WHERE doc_id = ?1",
-        )?;
-        for r in st.query_map([id], |r| r.get::<_, String>(0))? {
-            linked.insert(r?);
+        let mut opened: HashSet<String> = HashSet::new();
+        let mut st = self.conn.prepare(&format!(
+            "SELECT l.norm, (SELECT x.id FROM documents x WHERE {} LIMIT 1) \
+             FROM links l WHERE l.from_id = ?1 AND l.kind = 'prose' \
+             UNION SELECT norm, NULL FROM tags WHERE doc_id = ?1",
+            path_opens("x", "l")
+        ))?;
+        for r in st.query_map([id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+        })? {
+            match r? {
+                (_, Some(doc)) => opened.insert(doc),
+                (norm, None) => linked.insert(norm),
+            };
         }
         let on_board: HashSet<String> = self.board_targets(id)?.into_iter().collect();
         let mut out = Vec::new();
@@ -2222,7 +2354,8 @@ impl Index {
                 if doc.doc_type.is_scripture() {
                     continue;
                 }
-                let used = self.names_of(&doc)?.iter().any(|n| linked.contains(n));
+                let used = opened.contains(&doc.id)
+                    || self.names_of(&doc)?.iter().any(|n| linked.contains(n));
                 let placed = on_board.contains(&doc.id);
                 let score =
                     (why.tags.len() * 2 + why.passages.len() + why.sources.len() * 2) as u32;
@@ -2437,14 +2570,13 @@ impl Index {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
         for s in &sources {
-            let names = self.names_of(s)?;
-            let ph = Self::placeholders(names.len());
+            let to = self.links_to(s)?;
             let mut st = self.conn.prepare(&format!(
-                "SELECT DISTINCT {SUMMARY_COLS}, d.frontmatter FROM links l JOIN documents d ON d.id = l.from_id WHERE l.norm IN ({ph}) AND l.from_id != ?{} AND d.type != 'source'",
-                names.len() + 1
+                "SELECT DISTINCT {SUMMARY_COLS}, d.frontmatter FROM links l JOIN documents d ON d.id = l.from_id WHERE {} AND l.from_id != ?{} AND d.type != 'source'",
+                to.sql("l"),
+                to.len() + 1
             ))?;
-            let mut args: Vec<&dyn rusqlite::ToSql> =
-                names.iter().map(|n| n as &dyn rusqlite::ToSql).collect();
+            let mut args = to.args();
             args.push(&s.id);
             let rows = st.query_map(args.as_slice(), |r| {
                 let d = row_summary(r)?;
@@ -2490,17 +2622,28 @@ impl Index {
     /// articles, the same rolling-up the reading trail does.
     pub fn clippings(&self, source_id: Option<&str>) -> Result<Vec<TrailEntry>> {
         // A Clipping cites its Source by name, so the join resolves that name
-        // the way `resolve` does: `links.norm` against the Source's
-        // `title_norm`, plus its aliases.
+        // the way `resolve` does: a path link that opens a file names that
+        // file (#323); any other link, `links.norm` against the Source's
+        // `title_norm`, plus its aliases. Two halves rather than one `OR`, so
+        // each joins through an index. `+s.type` keeps the path half on `documents_path_lower`: through
+        // `documents_type` it compared every Clipping with every Source.
+        let hit = path_hit("l");
+        let opens = path_opens("s", "l");
         let mut st = self.conn.prepare(&format!(
-            "SELECT {SUMMARY_COLS}, d.frontmatter, s.id AS src_id
+            "SELECT * FROM (SELECT {SUMMARY_COLS}, d.frontmatter, s.id AS src_id
+             FROM documents d
+             JOIN links l ON l.from_id = d.id AND l.property = 'source' AND l.kind = 'prose'
+             JOIN documents s ON +s.type = 'source' AND {opens}
+             WHERE d.type = 'clipping'
+             UNION ALL
+             SELECT {SUMMARY_COLS}, d.frontmatter, s.id AS src_id
              FROM documents d
              JOIN links l ON l.from_id = d.id AND l.property = 'source' AND l.kind = 'prose'
              JOIN documents s ON s.type = 'source'
                AND (s.title_norm = l.norm
                     OR EXISTS (SELECT 1 FROM aliases a WHERE a.doc_id = s.id AND a.norm = l.norm))
-             WHERE d.type = 'clipping'
-             ORDER BY d.mtime DESC"
+             WHERE d.type = 'clipping' AND NOT {hit})
+             ORDER BY mtime DESC"
         ))?;
         let rows: Vec<(DocSummary, String, String)> = st
             .query_map([], |r| {
@@ -2853,14 +2996,19 @@ impl Index {
     /// Ids of every document that already Mentions `doc`, by link, Tag or —
     /// for Scripture — a detected Passage.
     fn linking_docs(&self, doc: &DocSummary) -> Result<HashSet<String>> {
-        let names = self.names_of(doc)?;
+        let to = self.links_to(doc)?;
+        let names = &to.names;
         let ph = Self::placeholders(names.len());
-        let args: Vec<&dyn rusqlite::ToSql> =
-            names.iter().map(|n| n as &dyn rusqlite::ToSql).collect();
         let mut out = HashSet::new();
-        for sql in [
-            format!("SELECT from_id FROM links WHERE norm IN ({ph})"),
-            format!("SELECT doc_id FROM tags WHERE norm IN ({ph})"),
+        for (sql, args) in [
+            (
+                format!("SELECT l.from_id FROM links l WHERE {}", to.sql("l")),
+                to.args(),
+            ),
+            (
+                format!("SELECT doc_id FROM tags WHERE norm IN ({ph})"),
+                names.iter().map(|n| n as &dyn rusqlite::ToSql).collect(),
+            ),
         ] {
             let mut st = self.conn.prepare(&sql)?;
             for r in st.query_map(args.as_slice(), |r| r.get::<_, String>(0))? {
@@ -3148,6 +3296,82 @@ mod tests {
         );
     }
 
+    /// Two Sources titled `title`, one per book (#323): "a" at
+    /// `Sources/book a/<stem>.md`, "b" at `Sources/book b/<stem> 2.md`. A
+    /// Clipping and a Note name "b" by a path link, a Clipping names "a" by
+    /// one, a Note names `[[title]]` plainly, and a Composition draws on "b".
+    fn same_titled(title: &str, stem: &str) -> Index {
+        let to_a = format!("[[Sources/book a/{stem}|{title}]]");
+        let to_b = format!("[[Sources/book b/{stem} 2|{title}]]");
+        idx_with(&[
+            ("a", &format!("Sources/book a/{stem}.md"), &format!("---\ntype: source\ntitle: \"{title}\"\n---\n")),
+            ("b", &format!("Sources/book b/{stem} 2.md"), &format!("---\ntype: source\ntitle: \"{title}\"\n---\n")),
+            ("clip_a", "Clippings/a p. 1.md", &format!("---\ntype: clipping\nsource: \"{to_a}\"\n---\n> From the first.")),
+            ("clip_b", "Clippings/b p. 4.md", &format!("---\ntype: clipping\nsource: \"{to_b}\"\nlocator: \"p. 4\"\n---\n> From the second.")),
+            ("note_b", "Notes/on b.md", &format!("Reading {to_b} today.")),
+            ("plain", "Notes/plain.md", &format!("See [[{title}]].")),
+            ("comp", "Compositions/talk.md", &format!("---\ntype: composition\nsources: [\"{to_b}\"]\n---\nBody")),
+        ])
+    }
+
+    fn ids<'a>(it: impl Iterator<Item = &'a DocSummary>) -> HashSet<String> {
+        it.map(|d| d.id.clone()).collect()
+    }
+
+    fn set(xs: &[&str]) -> HashSet<String> {
+        xs.iter().map(|x| x.to_string()).collect()
+    }
+
+    /// #323: a path link counts for the document it opens, and only that one.
+    #[test]
+    fn a_path_link_counts_for_the_document_it_opens() {
+        for (title, stem) in [
+            ("Introduction", "introduction"),
+            ("Insight: Ephesus", "insight ephesus"),
+        ] {
+            let idx = same_titled(title, stem);
+            let clips = |s| ids(idx.clippings(Some(s)).unwrap().iter().map(|e| &e.doc));
+            assert_eq!(clips("b"), set(&["clip_b"]), "{title}");
+            assert_eq!(clips("a"), set(&["clip_a"]), "{title}");
+            let all = idx.clippings(None).unwrap();
+            assert_eq!(all.len(), 2, "{title}: each Clipping once");
+            let trail = |s| ids(idx.source_trail(s).unwrap().iter().map(|e| &e.doc));
+            assert_eq!(
+                trail("b"),
+                set(&["clip_b", "note_b", "comp", "plain"]),
+                "{title}"
+            );
+            assert_eq!(trail("a"), set(&["clip_a", "plain"]), "{title}");
+            let back = |s| ids(idx.backlinks(s, Lang::En).unwrap().iter().map(|b| &b.doc));
+            assert_eq!(
+                back("b"),
+                set(&["clip_b", "note_b", "comp", "plain"]),
+                "{title}"
+            );
+            assert_eq!(back("a"), set(&["clip_a", "plain"]), "{title}");
+            assert_eq!(idx.backlink_count("b").unwrap(), 4, "{title}");
+            assert_eq!(idx.backlink_count("a").unwrap(), 2, "{title}");
+            // A Composition drawing on "b" gets what cites "b", not "a".
+            let c = idx.candidates("comp", Lang::En, 50).unwrap();
+            assert_eq!(
+                ids(c.items.iter().map(|x| &x.doc)),
+                set(&["clip_b", "note_b", "plain"]),
+                "{title}"
+            );
+        }
+    }
+
+    /// #323: a plain `[[Title]]` is read as before, also with a shared title.
+    #[test]
+    fn a_plain_link_to_a_shared_title_reads_as_before() {
+        let idx = same_titled("Introduction", "introduction");
+        assert_eq!(idx.resolve("Introduction").unwrap().unwrap().id, "a");
+        for s in ["a", "b"] {
+            let back = idx.backlinks(s, Lang::En).unwrap();
+            assert!(back.iter().any(|b| b.doc.id == "plain"), "{s}");
+        }
+    }
+
     fn idx_with(docs: &[(&str, &str, &str)]) -> Index {
         let mut idx = Index::in_memory().unwrap();
         for (id, path, text) in docs {
@@ -3379,22 +3603,66 @@ To the congregation in [[Ephesus]] (Re 2:1).
     }
 
     #[test]
+    fn a_path_link_counts_for_the_place_it_opens_alone() {
+        // #323: two Places share a title; a path link names one of them.
+        let idx = idx_with(&[
+            (
+                "a1",
+                "Places/antioch.md",
+                "---\ntype: place\ntitle: Antioch\n---\n",
+            ),
+            (
+                "a2",
+                "Places/antioch 2.md",
+                "---\ntype: place\ntitle: Antioch\n---\n",
+            ),
+            (
+                "n",
+                "Notes/n.md",
+                "---\ntype: note\n---\n[[Places/antioch 2|Antioch]] (Ac 11:26).\n",
+            ),
+            (
+                "m",
+                "Notes/m.md",
+                "---\ntype: note\n---\n[[Places/antioch|Antioch]] (Ga 2:11).\n",
+            ),
+            (
+                "p",
+                "Notes/p.md",
+                "---\ntype: note\n---\n[[Places/Antioch.md]] (Ac 13:1).\n",
+            ),
+        ]);
+        let facts = idx.place_facts().unwrap();
+        let by = |id: &str| facts.iter().find(|f| f.doc == id).unwrap();
+        assert_eq!(by("a1").mentions, 2, "m and p open the first");
+        assert_eq!(by("a1").books, vec![44, 48]);
+        assert_eq!(by("a2").mentions, 1, "n opens the second");
+        assert_eq!(by("a2").books, vec![44]);
+    }
+
+    #[test]
     fn place_facts_look_links_up_by_norm() {
         // #59: the query once scanned every link for every Place.
         let idx = Index::in_memory().unwrap();
         let mut st = idx
             .conn
-            .prepare(
-                "EXPLAIN QUERY PLAN WITH names(place, norm) AS (SELECT id, title_norm FROM documents WHERE type = 'place') \
-                 SELECT DISTINCT n.place, l.from_id FROM names n JOIN links l ON l.norm = n.norm AND +l.kind = 'prose'",
-            )
+            .prepare(&format!(
+                "EXPLAIN QUERY PLAN {} SELECT place, COUNT(*) FROM linkers GROUP BY place",
+                place_linkers_sql()
+            ))
             .unwrap();
         let plan: Vec<String> = st
-            .query_map([], |r| r.get::<_, String>(3))
+            .query_map(["[]"], |r| r.get::<_, String>(3))
             .unwrap()
             .map(|r| r.unwrap())
             .collect();
-        assert!(plan.iter().any(|l| l.contains("links_norm")), "{plan:#?}");
+        // Both halves, the name links and the path links (#323).
+        let on_links: Vec<&String> = plan.iter().filter(|l| l.contains(" l ")).collect();
+        assert_eq!(on_links.len(), 2, "{plan:#?}");
+        assert!(
+            on_links.iter().all(|l| l.contains("links_norm")),
+            "{plan:#?}"
+        );
     }
 
     #[test]
@@ -4919,6 +5187,53 @@ Ro 5:3",
                 ("c1", true),
                 ("k", true)
             ]
+        );
+    }
+
+    #[test]
+    fn a_path_link_marks_used_the_candidate_it_opens_alone() {
+        // #323: two Notes share a title; a path link names one of them.
+        let idx = idx_with(&[
+            (
+                "n1",
+                "Notes/introduction.md",
+                "---\ntitle: Introduction\ntags: [grace]\n---\nOne",
+            ),
+            (
+                "n2",
+                "Notes/introduction 2.md",
+                "---\ntitle: Introduction\ntags: [grace]\n---\nTwo",
+            ),
+            (
+                "second",
+                "Compositions/Second.md",
+                "---\ntype: composition\ntags: [grace]\n---\n[[Notes/introduction 2|Introduction]]",
+            ),
+            (
+                "first",
+                "Compositions/First.md",
+                "---\ntype: composition\ntags: [grace]\n---\n![[Notes/Introduction.md]]",
+            ),
+        ]);
+        let used = |comp: &str| {
+            let mut v: Vec<(String, bool)> = idx
+                .candidates(comp, Lang::En, 10)
+                .unwrap()
+                .items
+                .into_iter()
+                .filter(|c| c.doc.doc_type != DocType::Composition)
+                .map(|c| (c.doc.id, c.used))
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(
+            used("second"),
+            vec![("n1".into(), false), ("n2".into(), true)]
+        );
+        assert_eq!(
+            used("first"),
+            vec![("n1".into(), true), ("n2".into(), false)]
         );
     }
 

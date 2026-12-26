@@ -7,7 +7,8 @@
 // Source written by hand as `kind: sermon` must shelve somewhere rather than
 // error. It lands on Unshelved, which is also where a chapter with no parent
 // waits — the row doubles as the user's fix-it queue.
-import type { LibraryEntry } from "./api";
+import { linkTarget, type LibraryEntry } from "./api";
+import { linkWords } from "./linkText";
 
 /**
  * Kinds that get a Shelf, in the order the Library draws them. A Source of one
@@ -236,6 +237,23 @@ export function ancestorsOf(entries: LibraryEntry[], id: string): LibraryEntry[]
     parent = p.parent_id;
   }
   return chain;
+}
+
+/**
+ * What a Source's Part-of box shows: the title of the Source its `parent`
+ * opens, as the Library resolved it. A path link (#323) would otherwise show
+ * its folders, and Enter would make a Source named after them. When the
+ * parent is not in the Library, the link as written: a plain link's target,
+ * a path link's words. Null when there is no `parent`.
+ */
+export function partOfName(entries: LibraryEntry[], id: string, parent: string): string | null {
+  const parentId = entries.find((e) => e.id === id)?.parent_id;
+  const found = parentId ? entries.find((e) => e.id === parentId) : undefined;
+  if (found) return found.title;
+  const target = linkTarget(parent);
+  if (!target?.includes("/")) return target;
+  // Without its `#heading`, which a path link with no words would keep.
+  return linkWords(parent.replace(/^(\s*\[\[[^\]|#]*)#[^\]|]*/, "$1")) || null;
 }
 
 /** This Source and every Source inside it, at any depth. */

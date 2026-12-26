@@ -66,6 +66,7 @@ import {
   holderKindFor,
   isContainerKind,
   isSourceKind,
+  partOfName,
   SOURCE_KINDS,
   type SourceKind,
 } from "@/lib/library";
@@ -79,6 +80,7 @@ import { deliverLatest } from "@/lib/latest";
 import { editableCorners, isRegion } from "@/lib/border";
 import { useBorders, useDeleteBorder, useDrawBorder, useImportBorder } from "@/lib/useBorders";
 import { useDocument } from "@/lib/useDocument";
+import { sourceLink } from "@/lib/docPicker";
 import { findStudyNote, openStudyNote } from "@/lib/openStudyNote";
 import { toast } from "sonner";
 import type { LiveBody } from "@/lib/liveDocument";
@@ -876,7 +878,7 @@ function PartOfPicker({
 }) {
   const s = useStore();
   const id = doc.summary.id;
-  const current = linkTarget(fmString(doc.frontmatter.parent));
+  const current = partOfName(library, id, fmString(doc.frontmatter.parent)) ?? "";
   const kindOfId = useMemo(() => new Map(library.map((e) => [e.id, e.kind.trim().toLowerCase()])), [library]);
   const inside = useMemo(() => descendantIds(library, id), [library, id]);
   const filter = useCallback(
@@ -2110,7 +2112,7 @@ function AddChildren({
         await s.createDoc(
           "source",
           title,
-          { kind, parent: `[[${parent.title}]]` },
+          { kind, parent: sourceLink(parent, s.docs) },
           "",
           // Stay on the parent: the point of the row is to add a dozen parts
           // without leaving the page, and opening each one defeats it.
@@ -2203,7 +2205,7 @@ function SourceCapture({ source }: { source: DocSummary }) {
     if (!submitted.trim()) return;
     try {
       const fields: Record<string, string> = {
-        source: `[[${source.title}]]`,
+        source: sourceLink(source, s.docs),
       };
       if (clipping && locator.trim()) fields.locator = locator.trim();
       await s.createDoc(

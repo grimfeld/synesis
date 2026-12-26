@@ -1,3 +1,5 @@
+import { pathLink, twoIntroductions } from "../support/sameTitled";
+
 // The Clippings view and what a title-less Clipping looks like (ADR 0013):
 // its own words wherever one line is shown, its Citation where it came from.
 describe("Clippings", () => {
@@ -83,5 +85,26 @@ describe("Clippings", () => {
       "Keep Enduring with Joy",
     );
     cy.get(".cm-content").should("contain", "A borrowed sentence worth keeping");
+  });
+
+  // #323: a Clipping citing the second of two "Introduction" chapters by a
+  // path link is listed under that Source, and says its words, not its path.
+  it("lists a path-linked Clipping under its own Source, cited by its words", () => {
+    twoIntroductions().then(({ first, second }) => {
+      cy.bridge("create_document", {
+        docType: "clipping",
+        title: "",
+        fields: { source: pathLink(second), locator: "p. 2" },
+        body: "> Kept from the second introduction.\n",
+      }).then(() => {
+        cy.openApp();
+        openClippings();
+        cy.get(`[data-testid=clippings-source-${first.id}]`).should("not.exist");
+        cy.get(`[data-testid=clippings-source-${second.id}]`).should("have.text", "Introduction").click();
+        cy.get("[data-testid=clipping-card]").should("have.length", 1).click();
+        cy.get("[data-testid=doc-citation]").should("have.text", "Introduction · p. 2");
+        cy.get(".cm-content").should("contain", "Kept from the second introduction.");
+      });
+    });
   });
 });

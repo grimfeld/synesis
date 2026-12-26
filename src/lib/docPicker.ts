@@ -2,7 +2,7 @@
 // what its keys choose. Pure, so the choices are tested without a Vault.
 import { linkTarget, type DocSummary, type NameEntry } from "./api";
 import { linkText } from "./linkText";
-import { fold, matchByName, norm, type NameIndex, type NameMatch } from "./names";
+import { fold, matchByName, norm, titleNames, type NameIndex, type NameMatch } from "./names";
 
 export interface PickerSearch {
   /** The candidates shown, those the picker's filter allows. */
@@ -64,6 +64,16 @@ export function moveActive(active: number | null, count: number, dir: 1 | -1): n
 }
 
 export type PickerChoice = { kind: "doc"; doc: DocSummary } | { kind: "create" } | null;
+
+/**
+ * Enter on a prefilled box nobody touched keeps the value: nothing is chosen.
+ * The box shows a title, and another document may share it (#323), so picking
+ * by it could swap the value for that other one. An option the arrows moved to
+ * is a deliberate pick.
+ */
+export function keepsValue(draft: string, value: string, active: number | null): boolean {
+  return active === null && value !== "" && draft === value;
+}
 
 /**
  * What Enter chooses. The active option, when the arrows moved to one.
@@ -157,6 +167,15 @@ export function addSourceFilter(
  */
 export function sourceEntry(source: DocSummary, names: NameIndex): string {
   return linkText(source, source.title, names.ambiguous(source.title));
+}
+
+/**
+ * `sourceEntry` over the store's documents, for the writers that have no
+ * name index of their own: a Source's capture box, Study note and new parts
+ * (#323). The titles are all `ambiguous` needs, and they are there at once.
+ */
+export function sourceLink(source: DocSummary, docs: DocSummary[]): string {
+  return sourceEntry(source, titleNames(docs));
 }
 
 /**

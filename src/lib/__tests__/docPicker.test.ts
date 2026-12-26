@@ -4,11 +4,13 @@ import {
   addSourceFilter,
   canCreate,
   enterChoice,
+  keepsValue,
   moveActive,
   resolveSourceName,
   resolveTarget,
   searchPicker,
   sourceEntry,
+  sourceLink,
   sourceNames,
 } from "../docPicker";
 import { NameIndex } from "../names";
@@ -89,6 +91,19 @@ describe("picker keys", () => {
     // Several matches and no exact title: nothing, never a new document.
     expect(enterChoice([jacob, jael], null, true, null)).toBeNull();
     expect(enterChoice([], null, false, null)).toBeNull();
+  });
+});
+
+describe("keepsValue", () => {
+  it("is Enter on a prefilled box nobody touched", () => {
+    expect(keepsValue("Introduction", "Introduction", null)).toBe(true);
+  });
+
+  it("is not Enter on an edited or empty box, nor on an option the arrows moved to", () => {
+    expect(keepsValue("Intro", "Introduction", null)).toBe(false);
+    expect(keepsValue("", "Introduction", null)).toBe(false);
+    expect(keepsValue("", "", null)).toBe(false);
+    expect(keepsValue("Introduction", "Introduction", 0)).toBe(false);
   });
 });
 
@@ -174,5 +189,21 @@ describe("Add Source picker", () => {
     const attached = sourceNames([entry]);
     expect(resolveSourceName(attached[0], all, names)?.id).toBe("ch1");
     expect(all.filter(addSourceFilter(attached, all, names)).map((x) => x.id)).toEqual(["joy"]);
+  });
+});
+
+describe("sourceLink", () => {
+  const intro = (id: string, path: string) =>
+    ({ id, title: "Introduction", label: "Introduction", type: "source", path }) as DocSummary;
+  const first = intro("a", "Sources/introduction.md");
+  const second = intro("b", "Sources/introduction 2.md");
+
+  it("writes [[Title]] for a title no other document has", () => {
+    expect(sourceLink(first, [first, isaac])).toBe("[[Introduction]]");
+  });
+
+  it("writes a path link to the one picked when two documents share the title", () => {
+    expect(sourceLink(second, [first, second, isaac])).toBe("[[Sources/introduction 2|Introduction]]");
+    expect(sourceLink(first, [first, second])).toBe("[[Sources/introduction|Introduction]]");
   });
 });

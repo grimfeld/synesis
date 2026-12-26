@@ -1,5 +1,6 @@
 // Sources (PLAN §28): a kind picker of nine, Properties out of the header, the
 // page in the order a sitting uses it, and the sidebar's Shelf folders.
+import { openIntroduction, pathLink, twoIntroductions } from "../support/sameTitled";
 import { vaultFile } from "../support/vault";
 
 describe("Sources", () => {
@@ -171,6 +172,47 @@ describe("Sources", () => {
     cy.get("[data-testid=hub-properties] [data-testid=property-lat]").should("exist");
   });
 
+  // #323: a part added on the second of two "Introduction" chapters names
+  // that one as its parent, not the first.
+  it("adds a part under the Source whose page it was added on, when another shares its title", () => {
+    twoIntroductions().then(({ second }) => {
+      // A chapter shows Contains once it holds a part.
+      cy.bridge("create_document", { docType: "source", title: "Cy Part 1", fields: { parent: pathLink(second) }, body: "" });
+      openIntroduction("Cy Book B");
+      cy.get("[data-testid=hub-contains]").should("contain", "Cy Part 1");
+      cy.get("[data-testid=add-child-input]").type("Cy Part 2{enter}");
+      cy.get("[data-testid=hub-contains]").should("contain", "Cy Part 2");
+      cy.docByTitle<{ path: string }>("Cy Part 2").then((d) =>
+        cy.task<string>("file:read", vaultFile(d.path)).should("contain", `parent: "${pathLink(second)}"`),
+      );
+      openIntroduction("Cy Book A");
+      cy.get("[data-testid=hub-contains]").should("not.exist");
+    });
+  });
+
+  // #323: a part of the second "Introduction" names it by a path link; its
+  // Part-of box shows the Source's title, never that path.
+  it("shows a part's parent by its title when the parent is named by a path link", () => {
+    twoIntroductions().then(({ second }) => {
+      cy.bridge("create_document", { docType: "source", title: "Cy Part 1", fields: { parent: pathLink(second) }, body: "" });
+      cy.openDoc("Cy Part 1");
+      cy.get("[data-testid=hub-breadcrumb]").should("contain", "Introduction");
+      cy.get("[data-testid=part-of-edit]").click();
+      cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]")
+        .should("have.value", "Introduction")
+        .invoke("val")
+        .should("not.contain", "/");
+      // Enter on the untouched box keeps the parent: picking by the shown
+      // title could move the part under the first "Introduction".
+      cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").focus().type("{enter}");
+      // Long enough for a wrong write to be saved.
+      cy.wait(2000);
+      cy.docByTitle<{ path: string }>("Cy Part 1").then((d) =>
+        cy.task<string>("file:read", vaultFile(d.path)).should("contain", `parent: "${pathLink(second)}"`),
+      );
+    });
+  });
+
   it("puts capture, Contains and Clippings first", () => {
     cy.openDoc("The Watchtower");
     top("hub-capture").then((capture) => top("hub-contains").should("be.greaterThan", capture));
@@ -300,5 +342,39 @@ describe("Study note", () => {
     cy.get("[data-testid=study-note]").click();
     // Read-only, so its title is a heading rather than a field.
     cy.get(`${pane(1)} [data-testid=doc-title-fixed]`).should("have.text", DEMO_STUDY_NOTE);
+  });
+
+  // #323: of two "Introduction" chapters, the button and the palette each
+  // start and find the Study note of the page they are on.
+  it("names the Source it was started on when another shares its title", () => {
+    open();
+    twoIntroductions().then(({ first, second }) => {
+      openIntroduction("Cy Book B");
+      cy.get("[data-testid=study-note]").should("have.attr", "data-found", "false").click();
+      cy.get(`${pane(1)} [data-testid=doc-title]`).should("have.value", "Notes — Introduction");
+      openIntroduction("Cy Book A");
+      cy.get(`${pane(0)} [data-testid=study-note]`).should("have.attr", "data-found", "false");
+      cy.runCommand("Study note");
+      titled("Notes — Introduction").should("have.length", 2);
+      // One cites each, by the path link that opens it; marked so the one
+      // opened below can be told apart.
+      cy.query<{ title: string; path: string }[]>({ kind: "list", docType: null }).then((docs) => {
+        for (const n of docs.filter((d) => d.title === "Notes — Introduction")) {
+          const path = vaultFile(n.path);
+          cy.task<string>("file:read", path).then((text) => {
+            const of = text.includes(pathLink(second)) ? "second" : text.includes(pathLink(first)) ? "first" : null;
+            expect(of, `${n.path} cites one Introduction by its path`).not.to.equal(null);
+            cy.task("file:write", { path, text: `${text}\nStudy of the ${of} introduction.\n` });
+          });
+        }
+      });
+      cy.reload();
+      cy.get("[data-testid=home-recent]", { timeout: 15000 }).should("exist");
+      for (const [book, of] of [["Cy Book B", "second"], ["Cy Book A", "first"]] as const) {
+        openIntroduction(book);
+        cy.get(`${pane(0)} [data-testid=study-note]`).should("have.attr", "data-found", "true").click();
+        cy.get(`${pane(1)} .cm-content`).should("contain", `Study of the ${of} introduction.`);
+      }
+    });
   });
 });

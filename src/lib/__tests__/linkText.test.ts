@@ -140,6 +140,13 @@ describe("clippingCitation", () => {
     expect(clippingCitation({ locator: "p. 3" })).toBe("p. 3");
     expect(clippingCitation({})).toBe("");
   });
+
+  it("says a path link's words, as a header and a dragged-in Embed show it", () => {
+    const fm = { source: "[[Sources/book b/introduction 2|Introduction]]", locator: "p. 4" };
+    expect(clippingCitation(fm)).toBe("Introduction · p. 4");
+    const embed = embedLink(doc("", "Clippings/introduction p 4.md"), clippingCitation(fm), false);
+    expect(embed).toBe("![[introduction p 4|Introduction · p. 4]]");
+  });
 });
 
 describe("fileStem", () => {
@@ -153,5 +160,13 @@ describe("clippingSourceName", () => {
   it("is the Source's name without the link's brackets or alias", () => {
     expect(clippingSourceName({ source: " [[Keep Enduring|KEJ]] " })).toBe("Keep Enduring");
     expect(clippingSourceName({})).toBe("");
+  });
+
+  it("is a path link's words, or its last part, never its path", () => {
+    // The engine's `link_words`: a path link shows its words, a plain link its target.
+    expect(clippingSourceName({ source: "[[Sources/introduction 2|Introduction]]" })).toBe(
+      "Introduction",
+    );
+    expect(clippingSourceName({ source: "[[Sources/a/Insight: Ephesus]]" })).toBe("Insight: Ephesus");
   });
 });
