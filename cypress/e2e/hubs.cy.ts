@@ -209,8 +209,6 @@ describe("Hub pages", () => {
     cy.get("button[aria-label=Delete]").should("not.exist");
   });
 
-  // #323: a Note naming the second of two "Introduction" chapters by a path
-  // link is in that one's reading trail and Backlinks, not the first one's.
   // Spec #325: Part of in the Properties of a Source that stands alone uses
   // the Source picker, whose rows tell two "Introduction" chapters apart.
   it("Source hub: Part of picks the second of two same-named Sources by its path", () => {
@@ -249,6 +247,8 @@ describe("Hub pages", () => {
     cy.get("[data-testid=shelf-unshelved]").should("contain", "Cy Holder Chapter");
   });
 
+  // #323: a Note naming the second of two "Introduction" chapters by a path
+  // link is in that one's reading trail and Backlinks, not the first one's.
   it("Source hub: a path link counts for the Source it opens, not one sharing its title", () => {
     twoIntroductions().then(({ second }) => {
       cy.bridge("create_document", {
