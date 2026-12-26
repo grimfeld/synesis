@@ -92,6 +92,24 @@ describe("Dialogs", () => {
       .and("contain", "https://example.org/cover.jpg");
   });
 
+  it("closes the create panel's date calendar on Escape and keeps the panel", () => {
+    newClipping("A line kept with a dated Source.");
+    cy.get("[data-testid=source-picker]").type("Cy dated source");
+    cy.get("[data-testid=picker-create]").click();
+    cy.get("[data-testid=source-picker-kind-book]").click();
+    cy.get("[data-testid=new-doc-date-picker-open]").click();
+    cy.get("[data-testid=new-doc-date-picker]").should("be.visible");
+    // The calendar sits in a portal: its Escape closes it, not the panel.
+    cy.focused().type("{esc}");
+    cy.get("[data-testid=new-doc-date-picker]").should("not.exist");
+    cy.get("[data-testid=source-picker-panel]").should("be.visible");
+    cy.get("[data-testid=source-picker-kind-book]").should("have.attr", "aria-checked", "true");
+    // Escape in the panel itself still backs out of it, not out of the dialog.
+    cy.get("[data-testid=source-picker-kind-book]").type("{esc}");
+    cy.get("[data-testid=source-picker-panel]").should("not.exist");
+    cy.get("[data-testid=new-doc-form]").should("exist");
+  });
+
   it("names the one picked of two same-titled Sources in a new Clipping, by its path", () => {
     cy.wrap(intros).then(({ second }) => {
       newClipping("Kept from the second introduction.");

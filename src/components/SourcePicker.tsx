@@ -378,6 +378,10 @@ export function SourcePicker({
           className="mt-2 grid w-full min-w-0 gap-3 rounded-lg border bg-muted/40 p-3"
           onKeyDown={(e) => {
             if (e.key !== "Escape") return;
+            // An Escape from a portal opened in the panel (the date's
+            // calendar) bubbles here through React, but it is that popup's:
+            // it closes it, and the panel stays as it was.
+            if (!e.currentTarget.contains(e.target as Node)) return;
             e.stopPropagation();
             backOut();
           }}
