@@ -1,7 +1,13 @@
 // Sources (PLAN §28): a kind picker of nine, Properties out of the header, the
 // page in the order a sitting uses it, and the sidebar's Shelf folders.
-import { openIntroduction, pathLink, twoIntroductions } from "../support/sameTitled";
+import { openIntroduction, pathLink, twoIntroductions, type Introductions } from "../support/sameTitled";
 import { vaultFile } from "../support/vault";
+
+// Two "Introduction" chapters, in "Cy Book A" and "Cy Book B": made once,
+// before the app loads, so its list of Sources has them (the Vault is the
+// spec's, so a second pair would make "Cy Book B" name two books).
+let intros: Introductions;
+before(() => twoIntroductions().then((x) => (intros = x)));
 
 describe("Sources", () => {
   beforeEach(() => cy.openApp());
@@ -73,10 +79,19 @@ describe("Sources", () => {
     cy.get("[data-testid=hub-breadcrumb]").should("not.exist");
   });
 
+  /** Open a new chapter of "Insight on the Scriptures": the demo's own is moved by the test above. */
+  const openChapter = (title: string) => {
+    const fields = { kind: "chapter", parent: "[[Insight on the Scriptures]]" };
+    cy.bridge("create_document", { docType: "source", title, fields, body: "" });
+    cy.openApp();
+    cy.openDoc(title);
+    cy.get("[data-testid=hub-breadcrumb]").should("contain", "Insight on the Scriptures");
+  };
+
   // Spec #325: "Create '<name>'" on the breadcrumb starts a book, and its
   // panel asks no Part of of its own.
   it("creates a book as a part's new parent from its breadcrumb", () => {
-    cy.openDoc("Insight: Ephesus");
+    openChapter("Cy Moved Chapter");
     cy.get("[data-testid=part-of-edit]").click();
     cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").clear().type("Cy Fresh Volume");
     cy.get("[data-testid=part-of-popover] [data-testid=picker-create]").click();
@@ -94,7 +109,7 @@ describe("Sources", () => {
   });
 
   it("backs out of the create panel without writing a Source or a parent", () => {
-    cy.openDoc("Insight: Ephesus");
+    openChapter("Cy Kept Chapter");
     cy.get("[data-testid=part-of-edit]").click();
     cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").clear().type("Cy Never Made");
     cy.get("[data-testid=part-of-popover] [data-testid=picker-create]").click();
@@ -127,6 +142,16 @@ describe("Sources", () => {
     cy.get("[data-testid=hub-kind-unknown]").should("contain", "Unshelved");
   });
 
+  /** Close the Part of question: its box opens on its list, so Escape closes the list, then the question (#325). */
+  const closeQuestion = () => {
+    cy.get("[data-testid=part-of-ask] [data-testid=picker-option]").should("exist");
+    cy.get("body").type("{esc}");
+    cy.get("[data-testid=part-of-ask] [data-testid=picker-option]").should("not.exist");
+    cy.get("[data-testid=part-of-ask]").should("be.visible");
+    cy.get("body").type("{esc}");
+    cy.get("[data-testid=part-of-ask]").should("not.exist");
+  };
+
   it("asks what holds a chapter named on a Source that sits in nothing", () => {
     cy.bridge("create_document", { docType: "source", title: "Loose Pages", fields: { kind: "article" }, body: "" });
     cy.openApp();
@@ -147,8 +172,7 @@ describe("Sources", () => {
     cy.get("[data-testid=hub-source-kind]").click();
     cy.get("[data-testid=kind-option-issue]").click();
     cy.get("[data-testid=part-of-ask]").should("be.visible");
-    cy.get("body").type("{esc}");
-    cy.get("[data-testid=part-of-ask]").should("not.exist");
+    closeQuestion();
     cy.get("[data-testid=hub-source-kind]").should("contain", "Issue");
     cy.runCommand("Go to Library");
     cy.get("[data-testid=shelf-unshelved]").should("contain", "Stray Issue");
@@ -157,6 +181,7 @@ describe("Sources", () => {
   // Spec #325: the question narrowed to periodicals creates a periodical.
   it("creates the holder's kind from the question asked after picking issue", () => {
     cy.bridge("create_document", { docType: "source", title: "Cy Loose Issue", fields: { kind: "article" }, body: "" });
+    cy.openApp();
     cy.openDoc("Cy Loose Issue");
     cy.get("[data-testid=hub-source-kind]").click();
     cy.get("[data-testid=kind-option-issue]").click();
@@ -184,8 +209,7 @@ describe("Sources", () => {
     cy.press("c");
     cy.get("[data-testid=hub-source-kind]").should("contain", "Chapter");
     cy.get("[data-testid=part-of-ask] [data-testid=part-of-picker]").should("be.focused").and("have.value", "");
-    cy.get("body").type("{esc}");
-    cy.get("[data-testid=part-of-ask]").should("not.exist");
+    closeQuestion();
     // Asked once: opening the menu and leaving it asks nothing.
     cy.get("[data-testid=hub-source-kind]").click();
     cy.get("[data-testid=kind-option-chapter]").should("be.visible");
@@ -238,9 +262,11 @@ describe("Sources", () => {
   // #323: a part added on the second of two "Introduction" chapters names
   // that one as its parent, not the first.
   it("adds a part under the Source whose page it was added on, when another shares its title", () => {
-    twoIntroductions().then(({ second }) => {
+    cy.wrap(intros).then(({ second }) => {
       // A chapter shows Contains once it holds a part.
       cy.bridge("create_document", { docType: "source", title: "Cy Part 1", fields: { parent: pathLink(second) }, body: "" });
+      // Made through the bridge: the page lists them once it is loaded again.
+      cy.openApp();
       openIntroduction("Cy Book B");
       cy.get("[data-testid=hub-contains]").should("contain", "Cy Part 1");
       cy.get("[data-testid=add-child-input]").type("Cy Part 2{enter}");
@@ -256,9 +282,10 @@ describe("Sources", () => {
   // #323: a part of the second "Introduction" names it by a path link; its
   // Part-of box shows the Source's title, never that path.
   it("shows a part's parent by its title when the parent is named by a path link", () => {
-    twoIntroductions().then(({ second }) => {
-      cy.bridge("create_document", { docType: "source", title: "Cy Part 1", fields: { parent: pathLink(second) }, body: "" });
-      cy.openDoc("Cy Part 1");
+    cy.wrap(intros).then(({ second }) => {
+      cy.bridge("create_document", { docType: "source", title: "Cy Path Part", fields: { parent: pathLink(second) }, body: "" });
+      cy.openApp();
+      cy.openDoc("Cy Path Part");
       cy.get("[data-testid=hub-breadcrumb]").should("contain", "Introduction");
       cy.get("[data-testid=part-of-edit]").click();
       cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]")
@@ -270,7 +297,7 @@ describe("Sources", () => {
       cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").focus().type("{enter}");
       // Long enough for a wrong write to be saved.
       cy.wait(2000);
-      cy.docByTitle<{ path: string }>("Cy Part 1").then((d) =>
+      cy.docByTitle<{ path: string }>("Cy Path Part").then((d) =>
         cy.task<string>("file:read", vaultFile(d.path)).should("contain", `parent: "${pathLink(second)}"`),
       );
     });
@@ -411,10 +438,12 @@ describe("Study note", () => {
   // start and find the Study note of the page they are on.
   it("names the Source it was started on when another shares its title", () => {
     open();
-    twoIntroductions().then(({ first, second }) => {
+    cy.wrap(intros).then(({ first, second }) => {
       openIntroduction("Cy Book B");
       cy.get("[data-testid=study-note]").should("have.attr", "data-found", "false").click();
       cy.get(`${pane(1)} [data-testid=doc-title]`).should("have.value", "Notes — Introduction");
+      // Back to one Pane: the Study note's has the focus, and the next page would open there.
+      cy.openApp();
       openIntroduction("Cy Book A");
       cy.get(`${pane(0)} [data-testid=study-note]`).should("have.attr", "data-found", "false");
       cy.runCommand("Study note");
@@ -434,6 +463,7 @@ describe("Study note", () => {
       cy.reload();
       cy.get("[data-testid=home-recent]", { timeout: 15000 }).should("exist");
       for (const [book, of] of [["Cy Book B", "second"], ["Cy Book A", "first"]] as const) {
+        cy.openApp();
         openIntroduction(book);
         cy.get(`${pane(0)} [data-testid=study-note]`).should("have.attr", "data-found", "true").click();
         cy.get(`${pane(1)} .cm-content`).should("contain", `Study of the ${of} introduction.`);

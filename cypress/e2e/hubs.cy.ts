@@ -1,7 +1,11 @@
-import { openIntroduction, pathLink, twoIntroductions } from "../support/sameTitled";
+import { openIntroduction, pathLink, twoIntroductions, type Introductions } from "../support/sameTitled";
 import { vaultFile } from "../support/vault";
 
 describe("Hub pages", () => {
+  // Two "Introduction" chapters, in "Cy Book A" and "Cy Book B": made once,
+  // for the spec's Vault: a second pair would make "Cy Book B" name two books.
+  let intros: Introductions;
+  before(() => twoIntroductions().then((x) => (intros = x)));
   beforeEach(() => cy.openApp());
 
   it("Source hub: header actions, reading trail grouped by child Source, no right panel", () => {
@@ -212,8 +216,9 @@ describe("Hub pages", () => {
   // Spec #325: Part of in the Properties of a Source that stands alone uses
   // the Source picker, whose rows tell two "Introduction" chapters apart.
   it("Source hub: Part of picks the second of two same-named Sources by its path", () => {
-    twoIntroductions().then(({ second }) => {
+    cy.wrap(intros).then(({ second }) => {
       cy.bridge("create_document", { docType: "source", title: "Cy Loose Part", fields: { kind: "chapter" }, body: "" });
+      cy.openApp();
       cy.openDoc("Cy Loose Part");
       cy.get("[data-testid=hub-part-of] [data-testid=part-of-picker]")
         .should("have.attr", "aria-label", "Part of")
@@ -232,6 +237,7 @@ describe("Hub pages", () => {
 
   it("Source hub: Part of creates a book, and a chapter made there waits on Unshelved", () => {
     cy.bridge("create_document", { docType: "source", title: "Cy Standalone", fields: { kind: "article" }, body: "" });
+    cy.openApp();
     cy.openDoc("Cy Standalone");
     // Never itself.
     cy.get("[data-testid=hub-part-of] [data-testid=part-of-picker]").type("Cy Standalone");
@@ -250,7 +256,7 @@ describe("Hub pages", () => {
   // #323: a Note naming the second of two "Introduction" chapters by a path
   // link is in that one's reading trail and Backlinks, not the first one's.
   it("Source hub: a path link counts for the Source it opens, not one sharing its title", () => {
-    twoIntroductions().then(({ second }) => {
+    cy.wrap(intros).then(({ second }) => {
       cy.bridge("create_document", {
         docType: "note",
         title: "Cy on the second introduction",

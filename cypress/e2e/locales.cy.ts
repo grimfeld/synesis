@@ -1279,6 +1279,25 @@ describe("Locale layout: Part of on a Source's page", () => {
       cy.get("[data-testid=part-of-picker-back]").click();
       cy.get("body").type("{esc}");
     });
+
+    // In Properties the picker has the room its label leaves: the panel's
+    // kinds take fewer columns there rather than break a word ("Périodiq|ue").
+    it(`keeps every kind of the Part of picker's create panel in one piece in Properties on a phone (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      cy.openApp();
+      cy.openDoc(book);
+      cy.get("[data-testid=hub-part-of] [data-testid=part-of-picker]").type("A New Volume");
+      cy.get("[data-testid=hub-part-of] [data-testid=picker-create]").click();
+      cy.get("[data-testid^=part-of-picker-kind-]")
+        .should("have.length", 9)
+        .each(($b) => {
+          const words = $b[0].ownerDocument.createRange();
+          words.selectNodeContents($b[0]);
+          expect(words.getClientRects(), `"${$b.text()}" on one line`).to.have.length(1);
+        });
+      expectNoOverflow();
+    });
   }
 });
 
