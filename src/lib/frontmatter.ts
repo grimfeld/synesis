@@ -257,9 +257,20 @@ export function hasComment(fm: string, key: string): boolean {
 }
 
 /**
+ * Whether the value whose lines stop before `end` goes on after a blank line:
+ * an item or indented line follows, past blank and comment lines.
+ */
+function goesOnAfterBlank(lines: string[], end: number): boolean {
+  let i = end;
+  while (i < lines.length && /^(\s*$|#)/.test(lines[i])) i++;
+  return i > end && /^(\s+\S|\s*-\s)/.test(lines[i] ?? "");
+}
+
+/**
  * `readField` for a Property of links: an unquoted `[[A]]` (`place:
  * [[Jerusalem]]`, `- [[David]]`, `[[[David]], [[Saul]]]`) reads as the link
- * the engine sees, not as YAML's nested list.
+ * the engine sees, not as YAML's nested list. `undefined` too for a value
+ * going on after a blank line, which would be read, and rewritten, in part.
  */
 export function readLinkField(fm: string, key: string): string | string[] | null | undefined {
   const lines = fmLines(fm);
@@ -267,6 +278,7 @@ export function readLinkField(fm: string, key: string): string | string[] | null
   if (idx < 0) return null;
   let end = idx + 1;
   while (end < lines.length && /^(\s+\S|\s*-\s)/.test(lines[end])) end++;
+  if (goesOnAfterBlank(lines, end)) return undefined;
   const colon = lines[idx].indexOf(":") + 1;
   const own = [
     lines[idx].slice(0, colon) + quoteBareLinks(lines[idx].slice(colon)),

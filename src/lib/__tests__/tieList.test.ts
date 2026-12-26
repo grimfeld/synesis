@@ -165,6 +165,33 @@ describe("a value that can't be read back", () => {
   });
 });
 
+describe("a list going on after a blank line", () => {
+  const cases = [
+    fm("characters:", '  - "[[David]]"', "", "  # c", '  - "[[Saul]]"', "occasion: war"),
+    fm("characters:", '  - "[[David]]"', "", '- "[[Saul]]"'),
+    fm("characters:", "", '  - "[[David]]"'),
+    fm("characters:", '  - "[[David]]"', "", "# c", "", '  - "[[Saul]]"'),
+  ];
+
+  it("is left as written rather than read in part", () => {
+    for (const c of cases) {
+      expect(readTies(c, "characters")).toEqual({ readable: false });
+      expect(addTie(c, "characters", "[[Abner]]", { list: true })).toBeNull();
+      expect(removeTie(c, "characters", 0, "[[David]]", { list: true })).toBeNull();
+      expect(replaceTie(c, "characters", 0, "[[David]]", "[[Abner]]", { list: true })).toBeNull();
+    }
+  });
+
+  it("is read when only the next Property follows the blank line", () => {
+    for (const next of [["occasion: war"], ["# about the next one", "occasion: war"], []]) {
+      expect(readTies(fm("characters:", '  - "[[David]]"', "", ...next), "characters")).toEqual({
+        readable: true,
+        entries: ["[[David]]"],
+      });
+    }
+  });
+});
+
 describe("unquoted links", () => {
   it("reads an unquoted [[A]] as the link it is to the engine", () => {
     expect(readTies(fm("place: [[Jerusalem]]"), "place")).toEqual({ readable: true, entries: ["[[Jerusalem]]"] });
