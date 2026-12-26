@@ -15,6 +15,19 @@ export interface PickerSearch {
    * second Esau, so it is not offered.
    */
   excluded: NameMatch | null;
+  /**
+   * Candidates the filter allows but that cannot be picked here, each with
+   * the reason to show (an Event already in Babylon, on Jerusalem's Hub):
+   * shown greyed after the matches, never chosen by a key or a click.
+   */
+  unavailable: UnavailableMatch[];
+  /** What was typed is exactly an unavailable candidate's name: "Create" would make a twin. */
+  exactUnavailable: boolean;
+}
+
+/** A candidate shown but not offered, with why (`searchPicker`'s `unavailable`). */
+export interface UnavailableMatch extends NameMatch {
+  reason: string;
 }
 
 /**
@@ -25,7 +38,13 @@ export interface PickerSearch {
 export function searchPicker(
   docs: DocSummary[],
   q: string,
-  o: { allowed?: (d: DocSummary) => boolean; entries?: NameEntry[] | null; limit?: number } = {},
+  o: {
+    allowed?: (d: DocSummary) => boolean;
+    /** Why an allowed candidate cannot be picked here, or `null` when it can. */
+    unavailable?: (d: DocSummary) => string | null;
+    entries?: NameEntry[] | null;
+    limit?: number;
+  } = {},
 ): PickerSearch {
   const allowed = o.allowed ?? (() => true);
   const limit = o.limit ?? 8;
@@ -41,15 +60,28 @@ export function searchPicker(
     all = docs.filter((d) => !f || d.title.toLowerCase().includes(f)).map((doc) => ({ doc, alias: null }));
     isExact = (m) => f !== "" && m.doc.title.toLowerCase() === f;
   }
-  const shown = all.filter((m) => allowed(m.doc));
+  const shown: NameMatch[] = [];
+  const unavailable: UnavailableMatch[] = [];
+  for (const m of all) {
+    if (!allowed(m.doc)) continue;
+    const reason = o.unavailable?.(m.doc) ?? null;
+    if (reason === null) shown.push(m);
+    else unavailable.push({ ...m, reason });
+  }
   const exact = shown.find(isExact) ?? null;
   const excluded = exact ? null : (all.find((m) => isExact(m) && !allowed(m.doc)) ?? null);
-  return { matches: shown.slice(0, limit), exact, excluded };
+  return {
+    matches: shown.slice(0, limit),
+    exact,
+    excluded,
+    unavailable: unavailable.slice(0, limit),
+    exactUnavailable: unavailable.some(isExact),
+  };
 }
 
 /** The "Create" row is offered only for a name no document of the picker's types has. */
 export function canCreate(s: PickerSearch, q: string, creates: boolean): boolean {
-  return creates && q.trim() !== "" && !s.exact && !s.excluded;
+  return creates && q.trim() !== "" && !s.exact && !s.excluded && !s.exactUnavailable;
 }
 
 /**

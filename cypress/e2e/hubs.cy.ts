@@ -578,6 +578,129 @@ describe("Adding an Event from a Character's Hub", () => {
   });
 });
 
+describe("Adding an Event from a Place's Hub", () => {
+  freshVaultEachTest();
+  beforeEach(() => cy.openApp());
+
+  const row = "[data-testid=hub-event-row]";
+  const add = "[data-testid=hub-events-add]";
+  const picker = "[data-testid=hub-events-picker]";
+  const search = "[data-testid=tie-picker-input]";
+  const form = "[data-testid=hub-event-form]";
+  const unavailable = "[data-testid=picker-unavailable]";
+  const discovery = "Discovery of the book of the law";
+  const fileOf = (title: string) => cy.docByTitle(title).then((d) => vaultFile(d.path));
+  const fileSays = (title: string, what: string, ok: (text: string) => boolean) =>
+    fileOf(title).then((path) => until(what, () => cy.task<string>("file:read", path), ok));
+
+  it("Jerusalem adds Discovery of the book of the law, with Jeremiah, and stays on its Hub", () => {
+    cy.openDoc("Jerusalem");
+    cy.contains(row, discovery).should("not.exist");
+    cy.get(add).click();
+    cy.get(search).type(discovery);
+    cy.get(`${picker} [data-testid=picker-create]`).should("contain", "New Event").click();
+    cy.get("[data-testid=hub-event-form-title]").should("have.value", discovery);
+    // This Place is already filled in; nobody among its Characters yet.
+    cy.docByTitle("Jerusalem").then((jerusalem) =>
+      cy.get("[data-testid=hub-event-form-place-row]").should("have.attr", "data-id", jerusalem.id),
+    );
+    cy.get(`${form} [data-testid=hub-event-form-characters-row]`).should("not.exist");
+    cy.get("[data-testid=hub-event-form-start]").type("622 BCE");
+    cy.get("[data-testid=hub-event-form-characters-add]").click();
+    cy.get("[data-testid=hub-event-form-characters-picker]").within(() => {
+      cy.get(search).type("Jeremiah");
+      cy.contains("[data-testid=picker-option]", "Jeremiah").click();
+    });
+    cy.get(`${form} [data-testid=hub-event-form-characters-row]`).should("have.length", 1).and("contain", "Jeremiah");
+    cy.get("[data-testid=hub-event-form-create]").click();
+    cy.get(form).should("not.exist");
+    cy.hubTitle("Jerusalem");
+    cy.contains(row, discovery).within(() => {
+      cy.get("[data-testid=event-date]").should("have.text", "622 BCE");
+      cy.get("[data-testid=hub-event-row-character]").should("have.length", 1).and("contain", "Jeremiah");
+      // This Place is not repeated in its own row.
+      cy.get("[data-testid=hub-event-row-place]").should("not.exist");
+    });
+    fileSays(
+      discovery,
+      "the new Event's front matter",
+      (text) =>
+        /^type: event$/m.test(text) &&
+        /^start: "?622 BCE"?$/m.test(text) &&
+        /^place: "\[\[Jerusalem\]\]"$/m.test(text) &&
+        /^characters: \["\[\[Jeremiah\]\]"\]$/m.test(text),
+    );
+    // Jeremiah's Hub lists it, in Jerusalem.
+    cy.openDoc("Jeremiah");
+    cy.contains(row, discovery).find("[data-testid=hub-event-row-place]").should("contain", "Jerusalem");
+  });
+
+  it("sets the Place of an Event that has none, then clears only that with its ×", () => {
+    const entry = "Entry into the Promised Land";
+    cy.openDoc("Jerusalem");
+    cy.get(add).click();
+    cy.get(picker).should("have.attr", "data-shell", "popover");
+    cy.get(search).type("Entry into the Prom");
+    cy.contains(`${picker} [data-testid=picker-option]`, entry).click();
+    cy.get(picker).should("not.exist");
+    cy.hubTitle("Jerusalem");
+    cy.contains(row, entry).should("exist");
+    fileSays(entry, "its Place set to Jerusalem", (text) => /^place: "\[\[Jerusalem\]\]"$/m.test(text));
+    cy.contains(row, entry).find("[data-testid=hub-event-remove]").click();
+    cy.contains(row, entry).should("not.exist");
+    fileSays(
+      entry,
+      "its Place cleared, the rest kept",
+      (text) => !text.includes("[[Jerusalem]]") && /^start: "?1473 BCE"?$/m.test(text) && /^characters: \[\]$/m.test(text),
+    );
+    cy.docByTitle(entry).its("type").should("equal", "event");
+    // The other Events in Jerusalem are still listed.
+    cy.contains(row, "Return from exile").should("exist");
+  });
+
+  it("shows an Event in another Place as not available, with that Place, and never moves it", () => {
+    cy.openDoc("Jerusalem");
+    cy.get(add).click();
+    cy.get(search).type("Paul in");
+    cy.contains(`${picker} ${unavailable}`, "Paul in Ephesus").should("contain", "Not available: in Ephesus");
+    cy.contains(`${picker} ${unavailable}`, "Paul in Rome").should("contain", "Not available: in Rome");
+    cy.get(`${picker} [data-testid=picker-option]`).should("not.exist");
+    // Its exact title offers no second Event of that name either.
+    cy.get(search).clear().type("Paul in Ephesus");
+    cy.get(`${picker} [data-testid=picker-create]`).should("not.exist");
+    cy.contains(`${picker} ${unavailable}`, "Paul in Ephesus").click();
+    cy.get(search).type("{enter}");
+    cy.get(picker).should("exist");
+    cy.contains(row, "Paul in Ephesus").should("not.exist");
+    fileOf("Paul in Ephesus").then((path) =>
+      cy.task<string>("file:read", path).should("match", /^place: "\[\[Ephesus\]\]"$/m),
+    );
+  });
+
+  it("keeps the lists as they were when the write fails", () => {
+    cy.intercept("POST", "**/invoke/save_document", { statusCode: 500, body: { error: "disk full" } });
+    cy.openDoc("Jerusalem");
+    cy.get(row).its("length").then((before) => {
+      cy.get(add).click();
+      cy.get(search).type("Entry into the Prom");
+      cy.contains(`${picker} [data-testid=picker-option]`, "Entry into the Promised Land").click();
+      cy.contains("Could not save this change").should("be.visible");
+      cy.get(row).should("have.length", before);
+      cy.contains(row, "Entry into the Promised Land").should("not.exist");
+    });
+  });
+
+  it("opens the picker as a bottom Sheet on a phone, not-available rows included", () => {
+    cy.viewport(390, 844);
+    cy.openApp();
+    cy.openDoc("Jerusalem");
+    cy.get(add).scrollIntoView().click();
+    cy.get(picker).should("have.attr", "data-shell", "sheet");
+    cy.get(search).type("Paul in Ephesus");
+    cy.get(`${picker} ${unavailable}`).should("be.visible").and("contain", "Ephesus");
+  });
+});
+
 describe("Places on a Character's Hub, Characters here on a Place's (spec #363)", () => {
   freshVaultEachTest();
   beforeEach(() => cy.openApp());

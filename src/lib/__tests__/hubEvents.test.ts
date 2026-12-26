@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { DocSummary, DocType, EventLink } from "../api";
 import { pickedTies } from "../docTypes";
-import { eventFormFields, eventRows, joinEvent, leaveEvent, newEventForm } from "../hubEvents";
+import { eventFormFields, eventRows, joinEvent, leaveEvent, newEventForm, otherPlace } from "../hubEvents";
 import { titleNames } from "../names";
 
 const doc = (id: string, title: string, type: DocType, path = `${title}.md`): DocSummary =>
@@ -73,8 +73,43 @@ describe("joinEvent on a Place's Hub", () => {
     expect(joinEvent("place", jerusalem, docs)(fm("type: event"))).toBe(fm("type: event", 'place: "[[Jerusalem]]"'));
   });
 
+  it("sets the Place of an Event whose Place is left empty, as the demo's are", () => {
+    expect(joinEvent("place", jerusalem, docs)(fm("type: event", 'place: ""', "characters: []"))).toBe(
+      fm("type: event", 'place: "[[Jerusalem]]"', "characters: []"),
+    );
+  });
+
   it("never replaces another Place", () => {
     expect(joinEvent("place", jerusalem, docs)(fm("type: event", 'place: "[[Babylon]]"'))).toBeNull();
+  });
+});
+
+describe("otherPlace: an Event not available on a Place's Hub", () => {
+  const babylon = doc("bab", "Babylon", "place");
+  const exile = doc("exile", "Exile", "event");
+  const note = doc("note", "Somewhere", "note");
+  const all = new Map([...byId, ["bab", babylon], ["exile", exile], ["note", note]]);
+
+  it("names the other Place of an Event that has one", () => {
+    const links: EventLink[] = [
+      { event: "exile", subject: "jer", tie: "character" },
+      { event: "exile", subject: "bab", tie: "place" },
+    ];
+    expect(otherPlace("exile", links, all, "jeru")).toBe(babylon);
+  });
+
+  it("is null for an Event with no Place, or with this Place", () => {
+    expect(otherPlace("exile", [{ event: "exile", subject: "jer", tie: "character" }], all, "jeru")).toBeNull();
+    expect(otherPlace("disc", [{ event: "disc", subject: "jeru", tie: "place" }], all, "jeru")).toBeNull();
+  });
+
+  it("looks only at that Event's Place", () => {
+    const links: EventLink[] = [{ event: "disc", subject: "bab", tie: "place" }];
+    expect(otherPlace("exile", links, all, "jeru")).toBeNull();
+  });
+
+  it("counts a Place link to a page of another type, which would be replaced too", () => {
+    expect(otherPlace("exile", [{ event: "exile", subject: "note", tie: "place" }], all, "jeru")).toBe(note);
   });
 });
 

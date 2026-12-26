@@ -5,7 +5,7 @@
 import type { DocSummary, EventLink, Frontmatter } from "./api";
 import { FRONTMATTER, pickTie, type PickedTie } from "./docTypes";
 import type { NameIndex } from "./names";
-import { HUB_TIES, addTie, readTies, removeTie, tieEntry, tieRows, type TieProperty } from "./tieList";
+import { HUB_TIES, addTie, readTies, removeTie, replaceTie, tieEntry, tieRows, type TieProperty } from "./tieList";
 
 /** One Event on a Hub: its Place and the Characters it names besides this page. */
 export interface HubEventRow {
@@ -41,6 +41,27 @@ export function eventRows(
   });
 }
 
+/**
+ * The page another than `placeId` that an Event's `place` already names, from
+ * the engine's resolved `links`; `null` when it names none or only this one.
+ * On a Place's Hub such an Event is shown as not available, with that page's
+ * name: `joinEvent` never replaces an Event's Place. A link to a page of
+ * another type counts too, since setting this Place would replace it.
+ */
+export function otherPlace(
+  eventId: string,
+  links: EventLink[],
+  docsById: Map<string, DocSummary>,
+  placeId: string,
+): DocSummary | null {
+  for (const l of links) {
+    if (l.event !== eventId || l.tie !== "place" || l.subject === placeId) continue;
+    const d = docsById.get(l.subject);
+    if (d) return d;
+  }
+  return null;
+}
+
 /** Which Hub the Events are listed on: a Character's or a Place's. */
 export type HubSide = "character" | "place";
 
@@ -64,7 +85,10 @@ export function joinEvent(side: HubSide, hub: DocSummary, docs: DocSummary[]): (
     if (side === "place") {
       const read = readTies(fm, tie.key);
       if (!read.readable) return null;
-      if (read.entries.length > 0) return read.entries.includes(entry) ? fm : null;
+      const named = read.entries.filter((e) => e.trim() !== "");
+      if (named.length > 0) return named.includes(entry) ? fm : null;
+      // `place: ""`, left empty (as the demo's Events are): filled in, not added beside it.
+      if (read.entries.length > 0) return replaceTie(fm, tie.key, 0, read.entries[0], entry, tie.shape);
     }
     return addTie(fm, tie.key, entry, tie.shape);
   };

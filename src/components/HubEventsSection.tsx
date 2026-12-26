@@ -16,6 +16,7 @@ import {
   joinEvent,
   leaveEvent,
   newEventForm,
+  otherPlace,
   type EventForm,
   type HubSide,
 } from "@/lib/hubEvents";
@@ -45,14 +46,16 @@ const CHIP =
  * The Events naming the page `doc`, listed on its Hub, by date, undated last
  * (the engine's order). `side` says whose Hub it is: on a Character's, Add
  * Event and each row's × write the Event's `characters`; on a Place's, its
- * `place` (`joinEvent`, `leaveEvent`). Only the Character's side edits for
- * now; the Place's lists its Events (#372 opens its Add Event and ×).
+ * `place` (`joinEvent`, `leaveEvent`). On a Place's Hub an Event that
+ * already has another Place shows in the picker as not available, with that
+ * Place's name (`otherPlace`): its Place is never replaced from here.
  *
  * Test ids: `hub-events` the section; `hub-event-row` each Event (`data-id`)
  * with its `event-date`, `hub-event-row-place` its Place,
  * `hub-event-row-character` each other Character and `hub-event-remove` its
  * ×; `hub-events-add` the button, `hub-events-picker` the open picker
- * (`tie-picker-input` its box); `hub-event-form` the form (`EventFormView`).
+ * (`tie-picker-input` its box, `picker-unavailable` an Event in another
+ * Place); `hub-event-form` the form (`EventFormView`).
  */
 export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side: HubSide }) {
   const t = useT();
@@ -62,7 +65,6 @@ export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side: Hu
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<EventForm | null>(null);
-  const edits = side === "character";
 
   const { data } = useQuery({
     key: [id, doc.summary.mtime],
@@ -86,15 +88,24 @@ export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side: Hu
     [data, s.docsById, id],
   );
   const exclude = useMemo(() => new Set(rows.map((r) => r.event.id)), [rows]);
+  // On a Place's Hub: an Event in another Place is shown, with that Place, never offered.
+  const unavailable = useMemo(() => {
+    if (side !== "place" || !data) return undefined;
+    return (e: DocSummary) => {
+      const other = otherPlace(e.id, data.links, s.docsById, id);
+      return other ? t.ties_edit.event_elsewhere(other.label) : null;
+    };
+  }, [side, data, s.docsById, id, t]);
 
   const write = useCallback(
-    async (eventId: string, edit: (fm: string) => string | null) => {
+    async (eventId: string, edit: (fm: string) => string | null): Promise<boolean | null> => {
       setBusy(true);
       try {
-        await editFrontmatter({ engine: api, live, announce: s.announceChanged }, eventId, edit);
+        return await editFrontmatter({ engine: api, live, announce: s.announceChanged }, eventId, edit);
       } catch (e) {
         console.error(e);
         toast.error(t.ties_edit.save_failed, { id: "tie-save-failed" });
+        return null;
       } finally {
         setBusy(false);
       }
@@ -104,7 +115,11 @@ export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side: Hu
 
   const pick = (event: DocSummary) => {
     setOpen(false);
-    void write(event.id, joinEvent(side, doc.summary, s.docs));
+    void write(event.id, joinEvent(side, doc.summary, s.docs)).then((written) => {
+      // A Place the engine resolves to no page is not shown as not available,
+      // and is never replaced either: say why nothing changed.
+      if (written === false && side === "place") toast.error(t.ties_edit.event_has_place, { id: "tie-save-failed" });
+    });
   };
   const create = (title: string) => {
     setOpen(false);
@@ -174,24 +189,22 @@ export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side: Hu
                     </div>
                   )}
                 </div>
-                {edits && (
-                  <IconButton
-                    label={t.ties_edit.leave_event(event.label)}
-                    size="icon-xs"
-                    data-testid="hub-event-remove"
-                    className={REMOVE_BUTTON}
-                    disabled={busy}
-                    onClick={() => void write(event.id, leaveEvent(side, id, s.docs, names))}
-                  >
-                    <X />
-                  </IconButton>
-                )}
+                <IconButton
+                  label={t.ties_edit.leave_event(event.label)}
+                  size="icon-xs"
+                  data-testid="hub-event-remove"
+                  className={REMOVE_BUTTON}
+                  disabled={busy}
+                  onClick={() => void write(event.id, leaveEvent(side, id, s.docs, names))}
+                >
+                  <X />
+                </IconButton>
               </li>
             );
           })}
         </ul>
       )}
-      {edits && !form && (
+      {!form && (
         <PickerShell
           label={t.ties_edit.add_event}
           testId="hub-events-picker"
@@ -213,7 +226,7 @@ export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side: Hu
           }
         >
           <div className="grid min-w-0 gap-2">
-            <EventPicker exclude={exclude} onPick={pick} onCreate={create} />
+            <EventPicker exclude={exclude} unavailable={unavailable} onPick={pick} onCreate={create} />
           </div>
         </PickerShell>
       )}
@@ -224,15 +237,17 @@ export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side: Hu
 
 /**
  * The Event picker: the Vault's Events by title or Alias, leaving out those
- * already listed, then "New Event “X”…", which opens the form rather than
- * creating anything.
+ * already listed and greying those `unavailable` says why it cannot take,
+ * then "New Event “X”…", which opens the form rather than creating anything.
  */
 function EventPicker({
   exclude,
+  unavailable,
   onPick,
   onCreate,
 }: {
   exclude: Set<string>;
+  unavailable?: (d: DocSummary) => string | null;
   onPick: (d: DocSummary) => void;
   onCreate: (title: string) => void;
 }) {
@@ -245,6 +260,7 @@ function EventPicker({
       testId="tie-picker-input"
       placeholder={t.ties_edit.search_events}
       filter={filter}
+      unavailable={unavailable}
       aliases
       inlineList
       autoFocus
