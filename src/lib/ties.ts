@@ -2,6 +2,8 @@
 // engine answers one tie per source, the Hub shows one row per Character on a
 // Place's page, or per Place on a Character's, with every way it holds.
 import type { DocSummary, PlaceTie } from "./api";
+import type { NameIndex } from "./names";
+import { addTie, readTies, removeTie, tieEntry, tieRows, type TieShape } from "./tieList";
 
 export interface HubTie {
   /** The Character on a Place's Hub, the Place on a Character's. */
@@ -31,4 +33,45 @@ export function hubTies(ties: PlaceTie[], id: string): HubTie[] {
     }
   }
   return [...rows.values()];
+}
+
+/**
+ * Whether a row's × shows (spec #363): only a tie named in the Character's
+ * own `places` is taken out from a Character's or a Place's Hub. A tie that
+ * holds only through Events has no ×: it is changed on those Events.
+ */
+export function hubTieRemovable(row: HubTie): boolean {
+  return row.lifelong;
+}
+
+/** The Property a Character names their Places in, and how it is written. */
+const PLACES = "places";
+const PLACES_SHAPE: TieShape = { list: true };
+
+/**
+ * A Character's front matter `fm` with `place` added to their `places`,
+ * linked as `tieEntry` links it; `null` when `places` cannot be read back.
+ */
+export function withPlace(fm: string, place: DocSummary, docs: DocSummary[]): string | null {
+  return addTie(fm, PLACES, tieEntry(place, docs), PLACES_SHAPE);
+}
+
+/**
+ * A Character's front matter `fm` without every `places` entry naming the
+ * Place `placeId` (by path, title or Alias, as the engine resolves it); the
+ * other entries stay as written. `null` when `places` cannot be read back.
+ */
+export function withoutPlace(
+  fm: string,
+  placeId: string,
+  docs: DocSummary[],
+  names?: NameIndex,
+): string | null {
+  const read = readTies(fm, PLACES);
+  if (!read.readable) return null;
+  const rows = tieRows(read.entries, "place", docs, names).filter((r) => r.doc?.id === placeId);
+  // From the last, so the indices before it still hold.
+  let next = fm;
+  for (const r of rows.reverse()) next = removeTie(next, PLACES, r.index, r.entry, PLACES_SHAPE) ?? next;
+  return next;
 }

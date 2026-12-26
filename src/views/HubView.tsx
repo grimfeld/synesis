@@ -59,7 +59,6 @@ import { checkNewProperty, nameProblem } from "@/lib/propertyName";
 import { useBoxText } from "@/lib/useBoxText";
 import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
-import { hubTies } from "@/lib/ties";
 import { onAllTimelinesLeftOut } from "@/lib/eventShows";
 import { HUB_TIES, tiesLeftOut } from "@/lib/tieList";
 import { formatShortcut, shortcut } from "@/lib/keys";
@@ -106,6 +105,7 @@ import { RelationsSection } from "@/components/RelationsSection";
 import { EventShowsSection } from "@/components/EventShowsSection";
 import { HubEventsSection } from "@/components/HubEventsSection";
 import { CharacterPicker, PlacePicker, TieSection } from "@/components/TieSection";
+import { HubTiesSection } from "@/components/HubTiesSection";
 import { IconButton } from "@/components/IconButton";
 import { FieldError, PanelTitle } from "@/components/Field";
 import {
@@ -1237,16 +1237,16 @@ const HUB_SECTIONS: Record<
         <HubEventsSection doc={doc} side="character" />
         <FamilySection doc={doc} fm={fm} onFmChange={onFmChange} />
         <RelationsSection doc={doc} />
-        <TiesSection doc={doc} />
+        <HubTiesSection doc={doc} fm={fm} />
       </>
     ),
   },
   place: {
     before: ({ doc }) => <BorderSection doc={doc} />,
-    after: ({ doc }) => (
+    after: ({ doc, fm }) => (
       <>
         <HubEventsSection doc={doc} side="place" />
-        <TiesSection doc={doc} />
+        <HubTiesSection doc={doc} fm={fm} />
       </>
     ),
   },
@@ -2086,57 +2086,6 @@ function AddDate({
         </form>
       )}
     </>
-  );
-}
-
-/**
- * Who was in this Place, or where this Character was (CONTEXT.md, Character):
- * one row per Character or Place, merged from the Character's own `places`,
- * which holds for their whole life, and from Events naming both, each holding
- * for the Event's time. Read-only: `places` is edited in Properties, Events
- * on their own pages.
- */
-function TiesSection({ doc }: { doc: DocumentPayload }) {
-  const t = useT();
-  const id = doc.summary.id;
-  const isPlace = doc.summary.type === "place";
-  const { data } = useQuery({
-    key: [id, doc.summary.mtime],
-    deps: { types: ["character", "place", "event"] },
-    fetch: () => api.placeTies(id),
-  });
-  const rows = useMemo(() => hubTies(data ?? [], id), [data, id]);
-  if (rows.length === 0) return null;
-  return (
-    <section data-testid="hub-ties">
-      <PanelTitle className="mb-3">
-        {isPlace ? t.ties_characters : t.ties_places}
-      </PanelTitle>
-      <ul className="space-y-1">
-        {rows.map((r) => (
-          <li
-            key={r.other.id}
-            data-testid="hub-tie"
-            data-lifelong={r.lifelong ? "true" : "false"}
-            className="min-w-0"
-          >
-            <DocLink doc={r.other} />
-            <ul className="ml-6 min-w-0 space-y-0.5 text-xs text-muted-foreground">
-              {r.lifelong && (
-                <li data-testid="hub-tie-lifelong" className="px-2">
-                  {t.tie_lifelong}
-                </li>
-              )}
-              {r.events.map((e) => (
-                <li key={e.id} data-testid="hub-tie-event" className="min-w-0">
-                  <DocLink doc={e} className="py-0.5 text-xs" />
-                </li>
-              ))}
-            </ul>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 
