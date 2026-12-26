@@ -146,11 +146,14 @@ export interface TieProperty {
 }
 
 /**
- * The tie sections each type's Hub shows, in order. An Event's Characters
- * (#369) join its Place here; every other type keeps these in Properties.
+ * The tie sections each type's Hub shows, in order: an Event's Place, then
+ * its Characters. Every other type keeps these in Properties.
  */
 export const HUB_TIES: Partial<Record<DocType, TieProperty[]>> = {
-  event: [{ key: "place", type: "place", shape: {} }],
+  event: [
+    { key: "place", type: "place", shape: {} },
+    { key: "characters", type: "character", shape: { list: true } },
+  ],
 };
 
 /**

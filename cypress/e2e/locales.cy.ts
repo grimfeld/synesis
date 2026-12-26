@@ -740,6 +740,45 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // An Event's Characters (spec #362): many long names wrap, each with its
+      // × beside it at phone width; "Ajouter un Personnage", an entry naming no
+      // page with its hint, and the picker as a bottom Sheet with
+      // "Créer le Personnage « … »".
+      it("keeps an Event's Characters section and its picker inside the screen", () => {
+        const title = `The elders of Ephesus come down to Miletus (${lang})`;
+        cy.bridge("create_document", {
+          docType: "event",
+          title,
+          fields: {
+            characters: [
+              "[[Paul]]",
+              "[[Timothy]]",
+              "[[Trophimus the Ephesian who went up with Paul to Jerusalem]]",
+              "[[Peter]]",
+              "[[John]]",
+              "[[Moses]]",
+              "Tychicus of the province of Asia",
+            ],
+          },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc(title);
+        cy.get("[data-testid=hub-event-characters]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=hub-event-characters-row]").should("have.length", 7);
+        cy.get("[data-testid=hub-event-characters-row][data-problem=no_page]").should("be.visible");
+        cy.get("[data-testid=hub-event-characters-row][data-problem=not_a_link]").should("be.visible");
+        cy.get("[data-testid=hub-event-characters-remove]").should("have.length", 7).each(($x) => {
+          cy.wrap($x).scrollIntoView().should("be.visible");
+        });
+        expectNoOverflow();
+        cy.get("[data-testid=hub-event-characters-add]").scrollIntoView().click();
+        cy.get("[data-testid=hub-event-characters-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=tie-picker-input]").type("Eutychus the young man who fell from the window");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+      });
+
       // Relations (#153): "Mentor de :" and the Character's chip share a
       // wrapping row; a long user-chosen Property name, humanized ("Attendant
       // in the house of"), is the longest label.

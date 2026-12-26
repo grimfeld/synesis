@@ -1,6 +1,6 @@
 // A Hub's tie sections (spec #362): an Event's Place, picked, changed and
-// cleared on its Hub; its Characters (#369) plug into the same section with
-// their own picker. The list editing is `src/lib/tieList.ts`, the write
+// cleared on its Hub, and its Characters, added and removed, each with its
+// own picker. The list editing is `src/lib/tieList.ts`, the write
 // `editFrontmatter`: typing in the page's own Pane is saved first and kept.
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { CircleAlert, Plus, X } from "lucide-react";
@@ -275,6 +275,42 @@ export function PlacePicker({ exclude, onPick }: TiePickerProps) {
       // Only a pick writes: typing writes nothing.
       onChange={(_, d) => d && onPick(d)}
       onCreate={(name) => void make(name)}
+    />
+  );
+}
+
+const CHARACTER: DocSummary["type"][] = ["character"];
+
+/**
+ * The Character picker: the Vault's Characters by title or Alias, leaving out
+ * those already tied, then "Create Character “X”". Each pick is one
+ * Character; to choose several, open it again (`exclude` grows).
+ */
+export function CharacterPicker({ exclude, onPick }: TiePickerProps) {
+  const s = useStore();
+  const t = useT();
+  const filter = useCallback((d: DocSummary) => !exclude.has(d.id), [exclude]);
+  return (
+    <DocPicker
+      types={CHARACTER}
+      value=""
+      testId="tie-picker-input"
+      placeholder={t.ties_edit.search_characters}
+      filter={filter}
+      aliases
+      inlineList
+      autoFocus
+      createLabel={t.ties_edit.create_character}
+      // Only a pick writes: typing writes nothing.
+      onChange={(_, d) => d && onPick(d)}
+      onCreate={async (name) => {
+        try {
+          const created = await s.createDoc("character", name, undefined, undefined, false);
+          onPick(created.summary);
+        } catch (e) {
+          toast.error(String(e));
+        }
+      }}
     />
   );
 }
