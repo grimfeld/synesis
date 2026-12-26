@@ -937,7 +937,7 @@ function SpanFields({
   const span = SPAN[type];
   if (!span) return null;
   return (
-    <>
+    <div className="grid grid-cols-2 gap-3">
       {span.map((name) => (
         <Field key={name} label={propertyLabel(name, t)}>
           {/* Each Date its own picker: a Span is two Dates, never a range. */}
@@ -956,7 +956,7 @@ function SpanFields({
           />
         </Field>
       ))}
-    </>
+    </div>
   );
 }
 
@@ -1027,9 +1027,7 @@ const TYPE_FIELDS: Record<
   ),
   event: ({ f, set, t }) => (
     <>
-      <div className="grid grid-cols-2 gap-3">
-        <SpanFields f={f} set={set} type="event" />
-      </div>
+      <SpanFields f={f} set={set} type="event" />
       <Field label={t.types.place}>
         <DocPicker
           types={["place"]}
