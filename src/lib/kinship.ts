@@ -7,7 +7,7 @@
 // from the same edges, for the Hub's Family section and the Family tree. An
 // ancestor (ADR 0027) is never a parent: it stays out of `father`, `mother`,
 // `children` and `spouses`; the Family tree draws it as a dotted line where
-// `drawnAncestors` says. Pure: no engine, no React.
+// `drawnAncestors` and the tree's rows allow. Pure: no engine, no React.
 import type { DocSummary, Kinship, KinshipWarning } from "./api";
 import { readField, setField } from "./frontmatter";
 
@@ -122,13 +122,15 @@ export function hasKin(k: Kinship, id: string): boolean {
 }
 
 /**
- * The ancestor links the Family tree draws (#352): descendant id → the ids of
- * the ancestors drawn, in the order written. Judged on the whole graph, before
- * a focused tree is cut down, through parents and ancestor links together: a
- * link is left out when another way up already joins the two (every parent
- * between filled in, or another ancestor who descends from this one), and when
- * it would make a Character their own ancestor (the engine already leaves such
- * a link out; this holds whatever the edges). The Hub lists every link.
+ * The ancestor links no other way up joins (#352): descendant id → the ids of
+ * those ancestors, in the order written. Judged on the graph given, through
+ * parents and ancestor links together: a link is left out when another way up
+ * already joins the two (every parent between filled in, or another ancestor
+ * who descends from this one), and when it would make a Character their own
+ * ancestor (the engine already leaves such a link out; this holds whatever the
+ * edges). The Family tree draws these less those its rows contradict, decided
+ * once on the whole graph (`judgeAncestorLinks` in `familyTree.ts`). The Hub
+ * lists every link.
  */
 export function drawnAncestors(g: KinGraph): Map<string, string[]> {
   const out = new Map<string, string[]>();

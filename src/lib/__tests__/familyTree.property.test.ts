@@ -9,7 +9,15 @@
 import { describe, expect, it } from "vitest";
 import type { DocSummary, Kinship, KinRelation } from "../api";
 import { drawnAncestors, kinGraph, type KinGraph } from "../kinship";
-import { BOX_HEIGHT, familyLayout, NEAR, type FamilyLayout, type Generations } from "../familyTree";
+import {
+  BOX_HEIGHT,
+  familyLayout,
+  focusSubset,
+  judgeAncestorLinks,
+  NEAR,
+  type FamilyLayout,
+  type Generations,
+} from "../familyTree";
 
 type Edge = [string, KinRelation, string];
 
@@ -489,9 +497,21 @@ describe("familyLayout on random families with ancestor links (#352)", () => {
       try {
         const l = familyLayout(g);
         found = problems(l);
-        const ok = drawnAncestors(g);
+        // Each one written, and joined no other way through what stands: the
+        // parents and the links drawn (a link left out joins nothing).
+        const standing = new Map<string, DocSummary[]>();
+        for (const al of l.ancestors) {
+          if (!g.ancestors.get(al.descendant)?.some((x) => x.id === al.ancestor))
+            found.push(`${al.ancestor}>${al.descendant} drawn, not written`);
+          standing.set(al.descendant, [...(standing.get(al.descendant) ?? []), g.docs.get(al.ancestor)!]);
+        }
+        const ok = drawnAncestors({ ...g, ancestors: standing });
         for (const al of l.ancestors)
           if (!ok.get(al.descendant)?.includes(al.ancestor)) found.push(`${al.ancestor}>${al.descendant} drawn, not judged`);
+        const whole = judgeAncestorLinks(g).drawn;
+        const drawnHere = l.ancestors.map((al) => `${al.ancestor}>${al.descendant}`).sort();
+        const decided = [...whole].flatMap(([d, as]) => as.map((a) => `${a}>${d}`)).sort();
+        if (drawnHere.join() !== decided.join()) found.push(`drawn ${drawnHere}, decided ${decided}`);
       } catch (err) {
         found = [`throws: ${err}`];
       }
@@ -566,6 +586,64 @@ describe("familyLayout on random families with ancestor links (#352)", () => {
       if (JSON.stringify(familyLayout(joined)) !== JSON.stringify(familyLayout(g))) failures.push(t);
     }
     expect(failures.slice(0, 5)).toEqual([]);
+  });
+});
+
+describe("focused trees and the dotted lines of the whole tree (#348)", () => {
+  // Which links are drawn is decided once, on the whole graph: a focused cut
+  // never draws a dotted line the full tree leaves out, and its walk counts
+  // only the dotted lines the full tree draws.
+  it("draws, focused, only dotted lines the full tree draws, and walks only those", () => {
+    const failures: string[] = [];
+    let walked = 0;
+    for (const seed of [1, 2, 3, 4, 154]) {
+      const rnd = prng(seed);
+      const links = prng(2000 + seed);
+      const pick = prng(3000 + seed);
+      const reach = (): Generations => (pick() < 0.2 ? "all" : 1 + Math.floor(pick() * 4));
+      for (let t = 0; t < 300; t++) {
+        const g = randomFamily(rnd, t, links);
+        const ids = [...g.docs.keys()].sort();
+        const full = familyLayout(g);
+        const up = new Map<string, string[]>();
+        const down = new Map<string, string[]>();
+        for (const al of full.ancestors) {
+          up.set(al.descendant, [...(up.get(al.descendant) ?? []), al.ancestor]);
+          down.set(al.ancestor, [...(down.get(al.ancestor) ?? []), al.descendant]);
+        }
+        const drawn = new Set(full.ancestors.map((al) => `${al.ancestor}>${al.descendant}`));
+        for (let q = 0; q < 3; q++) {
+          const focus = { id: ids[Math.floor(pick() * ids.length)], up: reach(), down: reach() };
+          const found: string[] = [];
+          const l = familyLayout(g, { focus });
+          for (const al of l.ancestors)
+            if (!drawn.has(`${al.ancestor}>${al.descendant}`))
+              found.push(`${al.ancestor}>${al.descendant} drawn focused, not in the full tree`);
+          // The walk, by hand, along the full tree's dotted lines only.
+          const want = new Map<string, number>([[focus.id, 0]]);
+          const walk = (next: (id: string) => string[], n: Generations, sign: 1 | -1) => {
+            let ring = [focus.id];
+            for (let d = 1; d <= (n === "all" ? Infinity : n) && ring.length; d++) {
+              const nextRing: string[] = [];
+              for (const id of ring)
+                for (const x of next(id))
+                  if (g.docs.has(x) && !want.has(x)) (want.set(x, sign * d), nextRing.push(x));
+              ring = nextRing;
+            }
+          };
+          walk((id) => [g.father.get(id), g.mother.get(id), ...(up.get(id) ?? [])].filter((p): p is string => !!p), focus.up, -1);
+          walk((id) => [...(g.children.get(id) ?? []), ...(down.get(id) ?? [])], focus.down, 1);
+          for (const [id, d] of [...want].sort((a, b) => Math.abs(a[1]) - Math.abs(b[1])))
+            for (const s of g.spouses.get(id) ?? []) if (g.docs.has(s) && !want.has(s)) want.set(s, d);
+          const got = focusSubset(g, focus);
+          const show = (m: Map<string, number>) => JSON.stringify([...m].sort());
+          if (show(got) !== show(want)) found.push(`walk ${show(got)}, wanted ${show(want)}`);
+          walked++;
+          if (found.length) failures.push(`seed ${seed}, case ${t}, focus ${JSON.stringify(focus)}: ${found.join("; ")}`);
+        }
+      }
+    }
+    expect(failures.slice(0, 3), `${failures.length} of ${walked} focused trees`).toEqual([]);
   });
 });
 

@@ -10,6 +10,7 @@ import {
   familyLayout,
   focusSubset,
   generations,
+  judgeAncestorLinks,
   laneLevels,
   packRow,
   type FamilyLayout,
@@ -558,6 +559,52 @@ describe("familyLayout, ancestor links", () => {
     const l = layout([...aaron, ["Moses", "ancestor", "Aaron"]]);
     expect(dotted(l)).toEqual([]);
     expect(box(l, "moses").generation).toBe(box(l, "aaron").generation);
+  });
+
+  it("leaves the brother's link out of a focused tree too, drawn and walked", () => {
+    const edges: [string, KinRelation, string][] = [
+      ["Aaron", "father", "Amram"],
+      ["Moses", "father", "Amram"],
+      ["Moses", "ancestor", "Aaron"],
+    ];
+    // Focused on Aaron, one generation down: Moses is no descendant of his.
+    const down = layout(edges, { id: "aaron", up: 0, down: 1 });
+    expect(dotted(down)).toEqual([]);
+    expect(down.people.map((p) => p.id)).not.toContain("moses");
+    expect(near(edges, "aaron", 0, 1)).not.toHaveProperty("moses");
+    // Focused on Moses, one generation up: his father, not his brother.
+    expect(near(edges, "moses", 1, 0)).toEqual({ amram: -1, moses: 0 });
+    const up = layout(edges, { id: "moses", up: 1, down: 0 });
+    expect(up.people.map((p) => p.id).sort()).toEqual(["amram", "moses"]);
+    expect(dotted(up)).toEqual([]);
+  });
+
+  it("draws a link beside an unrelated marriage loop whose rows never settle", () => {
+    // X and Y each marry the other's grandchild: their rows push each other down for ever.
+    const loop: [string, KinRelation, string][] = [
+      ["X1", "father", "X"],
+      ["X2", "father", "X1"],
+      ["Y1", "father", "Y"],
+      ["Y2", "father", "Y1"],
+      ["X", "spouse", "Y2"],
+      ["Y", "spouse", "X2"],
+    ];
+    const l = layout([...aaron, ...loop, ["Elizabeth", "ancestor", "Aaron"]]);
+    expect(dotted(l)).toEqual(["aaron>elizabeth"]);
+    expect(box(l, "elizabeth").generation).toBeGreaterThan(box(l, "aaron").generation);
+  });
+
+  it("gives up on each contradicted link in a few steps, however large the family", () => {
+    // 2000 generations, and ten brothers each named as his brother's ancestor.
+    const n = 2000;
+    const edges: [string, KinRelation, string][] = [];
+    for (let i = 1; i < n; i++) edges.push([`C${i}`, "father", `C${i - 1}`]);
+    for (let i = 0; i < 10; i++)
+      edges.push([`A${i}`, "father", `C${i * 20}`], [`B${i}`, "father", `C${i * 20}`], [`B${i}`, "ancestor", `A${i}`]);
+    const { drawn, rows } = judgeAncestorLinks(graphOf(edges));
+    expect(drawn.size).toBe(0);
+    // Each link settles a step or two, not one per Character (n * n each).
+    expect(rows.work).toBeLessThan(50 * n);
   });
 
   it("puts a Character tied only by an ancestor link in the tree", () => {
