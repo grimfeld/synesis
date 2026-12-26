@@ -1018,9 +1018,7 @@ const TYPE_FIELDS: Record<
   ),
   event: ({ f, set, t }) => (
     <>
-      <div className="grid grid-cols-2 gap-3">
-        <SpanFields f={f} set={set} type="event" />
-      </div>
+      <SpanFields f={f} set={set} type="event" />
       <Field label={t.types.place}>
         <DocPicker
           types={["place"]}
