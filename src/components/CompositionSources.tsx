@@ -1,20 +1,22 @@
 // The Sources a Composition is drawing on (spec #205): the row of chips at
 // the top of its Candidates, and the Add Source dialog that row and the
 // palette open.
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
-import { linkTarget, namesApi, type DocSummary, type DocType, type NameEntry, type SourceRef } from "@/lib/api";
-import { addSourceFilter, resolveSourceName, sourceEntry, sourceNames, sourcesEntries } from "@/lib/docPicker";
+import { linkTarget, type DocSummary, type SourceRef } from "@/lib/api";
+import { resolveSourceName, sourcesEntries } from "@/lib/docPicker";
 import { readField, setField } from "@/lib/frontmatter";
 import { live } from "@/lib/live";
-import { NameIndex, titleNames } from "@/lib/names";
+import { addSourcePlace, attachSource } from "@/lib/sourcePicker";
+import { useNames } from "@/lib/useNames";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DocPicker, Shell } from "./Dialogs";
+import { Shell, createSource } from "./Dialogs";
+import { SourcePicker } from "./SourcePicker";
 import { TypeDot } from "./DocLink";
 
 /** Visible focus for the buttons inside a chip, which clips nothing. */
@@ -135,64 +137,55 @@ export function SourcesRow({
   );
 }
 
-const SOURCE_ONLY: DocType[] = ["source"];
-
 /**
- * Add Source: a Source for the open Composition's `sources` Property. Opened
- * from the Sources row and from the palette, so it writes the front matter
- * through the document's live copy (`editFm`, the path every Property edit
- * takes), never through the text.
+ * Add Source: Sources for the open Composition's `sources` Property, chosen
+ * with the Source picker (spec #325). Opened from the Sources row and from
+ * the palette, so it writes the front matter through the document's live
+ * copy (`editFm`, the path every Property edit takes), never through the
+ * text. It stays open after each pick, for the next; Done or Escape closes it.
  */
 export function AddSource({ id, onClose }: { id: string; onClose: () => void }) {
   const s = useStore();
   const t = useT();
-  const [value, setValue] = useState("");
-  const [entries, setEntries] = useState<NameEntry[]>([]);
-  useEffect(() => {
-    namesApi.names().then(setEntries).catch(console.error);
-  }, []);
-  // Until the names arrive, the titles the store holds: enough to tell an
-  // ambiguous title, which is all the write needs.
-  const names = useMemo(
-    () =>
-      entries.length ? new NameIndex(entries) : titleNames(s.docs),
-    [entries, s.docs],
-  );
+  const names = useNames();
   const current = () => {
     const d = live.peek(id);
     if (!d) return null;
     const snap = d.snapshot();
     return { d, fm: snap.fm, list: sourcesEntries(readField(snap.fm, "sources"), snap.doc?.frontmatter.sources) };
   };
-  // What is attached as the dialog opens: picking one closes it.
-  const [attached] = useState(() => sourceNames(current()?.list ?? []));
-  const filter = useMemo(() => addSourceFilter(attached, s.docs, names), [attached, s.docs, names]);
-  const add = (doc: DocSummary) => {
+  // The entries attached, as the dialog opens and after each pick: those
+  // Sources are not offered.
+  const [attached, setAttached] = useState(() => current()?.list ?? []);
+  const place = useMemo(() => addSourcePlace(attached, s.docs, names), [attached, s.docs, names]);
+  const add = (doc: DocSummary | null) => {
+    if (!doc) return;
     const c = current();
     if (!c) return void toast.error(t.source_not_open);
     if (s.readingMode) return void toast(t.reading_locked);
     // A title another document shares is written as a path, or the engine
     // could resolve it to that document and the Source would bring nothing.
-    c.d.editFm(setField(c.fm, "sources", [...c.list, sourceEntry(doc, names)]));
-    onClose();
+    const next = attachSource(c.list, doc, names, s.docs);
+    c.d.editFm(setField(c.fm, "sources", next));
+    setAttached(next);
   };
   return (
     <Shell title={t.add_source} description={t.add_source_hint} onClose={onClose}>
-      <div data-testid="add-source-dialog" className="min-w-0">
-        <DocPicker
-          types={SOURCE_ONLY}
-          filter={filter}
-          aliases
-          autoFocus
+      <div data-testid="add-source-dialog" className="grid min-w-0 gap-3">
+        <SourcePicker
+          place={place}
           inlineList
-          value={value}
+          value=""
           placeholder={t.add_source_placeholder}
           testId="add-source-input"
-          onChange={(v, doc) => {
-            setValue(v);
-            if (doc) add(doc);
-          }}
+          onChange={add}
+          onCreate={(draft) => createSource(s, draft)}
         />
+        <div className="flex min-w-0 justify-end">
+          <Button type="button" className="h-auto min-h-8" data-testid="add-source-done" onClick={onClose}>
+            {t.add_source_done}
+          </Button>
+        </div>
       </div>
     </Shell>
   );

@@ -675,6 +675,7 @@ export const fr: Dict = {
   add_source: "Ajouter une Source",
   add_source_hint: "Seules les Sources pas encore rattachées à cette Composition sont proposées.",
   add_source_placeholder: "Chercher une Source…",
+  add_source_done: "Terminé",
   remove_source: (title: string) => `Retirer ${title}`,
   source_not_open: "Ouvrez la Composition pour y rattacher une Source.",
   source_unresolved: "Pas une Source dans ce coffre",

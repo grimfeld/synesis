@@ -1180,3 +1180,59 @@ describe("Locale layout: Part of on a Source's page", () => {
     });
   }
 });
+
+// Add Source on a Composition (spec #325): the Source picker's list, a long
+// title with its parent line, and its create panel take the dialog's width
+// at phone width, with Done below. Its own describe, so it runs on its own.
+describe("Locale layout: Add Source", () => {
+  const book = "The Endurance of the Faithful Through Every Trial of a Long and Difficult Life";
+  const chapter = "How the Faithful Held to Their Integrity Under Severe and Prolonged Persecution";
+  const command = { en: "Add Source", fr: "Ajouter une Source" } as const;
+  before(() => {
+    cy.bridge("create_document", { docType: "source", title: book, fields: { kind: "book" }, body: "" });
+    cy.bridge("create_document", {
+      docType: "source",
+      title: chapter,
+      fields: { kind: "chapter", parent: `[[${book}]]` },
+      body: "",
+    });
+  });
+  afterEach(() => cy.bridge("set_language", { lang: "en" }));
+
+  /** `inner` spans the width of `outer`, give or take its padding. */
+  const fillsWidth = (inner: string, outer: string) =>
+    cy.get(outer).then(($o) => {
+      const o = $o[0].getBoundingClientRect();
+      cy.get(inner).should(($i) => {
+        const i = $i[0].getBoundingClientRect();
+        expect(i.left, "starts inside").to.be.gte(o.left - 1);
+        expect(i.right, "ends inside").to.be.lte(o.right + 1);
+        expect(i.width, "takes the width").to.be.greaterThan(o.width * 0.85);
+      });
+    });
+
+  for (const lang of LANGS) {
+    it(`keeps Add Source's list, create panel and Done inside the dialog on a phone (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      cy.openApp();
+      cy.openDoc("Talk on endurance");
+      cy.runCommand(command[lang]);
+      cy.get("[data-testid=add-source-input]").type("Endurance of the Faithful Through");
+      cy.get("[data-testid=picker-option] [data-testid=source-line]").should("be.visible").and("contain", book);
+      fillsWidth("[role=listbox]", "[data-testid=add-source-dialog]");
+      cy.get("[data-testid=add-source-done]").should("be.visible");
+      expectNoOverflow();
+      cy.get("[data-testid=add-source-input]").clear().type(`${chapter} and Other Long Titles`, { delay: 0 });
+      cy.get("[data-testid=picker-create]").click();
+      cy.get("[data-testid=add-source-input-kind-book]").should("have.attr", "aria-checked", "true");
+      cy.get("[data-testid=add-source-input-kind-chapter]").click();
+      cy.get("[data-testid=add-source-input-part-of]").should("be.visible");
+      fillsWidth("[data-testid=add-source-input-panel]", "[data-testid=add-source-dialog]");
+      expectNoOverflow();
+      // Closed without creating: nothing is written.
+      cy.get("[data-testid=add-source-done]").click();
+      cy.get("[data-testid=add-source-dialog]").should("not.exist");
+    });
+  }
+});

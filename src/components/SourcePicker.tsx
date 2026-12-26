@@ -175,9 +175,17 @@ export function SourcePicker({
   }, [value, setDraft]);
   const panelOpen = !!panel && q !== "" && !!onCreate;
 
+  const inputRef = useRef<HTMLInputElement>(null);
+  // A place that repeats (Add Source) empties the box for the next pick and
+  // keeps its focus there; the others show the Source chosen.
+  const afterChoice = (d: DocSummary) => {
+    if (!place.repeats) return void setDraft(d.title);
+    setDraft("");
+    inputRef.current?.focus();
+  };
   const pick = (d: DocSummary) => {
-    setDraft(d.title);
-    box.close();
+    afterChoice(d);
+    if (!place.repeats) box.close();
     onChange(d);
   };
   // The create panel, freshly open on the place's default kind.
@@ -208,7 +216,7 @@ export function SourcePicker({
       try {
         const created = await onCreate({ title: q, kind: panel.kind, parent: holder ? panel.parent : null });
         setPanel(null);
-        setDraft(created.title);
+        afterChoice(created);
         onChange(created);
         return created;
       } catch (err) {
@@ -293,6 +301,7 @@ export function SourcePicker({
       <div className="flex min-w-0 items-center gap-1">
         <Input
           {...inputProps}
+          ref={inputRef}
           id={inputId}
           placeholder={placeholder}
           disabled={disabled}
