@@ -692,6 +692,51 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // Ancestors (#350) at 390px: "Ajouter un conjoint", "Ajouter un
+      // enfant", "Ajouter un ancêtre" and "Ajouter un descendant" wrap in one
+      // row; the Ancestors row carries a chip with its ×, an entry that is not
+      // a Character its warning with a ×, and the ancestor's Hub lists the
+      // Character under Descendants. Both pickers open as the phone Sheet.
+      it("keeps the Family section's Ancestors, Descendants and four buttons inside the screen", () => {
+        const name = `Elisheba daughter of Amminadab of the tribe of Judah ${lang}`;
+        cy.bridge("create_document", {
+          docType: "character",
+          title: name,
+          fields: { ancestors: ["[[Judah (son of Jacob)]]", "[[Jerusalem]]"] },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc(name, { exact: true });
+        cy.get("[data-testid=hub-family]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=family-ancestors] [data-testid=family-kin]").should("contain", "Judah (son of Jacob)");
+        cy.get("[data-testid=family-ancestors] [data-testid=family-remove]").should("be.visible");
+        cy.get("[data-testid=family-warning-remove]").should("be.visible");
+        for (const b of ["add-spouse", "add-child", "add-ancestor", "add-descendant"])
+          cy.get(`[data-testid=family-${b}]`).should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=family-add-ancestor]").scrollIntoView().click();
+        cy.get("[data-testid=family-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=family-picker-input]").type("Shelomith daughter of Dibri of the tribe of Dan");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+        cy.get("body").type("{esc}");
+        cy.get("[data-testid=family-picker]").should("not.exist");
+        cy.get("[data-testid=family-add-descendant]").scrollIntoView().click();
+        cy.get("[data-testid=family-picker]").should("have.attr", "data-shell", "sheet");
+        // Not Abraham: an ancestor already (through Judah), so the picker leaves him out.
+        cy.get("[data-testid=family-picker-input]").type("Mos");
+        cy.get("[data-testid=picker-option]").should("be.visible");
+        expectNoOverflow();
+        cy.get("body").type("{esc}");
+        cy.openDoc("Judah (son of Jacob)", { exact: true });
+        cy.get("[data-testid=family-descendants] [data-testid=family-kin]")
+          .should("contain", "David")
+          .and("contain", name);
+        cy.get("[data-testid=family-descendants] [data-testid=family-remove]").should("not.exist");
+        cy.get("[data-testid=hub-family]").scrollIntoView();
+        expectNoOverflow();
+      });
+
       // Relations (#153): "Mentor de :" and the Character's chip share a
       // wrapping row; a long user-chosen Property name, humanized ("Attendant
       // in the house of"), is the longest label.
