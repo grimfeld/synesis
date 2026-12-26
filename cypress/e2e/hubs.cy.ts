@@ -693,6 +693,16 @@ describe("Adding an Event from a Place's Hub", () => {
     cy.contains(`${picker} ${unavailable}`, "Paul in Ephesus").click();
     cy.get(search).type("{enter}");
     cy.get(picker).should("exist");
+    // Reached by the arrows, read out as not available; Enter chooses nothing.
+    cy.get(search).type("{downarrow}");
+    cy.get(`${picker} ${unavailable}`)
+      .first()
+      .should("have.attr", "aria-selected", "true")
+      .and("have.attr", "aria-disabled", "true")
+      .invoke("attr", "id")
+      .then((id) => cy.get(search).should("have.attr", "aria-activedescendant", id));
+    cy.get(search).type("{enter}");
+    cy.get(picker).should("exist");
     cy.contains(row, "Paul in Ephesus").should("not.exist");
     fileOf("Paul in Ephesus").then((path) =>
       cy.task<string>("file:read", path).should("match", /^place: "\[\[Ephesus\]\]"$/m),

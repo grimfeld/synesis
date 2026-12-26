@@ -135,6 +135,15 @@ describe("picker keys", () => {
     expect(enterChoice([isaac, esau], null, true, 4, 2)).toEqual({ kind: "create" });
   });
 
+  it("reaches the not-available rows after the matches, where Enter chooses nothing", () => {
+    // Matches Isaac; two Events not available; one extra row; then Create.
+    expect(enterChoice([isaac], null, true, 0, 1, 2)).toEqual({ kind: "doc", doc: isaac });
+    expect(enterChoice([isaac], null, true, 1, 1, 2)).toBeNull();
+    expect(enterChoice([isaac], null, true, 2, 1, 2)).toBeNull();
+    expect(enterChoice([isaac], null, true, 3, 1, 2)).toEqual({ kind: "extra", index: 0 });
+    expect(enterChoice([isaac], null, true, 4, 1, 2)).toEqual({ kind: "create" });
+  });
+
   it("Enter with nothing moved and only extra rows chooses nothing: a lookup or a bare page is the user's pick", () => {
     expect(enterChoice([], null, true, null, 1)).toBeNull();
     expect(enterChoice([jacob], null, true, null, 1)).toEqual({ kind: "doc", doc: jacob });

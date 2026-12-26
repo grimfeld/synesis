@@ -113,6 +113,7 @@ export function keepsValue(draft: string, value: string, active: number | null):
 
 /**
  * What Enter chooses, over the options in their order: the matches, then
+ * `unavailable` rows shown greyed (reached by the arrows, never chosen), then
  * `extras` rows of the caller's own (a Bible place to look up), then Create.
  * The active option, when the arrows moved to one. Otherwise only what is
  * unambiguous: the one match, an exact title, or "Create" when nothing
@@ -125,11 +126,14 @@ export function enterChoice(
   create: boolean,
   active: number | null,
   extras = 0,
+  unavailable = 0,
 ): PickerChoice {
   if (active !== null) {
     if (active < matches.length) return { kind: "doc", doc: matches[active] };
-    if (active < matches.length + extras) return { kind: "extra", index: active - matches.length };
-    if (active === matches.length + extras && create) return { kind: "create" };
+    const after = matches.length + unavailable;
+    if (active < after) return null;
+    if (active < after + extras) return { kind: "extra", index: active - after };
+    if (active === after + extras && create) return { kind: "create" };
   }
   if (matches.length === 1) return { kind: "doc", doc: matches[0] };
   if (exact) return { kind: "doc", doc: exact };

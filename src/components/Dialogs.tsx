@@ -690,11 +690,15 @@ export function DocPicker({
   const queried = useRef(onQuery);
   queried.current = onQuery;
   useEffect(() => queried.current?.(q), [q]);
-  // The option the arrow keys moved to: the matches, then the Create row.
+  // The option the arrow keys moved to: the matches, the ones not available
+  // here (reached, never chosen), the extra rows, then the Create row.
   // `null` until an arrow is pressed, and again whenever the text changes.
   const [active, setActive] = useState<number | null>(null);
   useEffect(() => setActive(null), [q]);
-  const count = matches.length + more.length + (canCreate ? 1 : 0);
+  const greyed = found.unavailable.length;
+  const extrasFrom = matches.length + greyed;
+  const createAt = extrasFrom + more.length;
+  const count = createAt + (canCreate ? 1 : 0);
   const listId = useId();
   const optionId = (i: number) => `${listId}-${i}`;
   const open = focus && (count > 0 || !!found.excluded || found.unavailable.length > 0);
@@ -756,7 +760,7 @@ export function DocPicker({
           if (e.key !== "Enter") return;
           e.preventDefault();
           if (keepsValue(draft, value, active)) return setFocus(false);
-          const choice = enterChoice(matches, exact, canCreate, active, more.length);
+          const choice = enterChoice(matches, exact, canCreate, active, more.length, greyed);
           if (choice?.kind === "doc") pick(choice.doc);
           else if (choice?.kind === "extra") pickExtra(more[choice.index]);
           else if (choice?.kind === "create") create();
@@ -789,24 +793,34 @@ export function DocPicker({
               {alias && <span className={cn(label, "text-xs text-muted-foreground")}>{alias}</span>}
             </li>
           ))}
-          {found.unavailable.map(({ doc: d, reason }) => (
-            <li
-              key={d.id}
-              role="option"
-              aria-selected={false}
-              aria-disabled
-              data-testid="picker-unavailable"
-              data-id={d.id}
-              className={cn(row, "cursor-default text-muted-foreground", inlineList && "flex-wrap")}
-              onMouseDown={hold}
-            >
-              <TypeDot type={d.type} />
-              <span className={label}>{d.label}</span>
-              <span data-testid="picker-unavailable-reason" className={cn(label, "text-xs")}>
-                {reason}
-              </span>
-            </li>
-          ))}
+          {found.unavailable.map(({ doc: d, reason }, j) => {
+            const i = matches.length + j;
+            return (
+              <li
+                key={d.id}
+                id={optionId(i)}
+                role="option"
+                aria-selected={active === i}
+                aria-disabled
+                data-testid="picker-unavailable"
+                data-id={d.id}
+                className={cn(
+                  row,
+                  "cursor-default text-muted-foreground",
+                  inlineList && "flex-wrap",
+                  active === i && "bg-accent/50",
+                )}
+                onMouseDown={hold}
+                onMouseEnter={() => setActive(i)}
+              >
+                <TypeDot type={d.type} />
+                <span className={label}>{d.label}</span>
+                <span data-testid="picker-unavailable-reason" className={cn(label, "text-xs")}>
+                  {reason}
+                </span>
+              </li>
+            );
+          })}
           {found.excluded && (
             <li
               role="option"
@@ -823,7 +837,7 @@ export function DocPicker({
             </li>
           )}
           {more.map((x, j) => {
-            const i = matches.length + j;
+            const i = extrasFrom + j;
             return (
               <li
                 key={x.key}
@@ -844,17 +858,13 @@ export function DocPicker({
           })}
           {canCreate && (
             <li
-              id={optionId(matches.length + more.length)}
+              id={optionId(createAt)}
               role="option"
-              aria-selected={active === matches.length + more.length}
+              aria-selected={active === createAt}
               data-testid="picker-create"
-              className={cn(
-                row,
-                "hover:bg-accent",
-                active === matches.length + more.length && "bg-accent text-accent-foreground",
-              )}
+              className={cn(row, "hover:bg-accent", active === createAt && "bg-accent text-accent-foreground")}
               onMouseDown={hold}
-              onMouseEnter={() => setActive(matches.length + more.length)}
+              onMouseEnter={() => setActive(createAt)}
               onClick={create}
             >
               <Plus className="size-3.5 shrink-0" />
