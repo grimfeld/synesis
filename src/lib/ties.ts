@@ -2,9 +2,8 @@
 // engine answers one tie per source, the Hub shows one row per Character on a
 // Place's page, or per Place on a Character's, with every way it holds.
 import type { DocSummary, PlaceTie } from "./api";
-import { splitFrontmatter } from "./frontmatter";
 import type { NameIndex } from "./names";
-import { addTie, readTies, removeTiesTo, tieEntry, type TieProperty } from "./tieList";
+import { addTie, removeTiesTo, tieEntry, type TieProperty } from "./tieList";
 
 export interface HubTie {
   /** The Character on a Place's Hub, the Place on a Character's. */
@@ -13,18 +12,6 @@ export interface HubTie {
   lifelong: boolean;
   /** Events naming both, each holding for its own time, in the engine's order. */
   events: DocSummary[];
-}
-
-/**
- * What the Hub's ties answer for page `doc` depends on, as a `useQuery` key:
- * its mtime and its own saved `places`. A Character's own Hub writes their
- * `places` through the live document, whose save announces no change to the
- * queries, and the web build's in-memory files may keep the same mtime, so
- * the saved `places` themselves are part of the key. A save of the body alone
- * leaves it as it was.
- */
-export function hubTiesKey(doc: { summary: Pick<DocSummary, "id" | "mtime">; text: string }): unknown[] {
-  return [doc.summary.id, doc.summary.mtime, readTies(splitFrontmatter(doc.text).fm, PLACES)];
 }
 
 /** The ties touching `id`, merged by the other side, in first-seen order. */

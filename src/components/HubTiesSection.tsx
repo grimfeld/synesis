@@ -11,7 +11,7 @@ import { api, type DocSummary, type DocumentPayload } from "@/lib/api";
 import type { FrontmatterEdit } from "@/lib/editFrontmatter";
 import { splitFrontmatter } from "@/lib/frontmatter";
 import { readTies } from "@/lib/tieList";
-import { hubTieRemovable, hubTies, hubTiesKey, withPlace, withoutPlace, type HubTie } from "@/lib/ties";
+import { hubTieRemovable, hubTies, withPlace, withoutPlace, type HubTie } from "@/lib/ties";
 import { useNames } from "@/lib/useNames";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
@@ -44,7 +44,7 @@ export function HubTiesSection({ doc, fm }: { doc: DocumentPayload; fm: string }
   const id = doc.summary.id;
   const isPlace = doc.summary.type === "place";
   const { data } = useQuery({
-    key: hubTiesKey(doc),
+    key: [id, doc.summary.mtime],
     deps: { types: ["character", "place", "event"] },
     fetch: () => api.placeTies(id),
   });
