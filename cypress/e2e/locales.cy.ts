@@ -714,6 +714,51 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // Ancestors (#350) at 390px: "Ajouter un conjoint", "Ajouter un
+      // enfant", "Ajouter un ancêtre" and "Ajouter un descendant" wrap in one
+      // row; the Ancestors row carries a chip with its ×, an entry that is not
+      // a Character its warning with a ×, and the ancestor's Hub lists the
+      // Character under Descendants. Both pickers open as the phone Sheet.
+      it("keeps the Family section's Ancestors, Descendants and four buttons inside the screen", () => {
+        const name = `Elisheba daughter of Amminadab of the tribe of Judah ${lang}`;
+        cy.bridge("create_document", {
+          docType: "character",
+          title: name,
+          fields: { ancestors: ["[[Judah (son of Jacob)]]", "[[Jerusalem]]"] },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc(name, { exact: true });
+        cy.get("[data-testid=hub-family]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=family-ancestors] [data-testid=family-kin]").should("contain", "Judah (son of Jacob)");
+        cy.get("[data-testid=family-ancestors] [data-testid=family-remove]").should("be.visible");
+        cy.get("[data-testid=family-warning-remove]").should("be.visible");
+        for (const b of ["add-spouse", "add-child", "add-ancestor", "add-descendant"])
+          cy.get(`[data-testid=family-${b}]`).should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=family-add-ancestor]").scrollIntoView().click();
+        cy.get("[data-testid=family-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=family-picker-input]").type("Shelomith daughter of Dibri of the tribe of Dan");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+        cy.get("body").type("{esc}");
+        cy.get("[data-testid=family-picker]").should("not.exist");
+        cy.get("[data-testid=family-add-descendant]").scrollIntoView().click();
+        cy.get("[data-testid=family-picker]").should("have.attr", "data-shell", "sheet");
+        // Not Abraham: an ancestor already (through Judah), so the picker leaves him out.
+        cy.get("[data-testid=family-picker-input]").type("Mos");
+        cy.get("[data-testid=picker-option]").should("be.visible");
+        expectNoOverflow();
+        cy.get("body").type("{esc}");
+        cy.openDoc("Judah (son of Jacob)", { exact: true });
+        cy.get("[data-testid=family-descendants] [data-testid=family-kin]")
+          .should("contain", "David")
+          .and("contain", name);
+        cy.get("[data-testid=family-descendants] [data-testid=family-remove]").should("not.exist");
+        cy.get("[data-testid=hub-family]").scrollIntoView();
+        expectNoOverflow();
+      });
+
       // Relations (#153): "Mentor de :" and the Character's chip share a
       // wrapping row; a long user-chosen Property name, humanized ("Attendant
       // in the house of"), is the longest label.
@@ -1104,6 +1149,92 @@ describe("Locale layout: the Source capture box", () => {
         cy.get("[data-testid=capture-text] .cm-content").type("x".repeat(80) + " Jas 1:2-4");
         expectNoOverflow();
       }
+    });
+  }
+});
+
+// The Source picker in a new Clipping (spec #324): a long title and a long
+// parent line wrap in its list, and its create panel, date and Cover
+// included, takes the dialog's width. Its own describe, so it runs even when
+// a case above stops "Locale layout".
+describe("Locale layout: the Source picker", () => {
+  const book = "The Endurance of the Faithful in Every Trial of This Present Wicked System";
+  const chapter = "How the Faithful Kept Their Integrity Under Long and Severe Persecution";
+  before(() => {
+    cy.bridge("create_document", { docType: "source", title: book, fields: { kind: "book" }, body: "" });
+    cy.bridge("create_document", {
+      docType: "source",
+      title: chapter,
+      fields: { kind: "chapter", parent: `[[${book}]]` },
+      body: "",
+    });
+  });
+  afterEach(() => cy.bridge("set_language", { lang: "en" }));
+
+  /** `inner` spans the width of `outer`, give or take its padding. */
+  const fillsWidth = (inner: string, outer: string) =>
+    cy.get(outer).then(($o) => {
+      const o = $o[0].getBoundingClientRect();
+      cy.get(inner).should(($i) => {
+        const i = $i[0].getBoundingClientRect();
+        expect(i.left, "starts inside").to.be.gte(o.left - 1);
+        expect(i.right, "ends inside").to.be.lte(o.right + 1);
+        expect(i.width, "takes the width").to.be.greaterThan(o.width * 0.85);
+      });
+    });
+
+  for (const lang of LANGS) {
+    it(`keeps the Source picker's list and create panel inside a new Clipping on a phone (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      cy.openApp();
+      cy.get("body").type("{ctrl}n");
+      cy.get("[data-testid=new-doc-type-clipping]").click();
+      cy.get("[data-testid=source-picker]").type("Endurance of the Faithful");
+      cy.get("[data-testid=picker-option] [data-testid=source-line]")
+        .should("be.visible")
+        .and("contain", book);
+      fillsWidth("[role=listbox]", "[data-testid=new-doc-form]");
+      expectNoOverflow();
+      cy.get("[data-testid=source-picker]").clear().type(`${chapter} and Other Long Titles`, { delay: 0 });
+      cy.get("[data-testid=picker-create]").click();
+      cy.get("[data-testid=source-picker-panel] [data-testid=cover-input]").should("be.visible");
+      cy.get("[data-testid=source-picker-kind-chapter]").click();
+      cy.get("[data-testid=source-picker-part-of]").type("Endurance");
+      cy.contains("[data-testid=picker-option]", book).click();
+      fillsWidth("[data-testid=source-picker-panel]", "[data-testid=new-doc-form]");
+      expectNoOverflow();
+    });
+
+    // A Note's `source` Property (spec #326, F): the picker sits under its
+    // label, so its list and its create panel take the panel's whole width.
+    it(`keeps a Note's Source picker and its create panel inside the Properties panel on a phone (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      cy.bridge("create_document", {
+        docType: "note",
+        title: `Sourced note ${lang}`,
+        fields: { source: `[[${chapter}]]` },
+        body: "Words.\n",
+      });
+      cy.openApp();
+      cy.openDoc(`Sourced note ${lang}`);
+      cy.get("[data-testid=toggle-panel]").click();
+      const props = "[data-testid=right-panel] [data-testid=properties]";
+      cy.get(`${props} [data-testid=property-source-picker]`).should("have.value", chapter);
+      cy.get(`${props} [data-testid=property-source-remove]`).should("be.visible");
+      expectNoOverflow();
+      cy.get(`${props} [data-testid=property-source-picker]`).clear().type("Endurance of the Faithful");
+      cy.get(`${props} [data-testid=picker-option] [data-testid=source-line]`).should("be.visible");
+      fillsWidth(`${props} [role=listbox]`, props);
+      expectNoOverflow();
+      cy.get(`${props} [data-testid=property-source-picker]`).clear().type(`${chapter} and Other Long Titles`, { delay: 0 });
+      cy.get(`${props} [data-testid=picker-create]`).click();
+      cy.get(`${props} [data-testid=property-source-picker-kind-chapter]`).click();
+      cy.get(`${props} [data-testid=property-source-picker-part-of]`).should("be.visible");
+      fillsWidth(`${props} [data-testid=property-source-picker-panel]`, props);
+      expectNoOverflow();
+      cy.get(`${props} [data-testid=property-source-picker-back]`).click();
     });
   }
 });

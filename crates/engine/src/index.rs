@@ -2071,7 +2071,7 @@ impl Index {
     pub fn kinship(&self) -> Result<crate::kinship::Kinship> {
         let mut st = self.conn.prepare(&format!(
             "SELECT {SUMMARY_COLS}, l.property, l.target FROM links l JOIN documents d ON d.id = l.from_id \
-             WHERE d.type = 'character' AND l.property IN ('father', 'mother', 'spouses') \
+             WHERE d.type = 'character' AND l.property IN ('father', 'mother', 'spouses', 'ancestors') \
              ORDER BY lower(d.title), d.id, l.start"
         ))?;
         let links: Vec<crate::kinship::NamedKin> = st
@@ -2098,7 +2098,7 @@ impl Index {
         let mut st = self.conn.prepare(&format!(
             "SELECT {SUMMARY_COLS}, l.property, l.target FROM links l JOIN documents d ON d.id = l.from_id \
              WHERE d.type = 'character' AND l.kind = 'prose' AND l.property IS NOT NULL \
-             AND l.property NOT IN ('father', 'mother', 'spouses', 'aliases') \
+             AND l.property NOT IN ('father', 'mother', 'spouses', 'ancestors', 'aliases') \
              ORDER BY lower(d.title), d.id, l.start"
         ))?;
         let links: Vec<crate::kinship::NamedKin> = st
@@ -4332,7 +4332,9 @@ tags: [judgment]
             .warnings
             .iter()
             .map(|w| match w {
-                KinshipWarning::Cycle { character, path } => (
+                KinshipWarning::Cycle {
+                    character, path, ..
+                } => (
                     character.id.as_str(),
                     path.iter().map(|d| d.id.as_str()).collect(),
                 ),
@@ -4345,6 +4347,231 @@ tags: [judgment]
                 ("abe", vec!["abe", "isaac", "abe"]),
                 ("cain", vec!["cain", "cain"]),
                 ("isaac", vec!["isaac", "abe", "isaac"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn ancestors_are_kinship_edges_in_the_order_written_list_or_one_link() {
+        use crate::kinship::Relation::*;
+        // Elizabeth descends from Aaron; a second ancestor comes after the
+        // first; one plain link reads as a list of one.
+        let k = kin_vault(&[
+            ("aaron", "Characters/Aaron.md", "---\ntype: character\n---\n"),
+            ("levi", "Characters/Levi.md", "---\ntype: character\n---\n"),
+            (
+                "eliz",
+                "Characters/Elizabeth.md",
+                "---\ntype: character\nancestors: [\"[[Levi]]\", \"[[Aaron]]\", \"[[Levi]]\"]\nspouses: [\"[[Zechariah]]\"]\n---\n",
+            ),
+            ("zech", "Characters/Zechariah.md", "---\ntype: character\nancestors: \"[[Aaron]]\"\n---\n"),
+        ])
+        .kinship()
+        .unwrap();
+        let rows = kin_rows(&k);
+        let of = |who: &str| -> Vec<(crate::kinship::Relation, &str)> {
+            rows.iter()
+                .filter(|(c, _, _)| *c == who)
+                .map(|(_, r, kin)| (*r, *kin))
+                .collect()
+        };
+        // After the spouses; the same Character named twice is one edge.
+        assert_eq!(
+            of("eliz"),
+            vec![(Spouse, "zech"), (Ancestor, "levi"), (Ancestor, "aaron")]
+        );
+        assert_eq!(of("zech"), vec![(Ancestor, "aaron")]);
+        // The derived side's data: Aaron names no one; both name him.
+        assert!(of("aaron").is_empty());
+        let descendants: Vec<_> = rows
+            .iter()
+            .filter(|(_, r, kin)| *r == Ancestor && *kin == "aaron")
+            .map(|(c, _, _)| *c)
+            .collect();
+        assert_eq!(descendants, vec!["eliz", "zech"]);
+        assert!(k.warnings.is_empty(), "{:?}", k.warnings);
+        // Never a Relation.
+        assert!(k.relations.is_empty(), "{:?}", k.relations);
+    }
+
+    #[test]
+    fn an_ancestor_is_never_a_parent_and_two_are_no_warning() {
+        use crate::kinship::Relation::*;
+        // Two ancestors and a father: no "two values", the father stands.
+        let k = kin_vault(&[(
+            "jacob",
+            "Characters/Jacob.md",
+            "---\ntype: character\nfather: \"[[Isaac]]\"\nancestors: [\"[[Abraham]]\", \"[[Sarah]]\"]\n---\n",
+        )])
+        .kinship()
+        .unwrap();
+        let jacob: Vec<_> = kin_rows(&k)
+            .into_iter()
+            .filter(|(c, _, _)| *c == "jacob")
+            .collect();
+        assert_eq!(
+            jacob,
+            vec![
+                ("jacob", Father, "isaac"),
+                ("jacob", Ancestor, "abe"),
+                ("jacob", Ancestor, "sarah"),
+            ]
+        );
+        assert!(k.warnings.is_empty(), "{:?}", k.warnings);
+    }
+
+    #[test]
+    fn an_ancestor_that_is_not_a_character_is_a_warning_and_no_edge() {
+        use crate::kinship::KinshipWarning;
+        let k = kin_vault(&[(
+            "terah",
+            "Characters/Terah.md",
+            "---\ntype: character\nancestors: [\"[[Ur]]\", \"[[Nobody yet]]\", \"[[Abraham]]\"]\n---\n",
+        )])
+        .kinship()
+        .unwrap();
+        let terah: Vec<_> = kin_rows(&k)
+            .into_iter()
+            .filter(|(c, _, _)| *c == "terah")
+            .collect();
+        assert_eq!(
+            terah,
+            vec![("terah", crate::kinship::Relation::Ancestor, "abe")]
+        );
+        match &k.warnings[..] {
+            [KinshipWarning::NotACharacter {
+                character,
+                property,
+                target,
+            }] => {
+                assert_eq!(
+                    (character.id.as_str(), property.as_str(), target.id.as_str()),
+                    ("terah", "ancestors", "ur")
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// (Character, Property, path) for every cycle warning.
+    fn cycle_rows(k: &crate::kinship::Kinship) -> Vec<(&str, Option<&str>, Vec<&str>)> {
+        k.warnings
+            .iter()
+            .map(|w| match w {
+                crate::kinship::KinshipWarning::Cycle {
+                    character,
+                    path,
+                    property,
+                } => (
+                    character.id.as_str(),
+                    property.as_deref(),
+                    path.iter().map(|d| d.id.as_str()).collect(),
+                ),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn being_ones_own_ancestor_is_a_cycle_and_that_link_is_left_out() {
+        use crate::kinship::Relation::*;
+        let k = kin_vault(&[(
+            "lot",
+            "Characters/Lot.md",
+            "---\ntype: character\nancestors: [\"[[Lot]]\", \"[[Abraham]]\"]\n---\n",
+        )])
+        .kinship()
+        .unwrap();
+        assert!(kin_rows(&k).contains(&("lot", Ancestor, "abe")));
+        assert!(!kin_rows(&k).contains(&("lot", Ancestor, "lot")));
+        assert_eq!(
+            cycle_rows(&k),
+            vec![("lot", Some("ancestors"), vec!["lot", "lot"])]
+        );
+    }
+
+    #[test]
+    fn an_ancestor_link_closing_a_circle_with_parents_is_left_out_and_the_parents_stay() {
+        use crate::kinship::Relation::*;
+        // Isaac's father is Abraham (kin_vault); Abraham names Isaac as an
+        // ancestor. The parent tie is judged first and stands.
+        let k = idx_with(&[
+            (
+                "abe",
+                "Characters/Abraham.md",
+                "---\ntype: character\nancestors: [\"[[Jacob]]\", \"[[Terah]]\"]\n---\n",
+            ),
+            (
+                "isaac",
+                "Characters/Isaac.md",
+                "---\ntype: character\nfather: \"[[Abraham]]\"\n---\n",
+            ),
+            (
+                "jacob",
+                "Characters/Jacob.md",
+                "---\ntype: character\nfather: \"[[Isaac]]\"\n---\n",
+            ),
+            (
+                "terah",
+                "Characters/Terah.md",
+                "---\ntype: character\n---\n",
+            ),
+        ])
+        .kinship()
+        .unwrap();
+        assert_eq!(
+            kin_rows(&k),
+            vec![
+                ("abe", Ancestor, "terah"),
+                ("isaac", Father, "abe"),
+                ("jacob", Father, "isaac"),
+            ]
+        );
+        assert_eq!(
+            cycle_rows(&k),
+            vec![(
+                "abe",
+                Some("ancestors"),
+                vec!["abe", "jacob", "isaac", "abe"]
+            )]
+        );
+    }
+
+    #[test]
+    fn a_circle_of_ancestor_links_alone_is_left_out_whole() {
+        use crate::kinship::Relation::*;
+        let k = idx_with(&[
+            (
+                "a",
+                "Characters/A.md",
+                "---\ntype: character\nancestors: \"[[B]]\"\n---\n",
+            ),
+            (
+                "b",
+                "Characters/B.md",
+                "---\ntype: character\nancestors: \"[[C]]\"\n---\n",
+            ),
+            (
+                "c",
+                "Characters/C.md",
+                "---\ntype: character\nancestors: \"[[A]]\"\n---\n",
+            ),
+            // Off the circle: kept.
+            (
+                "d",
+                "Characters/D.md",
+                "---\ntype: character\nancestors: \"[[A]]\"\n---\n",
+            ),
+        ])
+        .kinship()
+        .unwrap();
+        assert_eq!(kin_rows(&k), vec![("d", Ancestor, "a")]);
+        assert_eq!(
+            cycle_rows(&k),
+            vec![
+                ("a", Some("ancestors"), vec!["a", "b", "c", "a"]),
+                ("b", Some("ancestors"), vec!["b", "c", "a", "b"]),
+                ("c", Some("ancestors"), vec!["c", "a", "b", "c"]),
             ]
         );
     }
@@ -4431,7 +4658,7 @@ tags: [judgment]
                 "Characters/Lot.md",
                 // Kinship, `aliases`, a Place, a page not yet written, the
                 // Character himself, and a link in the prose: none a Relation.
-                "---\ntype: character\nfather: \"[[Abraham]]\"\naliases: [\"[[Isaac]]\"]\nplaces: [\"[[Ur]]\"]\nhome: \"[[Ur]]\"\nfriend: \"[[Nobody yet]]\"\nself: \"[[Lot]]\"\nuncle: \"[[Abraham]]\"\n---\nLot walked with [[Isaac]].\n",
+                "---\ntype: character\nfather: \"[[Abraham]]\"\nancestors: [\"[[Sarah]]\"]\naliases: [\"[[Isaac]]\"]\nplaces: [\"[[Ur]]\"]\nhome: \"[[Ur]]\"\nfriend: \"[[Nobody yet]]\"\nself: \"[[Lot]]\"\nuncle: \"[[Abraham]]\"\n---\nLot walked with [[Isaac]].\n",
             ),
             // A Place naming a Character is no Relation: both ends are Characters.
             ("sodom", "Places/Sodom.md", "---\ntype: place\nruler: \"[[Lot]]\"\n---\n"),
@@ -4441,6 +4668,7 @@ tags: [judgment]
         assert_eq!(relation_rows(&k), vec![("lot", "uncle", "abe")]);
         // Lot's father still counts as Kinship, not as a Relation.
         assert!(kin_rows(&k).contains(&("lot", crate::kinship::Relation::Father, "abe")));
+        assert!(kin_rows(&k).contains(&("lot", crate::kinship::Relation::Ancestor, "sarah")));
     }
 
     #[test]

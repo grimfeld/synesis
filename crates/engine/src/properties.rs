@@ -60,6 +60,9 @@ impl PropertyType {
 /// Names every vault knows, whether or not the schema file mentions them.
 pub const BUILTIN: &[(&str, PropertyType)] = &[
     ("aliases", PropertyType::List),
+    // Kinship (ADR 0027): the Characters this one descends from, the
+    // generations between unknown. Stored on the descendant only.
+    ("ancestors", PropertyType::List),
     // A region Place's Border: the `.geojson` file beside it (ADR 0023).
     ("border", PropertyType::Link),
     ("born", PropertyType::Date),

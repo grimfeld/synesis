@@ -108,6 +108,9 @@ export function subGraph(g: KinGraph, keep: { has: (id: string) => boolean }): K
     mother: ties(g.mother),
     children: lists(g.children),
     spouses: lists(g.spouses),
+    // Not drawn yet (ADR 0027): the tree reads no ancestor link.
+    ancestors: new Map(),
+    descendants: new Map(),
     warnings: [],
   };
 }
