@@ -38,6 +38,7 @@ import {
   resolveLabels,
   type EventLine,
   type Lane,
+  type LaneRule,
   type Mark,
   type Placed,
 } from "@/lib/timeline";
@@ -242,15 +243,17 @@ export function TimelineView() {
     key: [],
     deps: { any: true },
     fetch: async () => {
-      const [rows, links, docTags, placeTies, members] = await Promise.all([
+      const [rows, links, characters, docTags, placeTies, members] = await Promise.all([
         api.timeline(),
         api.eventLinks(),
+        // How many Characters each Event names: where it shows (ADR 0028).
+        api.eventCharacters(),
         api.timelineTags(),
         api.placeTies(),
         // The Places inside each region's Border (ADR 0023).
         api.regions(),
       ]);
-      return { rows, links, docTags, placeTies, members };
+      return { rows, links, characters, docTags, placeTies, members };
     },
   });
   const rows = useMemo(() => data?.rows ?? [], [data]);
@@ -297,13 +300,24 @@ export function TimelineView() {
     return { rows: rows.filter((r) => keep.has(r.doc.id)), undated };
   }, [rows, s.docs, tagsByDoc, f.hiddenTypes, pf, ties, data]);
   const label = useCallback((name: string) => propertyLabel(name, t), [t]);
+  // The Lane rule (ADR 0028): an Event naming one Character shows on that
+  // Character's Lane, which an undated Character gets from such Events.
+  const rule = useCallback(
+    (hiddenLanes: string[]): LaneRule => ({
+      characters: data?.characters ?? [],
+      docs: f.hiddenTypes.includes("character")
+        ? []
+        : s.docs.filter((d) => d.type === "character" && !hiddenLanes.includes(d.id)),
+    }),
+    [data, f.hiddenTypes, s.docs],
+  );
   const allLanes = useMemo(
-    () => buildLanes(rows, links, t.events, label),
-    [rows, links, t.events, label],
+    () => buildLanes(rows, links, t.events, label, rule([])),
+    [rows, links, t.events, label, rule],
   );
   const matched = useMemo(
-    () => buildLanes(filterRows(perioded.rows, f), links, t.events, label),
-    [perioded.rows, f, links, t.events, label],
+    () => buildLanes(filterRows(perioded.rows, f), links, t.events, label, rule(f.hiddenLanes)),
+    [perioded.rows, f, links, t.events, label, rule],
   );
   // The extent ignores the filters, so narrowing them does not move the view.
   const extent = useMemo(() => extentOf(allLanes), [allLanes]);
@@ -425,9 +439,10 @@ export function TimelineView() {
       links,
       t.events,
       label,
+      rule([]),
     );
     return hiddenMatches(f.inView ? cullToView(unhidden, from, to) : unhidden, f.hiddenLanes);
-  }, [lanes.length, f, perioded.rows, links, t.events, label, from, to]);
+  }, [lanes.length, f, perioded.rows, links, t.events, label, rule, from, to]);
   const hiddenDocs = useMemo(
     () => hiddenLaneList(f.hiddenLanes, s.docs),
     [f.hiddenLanes, s.docs],
@@ -668,8 +683,10 @@ export function TimelineView() {
                             )
                           : null;
                       const tint = color(m);
-                      const onLane =
-                        m.type === "event" && lane.type !== "event";
+                      // An Event also on the Events Lane is echoed small
+                      // here; one shown only on these Lanes reads like
+                      // the Lane's own Dates (ADR 0028).
+                      const onLane = m.echo === true;
                       // A point over a span rides above the bar rather than on it.
                       const cy = mid - (p.overSpan ? 7 : 0);
                       const open = (e: ReactMouseEvent) => {

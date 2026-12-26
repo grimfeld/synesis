@@ -64,11 +64,11 @@ const input = {
     dated(david, "born", bce(1107)),
   ],
   eventLinks: [
-    { event: fall.id, subject: jerusalem.id },
-    { event: pentecost.id, subject: jerusalem.id },
-    { event: riot.id, subject: ephesus.id },
+    { event: fall.id, subject: jerusalem.id, tie: "place" },
+    { event: pentecost.id, subject: jerusalem.id, tie: "place" },
+    { event: riot.id, subject: ephesus.id, tie: "place" },
     // A Character named by an Event is not where the mark goes.
-    { event: fall.id, subject: david.id },
+    { event: fall.id, subject: david.id, tie: "character" },
   ] as EventLink[],
 };
 
@@ -118,7 +118,7 @@ describe("mapInPeriod", () => {
   it("marks no Event at a Place the Period hides", () => {
     const r = mapInPeriod({
       ...input,
-      eventLinks: [{ event: fall.id, subject: babylon.id }],
+      eventLinks: [{ event: fall.id, subject: babylon.id, tie: "place" }],
       period: { from: 30, to: 60 },
       rows: [...input.rows, dated(fall, "start", 40)].filter(
         (row) => !(row.doc.id === fall.id && row.date!.year < 0),

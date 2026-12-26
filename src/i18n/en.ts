@@ -308,6 +308,7 @@ export const en = {
     modern_name: "Modern name",
     mother: "Mother",
     occasion: "Occasion",
+    on_all_timelines: "Show on everyone's timeline",
     parent: "Part of",
     place: "Place",
     places: "Places",

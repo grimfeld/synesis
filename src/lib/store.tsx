@@ -295,6 +295,7 @@ const BUILTIN_SCHEMA: PropertySchema = {
     modern_name: "text",
     mother: "link",
     occasion: "text",
+    on_all_timelines: "checkbox",
     parent: "link",
     place: "link",
     places: "list",

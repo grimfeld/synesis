@@ -288,6 +288,7 @@ export const fr: Dict = {
     modern_name: "Nom moderne",
     mother: "Mère",
     occasion: "Occasion",
+    on_all_timelines: "Afficher dans la chronologie de tous",
     parent: "Fait partie de",
     place: "Lieu",
     places: "Lieux",
