@@ -14,6 +14,8 @@ import {
   sourceCreate,
   sourceEnter,
   sourceLine,
+  sourcePagePartOf,
+  partOfLink,
 } from "../sourcePicker";
 
 const src = (id: string, title: string, mtime = 0): DocSummary =>
@@ -256,5 +258,57 @@ describe("the create panel", () => {
     expect(newSourceFields({ title: "x", kind: "article", url: " ", date: "", cover: "" }, docs)).toEqual({
       kind: "article",
     });
+  });
+});
+
+describe("Part of on a Source's page", () => {
+  const allowedIds = (place: ReturnType<typeof sourcePagePartOf>) =>
+    docs.filter(placeAllows(place, library)).map((d) => d.id);
+
+  it("never offers the Source itself or anything inside it", () => {
+    const place = sourcePagePartOf(library, "book", null);
+    expect(allowedIds(place)).toEqual(["intro2", "joyful", "daily"]);
+    // A chapter may sit in any book but itself.
+    expect(allowedIds(sourcePagePartOf(library, "intro1", null))).toEqual(["book", "part", "intro2", "joyful", "daily"]);
+  });
+
+  it("shows a hidden Source named exactly as typed greyed, not as a row", () => {
+    const place = sourcePagePartOf(library, "book", null);
+    const found = searchSources(docs, "Part 2", { allowed: placeAllows(place, library) });
+    expect(found.matches).toEqual([]);
+    expect(found.excluded?.id).toBe("part");
+  });
+
+  it("creates a book, and asks no Part of in its panel", () => {
+    const place = sourcePagePartOf(library, "intro1", null);
+    expect(place.defaultKind).toBe("book");
+    expect(place.partOf).toBe(false);
+    expect(place.only).toBeUndefined();
+    expect(holderFor(place, "chapter")).toBeNull();
+  });
+
+  it("narrowed to the holder's kind, offers and creates only that kind", () => {
+    const withIssue = [...library, lib("wt", "The Watchtower", "periodical")];
+    const all = [...docs, src("wt", "The Watchtower", 7)];
+    const books = sourcePagePartOf(withIssue, "intro1", "book");
+    expect(books.defaultKind).toBe("book");
+    expect(all.filter(placeAllows(books, withIssue)).map((d) => d.id)).toEqual(["book"]);
+    const periodicals = sourcePagePartOf(withIssue, "intro1", "periodical");
+    expect(periodicals.defaultKind).toBe("periodical");
+    expect(all.filter(placeAllows(periodicals, withIssue)).map((d) => d.id)).toEqual(["wt"]);
+    // A book is never offered as Part of itself, even narrowed to books.
+    expect(all.filter(placeAllows(sourcePagePartOf(withIssue, "book", "book"), withIssue))).toEqual([]);
+  });
+
+  it("writes the picked Source's link, a path link when its title is shared", () => {
+    expect(partOfLink(book, docs)).toBe("[[Keep Enduring with Joy]]");
+    expect(partOfLink(intro2, docs)).toBe("[[Sources/intro2|Introduction]]");
+  });
+
+  it("links a Source just created by its path when it shares a title, before the store knows it", () => {
+    const made = src("intro3", "Introduction", 9);
+    expect(partOfLink(made, docs)).toBe("[[Sources/intro3|Introduction]]");
+    const fresh = src("fresh", "A New Book", 9);
+    expect(partOfLink(fresh, docs)).toBe("[[A New Book]]");
   });
 });

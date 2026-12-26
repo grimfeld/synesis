@@ -1125,3 +1125,58 @@ describe("Locale layout: the Source picker", () => {
     });
   }
 });
+
+// Part of on a Source's page (spec #325): the breadcrumb's popover holds the
+// Source picker, whose long rows wrap and whose create panel takes the
+// popover's width. Its own describe, so it merges and runs on its own.
+describe("Locale layout: Part of on a Source's page", () => {
+  const book = "The Patient Endurance of Those Who Keep Waiting on Jehovah Through Many Trials";
+  const chapter = "Why Faithful Servants Kept Waiting Even When the Promise Seemed Far Away";
+  const other = "Another Long Book About Keeping Integrity Under Every Kind of Pressure and Trial";
+  before(() => {
+    cy.bridge("create_document", { docType: "source", title: book, fields: { kind: "book" }, body: "" });
+    cy.bridge("create_document", { docType: "source", title: other, fields: { kind: "book" }, body: "" });
+    cy.bridge("create_document", {
+      docType: "source",
+      title: chapter,
+      fields: { kind: "chapter", parent: `[[${book}]]` },
+      body: "",
+    });
+  });
+  afterEach(() => cy.bridge("set_language", { lang: "en" }));
+
+  /** `inner` spans the width of `outer`, give or take its padding. */
+  const fillsWidth = (inner: string, outer: string) =>
+    cy.get(outer).then(($o) => {
+      const o = $o[0].getBoundingClientRect();
+      cy.get(inner).should(($i) => {
+        const i = $i[0].getBoundingClientRect();
+        expect(i.left, "starts inside").to.be.gte(o.left - 1);
+        expect(i.right, "ends inside").to.be.lte(o.right + 1);
+        expect(i.width, "takes the width").to.be.greaterThan(o.width * 0.85);
+      });
+    });
+
+  for (const lang of LANGS) {
+    it(`keeps the Part of picker's list and create panel inside its popover on a phone (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      cy.openApp();
+      cy.openDoc(chapter);
+      cy.get("[data-testid=part-of-edit]").click();
+      cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").clear().type("Another Long Book");
+      cy.get("[data-testid=part-of-popover] [data-testid=picker-option]").should("be.visible").and("contain", other);
+      fillsWidth("[data-testid=part-of-popover] [role=listbox]", "[data-testid=part-of-popover]");
+      expectNoOverflow();
+      cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]")
+        .clear()
+        .type("A New Volume With a Remarkably Long Title for the Phone", { delay: 0 });
+      cy.get("[data-testid=part-of-popover] [data-testid=picker-create]").click();
+      cy.get("[data-testid=part-of-picker-panel]").should("be.visible");
+      fillsWidth("[data-testid=part-of-picker-panel]", "[data-testid=part-of-popover]");
+      expectNoOverflow();
+      cy.get("[data-testid=part-of-picker-back]").click();
+      cy.get("body").type("{esc}");
+    });
+  }
+});
