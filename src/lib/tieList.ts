@@ -50,12 +50,15 @@ function find(entries: string[], index: number, entry: string): number {
 }
 
 /**
- * `fm` with `entry` added to `key`, after the entries already there. `null`
- * when the value cannot be read back safely: nothing is written then.
+ * `fm` with `entry` added to `key`, after the entries already there.
+ * Unchanged when `entry` is already there (a pick repeated after a failed
+ * save), `null` when the value cannot be read back safely: nothing is
+ * written then.
  */
 export function addTie(fm: string, key: string, entry: string, shape: TieShape = {}): string | null {
   const read = readTies(fm, key);
   if (!read.readable) return null;
+  if (read.entries.includes(entry)) return fm;
   return writeTies(fm, key, [...read.entries, entry], shape);
 }
 

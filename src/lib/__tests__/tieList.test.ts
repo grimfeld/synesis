@@ -24,6 +24,11 @@ describe("addTie", () => {
       fm("type: event", 'place: "[[Jerusalem]]"'),
     );
   });
+
+  it("writes nothing when the entry is already there, so a second pick adds it once", () => {
+    const once = addTie(fm("type: event"), "characters", "[[David]]", { list: true })!;
+    expect(addTie(once, "characters", "[[David]]", { list: true })).toBe(once);
+  });
 });
 
 describe("a hand-written list", () => {
