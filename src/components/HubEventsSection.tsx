@@ -3,41 +3,43 @@
 // picks an Event or, for a name that matches nothing, opens a short form in
 // place; and each row's ×, which takes this page out of that Event. The rows
 // and the edits are `src/lib/hubEvents.ts`; a write to an Event's file goes
-// through `editFrontmatter`, so typing in that Event's own Pane is kept.
+// through `useTieWrite`, so typing in that Event's own Pane is kept. Read-only
+// on a Journey's or a Concept's Hub.
 import { useCallback, useMemo, useState, type FormEvent } from "react";
 import { Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type DocSummary, type DocumentPayload } from "@/lib/api";
-import { editFrontmatter } from "@/lib/editFrontmatter";
+import type { FrontmatterEdit } from "@/lib/editFrontmatter";
 import { eventDateText } from "@/lib/events";
 import {
   eventFormFields,
+  eventLeavable,
   eventRows,
+  eventWriteError,
   joinEvent,
   leaveEvent,
+  linksByEvent,
   newEventForm,
   otherPlace,
   type EventForm,
   type HubSide,
 } from "@/lib/hubEvents";
-import { live } from "@/lib/live";
 import { tieEntry } from "@/lib/tieList";
 import { useNames } from "@/lib/useNames";
 import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
+import { useTieWrite } from "@/lib/useTieWrite";
 import { propertyLabel, useT } from "@/i18n";
 import { DocPicker, SpanFields } from "@/components/Dialogs";
 import { TypeDot } from "@/components/DocLink";
 import { Field, FieldError, PanelTitle } from "@/components/Field";
-import { IconButton } from "@/components/IconButton";
+import { IconButton, REMOVE_BUTTON } from "@/components/IconButton";
 import { PickerShell } from "@/components/PickerShell";
 import { CharacterPicker, PlacePicker, TieListField } from "@/components/TieSection";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-/** A finger-sized × on a phone, the glyph at its desktop size; always shown, never on hover. */
-const REMOVE_BUTTON = "size-10 shrink-0 text-muted-foreground md:size-6";
 const EVENT: DocSummary["type"][] = ["event"];
 const CHIP =
   "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-left text-xs transition-colors hover:bg-accent hover:text-accent-foreground";
@@ -46,9 +48,14 @@ const CHIP =
  * The Events naming the page `doc`, listed on its Hub, by date, undated last
  * (the engine's order). `side` says whose Hub it is: on a Character's, Add
  * Event and each row's × write the Event's `characters`; on a Place's, its
- * `place` (`joinEvent`, `leaveEvent`). On a Place's Hub an Event that
+ * `place` (`joinEvent`, `leaveEvent`). A row's × shows only when that
+ * Property names this page (`eventLeavable`). On a Place's Hub an Event that
  * already has another Place shows in the picker as not available, with that
- * Place's name (`otherPlace`): its Place is never replaced from here.
+ * Place's name (`otherPlace`): its Place is never replaced from here. A write
+ * that changes nothing says why (`eventWriteError`).
+ *
+ * Without `side` (a Journey's or a Concept's Hub) the list is read-only, no
+ * Add and no ×, and shows only when an Event names the page.
  *
  * Test ids: `hub-events` the section; `hub-event-row` each Event (`data-id`)
  * with its `event-date`, `hub-event-row-place` its Place,
@@ -57,13 +64,13 @@ const CHIP =
  * (`tie-picker-input` its box, `picker-unavailable` an Event in another
  * Place); `hub-event-form` the form (`EventFormView`).
  */
-export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side: HubSide }) {
+export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side?: HubSide }) {
   const t = useT();
   const s = useStore();
   const names = useNames();
   const id = doc.summary.id;
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { busy, write } = useTieWrite();
   const [form, setForm] = useState<EventForm | null>(null);
 
   const { data } = useQuery({
@@ -71,7 +78,7 @@ export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side: Hu
     deps: { types: ["event"] },
     fetch: async () => {
       const [events, links] = await Promise.all([api.eventsNaming(id), api.eventLinks()]);
-      return { events, links };
+      return { events, links: linksByEvent(links) };
     },
   });
   // Titles from the store, so a renamed Place or Character shows at once.
@@ -97,31 +104,23 @@ export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side: Hu
     };
   }, [side, data, s.docsById, id, t]);
 
-  const write = useCallback(
-    async (eventId: string, edit: (fm: string) => string | null): Promise<boolean | null> => {
-      setBusy(true);
-      try {
-        return await editFrontmatter({ engine: api, live, announce: s.announceChanged }, eventId, edit);
-      } catch (e) {
-        console.error(e);
-        toast.error(t.ties_edit.save_failed, { id: "tie-save-failed" });
-        return null;
-      } finally {
-        setBusy(false);
-      }
-    },
-    [s.announceChanged, t],
-  );
+  if (!side && rows.length === 0) return null;
 
-  const pick = (event: DocSummary) => {
-    setOpen(false);
-    void write(event.id, joinEvent(side, doc.summary, s.docs)).then((written) => {
-      // A Place the engine resolves to no page is not shown as not available,
-      // and is never replaced either: say why nothing changed.
-      if (written === false && side === "place") toast.error(t.ties_edit.event_has_place, { id: "tie-save-failed" });
+  /** Write Event `event`'s Property on this side, saying why when nothing was written. */
+  const writeEvent = (event: DocSummary, edit: FrontmatterEdit) => {
+    if (!side) return;
+    void write(event.id, edit).then((outcome) => {
+      const error = outcome && eventWriteError(outcome, side, event.label, t);
+      if (error) toast.error(error, { id: "tie-save-failed" });
     });
   };
+  const pick = (event: DocSummary) => {
+    if (!side) return;
+    setOpen(false);
+    writeEvent(event, joinEvent(side, doc.summary, s.docs));
+  };
   const create = (title: string) => {
+    if (!side) return;
     setOpen(false);
     setForm(newEventForm(side, title, doc.summary, s.docs));
   };
@@ -189,22 +188,24 @@ export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side: Hu
                     </div>
                   )}
                 </div>
-                <IconButton
-                  label={t.ties_edit.leave_event(event.label)}
-                  size="icon-xs"
-                  data-testid="hub-event-remove"
-                  className={REMOVE_BUTTON}
-                  disabled={busy}
-                  onClick={() => void write(event.id, leaveEvent(side, id, s.docs, names))}
-                >
-                  <X />
-                </IconButton>
+                {side && data && eventLeavable(event.id, data.links, id, side) && (
+                  <IconButton
+                    label={t.ties_edit.leave_event(event.label)}
+                    size="icon-xs"
+                    data-testid="hub-event-remove"
+                    className={REMOVE_BUTTON}
+                    disabled={busy}
+                    onClick={() => writeEvent(event, leaveEvent(side, id, s.docs, names))}
+                  >
+                    <X />
+                  </IconButton>
+                )}
               </li>
             );
           })}
         </ul>
       )}
-      {!form && (
+      {side && !form && (
         <PickerShell
           label={t.ties_edit.add_event}
           testId="hub-events-picker"
@@ -230,7 +231,7 @@ export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side: Hu
           </div>
         </PickerShell>
       )}
-      {form && <EventFormView form={form} onChange={setForm} onDone={() => setForm(null)} />}
+      {side && form && <EventFormView form={form} onChange={setForm} onDone={() => setForm(null)} />}
     </section>
   );
 }

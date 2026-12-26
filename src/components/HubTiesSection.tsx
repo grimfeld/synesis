@@ -4,28 +4,25 @@
 // on the ties named in `places`. Both sides write the Character's `places`:
 // on a Place's Hub that is another page's file, through `editFrontmatter`,
 // so typing in that Character's own Pane is saved first and kept.
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { CircleAlert, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type DocSummary, type DocumentPayload } from "@/lib/api";
-import { editFrontmatter } from "@/lib/editFrontmatter";
+import type { FrontmatterEdit } from "@/lib/editFrontmatter";
 import { splitFrontmatter } from "@/lib/frontmatter";
-import { live } from "@/lib/live";
 import { readTies } from "@/lib/tieList";
 import { hubTieRemovable, hubTies, hubTiesKey, withPlace, withoutPlace, type HubTie } from "@/lib/ties";
 import { useNames } from "@/lib/useNames";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
+import { useTieWrite } from "@/lib/useTieWrite";
 import { propertyLabel, useT } from "@/i18n";
 import { DocLink } from "@/components/DocLink";
 import { PanelTitle } from "@/components/Field";
-import { IconButton } from "@/components/IconButton";
+import { IconButton, REMOVE_BUTTON } from "@/components/IconButton";
 import { PickerShell } from "@/components/PickerShell";
 import { CharacterPicker, PlacePicker } from "@/components/TieSection";
 import { Button } from "@/components/ui/button";
-
-/** A finger-sized × on a phone, the glyph at its desktop size; always shown, never on hover. */
-const REMOVE_BUTTON = "size-10 shrink-0 text-muted-foreground md:size-6";
 
 /**
  * The Hub's ties section, shown even when empty (its heading and Add button).
@@ -43,7 +40,7 @@ export function HubTiesSection({ doc, fm }: { doc: DocumentPayload; fm: string }
   const s = useStore();
   const names = useNames();
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { busy, write: writeTie } = useTieWrite();
   const id = doc.summary.id;
   const isPlace = doc.summary.type === "place";
   const { data } = useQuery({
@@ -59,37 +56,21 @@ export function HubTiesSection({ doc, fm }: { doc: DocumentPayload; fm: string }
     isPlace || (readTies(fm, "places").readable && readTies(splitFrontmatter(doc.text).fm, "places").readable);
 
   /** Edit the `places` of Character `character`, saying so when they cannot be read back. */
-  const write = useCallback(
-    async (character: DocSummary, edit: (fm: string) => string | null) => {
-      setBusy(true);
-      let unreadable = false;
-      try {
-        await editFrontmatter({ engine: api, live, announce: s.announceChanged }, character.id, (f) => {
-          const next = edit(f);
-          unreadable = next === null;
-          return next;
-        });
-        if (unreadable) {
-          toast.error(t.ties_edit.places_unreadable(character.label), { id: "tie-save-failed" });
-        }
-      } catch (e) {
-        console.error(e);
-        toast.error(t.ties_edit.save_failed, { id: "tie-save-failed" });
-      } finally {
-        setBusy(false);
+  const write = (character: DocSummary, edit: FrontmatterEdit) =>
+    void writeTie(character.id, edit).then((outcome) => {
+      if (outcome === "unreadable") {
+        toast.error(t.ties_edit.places_unreadable(character.label), { id: "tie-save-failed" });
       }
-    },
-    [s.announceChanged, t],
-  );
+    });
 
   const pick = (d: DocSummary) => {
     setOpen(false);
-    if (isPlace) void write(d, (f) => withPlace(f, doc.summary, s.docs));
-    else void write(doc.summary, (f) => withPlace(f, d, s.docs));
+    if (isPlace) write(d, (f) => withPlace(f, doc.summary, s.docs));
+    else write(doc.summary, (f) => withPlace(f, d, s.docs));
   };
   const remove = (r: HubTie) => {
-    if (isPlace) void write(r.other, (f) => withoutPlace(f, id, s.docs, names));
-    else void write(doc.summary, (f) => withoutPlace(f, r.other.id, s.docs, names));
+    if (isPlace) write(r.other, (f) => withoutPlace(f, id, s.docs, names));
+    else write(doc.summary, (f) => withoutPlace(f, r.other.id, s.docs, names));
   };
 
   const label = isPlace ? t.ties_edit.add_character : t.ties_edit.add_place;
@@ -106,7 +87,7 @@ export function HubTiesSection({ doc, fm }: { doc: DocumentPayload; fm: string }
               data-lifelong={r.lifelong ? "true" : "false"}
               className="flex min-w-0 flex-wrap items-center"
             >
-              <DocLink doc={r.other} className="w-auto min-w-0 flex-1" />
+              <DocLink doc={r.other} wrap className="w-auto min-w-0 flex-1" />
               {hubTieRemovable(r) && readable && (
                 <IconButton
                   label={t.ties_edit.remove(r.other.label)}
@@ -127,7 +108,7 @@ export function HubTiesSection({ doc, fm }: { doc: DocumentPayload; fm: string }
                 )}
                 {r.events.map((e) => (
                   <li key={e.id} data-testid="hub-tie-event" className="min-w-0">
-                    <DocLink doc={e} className="py-0.5 text-xs" />
+                    <DocLink doc={e} wrap className="py-0.5 text-xs" />
                   </li>
                 ))}
               </ul>

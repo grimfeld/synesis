@@ -3,7 +3,7 @@
 // through the engine.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DocumentPayload } from "../api";
-import { editFrontmatter } from "../editFrontmatter";
+import { TAKEN, editFrontmatter } from "../editFrontmatter";
 import { setField } from "../frontmatter";
 import { createLiveDocuments, type LiveEngine } from "../liveDocument";
 
@@ -46,10 +46,25 @@ describe("editFrontmatter", () => {
     d.join(() => {}).write("The ark comes up to Jerusalem.");
     const announce = vi.fn(async () => {});
 
-    expect(await editFrontmatter({ engine: f.engine, live, announce }, "ark", addPlace)).toBe(true);
+    expect(await editFrontmatter({ engine: f.engine, live, announce }, "ark", addPlace)).toBe("written");
 
     expect(f.files.ark).toBe('---\ntype: event\nplace: "[[Jerusalem]]"\n---\nThe ark comes up to Jerusalem.');
     expect(d.snapshot().body).toBe("The ark comes up to Jerusalem.");
+  });
+
+  it("says a page held by a Pane changed, so its Hub's lists ask again", async () => {
+    // The live document's save tells no query, and the web build's in-memory
+    // files may keep the same mtime.
+    const f = fakeEngine({ ark: EVENT });
+    const live = createLiveDocuments(f.engine);
+    const d = live.open("ark");
+    await d.load();
+    d.join(() => {});
+    const announce = vi.fn(async () => {});
+
+    expect(await editFrontmatter({ engine: f.engine, live, announce }, "ark", addPlace)).toBe("written");
+
+    expect(announce).toHaveBeenCalledWith(["ark"]);
   });
 
   it("writes a page no Pane holds through the engine, and says it changed", async () => {
@@ -57,21 +72,41 @@ describe("editFrontmatter", () => {
     const live = createLiveDocuments(f.engine);
     const announce = vi.fn(async () => {});
 
-    expect(await editFrontmatter({ engine: f.engine, live, announce }, "ark", addPlace)).toBe(true);
+    expect(await editFrontmatter({ engine: f.engine, live, announce }, "ark", addPlace)).toBe("written");
 
     expect(f.files.ark).toBe('---\ntype: event\nplace: "[[Jerusalem]]"\n---\nThe ark comes up.');
     expect(announce).toHaveBeenCalledWith(["ark"]);
   });
 
-  it("writes nothing when the edit declines", async () => {
+  it("writes nothing, and says why, when the edit cannot read the value back", async () => {
     const f = fakeEngine({ ark: EVENT });
     const live = createLiveDocuments(f.engine);
     const announce = vi.fn(async () => {});
 
-    expect(await editFrontmatter({ engine: f.engine, live, announce }, "ark", () => null)).toBe(false);
+    expect(await editFrontmatter({ engine: f.engine, live, announce }, "ark", () => null)).toBe("unreadable");
 
     expect(f.saves).toEqual([]);
     expect(announce).not.toHaveBeenCalled();
+  });
+
+  it("tells an unreadable value from no change, and from a tie already taken", async () => {
+    for (const held of [false, true]) {
+      const f = fakeEngine({ ark: EVENT });
+      const live = createLiveDocuments(f.engine);
+      if (held) {
+        const d = live.open("ark");
+        await d.load();
+        d.join(() => {});
+      }
+      const w = { engine: f.engine, live, announce: vi.fn(async () => {}) };
+
+      expect(await editFrontmatter(w, "ark", () => null)).toBe("unreadable");
+      expect(await editFrontmatter(w, "ark", (fm) => fm)).toBe("unchanged");
+      expect(await editFrontmatter(w, "ark", () => TAKEN)).toBe("taken");
+
+      expect(f.saves).toEqual([]);
+      expect(w.announce).not.toHaveBeenCalled();
+    }
   });
 
   it("writes nothing when the typing could not be saved first", async () => {

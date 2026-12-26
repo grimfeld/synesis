@@ -1215,6 +1215,8 @@ const HUB_SECTIONS: Record<
     before: ({ doc, fm, onFmChange }) => (
       <JourneySection doc={doc} fm={fm} onFmChange={onFmChange} />
     ),
+    // The Events naming it, read-only: no Add on a Journey's Hub (spec #363).
+    after: ({ doc }) => <HubEventsSection doc={doc} />,
   },
   event: {
     after: (p) => (
@@ -1250,7 +1252,8 @@ const HUB_SECTIONS: Record<
       </>
     ),
   },
-  concept: null,
+  // The Events naming it, read-only: no Add on a Concept's Hub (spec #363).
+  concept: { after: ({ doc }) => <HubEventsSection doc={doc} /> },
   // Writings open in the editor and have no Hub of their own (CONTEXT.md).
   note: null,
   clipping: null,

@@ -4,7 +4,7 @@
 import type { DocSummary, PlaceTie } from "./api";
 import { splitFrontmatter } from "./frontmatter";
 import type { NameIndex } from "./names";
-import { addTie, readTies, removeTie, tieEntry, tieRows, type TieShape } from "./tieList";
+import { addTie, readTies, removeTiesTo, tieEntry, type TieProperty } from "./tieList";
 
 export interface HubTie {
   /** The Character on a Place's Hub, the Place on a Character's. */
@@ -59,20 +59,21 @@ export function hubTieRemovable(row: HubTie): boolean {
 
 /** The Property a Character names their Places in, and how it is written. */
 const PLACES = "places";
-const PLACES_SHAPE: TieShape = { list: true };
+const PLACES_TIE: TieProperty = { key: PLACES, type: "place", shape: { list: true } };
 
 /**
  * A Character's front matter `fm` with `place` added to their `places`,
  * linked as `tieEntry` links it; `null` when `places` cannot be read back.
  */
 export function withPlace(fm: string, place: DocSummary, docs: DocSummary[]): string | null {
-  return addTie(fm, PLACES, tieEntry(place, docs), PLACES_SHAPE);
+  return addTie(fm, PLACES, tieEntry(place, docs), PLACES_TIE.shape);
 }
 
 /**
  * A Character's front matter `fm` without every `places` entry naming the
  * Place `placeId` (by path, title or Alias, as the engine resolves it); the
- * other entries stay as written. `null` when `places` cannot be read back.
+ * other entries stay as written (`removeTiesTo`). `null` when `places`
+ * cannot be read back: nothing is written then, not even in part.
  */
 export function withoutPlace(
   fm: string,
@@ -80,11 +81,5 @@ export function withoutPlace(
   docs: DocSummary[],
   names?: NameIndex,
 ): string | null {
-  const read = readTies(fm, PLACES);
-  if (!read.readable) return null;
-  const rows = tieRows(read.entries, "place", docs, names).filter((r) => r.doc?.id === placeId);
-  // From the last, so the indices before it still hold.
-  let next = fm;
-  for (const r of rows.reverse()) next = removeTie(next, PLACES, r.index, r.entry, PLACES_SHAPE) ?? next;
-  return next;
+  return removeTiesTo(fm, PLACES_TIE, placeId, docs, names);
 }

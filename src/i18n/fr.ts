@@ -197,6 +197,8 @@ export const fr: Dict = {
     leave_event: (event: string) => `Retirer cette page de ${event}`,
     event_elsewhere: (place: string) => `Indisponible\u202f: son Lieu est ${place}`,
     event_has_place: "Cet Événement a déjà un Lieu",
+    event_unreadable: (event: string, property: string) =>
+      `L’app ne peut pas modifier sans risque la propriété «\u202f${property}\u202f» de ${event} telle qu’elle est écrite. Modifiez plutôt la page de ${event}.`,
   },
   relations: {
     title: "Relations",

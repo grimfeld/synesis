@@ -2,10 +2,13 @@
 // Add and a row's × write in the Event's file, and the front matter of the
 // short form that makes a missing Event in place. Pure, so it is tested
 // without a Vault; the writes go through `editFrontmatter` and `createDoc`.
+import { propertyLabel } from "@/i18n";
+import type { Dict } from "@/i18n/en";
 import type { DocSummary, EventLink, Frontmatter } from "./api";
 import { FRONTMATTER, pickTie, type PickedTie } from "./docTypes";
+import { TAKEN, type EditOutcome, type FrontmatterEdit } from "./editFrontmatter";
 import type { NameIndex } from "./names";
-import { HUB_TIES, addTie, readTies, removeTie, replaceTie, tieEntry, tieRows, type TieProperty } from "./tieList";
+import { HUB_TIES, addTie, readTies, removeTiesTo, replaceTie, tieEntry, type TieProperty } from "./tieList";
 
 /** One Event on a Hub: its Place and the Characters it names besides this page. */
 export interface HubEventRow {
@@ -16,6 +19,20 @@ export interface HubEventRow {
   characters: DocSummary[];
 }
 
+/** The engine's resolved Event links, grouped by Event once, so each Event's are looked up, not searched for. */
+export type LinksByEvent = Map<string, EventLink[]>;
+
+/** `links` grouped by Event, each Event's in the engine's order. */
+export function linksByEvent(links: EventLink[]): LinksByEvent {
+  const out: LinksByEvent = new Map();
+  for (const l of links) {
+    const mine = out.get(l.event);
+    if (mine) mine.push(l);
+    else out.set(l.event, [l]);
+  }
+  return out;
+}
+
 /**
  * Each of `events` (in the order given: the engine's date order, undated
  * last) with what its row names, from the engine's resolved `links`. A link
@@ -23,15 +40,15 @@ export interface HubEventRow {
  */
 export function eventRows(
   events: DocSummary[],
-  links: EventLink[],
+  links: LinksByEvent,
   docsById: Map<string, DocSummary>,
   hubId: string,
 ): HubEventRow[] {
   return events.map((event) => {
     let place: DocSummary | null = null;
     const characters: DocSummary[] = [];
-    for (const l of links) {
-      if (l.event !== event.id || l.subject === hubId) continue;
+    for (const l of links.get(event.id) ?? []) {
+      if (l.subject === hubId) continue;
       const d = docsById.get(l.subject);
       if (!d) continue;
       if (l.tie === "place" && d.type === "place") place ??= d;
@@ -50,12 +67,12 @@ export function eventRows(
  */
 export function otherPlace(
   eventId: string,
-  links: EventLink[],
+  links: LinksByEvent,
   docsById: Map<string, DocSummary>,
   placeId: string,
 ): DocSummary | null {
-  for (const l of links) {
-    if (l.event !== eventId || l.tie !== "place" || l.subject === placeId) continue;
+  for (const l of links.get(eventId) ?? []) {
+    if (l.tie !== "place" || l.subject === placeId) continue;
     const d = docsById.get(l.subject);
     if (d) return d;
   }
@@ -72,13 +89,25 @@ export const EVENT_TIE: Record<HubSide, TieProperty> = {
 };
 
 /**
+ * Whether a row's × shows (spec #363): only when this side's own Property of
+ * the Event (its `characters` on a Character's Hub, its `place` on a
+ * Place's) names this page. An Event reached through the other Property (a
+ * Character written as its Place) has no ×: `leaveEvent` would write nothing.
+ */
+export function eventLeavable(eventId: string, links: LinksByEvent, hubId: string, side: HubSide): boolean {
+  return (links.get(eventId) ?? []).some((l) => l.subject === hubId && l.tie === side);
+}
+
+/**
  * The edit that ties the Hub's page `hub` to an Event, for `editFrontmatter`
  * on the Event's file: a Character is added after the Characters already
  * there (always a list); a Place is set only on an Event that names none, so
- * an Event's Place is never replaced from another Place's Hub. `null` writes
- * nothing. The link is `tieEntry`'s: a path link when the title is shared.
+ * an Event's Place is never replaced from another Place's Hub: one naming
+ * another page, or a name with no page, answers `TAKEN`. `null` when the
+ * value cannot be read back safely. The link is `tieEntry`'s: a path link
+ * when the title is shared.
  */
-export function joinEvent(side: HubSide, hub: DocSummary, docs: DocSummary[]): (fm: string) => string | null {
+export function joinEvent(side: HubSide, hub: DocSummary, docs: DocSummary[]): FrontmatterEdit {
   const tie = EVENT_TIE[side];
   const entry = tieEntry(hub, docs);
   return (fm) => {
@@ -86,7 +115,7 @@ export function joinEvent(side: HubSide, hub: DocSummary, docs: DocSummary[]): (
       const read = readTies(fm, tie.key);
       if (!read.readable) return null;
       const named = read.entries.filter((e) => e.trim() !== "");
-      if (named.length > 0) return named.includes(entry) ? fm : null;
+      if (named.length > 0) return named.includes(entry) ? fm : TAKEN;
       // `place: ""`, left empty (as the demo's Events are): filled in, not added beside it.
       if (read.entries.length > 0) return replaceTie(fm, tie.key, 0, read.entries[0], entry, tie.shape);
     }
@@ -97,28 +126,24 @@ export function joinEvent(side: HubSide, hub: DocSummary, docs: DocSummary[]): (
 /**
  * The edit that takes the Hub's page `hubId` out of an Event: every entry of
  * its Property naming that page (by title, Alias or path) goes, every other
- * entry stays as written. `null` when the value cannot be read back safely.
+ * entry stays as written (`removeTiesTo`). `null` when the value cannot be
+ * read back safely.
  */
-export function leaveEvent(
-  side: HubSide,
-  hubId: string,
-  docs: DocSummary[],
-  names?: NameIndex,
-): (fm: string) => string | null {
+export function leaveEvent(side: HubSide, hubId: string, docs: DocSummary[], names?: NameIndex): FrontmatterEdit {
   const tie = EVENT_TIE[side];
-  return (fm) => {
-    const read = readTies(fm, tie.key);
-    if (!read.readable) return null;
-    const mine = tieRows(read.entries, tie.type, docs, names).filter((r) => r.doc?.id === hubId);
-    let out = fm;
-    // From the last, so the earlier indexes still point where they did.
-    for (const r of mine.reverse()) {
-      const next = removeTie(out, tie.key, r.index, r.entry, tie.shape);
-      if (next === null) return null;
-      out = next;
-    }
-    return out;
-  };
+  return (fm) => removeTiesTo(fm, tie, hubId, docs, names);
+}
+
+/**
+ * Why Add Event or a row's × wrote nothing to Event `event`, as a toast says
+ * it, or `null` when there is nothing to say: its Property on this `side`
+ * cannot be read back safely (named, with the Event), or, on a Place's Hub,
+ * its Place already names another page.
+ */
+export function eventWriteError(outcome: EditOutcome, side: HubSide, event: string, t: Dict): string | null {
+  if (outcome === "unreadable") return t.ties_edit.event_unreadable(event, propertyLabel(EVENT_TIE[side].key, t));
+  if (outcome === "taken") return t.ties_edit.event_has_place;
+  return null;
 }
 
 /**

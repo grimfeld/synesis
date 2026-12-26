@@ -206,8 +206,11 @@ export const en = {
     leave_event: (event: string) => `Take this page out of ${event}`,
     /** On a Place's Hub, an Event that already has another Place: shown in Add Event, not offered. */
     event_elsewhere: (place: string) => `Not available: in ${place}`,
-    /** On a Place's Hub, why picking an Event wrote nothing: its Place names no page, and is never replaced. */
+    /** On a Place's Hub, why picking an Event wrote nothing: its Place names another page, or a name with no page, and is never replaced. */
     event_has_place: "This Event already has a Place",
+    /** Why Add Event or a row's × wrote nothing: that Event's Property (Characters, Place) is left as it is. */
+    event_unreadable: (event: string, property: string) =>
+      `The app cannot change ${property} in ${event} without risk, as it is written. Edit ${event}'s page instead.`,
   },
   /** A Character's Hub, Relations section (CONTEXT.md, Relation; PLAN §32). */
   relations: {

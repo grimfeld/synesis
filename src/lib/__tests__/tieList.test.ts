@@ -4,7 +4,17 @@
 import { describe, expect, it } from "vitest";
 import type { DocSummary, DocType, NameEntry } from "../api";
 import { NameIndex } from "../names";
-import { HUB_TIES, addTie, readTies, removeTie, replaceTie, tieEntry, tieRows, tiesLeftOut } from "../tieList";
+import {
+  HUB_TIES,
+  addTie,
+  readTies,
+  removeTie,
+  removeTiesTo,
+  replaceTie,
+  tieEntry,
+  tieRows,
+  tiesLeftOut,
+} from "../tieList";
 
 const doc = (id: string, title: string, type: DocType, path = `${title}.md`): DocSummary =>
   ({ id, title, label: title, type, path }) as DocSummary;
@@ -322,6 +332,32 @@ describe("an Event's Characters", () => {
     const maps = fm("characters:", "  - name: David", "    role: king");
     expect(readTies(maps, "characters")).toEqual({ readable: false });
     expect(addTie(maps, "characters", "[[Saul]]", characters.shape)).toBeNull();
+  });
+});
+
+describe("removeTiesTo: every entry naming one page, or nothing", () => {
+  const characters = HUB_TIES.event!.find((t) => t.key === "characters")!;
+  const places = { key: "places", type: "place" as const, shape: { list: true } };
+
+  it("takes out every entry naming the page, by title or Alias, and keeps the rest as written", () => {
+    const written = fm("places:", "  - '[[Jerusalem]]'", "  - Babylon", "  - '[[Salem]]'", "  - '[[Jerusalem|J]]'");
+    expect(removeTiesTo(written, places, "jeru", docs, names)).toBe(fm("places:", "  - Babylon"));
+  });
+
+  it("removes the Property when nothing else is left", () => {
+    expect(removeTiesTo(fm("type: event", 'characters: ["[[David]]"]'), characters, "david", docs, names)).toBe(
+      fm("type: event"),
+    );
+  });
+
+  it("leaves the front matter as it is when no entry names the page", () => {
+    const written = fm('characters: ["[[Nobody]]", Jonathan]');
+    expect(removeTiesTo(written, characters, "david", docs, names)).toBe(written);
+  });
+
+  it("writes nothing at all, rather than part of it, when the value cannot be read back", () => {
+    const commented = fm('places: ["[[Jerusalem]]", "[[Salem]]"] # both');
+    expect(removeTiesTo(commented, places, "jeru", docs, names)).toBeNull();
   });
 });
 

@@ -565,6 +565,28 @@ describe("Adding an Event from a Character's Hub", () => {
     cy.docByTitle("Destruction of Jerusalem by Babylon").its("type").should("equal", "event");
   });
 
+  it("says why, naming the Event and its Characters, when they cannot be read back, and writes nothing", () => {
+    cy.bridge("create_document", {
+      docType: "event",
+      title: "Cy commented",
+      fields: { characters: ["[[Jeremiah]]"] },
+      body: "",
+    });
+    fileOf("Cy commented").then((path) =>
+      cy.task<string>("file:read", path).then((text) => {
+        const commented = text.replace(/^(characters:.*)$/m, "$1 # who was there");
+        expect(commented, "the comment is written").not.to.equal(text);
+        cy.task("file:write", { path, text: commented });
+      }),
+    );
+    cy.reload();
+    cy.openDoc("Jeremiah");
+    cy.contains(row, "Cy commented").find("[data-testid=hub-event-remove]").click();
+    cy.contains("[data-sonner-toast]", "cannot change Characters in Cy commented").should("be.visible");
+    cy.contains(row, "Cy commented").should("exist");
+    fileSays("Cy commented", "the comment kept", (text) => text.includes("# who was there") && text.includes("[[Jeremiah]]"));
+  });
+
   it("opens the pickers as a bottom Sheet on a phone", () => {
     cy.viewport(390, 844);
     cy.openApp();
@@ -698,6 +720,25 @@ describe("Adding an Event from a Place's Hub", () => {
     cy.get(picker).should("have.attr", "data-shell", "sheet");
     cy.get(search).type("Paul in Ephesus");
     cy.get(`${picker} ${unavailable}`).should("be.visible").and("contain", "Ephesus");
+  });
+});
+
+describe("Events on a Concept's or a Journey's Hub", () => {
+  freshVaultEachTest();
+  beforeEach(() => cy.openApp());
+
+  it("lists the Events naming the page, read-only", () => {
+    cy.bridge("create_document", {
+      docType: "event",
+      title: "Cy endurance tested",
+      fields: { characters: ["[[Endurance]]"] },
+      body: "",
+    }).then(() => cy.openApp());
+    cy.openDoc("Endurance");
+    cy.hubTitle("Endurance");
+    cy.contains("[data-testid=hub-events] [data-testid=hub-event-row]", "Cy endurance tested").should("exist");
+    cy.get("[data-testid=hub-events-add]").should("not.exist");
+    cy.get("[data-testid=hub-event-remove]").should("not.exist");
   });
 });
 

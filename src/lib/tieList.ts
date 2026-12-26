@@ -88,6 +88,26 @@ export function removeTie(
 }
 
 /**
+ * `fm` without every entry of `tie`'s Property naming the page `pageId` (by
+ * title, Alias or path, as `tieRows` resolves it), in one write: every other
+ * entry stays as written. Unchanged when none names it; `null` when the
+ * value cannot be read back safely, so nothing is ever written in part.
+ */
+export function removeTiesTo(
+  fm: string,
+  tie: TieProperty,
+  pageId: string,
+  docs: DocSummary[],
+  names?: NameIndex,
+): string | null {
+  const read = readTies(fm, tie.key);
+  if (!read.readable) return null;
+  const kept = tieRows(read.entries, tie.type, docs, names).filter((r) => r.doc?.id !== pageId);
+  if (kept.length === read.entries.length) return fm;
+  return writeTies(fm, tie.key, kept.map((r) => r.entry), tie.shape);
+}
+
+/**
  * `fm` with `entry` (shown at `index`) changed to `next` in its place: an
  * Event's Place changed, the entries beside it kept. When `entry` is no
  * longer there, `next` is added at the end unless already there (a pick

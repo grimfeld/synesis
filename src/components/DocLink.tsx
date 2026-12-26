@@ -67,15 +67,20 @@ export function EventDate({
   );
 }
 
-/** A clickable document title with its type colour. */
+/**
+ * A clickable document title with its type colour. One line, cut with an
+ * ellipsis; with `wrap`, a long title wraps instead (a Hub's tie rows).
+ */
 export function DocLink({
   doc,
   active,
+  wrap,
   className,
   children,
 }: {
   doc: DocSummary;
   active?: boolean;
+  wrap?: boolean;
   className?: string;
   children?: React.ReactNode;
 }) {
@@ -92,7 +97,7 @@ export function DocLink({
       title={doc.path}
     >
       <TypeDot type={doc.type} />
-      <span className="min-w-0 flex-1 truncate">{doc.label}</span>
+      <span className={cn("min-w-0 flex-1", wrap ? "break-words" : "truncate")}>{doc.label}</span>
       <EventDate doc={doc} />
       {children}
     </button>
