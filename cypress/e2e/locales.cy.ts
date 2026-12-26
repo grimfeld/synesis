@@ -7,6 +7,18 @@ import { vaultFile } from "../support/vault";
 
 const LANGS = ["en", "fr"] as const;
 
+/** `inner` spans the width of `outer`, give or take its padding. */
+const fillsWidth = (inner: string, outer: string) =>
+  cy.get(outer).then(($o) => {
+    const o = $o[0].getBoundingClientRect();
+    cy.get(inner).should(($i) => {
+      const i = $i[0].getBoundingClientRect();
+      expect(i.left, "starts inside").to.be.gte(o.left - 1);
+      expect(i.right, "ends inside").to.be.lte(o.right + 1);
+      expect(i.width, "takes the width").to.be.greaterThan(o.width * 0.85);
+    });
+  });
+
 /**
  * Type `[[Ge` into the capture box's editor and check the autocomplete popup
  * opens on screen (spec #206), then close it and empty the box again.
@@ -1089,18 +1101,6 @@ describe("Locale layout: the Source picker", () => {
   });
   afterEach(() => cy.bridge("set_language", { lang: "en" }));
 
-  /** `inner` spans the width of `outer`, give or take its padding. */
-  const fillsWidth = (inner: string, outer: string) =>
-    cy.get(outer).then(($o) => {
-      const o = $o[0].getBoundingClientRect();
-      cy.get(inner).should(($i) => {
-        const i = $i[0].getBoundingClientRect();
-        expect(i.left, "starts inside").to.be.gte(o.left - 1);
-        expect(i.right, "ends inside").to.be.lte(o.right + 1);
-        expect(i.width, "takes the width").to.be.greaterThan(o.width * 0.85);
-      });
-    });
-
   for (const lang of LANGS) {
     it(`keeps the Source picker's list and create panel inside a new Clipping on a phone (${lang})`, () => {
       cy.bridge("set_language", { lang });
@@ -1145,18 +1145,6 @@ describe("Locale layout: Part of on a Source's page", () => {
   });
   afterEach(() => cy.bridge("set_language", { lang: "en" }));
 
-  /** `inner` spans the width of `outer`, give or take its padding. */
-  const fillsWidth = (inner: string, outer: string) =>
-    cy.get(outer).then(($o) => {
-      const o = $o[0].getBoundingClientRect();
-      cy.get(inner).should(($i) => {
-        const i = $i[0].getBoundingClientRect();
-        expect(i.left, "starts inside").to.be.gte(o.left - 1);
-        expect(i.right, "ends inside").to.be.lte(o.right + 1);
-        expect(i.width, "takes the width").to.be.greaterThan(o.width * 0.85);
-      });
-    });
-
   for (const lang of LANGS) {
     it(`keeps the Part of picker's list and create panel inside its popover on a phone (${lang})`, () => {
       cy.bridge("set_language", { lang });
@@ -1198,18 +1186,6 @@ describe("Locale layout: Add Source", () => {
     });
   });
   afterEach(() => cy.bridge("set_language", { lang: "en" }));
-
-  /** `inner` spans the width of `outer`, give or take its padding. */
-  const fillsWidth = (inner: string, outer: string) =>
-    cy.get(outer).then(($o) => {
-      const o = $o[0].getBoundingClientRect();
-      cy.get(inner).should(($i) => {
-        const i = $i[0].getBoundingClientRect();
-        expect(i.left, "starts inside").to.be.gte(o.left - 1);
-        expect(i.right, "ends inside").to.be.lte(o.right + 1);
-        expect(i.width, "takes the width").to.be.greaterThan(o.width * 0.85);
-      });
-    });
 
   for (const lang of LANGS) {
     it(`keeps Add Source's list, create panel and Done inside the dialog on a phone (${lang})`, () => {
