@@ -45,6 +45,7 @@ export function Chips({
           <ToggleGroupItem
             key={v}
             value={v}
+            data-value={v}
             title={hint?.(v)}
             className="h-7 gap-1.5 text-xs data-[state=off]:opacity-45"
           >

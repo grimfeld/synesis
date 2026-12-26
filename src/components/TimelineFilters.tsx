@@ -86,6 +86,7 @@ export function TimelineFilters({
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80">
         <Chips
+          testid="tl-filter-kinds"
           label={t.tl_filter_types}
           values={TIMELINE_TYPES}
           selected={shownTypes}
@@ -110,6 +111,7 @@ export function TimelineFilters({
           hint={(v) => v}
         />
         <Chips
+          testid="tl-filter-tags"
           label={t.tl_filter_tags}
           values={tagChoices}
           selected={selectedTags}

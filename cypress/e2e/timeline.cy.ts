@@ -334,6 +334,95 @@ describe("Timeline", () => {
     });
   });
 
+  // Where an Event shows (ADR 0028). In the demo Vault, Paul's conversion
+  // names Paul alone, at Damascus (a Place with no Lane), and John on Patmos
+  // names John alone and carries the "endurance" Tag, which John does not.
+  const onLaneOf = (character: string, event: string) =>
+    cy.docByTitle(character).then((c) =>
+      cy.docByTitle(event).then((ev) =>
+        cy.get(`[data-testid=tl-lane][data-lane=${c.id}] [data-testid=tl-mark][data-doc=${ev.id}]`),
+      ),
+    );
+  /** The Character's own Dates are not on its Lane: only the Event brought it. */
+  const ownDatesGone = (character: string) =>
+    cy.docByTitle(character).then((c) =>
+      cy.get(`[data-testid=tl-lane][data-lane=${c.id}] [data-doc=${c.id}]`).should("not.exist"),
+    );
+
+  it("shows a one-Character Event matching the search on its Character's Lane, though the Character does not match", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-search]").type("conversion");
+    onLaneOf("Paul", "Paul's conversion").should("have.length", 1);
+    ownDatesGone("Paul");
+    cy.docByTitle("Paul's conversion").then((ev) =>
+      cy.get(`[data-testid=tl-lane][data-lane=events] [data-doc=${ev.id}]`).should("not.exist"),
+    );
+  });
+
+  it("shows a one-Character Event carrying the chosen Tag on its Character's Lane", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-filter-tags] [data-value=endurance]").click();
+    cy.closePopover();
+    onLaneOf("John", "John on Patmos").should("have.length", 1);
+    ownDatesGone("John");
+  });
+
+  it("shows a one-Character Event in a Period that holds it on its Character's Lane", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    // 30–38 CE holds Paul's conversion (c. 34 CE) but not Paul, dated by his
+    // death alone (c. 65 CE).
+    cy.get("[data-testid=period]").click();
+    cy.get("[data-testid=period-from]").type("30");
+    cy.get("[data-testid=period-from-era]").click().should("have.attr", "data-bce", "false");
+    cy.get("[data-testid=period-to]").type("38");
+    cy.get("[data-testid=period-to-era]").click().should("have.attr", "data-bce", "false");
+    cy.closePopover();
+    onLaneOf("Paul", "Paul's conversion").should("have.length", 1);
+    ownDatesGone("Paul");
+  });
+
+  it("removes the Characters' Lanes with their one-Character Events when the kind is off", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-filter-kinds] [data-value=character]").click();
+    cy.closePopover();
+    cy.get("[data-testid=tl-lane][data-type=character]").should("not.exist");
+    // Its own match brings no Lane back: Damascus has none either.
+    cy.get("[data-testid=tl-search]").type("conversion");
+    cy.get("[data-testid=tl-lane]").should("not.exist");
+    cy.get("[data-testid=tl-empty]").should("be.visible");
+  });
+
+  it("hides the Events shown only on a Lane hidden by hand, offers the Lane back when one matches, and brings them back with it", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-search]").type("conversion");
+    cy.docByTitle("Paul").then((paul) => {
+      cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+      cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+      // The Event's own match does not bring back a Lane hidden by hand.
+      cy.get("[data-testid=tl-lane]").should("not.exist");
+      cy.get("[data-testid=tl-empty]").should("contain", "1 matching Lane is hidden.");
+      cy.get("[data-testid=tl-empty-show-hidden]").click();
+      onLaneOf("Paul", "Paul's conversion").should("have.length", 1);
+      cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1");
+    });
+  });
+
+  it("lands on a one-Character Event when its Hub opens it in the Timeline, bringing back its Character's Lane", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("Paul").then((paul) => {
+      cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+      cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+      cy.openDoc("Paul's conversion");
+      cy.get("[data-testid=hub-minitimeline] [data-testid=tl-open-full]").click();
+      cy.get("[data-testid=tl-search]").should("have.value", "Paul's conversion");
+      onLaneOf("Paul", "Paul's conversion").should("have.length", 1);
+      // Paul's Lane is no longer hidden; the search is the one filter left.
+      cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1");
+    });
+  });
+
   it("says so when the filters match nothing, and clears them from there", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-search]").type("nothing matches this");

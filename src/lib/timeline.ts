@@ -695,11 +695,53 @@ export function filterRows(rows: DatedProperty[], f: Filters): DatedProperty[] {
     if (hidden.has(r.doc.type)) return false;
     // A hidden Subject's Lane goes; the Events naming it stay on the Events
     // Lane and on other Subjects' Lanes, since those rows are the Event's own.
+    // One shown only on its Characters' Lanes goes with theirs (`laneRule`).
     if (r.doc.type !== "event" && hiddenLanes.has(r.doc.id)) return false;
     if (wanted.size > 0 && !wanted.has(fold(r.name))) return false;
     if (needle && !fold(r.doc.title).includes(needle)) return false;
     return true;
   });
+}
+
+/** What the Timeline's Lanes are built from, before its own filters. */
+export interface LaneInput {
+  /** The Date rows the Period filter left (`filterByPeriod`), or every row. */
+  rows: DatedProperty[];
+  links: EventLink[];
+  /** Each Event's Character count and overrule (`api.eventCharacters`). */
+  characters: EventCharacters[];
+  /** Every document: the Characters among them may get a Lane from Events alone. */
+  docs: DocSummary[];
+  eventsTitle: string;
+  propertyLabel?: (name: string) => string;
+}
+
+/**
+ * The Lane rule under the Timeline's filters (ADR 0028): a Character may get
+ * a Lane from the Events shown only on its Lane unless its kind is turned off
+ * or its Lane is hidden by hand. So an Event's own search, Tag, Date or Period
+ * match brings its Character's Lane, though the Character does not match, and
+ * never brings back a Lane hidden by hand.
+ */
+export function laneRule(input: LaneInput, f: Filters): LaneRule {
+  const hidden = new Set(f.hiddenLanes);
+  return {
+    characters: input.characters,
+    docs: f.hiddenTypes.includes("character")
+      ? []
+      : input.docs.filter((d) => d.type === "character" && !hidden.has(d.id)),
+  };
+}
+
+/** The Lanes the Timeline's own filters leave, before the viewport cull. */
+export function matchedLanes(input: LaneInput, f: Filters): Lane[] {
+  return buildLanes(
+    filterRows(input.rows, f),
+    input.links,
+    input.eventsTitle,
+    input.propertyLabel,
+    laneRule(input, f),
+  );
 }
 
 /**
