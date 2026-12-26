@@ -97,6 +97,7 @@ export function SourcePicker({
   disabled,
   testId = "source-picker",
   label,
+  inlineList,
 }: {
   /** What this place hides, creates and allows (`SourcePlace`). */
   place: SourcePlace;
@@ -128,6 +129,11 @@ export function SourcePicker({
    * whole picker would name the box with the list's and the panel's words.
    */
   label?: string;
+  /**
+   * The Sources below the box in the flow, not floating over what follows:
+   * in a dialog that scrolls, which would clip a floating list.
+   */
+  inlineList?: boolean;
 }) {
   const s = useStore();
   const t = useT();
@@ -342,7 +348,10 @@ export function SourcePicker({
         <ul
           id={listId}
           role="listbox"
-          className="absolute z-20 mt-1 max-h-60 w-full min-w-0 overflow-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
+          className={cn(
+            "mt-1 max-h-60 w-full min-w-0 overflow-auto rounded-lg border bg-popover p-1 text-popover-foreground",
+            !inlineList && "absolute z-20 shadow-md",
+          )}
         >
           {matches.map(({ doc: d, alias }, i) => (
             <li
@@ -437,6 +446,7 @@ export function SourcePicker({
           {partOf && (
             <SourcePicker
               label={t.parent_source}
+              inlineList={inlineList}
               place={partOf}
               value={panel.parent?.title ?? ""}
               valueId={panel.parent?.id}

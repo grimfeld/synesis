@@ -1035,6 +1035,7 @@ const TYPE_FIELDS: Record<
   note: ({ f, set, s, t, sourceRef }) => (
     <SourcePicker
       label={t.source}
+      inlineList
       place={NOTE_SOURCE}
       value={f.source ?? ""}
       valueId={f.source_id}
@@ -1074,6 +1075,8 @@ const TYPE_FIELDS: Record<
           value={f.place ?? ""}
           onChange={(v) => set("place", v)}
           placeholder="(optional)"
+          testId="event-place"
+          inlineList
         />
       </Field>
     </>
@@ -1393,6 +1396,7 @@ function NewDocument({
             {urlField}
             <SourcePicker
               label={t.source}
+              inlineList
               place={CLIPPING_SOURCE}
               value={f.source ?? ""}
               valueId={f.source_id}
@@ -1439,6 +1443,7 @@ function NewDocument({
             {coverField}
             <SourcePicker
               label={t.parent_source}
+              inlineList
               place={PART_OF_SOURCE}
               testId="parent-picker"
               // Opened from a Source's own page, the parent is already

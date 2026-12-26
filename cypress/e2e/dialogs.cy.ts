@@ -13,6 +13,7 @@ const labelledBy = (testId: string, name: string) =>
     expect($input.closest("label"), "label around the box").to.have.length(0);
     expect(Array.from(input.labels ?? [], (l) => [l.htmlFor, l.textContent])).to.deep.equal([[input.id, name]]);
   });
+const inFlow = () => cy.get("[data-testid=new-doc-form] [role=listbox]").should("have.css", "position", "static");
 
 describe("Dialogs", () => {
   // Two "Introduction" chapters, in "Cy Book A" and "Cy Book B": made once,
@@ -376,6 +377,29 @@ describe("Dialogs", () => {
     labelledBy("parent-picker", "Part of");
     cy.get("[data-testid=new-doc-type-clipping]").click();
     labelledBy("source-picker", "Source");
+  });
+
+  // The dialog scrolls, so a floating list would be clipped at its edge.
+  it("lists a picker's options in the flow of the New dialog", () => {
+    cy.wrap(intros).then(() => {
+      cy.get("[data-testid=sidebar-new]").click();
+      cy.get("[data-testid=source-picker]").type("Cy Book");
+      inFlow();
+      cy.get("[data-testid=source-picker]").clear().type("Cy inline chapter");
+      cy.get("[data-testid=picker-create]").click();
+      cy.get("[data-testid=source-picker-kind-chapter]").click();
+      cy.get("[data-testid=source-picker-part-of]").type("Cy Book");
+      inFlow();
+      cy.get("[data-testid=new-doc-type-source]").click();
+      cy.get("[data-testid=parent-picker]").type("Cy Book");
+      inFlow();
+      cy.get("[data-testid=new-doc-type-clipping]").click();
+      cy.get("[data-testid=source-picker]").type("Cy Book");
+      inFlow();
+      cy.get("[data-testid=new-doc-type-event]").click();
+      cy.get("[data-testid=event-place]").focus();
+      inFlow();
+    });
   });
 
   it("creates a page for an unresolved link", () => {
