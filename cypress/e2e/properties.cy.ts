@@ -833,6 +833,15 @@ describe("A Note's Source in Properties", () => {
     fileOf("Back note").then((text) => expect(text).to.contain('source: "[[Keep Enduring with Joy]]"'));
   });
 
+  it("keeps the create panel and the typed name when focus leaves for elsewhere", () => {
+    note("Panel kept note", "[[Keep Enduring with Joy]]");
+    cy.get(PICKER).clear().type("A Source being made");
+    cy.get("[data-testid=picker-create]").click();
+    cy.get("[data-testid=add-property-input]").click();
+    cy.get("[data-testid=property-source-picker-panel]").should("exist");
+    cy.get(PICKER).should("have.value", "A Source being made");
+  });
+
   it("keeps a half-typed search when the window loses focus", () => {
     note("Window note", "[[Keep Enduring with Joy]]");
     cy.get(PICKER).clear().type("Half typ");
