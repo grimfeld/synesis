@@ -1,4 +1,5 @@
 // Events (a Topical Subject) and Dates (ADR 0005) on Hub pages.
+import { expectConsoleErrors } from "../support/consoleErrors";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
 import { until } from "../support/until";
 
@@ -481,6 +482,7 @@ describe("An Event's Place on its Hub", () => {
 
   it("says so when the write fails, and the Place stays as the file has it", () => {
     cy.intercept("POST", "**/invoke/save_document", { statusCode: 500, body: { error: "disk full" } });
+    expectConsoleErrors("disk full", "could not save");
     cy.openDoc("Paul in Ephesus");
     cy.get(add).click();
     cy.get(search).type("Corin");
