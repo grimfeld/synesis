@@ -112,6 +112,9 @@ export function GraphView({ focus }: { focus?: string } = {}) {
   const [graph, setGraph] = useState<Graph | null>(null);
   const [hidden, setHidden] = useState<Set<DocType>>(new Set());
   const [query, setQuery] = useState("");
+  /** The search as of now: a frame already scheduled was scheduled by an older render. */
+  const queryRef = useRef(query);
+  queryRef.current = query;
   const sim = useRef<ReturnType<typeof forceSimulation<N>> | null>(null);
   const nodesRef = useRef<N[]>([]);
   const edgesRef = useRef<E[]>([]);
@@ -306,7 +309,7 @@ export function GraphView({ focus }: { focus?: string } = {}) {
     ctx.scale(k, k);
     const fg = cssVar("--foreground");
     const edge = cssVar("--muted-foreground");
-    const q = query.trim().toLowerCase();
+    const q = queryRef.current.trim().toLowerCase();
     const hov = hover.current;
     const neigh = new Set<string>();
     if (hov)

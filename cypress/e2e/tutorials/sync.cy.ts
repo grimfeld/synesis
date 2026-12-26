@@ -57,11 +57,9 @@ describe("Tutorial: Folder sync", () => {
       }
       // The do-it-once step: this device's half of it, the test Note.
       cy.tutorialCommand("create.quick");
-      // The words first, then the key: a box sends the text of its last render, so
-      // a key right behind the words would send the box without them.
-      cy.get("[data-testid=quick-capture-box] .cm-content")
-        .type("sync test from this device")
-        .type("{ctrl}{enter}");
+      cy.get("[data-testid=quick-capture-box] .cm-content").type(
+        "sync test from this device{ctrl}{enter}",
+      );
       cy.get(".cm-content").should("contain", "sync test from this device");
       cy.get("[data-testid=tutorial-panel]").should("be.visible");
       cy.tutorialDone();

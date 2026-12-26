@@ -33,6 +33,24 @@ function pastePicture(selector: string) {
   });
 }
 
+/**
+ * Paste `text` and press Ctrl+Enter in the same tick, `presses` times: the
+ * editor has the text, and React has had no chance to render it, or that a save
+ * is running. The box must submit it all the same, and once.
+ */
+function pasteAndSubmitAtOnce(box: string, text: string, presses = 1) {
+  cy.window().then((win) => {
+    const dt = new win.DataTransfer();
+    dt.setData("text/plain", text);
+    content(box).then(($c) => {
+      const init = { bubbles: true, cancelable: true };
+      const ctrlEnter = { ...init, key: "Enter", code: "Enter", keyCode: 13, ctrlKey: true };
+      $c[0].dispatchEvent(new win.ClipboardEvent("paste", { ...init, clipboardData: dt }));
+      for (let i = 0; i < presses; i++) $c[0].dispatchEvent(new win.KeyboardEvent("keydown", ctrlEnter));
+    });
+  });
+}
+
 /** The stored text of every Note a capture made (titled with its moment). */
 function capturedNotes() {
   return cy.query<{ title: string; path: string }[]>({ kind: "list", docType: "note" }).then((notes) => {
@@ -147,6 +165,15 @@ describe("Writing boxes: Home's quick capture", () => {
     cy.runCommand("Italic");
     inSource(HOME, () => {
       content(HOME).should("contain", "***bold me**");
+    });
+  });
+
+  it("keeps the words typed right before Ctrl/⌘+Enter", () => {
+    content(HOME).click();
+    pasteAndSubmitAtOnce(HOME, "every last letter on Home");
+    cy.get(`${HOME} .cm-placeholder`).should("exist");
+    capturedNotes().should((texts) => {
+      expect(texts.some((t) => t.includes("every last letter on Home"))).to.eq(true);
     });
   });
 
@@ -299,6 +326,22 @@ describe("Writing boxes: the Source capture box", () => {
     clippingText("par. 98").should("contain", "> *Kept* in [[Paul]] today\n> second **line**\n");
   });
 
+  it("keeps the words typed right before Ctrl/⌘+Enter", () => {
+    cy.get("[data-testid=capture-locator]").type("par. 55");
+    content(BOX).click();
+    pasteAndSubmitAtOnce(BOX, "every last letter from the Source");
+    cy.get("[data-testid=hub-clippings]").should("contain", "every last letter from the Source");
+  });
+
+  it("creates one Clipping, however often the key is pressed", () => {
+    cy.intercept("POST", "**/invoke/create_document").as("create");
+    content(BOX).click();
+    pasteAndSubmitAtOnce(BOX, "Pressed twice", 2);
+    cy.get(`${BOX} .cm-placeholder`).should("exist");
+    cy.get("[data-testid=hub-clippings]").should("contain", "Pressed twice");
+    cy.get("@create.all").should("have.length", 1);
+  });
+
   it("Ctrl/⌘+Enter keeps a Note citing the Source and keeps the focus, empty", () => {
     cy.get("[data-testid=capture-as-note]").click();
     content(BOX).click().type("A Note in the box{enter}on two lines");
@@ -314,7 +357,7 @@ describe("Writing boxes: the Source capture box", () => {
       }),
     );
     // And the next one goes straight in.
-    cy.focused().type("Another").type("{ctrl}{enter}");
+    cy.focused().type("Another{ctrl}{enter}");
     cy.get(`${BOX} .cm-placeholder`).should("exist");
   });
 
@@ -527,6 +570,13 @@ describe("Writing boxes: the Quick capture dialog", () => {
     });
   });
 
+  it("keeps the words typed right before Ctrl/⌘+Enter", () => {
+    openQuick();
+    pasteAndSubmitAtOnce(QUICK, "every last letter in the dialog");
+    cy.get("[role=dialog]").should("not.exist");
+    cy.get(PAGE).should("contain", "every last letter in the dialog");
+  });
+
   it("closes the autocomplete popup on the first Escape, the dialog on the second", () => {
     openQuick();
     escapeOrder(QUICK);
@@ -620,6 +670,36 @@ describe("Writing boxes: the New document dialog's Clipping text", () => {
         expect(mine).to.contain("> *A line* worth\n> keeping, see [[Paul]]");
       });
     });
+  });
+
+  it("keeps the words typed right before Ctrl/⌘+Enter", () => {
+    openClipping();
+    pickSource("Keep Enduring with Joy");
+    content(CLIP).click().type("Typed in ");
+    pasteAndSubmitAtOnce(CLIP, "one breath");
+    cy.get("[role=dialog]").should("not.exist");
+    cy.get("[data-testid=doc-citation]").should("contain", "Keep Enduring with Joy");
+    cy.get(".cm-content").should("contain", "Typed in one breath");
+  });
+
+  it("creates one Clipping, however often the key is pressed, and again after a failure", () => {
+    let failing = true;
+    cy.intercept("POST", "**/invoke/create_document", (req) => {
+      if (failing) return req.reply({ statusCode: 500, body: { error: "disk full" }, delay: 500 });
+      req.continue((res) => {
+        res.setDelay(500);
+      });
+    }).as("create");
+    openClipping();
+    pickSource("Keep Enduring with Joy");
+    content(CLIP).click().type("Pressed twice{ctrl}{enter}{enter}");
+    cy.get("[role=dialog]").should("contain", "disk full");
+    cy.get("@create.all").should("have.length", 1);
+    cy.then(() => (failing = false));
+    content(CLIP).type("{ctrl}{enter}{enter}");
+    cy.get("[role=dialog]").should("not.exist");
+    cy.get(".cm-content").should("contain", "Pressed twice");
+    cy.get("@create.all").should("have.length", 2);
   });
 
   it("names a pasted picture after the chosen Source", () => {

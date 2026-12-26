@@ -32,10 +32,17 @@ describe("Home", () => {
     });
   });
 
+  it("quick capture creates one Note, however often the key is pressed", () => {
+    cy.intercept("POST", "**/invoke/create_document").as("create");
+    cy.get("[data-testid=home-quick] .cm-content").type("Pressed twice.{ctrl}{enter}{enter}");
+    cy.get("[data-testid=home-quick] .cm-content").should("not.contain", "Pressed twice.");
+    cy.get("@create.all").should("have.length", 1);
+  });
+
   it("quick capture creates a Note", () => {
-    cy.get("[data-testid=home-quick] .cm-content")
-      .type("Captured from Cypress, see Ro 12:2.")
-      .type("{ctrl}{enter}");
+    cy.get("[data-testid=home-quick] .cm-content").type(
+      "Captured from Cypress, see Ro 12:2.{ctrl}{enter}",
+    );
     // The Note is titled with a timestamp and lands at the top of Recent.
     cy.get("[data-testid=home-recent] li").first().should("contain.text", "20");
     // Emptied for the next capture: the placeholder shows again.
