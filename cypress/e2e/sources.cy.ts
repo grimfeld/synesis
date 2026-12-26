@@ -57,6 +57,8 @@ describe("Sources", () => {
   it("moves a part to another parent from its breadcrumb", () => {
     cy.openDoc("Insight: Ephesus");
     cy.get("[data-testid=part-of-edit]").click();
+    // The box is named for a screen reader by the caption beside it.
+    cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").should("have.attr", "aria-label", "Part of");
     // Never inside itself.
     cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").clear().type("Insight");
     cy.get("[data-testid=part-of-popover] [data-testid=picker-option]").should("not.contain", "Insight: Ephesus");

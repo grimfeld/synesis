@@ -98,6 +98,7 @@ export function SourcePicker({
   disabled,
   testId = "source-picker",
   label,
+  ariaLabel,
   inlineList,
   autoFocus,
 }: {
@@ -131,6 +132,8 @@ export function SourcePicker({
    * whole picker would name the box with the list's and the panel's words.
    */
   label?: string;
+  /** The box's accessible name, where the caption is the place's own and no `label`. */
+  ariaLabel?: string;
   /**
    * The Sources below the box in the flow, not floating over what follows:
    * in a dialog that scrolls, which would clip a floating list.
@@ -303,6 +306,7 @@ export function SourcePicker({
           {...inputProps}
           ref={inputRef}
           id={inputId}
+          aria-label={ariaLabel}
           placeholder={placeholder}
           disabled={disabled}
           autoFocus={autoFocus}

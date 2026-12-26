@@ -879,6 +879,7 @@ function PartOfPicker({
   autoFocus?: boolean;
 }) {
   const s = useStore();
+  const t = useT();
   const id = doc.summary.id;
   const own = library.find((e) => e.id === id);
   const current = partOfName(library, id, fmString(doc.frontmatter.parent)) ?? "";
@@ -887,6 +888,7 @@ function PartOfPicker({
     <SourcePicker
       place={place}
       testId="part-of-picker"
+      ariaLabel={t.parent_source}
       value={current}
       valueId={own?.parent_id ?? undefined}
       inlineList

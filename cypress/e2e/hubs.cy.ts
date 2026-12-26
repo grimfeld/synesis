@@ -217,7 +217,9 @@ describe("Hub pages", () => {
     twoIntroductions().then(({ second }) => {
       cy.bridge("create_document", { docType: "source", title: "Cy Loose Part", fields: { kind: "chapter" }, body: "" });
       cy.openDoc("Cy Loose Part");
-      cy.get("[data-testid=hub-part-of] [data-testid=part-of-picker]").type("Introduction");
+      cy.get("[data-testid=hub-part-of] [data-testid=part-of-picker]")
+        .should("have.attr", "aria-label", "Part of")
+        .type("Introduction");
       cy.get("[data-testid=hub-part-of] [data-testid=picker-option]").should("have.length.at.least", 2);
       cy.contains("[data-testid=hub-part-of] [data-testid=picker-option]", "Cy Book B").click();
       cy.get("[data-testid=hub-breadcrumb]").should("contain", "Cy Book B").and("contain", "Introduction");
