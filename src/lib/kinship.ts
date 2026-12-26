@@ -9,7 +9,7 @@
 // yet: it stays out of `docs`, `father`, `mother`, `children` and `spouses`.
 // Pure: no engine, no React.
 import type { DocSummary, Kinship, KinshipWarning } from "./api";
-import { readField, setField } from "./frontmatter";
+import { readField, setField, wholeField } from "./frontmatter";
 
 /** Every Character's ties, indexed both ways. */
 export interface KinGraph {
@@ -309,10 +309,11 @@ export function writableLinks(v: unknown): string[] | null {
  * (typing not yet saved included), or as `saved` (the engine's parse of the
  * file) when the text is in a form `readField` does not take. `null`, so
  * nothing is written, when either cannot be written back unchanged: the
- * parse sees a map or a list where the text reader saw text.
+ * parse sees a map or a list where the text reader saw text, or the text
+ * goes on past what would be replaced (`wholeField`).
  */
 export function writableAncestors(fm: string, saved: unknown): string[] | null {
-  if (writableLinks(saved) === null) return null;
+  if (writableLinks(saved) === null || !wholeField(fm, "ancestors")) return null;
   const raw = readField(fm, "ancestors");
   return writableLinks(raw === undefined ? saved : raw);
 }

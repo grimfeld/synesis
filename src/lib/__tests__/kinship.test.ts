@@ -199,10 +199,11 @@ describe("Ancestors and Descendants", () => {
     ...kinship,
     edges: [
       ...kinship.edges,
+      // Before Elizabeth: Descendants are sorted by title.
+      edge(zechariah, "ancestor", aaron),
       // In the order written: Levi before Aaron.
       edge(elizabeth, "ancestor", levi),
       edge(elizabeth, "ancestor", aaron),
-      edge(zechariah, "ancestor", aaron),
       // David descends from Judah, Jacob's son.
       edge(david, "ancestor", judah),
     ],
@@ -333,6 +334,7 @@ describe("Ancestors as written", () => {
   const link = (text: string, d: DocSummary | null) => ({ text, doc: d && { id: d.id, title: d.title } });
   const aaron = doc("aaron", "Aaron");
   const levi = doc("levi", "Levi");
+  const fm = (lines: string) => `---\ntype: character\n${lines}---\n`;
 
   it("adds an ancestor at the end, keeping every other entry as written", () => {
     const cur = [link("[[Levi|the priest]]", levi), link("[[Moab]]", null), link("[[Bethel]]", doc("bethel", "Bethel"))];
@@ -365,7 +367,6 @@ describe("Ancestors as written", () => {
   });
 
   it("reads ancestors from the file's text, refusing what the parsed front matter shows is not a link", () => {
-    const fm = (lines: string) => `---\ntype: character\n${lines}---\n`;
     expect(writableAncestors(fm('ancestors: ["[[Levi]]", "[[Aaron]]"]\n'), ["[[Levi]]", "[[Aaron]]"])).toEqual([
       "[[Levi]]",
       "[[Aaron]]",
@@ -382,6 +383,24 @@ describe("Ancestors as written", () => {
         { line: "[[Abraham]]" },
       ]),
     ).toBeNull();
+  });
+
+  it("refuses a hand-written list whose lines it would leave behind", () => {
+    const two = ["[[Moses]]", "[[Levi]]"];
+    // A blank line or a comment inside a block list ends it for the text reader.
+    expect(writableAncestors(fm('ancestors:\n  - "[[Moses]]"\n\n  - "[[Levi]]"\n'), two)).toBeNull();
+    expect(writableAncestors(fm('ancestors:\n  - "[[Moses]]"\n# Exodus 6\n  - "[[Levi]]"\n'), two)).toBeNull();
+    expect(writableAncestors(fm('ancestors:\n- "[[Moses]]"\n\n- "[[Levi]]"\n'), two)).toBeNull();
+    // A flow list closed at the start of a line: its bracket would stay.
+    expect(writableAncestors(fm('ancestors: [\n  "[[Moses]]",\n  "[[Levi]]"\n]\n'), two)).toBeNull();
+    // A quoted key is not found, so a second one would be added.
+    expect(writableAncestors(fm('"ancestors": ["[[Moses]]", "[[Levi]]"]\n'), two)).toBeNull();
+    // A blank line or a comment before the next Property is no part of the list.
+    expect(writableAncestors(fm('ancestors:\n  - "[[Moses]]"\n  - "[[Levi]]"\n\n# more\nborn: 1 BCE\n'), two)).toEqual(two);
+  });
+
+  it("reads an escaped name from the parse, not letter by letter", () => {
+    expect(writableAncestors(fm('ancestors: ["[[\\u00c9lie]]"]\n'), ["[[Élie]]"])).toEqual(["[[Élie]]"]);
   });
 
   it("names the entry a warning leaves out of Ancestors, so it can be removed", () => {
