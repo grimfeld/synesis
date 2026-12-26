@@ -47,14 +47,16 @@ export default defineConfig({
       on("task", {
         /**
          * Copy the demo vault to a marked temp folder (scripts/test-vaults.mjs)
-         * and return its absolute path.
+         * and return its absolute path. Without `vault.json`, which the demo
+         * vault has once a developer opened it: copies would share its id, and
+         * the app lists one Vault per id, so the clean-up would miss the rest.
          */
         "vault:seed"(): string {
           const dir = makeTestVault();
           cpSync(join(ROOT, "examples", "demo-vault"), dir, {
             recursive: true,
             filter: (src) =>
-              !/[\\/]\.bible-study[\\/]sync([\\/]|$)/.test(src) &&
+              !/[\\/]\.bible-study[\\/](sync([\\/]|$)|vault\.json$)/.test(src) &&
               !/[\\/]Scripture([\\/]|$)/.test(src),
           });
           return dir;

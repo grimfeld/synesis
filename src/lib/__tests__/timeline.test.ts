@@ -1,6 +1,14 @@
 // Timeline geometry (PLAN §16): Lanes, year projection, extent.
 import { describe, expect, it } from "vitest";
-import type { BibleDate, Certainty, DatedProperty, DocSummary, DocType } from "../api";
+import type {
+  BibleDate,
+  Certainty,
+  DatedProperty,
+  DocSummary,
+  DocType,
+  EventCharacters,
+  EventLink,
+} from "../api";
 import {
   activeCount,
   buildLanes,
@@ -8,6 +16,7 @@ import {
   hiddenLaneList,
   hiddenMatches,
   markTitle,
+  matchedLanes,
   cullToView,
   emphasizedLines,
   eventLines,
@@ -20,11 +29,13 @@ import {
   placeMarks,
   resolveLabels,
   runsOnAttr,
+  showsForEveryone,
   spanFade,
   yearOf,
   type Mark,
   type Placed,
 } from "../timeline";
+import { filterByPeriod, itemsOf, NO_PERIOD_FILTER, tiesOf } from "../period";
 
 const ERAS = { bce: "BCE", ce: "CE" };
 
@@ -239,7 +250,7 @@ describe("buildLanes", () => {
   it("leaves out an Event none of whose Dates reads", () => {
     const lanes = buildLanes(
       [dated(flood, "start", null), dated(david, "born", -1107)],
-      [{ event: "flood", subject: "david" }],
+      [{ event: "flood", subject: "david", tie: "character" }],
       "Events",
     );
     expect(lanes.map((l) => l.id)).to.deep.equal(["david"]);
@@ -254,7 +265,7 @@ describe("buildLanes", () => {
   it("also draws an Event on the Lane of each Subject it names", () => {
     const lanes = buildLanes(
       [dated(flood, "start", -2370), dated(david, "born", -1107)],
-      [{ event: "flood", subject: "david" }],
+      [{ event: "flood", subject: "david", tie: "character" }],
       "Events",
     );
     const dl = lanes.find((l) => l.id === "david")!;
@@ -266,7 +277,7 @@ describe("buildLanes", () => {
   it("ignores a link to a Subject or Event that is not dated", () => {
     const lanes = buildLanes(
       [dated(david, "born", -1107)],
-      [{ event: "missing", subject: "david" }],
+      [{ event: "missing", subject: "david", tie: "character" }],
       "Events",
     );
     expect(lanes.find((l) => l.id === "david")!.marks).to.have.length(1);
@@ -330,6 +341,280 @@ describe("buildLanes", () => {
     );
     expect(lanes.map((l) => l.id)).to.deep.equal(["job", "david"]);
     expect(lanes[0].first).to.equal(-1999);
+  });
+});
+
+describe("showsForEveryone", () => {
+  const ev = (
+    count: number,
+    characters: string[],
+    on_all_timelines: boolean | null = null,
+  ): EventCharacters => ({ event: "e", count, characters, on_all_timelines });
+
+  it("shows an Event naming no Character, or two and more, for everyone", () => {
+    expect(showsForEveryone(ev(0, []))).toBe(true);
+    expect(showsForEveryone(ev(2, ["a", "b"]))).toBe(true);
+    expect(showsForEveryone(ev(3, ["a"]))).toBe(true);
+  });
+
+  it("keeps an Event naming exactly one Character to that Character", () => {
+    expect(showsForEveryone(ev(1, ["a"]))).toBe(false);
+  });
+
+  it("lets on_all_timelines overrule the count both ways", () => {
+    expect(showsForEveryone(ev(1, ["a"], true))).toBe(true);
+    expect(showsForEveryone(ev(2, ["a", "b"], false))).toBe(false);
+    // Agreeing with the count changes nothing.
+    expect(showsForEveryone(ev(1, ["a"], false))).toBe(false);
+    expect(showsForEveryone(ev(2, ["a", "b"], true))).toBe(true);
+  });
+
+  it("ignores the overrule on an Event naming no Character", () => {
+    expect(showsForEveryone(ev(0, [], false))).toBe(true);
+  });
+
+  it("shows for everyone when none of the named Characters has a page", () => {
+    expect(showsForEveryone(ev(1, []))).toBe(true);
+    expect(showsForEveryone(ev(2, [], false))).toBe(true);
+  });
+
+  it("shows an Event the engine did not count for everyone, as before", () => {
+    expect(showsForEveryone(undefined)).toBe(true);
+  });
+});
+
+describe("buildLanes: the Lane rule (ADR 0028)", () => {
+  const david = doc("david", "David");
+  const saul = doc("saul", "Saul");
+  const jerusalem = doc("jerusalem", "Jerusalem", "place");
+  const anointed = doc("anointed", "David anointed king", "event");
+  const war = doc("war", "War with the Philistines", "event");
+  const rows = [
+    dated(david, "born", -1107),
+    dated(saul, "born", -1150),
+    dated(jerusalem, "start", -1800),
+    dated(anointed, "start", -1077),
+    dated(war, "start", -1080),
+  ];
+  const links: EventLink[] = [
+    { event: "anointed", subject: "jerusalem", tie: "place" },
+    { event: "anointed", subject: "david", tie: "character" },
+    { event: "war", subject: "david", tie: "character" },
+    { event: "war", subject: "saul", tie: "character" },
+  ];
+  const counts = (
+    one: Partial<EventCharacters> = {},
+    two: Partial<EventCharacters> = {},
+  ): EventCharacters[] => [
+    { event: "anointed", count: 1, characters: ["david"], on_all_timelines: null, ...one },
+    { event: "war", count: 2, characters: ["david", "saul"], on_all_timelines: null, ...two },
+  ];
+  const lanesOf = (characters: EventCharacters[], r = rows, l = links, docs: DocSummary[] = []) =>
+    buildLanes(r, l, "Events", (n) => n, { characters, docs });
+  const marksOn = (lanes: ReturnType<typeof lanesOf>, id: string) =>
+    lanes.find((x) => x.id === id)?.marks.map((m) => m.doc.id) ?? [];
+  const markOf = (lanes: ReturnType<typeof lanesOf>, lane: string, event: string) =>
+    lanes.find((x) => x.id === lane)!.marks.find((m) => m.doc.id === event)!;
+
+  it("keeps an Event naming two Characters on the Events Lane, echoed small on theirs", () => {
+    const lanes = lanesOf(counts());
+    expect(marksOn(lanes, "events")).toEqual(["war"]);
+    expect(markOf(lanes, "david", "war").echo).toBe(true);
+    expect(markOf(lanes, "saul", "war").echo).toBe(true);
+  });
+
+  it("takes an Event naming one Character off the Events Lane, onto its Character's and its Place's Lanes, as readable as their own Dates", () => {
+    const lanes = lanesOf(counts());
+    expect(marksOn(lanes, "events")).not.toContain("anointed");
+    expect(marksOn(lanes, "david")).toContain("anointed");
+    expect(marksOn(lanes, "jerusalem")).toContain("anointed");
+    expect(marksOn(lanes, "saul")).not.toContain("anointed");
+    const m = markOf(lanes, "david", "anointed");
+    expect(m.echo).toBeFalsy();
+    expect(m.label).toBe("David anointed king");
+    expect(markOf(lanes, "jerusalem", "anointed").echo).toBeFalsy();
+  });
+
+  it("keeps an Event naming no Character on the Events Lane", () => {
+    const lanes = lanesOf([
+      { event: "anointed", count: 0, characters: [], on_all_timelines: false },
+      counts()[1],
+    ]);
+    expect(marksOn(lanes, "events")).toEqual(["anointed", "war"]);
+  });
+
+  it("follows the overrule both ways", () => {
+    const on = lanesOf(counts({ on_all_timelines: true }));
+    expect(marksOn(on, "events")).toContain("anointed");
+    expect(markOf(on, "david", "anointed").echo).toBe(true);
+    const off = lanesOf(counts({}, { on_all_timelines: false }));
+    expect(marksOn(off, "events")).toEqual([]);
+    // Switched off with several Characters: on each of their Lanes.
+    expect(markOf(off, "david", "war").echo).toBeFalsy();
+    expect(markOf(off, "saul", "war").echo).toBeFalsy();
+  });
+
+  it("omits the Events Lane when every dated Event shows on its Characters' Lanes only", () => {
+    const lanes = lanesOf(counts({}, { on_all_timelines: false }));
+    expect(lanes.map((l) => l.id)).not.toContain("events");
+  });
+
+  it("shows an Event for everyone when its one named Character has no page", () => {
+    const lanes = lanesOf(counts({ characters: [] }));
+    expect(marksOn(lanes, "events")).toContain("anointed");
+  });
+
+  it("gives a Character with no Dates a Lane from the Events shown only there", () => {
+    const jonathan = doc("jonathan", "Jonathan");
+    const covenant = doc("covenant", "Covenant with Jonathan", "event");
+    const lanes = lanesOf(
+      [{ event: "covenant", count: 1, characters: ["jonathan"], on_all_timelines: null }],
+      [dated(covenant, "start", -1090), dated(david, "born", -1107)],
+      [{ event: "covenant", subject: "jonathan", tie: "character" }],
+      [jonathan, david],
+    );
+    expect(lanes.map((l) => l.id)).toEqual(["david", "jonathan"]);
+    const lane = lanes.find((l) => l.id === "jonathan")!;
+    expect([lane.title, lane.type, lane.doc, lane.first]).toEqual([
+      "Jonathan",
+      "character",
+      jonathan,
+      -1090,
+    ]);
+    expect(lane.marks.map((m) => [m.doc.id, m.echo ?? false])).toEqual([["covenant", false]]);
+  });
+
+  it("gives an undated Character no Lane from an Event shown for everyone", () => {
+    const jonathan = doc("jonathan", "Jonathan");
+    const covenant = doc("covenant", "Covenant with Jonathan", "event");
+    const lanes = lanesOf(
+      [{ event: "covenant", count: 1, characters: ["jonathan"], on_all_timelines: true }],
+      [dated(covenant, "start", -1090)],
+      [{ event: "covenant", subject: "jonathan", tie: "character" }],
+      [jonathan],
+    );
+    expect(lanes.map((l) => l.id)).toEqual(["events"]);
+  });
+
+  it("gives an undated Place no Lane: the Event shows on its Place's Lane only when it has one", () => {
+    const lanes = lanesOf(counts(), rows.filter((r) => r.doc.id !== "jerusalem"), links, [jerusalem]);
+    expect(lanes.map((l) => l.id)).not.toContain("jerusalem");
+  });
+
+  it("puts every Event on the Events Lane without counts, as the small Timeline does", () => {
+    const lanes = buildLanes(rows, links, "Events");
+    expect(marksOn(lanes, "events")).toEqual(["anointed", "war"]);
+  });
+});
+
+describe("the Timeline's filters and the Lane rule (ADR 0028)", () => {
+  // Jeremiah's Hub: an Event naming him alone, in Jerusalem, and one he shares.
+  const jeremiah = doc("jeremiah", "Jeremiah");
+  const baruch = doc("baruch", "Baruch");
+  const jonathan = doc("jonathan", "Jonathan"); // no Date of his own
+  const jerusalem = doc("jerusalem", "Jerusalem", "place");
+  const discovery = doc("discovery", "Discovery of the book of the law", "event");
+  const scroll = doc("scroll", "The scroll is burned", "event");
+  const covenant = doc("covenant", "Covenant with Jonathan", "event");
+  const rows = [
+    dated(jeremiah, "born", -650),
+    dated(baruch, "born", -640),
+    dated(jerusalem, "start", -1800),
+    // A Date no Character carries, so filtering by it keeps the Event alone.
+    dated(discovery, "date", -622),
+    dated(scroll, "start", -604),
+    dated(covenant, "start", -1090),
+  ];
+  const links: EventLink[] = [
+    { event: "discovery", subject: "jerusalem", tie: "place" },
+    { event: "discovery", subject: "jeremiah", tie: "character" },
+    { event: "scroll", subject: "jeremiah", tie: "character" },
+    { event: "scroll", subject: "baruch", tie: "character" },
+    { event: "covenant", subject: "jonathan", tie: "character" },
+  ];
+  const characters: EventCharacters[] = [
+    { event: "discovery", count: 1, characters: ["jeremiah"], on_all_timelines: null },
+    { event: "scroll", count: 2, characters: ["jeremiah", "baruch"], on_all_timelines: null },
+    { event: "covenant", count: 1, characters: ["jonathan"], on_all_timelines: null },
+  ];
+  const docs = [jeremiah, baruch, jonathan, jerusalem, discovery, scroll, covenant];
+  const input = { rows, links, characters, docs, eventsTitle: "Events" };
+  const lanes = (f: Partial<typeof NO_FILTERS>, r = rows) =>
+    matchedLanes({ ...input, rows: r }, { ...NO_FILTERS, ...f });
+  const on = (ls: ReturnType<typeof lanes>) =>
+    Object.fromEntries(ls.map((l) => [l.id, l.marks.map((m) => m.doc.id)]));
+
+  it("shows a one-Character Event matching the search on its Character's Lane, though the Character does not match", () => {
+    expect(on(lanes({ search: "book of the law" }))).toEqual({ jeremiah: ["discovery"] });
+  });
+
+  it("shows a one-Character Event carrying the chosen Date on its Character's Lane", () => {
+    expect(on(lanes({ props: ["date"] }))).toEqual({ jeremiah: ["discovery"] });
+  });
+
+  it("shows a one-Character Event carrying the chosen Tag on its Character's Lane", () => {
+    const tags = new Map([["discovery", ["reform"]]]);
+    const items = itemsOf(rows, docs, tags);
+    const { visible } = filterByPeriod(items, { ...NO_PERIOD_FILTER, tags: ["Reform"] }, tiesOf([], links));
+    const keep = new Set(visible.map((it) => it.doc.id));
+    const r = rows.filter((x) => keep.has(x.doc.id));
+    // A Place where something carrying the Tag happens keeps its Lane too.
+    expect(on(lanes({}, r))).toEqual({
+      jerusalem: ["jerusalem", "discovery"],
+      jeremiah: ["discovery"],
+    });
+  });
+
+  it("shows a one-Character Event in a Period that holds it on its Character's Lane, though the Character is outside it", () => {
+    const items = itemsOf(rows, docs, new Map());
+    const period = { ...NO_PERIOD_FILTER, period: { from: -630, to: -610 } };
+    const { visible } = filterByPeriod(items, period, tiesOf([], links));
+    const keep = new Set(visible.map((it) => it.doc.id));
+    const r = rows.filter((x) => keep.has(x.doc.id));
+    // Jerusalem stands from 1800 BCE on, so its Lane is in the Period too.
+    expect(on(lanes({}, r))).toEqual({
+      jerusalem: ["jerusalem", "discovery"],
+      jeremiah: ["discovery"],
+    });
+  });
+
+  it("removes the Characters' Lanes with their one-Character Events when the kind is off; they stay on their Place's Lane", () => {
+    expect(on(lanes({ hiddenTypes: ["character"] }))).toEqual({
+      events: ["scroll"],
+      jerusalem: ["jerusalem", "discovery"],
+    });
+    expect(on(lanes({ hiddenTypes: ["character"], search: "book of the law" }))).toEqual({});
+  });
+
+  it("hides the Events shown only on a Lane hidden by hand; they stay on their Place's Lane", () => {
+    expect(on(lanes({ hiddenLanes: ["jeremiah"] }))).toEqual({
+      events: ["scroll"],
+      baruch: ["baruch", "scroll"],
+      jerusalem: ["jerusalem", "discovery"],
+      jonathan: ["covenant"],
+    });
+  });
+
+  it("brings the Events back with their Lane", () => {
+    expect(on(lanes({ hiddenLanes: [] })).jeremiah).toEqual(["jeremiah", "discovery", "scroll"]);
+  });
+
+  it("hides a Lane made from Events alone, and its Events with it", () => {
+    expect(on(lanes({ hiddenLanes: ["jonathan"] }))).not.toHaveProperty("jonathan");
+    expect(on(lanes({ hiddenLanes: ["jonathan"] })).events).not.toContain("covenant");
+  });
+
+  it("never brings back a Lane hidden by hand for an Event's own match, and offers it back when that is all that matches", () => {
+    const f = { ...NO_FILTERS, search: "book of the law", hiddenLanes: ["jeremiah"] };
+    expect(on(matchedLanes(input, f))).toEqual({});
+    const unhidden = matchedLanes(input, { ...f, hiddenLanes: [] });
+    expect(hiddenMatches(unhidden, f.hiddenLanes)).toEqual(["jeremiah"]);
+  });
+
+  it("offers back a hidden Lane made from Events alone when its Event matches", () => {
+    const f = { ...NO_FILTERS, search: "covenant", hiddenLanes: ["jonathan"] };
+    expect(matchedLanes(input, f)).toEqual([]);
+    expect(hiddenMatches(matchedLanes(input, { ...f, hiddenLanes: [] }), f.hiddenLanes)).toEqual(["jonathan"]);
   });
 });
 
@@ -591,9 +876,9 @@ describe("filterRows", () => {
       dated(aaron, "born", -1523),
       dated(exodus, "start", -1446),
     ];
-    const links = [
-      { event: "exodus", subject: "moses" },
-      { event: "exodus", subject: "aaron" },
+    const links: EventLink[] = [
+      { event: "exodus", subject: "moses", tie: "character" },
+      { event: "exodus", subject: "aaron", tie: "character" },
     ];
     const lanes = buildLanes(filterRows(all, { ...NO_FILTERS, hiddenLanes: ["moses"] }), links, "Events");
     expect(lanes.map((l) => l.id)).toEqual(["events", "aaron"]);

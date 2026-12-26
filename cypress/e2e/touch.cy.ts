@@ -200,6 +200,8 @@ describe("Touch", () => {
     cy.get("[data-testid=map]").should(($m) =>
       expect(Number($m.attr("data-zoom"))).to.be.lessThan(6),
     );
+    // Leaflet ignores the controls while a fit is still moving the map.
+    cy.get("[data-testid=map] .leaflet-zoom-anim").should("not.exist");
     cy.get("[data-testid=map]")
       .invoke("attr", "data-zoom")
       .then((fitted) => {

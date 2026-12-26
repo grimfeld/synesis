@@ -521,14 +521,33 @@ fn scripture_pages_that_could_not_be_written_are_written_later() {
     assert_eq!(paths(&v, DocType::Note), ["Notes/a.md"]);
 }
 
+/// A path in Folders so deep that the disk takes it, and no longer one: no
+/// temporary file fits beside it.
+fn deepest_path(root: &Path) -> String {
+    let root = root.canonicalize().unwrap();
+    let name = |n: usize| "x".repeat(n);
+    let fits = |rel: &str| match fs::symlink_metadata(root.join(rel)) {
+        Ok(_) => true,
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    };
+    let mut folder = "Notes".to_string();
+    while fits(&format!("{folder}/{}/{}.md", name(40), name(40))) {
+        folder = format!("{folder}/{}", name(40));
+        fs::create_dir_all(root.join(&folder)).unwrap();
+    }
+    let paths = (1..=40).rev().map(|n| format!("{folder}/{}.md", name(n)));
+    paths.into_iter().find(|rel| fits(rel)).unwrap()
+}
+
 /// A file the scan cannot index is left out and tried again: the Vault opens
-/// with all the others. Here a file with no `id`, whose name leaves no room
+/// with all the others. Here a file with no `id`, whose path leaves no room
 /// for the temporary file that would give it one.
 #[test]
 fn a_file_that_cannot_be_indexed_never_keeps_the_vault_shut() {
     let tmp = tempfile::tempdir().unwrap();
     let (root, data) = (tmp.path().join("vault"), tmp.path().join("data"));
-    let long = format!("Notes/{}.md", "x".repeat(250));
+    fs::create_dir_all(&root).unwrap();
+    let long = deepest_path(&root);
     write(&root, &long, "Words.\n");
     write(&root, "Notes/b.md", "Other words.\n");
     let mut v = open(&root, &data);

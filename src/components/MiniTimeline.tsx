@@ -3,7 +3,8 @@
 // own Dates above and the Events naming it below, so the widget stays short.
 import { useCallback, useMemo, useState } from "react";
 import { CalendarRange } from "lucide-react";
-import type { DatedProperty, DocSummary } from "@/lib/api";
+import { api, type DatedProperty, type DocSummary } from "@/lib/api";
+import { openInTimeline } from "@/lib/timelineFilters";
 import {
   buildLanes,
   extentOf,
@@ -93,16 +94,18 @@ export function MiniTimeline({
           variant="ghost"
           data-testid="tl-open-full"
           className="ml-auto h-6 px-2 text-xs text-muted-foreground"
-          onClick={() => {
-            // A soft scope: the Subject's era and its title in the search box,
-            // so "who else was alive then?" stays answerable (PLAN §16.10).
-            // A hidden Subject comes back first, so the search finds its Lane.
-            const f = s.timelineFilters;
-            s.setTimelineFilters({
-              ...f,
-              search: doc.title,
-              hiddenLanes: f.hiddenLanes.filter((id) => id !== doc.id),
-            });
+          onClick={async () => {
+            // A soft scope: the title in the search box (`openInTimeline`).
+            // An Event shown only on its Characters' Lanes needs its count,
+            // read now; unread, it is opened as one shown for everyone.
+            const characters =
+              doc.type === "event"
+                ? await api
+                    .eventCharacters()
+                    .then((all) => all.find((e) => e.event === doc.id))
+                    .catch(() => undefined)
+                : undefined;
+            s.setTimelineFilters((f) => openInTimeline(f, doc, characters));
             s.navigate({ kind: "timeline" });
           }}
         >

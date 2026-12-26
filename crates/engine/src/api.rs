@@ -127,11 +127,12 @@ pub fn payload(v: &Vault, view: DocumentView) -> DocumentPayload {
 
 /// Live detection for the editor: runs on the text as typed.
 pub fn detect_passages(text: &str, lang: Lang) -> Vec<DetectedRange> {
+    let mut utf16 = parser::Utf16Offsets::new(text);
     parser::detect(text)
         .into_iter()
         .map(|d| DetectedRange {
-            from: parser::byte_to_utf16(text, d.start),
-            to: parser::byte_to_utf16(text, d.end),
+            from: utf16.at(d.start),
+            to: utf16.at(d.end),
             passages: d.passages.iter().map(|p| passage_info(p, lang)).collect(),
             inferred: d.inferred,
         })
@@ -631,6 +632,45 @@ mod tests {
 
     fn ids(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// The editor's offsets are counted from one Passage to the next: over
+    /// every document of the demo Vault, accents and all, they must be the
+    /// ones counted from the start of the text.
+    #[test]
+    fn passages_of_the_demo_vault_are_where_the_parser_found_them() {
+        let demo =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo-vault");
+        let mut all = String::new();
+        let check = |text: &str| {
+            let expected: Vec<(usize, usize, bool)> = parser::detect(text)
+                .iter()
+                .map(|d| {
+                    (
+                        parser::byte_to_utf16(text, d.start),
+                        parser::byte_to_utf16(text, d.end),
+                        d.inferred,
+                    )
+                })
+                .collect();
+            let got: Vec<(usize, usize, bool)> = detect_passages(text, Lang::En)
+                .iter()
+                .map(|r| (r.from, r.to, r.inferred))
+                .collect();
+            assert_eq!(got, expected);
+            got.len()
+        };
+        for e in walkdir::WalkDir::new(demo).sort_by_file_name() {
+            let e = e.unwrap();
+            if e.path().extension().is_some_and(|x| x == "md") {
+                let text = std::fs::read_to_string(e.path()).unwrap();
+                check(&text);
+                all.push_str(&text);
+                all.push_str("\n🙏 v. 2 à lire\n");
+            }
+        }
+        // The whole Vault as one long Note, an emoji before each bare verse.
+        assert!(check(&all) > 100);
     }
 
     #[test]

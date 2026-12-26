@@ -66,6 +66,52 @@ describe("Graph", () => {
     expectAtRest();
   });
 
+  it("is drawn for the whole search, however fast it is typed", () => {
+    const search = "[data-testid=graph-search]";
+    waitForRest();
+    // A letter at a time, each one drawn: what the search looks like. "p"
+    // finds more names than "pa", so a Graph one letter behind shows.
+    for (const letter of "pa") {
+      cy.get(search).type(letter);
+      cy.wait(200);
+    }
+    waitForRest().then((drawn) => {
+      cy.get(search).clear();
+      cy.wait(200);
+      frame().should("not.equal", drawn);
+      // Both letters before the frame the first one asked for.
+      cy.window().then((win) => {
+        const held: FrameRequestCallback[] = [];
+        const raf = win.requestAnimationFrame;
+        win.requestAnimationFrame = (cb) => held.push(cb);
+        cy.get(search).type("pa").should("have.value", "pa");
+        cy.then(() => {
+          win.requestAnimationFrame = raf;
+          expect(held, "frames asked for").to.have.length.greaterThan(0);
+          held.forEach((cb) => win.requestAnimationFrame(cb));
+        });
+      });
+      cy.wait(500);
+      frame().should("equal", drawn);
+    });
+  });
+
+  it("keeps the search drawn when Fit all redraws the Graph", () => {
+    const fit = "[data-testid=graph-fit]";
+    waitForRest();
+    cy.get(fit).click();
+    waitForRest().then((whole) => {
+      cy.get("[data-testid=graph-search]").type("pa");
+      cy.wait(200);
+      waitForRest().then((drawn) => {
+        expect(drawn, "the Graph with a search").not.to.equal(whole);
+        cy.get(fit).click();
+        cy.wait(200);
+        frame().should("equal", drawn);
+      });
+    });
+  });
+
   it("keeps the layout when the vault changes under it", () => {
     waitForRest();
     frame().then((before) => {

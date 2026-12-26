@@ -16,8 +16,8 @@ import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Shell, createSource } from "./Dialogs";
-import { SourcePicker } from "./SourcePicker";
+import { Shell } from "./Dialogs";
+import { SourcePicker, createSource } from "./SourcePicker";
 import { TypeDot } from "./DocLink";
 
 /** Visible focus for the buttons inside a chip, which clips nothing. */

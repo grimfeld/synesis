@@ -2,7 +2,8 @@
 // in-view mode and Event lines are this Device's; the hidden Lanes are this
 // Device's for one Vault (they name documents). The Tag, Property and search
 // filters live for the session only.
-import type { Filters } from "./timeline";
+import type { DocSummary, EventCharacters } from "./api";
+import { showsForEveryone, type Filters } from "./timeline";
 
 /** A new set of filters, or a change to apply to the latest ones. */
 export type FiltersUpdate = Filters | ((f: Filters) => Filters);
@@ -11,6 +12,29 @@ export type FiltersUpdate = Filters | ((f: Filters) => Filters);
 export function hideLane(id: string): (f: Filters) => Filters {
   return (f) =>
     f.hiddenLanes.includes(id) ? f : { ...f, hiddenLanes: [...f.hiddenLanes, id] };
+}
+
+/**
+ * The filters "Open in Timeline" leaves on a Hub (PLAN §16.10): a soft scope,
+ * the document's title in the search box, so "who else was alive then?" stays
+ * answerable. Its Lane comes back first if it was hidden, so the search finds
+ * it. An Event shown only on its Characters' Lanes (ADR 0028, `characters` its
+ * count) sits on no Lane of its own: their Lanes come back instead, so the
+ * search lands on it there.
+ */
+export function openInTimeline(
+  f: Filters,
+  doc: Pick<DocSummary, "id" | "title">,
+  characters?: EventCharacters,
+): Filters {
+  const back = new Set([doc.id]);
+  if (characters && !showsForEveryone(characters))
+    for (const id of characters.characters) back.add(id);
+  return {
+    ...f,
+    search: doc.title,
+    hiddenLanes: f.hiddenLanes.filter((id) => !back.has(id)),
+  };
 }
 
 /**

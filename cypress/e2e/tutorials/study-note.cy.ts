@@ -1,15 +1,20 @@
 // Walks the Study note Tutorial (docs/tutorials/study-note.en.md) step by
 // step, doing what each step says, so a change to the Study note button or
 // command that outdates the Tutorial fails here (PLAN §25.13).
-import { vaultFile } from "../../support/vault";
+import { freshVaultEachTest, vaultFile } from "../../support/vault";
 
 describe("Tutorial: Study note", () => {
+  // Both walks write in the demo Study note.
+  freshVaultEachTest();
   const pane = (i: 0 | 1) => `[data-testid=pane][data-pane=${i}]`;
   const ARTICLE = "Keep Enduring with Joy";
   const DEMO_STUDY_NOTE = "Notes — Keep Enduring with Joy";
   const DEMO_STUDY_FILE = "Notes/notes — keep enduring with joy.md";
 
   beforeEach(() => {
+    // Room for the sidebar, two Panes of 320, the side panel and the Tutorial:
+    // short of it, opening the panel for the Outline leaves one Pane.
+    cy.viewport(1680, 900);
     // One Pane and unlocked to start: both are kept per Device.
     cy.on("window:before:load", (w) => {
       for (const k of Object.keys(w.localStorage)) if (k.startsWith("synesis.panes:")) w.localStorage.removeItem(k);
@@ -149,6 +154,76 @@ describe("Tutorial: Study note", () => {
       expect(text).not.to.contain("locator");
       expect(text).to.match(/^## par\. 1$/m);
     });
+    cy.tutorialDone();
+  });
+
+  // The app opens at 1280x820 (tauri.conf.json). With the side panel open for
+  // the Outline and the Tutorial beside it, only the last-used Pane shows.
+  it("can be followed in the app's own window, where the Outline leaves one Pane", () => {
+    cy.viewport(1280, 820);
+    const shown = "[data-testid=pane]";
+    const findArticle = () => {
+      cy.tutorialCommand("nav.search");
+      cy.get("[data-testid=palette] input[cmdk-input]").type("keep enduring with joy");
+      cy.get("[data-testid=palette] [data-testid=palette-doc-name]")
+        .filter((_, el) => el.textContent?.trim() === ARTICLE)
+        .first()
+        .click();
+      cy.get("[data-testid=palette]").should("not.exist");
+      cy.hubTitle(ARTICLE);
+      cy.get("[data-testid=study-note]").should("have.attr", "data-found", "true");
+    };
+    cy.openDoc(ARTICLE, { exact: true });
+    cy.hubTitle(ARTICLE);
+    cy.openTutorial("study-note");
+
+    // 1. The Study note opens.
+    cy.tutorialStep(0);
+    findArticle();
+    cy.tutorialCommand("source.studyNote");
+    cy.get(`${shown} [data-testid=doc-title]`).should("have.value", DEMO_STUDY_NOTE);
+    cy.tutorialNext();
+
+    // 2. A Section, in whichever Pane the Study note is.
+    cy.tutorialStep(1);
+    cy.get(`${shown} .cm-content`).last().click().type("{ctrl}{end}").type("{enter}{enter}par. 21");
+    cy.tutorialCommand("editor.heading");
+    cy.tutorialCommand("editor.heading");
+    cy.wait(1000);
+    fileOf(DEMO_STUDY_NOTE).should("match", /^## par\. 21$/m);
+    cy.tutorialNext();
+
+    // 3. The Outline, which leaves the Note alone on screen.
+    cy.tutorialStep(2);
+    cy.get("body").then(($b) => {
+      if (!$b.find("[data-testid=right-panel]:visible").length) cy.get(`${shown} [data-testid=toggle-panel]`).last().click();
+    });
+    cy.get(outlineEntries).filter((_, e) => e.textContent?.trim() === "par. 21").click();
+    cy.get(shown).should("have.length", 1);
+    cy.get(`${shown} [data-testid=doc-title]`).should("have.value", DEMO_STUDY_NOTE);
+    cy.tutorialNext();
+
+    // 4. The article's page is not there to click: back to it with Search.
+    cy.tutorialStep(3);
+    findArticle();
+    cy.tutorialCommand("source.studyNote");
+    cy.get(`${shown} [data-testid=doc-title]`).should("have.value", DEMO_STUDY_NOTE);
+    titled(DEMO_STUDY_NOTE).should("have.length", 1);
+    cy.tutorialNext();
+
+    // 5. Do it once.
+    cy.tutorialStep(4);
+    cy.tutorialCommand("create.source");
+    cy.get("[data-testid=new-doc-form] [data-testid=new-doc-title]").type("Another Article I Am Studying");
+    cy.get("[data-testid=submit-doc]").click();
+    cy.hubTitle("Another Article I Am Studying");
+    cy.tutorialCommand("source.studyNote");
+    cy.get(`${shown} [data-testid=doc-title]`).should("have.value", "Notes — Another Article I Am Studying");
+    cy.get(`${shown} .cm-content`).click().type("{ctrl}{end}").type("{enter}{enter}par. 1");
+    cy.tutorialCommand("editor.heading");
+    cy.tutorialCommand("editor.heading");
+    cy.wait(1000);
+    fileOf("Notes — Another Article I Am Studying").should("match", /^## par\. 1$/m);
     cy.tutorialDone();
   });
 });

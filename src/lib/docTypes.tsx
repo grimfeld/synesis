@@ -14,7 +14,14 @@
 // ScriptureSection's own logic and already sits in one place; splitting it
 // across three descriptors would move complexity rather than concentrate it.
 import type { ReactNode } from "react";
-import type { DocType, DocumentPayload, Frontmatter, PropertyType } from "@/lib/api";
+import type {
+  DocType,
+  DocumentPayload,
+  EventCharacters,
+  Frontmatter,
+  PropertyType,
+} from "@/lib/api";
+import type { SaveStatus } from "@/lib/liveDocument";
 
 /** Everything a Hub section might need, whatever the type turns out to be. */
 export interface SectionProps {
@@ -25,6 +32,10 @@ export interface SectionProps {
   onFmChange: (fm: string) => void;
   /** Dates named on this page and not yet written (`AddedDates`). */
   added: AddedDates;
+  /** Where the page's last save stands: a section that writes may report its failure. */
+  status: SaveStatus;
+  /** An Event's Character count (`api.eventCharacters`); undefined otherwise or while it loads. */
+  eventCharacters?: EventCharacters;
 }
 
 /**

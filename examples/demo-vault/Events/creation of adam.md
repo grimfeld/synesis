@@ -7,5 +7,6 @@ start: "4026 BCE"
 end: ""
 place: ""
 characters: ["[[Adam]]"]
+on_all_timelines: true
 ---
 Ge 2:7. Start of human history.

@@ -100,8 +100,9 @@ describe("Outline", () => {
 
   it("follows the text as it is typed", () => {
     openNote("Cy outline typing");
-    cy.get(".cm-content").click();
-    cy.get(".cm-content").type("{ctrl}{end}{enter}{enter}## Typed heading");
+    // Focused, not clicked: the text is taller than its pane, so its middle can
+    // be out of reach.
+    cy.get(".cm-content").focus().type("{ctrl}{end}").type("{enter}{enter}## Typed heading");
     cy.get(entries).should("have.length", 5).last().should("contain", "Typed heading");
     // Typing changes the heading's words too.
     cy.get(".cm-content").type(" again");

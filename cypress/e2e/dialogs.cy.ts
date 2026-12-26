@@ -84,7 +84,7 @@ describe("Dialogs", () => {
     // the page, and its Citation in place of the heading (ADR 0013).
     cy.get("[data-testid=doc-title]").should("not.exist");
     cy.get("[data-testid=doc-citation]").should("contain", "Brand new source").and("contain", "p. 3");
-    cy.get("[data-testid=right-panel] input[value='[[Brand new source]]']").should("exist");
+    cy.get("[data-testid=right-panel] [data-testid=property-source-picker]").should("have.value", "Brand new source");
     cy.get("[data-testid=right-panel] input[value='p. 3']").should("exist");
     noteFile("Brand new source")
       .should("contain", "kind: article")
@@ -112,13 +112,23 @@ describe("Dialogs", () => {
 
   it("names the one picked of two same-titled Sources in a new Clipping, by its path", () => {
     cy.wrap(intros).then(({ second }) => {
+      cy.query<{ id: string }[]>({ kind: "list", docType: "clipping" }).as("clippingsBefore");
       newClipping("Kept from the second introduction.");
       cy.get("[data-testid=source-picker]").type("Introduction");
       cy.get(`[data-testid=picker-option][data-id="${second.id}"]`).click();
       cy.get("[data-testid=source-picker-line]").should("contain", "Cy Book B");
       cy.get("[data-testid=submit-doc]").click();
       cy.get("[data-testid=doc-citation]").should("contain", "Introduction");
-      cy.get(`[data-testid=right-panel] input[value="${pathLink(second)}"]`).should("exist");
+      cy.get("[data-testid=right-panel] [data-testid=property-source-picker]").should("have.value", "Introduction");
+      cy.get("[data-testid=right-panel] [data-testid=property-source-picker-line]").should("contain", "Cy Book B");
+      // The file names the Source picked, by its path since the title is shared.
+      cy.get<{ id: string }[]>("@clippingsBefore").then((before) => {
+        cy.query<{ id: string; path: string }[]>({ kind: "list", docType: "clipping" }).then((docs) => {
+          const made = docs.filter((d) => !before.some((b) => b.id === d.id));
+          expect(made, "one new Clipping").to.have.length(1);
+          cy.task<string>("file:read", vaultFile(made[0].path)).should("contain", `source: "${pathLink(second)}"`);
+        });
+      });
     });
   });
 
@@ -438,6 +448,20 @@ describe("Dialogs", () => {
     );
     cy.get("[role=dialog]").should("not.exist");
     cy.get(".cm-content").should("contain", "From the quick capture dialog");
+  });
+
+  it("quick capture creates one Note, however often the key is pressed", () => {
+    // A slow save, so the second press comes while the first is running.
+    cy.intercept("POST", "**/invoke/create_document", (req) =>
+      req.continue((res) => {
+        res.setDelay(500);
+      }),
+    ).as("create");
+    cy.get("body").type("{ctrl}{shift}n");
+    cy.get("[data-testid=quick-capture-box] .cm-content").type("Pressed twice{ctrl}{enter}{enter}");
+    cy.get("[role=dialog]").should("not.exist");
+    cy.get(".cm-content").should("contain", "Pressed twice");
+    cy.get("@create.all").should("have.length", 1);
   });
 
   it("changing the type property moves the document between groups", () => {

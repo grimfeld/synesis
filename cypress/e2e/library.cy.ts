@@ -219,8 +219,7 @@ describe("Part of is never plain text", () => {
     cy.runCommand("New Source");
     cy.get("[data-testid=new-doc-form] [data-testid=new-doc-title]").type("A Real Chapter");
     cy.get("[data-testid=parent-picker]").type("Watchtower");
-    // Rows are list items (#325), not buttons.
-    cy.get("[data-testid=new-doc-form] [data-testid=picker-option]").first().click();
+    cy.get("[data-testid=parent-picker]").parent().find("[data-testid=picker-option]").first().click();
     cy.get("[data-testid=submit-doc]").click();
     cy.docByTitle("A Real Chapter").then((doc: { id: string }) => {
       cy.bridge<{ text: string }>("get_document", { id: doc.id }).then((full) => {
