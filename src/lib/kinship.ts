@@ -1,10 +1,13 @@
 // Kinship derived the other way (CONTEXT.md, Kinship; ADR 0024).
 //
 // The engine answers each tie as written: a Character names their `father`,
-// their `mother` and their `spouses`, and nothing else. A parent's children,
-// a Character's siblings, and a spouse named only by the other side are never
-// stored; they are read here, from the same edges, for the Hub's Family
-// section and, later, the Family tree. Pure: no engine, no React.
+// their `mother`, their `spouses` and their `ancestors`, and nothing else. A
+// parent's children, a Character's siblings, a spouse named only by the other
+// side and an ancestor's descendants are never stored; they are read here,
+// from the same edges, for the Hub's Family section and the Family tree. An
+// ancestor (ADR 0027) is never a parent, and the Family tree does not draw it
+// yet: it stays out of `docs`, `father`, `mother`, `children` and `spouses`.
+// Pure: no engine, no React.
 import type { DocSummary, Kinship, KinshipWarning } from "./api";
 
 /** Every Character's ties, indexed both ways. */
@@ -17,6 +20,10 @@ export interface KinGraph {
   children: Map<string, string[]>;
   /** id → spouses on both sides: those they name first, in the order written, then those naming them. */
   spouses: Map<string, string[]>;
+  /** id → the Characters they name in `ancestors`, in the order written. Not in `docs`. */
+  ancestors: Map<string, DocSummary[]>;
+  /** id → the Characters naming them in `ancestors`, by title. Not in `docs`. */
+  descendants: Map<string, DocSummary[]>;
   warnings: KinshipWarning[];
 }
 
@@ -41,6 +48,10 @@ export interface Family {
   spouses: DocSummary[];
   children: ChildGroup[];
   siblings: SiblingGroup[];
+  /** Those this Character names in `ancestors`, in the order written. */
+  ancestors: DocSummary[];
+  /** Those naming this Character in `ancestors`, by title: never children or grandchildren. */
+  descendants: DocSummary[];
   /** Warnings about this Character's own Kinship Properties. */
   warnings: KinshipWarning[];
 }
@@ -59,10 +70,22 @@ export function kinGraph(k: Kinship): KinGraph {
     mother: new Map(),
     children: new Map(),
     spouses: new Map(),
+    ancestors: new Map(),
+    descendants: new Map(),
     warnings: k.warnings,
   };
   const named: [string, string][] = [];
+  const addDoc = (m: Map<string, DocSummary[]>, key: string, d: DocSummary) => {
+    const list = m.get(key);
+    if (!list) m.set(key, [d]);
+    else if (!list.some((x) => x.id === d.id)) list.push(d);
+  };
   for (const e of k.edges) {
+    if (e.relation === "ancestor") {
+      addDoc(g.ancestors, e.character.id, e.kin);
+      addDoc(g.descendants, e.kin.id, e.character);
+      continue;
+    }
     g.docs.set(e.character.id, e.character);
     g.docs.set(e.kin.id, e.kin);
     if (e.relation === "spouse") {
@@ -77,6 +100,7 @@ export function kinGraph(k: Kinship): KinGraph {
   }
   // Named by the other side only: added after the ones each names.
   for (const [who, by] of named) push(g.spouses, who, by);
+  for (const list of g.descendants.values()) list.sort(byTitle);
   return g;
 }
 
@@ -87,10 +111,11 @@ function byTitle(a: DocSummary, b: DocSummary): number {
 /**
  * Whether `id` has kin: names a father, mother or spouse, or is named so by
  * someone. The one rule for being in the Family tree, for the Hub's tree
- * button and for the Show in Family tree Command (#155).
+ * button and for the Show in Family tree Command (#155). An ancestor link
+ * does not count until the tree draws it.
  */
 export function hasKin(k: Kinship, id: string): boolean {
-  return k.edges.some((e) => e.character.id === id || e.kin.id === id);
+  return k.edges.some((e) => e.relation !== "ancestor" && (e.character.id === id || e.kin.id === id));
 }
 
 /** The Family section of `id`'s Hub. */
@@ -159,6 +184,8 @@ export function familyOf(g: KinGraph, id: string): Family {
     spouses: spouseIds.map((s) => g.docs.get(s)!),
     children,
     siblings,
+    ancestors: g.ancestors.get(id) ?? [],
+    descendants: g.descendants.get(id) ?? [],
     warnings: g.warnings.filter((w) => w.character.id === id),
   };
 }
