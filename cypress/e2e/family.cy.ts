@@ -764,6 +764,25 @@ describe("Family tree focused on a Character", () => {
     cy.get("[data-testid=family-tree-counts]").should("contain", "1 family");
   });
 
+  it("counts David's dotted line to Judah as one generation: at Ancestors 1, Judah is drawn (#353)", () => {
+    cy.openDoc("David", { exact: true });
+    cy.get("[data-testid=hub-family-tree]").click();
+    ids("David", "Judah (son of Jacob)", "Jacob").then(([david, judah, jacob]) => {
+      cy.get("[data-testid=family-tree]").should("have.attr", "data-focus", david);
+      choose("up", "1");
+      cy.get("[data-testid=family-tree]").should("have.attr", "data-up", "1");
+      person(judah).should("have.length", 1);
+      cy.get(`[data-testid=family-tree-ancestor-line][data-ancestor="${judah}"][data-descendant="${david}"]`).should(
+        "have.length",
+        1,
+      );
+      // Judah's father is a second generation up.
+      person(jacob).should("not.exist");
+      choose("up", "2");
+      person(jacob).should("have.length", 1);
+    });
+  });
+
   it("Show in Family tree focuses on the Character, and Back returns to the previous focus", () => {
     cy.openDoc("Joseph", { exact: true });
     cy.runCommand("Show in Family tree");
