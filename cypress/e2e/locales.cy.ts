@@ -1210,5 +1210,26 @@ describe("Locale layout: Add Source", () => {
       cy.get("[data-testid=add-source-done]").click();
       cy.get("[data-testid=add-source-dialog]").should("not.exist");
     });
+
+    // A phone with its keyboard up: the dialog scrolls to Create.
+    it(`scrolls Add Source to its Create on a short screen (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 500);
+      cy.openApp();
+      cy.openDoc("Talk on endurance");
+      cy.runCommand(command[lang]);
+      cy.get("[data-testid=add-source-input]").type(`${chapter} and Other Long Titles`, { delay: 0 });
+      cy.get("[data-testid=picker-create]").click();
+      cy.get("[data-testid=add-source-input-kind-chapter]").click();
+      cy.get("[data-testid=add-source-input-confirm]")
+        .scrollIntoView()
+        .should(($b) => {
+          const r = $b[0].getBoundingClientRect();
+          expect(r.top, "Create's top on screen").to.be.gte(0);
+          expect(r.bottom, "Create's bottom on screen").to.be.lte(500);
+        });
+      cy.get("[data-testid=add-source-done]").scrollIntoView().should("be.visible").click();
+      cy.get("[data-testid=add-source-dialog]").should("not.exist");
+    });
   }
 });

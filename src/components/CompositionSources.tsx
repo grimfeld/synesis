@@ -170,7 +170,14 @@ export function AddSource({ id, onClose }: { id: string; onClose: () => void }) 
     setAttached(next);
   };
   return (
-    <Shell title={t.add_source} description={t.add_source_hint} onClose={onClose}>
+    <Shell
+      title={t.add_source}
+      description={t.add_source_hint}
+      onClose={onClose}
+      // The create panel can make the dialog taller than a phone's screen with
+      // its keyboard up: it scrolls, its Create and Done reachable.
+      className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+    >
       <div data-testid="add-source-dialog" className="grid min-w-0 gap-3">
         <SourcePicker
           place={place}
