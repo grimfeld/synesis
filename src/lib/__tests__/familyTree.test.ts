@@ -567,6 +567,38 @@ describe("familyLayout, ancestor links", () => {
     expect(dotted(l)).toEqual(["judah>david"]);
   });
 
+  // Focus counting (#353): a drawn dotted line is one generation, up and down.
+  const linked: [string, KinRelation, string][] = [...aaron, ["Elizabeth", "ancestor", "Aaron"]];
+  const near = (edges: [string, KinRelation, string][], id: string, up: Focus["up"], down: Focus["down"]) =>
+    Object.fromEntries([...focusSubset(graphOf(edges), { id, up, down })].sort(([a], [b]) => a.localeCompare(b)));
+
+  it("counts a dotted line as one generation up when focused", () => {
+    expect(near(linked, "elizabeth", 1, 0)).toEqual({ aaron: -1, elizabeth: 0, zechariah: 0 });
+    // Aaron's father is one more step up.
+    expect(near(linked, "elizabeth", 2, 0)).toMatchObject({ aaron: -1, amram: -2 });
+    expect(near(linked, "elizabeth", 0, 0)).not.toHaveProperty("aaron");
+    const l = layout(linked, { id: "elizabeth", up: 1, down: 0 });
+    expect(l.people.map((p) => p.id).sort()).toEqual(["aaron", "elizabeth", "zechariah"]);
+    expect(dotted(l)).toEqual(["aaron>elizabeth"]);
+  });
+
+  it("counts a dotted line as one generation down when focused", () => {
+    expect(near(linked, "aaron", 0, 1)).toMatchObject({ aaron: 0, eleazar: 1, elizabeth: 1, zechariah: 1 });
+    expect(near(linked, "aaron", 0, 1)).not.toHaveProperty("john");
+    expect(near(linked, "aaron", 0, 2)).toMatchObject({ john: 2 });
+    expect(dotted(layout(linked, { id: "aaron", up: 0, down: 1 }))).toEqual(["aaron>elizabeth"]);
+  });
+
+  it("counts a link joined another way for nothing when focused", () => {
+    // Joseph names Abraham, his great-grandfather through Jacob and Isaac: no line, three steps.
+    const edges: [string, KinRelation, string][] = [...patriarchs, ["Joseph", "ancestor", "Abraham"]];
+    expect(near(edges, "joseph", 1, 0)).not.toHaveProperty("abraham");
+    expect(near(edges, "joseph", 3, 0)).toMatchObject({ abraham: -3 });
+    expect(near(edges, "abraham", 0, 1)).not.toHaveProperty("joseph");
+    // Judged on the whole graph, even when the cut leaves the other way out.
+    expect(dotted(layout(edges, { id: "joseph", up: 1, down: 0 }))).toEqual([]);
+  });
+
   it("lays out a family without ancestor links exactly as one whose links are all joined another way", () => {
     const plain = layout(patriarchs);
     const joined = layout([...patriarchs, ["Joseph", "ancestor", "Abraham"], ["Esau", "ancestor", "Terah"]]);

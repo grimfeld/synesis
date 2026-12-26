@@ -61,8 +61,8 @@ export function generations(raw: unknown): Generations {
 /**
  * Who a focused tree draws (#155), each with their distance from the focus
  * in generations (negative above): the focus, their ancestors `up`
- * generations up through `father` and `mother`, their descendants `down`
- * generations down, and the spouses of everyone so reached, beside them, at
+ * generations up through `father`, `mother` and drawn ancestor links (each
+ * one generation), their descendants `down` generations down, and the spouses of everyone so reached, beside them, at
  * the distance of the partner nearest the focus. Siblings and cousins are not
  * in it: they are another Character's line. Empty when the focus has no kin.
  */
@@ -84,8 +84,17 @@ export function focusSubset(g: KinGraph, f: Focus): Map<string, number> {
       ring = nextRing;
     }
   };
-  walk((id) => [g.father.get(id), g.mother.get(id)].filter((p): p is string => !!p), reach(f.up), -1);
-  walk((id) => g.children.get(id) ?? [], reach(f.down), 1);
+  // A drawn dotted line is one generation each way (#353); a link left out
+  // as joined another way counts for nothing. Judged on the whole graph.
+  const dottedUp = drawnAncestors(g);
+  const dottedDown = new Map<string, string[]>();
+  for (const [d, ups] of dottedUp) for (const a of ups) dottedDown.set(a, [...(dottedDown.get(a) ?? []), d]);
+  walk(
+    (id) => [g.father.get(id), g.mother.get(id), ...(dottedUp.get(id) ?? [])].filter((p): p is string => !!p),
+    reach(f.up),
+    -1,
+  );
+  walk((id) => [...(g.children.get(id) ?? []), ...(dottedDown.get(id) ?? [])], reach(f.down), 1);
   // Spouses beside the line, nearest the focus first, so each takes the
   // distance of the partner nearest the focus.
   const line = [...out.entries()].sort((a, b) => Math.abs(a[1]) - Math.abs(b[1]));
