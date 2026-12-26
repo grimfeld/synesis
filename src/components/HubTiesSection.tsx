@@ -12,7 +12,7 @@ import { editFrontmatter } from "@/lib/editFrontmatter";
 import { splitFrontmatter } from "@/lib/frontmatter";
 import { live } from "@/lib/live";
 import { readTies } from "@/lib/tieList";
-import { hubTieRemovable, hubTies, withPlace, withoutPlace, type HubTie } from "@/lib/ties";
+import { hubTieRemovable, hubTies, hubTiesKey, withPlace, withoutPlace, type HubTie } from "@/lib/ties";
 import { useNames } from "@/lib/useNames";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
@@ -47,7 +47,7 @@ export function HubTiesSection({ doc, fm }: { doc: DocumentPayload; fm: string }
   const id = doc.summary.id;
   const isPlace = doc.summary.type === "place";
   const { data } = useQuery({
-    key: [id, doc.summary.mtime],
+    key: hubTiesKey(doc),
     deps: { types: ["character", "place", "event"] },
     fetch: () => api.placeTies(id),
   });

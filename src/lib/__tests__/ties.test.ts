@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { DocSummary, DocType, NameEntry, PlaceTie } from "../api";
 import { NameIndex } from "../names";
-import { hubTieRemovable, hubTies, withPlace, withoutPlace } from "../ties";
+import { hubTieRemovable, hubTies, hubTiesKey, withPlace, withoutPlace } from "../ties";
 
 function doc(id: string, title: string, type: DocType): DocSummary {
   return {
@@ -61,6 +61,29 @@ describe("hubTies", () => {
 
   it("ignores ties that do not touch the page", () => {
     expect(hubTies(ties, "nobody")).toEqual([]);
+  });
+});
+
+describe("hubTiesKey", () => {
+  const page = (text: string, mtime = 5) => ({ summary: { ...doc("jer", "Jeremiah", "character"), mtime }, text });
+
+  it("moves when the page's own `places` are saved, even with the same mtime", () => {
+    // A Character's own Hub writes their `places` through the live document,
+    // which tells no query; the in-memory web build may not move the mtime.
+    const before = page('---\nplaces: ["[[Anathoth]]"]\n---\n');
+    const after = page('---\nplaces: ["[[Anathoth]]", "[[Babylon]]"]\n---\n');
+    expect(JSON.stringify(hubTiesKey(after))).not.toEqual(JSON.stringify(hubTiesKey(before)));
+  });
+
+  it("stays put when only the body is saved", () => {
+    const before = page('---\nplaces: ["[[Anathoth]]"]\n---\nOne.');
+    const after = page('---\nplaces: ["[[Anathoth]]"]\n---\nOne. Two.');
+    expect(JSON.stringify(hubTiesKey(after))).toEqual(JSON.stringify(hubTiesKey(before)));
+  });
+
+  it("moves with the mtime", () => {
+    const text = '---\nplaces: []\n---\n';
+    expect(JSON.stringify(hubTiesKey(page(text, 6)))).not.toEqual(JSON.stringify(hubTiesKey(page(text, 5))));
   });
 });
 
