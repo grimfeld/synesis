@@ -779,6 +779,39 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // The New Event dialog's Characters (spec #362): long names wrap, each
+      // with its × beside it; "Ajouter un Personnage" wraps rather than
+      // widening the dialog, and its picker is a bottom Sheet.
+      it("keeps the New Event dialog's Characters inside the dialog on a phone", () => {
+        cy.bridge("create_document", {
+          docType: "character",
+          title: "Trophimus the Ephesian who went up with Paul to Jerusalem",
+          fields: {},
+        });
+        cy.openApp();
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=sidebar-search]").click();
+        cy.get("[data-testid=palette] input[cmdk-input]").type(">event");
+        cy.get("[data-testid=palette] [cmdk-item][data-value='create.event']").first().click();
+        cy.get("[data-testid=new-characters-add]").scrollIntoView().should("be.visible");
+        expectNoOverflow();
+        for (const name of ["Trophimus", "Timothy"]) {
+          cy.get("[data-testid=new-characters-add]").scrollIntoView().click();
+          cy.get("[data-testid=new-characters-picker]").should("have.attr", "data-shell", "sheet");
+          cy.get("[data-testid=tie-picker-input]").type(name);
+          cy.get("[data-testid=new-characters-picker] [data-testid=picker-option]").first().click();
+        }
+        cy.get("[data-testid=new-characters-row]").should("have.length", 2);
+        cy.get("[data-testid=new-characters-remove]").each(($x) => {
+          cy.wrap($x).scrollIntoView().should("be.visible");
+        });
+        expectNoOverflow();
+        cy.get("[data-testid=new-characters-add]").scrollIntoView().click();
+        cy.get("[data-testid=tie-picker-input]").type("Eutychus the young man who fell from the window");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+      });
+
       // Relations (#153): "Mentor de :" and the Character's chip share a
       // wrapping row; a long user-chosen Property name, humanized ("Attendant
       // in the house of"), is the longest label.

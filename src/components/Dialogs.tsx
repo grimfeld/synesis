@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { CalendarPicker } from "@/components/CalendarPicker";
 import { AddSource } from "@/components/CompositionSources";
+import { CharacterPicker, TieListField } from "@/components/TieSection";
 import { cn } from "cn";
 import {
   api,
@@ -1115,6 +1116,21 @@ const TYPE_FIELDS: Record<
           placeholder="(optional)"
         />
       </Field>
+      {/* Several Characters, each a link (`tieEntry`), written as a list.
+          A group, not a <label>: a click on a picked name must not reach
+          its ×, the label's first control. */}
+      <div role="group" aria-labelledby="new-characters-label" className="grid gap-1.5">
+        <span id="new-characters-label" className="text-xs font-medium text-muted-foreground">
+          {propertyLabel("characters", t)}
+        </span>
+        <TieListField
+          value={f.characters}
+          onChange={(v) => set("characters", v)}
+          testId="new-characters"
+          add={t.ties_edit.add_character}
+          picker={(p) => <CharacterPicker {...p} />}
+        />
+      </div>
     </>
   ),
   place: ({ f, set, title, setTitle, t }) => (

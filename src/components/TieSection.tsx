@@ -11,6 +11,7 @@ import { splitFrontmatter } from "@/lib/frontmatter";
 import { live } from "@/lib/live";
 import { linkWords } from "@/lib/linkText";
 import { placeFields, stopChoices } from "@/lib/map";
+import { pickTie, pickedTies, unpickTie } from "@/lib/docTypes";
 import {
   addTie,
   readTies,
@@ -312,5 +313,94 @@ export function CharacterPicker({ exclude, onPick }: TiePickerProps) {
         }
       }}
     />
+  );
+}
+
+/**
+ * A list field of the New dialog (an Event's Characters): the pages picked so
+ * far, each with its own ×, and the button opening `picker` (a Popover, a
+ * bottom Sheet on a phone) to add one more. Nothing is written until the
+ * dialog is sent; `value` is the field as `pickedTies` reads it, links made
+ * with `tieEntry` as each page is picked.
+ *
+ * Test ids: `${testId}` the field, `${testId}-row` each page (`data-id`),
+ * `${testId}-remove` its ×, `${testId}-add` the button, `${testId}-picker`
+ * the open picker.
+ */
+export function TieListField({
+  value,
+  onChange,
+  testId,
+  add,
+  picker,
+}: {
+  value: string | undefined;
+  onChange: (value: string) => void;
+  testId: string;
+  /** The button and the picker's title. */
+  add: string;
+  picker: (p: TiePickerProps) => ReactNode;
+}) {
+  const t = useT();
+  const s = useStore();
+  const [open, setOpen] = useState(false);
+  const picked = useMemo(() => pickedTies(value), [value]);
+  const exclude = useMemo(() => new Set(picked.map((p) => p.id)), [picked]);
+  const pick = (d: DocSummary) => {
+    setOpen(false);
+    onChange(pickTie(value, { id: d.id, title: d.title, entry: tieEntry(d, s.docs) }));
+  };
+  return (
+    <div data-testid={testId} className="grid min-w-0 gap-2">
+      {picked.length > 0 && (
+        <ul className="flex min-w-0 flex-wrap items-start gap-1.5">
+          {picked.map((p) => (
+            <li
+              key={p.id}
+              data-testid={`${testId}-row`}
+              data-id={p.id}
+              className="inline-flex max-w-full min-w-0 items-center"
+            >
+              <span
+                title={p.entry}
+                className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-sm"
+              >
+                <TypeDot type="character" />
+                <span className="min-w-0 break-words">{p.title}</span>
+              </span>
+              <IconButton
+                label={t.ties_edit.remove(p.title)}
+                size="icon-xs"
+                data-testid={`${testId}-remove`}
+                className={REMOVE_BUTTON}
+                onClick={() => onChange(unpickTie(value, p.id))}
+              >
+                <X />
+              </IconButton>
+            </li>
+          ))}
+        </ul>
+      )}
+      <PickerShell
+        label={add}
+        testId={`${testId}-picker`}
+        open={open}
+        onOpenChange={setOpen}
+        trigger={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid={`${testId}-add`}
+            className="h-auto min-h-7 max-w-full justify-self-start text-left whitespace-normal"
+          >
+            <Plus />
+            {add}
+          </Button>
+        }
+      >
+        <div className="grid min-w-0 gap-2">{picker({ exclude, onPick: pick })}</div>
+      </PickerShell>
+    </div>
   );
 }
