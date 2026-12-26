@@ -21,6 +21,7 @@ use crate::{Error, Result};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -159,6 +160,134 @@ fn path_id(rel: &str) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(rel.as_bytes());
     format!("path-{}", &hex::encode(digest)[..26])
+}
+
+/// What the file at a path is to a document that was last seen there. The
+/// index can be behind the files: a rename made while the app was closed, or
+/// one whose commit a power cut lost (`synchronous=NORMAL`), and then another
+/// file under the old name. So the file is asked, and only [`FileIs::This`]
+/// may be written over or deleted on another Device's word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FileIs {
+    /// No file there: deleted, renamed, or evicted by iCloud.
+    Gone,
+    /// The document's own file: it holds its id, or the document is one known
+    /// by its path (`path_id`) because its file cannot take an id.
+    This,
+    /// A file with another id, or one that has yet to be given its first.
+    Another,
+    /// A file that cannot say: YAML that does not parse, an `id` holding
+    /// nothing usable, bytes that are not UTF-8.
+    Unidentified,
+    /// A file that cannot be read for now: a lock, permissions.
+    Unreadable,
+}
+
+fn file_is(root: &Path, id: &str, path: &str) -> FileIs {
+    let Ok(abs) = VaultPath::parse(path).and_then(|p| p.under(root)) else {
+        return FileIs::Gone;
+    };
+    let bytes = match fs::read(abs) {
+        Ok(b) => b,
+        // Nothing is ever there under a name the disk cannot hold.
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidFilename
+            ) =>
+        {
+            return FileIs::Gone
+        }
+        Err(_) => return FileIs::Unreadable,
+    };
+    let Ok(text) = String::from_utf8(bytes) else {
+        return FileIs::Unidentified;
+    };
+    match document::id_of(&text) {
+        Some(found) if found == id => FileIs::This,
+        Some(_) => FileIs::Another,
+        None if document::can_add_field(&text, "id") => FileIs::Another,
+        None if path_id(path) == id => FileIs::This,
+        None => FileIs::Unidentified,
+    }
+}
+
+/// Where this Device last knew a document to be, and what is there now.
+struct LastKnown {
+    path: String,
+    /// The index still has the document there.
+    indexed: Option<DocSummary>,
+    file: FileIs,
+}
+
+impl LastKnown {
+    /// By the index, else by the path the CRDT recorded. That one may come
+    /// from another Device: it counts only where `scan` would index a file.
+    fn find(index: &Index, root: &Path, id: &str, recorded: Option<&str>) -> Result<Option<Self>> {
+        let indexed = index.get(id)?;
+        let path = match &indexed {
+            Some(d) => d.path.clone(),
+            None => match recorded.filter(|p| is_document_path(p)) {
+                Some(p) => p.to_string(),
+                None => return Ok(None),
+            },
+        };
+        let file = file_is(root, id, &path);
+        Ok(Some(LastKnown {
+            path,
+            indexed,
+            file,
+        }))
+    }
+
+    /// Whether another Device's change has to wait: the file cannot say what
+    /// it is, or it is another one and the index, which still has the document
+    /// there, is behind the files: the walk may find it under a new name.
+    fn must_wait(&self) -> bool {
+        match self.file {
+            FileIs::Unidentified | FileIs::Unreadable => true,
+            FileIs::Another => self.indexed.is_some(),
+            FileIs::This | FileIs::Gone => false,
+        }
+    }
+}
+
+/// What became of the files of one change another Device made.
+enum Landing {
+    /// Nothing more to do: deleted, or refused for good.
+    Done,
+    /// The file is as merged: the CRDT and the index follow.
+    Landed(Landed),
+    /// The file cannot be told or used for now, and is as it was, or already
+    /// at its new path.
+    Wait,
+}
+
+/// What `Vault::index_awaited` made of the files changes were waiting for.
+#[derive(Default)]
+struct Awaited {
+    indexed: Vec<DocSummary>,
+    /// Documents whose file could not be indexed, and the first reason why.
+    failed: HashSet<String>,
+    first_err: Option<Error>,
+}
+
+/// What `Vault::apply_remote` returns when a change failed. The others landed
+/// all the same, and whoever shows documents has to hear of them: an open Note
+/// left with its old text would be saved back over the new words.
+#[derive(Debug)]
+pub struct PartlyApplied {
+    pub changed: Vec<DocSummary>,
+    /// The first failure.
+    pub error: Error,
+}
+
+struct Landed {
+    id: String,
+    from: String,
+    to: String,
+    /// The user's own later words in the file, to fold into the merge.
+    newer: Option<String>,
 }
 
 fn mtime_of(p: &Path) -> i64 {
@@ -312,10 +441,27 @@ fn write_atomic(path: &Path, text: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension(format!("md.tmp-{}", ulid::Ulid::new()));
-    fs::write(&tmp, text)?;
-    fs::rename(&tmp, path)?;
-    Ok(())
+    // Only the start of the name: whole, with this ending, a long one that the
+    // disk can hold would not fit.
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    let start: String = name.chars().take(40).collect();
+    let tmp = path.with_file_name(format!("{start}.md.tmp-{}", ulid::Ulid::new()));
+    crate::sync::replace_with(&tmp, path, text.as_bytes())
+}
+
+/// What a `record_*` returned, or `None` when the disk refused the history (an
+/// `id` Windows takes in no file name, a full disk): the document itself is
+/// fine and is used without it, until a later scan can save it
+/// (`Sync::flush_unsaved`).
+fn or_unsaved<T>(rel: &str, recorded: Result<T>) -> Result<Option<T>> {
+    match recorded {
+        Ok(done) => Ok(Some(done)),
+        Err(Error::Io(e)) => {
+            eprintln!("could not save the history of {rel}: {e}");
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 impl Vault {
@@ -353,6 +499,12 @@ impl Vault {
     /// keep the old rows forever.
     fn catch_up(&mut self) -> Result<()> {
         let stale = self.index.parser_stale()?;
+        // An older build took any `id`; the walk indexes these files again.
+        for id in self.index.all_ids()? {
+            if !document::is_usable_id(&id) {
+                self.index.remove_id(&id)?;
+            }
+        }
         self.scan_files(stale)?;
         if stale {
             self.index.set_parser_version(index::PARSER_VERSION)?;
@@ -468,6 +620,9 @@ impl Vault {
     /// that pairs (or a cloud folder that starts syncing) receives the whole
     /// vault and not only what was edited since sync began.
     pub fn publish_missing(&mut self) -> Result<usize> {
+        if let Some(sync) = self.sync.as_mut() {
+            sync.flush_unsaved();
+        }
         let docs = self.index.list(None)?;
         let mut n = 0;
         for d in docs {
@@ -480,8 +635,9 @@ impl Vault {
                 continue;
             };
             if let Some(sync) = self.sync.as_mut() {
-                sync.republish(&d.id, &text, &d.path)?;
-                n += 1;
+                if or_unsaved(&d.path, sync.republish(&d.id, &text, &d.path))?.is_some() {
+                    n += 1;
+                }
             }
         }
         Ok(n)
@@ -492,108 +648,280 @@ impl Vault {
     }
 
     /// Merge every new snapshot from other devices and materialise the result
-    /// to disk. Returns the documents that changed.
-    pub fn apply_remote(&mut self) -> Result<Vec<DocSummary>> {
-        let changes: Vec<RemoteChange> = match self.sync.as_mut() {
-            Some(s) => s.import_remote()?,
-            None => return Ok(vec![]),
+    /// to disk. Returns the documents that changed, with the error too when
+    /// one of the changes failed.
+    ///
+    /// A change waits (`changes_waiting`) while the file where the document
+    /// was cannot be told for that document's: it may be another one, and may
+    /// equally be the document with its YAML broken by hand. It waits too when
+    /// the file is plainly another one and the index still has the document
+    /// there. It lands once the file is mended, read or gone, or a scan finds
+    /// the document elsewhere.
+    pub fn apply_remote(&mut self) -> std::result::Result<Vec<DocSummary>, PartlyApplied> {
+        let awaited = self.index_awaited();
+        let (mut changed, failed) = match self.import_changes(&awaited.failed) {
+            Ok(changes) => self.land_changes(changes),
+            Err(e) => (Vec::new(), Some(e)),
         };
-        let mut out = Vec::new();
-        for c in changes {
-            let current = self.index.get(&c.id)?;
-            if c.deleted {
-                if let Some(d) = current {
-                    let p = self.abs(&d.path)?;
-                    if p.exists() {
-                        fs::remove_file(p)?;
-                    }
-                    self.index.remove_id(&c.id)?;
-                }
-                continue;
-            }
-            let rel = match (c.path.clone(), current.as_ref()) {
-                (Some(p), _) => p,
-                (None, Some(d)) => d.path.clone(),
-                (None, None) => continue,
-            };
-            // The path comes from another Device's snapshot: write and move
-            // only to a place `scan` would index itself. The merged text stays
-            // in the CRDT; this Device's next save puts its own path back.
-            if !is_document_path(&rel) {
-                continue;
-            }
-            // Never write over, or move, a file iCloud has evicted: the merged
-            // text is in the CRDT, and `index_file` folds it in once the file
-            // is back (a copy older than the snapshot is replaced there).
-            let current_abs = current.as_ref().map(|d| self.abs(&d.path)).transpose()?;
-            if cloud::is_evicted(&self.abs(&rel)?)
-                || current_abs.as_deref().is_some_and(cloud::is_evicted)
-            {
-                continue;
-            }
-            // A move is made once the text is settled: the merge below works
-            // on the file where it is, and `relocate` then carries it, its
-            // Board and other Boards' cards for it to the new path.
-            //
-            // A path another document holds here is never written over: the
-            // text is merged where the document already is, or, with no file
-            // of its own here, left in the CRDT; this Device's next save puts
-            // its own path back.
-            let moved_from = current
-                .as_ref()
-                .map(|d| d.path.clone())
-                .filter(|p| *p != rel);
-            let old_on_disk = moved_from
-                .as_deref()
-                .filter(|p| self.abs(p).is_ok_and(|a| a.exists()));
-            let held = self.held_by_other(&c.id, &rel)?;
-            let here = match (old_on_disk, held) {
-                (Some(old), _) => old.to_string(),
-                (None, false) => rel.clone(),
-                (None, true) => continue,
-            };
-            let abs = self.abs(&here)?;
-            let on_disk = fs::read_to_string(&abs).unwrap_or_default();
-            if on_disk != c.text {
-                // A file edited after the newest remote snapshot arrived (in
-                // Obsidian, or while this device had never imported it) holds
-                // the user's latest words: fold it into the merged state as a
-                // diff instead of overwriting it. Only a file older than the
-                // snapshot is a stale copy the provider has not replaced yet.
-                // A file equal to what this Device held before the import is
-                // its own last save, however recent: folding that back in
-                // would delete every remote edit the merge just brought.
-                let file_newer = abs.is_file()
-                    && !on_disk.is_empty()
-                    && on_disk != c.before
-                    && self
-                        .sync
-                        .as_ref()
-                        .and_then(|s| s.remote_mtime(&c.id))
-                        .is_some_and(|m| mtime_of(&abs) > m);
-                if file_newer {
-                    if let Some(sync) = self.sync.as_mut() {
-                        // Where the document will be: `rel`, unless another
-                        // document holds it and this one stays put.
-                        let dest = if held { &here } else { &rel };
-                        sync.record_local(&c.id, &on_disk, dest)?;
-                    }
-                } else {
-                    write_atomic(&abs, &c.text)?;
-                }
-            }
-            // Relocated even when the provider already moved the file: the
-            // index and other Boards' cards still name the old path.
-            let summary = match moved_from {
-                Some(_) if held => self.index_file(&here)?,
-                Some(old) => self.relocate(&c.id, &old, &rel, false, Origin::Remote)?,
-                None => self.index_file(&rel)?,
-            };
-            if let Some(d) = summary {
-                out.push(d);
+        for d in awaited.indexed {
+            if !changed.iter().any(|o| o.id == d.id) {
+                changed.push(d);
             }
         }
-        Ok(out)
+        match awaited.first_err.or(failed) {
+            Some(error) => Err(PartlyApplied { changed, error }),
+            None => Ok(changed),
+        }
+    }
+
+    /// [`Vault::apply_remote`] for a caller with nobody to tell of a failure:
+    /// what one change cannot do is logged, and leaves it waiting or in the
+    /// history. Returns the documents that changed all the same.
+    pub fn apply_remote_if_it_can(&mut self) -> Vec<DocSummary> {
+        self.apply_remote().unwrap_or_else(|e| {
+            eprintln!("another Device's change could not be applied: {}", e.error);
+            e.changed
+        })
+    }
+
+    /// Merge every new snapshot that need not wait into the CRDT. One for a
+    /// document in `failed` waits: what the user did to its file is not
+    /// recorded yet.
+    fn import_changes(&mut self, failed: &HashSet<String>) -> Result<Vec<RemoteChange>> {
+        let (index, root) = (&self.index, &self.root);
+        let must_wait = |id: &str, recorded: Option<&str>| {
+            if failed.contains(id) {
+                return true;
+            }
+            match LastKnown::find(index, root, id, recorded) {
+                Ok(known) => known.is_some_and(|k| k.must_wait()),
+                // Imported now, the change would have nowhere to land.
+                Err(_) => true,
+            }
+        };
+        match self.sync.as_mut() {
+            Some(s) => s.import_remote(must_wait),
+            None => Ok(vec![]),
+        }
+    }
+
+    /// Bring the files and the index to what the CRDT merged. A change whose
+    /// file cannot be used now is put back to wait, and the others go on.
+    /// Returns every document whose file was written, and the first error.
+    ///
+    /// All the files first, then the CRDT and the index. The merge is saved
+    /// only between the two (`Sync::commit_import`), so the app may stop at any
+    /// point and the change is met again. Indexing one document can write to
+    /// another (a Board's card for a renamed Note) and publishes that at once,
+    /// so by then nothing may be left to put back: `put_back` would take back
+    /// what other Devices already have.
+    fn land_changes(&mut self, changes: Vec<RemoteChange>) -> (Vec<DocSummary>, Option<Error>) {
+        let mut first_err = None;
+        let mut landed = Vec::new();
+        for c in changes {
+            match self.land_files(&c) {
+                Ok(Landing::Done) => continue,
+                Ok(Landing::Landed(l)) => {
+                    landed.push(l);
+                    continue;
+                }
+                Ok(Landing::Wait) => {}
+                Err(e) => {
+                    first_err.get_or_insert(e);
+                }
+            }
+            if let Some(sync) = self.sync.as_mut() {
+                sync.put_back(&c.id);
+            }
+        }
+        if let Some(Err(e)) = self.sync.as_mut().map(Sync::commit_import) {
+            first_err.get_or_insert(e);
+        }
+        let mut moves = Vec::with_capacity(landed.len());
+        for l in landed {
+            if let (Some(sync), Some(text)) = (self.sync.as_mut(), &l.newer) {
+                if let Err(e) = or_unsaved(&l.to, sync.record_local(&l.id, text, &l.to)) {
+                    first_err.get_or_insert(e);
+                }
+            }
+            moves.push((l.id, l.from, l.to));
+        }
+        let (indexed, failed) = self.reindex_moved(&moves, false);
+        // A file that could not be indexed whole was written all the same.
+        let changed = moves
+            .iter()
+            .zip(indexed)
+            .filter_map(|((id, _, _), d)| d.or_else(|| self.index.get(id).ok().flatten()))
+            .collect();
+        (changed, first_err.or(failed))
+    }
+
+    /// The files' half of one change: nothing here writes to the CRDT.
+    fn land_files(&mut self, c: &RemoteChange) -> Result<Landing> {
+        // Not by a path another file has taken since: what is done to this
+        // document must not be done to that one.
+        let known = LastKnown::find(&self.index, &self.root, &c.id, c.path_before.as_deref())?;
+        if known.as_ref().is_some_and(LastKnown::must_wait) {
+            return Ok(Landing::Wait);
+        }
+        let current = known.and_then(|k| k.indexed);
+        if c.deleted {
+            if let Some(d) = current {
+                let p = self.abs(&d.path)?;
+                if p.exists() && fs::remove_file(p).is_err() {
+                    return Ok(Landing::Wait);
+                }
+                self.index.remove_id(&c.id)?;
+            }
+            return Ok(Landing::Done);
+        }
+        let rel = match (c.path.clone(), current.as_ref()) {
+            (Some(p), _) => p,
+            (None, Some(d)) => d.path.clone(),
+            (None, None) => return Ok(Landing::Done),
+        };
+        // The path comes from another Device's snapshot: write and move
+        // only to a place `scan` would index itself, and never through a link
+        // out of the Vault. Any other counts as held below.
+        let rel_abs = self.abs(&rel).ok().filter(|_| is_document_path(&rel));
+        // Never write over, or move, a file iCloud has evicted: the merged
+        // text is in the CRDT, and `index_file` folds it in once the file
+        // is back (a copy older than the snapshot is replaced there).
+        let current_abs = current.as_ref().map(|d| self.abs(&d.path)).transpose()?;
+        if rel_abs.as_deref().is_some_and(cloud::is_evicted)
+            || current_abs.as_deref().is_some_and(cloud::is_evicted)
+        {
+            return Ok(Landing::Done);
+        }
+        // The file is read where it is, then moved with its Board, then
+        // written: a move that fails leaves everything as it was. Other
+        // Boards' cards for it follow once it is indexed at the new path.
+        //
+        // A path another document holds here is never written over: the
+        // text is merged where the document already is, or, with no file
+        // of its own here, left in the CRDT; this Device's next save puts
+        // its own path back.
+        let moved_from = current
+            .as_ref()
+            .map(|d| d.path.clone())
+            .filter(|p| *p != rel);
+        let old_on_disk = moved_from
+            .as_deref()
+            .filter(|p| self.abs(p).is_ok_and(|a| a.exists()));
+        // So is a path whose name the disk cannot hold, for the file or its Board.
+        let board = current
+            .as_ref()
+            .filter(|d| d.doc_type == DocType::Composition)
+            .filter(|d| self.root.join(canvas::board_path(&d.path)).exists())
+            .map(|_| canvas::board_path(&rel));
+        let held = rel_abs.is_none()
+            || self.disk_refuses(&rel)
+            || board.is_some_and(|b| self.disk_refuses(&b))
+            || self.held_by_other(&c.id, &rel)?;
+        let here = match (old_on_disk, held) {
+            (Some(old), _) => old.to_string(),
+            (None, false) => rel.clone(),
+            (None, true) => return Ok(Landing::Done),
+        };
+        let abs = self.abs(&here)?;
+        let on_disk = match fs::read_to_string(&abs) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            // Readable a moment ago: never written over unseen.
+            Err(_) => return Ok(Landing::Wait),
+        };
+        // A file edited after the newest remote snapshot arrived (in
+        // Obsidian, or while this device had never imported it) holds
+        // the user's latest words: they are folded into the merged state as
+        // a diff instead of being overwritten. Only a file older than the
+        // snapshot is a stale copy the provider has not replaced yet.
+        // A file equal to what this Device held before the import is
+        // its own last save, however recent: folding that back in
+        // would delete every remote edit the merge just brought.
+        // So would folding in one that is a snapshot just imported, word for
+        // word, when another Device's edit came with it.
+        let file_newer = on_disk != c.text
+            && abs.is_file()
+            && !on_disk.is_empty()
+            && on_disk != c.before
+            && self
+                .sync
+                .as_ref()
+                .and_then(|s| s.remote_mtime(&c.id))
+                .is_some_and(|m| mtime_of(&abs) > m)
+            && !self
+                .sync
+                .as_ref()
+                .is_some_and(|s| s.just_imported(&c.id, &on_disk));
+        // Where the document will be: `rel`, unless another document holds it
+        // and this one stays put.
+        let to = if held { here } else { rel };
+        // Moved even when the provider already moved the file: the index and
+        // other Boards' cards still name the old path.
+        let from = moved_from.filter(|_| !held).unwrap_or_else(|| to.clone());
+        let mut moved = false;
+        if from != to {
+            match self.move_files(&c.id, &from, &to, Origin::Remote) {
+                Ok(m) => moved = m,
+                Err(_) => return Ok(Landing::Wait),
+            }
+        }
+        if !file_newer && on_disk != c.text && write_atomic(&self.abs(&to)?, &c.text).is_err() {
+            return Ok(Landing::Wait);
+        }
+        if from != to {
+            self.leave_path(&from, moved, Origin::Remote)?;
+        }
+        Ok(Landing::Landed(Landed {
+            id: c.id.clone(),
+            from,
+            to,
+            newer: file_newer.then_some(on_disk),
+        }))
+    }
+
+    /// Whether this Device's disk cannot hold a file named `rel`: a name too
+    /// long for it, or with a character it refuses. Each name is asked for by
+    /// itself: in a folder yet to be made, the disk only says there is none.
+    fn disk_refuses(&self, rel: &str) -> bool {
+        rel.split('/').chain([rel]).any(|name| {
+            fs::symlink_metadata(self.root.join(name))
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::InvalidFilename)
+        })
+    }
+
+    /// Index each file a change was waiting for that says which document it
+    /// is by now, before that change is imported: what the user did to the
+    /// file meanwhile is then this Device's own edit, and the two merge.
+    fn index_awaited(&mut self) -> Awaited {
+        let waiting = self.sync.as_mut().map(Sync::waiting).unwrap_or_default();
+        let mut out = Awaited::default();
+        for (id, recorded) in waiting {
+            let known = LastKnown::find(&self.index, &self.root, &id, recorded.as_deref());
+            let indexed = known.and_then(|k| match k {
+                Some(k) if k.file == FileIs::This => self.index_file(&k.path),
+                _ => Ok(None),
+            });
+            match indexed {
+                Ok(d) => out.indexed.extend(d),
+                Err(e) => {
+                    out.failed.insert(id);
+                    out.first_err.get_or_insert(e);
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether another Device's change is waiting for its file (see
+    /// `apply_remote`). `scan` and `apply_remote` try it again.
+    pub fn changes_waiting(&self) -> bool {
+        self.sync.as_ref().is_some_and(|s| s.changes_waiting())
+    }
+
+    /// What the file at `path` is to the document `id` (see [`FileIs`]).
+    fn file_is(&self, id: &str, path: &str) -> FileIs {
+        file_is(&self.root, id, path)
     }
 
     pub fn root(&self) -> &Path {
@@ -643,13 +971,20 @@ impl Vault {
     /// [`Vault::scan`], re-parsing every file when `all` is set rather than
     /// only those whose mtime moved.
     fn scan_files(&mut self, all: bool) -> Result<Vec<DocSummary>> {
-        let mut changed = self.apply_remote()?;
+        let mut changed = self.apply_remote_if_it_can();
         let files = self.markdown_files();
         let walked: std::collections::HashSet<String> =
             files.iter().map(|(rel, _)| rel.clone()).collect();
         changed.extend(self.reindex(files, all)?);
         self.forget_vanished(&walked)?;
+        // The walk may have found where a waiting change belongs.
+        if self.changes_waiting() {
+            changed.extend(self.apply_remote_if_it_can());
+        }
         self.index_boards()?;
+        if let Some(sync) = self.sync.as_mut() {
+            sync.flush_unsaved();
+        }
         // A Border file can change while the app is closed, with its Place
         // untouched (another tool, Pairing, iCloud): every one is read again.
         self.refresh_borders()?;
@@ -670,8 +1005,16 @@ impl Vault {
                 continue;
             }
             // The Border names are noted once, after the walk.
-            if let Some(d) = self.index_file_as(&rel, false)? {
-                changed.push(d);
+            match self.index_file_as(&rel, false) {
+                Ok(d) => changed.extend(d),
+                // The index itself is failing, not this file.
+                Err(e @ Error::Sqlite(_)) => return Err(e),
+                // One file never keeps the Vault from opening. What the index
+                // holds of it stays, and the next scan tries it again.
+                Err(e) => {
+                    eprintln!("could not index {rel}: {e}");
+                    self.index.mark_stale(&rel, mtime)?;
+                }
             }
         }
         Ok(changed)
@@ -874,7 +1217,7 @@ impl Vault {
                 continue;
             };
             if let Some(sync) = self.sync.as_mut() {
-                sync.record_canvas(&comp.id, &board)?;
+                or_unsaved(&rel, sync.record_canvas(&comp.id, &board))?;
             }
             self.record_board_refs(&comp.id, &board)?;
         }
@@ -918,6 +1261,7 @@ impl Vault {
         };
         let (mut text, mut parsed, id) = self.ensure_id(rel, text)?;
         let mut mtime = mtime_of(&abs);
+        let mut saved = true;
         if let Some(sync) = self.sync.as_mut() {
             // A file older than another device's snapshot is a stale copy the
             // cloud has not finished replacing: prefer the merged CRDT text.
@@ -929,13 +1273,23 @@ impl Vault {
                     mtime = mtime_of(&abs);
                 }
             }
-            sync.record_local(&id, &text, rel)?;
+            saved = or_unsaved(rel, sync.record_local(&id, &text, rel))?.is_some();
         }
         let date_names = self.schema.date_names();
         self.index
             .upsert(&id, rel, mtime, &text, &parsed, &date_names)?;
+        let done = self.index_rest(&id, rel, &parsed);
+        if !saved || done.is_err() {
+            self.index.mark_stale(rel, mtime)?;
+        }
+        done?;
+        self.index.get(&id)
+    }
+
+    /// What indexing a file does once its own row is written.
+    fn index_rest(&mut self, id: &str, rel: &str, parsed: &ParsedDoc) -> Result<()> {
         if parsed.doc_type == DocType::Place {
-            self.index_containment(&id, rel, &parsed.frontmatter)?;
+            self.index_containment(id, rel, &parsed.frontmatter)?;
         }
         let passages: Vec<Passage> = parsed
             .references
@@ -943,7 +1297,7 @@ impl Vault {
             .flat_map(|d| d.passages.iter().copied())
             .collect();
         self.materialise(&passages)?;
-        self.index.get(&id)
+        Ok(())
     }
 
     /// The document's id, giving the file one when it has none. A file whose
@@ -994,7 +1348,13 @@ impl Vault {
         if other.path.to_lowercase() == rel.to_lowercase() {
             return Ok(false);
         }
-        Ok(self.abs(&other.path).is_ok_and(|p| cloud::occupied(&p)))
+        // A file there that is another, or cannot say, does not hold the id
+        // against `rel`, which does say; one that cannot be read may.
+        Ok(self.abs(&other.path).is_ok_and(|p| cloud::occupied(&p))
+            && !matches!(
+                self.file_is(id, &other.path),
+                FileIs::Another | FileIs::Unidentified
+            ))
     }
 
     /// Create the Book / Chapter / Verse pages a set of Passages implies.
@@ -1006,7 +1366,7 @@ impl Vault {
         wanted.dedup();
         for (b, c, v) in wanted {
             let rel = templates::scripture_path(b, c, v);
-            if self.index.get_by_path(&rel)?.is_some() || cloud::occupied(&self.abs(&rel)?) {
+            if self.index.has_path(&rel)? || cloud::occupied(&self.abs(&rel)?) {
                 continue;
             }
             let id = new_id();
@@ -1341,7 +1701,7 @@ impl Vault {
         for (_, from, _) in &moves {
             self.index.remove_path(from)?;
         }
-        self.reindex_moved(&moves, false)?;
+        self.reindex_moved(&moves, false).1.map_or(Ok(()), Err)?;
         Ok(to_path)
     }
 
@@ -1464,7 +1824,7 @@ impl Vault {
             // Structural reconcile (PLAN §17.14): diff the file against the
             // map node by node, so an untouched node records no operation and
             // a concurrent remote edit to it survives.
-            sync.record_canvas(id, &parsed)?;
+            or_unsaved(&rel, sync.record_canvas(id, &parsed))?;
             match sync.canvas_of(id) {
                 Some(merged) => {
                     if merged != parsed {
@@ -1518,7 +1878,10 @@ impl Vault {
         };
         let (changed, board) = match self.sync.as_mut() {
             Some(sync) => {
-                let changed = sync.record_canvas(&comp.id, &parsed)?;
+                let before = sync.canvas_of(&comp.id);
+                let recorded = sync.record_canvas(&comp.id, &parsed);
+                let changed = or_unsaved(&comp.path, recorded)?
+                    .unwrap_or_else(|| before.as_ref() != Some(&parsed));
                 let merged = sync.canvas_of(&comp.id).unwrap_or_else(|| parsed.clone());
                 if merged != parsed {
                     write_atomic(&abs, &merged.to_json())?;
@@ -1555,7 +1918,7 @@ impl Vault {
             return Err(cloud::downloading(&abs));
         }
         if let Some(sync) = self.sync.as_mut() {
-            sync.record_canvas(id, board)?;
+            or_unsaved(&rel, sync.record_canvas(id, board))?;
         }
         self.record_board_refs(id, board)?;
         if board.is_empty() && !abs.exists() {
@@ -1898,18 +2261,21 @@ impl Vault {
                 self.relocate_files(id, from, to, origin)?;
             }
         }
-        self.reindex_moved(moves, own_write)
+        match self.reindex_moved(moves, own_write) {
+            (_, Some(e)) => Err(e),
+            (indexed, None) => Ok(indexed),
+        }
     }
 
     /// The index half of [`Vault::relocate_all`], for documents whose files
     /// are already at `to` and whose `from` has left the index. Every step
-    /// runs for every document; the first error is returned at the end, so
-    /// one unreadable Board never leaves the others unindexed.
+    /// runs for every document; the first error is returned beside what was
+    /// indexed, so one unreadable Board never leaves the others unindexed.
     fn reindex_moved(
         &mut self,
         moves: &[(String, String, String)],
         own_write: bool,
-    ) -> Result<Vec<Option<DocSummary>>> {
+    ) -> (Vec<Option<DocSummary>>, Option<Error>) {
         let mut first_err = None;
         let mut keep = |r: Result<()>| {
             if let Err(e) = r {
@@ -1955,16 +2321,29 @@ impl Vault {
                 keep(self.read_board(&id).map(|_| ()));
             }
         }
-        match first_err {
-            Some(e) => Err(e),
-            None => Ok(out),
-        }
+        (out, first_err)
     }
 
-    /// The file half of a relocation: the `.md` and a Composition's Board
-    /// move (each only if still at `from`), the old path leaves the index, and
-    /// a move from another Device tidies the folders it emptied.
+    /// The file half of a relocation: the files move, the old path leaves the
+    /// index, and a move from another Device tidies the folders it emptied.
     fn relocate_files(&mut self, id: &str, from: &str, to: &str, origin: Origin) -> Result<()> {
+        let moved = self.move_files(id, from, to, origin)?;
+        self.leave_path(from, moved, origin)
+    }
+
+    /// Forget the path a document's files have left (`moved`: something was
+    /// there to move).
+    fn leave_path(&mut self, from: &str, moved: bool, origin: Origin) -> Result<()> {
+        self.index.remove_path(from)?;
+        if origin == Origin::Remote && moved {
+            self.prune_emptied(&self.abs(from)?);
+        }
+        Ok(())
+    }
+
+    /// Move the `.md` and a Composition's Board, each only if still at `from`:
+    /// one that stopped halfway can be made again. Returns whether any moved.
+    fn move_files(&self, id: &str, from: &str, to: &str, origin: Origin) -> Result<bool> {
         let (old_md, new_md) = (self.abs(from)?, self.abs(to)?);
         let (old_board, new_board) = (
             self.abs(&canvas::board_path(from))?,
@@ -1997,34 +2376,29 @@ impl Vault {
             move_file(&old_board, &new_board)?;
             moved = true;
         }
-        self.index.remove_path(from)?;
-        if origin == Origin::Remote && moved {
-            self.prune_emptied(&old_md);
-        }
-        Ok(())
+        Ok(moved)
     }
 
     /// Whether `to` is a file other than the document `id`: indexed as
-    /// another document, or a file whose own `id` is not this one. A file
-    /// that is `id` itself (the provider delivered it first) is not other,
-    /// and neither is `to` when it differs from where `id` is only by case.
+    /// another document, or a file that does not identify itself as this one.
+    /// A file that is `id` itself (the provider delivered it first, or `to`
+    /// differs from where `id` is only by case) is not other.
     fn held_by_other(&self, id: &str, to: &str) -> Result<bool> {
         let abs = self.abs(to)?;
         if !abs.exists() {
             return Ok(false);
         }
-        if let Some(d) = self.index.get_by_path(to)? {
-            return Ok(d.id != id);
+        if self.index.get_by_path(to)?.is_some_and(|d| d.id != id) {
+            return Ok(true);
         }
-        // A rename that only changes case: on a case-insensitive disk `to`
-        // is the document's own file.
-        if let Some(d) = self.index.get(id)? {
-            if same_file(&self.abs(&d.path)?, &abs) {
-                return Ok(false);
-            }
-        }
-        let text = fs::read_to_string(&abs).unwrap_or_default();
-        Ok(document::parse(to, &text).id.as_deref() != Some(id))
+        // A rename that only changes case: on a case-insensitive disk `to` is
+        // the file at the path the index holds. One known by its path is
+        // known by that one. Which file it is still has to be asked.
+        let known_at = match self.index.get(id)? {
+            Some(d) if same_file(&self.abs(&d.path)?, &abs) => d.path,
+            _ => to.to_string(),
+        };
+        Ok(self.file_is(id, &known_at) != FileIs::This)
     }
 
     /// Remove the folder that held `file`, and each parent above it, while
@@ -2109,7 +2483,7 @@ impl Vault {
             fs::remove_file(board)?;
         }
         if let Some(sync) = self.sync.as_mut() {
-            sync.record_delete(id)?;
+            or_unsaved(&summary.path, sync.record_delete(id))?;
         }
         self.index.remove_id(id)?;
         self.refresh_borders()?;
@@ -2525,6 +2899,237 @@ impl Vault {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The file is locked, broken or replaced after a change was imported and
+    /// before it is written: nothing is touched, and the change lands with
+    /// this Device's own later edit once the file is itself again.
+    #[test]
+    fn a_change_waits_when_its_file_is_spoilt_after_the_import() {
+        for spoilt in [
+            &b"---\ntitle: [unclosed\n---\nAlpha's words.\n"[..],
+            b"Alpha's words, in Latin-1: \xe9.\n",
+            b"---\nid: 01OTHER\n---\nAnother Note.\n",
+        ] {
+            for delete in [false, true] {
+                let case = format!("{}, delete: {delete}", String::from_utf8_lossy(spoilt));
+                let tmp = tempfile::tempdir().unwrap();
+                let root = tmp.path().join("vault");
+                fs::create_dir_all(&root).unwrap();
+                let open = |d: &str| Vault::open(&root, &tmp.path().join(d), Lang::En).unwrap();
+                let mut a = open("devA");
+                let doc = a
+                    .create(DocType::Note, "Alpha", &Map::new(), "Alpha's words.")
+                    .unwrap();
+                let (id, file) = (doc.summary.id, root.join(&doc.summary.path));
+                let mut b = open("devB");
+                if delete {
+                    b.delete(&id).unwrap();
+                } else {
+                    b.write(&id, &format!("{}B's line.\n", doc.text)).unwrap();
+                }
+                fs::write(&file, &doc.text).unwrap();
+
+                let changes = a.import_changes(&HashSet::new()).unwrap();
+                assert_eq!(changes.len(), 1, "{case}");
+                fs::write(&file, spoilt).unwrap();
+                let (landed, failed) = a.land_changes(changes);
+                assert!(landed.is_empty() && failed.is_none(), "{case}");
+                assert_eq!(fs::read(&file).unwrap(), spoilt, "{case}");
+                assert!(a.changes_waiting(), "{case}");
+
+                fs::write(&file, doc.text.replace("Alpha's", "A's own")).unwrap();
+                // After a restart too: what was put back is on disk.
+                drop(a);
+                let a = open("devA");
+                assert!(!a.changes_waiting(), "{case}");
+                if delete {
+                    assert!(!file.exists() && a.get(&id).unwrap().is_none(), "{case}");
+                    continue;
+                }
+                let text = a.read(&id).unwrap().text;
+                assert!(
+                    text.contains("A's own words.") && text.contains("B's line."),
+                    "{case}\n{text}"
+                );
+                // B hears of A's edit, and both hold the same.
+                b.apply_remote().unwrap();
+                assert_eq!(b.read(&id).unwrap().text, text, "{case}");
+            }
+        }
+    }
+
+    /// The app stops after an import, before or after the change's file was
+    /// written: the change is met again on the next open, with nothing lost.
+    #[test]
+    fn a_change_survives_a_stop_before_it_has_landed() {
+        for written in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().join("vault");
+            fs::create_dir_all(&root).unwrap();
+            let open = |d: &str| Vault::open(&root, &tmp.path().join(d), Lang::En).unwrap();
+            let mut a = open("devA");
+            let doc = a
+                .create(DocType::Note, "Alpha", &Map::new(), "Alpha's words.")
+                .unwrap();
+            let (id, file) = (doc.summary.id, root.join(&doc.summary.path));
+            let mut b = open("devB");
+            b.write(&id, &format!("{}B's line.\n", doc.text)).unwrap();
+            fs::write(&file, &doc.text).unwrap();
+
+            let changes = a.import_changes(&HashSet::new()).unwrap();
+            if written {
+                assert!(matches!(a.land_files(&changes[0]), Ok(Landing::Landed(_))));
+            }
+            drop(a);
+            let text = open("devA").read(&id).unwrap().text;
+            assert_eq!(text, format!("{}B's line.\n", doc.text), "{written}");
+        }
+    }
+
+    /// Landing a renamed Note rewrites its card on a Composition's Board. When
+    /// the Composition's own change has to be put back, nothing this Device
+    /// published for it may be taken back with it, or the Devices diverge.
+    #[test]
+    fn a_change_put_back_never_takes_back_what_was_published() {
+        use crate::canvas::{Node, NodeKind};
+        let tmp = tempfile::tempdir().unwrap();
+        let open = |d: &str| {
+            let root = tmp.path().join(d);
+            fs::create_dir_all(&root).unwrap();
+            Vault::open(&root, &tmp.path().join(format!("data-{d}")), Lang::En).unwrap()
+        };
+        // Each Device has a folder of its own: only snapshots travel.
+        let send = |from: &Vault, to: &Vault| {
+            let dir = Path::new(HIDDEN_DIR)
+                .join("sync")
+                .join(from.device_id().unwrap());
+            fs::create_dir_all(to.root().join(&dir)).unwrap();
+            for f in fs::read_dir(from.root().join(&dir)).unwrap().flatten() {
+                fs::copy(f.path(), to.root().join(&dir).join(f.file_name())).unwrap();
+            }
+        };
+        let (mut a, mut b) = (open("a"), open("b"));
+        let note = a
+            .create(DocType::Note, "Card", &Map::new(), "A card.")
+            .unwrap()
+            .summary;
+        let talk = a
+            .create(DocType::Composition, "Talk", &Map::new(), "The words.")
+            .unwrap();
+        let id = talk.summary.id.clone();
+        send(&a, &b);
+        b.apply_remote().unwrap();
+        let mut board = Canvas::default();
+        let mut card = Node::new("n1", NodeKind::File, 0, 0, 300, 120);
+        card.file = Some(note.path.clone());
+        board.nodes.push(card);
+        a.write_board(&id, &board).unwrap();
+
+        b.rename(&note.id, "Renamed").unwrap();
+        b.write(&id, &format!("{}B's line.\n", talk.text)).unwrap();
+        send(&b, &a);
+        let mut changes = a.import_changes(&HashSet::new()).unwrap();
+        assert_eq!(changes.len(), 2);
+        changes.sort_by_key(|c| c.id == id);
+        let file = a.root().join(&talk.summary.path);
+        fs::write(&file, "---\ntitle: [unclosed\n---\nThe words.\n").unwrap();
+        assert!(a.land_changes(changes).1.is_none());
+        assert!(a.changes_waiting());
+        // B hears from A while the change waits.
+        send(&a, &b);
+        b.apply_remote().unwrap();
+
+        fs::write(
+            &file,
+            talk.text.replace("The words.", "The words, A's own."),
+        )
+        .unwrap();
+        a.scan().unwrap();
+        assert!(!a.changes_waiting());
+        send(&a, &b);
+        b.apply_remote().unwrap();
+        let text = a.read(&id).unwrap().text;
+        assert!(
+            text.contains("The words, A's own.") && text.contains("B's line."),
+            "{text}"
+        );
+        assert_eq!(b.read(&id).unwrap().text, text);
+        for v in [&mut a, &mut b] {
+            let board = v.read_board(&id).unwrap().unwrap();
+            let on_card = board.nodes[0].file.clone().unwrap();
+            assert_eq!(on_card, v.get(&note.id).unwrap().unwrap().path);
+            assert_ne!(on_card, note.path);
+        }
+    }
+
+    /// A write that fails at the last step leaves no copy beside the file.
+    #[test]
+    fn a_failed_write_leaves_no_temporary_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        // A folder cannot be replaced by a file.
+        let taken = tmp.path().join("alpha.md");
+        fs::create_dir_all(taken.join("in it")).unwrap();
+        assert!(write_atomic(&taken, "Alpha's words.").is_err());
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
+    }
+
+    /// A document new to this Device has nothing to go back to: put back, it
+    /// is unknown again, and still arrives whole.
+    #[test]
+    fn a_new_document_can_be_put_back_to_wait() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("vault");
+        fs::create_dir_all(&root).unwrap();
+        let open = |d: &str| Vault::open(&root, &tmp.path().join(d), Lang::En).unwrap();
+        let (mut a, mut b) = (open("devA"), open("devB"));
+        let doc = b
+            .create(DocType::Note, "Alpha", &Map::new(), "Alpha's words.")
+            .unwrap();
+        fs::remove_file(root.join(&doc.summary.path)).unwrap();
+        let id = doc.summary.id;
+        assert_eq!(a.import_changes(&HashSet::new()).unwrap().len(), 1);
+        let sync = a.sync.as_mut().unwrap();
+        sync.put_back(&id);
+        assert!(sync.changes_waiting());
+        assert_eq!(sync.text_of(&id), None);
+        a.apply_remote().unwrap();
+        assert!(!a.changes_waiting());
+        assert_eq!(a.read(&id).unwrap().text, doc.text);
+    }
+
+    /// A deletion the disk refused to record is in memory alone. An import
+    /// put back leaves it there, and the other Devices still hear of it.
+    #[test]
+    fn a_change_put_back_keeps_what_could_not_be_saved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("vault");
+        fs::create_dir_all(&root).unwrap();
+        let open = |d: &str| Vault::open(&root, &tmp.path().join(d), Lang::En).unwrap();
+        let (mut a, mut b) = (open("devA"), open("devB"));
+        let doc = a
+            .create(DocType::Note, "Alpha", &Map::new(), "Alpha's words.")
+            .unwrap();
+        let id = doc.summary.id;
+        b.scan().unwrap();
+        b.write(&id, &format!("{}B's line.\n", doc.text)).unwrap();
+
+        // A folder in its place: the history cannot be written.
+        let local = a.local_dir().join("crdt").join(format!("{id}.loro"));
+        let kept = fs::read(&local).unwrap();
+        fs::remove_file(&local).unwrap();
+        fs::create_dir(&local).unwrap();
+        a.delete(&id).unwrap();
+        fs::remove_dir(&local).unwrap();
+        fs::write(&local, kept).unwrap();
+
+        a.import_changes(&HashSet::new()).unwrap();
+        a.sync.as_mut().unwrap().put_back(&id);
+        a.scan().unwrap();
+        assert!(a.get(&id).unwrap().is_none(), "the deletion was lost");
+        b.scan().unwrap();
+        assert!(b.get(&id).unwrap().is_none(), "B was not told");
+        assert!(!root.join(&doc.summary.path).exists());
+    }
 
     #[test]
     fn a_document_path_stays_inside_the_vault() {
@@ -3308,6 +3913,102 @@ Antioch is where they met.
         .unwrap();
         let d = v.index_file("Notes/moved.md").unwrap().unwrap();
         assert_eq!(d.id, "X1");
+    }
+
+    /// An index an older build wrote, with an id that is no longer used: the
+    /// Note is indexed again under another one, though its file is unchanged.
+    #[test]
+    fn an_index_holding_an_unusable_id_is_put_right_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data) = (dir.path().join("vault"), dir.path().join("data"));
+        fs::create_dir_all(root.join("Notes")).unwrap();
+        let file = root.join("Notes/odd.md");
+        let text = "---\nid: ../../escaped\n---\nWords.\n";
+        fs::write(&file, text).unwrap();
+        let mut v = Vault::open(&root, &data, Lang::En).unwrap();
+        let parsed = document::parse("Notes/odd.md", text);
+        v.index.remove_path("Notes/odd.md").unwrap();
+        v.index
+            .upsert(
+                "../../escaped",
+                "Notes/odd.md",
+                mtime_of(&file),
+                text,
+                &parsed,
+                &v.schema.date_names(),
+            )
+            .unwrap();
+        drop(v);
+
+        let mut v = Vault::open(&root, &data, Lang::En).unwrap();
+        assert!(v.get("../../escaped").unwrap().is_none());
+        let docs = v.list(Some(DocType::Note)).unwrap();
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].id, path_id("Notes/odd.md"));
+        v.publish_missing().unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), text);
+    }
+
+    /// A file that fails while the whole Vault is read again (a new parser)
+    /// keeps its row, and the next scan reads it though its mtime is the same.
+    #[test]
+    fn a_file_that_fails_in_a_full_reread_is_read_by_the_next_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path().canonicalize().unwrap();
+        let (root, data) = (dir.join("vault"), dir.join("data"));
+        fs::create_dir_all(&root).unwrap();
+        // In Folders so deep that the disk takes its path, and no longer one:
+        // no room beside it for the temporary file that would give it an id.
+        let fits = |rel: &str| {
+            fs::symlink_metadata(root.join(rel))
+                .map_or_else(|e| e.kind() == std::io::ErrorKind::NotFound, |_| true)
+        };
+        let mut folder = "Notes".to_string();
+        while fits(&format!("{folder}/{0}/{0}.md", "x".repeat(40))) {
+            folder = format!("{folder}/{}", "x".repeat(40));
+            fs::create_dir_all(root.join(&folder)).unwrap();
+        }
+        let file = (1..=40)
+            .rev()
+            .map(|n| format!("{folder}/{}.md", "x".repeat(n)))
+            .find(|rel| fits(rel))
+            .map(|rel| root.join(rel))
+            .unwrap();
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let put = |text: &str| {
+            fs::write(&file, text).unwrap();
+            let f = fs::File::options().write(true).open(&file).unwrap();
+            f.set_modified(at).unwrap();
+        };
+        put("---\nid: X1\ntitle: Old\n---\nWords.\n");
+        let v = Vault::open(&root, &data, Lang::En).unwrap();
+        assert_eq!(v.get("X1").unwrap().unwrap().title, "Old");
+        v.index
+            .set_parser_version(index::PARSER_VERSION - 1)
+            .unwrap();
+        drop(v);
+        put("---\ntitle: New\n---\nWords.\n");
+
+        let mut v = Vault::open(&root, &data, Lang::En).unwrap();
+        assert_eq!(v.get("X1").unwrap().unwrap().title, "Old");
+        put("---\nid: X1\ntitle: New\n---\nWords.\n");
+        v.scan().unwrap();
+        assert_eq!(v.get("X1").unwrap().unwrap().title, "New");
+    }
+
+    /// An index that cannot be written is no fault of one file: the scan stops
+    /// and says so.
+    #[test]
+    fn a_failing_index_stops_the_scan() {
+        let (dir, mut v) = vault();
+        let db = rusqlite::Connection::open(v.local_dir().join("index.sqlite")).unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON documents
+             BEGIN SELECT RAISE(ABORT, 'full'); END",
+        )
+        .unwrap();
+        fs::write(dir.path().join("Notes/a.md"), "Words.\n").unwrap();
+        assert!(matches!(v.scan(), Err(Error::Sqlite(_))));
     }
 
     #[test]
