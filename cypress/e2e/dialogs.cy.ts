@@ -112,6 +112,7 @@ describe("Dialogs", () => {
 
   it("names the one picked of two same-titled Sources in a new Clipping, by its path", () => {
     cy.wrap(intros).then(({ second }) => {
+      cy.query<{ id: string }[]>({ kind: "list", docType: "clipping" }).as("clippingsBefore");
       newClipping("Kept from the second introduction.");
       cy.get("[data-testid=source-picker]").type("Introduction");
       cy.get(`[data-testid=picker-option][data-id="${second.id}"]`).click();
@@ -120,6 +121,14 @@ describe("Dialogs", () => {
       cy.get("[data-testid=doc-citation]").should("contain", "Introduction");
       cy.get("[data-testid=right-panel] [data-testid=property-source-picker]").should("have.value", "Introduction");
       cy.get("[data-testid=right-panel] [data-testid=property-source-picker-line]").should("contain", "Cy Book B");
+      // The file names the Source picked, by its path since the title is shared.
+      cy.get<{ id: string }[]>("@clippingsBefore").then((before) => {
+        cy.query<{ id: string; path: string }[]>({ kind: "list", docType: "clipping" }).then((docs) => {
+          const made = docs.filter((d) => !before.some((b) => b.id === d.id));
+          expect(made, "one new Clipping").to.have.length(1);
+          cy.task<string>("file:read", vaultFile(made[0].path)).should("contain", `source: "${pathLink(second)}"`);
+        });
+      });
     });
   });
 
