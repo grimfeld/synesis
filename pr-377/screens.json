@@ -1,0 +1,22 @@
+[
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-377/01.png",
+    "caption": "An Event's Hub: Dates, then its Place section (Ephesus, ×, Change Place); Properties no longer lists Place"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-377/02.png",
+    "caption": "Characters section with Add Character: the picker searches and offers to create a missing Character"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-377/03.png",
+    "caption": "Change Place: existing Places, bundled Bible places (new Place) and Create Place"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-377/04.png",
+    "caption": "Phone width: Place and Characters rows wrap, × always visible"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-377/05.png",
+    "caption": "Phone width: the Character picker opens as a bottom Sheet"
+  }
+]
