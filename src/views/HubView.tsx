@@ -955,7 +955,7 @@ function SourceBreadcrumb({
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="w-72 max-w-[calc(100vw-1rem)] space-y-2"
+          className="max-h-(--radix-popover-content-available-height) w-72 max-w-[calc(100vw-1rem)] space-y-2 overflow-y-auto"
           data-testid="part-of-popover"
           // Escape closes the picker's list or backs out of its panel first.
           onEscapeKeyDown={(e) => {
@@ -1085,7 +1085,7 @@ function SourceKindLine({
         </PopoverAnchor>
         <PopoverContent
           align="start"
-          className="w-72 max-w-[calc(100vw-1rem)] space-y-2"
+          className="max-h-(--radix-popover-content-available-height) w-72 max-w-[calc(100vw-1rem)] space-y-2 overflow-y-auto"
           data-testid="part-of-ask"
           onEscapeKeyDown={(e) => {
             if (closePickerList(e)) e.preventDefault();
