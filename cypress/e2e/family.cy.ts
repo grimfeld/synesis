@@ -294,6 +294,153 @@ describe("Editing Kinship", () => {
   });
 });
 
+// Ancestors (#350; ADR 0027): written once, in the descendant's
+// `ancestors`, from either Hub. Add ancestor writes this file; Add
+// descendant writes the picked Character's. Each checked on disk.
+describe("Ancestors and Descendants", () => {
+  beforeEach(() => cy.openApp());
+
+  /** The Ancestors chip for `title` and its ×. */
+  const removeAncestor = (title: string) =>
+    cy.contains("[data-testid=family-ancestors] [data-testid=family-kin]", title).parent().find("[data-testid=family-remove]");
+
+  it("shows David's ancestor, and David under Judah's Descendants with no ×", () => {
+    cy.openDoc("David", { exact: true });
+    kin("ancestors").should("have.length", 1).and("contain", "Judah (son of Jacob)");
+    cy.openDoc("Judah (son of Jacob)", { exact: true });
+    kin("descendants").should("contain", "David");
+    cy.get("[data-testid=family-descendants] [data-testid=family-remove]").should("not.exist");
+    // Judah names no ancestor: the row is absent, the buttons stay.
+    cy.get("[data-testid=family-ancestors]").should("not.exist");
+    cy.get("[data-testid=family-add-ancestor]").should("be.visible");
+    cy.get("[data-testid=family-add-descendant]").should("be.visible");
+  });
+
+  it("Add ancestor writes this file's ancestors, a second after the first, and leaves the ancestor's file", () => {
+    characterFile("Abraham").then((abrahamBefore) => {
+      cy.openDoc("Paul", { exact: true });
+      cy.get("[data-testid=family-ancestors]").should("not.exist");
+      cy.get("[data-testid=family-add-ancestor]").click();
+      cy.get("[data-testid=family-add-ancestor-picker]").should("be.visible");
+      pickCharacter("Abraham");
+      cy.get("[data-testid=family-picker]").should("not.exist");
+      kin("ancestors").should("have.length", 1).and("contain", "Abraham");
+      characterFile("Paul").should("match", /^ancestors: \["\[\[Abraham\]\]"\]$/m);
+      cy.get("[data-testid=family-add-ancestor]").click();
+      pickCharacter("Moses");
+      kin("ancestors").then(($c) =>
+        expect([...$c].map((c) => c.textContent?.trim())).to.deep.equal(["Abraham", "Moses"]),
+      );
+      characterFile("Paul").should("match", /^ancestors: \["\[\[Abraham\]\]", "\[\[Moses\]\]"\]$/m);
+      // Not a Relation, nor a raw Property row.
+      cy.get("[data-testid=hub-properties] [data-testid=property-ancestors]").should("not.exist");
+      characterFile("Abraham").should("equal", abrahamBefore);
+      cy.openDoc("Abraham", { exact: true });
+      kin("descendants").should("contain", "Paul");
+    });
+  });
+
+  it("Add descendant writes the picked or created Character's ancestors, after any there, and leaves this file", () => {
+    characterFile("Moses").then((mosesBefore) => {
+      cy.openDoc("Moses", { exact: true });
+      cy.get("[data-testid=family-add-descendant]").click();
+      cy.get("[data-testid=family-add-descendant-picker]").should("be.visible");
+      pickCharacter("David");
+      // No father-or-mother question.
+      cy.get("[data-testid=family-role-question]").should("not.exist");
+      cy.get("[data-testid=family-picker]").should("not.exist");
+      kin("descendants").should("contain", "David");
+      characterFile("David").should("match", /^ancestors: \["\[\[Judah \(son of Jacob\)\]\]", "\[\[Moses\]\]"\]$/m);
+      cy.get("[data-testid=family-add-descendant]").click();
+      cy.get("[data-testid=family-picker-input]").type("Gershom");
+      cy.get("[data-testid=picker-create]").click();
+      kin("descendants").should("contain", "Gershom");
+      characterFile("Gershom").should("match", /^ancestors: \["\[\[Moses\]\]"\]$/m);
+      characterFile("Moses").should("equal", mosesBefore);
+    });
+  });
+
+  it("removes an ancestor with its ×, keeping the others, and the Property with the last", () => {
+    cy.bridge("create_document", {
+      docType: "character",
+      title: "Elizabeth",
+      fields: { ancestors: ["[[Abraham]]", "[[Moses]]"] },
+      body: "",
+    });
+    cy.openApp();
+    cy.openDoc("Elizabeth", { exact: true });
+    removeAncestor("Abraham").click();
+    kin("ancestors").should("have.length", 1).and("contain", "Moses");
+    characterFile("Elizabeth").should("match", /^ancestors: \["\[\[Moses\]\]"\]$/m);
+    removeAncestor("Moses").click();
+    cy.get("[data-testid=family-ancestors]").should("not.exist");
+    characterFile("Elizabeth").should("not.match", /^ancestors:/m);
+  });
+
+  it("warns about an entry that is not a Character or closes a circle, and removes it from the warning", () => {
+    cy.bridge("create_document", {
+      docType: "character",
+      title: "Elizabeth",
+      fields: { ancestors: ["[[Jerusalem]]", "[[Elizabeth]]", "[[Moses]]"] },
+      body: "",
+    });
+    cy.openApp();
+    cy.openDoc("Elizabeth", { exact: true });
+    kin("ancestors").should("have.length", 1).and("contain", "Moses");
+    cy.get("[data-testid=family-warning][data-kind=not_a_character]").should("contain", "Jerusalem");
+    cy.get("[data-testid=family-warning][data-kind=cycle]").should("contain", "Elizabeth → Elizabeth");
+    cy.get("[data-testid=family-warning][data-kind=not_a_character] [data-testid=family-warning-remove]").click();
+    cy.get("[data-testid=family-warning][data-kind=not_a_character]").should("not.exist");
+    characterFile("Elizabeth").should("match", /^ancestors: \["\[\[Elizabeth\]\]", "\[\[Moses\]\]"\]$/m);
+    cy.get("[data-testid=family-warning][data-kind=cycle] [data-testid=family-warning-remove]").click();
+    cy.get("[data-testid=family-warning]").should("not.exist");
+    characterFile("Elizabeth").should("match", /^ancestors: \["\[\[Moses\]\]"\]$/m);
+  });
+
+  it("leaves out the Character, linked ones, parents, children and anyone making a circle", () => {
+    /** Type `name` in the open picker: it is left out, and offered no Create. */
+    const leftOut = (name: string) => {
+      cy.get("[data-testid=family-picker-input]").clear().type(name);
+      cy.get("[data-testid=picker-excluded]").should("be.visible").and("contain", name);
+      cy.get("[data-testid=picker-create]").should("not.exist");
+    };
+    cy.openDoc("Jacob", { exact: true });
+    cy.get("[data-testid=family-add-ancestor]").click();
+    // Himself, his father, his son, and David, below him through Judah.
+    for (const name of ["Jacob", "Isaac", "Joseph", "David"]) leftOut(name);
+    cy.get("body").type("{esc}");
+    cy.openDoc("Judah (son of Jacob)", { exact: true });
+    cy.get("[data-testid=family-add-descendant]").click();
+    // His father, his grandfather above him, and David, already his descendant.
+    for (const name of ["Jacob", "Abraham", "David"]) leftOut(name);
+    cy.get("[data-testid=family-picker-input]").clear().type("Paul");
+    cy.contains("[data-testid=picker-option]", "Paul").should("be.visible");
+  });
+
+  it("writes nothing when ancestors holds a value it cannot write back, and says so", () => {
+    cy.bridge("create_document", { docType: "character", title: "Ruth", fields: {}, body: "" });
+    cy.docByTitle("Ruth").then((ruth) =>
+      cy.bridge<{ text: string }>("get_document", { id: ruth.id }).then(({ text }) => {
+        // A map entry the app cannot rewrite unchanged.
+        const unsafe = text.replace(/^---\n/, '---\nancestors:\n  - "[[Moses]]"\n  - line: "[[Abraham]]"\n');
+        cy.bridge("save_document", { id: ruth.id, text: unsafe });
+        cy.openApp();
+        cy.openDoc("Ruth", { exact: true });
+        cy.get("[data-testid=family-add-ancestor]").click();
+        pickCharacter("Paul");
+        cy.get("[data-sonner-toast]").should("contain", "nothing was written");
+        characterFile("Ruth").should("equal", unsafe);
+        // Nor from the other side.
+        cy.openDoc("Paul", { exact: true });
+        cy.get("[data-testid=family-add-descendant]").click();
+        pickCharacter("Ruth");
+        cy.get("[data-sonner-toast]").should("contain", "nothing was written");
+        characterFile("Ruth").should("equal", unsafe);
+      }),
+    );
+  });
+});
+
 // Relations (#153; CONTEXT.md, Relation): a link Property between Characters
 // that is not Kinship, shown on both Hubs in the Property's own word. Read
 // from the files as written; nothing is written.

@@ -200,6 +200,11 @@ export const fr: Dict = {
     add_spouse: "Ajouter un conjoint",
     add_child: "Ajouter un enfant",
     remove_spouse: (name: string) => `Retirer ${name} des conjoints`,
+    add_ancestor: "Ajouter un ancêtre",
+    add_descendant: "Ajouter un descendant",
+    remove_ancestor: (name: string) => `Retirer ${name} des ancêtres`,
+    unsafe_value: (property: string, character: string) =>
+      `${property} (${character}) contient une valeur que Synesis ne peut pas réécrire à l’identique : rien n’a été écrit. Modifiez-la dans le fichier.`,
     search: "Chercher un Personnage…",
     create_character: (name: string) => `Créer le Personnage «\u202f${name}\u202f»`,
     role_question: (parent: string, child: string) => `Qui est ${parent} pour ${child} : le père ou la mère ?`,

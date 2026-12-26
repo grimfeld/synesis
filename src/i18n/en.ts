@@ -208,6 +208,13 @@ export const en = {
     add_spouse: "Add spouse",
     add_child: "Add child",
     remove_spouse: (name: string) => `Remove ${name} from the spouses`,
+    /** Add ancestor writes this Character's `ancestors`; Add descendant the picked Character's (#350). */
+    add_ancestor: "Add ancestor",
+    add_descendant: "Add descendant",
+    remove_ancestor: (name: string) => `Remove ${name} from the ancestors`,
+    /** A Kinship value with something the app cannot write back unchanged: nothing is written. */
+    unsafe_value: (property: string, character: string) =>
+      `${character}’s ${property} holds something Synesis cannot write back unchanged, so nothing was written. Edit it in the file.`,
     /** The Character picker's search box. */
     search: "Search Characters…",
     /** The picker's row when no Character has the typed name. */
