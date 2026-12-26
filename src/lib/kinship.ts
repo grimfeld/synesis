@@ -5,15 +5,15 @@
 // parent's children, a Character's siblings, a spouse named only by the other
 // side and an ancestor's descendants are never stored; they are read here,
 // from the same edges, for the Hub's Family section and the Family tree. An
-// ancestor (ADR 0027) is never a parent, and the Family tree does not draw it
-// yet: it stays out of `docs`, `father`, `mother`, `children` and `spouses`.
-// Pure: no engine, no React.
+// ancestor (ADR 0027) is never a parent: it stays out of `father`, `mother`,
+// `children` and `spouses`; the Family tree draws it as a dotted line where
+// `drawnAncestors` says. Pure: no engine, no React.
 import type { DocSummary, Kinship, KinshipWarning } from "./api";
 import { readField, setField } from "./frontmatter";
 
 /** Every Character's ties, indexed both ways. */
 export interface KinGraph {
-  /** id → the Character. */
+  /** id → the Character: everyone with a tie, an ancestor link included. */
   docs: Map<string, DocSummary>;
   father: Map<string, string>;
   mother: Map<string, string>;
@@ -21,9 +21,9 @@ export interface KinGraph {
   children: Map<string, string[]>;
   /** id → spouses on both sides: those they name first, in the order written, then those naming them. */
   spouses: Map<string, string[]>;
-  /** id → the Characters they name in `ancestors`, in the order written. Not in `docs`. */
+  /** id → the Characters they name in `ancestors`, in the order written. */
   ancestors: Map<string, DocSummary[]>;
-  /** id → the Characters naming them in `ancestors`, by title. Not in `docs`. */
+  /** id → the Characters naming them in `ancestors`, by title. */
   descendants: Map<string, DocSummary[]>;
   warnings: KinshipWarning[];
 }
@@ -82,13 +82,13 @@ export function kinGraph(k: Kinship): KinGraph {
     else if (!list.some((x) => x.id === d.id)) list.push(d);
   };
   for (const e of k.edges) {
+    g.docs.set(e.character.id, e.character);
+    g.docs.set(e.kin.id, e.kin);
     if (e.relation === "ancestor") {
       addDoc(g.ancestors, e.character.id, e.kin);
       addDoc(g.descendants, e.kin.id, e.character);
       continue;
     }
-    g.docs.set(e.character.id, e.character);
-    g.docs.set(e.kin.id, e.kin);
     if (e.relation === "spouse") {
       push(g.spouses, e.character.id, e.kin.id);
       named.push([e.kin.id, e.character.id]);
@@ -110,13 +110,41 @@ function byTitle(a: DocSummary, b: DocSummary): number {
 }
 
 /**
- * Whether `id` has kin: names a father, mother or spouse, or is named so by
- * someone. The one rule for being in the Family tree, for the Hub's tree
- * button and for the Show in Family tree Command (#155). An ancestor link
- * does not count until the tree draws it.
+ * Whether `id` has kin: names a father, mother, spouse or ancestor, or is
+ * named so by someone. The one rule for being in the Family tree, for the
+ * Hub's tree button and for the Show in Family tree Command (#155). An
+ * ancestor link the tree leaves out (`drawnAncestors`) still counts: another
+ * way up then joins the two, so both have other kin. (A link closing a
+ * circle never reaches the edges: the engine leaves it out.)
  */
 export function hasKin(k: Kinship, id: string): boolean {
-  return k.edges.some((e) => e.relation !== "ancestor" && (e.character.id === id || e.kin.id === id));
+  return k.edges.some((e) => e.character.id === id || e.kin.id === id);
+}
+
+/**
+ * The ancestor links the Family tree draws (#352): descendant id → the ids of
+ * the ancestors drawn, in the order written. Judged on the whole graph, before
+ * a focused tree is cut down, through parents and ancestor links together: a
+ * link is left out when another way up already joins the two (every parent
+ * between filled in, or another ancestor who descends from this one), and when
+ * it would make a Character their own ancestor (the engine already leaves such
+ * a link out; this holds whatever the edges). The Hub lists every link.
+ */
+export function drawnAncestors(g: KinGraph): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const [d, list] of g.ancestors) {
+    const ups = (skip: string) => [
+      ...[g.father.get(d), g.mother.get(d)].filter((p): p is string => !!p),
+      ...list.map((x) => x.id).filter((x) => x !== skip),
+    ];
+    const kept = list
+      .map((x) => x.id)
+      .filter(
+        (a) => a !== d && !above(g, a).has(d) && !ups(a).some((u) => u === a || above(g, u).has(a)),
+      );
+    if (kept.length) out.set(d, kept);
+  }
+  return out;
 }
 
 /** The Family section of `id`'s Hub. */
