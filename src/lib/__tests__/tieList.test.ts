@@ -1,6 +1,6 @@
 // The front matter list editor behind a Hub's tie sections (spec #362): an
-// Event's Place now, its Characters next. Adding or removing never loses
-// another value of the same Property.
+// Event's Place and its Characters. Adding or removing never loses another
+// value of the same Property.
 import { describe, expect, it } from "vitest";
 import type { DocSummary, DocType, NameEntry } from "../api";
 import { NameIndex } from "../names";

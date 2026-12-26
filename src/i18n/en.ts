@@ -168,8 +168,8 @@ export const en = {
       : `Shown on the timelines of ${new Intl.ListFormat("en").format(names)} only`,
   event_shows_failed: "Could not save where this Event shows",
   /**
-   * A Hub's tie sections (spec #362): an Event's Place, with a picker that
-   * searches pages and creates what is missing. Shared by every tie section;
+   * A Hub's tie sections (spec #362): an Event's Place and its Characters,
+   * each with a picker that searches pages and creates what is missing. Shared by every tie section;
    * the words naming one kind of page are per section.
    */
   ties_edit: {
@@ -180,11 +180,11 @@ export const en = {
     /** A Bible place from the bundled lookup: its modern name, then that picking it makes a Place. */
     lookup_new: (modern: string | null) => (modern ? `${modern} · new Place` : "New Place"),
     not_a_place: "Not a Place",
-    /** An entry written as a plain name: the engine ties only what a link names. */
     add_character: "Add Character",
     search_characters: "Search Characters…",
     create_character: (name: string) => `Create Character “${name}”`,
     not_a_character: "Not a Character",
+    /** An entry written as a plain name: the engine ties only what a link names. */
     not_a_link: "Not a link to a page",
     no_page: "No page by this name",
     remove: (name: string) => `Remove ${name}`,

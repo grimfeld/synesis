@@ -1,6 +1,6 @@
 // The front matter list editor behind a Hub's tie sections (spec #362): an
-// Event's `place` on its Hub now; its `characters`, and a Character's or a
-// Place's `place` / `places`, plug in the same way. Pure, so it is tested
+// Event's `place` and `characters` on its Hub; a Character's or a Place's
+// `place` / `places` plug in the same way. Pure, so it is tested
 // without a Vault; the write itself is `editFrontmatter`.
 //
 // Adding or removing never loses another value of the same Property: every
