@@ -210,8 +210,13 @@ function quoteBareLinks(line: string): string {
   return out;
 }
 
-/** Whether `text` holds a YAML comment: a `#` at its start or after whitespace, outside quotes. */
-function lineHasComment(text: string): boolean {
+/**
+ * Whether `line` holds a YAML comment: a `#` at its start or after whitespace,
+ * outside quotes. Bare links are quoted first, so an apostrophe in one
+ * (`[[Rock 'n roll]]`) does not open a quote that hides the comment.
+ */
+function lineHasComment(line: string): boolean {
+  const text = quoteBareLinks(line);
   let quote: '"' | "'" | null = null;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];

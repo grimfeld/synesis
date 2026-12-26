@@ -71,6 +71,8 @@ describe("a list carrying a comment", () => {
     fm("type: event", "characters:", "# the cast", "  - '[[David]]'", "occasion: war"),
     fm("type: event", 'characters: ["[[David]]"] # the king', "occasion: war"),
     fm("type: event", "characters: [[David]] #the king", "occasion: war"),
+    fm("type: event", "characters:", "  - [[Rock 'n roll]] # the king", "occasion: war"),
+    fm("type: event", "characters: [[Rock 'n roll]] # the king", "occasion: war"),
   ];
 
   it("is left as written, and says it can't be read back", () => {
@@ -79,6 +81,12 @@ describe("a list carrying a comment", () => {
       expect(addTie(c, "characters", "[[Abner]]", { list: true })).toBeNull();
       expect(removeTie(c, "characters", 0, "[[David]]", { list: true })).toBeNull();
       expect(replaceTie(c, "characters", 0, "[[David]]", "[[Abner]]", { list: true })).toBeNull();
+    }
+  });
+
+  it("reads an unquoted link holding an apostrophe when no comment follows", () => {
+    for (const c of [fm("characters:", "  - [[Rock 'n roll]]"), fm("characters: [[Rock 'n roll]]")]) {
+      expect(readTies(c, "characters")).toEqual({ readable: true, entries: ["[[Rock 'n roll]]"] });
     }
   });
 
