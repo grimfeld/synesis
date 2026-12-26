@@ -714,6 +714,14 @@ function rowsOf(
  * these (`focusSubset`, `familyLayout`): its cut never judges them again.
  */
 export function judgeAncestorLinks(g: KinGraph): { drawn: Map<string, string[]>; rows: Rows } {
+  // Once per Kinship graph (a graph is never changed once built): changing the focus reuses it.
+  let judged = judgedOf.get(g);
+  if (!judged) judgedOf.set(g, (judged = judgeNow(g)));
+  return judged;
+}
+const judgedOf = new WeakMap<KinGraph, { drawn: Map<string, string[]>; rows: Rows }>();
+
+function judgeNow(g: KinGraph): { drawn: Map<string, string[]>; rows: Rows } {
   const { ids } = titleOrder(g);
   const out = new Set<string>(); // `${descendant}\0${ancestor}`, left out by the rows
   let work = 0;

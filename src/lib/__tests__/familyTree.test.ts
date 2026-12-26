@@ -627,6 +627,14 @@ describe("familyLayout, ancestor links", () => {
     expect(box(l, "p0").generation).toBeGreaterThan(box(l, "p2").generation);
   });
 
+  it("judges a graph's links once, whatever the focus", () => {
+    const g = graphOf([...aaron, ["Elizabeth", "ancestor", "Aaron"]]);
+    const first = judgeAncestorLinks(g);
+    familyLayout(g, { focus: { id: "elizabeth", up: 1, down: 1 } });
+    expect(judgeAncestorLinks(g)).toBe(first);
+    expect(judgeAncestorLinks(graphOf(aaron))).not.toBe(first);
+  });
+
   it("draws a straight line to a lone descendant centred under the ancestor", () => {
     const l = layout([["David", "ancestor", "Judah"]]);
     const [j, d] = [box(l, "judah"), box(l, "david")];
