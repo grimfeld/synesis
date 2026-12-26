@@ -485,8 +485,9 @@ describe("familyLayout on random families with ancestor links (#352)", () => {
   // The links come from a generator of their own. The layout without links
   // already draws a few families in a few hundred unsoundly on other seeds of
   // `randomFamily` (a bar under another's line, in a crowded gap), and moving
-  // rows for links makes other such families: these seeds give none, and the
-  // next check holds the dotted lines themselves on many more.
+  // rows for links makes other such families: these seeds give none; the
+  // families they make on other seeds are pinned below, by name and kind, and
+  // the next check holds the dotted lines themselves on many more.
   it("draws 500 of them soundly, every link drawn one judged on the whole graph", () => {
     const rnd = prng(154);
     const links = prng(365);
@@ -518,6 +519,38 @@ describe("familyLayout on random families with ancestor links (#352)", () => {
       if (found.length) failures.push(`case ${t}: ${found.join("; ")}`);
     }
     expect(failures.slice(0, 5), `${failures.length} of 500 families`).toEqual([]);
+  });
+
+  it("makes no family unsound on 4000 more but those pinned, each with a bar under another's line", () => {
+    // Families sound without their links and not with them: rows moved for
+    // the links crowd a gap, the class the layout without links shows too
+    // (19 families of these 4000 are unsound without links). Each pinned case is
+    // that kind only; a new one, or another kind, fails.
+    const pinned = new Set(["2/116", "3/110", "4/467", "7/170"]);
+    const kind = /^the bar of \S+ under \S+$/;
+    const failures: string[] = [];
+    let unsound = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const [plain, linked] = [prng(seed), prng(seed)];
+      const links = prng(5000 + seed);
+      for (let t = 0; t < 500; t++) {
+        const without = randomFamily(plain, t);
+        const g = randomFamily(linked, t, links);
+        let found: string[];
+        try {
+          found = problems(familyLayout(g));
+          if (found.length && problems(familyLayout(without)).length) continue; // the layout's own, not the links'
+        } catch (err) {
+          found = [`throws: ${err}`];
+        }
+        if (!found.length) continue;
+        unsound++;
+        if (!pinned.has(`${seed}/${t}`) || !found.every((x) => kind.test(x)))
+          failures.push(`seed ${seed}, case ${t}: ${found.join("; ")}`);
+      }
+    }
+    expect(failures.slice(0, 5), `${failures.length} new`).toEqual([]);
+    expect(unsound).toBeLessThanOrEqual(pinned.size);
   });
 
   it("draws every dotted line soundly in 2000 more, focused or not", () => {
