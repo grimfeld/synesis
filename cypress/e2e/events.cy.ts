@@ -1,5 +1,6 @@
 // Events (a Topical Subject) and Dates (ADR 0005) on Hub pages.
-import { vaultFile } from "../support/vault";
+import { freshVaultEachTest, vaultFile } from "../support/vault";
+import { until } from "../support/until";
 
 describe("Events and Dates", () => {
   beforeEach(() => cy.openApp());
@@ -270,5 +271,92 @@ describe("Events listed elsewhere carry their Date", () => {
       cy.task<string>("file:read", path).should("match", /^anointed: "?c\. 1065 BCE"?$/m);
       cy.get(title).should(($t) => expect($t.text()).to.contain("Anointed · c. 1065 BCE"));
     });
+  });
+});
+
+// Where an Event shows follows from how many Characters it names, and its
+// Hub's switch overrules that (ADR 0028). Each test writes, so each has its
+// own Vault.
+describe("Where an Event shows: the Hub's line and switch", () => {
+  freshVaultEachTest();
+  beforeEach(() => cy.openApp());
+
+  const where = "[data-testid=event-shows-where]";
+  const toggle = "[data-testid=event-on-all-timelines]";
+  const fileOf = (title: string) => cy.docByTitle(title).then((d) => vaultFile(d.path));
+
+  it("overrules the count both ways, and removes the Property when back to it", () => {
+    // One Character: on David's Timeline only.
+    cy.openDoc("David anointed king");
+    cy.get(where)
+      .should("have.attr", "data-everyone", "false")
+      .and("contain", "Shown on David's timeline only");
+    cy.get(toggle).should("have.attr", "aria-checked", "false").click();
+    cy.get(toggle).should("have.attr", "aria-checked", "true");
+    cy.get(where)
+      .should("have.attr", "data-everyone", "true")
+      .and("contain", "Shown on everyone's timeline");
+    fileOf("David anointed king").then((path) => {
+      until(
+        "on_all_timelines written",
+        () => cy.task<string>("file:read", path),
+        (text) => /^on_all_timelines: true$/m.test(text),
+      );
+      // The switch shows it: Properties does not offer it a second time.
+      cy.get("[data-testid=property-on_all_timelines]").should("not.exist");
+      // Back to what the count says: the Property leaves the file.
+      cy.get(toggle).click();
+      cy.get(toggle).should("have.attr", "aria-checked", "false");
+      until(
+        "on_all_timelines removed",
+        () => cy.task<string>("file:read", path),
+        (text) => !text.includes("on_all_timelines"),
+      );
+    });
+    cy.get(where).should("contain", "Shown on David's timeline only");
+
+    // Two Characters: everyone's by count, so off is the overrule.
+    cy.openDoc("Paul in Ephesus");
+    cy.get(where).should("have.attr", "data-everyone", "true");
+    cy.get(toggle).should("have.attr", "aria-checked", "true").click();
+    cy.get(where).should("contain", "Shown on the timelines of Paul and Timothy only");
+    fileOf("Paul in Ephesus").then((path) => {
+      until(
+        "on_all_timelines: false written",
+        () => cy.task<string>("file:read", path),
+        (text) => /^on_all_timelines: false$/m.test(text),
+      );
+      cy.get(toggle).click();
+      until(
+        "on_all_timelines removed",
+        () => cy.task<string>("file:read", path),
+        (text) => !text.includes("on_all_timelines"),
+      );
+    });
+  });
+
+  it("has no switch on an Event naming no Character", () => {
+    cy.openDoc("Return from exile");
+    cy.get(where)
+      .should("have.attr", "data-everyone", "true")
+      .and("contain", "Shown on everyone's timeline");
+    cy.get(toggle).should("not.exist");
+  });
+
+  it("says so when the write fails, and shows what the file says", () => {
+    cy.intercept("POST", "**/invoke/save_document", {
+      statusCode: 500,
+      body: { error: "disk full" },
+    });
+    cy.openDoc("David anointed king");
+    cy.get(toggle).should("have.attr", "aria-checked", "false").click();
+    cy.contains("[data-sonner-toast]", "Could not save where this Event shows").should(
+      "be.visible",
+    );
+    cy.get(toggle).should("have.attr", "aria-checked", "false");
+    cy.get(where).should("contain", "Shown on David's timeline only");
+    fileOf("David anointed king").then((path) =>
+      cy.task<string>("file:read", path).should("not.contain", "on_all_timelines"),
+    );
   });
 });
