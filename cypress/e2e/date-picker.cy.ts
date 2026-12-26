@@ -172,6 +172,9 @@ describe("Date picker", () => {
   /** Choose `value` in the picker's `segment` (month or day) Select. */
   function choose(segment: "month" | "day", value: string) {
     cy.get(at(`-${segment}`)).click();
+    // The list ignores the release of the click that opened it, and listens for
+    // it only once it is up: it then has the focus on its selected item.
+    cy.get("[role=option][data-state=checked]").should("have.focus");
     cy.get(at(`-${segment}-${value}`)).click();
   }
 
