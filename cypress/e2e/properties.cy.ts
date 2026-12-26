@@ -811,6 +811,8 @@ describe("A Note's Source in Properties", () => {
     cy.get("[data-testid=picker-create]").click();
     cy.get("[data-testid=property-source-picker-confirm]").click();
     cy.get(PICKER).should("have.value", "A Source made from Properties");
+    // The panel's Create button goes with the panel: the focus stays in the box.
+    cy.get(PICKER).should("have.focus");
     cy.wait(800);
     fileOf("Created note").then((text) => {
       expect(text).to.contain('source: "[[A Source made from Properties]]"');

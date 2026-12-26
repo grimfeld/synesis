@@ -244,13 +244,18 @@ export function SourcePicker({
   const confirm = (): Promise<DocSummary | null | undefined> => {
     if (inFlight.current) return inFlight.current;
     if (!panelOpen || !panel || !onCreate) return Promise.resolve(undefined);
+    // Read before the Create button is disabled, which drops its focus.
+    const panelEl = rootRef.current?.querySelector(`[${PANEL}]`);
+    const focusWasInPanel = !!panelEl?.contains(document.activeElement);
     const run = async (): Promise<DocSummary | null> => {
       setPanelBusy(true);
       setPanelError(null);
       try {
         const created = await onCreate({ title: q, kind: panel.kind, parent: holder ? panel.parent : null });
-        // The panel's Create button goes with it: the focus stays in the picker.
-        if (rootRef.current?.querySelector(`[${PANEL}]`)?.contains(document.activeElement)) inputRef.current?.focus();
+        // The panel's Create button goes with it: the focus stays in the
+        // picker, unless the user has since moved it elsewhere.
+        const now = document.activeElement;
+        if (focusWasInPanel && (!now || now === document.body || panelEl?.contains(now))) inputRef.current?.focus();
         setPanel(null);
         setDraft(created.title);
         onChange(created);
