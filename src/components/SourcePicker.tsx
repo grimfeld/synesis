@@ -465,7 +465,12 @@ export function SourcePicker({
           </p>
           <div className="grid min-w-0 gap-1.5">
             <span className="text-xs font-medium text-muted-foreground">{t.kind}</span>
-            <div role="radiogroup" aria-label={t.kind} className="grid min-w-0 grid-cols-3 gap-1">
+            {/* Three columns, fewer where a kind's name would break ("Périodique" beside a Property's label). */}
+            <div
+              role="radiogroup"
+              aria-label={t.kind}
+              className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(max(4.8rem,30%),1fr))] gap-1"
+            >
               {SOURCE_KINDS.map((k) => (
                 <button
                   key={k}
