@@ -21,3 +21,13 @@ hand, then empties the sections for the version after.
   Palette), or by dragging it onto the folder on a computer. A Composition's Board goes with it.
 - Rename a folder, or move it into another, from its "…" menu (or by dragging it on a computer). Its notes,
   their links and a Composition's Board come along.
+
+## About
+
+- Settings → About links the privacy policy, the terms of use, the legal notice and the support page.
+
+## Phones
+
+- Android: Synesis runs on devices with 16 KB memory pages.
+- iPhone and iPad: the system says why Synesis asks to use the local network, which Pairing needs to
+  reach your other Devices directly.

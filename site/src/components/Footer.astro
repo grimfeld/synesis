@@ -1,0 +1,38 @@
+---
+// The foot of every page: the licence, the legal pages (the stores and the
+// law ask for them within one click), and the other language.
+import Logo from "./Logo.astro";
+import { strings, type Lang } from "../i18n/strings";
+import { LEGAL_PAGES, legal, legalPath } from "../i18n/legal";
+import { latestRelease } from "../lib/release";
+
+interface Props {
+  lang: Lang;
+  /** The same page in the other language. */
+  other: string;
+}
+const { lang, other } = Astro.props;
+const t = strings[lang];
+const release = await latestRelease();
+const repo = "https://github.com/grimfeld/synesis";
+---
+
+<footer class="border-t border-border/70 py-10 text-sm text-muted-foreground">
+  <div class="mx-auto grid w-full max-w-6xl gap-6 px-4 sm:px-6">
+    <div class="flex min-w-0 items-center gap-2.5">
+      <Logo class="h-5 w-auto shrink-0 text-brand" label="Synesis" />
+      <span class="min-w-0 text-pretty">{t.footer.licence}</span>
+    </div>
+    <nav class="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2" aria-label={t.footer.label}>
+      {
+        LEGAL_PAGES.map((id) => (
+          <a href={legalPath(lang, id)} class="hover:text-foreground" data-testid={`footer-${id}`}>{legal[lang].pages[id].title}</a>
+        ))
+      }
+      <a href={repo} class="hover:text-foreground">{t.footer.source}</a>
+      <a href={`${repo}#code-signing-policy`} class="hover:text-foreground">{t.footer.signing}</a>
+      {release.version && <span>{t.footer.version(release.version)}</span>}
+      <a href={other} hreflang={lang === "en" ? "fr" : "en"} lang={lang === "en" ? "fr" : "en"} class="hover:text-foreground">{t.nav.other}</a>
+    </nav>
+  </div>
+</footer>

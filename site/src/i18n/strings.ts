@@ -2,6 +2,7 @@
 // French dictionary is typed against the English one, so a missing string
 // fails the build. Terms are the app's own (CONTEXT.md, src/i18n).
 import type { PlatformId, Variant } from "../lib/release";
+import type { StoreId } from "../lib/stores";
 
 export const en = {
   lang: "en",
@@ -59,7 +60,7 @@ export const en = {
       title: "Your notes stay yours.",
       points: [
         { title: "Plain files", body: "Every note is a markdown file in a folder you choose. Obsidian opens it as it is, and so does any text editor." },
-        { title: "No account, no cloud", body: "Nothing is sent to a server. Synesis works offline, on your own devices." },
+        { title: "No account, no cloud", body: "Synesis has no server to keep your notes on. It works offline, on your own devices." },
         { title: "Your devices, paired", body: "Scan a code with your phone and your notes stay in step between your own devices, encrypted from one to the other." },
         { title: "Free, for good", body: "Open source under the GNU AGPL. No paid version, no subscription, no advertising, no tracking." },
       ],
@@ -70,12 +71,15 @@ export const en = {
     kicker: "Get Synesis",
     titleOpen: "Download Synesis",
     titleClosed: "Downloads open with version 0.1",
-    bodyOpen: "Free for every platform. Your notes stay in a folder you choose.",
+    bodyOpen: "Free. Your notes stay in a folder you choose.",
     bodyClosed: (v: string) =>
       `Synesis is still being built${v ? ` (version ${v})` : ""}. Until 0.1 is ready, you can try it in your browser.`,
     coming: "Coming with 0.1",
     later: "Coming later",
+    notYet: "Not available yet",
     get: "Download",
+    getApk: "Download the APK",
+    stores: { appStore: "Get it on the App Store", testFlight: "Try the beta on TestFlight", googlePlay: "Get it on Google Play" } satisfies Record<StoreId, string>,
     variants: { appleSilicon: "Download for Apple Silicon", intel: "Download for Intel" } satisfies Record<Variant, string>,
     yours: "For this device",
     names: { windows: "Windows", macos: "macOS", linux: "Linux", android: "Android", ios: "iPhone and iPad" } satisfies Record<PlatformId, string>,
@@ -93,7 +97,7 @@ export const en = {
       },
       {
         q: "Does it need the internet?",
-        a: "No. Everything works offline. The internet is only used to show the Map in more detail up close, to fetch the title of a link you clip, and to help your own devices find each other when they sync. Those connections are encrypted, and nothing is stored on a server.",
+        a: "No. Your notes and everything you do with them work offline. The internet is used to show the Map in more detail up close, to fetch the title or picture of a link when you ask, to browse the Skin gallery, to sync your own devices, and, on a computer, to look for updates. The privacy policy lists each connection.",
       },
       {
         q: "Does it work with Obsidian?",
@@ -101,7 +105,7 @@ export const en = {
       },
       {
         q: "What does it know about me?",
-        a: "Nothing. The app sends nothing anywhere; your notes only travel between your own paired devices. This website counts visits anonymously, without cookies.",
+        a: "Nothing. There is no account and no tracking, and we never receive your notes: they travel only between your own devices, or through a sync service you choose. This website counts visits, without cookies.",
       },
     ],
   },
@@ -109,7 +113,7 @@ export const en = {
     licence: "Synesis is free software under the GNU AGPL-3.0.",
     source: "Source code",
     signing: "Code signing policy",
-    privacy: "Privacy",
+    label: "About this site",
     version: (v: string) => `Version ${v}`,
   },
 };
@@ -172,7 +176,7 @@ export const fr: Strings = {
       title: "Vos notes restent les vôtres.",
       points: [
         { title: "De simples fichiers", body: "Chaque note est un fichier markdown dans le dossier de votre choix. Obsidian l’ouvre tel quel, comme n’importe quel éditeur de texte." },
-        { title: "Ni compte ni nuage", body: "Rien n’est envoyé à un serveur. Synesis fonctionne hors ligne, sur vos propres appareils." },
+        { title: "Ni compte ni nuage", body: "Synesis n’a pas de serveur où garder vos notes. Il fonctionne hors ligne, sur vos propres appareils." },
         { title: "Vos appareils, jumelés", body: "Scannez un code avec votre téléphone et vos notes restent à jour entre vos appareils, chiffrées de l’un à l’autre." },
         { title: "Gratuit, pour de bon", body: "Open source sous licence GNU AGPL. Pas de version payante, pas d’abonnement, pas de publicité, pas de pistage." },
       ],
@@ -183,12 +187,15 @@ export const fr: Strings = {
     kicker: "Obtenir Synesis",
     titleOpen: "Télécharger Synesis",
     titleClosed: "Les téléchargements ouvrent avec la version 0.1",
-    bodyOpen: "Gratuit sur toutes les plateformes. Vos notes restent dans le dossier de votre choix.",
+    bodyOpen: "Gratuit. Vos notes restent dans le dossier de votre choix.",
     bodyClosed: (v: string) =>
       `Synesis est encore en construction${v ? ` (version ${v})` : ""}. En attendant la 0.1, vous pouvez l’essayer dans votre navigateur.`,
     coming: "Avec la version 0.1",
     later: "Plus tard",
+    notYet: "Pas encore disponible",
     get: "Télécharger",
+    getApk: "Télécharger l’APK",
+    stores: { appStore: "Disponible sur l’App Store", testFlight: "Essayer la bêta sur TestFlight", googlePlay: "Disponible sur Google Play" },
     variants: { appleSilicon: "Télécharger pour Apple Silicon", intel: "Télécharger pour Intel" },
     yours: "Pour cet appareil",
     names: { windows: "Windows", macos: "macOS", linux: "Linux", android: "Android", ios: "iPhone et iPad" },
@@ -206,7 +213,7 @@ export const fr: Strings = {
       },
       {
         q: "Faut-il une connexion internet ?",
-        a: "Non. Tout fonctionne hors ligne. Internet sert seulement à afficher la Carte plus en détail de près, à récupérer le titre d’un lien que vous gardez comme Extrait, et à aider vos appareils à se trouver quand ils se synchronisent. Ces connexions sont chiffrées et rien n’est stocké sur un serveur.",
+        a: "Non. Vos notes et tout ce que vous en faites fonctionnent hors ligne. Internet sert à afficher la Carte plus en détail de près, à récupérer le titre ou l’image d’un lien quand vous le demandez, à parcourir la galerie d’habillages, à synchroniser vos appareils et, sur ordinateur, à chercher les mises à jour. La politique de confidentialité détaille chaque connexion.",
       },
       {
         q: "Fonctionne-t-il avec Obsidian ?",
@@ -214,7 +221,7 @@ export const fr: Strings = {
       },
       {
         q: "Que sait-il de moi ?",
-        a: "Rien. L’application n’envoie rien nulle part ; vos notes ne voyagent qu’entre vos propres appareils jumelés. Ce site compte les visites de façon anonyme, sans cookies.",
+        a: "Rien. Il n’y a ni compte ni pistage, et nous ne recevons jamais vos notes : elles ne voyagent qu’entre vos propres appareils, ou par un service de synchronisation que vous choisissez. Ce site compte les visites, sans cookies.",
       },
     ],
   },
@@ -222,7 +229,7 @@ export const fr: Strings = {
     licence: "Synesis est un logiciel libre sous licence GNU AGPL-3.0.",
     source: "Code source",
     signing: "Politique de signature du code (code signing policy)",
-    privacy: "Confidentialité",
+    label: "À propos de ce site",
     version: (v: string) => `Version ${v}`,
   },
 };
