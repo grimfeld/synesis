@@ -225,7 +225,11 @@ export function sourceFolders(entries: LibraryEntry[]): SourceFolder[] {
  * walking it forever.
  */
 export function ancestorsOf(entries: LibraryEntry[], id: string): LibraryEntry[] {
-  const byId = new Map(entries.map((e) => [e.id, e]));
+  return ancestorsIn(new Map(entries.map((e) => [e.id, e])), id);
+}
+
+/** `ancestorsOf`, given the Library already by id: for a caller that asks for many. */
+export function ancestorsIn(byId: ReadonlyMap<string, LibraryEntry>, id: string): LibraryEntry[] {
   const chain: LibraryEntry[] = [];
   const seen = new Set([id]);
   let parent = byId.get(id)?.parent_id;

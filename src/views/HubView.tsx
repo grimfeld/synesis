@@ -380,6 +380,7 @@ export function HubView({ id }: { id: string }) {
         {type === "source" && (
           <IconButton
             label={t.add_child_to(sum.title)}
+            data-testid="hub-add-child"
             onClick={() =>
               s.setDialog({
                 kind: "new",
