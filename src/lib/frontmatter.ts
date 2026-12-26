@@ -210,6 +210,47 @@ function quoteBareLinks(line: string): string {
   return out;
 }
 
+/** Whether `text` holds a YAML comment: a `#` at its start or after whitespace, outside quotes. */
+function lineHasComment(text: string): boolean {
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (quote === '"' && c === "\\") i++;
+      else if (c === quote) quote = null;
+      continue;
+    }
+    // A quote opens a quoted scalar only where a value starts.
+    if ((c === '"' || c === "'") && (i === 0 || /[\s:,[{-]/.test(text[i - 1]))) quote = c;
+    else if (c === "#" && (i === 0 || /\s/.test(text[i - 1]))) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether `key`'s lines carry a YAML comment: on the key's line, on an item,
+ * or on a line among its items. Rewriting such a value would drop the
+ * comment, so it is not one to write back.
+ */
+export function hasComment(fm: string, key: string): boolean {
+  const lines = fmLines(fm);
+  const idx = lines.findIndex((l) => keyRegex(key).test(l));
+  if (idx < 0) return false;
+  if (lineHasComment(lines[idx].slice(lines[idx].indexOf(":") + 1))) return true;
+  for (let i = idx + 1; i < lines.length; i++) {
+    if (/^(\s+\S|\s*-\s)/.test(lines[i])) {
+      if (lineHasComment(lines[i])) return true;
+      continue;
+    }
+    // A comment line at the margin belongs to the value when its items go on after it.
+    if (!lines[i].startsWith("#")) return false;
+    let j = i;
+    while (j < lines.length && lines[j].startsWith("#")) j++;
+    return /^(\s+\S|\s*-\s)/.test(lines[j] ?? "");
+  }
+  return false;
+}
+
 /**
  * `readField` for a Property of links: an unquoted `[[A]]` (`place:
  * [[Jerusalem]]`, `- [[David]]`, `[[[David]], [[Saul]]]`) reads as the link

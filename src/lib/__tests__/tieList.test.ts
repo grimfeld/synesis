@@ -35,7 +35,7 @@ describe("a hand-written list", () => {
   const written = fm(
     "type: event",
     "characters:",
-    "  - '[[David]]'   # the king",
+    "  - '[[David]]'",
     "  - Jonathan",
     "  - \"[[Saul]]\"",
     "occasion: war",
@@ -59,6 +59,38 @@ describe("a hand-written list", () => {
     expect(removeTie(written, "characters", 1, "Jonathan", { list: true })).toBe(
       fm("type: event", "characters:", '  - "[[David]]"', '  - "[[Saul]]"', "occasion: war"),
     );
+  });
+});
+
+describe("a list carrying a comment", () => {
+  // Rewriting the list would drop the user's comment: never rewrite their text.
+  const cases = [
+    fm("type: event", "characters:", "  - '[[David]]'   # the king", "  - Jonathan", "occasion: war"),
+    fm("type: event", "characters:   # the cast", "  - '[[David]]'", "occasion: war"),
+    fm("type: event", "characters:", "  # the cast", "  - '[[David]]'", "occasion: war"),
+    fm("type: event", "characters:", "# the cast", "  - '[[David]]'", "occasion: war"),
+    fm("type: event", 'characters: ["[[David]]"] # the king', "occasion: war"),
+    fm("type: event", "characters: [[David]] #the king", "occasion: war"),
+  ];
+
+  it("is left as written, and says it can't be read back", () => {
+    for (const c of cases) {
+      expect(readTies(c, "characters")).toEqual({ readable: false });
+      expect(addTie(c, "characters", "[[Abner]]", { list: true })).toBeNull();
+      expect(removeTie(c, "characters", 0, "[[David]]", { list: true })).toBeNull();
+      expect(replaceTie(c, "characters", 0, "[[David]]", "[[Abner]]", { list: true })).toBeNull();
+    }
+  });
+
+  it("counts only a real comment, not a # in quotes or inside a link", () => {
+    expect(readTies(fm("characters:", '  - "David #1"', "  - '[[Saul # king]]'", "  - [[Page#Heading]]"), "characters")).toEqual({
+      readable: true,
+      entries: ["David #1", "[[Saul # king]]", "[[Page#Heading]]"],
+    });
+    expect(readTies(fm("place: [[Jerusalem#Temple]]", "# about the next one", "occasion: war"), "place")).toEqual({
+      readable: true,
+      entries: ["[[Jerusalem#Temple]]"],
+    });
   });
 });
 

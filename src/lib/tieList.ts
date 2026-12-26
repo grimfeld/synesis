@@ -5,18 +5,24 @@
 //
 // Adding or removing never loses another value of the same Property: every
 // entry is kept as written, whether it names a page or not. A value this
-// cannot read back safely (a map, a nested list, a block scalar) is never
-// rewritten: the editor answers `null` and the caller says why.
+// cannot read back safely (a map, a nested list, a block scalar, a list
+// carrying a comment) is never rewritten: the editor answers `null` and the
+// caller says why.
 import type { DocSummary, DocType } from "./api";
 import { resolveTarget, sourceLink } from "./docPicker";
-import { isBlockList, readLinkField, setField } from "./frontmatter";
+import { hasComment, isBlockList, readLinkField, setField } from "./frontmatter";
 import type { NameIndex } from "./names";
 
 /** A Property's entries as written, or word that it cannot be read back safely. */
 export type TieList = { readable: true; entries: string[] } | { readable: false };
 
-/** `key`'s entries as written in `fm`: a lone value is a list of one, none an empty list. */
+/**
+ * `key`'s entries as written in `fm`: a lone value is a list of one, none an
+ * empty list. A value carrying a YAML comment is not read back: rewriting it
+ * would drop the comment.
+ */
 export function readTies(fm: string, key: string): TieList {
+  if (hasComment(fm, key)) return { readable: false };
   const v = readLinkField(fm, key);
   if (v === undefined) return { readable: false };
   return { readable: true, entries: v === null ? [] : Array.isArray(v) ? v : [v] };
