@@ -690,7 +690,8 @@ describe("focused trees and the dotted lines of the whole tree (#348)", () => {
       }
     }
     expect(failures.slice(0, 3), `${failures.length} of ${walked} focused trees`).toEqual([]);
-  });
+    // 4500 focused layouts: ~3.3 s on a CI runner, near Vitest's 5 s default.
+  }, 20_000);
 });
 
 describe("familyLayout on random families, focused (#155)", () => {
