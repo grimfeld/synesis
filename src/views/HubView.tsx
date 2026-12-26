@@ -829,8 +829,9 @@ function HubProperties({
     <section data-testid="hub-properties">
       <PanelTitle className="mb-3">{t.properties}</PanelTitle>
       {standsAlone && (
-        <div className="mb-1.5 flex items-center gap-2 text-sm" data-testid="hub-part-of">
-          <span className="w-24 shrink-0 truncate text-xs text-muted-foreground">
+        <div className="mb-1.5 flex items-start gap-2 text-sm" data-testid="hub-part-of">
+          {/* Beside the box, not mid-way down the list opened under it. */}
+          <span className="w-24 shrink-0 truncate pt-2 text-xs text-muted-foreground">
             {t.parent_source}
           </span>
           <div className="min-w-0 flex-1">
