@@ -146,7 +146,7 @@ describe("Tutorial: Family", () => {
           cy
             .get(`[data-testid=family-tree-person][data-id="${id("David")}"]`)
             .invoke("attr", "data-generation")
-            .then((d) => expect(Number(d)).to.be.greaterThan(Number(g))),
+            .then((d) => expect(Number(d)).to.equal(Number(g) + 1)),
         );
     });
     cy.docByTitle("Terah").then((terah) =>
