@@ -4,20 +4,29 @@
 // with a Character picker and cleared, Spouses added and removed, all in this
 // Character's own front matter; "Add child" writes the child's `father` or
 // `mother`, never anything on this Character. Nothing is written but by a
-// pick, a clear, a remove or Add child.
+// pick, a clear, a remove or Add child. Ancestors (ADR 0027), just below
+// Father and Mother, are added and removed in this Character's own
+// `ancestors`; "Add descendant" writes the picked Character's `ancestors`.
+// Descendants are derived and have no remove (#350).
 import { useCallback, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { CircleAlert, Network, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { api, type DocSummary, type DocumentPayload, type KinshipWarning } from "@/lib/api";
 import {
+  ancestorPickerExclude,
   bareLink,
   checkAddChild,
+  descendantPickerExclude,
   familyOf,
   kinGraph,
   parentRoleOf,
+  removableAncestor,
+  withAncestor,
+  withoutAncestor,
   withoutSpouse,
   withSpouse,
+  writableAncestors,
   writtenLinks,
   type ChildGroup,
   type KinGraph,
@@ -284,6 +293,82 @@ function AddSpouse({ exclude, onPick }: { exclude: Set<string>; onPick: (d: DocS
   );
 }
 
+/** "Add ancestor": a Character added at the end of this Character's `ancestors`. */
+function AddAncestor({ exclude, onPick }: { exclude: Set<string>; onPick: (d: DocSummary) => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <KinShell
+      testId="family-add-ancestor"
+      label={t.family.add_ancestor}
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <ShellButton testId="family-add-ancestor">
+          <Plus />
+          {t.family.add_ancestor}
+        </ShellButton>
+      }
+    >
+      <CharacterPicker
+        exclude={exclude}
+        onPick={(d) => {
+          setOpen(false);
+          onPick(d);
+        }}
+      />
+    </KinShell>
+  );
+}
+
+/**
+ * "Add descendant": pick or create a Character, then add this one at the end
+ * of *their* `ancestors`, after any typing in their own Pane is saved. No
+ * father-or-mother question; this Character's file is never touched.
+ */
+function AddDescendant({ ancestor, exclude }: { ancestor: DocSummary; exclude: Set<string> }) {
+  const t = useT();
+  const s = useStore();
+  const [open, setOpen] = useState(false);
+
+  const write = async (child: DocSummary) => {
+    setOpen(false);
+    try {
+      await live.peek(child.id)?.flush();
+      const file = await api.getDocument(child.id);
+      const sp = splitFrontmatter(file.text);
+      const texts = writableAncestors(sp.fm, file.frontmatter.ancestors);
+      if (texts === null) {
+        toast.error(t.family.unsafe_value(propertyLabel("ancestors", t), child.title));
+        return;
+      }
+      const value = withAncestor(await resolveWritten(texts), linkTo(ancestor), ancestor.id);
+      if (value === null) return;
+      await api.saveDocument(child.id, joinFrontmatter(setField(sp.fm, "ancestors", value), sp.body));
+      await s.announceChanged([child.id]);
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+
+  return (
+    <KinShell
+      testId="family-add-descendant"
+      label={t.family.add_descendant}
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <ShellButton testId="family-add-descendant">
+          <Plus />
+          {t.family.add_descendant}
+        </ShellButton>
+      }
+    >
+      <CharacterPicker exclude={exclude} onPick={(d) => void write(d)} />
+    </KinShell>
+  );
+}
+
 type AddChildStep = { kind: "pick"; refused?: string } | { kind: "ask"; child: DocSummary };
 
 /**
@@ -430,8 +515,12 @@ function warningText(w: KinshipWarning, t: Dict): string {
       return t.family.warn_not_character(propertyLabel(w.property, t), w.target.title);
     case "two_values":
       return t.family.warn_two_values(propertyLabel(w.property, t), w.targets.join(", "));
-    case "cycle":
-      return t.family.warn_cycle(w.path.map((d) => d.title).join(" → "));
+    case "cycle": {
+      const path = w.path.map((d) => d.title).join(" → ");
+      return w.property === "ancestors"
+        ? t.family.warn_cycle_ancestor(path, w.path[1]?.title ?? w.character.title)
+        : t.family.warn_cycle(path);
+    }
   }
 }
 
@@ -489,6 +578,11 @@ export function FamilySection({
     () => new Set([id, ...(graph?.children.get(id) ?? [])]),
     [id, graph],
   );
+  const ancestorExclude = useMemo(() => (graph ? ancestorPickerExclude(graph, id) : new Set<string>()), [graph, id]);
+  const descendantExclude = useMemo(
+    () => (graph ? descendantPickerExclude(graph, id) : new Set<string>()),
+    [graph, id],
+  );
   if (!family || !graph) return null;
 
   // A Kinship Property as the live front matter holds it (what is shown and
@@ -521,22 +615,57 @@ export function FamilySection({
     }
   };
 
+  // `ancestors` rewritten from what it holds, never from what it shows: an
+  // entry that gives no chip is kept. A value it cannot write back unchanged
+  // writes nothing.
+  const setAncestors = async (next: (current: WrittenLink[]) => string[] | null, touched: boolean) => {
+    try {
+      const texts = writableAncestors(fm, doc.frontmatter.ancestors);
+      if (texts === null) {
+        toast.error(t.family.unsafe_value(propertyLabel("ancestors", t), doc.summary.title));
+        return;
+      }
+      const value = next(await resolveWritten(texts));
+      if (value === null && !touched) return;
+      await write(setField(fm, "ancestors", value));
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+  const removeAncestor = (d: { id: string }) => void setAncestors((cur) => withoutAncestor(cur, d.id), true);
+
   return (
     <section data-testid="hub-family" className="min-w-0">
       <PanelTitle className="mb-3">{t.family.title}</PanelTitle>
       {family.warnings.length > 0 && (
         <ul className="mb-3 space-y-1">
-          {family.warnings.map((w, i) => (
-            <li
-              key={i}
-              data-testid="family-warning"
-              data-kind={w.kind}
-              className="flex min-w-0 items-start gap-1.5 text-sm text-destructive"
-            >
-              <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-              <span className="min-w-0 break-words">{warningText(w, t)}</span>
-            </li>
-          ))}
+          {family.warnings.map((w, i) => {
+            // An `ancestors` entry left out of the row can still be removed here.
+            const entry = removableAncestor(w, id);
+            return (
+              <li
+                key={i}
+                data-testid="family-warning"
+                data-kind={w.kind}
+                className="flex min-w-0 items-start gap-1.5 text-sm text-destructive"
+              >
+                <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+                <span className="min-w-0 flex-1 break-words">{warningText(w, t)}</span>
+                {entry && (
+                  <IconButton
+                    label={t.family.remove_ancestor(entry.title)}
+                    size="icon-xs"
+                    data-testid="family-warning-remove"
+                    data-id={entry.id}
+                    className={REMOVE_BUTTON}
+                    onClick={() => removeAncestor(entry)}
+                  >
+                    <X />
+                  </IconButton>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       <dl className="grid min-w-0 gap-3">
@@ -552,6 +681,15 @@ export function FamilySection({
             />
           </Row>
         ))}
+        {family.ancestors.length > 0 && (
+          <Row testid="family-ancestors" label={t.family.ancestors}>
+            <Chips
+              docs={family.ancestors}
+              onRemove={removeAncestor}
+              removeLabel={(d) => t.family.remove_ancestor(d.title)}
+            />
+          </Row>
+        )}
         {family.spouses.length > 0 && (
           <Row testid="family-spouses" label={t.family.spouses}>
             <Chips
@@ -589,14 +727,24 @@ export function FamilySection({
             </div>
           </Row>
         )}
+        {family.descendants.length > 0 && (
+          <Row testid="family-descendants" label={t.family.descendants}>
+            <Chips docs={family.descendants} />
+          </Row>
+        )}
       </dl>
-      {/* Shown even when Spouses and Children are empty: the way to start them. */}
+      {/* Shown even when their rows are empty: the way to start them. */}
       <div data-testid="family-actions" className="mt-3 flex min-w-0 flex-wrap gap-1.5">
         <AddSpouse
           exclude={spouseExclude}
           onPick={(d) => void setSpouses((cur) => withSpouse(cur, linkTo(d), d.id), false)}
         />
         <AddChild parent={doc.summary} graph={graph} exclude={childExclude} />
+        <AddAncestor
+          exclude={ancestorExclude}
+          onPick={(d) => void setAncestors((cur) => withAncestor(cur, linkTo(d), d.id), false)}
+        />
+        <AddDescendant ancestor={doc.summary} exclude={descendantExclude} />
       </div>
     </section>
   );

@@ -124,7 +124,7 @@ A person in the Bible's world. May carry a Span — their lifespan, as `born` an
 _Avoid_: Person, figure
 
 **Kinship**:
-The family ties between Characters: a father, a mother, and spouses, each named once on one side. A Character's children and siblings are never named; they are read from the other side, so a parent's page lists children whose own pages name the parent, and two Characters sharing a parent are siblings. A Character has at most one father and one mother; a legal or adoptive father is not Kinship.
+The family ties between Characters: a father, a mother, spouses, and ancestors, each named once on one side. A Character's children, siblings and descendants are never named; they are read from the other side, so a parent's page lists children whose own pages name the parent, and two Characters sharing a parent are siblings. A Character has at most one father and one mother; a legal or adoptive father is not Kinship. An ancestor is someone the Character descends from with the generations between unknown; a relative whose tie is unknown is not Kinship but a Relation.
 _Avoid_: Relationship, family link, genealogy (that is what Kinship adds up to)
 
 **Family tree**:

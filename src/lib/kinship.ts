@@ -1,11 +1,15 @@
 // Kinship derived the other way (CONTEXT.md, Kinship; ADR 0024).
 //
 // The engine answers each tie as written: a Character names their `father`,
-// their `mother` and their `spouses`, and nothing else. A parent's children,
-// a Character's siblings, and a spouse named only by the other side are never
-// stored; they are read here, from the same edges, for the Hub's Family
-// section and, later, the Family tree. Pure: no engine, no React.
+// their `mother`, their `spouses` and their `ancestors`, and nothing else. A
+// parent's children, a Character's siblings, a spouse named only by the other
+// side and an ancestor's descendants are never stored; they are read here,
+// from the same edges, for the Hub's Family section and the Family tree. An
+// ancestor (ADR 0027) is never a parent, and the Family tree does not draw it
+// yet: it stays out of `docs`, `father`, `mother`, `children` and `spouses`.
+// Pure: no engine, no React.
 import type { DocSummary, Kinship, KinshipWarning } from "./api";
+import { readField, setField, wholeField } from "./frontmatter";
 
 /** Every Character's ties, indexed both ways. */
 export interface KinGraph {
@@ -17,6 +21,10 @@ export interface KinGraph {
   children: Map<string, string[]>;
   /** id → spouses on both sides: those they name first, in the order written, then those naming them. */
   spouses: Map<string, string[]>;
+  /** id → the Characters they name in `ancestors`, in the order written. Not in `docs`. */
+  ancestors: Map<string, DocSummary[]>;
+  /** id → the Characters naming them in `ancestors`, by title. Not in `docs`. */
+  descendants: Map<string, DocSummary[]>;
   warnings: KinshipWarning[];
 }
 
@@ -41,6 +49,10 @@ export interface Family {
   spouses: DocSummary[];
   children: ChildGroup[];
   siblings: SiblingGroup[];
+  /** Those this Character names in `ancestors`, in the order written. */
+  ancestors: DocSummary[];
+  /** Those naming this Character in `ancestors`, by title: never children or grandchildren. */
+  descendants: DocSummary[];
   /** Warnings about this Character's own Kinship Properties. */
   warnings: KinshipWarning[];
 }
@@ -59,10 +71,22 @@ export function kinGraph(k: Kinship): KinGraph {
     mother: new Map(),
     children: new Map(),
     spouses: new Map(),
+    ancestors: new Map(),
+    descendants: new Map(),
     warnings: k.warnings,
   };
   const named: [string, string][] = [];
+  const addDoc = (m: Map<string, DocSummary[]>, key: string, d: DocSummary) => {
+    const list = m.get(key);
+    if (!list) m.set(key, [d]);
+    else if (!list.some((x) => x.id === d.id)) list.push(d);
+  };
   for (const e of k.edges) {
+    if (e.relation === "ancestor") {
+      addDoc(g.ancestors, e.character.id, e.kin);
+      addDoc(g.descendants, e.kin.id, e.character);
+      continue;
+    }
     g.docs.set(e.character.id, e.character);
     g.docs.set(e.kin.id, e.kin);
     if (e.relation === "spouse") {
@@ -77,6 +101,7 @@ export function kinGraph(k: Kinship): KinGraph {
   }
   // Named by the other side only: added after the ones each names.
   for (const [who, by] of named) push(g.spouses, who, by);
+  for (const list of g.descendants.values()) list.sort(byTitle);
   return g;
 }
 
@@ -87,10 +112,11 @@ function byTitle(a: DocSummary, b: DocSummary): number {
 /**
  * Whether `id` has kin: names a father, mother or spouse, or is named so by
  * someone. The one rule for being in the Family tree, for the Hub's tree
- * button and for the Show in Family tree Command (#155).
+ * button and for the Show in Family tree Command (#155). An ancestor link
+ * does not count until the tree draws it.
  */
 export function hasKin(k: Kinship, id: string): boolean {
-  return k.edges.some((e) => e.character.id === id || e.kin.id === id);
+  return k.edges.some((e) => e.relation !== "ancestor" && (e.character.id === id || e.kin.id === id));
 }
 
 /** The Family section of `id`'s Hub. */
@@ -159,6 +185,8 @@ export function familyOf(g: KinGraph, id: string): Family {
     spouses: spouseIds.map((s) => g.docs.get(s)!),
     children,
     siblings,
+    ancestors: g.ancestors.get(id) ?? [],
+    descendants: g.descendants.get(id) ?? [],
     warnings: g.warnings.filter((w) => w.character.id === id),
   };
 }
@@ -230,6 +258,129 @@ export function withSpouse(current: WrittenLink[], link: string, id: string): st
 export function withoutSpouse(current: WrittenLink[], id: string): string[] | null {
   const kept = current.filter((l) => l.doc?.id !== id).map((l) => l.text);
   return kept.length ? kept : null;
+}
+
+// ------------------------------------------------- ancestors editing (#350)
+
+/** `ancestors` with `link` added at the end, unless one entry already names that Character. */
+export function withAncestor(current: WrittenLink[], link: string, id: string): string[] | null {
+  return withSpouse(current, link, id);
+}
+
+/**
+ * `ancestors` without the entries naming `id`, every other entry kept as
+ * written (links to no Character included); `null` when none is left, so
+ * the Property goes.
+ */
+export function withoutAncestor(current: WrittenLink[], id: string): string[] | null {
+  return withoutSpouse(current, id);
+}
+
+/**
+ * The entry of `id`'s own `ancestors` a warning leaves out of the Ancestors
+ * row (not a Character, or closing a circle), which the Family section
+ * offers to remove; `null` for any other warning.
+ */
+export function removableAncestor(w: KinshipWarning, id: string): DocSummary | null {
+  if (w.character.id !== id || w.property !== "ancestors") return null;
+  if (w.kind === "not_a_character") return w.target;
+  if (w.kind === "cycle") return w.path[1] ?? null;
+  return null;
+}
+
+/**
+ * A Kinship list Property's value as the entries it can write back with
+ * nothing lost or changed: `[]` when unset, `null` when any entry is not
+ * text (a map, a nested list, a number, yes/no) or does not read back as
+ * written once rewritten. Nothing is written from a `null`.
+ */
+export function writableLinks(v: unknown): string[] | null {
+  if (v == null) return [];
+  const all = Array.isArray(v) ? v : [v];
+  if (!all.every((x): x is string => typeof x === "string")) return null;
+  const kept = all.map((x) => x.trim()).filter(Boolean);
+  const back = readField(setField("", "ancestors", kept), "ancestors");
+  const read = back == null ? [] : Array.isArray(back) ? back : [back];
+  return read.length === kept.length && read.every((x, i) => x === kept[i]) ? kept : null;
+}
+
+/**
+ * A Character's `ancestors` to rewrite: as front matter text `fm` holds it
+ * (typing not yet saved included), or as `saved` (the engine's parse of the
+ * file) when the text is in a form `readField` does not take. `null`, so
+ * nothing is written, when either cannot be written back unchanged: the
+ * parse sees a map or a list where the text reader saw text, or the text
+ * goes on past what would be replaced (`wholeField`).
+ */
+export function writableAncestors(fm: string, saved: unknown): string[] | null {
+  if (writableLinks(saved) === null || !wholeField(fm, "ancestors")) return null;
+  const raw = readField(fm, "ancestors");
+  return writableLinks(raw === undefined ? saved : raw);
+}
+
+/** Everyone above `id`: fathers, mothers and ancestors, on and on. */
+function above(g: KinGraph, id: string): Set<string> {
+  const seen = new Set<string>();
+  const todo = [id];
+  while (todo.length) {
+    const x = todo.pop()!;
+    const up = [g.father.get(x), g.mother.get(x), ...(g.ancestors.get(x) ?? []).map((d) => d.id)];
+    for (const u of up) if (u && !seen.has(u)) (seen.add(u), todo.push(u));
+  }
+  return seen;
+}
+
+/** Everyone below `id`: children and descendants, on and on. */
+function below(g: KinGraph, id: string): Set<string> {
+  const seen = new Set<string>();
+  const todo = [id];
+  while (todo.length) {
+    const x = todo.pop()!;
+    const down = [...(g.children.get(x) ?? []), ...(g.descendants.get(x) ?? []).map((d) => d.id)];
+    for (const d of down) if (!seen.has(d)) (seen.add(d), todo.push(d));
+  }
+  return seen;
+}
+
+/**
+ * Who is linked to `id` by `ancestors` either way: the graph's links, and
+ * those written but left out of the family for closing a circle.
+ */
+function linkedByAncestors(g: KinGraph, id: string): string[] {
+  const out = [...(g.ancestors.get(id) ?? []), ...(g.descendants.get(id) ?? [])].map((d) => d.id);
+  for (const w of g.warnings) {
+    if (w.kind !== "cycle" || w.property !== "ancestors" || !w.path[1]) continue;
+    if (w.character.id === id) out.push(w.path[1].id);
+    else if (w.path[1].id === id) out.push(w.character.id);
+  }
+  return out;
+}
+
+/** Who stays near `id` in both pickers: themself, their parents and children, and anyone linked by `ancestors`. */
+function nearExclude(g: KinGraph, id: string): Set<string> {
+  const ex = new Set([id, ...linkedByAncestors(g, id), ...(g.children.get(id) ?? [])]);
+  for (const p of [g.father.get(id), g.mother.get(id)]) if (p) ex.add(p);
+  return ex;
+}
+
+/**
+ * Who Add ancestor does not offer on `id`'s Hub: the near ones, and anyone
+ * below `id`, who as their ancestor would make a Character their own.
+ */
+export function ancestorPickerExclude(g: KinGraph, id: string): Set<string> {
+  const ex = nearExclude(g, id);
+  for (const d of below(g, id)) ex.add(d);
+  return ex;
+}
+
+/**
+ * Who Add descendant does not offer on `id`'s Hub: the near ones, and anyone
+ * above `id`, who as their descendant would make a Character their own ancestor.
+ */
+export function descendantPickerExclude(g: KinGraph, id: string): Set<string> {
+  const ex = nearExclude(g, id);
+  for (const a of above(g, id)) ex.add(a);
+  return ex;
 }
 
 // ---------------------------------------------------------- Relations (#153)

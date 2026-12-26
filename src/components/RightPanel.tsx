@@ -12,6 +12,7 @@ import {
   type DetectedRange,
   type DocSummary,
   type DocumentPayload,
+  type DocType,
   type HistoryPoint,
   type Linkable,
   type PropertyType,
@@ -74,6 +75,8 @@ import { DatePreview } from "./DatePreview";
 import { CalendarPicker } from "./CalendarPicker";
 import { DatePicker } from "./DatePicker";
 import { PropertyMenu } from "./PropertyMenu";
+import { SourcePropertyRow } from "./SourceProperty";
+import { propertyRemovable, sourcePropertyPlace } from "@/lib/sourcePicker";
 import { FieldError, PanelTitle } from "./Field";
 import { SourcesRow } from "./CompositionSources";
 import { OutlineList } from "./Outline";
@@ -425,6 +428,8 @@ export function Properties({
             propType={s.schema.types[k] ?? "text"}
             fm={fm}
             onFmChange={onFmChange}
+            docType={doc.summary.type}
+            locked={locked}
           />
         ))}
       {!locked && (
@@ -535,15 +540,23 @@ function PropertyRow({
   propType,
   fm,
   onFmChange,
+  docType,
+  locked,
 }: {
   name: string;
   value: unknown;
   propType: PropertyType;
   fm: string;
   onFmChange: (fm: string) => void;
+  /** The page's type: a Note's or a Clipping's `source` is the Source picker (spec #326). */
+  docType: DocType;
+  locked: boolean;
 }) {
   const s = useStore();
   const t = useT();
+  const sourcePlace = sourcePropertyPlace(docType, name);
+  // A Clipping's Source stays: no "Remove property", no Remove (spec #326).
+  const removable = propertyRemovable(docType, name);
   const shown = Array.isArray(value)
     ? value.map(fmString).join(", ")
     : fmString(value);
@@ -620,24 +633,25 @@ function PropertyRow({
       {propertyLabel(name, t)}
     </span>
   );
-  return (
+  const menu = retypable ? (
+    <PropertyMenu
+      name={name}
+      propType={propType}
+      onRemove={removable ? () => onFmChange(removeField(fm, name)) : undefined}
+    >
+      {label}
+    </PropertyMenu>
+  ) : (
+    label
+  );
+  const plain = (
     <div
       className="min-w-0 space-y-0.5"
       data-testid={`property-${name}`}
       data-prop-type={propType}
     >
       <div className="flex items-center gap-2 text-sm">
-        {retypable ? (
-          <PropertyMenu
-            name={name}
-            propType={propType}
-            onRemove={() => onFmChange(removeField(fm, name))}
-          >
-            {label}
-          </PropertyMenu>
-        ) : (
-          label
-        )}
+        {menu}
         {inputType === "checkbox" ? (
           <input
             type="checkbox"
@@ -699,6 +713,23 @@ function PropertyRow({
         />
       )}
     </div>
+  );
+  if (!sourcePlace) return plain;
+  // A value that is one link, or nothing, is chosen with the Source picker; a
+  // list or plain text keeps the plain field.
+  return (
+    <SourcePropertyRow
+      name={name}
+      value={value}
+      propType={propType}
+      place={sourcePlace}
+      removable={removable}
+      label={menu}
+      fm={fm}
+      onFmChange={onFmChange}
+      locked={locked}
+      plain={plain}
+    />
   );
 }
 
