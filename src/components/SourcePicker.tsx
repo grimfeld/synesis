@@ -99,6 +99,7 @@ export function SourcePicker({
   testId = "source-picker",
   label,
   inlineList,
+  autoFocus,
 }: {
   /** What this place hides, creates and allows (`SourcePlace`). */
   place: SourcePlace;
@@ -135,6 +136,8 @@ export function SourcePicker({
    * in a dialog that scrolls, which would clip a floating list.
    */
   inlineList?: boolean;
+  /** Focus the box on mount: a popover that opens on the picker. */
+  autoFocus?: boolean;
 }) {
   const s = useStore();
   const t = useT();
@@ -293,6 +296,7 @@ export function SourcePicker({
           id={inputId}
           placeholder={placeholder}
           disabled={disabled}
+          autoFocus={autoFocus}
           data-testid={testId}
           {...{ [MARK]: "" }}
           data-panel-open={panelOpen ? "" : undefined}

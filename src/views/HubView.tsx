@@ -60,7 +60,6 @@ import { formatShortcut, shortcut } from "@/lib/keys";
 import {
   ancestorsOf,
   childKindFor,
-  descendantIds,
   holderKindFor,
   isContainerKind,
   isSourceKind,
@@ -87,7 +86,9 @@ import { Editor } from "@/editor/Editor";
 import { attachPictures } from "@/editor/pictures";
 import type { EditorEnv } from "@/editor/decorations";
 import { useEditorEnv } from "@/editor/useEditorEnv";
-import { DocPicker, stamp } from "@/components/Dialogs";
+import { stamp } from "@/components/Dialogs";
+import { SourcePicker, closePickerList } from "@/components/SourcePicker";
+import { newSourceFields, partOfLink, sourcePagePartOf } from "@/lib/sourcePicker";
 import { ChipsRow, TagsRow, TitleEditor } from "@/components/DocHeader";
 import { KindPicker } from "@/components/KindPicker";
 import { EventDate, TypeDot } from "@/components/DocLink";
@@ -853,10 +854,12 @@ function HubProperties({
 }
 
 /**
- * Choose the Source this one sits inside (§20.11): an existing Source, picked
- * by name, or an explicit "Create X". Never itself or one of its own parts,
- * which would make a loop. `holder` narrows it to the kind that holds this
- * one, when a chapter or an issue was just named (§28.7).
+ * Choose the Source this one sits inside (§20.11) with the Source picker
+ * (spec #325): an existing Source, told apart by its kind and parents, or
+ * "Create '<name>'". Never itself or one of its own parts, which would make a
+ * loop. `holder` narrows it to the kind that holds this one, when a chapter
+ * or an issue was just named (§28.7), and a Source created here starts as
+ * that kind, else as a book (`sourcePagePartOf`).
  */
 function PartOfPicker({
   doc,
@@ -877,36 +880,32 @@ function PartOfPicker({
 }) {
   const s = useStore();
   const id = doc.summary.id;
+  const own = library.find((e) => e.id === id);
   const current = partOfName(library, id, fmString(doc.frontmatter.parent)) ?? "";
-  const kindOfId = useMemo(() => new Map(library.map((e) => [e.id, e.kind.trim().toLowerCase()])), [library]);
-  const inside = useMemo(() => descendantIds(library, id), [library, id]);
-  const filter = useCallback(
-    (d: DocSummary) => !inside.has(d.id) && (!holder || kindOfId.get(d.id) === holder),
-    [inside, holder, kindOfId],
-  );
+  const place = useMemo(() => sourcePagePartOf(library, id, holder ?? null), [library, id, holder]);
   return (
-    <DocPicker
-      types={SOURCE_TYPES}
+    <SourcePicker
+      place={place}
       testId="part-of-picker"
       value={current}
-      filter={filter}
+      valueId={own?.parent_id ?? undefined}
+      inlineList
       autoFocus={autoFocus}
-      // Only a pick writes: typing clears the box, never the file.
-      onChange={(_, d) => {
+      // Only a pick writes: typing over the box takes nothing from the file;
+      // "Not part of anything" is what empties it.
+      onChange={(d) => {
         if (!d) return;
-        onFmChange(setField(fm, "parent", `[[${d.title}]]`));
+        onFmChange(setField(fm, "parent", partOfLink(d, s.docs)));
         onDone?.();
       }}
-      onCreate={async (name) => {
-        const created = await s.createDoc("source", name, { kind: holder ?? "book" }, undefined, false);
-        onFmChange(setField(fm, "parent", `[[${created.summary.title}]]`));
-        onDone?.();
+      // Its panel asks no Part of: a chapter made here waits on Unshelved.
+      onCreate={async (draft) => {
+        const created = await s.createDoc("source", draft.title, newSourceFields(draft, s.docs), "", false);
+        return created.summary;
       }}
     />
   );
 }
-
-const SOURCE_TYPES: DocType[] = ["source"];
 
 /**
  * Where a Source sits (§28.3): each Source it is inside, outermost first,
@@ -954,7 +953,15 @@ function SourceBreadcrumb({
             <Pencil />
           </IconButton>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-72 space-y-2" data-testid="part-of-popover">
+        <PopoverContent
+          align="start"
+          className="w-72 max-w-[calc(100vw-1rem)] space-y-2"
+          data-testid="part-of-popover"
+          // Escape closes the picker's list or backs out of its panel first.
+          onEscapeKeyDown={(e) => {
+            if (closePickerList(e)) e.preventDefault();
+          }}
+        >
           {/* Above the picker, where its list of names cannot cover it. */}
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <span className="text-xs font-medium text-muted-foreground">{t.parent_source}</span>
@@ -1076,7 +1083,14 @@ function SourceKindLine({
             )}
           </div>
         </PopoverAnchor>
-        <PopoverContent align="start" className="w-72 space-y-2" data-testid="part-of-ask">
+        <PopoverContent
+          align="start"
+          className="w-72 max-w-[calc(100vw-1rem)] space-y-2"
+          data-testid="part-of-ask"
+          onEscapeKeyDown={(e) => {
+            if (closePickerList(e)) e.preventDefault();
+          }}
+        >
           <div className="text-sm font-medium">{t.part_of_ask}</div>
           <p className="text-xs text-muted-foreground">{t.part_of_ask_hint}</p>
           <PartOfPicker

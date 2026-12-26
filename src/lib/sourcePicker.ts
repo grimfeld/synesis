@@ -7,7 +7,7 @@
 // query the sidebar uses.
 import type { DocSummary, Frontmatter, LibraryEntry, NameEntry } from "./api";
 import { enterChoice, sourceLink, type PickerChoice } from "./docPicker";
-import { ancestorsIn, holderKindFor, isSourceKind, type SourceKind } from "./library";
+import { ancestorsIn, descendantIds, holderKindFor, isSourceKind, type SourceKind } from "./library";
 import { fold } from "./names";
 
 /** How a row was found: its own title, one of its Aliases, or a parent's title. */
@@ -206,6 +206,36 @@ export const CLIPPING_SOURCE: SourcePlace = { defaultKind: "article", partOf: tr
  * Source's page adds `hide` (itself and what is inside it).
  */
 export const PART_OF_SOURCE: SourcePlace = { defaultKind: "book", partOf: false, clearable: true };
+
+/**
+ * A Source's page → Part of (spec #325): the breadcrumb's popover, the
+ * Properties of a Source that stands alone, and the question asked after
+ * picking chapter or issue as its kind (`holder`). Never the Source `id`
+ * itself or anything inside it, which would make a loop. A Source created
+ * here is what this one sits inside: a book, or the holder's kind when the
+ * question narrows it, and its panel asks no Part of of its own, so a
+ * chapter or issue made there waits on Unshelved.
+ */
+export function sourcePagePartOf(library: LibraryEntry[], id: string, holder: SourceKind | null): SourcePlace {
+  const inside = descendantIds(library, id);
+  return {
+    hide: (d) => inside.has(d.id),
+    ...(holder ? { only: holder } : {}),
+    defaultKind: holder ?? "book",
+    partOf: false,
+    clearable: false,
+  };
+}
+
+/**
+ * The `parent` a Source's page writes for the Source picked as its Part of:
+ * `sourceLink`'s `[[Title]]`, or a path link when the title is shared. A
+ * Source just created from the picker may not be among `docs` yet, so it is
+ * counted, and a second "Introduction" is linked by its path at once.
+ */
+export function partOfLink(picked: DocSummary, docs: DocSummary[]): string {
+  return sourceLink(picked, docs.some((d) => d.id === picked.id) ? docs : [...docs, picked]);
+}
 
 /**
  * The create panel's Part of, for a new Source of a kind that sits inside
