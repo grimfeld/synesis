@@ -54,6 +54,8 @@ import {
   type SectionProps,
 } from "@/lib/docTypes";
 import { checkNewProperty, nameProblem } from "@/lib/propertyName";
+import { useBoxText } from "@/lib/useBoxText";
+import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
 import { hubTies } from "@/lib/ties";
 import { formatShortcut, shortcut } from "@/lib/keys";
@@ -2189,25 +2191,18 @@ function SourceCapture({ source }: { source: DocSummary }) {
   const s = useStore();
   const t = useT();
   const [type, setType] = useState<"clipping" | "note">("clipping");
-  const [text, setText] = useState("");
-  // The box's text as of now, which a create in flight reads when it ends.
-  const textRef = useRef("");
-  const change = (v: string) => {
-    textRef.current = v;
-    setText(v);
-  };
+  const { text, textRef, change } = useBoxText();
   const [locator, setLocator] = useState("");
   const [title, setTitle] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, once } = useOnce();
   // Bumped to empty the box after a capture without losing its focus.
   const [revision, setRevision] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
   const clipping = type === "clipping";
 
-  const submit = async () => {
+  const save = async () => {
     const submitted = textRef.current;
-    if (!submitted.trim() || busy) return;
-    setBusy(true);
+    if (!submitted.trim()) return;
     try {
       const fields: Record<string, string> = {
         source: sourceLink(source, s.docs),
@@ -2231,7 +2226,6 @@ function SourceCapture({ source }: { source: DocSummary }) {
       setLocator("");
       setTitle("");
     } finally {
-      setBusy(false);
       // Back to the box for the next one, also from the button or the
       // Locator's Enter. A failed create keeps the text there.
       requestAnimationFrame(() =>
@@ -2239,6 +2233,7 @@ function SourceCapture({ source }: { source: DocSummary }) {
       );
     }
   };
+  const submit = () => once(save);
 
   return (
     <section

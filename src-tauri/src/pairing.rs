@@ -43,7 +43,7 @@ pub async fn ensure_started(app: &AppHandle, state: &AppState) -> CmdResult<Arc<
             // than waiting for the file watcher (which mobile may not deliver).
             if let Event::Synced { .. } = ev {
                 let state = forward.state::<AppState>();
-                if let Ok(changed) = state.with_vault_mut(|v| v.apply_remote()) {
+                if let Ok(changed) = state.with_vault_mut(|v| Ok(v.apply_remote_if_it_can())) {
                     if !changed.is_empty() {
                         let _ = forward.emit(
                             "vault:changed",
