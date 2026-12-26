@@ -723,7 +723,8 @@ describe("Locale layout", () => {
         cy.get("[data-testid=family-picker]").should("not.exist");
         cy.get("[data-testid=family-add-descendant]").scrollIntoView().click();
         cy.get("[data-testid=family-picker]").should("have.attr", "data-shell", "sheet");
-        cy.get("[data-testid=family-picker-input]").type("Abr");
+        // Not Abraham: an ancestor already (through Judah), so the picker leaves him out.
+        cy.get("[data-testid=family-picker-input]").type("Mos");
         cy.get("[data-testid=picker-option]").should("be.visible");
         expectNoOverflow();
         cy.get("body").type("{esc}");

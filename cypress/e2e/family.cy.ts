@@ -328,9 +328,10 @@ describe("Ancestors and Descendants", () => {
       characterFile("Paul").should("match", /^ancestors: \["\[\[Abraham\]\]"\]$/m);
       cy.get("[data-testid=family-add-ancestor]").click();
       pickCharacter("Moses");
-      kin("ancestors").then(($c) =>
-        expect([...$c].map((c) => c.textContent?.trim())).to.deep.equal(["Abraham", "Moses"]),
-      );
+      // Asked again until the second save shows.
+      kin("ancestors").should(($c) => {
+        expect([...$c].map((c) => c.textContent?.trim())).to.deep.equal(["Abraham", "Moses"]);
+      });
       characterFile("Paul").should("match", /^ancestors: \["\[\[Abraham\]\]", "\[\[Moses\]\]"\]$/m);
       // Not a Relation, nor a raw Property row.
       cy.get("[data-testid=hub-properties] [data-testid=property-ancestors]").should("not.exist");
