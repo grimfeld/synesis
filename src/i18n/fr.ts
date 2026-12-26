@@ -164,6 +164,12 @@ export const fr: Dict = {
   ties_characters: "Personnages présents",
   ties_places: "Lieux",
   tie_lifelong: "Toute sa vie",
+  event_shows_everyone: "Affiché dans la chronologie de tous",
+  event_shows_only: (names: string[]) =>
+    names.length === 1
+      ? `Affiché dans la chronologie de ${names[0]} uniquement`
+      : `Affiché dans les chronologies de ${new Intl.ListFormat("fr").format(names)} uniquement`,
+  event_shows_failed: "Impossible d’enregistrer où cet Événement s’affiche",
   relations: {
     title: "Relations",
     named: (label: string) => `${label} :`,
