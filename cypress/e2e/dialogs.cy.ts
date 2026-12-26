@@ -5,6 +5,14 @@ const noteFile = (title: string) =>
   cy.docByTitle<{ path: string }>(title).then((d) => cy.task<string>("file:read", vaultFile(d.path)));
 const sourceTitles = () =>
   cy.query<{ title: string }[]>({ kind: "list", docType: "source" }).then((xs) => xs.map((x) => x.title));
+// A picker's box is named by a caption of its own: a <label for> it, never a
+// <label> around the whole picker, whose text would all become its name.
+const labelledBy = (testId: string, name: string) =>
+  cy.get(`[data-testid=${testId}]`).should(($input) => {
+    const input = $input[0] as HTMLInputElement;
+    expect($input.closest("label"), "label around the box").to.have.length(0);
+    expect(Array.from(input.labels ?? [], (l) => [l.htmlFor, l.textContent])).to.deep.equal([[input.id, name]]);
+  });
 
 describe("Dialogs", () => {
   // Two "Introduction" chapters, in "Cy Book A" and "Cy Book B": made once,
@@ -352,6 +360,22 @@ describe("Dialogs", () => {
       cy.hubTitle("Cy child");
       noteFile("Cy child").should("contain", "parent: \"[[Cy Book A]]\"");
     });
+  });
+
+  it("names each Source picker's box by its caption alone, the panel outside any label", () => {
+    cy.get("[data-testid=sidebar-new]").click();
+    labelledBy("source-picker", "Source");
+    cy.get("[data-testid=source-picker]").type("Cy labelled chapter");
+    cy.get("[data-testid=picker-create]").click();
+    cy.get("[data-testid=source-picker-panel]").should(($panel) => {
+      expect($panel.closest("label"), "label around the panel").to.have.length(0);
+    });
+    cy.get("[data-testid=source-picker-kind-chapter]").click();
+    labelledBy("source-picker-part-of", "Part of");
+    cy.get("[data-testid=new-doc-type-source]").click();
+    labelledBy("parent-picker", "Part of");
+    cy.get("[data-testid=new-doc-type-clipping]").click();
+    labelledBy("source-picker", "Source");
   });
 
   it("creates a page for an unresolved link", () => {

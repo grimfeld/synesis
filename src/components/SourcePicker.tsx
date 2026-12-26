@@ -96,6 +96,7 @@ export function SourcePicker({
   placeholder,
   disabled,
   testId = "source-picker",
+  label,
 }: {
   /** What this place hides, creates and allows (`SourcePlace`). */
   place: SourcePlace;
@@ -122,6 +123,11 @@ export function SourcePicker({
   placeholder?: string;
   disabled?: boolean;
   testId?: string;
+  /**
+   * The picker's caption, a <label> for its box alone: a <label> around the
+   * whole picker would name the box with the list's and the panel's words.
+   */
+  label?: string;
 }) {
   const s = useStore();
   const t = useT();
@@ -154,6 +160,7 @@ export function SourcePicker({
   useEffect(() => setActive(null), [q]);
   const count = matches.length + (create ? 1 : 0);
   const listId = useId();
+  const inputId = useId();
   const optionId = (i: number) => `${listId}-${i}`;
   // The create panel, open from "Create '<name>'" until its Create or Back.
   // Its name is what the box says, so it can still be corrected.
@@ -254,10 +261,11 @@ export function SourcePicker({
     </span>
   );
 
-  return (
+  const picker = (
     <div className="relative min-w-0">
       <div className="flex min-w-0 items-center gap-1">
         <Input
+          id={inputId}
           value={draft}
           placeholder={placeholder}
           disabled={disabled}
@@ -425,18 +433,16 @@ export function SourcePicker({
               ))}
             </div>
           </div>
+          {/* Existing books or periodicals only: no Create of its own. */}
           {partOf && (
-            <div className="grid min-w-0 gap-1.5">
-              <span className="text-xs font-medium text-muted-foreground">{t.parent_source}</span>
-              {/* Existing books or periodicals only: no Create of its own. */}
-              <SourcePicker
-                place={partOf}
-                value={panel.parent?.title ?? ""}
-                valueId={panel.parent?.id}
-                onChange={(d) => setPanel((p) => (p ? { ...p, parent: d } : p))}
-                testId={`${testId}-part-of`}
-              />
-            </div>
+            <SourcePicker
+              label={t.parent_source}
+              place={partOf}
+              value={panel.parent?.title ?? ""}
+              valueId={panel.parent?.id}
+              onChange={(d) => setPanel((p) => (p ? { ...p, parent: d } : p))}
+              testId={`${testId}-part-of`}
+            />
           )}
           {panelExtra?.(q)}
           {panelError && (
@@ -461,6 +467,15 @@ export function SourcePicker({
           </div>
         </div>
       )}
+    </div>
+  );
+  if (!label) return picker;
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      <label htmlFor={inputId} className="text-xs font-medium text-muted-foreground">
+        {label}
+      </label>
+      {picker}
     </div>
   );
 }

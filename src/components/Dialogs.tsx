@@ -1033,20 +1033,19 @@ const TYPE_FIELDS: Record<
   }) => ReactNode) | null
 > = {
   note: ({ f, set, s, t, sourceRef }) => (
-    <Field label={t.source}>
-      <SourcePicker
-        place={NOTE_SOURCE}
-        value={f.source ?? ""}
-        valueId={f.source_id}
-        onChange={(d) => {
-          set("source", d?.title ?? "");
-          set("source_id", d?.id ?? "");
-        }}
-        onCreate={(draft) => createSource(s, draft)}
-        handle={sourceRef}
-        placeholder="(optional)"
-      />
-    </Field>
+    <SourcePicker
+      label={t.source}
+      place={NOTE_SOURCE}
+      value={f.source ?? ""}
+      valueId={f.source_id}
+      onChange={(d) => {
+        set("source", d?.title ?? "");
+        set("source_id", d?.id ?? "");
+      }}
+      onCreate={(draft) => createSource(s, draft)}
+      handle={sourceRef}
+      placeholder="(optional)"
+    />
   ),
   composition: ({ f, set, t }) => (
     <div className="grid grid-cols-2 gap-3">
@@ -1392,39 +1391,38 @@ function NewDocument({
               />
             </div>
             {urlField}
-            <Field label={t.source}>
-              <SourcePicker
-                place={CLIPPING_SOURCE}
-                value={f.source ?? ""}
-                valueId={f.source_id}
-                onChange={(d) => {
-                  set("source", d?.title ?? "");
-                  set("source_id", d?.id ?? "");
-                }}
-                // Creating the Source here is what the dialog is for; its
-                // panel also holds the date and Cover (the page's, after a
-                // Fetch), written with the Source on its Create.
-                onCreate={createClippingSource}
-                handle={clippingRef}
-                panelExtra={(name) => (
-                  <>
-                    <Field label={t.date}>
-                      <CalendarDateField value={f.date ?? ""} onChange={(v) => set("date", v)} />
-                    </Field>
-                    <Field label={t.cover}>
-                      <CoverField
-                        title={name}
-                        value={f.cover ?? ""}
-                        onChange={(v) => set("cover", v)}
-                        staged={stagedCover}
-                        onStage={setStagedCover}
-                      />
-                    </Field>
-                  </>
-                )}
-                placeholder={t.source_existing + " / " + t.source_new}
-              />
-            </Field>
+            <SourcePicker
+              label={t.source}
+              place={CLIPPING_SOURCE}
+              value={f.source ?? ""}
+              valueId={f.source_id}
+              onChange={(d) => {
+                set("source", d?.title ?? "");
+                set("source_id", d?.id ?? "");
+              }}
+              // Creating the Source here is what the dialog is for; its
+              // panel also holds the date and Cover (the page's, after a
+              // Fetch), written with the Source on its Create.
+              onCreate={createClippingSource}
+              handle={clippingRef}
+              panelExtra={(name) => (
+                <>
+                  <Field label={t.date}>
+                    <CalendarDateField value={f.date ?? ""} onChange={(v) => set("date", v)} />
+                  </Field>
+                  <Field label={t.cover}>
+                    <CoverField
+                      title={name}
+                      value={f.cover ?? ""}
+                      onChange={(v) => set("cover", v)}
+                      staged={stagedCover}
+                      onStage={setStagedCover}
+                    />
+                  </Field>
+                </>
+              )}
+              placeholder={t.source_existing + " / " + t.source_new}
+            />
             <Field label={t.locator}>
               <Input
                 value={f.locator ?? ""}
@@ -1439,25 +1437,24 @@ function NewDocument({
             {urlField}
             {sourceMeta}
             {coverField}
-            <Field label={t.parent_source}>
-              <SourcePicker
-                place={PART_OF_SOURCE}
-                testId="parent-picker"
-                // Opened from a Source's own page, the parent is already
-                // settled; leaving it editable invites changing it by accident.
-                disabled={!!fields?.parent_id}
-                value={f.parent ?? ""}
-                valueId={f.parent_id}
-                // The title is what the wikilink needs; the id proves the
-                // Source exists, so a typo can never become a parent.
-                onChange={(d) => {
-                  set("parent", d?.title ?? "");
-                  set("parent_id", d?.id ?? "");
-                }}
-                onCreate={(draft) => createSource(s, draft)}
-                handle={parentRef}
-              />
-            </Field>
+            <SourcePicker
+              label={t.parent_source}
+              place={PART_OF_SOURCE}
+              testId="parent-picker"
+              // Opened from a Source's own page, the parent is already
+              // settled; leaving it editable invites changing it by accident.
+              disabled={!!fields?.parent_id}
+              value={f.parent ?? ""}
+              valueId={f.parent_id}
+              // The title is what the wikilink needs; the id proves the
+              // Source exists, so a typo can never become a parent.
+              onChange={(d) => {
+                set("parent", d?.title ?? "");
+                set("parent_id", d?.id ?? "");
+              }}
+              onCreate={(draft) => createSource(s, draft)}
+              handle={parentRef}
+            />
           </>
         )}
         {TYPE_FIELDS[type]?.({ f, set, title, setTitle, s, t, sourceRef })}
