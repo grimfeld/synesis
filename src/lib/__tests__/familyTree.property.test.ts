@@ -625,9 +625,10 @@ describe("familyLayout on random families with ancestor links (#352)", () => {
 
 describe("focused trees and the dotted lines of the whole tree (#348)", () => {
   // Which links are drawn is decided once, on the whole graph: a focused cut
-  // never draws a dotted line the full tree leaves out, and its walk counts
-  // only the dotted lines the full tree draws.
-  it("draws, focused, only dotted lines the full tree draws, and walks only those", () => {
+  // never draws a dotted line the full tree leaves out, draws every one it
+  // draws between two Characters both drawn there (the descendant lower), and
+  // its walk counts only the dotted lines the full tree draws.
+  it("draws, focused, exactly the dotted lines the full tree draws between those drawn, and walks only those", () => {
     const failures: string[] = [];
     let walked = 0;
     for (const seed of [1, 2, 3, 4, 154]) {
@@ -653,6 +654,17 @@ describe("focused trees and the dotted lines of the whole tree (#348)", () => {
           for (const al of l.ancestors)
             if (!drawn.has(`${al.ancestor}>${al.descendant}`))
               found.push(`${al.ancestor}>${al.descendant} drawn focused, not in the full tree`);
+          // …and every one the full tree draws between two Characters drawn here, the descendant lower.
+          const box = new Map(l.people.map((p) => [p.id, p]));
+          const here = new Set(l.ancestors.map((al) => `${al.ancestor}>${al.descendant}`));
+          for (const al of full.ancestors) {
+            const [a, d] = [box.get(al.ancestor), box.get(al.descendant)];
+            if (!a || !d) continue;
+            if (!here.has(`${al.ancestor}>${al.descendant}`))
+              found.push(`${al.ancestor}>${al.descendant} in the full tree, not drawn focused`);
+            if (d.family !== a.family || d.y <= a.y)
+              found.push(`${al.descendant} not below ${al.ancestor}, focused`);
+          }
           // The walk, by hand, along the full tree's dotted lines only.
           const want = new Map<string, number>([[focus.id, 0]]);
           const walk = (next: (id: string) => string[], n: Generations, sign: 1 | -1) => {

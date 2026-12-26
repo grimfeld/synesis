@@ -435,13 +435,15 @@ interface Rows {
  * ancestor]) each standing their descendant below their ancestor. With
  * `judge`, each link is tried in turn, on the families it joins only, and one
  * the parent ties contradict is left out; without, they all stand (they were
- * judged on the whole graph), unless the cut cannot hold them, when they are
- * judged so.
+ * judged on the whole graph, a focused tree's cut): when the cut's own rows
+ * cannot hold them all (a parent the walk cut away no longer lifts a row), it
+ * takes the whole tree's rows instead (`seed`), which hold every one, so a cut
+ * never leaves out a link the whole tree draws.
  */
 function rowsOf(
   g: KinGraph,
   links: [string, string][],
-  o: { focus?: Focus; distance: (id: string) => number; judge: boolean },
+  o: { focus?: Focus; distance: (id: string) => number; judge: boolean; seed?: Map<string, number> },
 ): Rows {
   const { ids, byTitle } = titleOrder(g);
   const inLink = new Set(links.flat());
@@ -666,19 +668,25 @@ function rowsOf(
   };
   if (o.judge) judgeEach(links);
   else if (links.length) {
-    // Judged on the whole graph: all stand at once, unless this cut cannot hold them.
-    const was = new Map(gen);
+    // Judged on the whole graph: all stand at once. Should this cut's rows not
+    // hold them, the whole tree's do (each row there below every parent and
+    // ancestor); a cut never judges a link again.
     kept.push(...links);
-    if (!settle() || links.some(([d, a]) => gen.get(d)! <= gen.get(a)!)) {
-      kept.length = 0;
-      for (const [id, n] of was) gen.set(id, n);
-      judgeEach(links);
-    }
+    if (!settle() || links.some(([d, a]) => gen.get(d)! <= gen.get(a)!))
+      for (const id of ids) gen.set(id, o.seed?.get(id) ?? 0);
   }
-  // Whatever stopped the loop, every child stands below its parents.
-  for (const id of topo) {
-    const ps = parentsOf.get(id)!;
-    if (ps.length) gen.set(id, Math.max(gen.get(id)!, ...ps.map((p) => gen.get(p)! + 1)));
+  // Whatever stopped the loop, every child stands below its parents, and
+  // every descendant of a link kept below its ancestor (a few steps, as parent
+  // ties a cycle broke differently on a cut may ask; none once settled).
+  for (let step = 0, moved = true; moved && step <= ids.length; step++) {
+    moved = false;
+    for (const id of topo) {
+      const ps = parentsOf.get(id)!;
+      const n = Math.max(gen.get(id)!, ...ps.map((p) => gen.get(p)! + 1));
+      if (n !== gen.get(id)) (gen.set(id, n), (moved = true));
+    }
+    for (const [d, a] of kept)
+      if (gen.get(d)! <= gen.get(a)!) (gen.set(d, gen.get(a)! + 1), (moved = true));
   }
   for (const id of followers) {
     const nearest = [...partners.get(id)!].filter((p) => !followers.has(p)).sort((a, b) => o.distance(a) - o.distance(b))[0];
@@ -737,7 +745,7 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
   const linked: [string, string][] = []; // [descendant, ancestor]
   for (const d of ids) for (const a of whole.drawn.get(d) ?? []) if (g.docs.has(a)) linked.push([d, a]);
   const { parentsOf, childrenOf, partners, pairs, uf, skippedTies, gen, dotted } = near
-    ? rowsOf(g, linked, { focus: opts.focus, distance, judge: false })
+    ? rowsOf(g, linked, { focus: opts.focus, distance, judge: false, seed: whole.rows.gen })
     : whole.rows;
 
   // ---- each family on its own: an ancestor link drawn joins two.
