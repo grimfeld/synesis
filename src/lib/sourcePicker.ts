@@ -175,8 +175,8 @@ export function sourceLine(library: LibraryIndex | null, id: string, words: Sour
 
 /**
  * What a place that chooses a Source sets, and nothing else (spec #324): the
- * picker is the same everywhere. Later places (a Clipping's Source, a
- * Source's page, the `source` Property) add an entry.
+ * picker is the same everywhere. Later places (a Clipping's Source, the
+ * `source` Property) add an entry.
  */
 export interface SourcePlace {
   /** Sources this place never offers (a Source inside itself, one already attached). */
@@ -208,7 +208,7 @@ export const CLIPPING_SOURCE: SourcePlace = { defaultKind: "article", partOf: tr
 /**
  * New dialog → Source → Part of. A new Source made here is what the one being
  * made sits inside, so its own panel does not ask for a Part of again. A
- * Source's page adds `hide` (itself and what is inside it).
+ * Source's page has its own place, `sourcePagePartOf`.
  */
 export const PART_OF_SOURCE: SourcePlace = { defaultKind: "book", partOf: false, clearable: true };
 
