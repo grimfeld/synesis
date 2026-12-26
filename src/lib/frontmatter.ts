@@ -108,6 +108,8 @@ function readScalar(raw: string): string | null | undefined {
   // Flow maps and lists, block scalars (`|`, `>`), anchors, aliases and tags.
   if (/^[[{|>&*!]/.test(v)) return undefined;
   const bare = v.replace(/(^|\s+)#.*$/, "").trim();
+  // `name: David` is a map to YAML, not a string.
+  if (/:(\s|$)/.test(bare)) return undefined;
   return bare === "" || bare === "~" || bare === "null" ? null : bare;
 }
 

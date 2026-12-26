@@ -181,6 +181,10 @@ export const en = {
     lookup_new: (modern: string | null) => (modern ? `${modern} · new Place` : "New Place"),
     not_a_place: "Not a Place",
     /** An entry written as a plain name: the engine ties only what a link names. */
+    add_character: "Add Character",
+    search_characters: "Search Characters…",
+    create_character: (name: string) => `Create Character “${name}”`,
+    not_a_character: "Not a Character",
     not_a_link: "Not a link to a page",
     no_page: "No page by this name",
     remove: (name: string) => `Remove ${name}`,

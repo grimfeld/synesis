@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { DocSummary, DocType, NameEntry } from "../api";
 import { NameIndex } from "../names";
-import { addTie, readTies, removeTie, replaceTie, tieEntry, tieRows, tiesLeftOut } from "../tieList";
+import { HUB_TIES, addTie, readTies, removeTie, replaceTie, tieEntry, tieRows, tiesLeftOut } from "../tieList";
 
 const doc = (id: string, title: string, type: DocType, path = `${title}.md`): DocSummary =>
   ({ id, title, label: title, type, path }) as DocSummary;
@@ -103,6 +103,7 @@ describe("a value that can't be read back", () => {
     fm("place: |", "  [[Jerusalem]]"),
     fm("place: [[[Jerusalem], Bethel]]"),
     fm("place: &here '[[Jerusalem]]'"),
+    fm("place:", "  - name: Jerusalem"),
   ];
   it("is never rewritten", () => {
     for (const c of cases) {
@@ -174,14 +175,81 @@ describe("tieEntry", () => {
   });
 });
 
+describe("an Event's Characters", () => {
+  const characters = HUB_TIES.event!.find((t) => t.key === "characters")!;
+  const now = fm("type: event", 'characters: ["[[Nobody]]", "[[Jerusalem]]", "Jonathan", "[[David]]"]', 'place: "[[Jerusalem]]"');
+
+  it("is always written as a list, even of one", () => {
+    expect(addTie(fm("type: event"), "characters", "[[David]]", characters.shape)).toBe(
+      fm("type: event", 'characters: ["[[David]]"]'),
+    );
+    expect(removeTie(fm('characters: ["[[David]]", "[[Saul]]"]'), "characters", 1, "[[Saul]]", characters.shape)).toBe(
+      fm('characters: ["[[David]]"]'),
+    );
+  });
+
+  it("adds after every entry already there, those naming no Character included", () => {
+    expect(addTie(now, "characters", "[[Saul]]", characters.shape)).toBe(
+      fm(
+        "type: event",
+        'characters: ["[[Nobody]]", "[[Jerusalem]]", Jonathan, "[[David]]", "[[Saul]]"]',
+        'place: "[[Jerusalem]]"',
+      ),
+    );
+  });
+
+  it("removes one unknown entry and keeps the others and the Place", () => {
+    expect(removeTie(now, "characters", 0, "[[Nobody]]", characters.shape)).toBe(
+      fm("type: event", 'characters: ["[[Jerusalem]]", Jonathan, "[[David]]"]', 'place: "[[Jerusalem]]"'),
+    );
+    expect(removeTie(now, "characters", 3, "[[David]]", characters.shape)).toBe(
+      fm("type: event", 'characters: ["[[Nobody]]", "[[Jerusalem]]", Jonathan]', 'place: "[[Jerusalem]]"'),
+    );
+  });
+
+  it("shows each unknown entry as written with why, beside the Characters it ties", () => {
+    const read = readTies(now, "characters");
+    expect(read.readable && tieRows(read.entries, characters.type, docs, names)).toEqual([
+      { entry: "[[Nobody]]", index: 0, doc: null, problem: "no_page" },
+      { entry: "[[Jerusalem]]", index: 1, doc: jerusalem, problem: "wrong_type" },
+      { entry: "Jonathan", index: 2, doc: null, problem: "not_a_link" },
+      { entry: "[[David]]", index: 3, doc: david, problem: null },
+    ]);
+  });
+
+  it("leaves a list of maps unwritten rather than flatten it", () => {
+    const maps = fm("characters:", "  - name: David", "    role: king");
+    expect(readTies(maps, "characters")).toEqual({ readable: false });
+    expect(addTie(maps, "characters", "[[Saul]]", characters.shape)).toBeNull();
+  });
+});
+
 describe("tiesLeftOut", () => {
   it("leaves an Event's Place to its section when the section can show it", () => {
-    expect(tiesLeftOut("event", fm('place: "[[Jerusalem]]"'))).toEqual(["place"]);
-    expect(tiesLeftOut("event", fm("type: event"))).toEqual(["place"]);
+    expect(tiesLeftOut("event", fm('place: "[[Jerusalem]]"'))).toEqual(["place", "characters"]);
+    expect(tiesLeftOut("event", fm("type: event"))).toEqual(["place", "characters"]);
   });
 
   it("keeps a Place it cannot read back in Properties, where it can be fixed", () => {
-    expect(tiesLeftOut("event", fm("place:", "  name: Jerusalem"))).toEqual([]);
+    expect(tiesLeftOut("event", fm("place:", "  name: Jerusalem"))).toEqual(["characters"]);
+  });
+
+  it("leaves an Event's Characters to their section when it can show them", () => {
+    expect(tiesLeftOut("event", fm('characters: ["[[David]]", "[[Saul]]"]'))).toEqual(["place", "characters"]);
+    expect(tiesLeftOut("event", fm("characters:", '  - "[[David]]"', "  - Jonathan"))).toEqual([
+      "place",
+      "characters",
+    ]);
+  });
+
+  it("keeps Characters it cannot read back in Properties, where they can be fixed", () => {
+    expect(tiesLeftOut("event", fm("characters:", "  - name: David"))).toEqual(["place"]);
+  });
+
+  it("keeps Characters in Properties on every other type", () => {
+    for (const type of ["character", "place", "journey", "note"] as const) {
+      expect(tiesLeftOut(type, fm('characters: ["[[David]]"]'))).toEqual([]);
+    }
   });
 
   it("keeps the Place in Properties on every other type", () => {

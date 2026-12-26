@@ -103,7 +103,7 @@ import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { FamilySection, FamilyTreeButton } from "@/components/FamilySection";
 import { RelationsSection } from "@/components/RelationsSection";
 import { EventShowsSection } from "@/components/EventShowsSection";
-import { PlacePicker, TieSection } from "@/components/TieSection";
+import { CharacterPicker, PlacePicker, TieSection } from "@/components/TieSection";
 import { IconButton } from "@/components/IconButton";
 import { FieldError, PanelTitle } from "@/components/Field";
 import {
@@ -1224,6 +1224,7 @@ const HUB_SECTIONS: Record<
           entry={p.eventCharacters}
         />
         <EventPlace doc={p.doc} fm={p.fm} />
+        <EventCharacters doc={p.doc} fm={p.fm} />
       </>
     ),
   },
@@ -1260,6 +1261,22 @@ function EventPlace({ doc, fm }: { doc: DocumentPayload; fm: string }) {
       testId="hub-event-place"
       words={{ add: t.ties_edit.add_place, change: t.ties_edit.change_place, wrongType: t.ties_edit.not_a_place }}
       picker={(p) => <PlacePicker {...p} />}
+    />
+  );
+}
+
+/** An Event's Characters (spec #362): added and removed on its Hub, many wrapping. */
+function EventCharacters({ doc, fm }: { doc: DocumentPayload; fm: string }) {
+  const t = useT();
+  const tie = HUB_TIES.event!.find((x) => x.key === "characters")!;
+  return (
+    <TieSection
+      doc={doc}
+      fm={fm}
+      tie={tie}
+      testId="hub-event-characters"
+      words={{ add: t.ties_edit.add_character, wrongType: t.ties_edit.not_a_character }}
+      picker={(p) => <CharacterPicker {...p} />}
     />
   );
 }
