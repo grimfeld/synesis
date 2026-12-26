@@ -1,9 +1,11 @@
 // A `source` Property row that is the Source picker (spec #326, F): on a
-// Note's page, the Properties panel's `source` row. Picking writes the
-// Property at once, linked as `sourceLink` links (a path link when the title
-// is shared); typing alone never writes. Remove empties the value, and the
-// picker stays to choose again. Which documents get it, and what a value
-// reads as, are pure (`sourcePropertyPlace`, `readSourceProperty`).
+// Note's or a Clipping's page, the Properties panel's `source` row. Picking
+// writes the Property at once, linked as `sourceLink` links (a path link when
+// the title is shared); typing alone never writes. On a Note, Remove empties
+// the value, and the picker stays to choose again; a Clipping's Source has no
+// Remove. Which documents get it, what a value reads as, and what can be
+// removed are pure (`sourcePropertyPlace`, `readSourceProperty`,
+// `propertyRemovable`).
 import { useMemo, type MouseEvent, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 import type { DocSummary, PropertyType } from "@/lib/api";
@@ -26,6 +28,7 @@ export function SourcePropertyRow({
   value,
   propType,
   place,
+  removable,
   label,
   fm,
   onFmChange,
@@ -36,6 +39,8 @@ export function SourcePropertyRow({
   value: unknown;
   propType: PropertyType;
   place: SourcePlace;
+  /** Whether the row offers Remove (`propertyRemovable`): not on a Clipping. */
+  removable: boolean;
   label: ReactNode;
   fm: string;
   onFmChange: (fm: string) => void;
@@ -54,6 +59,7 @@ export function SourcePropertyRow({
         caption={propertyLabel(name, t)}
         read={read}
         place={place}
+        removable={removable}
         label={label}
         fm={fm}
         onFmChange={onFmChange}
@@ -68,6 +74,7 @@ function SourceProperty({
   caption,
   read,
   place,
+  removable,
   label,
   fm,
   onFmChange,
@@ -80,6 +87,8 @@ function SourceProperty({
   /** What its value reads as: never `plain`, which keeps the plain field. */
   read: Exclude<SourcePropertyValue, { state: "plain" }>;
   place: SourcePlace;
+  /** Whether Remove is offered, which empties the value. */
+  removable: boolean;
   /** The row's label, with its Property menu. */
   label: ReactNode;
   fm: string;
@@ -126,7 +135,7 @@ function SourceProperty({
           <span className="flex-1" />
         )}
         {open}
-        {!locked && read.state !== "empty" && (
+        {!locked && removable && read.state !== "empty" && (
           <Button
             type="button"
             variant="ghost"

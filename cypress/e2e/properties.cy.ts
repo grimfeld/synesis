@@ -853,10 +853,110 @@ describe("A Note's Source in Properties", () => {
     cy.get(PICKER).should("not.exist");
     cy.get("[data-testid=property-source-remove]").should("not.exist");
     cy.get(`${ROW} input`).should("not.exist");
-    cy.get("[data-testid=property-source-open]").click();
+    // Cypress never sends a click to anything inside a disabled fieldset, a
+    // link included, though the browser does: click it as the browser would.
+    cy.get("[data-testid=property-source-open]").then(($a) => $a[0].click());
     cy.hubTitle("Keep Enduring with Joy");
+    // A Hub has no Reading toggle: forget the mode for the next test.
+    cy.window().then((w) => w.localStorage.removeItem("synesis.readingMode"));
+  });
+});
+
+// A Clipping's `source` row is the same picker, without Remove: a Clipping
+// always has a Source (spec #326). Its label menu still retypes it.
+describe("A Clipping's Source in Properties", () => {
+  const ROW = "[data-testid=property-source]";
+  const PICKER = "[data-testid=property-source-picker]";
+
+  beforeEach(() => cy.openApp());
+
+  /** A Clipping of `words` citing `source`, opened from the Clippings view; yields its path. */
+  const clipping = (words: string, source: string) =>
+    cy
+      .bridge<{ summary: { path: string } }>("create_document", {
+        docType: "clipping",
+        title: "",
+        fields: { source, locator: "p. 1" },
+        body: `> ${words}\n`,
+      })
+      .then(({ summary }) => {
+        cy.openApp();
+        cy.runCommand("Go to Clippings");
+        cy.get("[data-testid=clipping-card]").contains(words).click();
+        cy.get(ROW).should("exist");
+        return cy.wrap(summary.path);
+      });
+
+  const openMenu = (name: string) => cy.get(`[data-testid=property-${name}] [data-testid=property-label]`).click();
+  const closeMenu = () => {
+    cy.get("body").type("{esc}");
+    // Radix keeps pointer events off for a moment after a menu closes.
+    cy.wait(500);
+  };
+
+  it("picks another Source, written at once, with no Remove", () => {
+    clipping("Picked from Properties.", "[[Keep Enduring with Joy]]").then((path) => {
+      cy.get(ROW).should("have.attr", "data-source-state", "source");
+      cy.get(PICKER).should("have.value", "Keep Enduring with Joy");
+      cy.get("[data-testid=property-source-remove]").should("not.exist");
+      cy.get(PICKER).clear().type("Insight: Eph");
+      cy.contains("[data-testid=picker-option]", "Insight: Ephesus").click();
+      cy.get(PICKER).should("have.value", "Insight: Ephesus");
+      cy.get("[data-testid=property-source-remove]").should("not.exist");
+      cy.wait(800);
+      cy.task<string>("file:read", vaultFile(path)).then((text) => {
+        expect(text).to.contain('source: "[[Insight: Ephesus]]"');
+      });
+      cy.get("[data-testid=property-source-open]").click();
+      cy.hubTitle("Insight: Ephesus");
+    });
+  });
+
+  it("leaves Remove property out of its Source's menu, and keeps it everywhere else", () => {
+    clipping("Kept in its menu.", "[[Keep Enduring with Joy]]");
+    openMenu("source");
+    cy.get("[data-testid=property-type-link]").should("be.visible");
+    cy.get("[data-testid=remove-property-source]").should("not.exist");
+    closeMenu();
+    // The Clipping's other Properties can still be removed.
+    openMenu("locator");
+    cy.get("[data-testid=remove-property-locator]").should("be.visible");
+    closeMenu();
+    // A Note's Source too.
+    cy.bridge("create_document", {
+      docType: "note",
+      title: "Menu note",
+      fields: { source: "[[Keep Enduring with Joy]]" },
+      body: "Body.\n",
+    });
+    cy.openApp();
+    cy.openDoc("Menu note");
+    openMenu("source");
+    cy.get("[data-testid=remove-property-source]").should("be.visible");
+    closeMenu();
+  });
+
+  it("shows its Source and open button in Reading mode, nothing to change", () => {
+    cy.window().then((w) => w.localStorage.removeItem("synesis.readingMode"));
+    clipping("Read from Properties.", "[[Keep Enduring with Joy]]");
+    cy.get("[data-testid=reading-toggle]").click();
+    cy.get("[data-testid=reading-toggle]").should("have.attr", "aria-pressed", "true");
+    cy.get("[data-testid=property-source-value]").should("have.text", "Keep Enduring with Joy");
+    cy.get(PICKER).should("not.exist");
+    cy.get("[data-testid=property-source-open]").should("be.visible");
     cy.get("[data-testid=reading-toggle]").click();
     cy.window().then((w) => w.localStorage.removeItem("synesis.readingMode"));
+  });
+
+  it("still changes its Source's type from the label menu", () => {
+    clipping("Retyped from its menu.", "[[Keep Enduring with Joy]]");
+    openMenu("source");
+    cy.get("[data-testid=property-type-text]").click();
+    cy.get(ROW).should("have.attr", "data-prop-type", "text");
+    cy.wait(500);
+    openMenu("source");
+    cy.get("[data-testid=property-type-link]").click();
+    cy.get(ROW).should("have.attr", "data-prop-type", "link");
   });
 });
 
