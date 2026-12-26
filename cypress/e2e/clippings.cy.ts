@@ -1,4 +1,5 @@
 import { pathLink, twoIntroductions } from "../support/sameTitled";
+import { vaultFile } from "../support/vault";
 
 // The Clippings view and what a title-less Clipping looks like (ADR 0013):
 // its own words wherever one line is shown, its Citation where it came from.
@@ -100,6 +101,39 @@ describe("Clippings", () => {
         cy.get("[data-testid=clipping-card]").should("have.length", 1).click();
         cy.get("[data-testid=doc-citation]").should("have.text", "Introduction · p. 2");
         cy.get(".cm-content").should("contain", "Kept from the second introduction.");
+      });
+    });
+  });
+
+  // #326: a Clipping's Source is chosen with the Source picker in its
+  // Properties; the file keeps the name its first Citation gave it.
+  it("changes a Clipping's Source from Properties and keeps its file name", () => {
+    twoIntroductions().then(({ first, second }) => {
+      cy.bridge<{ summary: { id: string; path: string } }>("create_document", {
+        docType: "clipping",
+        title: "",
+        fields: { source: pathLink(first), locator: "p. 3" },
+        body: "> Moved to the other introduction.\n",
+      }).then(({ summary }) => {
+        cy.openApp();
+        openClippings();
+        cy.get("[data-testid=clipping-card]").contains("Moved to the other introduction").click();
+        cy.get("[data-testid=property-source]").should("have.attr", "data-source-state", "source");
+        cy.get("[data-testid=property-source-remove]").should("not.exist");
+        cy.get("[data-testid=property-source-picker]").clear().type("Introduction");
+        cy.contains("[data-testid=picker-option]", "Cy Book B").click();
+        cy.wait(800);
+        cy.task<string>("file:read", vaultFile(summary.path)).then((text) => {
+          expect(text).to.contain(`source: "${pathLink(second)}"`);
+        });
+        cy.query<{ id: string; path: string }[]>({ kind: "list", docType: "clipping" }).then((docs) => {
+          expect(docs.find((d) => d.id === summary.id)?.path, "the same file name").to.equal(summary.path);
+        });
+        // Listed under the Source it now cites.
+        openClippings();
+        cy.get(`[data-testid=clippings-source-${first.id}]`).should("not.exist");
+        cy.get(`[data-testid=clippings-source-${second.id}]`).click();
+        cy.get("[data-testid=clipping-card]").should("have.length", 1).and("contain", "Moved to the other introduction");
       });
     });
   });

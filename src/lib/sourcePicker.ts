@@ -216,14 +216,35 @@ export const PART_OF_SOURCE: SourcePlace = { defaultKind: "book", partOf: false,
 export const NOTE_SOURCE_PROPERTY: SourcePlace = { defaultKind: "article", partOf: true, clearable: false };
 
 /**
+ * A Clipping's page → its `source` Property (spec #326, F). The same picker
+ * as a Note's, without Remove: a Clipping always has a Source
+ * (`propertyRemovable`). Changing it leaves the file name, its Citation stem,
+ * as it was (ADR 0013's accepted drift).
+ */
+export const CLIPPING_SOURCE_PROPERTY: SourcePlace = { defaultKind: "article", partOf: true, clearable: false };
+
+/**
  * The documents whose `source` Property row is the Source picker, by type.
  * Every other document, and every other Property, keeps the plain field.
  */
-const SOURCE_PROPERTY_PLACES: Partial<Record<DocType, SourcePlace>> = { note: NOTE_SOURCE_PROPERTY };
+const SOURCE_PROPERTY_PLACES: Partial<Record<DocType, SourcePlace>> = {
+  note: NOTE_SOURCE_PROPERTY,
+  clipping: CLIPPING_SOURCE_PROPERTY,
+};
 
 /** The picker's place for Property `name` on a document of `type`, or `null` for the plain field. */
 export function sourcePropertyPlace(type: DocType, name: string): SourcePlace | null {
   return name === "source" ? (SOURCE_PROPERTY_PLACES[type] ?? null) : null;
+}
+
+/**
+ * Whether Property `name` can be removed from a document of `type` in the
+ * app: its label menu's "Remove property", and the Source row's Remove. Every
+ * Property can, but a Clipping's Source (spec #326): a Clipping is cut from a
+ * Source. Changing the Property's type stays either way.
+ */
+export function propertyRemovable(type: DocType, name: string): boolean {
+  return !(type === "clipping" && name === "source");
 }
 
 /**

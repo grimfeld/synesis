@@ -76,7 +76,7 @@ import { CalendarPicker } from "./CalendarPicker";
 import { DatePicker } from "./DatePicker";
 import { PropertyMenu } from "./PropertyMenu";
 import { SourcePropertyRow } from "./SourceProperty";
-import { sourcePropertyPlace } from "@/lib/sourcePicker";
+import { propertyRemovable, sourcePropertyPlace } from "@/lib/sourcePicker";
 import { FieldError, PanelTitle } from "./Field";
 import { SourcesRow } from "./CompositionSources";
 import { OutlineList } from "./Outline";
@@ -548,13 +548,15 @@ function PropertyRow({
   propType: PropertyType;
   fm: string;
   onFmChange: (fm: string) => void;
-  /** The page's type: a Note's `source` is the Source picker (spec #326). */
+  /** The page's type: a Note's or a Clipping's `source` is the Source picker (spec #326). */
   docType: DocType;
   locked: boolean;
 }) {
   const s = useStore();
   const t = useT();
   const sourcePlace = sourcePropertyPlace(docType, name);
+  // A Clipping's Source stays: no "Remove property", no Remove (spec #326).
+  const removable = propertyRemovable(docType, name);
   const shown = Array.isArray(value)
     ? value.map(fmString).join(", ")
     : fmString(value);
@@ -635,7 +637,7 @@ function PropertyRow({
     <PropertyMenu
       name={name}
       propType={propType}
-      onRemove={() => onFmChange(removeField(fm, name))}
+      onRemove={removable ? () => onFmChange(removeField(fm, name)) : undefined}
     >
       {label}
     </PropertyMenu>
@@ -721,6 +723,7 @@ function PropertyRow({
       value={value}
       propType={propType}
       place={sourcePlace}
+      removable={removable}
       label={menu}
       fm={fm}
       onFmChange={onFmChange}

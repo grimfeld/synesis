@@ -12,6 +12,7 @@ import {
   placeAllows,
   readSourceProperty,
   sourcePropertyPlace,
+  propertyRemovable,
   searchSources,
   sourceCreate,
   sourceEnter,
@@ -308,10 +309,29 @@ describe("sourcePropertyPlace", () => {
     expect(sourcePropertyPlace("note", "source")).toMatchObject({ defaultKind: "article", partOf: true });
   });
 
+  it("gives a Clipping's source row the picker too, a new Source starting as an article", () => {
+    expect(sourcePropertyPlace("clipping", "source")).toMatchObject({ defaultKind: "article", partOf: true });
+  });
+
   it("leaves other Properties and other documents' source to the plain field", () => {
     expect(sourcePropertyPlace("note", "parent")).toBeNull();
+    expect(sourcePropertyPlace("clipping", "parent")).toBeNull();
     expect(sourcePropertyPlace("composition", "source")).toBeNull();
     expect(sourcePropertyPlace("source", "source")).toBeNull();
     expect(sourcePropertyPlace("place", "source")).toBeNull();
+  });
+});
+
+describe("propertyRemovable", () => {
+  it("keeps a Clipping's Source: it can't be removed in the app", () => {
+    expect(propertyRemovable("clipping", "source")).toBe(false);
+  });
+
+  it("lets every other Property be removed, a Note's Source included", () => {
+    expect(propertyRemovable("note", "source")).toBe(true);
+    expect(propertyRemovable("clipping", "tags")).toBe(true);
+    expect(propertyRemovable("clipping", "date")).toBe(true);
+    expect(propertyRemovable("source", "source")).toBe(true);
+    expect(propertyRemovable("composition", "source")).toBe(true);
   });
 });
