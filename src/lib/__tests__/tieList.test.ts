@@ -127,6 +127,11 @@ describe("replaceTie", () => {
     );
   });
 
+  it("changes nothing more when the same change is made again after a failed save", () => {
+    const once = replaceTie(fm('place: "[[Bethel]]"'), "place", 0, "[[Bethel]]", "[[Jerusalem]]")!;
+    expect(replaceTie(once, "place", 0, "[[Bethel]]", "[[Jerusalem]]")).toBe(once);
+  });
+
   it("adds when the entry to change is gone", () => {
     expect(replaceTie(fm('place: "[[Nowhere]]"'), "place", 1, "[[Bethel]]", "[[Jerusalem]]")).toBe(
       fm('place: ["[[Nowhere]]", "[[Jerusalem]]"]'),

@@ -89,8 +89,10 @@ export function removeTie(
 
 /**
  * `fm` with `entry` (shown at `index`) changed to `next` in its place: an
- * Event's Place changed, the entries beside it kept. Added at the end when
- * `entry` is no longer there; `null` when the value cannot be read back safely.
+ * Event's Place changed, the entries beside it kept. When `entry` is no
+ * longer there, `next` is added at the end unless already there (a pick
+ * repeated after a failed save); `null` when the value cannot be read back
+ * safely.
  */
 export function replaceTie(
   fm: string,
@@ -103,7 +105,11 @@ export function replaceTie(
   const read = readTies(fm, key);
   if (!read.readable) return null;
   const at = find(read.entries, index, entry);
-  if (at < 0) return writeTies(fm, key, [...read.entries, next], shape);
+  if (at < 0) {
+    // Already changed: the same pick repeated after a failed save.
+    if (read.entries.includes(next)) return fm;
+    return writeTies(fm, key, [...read.entries, next], shape);
+  }
   return writeTies(fm, key, read.entries.map((e, i) => (i === at ? next : e)), shape);
 }
 
