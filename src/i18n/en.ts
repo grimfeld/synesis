@@ -192,6 +192,9 @@ export const en = {
     unreadable: (property: string) =>
       `${property} is written in a form the app cannot change without risk. Edit it under Properties.`,
     save_failed: "Could not save this change",
+    /** On a Place's Hub, why Add Character or × wrote nothing: that Character's `places` is left as it is. */
+    places_unreadable: (character: string) =>
+      `${character}'s Places are written in a form the app cannot change without risk. Edit them on ${character}'s page.`,
   },
   /** A Character's Hub, Relations section (CONTEXT.md, Relation; PLAN §32). */
   relations: {
