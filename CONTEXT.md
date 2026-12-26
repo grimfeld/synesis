@@ -144,7 +144,7 @@ An idea or theme the user studies across Scripture, such as grace or covenant. C
 _Avoid_: Topic, theme, idea
 
 **Event**:
-Something that happened in the Bible's world at a point or a Span in time, such as the Flood or Paul's stay in Ephesus. Has a Date, or a Span as `start` and `end`; may name a Place and Characters; sits on the Timeline. Created manually by the user.
+Something that happened in the Bible's world at a point or a Span in time, such as the Flood or Paul's stay in Ephesus. Has a Date, or a Span as `start` and `end`; may name a Place and Characters. Naming exactly one Character, it shows on that Character's Timeline only; naming none or several, on everyone's; the user may overrule either. Created manually by the user.
 _Avoid_: Happening, occurrence, milestone
 
 **Journey**:
@@ -226,7 +226,7 @@ A stretch of the Bible's chronology the reader narrows to, shared by the Timelin
 _Avoid_: Era, epoch, range, time filter
 
 **Lane**:
-One row of a Timeline: the Events Lane on top, then one per dated Subject. A Subject's Lane carries its own Dates and every Event naming it. A Subject's Hub shows the same Lane in miniature.
+One row of a Timeline: the Events Lane on top, holding the Events shown on everyone's Timeline, then one per dated Subject. A Subject's Lane carries its own Dates and every Event naming it; a Character with no Dates has one when an Event shows only on its Characters' Lanes. A Subject's Hub shows the same Lane in miniature.
 _Avoid_: Row, track, swimlane
 
 **Cluster**:
