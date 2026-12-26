@@ -54,6 +54,7 @@ import {
   type AddedDates,
   type SectionProps,
 } from "@/lib/docTypes";
+import { splitFrontmatter } from "@/lib/frontmatter";
 import { checkNewProperty, nameProblem } from "@/lib/propertyName";
 import { useBoxText } from "@/lib/useBoxText";
 import { useOnce } from "@/lib/useOnce";
@@ -844,11 +845,12 @@ function HubProperties({
         owned: [
           ...ownedProperties(type),
           ...(type === "event" ? onAllTimelinesLeftOut(eventCharacters, doc.frontmatter) : []),
-          // An Event's Place, where its own section can show it.
-          ...tiesLeftOut(type, fm),
+          // An Event's Place and Characters, where their own sections can
+          // show them: read back in the live front matter and the saved text.
+          ...tiesLeftOut(type, fm, splitFrontmatter(doc.text).fm),
         ],
       }),
-    [type, doc.frontmatter, s.schema.types, eventCharacters, fm],
+    [type, doc.frontmatter, doc.text, s.schema.types, eventCharacters, fm],
   );
   // A Source inside another changes that from its breadcrumb; one that
   // stands alone has no breadcrumb, so its "Part of" is here (§28.3).

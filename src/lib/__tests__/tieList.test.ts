@@ -262,36 +262,46 @@ describe("an Event's Characters", () => {
 });
 
 describe("tiesLeftOut", () => {
+  // The same text live and saved, as when nothing waits to be written.
+  const leftOut = (type: DocType, f: string) => tiesLeftOut(type, f, f);
+
   it("leaves an Event's Place to its section when the section can show it", () => {
-    expect(tiesLeftOut("event", fm('place: "[[Jerusalem]]"'))).toEqual(["place", "characters"]);
-    expect(tiesLeftOut("event", fm("type: event"))).toEqual(["place", "characters"]);
+    expect(leftOut("event", fm('place: "[[Jerusalem]]"'))).toEqual(["place", "characters"]);
+    expect(leftOut("event", fm("type: event"))).toEqual(["place", "characters"]);
   });
 
   it("keeps a Place it cannot read back in Properties, where it can be fixed", () => {
-    expect(tiesLeftOut("event", fm("place:", "  name: Jerusalem"))).toEqual(["characters"]);
+    expect(leftOut("event", fm("place:", "  name: Jerusalem"))).toEqual(["characters"]);
   });
 
   it("leaves an Event's Characters to their section when it can show them", () => {
-    expect(tiesLeftOut("event", fm('characters: ["[[David]]", "[[Saul]]"]'))).toEqual(["place", "characters"]);
-    expect(tiesLeftOut("event", fm("characters:", '  - "[[David]]"', "  - Jonathan"))).toEqual([
+    expect(leftOut("event", fm('characters: ["[[David]]", "[[Saul]]"]'))).toEqual(["place", "characters"]);
+    expect(leftOut("event", fm("characters:", '  - "[[David]]"', "  - Jonathan"))).toEqual([
       "place",
       "characters",
     ]);
   });
 
   it("keeps Characters it cannot read back in Properties, where they can be fixed", () => {
-    expect(tiesLeftOut("event", fm("characters:", "  - name: David"))).toEqual(["place"]);
+    expect(leftOut("event", fm("characters:", "  - name: David"))).toEqual(["place"]);
   });
 
   it("keeps Characters in Properties on every other type", () => {
     for (const type of ["character", "place", "journey", "note"] as const) {
-      expect(tiesLeftOut(type, fm('characters: ["[[David]]"]'))).toEqual([]);
+      expect(leftOut(type, fm('characters: ["[[David]]"]'))).toEqual([]);
     }
   });
 
   it("keeps the Place in Properties on every other type", () => {
     for (const type of ["character", "place", "journey", "note"] as const) {
-      expect(tiesLeftOut(type, fm('place: "[[Jerusalem]]"'))).toEqual([]);
+      expect(leftOut(type, fm('place: "[[Jerusalem]]"'))).toEqual([]);
     }
+  });
+
+  it("keeps a value in Properties until it reads back in the saved text too", () => {
+    const live = fm('characters: ["[[David]]"]');
+    const saved = fm("characters:", "  - name: David");
+    expect(tiesLeftOut("event", live, saved)).toEqual(["place"]);
+    expect(tiesLeftOut("event", saved, live)).toEqual(["place"]);
   });
 });

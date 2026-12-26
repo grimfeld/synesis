@@ -167,8 +167,12 @@ export const HUB_TIES: Partial<Record<DocType, TieProperty[]>> = {
 
 /**
  * What a Hub's Properties leave to its tie sections: each Property a section
- * can show, never one it cannot read back (that stays in Properties).
+ * can show, never one it cannot read back (that stays in Properties). A
+ * section lists the saved text and writes to the live front matter, so a
+ * Property is left out only when it reads back in both, `live` and `saved`.
  */
-export function tiesLeftOut(type: DocType, fm: string): string[] {
-  return (HUB_TIES[type] ?? []).filter((t) => readTies(fm, t.key).readable).map((t) => t.key);
+export function tiesLeftOut(type: DocType, live: string, saved: string): string[] {
+  return (HUB_TIES[type] ?? [])
+    .filter((t) => readTies(live, t.key).readable && readTies(saved, t.key).readable)
+    .map((t) => t.key);
 }
