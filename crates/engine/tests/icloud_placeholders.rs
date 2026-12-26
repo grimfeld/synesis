@@ -27,6 +27,31 @@ fn restore(file: &Path, text: &str) {
     let _ = fs::remove_file(engine::cloud::placeholder_of(file).unwrap());
 }
 
+fn snapshot(file: &Path) -> loro::LoroDoc {
+    let doc = loro::LoroDoc::new();
+    doc.import(&fs::read(file).unwrap()).unwrap();
+    doc
+}
+
+fn written(file: &Path) -> std::time::SystemTime {
+    fs::metadata(file).unwrap().modified().unwrap()
+}
+
+/// The history of `id`: the one kept here, the one the others read, and the
+/// marker that says one of them is still to be written.
+fn history_files(v: &Vault, id: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let crdt = v.local_dir().join("crdt");
+    let sent = v
+        .root()
+        .join(".bible-study/sync")
+        .join(v.device_id().unwrap());
+    (
+        crdt.join(format!("{id}.loro")),
+        sent.join(format!("{id}.loro")),
+        crdt.join("unsaved").join(format!("{id}.unsaved")),
+    )
+}
+
 fn setup() -> (tempfile::TempDir, PathBuf, Vault) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("vault");
@@ -176,6 +201,161 @@ fn an_evicted_snapshot_is_never_written_over_and_is_published_once_back() {
         before,
         "the newer snapshot went out"
     );
+}
+
+/// An edit waiting for the snapshot to come back outlives the app, and a
+/// publish that then fails keeps no other file from being read.
+#[test]
+fn an_edit_held_back_for_an_evicted_snapshot_survives_a_restart() {
+    let (tmp, root, mut v) = setup();
+    let data = tmp.path().join("dev");
+    let doc = v
+        .create(DocType::Note, "Snap", &Map::new(), "One.")
+        .unwrap();
+    let id = doc.summary.id.clone();
+    let snap = root
+        .join(".bible-study/sync")
+        .join(v.device_id().unwrap())
+        .join(format!("{id}.loro"));
+    let before = fs::read(&snap).unwrap();
+    let ph = evict(&snap);
+    let text = v.read(&id).unwrap().text;
+    v.write(&id, &format!("{text}Two.\n")).unwrap();
+    drop(v);
+
+    let mut v = open(&root, &data);
+    v.scan().unwrap();
+    assert!(!snap.exists(), "still iCloud's");
+    assert!(ph.is_file());
+
+    // Back, but it cannot be written over yet.
+    fs::remove_file(&ph).unwrap();
+    fs::create_dir(&snap).unwrap();
+    fs::write(root.join("Notes/other.md"), "Other words.\n").unwrap();
+    v.scan().unwrap();
+    assert_eq!(v.list(Some(DocType::Note)).unwrap().len(), 2);
+    drop(v);
+
+    fs::remove_dir(&snap).unwrap();
+    fs::write(&snap, &before).unwrap();
+    drop(open(&root, &data));
+    let sent = snapshot(&snap);
+    let body = sent.get_text("body").to_string();
+    assert!(body.contains("Two."), "the edit went out: {body}");
+}
+
+/// Waiting for the published snapshot does not hide that the one kept here
+/// failed as well; and once that is written, a scan has nothing to write.
+#[test]
+fn a_deletion_that_failed_while_waiting_for_icloud_is_kept() {
+    let (tmp, root, mut v) = setup();
+    let data = tmp.path().join("dev");
+    let doc = v
+        .create(DocType::Note, "Snap", &Map::new(), "One.")
+        .unwrap();
+    let id = doc.summary.id.clone();
+    let name = format!("{id}.loro");
+    let snap = root
+        .join(".bible-study/sync")
+        .join(v.device_id().unwrap())
+        .join(&name);
+    let local = v.local_dir().join("crdt").join(&name);
+    let before = fs::read(&snap).unwrap();
+    let ph = evict(&snap);
+    let text = v.read(&id).unwrap().text;
+    v.write(&id, &format!("{text}Two.\n")).unwrap();
+
+    let first = written(&local);
+    v.scan().unwrap();
+    assert_eq!(written(&local), first, "nothing new to write");
+
+    let kept = fs::read(&local).unwrap();
+    fs::remove_file(&local).unwrap();
+    fs::create_dir(&local).unwrap();
+    v.delete(&id).unwrap();
+    fs::remove_dir(&local).unwrap();
+    fs::write(&local, kept).unwrap();
+    v.scan().unwrap();
+    drop(v);
+
+    fs::remove_file(&ph).unwrap();
+    fs::write(&snap, &before).unwrap();
+    drop(open(&root, &data));
+    let sent = snapshot(&snap);
+    assert!(matches!(
+        sent.get_map("meta").get("deleted"),
+        Some(loro::ValueOrContainer::Value(loro::LoroValue::Bool(true)))
+    ));
+}
+
+/// Pairing sends an edit whose snapshot iCloud has brought back, without
+/// waiting for a scan. Once sent it is done with: nothing is written again.
+#[test]
+fn an_edit_held_back_is_sent_once_when_pairing_starts() {
+    let (_tmp, _root, mut v) = setup();
+    let doc = v
+        .create(DocType::Note, "Snap", &Map::new(), "One.")
+        .unwrap();
+    let id = doc.summary.id;
+    let (local, sent, marker) = history_files(&v, &id);
+    let before = fs::read(&sent).unwrap();
+    let ph = evict(&sent);
+    v.write(&id, &format!("{}Two.\n", doc.text)).unwrap();
+    assert!(marker.exists());
+
+    fs::write(&sent, &before).unwrap();
+    fs::remove_file(&ph).unwrap();
+    v.publish_missing().unwrap();
+    let body = snapshot(&sent).get_text("body").to_string();
+    assert!(body.contains("Two."), "{body}");
+    assert!(!marker.exists());
+
+    let first = (written(&local), written(&sent));
+    v.scan().unwrap();
+    assert_eq!((written(&local), written(&sent)), first);
+}
+
+/// The marker of an edit that waits for iCloud is tried again too.
+#[test]
+fn the_marker_of_an_edit_held_back_is_written_later() {
+    let (_tmp, _root, mut v) = setup();
+    let doc = v
+        .create(DocType::Note, "Snap", &Map::new(), "One.")
+        .unwrap();
+    let id = doc.summary.id;
+    let (_, sent, marker) = history_files(&v, &id);
+    evict(&sent);
+    let markers = marker.parent().unwrap();
+    let _ = fs::remove_dir(markers);
+    fs::write(markers, b"in the way").unwrap();
+    v.write(&id, &format!("{}Two.\n", doc.text)).unwrap();
+    fs::remove_file(markers).unwrap();
+    v.scan().unwrap();
+    assert!(marker.exists());
+}
+
+/// Every scan reads every Board. One that waits for iCloud and has not changed
+/// is not saved again.
+#[test]
+fn a_board_held_back_is_not_saved_at_every_scan() {
+    use engine::canvas::{Canvas, Node, NodeKind};
+    let (_tmp, _root, mut v) = setup();
+    let id = v
+        .create(DocType::Composition, "Talk", &Map::new(), "One.")
+        .unwrap()
+        .summary
+        .id;
+    let (local, sent, marker) = history_files(&v, &id);
+    evict(&sent);
+    let mut board = Canvas::default();
+    board
+        .nodes
+        .push(Node::new("n1", NodeKind::Text, 0, 0, 300, 120));
+    v.write_board(&id, &board).unwrap();
+    assert!(marker.exists());
+    let first = written(&local);
+    v.scan().unwrap();
+    assert_eq!(written(&local), first);
 }
 
 #[test]
