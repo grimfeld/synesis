@@ -586,15 +586,6 @@ function TypePicker({
   );
 }
 
-/**
- * Pick an existing document, or say explicitly that you are creating one.
- *
- * Not a free-text box that looks like a picker. The old one wrote whatever was
- * typed straight into a `[[wikilink]]` and dropped the id of anything picked,
- * so a typo produced a dangling link and a rename broke a real one. Here every
- * accepted value is either a document (`doc` is passed, and with it the id) or
- * a deliberate "Create X" — nothing becomes a link by accident.
- */
 /** A row of a `DocPicker`'s caller, after its matches (`extras`). */
 export interface PickerExtra {
   key: string;
@@ -606,6 +597,15 @@ export interface PickerExtra {
   onPick: () => void;
 }
 
+/**
+ * Pick an existing document, or say explicitly that you are creating one.
+ *
+ * Not a free-text box that looks like a picker. The old one wrote whatever was
+ * typed straight into a `[[wikilink]]` and dropped the id of anything picked,
+ * so a typo produced a dangling link and a rename broke a real one. Here every
+ * accepted value is either a document (`doc` is passed, and with it the id) or
+ * a deliberate "Create X" — nothing becomes a link by accident.
+ */
 export function DocPicker({
   types,
   value,
