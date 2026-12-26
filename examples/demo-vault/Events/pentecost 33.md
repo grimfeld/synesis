@@ -7,5 +7,6 @@ start: "Sivan 33 CE"
 end: ""
 place: "[[Jerusalem]]"
 characters: ["[[Peter]]"]
+on_all_timelines: true
 ---
 Ac 2:1-4, 41. Three thousand baptised.

@@ -671,6 +671,28 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // Where an Event shows (ADR 0028): "Affiché dans la chronologie de …
+      // uniquement" with a long Character name, and the switch's label beside
+      // it, both wrap at phone width.
+      it("keeps an Event's line and its Show on everyone's timeline switch inside the screen", () => {
+        const name = "Abiezer the Anathothite, one of David's mighty men";
+        cy.bridge("create_document", { docType: "character", title: name, fields: {}, body: "" });
+        cy.bridge("create_document", {
+          docType: "event",
+          title: "Abiezer guards the king",
+          fields: { start: "c. 1000 BCE", characters: [`[[${name}]]`] },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc("Abiezer guards the king");
+        cy.get("[data-testid=event-shows-where]")
+          .scrollIntoView()
+          .should("have.attr", "data-everyone", "false")
+          .and("contain", name);
+        cy.get("[data-testid=event-on-all-timelines]").should("be.visible");
+        expectNoOverflow();
+      });
+
       // Jacob's Family is the longest the demo vault holds: four Spouses, his
       // children under four mothers ("Avec Zilpah"), "Frères et sœurs" with
       // "Par Isaac et Rebekah", and "Judah (son of Jacob)" as a chip. A

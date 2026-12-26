@@ -398,10 +398,33 @@ export interface DatedProperty {
   precision: "year" | "month" | "day" | null;
 }
 
-/** An Event naming a Subject through its `place` or `characters` Property. */
+/**
+ * An Event naming a Subject through its `place` or `characters` Property;
+ * `tie` says which (read from the Property, whatever the page's type).
+ */
 export interface EventLink {
   event: string;
   subject: string;
+  tie: "place" | "character";
+}
+
+/**
+ * How many Characters an Event names, and the user's overrule (ADR 0028):
+ * what `showsForEveryone` (lib/timeline) decides from. Derived by the engine
+ * at query time, never stored.
+ */
+export interface EventCharacters {
+  event: string;
+  /**
+   * The distinct names in `characters`: a name with no page counts, once; a
+   * title and an Alias of one Character are one; a page that is not a
+   * Character does not count.
+   */
+  count: number;
+  /** The ids of the named Characters that have a page, in the file's order. */
+  characters: string[];
+  /** `on_all_timelines` when it is a yes or no, else null. */
+  on_all_timelines: boolean | null;
 }
 
 /**
@@ -928,6 +951,7 @@ export type Query =
   | { kind: "timeline" }
   | { kind: "eventsNaming"; id: string }
   | { kind: "eventLinks" }
+  | { kind: "eventCharacters" }
   | { kind: "timelineTags" }
   | { kind: "placeTies"; id: string | null }
   | { kind: "kinship" }
@@ -1173,6 +1197,9 @@ export const api = {
   eventsNaming: (id: string) =>
     query<DocSummary[]>({ kind: "eventsNaming", id }),
   eventLinks: () => query<EventLink[]>({ kind: "eventLinks" }),
+  /** Every Event's Character count and overrule, for the Lane rule (ADR 0028). */
+  eventCharacters: () =>
+    query<EventCharacters[]>({ kind: "eventCharacters" }),
   timelineTags: () => query<DocTag[]>({ kind: "timelineTags" }),
   /** Every Character↔Place tie, or only those touching one Character or Place. */
   placeTies: (id: string | null = null) =>

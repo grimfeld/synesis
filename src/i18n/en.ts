@@ -160,6 +160,13 @@ export const en = {
   ties_characters: "Characters here",
   ties_places: "Places",
   tie_lifelong: "Whole life",
+  // Where an Event shows (ADR 0028): the line on its Hub, above the switch.
+  event_shows_everyone: "Shown on everyone's timeline",
+  event_shows_only: (names: string[]) =>
+    names.length === 1
+      ? `Shown on ${names[0]}'s timeline only`
+      : `Shown on the timelines of ${new Intl.ListFormat("en").format(names)} only`,
+  event_shows_failed: "Could not save where this Event shows",
   /** A Character's Hub, Relations section (CONTEXT.md, Relation; PLAN §32). */
   relations: {
     title: "Relations",
@@ -323,6 +330,7 @@ export const en = {
     modern_name: "Modern name",
     mother: "Mother",
     occasion: "Occasion",
+    on_all_timelines: "Show on everyone's timeline",
     parent: "Part of",
     place: "Place",
     places: "Places",

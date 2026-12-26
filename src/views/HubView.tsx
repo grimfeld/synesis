@@ -35,6 +35,7 @@ import {
   type DocSummary,
   type DocType,
   type DocumentPayload,
+  type EventCharacters,
   type Journey,
   type GazetteerHit,
   type Frontmatter,
@@ -58,6 +59,7 @@ import { useBoxText } from "@/lib/useBoxText";
 import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
 import { hubTies } from "@/lib/ties";
+import { onAllTimelinesLeftOut } from "@/lib/eventShows";
 import { formatShortcut, shortcut } from "@/lib/keys";
 import {
   ancestorsOf,
@@ -99,6 +101,7 @@ import { sectionEntries, wholeExcerpt } from "@/lib/sections";
 import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { FamilySection, FamilyTreeButton } from "@/components/FamilySection";
 import { RelationsSection } from "@/components/RelationsSection";
+import { EventShowsSection } from "@/components/EventShowsSection";
 import { IconButton } from "@/components/IconButton";
 import { FieldError, PanelTitle } from "@/components/Field";
 import {
@@ -193,6 +196,19 @@ export function HubView({ id }: { id: string }) {
     enabled: isSource,
   });
   const library = useMemo(() => libraryData ?? [], [libraryData]);
+  // An Event's Character count, for where it shows and its switch (ADR 0028).
+  // Naming, creating or renaming a Character elsewhere changes the count.
+  const isEvent = doc?.summary.type === "event";
+  const { data: eventCharactersData } = useQuery<EventCharacters[]>({
+    key: [id, mtime],
+    deps: { types: ["character", "event"] },
+    fetch: () => api.eventCharacters(),
+    enabled: isEvent,
+  });
+  const eventCharacters = useMemo(
+    () => (isEvent ? eventCharactersData?.find((e) => e.event === id) : undefined),
+    [isEvent, eventCharactersData, id],
+  );
   // Where a Source sits is read by the sidebar, the Library and this page's
   // breadcrumb, none of which a page's own save reaches: the engine announces
   // only changes made outside the app. So a saved change of parent or kind is
@@ -487,6 +503,8 @@ export function HubView({ id }: { id: string }) {
               fm={d.fm}
               onFmChange={d.onFmChange}
               added={added}
+              status={d.status}
+              eventCharacters={eventCharacters}
             />
             {boards.length > 0 && (
               <Section
@@ -534,6 +552,7 @@ export function HubView({ id }: { id: string }) {
                 fm={d.fm}
                 onFmChange={d.onFmChange}
                 library={library}
+                eventCharacters={eventCharacters}
                 onAddDate={
                   HAS_DATES_SECTION.includes(type)
                     ? (name) => added.add([name])
@@ -799,11 +818,14 @@ function HubProperties({
   onFmChange,
   library,
   onAddDate,
+  eventCharacters,
 }: {
   doc: DocumentPayload;
   fm: string;
   onFmChange: (fm: string) => void;
   library: LibraryEntry[];
+  /** An Event's count: a yes or no its switch shows is not offered again here. */
+  eventCharacters?: EventCharacters;
   /** Where a Date named in "Add property" goes, on a Hub with a Dates section. */
   onAddDate?: (name: string) => void;
 }) {
@@ -818,9 +840,12 @@ function HubProperties({
         type,
         frontmatter: doc.frontmatter,
         types: s.schema.types,
-        owned: ownedProperties(type),
+        owned: [
+          ...ownedProperties(type),
+          ...(type === "event" ? onAllTimelinesLeftOut(eventCharacters, doc.frontmatter) : []),
+        ],
       }),
-    [type, doc.frontmatter, s.schema.types],
+    [type, doc.frontmatter, s.schema.types, eventCharacters],
   );
   // A Source inside another changes that from its breadcrumb; one that
   // stands alone has no breadcrumb, so its "Part of" is here (§28.3).
@@ -1185,7 +1210,17 @@ const HUB_SECTIONS: Record<
       <JourneySection doc={doc} fm={fm} onFmChange={onFmChange} />
     ),
   },
-  event: null,
+  event: {
+    after: (p) => (
+      <EventShowsSection
+        doc={p.doc}
+        fm={p.fm}
+        onFmChange={p.onFmChange}
+        status={p.status}
+        entry={p.eventCharacters}
+      />
+    ),
+  },
   character: {
     after: ({ doc, fm, onFmChange }) => (
       <>

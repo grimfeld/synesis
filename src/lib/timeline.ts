@@ -1,7 +1,15 @@
 // Timeline geometry (PLAN §16): the pure maths behind the Timeline view and the
 // Hub mini-timeline. Lanes, year projection, label collision and Clusters live
 // here so both shells stay dumb SVG and the logic is tested once (`test:unit`).
-import type { BibleDate, Certainty, DatedProperty, DocSummary, DocType, EventLink } from "./api";
+import type {
+  BibleDate,
+  Certainty,
+  DatedProperty,
+  DocSummary,
+  DocType,
+  EventCharacters,
+  EventLink,
+} from "./api";
 import { RUNS_ON, SPAN } from "./docTypes";
 import { fold } from "./names";
 
@@ -32,6 +40,13 @@ export interface Mark {
   fromCertainty: Certainty;
   toCertainty: Certainty;
   type: DocType;
+  /**
+   * On an Event's copy on a Subject Lane: true when the Event also sits on the
+   * Events Lane (it shows for everyone), so the copy is drawn small and
+   * unlabelled. An Event shown only on its Characters' Lanes is not an echo:
+   * it reads like the Lane's own Dates (ADR 0028).
+   */
+  echo?: boolean;
 }
 
 /**
@@ -80,6 +95,40 @@ export const SPAN_PAIRS: [string, string][] = [
   ["born", "died"],
 ];
 
+/**
+ * Whether an Event shows on everyone's Timeline, the Events Lane and its line
+ * (ADR 0028): when it names no Character, or two and more; when it names one,
+ * only on that Character's Lane. `on_all_timelines` overrules the count both
+ * ways, except on an Event naming no Character. When none of the named
+ * Characters has a page there is no Lane to keep it to, so it shows for
+ * everyone. An Event the engine did not count shows for everyone, as before.
+ *
+ * The one place this rule is written: the Timeline and the Event's Hub read it.
+ */
+export function showsForEveryone(e: EventCharacters | undefined): boolean {
+  if (!e || e.count === 0) return true;
+  if (e.on_all_timelines === true) return true;
+  if (e.characters.length === 0) return true;
+  if (e.on_all_timelines === false) return false;
+  return e.count >= 2;
+}
+
+/**
+ * What `buildLanes` needs to apply the Lane rule (ADR 0028). Left out, every
+ * Event shows for everyone: the Hub's small Timeline, whose Events row lists
+ * every Event naming its Subject whatever the rule says.
+ */
+export interface LaneRule {
+  /** Each Event's Character count and overrule (`api.eventCharacters`). */
+  characters: EventCharacters[];
+  /**
+   * The Characters that may get a Lane from Events alone, when they have no
+   * Date of their own (or none left by the filters). A Character missing here
+   * gets none, and the Events shown only on its Lane go with it.
+   */
+  docs: DocSummary[];
+}
+
 export function buildLanes(
   rows: DatedProperty[],
   links: EventLink[],
@@ -90,6 +139,7 @@ export function buildLanes(
    * Character's bare `born` reads "Born" and not its front-matter key.
    */
   propertyLabel: (name: string) => string = (n) => n,
+  rule?: LaneRule,
 ): Lane[] {
   const events: Lane = {
     id: "events",
@@ -101,21 +151,55 @@ export function buildLanes(
   };
   const subjects: Lane[] = [];
   const eventMarks = new Map<string, Mark>();
+  const counts = new Map((rule?.characters ?? []).map((c) => [c.event, c]));
   for (const { doc, dates } of byDocument(rows)) {
     if (doc.type === "event") {
       const mark = eventMark(doc, dates);
       if (!mark) continue;
+      const everyone = showsForEveryone(counts.get(doc.id));
+      eventMarks.set(doc.id, { ...mark, echo: everyone });
+      if (!everyone) continue;
       events.marks.push(mark);
       events.first = Math.min(events.first, mark.from);
-      eventMarks.set(doc.id, mark);
     } else {
       const lane = subjectLane(doc, dates, propertyLabel);
       if (lane) subjects.push(lane);
     }
   }
+  if (rule) eventOnlyLanes(subjects, eventMarks, counts, rule.docs);
   onSubjectLanes(subjects, eventMarks, links);
+  // A Lane made from Events alone starts at its first one.
+  for (const l of subjects)
+    if (l.first === Infinity) l.first = Math.min(...l.marks.map((m) => m.from));
   subjects.sort((a, b) => a.first - b.first || a.title.localeCompare(b.title));
-  return [...(events.marks.length ? [events] : []), ...subjects];
+  return [
+    ...(events.marks.length ? [events] : []),
+    ...subjects.filter((l) => l.marks.length > 0),
+  ];
+}
+
+/**
+ * A Character with no Lane of its own gets one, empty for now, when a dated
+ * Event shows only on its Characters' Lanes and names it; `onSubjectLanes`
+ * then fills it. A Place gets none: the Event shows on its Lane when it has one.
+ */
+function eventOnlyLanes(
+  subjects: Lane[],
+  eventMarks: Map<string, Mark>,
+  counts: Map<string, EventCharacters>,
+  docs: DocSummary[],
+): void {
+  const byId = new Map(docs.map((d) => [d.id, d]));
+  const have = new Set(subjects.map((l) => l.id));
+  for (const [event, mark] of eventMarks) {
+    if (mark.echo) continue;
+    for (const id of counts.get(event)?.characters ?? []) {
+      const doc = byId.get(id);
+      if (!doc || have.has(id)) continue;
+      have.add(id);
+      subjects.push({ id, title: doc.title, type: doc.type, doc, first: Infinity, marks: [] });
+    }
+  }
 }
 
 /** Events also sit on the lanes of the Subjects they name. */
@@ -611,11 +695,53 @@ export function filterRows(rows: DatedProperty[], f: Filters): DatedProperty[] {
     if (hidden.has(r.doc.type)) return false;
     // A hidden Subject's Lane goes; the Events naming it stay on the Events
     // Lane and on other Subjects' Lanes, since those rows are the Event's own.
+    // One shown only on its Characters' Lanes goes with theirs (`laneRule`).
     if (r.doc.type !== "event" && hiddenLanes.has(r.doc.id)) return false;
     if (wanted.size > 0 && !wanted.has(fold(r.name))) return false;
     if (needle && !fold(r.doc.title).includes(needle)) return false;
     return true;
   });
+}
+
+/** What the Timeline's Lanes are built from, before its own filters. */
+export interface LaneInput {
+  /** The Date rows the Period filter left (`filterByPeriod`), or every row. */
+  rows: DatedProperty[];
+  links: EventLink[];
+  /** Each Event's Character count and overrule (`api.eventCharacters`). */
+  characters: EventCharacters[];
+  /** Every document: the Characters among them may get a Lane from Events alone. */
+  docs: DocSummary[];
+  eventsTitle: string;
+  propertyLabel?: (name: string) => string;
+}
+
+/**
+ * The Lane rule under the Timeline's filters (ADR 0028): a Character may get
+ * a Lane from the Events shown only on its Lane unless its kind is turned off
+ * or its Lane is hidden by hand. So an Event's own search, Tag, Date or Period
+ * match brings its Character's Lane, though the Character does not match, and
+ * never brings back a Lane hidden by hand.
+ */
+export function laneRule(input: LaneInput, f: Filters): LaneRule {
+  const hidden = new Set(f.hiddenLanes);
+  return {
+    characters: input.characters,
+    docs: f.hiddenTypes.includes("character")
+      ? []
+      : input.docs.filter((d) => d.type === "character" && !hidden.has(d.id)),
+  };
+}
+
+/** The Lanes the Timeline's own filters leave, before the viewport cull. */
+export function matchedLanes(input: LaneInput, f: Filters): Lane[] {
+  return buildLanes(
+    filterRows(input.rows, f),
+    input.links,
+    input.eventsTitle,
+    input.propertyLabel,
+    laneRule(input, f),
+  );
 }
 
 /**

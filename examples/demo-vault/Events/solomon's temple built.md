@@ -7,6 +7,7 @@ start: "1034 BCE"
 end: "1027 BCE"
 place: "[[Jerusalem]]"
 characters: ["[[Solomon]]"]
+on_all_timelines: true
 tags: ["prayer"]
 ---
 1Ki 6:1, 38. Seven years of building; dedication prayer in 1Ki 8.

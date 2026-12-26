@@ -1,4 +1,8 @@
 import type { Dict } from "./en";
+
+/** "de David", "d’Abraham": the name after "de", elided before a vowel or an h. */
+const de = (name: string) => (/^[aeiouhàâäéèêëîïôöùûüœæ]/i.test(name) ? `d’${name}` : `de ${name}`);
+
 export const fr: Dict = {
   app: "Synesis",
   demo_banner: "Démo : un coffre d’exemple dans votre navigateur. Rien de ce que vous écrivez n’est conservé.",
@@ -164,6 +168,12 @@ export const fr: Dict = {
   ties_characters: "Personnages présents",
   ties_places: "Lieux",
   tie_lifelong: "Toute sa vie",
+  event_shows_everyone: "Affiché dans la chronologie de tous",
+  event_shows_only: (names: string[]) =>
+    names.length === 1
+      ? `Affiché dans la chronologie ${de(names[0])} uniquement`
+      : `Affiché dans les chronologies ${de(new Intl.ListFormat("fr").format(names))} uniquement`,
+  event_shows_failed: "Impossible d’enregistrer où cet Événement s’affiche",
   relations: {
     title: "Relations",
     named: (label: string) => `${label} :`,
@@ -298,6 +308,7 @@ export const fr: Dict = {
     modern_name: "Nom moderne",
     mother: "Mère",
     occasion: "Occasion",
+    on_all_timelines: "Afficher dans la chronologie de tous",
     parent: "Fait partie de",
     place: "Lieu",
     places: "Lieux",
