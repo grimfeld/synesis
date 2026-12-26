@@ -235,6 +235,12 @@ export function SourcePicker({
     setPanel(null);
     setPanelError(null);
   };
+  // Back from the panel's own button or Escape: the button goes with the
+  // panel, so the focus returns to the box, and leaving it later restores it.
+  const backToBox = () => {
+    backOut();
+    inputRef.current?.focus();
+  };
   const holder = panel ? holderFor(place, panel.kind) : null;
   const partOf = useMemo(() => (holder ? holderPlace(holder) : null), [holder]);
   // The Create under way, if any: Enter in the box, the panel's Create and
@@ -438,7 +444,7 @@ export function SourcePicker({
             // it closes it, and the panel stays as it was.
             if (!e.currentTarget.contains(e.target as Node)) return;
             e.stopPropagation();
-            backOut();
+            backToBox();
           }}
         >
           <p className="min-w-0 break-words text-sm font-medium">
@@ -485,7 +491,7 @@ export function SourcePicker({
             </p>
           )}
           <div className="flex min-w-0 flex-wrap justify-end gap-2">
-            <Button type="button" variant="outline" size="sm" className="h-auto min-h-8" data-testid={`${testId}-back`} onClick={backOut}>
+            <Button type="button" variant="outline" size="sm" className="h-auto min-h-8" data-testid={`${testId}-back`} onClick={backToBox}>
               {t.back}
             </Button>
             <Button

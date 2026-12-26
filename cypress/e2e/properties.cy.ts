@@ -820,6 +820,19 @@ describe("A Note's Source in Properties", () => {
     fileOf("A Source made from Properties").then((text) => expect(text).to.match(/^kind: article$/m));
   });
 
+  it("Back from the create panel puts the focus in the box, and leaving shows the stored Source", () => {
+    note("Back note", "[[Keep Enduring with Joy]]");
+    cy.get(PICKER).clear().type("A Source never made");
+    cy.get("[data-testid=picker-create]").click();
+    cy.get("[data-testid=property-source-picker-back]").click();
+    cy.get("[data-testid=property-source-picker-panel]").should("not.exist");
+    cy.get(PICKER).should("have.focus");
+    cy.get("[data-testid=add-property-input]").click();
+    cy.get(PICKER).should("have.value", "Keep Enduring with Joy");
+    cy.wait(800);
+    fileOf("Back note").then((text) => expect(text).to.contain('source: "[[Keep Enduring with Joy]]"'));
+  });
+
   it("Remove empties source and keeps the picker to choose again", () => {
     note("Removed note", "[[Keep Enduring with Joy]]");
     cy.get("[data-testid=property-source-remove]").click();
