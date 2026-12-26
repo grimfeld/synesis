@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import {
@@ -87,6 +87,12 @@ export function PickerShell({
   children: ReactNode;
 }) {
   const mobile = useIsMobile();
+  // Counts the openings, and keys what the picker holds by it. Opened again
+  // while it is still closing, the box on its way out is kept: what is in it
+  // starts afresh all the same, or the last search is typed on to.
+  const [opening, setOpening] = useState({ open, count: 0 });
+  if (opening.open !== open) setOpening({ open, count: opening.count + (open ? 1 : 0) });
+  const content = <Fragment key={opening.count}>{children}</Fragment>;
   const beside = useMemo(() => (triggerless && anchor ? { current: anchor } : null), [triggerless, anchor]);
   const closeRef = useRef(onOpenChange);
   closeRef.current = onOpenChange;
@@ -135,7 +141,7 @@ export function PickerShell({
             <SheetTitle>{label}</SheetTitle>
             <SheetDescription className="sr-only">{label}</SheetDescription>
           </SheetHeader>
-          {children}
+          {content}
         </SheetContent>
       </Sheet>
     );
@@ -161,7 +167,7 @@ export function PickerShell({
         className={cn("w-80 max-w-[calc(100vw-2rem)]", className)}
       >
         <PopoverTitle className="sr-only">{label}</PopoverTitle>
-        {children}
+        {content}
       </PopoverContent>
     </Popover>
   );

@@ -555,6 +555,31 @@ describe("An Event's Characters on its Hub", () => {
     );
   });
 
+  for (const [shell, width, height] of [
+    ["popover", 1400, 900],
+    ["sheet", 390, 844],
+  ] as const) {
+    it(`starts the search afresh when the ${shell} is opened again while it still closes`, () => {
+      cy.viewport(width, height);
+      cy.openApp();
+      cy.openDoc("Return from exile");
+      cy.get(add).scrollIntoView().click();
+      cy.get(picker).should("have.attr", "data-shell", shell);
+      cy.get(search).type("Mos");
+      cy.contains(`${picker} [data-testid=picker-option]`, "Moses").should("be.visible");
+      // Close and open at once: between two of Cypress's own clicks the
+      // picker may have gone, or not, with the machine's load.
+      cy.get(add).then(async ($add) => {
+        $add[0].click();
+        await Promise.resolve();
+        $add[0].click();
+      });
+      cy.get(search).should("have.length", 1).and("have.value", "").and("have.focus").type("Pet");
+      cy.contains(`${picker} [data-testid=picker-option]`, "Peter").click();
+      cy.get(row).should("have.length", 1).and("contain", "Peter");
+    });
+  }
+
   it("shows an entry naming no page or another type as written, each with its own ×", () => {
     cy.bridge("create_document", { docType: "event", title: "Council at Troas", fields: {} });
     fileOf("Council at Troas").then((path) =>
