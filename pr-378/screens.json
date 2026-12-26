@@ -1,0 +1,48 @@
+[
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-378/01.png",
+    "caption": "Jeremiah's Hub: Events shows Add Event even when empty"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-378/02.png",
+    "caption": "Add Event: a name that matches nothing offers New Event"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-378/03.png",
+    "caption": "The in-place form, Jeremiah filled in, Start and Place set"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-378/04.png",
+    "caption": "Create: still on Jeremiah's Hub, the row shows its Date and Place"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-378/05.png",
+    "caption": "Jerusalem's Hub lists the Event with Jeremiah"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-378/06.png",
+    "caption": "On a Place's Hub, Events with another Place are not available"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-378/07.png",
+    "caption": "Add Place on Jeremiah's Hub"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-378/08.png",
+    "caption": "Phone width: the Hub's lists wrap"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-378/09.png",
+    "caption": "Phone width: Add Event opens as a bottom Sheet"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-378/demo.gif",
+    "caption": "Try it steps 1–9 in one run",
+    "kind": "gif"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-378/demo.mp4",
+    "caption": "Try it steps 1–9 in one run",
+    "kind": "video"
+  }
+]
