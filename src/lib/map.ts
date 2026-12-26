@@ -6,7 +6,7 @@
 // here (everything is a Place) and its viewport cull is meaningless (the map is
 // a viewport; panning already culls), so the four are Tags, title search, the
 // Book a Place is mentioned in, and whether anything mentions it at all.
-import type { DocSummary, GazetteerHit } from "./api";
+import type { DocSummary, Frontmatter, GazetteerHit } from "./api";
 import { fold } from "./names";
 
 /** What the Map's four filters currently restrict to (PLAN §19.5). */
@@ -237,6 +237,14 @@ export function gazetteerTitle(name: string): string {
 
 /** A choice in the Stop picker: a Place the Vault holds, or one to create from the gazetteer. */
 export type StopChoice = { kind: "place"; doc: DocSummary } | { kind: "gazetteer"; hit: GazetteerHit; title: string };
+
+/**
+ * The front matter a Place made from a gazetteer entry starts with: its
+ * position, modern name and kind, so it is on the Map at once (§19.11).
+ */
+export function placeFields(hit: GazetteerHit): Frontmatter {
+  return { lat: hit.lat, lon: hit.lon, modern_name: hit.modern_name, ...(hit.kind ? { kind: hit.kind } : {}) };
+}
 
 /**
  * What the Stop picker offers for a query: the Vault's Places first, best

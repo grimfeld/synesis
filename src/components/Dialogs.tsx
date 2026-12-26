@@ -594,6 +594,17 @@ function TypePicker({
  * accepted value is either a document (`doc` is passed, and with it the id) or
  * a deliberate "Create X" — nothing becomes a link by accident.
  */
+/** A row of a `DocPicker`'s caller, after its matches (`extras`). */
+export interface PickerExtra {
+  key: string;
+  label: string;
+  /** Beside the label, muted: "Modern name · new". */
+  detail?: string;
+  /** Its dot's colour. */
+  type: DocType;
+  onPick: () => void;
+}
+
 export function DocPicker({
   types,
   value,
@@ -607,6 +618,8 @@ export function DocPicker({
   aliases,
   createLabel,
   inlineList,
+  extras,
+  onQuery,
 }: {
   types: DocType[];
   /** Narrows the candidates further, e.g. a Source never inside itself. */
@@ -631,6 +644,14 @@ export function DocPicker({
    * inside a Popover or a phone Sheet, which then grows to hold them.
    */
   inlineList?: boolean;
+  /**
+   * Rows of the caller's own after the matches, before Create: the Place
+   * picker's Bible places to look up. Reached by the arrows like the rest;
+   * Enter alone never picks one.
+   */
+  extras?: PickerExtra[];
+  /** What is typed, trimmed, as it changes: for a caller computing `extras`. */
+  onQuery?: (q: string) => void;
 }) {
   const s = useStore();
   const t = useT();
@@ -656,11 +677,15 @@ export function DocPicker({
   const matches = found.matches.map((m) => m.doc);
   const exact = found.exact?.doc ?? null;
   const canCreate = offersCreate(found, q, !!onCreate);
+  const more = extras ?? [];
+  const queried = useRef(onQuery);
+  queried.current = onQuery;
+  useEffect(() => queried.current?.(q), [q]);
   // The option the arrow keys moved to: the matches, then the Create row.
   // `null` until an arrow is pressed, and again whenever the text changes.
   const [active, setActive] = useState<number | null>(null);
   useEffect(() => setActive(null), [q]);
-  const count = matches.length + (canCreate ? 1 : 0);
+  const count = matches.length + more.length + (canCreate ? 1 : 0);
   const listId = useId();
   const optionId = (i: number) => `${listId}-${i}`;
   const open = focus && (count > 0 || !!found.excluded);
@@ -677,6 +702,10 @@ export function DocPicker({
     setDraft(d.title);
     setFocus(false);
     onChange(d.title, d);
+  };
+  const pickExtra = (x: PickerExtra) => {
+    setFocus(false);
+    x.onPick();
   };
   const create = () => {
     if (!canCreate) return;
@@ -718,8 +747,9 @@ export function DocPicker({
           if (e.key !== "Enter") return;
           e.preventDefault();
           if (keepsValue(draft, value, active)) return setFocus(false);
-          const choice = enterChoice(matches, exact, canCreate, active);
+          const choice = enterChoice(matches, exact, canCreate, active, more.length);
           if (choice?.kind === "doc") pick(choice.doc);
+          else if (choice?.kind === "extra") pickExtra(more[choice.index]);
           else if (choice?.kind === "create") create();
         }}
       />
@@ -765,15 +795,39 @@ export function DocPicker({
               <span className={cn(label, "text-xs")}>{t.picker_excluded}</span>
             </li>
           )}
+          {more.map((x, j) => {
+            const i = matches.length + j;
+            return (
+              <li
+                key={x.key}
+                id={optionId(i)}
+                role="option"
+                aria-selected={active === i}
+                data-testid="picker-extra"
+                className={cn(row, "hover:bg-accent", active === i && "bg-accent text-accent-foreground")}
+                onMouseDown={hold}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => pickExtra(x)}
+              >
+                <TypeDot type={x.type} />
+                <span className={label}>{x.label}</span>
+                {x.detail && <span className={cn(label, "text-xs text-muted-foreground")}>{x.detail}</span>}
+              </li>
+            );
+          })}
           {canCreate && (
             <li
-              id={optionId(matches.length)}
+              id={optionId(matches.length + more.length)}
               role="option"
-              aria-selected={active === matches.length}
+              aria-selected={active === matches.length + more.length}
               data-testid="picker-create"
-              className={cn(row, "hover:bg-accent", active === matches.length && "bg-accent text-accent-foreground")}
+              className={cn(
+                row,
+                "hover:bg-accent",
+                active === matches.length + more.length && "bg-accent text-accent-foreground",
+              )}
               onMouseDown={hold}
-              onMouseEnter={() => setActive(matches.length)}
+              onMouseEnter={() => setActive(matches.length + more.length)}
               onClick={create}
             >
               <Plus className="size-3.5 shrink-0" />

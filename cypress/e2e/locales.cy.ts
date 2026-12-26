@@ -714,6 +714,32 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // An Event's Place (spec #362): "Changer de Lieu", an entry written as a
+      // long name naming no page with its hint, the × beside each, and the
+      // picker as a bottom Sheet with "Créer le Lieu « … »" and a Bible place.
+      it("keeps an Event's Place section and its picker inside the screen", () => {
+        cy.bridge("create_document", {
+          docType: "event",
+          title: "Paul before the council of the elders of Ephesus at Miletus",
+          fields: { place: ["[[The harbour of Miletus where the elders came down]]", "[[Ephesus]]"] },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc("Paul before the council of the elders of Ephesus at Miletus");
+        cy.get("[data-testid=hub-event-place]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=hub-event-place-row][data-problem=no_page]").should("be.visible");
+        cy.get("[data-testid=hub-event-place-remove]").should("have.length", 2).and("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=hub-event-place-add]").click();
+        cy.get("[data-testid=hub-event-place-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=tie-picker-input]").type("Miletus by the sea");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=tie-picker-input]").clear().type("Miletus");
+        cy.get("[data-testid=picker-extra]").should("be.visible");
+        expectNoOverflow();
+      });
+
       // Relations (#153): "Mentor de :" and the Character's chip share a
       // wrapping row; a long user-chosen Property name, humanized ("Attendant
       // in the house of"), is the longest label.
