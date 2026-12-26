@@ -8,7 +8,7 @@
 import type { DocSummary, Frontmatter, LibraryEntry, NameEntry } from "./api";
 import { addSourceFilter, enterChoice, sourceEntry, sourceLink, sourceNames, type PickerChoice } from "./docPicker";
 import { ancestorsIn, descendantIds, holderKindFor, isSourceKind, type SourceKind } from "./library";
-import { fold, NameIndex } from "./names";
+import { fold, NameIndex, titleNames } from "./names";
 
 /** How a row was found: its own title, one of its Aliases, or a parent's title. */
 export type SourceVia = "title" | "alias" | "parent";
@@ -259,8 +259,8 @@ export function addSourcePlace(attached: string[], docs: DocSummary[], names?: N
  * yet, so it is counted here: a second "Introduction" gets a path link.
  */
 export function attachSource(list: string[], doc: DocSummary, names: NameIndex, docs: DocSummary[]): string[] {
-  const known = names.entries.length ? names.entries : docs.map((d) => ({ name: d.title, id: d.id, type: d.type, alias: false }));
-  const mine = known.some((e) => e.id === doc.id) ? [] : [{ name: doc.title, id: doc.id, type: doc.type, alias: false }];
+  const known = names.entries.length ? names.entries : titleNames(docs).entries;
+  const mine = known.some((e) => e.id === doc.id) ? [] : titleNames([doc]).entries;
   return [...list, sourceEntry(doc, new NameIndex([...known, ...mine]))];
 }
 
