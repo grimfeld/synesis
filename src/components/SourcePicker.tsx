@@ -2,7 +2,8 @@
 // Source is chosen. Each row shows the Source's title and, under it, its kind
 // and where it sits, so two chapters called "Introduction" can be told apart.
 // What a place may change is its `SourcePlace` (src/lib/sourcePicker.ts);
-// the search and the keys are pure and tested there.
+// the search and Enter's choice are pure and tested there. The box, its list
+// and its keys are the combobox `DocPicker` uses too (`useCombobox`).
 //
 // "Create '<name>'" opens the create panel in place (#330): the nine kinds,
 // the place's default chosen, a Part of for a chapter or an issue where the
@@ -12,7 +13,6 @@ import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type 
 import { Plus, X } from "lucide-react";
 import { cn } from "cn";
 import { api, type DocSummary, type LibraryEntry } from "@/lib/api";
-import { keepsValue, moveActive } from "@/lib/docPicker";
 import { SOURCE_KINDS, type SourceKind } from "@/lib/library";
 import {
   holderFor,
@@ -30,6 +30,7 @@ import {
 import { useNames } from "@/lib/useNames";
 import { useStore } from "@/lib/store";
 import { useQuery } from "@/lib/useQuery";
+import { hold, useCombobox } from "@/lib/useCombobox";
 import { useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -144,15 +145,8 @@ export function SourcePicker({
   const names = useNames().entries;
   const words: SourceLineWords = useMemo(() => ({ kinds: t.kinds, within: t.source_within }), [t]);
 
-  // What the user is typing, kept apart from the chosen Source: the box may
-  // show a half-typed name that is not yet any Source's title.
-  const [draft, setDraft] = useState(value);
-  const [focus, setFocus] = useState(false);
-  // A blur closes the list a moment later, so a click on a row lands first;
-  // focusing again within that moment keeps it open.
-  const blurTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  const q = draft.trim();
+  const box = useCombobox(value);
+  const { draft, setDraft, q } = box;
   const allowed = useMemo(() => placeAllows(place, library), [place, library]);
   const found = useMemo(
     () => searchSources(s.docs, q, { allowed, entries: names, library: index }),
@@ -160,14 +154,9 @@ export function SourcePicker({
   );
   const create = sourceCreate(found, q, !!onCreate);
   const matches = found.matches;
-  // The option the arrow keys moved to: the matches, then the Create row.
-  // `null` until an arrow is pressed, and again whenever the text changes.
-  const [active, setActive] = useState<number | null>(null);
-  useEffect(() => setActive(null), [q]);
+  // The options: the matches, then the Create row.
   const count = matches.length + (create ? 1 : 0);
-  const listId = useId();
   const inputId = useId();
-  const optionId = (i: number) => `${listId}-${i}`;
   // The create panel, open from "Create '<name>'" until its Create or Back.
   // Its name is what the box says, so it can still be corrected.
   const [panel, setPanel] = useState<{ kind: SourceKind; parent: DocSummary | null } | null>(null);
@@ -180,21 +169,17 @@ export function SourcePicker({
     if (!value) return;
     setDraft(value);
     setPanel(null);
-  }, [value]);
+  }, [value, setDraft]);
   const panelOpen = !!panel && q !== "" && !!onCreate;
-  const open = focus && !panelOpen && (count > 0 || !!found.excluded);
-  useEffect(() => {
-    if (active !== null) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
-  }, [active, listId]);
 
   const pick = (d: DocSummary) => {
     setDraft(d.title);
-    setFocus(false);
+    box.close();
     onChange(d);
   };
   // The create panel, freshly open on the place's default kind.
   const showPanel = () => {
-    setFocus(false);
+    box.close();
     setPanelError(null);
     setPanel({ kind: place.defaultKind, parent: null });
   };
@@ -247,8 +232,41 @@ export function SourcePicker({
       if (value) onChange(null);
     },
   }));
-  // The box keeps the focus while an option is clicked.
-  const hold = (e: React.MouseEvent) => e.preventDefault();
+  const { open, inputProps, listProps, optionProps } = box.bind({
+    value,
+    count,
+    listed: count > 0 || !!found.excluded,
+    shown: !panelOpen,
+    // The dialog has let this Escape through (`closePickerList`).
+    escapeClosesList: true,
+    onType: (text) => {
+      if (!text.trim()) backOut();
+      // Typing takes the choice back: the value is only ever a Source the
+      // user picked, never the characters they left behind.
+      if (value) onChange(null);
+    },
+    // With the panel open, Enter confirms it and Escape backs out of it; the
+    // list is hidden then, so neither is the list's.
+    onKey: (e) => {
+      if (!panelOpen) return false;
+      if (e.key === "Escape") {
+        backOut();
+        // A Part of inside a panel backs out of its own panel alone.
+        e.stopPropagation();
+        return true;
+      }
+      if (e.key !== "Enter") return false;
+      e.preventDefault();
+      void confirm();
+      return true;
+    },
+    onEnter: (active) => {
+      const choice = sourceEnter(found, create, active);
+      if (choice?.kind === "doc") pick(choice.doc);
+      else if (choice?.kind === "create") openPanel();
+    },
+  });
+  const { active } = box;
 
   const createLabel = (create === "another" ? t.create_another_named : t.create_named)(q);
   const chosenLine = valueId && draft === value ? sourceLine(index, valueId, words) : null;
@@ -271,57 +289,13 @@ export function SourcePicker({
     <div className="relative min-w-0">
       <div className="flex min-w-0 items-center gap-1">
         <Input
+          {...inputProps}
           id={inputId}
-          value={draft}
           placeholder={placeholder}
           disabled={disabled}
           data-testid={testId}
           {...{ [MARK]: "" }}
           data-panel-open={panelOpen ? "" : undefined}
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={open}
-          aria-controls={listId}
-          aria-activedescendant={open && active !== null && active < count ? optionId(active) : undefined}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            setFocus(true);
-            if (!e.target.value.trim()) backOut();
-            // Typing takes the choice back: the value is only ever a Source
-            // the user picked, never the characters they left behind.
-            if (value) onChange(null);
-          }}
-          onFocus={() => {
-            clearTimeout(blurTimer.current);
-            setFocus(true);
-          }}
-          onBlur={() => {
-            blurTimer.current = setTimeout(() => setFocus(false), 150);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              // The dialog has let this one through (`closePickerList`).
-              if (open) setFocus(false);
-              else if (panelOpen) backOut();
-              else return;
-              // A Part of inside a panel closes its own list, not the panel.
-              e.stopPropagation();
-              return;
-            }
-            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault();
-              setFocus(true);
-              setActive((i) => moveActive(i, count, e.key === "ArrowDown" ? 1 : -1));
-              return;
-            }
-            if (e.key !== "Enter") return;
-            e.preventDefault();
-            if (panelOpen) return void confirm();
-            if (keepsValue(draft, value, active)) return setFocus(false);
-            const choice = sourceEnter(found, create, active);
-            if (choice?.kind === "doc") pick(choice.doc);
-            else if (choice?.kind === "create") openPanel();
-          }}
         />
         {place.clearable && value && !disabled && (
           <button
@@ -346,8 +320,7 @@ export function SourcePicker({
       )}
       {open && (
         <ul
-          id={listId}
-          role="listbox"
+          {...listProps}
           className={cn(
             "mt-1 max-h-60 w-full min-w-0 overflow-auto rounded-lg border bg-popover p-1 text-popover-foreground",
             !inlineList && "absolute z-20 shadow-md",
@@ -356,14 +329,10 @@ export function SourcePicker({
           {matches.map(({ doc: d, alias }, i) => (
             <li
               key={d.id}
-              id={optionId(i)}
-              role="option"
-              aria-selected={active === i}
+              {...optionProps(i)}
               data-testid="picker-option"
               data-id={d.id}
               className={cn(row, "hover:bg-accent", active === i && "bg-accent text-accent-foreground")}
-              onMouseDown={hold}
-              onMouseEnter={() => setActive(i)}
               onClick={() => pick(d)}
             >
               {twoLines(d.label, sourceLine(index, d.id, words), alias)}
@@ -384,9 +353,7 @@ export function SourcePicker({
           )}
           {create && (
             <li
-              id={optionId(matches.length)}
-              role="option"
-              aria-selected={active === matches.length}
+              {...optionProps(matches.length)}
               data-testid="picker-create"
               data-create={create}
               className={cn(
@@ -394,8 +361,6 @@ export function SourcePicker({
                 "hover:bg-accent",
                 active === matches.length && "bg-accent text-accent-foreground",
               )}
-              onMouseDown={hold}
-              onMouseEnter={() => setActive(matches.length)}
               onClick={openPanel}
             >
               <Plus className="mt-0.5 size-3.5 shrink-0" />

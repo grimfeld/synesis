@@ -40,12 +40,11 @@ import { useCommands, type Command, type CommandGroup } from "@/lib/commands";
 import { formatShortcut, shortcut } from "@/lib/keys";
 import { FRONTMATTER, SPAN, titleFor } from "@/lib/docTypes";
 import { useQuery } from "@/lib/useQuery";
+import { hold, useCombobox } from "@/lib/useCombobox";
 import { NameIndex } from "@/lib/names";
 import {
   canCreate as offersCreate,
   enterChoice,
-  keepsValue,
-  moveActive,
   searchPicker,
   sourceLink,
 } from "@/lib/docPicker";
@@ -637,18 +636,15 @@ export function DocPicker({
   // Every document of the picker's types, the filtered-out ones too: a name
   // one of them already has is no name to create (`searchPicker`).
   const all = useMemo(() => s.docs.filter((d) => types.includes(d.type)), [s.docs, types]);
-  // What the user is typing, kept apart from the accepted value: the box may
-  // show a half-typed name that is not yet anybody's title.
-  const [draft, setDraft] = useState(value);
-  const [focus, setFocus] = useState(false);
-  useEffect(() => setDraft(value), [value]);
+  const box = useCombobox(value);
+  const { setDraft, q } = box;
+  useEffect(() => setDraft(value), [value, setDraft]);
   const [names, setNames] = useState<NameEntry[]>([]);
   useEffect(() => {
     if (!aliases) return;
     namesApi.names().then(setNames).catch(console.error);
   }, [aliases, s.docs]);
 
-  const q = draft.trim();
   const found = useMemo(
     () => searchPicker(all, q, { allowed: filter, entries: aliases ? names : null }),
     [all, q, filter, aliases, names],
@@ -656,17 +652,8 @@ export function DocPicker({
   const matches = found.matches.map((m) => m.doc);
   const exact = found.exact?.doc ?? null;
   const canCreate = offersCreate(found, q, !!onCreate);
-  // The option the arrow keys moved to: the matches, then the Create row.
-  // `null` until an arrow is pressed, and again whenever the text changes.
-  const [active, setActive] = useState<number | null>(null);
-  useEffect(() => setActive(null), [q]);
+  // The options: the matches, then the Create row.
   const count = matches.length + (canCreate ? 1 : 0);
-  const listId = useId();
-  const optionId = (i: number) => `${listId}-${i}`;
-  const open = focus && (count > 0 || !!found.excluded);
-  useEffect(() => {
-    if (active !== null) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
-  }, [active, listId]);
 
   // A floating list keeps one line per row; one in the flow (a phone Sheet)
   // wraps, so a long name to create is read whole.
@@ -675,57 +662,37 @@ export function DocPicker({
 
   const pick = (d: DocSummary) => {
     setDraft(d.title);
-    setFocus(false);
+    box.close();
     onChange(d.title, d);
   };
   const create = () => {
     if (!canCreate) return;
-    setFocus(false);
+    box.close();
     onCreate!(q);
   };
-  // The box keeps the focus while an option is clicked.
-  const hold = (e: React.MouseEvent) => e.preventDefault();
+  const { open, inputProps, listProps, optionProps } = box.bind({
+    value,
+    count,
+    listed: count > 0 || !!found.excluded,
+    // Typing clears any previous pick: the value is only ever a document the
+    // user chose, never the characters they left behind.
+    onType: () => {
+      if (value) onChange("");
+    },
+    onEnter: (active) => {
+      const choice = enterChoice(matches, exact, canCreate, active);
+      if (choice?.kind === "doc") pick(choice.doc);
+      else if (choice?.kind === "create") create();
+    },
+  });
+  const { active } = box;
 
   return (
     <div className="relative">
-      <Input
-        value={draft}
-        placeholder={placeholder}
-        data-testid={testId}
-        autoFocus={autoFocus}
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-activedescendant={open && active !== null && active < count ? optionId(active) : undefined}
-        onChange={(e) => {
-          setDraft(e.target.value);
-          setFocus(true);
-          // Typing clears any previous pick: the value is only ever a
-          // document the user chose, never the characters they left behind.
-          if (value) onChange("");
-        }}
-        onFocus={() => setFocus(true)}
-        onBlur={() => setTimeout(() => setFocus(false), 150)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault();
-            setFocus(true);
-            setActive((i) => moveActive(i, count, e.key === "ArrowDown" ? 1 : -1));
-            return;
-          }
-          if (e.key !== "Enter") return;
-          e.preventDefault();
-          if (keepsValue(draft, value, active)) return setFocus(false);
-          const choice = enterChoice(matches, exact, canCreate, active);
-          if (choice?.kind === "doc") pick(choice.doc);
-          else if (choice?.kind === "create") create();
-        }}
-      />
+      <Input {...inputProps} placeholder={placeholder} data-testid={testId} autoFocus={autoFocus} />
       {open && (
         <ul
-          id={listId}
-          role="listbox"
+          {...listProps}
           className={cn(
             "mt-1 max-h-48 w-full overflow-auto rounded-lg border bg-popover p-1 text-popover-foreground",
             inlineList ? "min-w-0" : "absolute z-20 shadow-md",
@@ -734,14 +701,10 @@ export function DocPicker({
           {found.matches.map(({ doc: d, alias }, i) => (
             <li
               key={d.id}
-              id={optionId(i)}
-              role="option"
-              aria-selected={active === i}
+              {...optionProps(i)}
               data-testid="picker-option"
               data-id={d.id}
               className={cn(row, "hover:bg-accent", active === i && "bg-accent text-accent-foreground")}
-              onMouseDown={hold}
-              onMouseEnter={() => setActive(i)}
               onClick={() => pick(d)}
             >
               <TypeDot type={d.type} />
@@ -766,13 +729,9 @@ export function DocPicker({
           )}
           {canCreate && (
             <li
-              id={optionId(matches.length)}
-              role="option"
-              aria-selected={active === matches.length}
+              {...optionProps(matches.length)}
               data-testid="picker-create"
               className={cn(row, "hover:bg-accent", active === matches.length && "bg-accent text-accent-foreground")}
-              onMouseDown={hold}
-              onMouseEnter={() => setActive(matches.length)}
               onClick={create}
             >
               <Plus className="size-3.5 shrink-0" />
