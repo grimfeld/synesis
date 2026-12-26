@@ -1,3 +1,5 @@
+import { vaultFile } from "../support/vault";
+
 describe("Dialogs", () => {
   beforeEach(() => cy.openApp());
 
@@ -62,6 +64,50 @@ describe("Dialogs", () => {
     ).should("exist");
     cy.get("[data-testid=right-panel] input[value='p. 3']").should("exist");
     cy.docByTitle("Brand new source").its("type").should("equal", "source");
+  });
+
+  it("creates an Event with several Characters, one of them made from the picker (spec #362)", () => {
+    const field = "[data-testid=new-characters]";
+    const row = "[data-testid=new-characters-row]";
+    const add = "[data-testid=new-characters-add]";
+    const picker = "[data-testid=new-characters-picker]";
+    const search = "[data-testid=tie-picker-input]";
+    cy.runCommand("New Event");
+    cy.get("[data-testid=new-doc-title]").type("Elders at Miletus");
+    // Empty: the label and its Add button, no names.
+    cy.get(field).should("be.visible");
+    cy.get(row).should("not.exist");
+    cy.get(add).should("contain", "Add Character").click();
+    cy.get(picker).should("have.attr", "data-shell", "popover");
+    cy.get(search).type("Pau");
+    cy.get(`${picker} [data-testid=picker-option]`).contains("Paul").click();
+    cy.get(picker).should("not.exist");
+    cy.get(row).should("have.length", 1).and("contain", "Paul");
+    // A Character already chosen is not offered twice.
+    cy.get(add).click();
+    cy.get(search).type("Pau");
+    cy.get(`${picker} [data-testid=picker-option]`).should("not.exist");
+    cy.get(search).clear().type("Tim");
+    cy.get(`${picker} [data-testid=picker-option]`).contains("Timothy").click();
+    // One the Vault lacks is made from the picker and chosen at once.
+    cy.get(add).click();
+    cy.get(search).type("Sopater of Beroea");
+    cy.get(`${picker} [data-testid=picker-create]`).click();
+    cy.get(row).should("have.length", 3).last().should("contain", "Sopater of Beroea");
+    cy.docByTitle("Sopater of Beroea").its("type").should("equal", "character");
+    // × takes a name off the list before anything is written, never a page.
+    cy.get(`${row}:contains("Timothy") [data-testid=new-characters-remove]`).click();
+    cy.get(row).should("have.length", 2);
+    cy.docByTitle("Timothy").its("type").should("equal", "character");
+    cy.get("[data-testid=submit-doc]").click();
+    cy.hubTitle("Elders at Miletus");
+    // Written as a list of links, in the order chosen, and shown on the Hub.
+    cy.docByTitle("Elders at Miletus").then((d) =>
+      cy
+        .task<string>("file:read", vaultFile(d.path))
+        .should("contain", 'characters: ["[[Paul]]", "[[Sopater of Beroea]]"]'),
+    );
+    cy.get("[data-testid=hub-event-characters-row]").should("have.length", 2);
   });
 
   it("creates a page for an unresolved link", () => {

@@ -277,6 +277,52 @@ function spanOf(type: DocType, f: Record<string, string>): Frontmatter {
 }
 
 /**
+ * A page picked into one of the New dialog's list fields (an Event's
+ * Characters): the page, and the link it is written as (`tieEntry`, made when
+ * it was picked, so a page created by the picker counts).
+ */
+export interface PickedTie {
+  id: string;
+  title: string;
+  entry: string;
+}
+
+/**
+ * The pages a list field holds. The dialog's fields are all strings, so the
+ * list travels as JSON in one of them; anything else it holds is nothing
+ * picked, never a link.
+ */
+export function pickedTies(value: string | undefined): PickedTie[] {
+  if (!value) return [];
+  try {
+    const list: unknown = JSON.parse(value);
+    if (!Array.isArray(list)) return [];
+    return list.filter(
+      (x): x is PickedTie =>
+        !!x &&
+        typeof x === "object" &&
+        typeof x.id === "string" &&
+        typeof x.title === "string" &&
+        typeof x.entry === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** The field with `tie` added at the end, unless that page is already picked. */
+export function pickTie(value: string | undefined, tie: PickedTie): string {
+  const list = pickedTies(value);
+  if (list.some((x) => x.id === tie.id)) return JSON.stringify(list);
+  return JSON.stringify([...list, tie]);
+}
+
+/** The field without the page `id`, the others kept in order. */
+export function unpickTie(value: string | undefined, id: string): string {
+  return JSON.stringify(pickedTies(value).filter((x) => x.id !== id));
+}
+
+/**
  * Turn a filled-in New dialog into frontmatter, per type.
  *
  * Pure, and kept out of the dialog's submit handler so it can be read and
@@ -314,6 +360,9 @@ export const FRONTMATTER: Record<
   event: (f) => {
     const out: Frontmatter = spanOf("event", f);
     if (f.place) out.place = `[[${f.place}]]`;
+    // Always a list, even of one: the shape an Event's `characters` keeps.
+    const characters = pickedTies(f.characters).map((c) => c.entry);
+    if (characters.length) out.characters = characters;
     return out;
   },
   note: (f) => (f.source ? { source: `[[${f.source}]]` } : {}),
