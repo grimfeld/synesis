@@ -1,0 +1,192 @@
+// The front matter list editor behind a Hub's tie sections (spec #362): an
+// Event's Place now, its Characters next. Adding or removing never loses
+// another value of the same Property.
+import { describe, expect, it } from "vitest";
+import type { DocSummary, DocType, NameEntry } from "../api";
+import { NameIndex } from "../names";
+import { addTie, readTies, removeTie, replaceTie, tieEntry, tieRows, tiesLeftOut } from "../tieList";
+
+const doc = (id: string, title: string, type: DocType, path = `${title}.md`): DocSummary =>
+  ({ id, title, label: title, type, path }) as DocSummary;
+const jerusalem = doc("jeru", "Jerusalem", "place");
+const david = doc("david", "David", "character");
+const docs = [jerusalem, david];
+const names = new NameIndex([
+  ...docs.map((d) => ({ name: d.title, id: d.id, type: d.type, alias: false })),
+  { name: "Salem", id: "jeru", type: "place", alias: true } satisfies NameEntry,
+]);
+
+const fm = (...lines: string[]) => `---\n${lines.join("\n")}\n---\n`;
+
+describe("addTie", () => {
+  it("writes a lone Place as one link on an Event that names none", () => {
+    expect(addTie(fm("type: event"), "place", "[[Jerusalem]]")).toBe(
+      fm("type: event", 'place: "[[Jerusalem]]"'),
+    );
+  });
+});
+
+describe("a hand-written list", () => {
+  const written = fm(
+    "type: event",
+    "characters:",
+    "  - '[[David]]'   # the king",
+    "  - Jonathan",
+    "  - \"[[Saul]]\"",
+    "occasion: war",
+  );
+
+  it("keeps every entry, and the list a block list, when one is added", () => {
+    expect(addTie(written, "characters", "[[Abner]]", { list: true })).toBe(
+      fm(
+        "type: event",
+        "characters:",
+        '  - "[[David]]"',
+        "  - Jonathan",
+        '  - "[[Saul]]"',
+        '  - "[[Abner]]"',
+        "occasion: war",
+      ),
+    );
+  });
+
+  it("removes the one entry and keeps the others", () => {
+    expect(removeTie(written, "characters", 1, "Jonathan", { list: true })).toBe(
+      fm("type: event", "characters:", '  - "[[David]]"', '  - "[[Saul]]"', "occasion: war"),
+    );
+  });
+});
+
+describe("removeTie", () => {
+  it("removes the Property with its last entry", () => {
+    expect(removeTie(fm("type: event", 'place: "[[Jerusalem]]"'), "place", 0, "[[Jerusalem]]")).toBe(
+      fm("type: event"),
+    );
+  });
+
+  it("removes the entry as written when the list moved since it was shown", () => {
+    const now = fm('characters: ["[[Abner]]", "[[David]]", "[[Saul]]"]');
+    expect(removeTie(now, "characters", 0, "[[David]]", { list: true })).toBe(
+      fm('characters: ["[[Abner]]", "[[Saul]]"]'),
+    );
+  });
+
+  it("writes nothing when the entry is gone", () => {
+    const now = fm('characters: ["[[Abner]]"]');
+    expect(removeTie(now, "characters", 0, "[[David]]", { list: true })).toBe(now);
+  });
+
+  it("keeps a lone value one value", () => {
+    expect(removeTie(fm('place: ["[[Nowhere]]", "[[Jerusalem]]"]'), "place", 0, "[[Nowhere]]")).toBe(
+      fm('place: "[[Jerusalem]]"'),
+    );
+  });
+});
+
+describe("replaceTie", () => {
+  it("changes the Place and keeps an entry naming no page beside it", () => {
+    expect(replaceTie(fm('place: ["[[Nowhere]]", "[[Bethel]]"]'), "place", 1, "[[Bethel]]", "[[Jerusalem]]")).toBe(
+      fm('place: ["[[Nowhere]]", "[[Jerusalem]]"]'),
+    );
+  });
+
+  it("adds when the entry to change is gone", () => {
+    expect(replaceTie(fm('place: "[[Nowhere]]"'), "place", 1, "[[Bethel]]", "[[Jerusalem]]")).toBe(
+      fm('place: ["[[Nowhere]]", "[[Jerusalem]]"]'),
+    );
+  });
+});
+
+describe("a value that can't be read back", () => {
+  const cases = [
+    fm("place:", "  name: Jerusalem"),
+    fm("place: |", "  [[Jerusalem]]"),
+    fm("place: [[[Jerusalem], Bethel]]"),
+    fm("place: &here '[[Jerusalem]]'"),
+  ];
+  it("is never rewritten", () => {
+    for (const c of cases) {
+      expect(readTies(c, "place")).toEqual({ readable: false });
+      expect(addTie(c, "place", "[[Bethel]]")).toBeNull();
+      expect(removeTie(c, "place", 0, "[[Jerusalem]]")).toBeNull();
+      expect(replaceTie(c, "place", 0, "[[Jerusalem]]", "[[Bethel]]")).toBeNull();
+    }
+  });
+});
+
+describe("unquoted links", () => {
+  it("reads an unquoted [[A]] as the link it is to the engine", () => {
+    expect(readTies(fm("place: [[Jerusalem]]"), "place")).toEqual({ readable: true, entries: ["[[Jerusalem]]"] });
+    expect(readTies(fm("characters: [[[David]], [[Saul|the king]]]"), "characters")).toEqual({
+      readable: true,
+      entries: ["[[David]]", "[[Saul|the king]]"],
+    });
+    expect(readTies(fm("characters:", "  - [[David]]", '  - "[[Saul]]"'), "characters")).toEqual({
+      readable: true,
+      entries: ["[[David]]", "[[Saul]]"],
+    });
+  });
+
+  it("keeps an unquoted [[A]] when adding beside it", () => {
+    expect(addTie(fm("characters: [[David]]"), "characters", "[[Saul]]", { list: true })).toBe(
+      fm('characters: ["[[David]]", "[[Saul]]"]'),
+    );
+  });
+
+  it("leaves a link followed by more words unreadable rather than guess", () => {
+    expect(readTies(fm("place: [[Jerusalem]] and Bethel"), "place")).toEqual({ readable: false });
+  });
+});
+
+describe("readTies", () => {
+  it("reads nothing as an empty list", () => {
+    expect(readTies(fm("type: event"), "place")).toEqual({ readable: true, entries: [] });
+  });
+});
+
+describe("tieRows", () => {
+  it("finds the Place an Alias link names", () => {
+    expect(tieRows(["[[Salem]]"], "place", docs, names)).toEqual([
+      { entry: "[[Salem]]", index: 0, doc: jerusalem, problem: null },
+    ]);
+  });
+
+  it("shows an entry naming no page, or a page of the wrong type, as written with why", () => {
+    expect(tieRows(["[[Nowhere]]", "[[David|the king]]", "Jerusalem"], "place", docs, names)).toEqual([
+      { entry: "[[Nowhere]]", index: 0, doc: null, problem: "no_page" },
+      { entry: "[[David|the king]]", index: 1, doc: david, problem: "wrong_type" },
+      // Not a link: the engine ties nothing by a bare name.
+      { entry: "Jerusalem", index: 2, doc: null, problem: "not_a_link" },
+    ]);
+  });
+});
+
+describe("tieEntry", () => {
+  it("links by title, or by path when another page shares the title", () => {
+    expect(tieEntry(jerusalem, docs)).toBe("[[Jerusalem]]");
+    const other = doc("jeru2", "Jerusalem", "note", "Notes/Jerusalem.md");
+    expect(tieEntry(jerusalem, [...docs, other])).toBe("[[Jerusalem|Jerusalem]]");
+  });
+
+  it("counts a page just created, not yet in the list", () => {
+    const fresh = doc("jeru2", "Jerusalem", "place", "Places/Jerusalem.md");
+    expect(tieEntry(fresh, docs)).toBe("[[Places/Jerusalem|Jerusalem]]");
+  });
+});
+
+describe("tiesLeftOut", () => {
+  it("leaves an Event's Place to its section when the section can show it", () => {
+    expect(tiesLeftOut("event", fm('place: "[[Jerusalem]]"'))).toEqual(["place"]);
+    expect(tiesLeftOut("event", fm("type: event"))).toEqual(["place"]);
+  });
+
+  it("keeps a Place it cannot read back in Properties, where it can be fixed", () => {
+    expect(tiesLeftOut("event", fm("place:", "  name: Jerusalem"))).toEqual([]);
+  });
+
+  it("keeps the Place in Properties on every other type", () => {
+    for (const type of ["character", "place", "journey", "note"] as const) {
+      expect(tiesLeftOut(type, fm('place: "[[Jerusalem]]"'))).toEqual([]);
+    }
+  });
+});

@@ -5,7 +5,7 @@ import { until } from "../support/until";
 describe("Events and Dates", () => {
   beforeEach(() => cy.openApp());
 
-  it("Event hub: dates as written, Place and Characters as link properties", () => {
+  it("Event hub: dates as written, its Place in its own section, Characters as a list property", () => {
     cy.openDoc("Paul in Ephesus");
     cy.get("[data-testid=right-panel]").should("not.exist");
     cy.get("[data-testid=hub-header]").should("contain", "Event");
@@ -18,15 +18,9 @@ describe("Events and Dates", () => {
     );
     cy.get("[data-testid=date-input-start]").should("have.value", "c. 52 CE");
     cy.get("[data-testid=date-input-end]").should("have.value", "c. 55 CE");
-    cy.get("[data-testid=property-place]").should(
-      "have.attr",
-      "data-prop-type",
-      "link",
-    );
-    cy.get("[data-testid=property-place] input").should(
-      "have.value",
-      "[[Ephesus]]",
-    );
+    // The Place has its own section (spec #362), so Properties leaves it out.
+    cy.get("[data-testid=hub-event-place-row]").should("have.length", 1).and("contain", "Ephesus");
+    cy.get("[data-testid=property-place]").should("not.exist");
     cy.get("[data-testid=property-characters]").should(
       "have.attr",
       "data-prop-type",
@@ -357,6 +351,138 @@ describe("Where an Event shows: the Hub's line and switch", () => {
     cy.get(where).should("contain", "Shown on David's timeline only");
     fileOf("David anointed king").then((path) =>
       cy.task<string>("file:read", path).should("not.contain", "on_all_timelines"),
+    );
+  });
+});
+
+describe("An Event's Place on its Hub", () => {
+  freshVaultEachTest();
+  beforeEach(() => cy.openApp());
+
+  const section = "[data-testid=hub-event-place]";
+  const row = "[data-testid=hub-event-place-row]";
+  const add = "[data-testid=hub-event-place-add]";
+  const picker = "[data-testid=hub-event-place-picker]";
+  const search = "[data-testid=tie-picker-input]";
+  const fileOf = (title: string) => cy.docByTitle(title).then((d) => vaultFile(d.path));
+  const fileSays = (title: string, what: string, ok: (text: string) => boolean) =>
+    fileOf(title).then((path) => until(what, () => cy.task<string>("file:read", path), ok));
+
+  /** An Event whose file is exactly `frontmatter` and a line of body, opened on its Hub. */
+  const eventWith = (title: string, frontmatter: string) => {
+    cy.bridge("create_document", { docType: "event", title, fields: {} });
+    fileOf(title).then((path) =>
+      cy.task("file:write", { path, text: `---\ntype: event\ntitle: "${title}"\n${frontmatter}\n---\nWritten by hand.\n` }),
+    );
+    cy.openApp();
+    cy.openDoc(title);
+  };
+
+  it("changes and clears the Place, keeping the Characters and the Place's page", () => {
+    cy.openDoc("Paul in Ephesus");
+    cy.get(row).should("have.attr", "data-id");
+    cy.get(add).should("contain", "Change Place").click();
+    cy.get(picker).should("have.attr", "data-shell", "popover");
+    cy.get(search).type("Corin");
+    cy.get(`${picker} [data-testid=picker-option]`).contains("Corinth").click();
+    cy.get(picker).should("not.exist");
+    cy.get(row).should("have.length", 1).and("contain", "Corinth");
+    fileSays("Paul in Ephesus", "place changed", (text) =>
+      /^place: "\[\[Corinth\]\]"$/m.test(text) && text.includes('characters: ["[[Paul]]", "[[Timothy]]"]'),
+    );
+    // × removes the tie, never the page.
+    cy.get("[data-testid=hub-event-place-remove]").click();
+    cy.get(row).should("not.exist");
+    // Empty: the heading and its Add button, no text.
+    cy.get(add).should("contain", "Add Place");
+    fileSays("Paul in Ephesus", "place removed", (text) => !/^place:/m.test(text));
+    cy.docByTitle("Corinth").its("type").should("equal", "place");
+  });
+
+  it("creates a missing Place, or one from the Bible places with its position", () => {
+    cy.openDoc("Return from exile");
+    cy.get("[data-testid=hub-event-place-remove]").click();
+    cy.get(row).should("not.exist");
+    cy.get(add).click();
+    cy.get(search).type("Miletus");
+    cy.get(`${picker} [data-testid=picker-extra]`).first().should("contain", "Miletus").click();
+    cy.get(row).should("contain", "Miletus").and("have.attr", "data-id");
+    cy.docByTitle("Miletus").then((d) =>
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+        expect(text).to.match(/lat: 37\./);
+        expect(text).to.match(/lon: 27\./);
+      }),
+    );
+    fileSays("Return from exile", "Miletus written", (text) => /^place: "\[\[Miletus\]\]"$/m.test(text));
+    // Change to a Place nobody has yet: Create.
+    cy.get(add).should("contain", "Change Place").click();
+    cy.get(search).type("Zzyzx Springs");
+    cy.get(`${picker} [data-testid=picker-create]`).should("contain", "Create Place").click();
+    cy.get(row).should("have.length", 1).and("contain", "Zzyzx Springs");
+    cy.docByTitle("Zzyzx Springs").its("type").should("equal", "place");
+    fileSays("Return from exile", "new Place written", (text) => /^place: "\[\[Zzyzx Springs\]\]"$/m.test(text));
+  });
+
+  it("keeps the typing in the Event's own Pane", () => {
+    cy.openDoc("Return from exile");
+    cy.get("[data-testid=hub-about] .cm-content").type(" The altar is rebuilt.");
+    // Straight away, before the typing's own save.
+    cy.get(add).click();
+    cy.get(search).type("Babyl");
+    cy.get(`${picker} [data-testid=picker-option]`).contains("Babylon").click();
+    fileSays(
+      "Return from exile",
+      "the Place and the typing",
+      (text) => /^place: "\[\[Babylon\]\]"$/m.test(text) && text.includes("The altar is rebuilt."),
+    );
+    cy.get("[data-testid=hub-about] .cm-content").should("contain", "The altar is rebuilt.");
+  });
+
+  it("shows an entry naming no page or another type as written, each with its own ×", () => {
+    eventWith("Council at Miletus", 'place: ["[[Nowhere Town]]", "[[Paul]]", "[[Ephesus]]"]');
+    cy.get(row).should("have.length", 3);
+    cy.get(`${row}[data-problem=no_page]`).should("contain", "[[Nowhere Town]]").and("contain", "No page by this name");
+    cy.get(`${row}[data-problem=wrong_type]`).should("contain", "[[Paul]]").and("contain", "Not a Place");
+    cy.get(`${row}:not([data-problem])`).should("contain", "Ephesus");
+    cy.get(`${row}[data-problem=no_page] [data-testid=hub-event-place-remove]`).click();
+    cy.get(row).should("have.length", 2);
+    fileSays("Council at Miletus", "only the one entry removed", (text) =>
+      /^place: \["\[\[Paul\]\]", "\[\[Ephesus\]\]"\]$/m.test(text),
+    );
+    cy.docByTitle("Paul").its("type").should("equal", "character");
+  });
+
+  it("leaves a value it cannot read back untouched, in Properties, and says why", () => {
+    eventWith("Council at Assos", "place:\n  name: Assos\n  near: Troas");
+    cy.get(`${section} [data-testid=hub-event-place-unreadable]`).should("contain", "Edit it under Properties");
+    cy.get(add).should("be.disabled");
+    cy.get("[data-testid=hub-properties] [data-testid=property-place]").should("exist");
+    fileOf("Council at Assos").then((path) =>
+      cy.task<string>("file:read", path).should("contain", "place:\n  name: Assos\n  near: Troas"),
+    );
+  });
+
+  it("opens the picker as a bottom Sheet on a phone", () => {
+    cy.viewport(390, 844);
+    cy.openApp();
+    cy.openDoc("Paul in Ephesus");
+    cy.get(add).scrollIntoView().click();
+    cy.get(picker).should("have.attr", "data-shell", "sheet");
+    cy.get(search).type("Rom");
+    cy.get(`${picker} [data-testid=picker-option]`).contains("Rome").click();
+    cy.get(row).should("contain", "Rome");
+  });
+
+  it("says so when the write fails, and the Place stays as the file has it", () => {
+    cy.intercept("POST", "**/invoke/save_document", { statusCode: 500, body: { error: "disk full" } });
+    cy.openDoc("Paul in Ephesus");
+    cy.get(add).click();
+    cy.get(search).type("Corin");
+    cy.get(`${picker} [data-testid=picker-option]`).contains("Corinth").click();
+    cy.contains("[data-sonner-toast]", "Could not save this change").should("be.visible");
+    cy.get(row).should("have.length", 1).and("contain", "Ephesus");
+    fileOf("Paul in Ephesus").then((path) =>
+      cy.task<string>("file:read", path).should("contain", 'place: "[[Ephesus]]"'),
     );
   });
 });

@@ -55,12 +55,15 @@ function buildFm(lines: string[]): string {
 /**
  * Replace or add a value for `key`. A string is written as a YAML scalar
  * (quoted when needed), a string array as a flow list, a number or boolean
- * bare (so `lat: 37.9` stays a number and `done: true` a boolean).
+ * bare (so `lat: 37.9` stays a number and `done: true` a boolean). With
+ * `block`, a string array is written as a block list (`- a` lines), the shape
+ * a hand-written list often has.
  */
 export function setField(
   fm: string,
   key: string,
   value: string | string[] | number | boolean | null,
+  opts: { block?: boolean } = {},
 ): string {
   const lines = fmLines(fm);
   const re = keyRegex(key);
@@ -69,7 +72,9 @@ export function setField(
     value === null
       ? null
       : Array.isArray(value)
-        ? `${key}: [${value.map(yamlScalar).join(", ")}]`
+        ? opts.block && value.length
+          ? [`${key}:`, ...value.map((v) => `  - ${yamlScalar(v)}`)].join("\n")
+          : `${key}: [${value.map(yamlScalar).join(", ")}]`
         : typeof value === "number" || typeof value === "boolean"
           ? `${key}: ${String(value)}`
           : `${key}: ${yamlScalar(value)}`;
@@ -140,6 +145,86 @@ function readFlowItems(inner: string): string[] | undefined {
     i++;
   }
   return out;
+}
+
+/** Whether `key` is written as a block list (`key:` then `- a` lines). */
+export function isBlockList(fm: string, key: string): boolean {
+  const lines = fmLines(fm);
+  const idx = lines.findIndex((l) => keyRegex(key).test(l));
+  if (idx < 0) return false;
+  const rest = lines[idx].slice(lines[idx].indexOf(":") + 1).trim();
+  return (rest === "" || rest.startsWith("#")) && /^\s*-\s/.test(lines[idx + 1] ?? "");
+}
+
+/**
+ * `[[A]]` written bare in a YAML value, quoted: `"[[A]]"`. YAML reads a bare
+ * one as a nested list, the engine (and Obsidian) as the link it looks like.
+ * Only a whole item is quoted; a link with more words after it is left as it
+ * is, so the line still does not read back. Quoted text is never touched.
+ */
+function quoteBareLinks(line: string): string {
+  let out = "";
+  let i = 0;
+  let quote: '"' | "'" | null = null;
+  while (i < line.length) {
+    const c = line[i];
+    if (quote) {
+      out += c;
+      if (quote === '"' && c === "\\") {
+        out += line[i + 1] ?? "";
+        i += 2;
+        continue;
+      }
+      if (c === quote) quote = null;
+      i++;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      out += c;
+      i++;
+      continue;
+    }
+    // `[[[A]]]`: the first bracket opens a flow list, the link starts after it.
+    if (c === "[" && line[i + 1] === "[" && line[i + 2] !== "[") {
+      const end = line.indexOf("]]", i + 2);
+      const before = out.trimEnd();
+      const after = end < 0 ? "" : line.slice(end + 2).trimStart();
+      const whole =
+        end >= 0 &&
+        !/[[\]]/.test(line.slice(i + 2, end)) &&
+        (before === "" || /[:,[-]$/.test(before)) &&
+        (after === "" || /^[,\]#]/.test(after));
+      if (whole) {
+        const link = line.slice(i, end + 2);
+        out += `"${link.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+        i = end + 2;
+        continue;
+      }
+    }
+    out += c;
+    i++;
+  }
+  return out;
+}
+
+/**
+ * `readField` for a Property of links: an unquoted `[[A]]` (`place:
+ * [[Jerusalem]]`, `- [[David]]`, `[[[David]], [[Saul]]]`) reads as the link
+ * the engine sees, not as YAML's nested list.
+ */
+export function readLinkField(fm: string, key: string): string | string[] | null | undefined {
+  const lines = fmLines(fm);
+  const idx = lines.findIndex((l) => keyRegex(key).test(l));
+  if (idx < 0) return null;
+  let end = idx + 1;
+  while (end < lines.length && /^(\s+\S|\s*-\s)/.test(lines[end])) end++;
+  const colon = lines[idx].indexOf(":") + 1;
+  const own = [
+    lines[idx].slice(0, colon) + quoteBareLinks(lines[idx].slice(colon)),
+    ...lines.slice(idx + 1, end).map(quoteBareLinks),
+  ];
+  return readField(buildFm(own), key);
 }
 
 /**

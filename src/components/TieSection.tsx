@@ -1,0 +1,280 @@
+// A Hub's tie sections (spec #362): an Event's Place, picked, changed and
+// cleared on its Hub; its Characters (#369) plug into the same section with
+// their own picker. The list editing is `src/lib/tieList.ts`, the write
+// `editFrontmatter`: typing in the page's own Pane is saved first and kept.
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { CircleAlert, Plus, X } from "lucide-react";
+import { toast } from "sonner";
+import { api, type DocSummary, type DocumentPayload, type GazetteerHit } from "@/lib/api";
+import { editFrontmatter } from "@/lib/editFrontmatter";
+import { splitFrontmatter } from "@/lib/frontmatter";
+import { live } from "@/lib/live";
+import { linkWords } from "@/lib/linkText";
+import { placeFields, stopChoices } from "@/lib/map";
+import {
+  addTie,
+  readTies,
+  removeTie,
+  replaceTie,
+  tieEntry,
+  tieRows,
+  type TieProblem,
+  type TieProperty,
+  type TieRow,
+} from "@/lib/tieList";
+import { useNames } from "@/lib/useNames";
+import { useQuery } from "@/lib/useQuery";
+import { useStore } from "@/lib/store";
+import { propertyLabel, useT } from "@/i18n";
+import { DocPicker, type PickerExtra } from "@/components/Dialogs";
+import { TypeDot } from "@/components/DocLink";
+import { PanelTitle } from "@/components/Field";
+import { IconButton } from "@/components/IconButton";
+import { PickerShell } from "@/components/PickerShell";
+import { Button } from "@/components/ui/button";
+
+/** A finger-sized × on a phone, the glyph at its desktop size; always shown, never on hover. */
+const REMOVE_BUTTON = "size-10 shrink-0 text-muted-foreground md:size-6";
+
+/** What a section's picker is handed: the pages already tied, and where a pick goes. */
+export interface TiePickerProps {
+  exclude: Set<string>;
+  onPick: (d: DocSummary) => void;
+}
+
+/**
+ * One tie Property of the page `doc` as a list on its Hub: each entry, the
+ * page it ties or, as written, why it ties none, with its own ×; and the
+ * button opening `picker` (a Popover, a bottom Sheet on a phone), shown even
+ * when the list is empty. With a single-valued Property (`tie.shape.list`
+ * unset) the button changes the page tied, keeping any entry that ties none.
+ * A value that cannot be read back is left as it is: the button is off and
+ * says why, and it stays in Properties (`tiesLeftOut`).
+ *
+ * Test ids: `${testId}` the section, `${testId}-row` each entry (`data-id`,
+ * `data-problem`), `${testId}-remove` its ×, `${testId}-add` the button,
+ * `${testId}-unreadable` the reason, `${testId}-picker` the open picker.
+ */
+export function TieSection({
+  doc,
+  fm,
+  tie,
+  testId,
+  words,
+  picker,
+}: {
+  doc: DocumentPayload;
+  /** The page's live front matter: what is written to. */
+  fm: string;
+  tie: TieProperty;
+  testId: string;
+  words: {
+    /** The button with nothing tied yet, and the picker's title. */
+    add: string;
+    /** The button once a page is tied, on a single-valued Property. */
+    change?: string;
+    /** The hint on an entry naming a page of another type. */
+    wrongType: string;
+  };
+  picker: (p: TiePickerProps) => ReactNode;
+}) {
+  const t = useT();
+  const s = useStore();
+  const names = useNames();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const id = doc.summary.id;
+  // The rows follow the saved file, so a write that fails leaves them as they were.
+  const saved = useMemo(() => readTies(splitFrontmatter(doc.text).fm, tie.key), [doc.text, tie.key]);
+  const rows = useMemo(
+    () => (saved.readable ? tieRows(saved.entries, tie.type, s.docs, names) : []),
+    [saved, tie.type, s.docs, names],
+  );
+  const readable = saved.readable && readTies(fm, tie.key).readable;
+  const tied = rows.filter((r) => !r.problem);
+  const current = tie.shape.list ? null : (tied[0] ?? null);
+  const exclude = useMemo(() => new Set(tied.map((r) => r.doc!.id)), [tied]);
+
+  const write = useCallback(
+    async (edit: (fm: string) => string | null) => {
+      setBusy(true);
+      try {
+        await editFrontmatter({ engine: api, live, announce: s.announceChanged }, id, edit);
+      } catch (e) {
+        console.error(e);
+        toast.error(t.ties_edit.save_failed, { id: "tie-save-failed" });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [id, s.announceChanged, t],
+  );
+
+  const pick = (d: DocSummary) => {
+    setOpen(false);
+    const entry = tieEntry(d, s.docs);
+    void write((f) =>
+      current
+        ? replaceTie(f, tie.key, current.index, current.entry, entry, tie.shape)
+        : addTie(f, tie.key, entry, tie.shape),
+    );
+  };
+  const remove = (r: TieRow) => void write((f) => removeTie(f, tie.key, r.index, r.entry, tie.shape));
+
+  const label = current && words.change ? words.change : words.add;
+  const hint = (p: TieProblem) =>
+    p === "wrong_type" ? words.wrongType : p === "no_page" ? t.ties_edit.no_page : t.ties_edit.not_a_link;
+
+  return (
+    <section data-testid={testId} className="min-w-0">
+      <PanelTitle className="mb-3">{propertyLabel(tie.key, t)}</PanelTitle>
+      {rows.length > 0 && (
+        <ul className="mb-2 flex min-w-0 flex-wrap items-start gap-1.5">
+          {rows.map((r) => {
+            const name = r.problem ? r.entry : r.doc!.label;
+            return (
+              <li
+                key={`${r.index}-${r.entry}`}
+                data-testid={`${testId}-row`}
+                data-id={r.problem ? undefined : r.doc!.id}
+                data-problem={r.problem ?? undefined}
+                className="inline-flex max-w-full min-w-0 items-center"
+              >
+                {r.problem ? (
+                  <span className="inline-flex max-w-full min-w-0 flex-col rounded-2xl border border-dashed px-2.5 py-0.5 text-sm">
+                    <span className="min-w-0 break-words">{r.entry}</span>
+                    <span className="min-w-0 text-xs break-words text-muted-foreground">{hint(r.problem)}</span>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={s.openDocOnClick(r.doc!.id)}
+                    title={r.doc!.path}
+                    className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground"
+                  >
+                    <TypeDot type={r.doc!.type} />
+                    <span className="min-w-0 break-words">{name}</span>
+                  </button>
+                )}
+                {readable && (
+                  <IconButton
+                    label={t.ties_edit.remove(r.problem ? linkWords(r.entry) : name)}
+                    size="icon-xs"
+                    data-testid={`${testId}-remove`}
+                    className={REMOVE_BUTTON}
+                    disabled={busy}
+                    onClick={() => remove(r)}
+                  >
+                    <X />
+                  </IconButton>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {!readable && (
+        <p
+          data-testid={`${testId}-unreadable`}
+          className="mb-2 flex min-w-0 items-start gap-1.5 text-sm text-muted-foreground"
+        >
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+          <span className="min-w-0 break-words">{t.ties_edit.unreadable(propertyLabel(tie.key, t))}</span>
+        </p>
+      )}
+      <PickerShell
+        label={label}
+        testId={`${testId}-picker`}
+        open={open}
+        onOpenChange={setOpen}
+        disabled={!readable || busy}
+        trigger={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid={`${testId}-add`}
+            disabled={!readable || busy}
+            className="h-auto min-h-7 max-w-full text-left whitespace-normal"
+          >
+            <Plus />
+            {label}
+          </Button>
+        }
+      >
+        <div className="grid min-w-0 gap-2">{picker({ exclude, onPick: pick })}</div>
+      </PickerShell>
+    </section>
+  );
+}
+
+const PLACE: DocSummary["type"][] = ["place"];
+
+/**
+ * The Place picker: the Vault's Places by title or Alias, then the bundled
+ * Bible places the Vault does not hold (picking one makes the Place with its
+ * position, as adding a Stop to a Journey does), then "Create Place “X”".
+ */
+export function PlacePicker({ exclude, onPick }: TiePickerProps) {
+  const s = useStore();
+  const t = useT();
+  const [q, setQ] = useState("");
+  const { data: hits } = useQuery<GazetteerHit[]>({
+    key: [q],
+    deps: { none: true },
+    enabled: q !== "",
+    fetch: () => api.gazetteer(q, 8),
+  });
+  const places = useMemo(() => s.docs.filter((d) => d.type === "place"), [s.docs]);
+  const filter = useCallback((d: DocSummary) => !exclude.has(d.id), [exclude]);
+  const make = useCallback(
+    async (title: string, fields?: Parameters<typeof s.createDoc>[2]) => {
+      try {
+        const created = await s.createDoc("place", title, fields, undefined, false);
+        onPick(created.summary);
+      } catch (e) {
+        toast.error(String(e));
+      }
+    },
+    [s, onPick],
+  );
+  const extras = useMemo<PickerExtra[]>(
+    () =>
+      q && hits
+        ? stopChoices(q, places, hits, Infinity).flatMap((c) =>
+            c.kind === "gazetteer"
+              ? [
+                  {
+                    key: `${c.hit.name}|${c.hit.lat}|${c.hit.lon}`,
+                    label: c.title,
+                    detail: t.ties_edit.lookup_new(
+                      c.hit.modern_name && c.hit.modern_name !== c.title ? c.hit.modern_name : null,
+                    ),
+                    type: "place" as const,
+                    onPick: () => void make(c.title, placeFields(c.hit)),
+                  },
+                ]
+              : [],
+          )
+        : [],
+    [q, hits, places, t, make],
+  );
+  return (
+    <DocPicker
+      types={PLACE}
+      value=""
+      testId="tie-picker-input"
+      placeholder={t.ties_edit.search_places}
+      filter={filter}
+      aliases
+      inlineList
+      autoFocus
+      createLabel={t.ties_edit.create_place}
+      extras={extras}
+      onQuery={setQ}
+      // Only a pick writes: typing writes nothing.
+      onChange={(_, d) => d && onPick(d)}
+      onCreate={(name) => void make(name)}
+    />
+  );
+}

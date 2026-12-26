@@ -63,7 +63,11 @@ export function moveActive(active: number | null, count: number, dir: 1 | -1): n
   return (active + dir + count) % count;
 }
 
-export type PickerChoice = { kind: "doc"; doc: DocSummary } | { kind: "create" } | null;
+export type PickerChoice =
+  | { kind: "doc"; doc: DocSummary }
+  | { kind: "extra"; index: number }
+  | { kind: "create" }
+  | null;
 
 /**
  * Enter on a prefilled box nobody touched keeps the value: nothing is chosen.
@@ -76,24 +80,28 @@ export function keepsValue(draft: string, value: string, active: number | null):
 }
 
 /**
- * What Enter chooses. The active option, when the arrows moved to one.
- * Otherwise only what is unambiguous: the one match, an exact title, or
- * "Create" when nothing matches. Several matches and no exact title choose
- * nothing; never a new document the user did not point at.
+ * What Enter chooses, over the options in their order: the matches, then
+ * `extras` rows of the caller's own (a Bible place to look up), then Create.
+ * The active option, when the arrows moved to one. Otherwise only what is
+ * unambiguous: the one match, an exact title, or "Create" when nothing
+ * matches and no extra row is offered. Several matches and no exact title
+ * choose nothing; never a new document the user did not point at.
  */
 export function enterChoice(
   matches: DocSummary[],
   exact: DocSummary | null,
   create: boolean,
   active: number | null,
+  extras = 0,
 ): PickerChoice {
   if (active !== null) {
     if (active < matches.length) return { kind: "doc", doc: matches[active] };
-    if (active === matches.length && create) return { kind: "create" };
+    if (active < matches.length + extras) return { kind: "extra", index: active - matches.length };
+    if (active === matches.length + extras && create) return { kind: "create" };
   }
   if (matches.length === 1) return { kind: "doc", doc: matches[0] };
   if (exact) return { kind: "doc", doc: exact };
-  if (matches.length === 0 && create) return { kind: "create" };
+  if (matches.length === 0 && extras === 0 && create) return { kind: "create" };
   return null;
 }
 

@@ -60,6 +60,7 @@ import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
 import { hubTies } from "@/lib/ties";
 import { onAllTimelinesLeftOut } from "@/lib/eventShows";
+import { HUB_TIES, tiesLeftOut } from "@/lib/tieList";
 import { formatShortcut, shortcut } from "@/lib/keys";
 import {
   ancestorsOf,
@@ -74,7 +75,7 @@ import {
 } from "@/lib/library";
 import { quoteBody } from "@/lib/clippingBody";
 import { removeField, setField } from "@/lib/frontmatter";
-import { kindCatalogue, kindOf, stopChoices, type KindDef, type StopChoice } from "@/lib/map";
+import { kindCatalogue, kindOf, placeFields, stopChoices, type KindDef, type StopChoice } from "@/lib/map";
 import { addAtlas, removeMap } from "@/lib/atlas";
 import { pinIconSvg } from "@/lib/pinIcons";
 import { useStore, usePane } from "@/lib/store";
@@ -102,6 +103,7 @@ import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { FamilySection, FamilyTreeButton } from "@/components/FamilySection";
 import { RelationsSection } from "@/components/RelationsSection";
 import { EventShowsSection } from "@/components/EventShowsSection";
+import { PlacePicker, TieSection } from "@/components/TieSection";
 import { IconButton } from "@/components/IconButton";
 import { FieldError, PanelTitle } from "@/components/Field";
 import {
@@ -842,9 +844,11 @@ function HubProperties({
         owned: [
           ...ownedProperties(type),
           ...(type === "event" ? onAllTimelinesLeftOut(eventCharacters, doc.frontmatter) : []),
+          // An Event's Place, where its own section can show it.
+          ...tiesLeftOut(type, fm),
         ],
       }),
-    [type, doc.frontmatter, s.schema.types, eventCharacters],
+    [type, doc.frontmatter, s.schema.types, eventCharacters, fm],
   );
   // A Source inside another changes that from its breadcrumb; one that
   // stands alone has no breadcrumb, so its "Part of" is here (§28.3).
@@ -1211,13 +1215,16 @@ const HUB_SECTIONS: Record<
   },
   event: {
     after: (p) => (
-      <EventShowsSection
-        doc={p.doc}
-        fm={p.fm}
-        onFmChange={p.onFmChange}
-        status={p.status}
-        entry={p.eventCharacters}
-      />
+      <>
+        <EventShowsSection
+          doc={p.doc}
+          fm={p.fm}
+          onFmChange={p.onFmChange}
+          status={p.status}
+          entry={p.eventCharacters}
+        />
+        <EventPlace doc={p.doc} fm={p.fm} />
+      </>
     ),
   },
   character: {
@@ -1240,6 +1247,22 @@ const HUB_SECTIONS: Record<
   composition: null,
   other: null,
 };
+
+/** An Event's Place (spec #362): picked, changed and cleared on its Hub. */
+function EventPlace({ doc, fm }: { doc: DocumentPayload; fm: string }) {
+  const t = useT();
+  const tie = HUB_TIES.event!.find((x) => x.key === "place")!;
+  return (
+    <TieSection
+      doc={doc}
+      fm={fm}
+      tie={tie}
+      testId="hub-event-place"
+      words={{ add: t.ties_edit.add_place, change: t.ties_edit.change_place, wrongType: t.ties_edit.not_a_place }}
+      picker={(p) => <PlacePicker {...p} />}
+    />
+  );
+}
 
 function TypeSection(p: SectionProps) {
   const type = p.doc.summary.type;
@@ -1472,7 +1495,7 @@ function StopPicker({ onAdd }: { onAdd: (title: string) => void }) {
     try {
       if (c.kind === "place") onAdd(c.doc.title);
       else {
-        const d = await s.createDoc("place", c.title, { lat: c.hit.lat, lon: c.hit.lon, modern_name: c.hit.modern_name, ...(c.hit.kind ? { kind: c.hit.kind } : {}) }, undefined, false);
+        const d = await s.createDoc("place", c.title, placeFields(c.hit), undefined, false);
         onAdd(d.summary.title);
       }
       setQ("");
