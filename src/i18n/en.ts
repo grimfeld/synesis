@@ -528,6 +528,10 @@ export const en = {
   source_within: (parents: string) => `in ${parents}`,
   /** The Source picker's button that takes the chosen Source back. */
   source_clear: "Clear the Source",
+  /** A Note's `source` Property: the button that empties it, leaving the picker to choose again (spec #326). */
+  source_remove: "Remove",
+  /** A `source` Property naming something that is not a Source (a Character, a page never written). */
+  not_a_source: "Not a Source in this Vault",
   /** A picker's row for a document with the typed name that cannot be chosen here. */
   picker_excluded: "Not available here",
   child_count: (n: number) => (n === 1 ? "1 part" : `${n} parts`),

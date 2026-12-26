@@ -97,8 +97,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { CaptureBox, closeBoxPopup } from "@/components/CaptureBox";
-import { SourcePicker, closePickerList, type SourcePickerHandle } from "@/components/SourcePicker";
-import { CLIPPING_SOURCE, NOTE_SOURCE, PART_OF_SOURCE, newSourceFields, type SourceDraft } from "@/lib/sourcePicker";
+import { SourcePicker, closePickerList, createSource, type SourcePickerHandle } from "@/components/SourcePicker";
+import { CLIPPING_SOURCE, NOTE_SOURCE, PART_OF_SOURCE, type SourceDraft } from "@/lib/sourcePicker";
 import { keepZoneClosed } from "@/editor/active";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import L from "leaflet";
@@ -956,15 +956,6 @@ function SpanFields({
       ))}
     </div>
   );
-}
-
-/**
- * Write the Source a Source picker's create panel describes, without leaving
- * the dialog for it: its kind and, for a chapter or an issue, its Part of.
- */
-async function createSource(s: ReturnType<typeof useStore>, draft: SourceDraft): Promise<DocSummary> {
-  const created = await s.createDoc("source", draft.title, newSourceFields(draft, s.docs), "", false);
-  return created.summary;
 }
 
 /**

@@ -190,9 +190,10 @@ describe("Editor (Writing page)", () => {
     cy.get("[data-testid=right-panel] [data-testid=property-source]").should(
       "exist",
     );
+    // The Source picker, showing the Source it links (spec #326).
     cy.get(
-      "[data-testid=right-panel] input[value='[[Keep Enduring with Joy]]']",
-    ).should("exist");
+      "[data-testid=right-panel] [data-testid=property-source-picker]",
+    ).should("have.value", "Keep Enduring with Joy");
     cy.get("button[aria-label='Toggle side panel']").click();
     cy.get("[data-testid=right-panel]").should("not.exist");
     cy.get("button[aria-label='Toggle side panel']").click();

@@ -9,7 +9,17 @@
 // the place's default chosen, a Part of for a chapter or an issue where the
 // place asks, and a Create button. Nothing is written until it is pressed, or
 // until the dialog's own Create asks the picker to (`SourcePickerHandle`).
-import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { Plus, X } from "lucide-react";
 import { cn } from "cn";
 import { api, type DocSummary, type LibraryEntry } from "@/lib/api";
@@ -18,6 +28,7 @@ import {
   holderFor,
   holderPlace,
   libraryIndex,
+  newSourceFields,
   placeAllows,
   searchSources,
   sourceCreate,
@@ -53,6 +64,8 @@ export interface SourcePickerHandle {
    * Nothing is written until the panel is confirmed.
    */
   openPanel(title: string): void;
+  /** Put the focus in the box: a Property row's Remove, whose button goes. */
+  focus(): void;
 }
 
 /**
@@ -72,6 +85,16 @@ const PANEL = "data-source-panel";
 export function closePickerList(e: KeyboardEvent): boolean {
   const el = e.target instanceof Element ? e.target : null;
   return !!el && (el.matches(`[${MARK}][aria-expanded=true], [${MARK}][data-panel-open]`) || !!el.closest(`[${PANEL}]`));
+}
+
+/**
+ * Write the Source a Source picker's create panel describes, without leaving
+ * the page for it: its kind and, for a chapter or an issue, its Part of. The
+ * `onCreate` of the New dialog's pickers and of a `source` Property's.
+ */
+export async function createSource(s: ReturnType<typeof useStore>, draft: SourceDraft): Promise<DocSummary> {
+  const created = await s.createDoc("source", draft.title, newSourceFields(draft, s.docs), "", false);
+  return created.summary;
 }
 
 /** Every Source's kind and parent, from the Library query the sidebar uses. */
@@ -98,7 +121,9 @@ export function SourcePicker({
   disabled,
   testId = "source-picker",
   label,
+  ariaLabel,
   inlineList,
+  restoreOnLeave,
 }: {
   /** What this place hides, creates and allows (`SourcePlace`). */
   place: SourcePlace;
@@ -130,11 +155,21 @@ export function SourcePicker({
    * whole picker would name the box with the list's and the panel's words.
    */
   label?: string;
+  /** The box's name when its caption is not a <label> of its own (a Property row's menu). */
+  ariaLabel?: string;
   /**
    * The Sources below the box in the flow, not floating over what follows:
    * in a dialog that scrolls, which would clip a floating list.
    */
   inlineList?: boolean;
+  /**
+   * The box shows `value` whenever it is not being typed in: a new value,
+   * an empty one included, starts it afresh, and focus leaving the picker
+   * with nothing picked or created and no create panel open puts it back.
+   * For a place where typing writes nothing (a `source` Property row), so
+   * the box never shows a name the file does not hold.
+   */
+  restoreOnLeave?: boolean;
 }) {
   const s = useStore();
   const t = useT();
@@ -164,13 +199,25 @@ export function SourcePicker({
   const [panelBusy, setPanelBusy] = useState(false);
   // A Source picked from outside (a Fetch that finds it) shows in the box and
   // closes the panel. A choice taken back keeps what is typed: it is what
-  // took it back.
+  // took it back. Where typing takes nothing back (`restoreOnLeave`), an
+  // empty value is a Remove, and empties the box too.
   useEffect(() => {
-    if (!value) return;
+    if (!value && !restoreOnLeave) return;
     setDraft(value);
     setPanel(null);
-  }, [value, setDraft]);
+  }, [value, setDraft, restoreOnLeave]);
   const panelOpen = !!panel && q !== "" && !!onCreate;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Focus that leaves the picker (not for its own list, panel or buttons)
+  // with only typing done puts the stored Source back in the box.
+  const leave = (e: FocusEvent<HTMLDivElement>) => {
+    if (!restoreOnLeave || panelOpen) return;
+    // Another window took the focus, and the box keeps it for the return.
+    if (document.activeElement instanceof Node && e.currentTarget.contains(document.activeElement)) return;
+    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+    setDraft(value);
+  };
 
   const pick = (d: DocSummary) => {
     setDraft(d.title);
@@ -190,6 +237,12 @@ export function SourcePicker({
     setPanel(null);
     setPanelError(null);
   };
+  // Back from the panel's own button or Escape: the button goes with the
+  // panel, so the focus returns to the box, and leaving it later restores it.
+  const backToBox = () => {
+    backOut();
+    inputRef.current?.focus();
+  };
   const holder = panel ? holderFor(place, panel.kind) : null;
   const partOf = useMemo(() => (holder ? holderPlace(holder) : null), [holder]);
   // The Create under way, if any: Enter in the box, the panel's Create and
@@ -199,11 +252,18 @@ export function SourcePicker({
   const confirm = (): Promise<DocSummary | null | undefined> => {
     if (inFlight.current) return inFlight.current;
     if (!panelOpen || !panel || !onCreate) return Promise.resolve(undefined);
+    // Read before the Create button is disabled, which drops its focus.
+    const panelEl = rootRef.current?.querySelector(`[${PANEL}]`);
+    const focusWasInPanel = !!panelEl?.contains(document.activeElement);
     const run = async (): Promise<DocSummary | null> => {
       setPanelBusy(true);
       setPanelError(null);
       try {
         const created = await onCreate({ title: q, kind: panel.kind, parent: holder ? panel.parent : null });
+        // The panel's Create button goes with it: the focus stays in the
+        // picker, unless the user has since moved it elsewhere.
+        const now = document.activeElement;
+        if (focusWasInPanel && (!now || now === document.body || panelEl?.contains(now))) inputRef.current?.focus();
         setPanel(null);
         setDraft(created.title);
         onChange(created);
@@ -231,6 +291,7 @@ export function SourcePicker({
       showPanel();
       if (value) onChange(null);
     },
+    focus: () => inputRef.current?.focus(),
   }));
   const { open, inputProps, listProps, optionProps } = box.bind({
     value,
@@ -286,11 +347,13 @@ export function SourcePicker({
   );
 
   const picker = (
-    <div className="relative min-w-0">
+    <div ref={rootRef} className="relative min-w-0" onBlur={leave}>
       <div className="flex min-w-0 items-center gap-1">
         <Input
           {...inputProps}
+          ref={inputRef}
           id={inputId}
+          aria-label={ariaLabel}
           placeholder={placeholder}
           disabled={disabled}
           data-testid={testId}
@@ -383,7 +446,7 @@ export function SourcePicker({
             // it closes it, and the panel stays as it was.
             if (!e.currentTarget.contains(e.target as Node)) return;
             e.stopPropagation();
-            backOut();
+            backToBox();
           }}
         >
           <p className="min-w-0 break-words text-sm font-medium">
@@ -430,7 +493,7 @@ export function SourcePicker({
             </p>
           )}
           <div className="flex min-w-0 flex-wrap justify-end gap-2">
-            <Button type="button" variant="outline" size="sm" className="h-auto min-h-8" data-testid={`${testId}-back`} onClick={backOut}>
+            <Button type="button" variant="outline" size="sm" className="h-auto min-h-8" data-testid={`${testId}-back`} onClick={backToBox}>
               {t.back}
             </Button>
             <Button

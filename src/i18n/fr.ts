@@ -503,6 +503,8 @@ export const fr: Dict = {
   create_another_named: (n: string) => `Créer un autre « ${n} »`,
   source_within: (parents: string) => `dans ${parents}`,
   source_clear: "Retirer la Source",
+  source_remove: "Retirer",
+  not_a_source: "Pas une Source de ce coffre",
   picker_excluded: "Indisponible ici",
   child_count: (n: number) => (n === 1 ? "1 partie" : `${n} parties`),
   scroll_left: "Défiler à gauche",

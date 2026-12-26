@@ -5,10 +5,10 @@
 // The generic `DocPicker` (src/lib/docPicker.ts) stays for the other types;
 // this one knows Sources only: their kinds and parents, from the Library
 // query the sidebar uses.
-import type { DocSummary, Frontmatter, LibraryEntry, NameEntry } from "./api";
-import { enterChoice, sourceLink, type PickerChoice } from "./docPicker";
+import type { DocSummary, DocType, Frontmatter, LibraryEntry, NameEntry } from "./api";
+import { enterChoice, resolveSourceName, sourceLink, type PickerChoice } from "./docPicker";
 import { ancestorsIn, holderKindFor, isSourceKind, type SourceKind } from "./library";
-import { fold } from "./names";
+import { fold, type NameIndex } from "./names";
 
 /** How a row was found: its own title, one of its Aliases, or a parent's title. */
 export type SourceVia = "title" | "alias" | "parent";
@@ -208,6 +208,46 @@ export const CLIPPING_SOURCE: SourcePlace = { defaultKind: "article", partOf: tr
 export const PART_OF_SOURCE: SourcePlace = { defaultKind: "book", partOf: false, clearable: true };
 
 /**
+ * A Note's page → its `source` Property (spec #326, F). The choice is taken
+ * back by the row's own Remove, which writes an empty value, not by the
+ * picker: the picker's "nothing chosen" also means "typed over", which never
+ * writes.
+ */
+export const NOTE_SOURCE_PROPERTY: SourcePlace = { defaultKind: "article", partOf: true, clearable: false };
+
+/**
+ * A Clipping's page → its `source` Property (spec #326, F). The same picker
+ * as a Note's, without Remove: a Clipping always has a Source
+ * (`propertyRemovable`). Changing it leaves the file name, its Citation stem,
+ * as it was (ADR 0013's accepted drift).
+ */
+export const CLIPPING_SOURCE_PROPERTY: SourcePlace = { defaultKind: "article", partOf: true, clearable: false };
+
+/**
+ * The documents whose `source` Property row is the Source picker, by type.
+ * Every other document, and every other Property, keeps the plain field.
+ */
+const SOURCE_PROPERTY_PLACES: Partial<Record<DocType, SourcePlace>> = {
+  note: NOTE_SOURCE_PROPERTY,
+  clipping: CLIPPING_SOURCE_PROPERTY,
+};
+
+/** The picker's place for Property `name` on a document of `type`, or `null` for the plain field. */
+export function sourcePropertyPlace(type: DocType, name: string): SourcePlace | null {
+  return name === "source" ? (SOURCE_PROPERTY_PLACES[type] ?? null) : null;
+}
+
+/**
+ * Whether Property `name` can be removed from a document of `type` in the
+ * app: its label menu's "Remove property", and the Source row's Remove. Every
+ * Property can, but a Clipping's Source (spec #326): a Clipping is cut from a
+ * Source. Changing the Property's type stays either way.
+ */
+export function propertyRemovable(type: DocType, name: string): boolean {
+  return !(type === "clipping" && name === "source");
+}
+
+/**
  * The create panel's Part of, for a new Source of a kind that sits inside
  * `holder`: existing books, or existing periodicals, and no Create of its own.
  */
@@ -261,4 +301,37 @@ export function newSourceFields(draft: SourceDraft, docs: DocSummary[]): Frontma
     if (v) out[k] = v;
   }
   return out;
+}
+
+/**
+ * What a `source` Property holds, as its row in the Properties panel reads it
+ * (spec #326, F): nothing chosen; one link to a Source in this Vault; one link
+ * to something that is not one (a Character, a page never written), shown as
+ * written until the user picks a Source to replace it; or something that is
+ * not one link at all (a list, plain text), which keeps the plain field.
+ */
+export type SourceProperty =
+  | { state: "empty" }
+  | { state: "source"; doc: DocSummary; target: string }
+  | { state: "elsewhere"; written: string; target: string }
+  | { state: "plain" };
+
+/** One wiki link and nothing else: `[[Target]]`, `[[Target#Heading|Text]]`. */
+const ONE_LINK = /^\[\[([^[\]|#]+)(?:#[^[\]|]*)?(?:\|[^[\]]*)?\]\]$/;
+
+/**
+ * Read a `source` Property's value (`value` as parsed from the front matter)
+ * against the Vault's documents, resolving its link as the engine does
+ * (`resolveSourceName`).
+ */
+export function readSourceProperty(value: unknown, docs: DocSummary[], names?: NameIndex): SourceProperty {
+  if (value === null || value === undefined) return { state: "empty" };
+  if (typeof value !== "string") return { state: "plain" };
+  const written = value.trim();
+  if (!written) return { state: "empty" };
+  const m = ONE_LINK.exec(written);
+  if (!m) return { state: "plain" };
+  const target = m[1].trim();
+  const doc = resolveSourceName(target, docs, names);
+  return doc ? { state: "source", doc, target } : { state: "elsewhere", written, target };
 }
