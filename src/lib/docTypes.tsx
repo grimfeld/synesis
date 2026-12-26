@@ -286,8 +286,10 @@ export const FRONTMATTER: Record<
     if (f.url) out.url = f.url;
     if (f.date) out.date = f.date;
     if (f.cover) out.cover = f.cover;
-    // Only ever a Source the picker resolved, so the link cannot dangle.
-    if (f.parent) out.parent = `[[${f.parent}]]`;
+    // Only ever a Source the picker resolved, so the link cannot dangle;
+    // `parent_link` is the link it chose (a path link when the title is shared).
+    if (f.parent_link) out.parent = f.parent_link;
+    else if (f.parent) out.parent = `[[${f.parent}]]`;
     return out;
   },
   place: (f) => {
@@ -305,7 +307,14 @@ export const FRONTMATTER: Record<
     if (f.place) out.place = `[[${f.place}]]`;
     return out;
   },
-  note: (f) => (f.source ? { source: `[[${f.source}]]` } : {}),
+  // `source_link` is what the Source picker wrote for the Source picked
+  // (`sourceLink`: a path link when its title is shared); a bare title, as
+  // "New Note from" a Source passes, is linked by name.
+  note: (f) => {
+    if (f.source_link) return { source: f.source_link };
+    if (f.source) return { source: `[[${f.source}]]` };
+    return {};
+  },
   composition: (f) => {
     const out: Frontmatter = {};
     if (f.occasion) out.occasion = f.occasion;
