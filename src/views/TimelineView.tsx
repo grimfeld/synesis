@@ -18,18 +18,18 @@ import { CalendarRange, EyeOff, Maximize2, Plus, Search, ZoomIn, ZoomOut } from 
 import { api } from "@/lib/api";
 import {
   activeCount,
-  buildLanes,
   cullToView,
   emphasizedLines,
   eventLines,
   type Emphasis,
   extentOf,
-  filterRows,
   hiddenLaneList,
   hiddenMatches,
   clearFilters,
   leastCertain,
   markTitle,
+  matchedLanes,
+  NO_FILTERS,
   formatYear,
   niceStep,
   placeMarks,
@@ -38,7 +38,7 @@ import {
   resolveLabels,
   type EventLine,
   type Lane,
-  type LaneRule,
+  type LaneInput,
   type Mark,
   type Placed,
 } from "@/lib/timeline";
@@ -300,25 +300,22 @@ export function TimelineView() {
     return { rows: rows.filter((r) => keep.has(r.doc.id)), undated };
   }, [rows, s.docs, tagsByDoc, f.hiddenTypes, pf, ties, data]);
   const label = useCallback((name: string) => propertyLabel(name, t), [t]);
-  // The Lane rule (ADR 0028): an Event naming one Character shows on that
-  // Character's Lane, which an undated Character gets from such Events.
-  const rule = useCallback(
-    (hiddenLanes: string[]): LaneRule => ({
+  // What the Lanes are built from; `matchedLanes` applies the filters and the
+  // Lane rule (ADR 0028): an Event naming one Character shows on that
+  // Character's Lane, which an Event's own match brings unless hidden by hand.
+  const input = useCallback(
+    (rows: LaneInput["rows"]): LaneInput => ({
+      rows,
+      links,
       characters: data?.characters ?? [],
-      docs: f.hiddenTypes.includes("character")
-        ? []
-        : s.docs.filter((d) => d.type === "character" && !hiddenLanes.includes(d.id)),
+      docs: s.docs,
+      eventsTitle: t.events,
+      propertyLabel: label,
     }),
-    [data, f.hiddenTypes, s.docs],
+    [links, data, s.docs, t.events, label],
   );
-  const allLanes = useMemo(
-    () => buildLanes(rows, links, t.events, label, rule([])),
-    [rows, links, t.events, label, rule],
-  );
-  const matched = useMemo(
-    () => buildLanes(filterRows(perioded.rows, f), links, t.events, label, rule(f.hiddenLanes)),
-    [perioded.rows, f, links, t.events, label, rule],
-  );
+  const allLanes = useMemo(() => matchedLanes(input(rows), NO_FILTERS), [input, rows]);
+  const matched = useMemo(() => matchedLanes(input(perioded.rows), f), [input, perioded.rows, f]);
   // The extent ignores the filters, so narrowing them does not move the view.
   const extent = useMemo(() => extentOf(allLanes), [allLanes]);
   const [from, to] = range ?? extent;
@@ -434,15 +431,9 @@ export function TimelineView() {
   // nothing shows, for the empty state's "N matching Lanes are hidden".
   const hiddenMatched = useMemo(() => {
     if (lanes.length > 0 || f.hiddenLanes.length === 0) return [];
-    const unhidden = buildLanes(
-      filterRows(perioded.rows, { ...f, hiddenLanes: [] }),
-      links,
-      t.events,
-      label,
-      rule([]),
-    );
+    const unhidden = matchedLanes(input(perioded.rows), { ...f, hiddenLanes: [] });
     return hiddenMatches(f.inView ? cullToView(unhidden, from, to) : unhidden, f.hiddenLanes);
-  }, [lanes.length, f, perioded.rows, links, t.events, label, rule, from, to]);
+  }, [lanes.length, f, perioded.rows, input, from, to]);
   const hiddenDocs = useMemo(
     () => hiddenLaneList(f.hiddenLanes, s.docs),
     [f.hiddenLanes, s.docs],
