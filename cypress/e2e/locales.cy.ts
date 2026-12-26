@@ -1123,5 +1123,36 @@ describe("Locale layout: the Source picker", () => {
       fillsWidth("[data-testid=source-picker-panel]", "[data-testid=new-doc-form]");
       expectNoOverflow();
     });
+
+    // A Note's `source` Property (spec #326, F): the picker sits under its
+    // label, so its list and its create panel take the panel's whole width.
+    it(`keeps a Note's Source picker and its create panel inside the Properties panel on a phone (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      cy.bridge("create_document", {
+        docType: "note",
+        title: `Sourced note ${lang}`,
+        fields: { source: `[[${chapter}]]` },
+        body: "Words.\n",
+      });
+      cy.openApp();
+      cy.openDoc(`Sourced note ${lang}`);
+      cy.get("[data-testid=toggle-panel]").click();
+      const props = "[data-testid=right-panel] [data-testid=properties]";
+      cy.get(`${props} [data-testid=property-source-picker]`).should("have.value", chapter);
+      cy.get(`${props} [data-testid=property-source-remove]`).should("be.visible");
+      expectNoOverflow();
+      cy.get(`${props} [data-testid=property-source-picker]`).clear().type("Endurance of the Faithful");
+      cy.get(`${props} [data-testid=picker-option] [data-testid=source-line]`).should("be.visible");
+      fillsWidth(`${props} [role=listbox]`, props);
+      expectNoOverflow();
+      cy.get(`${props} [data-testid=property-source-picker]`).clear().type(`${chapter} and Other Long Titles`, { delay: 0 });
+      cy.get(`${props} [data-testid=picker-create]`).click();
+      cy.get(`${props} [data-testid=property-source-picker-kind-chapter]`).click();
+      cy.get(`${props} [data-testid=property-source-picker-part-of]`).should("be.visible");
+      fillsWidth(`${props} [data-testid=property-source-picker-panel]`, props);
+      expectNoOverflow();
+      cy.get(`${props} [data-testid=property-source-picker-back]`).click();
+    });
   }
 });
