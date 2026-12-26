@@ -453,6 +453,7 @@ describe("Dialogs", () => {
     cy.get(`${picker} [data-testid=picker-option]`).should("not.exist");
     cy.get(search).clear().type("Tim");
     cy.get(`${picker} [data-testid=picker-option]`).contains("Timothy").click();
+    cy.get(picker).should("not.exist");
     // One the Vault lacks is made from the picker and chosen at once.
     cy.get(add).click();
     cy.get(search).type("Sopater of Beroea");
