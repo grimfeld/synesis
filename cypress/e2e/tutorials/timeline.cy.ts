@@ -55,7 +55,7 @@ describe("Tutorial: Timeline", () => {
       cy.get("[data-testid=tl-filter-clear]").click();
       cy.get("[data-testid=tl-lane]").should("have.length", all);
     });
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.tutorialNext();
 
     // 4. Hide a Lane, and bring it back from Filter.
@@ -68,7 +68,7 @@ describe("Tutorial: Timeline", () => {
       cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("exist");
       cy.get("[data-testid=tl-hidden-lanes]").should("not.exist");
     });
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.tutorialNext();
 
     // 5. A Period narrows to what overlaps it, and clears in one click.
@@ -76,7 +76,7 @@ describe("Tutorial: Timeline", () => {
     cy.get("[data-testid=period]").click();
     cy.get("[data-testid=period-from]").type("1100");
     cy.get("[data-testid=period-to]").type("1000");
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
     cy.docByTitle("David").then((david) =>
       cy.get(`[data-testid=tl-lane][data-lane=${david.id}]`).should("exist"),
@@ -90,7 +90,7 @@ describe("Tutorial: Timeline", () => {
     cy.docByTitle("Bethlehem").then((p) =>
       cy.get(`[data-testid=period-place-option][data-id="${p.id}"]`).click(),
     );
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.docByTitle("David").then((david) =>
       cy.get(`[data-testid=tl-lane][data-lane=${david.id}]`).should("exist"),
     );
@@ -114,17 +114,17 @@ describe("Tutorial: Timeline", () => {
     cy.docByTitle("Judah").then((p) =>
       cy.get(`[data-testid=period-place-option][data-id="${p.id}"]`).click(),
     );
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     lane("David").should("exist");
     lane("Jeremiah").should("exist");
     lane("Moses").should("not.exist");
     cy.get("[data-testid=tl-filter]").click();
     cy.get("[data-slot=popover-content]").contains("button", "prophet").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=period]").click();
     cy.get("[data-testid=period-from]").type("640");
     cy.get("[data-testid=period-to]").type("580");
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=period-text]").should("contain", "640–580 BCE");
     cy.get("[data-testid=tl-lane][data-type=character]")
       .should("have.length", 1)

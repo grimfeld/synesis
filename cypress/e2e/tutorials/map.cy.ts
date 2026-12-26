@@ -2,6 +2,7 @@
 // on the demo vault, so a change to the Map that outdates the Tutorial fails
 // here (PLAN §25.13). The walk asserts on pins, names and routes, never on
 // the atlas under them.
+import { placeCorners } from "../../support/map";
 import { vaultFile } from "../../support/vault";
 
 describe("Tutorial: Map & Journeys", () => {
@@ -60,7 +61,7 @@ describe("Tutorial: Map & Journeys", () => {
       cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "2");
       cy.get("[data-testid=map-filter-clear]").click();
       cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "0");
-      cy.get("body").type("{esc}");
+      cy.closePopover();
       markers().should("have.length", all);
     });
     cy.tutorialNext();
@@ -72,7 +73,7 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map-color-by-book]").click();
     cy.get("[data-testid=map-color-values] button").contains("Exodus").click();
     cy.get("[data-testid=map-color-values] button").contains("1 Kings").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     pin("Jerusalem").find(".map-pin-disc path").should("have.length", 2);
     pin("Rome").should("have.class", "is-muted");
     cy.get("[data-testid=map-legend-uncolor]").first().click();
@@ -80,7 +81,7 @@ describe("Tutorial: Map & Journeys", () => {
     // Back to Kind, so the steps after see pins in their kinds' colours.
     cy.get("[data-testid=map-filter]").click();
     cy.get("[data-testid=map-color-by-kind]").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.tutorialNext();
 
     // 4. A Journey chip draws its numbered route; Antioch carries both visits.
@@ -88,14 +89,14 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map] .map-route").should("not.exist");
     cy.get("[data-testid=map-filter]").click();
     cy.get("[data-testid=map-filter-journeys] button").contains("Paul's second missionary journey").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=map] .map-route").should("have.length.greaterThan", 0);
     cy.get("[data-testid=map] .map-arrow").should("have.length.greaterThan", 0);
     pin("Antioch").find("[data-testid=map-stop-number]").should("contain", "1").and("contain", "6");
     // Turn it off again, so the next steps see ordinary Places only.
     cy.get("[data-testid=map-filter]").click();
     cy.get("[data-testid=map-filter-journeys] button").contains("Paul's second missionary journey").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=map] .map-route").should("not.exist");
     cy.tutorialNext();
 
@@ -106,7 +107,7 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=period]").click();
     cy.get("[data-testid=period-from]").type("1100");
     cy.get("[data-testid=period-to]").type("1000");
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
     cy.docByTitle("Solomon's temple built").then((ev) =>
       cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).should("exist"),
@@ -123,7 +124,7 @@ describe("Tutorial: Map & Journeys", () => {
     cy.docByTitle("Jerusalem").then((p) =>
       cy.get(`[data-testid=period-place-option][data-id="${p.id}"]`).click(),
     );
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     markers().should("have.length", 1);
     cy.get("[data-testid=period-place-remove]").click();
     // The slider's middle moves the Period whole.
@@ -177,16 +178,15 @@ describe("Tutorial: Map & Journeys", () => {
     cy.hubTitle("Egypt");
     cy.get("[data-testid=hub-border-draw]").should("contain", "Draw Border").click();
     cy.get("[data-testid=border-toolbar]").should("be.visible");
-    cy.get("[data-testid=map]").click(200, 150);
-    cy.get("[data-testid=map]").click(320, 150);
-    cy.get("[data-testid=map]").click(320, 260);
-    cy.get("[data-testid=map]").dblclick(200, 260);
+    placeCorners([[200, 150], [320, 150], [320, 260], [200, 260]]);
     cy.get("[data-testid=border-toolbar]").should("not.exist");
     egyptBorder().should("have.length", 1);
     cy.openDoc("Egypt");
     cy.get("[data-testid=hub-border-draw]").should("contain", "Edit Border").click();
     cy.get("[data-testid=border-corner]").should("have.length", 4);
     cy.get("[data-testid=border-save]").click();
+    // Saved, the drawing closes: one started before then would close with it.
+    cy.get("[data-testid=border-toolbar]").should("not.exist");
     cy.tutorialCommand("map.draw_border");
     cy.docByTitle("Egypt").then((egypt) => cy.get("[data-testid=border-region]").select(egypt.id));
     cy.get("[data-testid=border-delete]").click();
@@ -216,11 +216,11 @@ describe("Tutorial: Map & Journeys", () => {
     cy.docByTitle("Judah").then((p) =>
       cy.get(`[data-testid=period-place-option][data-id="${p.id}"]`).click(),
     );
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=period]").click();
     cy.get("[data-testid=period-from]").type("640");
     cy.get("[data-testid=period-to]").type("580");
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=period-text]").should("contain", "640–580 BCE");
     cy.docByTitle("Judah").then((judah) =>
       cy.get(`[data-testid=map-border][data-id=${judah.id}]`).should("exist"),
@@ -239,7 +239,7 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=period-from-era]").click();
     cy.get("[data-testid=period-to]").clear().type("60");
     cy.get("[data-testid=period-to-era]").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=period-text]").should("contain", "30–60 CE");
     cy.docByTitle("Judah").then((judah) =>
       cy.get(`[data-testid=map-border][data-id=${judah.id}]`).should("not.exist"),
