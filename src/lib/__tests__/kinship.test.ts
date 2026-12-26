@@ -182,6 +182,74 @@ describe("familyOf", () => {
   });
 });
 
+// Ancestors, the generations between unknown (ADR 0027): stored on the
+// descendant, read the other way as Descendants, never a parent.
+describe("Ancestors and Descendants", () => {
+  const [aaron, elizabeth, zechariah, levi, david] = ["Aaron", "Elizabeth", "Zechariah", "Levi", "David"].map((t) =>
+    doc(t.toLowerCase(), t),
+  );
+  const k: Kinship = {
+    ...kinship,
+    edges: [
+      ...kinship.edges,
+      // In the order written: Levi before Aaron.
+      edge(elizabeth, "ancestor", levi),
+      edge(elizabeth, "ancestor", aaron),
+      edge(zechariah, "ancestor", aaron),
+      // David descends from Judah, Jacob's son.
+      edge(david, "ancestor", judah),
+    ],
+  };
+  const g = kinGraph(k);
+
+  it("lists a Character's ancestors in the order written", () => {
+    expect(titles(familyOf(g, "elizabeth").ancestors)).toEqual(["Levi", "Aaron"]);
+    expect(titles(familyOf(g, "david").ancestors)).toEqual(["Judah"]);
+  });
+
+  it("derives an ancestor's descendants, by title, from those naming them", () => {
+    expect(titles(familyOf(g, "aaron").descendants)).toEqual(["Elizabeth", "Zechariah"]);
+    expect(titles(familyOf(g, "judah").descendants)).toEqual(["David"]);
+  });
+
+  it("never counts children or grandchildren as descendants", () => {
+    // Jacob has children and grandchildren by parent ties; none names him an ancestor.
+    expect(familyOf(g, "jacob").descendants).toEqual([]);
+    expect(familyOf(g, "isaac").descendants).toEqual([]);
+  });
+
+  it("is empty for a Character with none", () => {
+    const f = familyOf(g, "jacob");
+    expect(f.ancestors).toEqual([]);
+    expect(familyOf(g, "nobody")).toMatchObject({ ancestors: [], descendants: [] });
+  });
+
+  it("never reads an ancestor as a parent: no father, child or sibling from it", () => {
+    const f = familyOf(g, "david");
+    expect(f.father).toBeNull();
+    expect(f.mother).toBeNull();
+    expect(f.siblings).toEqual([]);
+    expect(familyOf(g, "judah").children).toEqual([]);
+    // Elizabeth and Zechariah share an ancestor, not a parent.
+    expect(familyOf(g, "elizabeth").siblings).toEqual([]);
+    expect(parentRoleOf(g, "aaron")).toBeNull();
+  });
+
+  it("leaves the Family tree's input as before", () => {
+    // Characters tied only by an ancestor link are not in the tree's graph.
+    expect(g.docs.has("david")).toBe(false);
+    expect(g.docs.has("aaron")).toBe(false);
+    const before = kinGraph(kinship);
+    expect(g.docs).toEqual(before.docs);
+    expect(g.father).toEqual(before.father);
+    expect(g.mother).toEqual(before.mother);
+    expect(g.children).toEqual(before.children);
+    expect(g.spouses).toEqual(before.spouses);
+    expect(hasKin(k, "david")).toBe(false);
+    expect(hasKin(k, "judah")).toBe(true);
+  });
+});
+
 // Editing Kinship from the Family section (#152).
 describe("Add child", () => {
   const g = kinGraph(kinship);

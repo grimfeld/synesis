@@ -1,12 +1,16 @@
-//! Kinship (CONTEXT.md; ADR 0024): the family ties between Characters, read
-//! from three built-in Properties on a Character — `father` and `mother`
-//! (one link each) and `spouses` (a list of links).
+//! Kinship (CONTEXT.md; ADR 0024, 0027): the family ties between Characters,
+//! read from four built-in Properties on a Character — `father` and `mother`
+//! (one link each), `spouses` and `ancestors` (lists of links). An ancestor
+//! is someone the Character descends from with the generations between
+//! unknown: never a parent, so it takes no part in children, siblings or the
+//! one-father, one-mother rule.
 //!
 //! Each tie is stored once, on the side that names it. This module only reads
 //! them: it turns the links into edges, as written, and reports what cannot be
 //! one (a target that is not a Character, two values where one is allowed, a
 //! Character who is their own ancestor). The other direction — a parent's
-//! children, siblings, a spouse named only by the other side — is derived by
+//! children, siblings, a spouse named only by the other side, an ancestor's
+//! descendants — is derived by
 //! the UI (`src/lib/kinship.ts`), which the Hub and the Family tree share.
 //! Nothing here writes a file: bad data is reported, never corrected.
 //!
@@ -20,9 +24,9 @@ use crate::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 
-/// The three Property names that carry Kinship, in the order a Character's
+/// The four Property names that carry Kinship, in the order a Character's
 /// edges are given.
-pub const KINSHIP_PROPERTIES: [&str; 3] = ["father", "mother", "spouses"];
+pub const KINSHIP_PROPERTIES: [&str; 4] = ["father", "mother", "spouses", "ancestors"];
 
 /// What the Character that names a tie says the other one is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +35,8 @@ pub enum Relation {
     Father,
     Mother,
     Spouse,
+    /// Descends from, by an unknown number of generations (ADR 0027).
+    Ancestor,
 }
 
 impl Relation {
@@ -39,6 +45,7 @@ impl Relation {
             "father" => Some(Relation::Father),
             "mother" => Some(Relation::Mother),
             "spouses" => Some(Relation::Spouse),
+            "ancestors" => Some(Relation::Ancestor),
             _ => None,
         }
     }
@@ -71,16 +78,21 @@ pub enum KinshipWarning {
         targets: Vec<String>,
     },
     /// `character` is their own ancestor: `path` runs from them through
-    /// parents back to them. The parent ties on the cycle are left out.
+    /// parents (and ancestors) back to them. Without `property`, parents
+    /// alone form the cycle and its parent ties are left out. With
+    /// `property: "ancestors"`, the link from `character` to `path[1]` is
+    /// the one left out; parent ties on the path stay.
     Cycle {
         character: DocSummary,
         path: Vec<DocSummary>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        property: Option<String>,
     },
 }
 
 /// The link Properties on a Character that are never a Relation: Kinship's,
 /// and `aliases`, which names the Character itself.
-pub const NOT_RELATIONS: [&str; 4] = ["father", "mother", "spouses", "aliases"];
+pub const NOT_RELATIONS: [&str; 5] = ["father", "mother", "spouses", "ancestors", "aliases"];
 
 /// One Relation as written: `character`'s `property` names `other`
 /// ("Elisha's mentor is Elijah"). Both ends are Characters; `property` is the
@@ -154,7 +166,8 @@ pub fn read(
                     kin.push(d);
                 }
             }
-            if relation != Relation::Spouse && targets.len() > 1 {
+            let one_only = matches!(relation, Relation::Father | Relation::Mother);
+            if one_only && targets.len() > 1 {
                 out.warnings.push(KinshipWarning::TwoValues {
                     character: character.clone(),
                     property: property.to_string(),
@@ -218,15 +231,26 @@ pub fn read_relations(
     Ok(out)
 }
 
-/// Report every Character who is their own ancestor, and leave out the parent
-/// ties that lie on a cycle, so whatever walks the tree always ends.
+fn is_parent(r: Relation) -> bool {
+    matches!(r, Relation::Father | Relation::Mother)
+}
+
+/// Report every Character who is their own ancestor, and leave out the ties
+/// that make them so, so whatever walks the tree always ends. Parent ties
+/// are judged first, on their own; ancestor links then against what is left,
+/// so a wrong ancestor link never removes a parent (ADR 0027).
 fn drop_cycles(k: &mut Kinship) {
+    drop_parent_cycles(k);
+    drop_ancestor_cycles(k);
+}
+
+fn drop_parent_cycles(k: &mut Kinship) {
     let mut parents: HashMap<&str, Vec<&str>> = HashMap::new();
     let mut summary: HashMap<&str, &DocSummary> = HashMap::new();
     for e in &k.edges {
         summary.insert(&e.character.id, &e.character);
         summary.insert(&e.kin.id, &e.kin);
-        if e.relation != Relation::Spouse {
+        if is_parent(e.relation) {
             parents.entry(&e.character.id).or_default().push(&e.kin.id);
         }
     }
@@ -245,7 +269,7 @@ fn drop_cycles(k: &mut Kinship) {
     let mut on_cycle: HashSet<(String, String)> = HashSet::new();
     let mut reported: HashSet<&str> = HashSet::new();
     for e in &k.edges {
-        if e.relation == Relation::Spouse {
+        if !is_parent(e.relation) {
             continue;
         }
         let (c, p) = (e.character.id.as_str(), e.kin.id.as_str());
@@ -259,15 +283,91 @@ fn drop_cycles(k: &mut Kinship) {
                 warnings.push(KinshipWarning::Cycle {
                     character: e.character.clone(),
                     path,
+                    property: None,
                 });
             }
         }
     }
     k.edges.retain(|e| {
-        e.relation == Relation::Spouse
+        !is_parent(e.relation) || !on_cycle.contains(&(e.character.id.clone(), e.kin.id.clone()))
+    });
+    k.warnings.extend(warnings);
+}
+
+/// Every ancestor link that would make a Character their own ancestor,
+/// through the parent ties left and the other ancestor links, is left out,
+/// each with its own warning: the path from the Character through that link
+/// back to them. When only ancestor links form the circle, all are left out.
+fn drop_ancestor_cycles(k: &mut Kinship) {
+    let mut up: HashMap<&str, Vec<&str>> = HashMap::new();
+    let mut summary: HashMap<&str, &DocSummary> = HashMap::new();
+    for e in &k.edges {
+        summary.insert(&e.character.id, &e.character);
+        summary.insert(&e.kin.id, &e.kin);
+        if e.relation != Relation::Spouse {
+            up.entry(&e.character.id).or_default().push(&e.kin.id);
+        }
+    }
+    let mut warnings = Vec::new();
+    let mut on_cycle: HashSet<(String, String)> = HashSet::new();
+    for e in &k.edges {
+        if e.relation != Relation::Ancestor {
+            continue;
+        }
+        let (c, a) = (e.character.id.as_str(), e.kin.id.as_str());
+        let Some(back) = shortest_up(a, c, &up) else {
+            continue;
+        };
+        on_cycle.insert((c.to_string(), a.to_string()));
+        let path = std::iter::once(c)
+            .chain(back)
+            .map(|id| summary[id].clone())
+            .collect();
+        warnings.push(KinshipWarning::Cycle {
+            character: e.character.clone(),
+            path,
+            property: Some("ancestors".to_string()),
+        });
+    }
+    k.edges.retain(|e| {
+        e.relation != Relation::Ancestor
             || !on_cycle.contains(&(e.character.id.clone(), e.kin.id.clone()))
     });
     k.warnings.extend(warnings);
+}
+
+/// The shortest way up from `from` to `to`, both ends included (`[to]` when
+/// they are the same), or `None` when `to` is not above `from`.
+fn shortest_up<'a>(
+    from: &'a str,
+    to: &'a str,
+    up: &HashMap<&'a str, Vec<&'a str>>,
+) -> Option<Vec<&'a str>> {
+    if from == to {
+        return Some(vec![to]);
+    }
+    let mut came_from: HashMap<&str, &str> = HashMap::new();
+    let mut queue = VecDeque::from([from]);
+    while let Some(u) = queue.pop_front() {
+        for &p in up.get(u).into_iter().flatten() {
+            if p == from || came_from.contains_key(p) {
+                continue;
+            }
+            came_from.insert(p, u);
+            if p == to {
+                let mut path = vec![to];
+                let mut at = to;
+                while at != from {
+                    at = came_from[at];
+                    path.push(at);
+                }
+                path.reverse();
+                return Some(path);
+            }
+            queue.push_back(p);
+        }
+    }
+    None
 }
 
 /// The shortest way from `start` through parents back to `start`, both ends

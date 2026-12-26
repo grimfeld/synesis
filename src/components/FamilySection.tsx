@@ -4,7 +4,8 @@
 // with a Character picker and cleared, Spouses added and removed, all in this
 // Character's own front matter; "Add child" writes the child's `father` or
 // `mother`, never anything on this Character. Nothing is written but by a
-// pick, a clear, a remove or Add child.
+// pick, a clear, a remove or Add child. Ancestors (ADR 0027), just below
+// Father and Mother, and the Descendants derived from them, are read-only.
 import { useCallback, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { CircleAlert, Network, Plus, X } from "lucide-react";
 import { toast } from "sonner";
@@ -430,8 +431,12 @@ function warningText(w: KinshipWarning, t: Dict): string {
       return t.family.warn_not_character(propertyLabel(w.property, t), w.target.title);
     case "two_values":
       return t.family.warn_two_values(propertyLabel(w.property, t), w.targets.join(", "));
-    case "cycle":
-      return t.family.warn_cycle(w.path.map((d) => d.title).join(" → "));
+    case "cycle": {
+      const path = w.path.map((d) => d.title).join(" → ");
+      return w.property === "ancestors"
+        ? t.family.warn_cycle_ancestor(path, w.path[1]?.title ?? w.character.title)
+        : t.family.warn_cycle(path);
+    }
   }
 }
 
@@ -552,6 +557,11 @@ export function FamilySection({
             />
           </Row>
         ))}
+        {family.ancestors.length > 0 && (
+          <Row testid="family-ancestors" label={t.family.ancestors}>
+            <Chips docs={family.ancestors} />
+          </Row>
+        )}
         {family.spouses.length > 0 && (
           <Row testid="family-spouses" label={t.family.spouses}>
             <Chips
@@ -587,6 +597,11 @@ export function FamilySection({
                 />
               ))}
             </div>
+          </Row>
+        )}
+        {family.descendants.length > 0 && (
+          <Row testid="family-descendants" label={t.family.descendants}>
+            <Chips docs={family.descendants} />
           </Row>
         )}
       </dl>

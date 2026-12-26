@@ -279,6 +279,7 @@ interface Store {
 const BUILTIN_SCHEMA: PropertySchema = {
   types: {
     aliases: "list",
+    ancestors: "list",
     born: "date",
     characters: "list",
     cover: "text",

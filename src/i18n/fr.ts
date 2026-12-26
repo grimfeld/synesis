@@ -176,6 +176,8 @@ export const fr: Dict = {
     spouses: "Conjoints",
     children: "Enfants",
     siblings: "Frères et sœurs",
+    ancestors: "Ancêtres",
+    descendants: "Descendants",
     not_named: "Non renseigné",
     with_other: (name: string) => `Avec ${name}`,
     mother_not_named: "Mère non renseignée",
@@ -188,6 +190,8 @@ export const fr: Dict = {
       `${property} contient plus d’un lien (${targets}). Un Personnage n’en a qu’un : aucun n’est montré.`,
     warn_cycle: (path: string) =>
       `Ce Personnage est son propre ancêtre : ${path}. Ces liens sont laissés hors de la famille.`,
+    warn_cycle_ancestor: (path: string, ancestor: string) =>
+      `Ce Personnage serait son propre ancêtre : ${path}. ${ancestor} est laissé hors de ses ancêtres ; le père et la mère restent.`,
     choose: "Choisir…",
     choose_father: "Choisir le père",
     choose_mother: "Choisir la mère",
@@ -271,6 +275,7 @@ export const fr: Dict = {
    */
   property_labels: {
     aliases: "Aussi appelé",
+    ancestors: "Ancêtres",
     border: "Frontière",
     born: "Naissance",
     characters: "Personnages",
