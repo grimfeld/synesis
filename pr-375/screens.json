@@ -1,0 +1,52 @@
+[
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-375/01.png",
+    "caption": "1. Open the Timeline (Go to Timeline). Paul's conversion is not on the Events Lane and draws no line; search \"conversion\": it sits on Paul's Lane, labelled like his own Dates."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-375/02.png",
+    "caption": "2. Search \"Flood\". The Flood, which names only Noah but is switched on in the demo Vault, is on the Events Lane with its line through every Lane."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-375/03.png",
+    "caption": "3. Open the Hub of David anointed king. Under its Dates it reads \"Shown on David's timeline only\", with the switch **Show on everyone's timeline** off."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-375/04.png",
+    "caption": "4. Turn the switch on. The line reads \"Shown on everyone's timeline\"; back on the Timeline, searching \"David anointed\" shows it on the Events Lane with its line. Turn it off again: it is back on David's Lane only, and the page has no `on_all_timelines` left."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-375/05.png",
+    "caption": "5. Open the Hub of an Event that names no Character (Return from exile). It says \"Shown on everyone's timeline\" and has no switch."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-375/06.png",
+    "caption": "6. On the Timeline, filter by the Tag `endurance`. John on Patmos shows on John's Lane, though John himself isn't tagged."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-375/07.png",
+    "caption": "7. Hide Paul's Lane (the crossed-out eye in its margin). Paul's conversion goes with it. Search \"conversion\": the empty Timeline says one matching Lane is hidden, and **Show** brings Paul's Lane back with the Event."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-375/08.png",
+    "caption": "8. Hide Paul's Lane again, open Paul's conversion's Hub and press **Open in Timeline**. The Timeline opens searched for it, with Paul's Lane back."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-375/09.png",
+    "caption": "9. Open the Map. It marks the same Events as on main, Paul's conversion at Damascus included."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-375/10.png",
+    "caption": "10. Switch the app to French and narrow the window to phone width. On David anointed king's Hub, \"Affiché dans la chronologie de David uniquement\" and the switch wrap inside the screen."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-375/demo.gif",
+    "caption": "Try it steps 1–10 in one run",
+    "kind": "gif"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-375/demo.mp4",
+    "caption": "Try it steps 1–10 in one run",
+    "kind": "video"
+  }
+]
