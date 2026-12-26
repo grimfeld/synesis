@@ -7,6 +7,18 @@ import { vaultFile } from "../support/vault";
 
 const LANGS = ["en", "fr"] as const;
 
+/** `inner` spans the width of `outer`, give or take its padding. */
+const fillsWidth = (inner: string, outer: string) =>
+  cy.get(outer).then(($o) => {
+    const o = $o[0].getBoundingClientRect();
+    cy.get(inner).should(($i) => {
+      const i = $i[0].getBoundingClientRect();
+      expect(i.left, "starts inside").to.be.gte(o.left - 1);
+      expect(i.right, "ends inside").to.be.lte(o.right + 1);
+      expect(i.width, "takes the width").to.be.greaterThan(o.width * 0.85);
+    });
+  });
+
 /**
  * Type `[[Ge` into the capture box's editor and check the autocomplete popup
  * opens on screen (spec #206), then close it and empty the box again.
@@ -1089,18 +1101,6 @@ describe("Locale layout: the Source picker", () => {
   });
   afterEach(() => cy.bridge("set_language", { lang: "en" }));
 
-  /** `inner` spans the width of `outer`, give or take its padding. */
-  const fillsWidth = (inner: string, outer: string) =>
-    cy.get(outer).then(($o) => {
-      const o = $o[0].getBoundingClientRect();
-      cy.get(inner).should(($i) => {
-        const i = $i[0].getBoundingClientRect();
-        expect(i.left, "starts inside").to.be.gte(o.left - 1);
-        expect(i.right, "ends inside").to.be.lte(o.right + 1);
-        expect(i.width, "takes the width").to.be.greaterThan(o.width * 0.85);
-      });
-    });
-
   for (const lang of LANGS) {
     it(`keeps the Source picker's list and create panel inside a new Clipping on a phone (${lang})`, () => {
       cy.bridge("set_language", { lang });
@@ -1122,6 +1122,114 @@ describe("Locale layout: the Source picker", () => {
       cy.contains("[data-testid=picker-option]", book).click();
       fillsWidth("[data-testid=source-picker-panel]", "[data-testid=new-doc-form]");
       expectNoOverflow();
+    });
+  }
+});
+
+// Part of on a Source's page (spec #325): the breadcrumb's popover holds the
+// Source picker, whose long rows wrap and whose create panel takes the
+// popover's width. Its own describe, so it merges and runs on its own.
+describe("Locale layout: Part of on a Source's page", () => {
+  const book = "The Patient Endurance of Those Who Keep Waiting on Jehovah Through Many Trials";
+  const chapter = "Why Faithful Servants Kept Waiting Even When the Promise Seemed Far Away";
+  const other = "Another Long Book About Keeping Integrity Under Every Kind of Pressure and Trial";
+  before(() => {
+    cy.bridge("create_document", { docType: "source", title: book, fields: { kind: "book" }, body: "" });
+    cy.bridge("create_document", { docType: "source", title: other, fields: { kind: "book" }, body: "" });
+    cy.bridge("create_document", {
+      docType: "source",
+      title: chapter,
+      fields: { kind: "chapter", parent: `[[${book}]]` },
+      body: "",
+    });
+  });
+  afterEach(() => cy.bridge("set_language", { lang: "en" }));
+
+  for (const lang of LANGS) {
+    it(`keeps the Part of picker's list and create panel inside its popover on a phone (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      cy.openApp();
+      cy.openDoc(chapter);
+      cy.get("[data-testid=part-of-edit]").click();
+      cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").clear().type("Another Long Book");
+      cy.get("[data-testid=part-of-popover] [data-testid=picker-option]").should("be.visible").and("contain", other);
+      fillsWidth("[data-testid=part-of-popover] [role=listbox]", "[data-testid=part-of-popover]");
+      expectNoOverflow();
+      cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]")
+        .clear()
+        .type("A New Volume With a Remarkably Long Title for the Phone", { delay: 0 });
+      cy.get("[data-testid=part-of-popover] [data-testid=picker-create]").click();
+      cy.get("[data-testid=part-of-picker-panel]").should("be.visible");
+      fillsWidth("[data-testid=part-of-picker-panel]", "[data-testid=part-of-popover]");
+      expectNoOverflow();
+      cy.get("[data-testid=part-of-picker-back]").click();
+      cy.get("body").type("{esc}");
+    });
+  }
+});
+
+// Add Source on a Composition (spec #325): the Source picker's list, a long
+// title with its parent line, and its create panel take the dialog's width
+// at phone width, with Done below. Its own describe, so it runs on its own.
+describe("Locale layout: Add Source", () => {
+  const book = "The Endurance of the Faithful Through Every Trial of a Long and Difficult Life";
+  const chapter = "How the Faithful Held to Their Integrity Under Severe and Prolonged Persecution";
+  const command = { en: "Add Source", fr: "Ajouter une Source" } as const;
+  before(() => {
+    cy.bridge("create_document", { docType: "source", title: book, fields: { kind: "book" }, body: "" });
+    cy.bridge("create_document", {
+      docType: "source",
+      title: chapter,
+      fields: { kind: "chapter", parent: `[[${book}]]` },
+      body: "",
+    });
+  });
+  afterEach(() => cy.bridge("set_language", { lang: "en" }));
+
+  for (const lang of LANGS) {
+    it(`keeps Add Source's list, create panel and Done inside the dialog on a phone (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      cy.openApp();
+      cy.openDoc("Talk on endurance");
+      cy.runCommand(command[lang]);
+      cy.get("[data-testid=add-source-input]").type("Endurance of the Faithful Through");
+      cy.get("[data-testid=picker-option] [data-testid=source-line]").should("be.visible").and("contain", book);
+      fillsWidth("[role=listbox]", "[data-testid=add-source-dialog]");
+      cy.get("[data-testid=add-source-done]").should("be.visible");
+      expectNoOverflow();
+      cy.get("[data-testid=add-source-input]").clear().type(`${chapter} and Other Long Titles`, { delay: 0 });
+      cy.get("[data-testid=picker-create]").click();
+      cy.get("[data-testid=add-source-input-kind-book]").should("have.attr", "aria-checked", "true");
+      cy.get("[data-testid=add-source-input-kind-chapter]").click();
+      cy.get("[data-testid=add-source-input-part-of]").should("be.visible");
+      fillsWidth("[data-testid=add-source-input-panel]", "[data-testid=add-source-dialog]");
+      expectNoOverflow();
+      // Closed without creating: nothing is written.
+      cy.get("[data-testid=add-source-done]").click();
+      cy.get("[data-testid=add-source-dialog]").should("not.exist");
+    });
+
+    // A phone with its keyboard up: the dialog scrolls to Create.
+    it(`scrolls Add Source to its Create on a short screen (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 500);
+      cy.openApp();
+      cy.openDoc("Talk on endurance");
+      cy.runCommand(command[lang]);
+      cy.get("[data-testid=add-source-input]").type(`${chapter} and Other Long Titles`, { delay: 0 });
+      cy.get("[data-testid=picker-create]").click();
+      cy.get("[data-testid=add-source-input-kind-chapter]").click();
+      cy.get("[data-testid=add-source-input-confirm]")
+        .scrollIntoView()
+        .should(($b) => {
+          const r = $b[0].getBoundingClientRect();
+          expect(r.top, "Create's top on screen").to.be.gte(0);
+          expect(r.bottom, "Create's bottom on screen").to.be.lte(500);
+        });
+      cy.get("[data-testid=add-source-done]").scrollIntoView().should("be.visible").click();
+      cy.get("[data-testid=add-source-dialog]").should("not.exist");
     });
   }
 });

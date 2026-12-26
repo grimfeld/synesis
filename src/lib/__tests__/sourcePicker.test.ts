@@ -2,8 +2,11 @@
 // order, what Enter chooses, and the line that tells two Sources apart.
 import { describe, expect, it } from "vitest";
 import type { DocSummary, LibraryEntry, NameEntry } from "../api";
+import { NameIndex } from "../names";
 import {
   NOTE_SOURCE,
+  addSourcePlace,
+  attachSource,
   PART_OF_SOURCE,
   holderFor,
   holderPlace,
@@ -14,6 +17,8 @@ import {
   sourceCreate,
   sourceEnter,
   sourceLine,
+  sourcePagePartOf,
+  partOfLink,
 } from "../sourcePicker";
 
 const src = (id: string, title: string, mtime = 0): DocSummary =>
@@ -256,5 +261,98 @@ describe("the create panel", () => {
     expect(newSourceFields({ title: "x", kind: "article", url: " ", date: "", cover: "" }, docs)).toEqual({
       kind: "article",
     });
+  });
+});
+
+describe("Part of on a Source's page", () => {
+  const allowedIds = (place: ReturnType<typeof sourcePagePartOf>) =>
+    docs.filter(placeAllows(place, library)).map((d) => d.id);
+
+  it("never offers the Source itself or anything inside it", () => {
+    const place = sourcePagePartOf(library, "book", null);
+    expect(allowedIds(place)).toEqual(["intro2", "joyful", "daily"]);
+    // A chapter may sit in any book but itself.
+    expect(allowedIds(sourcePagePartOf(library, "intro1", null))).toEqual(["book", "part", "intro2", "joyful", "daily"]);
+  });
+
+  it("shows a hidden Source named exactly as typed greyed, not as a row", () => {
+    const place = sourcePagePartOf(library, "book", null);
+    const found = searchSources(docs, "Part 2", { allowed: placeAllows(place, library) });
+    expect(found.matches).toEqual([]);
+    expect(found.excluded?.id).toBe("part");
+  });
+
+  it("creates a book, and asks no Part of in its panel", () => {
+    const place = sourcePagePartOf(library, "intro1", null);
+    expect(place.defaultKind).toBe("book");
+    expect(place.partOf).toBe(false);
+    expect(place.only).toBeUndefined();
+    expect(holderFor(place, "chapter")).toBeNull();
+  });
+
+  it("narrowed to the holder's kind, offers and creates only that kind", () => {
+    const withIssue = [...library, lib("wt", "The Watchtower", "periodical")];
+    const all = [...docs, src("wt", "The Watchtower", 7)];
+    const books = sourcePagePartOf(withIssue, "intro1", "book");
+    expect(books.defaultKind).toBe("book");
+    expect(all.filter(placeAllows(books, withIssue)).map((d) => d.id)).toEqual(["book"]);
+    const periodicals = sourcePagePartOf(withIssue, "intro1", "periodical");
+    expect(periodicals.defaultKind).toBe("periodical");
+    expect(all.filter(placeAllows(periodicals, withIssue)).map((d) => d.id)).toEqual(["wt"]);
+    // A book is never offered as Part of itself, even narrowed to books.
+    expect(all.filter(placeAllows(sourcePagePartOf(withIssue, "book", "book"), withIssue))).toEqual([]);
+  });
+
+  it("writes the picked Source's link, a path link when its title is shared", () => {
+    expect(partOfLink(book, docs)).toBe("[[Keep Enduring with Joy]]");
+    expect(partOfLink(intro2, docs)).toBe("[[Sources/intro2|Introduction]]");
+  });
+
+  it("links a Source just created by its path when it shares a title, before the store knows it", () => {
+    const made = src("intro3", "Introduction", 9);
+    expect(partOfLink(made, docs)).toBe("[[Sources/intro3|Introduction]]");
+    const fresh = src("fresh", "A New Book", 9);
+    expect(partOfLink(fresh, docs)).toBe("[[A New Book]]");
+  });
+});
+
+describe("Add Source (spec #325 E)", () => {
+  const names = new NameIndex(docs.map((d) => ({ name: d.title, id: d.id, type: "source", alias: false })));
+
+  it("hides the Sources attached, by any form of their link, and creates a book", () => {
+    const place = addSourcePlace(["[[Keep Enduring with Joy]]", "[[Sources/intro2|Introduction]]"], docs, names);
+    expect(docs.filter(placeAllows(place, library)).map((d) => d.id)).toEqual(["part", "intro1", "joyful", "daily"]);
+    expect(place.defaultKind).toBe("book");
+    expect(place.repeats).toBe(true);
+    expect(place.clearable).toBe(false);
+  });
+
+  it("offers every Source while none is attached", () => {
+    expect(docs.filter(placeAllows(addSourcePlace([], docs, names), library))).toHaveLength(docs.length);
+  });
+
+  it("appends the picked Source, a path link when its title is shared", () => {
+    expect(attachSource(["[[Daily Text]]"], book, names, docs)).toEqual([
+      "[[Daily Text]]",
+      "[[Keep Enduring with Joy]]",
+    ]);
+    expect(attachSource([], intro1, names, docs)).toEqual(["[[Sources/intro1|Introduction]]"]);
+  });
+
+  it("links a Source created this instant by its path when an older one has its title", () => {
+    // Neither the names nor the store's documents know it yet.
+    const fresh = src("fresh", "Enduring Love", 9);
+    expect(attachSource([], fresh, names, docs)).toEqual(["[[Sources/fresh|Enduring Love]]"]);
+    // Before the names arrive, the store's titles tell a shared one.
+    expect(attachSource([], intro1, new NameIndex(), docs)).toEqual(["[[Sources/intro1|Introduction]]"]);
+    const lone = src("lone", "Brand New", 9);
+    expect(attachSource([], lone, names, docs)).toEqual(["[[Brand New]]"]);
+  });
+
+  it("once attached, the picked Source leaves the list", () => {
+    const list = attachSource([], intro1, names, docs);
+    expect(docs.filter(placeAllows(addSourcePlace(list, docs, names), library)).map((d) => d.id)).not.toContain(
+      "intro1",
+    );
   });
 });

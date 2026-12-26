@@ -6,9 +6,9 @@
 // this one knows Sources only: their kinds and parents, from the Library
 // query the sidebar uses.
 import type { DocSummary, Frontmatter, LibraryEntry, NameEntry } from "./api";
-import { enterChoice, sourceLink, type PickerChoice } from "./docPicker";
-import { ancestorsIn, holderKindFor, isSourceKind, type SourceKind } from "./library";
-import { fold } from "./names";
+import { addSourceFilter, enterChoice, sourceEntry, sourceLink, sourceNames, type PickerChoice } from "./docPicker";
+import { ancestorsIn, descendantIds, holderKindFor, isSourceKind, type SourceKind } from "./library";
+import { fold, NameIndex, titleNames } from "./names";
 
 /** How a row was found: its own title, one of its Aliases, or a parent's title. */
 export type SourceVia = "title" | "alias" | "parent";
@@ -175,8 +175,8 @@ export function sourceLine(library: LibraryIndex | null, id: string, words: Sour
 
 /**
  * What a place that chooses a Source sets, and nothing else (spec #324): the
- * picker is the same everywhere. Later places (a Clipping's Source, a
- * Source's page, the `source` Property) add an entry.
+ * picker is the same everywhere. Later places (a Clipping's Source, the
+ * `source` Property) add an entry.
  */
 export interface SourcePlace {
   /** Sources this place never offers (a Source inside itself, one already attached). */
@@ -189,6 +189,11 @@ export interface SourcePlace {
   partOf: boolean;
   /** Whether a chosen Source can be taken back, leaving the field empty. */
   clearable: boolean;
+  /**
+   * Whether a pick, or a Source created, empties the box for the next one
+   * rather than showing what was chosen (Add Source, which stays open).
+   */
+  repeats?: boolean;
 }
 
 /** New dialog → Note → Source. */
@@ -203,9 +208,61 @@ export const CLIPPING_SOURCE: SourcePlace = { defaultKind: "article", partOf: tr
 /**
  * New dialog → Source → Part of. A new Source made here is what the one being
  * made sits inside, so its own panel does not ask for a Part of again. A
- * Source's page adds `hide` (itself and what is inside it).
+ * Source's page has its own place, `sourcePagePartOf`.
  */
 export const PART_OF_SOURCE: SourcePlace = { defaultKind: "book", partOf: false, clearable: true };
+
+/**
+ * A Source's page → Part of (spec #325): the breadcrumb's popover, the
+ * Properties of a Source that stands alone, and the question asked after
+ * picking chapter or issue as its kind (`holder`). Never the Source `id`
+ * itself or anything inside it, which would make a loop. A Source created
+ * here is what this one sits inside: a book, or the holder's kind when the
+ * question narrows it, and its panel asks no Part of of its own, so a
+ * chapter or issue made there waits on Unshelved.
+ */
+export function sourcePagePartOf(library: LibraryEntry[], id: string, holder: SourceKind | null): SourcePlace {
+  const inside = descendantIds(library, id);
+  return {
+    hide: (d) => inside.has(d.id),
+    ...(holder ? { only: holder } : {}),
+    defaultKind: holder ?? "book",
+    partOf: false,
+    clearable: false,
+  };
+}
+
+/**
+ * The `parent` a Source's page writes for the Source picked as its Part of:
+ * `sourceLink`'s `[[Title]]`, or a path link when the title is shared. A
+ * Source just created from the picker may not be among `docs` yet, so it is
+ * counted, and a second "Introduction" is linked by its path at once.
+ */
+export function partOfLink(picked: DocSummary, docs: DocSummary[]): string {
+  return sourceLink(picked, docs.some((d) => d.id === picked.id) ? docs : [...docs, picked]);
+}
+
+/**
+ * A Composition → Sources → Add Source (spec #325): the Sources its `sources`
+ * Property already names (`attached`, its entries as written) are hidden; a
+ * new Source starts as a book; the dialog stays open, so a pick empties the
+ * box for the next.
+ */
+export function addSourcePlace(attached: string[], docs: DocSummary[], names?: NameIndex): SourcePlace {
+  const allowed = addSourceFilter(sourceNames(attached), docs, names);
+  return { hide: (d) => !allowed(d), defaultKind: "book", partOf: true, clearable: false, repeats: true };
+}
+
+/**
+ * The `sources` entries with `doc` attached at the end, as `sourceEntry`
+ * writes it. A Source created this instant is in neither `names` nor `docs`
+ * yet, so it is counted here: a second "Introduction" gets a path link.
+ */
+export function attachSource(list: string[], doc: DocSummary, names: NameIndex, docs: DocSummary[]): string[] {
+  const known = names.entries.length ? names.entries : titleNames(docs).entries;
+  const mine = known.some((e) => e.id === doc.id) ? [] : titleNames([doc]).entries;
+  return [...list, sourceEntry(doc, new NameIndex([...known, ...mine]))];
+}
 
 /**
  * The create panel's Part of, for a new Source of a kind that sits inside

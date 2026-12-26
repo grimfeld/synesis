@@ -57,15 +57,57 @@ describe("Sources", () => {
   it("moves a part to another parent from its breadcrumb", () => {
     cy.openDoc("Insight: Ephesus");
     cy.get("[data-testid=part-of-edit]").click();
+    // The box is named for a screen reader by the caption beside it.
+    cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").should("have.attr", "aria-label", "Part of");
     // Never inside itself.
     cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").clear().type("Insight");
-    cy.get("[data-testid=part-of-popover]").should("not.contain", "Insight: Ephesus");
+    cy.get("[data-testid=part-of-popover] [data-testid=picker-option]").should("not.contain", "Insight: Ephesus");
+    // Named exactly, it shows greyed, never as a row to pick.
+    cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").clear().type("Insight: Ephesus");
+    cy.get("[data-testid=part-of-popover] [data-testid=picker-excluded]").should("contain", "Insight: Ephesus");
     cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").clear().type("Jesus");
-    cy.get("[data-testid=part-of-popover] button").contains("Jesus, the Way").click();
+    cy.contains("[data-testid=part-of-popover] [data-testid=picker-option]", "Jesus, the Way").click();
     cy.get("[data-testid=hub-breadcrumb]").should("contain", "Jesus, the Way");
     cy.get("[data-testid=part-of-edit]").click();
     cy.get("[data-testid=part-of-clear]").click();
     cy.get("[data-testid=hub-breadcrumb]").should("not.exist");
+  });
+
+  // Spec #325: "Create '<name>'" on the breadcrumb starts a book, and its
+  // panel asks no Part of of its own.
+  it("creates a book as a part's new parent from its breadcrumb", () => {
+    cy.openDoc("Insight: Ephesus");
+    cy.get("[data-testid=part-of-edit]").click();
+    cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").clear().type("Cy Fresh Volume");
+    cy.get("[data-testid=part-of-popover] [data-testid=picker-create]").click();
+    cy.get("[data-testid=part-of-picker-panel]").should("be.visible");
+    cy.get("[data-testid=part-of-picker-kind-book]").should("have.attr", "aria-checked", "true");
+    cy.get("[data-testid=part-of-picker-part-of]").should("not.exist");
+    // Even for a chapter: what it is part of is not asked here.
+    cy.get("[data-testid=part-of-picker-kind-chapter]").click();
+    cy.get("[data-testid=part-of-picker-part-of]").should("not.exist");
+    cy.get("[data-testid=part-of-picker-kind-book]").click();
+    cy.get("[data-testid=part-of-picker-confirm]").click();
+    cy.get("[data-testid=part-of-popover]").should("not.exist");
+    cy.get("[data-testid=hub-breadcrumb]").should("contain", "Cy Fresh Volume");
+    cy.docByTitle<{ type: string }>("Cy Fresh Volume").its("type").should("equal", "source");
+  });
+
+  it("backs out of the create panel without writing a Source or a parent", () => {
+    cy.openDoc("Insight: Ephesus");
+    cy.get("[data-testid=part-of-edit]").click();
+    cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").clear().type("Cy Never Made");
+    cy.get("[data-testid=part-of-popover] [data-testid=picker-create]").click();
+    // Escape backs out of the panel alone; the popover stays.
+    cy.get("[data-testid=part-of-picker]").type("{esc}");
+    cy.get("[data-testid=part-of-picker-panel]").should("not.exist");
+    cy.get("[data-testid=part-of-popover]").should("be.visible");
+    cy.get("body").type("{esc}");
+    cy.get("[data-testid=part-of-popover]").should("not.exist");
+    cy.get("[data-testid=hub-breadcrumb]").should("contain", "Insight on the Scriptures");
+    cy.query<{ title: string }[]>({ kind: "list", docType: null }).then((docs) =>
+      expect(docs.map((d) => d.title)).not.to.include("Cy Never Made"),
+    );
   });
 
   it("picks the kind from the nine, and keeps a hand-written one as written", () => {
@@ -93,7 +135,7 @@ describe("Sources", () => {
     cy.get("[data-testid=part-of-ask]").should("be.visible");
     cy.get("[data-testid=part-of-ask] [data-testid=part-of-picker]").should("be.focused");
     cy.get("[data-testid=part-of-ask]").should("contain", "Insight on the Scriptures").and("not.contain", "The Watchtower");
-    cy.get("[data-testid=part-of-ask] button").contains("Insight on the Scriptures").click();
+    cy.contains("[data-testid=part-of-ask] [data-testid=picker-option]", "Insight on the Scriptures").click();
     cy.get("[data-testid=hub-breadcrumb]").should("contain", "Insight on the Scriptures");
 
     // Dismissed, the kind stays and the Source waits on Unshelved.
@@ -107,6 +149,27 @@ describe("Sources", () => {
     cy.get("[data-testid=hub-source-kind]").should("contain", "Issue");
     cy.runCommand("Go to Library");
     cy.get("[data-testid=shelf-unshelved]").should("contain", "Stray Issue");
+  });
+
+  // Spec #325: the question narrowed to periodicals creates a periodical.
+  it("creates the holder's kind from the question asked after picking issue", () => {
+    cy.bridge("create_document", { docType: "source", title: "Cy Loose Issue", fields: { kind: "article" }, body: "" });
+    cy.openDoc("Cy Loose Issue");
+    cy.get("[data-testid=hub-source-kind]").click();
+    cy.get("[data-testid=kind-option-issue]").click();
+    cy.get("[data-testid=part-of-ask]").should("be.visible");
+    cy.get("[data-testid=part-of-ask] [data-testid=picker-option]")
+      .should("contain", "The Watchtower")
+      .and("not.contain", "Insight on the Scriptures");
+    cy.get("[data-testid=part-of-ask] [data-testid=part-of-picker]").type("Cy New Periodical");
+    cy.get("[data-testid=part-of-ask] [data-testid=picker-create]").click();
+    cy.get("[data-testid=part-of-picker-kind-periodical]").should("have.attr", "aria-checked", "true");
+    cy.get("[data-testid=part-of-picker-part-of]").should("not.exist");
+    cy.get("[data-testid=part-of-picker-confirm]").click();
+    cy.get("[data-testid=part-of-ask]").should("not.exist");
+    cy.get("[data-testid=hub-breadcrumb]").should("contain", "Cy New Periodical");
+    cy.runCommand("Go to Library");
+    cy.get("[data-testid=shelf-periodical]").should("contain", "Cy New Periodical");
   });
 
   it("asks what holds a chapter chosen by typing on the closed kind button", () => {
