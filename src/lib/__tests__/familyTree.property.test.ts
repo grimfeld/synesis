@@ -551,7 +551,8 @@ describe("familyLayout on random families with ancestor links (#352)", () => {
     }
     expect(failures.slice(0, 5), `${failures.length} new`).toEqual([]);
     expect(unsound).toBeLessThanOrEqual(pinned.size);
-  });
+    // 4000 full layouts: ~7 s on a CI runner, past Vitest's 5 s default.
+  }, 30_000);
 
   it("draws every dotted line soundly in 2000 more, focused or not", () => {
     const failures: string[] = [];
