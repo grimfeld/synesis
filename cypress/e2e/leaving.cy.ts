@@ -54,7 +54,7 @@ describe("Leaving a vault", () => {
     });
   });
 
-  it("deleting the documents needs the vault's name typed, and then the folder is gone", () => {
+  it("deleting the documents needs the vault's name typed, and then they are gone", () => {
     cy.task<string>("vault:seed").then((dir) => {
       cy.bridge("open_vault", { path: dir });
       cy.visit("/");
@@ -70,7 +70,14 @@ describe("Leaving a vault", () => {
         cy.get("[data-testid=vault-leave-delete]").should("not.be.disabled").click();
         // `cy.task` does not retry: wait for the leave to finish first.
         cy.get("[data-testid=vault-leave-confirm]").should("not.exist");
-        cy.task<boolean>("file:exists", dir).should("equal", false);
+        cy.task<boolean>("file:exists", `${dir}/Notes`).should("equal", false);
+        cy.task<boolean>("file:exists", `${dir}/.bible-study`).should("equal", false);
+        // Deleting keeps any file the Vault does not own (#91), and with it the
+        // folder. The marker of a test copy is one, and stays on throughout, so
+        // the clean-up knows the copy wherever this test stops. That a folder
+        // left empty goes too is the engine's test (sync_two_devices.rs).
+        cy.task<boolean>("file:exists", `${dir}/.synesis-cy`).should("equal", true);
+        cy.task("vault:remove", dir);
       });
     });
   });
@@ -80,7 +87,8 @@ describe("Removing a device from a vault", () => {
   beforeEach(() => cy.openApp());
 
   /** A folder in `sync/` for a device that is not this one, as a retired phone leaves. */
-  const ghost = "01GHOSTDEVICEGHOSTDEVICE00";
+  // Shaped like a ULID (no I, L, O or U), or the engine does not read it as a Device.
+  const ghost = "01GH0STDEV1CEGH0STDEV1CE00";
   const ghostDir = () => vaultFile(`.bible-study/sync/${ghost}`);
 
   it("evicts a device, removes its folder, and does not trust it again", () => {

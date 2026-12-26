@@ -39,6 +39,8 @@ import { diffBoards, type BoardChange } from "@/lib/board";
 import { useCommands, type Command, type CommandGroup } from "@/lib/commands";
 import { formatShortcut, shortcut } from "@/lib/keys";
 import { FRONTMATTER, SPAN, titleFor } from "@/lib/docTypes";
+import { useBoxText } from "@/lib/useBoxText";
+import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
 import { hold, useCombobox } from "@/lib/useCombobox";
 import { NameIndex } from "@/lib/names";
@@ -1117,12 +1119,14 @@ function NewDocument({
   const [type, setType] = useState<DocType>(initial ?? "note");
   const inFolder = folder && type === initial ? folder : undefined;
   const [title, setTitle] = useState(initialTitle ?? "");
-  const [body, setBody] = useState(initialBody ?? "");
+  const { text: body, textRef: bodyRef, change: changeBody } = useBoxText(initialBody);
   const [f, setF] = useState<Record<string, string>>({
     kind: "article",
     ...fields,
   });
-  const [busy, setBusy] = useState(false);
+  const [fetching, setFetching] = useState(false);
+  const { busy: saving, once } = useOnce();
+  const busy = fetching || saving;
   const [error, setError] = useState<string | null>(null);
   // A Cover picked before the Source exists waits here: the file it becomes is
   // named after the title, which is not settled until submit (ADR 0012).
@@ -1147,7 +1151,7 @@ function NewDocument({
 
   const fetchMeta = async () => {
     if (!f.url) return;
-    setBusy(true);
+    setFetching(true);
     try {
       const existing = await api.findSourceByUrl(f.url);
       if (existing) {
@@ -1173,13 +1177,16 @@ function NewDocument({
     } catch (e) {
       setError(String(e));
     } finally {
-      setBusy(false);
+      setFetching(false);
     }
   };
 
-  const submit = async (e: React.FormEvent) => {
+  const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true);
+    void once(save);
+  };
+  const save = async () => {
+    const submitted = bodyRef.current;
     setError(null);
     try {
       // An open create panel counts as confirmed: the page is never saved
@@ -1229,15 +1236,13 @@ function NewDocument({
         type,
         finalTitle,
         fields,
-        type === "clipping" ? quoteBody(body) : body,
+        type === "clipping" ? quoteBody(submitted) : submitted,
         true,
         inFolder,
       );
       onClose();
     } catch (err) {
       setError(String(err));
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -1344,7 +1349,7 @@ function NewDocument({
                 data-testid="clipping-text"
                 ariaLabelledBy={clippingLabel}
                 value={body}
-                onChange={setBody}
+                onChange={changeBody}
                 onSubmit={() => formRef.current?.requestSubmit()}
                 minLines={6}
                 maxLines={12}
@@ -1439,12 +1444,14 @@ function NewDocument({
 function QuickCapture({ onClose }: { onClose: () => void }) {
   const s = useStore();
   const t = useT();
-  const [text, setText] = useState("");
-  const submit = async () => {
-    if (!text.trim()) return onClose();
-    await s.createDoc("note", stamp(), {}, text.trim() + "\n");
-    onClose();
-  };
+  const { text, textRef, change } = useBoxText();
+  const { busy, once } = useOnce();
+  const submit = () =>
+    once(async () => {
+      const submitted = textRef.current;
+      if (submitted.trim()) await s.createDoc("note", stamp(), {}, submitted.trim() + "\n");
+      onClose();
+    });
   return (
     <Shell
       title={t.quick_capture}
@@ -1460,7 +1467,7 @@ function QuickCapture({ onClose }: { onClose: () => void }) {
         data-testid="quick-capture-box"
         className="flex min-h-0 flex-col [&_.cm-editor]:min-h-0"
         value={text}
-        onChange={setText}
+        onChange={change}
         onSubmit={submit}
         ariaLabel={t.quick_capture_box}
         minLines={6}
@@ -1471,7 +1478,7 @@ function QuickCapture({ onClose }: { onClose: () => void }) {
         <Button variant="outline" onClick={onClose}>
           {t.cancel}
         </Button>
-        <Button data-testid="quick-capture-create" onClick={submit}>
+        <Button data-testid="quick-capture-create" onClick={submit} disabled={busy}>
           {t.create}
           <Kbd className="bg-primary-foreground/20 text-primary-foreground">
             {shortcut("↵")}

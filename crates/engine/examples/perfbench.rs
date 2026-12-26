@@ -8,9 +8,9 @@
 //! `perfbench run <vault> <data> [--keep]`: print `name<TAB>median ms` lines.
 //! Without `--keep` the data folder is wiped first and `open_cold` is timed.
 //!
-//! Only `Vault::open`, `scan` and `query` are used, and queries are read from
-//! JSON, so this file builds at older commits too: a query an older engine
-//! does not know prints `n/a`.
+//! Only `Vault::open`, `scan`, `query` and `api::detect_passages` are used, and
+//! queries are read from JSON, so this file builds at older commits too: a
+//! query an older engine does not know prints `n/a`.
 use engine::query::Query;
 use engine::scripture::Lang;
 use engine::Vault;
@@ -108,6 +108,32 @@ fn run(root: &Path, data: &Path, keep: bool) {
             .map(|q| median_ms(10, || drop(v.query(q.clone()).expect(name))));
         report(name, ms);
     }
+    // What the editor asks after each pause in typing, by length of the Note.
+    for kb in [10, 50, 100, 200] {
+        let text = long_note(kb * 1024);
+        report(
+            &format!("detect_{kb}k"),
+            Some(median_ms(10, || {
+                drop(engine::api::detect_passages(&text, Lang::En))
+            })),
+        );
+    }
+}
+
+/// A Note of at least `bytes`, each paragraph naming a Passage and continuing
+/// it with bare verses, with accents and an emoji so offsets differ by unit.
+fn long_note(bytes: usize) -> String {
+    let mut text = String::new();
+    let mut i = 0;
+    while text.len() < bytes {
+        i += 1;
+        let _ = write!(
+            text,
+            "Médité ce matin 🙏 on Romans 8:{}, then v. {} and verses {}, {} of the same chapter, which the talk may open with.\n\n",
+            1 + i % 30, 1 + i % 25, 1 + i % 20, 2 + i % 20
+        );
+    }
+    text
 }
 
 // ---- the Vault ------------------------------------------------------------

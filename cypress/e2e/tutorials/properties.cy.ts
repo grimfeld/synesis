@@ -60,8 +60,7 @@ describe("Tutorial: Properties & Dates", () => {
     cy.get("[data-testid=remove-property-modern_name]").should("contain", "Remove property");
     cy.get("body").type("{esc}");
     cy.get("[data-testid=remove-property-modern_name]").should("not.exist");
-    // Radix keeps pointer events off for a moment after a menu closes.
-    cy.wait(500);
+    cy.menuClosed();
     openByTitle("Ephesus");
     cy.hubTitle("Ephesus");
     // A Date on a Place's page opens an empty field under Dates, ready to type
@@ -82,8 +81,7 @@ describe("Tutorial: Properties & Dates", () => {
     cy.get("[data-testid=remove-property-founded]").should("contain", "Remove property");
     cy.get("body").type("{esc}");
     cy.get("[data-testid=remove-property-founded]").should("not.exist");
-    // Radix keeps pointer events off for a moment after a menu closes.
-    cy.wait(500);
+    cy.menuClosed();
     cy.tutorialNext();
 
     // 3. A Date written as a reader says it is read, kept as typed, and shown under Dates.
@@ -146,8 +144,7 @@ describe("Tutorial: Properties & Dates", () => {
     cy.get("[data-testid=add-date-pair]").should("contain", "Add Span").click();
     cy.focused().should("have.attr", "data-testid", "date-input-start");
     cy.get("[data-testid=date-input-end]").should("have.value", "");
-    // Radix keeps pointer events off for a moment after a menu closes.
-    cy.wait(500);
+    cy.menuClosed();
     cy.get("[data-testid=add-date]").click();
     cy.get("[data-testid=add-date-pair]").should("not.exist");
     cy.get("[data-testid=add-date-named]").click();

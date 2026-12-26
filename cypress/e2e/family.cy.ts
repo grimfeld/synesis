@@ -2,6 +2,10 @@
 // the child or on one spouse, and read the other way on the Hub. Reading
 // changes no file; "Editing Kinship" below writes only by a pick, a clear, a
 // remove or Add child (#152), each checked on disk through the bridge.
+import { freshVaultEachTest } from "../support/vault";
+
+// Every test starts from the demo's families, whatever the ones before gave them.
+freshVaultEachTest();
 
 /** The chips of one Family row, by their titles. */
 const kin = (row: string) => cy.get(`[data-testid=hub-family] [data-testid=family-${row}] [data-testid=family-kin]`);
@@ -624,7 +628,9 @@ describe("Family tree focused on a Character", () => {
     cy.get("[data-testid=hub-family-tree]").should("not.exist");
     // One rule for both: the Command is not offered either.
     cy.palette(">Show in Family tree");
-    cy.get("[data-testid=palette] [cmdk-item]").should("not.contain.text", "Show in Family tree");
+    // No Command matches at all, so the palette has no row to look inside.
+    cy.get("[data-testid=palette] [cmdk-empty]").should("be.visible");
+    cy.get("[data-testid=palette] [cmdk-item]").should("not.exist");
   });
 
   it("says why a focused tree is empty when its Character's kin were removed since", () => {
@@ -680,7 +686,21 @@ describe("Family tree focused on a Character", () => {
       person(joseph).focus();
       cy.press(Cypress.Keyboard.Keys.ENTER);
       cy.focused().should("have.attr", "data-testid", "family-tree-card-focus");
-      cy.press(Cypress.Keyboard.Keys.ENTER);
+      // Through the browser itself, which clicks a button on Enter: `cy.press`
+      // sends no click, and the one `type` sends does not bubble to React.
+      for (const type of ["keyDown", "keyUp"])
+        cy.then(() =>
+          Cypress.automation("remote:debugger:protocol", {
+            command: "Input.dispatchKeyEvent",
+            params: {
+              type,
+              key: "Enter",
+              code: "Enter",
+              windowsVirtualKeyCode: 13,
+              ...(type === "keyDown" && { text: "\r" }),
+            },
+          }),
+        );
       cy.get("[data-testid=family-tree]").should("have.attr", "data-focus", joseph);
       cy.get("[data-testid=family-tree-card]").should("not.exist");
       cy.focused().should("have.attr", "data-id", joseph);
