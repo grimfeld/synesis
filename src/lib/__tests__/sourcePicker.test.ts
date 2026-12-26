@@ -10,6 +10,8 @@ import {
   libraryIndex,
   newSourceFields,
   placeAllows,
+  readSourceProperty,
+  sourcePropertyPlace,
   searchSources,
   sourceCreate,
   sourceEnter,
@@ -256,5 +258,60 @@ describe("the create panel", () => {
     expect(newSourceFields({ title: "x", kind: "article", url: " ", date: "", cover: "" }, docs)).toEqual({
       kind: "article",
     });
+  });
+});
+
+// The `source` Property's row (spec #326, F): what the value written in the
+// file is, so the row knows whether it shows the picker, and with what.
+describe("readSourceProperty", () => {
+  const paul = { id: "paul", title: "Paul", label: "Paul", type: "character", path: "Characters/Paul.md", mtime: 0 } as DocSummary;
+  const all = [...docs, paul];
+
+  it("reads an empty or missing value as nothing chosen", () => {
+    expect(readSourceProperty("", all)).toEqual({ state: "empty" });
+    expect(readSourceProperty("  ", all)).toEqual({ state: "empty" });
+    expect(readSourceProperty(null, all)).toEqual({ state: "empty" });
+    expect(readSourceProperty(undefined, all)).toEqual({ state: "empty" });
+  });
+
+  it("reads one link to a Source as that Source", () => {
+    expect(readSourceProperty("[[Keep Enduring with Joy]]", all)).toEqual({
+      state: "source",
+      doc: book,
+      target: "Keep Enduring with Joy",
+    });
+    // A display text or a heading does not hide which Source it is.
+    expect(readSourceProperty("[[Daily Text|today]]", all)).toMatchObject({ state: "source", doc: daily });
+    // A path link, as `sourceLink` writes for a shared title.
+    expect(readSourceProperty("[[Sources/intro2|Introduction]]", all)).toMatchObject({ state: "source", doc: intro2 });
+  });
+
+  it("reads one link to something that is not a Source as written, to be replaced", () => {
+    expect(readSourceProperty("[[Paul]]", all)).toEqual({ state: "elsewhere", written: "[[Paul]]", target: "Paul" });
+    expect(readSourceProperty("[[Never written]]", all)).toEqual({
+      state: "elsewhere",
+      written: "[[Never written]]",
+      target: "Never written",
+    });
+  });
+
+  it("leaves a list, plain text or more than one link to the plain field", () => {
+    expect(readSourceProperty(["[[Daily Text]]"], all)).toEqual({ state: "plain" });
+    expect(readSourceProperty("Daily Text", all)).toEqual({ state: "plain" });
+    expect(readSourceProperty("[[Daily Text]] and [[Part 2]]", all)).toEqual({ state: "plain" });
+    expect(readSourceProperty(3, all)).toEqual({ state: "plain" });
+  });
+});
+
+describe("sourcePropertyPlace", () => {
+  it("gives a Note's source row the picker, a new Source starting as an article", () => {
+    expect(sourcePropertyPlace("note", "source")).toMatchObject({ defaultKind: "article", partOf: true });
+  });
+
+  it("leaves other Properties and other documents' source to the plain field", () => {
+    expect(sourcePropertyPlace("note", "parent")).toBeNull();
+    expect(sourcePropertyPlace("composition", "source")).toBeNull();
+    expect(sourcePropertyPlace("source", "source")).toBeNull();
+    expect(sourcePropertyPlace("place", "source")).toBeNull();
   });
 });

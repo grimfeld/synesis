@@ -18,6 +18,7 @@ import {
   holderFor,
   holderPlace,
   libraryIndex,
+  newSourceFields,
   placeAllows,
   searchSources,
   sourceCreate,
@@ -74,6 +75,16 @@ export function closePickerList(e: KeyboardEvent): boolean {
   return !!el && (el.matches(`[${MARK}][aria-expanded=true], [${MARK}][data-panel-open]`) || !!el.closest(`[${PANEL}]`));
 }
 
+/**
+ * Write the Source a Source picker's create panel describes, without leaving
+ * the page for it: its kind and, for a chapter or an issue, its Part of. The
+ * `onCreate` of the New dialog's pickers and of a `source` Property's.
+ */
+export async function createSource(s: ReturnType<typeof useStore>, draft: SourceDraft): Promise<DocSummary> {
+  const created = await s.createDoc("source", draft.title, newSourceFields(draft, s.docs), "", false);
+  return created.summary;
+}
+
 /** Every Source's kind and parent, from the Library query the sidebar uses. */
 function useLibrary(): LibraryEntry[] | null {
   const { data } = useQuery<LibraryEntry[]>({
@@ -98,6 +109,7 @@ export function SourcePicker({
   disabled,
   testId = "source-picker",
   label,
+  ariaLabel,
   inlineList,
 }: {
   /** What this place hides, creates and allows (`SourcePlace`). */
@@ -130,6 +142,8 @@ export function SourcePicker({
    * whole picker would name the box with the list's and the panel's words.
    */
   label?: string;
+  /** The box's name when its caption is not a <label> of its own (a Property row's menu). */
+  ariaLabel?: string;
   /**
    * The Sources below the box in the flow, not floating over what follows:
    * in a dialog that scrolls, which would clip a floating list.
@@ -291,6 +305,7 @@ export function SourcePicker({
         <Input
           {...inputProps}
           id={inputId}
+          aria-label={ariaLabel}
           placeholder={placeholder}
           disabled={disabled}
           data-testid={testId}
