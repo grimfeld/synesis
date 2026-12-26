@@ -607,6 +607,14 @@ describe("familyLayout, ancestor links", () => {
     expect(rows.work).toBeLessThan(50 * n);
   });
 
+  it("draws a straight line to a lone descendant centred under the ancestor", () => {
+    const l = layout([["David", "ancestor", "Judah"]]);
+    const [j, d] = [box(l, "judah"), box(l, "david")];
+    expect(d.x + d.width / 2).toBe(j.x + j.width / 2);
+    const xs = new Set(lineOf(l, "judah", "david").points.map(([x]) => x));
+    expect([...xs]).toEqual([j.x + j.width / 2]);
+  });
+
   it("puts a Character tied only by an ancestor link in the tree", () => {
     const l = layout([["David", "ancestor", "Judah"]]);
     expect(l.people.map((p) => p.id).sort()).toEqual(["david", "judah"]);

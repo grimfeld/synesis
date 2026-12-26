@@ -1569,9 +1569,9 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
     // box: a little apart from every other line leaving or landing on a box.
     const famLeft = left - FAMILY_GAP / 2;
     const famRight = left + x1 - x0 + FAMILY_GAP / 2;
-    /** The x nearest `want` within [lo, hi] at least NEAR from every line down through gap `r` but this one's. */
-    const spot = (r: number, want: number, lo: number, hi: number) => {
-      const free = (x: number) => downIn(r).every((v) => Math.abs(v.x - x) >= NEAR);
+    /** The x nearest `want` within [lo, hi] at least NEAR from every line down through gap `r` but link `k`'s own. */
+    const spot = (r: number, want: number, lo: number, hi: number, k: string) => {
+      const free = (x: number) => downIn(r).every((v) => v.k === k || Math.abs(v.x - x) >= NEAR);
       for (let k = 0; k <= 2 * Math.ceil((hi - lo) / SIDE_STEP); k++) {
         const x = want + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * SIDE_STEP;
         if (x >= lo && x <= hi && free(x)) return x;
@@ -1580,7 +1580,7 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
     };
     type Dotted = { a: string; d: string; k: string; sx: number; xv: number | null; dx: number };
     const routes: Dotted[] = [];
-    const dottedRuns = new Map<number, (GapRun & { k: string })[]>();
+    const dottedRuns = new Map<number, { k: string; a: number; b: number }[]>();
     for (const d of members)
       for (const a of dottedUp.get(d) ?? []) {
         const [ra, rd] = [rowOf.get(a)!, rowOf.get(d)!];
@@ -1612,18 +1612,18 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
         }
         const aw = widthOf(g.docs.get(a)!);
         const dw = widthOf(g.docs.get(d)!);
-        const sx = spot(ra + 1, Math.max(leftOf(a) + 8, Math.min(leftOf(a) + aw - 8, xv ?? dc)), leftOf(a) + 6, leftOf(a) + aw - 6);
+        const sx = spot(ra + 1, Math.max(leftOf(a) + 8, Math.min(leftOf(a) + aw - 8, xv ?? dc)), leftOf(a) + 6, leftOf(a) + aw - 6, k);
         through(ra + 1, ra + 1, sx, k);
         if (xv !== null) through(ra + 1, rd, xv, k);
         if (xv !== null && Math.abs(xv - sx) < 0.5) xv = sx;
         const come = xv ?? sx;
-        let dx = spot(rd, Math.max(leftOf(d) + 8, Math.min(leftOf(d) + dw - 8, come)), leftOf(d) + 6, leftOf(d) + dw - 6);
+        let dx = spot(rd, Math.max(leftOf(d) + 8, Math.min(leftOf(d) + dw - 8, come)), leftOf(d) + 6, leftOf(d) + dw - 6, k);
         if (Math.abs(dx - come) < 0.5) dx = come;
         through(rd, rd, dx, k);
         routes.push({ a, d, k, sx, xv, dx });
         const run = (gap: number, x: number, y: number) => {
           if (Math.abs(x - y) >= 0.5)
-            add(dottedRuns, gap, { k, a: Math.min(x, y), b: Math.max(x, y), tops: [x], downs: [y], cross: false });
+            add(dottedRuns, gap, { k, a: Math.min(x, y), b: Math.max(x, y) });
         };
         if (xv === null) run(rd, sx, dx);
         else {
