@@ -187,6 +187,8 @@ export const fr: Dict = {
     unreadable: (property: string) =>
       `${property} est écrit sous une forme que l’app ne peut pas modifier sans risque. Modifiez-le dans les Propriétés.`,
     save_failed: "Impossible d’enregistrer cette modification",
+    places_unreadable: (character: string) =>
+      `Les Lieux de ${character} sont écrits sous une forme que l’app ne peut pas modifier sans risque. Modifiez-les sur la page de ${character}.`,
   },
   relations: {
     title: "Relations",
