@@ -627,7 +627,8 @@ describe("focused trees and the dotted lines of the whole tree (#348)", () => {
   // Which links are drawn is decided once, on the whole graph: a focused cut
   // never draws a dotted line the full tree leaves out, draws every one it
   // draws between two Characters both drawn there (the descendant lower), and
-  // its walk counts only the dotted lines the full tree draws.
+  // its walk counts only the dotted lines the full tree draws, and it is drawn
+  // as soundly as the full tree.
   it("draws, focused, exactly the dotted lines the full tree draws between those drawn, and walks only those", () => {
     const failures: string[] = [];
     let walked = 0;
@@ -649,8 +650,17 @@ describe("focused trees and the dotted lines of the whole tree (#348)", () => {
         const drawn = new Set(full.ancestors.map((al) => `${al.ancestor}>${al.descendant}`));
         for (let q = 0; q < 3; q++) {
           const focus = { id: ids[Math.floor(pick() * ids.length)], up: reach(), down: reach() };
-          const found: string[] = [];
           const l = familyLayout(g, { focus });
+          // Drawn soundly (#348 F22): a cut kept to the whole tree's links runs
+          // no line, solid or dotted, through another Character's box. What the
+          // same focus draws as unsoundly without any links is the layout's own
+          // (a bar under another's line in a crowded gap, as the 4000 above
+          // skip), not the links'.
+          let found: string[] = [...new Set([...problems(l), ...dottedProblems(l)])];
+          if (found.length) {
+            const own = new Set(problems(familyLayout({ ...g, ancestors: new Map(), descendants: new Map() }, { focus })));
+            found = found.filter((x) => !own.has(x));
+          }
           for (const al of l.ancestors)
             if (!drawn.has(`${al.ancestor}>${al.descendant}`))
               found.push(`${al.ancestor}>${al.descendant} drawn focused, not in the full tree`);

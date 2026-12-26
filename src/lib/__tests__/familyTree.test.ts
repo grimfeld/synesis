@@ -682,6 +682,42 @@ describe("familyLayout, ancestor links", () => {
     expect(dotted(layout(edges, { id: "joseph", up: 1, down: 0 }))).toEqual([]);
   });
 
+  it("keeps a parent's line clear of another child's box in a focused tree whose cut leaves out the other parent (#348 F22)", () => {
+    // R1's mother K0 holds him below K2 in the whole tree; focused on K2 she
+    // is cut away, and R1 still stands below K2, his father's line two rows long.
+    const edges: [string, KinRelation, string][] = [
+      ["K0", "father", "P1"],
+      ["K2", "father", "P1"],
+      ["R1", "father", "P1"],
+      ["R1", "mother", "K0"],
+      ["R1", "ancestor", "K2"],
+    ];
+    const l = layout(edges, { id: "k2", up: "all", down: 1 });
+    expect(l.people.map((p) => p.id).sort()).toEqual(["k2", "p1", "r1"]);
+    expect(dotted(l)).toEqual(["k2>r1"]);
+    expect(box(l, "r1").generation).toBeGreaterThan(box(l, "k2").generation);
+    // No line, solid or dotted, runs through a box but its own two ends.
+    const crossings: string[] = [];
+    const paths = [
+      ...l.lines.map((x) => ({ name: `line to ${x.child}`, ends: [x.child, ...x.parents], points: x.points })),
+      ...l.ancestors.map((x) => ({ name: `dotted to ${x.descendant}`, ends: [x.ancestor, x.descendant], points: x.points })),
+    ];
+    for (const { name, ends, points } of paths)
+      for (let i = 1; i < points.length; i++) {
+        const [[xa, ya], [xb, yb]] = [points[i - 1], points[i]];
+        for (const p of l.people)
+          if (
+            !ends.includes(p.id) &&
+            Math.max(xa, xb) > p.x - 0.5 &&
+            Math.min(xa, xb) < p.x + p.width + 0.5 &&
+            Math.max(ya, yb) > p.y - 0.5 &&
+            Math.min(ya, yb) < p.y + p.height + 0.5
+          )
+            crossings.push(`${name} through ${p.id}`);
+      }
+    expect(crossings).toEqual([]);
+  });
+
   it("lays out a family without ancestor links exactly as one whose links are all joined another way", () => {
     const plain = layout(patriarchs);
     const joined = layout([...patriarchs, ["Joseph", "ancestor", "Abraham"], ["Esau", "ancestor", "Terah"]]);
