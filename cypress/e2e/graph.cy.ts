@@ -96,6 +96,22 @@ describe("Graph", () => {
     });
   });
 
+  it("keeps the search drawn when Fit all redraws the Graph", () => {
+    const fit = "[data-testid=graph-fit]";
+    waitForRest();
+    cy.get(fit).click();
+    waitForRest().then((whole) => {
+      cy.get("[data-testid=graph-search]").type("pa");
+      cy.wait(200);
+      waitForRest().then((drawn) => {
+        expect(drawn, "the Graph with a search").not.to.equal(whole);
+        cy.get(fit).click();
+        cy.wait(200);
+        frame().should("equal", drawn);
+      });
+    });
+  });
+
   it("keeps the layout when the vault changes under it", () => {
     waitForRest();
     frame().then((before) => {
