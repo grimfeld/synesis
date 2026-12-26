@@ -3,7 +3,7 @@
 // the overflow (Card is overflow-hidden). Every view must stay inside its box in
 // every language, at phone width as well as on a desktop window.
 import { expectNoOverflow } from "../support/layout";
-import { vaultFile } from "../support/vault";
+import { freshVaultEachTest, vaultFile } from "../support/vault";
 
 const LANGS = ["en", "fr"] as const;
 
@@ -44,6 +44,8 @@ function jaelWithALifespan() {
 }
 
 describe("Locale layout", () => {
+  // The languages run the same tests, which make the same documents.
+  freshVaultEachTest();
   // Every other spec asserts English strings, so never leave the app in French.
   afterEach(() => {
     cy.bridge("set_language", { lang: "en" });
@@ -125,8 +127,7 @@ describe("Locale layout", () => {
         expectNoOverflow();
         cy.get("body").type("{esc}");
         cy.get(`[data-testid='remove-property-${name}']`).should("not.exist");
-        // Radix keeps pointer events off for a moment after a menu closes.
-        cy.wait(500);
+        cy.menuClosed();
         cy.get(`[data-testid='property-${name}']`).should("not.exist");
         cy.get("[data-testid=add-property-input]").type("entrée : Jérusalem{enter}");
         cy.get("[data-testid=add-property-error]").should("be.visible");
@@ -342,6 +343,9 @@ describe("Locale layout", () => {
           );
           expectNoOverflow();
           cy.get("body").type("{esc}");
+          // Closed for good: as it goes it hands the focus back to its button,
+          // which would close the next popover were it already open.
+          cy.get("[data-testid=period-places-search]").should("not.exist");
         }
         cy.get("[data-testid=period-place]").should("have.length", 3);
         cy.get("[data-testid=period]").click();
@@ -396,7 +400,8 @@ describe("Locale layout", () => {
       // The seeded vault has no other Device, so one is planted: the dialog's
       // label is long in French and it is the only place it is seen.
       it("keeps the evict-device dialog inside the screen", () => {
-        const dir = vaultFile(".bible-study/sync/01LOCALESGHOSTDEVICE00000");
+        // Shaped like a ULID (no I, L, O or U), or the engine does not read it as a Device.
+        const dir = vaultFile(".bible-study/sync/01N0CANESGH0STDEV1CE000000");
         cy.task("file:write", {
           path: `${dir}/device.json`,
           text: JSON.stringify({ name: "Ancien téléphone", platform: "android" }),
@@ -1019,25 +1024,35 @@ describe("Locale layout", () => {
           }
         });
       });
+    });
+  }
+});
 
-      it("keeps the wizard's three cards inside the screen", () => {
-        // Three cards, each a title beside a badge with a sentence under it,
-        // and the French bodies run half again as long: "Un dossier qu'une
-        // autre app garde synchronisé…" against "A folder another app keeps
-        // in sync…". The vault must be closed for the wizard to show.
-        cy.bridge("close_vault");
-        cy.visit("/");
-        cy.get("[data-testid=wizard-step-1]", { timeout: 15000 }).should("exist");
-        expectNoOverflow();
-        cy.get("[data-testid=wizard-next]").click();
-        cy.get("[data-testid=wizard-routes]").should("be.visible");
-        expectNoOverflow();
-        cy.get("[data-testid=route-local]").click();
-        cy.get("[data-testid=route-screen-local]").should("be.visible");
-        expectNoOverflow();
-        // The spec opens the seeded vault once, in before(); put it back.
-        cy.bridge("open_vault", { path: Cypress.expose("vault") });
-      });
+// The Vault must be closed for the wizard to show, and closed before the app
+// opens: a page still reading from it would report that none is open.
+describe("Locale layout: the wizard", () => {
+  afterEach(() => {
+    cy.bridge("open_vault", { path: Cypress.expose("vault") });
+    cy.bridge("set_language", { lang: "en" });
+  });
+
+  for (const lang of LANGS) {
+    // Three cards, each a title beside a badge with a sentence under it, and
+    // the French bodies run half again as long: "Un dossier qu'une autre app
+    // garde synchronisé…" against "A folder another app keeps in sync…".
+    it(`keeps the wizard's three cards inside the screen (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      cy.bridge("close_vault");
+      cy.visit("/");
+      cy.get("[data-testid=wizard-step-1]", { timeout: 15000 }).should("exist");
+      expectNoOverflow();
+      cy.get("[data-testid=wizard-next]").click();
+      cy.get("[data-testid=wizard-routes]").should("be.visible");
+      expectNoOverflow();
+      cy.get("[data-testid=route-local]").click();
+      cy.get("[data-testid=route-screen-local]").should("be.visible");
+      expectNoOverflow();
     });
   }
 });

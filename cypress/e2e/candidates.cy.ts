@@ -4,9 +4,10 @@ import { dragRowOntoLine, storedText } from "../support/drag";
 import { pathLink, twoIntroductions } from "../support/sameTitled";
 import { vaultFile } from "../support/vault";
 
-/** A Candidate row's button in the panel, by document id. */
-const candidateRow = (id: string) =>
-  `[data-testid=right-panel] [data-testid=candidate][data-doc="${id}"] [data-testid=candidate-open]`;
+/** A Candidate row's button, by document id, to find within one of the panel's lists. */
+const rowButton = (id: string) => `[data-testid=candidate][data-doc="${id}"] [data-testid=candidate-open]`;
+/** The same button from the top of the page, wherever in the panel its list is. */
+const candidateRow = (id: string) => `[data-testid=right-panel] ${rowButton(id)}`;
 
 /** Drag a Candidate row from the panel onto the editor line holding `line`. */
 const dragOntoLine = (id: string, line: string) => dragRowOntoLine(candidateRow(id), line);
@@ -319,7 +320,9 @@ describe("Candidates", () => {
     cy.get("[data-testid=right-panel] [data-testid=candidates]")
       .parent()
       .should("contain", "Undeserved kindness in Romans");
-    cy.get(".cm-content").click().type("{ctrl}{end}");
+    // Focused, not clicked: the middle of this text is an Embed, whose title
+    // opens its Clipping.
+    cy.get(".cm-content").focus().type("{ctrl}{end}");
     cy.get(".cm-content").type("{enter}See also ");
     cy.get(".cm-content").type("[[Undeserved kindness in Romans]]");
     cy.get("body").type("{esc}");
@@ -350,7 +353,7 @@ describe("Candidates", () => {
       cy.openDoc("Talk on endurance");
       cy.get("[data-testid=right-panel] [data-testid=candidates]")
         .parent()
-        .find(candidateRow(summary.id))
+        .find(rowButton(summary.id))
         .should("have.attr", "draggable", "true");
       dragOntoLine(summary.id, "Ro 15:5 calls God");
       // On a line of its own after the line it was dropped on, selected, and
@@ -433,7 +436,7 @@ describe("Candidates", () => {
       cy.get("[data-testid=right-panel]").contains("Used in this Composition").click();
       cy.get("[data-testid=right-panel] [data-testid=used-material]")
         .parent()
-        .find(candidateRow(summary.id))
+        .find(rowButton(summary.id))
         .should("have.attr", "draggable", "true");
       dragOntoLine(summary.id, "Jas 1:2 sounds impossible");
       cy.wait(1000);

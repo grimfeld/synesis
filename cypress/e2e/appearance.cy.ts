@@ -40,6 +40,10 @@ describe("Appearance", () => {
     cy.bridge("set_appearance", { appearance: { skin: null } });
     cy.bridge<Skin[]>("skins").then((list) => list.forEach((s) => cy.bridge("delete_skin", { id: s.id })));
     cy.openApp();
+    // The page shows a choice at once and stores it after, and `cy.bridge` asks
+    // only once: a test waits for the store before it reads it back.
+    cy.intercept("POST", "**/invoke/set_device_appearance").as("deviceSaved");
+    cy.intercept("POST", "**/invoke/set_appearance").as("choiceSaved");
     openSettings();
   });
 
@@ -47,6 +51,7 @@ describe("Appearance", () => {
     cy.get("html").should("not.have.class", "dark");
     cy.get("[data-testid=appearance-mode-dark]").click();
     cy.get("html").should("have.class", "dark");
+    cy.wait("@deviceSaved");
     cy.bridge<{ appearance_mode: string }>("get_settings").its("appearance_mode").should("eq", "dark");
     cy.get("[data-testid=appearance-mode-light]").click();
     cy.get("html").should("not.have.class", "dark");
@@ -55,6 +60,7 @@ describe("Appearance", () => {
   it("scales the text on this Device", () => {
     setInput("appearance-scale", 150);
     cy.get("html").should(($h) => expect($h[0].style.fontSize).to.eq("150%"));
+    cy.wait("@deviceSaved");
     cy.bridge<{ text_scale: number }>("get_settings").its("text_scale").should("eq", 1.5);
   });
 
@@ -63,6 +69,7 @@ describe("Appearance", () => {
     cy.get("[data-testid='appearance-skin-builtin:sepia']").click();
     cy.get("html").should("have.attr", "data-skin", "builtin:sepia");
     htmlVar("--background").should("match", /^oklch/);
+    cy.wait("@choiceSaved");
     cy.bridge<{ skin: string }>("appearance").its("skin").should("eq", "builtin:sepia");
     // A built-in cannot be edited in place.
     cy.get("[data-testid=appearance-editor]").should("not.exist");
@@ -73,6 +80,7 @@ describe("Appearance", () => {
     cy.get("[data-testid=appearance-duplicate]").click();
     cy.get("[data-testid=appearance-editor]").should("be.visible");
     cy.bridge<Skin[]>("skins").should("have.length", 1);
+    cy.wait("@choiceSaved");
     cy.bridge<{ skin: string }>("appearance").its("skin").should("have.length", 26);
 
     setInput("appearance-seed-background-input", "#203040");
@@ -113,6 +121,8 @@ describe("Appearance", () => {
     cy.get("[data-testid=appearance-delete-confirm]").click();
     cy.get("html").should("have.attr", "data-skin", "builtin:synesis");
     cy.bridge<Skin[]>("skins").should("have.length", 0);
+    // The copy was chosen first, then the default in its place.
+    cy.wait(["@choiceSaved", "@choiceSaved"]);
     cy.bridge<{ skin: string | null }>("appearance").its("skin").should("eq", null);
   });
 

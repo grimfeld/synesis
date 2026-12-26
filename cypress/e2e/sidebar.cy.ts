@@ -64,8 +64,14 @@ describe("Sidebar", () => {
     cy.get("[data-testid=nav-home]").click();
     cy.get("h1").should("contain", "Home");
     cy.get("body").type("{ctrl}b");
-    cy.get("[data-sidebar=sidebar]").should("not.be.visible");
+    // Collapsed, it slides off the left edge rather than being hidden, which
+    // Cypress still counts as visible: look at where it is.
+    cy.get("[data-sidebar=sidebar]").should(($s) => {
+      expect($s[0].getBoundingClientRect().right, "the sidebar's right edge").to.be.at.most(0);
+    });
     cy.get("body").type("{ctrl}b");
-    cy.get("[data-sidebar=sidebar]").should("be.visible");
+    cy.get("[data-sidebar=sidebar]").should(($s) => {
+      expect($s[0].getBoundingClientRect().left, "the sidebar's left edge").to.be.at.least(0);
+    }).and("be.visible");
   });
 });

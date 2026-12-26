@@ -61,7 +61,7 @@ describe("Sources", () => {
     cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").clear().type("Insight");
     cy.get("[data-testid=part-of-popover]").should("not.contain", "Insight: Ephesus");
     cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").clear().type("Jesus");
-    cy.get("[data-testid=part-of-popover] button").contains("Jesus, the Way").click();
+    cy.contains("[data-testid=part-of-popover] [data-testid=picker-option]", "Jesus, the Way").click();
     cy.get("[data-testid=hub-breadcrumb]").should("contain", "Jesus, the Way");
     cy.get("[data-testid=part-of-edit]").click();
     cy.get("[data-testid=part-of-clear]").click();
@@ -79,6 +79,7 @@ describe("Sources", () => {
 
     // ADR 0003: a kind nobody picked from the list is shown, never rewritten.
     cy.bridge("create_document", { docType: "source", title: "A Sermon", fields: { kind: "sermon" }, body: "" });
+    cy.openApp();
     cy.openDoc("A Sermon");
     cy.get("[data-testid=hub-source-kind]").should("contain", "sermon");
     cy.get("[data-testid=hub-kind-unknown]").should("contain", "Unshelved");
@@ -86,6 +87,7 @@ describe("Sources", () => {
 
   it("asks what holds a chapter named on a Source that sits in nothing", () => {
     cy.bridge("create_document", { docType: "source", title: "Loose Pages", fields: { kind: "article" }, body: "" });
+    cy.openApp();
     cy.openDoc("Loose Pages");
     cy.get("[data-testid=hub-source-kind]").click();
     cy.get("[data-testid=kind-option-chapter]").click();
@@ -93,11 +95,12 @@ describe("Sources", () => {
     cy.get("[data-testid=part-of-ask]").should("be.visible");
     cy.get("[data-testid=part-of-ask] [data-testid=part-of-picker]").should("be.focused");
     cy.get("[data-testid=part-of-ask]").should("contain", "Insight on the Scriptures").and("not.contain", "The Watchtower");
-    cy.get("[data-testid=part-of-ask] button").contains("Insight on the Scriptures").click();
+    cy.contains("[data-testid=part-of-ask] [data-testid=picker-option]", "Insight on the Scriptures").click();
     cy.get("[data-testid=hub-breadcrumb]").should("contain", "Insight on the Scriptures");
 
     // Dismissed, the kind stays and the Source waits on Unshelved.
     cy.bridge("create_document", { docType: "source", title: "Stray Issue", fields: { kind: "article" }, body: "" });
+    cy.openApp();
     cy.openDoc("Stray Issue");
     cy.get("[data-testid=hub-source-kind]").click();
     cy.get("[data-testid=kind-option-issue]").click();
@@ -261,6 +264,7 @@ describe("Study note", () => {
   it("starts one titled after the Source, citing it with no Locator, beside its page", () => {
     open();
     cy.bridge("create_document", { docType: "source", title: "A Study Source", fields: { kind: "article" }, body: "" });
+    cy.openApp();
     cy.openDoc("A Study Source");
     cy.get("[data-testid=study-note]").should("have.attr", "data-found", "false");
     cy.runCommand("Study note");
@@ -321,6 +325,7 @@ describe("Study note", () => {
     open(true);
     touch(DEMO_STUDY_FILE);
     cy.bridge("create_document", { docType: "source", title: "An Unread Source", fields: { kind: "article" }, body: "" });
+    cy.openApp();
     cy.openDoc("An Unread Source");
     cy.get("[data-testid=study-note]")
       .should("have.attr", "data-found", "false")
@@ -335,7 +340,8 @@ describe("Study note", () => {
     cy.openDoc(ARTICLE);
     cy.get("[data-testid=study-note]").should("have.attr", "data-found", "true").and("not.have.attr", "aria-disabled");
     cy.get("[data-testid=study-note]").click();
-    cy.get(`${pane(1)} [data-testid=doc-title]`).should("have.value", DEMO_STUDY_NOTE);
+    // Read-only, so its title is a heading rather than a field.
+    cy.get(`${pane(1)} [data-testid=doc-title-fixed]`).should("have.text", DEMO_STUDY_NOTE);
   });
 
   // #323: of two "Introduction" chapters, the button and the palette each
