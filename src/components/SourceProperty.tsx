@@ -6,7 +6,7 @@
 // Remove. Which documents get it, what a value reads as, and what can be
 // removed are pure (`sourcePropertyPlace`, `readSourceProperty`,
 // `propertyRemovable`).
-import { useMemo, type MouseEvent, type ReactNode } from "react";
+import { useMemo, useRef, type MouseEvent, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 import type { DocSummary, PropertyType } from "@/lib/api";
 import { sourceLink } from "@/lib/docPicker";
@@ -16,7 +16,7 @@ import { useStore } from "@/lib/store";
 import { useNames } from "@/lib/useNames";
 import { propertyLabel, useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
-import { SourcePicker, createSource } from "./SourcePicker";
+import { SourcePicker, createSource, type SourcePickerHandle } from "./SourcePicker";
 
 /**
  * The Properties panel's row for a `source` Property that a place chooses
@@ -100,6 +100,7 @@ function SourceProperty({
   const t = useT();
   const target = read.state === "empty" ? null : read.target;
   const chosen = read.state === "source" ? read.doc : null;
+  const picker = useRef<SourcePickerHandle>(null);
   const write = (d: DocSummary) => {
     // A Source created this instant is not in the store's list yet.
     const docs = s.docs.some((x) => x.id === d.id) ? s.docs : [...s.docs, d];
@@ -142,7 +143,11 @@ function SourceProperty({
             size="sm"
             className="h-auto min-h-6 shrink-0 px-2 py-0.5 text-xs"
             data-testid={`property-${name}-remove`}
-            onClick={() => onFmChange(setField(fm, name, ""))}
+            onClick={() => {
+              onFmChange(setField(fm, name, ""));
+              // The button goes with the value: the focus moves to the box.
+              picker.current?.focus();
+            }}
           >
             {t.source_remove}
           </Button>
@@ -159,8 +164,11 @@ function SourceProperty({
         // Under the label, not beside it: the list and the create panel take
         // the panel's whole width, on a phone too.
         <SourcePicker
-          // A new value (a pick, a Remove) starts the box afresh from it.
-          key={chosen?.id ?? read.state}
+          // Never remounted on a new value, which would drop the focus: a new
+          // value (a pick, a Remove) starts the box afresh from it, and
+          // leaving it typed over shows the stored Source again.
+          restoreOnLeave
+          handle={picker}
           place={place}
           inlineList
           value={chosen?.title ?? ""}

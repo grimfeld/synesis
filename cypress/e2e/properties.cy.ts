@@ -772,10 +772,28 @@ describe("A Note's Source in Properties", () => {
     note("Typed note", "[[Keep Enduring with Joy]]");
     cy.get(PICKER).clear().type("Something never picked");
     cy.get("[data-testid=add-property-input]").click();
+    // Left without a pick, the box shows the Source the file still holds.
+    cy.get(PICKER).should("have.value", "Keep Enduring with Joy");
     cy.wait(800);
     fileOf("Typed note").then((text) => {
       expect(text).to.contain('source: "[[Keep Enduring with Joy]]"');
     });
+    // Emptied and left, likewise.
+    cy.get(PICKER).clear();
+    cy.get("[data-testid=add-property-input]").click();
+    cy.get(PICKER).should("have.value", "Keep Enduring with Joy");
+  });
+
+  it("keeps the focus in the box after a keyboard pick", () => {
+    note("Keyboard note", "[[Keep Enduring with Joy]]");
+    cy.get(PICKER).clear().type("Insight: Eph");
+    cy.contains("[data-testid=picker-option]", "Insight: Ephesus").should("exist");
+    cy.get(PICKER).type("{downArrow}{enter}");
+    cy.get(ROW).should("have.attr", "data-source-state", "source");
+    cy.get(PICKER).should("have.value", "Insight: Ephesus").and("have.focus");
+    cy.wait(800);
+    fileOf("Keyboard note").then((text) => expect(text).to.contain('source: "[[Insight: Ephesus]]"'));
+    cy.get(PICKER).should("have.focus");
   });
 
   it("creates a Source from the panel, an article by default, and Back leaves no file", () => {
@@ -804,7 +822,7 @@ describe("A Note's Source in Properties", () => {
     note("Removed note", "[[Keep Enduring with Joy]]");
     cy.get("[data-testid=property-source-remove]").click();
     cy.get(ROW).should("have.attr", "data-source-state", "empty");
-    cy.get(PICKER).should("have.value", "");
+    cy.get(PICKER).should("have.value", "").and("have.focus");
     cy.get("[data-testid=property-source-remove]").should("not.exist");
     cy.wait(800);
     fileOf("Removed note").then((text) => {
@@ -909,6 +927,18 @@ describe("A Clipping's Source in Properties", () => {
       });
       cy.get("[data-testid=property-source-open]").click();
       cy.hubTitle("Insight: Ephesus");
+    });
+  });
+
+  it("shows its Source again when the box is emptied and left", () => {
+    clipping("Emptied in Properties.", "[[Keep Enduring with Joy]]").then((path) => {
+      cy.get(PICKER).clear();
+      cy.get("[data-testid=property-locator] input").click();
+      cy.get(PICKER).should("have.value", "Keep Enduring with Joy");
+      cy.wait(800);
+      cy.task<string>("file:read", vaultFile(path)).then((text) => {
+        expect(text).to.contain('source: "[[Keep Enduring with Joy]]"');
+      });
     });
   });
 
