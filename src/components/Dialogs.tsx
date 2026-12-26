@@ -615,6 +615,7 @@ export function DocPicker({
   disabled,
   testId,
   filter,
+  unavailable,
   autoFocus,
   aliases,
   createLabel,
@@ -625,6 +626,13 @@ export function DocPicker({
   types: DocType[];
   /** Narrows the candidates further, e.g. a Source never inside itself. */
   filter?: (d: DocSummary) => boolean;
+  /**
+   * Why a candidate cannot be picked here, or `null` when it can: such a
+   * candidate is shown greyed with that reason after the matches (an Event
+   * already in Babylon, on Jerusalem's Hub), never chosen, and its exact name
+   * offers no Create.
+   */
+  unavailable?: (d: DocSummary) => string | null;
   autoFocus?: boolean;
   value: string;
   onChange: (v: string, doc?: DocSummary) => void;
@@ -672,8 +680,8 @@ export function DocPicker({
 
   const q = draft.trim();
   const found = useMemo(
-    () => searchPicker(all, q, { allowed: filter, entries: aliases ? names : null }),
-    [all, q, filter, aliases, names],
+    () => searchPicker(all, q, { allowed: filter, unavailable, entries: aliases ? names : null }),
+    [all, q, filter, unavailable, aliases, names],
   );
   const matches = found.matches.map((m) => m.doc);
   const exact = found.exact?.doc ?? null;
@@ -689,7 +697,7 @@ export function DocPicker({
   const count = matches.length + more.length + (canCreate ? 1 : 0);
   const listId = useId();
   const optionId = (i: number) => `${listId}-${i}`;
-  const open = focus && (count > 0 || !!found.excluded);
+  const open = focus && (count > 0 || !!found.excluded || found.unavailable.length > 0);
   useEffect(() => {
     if (active !== null) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
   }, [active, listId]);
@@ -779,6 +787,24 @@ export function DocPicker({
               <TypeDot type={d.type} />
               <span className={label}>{d.label}</span>
               {alias && <span className={cn(label, "text-xs text-muted-foreground")}>{alias}</span>}
+            </li>
+          ))}
+          {found.unavailable.map(({ doc: d, reason }) => (
+            <li
+              key={d.id}
+              role="option"
+              aria-selected={false}
+              aria-disabled
+              data-testid="picker-unavailable"
+              data-id={d.id}
+              className={cn(row, "cursor-default text-muted-foreground", inlineList && "flex-wrap")}
+              onMouseDown={hold}
+            >
+              <TypeDot type={d.type} />
+              <span className={label}>{d.label}</span>
+              <span data-testid="picker-unavailable-reason" className={cn(label, "text-xs")}>
+                {reason}
+              </span>
             </li>
           ))}
           {found.excluded && (

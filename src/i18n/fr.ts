@@ -195,6 +195,8 @@ export const fr: Dict = {
     event_form: "Nouvel Événement",
     event_create_failed: (detail: string) => `Impossible de créer cet Événement\u202f: ${detail}`,
     leave_event: (event: string) => `Retirer cette page de ${event}`,
+    event_elsewhere: (place: string) => `Indisponible\u202f: son Lieu est ${place}`,
+    event_has_place: "Cet Événement a déjà un Lieu",
   },
   relations: {
     title: "Relations",

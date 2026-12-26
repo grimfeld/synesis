@@ -819,6 +819,27 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // A Place's Add Event (spec #363): an Event in another Place shows, not
+      // available, with that Place's name, wrapping inside the bottom Sheet.
+      it("keeps a Place's Add Event picker, not-available Events included, inside the screen", () => {
+        const place = `The upper room in the house of Mary, mother of John Mark (${lang})`;
+        const event = `The disciples gathered in the house of Mary, praying for Peter (${lang})`;
+        cy.bridge("create_document", { docType: "place", title: place, fields: {} });
+        cy.bridge("create_document", {
+          docType: "event",
+          title: event,
+          fields: { start: "44 CE", place: `[[${place}]]`, characters: ["[[Peter]]"] },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc("Jerusalem");
+        cy.get("[data-testid=hub-events-add]").scrollIntoView().click();
+        cy.get("[data-testid=hub-events-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=tie-picker-input]").type("The disciples gathered");
+        cy.get("[data-testid=picker-unavailable]").should("be.visible");
+        expectNoOverflow();
+      });
+
       // The New Event dialog's Characters (spec #362): long names wrap, each
       // with its × beside it; "Ajouter un Personnage" wraps rather than
       // widening the dialog, and its picker is a bottom Sheet.
