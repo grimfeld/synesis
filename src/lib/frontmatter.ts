@@ -218,6 +218,9 @@ function quoteBareLinks(line: string): string {
 function lineHasComment(line: string): boolean {
   const text = quoteBareLinks(line);
   let quote: '"' | "'" | null = null;
+  // Whether a value starts here: only there does a quote open a quoted scalar.
+  let start = true;
+  let flow = 0;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (quote) {
@@ -225,9 +228,20 @@ function lineHasComment(line: string): boolean {
       else if (c === quote) quote = null;
       continue;
     }
-    // A quote opens a quoted scalar only where a value starts.
-    if ((c === '"' || c === "'") && (i === 0 || /[\s:,[{-]/.test(text[i - 1]))) quote = c;
-    else if (c === "#" && (i === 0 || /\s/.test(text[i - 1]))) return true;
+    if (/\s/.test(c)) continue;
+    if (c === "#" && (i === 0 || /\s/.test(text[i - 1]))) return true;
+    const spaced = /^(\s|$)/.test(text.slice(i + 1));
+    if (start && (c === '"' || c === "'")) {
+      quote = c;
+      start = false;
+    } else if (start && (c === "[" || c === "{")) flow++;
+    else if (flow && (c === "]" || c === "}")) {
+      flow--;
+      start = false;
+    } else {
+      // An item's `- `, a key's `: `, or a `,` in a flow collection.
+      start = (start && c === "-" && spaced) || (c === ":" && spaced) || (flow > 0 && c === ",");
+    }
   }
   return false;
 }

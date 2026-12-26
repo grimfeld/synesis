@@ -90,6 +90,30 @@ describe("a list carrying a comment", () => {
     }
   });
 
+  it("sees a comment after an apostrophe inside a plain value", () => {
+    for (const c of [
+      fm("characters:", "  - Rock 'n roll # the king"),
+      fm("place: Rock 'n roll # x"),
+      fm("place: Rock, 'n roll # x"),
+      fm("place: Rock - 'n roll # x"),
+      fm("characters: [Rock 'n roll] # x"),
+    ]) {
+      const key = c.includes("place:") ? "place" : "characters";
+      expect(readTies(c, key), c).toEqual({ readable: false });
+      expect(addTie(c, key, "[[Abner]]"), c).toBeNull();
+    }
+  });
+
+  it("keeps a plain value holding an apostrophe readable, and a # in a quoted one", () => {
+    expect(readTies(fm("characters:", "  - Rock 'n roll"), "characters")).toEqual({
+      readable: true,
+      entries: ["Rock 'n roll"],
+    });
+    expect(
+      readTies(fm(`characters: ["David #1", '[[Saul # king]]', '[[Rachel''s Tomb]]']`), "characters"),
+    ).toEqual({ readable: true, entries: ["David #1", "[[Saul # king]]", "[[Rachel's Tomb]]"] });
+  });
+
   it("counts only a real comment, not a # in quotes or inside a link", () => {
     expect(readTies(fm("characters:", '  - "David #1"', "  - '[[Saul # king]]'", "  - [[Page#Heading]]"), "characters")).toEqual({
       readable: true,
