@@ -7,6 +7,7 @@ start: "14 Nisan 33 CE"
 end: ""
 place: "[[Jerusalem]]"
 characters: ["[[Jesus]]"]
+on_all_timelines: true
 tags: ["prayer"]
 ---
 After the night in [[Gethsemane]] (Mt 26:36-46; 27:45-50).

@@ -1,8 +1,9 @@
 // A Hub's view of Character↔Place ties: one row per Character (on a Place's
 // Hub) or per Place (on a Character's Hub), with when each tie holds.
 import { describe, expect, it } from "vitest";
-import type { DocSummary, DocType, PlaceTie } from "../api";
-import { hubTies } from "../ties";
+import type { DocSummary, DocType, NameEntry, PlaceTie } from "../api";
+import { NameIndex } from "../names";
+import { hubTieRemovable, hubTies, withPlace, withoutPlace } from "../ties";
 
 function doc(id: string, title: string, type: DocType): DocSummary {
   return {
@@ -60,5 +61,78 @@ describe("hubTies", () => {
 
   it("ignores ties that do not touch the page", () => {
     expect(hubTies(ties, "nobody")).toEqual([]);
+  });
+});
+
+describe("hubTieRemovable", () => {
+  // × takes a tie out of the Character's `places`; a tie that only holds
+  // through Events is taken out on those Events, never from here.
+  const ties = [
+    tie(david, bethlehem),
+    tie(david, jerusalem),
+    tie(david, bethlehem, anointed),
+    tie(paul, jerusalem, visit),
+  ];
+  const byTitle = (id: string) =>
+    Object.fromEntries(hubTies(ties, id).map((r) => [r.other.title, hubTieRemovable(r)]));
+
+  it("gives a × to a row named in `places`, with or without Events beside it", () => {
+    expect(byTitle("david")).toEqual({ Bethlehem: true, Jerusalem: true });
+  });
+
+  it("gives no × to a row tied only through Events", () => {
+    expect(byTitle("jeru")).toEqual({ David: true, Paul: false });
+  });
+});
+
+describe("a Character's `places`, written from a Hub", () => {
+  const fm = (...lines: string[]) => `---\n${lines.join("\n")}\n---\n`;
+  const anathoth = doc("anat", "Anathoth", "place");
+  const docs = [david, paul, bethlehem, jerusalem, anathoth];
+  const names = new NameIndex([
+    ...docs.map((d) => ({ name: d.title, id: d.id, type: d.type, alias: false })),
+    { name: "Salem", id: "jeru", type: "place", alias: true } satisfies NameEntry,
+  ]);
+
+  it("adds a Place as a list of one when the Character names none", () => {
+    expect(withPlace(fm("type: character"), jerusalem, docs)).toBe(
+      fm("type: character", 'places: ["[[Jerusalem]]"]'),
+    );
+  });
+
+  it("adds a Place after the ones already named", () => {
+    expect(withPlace(fm('places: ["[[Anathoth]]"]'), jerusalem, docs)).toBe(
+      fm('places: ["[[Anathoth]]", "[[Jerusalem]]"]'),
+    );
+  });
+
+  it("writes a path link when another page carries the Place's title", () => {
+    const other = { ...doc("jeru2", "Jerusalem", "concept"), path: "Concepts/Jerusalem.md" };
+    const place = { ...jerusalem, path: "Places/Jerusalem.md" };
+    expect(withPlace(fm("type: character"), place, [...docs, other])).toBe(
+      fm("type: character", 'places: ["[[Places/Jerusalem|Jerusalem]]"]'),
+    );
+  });
+
+  it("removes every entry naming the Place, by title or Alias, and keeps the rest as written", () => {
+    expect(
+      withoutPlace(
+        fm("places:", "  - '[[Jerusalem]]'", "  - Babylon", "  - '[[Anathoth]]'", "  - '[[Salem]]'"),
+        "jeru",
+        docs,
+        names,
+      ),
+    ).toBe(fm("places:", "  - Babylon", '  - "[[Anathoth]]"'));
+  });
+
+  it("leaves the front matter as it is when the Place is not named", () => {
+    const f = fm('places: ["[[Anathoth]]"]');
+    expect(withoutPlace(f, "jeru", docs, names)).toBe(f);
+  });
+
+  it("writes nothing to a value it cannot read back", () => {
+    const f = fm("places:", "  - '[[Jerusalem]]' # where he preached");
+    expect(withPlace(f, anathoth, docs)).toBeNull();
+    expect(withoutPlace(f, "jeru", docs, names)).toBeNull();
   });
 });

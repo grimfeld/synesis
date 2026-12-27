@@ -160,6 +160,58 @@ export const en = {
   ties_characters: "Characters here",
   ties_places: "Places",
   tie_lifelong: "Whole life",
+  // Where an Event shows (ADR 0028): the line on its Hub, above the switch.
+  event_shows_everyone: "Shown on everyone's timeline",
+  event_shows_only: (names: string[]) =>
+    names.length === 1
+      ? `Shown on ${names[0]}'s timeline only`
+      : `Shown on the timelines of ${new Intl.ListFormat("en").format(names)} only`,
+  event_shows_failed: "Could not save where this Event shows",
+  /**
+   * A Hub's tie sections (spec #362): an Event's Place and its Characters,
+   * each with a picker that searches pages and creates what is missing. Shared by every tie section;
+   * the words naming one kind of page are per section.
+   */
+  ties_edit: {
+    add_place: "Add Place",
+    change_place: "Change Place",
+    search_places: "Search Places or Bible places…",
+    create_place: (name: string) => `Create Place “${name}”`,
+    /** A Bible place from the bundled lookup: its modern name, then that picking it makes a Place. */
+    lookup_new: (modern: string | null) => (modern ? `${modern} · new Place` : "New Place"),
+    not_a_place: "Not a Place",
+    add_character: "Add Character",
+    search_characters: "Search Characters…",
+    create_character: (name: string) => `Create Character “${name}”`,
+    not_a_character: "Not a Character",
+    /** An entry written as a plain name: the engine ties only what a link names. */
+    not_a_link: "Not a link to a page",
+    no_page: "No page by this name",
+    remove: (name: string) => `Remove ${name}`,
+    /** Why Add cannot write: the value is left as it is, editable under Properties. */
+    unreadable: (property: string) =>
+      `${property} is written in a form the app cannot change without risk. Edit it under Properties.`,
+    save_failed: "Could not save this change",
+    /** On a Place's Hub, why Add Character or × wrote nothing: that Character's `places` is left as it is. */
+    places_unreadable: (character: string) =>
+      `${character}'s Places are written in a form the app cannot change without risk. Edit them on ${character}'s page.`,
+    // A Character's or a Place's Events on its Hub (spec #363).
+    add_event: "Add Event",
+    search_events: "Search Events…",
+    /** The picker's row for a name that matches no Event: it opens the short form. */
+    new_event: (name: string) => `New Event “${name}”…`,
+    event_form: "New Event",
+    event_create_failed: (detail: string) => `Could not create this Event: ${detail}`,
+    /** A row's ×: this page leaves the Event; the Event itself stays. */
+    leave_event: (event: string) => `Take this page out of ${event}`,
+    /** On a Place's Hub, an Event that already has another Place: shown in Add Event, not offered. */
+    event_elsewhere: (place: string) => `Not available: in ${place}`,
+    /** On a Place's Hub, why picking an Event wrote nothing: its Place names another page, or a name with no page, and is never replaced. */
+    event_has_place: "This Event already has a Place",
+    /** Why Add Event or a row's × wrote nothing: that Event's Property (Characters, Place) is left as it is. */
+    event_unreadable: (event: string, property: string) =>
+      `The app cannot change ${property} in ${event} without risk, as it is written. Edit ${event}'s page instead.`,
+  },
   /** A Character's Hub, Relations section (CONTEXT.md, Relation; PLAN §32). */
   relations: {
     title: "Relations",
@@ -323,6 +375,7 @@ export const en = {
     modern_name: "Modern name",
     mother: "Mother",
     occasion: "Occasion",
+    on_all_timelines: "Show on everyone's timeline",
     parent: "Part of",
     place: "Place",
     places: "Places",
@@ -537,6 +590,16 @@ export const en = {
   add_many_confirm: (n: number) => `Create ${n} Sources?`,
   add_many_hint: "Paste a list of titles to create them all at once.",
   create_named: (n: string) => `Create “${n}”`,
+  /** The Source picker's last row when a Source already has the title typed. */
+  create_another_named: (n: string) => `Create another “${n}”`,
+  /** The Source picker's second line: where a Source sits, its parents joined by › (spec #324). */
+  source_within: (parents: string) => `in ${parents}`,
+  /** The Source picker's button that takes the chosen Source back. */
+  source_clear: "Clear the Source",
+  /** A Note's `source` Property: the button that empties it, leaving the picker to choose again (spec #326). */
+  source_remove: "Remove",
+  /** A `source` Property naming something that is not a Source (a Character, a page never written). */
+  not_a_source: "Not a Source in this Vault",
   /** A picker's row for a document with the typed name that cannot be chosen here. */
   picker_excluded: "Not available here",
   child_count: (n: number) => (n === 1 ? "1 part" : `${n} parts`),
@@ -715,6 +778,7 @@ export const en = {
   add_source: "Add Source",
   add_source_hint: "Only Sources not yet attached to this Composition are offered.",
   add_source_placeholder: "Find a Source…",
+  add_source_done: "Done",
   remove_source: (title: string) => `Remove ${title}`,
   source_not_open: "Open the Composition to attach a Source.",
   source_unresolved: "Not a Source in this Vault",

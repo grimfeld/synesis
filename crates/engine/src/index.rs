@@ -204,6 +204,35 @@ pub struct DatedProperty {
 pub struct EventLink {
     pub event: String,
     pub subject: String,
+    /// Which Property names it, `place` or `characters`.
+    pub tie: EventTie,
+}
+
+/// How an Event names a Subject: through `place` or through `characters`.
+/// Read from the Property, whatever the named page's type; whether it counts
+/// as one of the Event's Characters is `EventCharacters`' business.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum EventTie {
+    Place,
+    Character,
+}
+
+/// How many Characters an Event names, and the user's overrule (ADR 0028):
+/// what decides whether it shows on everyone's Timeline. Derived at query
+/// time, never stored, since it moves when another page is created or retyped.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EventCharacters {
+    pub event: String,
+    /// The distinct names in `characters`: a name with no page counts, once;
+    /// a title and an Alias of one Character are one name; a link to a page
+    /// that is not a Character does not count.
+    pub count: usize,
+    /// The ids of the named Characters that have a page, in the file's order.
+    pub characters: Vec<String>,
+    /// The `on_all_timelines` Property when it is a yes or no; `None` when it
+    /// is missing or holds anything else (then it stays an ordinary Property).
+    pub on_all_timelines: Option<bool>,
 }
 
 /// A Character in a Place (CONTEXT.md, Character). Named in the Character's own `places`
@@ -1884,24 +1913,88 @@ impl Index {
         )
     }
 
-    /// Every (Event, Subject) pair from Events' `place` and `characters` Properties.
+    /// Every (Event, Subject) pair from Events' `place` and `characters`
+    /// Properties. A Subject named twice by one Event is listed once, with
+    /// the tie that names it first.
     pub fn event_links(&self) -> Result<Vec<EventLink>> {
         let mut st = self.conn.prepare(
-            "SELECT l.from_id, l.target FROM links l JOIN documents e ON e.id = l.from_id WHERE e.type = 'event' AND l.property IN ('place', 'characters') ORDER BY l.from_id, l.rowid",
+            "SELECT l.from_id, l.target, l.property FROM links l JOIN documents e ON e.id = l.from_id WHERE e.type = 'event' AND l.property IN ('place', 'characters') ORDER BY l.from_id, l.rowid",
         )?;
-        let pairs: Vec<(String, String)> = st
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        let rows: Vec<(String, String, String)> = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        let mut out = Vec::new();
-        for (event, target) in pairs {
+        let mut out: Vec<EventLink> = Vec::new();
+        for (event, target, property) in rows {
             if let Some(d) = self.resolve(&target)? {
-                let link = EventLink {
+                if out.iter().any(|l| l.event == event && l.subject == d.id) {
+                    continue;
+                }
+                let tie = if property == "place" {
+                    EventTie::Place
+                } else {
+                    EventTie::Character
+                };
+                out.push(EventLink {
                     event,
                     subject: d.id,
-                };
-                if !out.contains(&link) {
-                    out.push(link);
-                }
+                    tie,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Every Event's Character count and `on_all_timelines` overrule, in id
+    /// order: the Timeline's Lane rule reads them (ADR 0028).
+    pub fn event_characters(&self) -> Result<Vec<EventCharacters>> {
+        let mut st = self.conn.prepare(
+            "SELECT d.id, json_type(d.frontmatter, '$.on_all_timelines') FROM documents d WHERE d.type = 'event' ORDER BY d.id",
+        )?;
+        let mut out: Vec<EventCharacters> = st
+            .query_map([], |r| {
+                let kind: Option<String> = r.get(1)?;
+                Ok(EventCharacters {
+                    event: r.get(0)?,
+                    count: 0,
+                    characters: Vec::new(),
+                    on_all_timelines: match kind.as_deref() {
+                        Some("true") => Some(true),
+                        Some("false") => Some(false),
+                        _ => None,
+                    },
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut st = self.conn.prepare(
+            "SELECT l.from_id, l.target FROM links l JOIN documents e ON e.id = l.from_id WHERE e.type = 'event' AND l.property = 'characters' ORDER BY l.from_id, l.rowid",
+        )?;
+        let rows: Vec<(String, String)> = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        // Each name once per Event: a page by its id, a name with no page by
+        // its folded last segment, as `resolve` would look it up.
+        #[derive(Clone, PartialEq, Eq, Hash)]
+        enum Name {
+            Page(String),
+            NoPage(String),
+        }
+        let mut seen: HashSet<(String, Name)> = HashSet::new();
+        for (event, target) in rows {
+            let Ok(at) = out.binary_search_by(|e| e.event.as_str().cmp(event.as_str())) else {
+                continue;
+            };
+            let name = match self.resolve(&target)? {
+                Some(d) if d.doc_type == DocType::Character => Name::Page(d.id),
+                Some(_) => continue,
+                None => Name::NoPage(norm(last_segment(target.trim()))),
+            };
+            if !seen.insert((event, name.clone())) {
+                continue;
+            }
+            let e = &mut out[at];
+            e.count += 1;
+            if let Name::Page(id) = name {
+                e.characters.push(id);
             }
         }
         Ok(out)
@@ -3833,11 +3926,13 @@ tags: [judgment]
             vec![
                 EventLink {
                     event: "e".into(),
-                    subject: "m".into()
+                    subject: "m".into(),
+                    tie: EventTie::Character,
                 },
                 EventLink {
                     event: "e".into(),
-                    subject: "d".into()
+                    subject: "d".into(),
+                    tie: EventTie::Character,
                 }
             ]
         );
@@ -3851,6 +3946,90 @@ tags: [judgment]
         assert_eq!(f.end.as_deref(), Some("not a date"));
         let d = idx.get("d").unwrap().unwrap();
         assert_eq!((d.start, d.end), (None, None));
+    }
+
+    #[test]
+    fn event_links_tell_a_character_tie_from_a_place_tie() {
+        let idx = idx_with(&[
+            ("j", "Places/Jerusalem.md", "---\ntype: place\n---\n"),
+            ("r", "Characters/Jeremiah.md", "---\ntype: character\n---\n"),
+            ("e", "Events/Discovery.md", "---\ntype: event\nstart: 622 BCE\nplace: \"[[Jerusalem]]\"\ncharacters: [\"[[Jeremiah]]\"]\n---\n"),
+        ]);
+        let links = idx.event_links().unwrap();
+        assert_eq!(
+            links,
+            vec![
+                EventLink {
+                    event: "e".into(),
+                    subject: "j".into(),
+                    tie: EventTie::Place,
+                },
+                EventLink {
+                    event: "e".into(),
+                    subject: "r".into(),
+                    tie: EventTie::Character,
+                },
+            ]
+        );
+        // The wire names the UI reads.
+        let json = serde_json::to_value(&links[0]).unwrap();
+        assert_eq!(json["tie"], "place");
+        assert_eq!(serde_json::to_value(&links[1]).unwrap()["tie"], "character");
+    }
+
+    #[test]
+    fn event_characters_count_each_named_character_once() {
+        let idx = idx_with(&[
+            ("m", "Characters/Moses.md", "---\ntype: character\naliases: [Moshe]\n---\n"),
+            ("a", "Characters/Aaron.md", "---\ntype: character\n---\n"),
+            ("g", "Places/Egypt.md", "---\ntype: place\n---\n"),
+            ("c", "Concepts/Law.md", "---\ntype: concept\n---\n"),
+            // A title and an Alias of one Character are one name; a Place
+            // and a Concept named there are not Characters.
+            ("one", "Events/Burning bush.md", "---\ntype: event\nstart: 1514 BCE\ncharacters: [\"[[Moses]]\", \"[[Moshe]]\", \"[[Egypt]]\", \"[[Law]]\"]\n---\n"),
+            ("two", "Events/Exodus.md", "---\ntype: event\nstart: 1513 BCE\nplace: \"[[Egypt]]\"\ncharacters: [\"[[Moses]]\", \"[[Aaron]]\"]\n---\n"),
+            // A name with no page counts, once whatever its case.
+            ("nopage", "Events/Miriam sings.md", "---\ntype: event\nstart: 1513 BCE\ncharacters: [\"[[Miriam]]\", \"[[miriam]]\", \"[[Moses]]\"]\n---\n"),
+            ("ghost", "Events/Unknown.md", "---\ntype: event\nstart: 1513 BCE\ncharacters: [\"[[Nobody]]\"]\n---\n"),
+            // A Place tie is no Character.
+            ("none", "Events/Flood.md", "---\ntype: event\nstart: 2370 BCE\nplace: \"[[Egypt]]\"\n---\n"),
+        ]);
+        let all = idx.event_characters().unwrap();
+        let of = |id: &str| all.iter().find(|x| x.event == id).unwrap().clone();
+        assert_eq!(of("one").count, 1);
+        assert_eq!(of("one").characters, vec!["m".to_string()]);
+        assert_eq!(of("two").count, 2);
+        assert_eq!(of("two").characters, vec!["m".to_string(), "a".to_string()]);
+        assert_eq!(of("nopage").count, 2);
+        assert_eq!(of("nopage").characters, vec!["m".to_string()]);
+        assert_eq!(of("ghost").count, 1);
+        assert!(of("ghost").characters.is_empty());
+        assert_eq!(of("none").count, 0);
+        // Only Events are listed.
+        assert_eq!(all.len(), 5);
+        assert!(all.iter().all(|x| x.on_all_timelines.is_none()));
+    }
+
+    #[test]
+    fn event_characters_read_on_all_timelines_only_as_a_yes_or_no() {
+        let idx = idx_with(&[
+            ("n", "Characters/Noah.md", "---\ntype: character\non_all_timelines: true\n---\n"),
+            ("on", "Events/Flood.md", "---\ntype: event\nstart: 2370 BCE\ncharacters: [\"[[Noah]]\"]\non_all_timelines: true\n---\n"),
+            ("off", "Events/Ark.md", "---\ntype: event\nstart: 2370 BCE\ncharacters: [\"[[Noah]]\"]\non_all_timelines: false\n---\n"),
+            ("text", "Events/Rainbow.md", "---\ntype: event\nstart: 2369 BCE\ncharacters: [\"[[Noah]]\"]\non_all_timelines: \"yes\"\n---\n"),
+            ("num", "Events/Altar.md", "---\ntype: event\nstart: 2369 BCE\ncharacters: [\"[[Noah]]\"]\non_all_timelines: 1\n---\n"),
+        ]);
+        let all = idx.event_characters().unwrap();
+        let of = |id: &str| all.iter().find(|x| x.event == id).unwrap().on_all_timelines;
+        assert_eq!(of("on"), Some(true));
+        assert_eq!(of("off"), Some(false));
+        assert_eq!(of("text"), None);
+        assert_eq!(of("num"), None);
+        // A Character carrying it is no Event: not listed at all.
+        assert!(all.iter().all(|x| x.event != "n"));
+        let json = serde_json::to_value(all.iter().find(|x| x.event == "on").unwrap()).unwrap();
+        assert_eq!(json["on_all_timelines"], true);
+        assert_eq!(json["count"], 1);
     }
 
     #[test]

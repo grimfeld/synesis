@@ -1,7 +1,13 @@
-import { openIntroduction, pathLink, twoIntroductions } from "../support/sameTitled";
-import { vaultFile } from "../support/vault";
+import { expectConsoleErrors } from "../support/consoleErrors";
+import { openIntroduction, pathLink, twoIntroductions, type Introductions } from "../support/sameTitled";
+import { until } from "../support/until";
+import { freshVaultEachTest, vaultFile } from "../support/vault";
 
 describe("Hub pages", () => {
+  // Two "Introduction" chapters, in "Cy Book A" and "Cy Book B": made once,
+  // for the spec's Vault: a second pair would make "Cy Book B" name two books.
+  let intros: Introductions;
+  before(() => twoIntroductions().then((x) => (intros = x)));
   beforeEach(() => cy.openApp());
 
   it("Source hub: header actions, reading trail grouped by child Source, no right panel", () => {
@@ -209,10 +215,50 @@ describe("Hub pages", () => {
     cy.get("button[aria-label=Delete]").should("not.exist");
   });
 
+  // Spec #325: Part of in the Properties of a Source that stands alone uses
+  // the Source picker, whose rows tell two "Introduction" chapters apart.
+  it("Source hub: Part of picks the second of two same-named Sources by its path", () => {
+    cy.wrap(intros).then(({ second }) => {
+      cy.bridge("create_document", { docType: "source", title: "Cy Loose Part", fields: { kind: "chapter" }, body: "" });
+      cy.openApp();
+      cy.openDoc("Cy Loose Part");
+      cy.get("[data-testid=hub-part-of] [data-testid=part-of-picker]")
+        .should("have.attr", "aria-label", "Part of")
+        .type("Introduction");
+      cy.get("[data-testid=hub-part-of] [data-testid=picker-option]").should("have.length.at.least", 2);
+      cy.contains("[data-testid=hub-part-of] [data-testid=picker-option]", "Cy Book B").click();
+      cy.get("[data-testid=hub-breadcrumb]").should("contain", "Cy Book B").and("contain", "Introduction");
+      cy.docByTitle<{ path: string }>("Cy Loose Part").then((d) =>
+        cy.task<string>("file:read", vaultFile(d.path)).should("contain", `parent: "${pathLink(second)}"`),
+      );
+      // The breadcrumb's first step is the book the picked chapter sits in.
+      cy.get("[data-testid=breadcrumb-step]").first().click();
+      cy.hubTitle("Cy Book B");
+    });
+  });
+
+  it("Source hub: Part of creates a book, and a chapter made there waits on Unshelved", () => {
+    cy.bridge("create_document", { docType: "source", title: "Cy Standalone", fields: { kind: "article" }, body: "" });
+    cy.openApp();
+    cy.openDoc("Cy Standalone");
+    // Never itself.
+    cy.get("[data-testid=hub-part-of] [data-testid=part-of-picker]").type("Cy Standalone");
+    cy.get("[data-testid=hub-part-of] [data-testid=picker-excluded]").should("contain", "Cy Standalone");
+    cy.get("[data-testid=hub-part-of] [data-testid=part-of-picker]").clear().type("Cy Holder Chapter");
+    cy.get("[data-testid=hub-part-of] [data-testid=picker-create]").click();
+    cy.get("[data-testid=part-of-picker-kind-book]").should("have.attr", "aria-checked", "true");
+    cy.get("[data-testid=part-of-picker-kind-chapter]").click();
+    cy.get("[data-testid=part-of-picker-part-of]").should("not.exist");
+    cy.get("[data-testid=part-of-picker-confirm]").click();
+    cy.get("[data-testid=hub-breadcrumb]").should("contain", "Cy Holder Chapter");
+    cy.runCommand("Go to Library");
+    cy.get("[data-testid=shelf-unshelved]").should("contain", "Cy Holder Chapter");
+  });
+
   // #323: a Note naming the second of two "Introduction" chapters by a path
   // link is in that one's reading trail and Backlinks, not the first one's.
   it("Source hub: a path link counts for the Source it opens, not one sharing its title", () => {
-    twoIntroductions().then(({ second }) => {
+    cy.wrap(intros).then(({ second }) => {
       cy.bridge("create_document", {
         docType: "note",
         title: "Cy on the second introduction",
@@ -448,5 +494,442 @@ describe("Hub pages", () => {
         .find("[data-testid=section-label]")
         .should("have.text", "To do");
     });
+  });
+});
+
+// The Book of Jeremiah carries the same title, so a tie to the Character is
+// written as a path link (PLAN §37, "The link").
+const jeremiahLink = "[[Characters/jeremiah|Jeremiah]]";
+
+// A Character's Events on its Hub (spec #363): Add Event picks an Event or,
+// for a name that matches nothing, opens a short form in place; each row's ×
+// takes the Character out of that Event, never the Event itself.
+describe("Adding an Event from a Character's Hub", () => {
+  freshVaultEachTest();
+  beforeEach(() => cy.openApp());
+
+  const section = "[data-testid=hub-events]";
+  const row = "[data-testid=hub-event-row]";
+  const add = "[data-testid=hub-events-add]";
+  const picker = "[data-testid=hub-events-picker]";
+  const search = "[data-testid=tie-picker-input]";
+  const form = "[data-testid=hub-event-form]";
+  const discovery = "Discovery of the book of the law";
+  const fileOf = (title: string) => cy.docByTitle(title).then((d) => vaultFile(d.path));
+  const fileSays = (title: string, what: string, ok: (text: string) => boolean) =>
+    fileOf(title).then((path) => until(what, () => cy.task<string>("file:read", path), ok));
+
+  /** Open the form for `title` from Add Event on the open Hub. */
+  const openForm = (title: string) => {
+    cy.get(add).click();
+    cy.get(search).type(title);
+    cy.get(`${picker} [data-testid=picker-create]`).should("contain", "New Event").click();
+    cy.get(picker).should("not.exist");
+    cy.get("[data-testid=hub-event-form-title]").should("have.value", title);
+  };
+
+  it("Jeremiah adds Discovery of the book of the law, in Jerusalem, and stays on his Hub", () => {
+    cy.openDoc("Jeremiah");
+    // No Event names him yet: the heading and its Add button, no rows.
+    cy.get(section).should("contain", "Events");
+    cy.get(row).should("not.exist");
+    openForm(discovery);
+    // He is already among its Characters.
+    cy.docByTitle("Jeremiah").then((jeremiah) =>
+      cy.get(`${form} [data-testid=hub-event-form-characters-row]`).should("have.length", 1).and("have.attr", "data-id", jeremiah.id),
+    );
+    cy.get("[data-testid=hub-event-form-start]").type("622 BCE");
+    cy.get("[data-testid=hub-event-form-place-add]").click();
+    cy.get("[data-testid=hub-event-form-place-picker]").within(() => {
+      cy.get(search).type("Jerusalem");
+      cy.contains("[data-testid=picker-option]", "Jerusalem").click();
+    });
+    cy.get("[data-testid=hub-event-form-place-row]").should("contain", "Jerusalem");
+    cy.get("[data-testid=hub-event-form-create]").click();
+    cy.get(form).should("not.exist");
+    cy.hubTitle("Jeremiah");
+    cy.get(row).should("have.length", 1).and("contain", discovery);
+    cy.get(`${row} [data-testid=event-date]`).should("have.text", "622 BCE");
+    cy.get(`${row} [data-testid=hub-event-row-place]`).should("contain", "Jerusalem");
+    // His own name is not repeated in his own row.
+    cy.get(`${row} [data-testid=hub-event-row-character]`).should("not.exist");
+    fileSays(
+      discovery,
+      "the new Event's front matter",
+      (text) =>
+        /^type: event$/m.test(text) &&
+        /^start: "?622 BCE"?$/m.test(text) &&
+        /^place: "\[\[Jerusalem\]\]"$/m.test(text) &&
+        text.includes(`\ncharacters: ["${jeremiahLink}"]\n`),
+    );
+    // Jerusalem's Hub lists it too.
+    cy.openDoc("Jerusalem");
+    cy.contains(row, discovery).find("[data-testid=hub-event-row-character]").should("contain", "Jeremiah");
+  });
+
+  it("backing out of the form writes nothing", () => {
+    cy.openDoc("Jeremiah");
+    openForm("A day in Anathoth");
+    cy.get("[data-testid=hub-event-form-cancel]").click();
+    cy.get(form).should("not.exist");
+    cy.get(add).should("exist");
+    cy.get(row).should("not.exist");
+    cy.query<{ title: string }[]>({ kind: "list", docType: null }).then((docs) =>
+      expect(docs.map((d) => d.title)).not.to.include("A day in Anathoth"),
+    );
+  });
+
+  it("keeps what was typed and shows the message when the form's write fails", () => {
+    cy.intercept("POST", "**/invoke/create_document", { statusCode: 500, body: { error: "disk full" } });
+    expectConsoleErrors("disk full");
+    cy.openDoc("Jeremiah");
+    openForm(discovery);
+    cy.get("[data-testid=hub-event-form-start]").type("622 BCE");
+    cy.get("[data-testid=hub-event-form-create]").click();
+    cy.get("[data-testid=hub-event-form-error]").should("contain", "Could not create this Event");
+    cy.get("[data-testid=hub-event-form-title]").should("have.value", discovery);
+    cy.get("[data-testid=hub-event-form-start]").should("have.value", "622 BCE");
+    cy.get(`${form} [data-testid=hub-event-form-characters-row]`).should("have.length", 1);
+    cy.get(row).should("not.exist");
+  });
+
+  it("picks an existing Event, then takes him out of it with its ×, keeping the Event", () => {
+    cy.openDoc("Jeremiah");
+    cy.get(add).click();
+    cy.get(picker).should("have.attr", "data-shell", "popover");
+    cy.get(search).type("Destruction of Jerusalem by Bab");
+    cy.contains(`${picker} [data-testid=picker-option]`, "Destruction of Jerusalem by Babylon").click();
+    cy.get(picker).should("not.exist");
+    cy.hubTitle("Jeremiah");
+    cy.get(row).should("have.length", 1).and("contain", "Destruction of Jerusalem by Babylon");
+    cy.get(`${row} [data-testid=event-date]`).should("have.text", "607 BCE");
+    fileSays("Destruction of Jerusalem by Babylon", "Jeremiah added", (text) =>
+      text.includes(`\ncharacters: ["${jeremiahLink}"]\n`) && /^place: "\[\[Jerusalem\]\]"$/m.test(text),
+    );
+    cy.get(`${row} [data-testid=hub-event-remove]`).click();
+    cy.get(row).should("not.exist");
+    cy.get(add).should("exist");
+    fileSays("Destruction of Jerusalem by Babylon", "Jeremiah taken out", (text) =>
+      !/^characters:/m.test(text) && !text.includes("|Jeremiah]]") && /^place: "\[\[Jerusalem\]\]"$/m.test(text),
+    );
+    cy.docByTitle("Destruction of Jerusalem by Babylon").its("type").should("equal", "event");
+  });
+
+  it("says why, naming the Event and its Characters, when they cannot be read back, and writes nothing", () => {
+    cy.bridge("create_document", {
+      docType: "event",
+      title: "Cy commented",
+      fields: { characters: ["[[Jeremiah]]"] },
+      body: "",
+    });
+    fileOf("Cy commented").then((path) =>
+      cy.task<string>("file:read", path).then((text) => {
+        const commented = text.replace(/^(characters:.*)$/m, "$1 # who was there");
+        expect(commented, "the comment is written").not.to.equal(text);
+        cy.task("file:write", { path, text: commented });
+      }),
+    );
+    cy.openApp();
+    cy.openDoc("Jeremiah");
+    cy.contains(row, "Cy commented").find("[data-testid=hub-event-remove]").click();
+    cy.contains("[data-sonner-toast]", "cannot change Characters in Cy commented").should("be.visible");
+    cy.contains(row, "Cy commented").should("exist");
+    fileSays("Cy commented", "the comment kept", (text) => text.includes("# who was there") && text.includes("[[Jeremiah]]"));
+  });
+
+  it("opens the pickers as a bottom Sheet on a phone", () => {
+    cy.viewport(390, 844);
+    cy.openApp();
+    cy.openDoc("Jeremiah");
+    cy.get(add).scrollIntoView().click();
+    cy.get(picker).should("have.attr", "data-shell", "sheet");
+    cy.get(search).type(discovery);
+    cy.get(`${picker} [data-testid=picker-create]`).click();
+    cy.get("[data-testid=hub-event-form-place-add]").scrollIntoView().click();
+    cy.get("[data-testid=hub-event-form-place-picker]").should("have.attr", "data-shell", "sheet");
+  });
+});
+
+describe("Adding an Event from a Place's Hub", () => {
+  freshVaultEachTest();
+  beforeEach(() => cy.openApp());
+
+  const row = "[data-testid=hub-event-row]";
+  const add = "[data-testid=hub-events-add]";
+  const picker = "[data-testid=hub-events-picker]";
+  const search = "[data-testid=tie-picker-input]";
+  const form = "[data-testid=hub-event-form]";
+  const unavailable = "[data-testid=picker-unavailable]";
+  const discovery = "Discovery of the book of the law";
+  const fileOf = (title: string) => cy.docByTitle(title).then((d) => vaultFile(d.path));
+  const fileSays = (title: string, what: string, ok: (text: string) => boolean) =>
+    fileOf(title).then((path) => until(what, () => cy.task<string>("file:read", path), ok));
+
+  it("Jerusalem adds Discovery of the book of the law, with Jeremiah, and stays on its Hub", () => {
+    cy.openDoc("Jerusalem");
+    cy.contains(row, discovery).should("not.exist");
+    cy.get(add).click();
+    cy.get(search).type(discovery);
+    cy.get(`${picker} [data-testid=picker-create]`).should("contain", "New Event").click();
+    cy.get("[data-testid=hub-event-form-title]").should("have.value", discovery);
+    // This Place is already filled in; nobody among its Characters yet.
+    cy.docByTitle("Jerusalem").then((jerusalem) =>
+      cy.get("[data-testid=hub-event-form-place-row]").should("have.attr", "data-id", jerusalem.id),
+    );
+    cy.get(`${form} [data-testid=hub-event-form-characters-row]`).should("not.exist");
+    cy.get("[data-testid=hub-event-form-start]").type("622 BCE");
+    cy.get("[data-testid=hub-event-form-characters-add]").click();
+    cy.get("[data-testid=hub-event-form-characters-picker]").within(() => {
+      cy.get(search).type("Jeremiah");
+      cy.contains("[data-testid=picker-option]", "Jeremiah").click();
+    });
+    cy.get(`${form} [data-testid=hub-event-form-characters-row]`).should("have.length", 1).and("contain", "Jeremiah");
+    cy.get("[data-testid=hub-event-form-create]").click();
+    cy.get(form).should("not.exist");
+    cy.hubTitle("Jerusalem");
+    cy.contains(row, discovery).within(() => {
+      cy.get("[data-testid=event-date]").should("have.text", "622 BCE");
+      cy.get("[data-testid=hub-event-row-character]").should("have.length", 1).and("contain", "Jeremiah");
+      // This Place is not repeated in its own row.
+      cy.get("[data-testid=hub-event-row-place]").should("not.exist");
+    });
+    fileSays(
+      discovery,
+      "the new Event's front matter",
+      (text) =>
+        /^type: event$/m.test(text) &&
+        /^start: "?622 BCE"?$/m.test(text) &&
+        /^place: "\[\[Jerusalem\]\]"$/m.test(text) &&
+        text.includes(`\ncharacters: ["${jeremiahLink}"]\n`),
+    );
+    // Jeremiah's Hub lists it, in Jerusalem.
+    cy.openDoc("Jeremiah");
+    cy.contains(row, discovery).find("[data-testid=hub-event-row-place]").should("contain", "Jerusalem");
+  });
+
+  it("sets the Place of an Event that has none, then clears only that with its ×", () => {
+    const entry = "Entry into the Promised Land";
+    cy.openDoc("Jerusalem");
+    cy.get(add).click();
+    cy.get(picker).should("have.attr", "data-shell", "popover");
+    cy.get(search).type("Entry into the Prom");
+    cy.contains(`${picker} [data-testid=picker-option]`, entry).click();
+    cy.get(picker).should("not.exist");
+    cy.hubTitle("Jerusalem");
+    cy.contains(row, entry).should("exist");
+    fileSays(entry, "its Place set to Jerusalem", (text) => /^place: "\[\[Jerusalem\]\]"$/m.test(text));
+    cy.contains(row, entry).find("[data-testid=hub-event-remove]").click();
+    cy.contains(row, entry).should("not.exist");
+    fileSays(
+      entry,
+      "its Place cleared, the rest kept",
+      (text) => !text.includes("[[Jerusalem]]") && /^start: "?1473 BCE"?$/m.test(text) && /^characters: \[\]$/m.test(text),
+    );
+    cy.docByTitle(entry).its("type").should("equal", "event");
+    // The other Events in Jerusalem are still listed.
+    cy.contains(row, "Return from exile").should("exist");
+  });
+
+  it("shows an Event in another Place as not available, with that Place, and never moves it", () => {
+    cy.openDoc("Jerusalem");
+    cy.get(add).click();
+    cy.get(search).type("Paul in");
+    cy.contains(`${picker} ${unavailable}`, "Paul in Ephesus").should("contain", "Not available: in Ephesus");
+    cy.contains(`${picker} ${unavailable}`, "Paul in Rome").should("contain", "Not available: in Rome");
+    cy.get(`${picker} [data-testid=picker-option]`).should("not.exist");
+    // Its exact title offers no second Event of that name either.
+    cy.get(search).clear().type("Paul in Ephesus");
+    cy.get(`${picker} [data-testid=picker-create]`).should("not.exist");
+    cy.contains(`${picker} ${unavailable}`, "Paul in Ephesus").click();
+    cy.get(search).type("{enter}");
+    cy.get(picker).should("exist");
+    // Reached by the arrows, read out as not available; Enter chooses nothing.
+    cy.get(search).type("{downarrow}");
+    cy.get(`${picker} ${unavailable}`)
+      .first()
+      .should("have.attr", "aria-selected", "true")
+      .and("have.attr", "aria-disabled", "true")
+      .invoke("attr", "id")
+      .then((id) => cy.get(search).should("have.attr", "aria-activedescendant", id));
+    cy.get(search).type("{enter}");
+    cy.get(picker).should("exist");
+    cy.contains(row, "Paul in Ephesus").should("not.exist");
+    fileOf("Paul in Ephesus").then((path) =>
+      cy.task<string>("file:read", path).should("match", /^place: "\[\[Ephesus\]\]"$/m),
+    );
+  });
+
+  it("keeps the lists as they were when the write fails", () => {
+    cy.intercept("POST", "**/invoke/save_document", { statusCode: 500, body: { error: "disk full" } });
+    expectConsoleErrors("disk full", "could not save");
+    cy.openDoc("Jerusalem");
+    cy.get(row).its("length").then((before) => {
+      cy.get(add).click();
+      cy.get(search).type("Entry into the Prom");
+      cy.contains(`${picker} [data-testid=picker-option]`, "Entry into the Promised Land").click();
+      cy.contains("Could not save this change").should("be.visible");
+      cy.get(row).should("have.length", before);
+      cy.contains(row, "Entry into the Promised Land").should("not.exist");
+    });
+  });
+
+  it("opens the picker as a bottom Sheet on a phone, not-available rows included", () => {
+    cy.viewport(390, 844);
+    cy.openApp();
+    cy.openDoc("Jerusalem");
+    cy.get(add).scrollIntoView().click();
+    cy.get(picker).should("have.attr", "data-shell", "sheet");
+    cy.get(search).type("Paul in Ephesus");
+    cy.get(`${picker} ${unavailable}`).should("be.visible").and("contain", "Ephesus");
+  });
+});
+
+describe("Events on a Concept's or a Journey's Hub", () => {
+  freshVaultEachTest();
+  beforeEach(() => cy.openApp());
+
+  it("lists the Events naming the page, read-only", () => {
+    cy.bridge("create_document", {
+      docType: "event",
+      title: "Cy endurance tested",
+      fields: { characters: ["[[Endurance]]"] },
+      body: "",
+    }).then(() => cy.openApp());
+    cy.openDoc("Endurance");
+    cy.hubTitle("Endurance");
+    cy.contains("[data-testid=hub-events] [data-testid=hub-event-row]", "Cy endurance tested").should("exist");
+    cy.get("[data-testid=hub-events-add]").should("not.exist");
+    cy.get("[data-testid=hub-event-remove]").should("not.exist");
+  });
+});
+
+describe("Places on a Character's Hub, Characters here on a Place's (spec #363)", () => {
+  freshVaultEachTest();
+  beforeEach(() => cy.openApp());
+
+  const section = "[data-testid=hub-ties]";
+  const row = "[data-testid=hub-tie]";
+  const remove = "[data-testid=hub-tie-remove]";
+  const add = "[data-testid=hub-ties-add]";
+  const picker = "[data-testid=hub-ties-picker]";
+  const search = "[data-testid=tie-picker-input]";
+  const fileOf = (title: string) => cy.docByTitle(title).then((d) => vaultFile(d.path));
+  const fileSays = (title: string, what: string, ok: (text: string) => boolean) =>
+    fileOf(title).then((path) => until(what, () => cy.task<string>("file:read", path), ok));
+  const rowOf = (title: string) => cy.contains(`${section} ${row} > button`, new RegExp(`^${title}$`)).parent();
+
+  it("adds a Place to Jeremiah's `places` and takes one out, never the page", () => {
+    cy.openDoc("Jeremiah");
+    rowOf("Jerusalem").should("have.attr", "data-lifelong", "true").find(remove).should("be.visible");
+    cy.get(add).should("contain", "Add Place").click();
+    cy.get(picker).should("have.attr", "data-shell", "popover");
+    // Already named in `places`: not offered again.
+    cy.get(search).type("Jerusalem");
+    cy.get(`${picker} [data-testid=picker-excluded]`).should("exist");
+    cy.get(search).clear().type("Babyl");
+    cy.get(`${picker} [data-testid=picker-option]`).contains("Babylon").click();
+    cy.get(picker).should("not.exist");
+    rowOf("Babylon").should("have.attr", "data-lifelong", "true");
+    fileSays("Jeremiah", "Babylon added", (text) =>
+      text.includes('places: ["[[Anathoth]]", "[[Jerusalem]]", "[[Babylon]]"]'),
+    );
+    rowOf("Anathoth").find(remove).click();
+    cy.contains(`${section} ${row} > button`, /^Anathoth$/).should("not.exist");
+    fileSays("Jeremiah", "Anathoth taken out", (text) => text.includes('places: ["[[Jerusalem]]", "[[Babylon]]"]'));
+    cy.docByTitle("Anathoth").its("type").should("equal", "place");
+  });
+
+  it("creates a missing Place, or one from the Bible places with its position", () => {
+    cy.openDoc("Jeremiah");
+    cy.get(add).click();
+    cy.get(search).type("Miletus");
+    cy.get(`${picker} [data-testid=picker-extra]`).first().should("contain", "Miletus").click();
+    rowOf("Miletus").should("exist");
+    cy.docByTitle("Miletus").then((d) =>
+      cy.task<string>("file:read", vaultFile(d.path)).should("match", /lat: 37\./),
+    );
+    cy.get(add).click();
+    cy.get(search).type("Zzyzx Springs");
+    cy.get(`${picker} [data-testid=picker-create]`).should("contain", "Create Place").click();
+    rowOf("Zzyzx Springs").should("exist");
+    cy.docByTitle("Zzyzx Springs").its("type").should("equal", "place");
+    fileSays("Jeremiah", "both written", (text) =>
+      text.includes('places: ["[[Anathoth]]", "[[Jerusalem]]", "[[Miletus]]", "[[Zzyzx Springs]]"]'),
+    );
+  });
+
+  it("adds a Character here from Jerusalem's Hub, in that Character's `places`, and takes Jeremiah out", () => {
+    cy.openDoc("Jerusalem");
+    cy.get(add).should("contain", "Add Character").click();
+    cy.get(search).type("Timoth");
+    cy.get(`${picker} [data-testid=picker-option]`).contains("Timothy").click();
+    rowOf("Timothy").should("have.attr", "data-lifelong", "true");
+    fileSays("Timothy", "Jerusalem in Timothy's places", (text) => /^places: \["\[\[Jerusalem\]\]"\]$/m.test(text));
+    rowOf("Jeremiah").find(remove).click();
+    cy.contains(`${section} ${row} > button`, /^Jeremiah$/).should("not.exist");
+    fileSays("Jeremiah", "Jerusalem taken out, Anathoth kept", (text) => text.includes('places: ["[[Anathoth]]"]'));
+    cy.docByTitle("Jerusalem").its("type").should("equal", "place");
+  });
+
+  it("creates a missing Character from a Place's Hub", () => {
+    cy.openDoc("Jerusalem");
+    cy.get(add).click();
+    cy.get(search).type("Baruch son of Neriah");
+    cy.get(`${picker} [data-testid=picker-create]`).should("contain", "Create Character").click();
+    rowOf("Baruch son of Neriah").should("exist");
+    cy.docByTitle("Baruch son of Neriah").its("type").should("equal", "character");
+    fileSays("Baruch son of Neriah", "Jerusalem written", (text) => text.includes('places: ["[[Jerusalem]]"]'));
+  });
+
+  it("gives no × to a tie that holds only through Events, and names those Events", () => {
+    cy.openDoc("Ephesus");
+    rowOf("Paul").should("have.attr", "data-lifelong", "false").within(() => {
+      cy.get(remove).should("not.exist");
+      cy.get("[data-testid=hub-tie-event]").should("contain", "Paul in Ephesus");
+    });
+    cy.openDoc("Paul");
+    rowOf("Ephesus").find(remove).should("not.exist");
+  });
+
+  it("keeps the typing in the Character's own Pane", () => {
+    cy.openDoc("Jeremiah");
+    cy.get("[data-testid=hub-about] .cm-content").type(" He bought a field.");
+    cy.get(add).click();
+    cy.get(search).type("Egyp");
+    cy.get(`${picker} [data-testid=picker-option]`).contains("Egypt").click();
+    fileSays(
+      "Jeremiah",
+      "the Place and the typing",
+      (text) => text.includes('"[[Egypt]]"]') && text.includes("He bought a field."),
+    );
+    cy.get("[data-testid=hub-about] .cm-content").should("contain", "He bought a field.");
+  });
+
+  it("opens the picker as a bottom Sheet on a phone, with the × visible", () => {
+    cy.viewport(390, 844);
+    cy.openApp();
+    cy.openDoc("Jeremiah");
+    rowOf("Anathoth").find(remove).scrollIntoView().should("be.visible");
+    cy.get(add).scrollIntoView().click();
+    cy.get(picker).should("have.attr", "data-shell", "sheet");
+    cy.get(search).type("Rom");
+    cy.get(`${picker} [data-testid=picker-option]`).contains("Rome").click();
+    rowOf("Rome").should("exist");
+  });
+
+  it("says so when the write fails, and the lists stay as they were", () => {
+    cy.intercept("POST", "**/invoke/save_document", { statusCode: 500, body: { error: "disk full" } });
+    expectConsoleErrors("disk full", "could not save");
+    cy.openDoc("Jerusalem");
+    cy.get(add).click();
+    cy.get(search).type("Timoth");
+    cy.get(`${picker} [data-testid=picker-option]`).contains("Timothy").click();
+    cy.contains("[data-sonner-toast]", "Could not save this change").should("be.visible");
+    cy.contains(`${section} ${row} > button`, /^Timothy$/).should("not.exist");
+    rowOf("Jeremiah").find(remove).click();
+    rowOf("Jeremiah").should("exist");
+    fileOf("Jeremiah").then((path) =>
+      cy.task<string>("file:read", path).should("contain", 'places: ["[[Anathoth]]", "[[Jerusalem]]"]'),
+    );
   });
 });

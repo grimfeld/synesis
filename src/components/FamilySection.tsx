@@ -42,7 +42,7 @@ import type { Dict } from "@/i18n/en";
 import { PanelTitle } from "@/components/Field";
 import { TypeDot } from "@/components/DocLink";
 import { DocPicker } from "@/components/Dialogs";
-import { IconButton } from "@/components/IconButton";
+import { IconButton, REMOVE_BUTTON } from "@/components/IconButton";
 import { PickerShell, TOUCH_TARGET } from "@/components/PickerShell";
 import { Button } from "@/components/ui/button";
 
@@ -63,12 +63,6 @@ async function resolveWritten(v: unknown): Promise<WrittenLink[]> {
     return { text, doc: d ? { id: d.id, title: d.title } : null };
   });
 }
-
-/**
- * A remove or clear X beside a chip: a finger-sized hit area on a phone
- * (as `TOUCH_TARGET`), the glyph at its desktop size.
- */
-const REMOVE_BUTTON = "size-10 shrink-0 text-muted-foreground md:size-6";
 
 /** One Character, as a chip that opens their Hub. Long names wrap. */
 function KinChip({ doc }: { doc: DocSummary }) {

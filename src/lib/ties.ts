@@ -2,6 +2,8 @@
 // engine answers one tie per source, the Hub shows one row per Character on a
 // Place's page, or per Place on a Character's, with every way it holds.
 import type { DocSummary, PlaceTie } from "./api";
+import type { NameIndex } from "./names";
+import { addTie, removeTiesTo, tieEntry, type TieProperty } from "./tieList";
 
 export interface HubTie {
   /** The Character on a Place's Hub, the Place on a Character's. */
@@ -31,4 +33,40 @@ export function hubTies(ties: PlaceTie[], id: string): HubTie[] {
     }
   }
   return [...rows.values()];
+}
+
+/**
+ * Whether a row's × shows (spec #363): only a tie named in the Character's
+ * own `places` is taken out from a Character's or a Place's Hub. A tie that
+ * holds only through Events has no ×: it is changed on those Events.
+ */
+export function hubTieRemovable(row: HubTie): boolean {
+  return row.lifelong;
+}
+
+/** The Property a Character names their Places in, and how it is written. */
+const PLACES = "places";
+const PLACES_TIE: TieProperty = { key: PLACES, type: "place", shape: { list: true } };
+
+/**
+ * A Character's front matter `fm` with `place` added to their `places`,
+ * linked as `tieEntry` links it; `null` when `places` cannot be read back.
+ */
+export function withPlace(fm: string, place: DocSummary, docs: DocSummary[]): string | null {
+  return addTie(fm, PLACES, tieEntry(place, docs), PLACES_TIE.shape);
+}
+
+/**
+ * A Character's front matter `fm` without every `places` entry naming the
+ * Place `placeId` (by path, title or Alias, as the engine resolves it); the
+ * other entries stay as written (`removeTiesTo`). `null` when `places`
+ * cannot be read back: nothing is written then, not even in part.
+ */
+export function withoutPlace(
+  fm: string,
+  placeId: string,
+  docs: DocSummary[],
+  names?: NameIndex,
+): string | null {
+  return removeTiesTo(fm, PLACES_TIE, placeId, docs, names);
 }

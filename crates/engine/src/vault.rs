@@ -2607,6 +2607,7 @@ impl Vault {
             Query::Timeline => Answer::Dates(self.index.timeline()?),
             Query::EventsNaming { id } => Answer::Docs(self.index.events_naming(&id)?),
             Query::EventLinks => Answer::EventLinks(self.index.event_links()?),
+            Query::EventCharacters => Answer::EventCharacters(self.index.event_characters()?),
             Query::PlaceTies { id } => Answer::PlaceTies(self.index.place_ties(id.as_deref())?),
             Query::Kinship => Answer::Kinship(self.index.kinship()?),
             Query::TimelineTags => Answer::DocTags(self.index.timeline_tags()?),
