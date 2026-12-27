@@ -1260,8 +1260,13 @@ impl Node {
             Request::PutFile { entry, bytes } => {
                 #[cfg(test)]
                 self.crossed.fetch_add(1, Ordering::SeqCst);
-                self.answer(&remote, &entry);
-                if self.write_file(&entry, &bytes) {
+                // Answered for once it is on disk: one that failed to save
+                // is still to come.
+                let landing = self.write_file(&entry, &bytes);
+                if landing != Landing::Failed {
+                    self.answer(&remote, &entry);
+                }
+                if landing == Landing::Landed {
                     self.arrived(&entry).await;
                 }
                 self.emit(Event::Synced { files: 1 }).await;
@@ -1753,8 +1758,13 @@ impl Node {
                 let Response::File(Some(bytes)) = me.ask(&conn, &req).await? else {
                     return Ok(None);
                 };
-                me.answer(&peer, &e);
-                if me.write_file(&e, &bytes) {
+                // Answered for once it is on disk: one that failed to save
+                // is fetched again by a later Round.
+                let landing = me.write_file(&e, &bytes);
+                if landing != Landing::Failed {
+                    me.answer(&peer, &e);
+                }
+                if landing == Landing::Landed {
                     me.arrived(&e).await;
                 }
                 Ok(Some(()))
@@ -2085,17 +2095,18 @@ impl Node {
             .filter(|b| b.len() <= MAX_FILE)
     }
 
-    /// Store a snapshot a peer sent. The folder is named by a Device id,
-    /// compared case-blind with this Device's own and the retired ones, since
-    /// the disk may not tell `01abc` from `01ABC` (#90).
-    /// Write a peer's file into its Device's folder. True when new bytes
-    /// landed: an unchanged or refused file is not news.
-    fn write_file(&self, e: &Entry, bytes: &[u8]) -> bool {
+    /// Store a snapshot a peer sent into its Device's folder. The folder is
+    /// named by a Device id, compared case-blind with this Device's own and
+    /// the retired ones, since the disk may not tell `01abc` from `01ABC`
+    /// (#90). `Landed` when new bytes landed; an unchanged or refused file
+    /// is `Kept`, not news; a write that failed is `Failed`, and the file
+    /// is still to fetch.
+    fn write_file(&self, e: &Entry, bytes: &[u8]) -> Landing {
         let Some(device) = DeviceId::parse(&e.device) else {
-            return false;
+            return Landing::Kept;
         };
         if !Self::safe(&e.name) || device == self.me.device_id {
-            return false;
+            return Landing::Kept;
         }
         // A peer that has not yet merged the removal will still offer the
         // retired Device's snapshots; refusing them here is what keeps the
@@ -2108,7 +2119,7 @@ impl Node {
             .removed_devices
             .contains(&device)
         {
-            return false;
+            return Landing::Kept;
         }
         let dir = self.sync_dir.join(&device);
         let _ = fs::create_dir_all(&dir);
@@ -2124,15 +2135,15 @@ impl Node {
             if config::plausible(e.mtime_ms) && e.mtime_ms > mtime_ms(&path) {
                 Self::set_mtime(&path, mtime);
             }
-            return false;
+            return Landing::Kept;
         }
         // Under a temporary name of its own, so two Devices sending the same
         // file at once cannot mix their bytes (#303).
         if crate::vault_path::write_whole(&path, bytes).is_ok() {
             Self::set_mtime(&path, mtime);
-            return true;
+            return Landing::Landed;
         }
-        false
+        Landing::Failed
     }
 
     fn set_mtime(path: &Path, ms: i64) {
@@ -2238,6 +2249,17 @@ impl Node {
     pub async fn shutdown(&self) {
         self.endpoint.close().await;
     }
+}
+
+/// What became of a file a peer delivered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Landing {
+    /// New bytes are on disk.
+    Landed,
+    /// Nothing new: the same bytes were there, or the file is refused.
+    Kept,
+    /// It could not be written: it is still to fetch.
+    Failed,
 }
 
 /// Files in flight with one Device at once (#303).
@@ -5176,7 +5198,7 @@ mod tests {
                         let (a, entry, together) = (&a, &entry, &together);
                         s.spawn(move || {
                             together.wait();
-                            a.write_file(entry, bytes)
+                            a.write_file(entry, bytes) == Landing::Landed
                         })
                     })
                     .collect();
@@ -5198,6 +5220,52 @@ mod tests {
                 .collect();
             assert!(left.is_empty(), "turn {turn}: left behind {left:?}");
         }
+        a.shutdown().await;
+    }
+
+    /// #298 review: a snapshot that could not be written (a folder in its
+    /// way) has not been answered for: a later Round on the same connection
+    /// fetches it again, and it lands.
+    #[tokio::test]
+    async fn a_file_that_failed_to_save_is_fetched_again_on_the_same_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("a");
+        let (a, mut rx) = start_at(&root, &dir.path().join("a-data"), &id(), "A").await;
+        let device = id();
+        let docs = stand_in_docs(&device, 1, 100);
+        let (name, bytes) = (docs[0].0.name.clone(), docs[0].1.clone());
+        let target = root
+            .join(HIDDEN_DIR)
+            .join(SYNC_DIR)
+            .join(device.as_str())
+            .join(&name);
+        fs::create_dir_all(&target).unwrap();
+        let c = StandIn::start(
+            device,
+            Holdings {
+                docs,
+                ..Holdings::default()
+            },
+        )
+        .await;
+        c.pair_with(&a);
+        assert!(
+            until(Duration::from_secs(20), || c.files().contains(&name)).await,
+            "the first Round never fetched it"
+        );
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(target.is_dir(), "the folder in the way went");
+        fs::remove_dir(&target).unwrap();
+        a.notify_changed();
+        assert!(
+            until(Duration::from_secs(20), || fs::read(&target).ok()
+                == Some(bytes.clone()))
+            .await,
+            "never fetched again: {:?}",
+            c.files()
+        );
+        assert_eq!(a.status().connected, [c.hex()], "on the same connection");
+        assert!(drain(&mut rx).iter().all(|e| !is_error(e)));
         a.shutdown().await;
     }
 
