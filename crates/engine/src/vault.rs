@@ -21,8 +21,6 @@ use crate::{Error, Result};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-#[cfg(test)]
-use std::collections::HashSet;
 use std::fs;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -333,6 +331,13 @@ pub struct PartlyApplied {
     /// The first failure.
     pub error: Error,
 }
+
+/// What a merge tells of each [`Interrupt`] point of a document: the
+/// point, the document's id, and how many changes were imported (after
+/// merging) or files written (after writing). `Break` stops the merge dead
+/// there, as a killed app would; the tests act between the import and the
+/// landing through it.
+type Seam<'a> = dyn FnMut(&mut Vault, Interrupt, &str, usize) -> ControlFlow<()> + 'a;
 
 struct Landed {
     id: String,
@@ -875,18 +880,33 @@ impl Vault {
         batch: &mut MergeBatch,
         budget: Duration,
     ) -> std::result::Result<Vec<DocSummary>, PartlyApplied> {
+        self.merge_step_with(batch, budget, &mut |_, _, _, _| ControlFlow::Continue(()))
+    }
+
+    /// [`Vault::merge_step`], with `seam` told of each [`Interrupt`] point
+    /// of each document. When it answers `Break`, the merge stops dead there,
+    /// as a killed app would: nothing more is written, not even the import
+    /// list.
+    fn merge_step_with(
+        &mut self,
+        batch: &mut MergeBatch,
+        budget: Duration,
+        seam: &mut Seam,
+    ) -> std::result::Result<Vec<DocSummary>, PartlyApplied> {
         let started = Instant::now();
         let mut changed: Vec<DocSummary> = Vec::new();
         let mut first_err = None;
         while let Some((id, files)) = batch.next() {
-            if let ControlFlow::Continue((docs, err)) = self.merge_one(&id, &files, None) {
-                for d in docs {
-                    if !changed.iter().any(|o| o.id == d.id) {
-                        changed.push(d);
-                    }
+            let (docs, err) = match self.merge_one(&id, &files, seam) {
+                ControlFlow::Continue(done) => done,
+                ControlFlow::Break(()) => return Ok(changed),
+            };
+            for d in docs {
+                if !changed.iter().any(|o| o.id == d.id) {
+                    changed.push(d);
                 }
-                first_err = first_err.or(err);
             }
+            first_err = first_err.or(err);
             if started.elapsed() >= budget {
                 break;
             }
@@ -921,17 +941,13 @@ impl Vault {
             changed: Vec::new(),
             error,
         })?;
-        let mut changed = Vec::new();
-        while let Some((id, files)) = batch.next() {
-            match self.merge_one(&id, &files, Some(stop)) {
-                ControlFlow::Continue((docs, _)) => changed.extend(docs),
-                ControlFlow::Break(()) => return Ok(changed),
+        self.merge_step_with(&mut batch, Duration::MAX, &mut |_, at, _, n| {
+            if at == stop && n > 0 {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
             }
-        }
-        if let Some(sync) = self.sync.as_mut() {
-            let _ = sync.end_merge(true);
-        }
-        Ok(changed)
+        })
     }
 
     /// Merge one document: what the user did to its file while its change
@@ -941,14 +957,15 @@ impl Vault {
     /// (`Sync::put_back`). All of it in this one call, so nothing can be
     /// saved in between, and nothing but this document is ever imported and
     /// not yet kept: indexing it may publish another document (a Board's
-    /// card), which must never take an import back with it. Returns the
-    /// documents that changed, and the first error; `Break` when `stop` was
-    /// reached.
+    /// card), which must never take an import back with it. `seam` is told
+    /// of each [`Interrupt`] point, with how many changes were imported or
+    /// files written. Returns the documents that changed, and the first
+    /// error; `Break` when `seam` stopped it.
     fn merge_one(
         &mut self,
         id: &str,
         files: &[Arrived],
-        stop: Option<Interrupt>,
+        seam: &mut Seam,
     ) -> ControlFlow<(), (Vec<DocSummary>, Option<Error>)> {
         let Some(sync) = self.sync.as_ref() else {
             return ControlFlow::Continue((Vec::new(), None));
@@ -971,14 +988,14 @@ impl Vault {
             .import_document(id, files, failed)
             .into_iter()
             .collect();
-        if stop == Some(Interrupt::AfterMerging) && !changes.is_empty() {
+        if seam(self, Interrupt::AfterMerging, id, changes.len()).is_break() {
             return ControlFlow::Break(());
         }
         // The pages the document cites wait for the round's end.
         self.merging = true;
         let (landed, err) = self.land_all_files(changes);
         first_err = first_err.or(err);
-        if stop == Some(Interrupt::AfterWriting) && !landed.is_empty() {
+        if seam(self, Interrupt::AfterWriting, id, landed.len()).is_break() {
             self.merging = false;
             return ControlFlow::Break(());
         }
@@ -1009,42 +1026,6 @@ impl Vault {
             failed || change_must_wait(index, root, id, recorded)
         };
         self.sync.as_mut()?.import_document(id, files, must_wait)
-    }
-
-    /// Merge every new snapshot that need not wait into the CRDT, all at
-    /// once. One for a document in `failed` waits: what the user did to its
-    /// file is not recorded yet. With [`Vault::land_changes`], the merge of
-    /// [`Vault::merge_one`] for every document together, as tests drive it.
-    #[cfg(test)]
-    fn import_changes(&mut self, failed: &HashSet<String>) -> Result<Vec<RemoteChange>> {
-        let (index, root) = (&self.index, &self.root);
-        let must_wait = |id: &str, recorded: Option<&str>| {
-            failed.contains(id) || change_must_wait(index, root, id, recorded)
-        };
-        match self.sync.as_mut() {
-            Some(s) => s.import_remote(must_wait),
-            None => Ok(vec![]),
-        }
-    }
-
-    /// Bring the files and the index to what the CRDT merged. A change whose
-    /// file cannot be used now is put back to wait, and the others go on.
-    /// Returns every document whose file was written, and the first error.
-    ///
-    /// All the files first, then the CRDT and the index. The merge is saved
-    /// only between the two (`Sync::commit_import`), so the app may stop at any
-    /// point and the change is met again. Indexing one document can write to
-    /// another (a Board's card for a renamed Note) and publishes that at once,
-    /// so by then nothing may be left to put back: `put_back` would take back
-    /// what other Devices already have.
-    #[cfg(test)]
-    fn land_changes(&mut self, changes: Vec<RemoteChange>) -> (Vec<DocSummary>, Option<Error>) {
-        let (landed, mut first_err) = self.land_all_files(changes);
-        if let Some(Err(e)) = self.sync.as_mut().map(Sync::commit_import) {
-            first_err.get_or_insert(e);
-        }
-        let (changed, failed) = self.index_landed(landed);
-        (changed, first_err.or(failed))
     }
 
     /// The files' half of each change ([`Vault::land_files`]). A change whose
@@ -3427,6 +3408,22 @@ impl Vault {
 mod tests {
     use super::*;
 
+    /// The full comparison, merged as the app merges it ([`Vault::merge_step`]),
+    /// with `seam` told of each [`Interrupt`] point of each document.
+    fn merge_all(v: &mut Vault, seam: &mut Seam) -> (Vec<DocSummary>, Option<Error>) {
+        let mut batch = v.start_full_merge().unwrap();
+        merged(v.merge_step_with(&mut batch, Duration::MAX, seam))
+    }
+
+    fn merged(
+        r: std::result::Result<Vec<DocSummary>, PartlyApplied>,
+    ) -> (Vec<DocSummary>, Option<Error>) {
+        match r {
+            Ok(changed) => (changed, None),
+            Err(e) => (e.changed, Some(e.error)),
+        }
+    }
+
     /// The file is locked, broken or replaced after a change was imported and
     /// before it is written: nothing is touched, and the change lands with
     /// this Device's own later edit once the file is itself again.
@@ -3456,10 +3453,15 @@ mod tests {
                 }
                 fs::write(&file, &doc.text).unwrap();
 
-                let changes = a.import_changes(&HashSet::new()).unwrap();
-                assert_eq!(changes.len(), 1, "{case}");
-                fs::write(&file, spoilt).unwrap();
-                let (landed, failed) = a.land_changes(changes);
+                let mut imported = 0;
+                let (landed, failed) = merge_all(&mut a, &mut |_, at, _, n| {
+                    if at == Interrupt::AfterMerging {
+                        imported += n;
+                        fs::write(&file, spoilt).unwrap();
+                    }
+                    ControlFlow::Continue(())
+                });
+                assert_eq!(imported, 1, "{case}");
                 assert!(landed.is_empty() && failed.is_none(), "{case}");
                 assert_eq!(fs::read(&file).unwrap(), spoilt, "{case}");
                 assert!(a.changes_waiting(), "{case}");
@@ -3503,9 +3505,20 @@ mod tests {
             b.write(&id, &format!("{}B's line.\n", doc.text)).unwrap();
             fs::write(&file, &doc.text).unwrap();
 
-            let changes = a.import_changes(&HashSet::new()).unwrap();
+            let stop = match written {
+                true => Interrupt::AfterWriting,
+                false => Interrupt::AfterMerging,
+            };
+            let mut landed = 0;
+            merge_all(&mut a, &mut |_, at, _, n| {
+                if at != stop {
+                    return ControlFlow::Continue(());
+                }
+                landed = n;
+                ControlFlow::Break(())
+            });
             if written {
-                assert!(matches!(a.land_files(&changes[0]), Ok(Landing::Landed(_))));
+                assert_eq!(landed, 1);
             }
             drop(a);
             let text = open("devA").read(&id).unwrap().text;
@@ -3555,12 +3568,22 @@ mod tests {
         b.rename(&note.id, "Renamed").unwrap();
         b.write(&id, &format!("{}B's line.\n", talk.text)).unwrap();
         send(&b, &a);
-        let mut changes = a.import_changes(&HashSet::new()).unwrap();
-        assert_eq!(changes.len(), 2);
-        changes.sort_by_key(|c| c.id == id);
+        let mut files = a.sync.as_ref().unwrap().unimported();
+        files.sort_by_key(|f| f.id == id);
+        let mut batch = a.start_merge(&files).unwrap();
         let file = a.root().join(&talk.summary.path);
-        fs::write(&file, "---\ntitle: [unclosed\n---\nThe words.\n").unwrap();
-        assert!(a.land_changes(changes).1.is_none());
+        let mut imported = 0;
+        let result = a.merge_step_with(&mut batch, Duration::MAX, &mut |_, at, doc, n| {
+            if at == Interrupt::AfterMerging {
+                imported += n;
+                if doc == id {
+                    fs::write(&file, "---\ntitle: [unclosed\n---\nThe words.\n").unwrap();
+                }
+            }
+            ControlFlow::Continue(())
+        });
+        assert_eq!(imported, 2);
+        assert!(merged(result).1.is_none());
         assert!(a.changes_waiting());
         // B hears from A while the change waits.
         send(&a, &b);
@@ -3614,11 +3637,17 @@ mod tests {
             .unwrap();
         fs::remove_file(root.join(&doc.summary.path)).unwrap();
         let id = doc.summary.id;
-        assert_eq!(a.import_changes(&HashSet::new()).unwrap().len(), 1);
-        let sync = a.sync.as_mut().unwrap();
-        sync.put_back(&id);
-        assert!(sync.changes_waiting());
-        assert_eq!(sync.text_of(&id), None);
+        let mut met = false;
+        merge_all(&mut a, &mut |v, _, _, n| {
+            assert_eq!(n, 1);
+            let sync = v.sync.as_mut().unwrap();
+            sync.put_back(&id);
+            assert!(sync.changes_waiting());
+            assert_eq!(sync.text_of(&id), None);
+            met = true;
+            ControlFlow::Break(())
+        });
+        assert!(met);
         a.apply_remote().unwrap();
         assert!(!a.changes_waiting());
         assert_eq!(a.read(&id).unwrap().text, doc.text);
@@ -3649,8 +3678,10 @@ mod tests {
         fs::remove_dir(&local).unwrap();
         fs::write(&local, kept).unwrap();
 
-        a.import_changes(&HashSet::new()).unwrap();
-        a.sync.as_mut().unwrap().put_back(&id);
+        merge_all(&mut a, &mut |v, _, _, _| {
+            v.sync.as_mut().unwrap().put_back(&id);
+            ControlFlow::Break(())
+        });
         a.scan().unwrap();
         assert!(a.get(&id).unwrap().is_none(), "the deletion was lost");
         b.scan().unwrap();

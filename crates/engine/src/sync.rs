@@ -409,7 +409,7 @@ const UNSAVED: &str = "unsaved";
 struct Manifest {
     /// `snapshot_key` -> the stamp of the snapshot last imported.
     imported: HashMap<String, Stamp>,
-    /// Documents with a snapshot `import_remote` left to wait, or an import
+    /// Documents with a snapshot `import_document` left to wait, or an import
     /// `put_back` undid. Kept across restarts: a file mended while the app was
     /// closed has to be recorded before the change that waited for it is
     /// imported.
@@ -453,7 +453,7 @@ pub struct Sync {
     /// Kept on disk (`UNSAVED`): after a restart the local snapshot may hold
     /// what the published one still lacks, with nothing else to tell.
     unsaved: BTreeSet<String>,
-    /// Each document imported since the last `commit_import`, in memory only,
+    /// Each document imported since the last `commit_imported`, in memory only,
     /// with `Manifest::imported` as it was for each snapshot.
     uncommitted: HashMap<String, Vec<(String, Option<Stamp>)>>,
     /// Those of them in `unsaved`, as they were before the import: what the
@@ -1359,7 +1359,7 @@ impl Sync {
             })
     }
 
-    /// Whether a snapshot imported since the last `commit_import` holds exactly
+    /// Whether a snapshot imported since the last `commit_imported` holds exactly
     /// `text`. The merge has all of it, and maybe another Device's edit too.
     pub fn just_imported(&self, id: &str, text: &str) -> bool {
         self.uncommitted.get(id).is_some_and(|stamps| {
@@ -1396,35 +1396,6 @@ impl Sync {
         self.roster = Roster::beside(&self.local_dir);
         self.flush_deferred();
         true
-    }
-
-    /// Import every new or changed snapshot from other devices, all at once.
-    /// Returns the documents whose merged state differs from what this device
-    /// last knew. A merge goes through `begin_merge` and `import_document`
-    /// itself, a document at a time; this is the same for every document.
-    ///
-    /// `must_wait` is asked, with the document's id and the path this Device
-    /// last recorded for it, before a snapshot is imported. One that must wait
-    /// is left where it is and met again by the next call, after a restart
-    /// too. Not importing it is what keeps it safe: this Device's state stays
-    /// at what the user's file was based on, so an edit folded in meanwhile
-    /// merges with the change instead of undoing it.
-    ///
-    /// Only in memory until `commit_import`, once the files are written: the
-    /// app may stop in between, and must then meet the change again.
-    pub fn import_remote(
-        &mut self,
-        must_wait: impl Fn(&str, Option<&str>) -> bool,
-    ) -> Result<Vec<RemoteChange>> {
-        if !self.begin_merge() {
-            return Ok(Vec::new());
-        }
-        let mut batch = MergeBatch::new(&self.unimported(), self.waiting_ids());
-        let mut out = Vec::new();
-        while let Some((id, files)) = batch.next() {
-            out.extend(self.import_document(&id, &files, &must_wait));
-        }
-        Ok(out)
     }
 
     /// Every trusted Device's snapshot not imported as it is now: the full
@@ -1478,10 +1449,18 @@ impl Sync {
     /// Import into the CRDT of `id` every snapshot of it that `files` names
     /// and that is not imported as it is now; for a document whose change
     /// waits (`Manifest::waiting`), every trusted Device's, as any of them may
-    /// be the one left to wait. In memory only, until `commit_import` or
-    /// `commit_imported`, as `import_remote` (see there for `must_wait`).
-    /// Returns the change when the merged state differs from what this Device
-    /// held.
+    /// be the one left to wait. Returns the change when the merged state
+    /// differs from what this Device held.
+    ///
+    /// `must_wait` is asked, with the document's id and the path this Device
+    /// last recorded for it, before a snapshot is imported. One that must wait
+    /// is left where it is and met again by the next merge, after a restart
+    /// too. Not importing it is what keeps it safe: this Device's state stays
+    /// at what the user's file was based on, so an edit folded in meanwhile
+    /// merges with the change instead of undoing it.
+    ///
+    /// Only in memory until `commit_imported`, once the files are written:
+    /// the app may stop in between, and must then meet the change again.
     pub(crate) fn import_document(
         &mut self,
         id: &str,
@@ -1586,7 +1565,7 @@ impl Sync {
     /// `must_wait` had said so: for a file that could not be read, moved,
     /// written or deleted, or became another one, after the import. Left
     /// imported, the change would be undone by the next fold of the user's
-    /// file. Only before `commit_import`: the document is read from disk
+    /// file. Only before `commit_imported`: the document is read from disk
     /// again, where it is as it was, unless the disk refused some of it.
     pub fn put_back(&mut self, id: &str) {
         let Some(stamps) = self.uncommitted.remove(id) else {
@@ -1610,17 +1589,9 @@ impl Sync {
         }
     }
 
-    /// Keep what was imported and not put back, and what waits, and write
-    /// the import list. A document that cannot be saved is imported again by
-    /// the next `import_remote`.
-    pub fn commit_import(&mut self) -> Result<()> {
-        let committed = self.commit_imported();
-        let written = self.write_manifest();
-        committed.and(written)
-    }
-
-    /// [`Sync::commit_import`], leaving the import list to be written once
-    /// for the whole batch (`end_merge`): writing it after every document
+    /// Keep what was imported and not put back. A document that cannot be
+    /// saved is imported again by the next merge. The import list is written
+    /// once for the whole batch (`end_merge`): writing it after every document
     /// would cost a first sync the square of its size. Stopped before then,
     /// the app imports those snapshots again, with nothing left to change.
     pub(crate) fn commit_imported(&mut self) -> Result<()> {
@@ -1729,7 +1700,8 @@ impl MergeBatch {
     }
 }
 
-/// Where [`crate::Vault::merge_arrived_until`] stops, as a killed app would.
+/// The points of a document's merge where [`crate::Vault::merge_arrived_until`]
+/// stops, as a killed app would, and where the engine's own tests act.
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Interrupt {
