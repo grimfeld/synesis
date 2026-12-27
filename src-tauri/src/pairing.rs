@@ -123,14 +123,18 @@ pub async fn stop(state: &AppState) {
 
 /// Publish a snapshot of every document no trusted Device has published,
 /// in the short steps merges take, so commands get the Vault in between.
+/// What they publish goes with the next Round, which lists it first, not
+/// with the next save's send at once.
 fn publish_missing(state: &AppState) -> CmdResult<usize> {
-    engine::turns::publish_in_steps(
+    let published = engine::turns::publish_in_steps(
         &state.vault,
         engine::turns::MERGE_STEP,
         |v| v.as_mut(),
         |_| {},
     )
-    .map_err(err)
+    .map_err(err);
+    let _ = state.with_vault_mut(|v| Ok(v.take_published()));
+    published
 }
 
 /// After a Device was removed (`pairing_remove`, `forget_device`): publish,
@@ -151,10 +155,46 @@ pub fn republish_after_removal<R: Runtime>(app: AppHandle<R>) {
     });
 }
 
-/// After a document was written: push. The save itself published the
+/// After a document was written (a save, a Version, a new Scripture
+/// page): the snapshots it published go to every connected Device at once,
+/// without waiting for the Round under way, and every Round is woken for
+/// the rest (`Node::send_now`, #306). The save itself published the
 /// snapshot of what it wrote, and checked only that (`Vault::write`).
 pub fn after_write(state: &AppState) {
-    notify(state);
+    let published = state
+        .with_vault_mut(|v| Ok(v.take_published()))
+        .unwrap_or_default();
+    send_now(state, &published);
+}
+
+/// After the watcher took a batch in: what it published (an outside edit)
+/// goes at once, as a save's does; with nothing published, a Round is woken
+/// only for a change Pairing carries (`wake`: a Border, a picture), not for
+/// this app's own writes coming back.
+pub fn after_outside_change(state: &AppState, wake: bool) {
+    let published = state
+        .with_vault_mut(|v| Ok(v.take_published()))
+        .unwrap_or_default();
+    if wake || !published.is_empty() {
+        send_now(state, &published);
+    }
+}
+
+/// After a merge step, the Vault held: the Scripture pages a round's end
+/// created, the one thing a merge publishes, go at once (#306).
+pub fn after_merge(state: &AppState, vault: &mut engine::Vault) {
+    let published = vault.take_published();
+    if !published.is_empty() {
+        send_now(state, &published);
+    }
+}
+
+/// Send `published` at once and wake every Round, when Pairing runs.
+fn send_now(state: &AppState, published: &[String]) {
+    let node = state.p2p.lock().ok().and_then(|g| g.clone());
+    if let Some(n) = node {
+        n.send_now(published);
+    }
 }
 
 #[tauri::command]
