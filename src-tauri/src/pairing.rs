@@ -3,6 +3,7 @@
 //! app alive in the tray so a closed window still syncs.
 use crate::{err, AppState, CmdResult};
 use engine::p2p::{Event, Invite, Member, Node, NodeId, Status};
+use engine::sync_state::{PairingStatus, Phase};
 use serde::Serialize;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -13,11 +14,45 @@ fn parse_node(hex_id: &str) -> CmdResult<NodeId> {
     <[u8; 32]>::try_from(bytes).map_err(|_| "bad node id".to_string())
 }
 
-/// Start the node for the open vault (no-op when already running).
+/// Start the node for the open vault (no-op when already running). The
+/// sync state says "starting" meanwhile, then "running"; when it fails, it
+/// says "damaged" for a Device already paired for the Vault (its Pairing
+/// data could not be used) and "not paired" otherwise.
 pub async fn ensure_started(app: &AppHandle, state: &AppState) -> CmdResult<Arc<Node>> {
     if let Some(n) = state.p2p.lock().map_err(err)?.clone() {
         return Ok(n);
     }
+    state.sync.set_phase(Phase::Starting);
+    match start(app, state).await {
+        Ok(node) => {
+            state.sync.set_phase(Phase::Running);
+            Ok(node)
+        }
+        Err(message) => {
+            state.sync.set_phase(if is_paired(app, state) {
+                Phase::Damaged {
+                    message: message.clone(),
+                }
+            } else {
+                Phase::NotPaired
+            });
+            Err(message)
+        }
+    }
+}
+
+/// Whether this Device is paired for the open Vault: it keeps a roster.
+fn is_paired<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> bool {
+    (|| -> CmdResult<bool> {
+        let root = state.with_vault(|v| Ok(v.root().to_path_buf()))?;
+        let data_dir = app.path().app_data_dir().map_err(err)?;
+        let local = engine::vault::local_dir_for(&data_dir, &root);
+        Ok(local.join("pairing.json").exists())
+    })()
+    .unwrap_or(false)
+}
+
+async fn start(app: &AppHandle, state: &AppState) -> CmdResult<Arc<Node>> {
     // Every document needs a snapshot before another Device can receive it.
     publish_missing(state)?;
     let (root, device_id) =
@@ -83,6 +118,11 @@ pub async fn ensure_started(app: &AppHandle, state: &AppState) -> CmdResult<Arc<
                 }
                 let _ = forward.emit("config:changed", names);
             }
+            // A Device online or gone, the members changed: the sync
+            // state says so, at most 4 times a second (`Event::SyncState`).
+            if engine::sync_state::changes_state(&ev) {
+                forward.state::<AppState>().sync.changed();
+            }
             let _ = forward.emit("pairing:event", &ev);
         }
     });
@@ -97,16 +137,10 @@ pub async fn ensure_started(app: &AppHandle, state: &AppState) -> CmdResult<Arc<
 pub fn autostart(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
-        let paired = (|| -> CmdResult<bool> {
-            let root = state.with_vault(|v| Ok(v.root().to_path_buf()))?;
-            let data_dir = app.path().app_data_dir().map_err(err)?;
-            let local = engine::vault::local_dir_for(&data_dir, &root);
-            Ok(local.join("pairing.json").exists())
-        })()
-        .unwrap_or(false);
-        if paired {
+        if is_paired(&app, &state) {
             // Damaged pairing data leaves sync paused (#66); say so rather
-            // than failing quietly.
+            // than failing quietly. The sync state says "damaged" too, for
+            // a Window that opens later.
             if let Err(message) = ensure_started(&app, &state).await {
                 let _ = app.emit("pairing:event", &Event::Error { message });
             }
@@ -119,6 +153,13 @@ pub async fn stop(state: &AppState) {
     if let Some(n) = node {
         n.shutdown().await;
     }
+    state.sync.set_phase(Phase::NotPaired);
+}
+
+/// The whole sync state, with the running node's status.
+fn sync_status(state: &AppState) -> CmdResult<PairingStatus> {
+    let node = state.p2p.lock().map_err(err)?.clone();
+    Ok(state.sync.status(node.map(|n| n.status())))
 }
 
 /// Publish a snapshot of every document no trusted Device has published,
@@ -198,13 +239,13 @@ fn send_now(state: &AppState, published: &[String]) {
 }
 
 #[tauri::command]
-pub async fn pairing_sync_now(state: tauri::State<'_, AppState>) -> CmdResult<Option<Status>> {
+pub async fn pairing_sync_now(state: tauri::State<'_, AppState>) -> CmdResult<PairingStatus> {
     let _ = publish_missing(&state);
     let n = state.p2p.lock().map_err(err)?.clone();
-    Ok(n.map(|n| {
+    if let Some(n) = n {
         n.notify_changed();
-        n.status()
-    }))
+    }
+    sync_status(&state)
 }
 
 /// Something local changed: push it to connected peers now.
@@ -236,8 +277,8 @@ impl InvitePayload {
 }
 
 #[tauri::command]
-pub async fn pairing_status(state: tauri::State<'_, AppState>) -> CmdResult<Option<Status>> {
-    Ok(state.p2p.lock().map_err(err)?.as_ref().map(|n| n.status()))
+pub async fn pairing_status(state: tauri::State<'_, AppState>) -> CmdResult<PairingStatus> {
+    sync_status(&state)
 }
 
 #[tauri::command]
@@ -475,6 +516,7 @@ mod tests {
                 settings_path: dir.join("settings.json"),
                 watcher: Default::default(),
                 p2p: Default::default(),
+                sync: engine::sync_state::SyncState::new(|| {}),
                 quitting: Default::default(),
             })
             .invoke_handler(tauri::generate_handler![

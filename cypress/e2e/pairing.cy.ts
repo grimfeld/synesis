@@ -12,11 +12,40 @@ describe("Pairing", () => {
     cy.get("[data-testid=pairing-qr] svg").should("exist");
     cy.get("[data-testid=pairing-members] li").should("have.length", 1).and("contain", "this device");
     cy.bridge<{ sync_method: string | null }>("get_settings").its("sync_method").should("equal", "pairing");
-    cy.bridge<{ members: unknown[]; joining: boolean; node: string }>("pairing_status").then((s) => {
+    cy.bridge<{ state: string; members: unknown[]; joining: boolean; node: string }>("pairing_status").then((s) => {
+      expect(s.state, "the sync state: Pairing runs").to.equal("running");
       expect(s.members).to.have.length(1);
       expect(s.joining).to.equal(false);
       expect(s.node).to.match(/^[0-9a-f]{64}$/);
     });
+    // Alone in the Vault: no line under the Devices, and no sync indicator.
+    cy.get("[data-testid=pairing-activity]").should("not.exist");
+    cy.get("[data-testid=sync-indicator]").should("not.exist");
+  });
+
+  it("the status says not paired until Pairing starts, and again once it stops (#299)", () => {
+    cy.bridge("pairing_stop");
+    cy.bridge<{ state: string }>("pairing_status").its("state").should("equal", "not_paired");
+    cy.bridge("pairing_invite");
+    cy.bridge<{ state: string }>("pairing_status").its("state").should("equal", "running");
+    cy.bridge("pairing_stop");
+    cy.bridge<{ state: string }>("pairing_status").its("state").should("equal", "not_paired");
+  });
+
+  it("Settings → Sync shows the sync indicator's words beside Sync now, not a count of connections (#299)", () => {
+    // Another Device in the Vault, online: played, since one machine cannot pair with itself.
+    cy.bridge<{ node: string; members: { node: number[] }[] }>("pairing_invite").then(() => {
+      cy.bridge<Record<string, unknown> & { members: object[] }>("pairing_status").then((real) => {
+        const other = { node: Array(32).fill(0xee), device_id: "01OTHERDEVICE", name: "Paul's iPhone", platform: "ios" };
+        cy.intercept("POST", "**/invoke/pairing_status", { ...real, members: [...real.members, other], connected: ["ee".repeat(32)] });
+      });
+    });
+    cy.get("[data-testid=nav-settings]").click();
+    cy.get("[data-testid=pairing-activity]").within(() => {
+      cy.get("[data-testid=pairing-activity-words]").should("have.text", "Synced · 1 device");
+      cy.get("[data-testid=pairing-sync-now]").should("contain", "Sync now");
+    });
+    cy.get("[data-testid=pairing-activity]").should("not.contain", "connected").and("not.contain", "received");
   });
 
   it("revoking makes a different code; the old one no longer decodes to the same secret", () => {

@@ -4,10 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import { Check, Copy, Loader2, QrCode, RefreshCw, ScanLine, Trash2, X } from "lucide-react";
 import { cn } from "cn";
-import { api, type InviteInfo, type PairingMember, type PairingStatus, type SyncLocations } from "@/lib/api";
+import { api, type InviteInfo, type PairingMember, type PairingNodeStatus, type SyncLocations } from "@/lib/api";
 import { canAsk, destination, looksLikeInvite, visible } from "@/lib/onboarding";
 import { LandsIn } from "@/components/LandsIn";
 import { canScan, memberNode, scanCode, usePairing } from "@/lib/pairing";
+import { syncIndicator } from "@/lib/syncIndicator";
+import { SyncIndicatorIconFor } from "@/components/SyncIndicator";
 import { useStore } from "@/lib/store";
 import { deliverLatest } from "@/lib/latest";
 import { useT } from "@/i18n";
@@ -32,7 +34,11 @@ function useQr(text: string | null) {
 export function PairingPanel({ className, compact }: { className?: string; compact?: boolean }) {
   const t = useT();
   const s = useStore();
-  const { status, refresh, lastEvent } = usePairing();
+  const { sync, status, refresh, lastEvent } = usePairing();
+  // The same words as the sync indicator, under the Devices.
+  const indicator = syncIndicator(sync, t.sync_indicator);
+  // Damaged Pairing data: the explanation, also for a Window opened later.
+  const damage = sync?.state === "damaged" ? sync.message : !status && lastEvent?.kind === "error" ? lastEvent.message : null;
   const [code, setCode] = useState<string | null>(null);
   // An Invite is single use and expires (#89): the code is hidden once it
   // can no longer admit anyone, so nobody scans a dead one.
@@ -131,9 +137,9 @@ export function PairingPanel({ className, compact }: { className?: string; compa
           </div>
         </div>
       )}
-      {(error || (!status && lastEvent?.kind === "error")) && (
+      {(error || damage) && (
         <p className="text-sm text-destructive" data-testid="pairing-error">
-          {error ?? (lastEvent?.kind === "error" ? lastEvent.message : null)}
+          {error ?? damage}
         </p>
       )}
       {status && (
@@ -149,20 +155,24 @@ export function PairingPanel({ className, compact }: { className?: string; compa
       {status && status.members.length > 0 && <Members status={status} onDone={refresh} />}
       {status && status.members.length > 1 && (
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground" data-testid="pairing-activity">
-          <span>{status.connected.length > 0 ? t.pairing.connected_n(status.connected.length) : t.pairing.no_peer_online}</span>
-          <Button variant="ghost" size="xs" onClick={syncNow} disabled={syncing}>
+          {indicator && (
+            <span className="flex min-w-0 items-center gap-1.5" data-testid="pairing-activity-words">
+              <SyncIndicatorIconFor icon={indicator.icon} className="size-3.5 shrink-0" />
+              <span className="min-w-0">{indicator.words}</span>
+            </span>
+          )}
+          <Button variant="ghost" size="xs" onClick={syncNow} disabled={syncing} data-testid="pairing-sync-now">
             <RefreshCw className={cn(syncing && "animate-spin")} />
             {t.pairing.sync_now}
           </Button>
           {lastEvent?.kind === "error" && <span className="text-destructive">{lastEvent.message}</span>}
-          {lastEvent?.kind === "synced" && <span>{t.pairing.received_n(lastEvent.files)}</span>}
         </div>
       )}
     </div>
   );
 }
 
-function PendingRequests({ status, onDone }: { status: PairingStatus; onDone: () => void }) {
+function PendingRequests({ status, onDone }: { status: PairingNodeStatus; onDone: () => void }) {
   const t = useT();
   if (status.pending.length === 0) return null;
   return (
@@ -187,7 +197,7 @@ function PendingRequests({ status, onDone }: { status: PairingStatus; onDone: ()
   );
 }
 
-function Members({ status, onDone }: { status: PairingStatus; onDone: () => void }) {
+function Members({ status, onDone }: { status: PairingNodeStatus; onDone: () => void }) {
   const t = useT();
   const connected = useMemo(() => new Set(status.connected), [status.connected]);
   return (
@@ -224,7 +234,7 @@ interface JoinProps {
   /** Where Vaults go here, and whether the user can reach that folder. */
   locations: SyncLocations | null;
   /** Called once the join request is sent; the parent shows the waiting state. */
-  onJoined: (status: PairingStatus) => void;
+  onJoined: (status: PairingNodeStatus) => void;
   /** Ask Android for the access that moves the folder somewhere visible. */
   onGrant: () => void;
 }
@@ -327,7 +337,7 @@ export function JoinPairing({ platform, locations, onJoined, onGrant }: JoinProp
 }
 
 /** "Waiting for approval on …" until the node reports approval. */
-export function JoinWaiting({ status }: { status: PairingStatus | null }) {
+export function JoinWaiting({ status }: { status: PairingNodeStatus | null }) {
   const t = useT();
   const others = status?.members.filter((m) => memberNode(m) !== status.node).map((m) => m.name || t.sync.unknown_device) ?? [];
   return (

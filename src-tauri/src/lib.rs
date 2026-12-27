@@ -145,6 +145,9 @@ pub struct AppState {
     settings_path: PathBuf,
     watcher: Mutex<Option<watch::Watcher>>,
     p2p: Mutex<Option<std::sync::Arc<engine::p2p::Node>>>,
+    /// The open Vault's sync state (`engine::sync_state`): what the Pairing
+    /// status answers, its changes sent as `pairing:event` `sync_state`.
+    sync: std::sync::Arc<engine::sync_state::SyncState>,
     quitting: std::sync::atomic::AtomicBool,
 }
 
@@ -1690,6 +1693,12 @@ pub fn run() {
                 settings_path: sp,
                 watcher: Mutex::new(None),
                 p2p: Mutex::new(None),
+                sync: {
+                    let app = app.handle().clone();
+                    engine::sync_state::SyncState::new(move || {
+                        let _ = app.emit("pairing:event", &engine::p2p::Event::SyncState);
+                    })
+                },
                 quitting: std::sync::atomic::AtomicBool::new(false),
             });
             if followed {

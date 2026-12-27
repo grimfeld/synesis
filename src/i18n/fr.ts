@@ -1048,9 +1048,13 @@ export const fr: Dict = {
     relay: "Serveur relais (facultatif)",
     relay_placeholder: "Laissez vide pour les relais publics d'Iroh",
     sync_now: "Synchroniser maintenant",
-    connected_n: (n: number) => `${n} appareil${n === 1 ? "" : "s"} connecté${n === 1 ? "" : "s"}`,
-    no_peer_online: "Aucun appareil appairé en ligne pour l'instant",
-    received_n: (n: number) => `${n} changement${n === 1 ? "" : "s"} reçu${n === 1 ? "" : "s"}`,
+  },
+  sync_indicator: {
+    connecting: "Connexion…",
+    synced: (n: number) => `Synchronisé · ${n} appareil${n === 1 ? "" : "s"}`,
+    no_device_online: "Aucun appareil en ligne",
+    paused: "Synchronisation en pause",
+    open: "Ouvrir les réglages de synchronisation",
   },
   appearance: {
     title: "Apparence",
