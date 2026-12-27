@@ -456,6 +456,12 @@ pub fn stamp_of_file(p: &Path, bytes: &[u8]) -> i64 {
         .max(crate::config::mtime_ms(p))
 }
 
+/// The stamp the list gives the Border file `name` holding `bytes`, as
+/// `manifest` works it out for a file.
+pub fn stamp_in(root: &Path, name: &str, bytes: &[u8]) -> i64 {
+    stamp_of_file(&join(root, name), bytes)
+}
+
 const REGISTER: &str = "borders.json";
 
 /// The per-Device register: what is named, and what was deleted when.

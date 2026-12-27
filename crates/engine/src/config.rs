@@ -126,6 +126,12 @@ fn stamp_at(p: &Path, bytes: &[u8]) -> i64 {
     stamp_of(bytes).unwrap_or_else(|| mtime_ms(p))
 }
 
+/// The stamp the list gives the synced file `name` holding `bytes`, as
+/// `manifest` works it out.
+pub(crate) fn stamp_in(hidden: &Path, name: &str, bytes: &[u8]) -> i64 {
+    stamp_at(&path(hidden, name), bytes)
+}
+
 /// Every synced config file present in `hidden`, tombstones included.
 pub fn manifest(hidden: &Path) -> Vec<ConfigEntry> {
     let mut names: Vec<String> = TOP_FILES.iter().map(|s| s.to_string()).collect();

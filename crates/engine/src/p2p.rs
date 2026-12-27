@@ -42,8 +42,9 @@
 //! (fetched, sent, or been sent) is neither offered nor asked for again on
 //! that connection, so a Device whose clock runs fast, whose copies are
 //! stamped back to a day ahead, does not look busy for ever. A newer save is
-//! another version and always travels. With a Device on v0.0.29 a file may
-//! still travel twice.
+//! another version and always travels. Settings files and Borders are kept
+//! the same way by name and stamp, pictures by content hash. With a Device
+//! on v0.0.29 a file may still travel twice.
 //!
 //! Every paired Device has its own Round, run by its own loop
 //! (`device_loop`), so a Device that is slow or gone holds up no other. A
@@ -532,6 +533,47 @@ struct Ledger {
     /// Versions an edit sent at once is putting to the member now: the
     /// Round a save wakes does not send them too (`send_now`).
     sending: HashSet<Version>,
+    /// The same for settings files and Borders, by name and stamp, and
+    /// for pictures, by content hash.
+    configs: Seen<ConfigKey>,
+    borders: Seen<BorderKey>,
+    pictures: Seen<[u8; 32]>,
+}
+
+/// A settings file's version: its name and stamp.
+type ConfigKey = (String, i64);
+/// A Border's version: its name, stamp and whether it is a tombstone.
+type BorderKey = (String, i64, bool);
+
+fn config_key(e: &ConfigEntry) -> ConfigKey {
+    (e.name.clone(), e.stamp)
+}
+
+fn border_key(e: &BorderEntry) -> BorderKey {
+    (e.name.clone(), e.stamp, e.deleted)
+}
+
+/// What one member answered for, or is fetching in its own Round, of one
+/// kind of file other than snapshots, as `Ledger` keeps it for those.
+struct Seen<K> {
+    answered: HashSet<K>,
+    pulling: HashSet<K>,
+}
+
+impl<K> Default for Seen<K> {
+    fn default() -> Self {
+        Seen {
+            answered: HashSet::new(),
+            pulling: HashSet::new(),
+        }
+    }
+}
+
+impl<K: std::hash::Hash + Eq> Seen<K> {
+    /// Whether this Device's Round may still send `k`.
+    fn needs(&self, k: &K) -> bool {
+        !self.answered.contains(k) && !self.pulling.contains(k)
+    }
 }
 
 impl Ledger {
@@ -627,6 +669,10 @@ pub struct Node {
     /// that served it.
     #[cfg(test)]
     crossed: std::sync::atomic::AtomicUsize,
+    /// The same for settings files, pictures and Borders (a deletion
+    /// counts as one), in that order.
+    #[cfg(test)]
+    crossed_other: [std::sync::atomic::AtomicUsize; 3],
 }
 
 /// An attachment's size, modification time and hash.
@@ -782,6 +828,8 @@ impl Node {
             runtime: tokio::runtime::Handle::current(),
             #[cfg(test)]
             crossed: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(test)]
+            crossed_other: Default::default(),
         });
         tokio::spawn(Node::accept_loop(node.clone()));
         tokio::spawn(Node::dial_loop(node.clone()));
@@ -1333,35 +1381,106 @@ impl Node {
                 self.emit(Event::Synced { files: 1 }).await;
                 Response::Ok
             }
-            Request::ConfigManifest(_) => {
-                Response::ConfigManifest(config::manifest(&self.hidden_dir))
+            Request::ConfigManifest(theirs) => {
+                // Their Round fetches what this list has newer: this
+                // Device's Round leaves it to them.
+                let mine = config::manifest(&self.hidden_dir);
+                let theirs: HashMap<_, _> = theirs.iter().map(|e| (e.name.as_str(), e)).collect();
+                let pulling = mine
+                    .iter()
+                    .filter(|e| config::is_newer(e, theirs.get(e.name.as_str()).copied()))
+                    .map(config_key)
+                    .collect();
+                self.ledger(&remote, |l| l.configs.pulling = pulling);
+                Response::ConfigManifest(mine)
             }
-            Request::GetConfig(name) => Response::File(config::read(&self.hidden_dir, &name)),
+            Request::GetConfig(name) => {
+                let bytes = config::read(&self.hidden_dir, &name);
+                if let Some(b) = &bytes {
+                    #[cfg(test)]
+                    self.crossed_other[0].fetch_add(1, Ordering::SeqCst);
+                    let k = (name.clone(), config::stamp_in(&self.hidden_dir, &name, b));
+                    self.ledger(&remote, |l| l.configs.answered.insert(k));
+                }
+                Response::File(bytes)
+            }
             Request::PutConfig { name, bytes } => {
+                #[cfg(test)]
+                self.crossed_other[0].fetch_add(1, Ordering::SeqCst);
+                // The stamp their list gave it, when the file carries one.
+                if let Some(stamp) = config::stamp_of(&bytes) {
+                    let k = (name.clone(), stamp);
+                    self.ledger(&remote, |l| l.configs.answered.insert(k));
+                }
                 if config::accept(&self.hidden_dir, &name, &bytes) {
                     self.emit(Event::Config { names: vec![name] }).await;
                 }
                 Response::Ok
             }
-            Request::AttachmentManifest(_) => {
-                Response::AttachmentManifest(self.attachment_manifest())
+            Request::AttachmentManifest(theirs) => {
+                // Their Round fetches the pictures this list has and theirs
+                // lacks: this Device's Round leaves them to them.
+                let mine = self.attachment_manifest();
+                let theirs: HashSet<[u8; 32]> = theirs.iter().map(|e| e.hash).collect();
+                let pulling = mine
+                    .iter()
+                    .map(|e| e.hash)
+                    .filter(|h| !theirs.contains(h))
+                    .collect();
+                self.ledger(&remote, |l| l.pictures.pulling = pulling);
+                Response::AttachmentManifest(mine)
             }
-            Request::GetAttachment(name) => Response::File(self.read_attachment(&name)),
+            Request::GetAttachment(name) => {
+                let bytes = self.read_attachment(&name);
+                if let Some(b) = &bytes {
+                    #[cfg(test)]
+                    self.crossed_other[1].fetch_add(1, Ordering::SeqCst);
+                    let hash = sha256(b);
+                    self.ledger(&remote, |l| l.pictures.answered.insert(hash));
+                }
+                Response::File(bytes)
+            }
             Request::PutAttachment { entry, bytes } => {
-                if let Some(name) = self.accept_attachment(&entry, &bytes) {
+                #[cfg(test)]
+                self.crossed_other[1].fetch_add(1, Ordering::SeqCst);
+                let taken = self.accept_attachment(&entry, &bytes);
+                // Answered for unless it failed to save.
+                if taken.is_ok() {
+                    self.ledger(&remote, |l| l.pictures.answered.insert(entry.hash));
+                }
+                if let Ok(Some(name)) = taken {
                     self.emit(Event::Attachments { names: vec![name] }).await;
                 }
                 Response::Ok
             }
-            Request::BorderManifest(_) => {
-                Response::BorderManifest(crate::border::manifest(&self.vault_root, &self.local_dir))
+            Request::BorderManifest(theirs) => {
+                // Their Round takes what this list has newer: this Device's
+                // Round leaves it to them.
+                let mine = crate::border::manifest(&self.vault_root, &self.local_dir);
+                let pulling = crate::border::exchange(&mine, &theirs)
+                    .1
+                    .into_iter()
+                    .map(border_key)
+                    .collect();
+                self.ledger(&remote, |l| l.borders.pulling = pulling);
+                Response::BorderManifest(mine)
             }
-            Request::GetBorder(name) => Response::File(crate::border::offered(
-                &self.vault_root,
-                &self.local_dir,
-                &name,
-            )),
+            Request::GetBorder(name) => {
+                let bytes = crate::border::offered(&self.vault_root, &self.local_dir, &name);
+                if let Some(b) = &bytes {
+                    #[cfg(test)]
+                    self.crossed_other[2].fetch_add(1, Ordering::SeqCst);
+                    let stamp = crate::border::stamp_in(&self.vault_root, &name, b);
+                    let k = (name.clone(), stamp, false);
+                    self.ledger(&remote, |l| l.borders.answered.insert(k));
+                }
+                Response::File(bytes)
+            }
             Request::PutBorder { entry, bytes } => {
+                #[cfg(test)]
+                self.crossed_other[2].fetch_add(1, Ordering::SeqCst);
+                let k = (entry.name.clone(), entry.stamp, false);
+                self.ledger(&remote, |l| l.borders.answered.insert(k));
                 if crate::border::accept(
                     &self.vault_root,
                     &self.local_dir,
@@ -1377,6 +1496,10 @@ impl Node {
                 Response::Ok
             }
             Request::DeleteBorder(entry) => {
+                #[cfg(test)]
+                self.crossed_other[2].fetch_add(1, Ordering::SeqCst);
+                let k = border_key(&entry);
+                self.ledger(&remote, |l| l.borders.answered.insert(k));
                 if entry.deleted
                     && crate::border::forget(
                         &self.vault_root,
@@ -1890,6 +2013,12 @@ impl Node {
             .insert(version(e));
     }
 
+    /// Look at or change what this Device saw of `peer` (#304).
+    fn ledger<R>(&self, peer: &NodeId, f: impl FnOnce(&mut Ledger) -> R) -> R {
+        let mut st = self.state.lock().unwrap();
+        f(st.ledgers.entry(*peer).or_default())
+    }
+
     /// Record that this version of a snapshot is being sent to `peer` at
     /// once, or no longer is.
     fn sending(&self, peer: &NodeId, e: &Entry, on: bool) {
@@ -1920,7 +2049,9 @@ impl Node {
     /// Border files both ways, whole, newest stamp wins (ADR 0023): a Border
     /// is edited in place, so it travels like a config file, not a picture,
     /// and a deletion travels as a tombstone. `accept` and `forget` compare
-    /// with what is on disk here, so a stale manifest never does harm.
+    /// with what is on disk here, so a stale manifest never does harm. A
+    /// version the peer has answered for is neither fetched nor sent again,
+    /// and one its own Round is taking is not sent.
     async fn border_round(
         self: &Arc<Self>,
         conn: &Connection,
@@ -1928,9 +2059,11 @@ impl Node {
         mine: &[BorderEntry],
         theirs: &[BorderEntry],
     ) -> Result<(), String> {
+        let peer: NodeId = *conn.remote_id().as_bytes();
         let (take, give) = crate::border::exchange(mine, theirs);
         let take = take
             .into_iter()
+            .filter(|e| !self.ledger(&peer, |l| l.borders.answered.contains(&border_key(e))))
             .map(|e| (e.size, e.clone()))
             .collect::<Vec<_>>();
         let got = self
@@ -1940,6 +2073,7 @@ impl Node {
             .await?;
         let give = give
             .into_iter()
+            .filter(|e| self.ledger(&peer, |l| l.borders.needs(&border_key(e))))
             .map(|e| (e.size, e.clone()))
             .collect::<Vec<_>>();
         self.transfers(conn, limit, give, |me, conn, e: BorderEntry| async move {
@@ -1959,15 +2093,26 @@ impl Node {
         if e.deleted {
             return Ok(crate::border::forget(root, local, &e.name, e.stamp));
         }
+        let (peer, k) = (*conn.remote_id().as_bytes(), border_key(e));
+        // They may have sent it meanwhile, in their own Round.
+        if self.ledger(&peer, |l| l.borders.answered.contains(&k)) {
+            return Ok(false);
+        }
         let get = Request::GetBorder(e.name.clone());
-        Ok(match self.fetch(conn, &get, e.size).await? {
-            Some(bytes) => crate::border::accept(root, local, &e.name, &bytes, e.stamp),
-            None => false,
-        })
+        let Some(bytes) = self.fetch(conn, &get, e.size).await? else {
+            return Ok(false);
+        };
+        self.ledger(&peer, |l| l.borders.answered.insert(k));
+        Ok(crate::border::accept(root, local, &e.name, &bytes, e.stamp))
     }
 
     /// Give a peer this Device's newer Border, or its deletion.
     async fn give_border(&self, conn: &Connection, e: &BorderEntry) -> Result<(), String> {
+        let (peer, k) = (*conn.remote_id().as_bytes(), border_key(e));
+        // Their Round may have taken it, or begun to, meanwhile.
+        if !self.ledger(&peer, |l| l.borders.needs(&k)) {
+            return Ok(());
+        }
         let req = if e.deleted {
             Some(Request::DeleteBorder(e.clone()))
         } else {
@@ -1978,11 +2123,14 @@ impl Node {
         };
         if let Some(req) = req {
             self.ask(conn, &req).await?;
+            self.ledger(&peer, |l| l.borders.answered.insert(k));
         }
         Ok(())
     }
 
-    /// Pictures both ways, matched by content hash (ADR 0020).
+    /// Pictures both ways, matched by content hash (ADR 0020). A picture
+    /// the peer has answered for is neither fetched nor sent again, and one
+    /// its own Round is fetching is not sent.
     async fn attachment_round(
         self: &Arc<Self>,
         conn: &Connection,
@@ -1990,11 +2138,15 @@ impl Node {
         mine: &[AttachmentEntry],
         theirs: &[AttachmentEntry],
     ) -> Result<(), String> {
+        let peer: NodeId = *conn.remote_id().as_bytes();
         let my_hashes: HashSet<[u8; 32]> = mine.iter().map(|e| e.hash).collect();
         let their_hashes: HashSet<[u8; 32]> = theirs.iter().map(|e| e.hash).collect();
         let mut seen = HashSet::new();
         let take = theirs.iter().filter(|e| {
-            !my_hashes.contains(&e.hash) && seen.insert(e.hash) && Self::attachment_name_ok(&e.name)
+            !my_hashes.contains(&e.hash)
+                && seen.insert(e.hash)
+                && Self::attachment_name_ok(&e.name)
+                && !self.ledger(&peer, |l| l.pictures.answered.contains(&e.hash))
         });
         let take = take.map(|e| (e.size, e.clone())).collect::<Vec<_>>();
         let got = self
@@ -2002,30 +2154,48 @@ impl Node {
                 conn,
                 limit,
                 take,
-                |me, conn, e: AttachmentEntry| async move {
+                move |me, conn, e: AttachmentEntry| async move {
+                    // They may have sent it meanwhile, in their own Round.
+                    if me.ledger(&peer, |l| l.pictures.answered.contains(&e.hash)) {
+                        return Ok(None);
+                    }
                     let req = Request::GetAttachment(e.name.clone());
-                    Ok(match me.fetch(&conn, &req, e.size).await? {
-                        Some(bytes) => me.accept_attachment(&e, &bytes),
-                        None => None,
-                    })
+                    let Some(bytes) = me.fetch(&conn, &req, e.size).await? else {
+                        return Ok(None);
+                    };
+                    let taken = me.accept_attachment(&e, &bytes);
+                    // Answered for unless it failed to save.
+                    if taken.is_ok() {
+                        me.ledger(&peer, |l| l.pictures.answered.insert(e.hash));
+                    }
+                    Ok(taken.ok().flatten())
                 },
             )
             .await?;
         let mut sent = HashSet::new();
-        let give = mine
-            .iter()
-            .filter(|e| !their_hashes.contains(&e.hash) && sent.insert(e.hash));
+        let give = mine.iter().filter(|e| {
+            !their_hashes.contains(&e.hash)
+                && sent.insert(e.hash)
+                && self.ledger(&peer, |l| l.pictures.needs(&e.hash))
+        });
         let give = give.map(|e| (e.size, e.clone())).collect::<Vec<_>>();
         self.transfers(
             conn,
             limit,
             give,
-            |me, conn, e: AttachmentEntry| async move {
+            move |me, conn, e: AttachmentEntry| async move {
+                // Their Round may have fetched it, or begun to, meanwhile.
+                if !me.ledger(&peer, |l| l.pictures.needs(&e.hash)) {
+                    return Ok(None);
+                }
                 let Some(bytes) = me.read_attachment(&e.name) else {
                     return Ok(None);
                 };
+                let hash = e.hash;
                 let req = Request::PutAttachment { entry: e, bytes };
-                me.ask(&conn, &req).await.map(Some)
+                me.ask(&conn, &req).await?;
+                me.ledger(&peer, |l| l.pictures.answered.insert(hash));
+                Ok(Some(()))
             },
         )
         .await?;
@@ -2035,7 +2205,9 @@ impl Node {
         Ok(())
     }
 
-    /// Config files both ways, whole, newest stamp wins (ADR 0016).
+    /// Config files both ways, whole, newest stamp wins (ADR 0016). A
+    /// version the peer has answered for is neither fetched nor sent again,
+    /// and one its own Round is fetching is not sent.
     async fn config_round(
         self: &Arc<Self>,
         conn: &Connection,
@@ -2045,31 +2217,62 @@ impl Node {
     ) -> Result<(), String> {
         let mine_by: HashMap<_, _> = mine.iter().map(|e| (e.name.as_str(), e)).collect();
         let theirs_by: HashMap<_, _> = theirs.iter().map(|e| (e.name.as_str(), e)).collect();
-        let take = theirs
-            .iter()
-            .filter(|e| config::is_newer(e, mine_by.get(e.name.as_str()).copied()));
+        let peer: NodeId = *conn.remote_id().as_bytes();
+        let take = theirs.iter().filter(|e| {
+            config::is_newer(e, mine_by.get(e.name.as_str()).copied())
+                && !self.ledger(&peer, |l| l.configs.answered.contains(&config_key(e)))
+        });
         let take = take.map(|e| (e.size, e.clone())).collect::<Vec<_>>();
         let got = self
-            .transfers(conn, limit, take, |me, conn, e: ConfigEntry| async move {
-                let req = Request::GetConfig(e.name.clone());
-                Ok(match me.fetch(&conn, &req, e.size).await? {
-                    Some(bytes) if config::accept(&me.hidden_dir, &e.name, &bytes) => Some(e.name),
-                    _ => None,
-                })
-            })
+            .transfers(
+                conn,
+                limit,
+                take,
+                move |me, conn, e: ConfigEntry| async move {
+                    let k = config_key(&e);
+                    // They may have sent it meanwhile, in their own Round.
+                    if me.ledger(&peer, |l| l.configs.answered.contains(&k)) {
+                        return Ok(None);
+                    }
+                    let req = Request::GetConfig(e.name.clone());
+                    let Some(bytes) = me.fetch(&conn, &req, e.size).await? else {
+                        return Ok(None);
+                    };
+                    me.ledger(&peer, |l| l.configs.answered.insert(k));
+                    Ok(config::accept(&me.hidden_dir, &e.name, &bytes).then_some(e.name))
+                },
+            )
             .await?;
         let give = mine
             .iter()
-            .filter(|e| config::is_newer(e, theirs_by.get(e.name.as_str()).copied()));
-        let give = give.map(|e| (e.size, e.name.clone())).collect::<Vec<_>>();
-        self.transfers(conn, limit, give, |me, conn, name: String| async move {
-            let Some(bytes) = config::read(&me.hidden_dir, &name) else {
-                return Ok(None);
-            };
-            me.ask(&conn, &Request::PutConfig { name, bytes })
-                .await
-                .map(Some)
-        })
+            .filter(|e| config::is_newer(e, theirs_by.get(e.name.as_str()).copied()))
+            .filter(|e| self.ledger(&peer, |l| l.configs.needs(&config_key(e))));
+        let give = give.map(|e| (e.size, e.clone())).collect::<Vec<_>>();
+        self.transfers(
+            conn,
+            limit,
+            give,
+            move |me, conn, e: ConfigEntry| async move {
+                let k = config_key(&e);
+                // Their Round may have fetched it, or begun to, meanwhile.
+                if !me.ledger(&peer, |l| l.configs.needs(&k)) {
+                    return Ok(None);
+                }
+                let Some(bytes) = config::read(&me.hidden_dir, &e.name) else {
+                    return Ok(None);
+                };
+                me.ask(
+                    &conn,
+                    &Request::PutConfig {
+                        name: e.name,
+                        bytes,
+                    },
+                )
+                .await?;
+                me.ledger(&peer, |l| l.configs.answered.insert(k));
+                Ok(Some(()))
+            },
+        )
         .await?;
         if !got.is_empty() {
             self.emit(Event::Config { names: got }).await;
@@ -2288,9 +2491,9 @@ impl Node {
     /// Never overwrites: a name this Device already uses for other bytes keeps
     /// them, and the incoming picture takes the next free name, `name 2.ext`
     /// (ADR 0020). Bytes that do not match the advertised hash are refused.
-    fn accept_attachment(&self, e: &AttachmentEntry, bytes: &[u8]) -> Option<String> {
+    fn accept_attachment(&self, e: &AttachmentEntry, bytes: &[u8]) -> Result<Option<String>, ()> {
         if !Self::attachment_name_ok(&e.name) || bytes.len() > MAX_FILE || sha256(bytes) != e.hash {
-            return None;
+            return Ok(None);
         }
         let _ = fs::create_dir_all(&self.attachments_dir);
         // Two peers can deliver different bytes under one name at once. Picking
@@ -2298,20 +2501,22 @@ impl Node {
         // would pick `name 2.ext` and the second rename would replace the first.
         static ACCEPTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _one_at_a_time = ACCEPTING.lock().unwrap_or_else(|p| p.into_inner());
-        let name = free_attachment_name(&self.attachments_dir, &e.name, &e.hash)?;
+        let Some(name) = free_attachment_name(&self.attachments_dir, &e.name, &e.hash) else {
+            return Ok(None);
+        };
         let dest = self.attachments_dir.join(&name);
         if dest.exists() {
             // Already here under that name, byte for byte.
-            return None;
+            return Ok(None);
         }
         // Hidden and not a picture type, so a half-written file is never
         // advertised or shown.
         let tmp = self.attachments_dir.join(format!(".{name}.part"));
         if fs::write(&tmp, bytes).is_err() || fs::rename(&tmp, &dest).is_err() {
             let _ = fs::remove_file(&tmp);
-            return None;
+            return Err(());
         }
-        Some(format!("{}/{name}", crate::attachments::FOLDER))
+        Ok(Some(format!("{}/{name}", crate::attachments::FOLDER)))
     }
 
     pub async fn shutdown(&self) {
@@ -5897,6 +6102,73 @@ mod tests {
         );
         assert!(drain(&mut rx).iter().all(|e| !is_error(e)));
         a.shutdown().await;
+    }
+
+    /// #298 review: no settings file, picture or Border travels twice
+    /// without need either. Two nodes on this version sync for the first
+    /// time, each running its Round at once; no more than 1.1 of each kind
+    /// cross per file, and later Rounds on the same connection carry none
+    /// again, though the joiner does not list the Borders it received
+    /// until its Vault names them.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn settings_files_pictures_and_borders_cross_once() {
+        const EACH: usize = 20;
+        let dir = tempfile::tempdir().unwrap();
+        let (root_a, root_b) = (dir.path().join("a"), dir.path().join("b"));
+        let (data_a, data_b) = (dir.path().join("a-data"), dir.path().join("b-data"));
+        let now = config::now_ms();
+        let skins = root_a.join(HIDDEN_DIR).join("skins");
+        let pictures = root_a.join(crate::attachments::FOLDER);
+        let places = root_a.join("Places");
+        for d in [&skins, &pictures, &places] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let mut borders = Vec::new();
+        for i in 0..EACH {
+            let who = i.to_string();
+            fs::write(skins.join(format!("skin{i}.json")), skin_of(&who, now)).unwrap();
+            fs::write(pictures.join(format!("p{i}.png")), picture_of(&who)).unwrap();
+            fs::write(places.join(format!("B{i}.geojson")), border_of(now)).unwrap();
+            borders.push(format!("Places/B{i}.geojson"));
+        }
+        crate::border::set_named(&data_a.join("local"), borders).unwrap();
+        let (a, mut rx_a) = start_at(&root_a, &data_a, &id(), "A").await;
+        let (b, mut rx_b) = start_at(&root_b, &data_b, &id(), "B").await;
+        pair(&a, &b);
+        let count = |dir: PathBuf| fs::read_dir(dir).map(|d| d.count()).unwrap_or(0);
+        let all_there = || {
+            count(root_b.join(HIDDEN_DIR).join("skins")) == EACH
+                && count(root_b.join(crate::attachments::FOLDER)) == EACH
+                && count(root_b.join("Places")) == EACH
+        };
+        assert!(
+            until(Duration::from_secs(30), all_there).await,
+            "the first sync did not end"
+        );
+        // Later Rounds, on the same connection.
+        for _ in 0..3 {
+            a.notify_changed();
+            b.notify_changed();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        for (k, kind) in ["settings files", "pictures", "Borders"].iter().enumerate() {
+            let crossed: usize = [&a, &b]
+                .iter()
+                .map(|n| n.crossed_other[k].load(Ordering::SeqCst))
+                .sum();
+            assert!(
+                crossed * 10 <= EACH * 11,
+                "{crossed} {kind} crossed for {EACH}"
+            );
+        }
+        let errors: Vec<_> = drain(&mut rx_a)
+            .into_iter()
+            .chain(drain(&mut rx_b))
+            .filter(is_error)
+            .collect();
+        assert!(errors.is_empty(), "an error was shown: {errors:?}");
+        a.shutdown().await;
+        b.shutdown().await;
     }
 
     // ------------------------------------------------ a Device on v0.0.29 (#307)
