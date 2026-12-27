@@ -11,5 +11,6 @@ A Composition is a talk or a piece you write for others, by hand and from scratc
 ## Good to know
 
 - An Embed is written `![[…]]` in the file, the way Obsidian writes one, so the vault stays readable there.
+- [Add Source](command:composition.addSource) chooses the Sources a Composition draws on. Each row shows a Source's title with its kind and what it is part of ("Chapter · in Keep Enduring with Joy"), so two chapters called "Introduction" are told apart; typing a book's title also finds its chapters. When nothing fits, "Create" makes a new Source (a book unless you choose another kind) and attaches it. The dialog stays open for the next one; **Done** closes it.
 - Edit the Clipping and every Composition that embeds it shows the new words.
 - To adapt a talk to a new occasion, open it and run [Duplicate as new Composition](command:doc.duplicate). The copy has the same text, Tags and Board under a new title ending in "(copy)"; its occasion and date start empty, and it has no Versions of its own. The original is untouched.
