@@ -174,6 +174,24 @@ export const fr: Dict = {
       ? `Affiché dans la chronologie ${de(names[0])} uniquement`
       : `Affiché dans les chronologies ${de(new Intl.ListFormat("fr").format(names))} uniquement`,
   event_shows_failed: "Impossible d’enregistrer où cet Événement s’affiche",
+  ties_edit: {
+    add_place: "Ajouter un Lieu",
+    change_place: "Changer de Lieu",
+    search_places: "Chercher un Lieu ou un lieu biblique…",
+    create_place: (name: string) => `Créer le Lieu «\u202f${name}\u202f»`,
+    lookup_new: (modern: string | null) => (modern ? `${modern} · nouveau Lieu` : "Nouveau Lieu"),
+    not_a_place: "Ce n’est pas un Lieu",
+    add_character: "Ajouter un Personnage",
+    search_characters: "Chercher un Personnage…",
+    create_character: (name: string) => `Créer le Personnage «\u202f${name}\u202f»`,
+    not_a_character: "Ce n’est pas un Personnage",
+    not_a_link: "Ce n’est pas un lien vers une page",
+    no_page: "Aucune page de ce nom",
+    remove: (name: string) => `Retirer ${name}`,
+    unreadable: (property: string) =>
+      `${property} est écrit sous une forme que l’app ne peut pas modifier sans risque. Modifiez-le dans les Propriétés.`,
+    save_failed: "Impossible d’enregistrer cette modification",
+  },
   relations: {
     title: "Relations",
     named: (label: string) => `${label} :`,

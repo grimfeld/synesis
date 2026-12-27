@@ -167,6 +167,32 @@ export const en = {
       ? `Shown on ${names[0]}'s timeline only`
       : `Shown on the timelines of ${new Intl.ListFormat("en").format(names)} only`,
   event_shows_failed: "Could not save where this Event shows",
+  /**
+   * A Hub's tie sections (spec #362): an Event's Place and its Characters,
+   * each with a picker that searches pages and creates what is missing. Shared by every tie section;
+   * the words naming one kind of page are per section.
+   */
+  ties_edit: {
+    add_place: "Add Place",
+    change_place: "Change Place",
+    search_places: "Search Places or Bible places…",
+    create_place: (name: string) => `Create Place “${name}”`,
+    /** A Bible place from the bundled lookup: its modern name, then that picking it makes a Place. */
+    lookup_new: (modern: string | null) => (modern ? `${modern} · new Place` : "New Place"),
+    not_a_place: "Not a Place",
+    add_character: "Add Character",
+    search_characters: "Search Characters…",
+    create_character: (name: string) => `Create Character “${name}”`,
+    not_a_character: "Not a Character",
+    /** An entry written as a plain name: the engine ties only what a link names. */
+    not_a_link: "Not a link to a page",
+    no_page: "No page by this name",
+    remove: (name: string) => `Remove ${name}`,
+    /** Why Add cannot write: the value is left as it is, editable under Properties. */
+    unreadable: (property: string) =>
+      `${property} is written in a form the app cannot change without risk. Edit it under Properties.`,
+    save_failed: "Could not save this change",
+  },
   /** A Character's Hub, Relations section (CONTEXT.md, Relation; PLAN §32). */
   relations: {
     title: "Relations",

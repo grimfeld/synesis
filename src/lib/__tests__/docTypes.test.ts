@@ -8,8 +8,11 @@ import {
   SPAN,
   dateAdds,
   dateRows,
+  pickTie,
+  pickedTies,
   propertiesLeftOut,
   titleFor,
+  unpickTie,
 } from "../docTypes";
 import type { DocType } from "../api";
 
@@ -97,6 +100,55 @@ describe("FRONTMATTER", () => {
     expect(FRONTMATTER.note!({ source: "Keep Enduring" }).source).toBe(
       "[[Keep Enduring]]",
     );
+  });
+
+  describe("an Event's Characters (spec #362)", () => {
+    const david = { id: "c-david", title: "David", entry: "[[David]]" };
+    const jonathan = { id: "c-jon", title: "Jonathan", entry: "[[Jonathan]]" };
+    const sharedTitle = { id: "c-mary2", title: "Mary", entry: "[[People/Mary 2|Mary]]" };
+
+    it("writes the Characters picked as a list of links, in the order picked", () => {
+      let chars = pickTie("", david);
+      chars = pickTie(chars, jonathan);
+      expect(FRONTMATTER.event!({ characters: chars }).characters).toEqual([
+        "[[David]]",
+        "[[Jonathan]]",
+      ]);
+    });
+
+    it("writes one Character as a list too, the shape an Event's characters keeps", () => {
+      expect(FRONTMATTER.event!({ characters: pickTie("", david) }).characters).toEqual(["[[David]]"]);
+    });
+
+    it("writes each link as the picker made it, a path link for a shared title", () => {
+      expect(FRONTMATTER.event!({ characters: pickTie("", sharedTitle) }).characters).toEqual([
+        "[[People/Mary 2|Mary]]",
+      ]);
+    });
+
+    it("never picks the same Character twice", () => {
+      const chars = pickTie(pickTie("", david), david);
+      expect(pickedTies(chars)).toEqual([david]);
+    });
+
+    it("drops a Character removed before the dialog is sent, keeping the others", () => {
+      const chars = unpickTie(pickTie(pickTie("", david), jonathan), "c-david");
+      expect(pickedTies(chars)).toEqual([jonathan]);
+      expect(FRONTMATTER.event!({ characters: chars }).characters).toEqual(["[[Jonathan]]"]);
+    });
+
+    it("writes no characters when none was picked, or the last was removed", () => {
+      expect(FRONTMATTER.event!({}).characters).toBeUndefined();
+      expect(FRONTMATTER.event!({ characters: unpickTie(pickTie("", david), "c-david") })).toEqual({});
+    });
+
+    it("reads anything else the field holds as nothing picked", () => {
+      // The dialog's fields can be seeded by its caller; a stray value must
+      // not become a link in the file.
+      expect(pickedTies("David")).toEqual([]);
+      expect(pickedTies('{"id":1}')).toEqual([]);
+      expect(FRONTMATTER.event!({ characters: "David" })).toEqual({});
+    });
   });
 
   it("writes a Note's picked Source as the link the picker chose", () => {

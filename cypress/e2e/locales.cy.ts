@@ -726,6 +726,104 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // An Event's Place (spec #362): "Changer de Lieu", an entry written as a
+      // long name naming no page with its hint, the × beside each, and the
+      // picker as a bottom Sheet with "Créer le Lieu « … »" and a Bible place.
+      it("keeps an Event's Place section and its picker inside the screen", () => {
+        cy.bridge("create_document", {
+          docType: "event",
+          title: "Paul before the council of the elders of Ephesus at Miletus",
+          fields: { place: ["[[The harbour of Miletus where the elders came down]]", "[[Ephesus]]"] },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc("Paul before the council of the elders of Ephesus at Miletus");
+        cy.get("[data-testid=hub-event-place]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=hub-event-place-row][data-problem=no_page]").should("be.visible");
+        cy.get("[data-testid=hub-event-place-remove]").should("have.length", 2).and("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=hub-event-place-add]").click();
+        cy.get("[data-testid=hub-event-place-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=tie-picker-input]").type("Miletus by the sea");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=tie-picker-input]").clear().type("Miletus");
+        cy.get("[data-testid=picker-extra]").should("be.visible");
+        expectNoOverflow();
+      });
+
+      // An Event's Characters (spec #362): many long names wrap, each with its
+      // × beside it at phone width; "Ajouter un Personnage", an entry naming no
+      // page with its hint, and the picker as a bottom Sheet with
+      // "Créer le Personnage « … »".
+      it("keeps an Event's Characters section and its picker inside the screen", () => {
+        const title = `The elders of Ephesus come down to Miletus (${lang})`;
+        cy.bridge("create_document", {
+          docType: "event",
+          title,
+          fields: {
+            characters: [
+              "[[Paul]]",
+              "[[Timothy]]",
+              "[[Trophimus the Ephesian who went up with Paul to Jerusalem]]",
+              "[[Peter]]",
+              "[[John]]",
+              "[[Moses]]",
+              "Tychicus of the province of Asia",
+            ],
+          },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc(title);
+        cy.get("[data-testid=hub-event-characters]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=hub-event-characters-row]").should("have.length", 7);
+        cy.get("[data-testid=hub-event-characters-row][data-problem=no_page]").should("be.visible");
+        cy.get("[data-testid=hub-event-characters-row][data-problem=not_a_link]").should("be.visible");
+        cy.get("[data-testid=hub-event-characters-remove]").should("have.length", 7).each(($x) => {
+          cy.wrap($x).scrollIntoView().should("be.visible");
+        });
+        expectNoOverflow();
+        cy.get("[data-testid=hub-event-characters-add]").scrollIntoView().click();
+        cy.get("[data-testid=hub-event-characters-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=tie-picker-input]").type("Eutychus the young man who fell from the window");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+      });
+
+      // The New Event dialog's Characters (spec #362): long names wrap, each
+      // with its × beside it; "Ajouter un Personnage" wraps rather than
+      // widening the dialog, and its picker is a bottom Sheet.
+      it("keeps the New Event dialog's Characters inside the dialog on a phone", () => {
+        cy.bridge("create_document", {
+          docType: "character",
+          title: "Trophimus the Ephesian who went up with Paul to Jerusalem",
+          fields: {},
+        });
+        cy.openApp();
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=sidebar-search]").click();
+        cy.get("[data-testid=palette] input[cmdk-input]").type(">event");
+        cy.get("[data-testid=palette] [cmdk-item][data-value='create.event']").first().click();
+        cy.get("[data-testid=new-characters-add]").scrollIntoView().should("be.visible");
+        expectNoOverflow();
+        for (const name of ["Trophimus", "Timothy"]) {
+          cy.get("[data-testid=new-characters-add]").scrollIntoView().click();
+          cy.get("[data-testid=new-characters-picker]").should("have.attr", "data-shell", "sheet");
+          cy.get("[data-testid=tie-picker-input]").type(name);
+          cy.get("[data-testid=new-characters-picker] [data-testid=picker-option]").first().click();
+        }
+        cy.get("[data-testid=new-characters-row]").should("have.length", 2);
+        cy.get("[data-testid=new-characters-remove]").each(($x) => {
+          cy.wrap($x).scrollIntoView().should("be.visible");
+        });
+        expectNoOverflow();
+        cy.get("[data-testid=new-characters-add]").scrollIntoView().click();
+        cy.get("[data-testid=tie-picker-input]").type("Eutychus the young man who fell from the window");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+      });
+
       // Ancestors (#350) at 390px: "Ajouter un conjoint", "Ajouter un
       // enfant", "Ajouter un ancêtre" and "Ajouter un descendant" wrap in one
       // row; the Ancestors row carries a chip with its ×, an entry that is not

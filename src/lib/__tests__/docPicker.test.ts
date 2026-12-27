@@ -92,6 +92,18 @@ describe("picker keys", () => {
     expect(enterChoice([jacob, jael], null, true, null)).toBeNull();
     expect(enterChoice([], null, false, null)).toBeNull();
   });
+
+  it("puts the extra rows (a Bible place to look up) between the matches and Create", () => {
+    // Matches Isaac, Esau; two gazetteer rows; then Create.
+    expect(enterChoice([isaac, esau], null, true, 2, 2)).toEqual({ kind: "extra", index: 0 });
+    expect(enterChoice([isaac, esau], null, true, 3, 2)).toEqual({ kind: "extra", index: 1 });
+    expect(enterChoice([isaac, esau], null, true, 4, 2)).toEqual({ kind: "create" });
+  });
+
+  it("Enter with nothing moved and only extra rows chooses nothing: a lookup or a bare page is the user's pick", () => {
+    expect(enterChoice([], null, true, null, 1)).toBeNull();
+    expect(enterChoice([jacob], null, true, null, 1)).toEqual({ kind: "doc", doc: jacob });
+  });
 });
 
 describe("keepsValue", () => {

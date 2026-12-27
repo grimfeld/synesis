@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { CalendarPicker } from "@/components/CalendarPicker";
 import { AddSource } from "@/components/CompositionSources";
+import { CharacterPicker, TieListField } from "@/components/TieSection";
 import { cn } from "cn";
 import {
   api,
@@ -588,6 +589,17 @@ function TypePicker({
   );
 }
 
+/** A row of a `DocPicker`'s caller, after its matches (`extras`). */
+export interface PickerExtra {
+  key: string;
+  label: string;
+  /** Beside the label, muted: "Modern name · new". */
+  detail?: string;
+  /** Its dot's colour. */
+  type: DocType;
+  onPick: () => void;
+}
+
 /**
  * Pick an existing document, or say explicitly that you are creating one.
  *
@@ -609,6 +621,8 @@ export function DocPicker({
   aliases,
   createLabel,
   inlineList,
+  extras,
+  onQuery,
 }: {
   types: DocType[];
   /** Narrows the candidates further, e.g. a Source never inside itself. */
@@ -632,6 +646,14 @@ export function DocPicker({
    * inside a Popover or a phone Sheet, which then grows to hold them.
    */
   inlineList?: boolean;
+  /**
+   * Rows of the caller's own after the matches, before Create: the Place
+   * picker's Bible places to look up. Reached by the arrows like the rest;
+   * Enter alone never picks one.
+   */
+  extras?: PickerExtra[];
+  /** What is typed, trimmed, as it changes: for a caller computing `extras`. */
+  onQuery?: (q: string) => void;
 }) {
   const s = useStore();
   const t = useT();
@@ -654,8 +676,13 @@ export function DocPicker({
   const matches = found.matches.map((m) => m.doc);
   const exact = found.exact?.doc ?? null;
   const canCreate = offersCreate(found, q, !!onCreate);
-  // The options: the matches, then the Create row.
-  const count = matches.length + (canCreate ? 1 : 0);
+  const more = extras ?? [];
+  const queried = useRef(onQuery);
+  queried.current = onQuery;
+  useEffect(() => queried.current?.(q), [q]);
+  // The options: the matches, the caller's own rows, then the Create row.
+  const createAt = matches.length + more.length;
+  const count = createAt + (canCreate ? 1 : 0);
 
   // A floating list keeps one line per row; one in the flow (a phone Sheet)
   // wraps, so a long name to create is read whole.
@@ -666,6 +693,10 @@ export function DocPicker({
     setDraft(d.title);
     box.close();
     onChange(d.title, d);
+  };
+  const pickExtra = (x: PickerExtra) => {
+    box.close();
+    x.onPick();
   };
   const create = () => {
     if (!canCreate) return;
@@ -682,8 +713,9 @@ export function DocPicker({
       if (value) onChange("");
     },
     onEnter: (active) => {
-      const choice = enterChoice(matches, exact, canCreate, active);
+      const choice = enterChoice(matches, exact, canCreate, active, more.length);
       if (choice?.kind === "doc") pick(choice.doc);
+      else if (choice?.kind === "extra") pickExtra(more[choice.index]);
       else if (choice?.kind === "create") create();
     },
   });
@@ -729,11 +761,27 @@ export function DocPicker({
               <span className={cn(label, "text-xs")}>{t.picker_excluded}</span>
             </li>
           )}
+          {more.map((x, j) => {
+            const i = matches.length + j;
+            return (
+              <li
+                key={x.key}
+                {...optionProps(i)}
+                data-testid="picker-extra"
+                className={cn(row, "hover:bg-accent", active === i && "bg-accent text-accent-foreground")}
+                onClick={() => pickExtra(x)}
+              >
+                <TypeDot type={x.type} />
+                <span className={label}>{x.label}</span>
+                {x.detail && <span className={cn(label, "text-xs text-muted-foreground")}>{x.detail}</span>}
+              </li>
+            );
+          })}
           {canCreate && (
             <li
-              {...optionProps(matches.length)}
+              {...optionProps(createAt)}
               data-testid="picker-create"
-              className={cn(row, "hover:bg-accent", active === matches.length && "bg-accent text-accent-foreground")}
+              className={cn(row, "hover:bg-accent", active === createAt && "bg-accent text-accent-foreground")}
               onClick={create}
             >
               <Plus className="size-3.5 shrink-0" />
@@ -1029,6 +1077,21 @@ const TYPE_FIELDS: Record<
           inlineList
         />
       </Field>
+      {/* Several Characters, each a link (`tieEntry`), written as a list.
+          A group, not a <label>: a click on a picked name must not reach
+          its ×, the label's first control. */}
+      <div role="group" aria-labelledby="new-characters-label" className="grid gap-1.5">
+        <span id="new-characters-label" className="text-xs font-medium text-muted-foreground">
+          {propertyLabel("characters", t)}
+        </span>
+        <TieListField
+          value={f.characters}
+          onChange={(v) => set("characters", v)}
+          testId="new-characters"
+          add={t.ties_edit.add_character}
+          picker={(p) => <CharacterPicker {...p} />}
+        />
+      </div>
     </>
   ),
   place: ({ f, set, title, setTitle, t }) => (
