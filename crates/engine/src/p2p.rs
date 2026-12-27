@@ -27,7 +27,9 @@
 //!
 //! Files move several at a time, each request on its own stream of the one
 //! connection (#303): up to 8 files and 64 MB of their contents in flight
-//! with one Device at once, both ways (`InFlight`). A file over 64 MB is left
+//! with one Device at once, both ways, its Round's and the edits sent to it
+//! at once together (`InFlight`, one per connected Device). A fetch's reply
+//! is read only up to the size its file was let in with. A file over 64 MB is left
 //! out and the rest of the Round still syncs. A received file is written
 //! under a temporary name of its own, then renamed into place, so two Devices
 //! sending the same file at once cannot mix their bytes.
@@ -56,7 +58,9 @@
 //! A saved edit does not wait for a Round: `send_now` puts the snapshots a
 //! save published to every connected Device at once, on streams of their
 //! own beside the Round under way (#306), then wakes every Round for the
-//! rest of the change.
+//! rest of the change. They count within that Device's 8 files and 64 MB,
+//! let in ahead of the Round's files still waiting, and each is read just
+//! before it is sent.
 //!
 //! A Device on v0.0.29 asks one request at a time, the lists one after
 //! another, runs a single Round for all its Devices and remembers nothing of
@@ -498,6 +502,10 @@ struct State {
     /// What this Device saw of each connected member's snapshots (#304),
     /// forgotten when a connection with it closes.
     ledgers: HashMap<NodeId, Ledger>,
+    /// What this Device has in flight with each connected member, its
+    /// Round and the edits sent at once together (#303), forgotten when a
+    /// connection with it closes.
+    limits: HashMap<NodeId, Arc<InFlight>>,
 }
 
 /// One snapshot version: its Device folder, name, modification time and
@@ -758,6 +766,7 @@ impl Node {
                 addrs: load_addrs(local_dir),
                 joining: None,
                 ledgers: HashMap::new(),
+                limits: HashMap::new(),
             })),
             events,
             wake: watch::Sender::new(0),
@@ -811,34 +820,17 @@ impl Node {
 
     /// This Device's own snapshots of `ids`, as they are now, put to every
     /// connected member, one task per Device so a slow one holds up no
-    /// other. A Device that fails one stops there: its Round carries the
-    /// rest.
+    /// other. Each goes within the limit this Device has with that one,
+    /// ahead of the Round's files still waiting (#303), and is read just
+    /// before its put, so no more is held than is in flight. A Device that
+    /// fails one stops there: its Round carries the rest.
     async fn send_snapshots(self: Arc<Self>, ids: Vec<String>) {
-        let own = self.sync_dir.join(&self.me.device_id);
-        let files: Vec<(Entry, Vec<u8>)> = ids
+        let names: Vec<String> = ids
             .iter()
-            .filter_map(|id| {
-                let name = format!("{id}.loro");
-                if !Self::safe(&name) {
-                    return None;
-                }
-                let path = own.join(&name);
-                // Its time first: a save landing in between leaves an older
-                // time on newer bytes, which the next Round sends again.
-                let mtime_ms = mtime_ms(&path);
-                let bytes = fs::read(&path).ok()?;
-                (bytes.len() <= MAX_FILE).then(|| {
-                    let entry = Entry {
-                        device: String::from(self.me.device_id.clone()),
-                        name,
-                        size: bytes.len() as u64,
-                        mtime_ms,
-                    };
-                    (entry, bytes)
-                })
-            })
+            .map(|id| format!("{id}.loro"))
+            .filter(|name| Self::safe(name))
             .collect();
-        if files.is_empty() {
+        if names.is_empty() {
             return;
         }
         let conns: Vec<Connection> = {
@@ -849,23 +841,63 @@ impl Node {
                 .map(|(_, c)| c.clone())
                 .collect()
         };
-        let files = Arc::new(files);
+        let names = Arc::new(names);
         for conn in conns {
-            let (node, files) = (self.clone(), files.clone());
+            let (node, names) = (self.clone(), names.clone());
             tokio::spawn(async move {
-                for (entry, bytes) in files.iter() {
-                    let put = Request::PutFile {
-                        entry: entry.clone(),
-                        bytes: bytes.clone(),
-                    };
-                    if node.ask(&conn, &put).await.is_err() {
+                let peer: NodeId = *conn.remote_id().as_bytes();
+                let limit = node.in_flight(&peer);
+                for name in names.iter() {
+                    if node.send_one(&conn, &limit, name).await.is_err() {
                         break;
                     }
-                    // Answered for: the Round this save wakes leaves it (#304).
-                    node.answer(conn.remote_id().as_bytes(), entry);
                 }
             });
         }
+    }
+
+    /// Put this Device's own snapshot `name` to the Device at `conn`, within
+    /// `limit`, ahead of the Round's files. Whether it went.
+    async fn send_one(
+        &self,
+        conn: &Connection,
+        limit: &Arc<InFlight>,
+        name: &str,
+    ) -> Result<bool, String> {
+        let path = self.sync_dir.join(&self.me.device_id).join(name);
+        // Its time first: a save landing in between leaves an older time on
+        // newer bytes, which the next Round sends again.
+        let mtime_ms = mtime_ms(&path);
+        let Ok(size) = fs::metadata(&path).map(|m| m.len()) else {
+            return Ok(false);
+        };
+        let Some(_room) = limit.admit_first(size).await else {
+            return Ok(false);
+        };
+        let Some(bytes) = fs::read(&path).ok().filter(|b| b.len() <= MAX_FILE) else {
+            return Ok(false);
+        };
+        let entry = Entry {
+            device: String::from(self.me.device_id.clone()),
+            name: name.to_string(),
+            size: bytes.len() as u64,
+            mtime_ms,
+        };
+        let put = Request::PutFile {
+            entry: entry.clone(),
+            bytes,
+        };
+        self.ask(conn, &put).await?;
+        // Answered for: the Round this save wakes leaves it (#304).
+        self.answer(conn.remote_id().as_bytes(), &entry);
+        Ok(true)
+    }
+
+    /// What this Device has in flight with `peer`: one limit per connected
+    /// Device, shared by its Round and the edits sent to it at once.
+    fn in_flight(&self, peer: &NodeId) -> Arc<InFlight> {
+        let mut st = self.state.lock().unwrap();
+        st.limits.entry(*peer).or_insert_with(InFlight::new).clone()
     }
 
     /// How long a Device that owes an answer may stay silent.
@@ -1393,6 +1425,7 @@ impl Node {
             st.conns.insert(remote, conn.clone());
             if !live {
                 st.ledgers.remove(&remote);
+                st.limits.remove(&remote);
             }
             !live
         };
@@ -1419,6 +1452,7 @@ impl Node {
                 }
                 // What was seen on a connection holds for it alone (#304).
                 st.ledgers.remove(&remote);
+                st.limits.remove(&remote);
                 current
             };
             if gone {
@@ -1681,10 +1715,10 @@ impl Node {
             Ok(Response::AttachmentManifest(t)) => Some(t),
             _ => None,
         };
-        // Then the files, several at a time within one limit for the whole
-        // Round. Settings first: a new Property schema re-reads the whole
+        // Then the files, several at a time within the one limit this Device
+        // has with the other, which edits sent at once share. Settings first: a new Property schema re-reads the whole
         // Vault, cheap while it is still empty.
-        let limit = InFlight::new();
+        let limit = self.in_flight(conn.remote_id().as_bytes());
         if let Some(theirs) = their_configs {
             let _ = self.config_round(conn, &limit, &configs, &theirs).await;
         }
@@ -1708,7 +1742,7 @@ impl Node {
     async fn transfers<T, R, Fut>(
         self: &Arc<Self>,
         conn: &Connection,
-        limit: &InFlight,
+        limit: &Arc<InFlight>,
         jobs: Vec<(u64, T)>,
         work: impl Fn(Arc<Node>, Connection, T) -> Fut,
     ) -> Result<Vec<R>, String>
@@ -1750,7 +1784,7 @@ impl Node {
     async fn snapshot_round(
         self: &Arc<Self>,
         conn: &Connection,
-        limit: &InFlight,
+        limit: &Arc<InFlight>,
         mine: &[Entry],
         theirs: &[Entry],
     ) -> Result<(), String> {
@@ -1869,7 +1903,7 @@ impl Node {
     async fn border_round(
         self: &Arc<Self>,
         conn: &Connection,
-        limit: &InFlight,
+        limit: &Arc<InFlight>,
         mine: &[BorderEntry],
         theirs: &[BorderEntry],
     ) -> Result<(), String> {
@@ -1931,7 +1965,7 @@ impl Node {
     async fn attachment_round(
         self: &Arc<Self>,
         conn: &Connection,
-        limit: &InFlight,
+        limit: &Arc<InFlight>,
         mine: &[AttachmentEntry],
         theirs: &[AttachmentEntry],
     ) -> Result<(), String> {
@@ -1984,7 +2018,7 @@ impl Node {
     async fn config_round(
         self: &Arc<Self>,
         conn: &Connection,
-        limit: &InFlight,
+        limit: &Arc<InFlight>,
         mine: &[ConfigEntry],
         theirs: &[ConfigEntry],
     ) -> Result<(), String> {
@@ -2280,39 +2314,107 @@ const IN_FLIGHT_FILES: usize = 8;
 /// File contents in flight with one Device at once, in KiB: `MAX_FILE`.
 const IN_FLIGHT_KIB: usize = MAX_FILE / 1024;
 
-/// What one Round has in flight with its Device (#303): at most
+/// What this Device has in flight with one other Device (#303): at most
 /// `IN_FLIGHT_FILES` files and `MAX_FILE` bytes of their contents at once,
-/// both ways. A file holds its room from before its request until its bytes
-/// are written (fetched) or answered for (sent).
+/// both ways, the Round's transfers and the edits sent at once together.
+/// One per connected Device (`State::limits`), forgotten with its
+/// connection. A file holds its room from before its request until its
+/// bytes are written (fetched) or answered for (sent). An edit sent at once
+/// is let in ahead of the Round's files still waiting (`admit_first`).
 struct InFlight {
-    files: Arc<tokio::sync::Semaphore>,
-    kib: Arc<tokio::sync::Semaphore>,
+    used: Mutex<Used>,
+    /// Told every time room is given back or an edit stops waiting.
+    freed: tokio::sync::Notify,
+}
+
+/// What is in flight now, and how many edits wait to go first.
+#[derive(Default)]
+struct Used {
+    files: usize,
+    kib: usize,
+    edits_waiting: usize,
 }
 
 /// Room for one file, given back when dropped.
-type Room = (
-    tokio::sync::OwnedSemaphorePermit,
-    tokio::sync::OwnedSemaphorePermit,
-);
+struct Room {
+    limit: Arc<InFlight>,
+    kib: usize,
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        {
+            let mut used = self.limit.used.lock().unwrap();
+            used.files -= 1;
+            used.kib -= self.kib;
+        }
+        self.limit.freed.notify_waiters();
+    }
+}
+
+/// An edit waiting for room, counted while it waits.
+struct EditWaiting<'a>(&'a InFlight);
+
+impl<'a> EditWaiting<'a> {
+    fn new(limit: &'a InFlight) -> EditWaiting<'a> {
+        limit.used.lock().unwrap().edits_waiting += 1;
+        EditWaiting(limit)
+    }
+}
+
+impl Drop for EditWaiting<'_> {
+    fn drop(&mut self) {
+        self.0.used.lock().unwrap().edits_waiting -= 1;
+        self.0.freed.notify_waiters();
+    }
+}
 
 impl InFlight {
-    fn new() -> InFlight {
-        InFlight {
-            files: Arc::new(tokio::sync::Semaphore::new(IN_FLIGHT_FILES)),
-            kib: Arc::new(tokio::sync::Semaphore::new(IN_FLIGHT_KIB)),
-        }
+    fn new() -> Arc<InFlight> {
+        Arc::new(InFlight {
+            used: Mutex::default(),
+            freed: tokio::sync::Notify::new(),
+        })
     }
 
-    /// Wait for room for a file of `size` bytes. `None` for a file over
-    /// `MAX_FILE`: it is left out of the Round, which carries on without it.
-    async fn admit(&self, size: u64) -> Option<Room> {
+    /// Wait for room for one of the Round's files, of `size` bytes, after
+    /// every edit waiting to go first. `None` for a file over `MAX_FILE`:
+    /// it is left out of the Round, which carries on without it.
+    async fn admit(self: &Arc<Self>, size: u64) -> Option<Room> {
+        self.room(size, false).await
+    }
+
+    /// Wait for room for an edit sent at once, of `size` bytes, ahead of
+    /// the Round's files still waiting. `None` for one over `MAX_FILE`.
+    async fn admit_first(self: &Arc<Self>, size: u64) -> Option<Room> {
+        self.room(size, true).await
+    }
+
+    async fn room(self: &Arc<Self>, size: u64, edit: bool) -> Option<Room> {
         if size > MAX_FILE as u64 {
             return None;
         }
-        let kib = u32::try_from(size.div_ceil(1024)).ok()?;
-        let file = self.files.clone().acquire_owned().await.ok()?;
-        let bytes = self.kib.clone().acquire_many_owned(kib).await.ok()?;
-        Some((file, bytes))
+        let kib = usize::try_from(size.div_ceil(1024)).ok()?;
+        let _waiting = edit.then(|| EditWaiting::new(self));
+        loop {
+            let freed = self.freed.notified();
+            tokio::pin!(freed);
+            // Listening before looking, so room given back in between wakes it.
+            freed.as_mut().enable();
+            {
+                let mut used = self.used.lock().unwrap();
+                let turn = edit || used.edits_waiting == 0;
+                if turn && used.files < IN_FLIGHT_FILES && used.kib + kib <= IN_FLIGHT_KIB {
+                    used.files += 1;
+                    used.kib += kib;
+                    return Some(Room {
+                        limit: self.clone(),
+                        kib,
+                    });
+                }
+            }
+            freed.await;
+        }
     }
 }
 
@@ -4209,6 +4311,9 @@ mod tests {
         files: Mutex<Vec<String>>,
         open: std::sync::atomic::AtomicUsize,
         most_open: std::sync::atomic::AtomicUsize,
+        /// File contents on the requests open now, and the most at once.
+        open_bytes: std::sync::atomic::AtomicUsize,
+        most_bytes: std::sync::atomic::AtomicUsize,
         /// Held by a throttled stand-in while it reads one request.
         reading: tokio::sync::Mutex<()>,
     }
@@ -4263,6 +4368,8 @@ mod tests {
                 files: Mutex::default(),
                 open: Default::default(),
                 most_open: Default::default(),
+                open_bytes: Default::default(),
+                most_bytes: Default::default(),
                 reading: Default::default(),
             });
             let me = StandIn {
@@ -4366,6 +4473,11 @@ mod tests {
         fn most_open(&self) -> usize {
             self.shared.most_open.load(Ordering::SeqCst)
         }
+
+        /// The most file contents it has had on open requests at once.
+        fn most_bytes(&self) -> usize {
+            self.shared.most_bytes.load(Ordering::SeqCst)
+        }
     }
 
     /// Serve every request a peer opens on `conn`, each on its own task, as
@@ -4426,10 +4538,25 @@ mod tests {
                     _ => {}
                 }
                 let behaviour = *shared.behaviour.lock().unwrap();
+                let sent_in = match &req {
+                    Request::PutFile { bytes, .. }
+                    | Request::PutConfig { bytes, .. }
+                    | Request::PutAttachment { bytes, .. }
+                    | Request::PutBorder { bytes, .. } => bytes.len(),
+                    _ => 0,
+                };
                 let reply = match &shared.old {
                     Some(old) => old_answer(&shared.holdings, old, remote, req, addr),
                     None => shared.holdings.lock().unwrap().answer(req, addr),
                 };
+                // File contents open on this request, sent or fetched.
+                let carried = sent_in
+                    + match &reply {
+                        Response::File(Some(b)) => b.len(),
+                        _ => 0,
+                    };
+                let (open_bytes, most_bytes) = (&shared.open_bytes, &shared.most_bytes);
+                most_bytes.fetch_max(open_bytes.fetch_add(carried, SeqCst) + carried, SeqCst);
                 let out = postcard::to_allocvec(&reply).unwrap();
                 match behaviour {
                     // Owes the answer until the connection goes.
@@ -4451,6 +4578,7 @@ mod tests {
                     }
                 }
                 open.fetch_sub(1, SeqCst);
+                open_bytes.fetch_sub(carried, SeqCst);
                 let _ = send.finish();
                 let _ = send.stopped().await;
             });
@@ -5275,6 +5403,85 @@ mod tests {
             c.files()
         );
         assert_eq!(c.most_open(), 3, "64 MB in flight at most, and used");
+        assert!(drain(&mut rx).iter().all(|e| !is_error(e)));
+        a.shutdown().await;
+    }
+
+    /// Save `count` new snapshots of `size` bytes each, `EDIT0`…, in `a`'s
+    /// own folder, and send them at once as the shell does after a save.
+    fn save_edits(a: &Arc<Node>, root: &Path, count: usize, size: usize) -> Vec<String> {
+        let own = root
+            .join(HIDDEN_DIR)
+            .join(SYNC_DIR)
+            .join(a.me.device_id.as_str());
+        let ids: Vec<String> = (0..count).map(|i| format!("EDIT{i}")).collect();
+        for id in &ids {
+            fs::write(own.join(format!("{id}.loro")), vec![b'e'; size]).unwrap();
+        }
+        a.send_now(&ids);
+        ids
+    }
+
+    /// #298 review: edits sent at once share the Round's limit with that
+    /// Device: never more than 8 files in flight together. And they go
+    /// ahead of the Round's queued files: each arrives before the Round's
+    /// last one.
+    #[tokio::test]
+    async fn edits_sent_at_once_stay_within_eight_files_and_go_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, mut rx) = node_holding(dir.path(), 48, 1_000).await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.behave(Behaviour::Late(Duration::from_millis(300)));
+        c.pair_with(&a);
+        assert!(
+            until(Duration::from_secs(20), || c.most_open() >= 8).await,
+            "the Round never filled its 8"
+        );
+        let edits = save_edits(&a, &dir.path().join("a"), 2, 1_000);
+        assert!(
+            until(Duration::from_secs(30), || c.files().len() >= 50).await,
+            "not everything was sent: {:?}",
+            c.files()
+        );
+        assert!(c.most_open() <= 8, "{} files in flight", c.most_open());
+        let files = c.files();
+        let last_doc = files.iter().rposition(|f| f.starts_with("DOC")).unwrap();
+        for e in edits {
+            let at = files.iter().position(|f| *f == format!("{e}.loro"));
+            assert!(
+                at.is_some_and(|at| at < last_doc),
+                "{e} was not sent before the Round's last file: {files:?}"
+            );
+        }
+        assert!(drain(&mut rx).iter().all(|e| !is_error(e)));
+        a.shutdown().await;
+    }
+
+    /// #298 review: edits sent at once share the Round's limit with that
+    /// Device: never more than 64 MB of file contents in flight together.
+    #[tokio::test]
+    async fn edits_sent_at_once_stay_within_64_mb() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, mut rx) = node_holding(dir.path(), 6, 20 * MIB).await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        // Long enough for a 20 MB edit to cross while the Round's are open.
+        c.behave(Behaviour::Late(Duration::from_secs(3)));
+        c.pair_with(&a);
+        assert!(
+            until(Duration::from_secs(20), || c.most_open() >= 3).await,
+            "the Round never filled its 64 MB"
+        );
+        save_edits(&a, &dir.path().join("a"), 1, 20 * MIB);
+        assert!(
+            until(Duration::from_secs(30), || c.files().len() >= 7).await,
+            "not everything was sent: {:?}",
+            c.files()
+        );
+        assert!(
+            c.most_bytes() <= MAX_FILE,
+            "{} MB in flight",
+            c.most_bytes() / MIB
+        );
         assert!(drain(&mut rx).iter().all(|e| !is_error(e)));
         a.shutdown().await;
     }
