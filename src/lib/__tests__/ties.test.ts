@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { DocSummary, DocType, NameEntry, PlaceTie } from "../api";
 import { NameIndex } from "../names";
-import { hubTieRemovable, hubTies, withPlace, withoutPlace } from "../ties";
+import { hubTieRemovable, hubTies, lifePlacesInProperties, withPlace, withoutPlace } from "../ties";
 
 function doc(id: string, title: string, type: DocType): DocSummary {
   return {
@@ -32,7 +32,12 @@ const anointed = { ...doc("anoint", "David anointed king", "event"), start: "c. 
 const visit = { ...doc("visit", "Paul in Jerusalem", "event"), start: "49 CE" };
 
 function tie(character: DocSummary, place: DocSummary, event: DocSummary | null = null): PlaceTie {
-  return { character, place, event, start: null, end: null };
+  return { character, place, kind: event ? "event" : "places", event, date: null, start: null, end: null };
+}
+
+/** Born or died at `place`, at `date` as written. */
+function life(character: DocSummary, place: DocSummary, kind: "born" | "died", date: string | null): PlaceTie {
+  return { character, place, kind, event: null, date, start: null, end: null };
 }
 
 describe("hubTies", () => {
@@ -61,6 +66,39 @@ describe("hubTies", () => {
 
   it("ignores ties that do not touch the page", () => {
     expect(hubTies(ties, "nobody")).toEqual([]);
+  });
+});
+
+describe("hubTies, born or died there", () => {
+  const ties = [
+    tie(david, jerusalem),
+    life(david, bethlehem, "born", "c. 1107 BCE"),
+    life(david, jerusalem, "died", "1037 BCE"),
+    tie(david, bethlehem, anointed),
+    life(paul, jerusalem, "born", null),
+  ];
+
+  it("on a Character's Hub, says Born or Died with the Date as written", () => {
+    const rows = hubTies(ties, "david");
+    expect(rows.map((r) => r.other.title)).toEqual(["Jerusalem", "Bethlehem"]);
+    expect(rows[1]).toMatchObject({ lifelong: false, life: [{ kind: "born", date: "c. 1107 BCE" }] });
+    expect(rows[1].events.map((e) => e.id)).toEqual(["anoint"]);
+  });
+
+  it("merges a Place lived in and died in into one row that says each", () => {
+    const [jeru] = hubTies(ties, "david");
+    expect(jeru).toMatchObject({ lifelong: true, life: [{ kind: "died", date: "1037 BCE" }], events: [] });
+  });
+
+  it("on a Place's Hub, lists a Character born there with no Date", () => {
+    const rows = hubTies(ties, "jeru");
+    expect(rows.map((r) => r.other.title)).toEqual(["David", "Paul"]);
+    expect(rows[1]).toMatchObject({ lifelong: false, life: [{ kind: "born", date: null }], events: [] });
+  });
+
+  it("gives no × to a row tied only by a birth or a death", () => {
+    const removable = Object.fromEntries(hubTies(ties, "jeru").map((r) => [r.other.title, hubTieRemovable(r)]));
+    expect(removable).toEqual({ David: true, Paul: false });
   });
 });
 
@@ -134,5 +172,50 @@ describe("a Character's `places`, written from a Hub", () => {
     const f = fm("places:", "  - '[[Jerusalem]]' # where he preached");
     expect(withPlace(f, anathoth, docs)).toBeNull();
     expect(withoutPlace(f, "jeru", docs, names)).toBeNull();
+  });
+});
+
+describe("lifePlacesInProperties", () => {
+  // `born_place` / `died_place` read as a Place are shown beside their Date,
+  // never as raw rows too; anything else stays in Properties, with a hint.
+  const fm = (...lines: string[]) => `---\n${lines.join("\n")}\n---\n`;
+  const docs = [david, paul, bethlehem, jerusalem];
+  const names = new NameIndex([
+    ...docs.map((d) => ({ name: d.title, id: d.id, type: d.type, alias: false })),
+    { name: "Ephrath", id: "beth", type: "place", alias: true } satisfies NameEntry,
+  ]);
+  const check = (f: string, saved = f) => lifePlacesInProperties(f, saved, docs, names);
+
+  it("leaves out a link to a Place, by title or Alias", () => {
+    expect(check(fm('born_place: "[[Bethlehem]]"', 'died_place: "[[Jerusalem]]"'))).toEqual({
+      leftOut: ["born_place", "died_place"],
+      hinted: [],
+    });
+    expect(check(fm('born_place: "[[Ephrath]]"'))).toEqual({ leftOut: ["born_place"], hinted: [] });
+  });
+
+  it("says nothing of a Property the page does not hold", () => {
+    expect(check(fm("type: character"))).toEqual({ leftOut: [], hinted: [] });
+  });
+
+  it("keeps anything else, with a hint: plain text, another type, no page, several links", () => {
+    expect(check(fm("born_place: Bethlehem", 'died_place: "[[Paul]]"'))).toEqual({
+      leftOut: [],
+      hinted: ["born_place", "died_place"],
+    });
+    expect(check(fm('born_place: "[[Nowhere]]"'))).toEqual({ leftOut: [], hinted: ["born_place"] });
+    expect(check(fm('died_place: ["[[Jerusalem]]", "[[Bethlehem]]"]'))).toEqual({
+      leftOut: [],
+      hinted: ["died_place"],
+    });
+  });
+
+  it("keeps a value that cannot be read back, in the page or in the saved file", () => {
+    expect(check(fm('born_place: "[[Bethlehem]]" # or Nazareth'))).toEqual({ leftOut: [], hinted: ["born_place"] });
+    const live = fm('born_place: "[[Bethlehem]]"');
+    expect(check(live, fm('born_place: "[[Bethlehem]]" # or Nazareth'))).toEqual({
+      leftOut: [],
+      hinted: ["born_place"],
+    });
   });
 });

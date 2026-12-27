@@ -66,6 +66,8 @@ import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
 import { onAllTimelinesLeftOut } from "@/lib/eventShows";
 import { HUB_TIES, tiesLeftOut } from "@/lib/tieList";
+import { lifePlacesInProperties } from "@/lib/ties";
+import { useNames } from "@/lib/useNames";
 import { formatShortcut, shortcut } from "@/lib/keys";
 import {
   ancestorsOf,
@@ -841,7 +843,21 @@ function HubProperties({
 }) {
   const s = useStore();
   const t = useT();
+  const names = useNames();
   const type = doc.summary.type;
+  // A Character's birth and death Places: beside their Dates when each is a
+  // link to a Place, else here as written, saying why.
+  const lifePlaces = useMemo(
+    () =>
+      type === "character"
+        ? lifePlacesInProperties(fm, splitFrontmatter(doc.text).fm, s.docs, names)
+        : { leftOut: [], hinted: [] },
+    [type, fm, doc.text, s.docs, names],
+  );
+  const hints = useMemo(
+    () => Object.fromEntries(lifePlaces.hinted.map((k) => [k, t.ties_edit.life_place_unread])),
+    [lifePlaces, t],
+  );
   // Exactly what the Dates section shows, and what the page's own controls
   // edit: never offered twice, never offered nowhere.
   const leftOut = useMemo(
@@ -856,9 +872,10 @@ function HubProperties({
           // An Event's Place and Characters, where their own sections can
           // show them: read back in the live front matter and the saved text.
           ...tiesLeftOut(type, fm, splitFrontmatter(doc.text).fm),
+          ...lifePlaces.leftOut,
         ],
       }),
-    [type, doc.frontmatter, doc.text, s.schema.types, eventCharacters, fm],
+    [type, doc.frontmatter, doc.text, s.schema.types, eventCharacters, fm, lifePlaces],
   );
   // A Source inside another changes that from its breadcrumb; one that
   // stands alone has no breadcrumb, so its "Part of" is here (§28.3).
@@ -886,6 +903,7 @@ function HubProperties({
         fm={fm}
         onFmChange={onFmChange}
         hide={leftOut}
+        hints={hints}
         onAddDate={onAddDate}
         inline
       />

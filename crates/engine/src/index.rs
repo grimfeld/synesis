@@ -235,18 +235,48 @@ pub struct EventCharacters {
     pub on_all_timelines: Option<bool>,
 }
 
-/// A Character in a Place (CONTEXT.md, Character). Named in the Character's own `places`
+/// A Character in a Place (CONTEXT.md, Tie). Named in the Character's own `places`
 /// list, it holds for their whole life: `event` is `None` and so is the span,
-/// because the Character's own Span applies. Through an Event naming both, it
-/// holds only for the Event's time: `start` and `end` are the Event's, either
-/// `None` when missing or not a Date.
+/// because the Character's own Span applies. Named as where they were born or
+/// died (`born_place`, `died_place`), it holds at that Date: `date` is the
+/// `born` or `died` Date as written, `None` when there is none, and `start`
+/// and `end` are both that Date, `None` when it cannot be read. Through an
+/// Event naming both, it holds only for the Event's time: `start` and `end`
+/// are the Event's, either `None` when missing or not a Date.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlaceTie {
     pub character: DocSummary,
     pub place: DocSummary,
+    /// Which of the ways it holds; `event` is set exactly when it is `Event`.
+    pub kind: TieKind,
     pub event: Option<DocSummary>,
+    /// The Born or Died Date as written; `None` for the other kinds.
+    pub date: Option<String>,
     pub start: Option<BibleDate>,
     pub end: Option<BibleDate>,
+}
+
+/// How a Character is in a Place, in the order a Character's ties sort.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "lowercase")]
+pub enum TieKind {
+    /// Named in the Character's own `places`: for their whole life.
+    Places,
+    /// Named in `born_place`: at the `born` Date.
+    Born,
+    /// Named in `died_place`: at the `died` Date.
+    Died,
+    /// An Event naming both: for the Event's time.
+    Event,
+}
+
+impl TieKind {
+    /// The link Property naming the Place, and the Date it holds at, for a
+    /// birth or death tie.
+    const LIFE: [(TieKind, &'static str, &'static str); 2] = [
+        (TieKind::Born, "born_place", "born"),
+        (TieKind::Died, "died_place", "died"),
+    ];
 }
 
 /// A Place inside a region's Border (ADR 0023), as computed at index time.
@@ -734,51 +764,63 @@ fn graph_label(d: &DocSummary) -> String {
 /// What each link target resolved to, kept for one `Index::place_ties`.
 type Memo = std::cell::RefCell<HashMap<String, Option<DocSummary>>>;
 
-/// A Character↔Place tie and where it sorts: by Character, then `places`
-/// before Events, then in order within each (`Index::place_ties`).
+/// A Character↔Place tie and where it sorts: by Character, then `places`,
+/// born, died and Events (`TieKind`'s order), then in order within each
+/// (`Index::place_ties`).
 struct KeyedTie {
     character: String,
-    from_event: bool,
     order: f64,
     event: String,
     tie: PlaceTie,
 }
 
 impl KeyedTie {
-    /// Named in the Character's own `places`, the `n`th such link.
-    fn lifelong(character: DocSummary, place: DocSummary, n: usize) -> Self {
+    fn new(character: DocSummary, place: DocSummary, kind: TieKind) -> Self {
         KeyedTie {
             character: character.title.to_lowercase(),
-            from_event: false,
-            order: n as f64,
+            order: 0.0,
             event: String::new(),
             tie: PlaceTie {
                 character,
                 place,
+                kind,
                 event: None,
+                date: None,
                 start: None,
                 end: None,
             },
         }
     }
 
+    /// Named in the Character's own `places`, the `n`th such link.
+    fn lifelong(character: DocSummary, place: DocSummary, n: usize) -> Self {
+        KeyedTie {
+            order: n as f64,
+            ..KeyedTie::new(character, place, TieKind::Places)
+        }
+    }
+
+    /// Born or died there, at `date` as written (if any).
+    fn life(character: DocSummary, place: DocSummary, kind: TieKind, date: Option<String>) -> Self {
+        let mut k = KeyedTie::new(character, place, kind);
+        let at = date.as_deref().and_then(BibleDate::parse);
+        k.tie.date = date;
+        k.tie.start = at;
+        k.tie.end = at;
+        k
+    }
+
     /// Through an Event naming both, sorted by its `start`, undated last.
     fn through(character: DocSummary, place: DocSummary, event: &DocSummary) -> Self {
         let start = event.start.as_deref().and_then(BibleDate::parse);
         let end = event.end.as_deref().and_then(BibleDate::parse);
-        KeyedTie {
-            character: character.title.to_lowercase(),
-            from_event: true,
-            order: start.map(|d| d.sort_key()).unwrap_or(f64::INFINITY),
-            event: event.title.to_lowercase(),
-            tie: PlaceTie {
-                character,
-                place,
-                event: Some(event.clone()),
-                start,
-                end,
-            },
-        }
+        let mut k = KeyedTie::new(character, place, TieKind::Event);
+        k.order = start.map(|d| d.sort_key()).unwrap_or(f64::INFINITY);
+        k.event = event.title.to_lowercase();
+        k.tie.event = Some(event.clone());
+        k.tie.start = start;
+        k.tie.end = end;
+        k
     }
 }
 
@@ -2046,6 +2088,7 @@ impl Index {
         // Characters are named by Event after Event.
         let memo = Memo::default();
         let mut keyed = self.lifelong_ties(&memo)?;
+        keyed.extend(self.life_ties(&memo)?);
         for event in self.events_by_title()? {
             keyed.extend(self.event_ties(event, &memo)?);
         }
@@ -2053,7 +2096,7 @@ impl Index {
             a.character
                 .cmp(&b.character)
                 .then(a.tie.character.id.cmp(&b.tie.character.id))
-                .then(a.from_event.cmp(&b.from_event))
+                .then(a.tie.kind.cmp(&b.tie.kind))
                 .then(a.order.total_cmp(&b.order))
                 .then(a.event.cmp(&b.event))
         });
@@ -2149,6 +2192,38 @@ impl Index {
             };
             if seen.insert((character.id.clone(), place.id.clone())) {
                 out.push(KeyedTie::lifelong(character, place, n));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Each Character's birth and death ties: the first `born_place` (or
+    /// `died_place`) link that is a Place, at the `born` (or `died`) Date as
+    /// written. Read whatever type the Vault gives the Property.
+    fn life_ties(&self, memo: &Memo) -> Result<Vec<KeyedTie>> {
+        let mut out = Vec::new();
+        for (kind, property, date) in TieKind::LIFE {
+            let mut st = self.conn.prepare(&format!(
+                "SELECT {SUMMARY_COLS}, l.target, \
+                 (SELECT x.text FROM dates x WHERE x.doc_id = d.id AND x.name = ?2 ORDER BY x.rowid LIMIT 1) AS written \
+                 FROM links l JOIN documents d ON d.id = l.from_id \
+                 WHERE d.type = 'character' AND l.property = ?1 ORDER BY d.id, l.start"
+            ))?;
+            let rows: Vec<(DocSummary, String, Option<String>)> = st
+                .query_map(params![property, date], |r| {
+                    Ok((row_summary(r)?, r.get("target")?, r.get("written")?))
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            let mut seen = HashSet::new();
+            for (character, target, written) in rows {
+                if seen.contains(&character.id) {
+                    continue;
+                }
+                let Some(place) = self.resolve_as(&target, DocType::Place, memo)? else {
+                    continue;
+                };
+                seen.insert(character.id.clone());
+                out.push(KeyedTie::life(character, place, kind, written));
             }
         }
         Ok(out)
@@ -4149,6 +4224,115 @@ tags: [judgment]
         assert!(idx.place_ties(Some("love")).unwrap().is_empty());
     }
 
+    /// (Character, Place, kind, Date as written, start year, end year).
+    type LifeRow<'a> = (
+        &'a str,
+        &'a str,
+        TieKind,
+        Option<&'a str>,
+        Option<i32>,
+        Option<i32>,
+    );
+
+    fn life_rows(ties: &[PlaceTie]) -> Vec<LifeRow<'_>> {
+        ties.iter()
+            .map(|t| {
+                (
+                    t.character.id.as_str(),
+                    t.place.id.as_str(),
+                    t.kind,
+                    t.date.as_deref(),
+                    t.start.map(|d| d.year),
+                    t.end.map(|d| d.year),
+                )
+            })
+            .collect()
+    }
+
+    /// The third way a Character is in a Place (CONTEXT.md, Tie): born or
+    /// died there, at that Date.
+    fn life_vault() -> Index {
+        idx_with(&[
+            ("jesus", "Characters/Jesus.md", "---\ntype: character\nborn: c. 4 BCE\ndied: 33 CE\nborn_place: \"[[Bethlehem]]\"\ndied_place: \"[[Jerusalem]]\"\nplaces: [\"[[Nazareth]]\"]\n---\n"),
+            // A Place with no Date beside it, and a Date that cannot be read.
+            ("moses", "Characters/Moses.md", "---\ntype: character\ndied: on Mount Nebo\nborn_place: \"[[Egypt]]\"\ndied_place: \"[[Nebo]]\"\n---\n"),
+            // Not a link to a Place: a Character, plain text, a page not written.
+            ("paul", "Characters/Paul.md", "---\ntype: character\nborn: 5 CE\nborn_place: \"[[Jesus]]\"\ndied_place: Rome\n---\n"),
+            ("john", "Characters/John.md", "---\ntype: character\nborn_place: \"[[Nowhere]]\"\n---\n"),
+            // Only a Character's birth or death ties: a Place naming one does not.
+            ("eph", "Places/Ephesus.md", "---\ntype: place\nborn_place: \"[[Bethlehem]]\"\n---\n"),
+            ("beth", "Places/Bethlehem.md", "---\ntype: place\n---\n"),
+            ("jeru", "Places/Jerusalem.md", "---\ntype: place\n---\n"),
+            ("naz", "Places/Nazareth.md", "---\ntype: place\n---\n"),
+            ("egypt", "Places/Egypt.md", "---\ntype: place\n---\n"),
+            ("nebo", "Places/Nebo.md", "---\ntype: place\n---\n"),
+            ("temple", "Events/Jesus at the Temple.md", "---\ntype: event\nstart: 8 CE\nplace: \"[[Jerusalem]]\"\ncharacters: [\"[[Jesus]]\"]\n---\n"),
+        ])
+    }
+
+    #[test]
+    fn a_birth_or_death_place_ties_the_character_there_at_that_date() {
+        let idx = life_vault();
+        let all = idx.place_ties(None).unwrap();
+        assert_eq!(
+            life_rows(&all),
+            vec![
+                // Their own `places`, then born, then died, then Events.
+                ("jesus", "naz", TieKind::Places, None, None, None),
+                (
+                    "jesus",
+                    "beth",
+                    TieKind::Born,
+                    Some("c. 4 BCE"),
+                    Some(-3),
+                    Some(-3)
+                ),
+                (
+                    "jesus",
+                    "jeru",
+                    TieKind::Died,
+                    Some("33 CE"),
+                    Some(33),
+                    Some(33)
+                ),
+                ("jesus", "jeru", TieKind::Event, None, Some(8), None),
+                // No Date: the tie holds, at no time. An unreadable Date is
+                // kept as written, at no time.
+                ("moses", "egypt", TieKind::Born, None, None, None),
+                (
+                    "moses",
+                    "nebo",
+                    TieKind::Died,
+                    Some("on Mount Nebo"),
+                    None,
+                    None
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn birth_and_death_ties_narrow_to_one_place() {
+        let idx = life_vault();
+        let jerusalem = idx.place_ties(Some("jeru")).unwrap();
+        assert_eq!(
+            life_rows(&jerusalem),
+            vec![
+                (
+                    "jesus",
+                    "jeru",
+                    TieKind::Died,
+                    Some("33 CE"),
+                    Some(33),
+                    Some(33)
+                ),
+                ("jesus", "jeru", TieKind::Event, None, Some(8), None),
+            ]
+        );
+        assert!(idx.place_ties(Some("paul")).unwrap().is_empty());
+        assert!(idx.place_ties(Some("john")).unwrap().is_empty());
+    }
+
     /// A small family (ADR 0024): ties stored once, on the child or on one
     /// spouse, and the bad data the Hub reports.
     fn kin_vault(extra: &[(&'static str, &'static str, &'static str)]) -> Index {
@@ -4656,9 +4840,10 @@ tags: [judgment]
             (
                 "lot",
                 "Characters/Lot.md",
-                // Kinship, `aliases`, a Place, a page not yet written, the
+                // Kinship, `aliases`, a birth or death Place (even one naming
+                // a Character), a Place, a page not yet written, the
                 // Character himself, and a link in the prose: none a Relation.
-                "---\ntype: character\nfather: \"[[Abraham]]\"\nancestors: [\"[[Sarah]]\"]\naliases: [\"[[Isaac]]\"]\nplaces: [\"[[Ur]]\"]\nhome: \"[[Ur]]\"\nfriend: \"[[Nobody yet]]\"\nself: \"[[Lot]]\"\nuncle: \"[[Abraham]]\"\n---\nLot walked with [[Isaac]].\n",
+                "---\ntype: character\nfather: \"[[Abraham]]\"\nancestors: [\"[[Sarah]]\"]\naliases: [\"[[Isaac]]\"]\nborn_place: \"[[Hagar]]\"\ndied_place: \"[[Isaac]]\"\nplaces: [\"[[Ur]]\"]\nhome: \"[[Ur]]\"\nfriend: \"[[Nobody yet]]\"\nself: \"[[Lot]]\"\nuncle: \"[[Abraham]]\"\n---\nLot walked with [[Isaac]].\n",
             ),
             // A Place naming a Character is no Relation: both ends are Characters.
             ("sodom", "Places/Sodom.md", "---\ntype: place\nruler: \"[[Lot]]\"\n---\n"),

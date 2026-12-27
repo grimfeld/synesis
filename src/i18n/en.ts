@@ -195,6 +195,8 @@ export const en = {
     /** On a Place's Hub, why Add Character or × wrote nothing: that Character's `places` is left as it is. */
     places_unreadable: (character: string) =>
       `${character}'s Places are written in a form the app cannot change without risk. Edit them on ${character}'s page.`,
+    /** Under a `born_place` / `died_place` row in Properties: why it is not beside its Date. */
+    life_place_unread: "Not one link to a Place, so it is not shown beside its Date.",
     // A Character's or a Place's Events on its Hub (spec #363).
     add_event: "Add Event",
     search_events: "Search Events…",
@@ -365,6 +367,7 @@ export const en = {
     ancestors: "Ancestors",
     border: "Border",
     born: "Born",
+    born_place: "Birthplace",
     characters: "Characters",
     cover: "Cover",
     created: "Created",
@@ -372,6 +375,7 @@ export const en = {
     // is being asked for.
     date: "Published",
     died: "Died",
+    died_place: "Place of death",
     duration: "Duration (minutes)",
     end: "End",
     father: "Father",
