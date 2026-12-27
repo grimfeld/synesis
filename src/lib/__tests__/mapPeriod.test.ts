@@ -138,8 +138,8 @@ describe("mapInPeriod with the shared Tags and Places", () => {
     rows: [...input.rows, dated(david, "died", bce(1037)), dated(peter, "born", 1), dated(peter, "died", 64)],
     characters: [david, peter],
     placeTies: [
-      { character: david, place: jerusalem, event: null, start: null, end: null },
-      { character: peter, place: jerusalem, event: pentecost, start: year(33), end: null },
+      { character: david, place: jerusalem, kind: "places", event: null, date: null, start: null, end: null },
+      { character: peter, place: jerusalem, kind: "event", event: pentecost, date: null, start: year(33), end: null },
     ] as PlaceTie[],
     tagsByDoc: new Map([
       ["david", ["king"]],

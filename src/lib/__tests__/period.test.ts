@@ -200,7 +200,9 @@ describe("filterByPeriod with Places", () => {
   ): PlaceTie => ({
     character,
     place,
+    kind: event ? "event" : "places",
     event,
+    date: null,
     start: start == null ? null : year(start),
     end: end == null ? null : year(end),
   });
@@ -317,7 +319,9 @@ describe("filterByPeriod with regions", () => {
   const placeTies: PlaceTie[] = [jeremiah, isaiah, habakkuk].map((character) => ({
     character,
     place: jerusalem,
+    kind: "places",
     event: null,
+    date: null,
     start: null,
     end: null,
   }));

@@ -175,10 +175,11 @@ export interface Tie {
 export function tiesOf(placeTies: PlaceTie[], eventLinks: EventLink[]): Tie[] {
   const out: Tie[] = [];
   for (const t of placeTies) {
-    if (!t.event) {
+    if (t.kind === "places") {
       out.push({ doc: t.character.id, place: t.place.id, when: "own" });
       continue;
     }
+    // An Event's time, or a birth or a death at its Date (start = end).
     const a = t.start ?? t.end;
     const b = t.end ?? t.start;
     out.push({

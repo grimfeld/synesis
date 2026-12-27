@@ -329,6 +329,7 @@ export function Properties({
   inline,
   hide,
   onAddDate,
+  hints,
   locked = false,
 }: {
   doc: DocumentPayload;
@@ -355,6 +356,8 @@ export function Properties({
    * is none, and the Date is written at once, empty, like any other type.
    */
   onAddDate?: (name: string) => void;
+  /** A line shown under a Property's row, by name: why it is here and not elsewhere. */
+  hints?: Readonly<Record<string, string>>;
 }) {
   const s = useStore();
   const t = useT();
@@ -430,6 +433,7 @@ export function Properties({
             onFmChange={onFmChange}
             docType={doc.summary.type}
             locked={locked}
+            hint={hints?.[k]}
           />
         ))}
       {!locked && (
@@ -542,6 +546,7 @@ function PropertyRow({
   onFmChange,
   docType,
   locked,
+  hint,
 }: {
   name: string;
   value: unknown;
@@ -551,6 +556,8 @@ function PropertyRow({
   /** The page's type: a Note's or a Clipping's `source` is the Source picker (spec #326). */
   docType: DocType;
   locked: boolean;
+  /** A line under the row, indented past the label. */
+  hint?: string;
 }) {
   const s = useStore();
   const t = useT();
@@ -711,6 +718,11 @@ function PropertyRow({
           testId={`date-preview-${name}`}
           className="pl-26"
         />
+      )}
+      {hint && (
+        <p data-testid={`property-hint-${name}`} className="pl-26 text-xs break-words text-muted-foreground">
+          {hint}
+        </p>
       )}
     </div>
   );

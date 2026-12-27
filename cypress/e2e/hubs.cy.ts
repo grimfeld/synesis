@@ -891,6 +891,55 @@ describe("Places on a Character's Hub, Characters here on a Place's (spec #363)"
     rowOf("Ephesus").find(remove).should("not.exist");
   });
 
+  it("says where Jesus was born and died on both sides, with the Date as written and no ×", () => {
+    // Jesus: `born_place: "[[Bethlehem]]"`, `died_place: "[[Jerusalem]]"`,
+    // and "Death of Jesus" in Jerusalem: one row that says each way.
+    cy.openDoc("Jesus");
+    rowOf("Bethlehem").within(() => {
+      cy.get(remove).should("not.exist");
+      cy.get("[data-testid=hub-tie-life][data-kind=born] [data-testid=hub-tie-life-date]").should(
+        "have.text",
+        "2 BCE",
+      );
+    });
+    rowOf("Jerusalem").within(() => {
+      cy.get(remove).should("not.exist");
+      cy.get("[data-testid=hub-tie-life][data-kind=died] [data-testid=hub-tie-life-date]").should(
+        "have.text",
+        "14 Nisan 33 CE",
+      );
+      cy.get("[data-testid=hub-tie-event]").should("contain", "Death of Jesus");
+    });
+    // Shown beside the Date, never also as raw Properties or as a Relation.
+    cy.get("[data-testid=hub-properties] [data-testid=property-born_place]").should("not.exist");
+    cy.get("[data-testid=hub-properties] [data-testid=property-died_place]").should("not.exist");
+    cy.openDoc("Bethlehem");
+    rowOf("Jesus").within(() => {
+      cy.get(remove).should("not.exist");
+      cy.get("[data-testid=hub-tie-life][data-kind=born]").should("contain", "2 BCE");
+    });
+    cy.openDoc("Jerusalem");
+    rowOf("Jesus").find("[data-testid=hub-tie-life][data-kind=died]").should("contain", "14 Nisan 33 CE");
+  });
+
+  it("keeps a birth Place that is not a link to a Place in Properties, with a hint", () => {
+    cy.openDoc("Jesus");
+    cy.docByTitle("Jesus").then((d) =>
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) =>
+        cy.task("file:write", {
+          path: vaultFile(d.path),
+          text: text.replace('born_place: "[[Bethlehem]]"', "born_place: Bethlehem of Judea"),
+        }),
+      ),
+    );
+    cy.get("[data-testid=hub-properties] [data-testid=property-born_place]", { timeout: 10000 })
+      .should("exist")
+      .find("input")
+      .should("have.value", "Bethlehem of Judea");
+    cy.get("[data-testid=property-hint-born_place]").should("be.visible");
+    cy.contains(`${section} ${row} > button`, /^Bethlehem$/).should("not.exist");
+  });
+
   it("keeps the typing in the Character's own Pane", () => {
     cy.openDoc("Jeremiah");
     cy.get("[data-testid=hub-about] .cm-content").type(" He bought a field.");
