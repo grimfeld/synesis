@@ -58,6 +58,12 @@
 //! own beside the Round under way (#306), then wakes every Round for the
 //! rest of the change.
 //!
+//! A Device on v0.0.29 asks one request at a time, the lists one after
+//! another, runs a single Round for all its Devices and remembers nothing of
+//! what was offered. The bytes are the same (`wire_bytes`), so it still syncs
+//! everything both ways with this version, joining or joined; with it a file
+//! may still travel twice. `tests::StandIn::old` behaves like it.
+//!
 //! A Round also carries the Vault's config files whole (ADR 0016) and every
 //! picture in `Attachments/` (ADR 0020). An attachment is immutable once
 //! written, so it is matched by content hash and fetched when missing; nothing
@@ -3943,7 +3949,7 @@ mod tests {
     const TRICKLE: usize = 256;
 
     /// What a stand-in Device holds and offers, one list per kind of file.
-    #[derive(Default)]
+    #[derive(Default, Clone)]
     struct Holdings {
         docs: Vec<(Entry, Vec<u8>)>,
         configs: Vec<(ConfigEntry, Vec<u8>)>,
@@ -3984,6 +3990,45 @@ mod tests {
                 | Request::DeleteBorder(_) => Response::Ok,
             }
         }
+
+        /// Keep what `req` delivers, as a Device that stores it does: a
+        /// newer entry replaces the one of the same name, a picture is kept
+        /// once per content. Other requests keep nothing.
+        fn keep(&mut self, req: &Request) {
+            fn put<E>(list: &mut Vec<(E, Vec<u8>)>, e: E, b: &[u8], same: impl Fn(&E) -> bool) {
+                list.retain(|(x, _)| !same(x));
+                list.push((e, b.to_vec()));
+            }
+            match req {
+                Request::PutFile { entry, bytes } => {
+                    put(&mut self.docs, entry.clone(), bytes, |e| {
+                        e.device == entry.device && e.name == entry.name
+                    })
+                }
+                Request::PutConfig { name, bytes } => {
+                    let entry = ConfigEntry {
+                        name: name.clone(),
+                        stamp: config::stamp_of(bytes).unwrap_or_else(config::now_ms),
+                        size: bytes.len() as u64,
+                    };
+                    put(&mut self.configs, entry, bytes, |e| e.name == *name)
+                }
+                Request::PutAttachment { entry, bytes } => {
+                    if !self.pictures.iter().any(|(e, _)| e.hash == entry.hash) {
+                        self.pictures.push((entry.clone(), bytes.clone()));
+                    }
+                }
+                Request::PutBorder { entry, bytes } => {
+                    put(&mut self.borders, entry.clone(), bytes, |e| {
+                        e.name == entry.name
+                    })
+                }
+                Request::DeleteBorder(entry) => put(&mut self.borders, entry.clone(), &[], |e| {
+                    e.name == entry.name
+                }),
+                _ => {}
+            }
+        }
     }
 
     /// A stand-in Device (#302): an Iroh endpoint that speaks the Pairing
@@ -3991,20 +4036,64 @@ mod tests {
     /// its `Holdings`, records the name of every request it is asked, in
     /// order, counts the requests open at once, and can be told to go
     /// silent or to answer slowly (`behave`). Prior art: `strangers_get_little`.
+    ///
+    /// `StandIn::old` starts one that behaves like v0.0.29 (#307): it keeps
+    /// what it is sent, keeps a membership, hosts or joins through an
+    /// Invite, and runs that version's Rounds itself (`old_loop`).
     struct StandIn {
         endpoint: Endpoint,
         device: DeviceId,
-        behaviour: Arc<Mutex<Behaviour>>,
-        asked: Arc<Mutex<Vec<&'static str>>>,
+        shared: Arc<Shared>,
+    }
+
+    /// What every connection of a stand-in reads and records.
+    struct Shared {
+        holdings: Mutex<Holdings>,
+        /// Set on a stand-in that behaves like v0.0.29.
+        old: Option<Mutex<Old>>,
+        behaviour: Mutex<Behaviour>,
+        asked: Mutex<Vec<&'static str>>,
         /// The file named by every `GetFile` and `PutFile` it was sent.
-        files: Arc<Mutex<Vec<String>>>,
-        open: Arc<std::sync::atomic::AtomicUsize>,
-        most_open: Arc<std::sync::atomic::AtomicUsize>,
+        files: Mutex<Vec<String>>,
+        open: std::sync::atomic::AtomicUsize,
+        most_open: std::sync::atomic::AtomicUsize,
+    }
+
+    /// What a stand-in behaving like v0.0.29 knows besides its holdings.
+    #[derive(Default)]
+    struct Old {
+        membership: Membership,
+        /// The secret of the Invite it shows, when it hosts.
+        invite: Option<[u8; 32]>,
+        /// Members' addresses, from their `Hello` or the Invite.
+        addrs: HashMap<NodeId, EndpointAddr>,
+        /// The connection it dialled to each member.
+        conns: HashMap<NodeId, Connection>,
     }
 
     impl StandIn {
         /// Start one for Device `device`, holding `holdings`, answering.
         async fn start(device: DeviceId, holdings: Holdings) -> StandIn {
+            Self::launch(device, holdings, false).await
+        }
+
+        /// Start one that behaves like a Device on v0.0.29 (#307): it asks
+        /// one request at a time, the lists one after another, runs a
+        /// single Round for all its Devices, and remembers nothing of what
+        /// was offered before. It keeps what it is sent in its holdings.
+        async fn old(device: DeviceId, holdings: Holdings) -> StandIn {
+            let me = Self::launch(device, holdings, true).await;
+            let old = me.shared.old.as_ref().unwrap();
+            old.lock().unwrap().membership.members.push(me.member());
+            tokio::spawn(old_loop(
+                me.endpoint.clone(),
+                me.member(),
+                me.shared.clone(),
+            ));
+            me
+        }
+
+        async fn launch(device: DeviceId, holdings: Holdings, old: bool) -> StandIn {
             let endpoint = Endpoint::builder(iroh::endpoint::presets::N0)
                 .secret_key(SecretKey::generate())
                 .alpns(vec![ALPN.to_vec()])
@@ -4012,90 +4101,24 @@ mod tests {
                 .bind()
                 .await
                 .unwrap();
+            let shared = Arc::new(Shared {
+                holdings: Mutex::new(holdings),
+                old: old.then(Mutex::default),
+                behaviour: Mutex::new(Behaviour::Answer),
+                asked: Mutex::default(),
+                files: Mutex::default(),
+                open: Default::default(),
+                most_open: Default::default(),
+            });
             let me = StandIn {
                 endpoint: endpoint.clone(),
                 device,
-                behaviour: Arc::new(Mutex::new(Behaviour::Answer)),
-                asked: Arc::default(),
-                files: Arc::default(),
-                open: Arc::default(),
-                most_open: Arc::default(),
+                shared: shared.clone(),
             };
-            let holdings = Arc::new(holdings);
-            let (behaviour, asked) = (me.behaviour.clone(), me.asked.clone());
-            let files = me.files.clone();
-            let (open, most_open) = (me.open.clone(), me.most_open.clone());
             tokio::spawn(async move {
                 while let Some(incoming) = endpoint.accept().await {
                     let Ok(conn) = incoming.await else { continue };
-                    let addr = endpoint.addr();
-                    let (holdings, behaviour, asked) =
-                        (holdings.clone(), behaviour.clone(), asked.clone());
-                    let files = files.clone();
-                    let (open, most_open) = (open.clone(), most_open.clone());
-                    tokio::spawn(async move {
-                        while let Ok((mut send, mut recv)) = conn.accept_bi().await {
-                            let (holdings, behaviour, asked, addr) = (
-                                holdings.clone(),
-                                behaviour.clone(),
-                                asked.clone(),
-                                addr.clone(),
-                            );
-                            let files = files.clone();
-                            let (open, most_open) = (open.clone(), most_open.clone());
-                            tokio::spawn(async move {
-                                use std::sync::atomic::Ordering::SeqCst;
-                                // Open from its first byte to its answer.
-                                most_open.fetch_max(open.fetch_add(1, SeqCst) + 1, SeqCst);
-                                let read = recv.read_to_end(MAX_FILE + 4096).await;
-                                let req = read
-                                    .ok()
-                                    .and_then(|b| postcard::from_bytes::<Request>(&b).ok());
-                                let Some(req) = req else {
-                                    open.fetch_sub(1, SeqCst);
-                                    return;
-                                };
-                                asked
-                                    .lock()
-                                    .unwrap()
-                                    .push(super::wire_bytes::request_name(&req));
-                                match &req {
-                                    Request::GetFile { name, .. } => {
-                                        files.lock().unwrap().push(name.clone())
-                                    }
-                                    Request::PutFile { entry, .. } => {
-                                        files.lock().unwrap().push(entry.name.clone())
-                                    }
-                                    _ => {}
-                                }
-                                let behaviour = *behaviour.lock().unwrap();
-                                let out =
-                                    postcard::to_allocvec(&holdings.answer(req, addr)).unwrap();
-                                match behaviour {
-                                    // Owes the answer until the connection goes.
-                                    Behaviour::Silent => {
-                                        let _ = send.stopped().await;
-                                    }
-                                    Behaviour::Answer => {
-                                        let _ = send.write_all(&out).await;
-                                    }
-                                    Behaviour::Late(wait) => {
-                                        tokio::time::sleep(wait).await;
-                                        let _ = send.write_all(&out).await;
-                                    }
-                                    Behaviour::Trickle(pause) => {
-                                        for chunk in out.chunks(TRICKLE) {
-                                            let _ = send.write_all(chunk).await;
-                                            tokio::time::sleep(pause).await;
-                                        }
-                                    }
-                                }
-                                open.fetch_sub(1, SeqCst);
-                                let _ = send.finish();
-                                let _ = send.stopped().await;
-                            });
-                        }
-                    });
+                    tokio::spawn(serve_streams(endpoint.clone(), conn, shared.clone()));
                 }
             });
             me
@@ -4118,13 +4141,61 @@ mod tests {
             node.notify_changed();
         }
 
+        /// An old stand-in hosts a Vault of its own and shows an Invite to
+        /// it, which it approves as soon as it is used.
+        fn host(&self) -> Invite {
+            let secret = [9; 32];
+            let mut old = self.shared.old.as_ref().unwrap().lock().unwrap();
+            old.membership.vault_key = Some([7; 32]);
+            old.invite = Some(secret);
+            Invite {
+                host: *self.endpoint.id().as_bytes(),
+                relay: None,
+                secret,
+                vault_id: "stand-in-vault".into(),
+                vault_name: "Stand-in".into(),
+            }
+        }
+
+        /// An old stand-in joins the Vault `invite` is for, at `host`,
+        /// asking as v0.0.29 does until it is approved.
+        async fn join(&self, invite: &Invite, host: EndpointAddr) {
+            let conn = self.endpoint.connect(host.clone(), ALPN).await.unwrap();
+            let old = self.shared.old.as_ref().unwrap();
+            loop {
+                let ask = Request::Join {
+                    secret: invite.secret,
+                    member: self.member(),
+                };
+                match old_request(&conn, &ask).await {
+                    Ok(Response::Approved(m)) => {
+                        let mut o = old.lock().unwrap();
+                        o.membership = Membership {
+                            invite_secret: None,
+                            ..m
+                        };
+                        o.addrs.insert(invite.host, host);
+                        return;
+                    }
+                    Ok(Response::Pending) => {}
+                    other => panic!("the stand-in was not let in: {other:?}"),
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+
+        /// What it holds now, including what it was sent.
+        fn holdings(&self) -> std::sync::MutexGuard<'_, Holdings> {
+            self.shared.holdings.lock().unwrap()
+        }
+
         fn behave(&self, b: Behaviour) {
-            *self.behaviour.lock().unwrap() = b;
+            *self.shared.behaviour.lock().unwrap() = b;
         }
 
         /// The name of every request it was asked so far, in order.
         fn asked(&self) -> Vec<&'static str> {
-            self.asked.lock().unwrap().clone()
+            self.shared.asked.lock().unwrap().clone()
         }
 
         fn hex(&self) -> String {
@@ -4133,13 +4204,357 @@ mod tests {
 
         /// The file named by every `GetFile` and `PutFile` it was sent so far.
         fn files(&self) -> Vec<String> {
-            self.files.lock().unwrap().clone()
+            self.shared.files.lock().unwrap().clone()
         }
 
         /// The most requests it has had open at once.
         fn most_open(&self) -> usize {
-            self.most_open.load(Ordering::SeqCst)
+            self.shared.most_open.load(Ordering::SeqCst)
         }
+    }
+
+    /// Serve every request a peer opens on `conn`, each on its own task, as
+    /// every version does.
+    async fn serve_streams(endpoint: Endpoint, conn: Connection, shared: Arc<Shared>) {
+        let remote: NodeId = *conn.remote_id().as_bytes();
+        while let Ok((mut send, mut recv)) = conn.accept_bi().await {
+            let (shared, addr) = (shared.clone(), endpoint.addr());
+            tokio::spawn(async move {
+                use std::sync::atomic::Ordering::SeqCst;
+                let (open, most_open) = (&shared.open, &shared.most_open);
+                // Open from its first byte to its answer.
+                most_open.fetch_max(open.fetch_add(1, SeqCst) + 1, SeqCst);
+                let read = recv.read_to_end(MAX_FILE + 4096).await;
+                let req = read
+                    .ok()
+                    .and_then(|b| postcard::from_bytes::<Request>(&b).ok());
+                let Some(req) = req else {
+                    open.fetch_sub(1, SeqCst);
+                    return;
+                };
+                shared
+                    .asked
+                    .lock()
+                    .unwrap()
+                    .push(super::wire_bytes::request_name(&req));
+                match &req {
+                    Request::GetFile { name, .. } => {
+                        shared.files.lock().unwrap().push(name.clone())
+                    }
+                    Request::PutFile { entry, .. } => {
+                        shared.files.lock().unwrap().push(entry.name.clone())
+                    }
+                    _ => {}
+                }
+                let behaviour = *shared.behaviour.lock().unwrap();
+                let reply = match &shared.old {
+                    Some(old) => old_answer(&shared.holdings, old, remote, req, addr),
+                    None => shared.holdings.lock().unwrap().answer(req, addr),
+                };
+                let out = postcard::to_allocvec(&reply).unwrap();
+                match behaviour {
+                    // Owes the answer until the connection goes.
+                    Behaviour::Silent => {
+                        let _ = send.stopped().await;
+                    }
+                    Behaviour::Answer => {
+                        let _ = send.write_all(&out).await;
+                    }
+                    Behaviour::Late(wait) => {
+                        tokio::time::sleep(wait).await;
+                        let _ = send.write_all(&out).await;
+                    }
+                    Behaviour::Trickle(pause) => {
+                        for chunk in out.chunks(TRICKLE) {
+                            let _ = send.write_all(chunk).await;
+                            tokio::time::sleep(pause).await;
+                        }
+                    }
+                }
+                open.fetch_sub(1, SeqCst);
+                let _ = send.finish();
+                let _ = send.stopped().await;
+            });
+        }
+    }
+
+    /// The reply of a Device on v0.0.29 to `req` from `remote`: it admits
+    /// whoever uses its Invite, learns addresses from `Hello`, merges
+    /// memberships, and keeps every file it is sent.
+    fn old_answer(
+        holdings: &Mutex<Holdings>,
+        old: &Mutex<Old>,
+        remote: NodeId,
+        req: Request,
+        addr: EndpointAddr,
+    ) -> Response {
+        let mut o = old.lock().unwrap();
+        match req {
+            Request::Join { secret, member } => {
+                if o.membership.vault_key.is_none() || o.invite != Some(secret) {
+                    return Response::Denied;
+                }
+                if !o.membership.is_member(&remote) {
+                    o.membership.members.push(Member {
+                        node: remote,
+                        ..member
+                    });
+                    o.membership.bump();
+                }
+                Response::Approved(o.membership.for_joiner())
+            }
+            Request::Hello(theirs) => {
+                o.addrs.insert(remote, theirs);
+                Response::Hello(addr)
+            }
+            Request::Membership(theirs) => {
+                o.membership.merge(&theirs);
+                Response::Membership(o.membership.public())
+            }
+            req => {
+                drop(o);
+                let mut h = holdings.lock().unwrap();
+                h.keep(&req);
+                h.answer(req, addr)
+            }
+        }
+    }
+
+    /// How long a v0.0.29 stand-in waits between passes. That version
+    /// waited 30 s or for a new connection; tests cannot wait that long.
+    const OLD_PASS: Duration = Duration::from_millis(500);
+
+    /// v0.0.29's dial loop: one pass runs a Round with every member at
+    /// once and waits for all of them before the next.
+    async fn old_loop(endpoint: Endpoint, me: Member, shared: Arc<Shared>) {
+        loop {
+            let others: Vec<Member> = {
+                let old = shared.old.as_ref().unwrap().lock().unwrap();
+                let members = old.membership.members.iter();
+                members.filter(|m| m.node != me.node).cloned().collect()
+            };
+            let mut pass = tokio::task::JoinSet::new();
+            for m in others {
+                let (endpoint, me, shared) = (endpoint.clone(), me.clone(), shared.clone());
+                pass.spawn(async move {
+                    if let Some(conn) = old_conn(&endpoint, &m, &shared).await {
+                        let _ = old_round(&conn, &me, &m, &shared).await;
+                    }
+                });
+            }
+            while pass.join_next().await.is_some() {}
+            tokio::time::sleep(OLD_PASS).await;
+        }
+    }
+
+    /// The connection an old stand-in dialled to `m`, dialling it (and
+    /// swapping addresses) when there is none.
+    async fn old_conn(endpoint: &Endpoint, m: &Member, shared: &Arc<Shared>) -> Option<Connection> {
+        let old = shared.old.as_ref().unwrap();
+        let (live, addr) = {
+            let o = old.lock().unwrap();
+            let live = o.conns.get(&m.node).filter(|c| c.close_reason().is_none());
+            (live.cloned(), o.addrs.get(&m.node).cloned())
+        };
+        if live.is_some() {
+            return live;
+        }
+        let addr = addr.or_else(|| endpoint_addr(&m.node, None))?;
+        let conn = tokio::time::timeout(DIAL_TIMEOUT, endpoint.connect(addr, ALPN))
+            .await
+            .ok()?
+            .ok()?;
+        // Its peer's Rounds may use this connection too.
+        tokio::spawn(serve_streams(
+            endpoint.clone(),
+            conn.clone(),
+            shared.clone(),
+        ));
+        if let Ok(Response::Hello(a)) = old_request(&conn, &Request::Hello(endpoint.addr())).await {
+            old.lock().unwrap().addrs.insert(m.node, a);
+        }
+        old.lock().unwrap().conns.insert(m.node, conn.clone());
+        Some(conn)
+    }
+
+    /// v0.0.29's request: the whole reply read at once, with no time limit.
+    async fn old_request(conn: &Connection, req: &Request) -> Result<Response, String> {
+        let (mut send, mut recv) = conn.open_bi().await.map_err(|e| e.to_string())?;
+        let bytes = postcard::to_allocvec(req).map_err(|e| e.to_string())?;
+        send.write_all(&bytes).await.map_err(|e| e.to_string())?;
+        send.finish().map_err(|e| e.to_string())?;
+        let out = recv
+            .read_to_end(MAX_FILE + 4096)
+            .await
+            .map_err(|e| e.to_string())?;
+        postcard::from_bytes(&out).map_err(|e| e.to_string())
+    }
+
+    /// v0.0.29's Round with `them`, one request at a time: memberships,
+    /// the documents' list, documents fetched then sent, then settings
+    /// files, pictures and Borders, each list asked just before its files.
+    /// Whatever it offered in an earlier Round it offers again.
+    async fn old_round(
+        conn: &Connection,
+        me: &Member,
+        them: &Member,
+        shared: &Shared,
+    ) -> Result<(), String> {
+        let old = shared.old.as_ref().unwrap();
+        let mine_m = old.lock().unwrap().membership.public();
+        if let Response::Membership(theirs) =
+            old_request(conn, &Request::Membership(mine_m)).await?
+        {
+            old.lock().unwrap().membership.merge(&theirs);
+        }
+        let held = shared.holdings.lock().unwrap().clone();
+        let keep = |req: Request| shared.holdings.lock().unwrap().keep(&req);
+        let newer = |e: &Entry, other: &[(Entry, Vec<u8>)]| {
+            other
+                .iter()
+                .find(|(o, _)| o.device == e.device && o.name == e.name)
+                .is_none_or(|(o, _)| {
+                    e.mtime_ms > o.mtime_ms || (e.mtime_ms == o.mtime_ms && e.size != o.size)
+                })
+        };
+        let mine: Vec<Entry> = held.docs.iter().map(|(e, _)| e.clone()).collect();
+        let theirs = match old_request(conn, &Request::Manifest(mine)).await? {
+            Response::Manifest(t) => t,
+            _ => return Err("bad manifest reply".into()),
+        };
+        for e in &theirs {
+            if e.device != me.device_id.as_str() && newer(e, &held.docs) {
+                let get = Request::GetFile {
+                    device: e.device.clone(),
+                    name: e.name.clone(),
+                };
+                if let Response::File(Some(bytes)) = old_request(conn, &get).await? {
+                    keep(Request::PutFile {
+                        entry: e.clone(),
+                        bytes,
+                    });
+                }
+            }
+        }
+        let theirs: Vec<(Entry, Vec<u8>)> = theirs.into_iter().map(|e| (e, Vec::new())).collect();
+        for (e, bytes) in &held.docs {
+            if e.device != them.device_id.as_str() && newer(e, &theirs) {
+                let put = Request::PutFile {
+                    entry: e.clone(),
+                    bytes: bytes.clone(),
+                };
+                old_request(conn, &put).await?;
+            }
+        }
+        // An error in one kind leaves the others, as v0.0.29 did.
+        let _ = old_configs(conn, &held, &keep).await;
+        let _ = old_pictures(conn, &held, &keep).await;
+        let _ = old_borders(conn, &held, &keep).await;
+        Ok(())
+    }
+
+    async fn old_configs(
+        conn: &Connection,
+        held: &Holdings,
+        keep: &impl Fn(Request),
+    ) -> Result<(), String> {
+        let mine: Vec<ConfigEntry> = held.configs.iter().map(|(e, _)| e.clone()).collect();
+        let theirs = match old_request(conn, &Request::ConfigManifest(mine.clone())).await? {
+            Response::ConfigManifest(t) => t,
+            _ => return Err("bad config manifest reply".into()),
+        };
+        for e in &theirs {
+            if config::is_newer(e, mine.iter().find(|m| m.name == e.name)) {
+                let get = Request::GetConfig(e.name.clone());
+                if let Response::File(Some(bytes)) = old_request(conn, &get).await? {
+                    keep(Request::PutConfig {
+                        name: e.name.clone(),
+                        bytes,
+                    });
+                }
+            }
+        }
+        for (e, bytes) in &held.configs {
+            if config::is_newer(e, theirs.iter().find(|t| t.name == e.name)) {
+                let put = Request::PutConfig {
+                    name: e.name.clone(),
+                    bytes: bytes.clone(),
+                };
+                old_request(conn, &put).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn old_pictures(
+        conn: &Connection,
+        held: &Holdings,
+        keep: &impl Fn(Request),
+    ) -> Result<(), String> {
+        let mine: Vec<AttachmentEntry> = held.pictures.iter().map(|(e, _)| e.clone()).collect();
+        let theirs = match old_request(conn, &Request::AttachmentManifest(mine.clone())).await? {
+            Response::AttachmentManifest(t) => t,
+            _ => return Err("bad attachment manifest reply".into()),
+        };
+        for e in &theirs {
+            if !mine.iter().any(|m| m.hash == e.hash) {
+                let get = Request::GetAttachment(e.name.clone());
+                if let Response::File(Some(bytes)) = old_request(conn, &get).await? {
+                    keep(Request::PutAttachment {
+                        entry: e.clone(),
+                        bytes,
+                    });
+                }
+            }
+        }
+        for (e, bytes) in &held.pictures {
+            if !theirs.iter().any(|t| t.hash == e.hash) {
+                let put = Request::PutAttachment {
+                    entry: e.clone(),
+                    bytes: bytes.clone(),
+                };
+                old_request(conn, &put).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn old_borders(
+        conn: &Connection,
+        held: &Holdings,
+        keep: &impl Fn(Request),
+    ) -> Result<(), String> {
+        let mine: Vec<BorderEntry> = held.borders.iter().map(|(e, _)| e.clone()).collect();
+        let theirs = match old_request(conn, &Request::BorderManifest(mine.clone())).await? {
+            Response::BorderManifest(t) => t,
+            _ => return Err("bad border manifest reply".into()),
+        };
+        let (take, give) = crate::border::exchange(&mine, &theirs);
+        for e in take {
+            if e.deleted {
+                keep(Request::DeleteBorder(e.clone()));
+            } else if let Response::File(Some(bytes)) =
+                old_request(conn, &Request::GetBorder(e.name.clone())).await?
+            {
+                keep(Request::PutBorder {
+                    entry: e.clone(),
+                    bytes,
+                });
+            }
+        }
+        for e in give {
+            let req = if e.deleted {
+                Request::DeleteBorder(e.clone())
+            } else {
+                let bytes = held.borders.iter().find(|(b, _)| b.name == e.name);
+                Request::PutBorder {
+                    entry: e.clone(),
+                    bytes: bytes.map(|(_, b)| b.clone()).unwrap_or_default(),
+                }
+            };
+            old_request(conn, &req).await?;
+        }
+        Ok(())
     }
 
     /// Pair two nodes directly, without an Invite: each a member of the
@@ -4878,6 +5293,229 @@ mod tests {
             "the second Round carried files again"
         );
         assert!(drain(&mut rx).iter().all(|e| !is_error(e)));
+        a.shutdown().await;
+    }
+
+    // ------------------------------------------------ a Device on v0.0.29 (#307)
+
+    /// Documents on each side of a sync with an old Device: enough that
+    /// several travel at once on this version's side.
+    const OLD_DOCS: usize = 20;
+
+    /// The names `who` gives its files of each kind.
+    fn doc_name(who: &str, i: usize) -> String {
+        format!("{who}{i:02}.loro")
+    }
+    fn skin_name(who: &str) -> String {
+        format!("skins/{}.json", who.to_lowercase())
+    }
+    fn picture_name(who: &str) -> String {
+        format!("{}.png", who.to_lowercase())
+    }
+    fn border_name(who: &str) -> String {
+        format!("Places/{who}.geojson")
+    }
+    fn picture_of(who: &str) -> Vec<u8> {
+        format!("picture of {who}").into_bytes()
+    }
+    fn skin_of(who: &str, stamp: i64) -> Vec<u8> {
+        format!(r#"{{"name":"{who}","updated":{stamp}}}"#).into_bytes()
+    }
+    fn border_of(stamp: i64) -> Vec<u8> {
+        format!(r#"{{"type":"FeatureCollection","features":[],"updated":{stamp}}}"#).into_bytes()
+    }
+
+    /// An old stand-in's own documents, a Skin, a picture and a Border.
+    fn old_holdings(device: &DeviceId, who: &str) -> Holdings {
+        let now = config::now_ms();
+        let (skin, border, picture) = (skin_of(who, now), border_of(now), picture_of(who));
+        Holdings {
+            docs: (0..OLD_DOCS)
+                .map(|i| {
+                    let bytes = format!("{who} document {i}").into_bytes();
+                    let entry = Entry {
+                        device: device.as_str().into(),
+                        name: doc_name(who, i),
+                        size: bytes.len() as u64,
+                        mtime_ms: now,
+                    };
+                    (entry, bytes)
+                })
+                .collect(),
+            configs: vec![(
+                ConfigEntry {
+                    name: skin_name(who),
+                    stamp: now,
+                    size: skin.len() as u64,
+                },
+                skin,
+            )],
+            borders: vec![(
+                BorderEntry {
+                    name: border_name(who),
+                    stamp: now,
+                    size: border.len() as u64,
+                    deleted: false,
+                },
+                border,
+            )],
+            pictures: vec![(
+                AttachmentEntry {
+                    name: picture_name(who),
+                    size: picture.len() as u64,
+                    hash: sha256(&picture),
+                },
+                picture,
+            )],
+        }
+    }
+
+    /// The same in a Vault on this version, at `root` with its Device data
+    /// under `data`, before its node starts.
+    fn lay_out(root: &Path, data: &Path, device: &DeviceId, who: &str) {
+        let now = config::now_ms();
+        let own = root.join(HIDDEN_DIR).join(SYNC_DIR).join(device.as_str());
+        fs::create_dir_all(&own).unwrap();
+        for i in 0..OLD_DOCS {
+            fs::write(own.join(doc_name(who, i)), format!("{who} document {i}")).unwrap();
+        }
+        let skins = root.join(HIDDEN_DIR).join("skins");
+        fs::create_dir_all(&skins).unwrap();
+        fs::write(
+            root.join(HIDDEN_DIR).join(skin_name(who)),
+            skin_of(who, now),
+        )
+        .unwrap();
+        let pictures = root.join(crate::attachments::FOLDER);
+        fs::create_dir_all(&pictures).unwrap();
+        fs::write(pictures.join(picture_name(who)), picture_of(who)).unwrap();
+        fs::create_dir_all(root.join("Places")).unwrap();
+        fs::write(root.join(border_name(who)), border_of(now)).unwrap();
+        crate::border::set_named(&data.join("local"), [border_name(who)]).unwrap();
+    }
+
+    /// What is still missing on either side for a sync between the Vault at
+    /// `root` (Device `device`, files named after `mine`) and the old
+    /// stand-in `c` (files named after `its`) to be complete. Empty once
+    /// every document, settings file, picture and Border crossed both ways.
+    fn missing(root: &Path, device: &DeviceId, mine: &str, c: &StandIn, its: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let theirs = root.join(HIDDEN_DIR).join(SYNC_DIR).join(c.device.as_str());
+        for i in 0..OLD_DOCS {
+            let (name, bytes) = (doc_name(its, i), format!("{its} document {i}"));
+            if fs::read(theirs.join(&name)).ok() != Some(bytes.into_bytes()) {
+                out.push(format!("here: {name}"));
+            }
+        }
+        let here = [
+            root.join(HIDDEN_DIR).join(skin_name(its)),
+            root.join(crate::attachments::FOLDER)
+                .join(picture_name(its)),
+            root.join(border_name(its)),
+        ];
+        for p in here.iter().filter(|p| !p.is_file()) {
+            out.push(format!("here: {}", p.display()));
+        }
+        let held = c.holdings();
+        for i in 0..OLD_DOCS {
+            let name = doc_name(mine, i);
+            let has = held.docs.iter().any(|(e, b)| {
+                e.device == device.as_str()
+                    && e.name == name
+                    && *b == format!("{mine} document {i}").into_bytes()
+            });
+            if !has {
+                out.push(format!("there: {name}"));
+            }
+        }
+        if !held.configs.iter().any(|(e, _)| e.name == skin_name(mine)) {
+            out.push(format!("there: {}", skin_name(mine)));
+        }
+        if !held.pictures.iter().any(|(_, b)| *b == picture_of(mine)) {
+            out.push(format!("there: {}", picture_name(mine)));
+        }
+        if !held
+            .borders
+            .iter()
+            .any(|(e, b)| e.name == border_name(mine) && !b.is_empty())
+        {
+            out.push(format!("there: {}", border_name(mine)));
+        }
+        out
+    }
+
+    /// #307: a Device on v0.0.29 joins a Vault on this version through an
+    /// Invite, and the first sync carries documents, settings files,
+    /// pictures and Borders both ways.
+    #[tokio::test]
+    async fn a_device_on_v0_0_29_joins_and_syncs_both_ways() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data, device) = (dir.path().join("a"), dir.path().join("a-data"), id());
+        lay_out(&root, &data, &device, "New");
+        let (a, mut rx) = start_at(&root, &data, &device, "A").await;
+        let old_device = id();
+        let c = StandIn::old(old_device.clone(), old_holdings(&old_device, "Old")).await;
+        let mut invite = a.invite().0;
+        invite.relay = None;
+        let approve = async {
+            loop {
+                if let Some(Event::JoinRequest { node, .. }) = rx.recv().await {
+                    let node: NodeId = hex::decode(node).unwrap().try_into().unwrap();
+                    assert!(a.approve(&node, true));
+                    return;
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), async {
+            tokio::join!(c.join(&invite, a.addr()), approve)
+        })
+        .await
+        .expect("the stand-in was approved");
+        let done = until(Duration::from_secs(30), || {
+            missing(&root, &device, "New", &c, "Old").is_empty()
+        })
+        .await;
+        assert!(
+            done,
+            "the first sync did not complete: {:?}",
+            missing(&root, &device, "New", &c, "Old")
+        );
+        let errors: Vec<_> = drain(&mut rx).into_iter().filter(is_error).collect();
+        assert!(errors.is_empty(), "errors shown: {errors:?}");
+        a.shutdown().await;
+    }
+
+    /// #307: a Device on this version joins a Vault hosted by a Device on
+    /// v0.0.29, and the first sync carries documents, settings files,
+    /// pictures and Borders both ways.
+    #[tokio::test]
+    async fn a_device_joins_one_on_v0_0_29_and_syncs_both_ways() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data, device) = (dir.path().join("a"), dir.path().join("a-data"), id());
+        lay_out(&root, &data, &device, "New");
+        let (a, mut rx) = start_at(&root, &data, &device, "A").await;
+        let old_device = id();
+        let c = StandIn::old(old_device.clone(), old_holdings(&old_device, "Old")).await;
+        let invite = c.host();
+        // Without relays an Invite carries no address: reach it once directly.
+        a.endpoint.connect(c.endpoint.addr(), ALPN).await.ok();
+        a.join(invite);
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while !matches!(rx.recv().await, Some(Event::Approved)) {}
+        })
+        .await
+        .expect("this Device was approved");
+        let done = until(Duration::from_secs(30), || {
+            missing(&root, &device, "New", &c, "Old").is_empty()
+        })
+        .await;
+        assert!(
+            done,
+            "the first sync did not complete: {:?}",
+            missing(&root, &device, "New", &c, "Old")
+        );
+        let errors: Vec<_> = drain(&mut rx).into_iter().filter(is_error).collect();
+        assert!(errors.is_empty(), "errors shown: {errors:?}");
         a.shutdown().await;
     }
 }
