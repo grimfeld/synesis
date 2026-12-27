@@ -585,4 +585,29 @@ describe("Map", () => {
     cy.get("[data-testid=map-pin-card-character]").contains("David").click();
     cy.hubTitle("David");
   });
+
+  it("lists a Character born at a Place on its pin card only in a Period holding that Date", () => {
+    cy.runCommand("Go to Map");
+    // Jesus was born in Bethlehem in 2 BCE (`born_place`); he names it
+    // nowhere else, so the tie holds at that Date alone.
+    setPeriod("5", "1");
+    cy.contains("[data-testid=map-pin]", "Bethlehem").find(".map-pin").click({ force: true });
+    cy.docByTitle("Jesus").then((jesus) =>
+      cy.get(`[data-testid=map-pin-card-character][data-id="${jesus.id}"]`).should("exist"),
+    );
+    cy.get("[data-testid=map-pin-card-close]").click();
+    // In 10–20 CE he is alive, but was not born then: Bethlehem has nobody.
+    cy.get("[data-testid=period]").click();
+    cy.get("[data-testid=period-from]").clear().type("10");
+    cy.get("[data-testid=period-from-era]").click().should("have.attr", "data-bce", "false");
+    cy.get("[data-testid=period-to]").clear().type("20");
+    cy.get("[data-testid=period-to-era]").click().should("have.attr", "data-bce", "false");
+    cy.closePopover();
+    cy.contains("[data-testid=map-pin]", "Bethlehem").find(".map-pin").click({ force: true });
+    cy.get("[data-testid=map-pin-card]").should("exist");
+    cy.get("[data-testid=map-pin-card-character]").should("not.exist");
+    cy.get("[data-testid=map-pin-card-none]").should("exist");
+    cy.get("[data-testid=map-pin-card-close]").click();
+    cy.get("[data-testid=period-clear]").click();
+  });
 });
