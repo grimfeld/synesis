@@ -665,6 +665,17 @@ impl Vault {
             .ok_or_else(|| Error::Invalid("sync unavailable".into()))
     }
 
+    /// The documents this Device published a snapshot of since the last
+    /// call (a save, a Version, a new Scripture page, an outside edit taken
+    /// in), each once: the shell hands them to Pairing, which sends them to
+    /// every connected Device at once (`p2p::Node::send_now`, #306).
+    pub fn take_published(&mut self) -> Vec<String> {
+        self.sync
+            .as_mut()
+            .map(Sync::take_published)
+            .unwrap_or_default()
+    }
+
     /// Named Versions of a document (ADR 0007), newest first.
     pub fn versions(&mut self, id: &str) -> Result<Vec<Version>> {
         Ok(self.sync_mut()?.versions(id))
@@ -4404,6 +4415,44 @@ Antioch is where they met.
             .join("sync")
             .join(v.device_id().unwrap())
             .join(format!("{id}.loro"))
+    }
+
+    /// #306: what a save published is handed to Pairing, to be sent at
+    /// once: the document it wrote, once, and nothing it did not write.
+    #[test]
+    fn a_save_hands_over_the_snapshot_it_published_once() {
+        let (_dir, mut v) = vault();
+        let a = v
+            .create(DocType::Note, "A", &Map::new(), "Words.")
+            .unwrap()
+            .summary
+            .id;
+        let b = v
+            .create(DocType::Note, "B", &Map::new(), "Words.")
+            .unwrap()
+            .summary
+            .id;
+        let _ = v.take_published();
+        v.write(&a, "Words, and more.").unwrap();
+        assert_eq!(v.take_published(), vec![a.clone()]);
+        assert!(v.take_published().is_empty(), "handed over once");
+        // A save that changes nothing publishes nothing.
+        let text = v.read(&b).unwrap().text;
+        v.write(&b, &text).unwrap();
+        assert!(v.take_published().is_empty());
+        // A Version is in the snapshot too.
+        v.save_version(&a, "First").unwrap();
+        assert_eq!(v.take_published(), vec![a.clone()]);
+        // An outside edit the watcher hands over is published too.
+        let path = v.read(&a).unwrap().summary.path;
+        let file = v.root().join(&path);
+        let on_disk = fs::read_to_string(&file).unwrap();
+        fs::write(&file, on_disk.replace("more.", "more, from Obsidian.")).unwrap();
+        v.file_changed(&path).unwrap();
+        assert_eq!(v.take_published(), vec![a]);
+        // So is a new Scripture page.
+        let page = crate::api::ensure_scripture_page(&mut v, 43, Some(3), Some(16)).unwrap();
+        assert!(v.take_published().contains(&page.id));
     }
 
     #[test]

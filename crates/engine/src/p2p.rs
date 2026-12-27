@@ -42,6 +42,11 @@
 //! is kept. A slow transfer that still moves is not silence. When the Device
 //! is back, its next Round carries on from what is already there.
 //!
+//! A saved edit does not wait for a Round: `send_now` puts the snapshots a
+//! save published to every connected Device at once, on streams of their
+//! own beside the Round under way (#306), then wakes every Round for the
+//! rest of the change.
+//!
 //! A Round also carries the Vault's config files whole (ADR 0016) and every
 //! picture in `Attachments/` (ADR 0020). An attachment is immutable once
 //! written, so it is matched by content hash and fetched when missing; nothing
@@ -112,6 +117,8 @@ const PIECE: usize = 64 * 1024;
 /// How often the members are looked at for a Device that joined or left,
 /// besides on every wake.
 const MEMBERS_EVERY: Duration = Duration::from_secs(1);
+/// The most snapshots a save sends at once (#306); more go with a Round.
+const SEND_AT_ONCE: usize = 16;
 
 pub type NodeId = [u8; 32];
 
@@ -549,6 +556,9 @@ pub struct Node {
     /// modification time stand, so a round every 30 seconds does not reread
     /// every picture in the Vault.
     hashes: Mutex<HashMap<String, KnownHash>>,
+    /// The runtime the node started on, so `send_now` can be called from a
+    /// thread outside it (a shell command).
+    runtime: tokio::runtime::Handle,
 }
 
 /// An attachment's size, modification time and hash.
@@ -697,6 +707,7 @@ impl Node {
             attachments_dir: vault_root.join(crate::attachments::FOLDER),
             vault_root: vault_root.to_path_buf(),
             hashes: Mutex::new(HashMap::new()),
+            runtime: tokio::runtime::Handle::current(),
         });
         tokio::spawn(Node::accept_loop(node.clone()));
         tokio::spawn(Node::dial_loop(node.clone()));
@@ -717,6 +728,80 @@ impl Node {
     /// not lost.
     pub fn notify_changed(&self) {
         self.wake.send_modify(|n| *n = n.wrapping_add(1));
+    }
+
+    /// After a save: send the snapshots of `ids`, documents this Device
+    /// just published, to every connected Device at once, outside the
+    /// Rounds, so an edit does not wait for the Round under way (#306).
+    /// Then wake every Round, which carries whatever else the change made
+    /// and retries what could not be sent. More than `SEND_AT_ONCE` (a
+    /// whole Vault published) go with the Round alone, which lists them
+    /// first. Returns at once; the sending runs on the node's runtime.
+    pub fn send_now(self: &Arc<Self>, ids: &[String]) {
+        if !ids.is_empty() && ids.len() <= SEND_AT_ONCE {
+            let node = self.clone();
+            let ids = ids.to_vec();
+            self.runtime
+                .spawn(async move { node.send_snapshots(ids).await });
+        }
+        self.notify_changed();
+    }
+
+    /// This Device's own snapshots of `ids`, as they are now, put to every
+    /// connected member, one task per Device so a slow one holds up no
+    /// other. A Device that fails one stops there: its Round carries the
+    /// rest.
+    async fn send_snapshots(self: Arc<Self>, ids: Vec<String>) {
+        let own = self.sync_dir.join(&self.me.device_id);
+        let files: Vec<(Entry, Vec<u8>)> = ids
+            .iter()
+            .filter_map(|id| {
+                let name = format!("{id}.loro");
+                if !Self::safe(&name) {
+                    return None;
+                }
+                let path = own.join(&name);
+                // Its time first: a save landing in between leaves an older
+                // time on newer bytes, which the next Round sends again.
+                let mtime_ms = mtime_ms(&path);
+                let bytes = fs::read(&path).ok()?;
+                (bytes.len() <= MAX_FILE).then(|| {
+                    let entry = Entry {
+                        device: String::from(self.me.device_id.clone()),
+                        name,
+                        size: bytes.len() as u64,
+                        mtime_ms,
+                    };
+                    (entry, bytes)
+                })
+            })
+            .collect();
+        if files.is_empty() {
+            return;
+        }
+        let conns: Vec<Connection> = {
+            let st = self.state.lock().unwrap();
+            st.conns
+                .iter()
+                .filter(|(n, _)| st.membership.is_member(n))
+                .map(|(_, c)| c.clone())
+                .collect()
+        };
+        let files = Arc::new(files);
+        for conn in conns {
+            let (node, files) = (self.clone(), files.clone());
+            tokio::spawn(async move {
+                for (entry, bytes) in files.iter() {
+                    let put = Request::PutFile {
+                        entry: entry.clone(),
+                        bytes: bytes.clone(),
+                    };
+                    if node.ask(&conn, &put).await.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
     }
 
     /// How long a Device that owes an answer may stay silent.
@@ -3496,6 +3581,173 @@ mod tests {
             r.worker.join().unwrap();
             r.node.shutdown().await;
         }
+    }
+
+    // ------------------------------------------------ sent at once (#306)
+
+    /// Two Devices with real Vaults, paired directly, relays off: the host
+    /// holds `docs` Notes, the joiner holds the same Vault, empty. Neither
+    /// has anything published left to hand over.
+    async fn host_and_joiner(dir: &Path, docs: usize) -> (Running, Running, PathBuf) {
+        let (root_a, data_a) = (dir.join("host"), dir.join("host-data"));
+        let (root_b, data_b) = (dir.join("joiner"), dir.join("joiner-data"));
+        for r in [&root_a, &root_b] {
+            fs::create_dir_all(r).unwrap();
+        }
+        let mut host_vault = crate::Vault::open(&root_a, &data_a, crate::Lang::En).unwrap();
+        for i in 0..docs {
+            host_vault
+                .create(
+                    crate::document::DocType::Note,
+                    &format!("Note {i}"),
+                    &serde_json::Map::new(),
+                    &format!("Line {i}."),
+                )
+                .unwrap();
+        }
+        let _ = host_vault.take_published();
+        let meta = host_vault.info().unwrap().meta;
+        let mut joiner_vault = crate::Vault::open(&root_b, &data_b, crate::Lang::En).unwrap();
+        joiner_vault.adopt_identity(&meta.id, &meta.name).unwrap();
+        let host = run_device(host_vault, &root_a, &data_a, "Host", Box::new(|_, _, _| {})).await;
+        let joiner = run_device(
+            joiner_vault,
+            &root_b,
+            &data_b,
+            "Joiner",
+            Box::new(|_, _, _| {}),
+        )
+        .await;
+        pair(&host.node, &joiner.node);
+        (host, joiner, root_b)
+    }
+
+    /// What the shell does after a save: hand what it published to Pairing.
+    fn after_save(r: &Running) {
+        let ids = r.vault.lock().unwrap().take_published();
+        r.node.send_now(&ids);
+    }
+
+    /// The markdown file of the document titled `title` on `r`, if any.
+    fn markdown_of(r: &Running, root: &Path, title: &str) -> Option<String> {
+        let path = r
+            .vault
+            .lock()
+            .unwrap()
+            .list(None)
+            .ok()?
+            .into_iter()
+            .find(|d| d.title == title)?
+            .path;
+        fs::read_to_string(root.join(path)).ok()
+    }
+
+    async fn stop(rs: impl IntoIterator<Item = Running>) {
+        for r in rs {
+            r.queue.close();
+            r.worker.join().unwrap();
+            r.node.shutdown().await;
+        }
+    }
+
+    /// #306: with two Devices connected and nothing else to sync, an edit
+    /// saved on one is in the other's markdown file within 2 seconds.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_saved_edit_is_in_the_other_markdown_file_within_two_seconds() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, joiner, root_b) = host_and_joiner(dir.path(), 3).await;
+        let synced = until(Duration::from_secs(20), || {
+            (0..3).all(|i| markdown_of(&joiner, &root_b, &format!("Note {i}")).is_some())
+        })
+        .await;
+        assert!(synced, "the first sync did not end");
+        // Nothing left to sync: every Round has ended.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        let id = {
+            let mut v = host.vault.lock().unwrap();
+            let id = v
+                .list(None)
+                .unwrap()
+                .into_iter()
+                .find(|d| d.title == "Note 1")
+                .unwrap()
+                .id;
+            v.write(&id, "Line 1. An edit.").unwrap();
+            id
+        };
+        after_save(&host);
+        let landed = until(Duration::from_secs(2), || {
+            markdown_of(&joiner, &root_b, "Note 1").is_some_and(|t| t.contains("An edit."))
+        })
+        .await;
+        assert!(
+            landed,
+            "the edit to {id} was not in the markdown file within 2 seconds"
+        );
+        stop([host, joiner]).await;
+    }
+
+    /// #306: an edit saved while a first sync of 1,000 documents is still
+    /// running reaches the other Device before that sync ends: it does not
+    /// wait for the Round under way. The edit is a new Note, which no list
+    /// of that Round holds, so only the send at once can carry it then.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_edit_saved_during_a_first_sync_arrives_before_it_ends() {
+        const DOCS: usize = 1_000;
+        let dir = tempfile::tempdir().unwrap();
+        let (host, joiner, root_b) = host_and_joiner(dir.path(), DOCS).await;
+        let arrived = || joiner.arrived.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(
+            until(Duration::from_secs(20), || arrived() >= 50).await,
+            "the first sync did not start"
+        );
+        let id = {
+            let mut v = host.vault.lock().unwrap();
+            let doc = v
+                .create(
+                    crate::document::DocType::Note,
+                    "Saved meanwhile",
+                    &serde_json::Map::new(),
+                    "An edit.",
+                )
+                .unwrap();
+            doc.summary.id
+        };
+        after_save(&host);
+        let device_a = host.vault.lock().unwrap().device_id().unwrap().to_string();
+        let file = root_b
+            .join(HIDDEN_DIR)
+            .join(SYNC_DIR)
+            .join(&device_a)
+            .join(format!("{id}.loro"));
+        let mut when = None;
+        assert!(
+            until(Duration::from_secs(30), || {
+                if file.exists() {
+                    when = Some(arrived());
+                }
+                when.is_some()
+            })
+            .await,
+            "the edit never arrived"
+        );
+        let when = when.unwrap();
+        assert!(
+            when < DOCS,
+            "the edit arrived only once {when} of {DOCS} files had: after the sync"
+        );
+        assert!(
+            until(Duration::from_secs(20), || markdown_of(
+                &joiner,
+                &root_b,
+                "Saved meanwhile"
+            )
+            .is_some_and(|t| t.contains("An edit.")))
+            .await,
+            "the edit never reached the markdown file"
+        );
+        stop([host, joiner]).await;
     }
 
     // ------------------------------------------------ stand-in Device (#302)

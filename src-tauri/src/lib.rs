@@ -187,7 +187,12 @@ fn start_merge_worker(app: AppHandle) {
             state.merges.run(
                 &state.vault,
                 |v| v.as_mut(),
-                |_, changed| announce_changed(&app, changed),
+                |held, changed| {
+                    if let Some(v) = held.as_mut() {
+                        pairing::after_merge(&state, v);
+                    }
+                    announce_changed(&app, changed);
+                },
             );
         }
     };
@@ -1125,7 +1130,11 @@ fn ensure_scripture_page(
     chapter: Option<u16>,
     verse: Option<u16>,
 ) -> CmdResult<DocSummary> {
-    state.with_vault_mut(|v| api::ensure_scripture_page(v, book, chapter, verse))
+    let r = state.with_vault_mut(|v| api::ensure_scripture_page(v, book, chapter, verse));
+    if r.is_ok() {
+        pairing::after_write(&state);
+    }
+    r
 }
 
 #[tauri::command]
@@ -1252,12 +1261,20 @@ fn versions(state: State<AppState>, id: String) -> CmdResult<Vec<Version>> {
 
 #[tauri::command]
 fn save_version(state: State<AppState>, id: String, label: String) -> CmdResult<Version> {
-    state.with_vault_mut(|v| v.save_version(&id, &label))
+    let r = state.with_vault_mut(|v| v.save_version(&id, &label));
+    if r.is_ok() {
+        pairing::after_write(&state);
+    }
+    r
 }
 
 #[tauri::command]
 fn delete_version(state: State<AppState>, id: String, key: String) -> CmdResult<()> {
-    state.with_vault_mut(|v| v.delete_version(&id, &key))
+    let r = state.with_vault_mut(|v| v.delete_version(&id, &key));
+    if r.is_ok() {
+        pairing::after_write(&state);
+    }
+    r
 }
 
 #[tauri::command]
@@ -1345,7 +1362,7 @@ fn attach_image(state: State<AppState>, title: String, path: String) -> CmdResul
     }
     let bytes = std::fs::read(&path).map_err(err)?;
     let (bytes, ext) = to_cover(&bytes, &ext)?;
-    state.with_vault(|v| {
+    let rel = state.with_vault(|v| {
         let root = v.root().to_path_buf();
         let rel = engine::attachments::unique_path(&root, &title, &ext)?;
         let abs = root.join(&rel);
@@ -1354,7 +1371,10 @@ fn attach_image(state: State<AppState>, title: String, path: String) -> CmdResul
         }
         std::fs::write(&abs, &bytes)?;
         Ok(rel)
-    })
+    })?;
+    // A new picture: Pairing carries it in a Round, woken now (#306).
+    pairing::notify(&state);
+    Ok(rel)
 }
 
 /// Download a remote Cover into `Attachments/` and return its vault-relative
@@ -1393,7 +1413,7 @@ async fn save_remote_cover(app: tauri::AppHandle, title: String, url: String) ->
     let bytes = remote::body(res, remote::COVER_LIMIT).await?;
     let (bytes, ext) = to_cover(&bytes, &ext)?;
     let state = app.state::<AppState>();
-    state.with_vault(|v| {
+    let rel = state.with_vault(|v| {
         let root = v.root().to_path_buf();
         let rel = engine::attachments::unique_path(&root, &title, &ext)?;
         let abs = root.join(&rel);
@@ -1402,7 +1422,10 @@ async fn save_remote_cover(app: tauri::AppHandle, title: String, url: String) ->
         }
         std::fs::write(&abs, &bytes)?;
         Ok(rel)
-    })
+    })?;
+    // A new picture: Pairing carries it in a Round, woken now (#306).
+    pairing::notify(&state);
+    Ok(rel)
 }
 
 /// Read a stored picture back as a data URL.
@@ -1434,7 +1457,10 @@ fn attach_picture(
     name: String,
     data: String,
 ) -> CmdResult<String> {
-    state.with_vault(|v| api::attach_picture(v.root(), &title, &name, &data))
+    let rel = state.with_vault(|v| api::attach_picture(v.root(), &title, &name, &data))?;
+    // A new picture: Pairing carries it in a Round, woken now (#306).
+    pairing::notify(&state);
+    Ok(rel)
 }
 
 /// A Picture's file as a data URL, or `None` when the vault does not hold it.

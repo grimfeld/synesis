@@ -119,6 +119,19 @@ fn folder_event(rel: &str, is_dir: bool, exists: bool) -> FolderEvent {
     }
 }
 
+/// Whether a vault-relative path is a picture Pairing carries (ADR 0020):
+/// one directly in `Attachments/` (the Pairing transport's own rule), so a
+/// picture put there outside the app wakes a Round (#306).
+fn is_picture(rel: &str) -> bool {
+    let Some(name) = rel
+        .strip_prefix(engine::attachments::FOLDER)
+        .and_then(|r| r.strip_prefix('/'))
+    else {
+        return false;
+    };
+    !name.contains('/') && !name.starts_with('.') && engine::attachments::is_supported(name)
+}
+
 /// What a path under `sync/` asks of the merge queue.
 #[derive(Debug, PartialEq, Eq)]
 enum SyncEvent {
@@ -263,6 +276,8 @@ struct Found {
     arrived: Vec<engine::sync::Arrived>,
     /// Something in `sync/` that names no snapshot.
     full: bool,
+    /// A Border or a picture changed here: Pairing carries it in a Round.
+    for_pairing: bool,
 }
 
 /// Re-index what changed, in the short steps merges take ([`MERGE_STEP`]),
@@ -302,6 +317,9 @@ fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>
     if pages_wait {
         state.merges.pages_wait();
     }
+    // An outside edit taken in was published: it goes to the paired Devices
+    // at once, and a Border or a picture wakes a Round (#306).
+    crate::pairing::after_outside_change(&state, found.for_pairing);
     crate::announce_changed(app, found.changed);
     if !found.removed.is_empty() || !found.boards.is_empty() || !found.folders.is_empty() {
         let _ = app.emit(
@@ -365,10 +383,15 @@ fn take_in(vault: &mut Vault, root: &Path, p: &Path, found: &mut Found) {
     // whose containment changed are announced.
     if ext == engine::border::EXT {
         if engine::border::is_synced(&rel) {
+            found.for_pairing = true;
             if let Ok(regions) = vault.border_file_changed() {
                 found.changed.extend(regions);
             }
         }
+        return;
+    }
+    if is_picture(&rel) {
+        found.for_pairing = true;
         return;
     }
     if ext != "md" && ext != "canvas" {
@@ -411,8 +434,8 @@ fn take_in(vault: &mut Vault, root: &Path, p: &Path, found: &mut Found) {
 #[cfg(test)]
 mod tests {
     use super::{
-        folder_event, forward, is_change, next_batch, sync_event, unless_closed, FolderEvent,
-        SyncEvent, Watcher,
+        folder_event, forward, is_change, is_picture, next_batch, sync_event, unless_closed,
+        FolderEvent, SyncEvent, Watcher,
     };
     use engine::sync::Arrived;
     use engine::turns::FairLock;
@@ -443,6 +466,18 @@ mod tests {
         assert!(is_change(&EventKind::Create(CreateKind::File)));
         assert!(is_change(&EventKind::Modify(ModifyKind::Any)));
         assert!(is_change(&EventKind::Remove(RemoveKind::File)));
+    }
+
+    /// #306: a picture put in `Attachments/` outside the app wakes a Round,
+    /// as Pairing carries it; nothing else there does.
+    #[test]
+    fn a_picture_in_attachments_is_one_pairing_carries() {
+        assert!(is_picture("Attachments/Map of Paul.jpg"));
+        assert!(is_picture("Attachments/cover.PNG"));
+        assert!(!is_picture("Attachments/notes.txt"));
+        assert!(!is_picture("Attachments/.hidden.png"));
+        assert!(!is_picture("Attachments/sub/inside.png"));
+        assert!(!is_picture("Notes/inline.png"));
     }
 
     #[test]

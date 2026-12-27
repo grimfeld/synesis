@@ -233,7 +233,8 @@ Syncthing was judged too involved for most users. Decided: a built-in peer-to-pe
 5. **Relays**: Iroh's public relays by default (encrypted packets only, nothing stored); a custom relay URL in Settings for self-hosters. No hosted store will follow (ADR 0021).
 6. **Background**: on desktop, closing the window leaves a tray / menu-bar icon that keeps syncing; *Quit* stops it; a setting turns this off. Mobile syncs while the app is open.
 7. **Removal**: from any Device, Settings → Sync → Remove. Gossiped; peers refuse that node id from then on. Its published snapshots stay in history. Revoking the Invite is the same action on the Invite. Key rotation: later.
-8. **Live**: every save publishes the changed snapshot to every connected peer immediately; a reconnecting Device catches up from whoever is online. No re-pairing ever, except after a reinstall.
+8. **Live**: every save sends the snapshots it published to every connected Device at once, outside the Round under way (`p2p::Node::send_now`, handed `Vault::take_published` by the shell after each write), so an edit never waits for a first sync or a big picture to finish; the other Device takes it in through the merge queue like any arrived file. Versions and new Scripture pages are saves; an outside edit the watcher takes in goes the same way. A new picture, a Border or a settings file wakes every Device's Round at once rather than at the next 30-second tick. A save that published more than 16 snapshots at once (a whole Vault) leaves them to the Round, which lists them first. A Device that was offline catches up in its next Round from whoever is online. No re-pairing ever, except after a reinstall.
+   **Amended (spec #298):** "immediately" used to mean "wake the Round", which waited for the Round under way with every Device, pictures included, to end; one big first sync or one big picture held a one-line edit up.
 
 ### Declined
 
