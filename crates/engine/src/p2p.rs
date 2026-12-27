@@ -884,6 +884,26 @@ impl Node {
         request(conn, req, self.silence()).await
     }
 
+    /// Fetch one file with `req`, a `Get*` request, whose list gave it
+    /// `size` bytes: the size it was let in with (`InFlight`). A reply
+    /// larger than that, give or take its framing, is refused: the 64 MB
+    /// limit does not trust what a paired Device claims. `None` when the
+    /// Device has no such file or sent more.
+    async fn fetch(
+        &self,
+        conn: &Connection,
+        req: &Request,
+        size: u64,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let limit = usize::try_from(size).unwrap_or(usize::MAX).min(MAX_FILE) + FRAMING;
+        Ok(
+            match request_within(conn, req, self.silence(), limit).await? {
+                Reply::Answer(Response::File(Some(bytes))) => Some(bytes),
+                _ => None,
+            },
+        )
+    }
+
     fn relay_hint(&self) -> Option<String> {
         self.relay.as_ref().map(|r| r.to_string()).or_else(|| {
             self.endpoint
@@ -1755,7 +1775,7 @@ impl Node {
                     device: e.device.clone(),
                     name: e.name.clone(),
                 };
-                let Response::File(Some(bytes)) = me.ask(&conn, &req).await? else {
+                let Some(bytes) = me.fetch(&conn, &req, e.size).await? else {
                     return Ok(None);
                 };
                 // Answered for once it is on disk: one that failed to save
@@ -1884,14 +1904,11 @@ impl Node {
         if e.deleted {
             return Ok(crate::border::forget(root, local, &e.name, e.stamp));
         }
-        Ok(
-            match self.ask(conn, &Request::GetBorder(e.name.clone())).await? {
-                Response::File(Some(bytes)) => {
-                    crate::border::accept(root, local, &e.name, &bytes, e.stamp)
-                }
-                _ => false,
-            },
-        )
+        let get = Request::GetBorder(e.name.clone());
+        Ok(match self.fetch(conn, &get, e.size).await? {
+            Some(bytes) => crate::border::accept(root, local, &e.name, &bytes, e.stamp),
+            None => false,
+        })
     }
 
     /// Give a peer this Device's newer Border, or its deletion.
@@ -1932,9 +1949,9 @@ impl Node {
                 take,
                 |me, conn, e: AttachmentEntry| async move {
                     let req = Request::GetAttachment(e.name.clone());
-                    Ok(match me.ask(&conn, &req).await? {
-                        Response::File(Some(bytes)) => me.accept_attachment(&e, &bytes),
-                        _ => None,
+                    Ok(match me.fetch(&conn, &req, e.size).await? {
+                        Some(bytes) => me.accept_attachment(&e, &bytes),
+                        None => None,
                     })
                 },
             )
@@ -1976,16 +1993,12 @@ impl Node {
         let take = theirs
             .iter()
             .filter(|e| config::is_newer(e, mine_by.get(e.name.as_str()).copied()));
-        let take = take.map(|e| (e.size, e.name.clone())).collect::<Vec<_>>();
+        let take = take.map(|e| (e.size, e.clone())).collect::<Vec<_>>();
         let got = self
-            .transfers(conn, limit, take, |me, conn, name: String| async move {
-                let req = Request::GetConfig(name.clone());
-                Ok(match me.ask(&conn, &req).await? {
-                    Response::File(Some(bytes))
-                        if config::accept(&me.hidden_dir, &name, &bytes) =>
-                    {
-                        Some(name)
-                    }
+            .transfers(conn, limit, take, |me, conn, e: ConfigEntry| async move {
+                let req = Request::GetConfig(e.name.clone());
+                Ok(match me.fetch(&conn, &req, e.size).await? {
+                    Some(bytes) if config::accept(&me.hidden_dir, &e.name, &bytes) => Some(e.name),
                     _ => None,
                 })
             })
@@ -2381,6 +2394,29 @@ fn free_attachment_name(dir: &Path, name: &str, hash: &[u8; 32]) -> Option<Strin
 /// rest of this Device so (#302). Each piece that moves restarts the window,
 /// so a slow transfer that still moves is never cut.
 async fn request(conn: &Connection, req: &Request, silence: Duration) -> Result<Response, String> {
+    match request_within(conn, req, silence, MAX_FILE + FRAMING).await? {
+        Reply::Answer(r) => Ok(r),
+        Reply::TooLarge => Err("reply too large".into()),
+    }
+}
+
+/// Room in a reply for what wraps a file's bytes.
+const FRAMING: usize = 4096;
+
+/// A reply read within a limit.
+enum Reply {
+    Answer(Response),
+    /// The reply ran past the limit and was not read further.
+    TooLarge,
+}
+
+/// `request`, its reply read only up to `limit` bytes.
+async fn request_within(
+    conn: &Connection,
+    req: &Request,
+    silence: Duration,
+    limit: usize,
+) -> Result<Reply, String> {
     let silent = || {
         conn.close(iroh::endpoint::VarInt::from_u32(0), b"silent");
         format!("no answer for {} s", silence.as_secs())
@@ -2403,12 +2439,14 @@ async fn request(conn: &Connection, req: &Request, silence: Duration) -> Result<
         .map_err(|_| silent())?
         .map_err(|e| e.to_string())?
     {
-        if reply.len() + piece.len() > MAX_FILE + 4096 {
-            return Err("reply too large".into());
+        if reply.len() + piece.len() > limit {
+            return Ok(Reply::TooLarge);
         }
         reply.extend_from_slice(&piece);
     }
-    postcard::from_bytes(&reply).map_err(|e| e.to_string())
+    postcard::from_bytes(&reply)
+        .map(Reply::Answer)
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -5220,6 +5258,50 @@ mod tests {
                 .collect();
             assert!(left.is_empty(), "turn {turn}: left behind {left:?}");
         }
+        a.shutdown().await;
+    }
+
+    /// #298 review: the 64 MB limit does not trust the size a paired Device
+    /// lists. A reply larger than the size its file was let in with is
+    /// refused and that file skipped; the rest of the Round still syncs.
+    #[tokio::test]
+    async fn a_reply_larger_than_its_listed_size_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("a");
+        let (a, mut rx) = start_at(&root, &dir.path().join("a-data"), &id(), "A").await;
+        let device = id();
+        let mut docs = stand_in_docs(&device, 2, 10_000);
+        docs[0].0.size = 0;
+        let c = StandIn::start(
+            device.clone(),
+            Holdings {
+                docs,
+                ..Holdings::default()
+            },
+        )
+        .await;
+        c.pair_with(&a);
+        let mirror = root.join(HIDDEN_DIR).join(SYNC_DIR).join(device.as_str());
+        assert!(
+            until(Duration::from_secs(20), || mirror
+                .join("DOC001.loro")
+                .exists())
+            .await,
+            "the rest did not sync"
+        );
+        assert!(
+            until(Duration::from_secs(5), || c
+                .files()
+                .contains(&"DOC000.loro".to_string()))
+            .await,
+            "the lying file was never asked for"
+        );
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(
+            !mirror.join("DOC000.loro").exists(),
+            "a larger reply was taken"
+        );
+        assert!(drain(&mut rx).iter().all(|e| !is_error(e)));
         a.shutdown().await;
     }
 
