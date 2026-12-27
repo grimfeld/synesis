@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  CalendarPlus,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -55,6 +56,10 @@ import {
   type SectionProps,
 } from "@/lib/docTypes";
 import { splitFrontmatter } from "@/lib/frontmatter";
+import { canTurnIntoEvent, dateEventForm, removeDate, turnDateIntoEvent } from "@/lib/dateToEvent";
+import { editFrontmatter } from "@/lib/editFrontmatter";
+import type { EventForm } from "@/lib/hubEvents";
+import { live } from "@/lib/live";
 import { checkNewProperty, nameProblem } from "@/lib/propertyName";
 import { useBoxText } from "@/lib/useBoxText";
 import { useOnce } from "@/lib/useOnce";
@@ -104,7 +109,7 @@ import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { FamilySection, FamilyTreeButton } from "@/components/FamilySection";
 import { RelationsSection } from "@/components/RelationsSection";
 import { EventShowsSection } from "@/components/EventShowsSection";
-import { HubEventsSection } from "@/components/HubEventsSection";
+import { EventFormView, HubEventsSection } from "@/components/HubEventsSection";
 import { CharacterPicker, PlacePicker, TieSection } from "@/components/TieSection";
 import { HubTiesSection } from "@/components/HubTiesSection";
 import { IconButton } from "@/components/IconButton";
@@ -1640,10 +1645,13 @@ function DateField({
   invalid,
   onWrite,
   autoFocus,
+  action,
 }: {
   name: string;
   value: string;
   invalid: boolean;
+  /** Beside the field, wrapping under it when the row is narrow (Turn into an Event). */
+  action?: ReactNode;
   /** Write the value typed, or `null` to remove the Property. */
   onWrite: (value: string | null) => void;
   /** Just added through "Add Date": the user means to type it now. */
@@ -1662,7 +1670,7 @@ function DateField({
   // saved value is not a Date; the red border marks what is saved.
   return (
     <div className="min-w-0 flex-1 space-y-0.5">
-      <div className="flex min-w-0 items-center gap-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
         <Input
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -1691,6 +1699,7 @@ function DateField({
             if (picked.trim() !== value.trim()) onWrite(picked.trim() || null);
           }}
         />
+        {action}
       </div>
       <DatePreview id={previewId} text={text} testId={`date-preview-${name}`} />
     </div>
@@ -1841,6 +1850,12 @@ function useAddedDates(id: string, frontmatter?: Frontmatter): AddedDates {
  * Every Date of the page is edited here, whether the app or the user named
  * it, so the Properties section leaves out exactly these
  * (`propertiesLeftOut`) rather than offer the same value twice.
+ *
+ * On a Character, each Date but Born and Died has "Turn into an Event"
+ * (spec #355, `lib/dateToEvent.ts`): the Events section's short form
+ * (`EventFormView`, test ids `date-event-form-*`) opens under that Date,
+ * filled in from it; Create writes the Event, then removes the Date.
+ * Test id `date-to-event-<name>` the button.
  */
 function DatesSection({
   doc,
@@ -1906,6 +1921,24 @@ function DatesSection({
     const next = removeField(fm, name);
     if (next !== fm) onFmChange(next);
   };
+  // Turn into an Event (spec #355): one Date's short Add Event form at a time.
+  const [turning, setTurning] = useState<{ name: string; form: EventForm } | null>(null);
+  useEffect(() => setTurning(null), [id]);
+  const turnable = (name: string, value: string) =>
+    canTurnIntoEvent(doc.summary.type, name) && value.trim() !== "" && Object.hasOwn(doc.frontmatter, name);
+  // The Event is written first; only then does the Date leave the file, through
+  // this page's live document, so typing in it is kept. A failed Event write
+  // throws, which the form says; a Date that stays is said in a toast.
+  const turnIntoEvent = (name: string) => async (title: string, fields: Frontmatter) => {
+    const outcome = await turnDateIntoEvent({
+      createEvent: () => s.createDoc("event", title, fields, undefined, false),
+      removeDate: () =>
+        editFrontmatter({ engine: api, live, announce: s.announceChanged }, id, removeDate(name)),
+    });
+    if (outcome === "date-kept") {
+      toast.error(t.ties_edit.date_kept(propertyLabel(name, t), doc.summary.title), { id: "date-event-kept" });
+    }
+  };
   // The type's Span halves are the page's own: no menu to retype or remove
   // them. Every other Date opens the Properties menu from its label, and a
   // retyped one moves to Properties at once, since both sections follow the
@@ -1937,29 +1970,59 @@ function DatesSection({
             {rows.map(({ name, value, row }) => (
               <li
                 key={name}
-                className="flex min-w-0 items-start gap-3 text-sm"
+                className="min-w-0 space-y-2 text-sm"
                 data-testid={`date-${name}`}
                 data-valid={row?.date ? "true" : "false"}
               >
-                {span.includes(name) ? (
-                  label(name, "pt-1.5")
-                ) : (
-                  <PropertyMenu
+                <div className="flex min-w-0 items-start gap-3">
+                  {span.includes(name) ? (
+                    label(name, "pt-1.5")
+                  ) : (
+                    <PropertyMenu
+                      name={name}
+                      propType={s.schema.types[name] ?? "date"}
+                      onRemove={() => remove(name)}
+                      className="pt-1.5"
+                    >
+                      {label(name)}
+                    </PropertyMenu>
+                  )}
+                  <DateField
                     name={name}
-                    propType={s.schema.types[name] ?? "date"}
-                    onRemove={() => remove(name)}
-                    className="pt-1.5"
-                  >
-                    {label(name)}
-                  </PropertyMenu>
+                    value={value}
+                    invalid={value.trim() !== "" && row != null && !row.date}
+                    onWrite={(v) => write(name, v).catch(console.error)}
+                    autoFocus={focus === name}
+                    action={
+                      turnable(name, value) &&
+                      turning?.name !== name && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          data-testid={`date-to-event-${name}`}
+                          aria-label={t.ties_edit.turn_into_event_label(propertyLabel(name, t))}
+                          onClick={() =>
+                            setTurning({ name, form: dateEventForm(doc.summary, name, value, s.docs, t) })
+                          }
+                          className="h-auto min-h-6 max-w-full text-left whitespace-normal text-muted-foreground"
+                        >
+                          <CalendarPlus />
+                          {t.ties_edit.turn_into_event}
+                        </Button>
+                      )
+                    }
+                  />
+                </div>
+                {turning?.name === name && (
+                  <EventFormView
+                    form={turning.form}
+                    onChange={(form) => setTurning({ name, form })}
+                    onDone={() => setTurning(null)}
+                    create={turnIntoEvent(name)}
+                    prefix="date-event-form"
+                  />
                 )}
-                <DateField
-                  name={name}
-                  value={value}
-                  invalid={value.trim() !== "" && row != null && !row.date}
-                  onWrite={(v) => write(name, v).catch(console.error)}
-                  autoFocus={focus === name}
-                />
               </li>
             ))}
           </ul>

@@ -198,6 +198,10 @@ export const fr: Dict = {
     new_event: (name: string) => `Nouvel Événement «\u202f${name}\u202f»…`,
     event_form: "Nouvel Événement",
     event_create_failed: (detail: string) => `Impossible de créer cet Événement\u202f: ${detail}`,
+    turn_into_event: "Transformer en Événement",
+    turn_into_event_label: (date: string) => `Transformer ${date} en Événement`,
+    date_kept: (date: string, character: string) =>
+      `L’Événement a été créé, mais la Date «\u202f${date}\u202f» est toujours sur ${character}.`,
     leave_event: (event: string) => `Retirer cette page de ${event}`,
     event_elsewhere: (place: string) => `Indisponible\u202f: son Lieu est ${place}`,
     event_has_place: "Cet Événement a déjà un Lieu",
