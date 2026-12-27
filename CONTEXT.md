@@ -120,7 +120,7 @@ A geographical location in the Bible's world, with a position on the map. May ca
 _Avoid_: Location
 
 **Character**:
-A person in the Bible's world. May carry a Span — their lifespan, as `born` and `died` — and so sit on the Timeline. Is tied to a Place by naming it among their Places, or by an Event that names both; either way that Character is "in" that Place — for their whole life when they name it, for the Event's time when an Event does. Has Kinship with other Characters, and may have Relations to them. Created manually by the user.
+A person in the Bible's world. May carry a Span — their lifespan, as `born` and `died` — and so sit on the Timeline. Is tied to a Place by naming it among their Places, by naming it as where they were born or died, or by an Event that names both; either way that Character is "in" that Place: for their whole life, at that Date, or for the Event's time. Has Kinship with other Characters, and may have Relations to them. Created manually by the user.
 _Avoid_: Person, figure
 
 **Kinship**:
@@ -136,7 +136,7 @@ A tie from one Character to another that is not Kinship, named by the user in th
 _Avoid_: Tie (a tie joins a Character to a Place), link, connection
 
 **Tie**:
-What makes a Character "in" a Place: the Character naming it among their Places, for their whole life, or an Event naming both, for the Event's time. A Place's Hub lists the Characters tied to it, and a Character's Hub lists its Places.
+What makes a Character "in" a Place: the Character naming it among their Places, for their whole life; the Character naming it as where they were born or died, at that Date; or an Event naming both, for the Event's time. A Place's Hub lists the Characters tied to it, and a Character's Hub lists its Places.
 _Avoid_: Relation (that joins two Characters), link, association
 
 **Concept**:
