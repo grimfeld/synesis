@@ -852,6 +852,28 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // Turn into an Event (spec #355): "Transformer en Événement" beside a
+      // Date's field wraps under it, and the form it opens, titled "<long
+      // name>: Anointed" with a long Date as written, stays inside the Hub.
+      it("keeps a Date's Turn into an Event and its form inside the screen", () => {
+        const name = `Abiezer the Anathothite, one of David's mighty men (${lang})`;
+        cy.bridge("create_document", {
+          docType: "character",
+          title: name,
+          // `anointed` is a Date in the demo Vault (.bible-study/properties.json).
+          fields: { anointed: "c. 1077 BCE (after the death of Saul, at Hebron, by the men of Judah)" },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc(name);
+        cy.get("[data-testid=date-to-event-anointed]").scrollIntoView().should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=date-to-event-anointed]").click();
+        cy.get("[data-testid=date-event-form-title]").should("have.value", `${name}: Anointed`);
+        cy.get("[data-testid=date-event-form-create]").scrollIntoView().should("be.visible");
+        expectNoOverflow();
+      });
+
       // The New Event dialog's Characters (spec #362): long names wrap, each
       // with its × beside it; "Ajouter un Personnage" wraps rather than
       // widening the dialog, and its picker is a bottom Sheet.

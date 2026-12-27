@@ -633,3 +633,112 @@ describe("An Event's Characters on its Hub", () => {
     });
   });
 });
+
+describe("Turning a Character's Date into an Event (spec #355)", () => {
+  freshVaultEachTest();
+  beforeEach(() => cy.openApp());
+
+  const form = "[data-testid=date-event-form]";
+  const row = "[data-testid=hub-event-row]";
+  const title = "David: Anointed";
+  const fileOf = (t: string) => cy.docByTitle(t).then((d) => vaultFile(d.path));
+  const davidSays = (what: string, ok: (text: string) => boolean) =>
+    fileOf("David").then((path) => until(what, () => cy.task<string>("file:read", path), ok));
+  const titles = () =>
+    cy.query<{ title: string }[]>({ kind: "list", docType: null }).then((docs) => docs.map((d) => d.title));
+
+  it("is offered on every Date but Born and Died, and on a Character's only", () => {
+    cy.openDoc("David");
+    cy.get("[data-testid=date-to-event-anointed]").should("contain", "Turn into an Event");
+    cy.get("[data-testid=date-to-event-born]").should("not.exist");
+    cy.get("[data-testid=date-to-event-died]").should("not.exist");
+    cy.get("[data-testid^=date-to-event-]").should("have.length", 1);
+    cy.openDoc("Paul in Ephesus");
+    cy.get("[data-testid=hub-dates]").should("exist");
+    cy.get("[data-testid^=date-to-event-]").should("not.exist");
+  });
+
+  it("turns David's Anointed into an Event: the Event is written, then the Date leaves the file", () => {
+    cy.openDoc("David");
+    cy.get("[data-testid=date-to-event-anointed]").click();
+    cy.get(form).should("be.visible");
+    // Filled in from the Date: the title, the Date as written, David.
+    cy.get("[data-testid=date-event-form-title]").should("have.value", title);
+    cy.get("[data-testid=date-event-form-start]").should("have.value", "c. 1077 BCE");
+    cy.get("[data-testid=date-event-form-end]").should("have.value", "");
+    cy.docByTitle("David").then((david) =>
+      cy
+        .get(`${form} [data-testid=date-event-form-characters-row]`)
+        .should("have.length", 1)
+        .and("have.attr", "data-id", david.id),
+    );
+    // A Place can be added, as in Add Event's form.
+    cy.get("[data-testid=date-event-form-place-add]").click();
+    cy.get("[data-testid=date-event-form-place-picker]").within(() => {
+      cy.get("[data-testid=tie-picker-input]").type("Bethlehem");
+      cy.contains("[data-testid=picker-option]", "Bethlehem").click();
+    });
+    cy.get("[data-testid=date-event-form-place-row]").should("contain", "Bethlehem");
+    fileOf("David").then((path) =>
+      cy.task<string>("file:read", path).then((before) => {
+        cy.get("[data-testid=date-event-form-create]").click();
+        cy.get(form).should("not.exist");
+        cy.hubTitle("David");
+        // The Date is gone from Dates, the Event is under Events.
+        cy.get("[data-testid=date-anointed]").should("not.exist");
+        cy.contains(row, title).find("[data-testid=event-date]").should("have.text", "c. 1077 BCE");
+        // Only that one line left the file.
+        until(
+          "anointed removed",
+          () => cy.task<string>("file:read", path),
+          (text) => text === before.replace(/^anointed: .*\n/m, ""),
+        );
+      }),
+    );
+    fileOf(title).then((path) =>
+      cy.task<string>("file:read", path).then((text) => {
+        expect(text).to.match(/^type: event$/m);
+        expect(text).to.match(/^start: "c\. 1077 BCE"$/m);
+        expect(text).to.match(/^place: "\[\[Bethlehem\]\]"$/m);
+        expect(text).to.include('\ncharacters: ["[[David]]"]\n');
+      }),
+    );
+  });
+
+  it("Cancel writes nothing", () => {
+    cy.openDoc("David");
+    fileOf("David").then((path) =>
+      cy.task<string>("file:read", path).then((before) => {
+        cy.get("[data-testid=date-to-event-anointed]").click();
+        cy.get("[data-testid=date-event-form-cancel]").click();
+        cy.get(form).should("not.exist");
+        cy.get("[data-testid=date-input-anointed]").should("have.value", "c. 1077 BCE");
+        cy.task<string>("file:read", path).should("equal", before);
+      }),
+    );
+    titles().should("not.include", title);
+  });
+
+  it("keeps the Date and says why when the Event cannot be written", () => {
+    cy.intercept("POST", "**/invoke/create_document", { statusCode: 500, body: { error: "disk full" } });
+    expectConsoleErrors("disk full");
+    cy.openDoc("David");
+    cy.get("[data-testid=date-to-event-anointed]").click();
+    cy.get("[data-testid=date-event-form-create]").click();
+    cy.get("[data-testid=date-event-form-error]").should("contain", "Could not create this Event");
+    cy.get("[data-testid=date-event-form-title]").should("have.value", title);
+    cy.get("[data-testid=date-input-anointed]").should("have.value", "c. 1077 BCE");
+    davidSays("anointed kept", (text) => /^anointed: "c\. 1077 BCE"$/m.test(text));
+  });
+
+  it("says the Date is still there when the Event is written but the Date cannot be removed", () => {
+    cy.intercept("POST", "**/invoke/save_document", { statusCode: 500, body: { error: "disk full" } });
+    expectConsoleErrors("disk full", "could not save");
+    cy.openDoc("David");
+    cy.get("[data-testid=date-to-event-anointed]").click();
+    cy.get("[data-testid=date-event-form-create]").click();
+    cy.contains("[data-sonner-toast]", "the Date “Anointed” is still on David").should("be.visible");
+    titles().should("include", title);
+    davidSays("anointed kept", (text) => /^anointed: "c\. 1077 BCE"$/m.test(text));
+  });
+});
