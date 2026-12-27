@@ -852,6 +852,68 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // Turn into an Event (spec #355): "Transformer en Événement" beside a
+      // Date's field wraps under it, and the form it opens, titled "<long
+      // name>: Anointed" with a long Date as written, stays inside the Hub.
+      it("keeps a Date's Turn into an Event and its form inside the screen", () => {
+        const name = `Abiezer the Anathothite, one of David's mighty men (${lang})`;
+        cy.bridge("create_document", {
+          docType: "character",
+          title: name,
+          // `anointed` is a Date in the demo Vault (.bible-study/properties.json).
+          fields: { anointed: "c. 1077 BCE (after the death of Saul, at Hebron, by the men of Judah)" },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc(name);
+        cy.get("[data-testid=date-to-event-anointed]").scrollIntoView().should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=date-to-event-anointed]").click();
+        cy.get("[data-testid=date-event-form-title]").should("have.value", `${name}: Anointed`);
+        cy.get("[data-testid=date-event-form-create]").scrollIntoView().should("be.visible");
+        expectNoOverflow();
+      });
+
+      // A Born or Died Place (spec #355): a long Date and a long Place wrap
+      // onto two lines, the Place under its Date at phone width, with its ×
+      // and "Changer de Lieu" visible; a Died with a Place and no Date shows
+      // with an empty Date and "Ajouter un Lieu"; the picker is a bottom Sheet.
+      it("keeps a Born or Died Place inside its Dates row on a phone", () => {
+        const place = `The little town of Bethlehem Ephrathah in the hill country of Judah (${lang})`;
+        const name = `Obed son of Boaz and Ruth the Moabitess (${lang})`;
+        cy.bridge("create_document", { docType: "place", title: place, fields: {} });
+        cy.bridge("create_document", {
+          docType: "character",
+          title: name,
+          fields: {
+            born: "c. 1100 BCE (in the days when the judges ruled, after the famine)",
+            born_place: `[[${place}]]`,
+            died_place: "[[Jerusalem]]",
+          },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc(name);
+        cy.get("[data-testid=life-place-born-row]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=life-place-born-remove]").should("be.visible");
+        cy.get("[data-testid=life-place-born-add]").should("be.visible");
+        cy.get("[data-testid=date-input-died]").should("have.value", "");
+        cy.get("[data-testid=life-place-died-row]").should("contain", "Jerusalem");
+        // Under its Date, not beside it, at phone width.
+        cy.get("[data-testid=date-input-born]").then(($input) => {
+          const input = $input[0].getBoundingClientRect();
+          cy.get("[data-testid=life-place-born]").should(($p) => {
+            expect($p[0].getBoundingClientRect().top).to.be.gte(input.bottom - 1);
+          });
+        });
+        expectNoOverflow();
+        cy.get("[data-testid=life-place-born-add]").click();
+        cy.get("[data-testid=life-place-born-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=tie-picker-input]").type("The house of bread where Rachel was buried on the way");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+      });
+
       // The New Event dialog's Characters (spec #362): long names wrap, each
       // with its × beside it; "Ajouter un Personnage" wraps rather than
       // widening the dialog, and its picker is a bottom Sheet.

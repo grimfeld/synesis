@@ -428,15 +428,29 @@ export interface EventCharacters {
 }
 
 /**
- * A Character in a Place (CONTEXT.md, Character). From the Character's own
- * `places`: `event`, `start` and `end` are null, and the Character's Span
- * applies. From an Event naming both: the Event, and its `start`/`end` when
- * they are Dates.
+ * How a Character is in a Place (CONTEXT.md, Tie), in the order the engine
+ * sorts one Character's ties: their own `places` (for life), born there and
+ * died there (`born_place`, `died_place`: at that Date), an Event naming both
+ * (for its time).
+ */
+export type TieKind = "places" | "born" | "died" | "event";
+
+/**
+ * A Character in a Place (CONTEXT.md, Tie). From the Character's own
+ * `places`: `event`, `date`, `start` and `end` are null, and the Character's
+ * Span applies. Born or died there: `date` is the `born` / `died` Date as
+ * written (null when there is none), and `start` and `end` are both that Date
+ * when it reads as one. From an Event naming both: the Event, and its
+ * `start`/`end` when they are Dates.
  */
 export interface PlaceTie {
   character: DocSummary;
   place: DocSummary;
+  kind: TieKind;
+  /** Set exactly when `kind` is "event". */
   event: DocSummary | null;
+  /** The Born or Died Date as written; null for the other kinds. */
+  date: string | null;
   start: BibleDate | null;
   end: BibleDate | null;
 }

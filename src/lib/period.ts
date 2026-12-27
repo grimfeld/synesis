@@ -9,7 +9,9 @@
 // - a Place's Span missing one end runs on without limit that way; anything
 //   else with a single Date counts at that Date alone;
 // - chosen Places, any of them, keep themselves and the Characters and Events
-//   tied to them (`Tie`) for as long as the tie holds within the Period;
+//   tied to them (`Tie`) for as long as the tie holds within the Period: a
+//   Character's own Places for life, an Event's for its time, a birth or
+//   death Place at that Date alone (none, when the Date can't be read);
 // - a chosen region takes in every Place inside its Border (`RegionMember`,
 //   computed by the engine) only while the region itself is in the Period: a
 //   changed rule is another Place with its own Span (CONTEXT.md: Border), and
@@ -161,8 +163,9 @@ export interface Tie {
   /**
    * "own": holds whenever the document itself is in the Period, so a
    * Character's `places` follow its life and an Event its own Dates.
-   * Otherwise the Span of the Event that ties them, or null when that Event
-   * has no Date: then it holds only while no Period is set.
+   * Otherwise the Span of the Event that ties them, or the year of the birth
+   * or death at that Place (never the whole life); null when that Event or
+   * that Date has no readable Date: then it holds only while no Period is set.
    */
   when: "own" | Span | null;
 }
@@ -175,10 +178,11 @@ export interface Tie {
 export function tiesOf(placeTies: PlaceTie[], eventLinks: EventLink[]): Tie[] {
   const out: Tie[] = [];
   for (const t of placeTies) {
-    if (!t.event) {
+    if (t.kind === "places") {
       out.push({ doc: t.character.id, place: t.place.id, when: "own" });
       continue;
     }
+    // An Event's time, or a birth or a death at its Date (start = end).
     const a = t.start ?? t.end;
     const b = t.end ?? t.start;
     out.push({

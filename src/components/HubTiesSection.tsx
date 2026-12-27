@@ -1,7 +1,7 @@
 // Places on a Character's Hub, Characters here on a Place's (spec #363): one
-// row per Place or Character, merged from the Character's own `places` and
-// from Events naming both (`hubTies`), with Add Place / Add Character and a ×
-// on the ties named in `places`. Both sides write the Character's `places`:
+// row per Place or Character, merged from the Character's own `places`, their
+// birth and death Places, and Events naming both (`hubTies`), with Add Place /
+// Add Character and a × on the ties named in `places`. Both sides write the Character's `places`:
 // on a Place's Hub that is another page's file, through `editFrontmatter`,
 // so typing in that Character's own Pane is saved first and kept.
 import { useMemo, useState } from "react";
@@ -30,8 +30,9 @@ import { Button } from "@/components/ui/button";
  * their `places` can be read back decides whether Add and × can write.
  *
  * Test ids: `hub-ties` the section, `hub-tie` each row (`data-id`,
- * `data-lifelong`), `hub-tie-remove` its ×, `hub-tie-lifelong` and
- * `hub-tie-event` the ways it holds, `hub-ties-add` the button,
+ * `data-lifelong`), `hub-tie-remove` its ×, `hub-tie-lifelong`,
+ * `hub-tie-life` (`data-kind` born or died, its Date as written in
+ * `hub-tie-life-date`) and `hub-tie-event` the ways it holds, `hub-ties-add` the button,
  * `hub-ties-picker` the open picker, `hub-ties-unreadable` the reason Add is
  * off.
  */
@@ -106,6 +107,23 @@ export function HubTiesSection({ doc, fm }: { doc: DocumentPayload; fm: string }
                     {t.tie_lifelong}
                   </li>
                 )}
+                {r.life.map((l) => (
+                  // Changed in the Dates row of the Character's Hub, never here.
+                  <li
+                    key={l.kind}
+                    data-testid="hub-tie-life"
+                    data-kind={l.kind}
+                    className="min-w-0 px-2 break-words"
+                  >
+                    {propertyLabel(l.kind, t)}
+                    {l.date && (
+                      <>
+                        {" · "}
+                        <span data-testid="hub-tie-life-date">{l.date}</span>
+                      </>
+                    )}
+                  </li>
+                ))}
                 {r.events.map((e) => (
                   <li key={e.id} data-testid="hub-tie-event" className="min-w-0">
                     <DocLink doc={e} wrap className="py-0.5 text-xs" />

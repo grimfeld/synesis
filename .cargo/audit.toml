@@ -1,4 +1,13 @@
 # `cargo audit` (.github/workflows/audit.yml) fails on any known vulnerability not listed
 # here. Each entry says why it is accepted and when to drop it.
 [advisories]
-ignore = []
+ignore = [
+  # zbus 5.x, only on Linux and only through tauri-plugin-opener, which uses it
+  # to reveal a file in the file manager. Synesis never calls that: it only opens
+  # links, which goes through the `open` crate. The flaw can cut a program off
+  # from D-Bus; it exposes no data. Fixed in zbus >= 6.9, but every
+  # tauri-plugin-opener up to 2.7.3 requires zbus 5. Accepted 2026-12-27; drop
+  # this once tauri-plugin-opener moves to zbus 6, or if Synesis starts
+  # revealing files.
+  "RUSTSEC-2026-0724",
+]

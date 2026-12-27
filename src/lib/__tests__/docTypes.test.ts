@@ -369,6 +369,53 @@ describe("dateRows", () => {
     expect(r.present).toEqual(["end", "founded"]);
   });
 
+  it("shows Born or Died with an empty Date when only its Place is set (spec #355)", () => {
+    const r = dateRows({
+      type: "character",
+      frontmatter: { born_place: "[[Bethlehem]]", anointed: "c. 1077 BCE" },
+      types,
+      owned: [],
+      dates: [],
+      added: [],
+      placed: ["born"],
+    });
+    expect(r.rows).toEqual([
+      { name: "born", value: "", row: null },
+      { name: "anointed", value: "c. 1077 BCE", row: null },
+    ]);
+    expect(r.present).toEqual(["born", "anointed"]);
+  });
+
+  it("keeps a Born with a Place and a Date one row, its Date as written", () => {
+    const born = row("born", "2 BCE");
+    const r = dateRows({
+      type: "character",
+      frontmatter: { born: "2 BCE", died_place: "[[Jerusalem]]" },
+      types,
+      owned: [],
+      dates: [born],
+      added: ["born"],
+      placed: ["born", "died"],
+    });
+    expect(r.rows).toEqual([
+      { name: "born", value: "2 BCE", row: born },
+      { name: "died", value: "", row: null },
+    ]);
+  });
+
+  it("never shows a placed row for a Born the Vault types otherwise", () => {
+    const r = dateRows({
+      type: "character",
+      frontmatter: {},
+      types: { ...types, born: "text" },
+      owned: [],
+      dates: [],
+      added: [],
+      placed: ["born"],
+    });
+    expect(r.rows).toEqual([]);
+  });
+
   it("leaves a list value and a Span half no longer typed Date to Properties", () => {
     const r = dateRows({
       type: "character",

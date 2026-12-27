@@ -195,6 +195,8 @@ export const en = {
     /** On a Place's Hub, why Add Character or × wrote nothing: that Character's `places` is left as it is. */
     places_unreadable: (character: string) =>
       `${character}'s Places are written in a form the app cannot change without risk. Edit them on ${character}'s page.`,
+    /** Under a `born_place` / `died_place` row in Properties: why it is not beside its Date. */
+    life_place_unread: "Not one link to a Place, so it is not shown beside its Date.",
     // A Character's or a Place's Events on its Hub (spec #363).
     add_event: "Add Event",
     search_events: "Search Events…",
@@ -202,6 +204,13 @@ export const en = {
     new_event: (name: string) => `New Event “${name}”…`,
     event_form: "New Event",
     event_create_failed: (detail: string) => `Could not create this Event: ${detail}`,
+    // A Date on a Character turned into an Event (spec #355).
+    /** On each Date of a Character but Born and Died: opens the short form, filled in from the Date. */
+    turn_into_event: "Turn into an Event",
+    turn_into_event_label: (date: string) => `Turn ${date} into an Event`,
+    /** The Event was written, but removing the Date from the Character failed. */
+    date_kept: (date: string, character: string) =>
+      `The Event was created, but the Date “${date}” is still on ${character}.`,
     /** A row's ×: this page leaves the Event; the Event itself stays. */
     leave_event: (event: string) => `Take this page out of ${event}`,
     /** On a Place's Hub, an Event that already has another Place: shown in Add Event, not offered. */
@@ -358,6 +367,7 @@ export const en = {
     ancestors: "Ancestors",
     border: "Border",
     born: "Born",
+    born_place: "Birthplace",
     characters: "Characters",
     cover: "Cover",
     created: "Created",
@@ -365,6 +375,7 @@ export const en = {
     // is being asked for.
     date: "Published",
     died: "Died",
+    died_place: "Place of death",
     duration: "Duration (minutes)",
     end: "End",
     father: "Father",

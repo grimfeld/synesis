@@ -66,6 +66,8 @@ pub const BUILTIN: &[(&str, PropertyType)] = &[
     // A region Place's Border: the `.geojson` file beside it (ADR 0023).
     ("border", PropertyType::Link),
     ("born", PropertyType::Date),
+    // Where a Character was born or died: a Tie at that Date (CONTEXT.md).
+    ("born_place", PropertyType::Link),
     ("characters", PropertyType::List),
     // A URL, a vault-relative path, or empty for a Cover the app draws
     // (ADR 0012). Text either way: the path is a reference, not a Link.
@@ -73,6 +75,7 @@ pub const BUILTIN: &[(&str, PropertyType)] = &[
     ("created", PropertyType::Calendar),
     ("date", PropertyType::Calendar),
     ("died", PropertyType::Date),
+    ("died_place", PropertyType::Link),
     // A Composition's length in minutes, which the Delivery view counts down
     // from (PLAN §23.10).
     ("duration", PropertyType::Number),
@@ -193,6 +196,8 @@ mod tests {
         assert_eq!(s.type_of("sources"), PropertyType::List);
         assert_eq!(s.type_of("duration"), PropertyType::Number);
         assert_eq!(s.type_of("on_all_timelines"), PropertyType::Checkbox);
+        assert_eq!(s.type_of("born_place"), PropertyType::Link);
+        assert_eq!(s.type_of("died_place"), PropertyType::Link);
         assert_eq!(s.type_of("whatever"), PropertyType::Text);
     }
 

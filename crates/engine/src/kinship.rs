@@ -91,8 +91,17 @@ pub enum KinshipWarning {
 }
 
 /// The link Properties on a Character that are never a Relation: Kinship's,
-/// and `aliases`, which names the Character itself.
-pub const NOT_RELATIONS: [&str; 5] = ["father", "mother", "spouses", "ancestors", "aliases"];
+/// `aliases`, which names the Character itself, and where they were born or
+/// died, which names a Place (a Tie, CONTEXT.md).
+pub const NOT_RELATIONS: [&str; 7] = [
+    "father",
+    "mother",
+    "spouses",
+    "ancestors",
+    "aliases",
+    "born_place",
+    "died_place",
+];
 
 /// One Relation as written: `character`'s `property` names `other`
 /// ("Elisha's mentor is Elijah"). Both ends are Characters; `property` is the
@@ -200,7 +209,8 @@ pub fn read(
 /// Character order and, within one, in the order written. A link to anything
 /// but a Character (a Place, a Source, a page not yet written) is no Relation
 /// and no warning: `places: [[Bethel]]` is a Tie, not a mistake. Kinship
-/// Properties and `aliases` are skipped, as is a Character naming themself;
+/// Properties, `aliases` and a birth or death Place are skipped (`NOT_RELATIONS`),
+/// as is a Character naming themself;
 /// the same Character named twice under one Property is one Relation.
 pub fn read_relations(
     links: Vec<NamedKin>,

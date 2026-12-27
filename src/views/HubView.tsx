@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  CalendarPlus,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -54,12 +55,18 @@ import {
   type SectionProps,
 } from "@/lib/docTypes";
 import { splitFrontmatter } from "@/lib/frontmatter";
+import { canTurnIntoEvent, dateEventForm, removeDate, turnDateIntoEvent } from "@/lib/dateToEvent";
+import { editFrontmatter } from "@/lib/editFrontmatter";
+import type { EventForm } from "@/lib/hubEvents";
+import { live } from "@/lib/live";
 import { checkNewProperty, nameProblem } from "@/lib/propertyName";
 import { useBoxText } from "@/lib/useBoxText";
 import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
 import { onAllTimelinesLeftOut } from "@/lib/eventShows";
 import { HUB_TIES, tiesLeftOut } from "@/lib/tieList";
+import { lifePlaceDates, lifePlacesInProperties, type LifeDate } from "@/lib/ties";
+import { useNames } from "@/lib/useNames";
 import { formatShortcut, shortcut } from "@/lib/keys";
 import {
   ancestorsOf,
@@ -103,9 +110,10 @@ import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { FamilySection, FamilyTreeButton } from "@/components/FamilySection";
 import { RelationsSection } from "@/components/RelationsSection";
 import { EventShowsSection } from "@/components/EventShowsSection";
-import { HubEventsSection } from "@/components/HubEventsSection";
+import { EventFormView, HubEventsSection } from "@/components/HubEventsSection";
 import { CharacterPicker, PlacePicker, TieSection } from "@/components/TieSection";
 import { HubTiesSection } from "@/components/HubTiesSection";
+import { LifePlaceField } from "@/components/LifePlaceField";
 import { IconButton } from "@/components/IconButton";
 import { FieldError, PanelTitle } from "@/components/Field";
 import {
@@ -823,7 +831,21 @@ function HubProperties({
 }) {
   const s = useStore();
   const t = useT();
+  const names = useNames();
   const type = doc.summary.type;
+  // A Character's birth and death Places: beside their Dates when each is a
+  // link to a Place, else here as written, saying why.
+  const lifePlaces = useMemo(
+    () =>
+      type === "character"
+        ? lifePlacesInProperties(fm, splitFrontmatter(doc.text).fm, s.docs, names)
+        : { leftOut: [], hinted: [] },
+    [type, fm, doc.text, s.docs, names],
+  );
+  const hints = useMemo(
+    () => Object.fromEntries(lifePlaces.hinted.map((k) => [k, t.ties_edit.life_place_unread])),
+    [lifePlaces, t],
+  );
   // Exactly what the Dates section shows, and what the page's own controls
   // edit: never offered twice, never offered nowhere.
   const leftOut = useMemo(
@@ -838,9 +860,10 @@ function HubProperties({
           // An Event's Place and Characters, where their own sections can
           // show them: read back in the live front matter and the saved text.
           ...tiesLeftOut(type, fm, splitFrontmatter(doc.text).fm),
+          ...lifePlaces.leftOut,
         ],
       }),
-    [type, doc.frontmatter, doc.text, s.schema.types, eventCharacters, fm],
+    [type, doc.frontmatter, doc.text, s.schema.types, eventCharacters, fm, lifePlaces],
   );
   // A Source inside another changes that from its breadcrumb; one that
   // stands alone has no breadcrumb, so its "Part of" is here (§28.3).
@@ -868,6 +891,7 @@ function HubProperties({
         fm={fm}
         onFmChange={onFmChange}
         hide={leftOut}
+        hints={hints}
         onAddDate={onAddDate}
         inline
       />
@@ -1627,10 +1651,13 @@ function DateField({
   invalid,
   onWrite,
   autoFocus,
+  action,
 }: {
   name: string;
   value: string;
   invalid: boolean;
+  /** Beside the field, wrapping under it when the row is narrow (Turn into an Event, a Born or Died Place). */
+  action?: ReactNode;
   /** Write the value typed, or `null` to remove the Property. */
   onWrite: (value: string | null) => void;
   /** Just added through "Add Date": the user means to type it now. */
@@ -1649,7 +1676,7 @@ function DateField({
   // saved value is not a Date; the red border marks what is saved.
   return (
     <div className="min-w-0 flex-1 space-y-0.5">
-      <div className="flex min-w-0 items-center gap-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
         <Input
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -1678,6 +1705,7 @@ function DateField({
             if (picked.trim() !== value.trim()) onWrite(picked.trim() || null);
           }}
         />
+        {action}
       </div>
       <DatePreview id={previewId} text={text} testId={`date-preview-${name}`} />
     </div>
@@ -1828,6 +1856,18 @@ function useAddedDates(id: string, frontmatter?: Frontmatter): AddedDates {
  * Every Date of the page is edited here, whether the app or the user named
  * it, so the Properties section leaves out exactly these
  * (`propertiesLeftOut`) rather than offer the same value twice.
+ *
+ * On a Character, each Date but Born and Died has "Turn into an Event"
+ * (spec #355, `lib/dateToEvent.ts`): the Events section's short form
+ * (`EventFormView`, test ids `date-event-form-*`) opens under that Date,
+ * filled in from it; Create writes the Event, then removes the Date.
+ * Test id `date-to-event-<name>` the button.
+ *
+ * Born and Died have a Place instead (spec #355, `LifePlaceField`): beside
+ * the Date, under it when the row is narrow. It writes `born_place` /
+ * `died_place`, never the Date, and a row with a Place shows even with no
+ * Date. A value that is not one link to a Place stays in Properties, as
+ * written, and the row offers no picker that would overwrite it.
  */
 function DatesSection({
   doc,
@@ -1869,8 +1909,21 @@ function DatesSection({
   });
   const dates = useMemo(() => data?.dates ?? [], [data]);
   const eventDates = useMemo(() => data?.eventDates ?? [], [data]);
+  // A Character's birth and death Places (spec #355), beside Born and Died,
+  // exactly when Properties leaves them out (`lifePlacesInProperties`).
+  const names = useNames();
+  const lifePlaces = useMemo(
+    () =>
+      lifePlaceDates(
+        doc.summary.type === "character"
+          ? lifePlacesInProperties(fm, splitFrontmatter(doc.text).fm, s.docs, names)
+          : { leftOut: [], hinted: ["born_place", "died_place"] },
+      ),
+    [doc.summary.type, fm, doc.text, s.docs, names],
+  );
   // The suggested pair first, then the page's other Dates in the file's
-  // order, then a Date just named — each one a field (`dateRows`).
+  // order, then a Date just named — each one a field (`dateRows`). Born or
+  // Died with a Place shows even with no Date.
   const { present, rows } = dateRows({
     type: doc.summary.type,
     frontmatter: doc.frontmatter,
@@ -1878,7 +1931,10 @@ function DatesSection({
     owned: ownedProperties(doc.summary.type),
     dates,
     added,
+    placed: lifePlaces.placed,
   });
+  const placeOf = (name: string) =>
+    (lifePlaces.editable as readonly string[]).includes(name) ? (name as LifeDate) : null;
   // A name is typed Date for the whole Vault (ADR 0006) when its first value
   // is written, not when it is named: a Date named and left empty leaves no
   // trace.
@@ -1892,6 +1948,44 @@ function DatesSection({
     drop(name);
     const next = removeField(fm, name);
     if (next !== fm) onFmChange(next);
+  };
+  // Turn into an Event (spec #355): one Date's short Add Event form at a time.
+  const [turning, setTurning] = useState<{ name: string; form: EventForm } | null>(null);
+  useEffect(() => setTurning(null), [id]);
+  const turnable = (name: string, value: string) =>
+    canTurnIntoEvent(doc.summary.type, name) && value.trim() !== "" && Object.hasOwn(doc.frontmatter, name);
+  // The Event is written first; only then does the Date leave the file, through
+  // this page's live document, so typing in it is kept. A failed Event write
+  // throws, which the form says; a Date that stays is said in a toast.
+  const turnIntoEvent = (name: string) => async (title: string, fields: Frontmatter) => {
+    const outcome = await turnDateIntoEvent({
+      createEvent: () => s.createDoc("event", title, fields, undefined, false),
+      removeDate: () =>
+        editFrontmatter({ engine: api, live, announce: s.announceChanged }, id, removeDate(name)),
+    });
+    if (outcome === "date-kept") {
+      toast.error(t.ties_edit.date_kept(propertyLabel(name, t), doc.summary.title), { id: "date-event-kept" });
+    }
+  };
+  // Beside a Date's field: Born and Died's Place, or Turn into an Event.
+  const rowAction = (name: string, value: string) => {
+    const place = placeOf(name);
+    if (place) return <LifePlaceField doc={doc} date={place} />;
+    if (!turnable(name, value) || turning?.name === name) return null;
+    return (
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost"
+        data-testid={`date-to-event-${name}`}
+        aria-label={t.ties_edit.turn_into_event_label(propertyLabel(name, t))}
+        onClick={() => setTurning({ name, form: dateEventForm(doc.summary, name, value, s.docs, t) })}
+        className="h-auto min-h-6 max-w-full text-left whitespace-normal text-muted-foreground"
+      >
+        <CalendarPlus />
+        {t.ties_edit.turn_into_event}
+      </Button>
+    );
   };
   // The type's Span halves are the page's own: no menu to retype or remove
   // them. Every other Date opens the Properties menu from its label, and a
@@ -1924,29 +2018,41 @@ function DatesSection({
             {rows.map(({ name, value, row }) => (
               <li
                 key={name}
-                className="flex min-w-0 items-start gap-3 text-sm"
+                className="min-w-0 space-y-2 text-sm"
                 data-testid={`date-${name}`}
                 data-valid={row?.date ? "true" : "false"}
               >
-                {span.includes(name) ? (
-                  label(name, "pt-1.5")
-                ) : (
-                  <PropertyMenu
+                <div className="flex min-w-0 items-start gap-3">
+                  {span.includes(name) ? (
+                    label(name, "pt-1.5")
+                  ) : (
+                    <PropertyMenu
+                      name={name}
+                      propType={s.schema.types[name] ?? "date"}
+                      onRemove={() => remove(name)}
+                      className="pt-1.5"
+                    >
+                      {label(name)}
+                    </PropertyMenu>
+                  )}
+                  <DateField
                     name={name}
-                    propType={s.schema.types[name] ?? "date"}
-                    onRemove={() => remove(name)}
-                    className="pt-1.5"
-                  >
-                    {label(name)}
-                  </PropertyMenu>
+                    value={value}
+                    invalid={value.trim() !== "" && row != null && !row.date}
+                    onWrite={(v) => write(name, v).catch(console.error)}
+                    autoFocus={focus === name}
+                    action={rowAction(name, value)}
+                  />
+                </div>
+                {turning?.name === name && (
+                  <EventFormView
+                    form={turning.form}
+                    onChange={(form) => setTurning({ name, form })}
+                    onDone={() => setTurning(null)}
+                    create={turnIntoEvent(name)}
+                    prefix="date-event-form"
+                  />
                 )}
-                <DateField
-                  name={name}
-                  value={value}
-                  invalid={value.trim() !== "" && row != null && !row.date}
-                  onWrite={(v) => write(name, v).catch(console.error)}
-                  autoFocus={focus === name}
-                />
               </li>
             ))}
           </ul>
