@@ -853,6 +853,8 @@ impl Node {
                     if node.ask(&conn, &put).await.is_err() {
                         break;
                     }
+                    // Answered for: the Round this save wakes leaves it (#304).
+                    node.answer(conn.remote_id().as_bytes(), entry);
                 }
             });
         }
@@ -4773,6 +4775,50 @@ mod tests {
     }
 
     // ------------------------------------------------ offered once (#304)
+
+    /// #304 with #306: a saved edit sent at once has been answered for, so
+    /// the Round that the same save wakes does not send it again.
+    #[tokio::test]
+    async fn an_edit_sent_at_once_is_not_sent_again_by_the_round() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, mut rx) = node_holding(dir.path(), 1, 100).await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.pair_with(&a);
+        assert!(
+            until(Duration::from_secs(20), || !c.files().is_empty()).await,
+            "the first Round never sent the file"
+        );
+        let rounds = || {
+            c.asked()
+                .iter()
+                .filter(|n| **n == "AttachmentManifest")
+                .count()
+        };
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let before = rounds();
+        // The edit: new bytes, a later time.
+        let own = dir
+            .path()
+            .join("a")
+            .join(HIDDEN_DIR)
+            .join(SYNC_DIR)
+            .join(a.me.device_id.as_str());
+        std::thread::sleep(Duration::from_millis(20));
+        fs::write(own.join("DOC000.loro"), vec![b'y'; 120]).unwrap();
+        a.send_now(&["DOC000".to_string()]);
+        assert!(
+            until(Duration::from_secs(20), || rounds() > before).await,
+            "the save woke no Round"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(
+            c.files(),
+            ["DOC000.loro", "DOC000.loro"],
+            "the edit was sent once"
+        );
+        assert!(drain(&mut rx).iter().all(|e| !is_error(e)));
+        a.shutdown().await;
+    }
 
     /// #304: a file version the other Device has answered for is not
     /// offered again on the same connection. The stand-in's clock runs two
