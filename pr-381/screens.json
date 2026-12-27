@@ -1,0 +1,60 @@
+[
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-381/01.png",
+    "caption": "1. Open Jesus's Hub. Under Dates, Born shows \"2 BCE\" with Bethlehem beside it, and Died shows Jerusalem; neither `born_place` nor `died_place` is listed under Properties."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-381/02.png",
+    "caption": "2. On Jesus's Hub, look under Places. Bethlehem says \"Born · 2 BCE\" and has no ×; Jerusalem is one row saying both the death and the \"Death of Jesus\" Event."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-381/03.png",
+    "caption": "3. Open Bethlehem's Hub. Under Characters here, Jesus says \"Born · 2 BCE\", with no ×."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-381/04.png",
+    "caption": "4. On Jesus's Hub, click the × beside Born's Bethlehem. The Place is gone from Dates and from Places, and Born still reads \"2 BCE\"."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-381/05.png",
+    "caption": "5. Click \"Add Place\" beside Born, search \"Bethle\" and pick Bethlehem. It is back in Dates, in Places, and on Bethlehem's Hub."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-381/06.png",
+    "caption": "6. Open Peter's Hub, add a Born Date row but leave it empty, and pick a Place for it (try a Place not in the Vault, such as Miletus, from the bundled lookup). The Place is created and the Born row stays, with an empty Date."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-381/07.png",
+    "caption": "7. On the Timeline, choose Bethlehem in the Period bar's Places and set the Period to 5–1 BCE. Jesus's Lane stays. Set it to 10–20 CE: Jesus's Lane goes."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-381/08.png",
+    "caption": "8. On the Map, with the Period 5–1 BCE, click Bethlehem's pin. The card lists Jesus. At 10–20 CE it lists no one."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-381/09.png",
+    "caption": "9. Open David's Hub. Every Date except Born and Died has \"Turn into an Event\"; Born and Died don't."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-381/10.png",
+    "caption": "10. Click \"Turn into an Event\" beside Anointed. The form opens with David, the Date \"c. 1077 BCE\" and the title \"David: Anointed\". Click Cancel: nothing changes."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-381/11.png",
+    "caption": "11. Click it again, add Bethlehem as Place, and Create. \"David: Anointed\" shows under Events, Anointed is gone from Dates, and the rest of David's file is unchanged."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-381/12.png",
+    "caption": "12. Switch the app to French and narrow the window to phone width. Jesus's Born and Died rows with their Places, the \"Transformer en Événement\" button and its form wrap; nothing runs past its box, and the Place picker opens as a bottom Sheet."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-381/demo.gif",
+    "caption": "Try it steps 1–12 in one run",
+    "kind": "gif"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-381/demo.mp4",
+    "caption": "Try it steps 1–12 in one run",
+    "kind": "video"
+  }
+]
