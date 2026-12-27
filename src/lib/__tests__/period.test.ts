@@ -307,6 +307,95 @@ describe("filterByPeriod with Places", () => {
   });
 });
 
+// A birth or a death at a Place (CONTEXT.md: Tie): the Character is there at
+// that Date, never for life; a Date that cannot be read counts in no Period.
+describe("filterByPeriod with a birth or a death Place", () => {
+  const anathoth = doc("anathoth", "place"); // no Span
+  const babylonCity = doc("babylon", "place"); // no Span
+  const year = (y: number): BibleDate => ({ year: y, month: null, day: null, certainty: "exact" });
+  const life = (
+    character: DocSummary,
+    place: DocSummary,
+    kind: "born" | "died",
+    date: string | null,
+    y: number | null,
+  ): PlaceTie => ({
+    character,
+    place,
+    kind,
+    event: null,
+    date,
+    start: y == null ? null : year(y),
+    end: y == null ? null : year(y),
+  });
+  // Jeremiah, 650–570 BCE: born in Anathoth; Isaiah, 760–680 BCE, died in
+  // Babylon at a Date nobody can read.
+  const placeTies = [
+    life(jeremiah, anathoth, "born", "650 BCE", bce(650)),
+    life(isaiah, babylonCity, "died", "in Manasseh's reign", null),
+  ];
+  const ties = tiesOf(placeTies, []);
+  const all = itemsOf(rows, [...undatedDocs, anathoth, babylonCity], tags);
+  const runL = (f: Partial<PeriodFilter>) =>
+    filterByPeriod(all, { ...NO_PERIOD_FILTER, ...f }, ties)
+      .visible.map((i) => i.doc.id)
+      .sort();
+  const at = (place: string, f: Partial<PeriodFilter>) =>
+    (charactersAt(all, { ...NO_PERIOD_FILTER, ...f }, ties).get(place) ?? [])
+      .map((d) => d.id)
+      .sort();
+
+  it("keeps a Character at the Place of a birth only in a Period holding its Date", () => {
+    expect(runL({ places: [anathoth.id], period: period(bce(660), bce(640)) })).toEqual([
+      "anathoth",
+      "jeremiah",
+    ]);
+    // Jeremiah is alive in 620–600 BCE, but was born in Anathoth long before.
+    expect(runL({ places: [anathoth.id], period: period(bce(620), bce(600)) })).toEqual([
+      "anathoth",
+    ]);
+  });
+
+  it("counts a birth or death with no readable Date only while no Period is set", () => {
+    expect(runL({ places: [babylonCity.id] })).toEqual(["babylon", "isaiah"]);
+    // Isaiah is alive in 700–690 BCE, yet his death Place holds in no Period.
+    expect(runL({ places: [babylonCity.id], period: period(bce(700), bce(690)) })).toEqual([
+      "babylon",
+    ]);
+  });
+
+  it("lists a Character born or died at a Place when that Date is in the Period", () => {
+    expect(at(anathoth.id, {})).toEqual(["jeremiah"]);
+    expect(at(anathoth.id, { period: period(bce(650), bce(650)) })).toEqual(["jeremiah"]);
+    expect(at(anathoth.id, { period: period(bce(620), bce(600)) })).toEqual([]);
+    expect(at(babylonCity.id, {})).toEqual(["isaiah"]);
+    expect(at(babylonCity.id, { period: period(bce(760), bce(680)) })).toEqual([]);
+  });
+
+  it("keeps a Place for a Tag carried by someone born there in the Period", () => {
+    const kept = (p: Period) =>
+      runL({ tags: ["prophet"], period: p }).filter((id) => id === anathoth.id);
+    expect(kept(period(bce(655), bce(645)))).toEqual(["anathoth"]);
+    expect(kept(period(bce(620), bce(600)))).toEqual([]);
+  });
+
+  it("holds the tie for life when the Character also names the Place among their Places", () => {
+    const both = tiesOf(
+      [
+        ...placeTies,
+        { ...placeTies[0], kind: "places", date: null, start: null, end: null },
+      ],
+      [],
+    );
+    const ids = filterByPeriod(
+      all,
+      { ...NO_PERIOD_FILTER, places: [anathoth.id], period: period(bce(620), bce(600)) },
+      both,
+    ).visible.map((i) => i.doc.id);
+    expect(ids.sort()).toEqual(["anathoth", "jeremiah"]);
+  });
+});
+
 describe("filterByPeriod with regions", () => {
   // Judah's Border takes in Jerusalem and Anathoth; Samaria has no Border.
   const judah = doc("judah", "place");
