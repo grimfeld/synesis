@@ -3655,6 +3655,65 @@ fn missing_snapshots_are_published_in_steps() {
     assert!(ids.iter().all(|id| published_by(&root, &v, id)));
 }
 
+/// A Vault opened between two steps gets nothing of the one before it, even
+/// where both hold a Note at the same path: the rest is left for the next
+/// time its own Vault is opened.
+#[test]
+fn publishing_in_steps_stops_when_another_vault_is_opened() {
+    use engine::turns::{publish_in_steps, FairLock};
+    use std::time::Duration;
+    let tmp = tempfile::tempdir().unwrap();
+    let vault = |name: &str| {
+        let root = tmp.path().join(name);
+        fs::create_dir_all(&root).unwrap();
+        let mut v = open(&root, &tmp.path().join("data"));
+        let ids: Vec<String> = ["One", "Two"]
+            .iter()
+            .map(|title| {
+                v.create(DocType::Note, title, &Map::new(), "Words.")
+                    .unwrap()
+                    .summary
+                    .id
+            })
+            .collect();
+        (root, v, ids)
+    };
+    let (root_a, a, ids_a) = vault("a");
+    let (root_b, b, _) = vault("b");
+    let mine = root_a
+        .join(engine::vault::HIDDEN_DIR)
+        .join("sync")
+        .join(a.device_id().unwrap());
+    fs::remove_dir_all(&mine).unwrap();
+    fs::create_dir_all(&mine).unwrap();
+
+    let lock = FairLock::new(a);
+    let mut other = Some(b);
+    let n = publish_in_steps(
+        &lock,
+        Duration::ZERO,
+        |v| Some(v),
+        |v| {
+            if let Some(b) = other.take() {
+                *v = b;
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(n, 1, "only what the first Vault got before the switch");
+    let b = lock.into_inner().unwrap();
+    for id in &ids_a {
+        assert!(
+            !published_by(&root_b, &b, id),
+            "a document of the first Vault was published in the second"
+        );
+    }
+    // What was left is published once its own Vault is open again.
+    let mut a = open(&root_a, &tmp.path().join("data"));
+    a.publish_missing().unwrap();
+    assert!(ids_a.iter().all(|id| published_by(&root_a, &a, id)));
+}
+
 // ---- Scripture pages cited by arriving documents (#315) ----------------------
 
 /// The Book, Chapter and Verse pages "John 3:16" implies.

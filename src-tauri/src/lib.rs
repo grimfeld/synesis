@@ -650,9 +650,14 @@ fn leave_vault(
 ///
 /// The Vault's documents are untouched: a Device leaving takes its history,
 /// not the work (ADR 0001). Those only it had published are published by this
-/// Device afterwards, in steps, and pushed.
-#[tauri::command]
-fn forget_device(
+/// Device afterwards, in the background, and pushed.
+///
+/// `async`: Tauri runs a plain command on the window's thread, which would
+/// wait here for the Vault. Deleting the Device's folder is still one hold of
+/// the Vault.
+#[tauri::command(async)]
+fn forget_device<R: tauri::Runtime>(
+    app: AppHandle<R>,
     state: State<AppState>,
     device: String,
 ) -> CmdResult<Vec<engine::sync::DeviceInfo>> {
@@ -663,15 +668,18 @@ fn forget_device(
     // The roster first: it is what stops the folder being trusted, and it must
     // outlive a crash between the two steps. `pairing_remove` covers a Device
     // that is still a member; this also reaches one that never was, which is
-    // how a Device retired before removals were recorded looks.
-    if let Some(node) = state.p2p.lock().map_err(err)?.clone() {
-        node.forget_device(&id);
-    }
+    // how a Device retired before removals were recorded looks. Both in one
+    // hold of the Vault: opening another stops the node before it swaps the
+    // Vault, so the node here is this Vault's.
     let devices = state.with_vault_mut(|v| {
+        let node = state.p2p.lock().ok().and_then(|n| n.clone());
+        if let Some(node) = node {
+            node.forget_device(&id);
+        }
         v.forget_device(&device)?;
         Ok(v.devices())
     })?;
-    pairing::republish_after_removal(&state);
+    pairing::republish_after_removal(app);
     Ok(devices)
 }
 

@@ -5,7 +5,7 @@ use crate::{err, AppState, CmdResult};
 use engine::p2p::{Event, Invite, Member, Node, NodeId, Status};
 use serde::Serialize;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tokio::sync::mpsc;
 
 fn parse_node(hex_id: &str) -> CmdResult<NodeId> {
@@ -134,14 +134,21 @@ fn publish_missing(state: &AppState) -> CmdResult<usize> {
 }
 
 /// After a Device was removed (`pairing_remove`, `forget_device`): publish,
-/// in steps, the documents only it had published, then push. The removal
-/// itself stands whatever this meets, so a failure is logged, not returned.
-pub fn republish_after_removal(state: &AppState) {
-    if let Err(e) =
-        engine::api::republish_after_removal(&state.vault, |v| v.as_mut(), || notify(state))
-    {
-        eprintln!("the removed Device's documents could not be published: {e}");
-    }
+/// in steps, the documents only it had published, then push. That can be the
+/// whole Vault, so it runs on a thread of its own and the command answers at
+/// once (F69). The removal itself stands whatever this meets, so a failure is
+/// logged. What an app that closes, or another Vault opened meanwhile, leaves
+/// unpublished is published when Pairing next starts for this Vault, as it
+/// does at every opening: a removal always leaves a `pairing.json`.
+pub fn republish_after_removal<R: Runtime>(app: AppHandle<R>) {
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        if let Err(e) =
+            engine::api::republish_after_removal(&state.vault, |v| v.as_mut(), || notify(&state))
+        {
+            eprintln!("the removed Device's documents could not be published: {e}");
+        }
+    });
 }
 
 /// After a document was written: push. The save itself published the
@@ -263,7 +270,11 @@ pub async fn pairing_approve(
 }
 
 #[tauri::command]
-pub async fn pairing_remove(state: tauri::State<'_, AppState>, node: String) -> CmdResult<()> {
+pub async fn pairing_remove<R: Runtime>(
+    app: AppHandle<R>,
+    state: tauri::State<'_, AppState>,
+    node: String,
+) -> CmdResult<()> {
     let id = parse_node(&node)?;
     let n = state
         .p2p
@@ -272,7 +283,7 @@ pub async fn pairing_remove(state: tauri::State<'_, AppState>, node: String) -> 
         .clone()
         .ok_or("pairing not running")?;
     n.remove(&id);
-    republish_after_removal(&state);
+    republish_after_removal(app);
     Ok(())
 }
 
@@ -360,4 +371,236 @@ pub fn keep_in_background(state: &AppState) -> bool {
         .unwrap_or(true);
     let running = state.p2p.lock().map(|g| g.is_some()).unwrap_or(false);
     bg && running
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine::document::DocType;
+    use engine::turns::FairLock;
+    use engine::Vault;
+    use std::path::{Path, PathBuf};
+    use std::sync::mpsc::{channel, Receiver};
+    use std::time::{Duration, Instant};
+    use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponse};
+    use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY};
+    use tauri::webview::InvokeRequest;
+    use tauri::{App, WebviewWindowBuilder};
+
+    /// Long enough for a loaded CI machine; only a failing test waits it out.
+    const PATIENCE: Duration = Duration::from_secs(20);
+
+    /// This Device's Vault, holding `docs` Notes that only `other`, another
+    /// Device of the same folder, has published.
+    fn vault_published_by_another(dir: &Path, docs: usize) -> (Vault, String, Vec<PathBuf>) {
+        let root = dir.join("vault");
+        std::fs::create_dir_all(&root).unwrap();
+        let open = |d: &str| Vault::open(&root, &dir.join(d), engine::Lang::En).unwrap();
+        let mut b = open("other");
+        let ids: Vec<String> = (0..docs)
+            .map(|i| {
+                b.create(
+                    DocType::Note,
+                    &format!("Note {i}"),
+                    &serde_json::Map::new(),
+                    "Words.",
+                )
+                .unwrap()
+                .summary
+                .id
+            })
+            .collect();
+        let other = b.device_id().unwrap().to_string();
+        drop(b);
+        let mut a = open("this");
+        assert_eq!(a.publish_missing().unwrap(), 0, "already published");
+        let mine = root
+            .join(engine::vault::HIDDEN_DIR)
+            .join("sync")
+            .join(a.device_id().unwrap());
+        let snapshots = ids.iter().map(|i| mine.join(format!("{i}.loro"))).collect();
+        (a, other, snapshots)
+    }
+
+    /// The commands a Device is removed with, on a window without a screen.
+    fn app(dir: &Path, vault: Vault) -> App<MockRuntime> {
+        let app = mock_builder()
+            .manage(AppState {
+                vault: FairLock::new(Some(vault)),
+                merges: engine::merge_queue::MergeQueue::new(),
+                announcer: std::sync::Mutex::new(engine::announce::Announcer::new(
+                    |d: &engine::index::DocSummary| d.id.as_str(),
+                )),
+                settings: Default::default(),
+                settings_path: dir.join("settings.json"),
+                watcher: Default::default(),
+                p2p: Default::default(),
+                quitting: Default::default(),
+            })
+            .invoke_handler(tauri::generate_handler![
+                crate::forget_device,
+                pairing_remove
+            ])
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        app
+    }
+
+    /// Send a command as the interface does. The first receiver hears once
+    /// the window's thread is free again, the second gets the answer.
+    fn invoke(
+        app: &App<MockRuntime>,
+        cmd: &str,
+        args: serde_json::Value,
+    ) -> (Receiver<()>, Receiver<InvokeResponse>) {
+        let window = app.get_webview_window("main").unwrap();
+        let request = InvokeRequest {
+            cmd: cmd.into(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: if cfg!(any(windows, target_os = "android")) {
+                "http://tauri.localhost"
+            } else {
+                "tauri://localhost"
+            }
+            .parse()
+            .unwrap(),
+            body: InvokeBody::Json(args),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        };
+        let (free, is_free) = channel();
+        let (answer, answered) = channel();
+        std::thread::spawn(move || {
+            window.on_message(
+                request,
+                Box::new(move |_, _, response, _, _| {
+                    let _ = answer.send(response);
+                }),
+            );
+            let _ = free.send(());
+        });
+        (is_free, answered)
+    }
+
+    fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+        let started = Instant::now();
+        while !done() {
+            assert!(started.elapsed() < PATIENCE, "never happened: {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// F69: forgetting a Device holds up neither the window nor its own
+    /// answer while the documents only that Device had published are
+    /// published, however many they are; and they all are, afterwards.
+    #[test]
+    fn forgetting_a_device_never_holds_up_the_window() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (vault, other, snapshots) = vault_published_by_another(tmp.path(), 3);
+        let theirs = snapshots[0].parent().unwrap().with_file_name(&other);
+        let app = app(tmp.path(), vault);
+        let state = app.state::<AppState>();
+
+        // The Vault is taken, by a merge step say, when the command comes.
+        let held = state.vault.lock().unwrap();
+        let (is_free, answered) = invoke(
+            &app,
+            "forget_device",
+            serde_json::json!({ "device": other }),
+        );
+        is_free
+            .recv_timeout(PATIENCE)
+            .expect("the window waited for the Vault");
+        wait_until("the command asks for the Vault", || {
+            state.vault.waiting() == 1
+        });
+
+        // Another command asks next: it has the Vault from the moment the
+        // Device is gone, so nothing can be published before the answer.
+        let (release, released) = channel::<()>();
+        let next = app.handle().clone();
+        let next = std::thread::spawn(move || {
+            let state = next.state::<AppState>();
+            let _held = state.vault.lock().unwrap();
+            let _ = released.recv();
+        });
+        wait_until("the next command waits", || state.vault.waiting() == 2);
+        drop(held);
+        let answer = answered
+            .recv_timeout(PATIENCE)
+            .expect("the answer waited for the documents to be published");
+        assert!(matches!(answer, InvokeResponse::Ok(_)));
+        assert!(!theirs.exists(), "the Device's folder is still there");
+        assert!(snapshots.iter().all(|s| !s.exists()));
+
+        release.send(()).unwrap();
+        next.join().unwrap();
+        wait_until("every document is published by this Device", || {
+            snapshots.iter().all(|s| s.is_file())
+        });
+    }
+
+    /// F69: `pairing_remove` answers without waiting for the documents
+    /// either, and they are all published afterwards.
+    #[test]
+    fn removing_a_paired_device_answers_before_its_documents_are_published() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (vault, other, snapshots) = vault_published_by_another(tmp.path(), 3);
+        let (root, local) = (vault.root().to_path_buf(), vault.local_dir().to_path_buf());
+        let me = Member {
+            node: [0; 32],
+            device_id: engine::device_id::DeviceId::parse(vault.device_id().unwrap()).unwrap(),
+            name: "This".into(),
+            platform: "linux".into(),
+        };
+        let paired = [7u8; 32];
+        let membership = engine::p2p::Membership {
+            members: vec![Member {
+                node: paired,
+                device_id: engine::device_id::DeviceId::parse(&other).unwrap(),
+                name: "Other".into(),
+                platform: "android".into(),
+            }],
+            ..Default::default()
+        };
+        std::fs::write(
+            local.join("pairing.json"),
+            serde_json::to_string(&membership).unwrap(),
+        )
+        .unwrap();
+        let (tx, _rx) = mpsc::channel(64);
+        let node = tauri::async_runtime::block_on(Node::start(
+            &root,
+            &tmp.path().join("device"),
+            &local,
+            me,
+            Some(String::new()),
+            tx,
+        ))
+        .unwrap();
+        let app = app(tmp.path(), vault);
+        let state = app.state::<AppState>();
+        *state.p2p.lock().unwrap() = Some(node);
+
+        let held = state.vault.lock().unwrap();
+        let (_, answered) = invoke(
+            &app,
+            "pairing_remove",
+            serde_json::json!({ "node": hex::encode(paired) }),
+        );
+        let answer = answered
+            .recv_timeout(PATIENCE)
+            .expect("the answer waited for the Vault");
+        assert!(matches!(answer, InvokeResponse::Ok(_)));
+        assert!(snapshots.iter().all(|s| !s.exists()));
+        drop(held);
+        wait_until("every document is published by this Device", || {
+            snapshots.iter().all(|s| s.is_file())
+        });
+        tauri::async_runtime::block_on(stop(&state));
+    }
 }
