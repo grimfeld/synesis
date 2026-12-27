@@ -83,8 +83,69 @@ describe("Tutorial: Hubs & Backlinks", () => {
     );
     cy.tutorialNext();
 
-    // 5. Do it once: write an About on a Hub whose About is empty.
+    // 5. A birth Place beside Born: Jeremiah, from Anathoth. The Date's text
+    // stays; Anathoth's row under Places now says Born beside his whole life.
     cy.tutorialStep(4);
+    cy.hubTitle("Jeremiah");
+    cy.get("[data-testid=life-place-born-row]").should("not.exist");
+    cy.get("[data-testid=life-place-born-add]").click();
+    cy.get("[data-testid=life-place-born-picker]").within(() => {
+      cy.get("[data-testid=tie-picker-input]").type("Anathoth");
+      cy.contains("[data-testid=picker-option]", "Anathoth").click();
+    });
+    cy.get("[data-testid=life-place-born-row]").should("contain", "Anathoth");
+    cy.get("[data-testid=date-input-born]").should("have.value", "c. 667 BCE");
+    cy.contains("[data-testid=hub-ties] [data-testid=hub-tie] > button", /^Anathoth$/)
+      .parent()
+      .within(() => {
+        cy.get("[data-testid=hub-tie-lifelong]").should("exist");
+        cy.get("[data-testid=hub-tie-life][data-kind=born]").should("contain", "c. 667 BCE");
+      });
+    cy.docByTitle("Jeremiah").then((d) =>
+      until(
+        "Jeremiah's birth Place",
+        () => cy.task<string>("file:read", vaultFile(d.path)),
+        (text) => /^born_place: "\[\[Anathoth\]\]"$/m.test(text) && /^born: "c\. 667 BCE"$/m.test(text),
+      ),
+    );
+    cy.tutorialNext();
+
+    // 6. Turn a Date into an Event: Solomon's Reign start, with Jerusalem as
+    // its Place. The Event is under Events and the Date leaves Dates.
+    cy.tutorialStep(5);
+    const reign = "Solomon: Reign start";
+    cy.openDoc("Solomon");
+    cy.hubTitle("Solomon");
+    cy.get("[data-testid=date-to-event-reign_start]").click();
+    cy.get("[data-testid=date-event-form-title]").should("have.value", reign);
+    cy.get("[data-testid=date-event-form-start]").should("have.value", "1037 BCE");
+    cy.docByTitle("Solomon").then((solomon) =>
+      cy.get("[data-testid=date-event-form-characters-row]").should("have.length", 1).and("have.attr", "data-id", solomon.id),
+    );
+    cy.get("[data-testid=date-event-form-place-add]").click();
+    cy.get("[data-testid=date-event-form-place-picker]").within(() => {
+      cy.get("[data-testid=tie-picker-input]").type("Jerusalem");
+      cy.contains("[data-testid=picker-option]", "Jerusalem").click();
+    });
+    cy.get("[data-testid=date-event-form-create]").click();
+    cy.get("[data-testid=date-event-form]").should("not.exist");
+    cy.hubTitle("Solomon");
+    cy.get("[data-testid=date-reign_start]").should("not.exist");
+    cy.contains("[data-testid=hub-event-row]", reign).within(() => {
+      cy.get("[data-testid=event-date]").should("have.text", "1037 BCE");
+      cy.get("[data-testid=hub-event-row-place]").should("contain", "Jerusalem");
+    });
+    cy.docByTitle("Solomon").then((d) =>
+      until(
+        "reign_start removed from Solomon",
+        () => cy.task<string>("file:read", vaultFile(d.path)),
+        (text) => !text.includes("reign_start") && text.includes('died: "c. 998 BCE"'),
+      ),
+    );
+    cy.tutorialNext();
+
+    // 7. Do it once: write an About on a Hub whose About is empty.
+    cy.tutorialStep(6);
     cy.openDoc("Timothy");
     cy.hubTitle("Timothy");
     cy.get("[data-testid=hub-about] button").contains("Add a note about Timothy").click();
