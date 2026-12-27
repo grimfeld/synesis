@@ -891,6 +891,145 @@ describe("Places on a Character's Hub, Characters here on a Place's (spec #363)"
     rowOf("Ephesus").find(remove).should("not.exist");
   });
 
+  it("says where Jesus was born and died on both sides, with the Date as written and no ×", () => {
+    // Jesus: `born_place: "[[Bethlehem]]"`, `died_place: "[[Jerusalem]]"`,
+    // and "Death of Jesus" in Jerusalem: one row that says each way.
+    cy.openDoc("Jesus");
+    rowOf("Bethlehem").within(() => {
+      cy.get(remove).should("not.exist");
+      cy.get("[data-testid=hub-tie-life][data-kind=born] [data-testid=hub-tie-life-date]").should(
+        "have.text",
+        "2 BCE",
+      );
+    });
+    rowOf("Jerusalem").within(() => {
+      cy.get(remove).should("not.exist");
+      cy.get("[data-testid=hub-tie-life][data-kind=died] [data-testid=hub-tie-life-date]").should(
+        "have.text",
+        "14 Nisan 33 CE",
+      );
+      cy.get("[data-testid=hub-tie-event]").should("contain", "Death of Jesus");
+    });
+    // Shown beside the Date, never also as raw Properties or as a Relation.
+    cy.get("[data-testid=hub-properties] [data-testid=property-born_place]").should("not.exist");
+    cy.get("[data-testid=hub-properties] [data-testid=property-died_place]").should("not.exist");
+    cy.openDoc("Bethlehem");
+    rowOf("Jesus").within(() => {
+      cy.get(remove).should("not.exist");
+      cy.get("[data-testid=hub-tie-life][data-kind=born]").should("contain", "2 BCE");
+    });
+    cy.openDoc("Jerusalem");
+    rowOf("Jesus").find("[data-testid=hub-tie-life][data-kind=died]").should("contain", "14 Nisan 33 CE");
+  });
+
+  // The Dates rows' Place (spec #355): set, changed and cleared beside Born
+  // and Died; the Date's text is never touched, and both Hubs follow.
+  it("clears, sets and changes Jesus's birth and death Places from the Dates rows, seen from Bethlehem too", () => {
+    cy.openDoc("Jesus");
+    cy.get("[data-testid=life-place-born-row]").should("have.attr", "data-id").then((beth) => {
+      cy.docByTitle("Bethlehem").its("id").should("equal", beth);
+    });
+    cy.get("[data-testid=life-place-died-row]").should("contain", "Jerusalem");
+    cy.get("[data-testid=life-place-born-add]").should("contain", "Change Place");
+    // No Turn into an Event on Born and Died.
+    cy.get("[data-testid=date-to-event-born]").should("not.exist");
+    cy.get("[data-testid=life-place-born-remove]").click();
+    cy.get("[data-testid=life-place-born-row]").should("not.exist");
+    cy.get("[data-testid=life-place-born-add]").should("contain", "Add Place");
+    fileSays(
+      "Jesus",
+      "born_place removed, born kept",
+      (text) => !text.includes("born_place") && text.includes('born: "2 BCE"') && text.includes("died_place"),
+    );
+    cy.contains(`${section} ${row} > button`, /^Bethlehem$/).should("not.exist");
+    cy.openDoc("Bethlehem");
+    cy.contains(`${section} ${row} > button`, /^Jesus$/).should("not.exist");
+    cy.openDoc("Jesus");
+    cy.get("[data-testid=life-place-born-add]").click();
+    cy.get("[data-testid=life-place-born-picker]").should("have.attr", "data-shell", "popover");
+    cy.get(search).type("Bethle");
+    cy.get("[data-testid=life-place-born-picker] [data-testid=picker-option]").contains("Bethlehem").click();
+    cy.get("[data-testid=life-place-born-row]").should("contain", "Bethlehem");
+    fileSays("Jesus", "born_place written again", (text) =>
+      text.includes('born_place: "[[Bethlehem]]"') && text.includes('born: "2 BCE"'),
+    );
+    rowOf("Bethlehem").find("[data-testid=hub-tie-life][data-kind=born]").should("contain", "2 BCE");
+    cy.get("[data-testid=date-input-born]").should("have.value", "2 BCE");
+    // Changed: Jerusalem keeps Jesus through "Death of Jesus" only.
+    cy.get("[data-testid=life-place-died-add]").should("contain", "Change Place").click();
+    cy.get(search).type("Gethse");
+    cy.get("[data-testid=life-place-died-picker] [data-testid=picker-option]").contains("Gethsemane").click();
+    cy.get("[data-testid=life-place-died-row]").should("contain", "Gethsemane");
+    fileSays("Jesus", "died_place changed, died kept", (text) =>
+      text.includes('died_place: "[[Gethsemane]]"') && text.includes('died: "14 Nisan 33 CE"'),
+    );
+    rowOf("Jerusalem").within(() => {
+      cy.get("[data-testid=hub-tie-life]").should("not.exist");
+      cy.get("[data-testid=hub-tie-event]").should("contain", "Death of Jesus");
+    });
+    rowOf("Gethsemane").find("[data-testid=hub-tie-life][data-kind=died]").should("contain", "14 Nisan 33 CE");
+    cy.openDoc("Bethlehem");
+    rowOf("Jesus").find("[data-testid=hub-tie-life][data-kind=born]").should("contain", "2 BCE");
+  });
+
+  it("shows a Born row with an empty Date when only its Place is set, made from the Bible places", () => {
+    cy.openDoc("Peter");
+    cy.get("[data-testid=date-born]").should("not.exist");
+    // Peter has a Died and no Born: "Add Date" offers the missing half.
+    cy.get("[data-testid=hub-dates] [data-testid=add-date]").click();
+    cy.get("[data-testid=add-date-half]").click();
+    cy.get("[data-testid=life-place-born-add]").should("contain", "Add Place").click();
+    cy.get(search).type("Miletus");
+    cy.get("[data-testid=life-place-born-picker] [data-testid=picker-extra]").first().should("contain", "Miletus").click();
+    fileSays("Peter", "born_place without born", (text) =>
+      text.includes('born_place: "[[Miletus]]"') && !/^born:/m.test(text),
+    );
+    cy.docByTitle("Miletus").then((d) => cy.task<string>("file:read", vaultFile(d.path)).should("match", /lat: 37\./));
+    // Still there once the page is opened afresh, with no Date.
+    cy.openApp();
+    cy.openDoc("Peter");
+    cy.get("[data-testid=date-input-born]").should("have.value", "");
+    cy.get("[data-testid=life-place-born-row]").should("contain", "Miletus");
+    cy.get("[data-testid=date-input-died]").should("have.value", "c. 64 CE");
+    rowOf("Miletus").within(() => {
+      cy.get("[data-testid=hub-tie-life][data-kind=born]").should("exist");
+      cy.get("[data-testid=hub-tie-life-date]").should("not.exist");
+    });
+  });
+
+  it("opens a Born Place picker as a bottom Sheet on a phone", () => {
+    cy.viewport(390, 844);
+    cy.openApp();
+    cy.openDoc("Jesus");
+    cy.get("[data-testid=life-place-born-remove]").scrollIntoView().should("be.visible");
+    cy.get("[data-testid=life-place-born-add]").click();
+    cy.get("[data-testid=life-place-born-picker]").should("have.attr", "data-shell", "sheet");
+    cy.get(search).type("Egyp");
+    cy.get("[data-testid=life-place-born-picker] [data-testid=picker-option]").contains("Egypt").click();
+    cy.get("[data-testid=life-place-born-row]").should("contain", "Egypt");
+  });
+
+  it("keeps a birth Place that is not a link to a Place in Properties, with a hint", () => {
+    cy.openDoc("Jesus");
+    cy.docByTitle("Jesus").then((d) =>
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) =>
+        cy.task("file:write", {
+          path: vaultFile(d.path),
+          text: text.replace('born_place: "[[Bethlehem]]"', "born_place: Bethlehem of Judea"),
+        }),
+      ),
+    );
+    // The watcher's event does not reach the dev bridge: open the page afresh.
+    cy.openApp();
+    cy.openDoc("Jesus");
+    cy.get("[data-testid=hub-properties] [data-testid=property-born_place]", { timeout: 10000 })
+      .should("exist")
+      .find("input")
+      .should("have.value", "Bethlehem of Judea");
+    cy.get("[data-testid=property-hint-born_place]").should("be.visible");
+    cy.contains(`${section} ${row} > button`, /^Bethlehem$/).should("not.exist");
+  });
+
   it("keeps the typing in the Character's own Pane", () => {
     cy.openDoc("Jeremiah");
     cy.get("[data-testid=hub-about] .cm-content").type(" He bought a field.");

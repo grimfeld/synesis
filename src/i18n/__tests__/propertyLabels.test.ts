@@ -67,6 +67,13 @@ describe("propertyLabel", () => {
     expect(propertyLabel("born", fr)).toBe("Naissance");
   });
 
+  it("translates a birth or death Place", () => {
+    expect(propertyLabel("born_place", en)).toBe("Birthplace");
+    expect(propertyLabel("died_place", en)).toBe("Place of death");
+    expect(propertyLabel("born_place", fr)).toBe("Lieu de naissance");
+    expect(propertyLabel("died_place", fr)).toBe("Lieu de décès");
+  });
+
   it("humanizes a Property the user invented", () => {
     // The demo vault has both: a Character's `reign_start`, a Place's
     // `destroyed`. The app did not name them and cannot translate them, so

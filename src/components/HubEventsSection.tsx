@@ -8,7 +8,7 @@
 import { useCallback, useMemo, useState, type FormEvent } from "react";
 import { Plus, X } from "lucide-react";
 import { toast } from "sonner";
-import { api, type DocSummary, type DocumentPayload } from "@/lib/api";
+import { api, type DocSummary, type DocumentPayload, type Frontmatter } from "@/lib/api";
 import type { FrontmatterEdit } from "@/lib/editFrontmatter";
 import { eventDateText } from "@/lib/events";
 import {
@@ -279,20 +279,28 @@ function EventPicker({
  * the Event and stays on the Hub; Cancel drops the form and writes nothing.
  * A failed write keeps what was typed and says why under the form.
  *
- * Test ids: `hub-event-form`, `hub-event-form-title`, `hub-event-form-start`
- * / `-end` (and their `hub-event-form-date-picker-*`), `hub-event-form-place`
- * (`-row`, `-remove`, `-add`, `-picker`), `hub-event-form-characters` (as
- * `TieListField`), `hub-event-form-create`, `hub-event-form-cancel`,
- * `hub-event-form-error`.
+ * `create` replaces what Create does once the Event is written as typed (Turn
+ * into an Event, on a Character's Dates, then removes the Date); whatever it
+ * throws is said under the form, and the form stays.
+ *
+ * Test ids, each after `prefix` (`hub-event-form` by default): the form
+ * itself, `-title`, `-start` / `-end` (and their `-date-picker-*`), `-place`
+ * (`-row`, `-remove`, `-add`, `-picker`), `-characters` (as
+ * `TieListField`), `-create`, `-cancel`, `-error`.
  */
-function EventFormView({
+export function EventFormView({
   form,
   onChange,
   onDone,
+  create,
+  prefix = "hub-event-form",
 }: {
   form: EventForm;
   onChange: (form: EventForm) => void;
   onDone: () => void;
+  /** Writes the Event from `fields`, in place of `createDoc` alone. */
+  create?: (title: string, fields: Frontmatter) => Promise<void>;
+  prefix?: string;
 }) {
   const t = useT();
   const s = useStore();
@@ -308,7 +316,10 @@ function EventFormView({
     void once(async () => {
       setError(null);
       try {
-        await s.createDoc("event", form.title.trim(), eventFormFields(form), undefined, false);
+        const title = form.title.trim();
+        const fields = eventFormFields(form);
+        if (create) await create(title, fields);
+        else await s.createDoc("event", title, fields, undefined, false);
         onDone();
       } catch (err) {
         console.error(err);
@@ -319,14 +330,14 @@ function EventFormView({
 
   return (
     <form
-      data-testid="hub-event-form"
+      data-testid={prefix}
       aria-label={t.ties_edit.event_form}
       onSubmit={submit}
       className="grid min-w-0 gap-3 rounded-lg border p-3"
     >
       <Field label={t.title}>
         <Input
-          data-testid="hub-event-form-title"
+          data-testid={`${prefix}-title`}
           value={form.title}
           onChange={(e) => set({ title: e.target.value })}
           autoFocus
@@ -336,16 +347,16 @@ function EventFormView({
         f={{ start: form.start, end: form.end }}
         set={(k, v) => set(k === "start" ? { start: v } : { end: v })}
         type="event"
-        prefix="hub-event-form"
+        prefix={prefix}
       />
       {/* Groups, not <label>s: a click on a picked name must not reach its ×. */}
-      <div role="group" aria-labelledby="hub-event-form-place-label" className="grid min-w-0 gap-1.5">
-        <span id="hub-event-form-place-label" className="text-xs font-medium text-muted-foreground">
+      <div role="group" aria-labelledby={`${prefix}-place-label`} className="grid min-w-0 gap-1.5">
+        <span id={`${prefix}-place-label`} className="text-xs font-medium text-muted-foreground">
           {t.types.place}
         </span>
-        <div data-testid="hub-event-form-place" className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <div data-testid={`${prefix}-place`} className="flex min-w-0 flex-wrap items-center gap-1.5">
           {form.place && (
-            <span data-testid="hub-event-form-place-row" data-id={form.place.id} className="inline-flex max-w-full min-w-0 items-center">
+            <span data-testid={`${prefix}-place-row`} data-id={form.place.id} className="inline-flex max-w-full min-w-0 items-center">
               <span
                 title={form.place.entry}
                 className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-sm"
@@ -356,7 +367,7 @@ function EventFormView({
               <IconButton
                 label={t.ties_edit.remove(form.place.title)}
                 size="icon-xs"
-                data-testid="hub-event-form-place-remove"
+                data-testid={`${prefix}-place-remove`}
                 className={REMOVE_BUTTON}
                 onClick={() => set({ place: null })}
               >
@@ -366,7 +377,7 @@ function EventFormView({
           )}
           <PickerShell
             label={form.place ? t.ties_edit.change_place : t.ties_edit.add_place}
-            testId="hub-event-form-place-picker"
+            testId={`${prefix}-place-picker`}
             open={placeOpen}
             onOpenChange={setPlaceOpen}
             trigger={
@@ -374,7 +385,7 @@ function EventFormView({
                 type="button"
                 variant="outline"
                 size="sm"
-                data-testid="hub-event-form-place-add"
+                data-testid={`${prefix}-place-add`}
                 className="h-auto min-h-7 max-w-full text-left whitespace-normal"
               >
                 <Plus />
@@ -394,20 +405,20 @@ function EventFormView({
           </PickerShell>
         </div>
       </div>
-      <div role="group" aria-labelledby="hub-event-form-characters-label" className="grid min-w-0 gap-1.5">
-        <span id="hub-event-form-characters-label" className="text-xs font-medium text-muted-foreground">
+      <div role="group" aria-labelledby={`${prefix}-characters-label`} className="grid min-w-0 gap-1.5">
+        <span id={`${prefix}-characters-label`} className="text-xs font-medium text-muted-foreground">
           {propertyLabel("characters", t)}
         </span>
         <TieListField
           value={form.characters}
           onChange={(v) => set({ characters: v })}
-          testId="hub-event-form-characters"
+          testId={`${prefix}-characters`}
           add={t.ties_edit.add_character}
           picker={(p) => <CharacterPicker {...p} />}
         />
       </div>
       {error && (
-        <FieldError id="hub-event-form-error" testId="hub-event-form-error">
+        <FieldError id={`${prefix}-error`} testId={`${prefix}-error`}>
           {error}
         </FieldError>
       )}
@@ -416,7 +427,7 @@ function EventFormView({
           type="button"
           variant="ghost"
           size="sm"
-          data-testid="hub-event-form-cancel"
+          data-testid={`${prefix}-cancel`}
           onClick={onDone}
           className="h-auto min-h-8 max-w-full whitespace-normal"
         >
@@ -425,7 +436,7 @@ function EventFormView({
         <Button
           type="submit"
           size="sm"
-          data-testid="hub-event-form-create"
+          data-testid={`${prefix}-create`}
           disabled={!ready || busy}
           className="h-auto min-h-8 max-w-full whitespace-normal"
         >

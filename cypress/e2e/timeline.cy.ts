@@ -567,6 +567,30 @@ describe("Timeline", () => {
     lane("Moses").should("exist");
   });
 
+  it("keeps a Character born at a chosen Place only in a Period holding that Date", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    // Jesus was born in Bethlehem in 2 BCE (`born_place`), and is tied to it
+    // at that Date alone, never for life.
+    pickPlace("Bethlehem");
+    lane("Jesus").should("exist");
+    cy.get("[data-testid=period]").click();
+    cy.get("[data-testid=period-from]").type("5");
+    cy.get("[data-testid=period-to]").type("1");
+    cy.closePopover();
+    lane("Jesus").should("exist");
+    cy.get("[data-testid=period]").click();
+    cy.get("[data-testid=period-from]").clear().type("10");
+    cy.get("[data-testid=period-from-era]").click().should("have.attr", "data-bce", "false");
+    cy.get("[data-testid=period-to]").clear().type("20");
+    cy.get("[data-testid=period-to-era]").click().should("have.attr", "data-bce", "false");
+    cy.closePopover();
+    lane("Jesus").should("not.exist");
+    cy.get("[data-testid=period-clear]").click();
+    cy.docByTitle("Bethlehem").then((p) =>
+      cy.get(`[data-testid=period-place][data-id="${p.id}"] [data-testid=period-place-remove]`).click(),
+    );
+  });
+
   // A region takes in every Place inside its Border (ADR 0023): the demo
   // vault's Judah holds Jerusalem, Bethlehem and Anathoth.
   it("answers prophets in Judah, 640–580 BCE, through Judah's Border", () => {
