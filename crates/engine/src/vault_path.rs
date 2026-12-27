@@ -125,6 +125,19 @@ pub fn is_link(abs: &Path) -> bool {
         .is_ok_and(|m| m.file_type().is_symlink())
 }
 
+/// What became of a file a peer delivered (a snapshot, a settings file, a
+/// Border or its deletion).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Landing {
+    /// New bytes are on disk (or the deleted file is gone).
+    Landed,
+    /// Nothing new: the same bytes were there, it is not newer, or the file
+    /// is refused.
+    Kept,
+    /// It could not be written: it is still to fetch.
+    Failed,
+}
+
 /// The name a file is written under before it is renamed into place over
 /// `name` (#303): one of its own per write, so two writers of the same file
 /// at once (two Devices delivering it) never share a temporary file. It ends

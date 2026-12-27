@@ -89,6 +89,7 @@ use crate::config::{self, ConfigEntry};
 use crate::device_id::DeviceId;
 use crate::sync::{write_durable, ROSTER_DAMAGED, SYNC_DIR};
 use crate::vault::HIDDEN_DIR;
+use crate::vault_path::Landing;
 use base64::Engine as _;
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, SecretKey};
@@ -1407,12 +1408,16 @@ impl Node {
             Request::PutConfig { name, bytes } => {
                 #[cfg(test)]
                 self.crossed_other[0].fetch_add(1, Ordering::SeqCst);
-                // The stamp their list gave it, when the file carries one.
+                // Answered for unless it failed to save, under the stamp
+                // their list gave it, when the file carries one.
+                let landing = config::take(&self.hidden_dir, &name, &bytes);
                 if let Some(stamp) = config::stamp_of(&bytes) {
-                    let k = (name.clone(), stamp);
-                    self.ledger(&remote, |l| l.configs.answered.insert(k));
+                    if landing != Landing::Failed {
+                        let k = (name.clone(), stamp);
+                        self.ledger(&remote, |l| l.configs.answered.insert(k));
+                    }
                 }
-                if config::accept(&self.hidden_dir, &name, &bytes) {
+                if landing == Landing::Landed {
                     self.emit(Event::Config { names: vec![name] }).await;
                 }
                 Response::Ok
@@ -1480,14 +1485,18 @@ impl Node {
                 #[cfg(test)]
                 self.crossed_other[2].fetch_add(1, Ordering::SeqCst);
                 let k = (entry.name.clone(), entry.stamp, false);
-                self.ledger(&remote, |l| l.borders.answered.insert(k));
-                if crate::border::accept(
+                let landing = crate::border::take(
                     &self.vault_root,
                     &self.local_dir,
                     &entry.name,
                     &bytes,
                     entry.stamp,
-                ) {
+                );
+                // Answered for unless it failed to save.
+                if landing != Landing::Failed {
+                    self.ledger(&remote, |l| l.borders.answered.insert(k));
+                }
+                if landing == Landing::Landed {
                     self.emit(Event::Borders {
                         names: vec![entry.name],
                     })
@@ -1499,15 +1508,21 @@ impl Node {
                 #[cfg(test)]
                 self.crossed_other[2].fetch_add(1, Ordering::SeqCst);
                 let k = border_key(&entry);
-                self.ledger(&remote, |l| l.borders.answered.insert(k));
-                if entry.deleted
-                    && crate::border::forget(
+                let landing = if entry.deleted {
+                    crate::border::take_deletion(
                         &self.vault_root,
                         &self.local_dir,
                         &entry.name,
                         entry.stamp,
                     )
-                {
+                } else {
+                    Landing::Kept
+                };
+                // Answered for unless the file could not be removed.
+                if landing != Landing::Failed {
+                    self.ledger(&remote, |l| l.borders.answered.insert(k));
+                }
+                if landing == Landing::Landed {
                     self.emit(Event::Borders {
                         names: vec![entry.name],
                     })
@@ -2102,8 +2117,12 @@ impl Node {
         let Some(bytes) = self.fetch(conn, &get, e.size).await? else {
             return Ok(false);
         };
-        self.ledger(&peer, |l| l.borders.answered.insert(k));
-        Ok(crate::border::accept(root, local, &e.name, &bytes, e.stamp))
+        let landing = crate::border::take(root, local, &e.name, &bytes, e.stamp);
+        // Answered for unless it failed to save.
+        if landing != Landing::Failed {
+            self.ledger(&peer, |l| l.borders.answered.insert(k));
+        }
+        Ok(landing == Landing::Landed)
     }
 
     /// Give a peer this Device's newer Border, or its deletion.
@@ -2238,8 +2257,12 @@ impl Node {
                     let Some(bytes) = me.fetch(&conn, &req, e.size).await? else {
                         return Ok(None);
                     };
-                    me.ledger(&peer, |l| l.configs.answered.insert(k));
-                    Ok(config::accept(&me.hidden_dir, &e.name, &bytes).then_some(e.name))
+                    let landing = config::take(&me.hidden_dir, &e.name, &bytes);
+                    // Answered for unless it failed to save.
+                    if landing != Landing::Failed {
+                        me.ledger(&peer, |l| l.configs.answered.insert(k));
+                    }
+                    Ok((landing == Landing::Landed).then_some(e.name))
                 },
             )
             .await?;
@@ -2522,17 +2545,6 @@ impl Node {
     pub async fn shutdown(&self) {
         self.endpoint.close().await;
     }
-}
-
-/// What became of a file a peer delivered.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Landing {
-    /// New bytes are on disk.
-    Landed,
-    /// Nothing new: the same bytes were there, or the file is refused.
-    Kept,
-    /// It could not be written: it is still to fetch.
-    Failed,
 }
 
 /// Files in flight with one Device at once (#303).
@@ -5925,6 +5937,103 @@ mod tests {
             .await,
             "never fetched again: {:?}",
             c.files()
+        );
+        assert_eq!(a.status().connected, [c.hex()], "on the same connection");
+        assert!(drain(&mut rx).iter().all(|e| !is_error(e)));
+        a.shutdown().await;
+    }
+
+    /// #298 review: a settings file that could not be written (a folder in
+    /// its way) has not been answered for: a later Round on the same
+    /// connection fetches it again, and it lands.
+    #[tokio::test]
+    async fn a_settings_file_that_failed_to_save_is_fetched_again_on_the_same_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("a");
+        let (a, mut rx) = start_at(&root, &dir.path().join("a-data"), &id(), "A").await;
+        let (name, skin) = (skin_name("C"), skin_of("C", config::now_ms()));
+        let target = root.join(HIDDEN_DIR).join(&name);
+        fs::create_dir_all(&target).unwrap();
+        let c = StandIn::start(
+            id(),
+            Holdings {
+                configs: vec![(
+                    ConfigEntry {
+                        name: name.clone(),
+                        stamp: config::stamp_of(&skin).unwrap(),
+                        size: skin.len() as u64,
+                    },
+                    skin.clone(),
+                )],
+                ..Holdings::default()
+            },
+        )
+        .await;
+        c.pair_with(&a);
+        assert!(
+            until(Duration::from_secs(20), || c.asked().contains(&"GetConfig")).await,
+            "the first Round never fetched it"
+        );
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(target.is_dir(), "the folder in the way went");
+        fs::remove_dir(&target).unwrap();
+        a.notify_changed();
+        assert!(
+            until(Duration::from_secs(20), || fs::read(&target).ok()
+                == Some(skin.clone()))
+            .await,
+            "never fetched again: {:?}",
+            c.asked()
+        );
+        assert_eq!(a.status().connected, [c.hex()], "on the same connection");
+        assert!(drain(&mut rx).iter().all(|e| !is_error(e)));
+        a.shutdown().await;
+    }
+
+    /// #298 review: a Border that could not be written (a folder in its
+    /// way) has not been answered for: a later Round on the same connection
+    /// fetches it again, and it lands.
+    #[tokio::test]
+    async fn a_border_that_failed_to_save_is_fetched_again_on_the_same_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data) = (dir.path().join("a"), dir.path().join("a-data"));
+        let (name, border) = (border_name("C"), border_of(config::now_ms()));
+        let target = root.join(&name);
+        fs::create_dir_all(&target).unwrap();
+        // A region here names it, so Pairing may write it.
+        crate::border::set_named(&data.join("local"), [name.clone()]).unwrap();
+        let (a, mut rx) = start_at(&root, &data, &id(), "A").await;
+        let c = StandIn::start(
+            id(),
+            Holdings {
+                borders: vec![(
+                    BorderEntry {
+                        name: name.clone(),
+                        stamp: config::now_ms(),
+                        size: border.len() as u64,
+                        deleted: false,
+                    },
+                    border.clone(),
+                )],
+                ..Holdings::default()
+            },
+        )
+        .await;
+        c.pair_with(&a);
+        assert!(
+            until(Duration::from_secs(20), || c.asked().contains(&"GetBorder")).await,
+            "the first Round never fetched it"
+        );
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(target.is_dir(), "the folder in the way went");
+        fs::remove_dir(&target).unwrap();
+        a.notify_changed();
+        assert!(
+            until(Duration::from_secs(20), || fs::read(&target).ok()
+                == Some(border.clone()))
+            .await,
+            "never fetched again: {:?}",
+            c.asked()
         );
         assert_eq!(a.status().connected, [c.hex()], "on the same connection");
         assert!(drain(&mut rx).iter().all(|e| !is_error(e)));

@@ -15,6 +15,7 @@
 //! an edit made in another tool, which keeps the old member, is newer.
 
 use crate::config::{next_stamp, plausible};
+use crate::vault_path::Landing;
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -600,28 +601,34 @@ pub fn read_file(root: &Path, name: &str) -> Option<Vec<u8>> {
 /// here that is not Pairing's (`Register::owns`). Returns whether it was
 /// written.
 pub fn accept(root: &Path, local: &Path, name: &str, bytes: &[u8], stamp: i64) -> bool {
+    take(root, local, name, bytes, stamp) == Landing::Landed
+}
+
+/// `accept`, telling a file that could not be written (`Failed`, still to
+/// fetch) from one refused or not newer (`Kept`).
+pub(crate) fn take(root: &Path, local: &Path, name: &str, bytes: &[u8], stamp: i64) -> Landing {
     if !is_synced(name) || !plausible(stamp) {
-        return false;
+        return Landing::Kept;
     }
     match serde_json::from_slice::<Value>(bytes) {
-        Err(_) => return false,
+        Err(_) => return Landing::Kept,
         Ok(v)
             if v.get("updated")
                 .and_then(Value::as_i64)
                 .is_some_and(|s| !plausible(s)) =>
         {
-            return false
+            return Landing::Kept
         }
         Ok(_) => {}
     }
     let p = join(root, name);
     // Never written over while iCloud holds it (see `cloud`).
     if crate::cloud::is_evicted(&p) {
-        return false;
+        return Landing::Kept;
     }
     let r = register(local);
     if p.exists() && !r.owns(name) {
-        return false;
+        return Landing::Kept;
     }
     let incoming = BorderEntry {
         name: name.into(),
@@ -630,13 +637,13 @@ pub fn accept(root: &Path, local: &Path, name: &str, bytes: &[u8], stamp: i64) -
         deleted: false,
     };
     if !is_newer(&incoming, local_entry_in(root, &r, name).as_ref()) {
-        return false;
+        return Landing::Kept;
     }
     if let Some(parent) = p.parent() {
         let _ = fs::create_dir_all(parent);
     }
     if crate::vault_path::write_whole(&p, bytes).is_err() {
-        return false;
+        return Landing::Failed;
     }
     // The file's stamp here is the peer's, so the two agree and neither
     // pushes it back.
@@ -650,23 +657,29 @@ pub fn accept(root: &Path, local: &Path, name: &str, bytes: &[u8], stamp: i64) -
         r.deleted.remove(name);
         r.received.insert(name.into());
     });
-    true
+    Landing::Landed
 }
 
 /// A peer deleted `name` at `stamp`: remove the file here unless it was
 /// edited later, and keep the tombstone. A file here that is not Pairing's
 /// (`Register::owns`) stays. Returns whether anything changed.
 pub fn forget(root: &Path, local: &Path, name: &str, stamp: i64) -> bool {
+    take_deletion(root, local, name, stamp) == Landing::Landed
+}
+
+/// `forget`, telling a deletion that could not be carried out (`Failed`,
+/// still to take) from one refused or not newer (`Kept`).
+pub(crate) fn take_deletion(root: &Path, local: &Path, name: &str, stamp: i64) -> Landing {
     if !is_synced(name) || !plausible(stamp) {
-        return false;
+        return Landing::Kept;
     }
     let p = join(root, name);
     if crate::cloud::is_evicted(&p) {
-        return false;
+        return Landing::Kept;
     }
     let r = register(local);
     if p.exists() && !r.owns(name) {
-        return false;
+        return Landing::Kept;
     }
     let tomb = BorderEntry {
         name: name.into(),
@@ -675,16 +688,20 @@ pub fn forget(root: &Path, local: &Path, name: &str, stamp: i64) -> bool {
         deleted: true,
     };
     if !is_newer(&tomb, local_entry_in(root, &r, name).as_ref()) {
-        return false;
+        return Landing::Kept;
     }
     if p.is_file() && fs::remove_file(&p).is_err() {
-        return false;
+        return Landing::Failed;
     }
-    update(local, |r| {
+    let kept = update(local, |r| {
         r.deleted.insert(name.into(), stamp);
         r.received.remove(name);
-    })
-    .is_ok()
+    });
+    if kept.is_ok() {
+        Landing::Landed
+    } else {
+        Landing::Failed
+    }
 }
 
 /// Delete a Border file here and leave its tombstone, stamped later than the

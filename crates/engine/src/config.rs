@@ -11,6 +11,7 @@
 //! Deleting a synced file leaves a tombstone, `{"deleted": true, "updated": …}`,
 //! so a Device that still holds the old file cannot bring it back.
 
+use crate::vault_path::Landing;
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -172,18 +173,30 @@ pub fn is_newer(theirs: &ConfigEntry, mine: Option<&ConfigEntry>) -> bool {
 /// Take a file from a peer when it is newer than what is here. Refuses names
 /// that do not sync and bytes that are not JSON. Returns whether it was written.
 pub fn accept(hidden: &Path, name: &str, bytes: &[u8]) -> bool {
-    accept_at(hidden, name, bytes, now_ms())
+    take(hidden, name, bytes) == Landing::Landed
+}
+
+/// `accept`, telling a file that could not be written (`Failed`, still to
+/// fetch) from one refused or not newer (`Kept`).
+pub(crate) fn take(hidden: &Path, name: &str, bytes: &[u8]) -> Landing {
+    take_at(hidden, name, bytes, now_ms())
 }
 
 /// `accept` with this Device's clock reading `now`.
+#[cfg(test)]
 fn accept_at(hidden: &Path, name: &str, bytes: &[u8], now: i64) -> bool {
+    take_at(hidden, name, bytes, now) == Landing::Landed
+}
+
+/// `take` with this Device's clock reading `now`.
+fn take_at(hidden: &Path, name: &str, bytes: &[u8], now: i64) -> Landing {
     if !is_synced(name) || serde_json::from_slice::<Value>(bytes).is_err() {
-        return false;
+        return Landing::Kept;
     }
     let p = path(hidden, name);
     // Never written over while iCloud holds it (see `cloud`).
     if crate::cloud::is_evicted(&p) {
-        return false;
+        return Landing::Kept;
     }
     // A stamp from a clock far ahead would outrank every later edit here, for
     // good if it is near `i64::MAX`. Such a file is still taken when there is
@@ -194,14 +207,14 @@ fn accept_at(hidden: &Path, name: &str, bytes: &[u8], now: i64) -> bool {
     let bytes = match stamp_of(bytes) {
         Some(stamp) if !plausible_at(stamp, now) => {
             if p.exists() {
-                return false;
+                return Landing::Kept;
             }
             let Ok(Value::Object(mut map)) = serde_json::from_slice::<Value>(bytes) else {
-                return false;
+                return Landing::Kept;
             };
             map.insert("updated".into(), Value::from(clamp_stamp_at(stamp, now)));
             let Ok(text) = serde_json::to_string_pretty(&map) else {
-                return false;
+                return Landing::Kept;
             };
             clamped = text + "\n";
             clamped.as_bytes()
@@ -219,22 +232,22 @@ fn accept_at(hidden: &Path, name: &str, bytes: &[u8], now: i64) -> bool {
         size: b.len() as u64,
     });
     if !is_newer(&incoming, mine.as_ref()) {
-        return false;
+        return Landing::Kept;
     }
     if let Some(parent) = p.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let ok = crate::vault_path::write_whole(&p, bytes).is_ok();
-    if ok {
-        // Keep the mtime in step with the stamp, for readers that fall back to it.
-        if let Some(t) = file_time(incoming.stamp) {
-            let _ = fs::File::options()
-                .write(true)
-                .open(&p)
-                .and_then(|f| f.set_modified(t));
-        }
+    if crate::vault_path::write_whole(&p, bytes).is_err() {
+        return Landing::Failed;
     }
-    ok
+    // Keep the mtime in step with the stamp, for readers that fall back to it.
+    if let Some(t) = file_time(incoming.stamp) {
+        let _ = fs::File::options()
+            .write(true)
+            .open(&p)
+            .and_then(|f| f.set_modified(t));
+    }
+    Landing::Landed
 }
 
 /// Write a config object, stamping it newer than whatever is on disk so a
