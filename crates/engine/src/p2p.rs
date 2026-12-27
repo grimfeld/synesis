@@ -2228,6 +2228,72 @@ mod tests {
         node.shutdown().await;
     }
 
+    /// Removing a paired Device (`pairing_remove`) stops its folder being
+    /// counted: what follows it publishes, in steps, the documents only it
+    /// had published, and tells the peers.
+    #[tokio::test]
+    async fn removing_a_device_republishes_what_only_it_had_published() {
+        use crate::document::DocType;
+        use crate::turns::FairLock;
+        use crate::Vault;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("vault");
+        fs::create_dir_all(&root).unwrap();
+        let open = |d: &str| Vault::open(&root, &tmp.path().join(d), crate::Lang::En).unwrap();
+
+        let mut b = open("devB");
+        let id = b
+            .create(
+                DocType::Note,
+                "From B",
+                &serde_json::Map::new(),
+                "B's words.",
+            )
+            .unwrap()
+            .summary
+            .id;
+        let tablet = DeviceId::parse(b.device_id().unwrap()).unwrap();
+        drop(b);
+
+        let mut a = open("devA");
+        let me = DeviceId::parse(a.device_id().unwrap()).unwrap();
+        let (tx, _rx) = mpsc::channel(64);
+        let node = Node::start(
+            &root,
+            &tmp.path().join("devA").join("device"),
+            a.local_dir(),
+            member(&me, "Self"),
+            Some(String::new()),
+            tx,
+        )
+        .await
+        .unwrap();
+        let paired = [7u8; 32];
+        node.state
+            .lock()
+            .unwrap()
+            .membership
+            .members
+            .push(with_node(7, &tablet, "Tablet"));
+        assert_eq!(a.publish_missing().unwrap(), 0, "B already published it");
+
+        node.remove(&paired);
+        let lock = FairLock::new(a);
+        let mut notified = 0;
+        let n = crate::api::republish_after_removal(&lock, |v| Some(v), || notified += 1).unwrap();
+        assert_eq!(n, 1, "only the removed Device had published it");
+        assert_eq!(notified, 1, "the peers were not told");
+        let a = lock.into_inner().unwrap();
+        let mine = root
+            .join(HIDDEN_DIR)
+            .join(SYNC_DIR)
+            .join(me.as_str())
+            .join(format!("{id}.loro"));
+        assert!(mine.is_file(), "this Device did not publish it");
+        assert!(a.read(&id).unwrap().text.contains("B's words."));
+        node.shutdown().await;
+    }
+
     /// #89: a retired id is never re-admitted, even by approval: a removal
     /// that one Device lifted would come back from every peer that still has
     /// it, and the retired folder's old snapshots with it. A wiped Device comes

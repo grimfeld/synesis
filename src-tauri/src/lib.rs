@@ -649,7 +649,8 @@ fn leave_vault(
 /// pairing roster so it is not trusted again if its folder comes back.
 ///
 /// The Vault's documents are untouched: a Device leaving takes its history,
-/// not the work (ADR 0001).
+/// not the work (ADR 0001). Those only it had published are published by this
+/// Device afterwards, in steps, and pushed.
 #[tauri::command]
 fn forget_device(
     state: State<AppState>,
@@ -666,10 +667,12 @@ fn forget_device(
     if let Some(node) = state.p2p.lock().map_err(err)?.clone() {
         node.forget_device(&id);
     }
-    state.with_vault_mut(|v| {
+    let devices = state.with_vault_mut(|v| {
         v.forget_device(&device)?;
         Ok(v.devices())
-    })
+    })?;
+    pairing::republish_after_removal(&state);
+    Ok(devices)
 }
 
 /// The Vaults this Device holds that sit somewhere their owner cannot browse

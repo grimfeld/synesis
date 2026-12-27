@@ -3585,6 +3585,40 @@ fn a_document_another_device_published_is_not_missing() {
     assert_eq!(a.publish_missing().unwrap(), 0);
 }
 
+/// Forgetting a Device (`forget_device`) deletes its folder: what follows
+/// it publishes, in steps, the documents only it had published, and tells
+/// the peers.
+#[test]
+fn forgetting_a_device_republishes_what_only_it_had_published() {
+    use engine::turns::FairLock;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("vault");
+    fs::create_dir_all(&root).unwrap();
+    let (da, db) = (tmp.path().join("devA"), tmp.path().join("devB"));
+
+    let mut b = open(&root, &db);
+    let id = b
+        .create(DocType::Note, "From B", &Map::new(), "B's words.")
+        .unwrap()
+        .summary
+        .id;
+    let retired = b.device_id().unwrap().to_string();
+    drop(b);
+
+    let mut a = open(&root, &da);
+    assert_eq!(a.publish_missing().unwrap(), 0, "B already published it");
+    assert!(a.forget_device(&retired).unwrap());
+
+    let lock = FairLock::new(a);
+    let mut notified = 0;
+    let n = engine::api::republish_after_removal(&lock, |v| Some(v), || notified += 1).unwrap();
+    assert_eq!(n, 1, "only the forgotten Device had published it");
+    assert_eq!(notified, 1, "the peers were not told");
+    let a = lock.into_inner().unwrap();
+    assert!(published_by(&root, &a, &id));
+    assert!(a.read(&id).unwrap().text.contains("B's words."));
+}
+
 /// Missing snapshots are published in short steps, the Vault given back
 /// between two: a caller waiting for it is served before the next step.
 #[test]

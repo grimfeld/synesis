@@ -133,6 +133,17 @@ fn publish_missing(state: &AppState) -> CmdResult<usize> {
     .map_err(err)
 }
 
+/// After a Device was removed (`pairing_remove`, `forget_device`): publish,
+/// in steps, the documents only it had published, then push. The removal
+/// itself stands whatever this meets, so a failure is logged, not returned.
+pub fn republish_after_removal(state: &AppState) {
+    if let Err(e) =
+        engine::api::republish_after_removal(&state.vault, |v| v.as_mut(), || notify(state))
+    {
+        eprintln!("the removed Device's documents could not be published: {e}");
+    }
+}
+
 /// After a document was written: push. The save itself published the
 /// snapshot of what it wrote, and checked only that (`Vault::write`).
 pub fn after_write(state: &AppState) {
@@ -261,6 +272,7 @@ pub async fn pairing_remove(state: tauri::State<'_, AppState>, node: String) -> 
         .clone()
         .ok_or("pairing not running")?;
     n.remove(&id);
+    republish_after_removal(&state);
     Ok(())
 }
 
