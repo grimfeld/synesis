@@ -583,6 +583,31 @@ pub fn offered(root: &Path, local: &Path, name: &str) -> Option<Vec<u8>> {
         .flatten()
 }
 
+/// Delete the Border files a crash left half-written in the Vault at `root`
+/// (`vault_path::clear_temps`): only beside the Borders Pairing owns here
+/// (`Register::owns`), only for those names. Nothing else is touched.
+pub(crate) fn clear_half_written(root: &Path, local: &Path) {
+    let r = register(local);
+    let mut by_folder: std::collections::BTreeMap<PathBuf, Vec<String>> = Default::default();
+    let owned = r.named.iter().chain(r.deleted.keys()).chain(&r.received);
+    for name in owned.filter(|n| is_synced(n)) {
+        let p = join(root, name);
+        let (Some(folder), Some(file)) = (p.parent(), p.file_name()) else {
+            continue;
+        };
+        if crate::vault_path::confined(root, folder) {
+            let file = file.to_string_lossy().to_string();
+            by_folder
+                .entry(folder.to_path_buf())
+                .or_default()
+                .push(file);
+        }
+    }
+    for (folder, files) in by_folder {
+        crate::vault_path::clear_temps(&folder, |name| files.iter().any(|f| f == name));
+    }
+}
+
 pub fn read_file(root: &Path, name: &str) -> Option<Vec<u8>> {
     if !is_synced(name) {
         return None;

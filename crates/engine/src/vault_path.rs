@@ -149,6 +149,31 @@ pub(crate) fn temp_name(name: &str) -> String {
     format!("{name}.{}-{n}.part", std::process::id())
 }
 
+/// The name of the file `file` was written for, when `file` has exactly the
+/// shape `temp_name` gives: `<name>.<pid>-<n>.part`.
+pub(crate) fn temp_of(file: &str) -> Option<&str> {
+    let (name, tag) = file.strip_suffix(".part")?.rsplit_once('.')?;
+    let (pid, n) = tag.split_once('-')?;
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    (!name.is_empty() && number(pid) && number(n)).then_some(name)
+}
+
+/// Delete the half-written files a crash left in `dir`: the files whose name
+/// has the shape `temp_name` gives, written for a file named so that
+/// `written_for` holds. Every other file stays, other `.part` files too.
+pub(crate) fn clear_temps(dir: &Path, written_for: impl Fn(&str) -> bool) {
+    let Ok(files) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for f in files.flatten() {
+        let file = f.file_name().to_string_lossy().to_string();
+        let leftover = temp_of(&file).is_some_and(&written_for);
+        if leftover && f.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
+}
+
 /// Write `bytes` to `path` whole: under a temporary name of its own beside
 /// it (`temp_name`), then renamed into place. On failure the temporary file
 /// is removed and `path` is left as it was.
@@ -168,6 +193,60 @@ pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_shape_temp_name_gives_is_a_leftover() {
+        let tmp = temp_name("appearance.json");
+        assert_eq!(temp_of(&tmp), Some("appearance.json"));
+        assert_eq!(temp_of("a.json.12-0.part"), Some("a.json"));
+        for other in [
+            "a.json",
+            "a.json.part",
+            "a.part",
+            ".12-3.part",
+            "a.json.12.part",
+            "a.json.-3.part",
+            "a.json.12-.part",
+            "a.json.1x-3.part",
+            "a.json.12-3.part.bak",
+            "a.json.12-3-4.part",
+        ] {
+            assert_eq!(temp_of(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn clearing_leftovers_keeps_every_other_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        for f in [
+            "a.json",
+            "a.json.12-3.part",
+            "b.json.12-4.part",
+            "a.json.part",
+            "notes.part",
+        ] {
+            std::fs::write(d.join(f), "x").unwrap();
+        }
+        std::fs::create_dir(d.join("a.json.12-5.part")).unwrap();
+        clear_temps(d, |name| name == "a.json");
+        let mut left: Vec<String> = std::fs::read_dir(d)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [
+                "a.json",
+                "a.json.12-5.part",
+                "a.json.part",
+                "b.json.12-4.part",
+                "notes.part"
+            ]
+        );
+    }
 
     #[test]
     fn a_path_that_leaves_the_vault_cannot_be_parsed() {

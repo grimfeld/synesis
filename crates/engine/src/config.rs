@@ -158,6 +158,17 @@ pub fn manifest(hidden: &Path) -> Vec<ConfigEntry> {
         .collect()
 }
 
+/// Delete the synced files a crash left half-written in `hidden`, where
+/// `manifest` looks (`vault_path::clear_temps`). Nothing else is touched.
+pub(crate) fn clear_half_written(hidden: &Path) {
+    crate::vault_path::clear_temps(hidden, |name| TOP_FILES.contains(&name));
+    for dir in DIRS {
+        crate::vault_path::clear_temps(&hidden.join(dir), |name| {
+            is_synced(&format!("{dir}/{name}"))
+        });
+    }
+}
+
 pub fn read(hidden: &Path, name: &str) -> Option<Vec<u8>> {
     if !is_synced(name) {
         return None;

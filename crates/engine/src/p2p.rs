@@ -800,6 +800,8 @@ impl Node {
         }
         let sync_dir = vault_root.join(HIDDEN_DIR).join(SYNC_DIR);
         clear_half_written(&sync_dir);
+        config::clear_half_written(&vault_root.join(HIDDEN_DIR));
+        crate::border::clear_half_written(vault_root, local_dir);
         let node = Arc::new(Node {
             endpoint,
             vault: crate::meta::VaultMeta::adopt(vault_root)?,
@@ -6134,6 +6136,48 @@ mod tests {
             .map(|e| e.file_name().to_string_lossy().to_string())
             .collect();
         assert_eq!(left, ["DOC.loro"]);
+        a.shutdown().await;
+    }
+
+    /// #298 review: settings files and Borders a crash left half-written
+    /// are deleted when the node starts too; every other file stays, other
+    /// `.part` files among them.
+    #[tokio::test]
+    async fn half_written_settings_and_borders_are_deleted_on_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data) = (dir.path().join("a"), dir.path().join("a-data"));
+        let hidden = root.join(HIDDEN_DIR);
+        let places = root.join("Places");
+        for d in [hidden.join("skins"), places.clone()] {
+            fs::create_dir_all(d).unwrap();
+        }
+        crate::border::set_named(&data.join("local"), ["Places/Judah.geojson".to_string()])
+            .unwrap();
+        let gone = [
+            hidden.join("appearance.json.4242-1.part"),
+            hidden.join("skins/sepia.json.4242-2.part"),
+            places.join("Judah.geojson.4242-3.part"),
+        ];
+        let kept = [
+            hidden.join("appearance.json"),
+            hidden.join("appearance.json.part"),
+            hidden.join("vault.json.4242-4.part"),
+            hidden.join("skins/sepia.json"),
+            hidden.join("skins/notes.txt.4242-5.part"),
+            places.join("Judah.geojson"),
+            places.join("Moab.geojson.4242-6.part"),
+            places.join("draft.part"),
+        ];
+        for f in gone.iter().chain(&kept) {
+            fs::write(f, b"{}").unwrap();
+        }
+        let (a, _rx) = start_at(&root, &data, &id(), "A").await;
+        for f in &gone {
+            assert!(!f.exists(), "{} stayed", f.display());
+        }
+        for f in &kept {
+            assert!(f.exists(), "{} went", f.display());
+        }
         a.shutdown().await;
     }
 
