@@ -2788,21 +2788,63 @@ async fn request_within(
         .map_err(|e| e.to_string())
 }
 
-/// How often an idle Iroh connection sends a keep-alive (its heartbeat).
-const KEEP_ALIVE: Duration = Duration::from_secs(5);
-
 /// The silence rule for one request (#302): whether anything moved on its
 /// connection in the last window, read from the connection's own counters
-/// (`Connection::stats`). The other Device sending data on any stream, or
-/// taking this Device's (it grants more room as it reads), is movement; so
-/// are its acknowledgements beyond the few its keep-alives bring. A Device
-/// whose app has stopped answering sends none of these, a slow link that
+/// (`Connection::stats`, `Traffic`): see `Traffic::moved`. A Device whose
+/// app has stopped answering sends none of what counts, a slow link that
 /// still carries bytes does.
 struct Pulse<'a> {
     conn: &'a Connection,
     silence: Duration,
-    last: (u64, u64),
-    since: Instant,
+    last: Traffic,
+}
+
+/// What a connection's counters say it carried, summed over all its paths.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Traffic {
+    /// Frames the other Device sent carrying data or room for more: stream
+    /// data, and the flow-control room it grants as it reads (`MAX_DATA`,
+    /// `MAX_STREAM_DATA`).
+    data_in: u64,
+    /// Stream frames this Device sent: its own requests and replies on the
+    /// way, never its keep-alives.
+    data_out: u64,
+    /// Acknowledgements the other Device sent, of anything.
+    acks: u64,
+}
+
+impl Traffic {
+    fn of(conn: &Connection) -> Traffic {
+        let stats = conn.stats();
+        let (rx, tx) = (stats.frame_rx, stats.frame_tx);
+        Traffic {
+            data_in: rx.stream + rx.max_data + rx.max_stream_data,
+            data_out: tx.stream,
+            acks: rx.acks + rx.path_acks,
+        }
+    }
+
+    /// What moved between `before` and `self`.
+    fn since(self, before: Traffic) -> Traffic {
+        Traffic {
+            data_in: self.data_in.saturating_sub(before.data_in),
+            data_out: self.data_out.saturating_sub(before.data_out),
+            acks: self.acks.saturating_sub(before.acks),
+        }
+    }
+
+    /// Whether this much traffic in one window is movement. The other
+    /// Device sending data, or room for this Device's, is. So is this
+    /// Device's own data going out while the other Device acknowledges
+    /// something: an upload on a slow link. Acknowledgements alone are not:
+    /// Iroh pings every path of a connection every few seconds (a relay and
+    /// direct paths, up to 8), and each ping is acknowledged, so a Device
+    /// gone quiet with its connection open acknowledges without end. Nor is
+    /// data going out with no acknowledgement at all: resent to a Device
+    /// that no longer answers.
+    fn moved(self) -> bool {
+        self.data_in > 0 || (self.data_out > 0 && self.acks > 0)
+    }
 }
 
 impl<'a> Pulse<'a> {
@@ -2810,32 +2852,18 @@ impl<'a> Pulse<'a> {
         Pulse {
             conn,
             silence,
-            last: Self::counters(conn),
-            since: Instant::now(),
+            last: Traffic::of(conn),
         }
-    }
-
-    /// Data and room the other Device sent; its acknowledgements.
-    fn counters(conn: &Connection) -> (u64, u64) {
-        let rx = conn.stats().frame_rx;
-        (
-            rx.stream + rx.max_data + rx.max_stream_data,
-            rx.acks + rx.path_acks,
-        )
     }
 
     /// Start a new window from now.
     fn restart(&mut self) {
-        self.last = Self::counters(self.conn);
-        self.since = Instant::now();
+        self.last = Traffic::of(self.conn);
     }
 
     /// Whether the connection moved since the window began; starts the next.
     fn moved(&mut self) -> bool {
-        let (data, acks) = Self::counters(self.conn);
-        // Each keep-alive, this Device's and the other's, may bring one.
-        let noise = 4 + 2 * (self.since.elapsed().as_secs() / KEEP_ALIVE.as_secs());
-        let moved = data > self.last.0 || acks.saturating_sub(self.last.1) > noise;
+        let moved = Traffic::of(self.conn).since(self.last).moved();
         self.restart();
         moved
     }
@@ -2865,6 +2893,54 @@ impl<'a> Pulse<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #298 review: Iroh pings each path of a connection every 5 s, up to 8
+    /// paths, both ways, and every ping is acknowledged. A Device gone quiet
+    /// with its connection open sends nothing else, and is silence however
+    /// many paths it acknowledges on; an upload it acknowledges, or data
+    /// and room it sends, is not.
+    #[test]
+    fn acknowledgements_of_pings_on_every_path_are_not_movement() {
+        // One 30 s window: 6 pings per path each way, 8 paths, each acked.
+        let pings = 6 * 8 * 2;
+        let quiet = Traffic {
+            acks: pings,
+            ..Traffic::default()
+        };
+        assert!(!quiet.moved(), "pings on 8 paths kept a silent Device");
+        assert!(!Traffic::default().moved());
+        let resent = Traffic {
+            data_out: 40,
+            ..Traffic::default()
+        };
+        assert!(!resent.moved(), "data resent to a Device that never acks");
+        let upload = Traffic {
+            data_out: 3,
+            acks: 1,
+            ..Traffic::default()
+        };
+        assert!(upload.moved(), "an acknowledged upload is silence");
+        for data_in in [1, pings] {
+            let answer = Traffic {
+                data_in,
+                ..Traffic::default()
+            };
+            assert!(answer.moved(), "the other Device's data is silence");
+        }
+        let (before, after) = (
+            Traffic {
+                data_in: 7,
+                data_out: 9,
+                acks: 100,
+            },
+            Traffic {
+                data_in: 7,
+                data_out: 9,
+                acks: 100 + pings,
+            },
+        );
+        assert!(!after.since(before).moved());
+    }
 
     #[test]
     fn a_peer_name_stays_one_path_component() {
