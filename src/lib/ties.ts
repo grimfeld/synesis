@@ -2,6 +2,7 @@
 // engine answers one tie per source, the Hub shows one row per Character on a
 // Place's page, or per Place on a Character's, with every way it holds.
 import type { DocSummary, PlaceTie } from "./api";
+import { setField } from "./frontmatter";
 import type { NameIndex } from "./names";
 import { addTie, readTies, removeTiesTo, tieEntry, tieRows, type TieProperty } from "./tieList";
 
@@ -113,4 +114,39 @@ export function lifePlacesInProperties(
     (isPlace ? leftOut : hinted).push(key);
   }
   return { leftOut, hinted };
+}
+
+/** The Dates a Place sits beside, and the link Property each one's Place is. */
+export const LIFE_DATES = { born: "born_place", died: "died_place" } as const;
+export type LifeDate = keyof typeof LIFE_DATES;
+
+/**
+ * A Character's front matter `fm` with the Place where they were born or died
+ * (`date`) set to `place`, as one link (`tieEntry`), or the Property removed
+ * when `place` is null. The Date itself is never touched (ADR 0005).
+ */
+export function withLifePlace(
+  fm: string,
+  date: LifeDate,
+  place: DocSummary | null,
+  docs: DocSummary[],
+): string {
+  return setField(fm, LIFE_DATES[date], place ? tieEntry(place, docs) : null);
+}
+
+/**
+ * Which Dates rows show a Place (`placed`: it is one link to a Place, so its
+ * row shows even with no Date) and which offer the picker (`editable`: all
+ * but a Place kept in Properties as written, which a pick would overwrite),
+ * from `lifePlacesInProperties`.
+ */
+export function lifePlaceDates(p: { leftOut: string[]; hinted: string[] }): {
+  placed: LifeDate[];
+  editable: LifeDate[];
+} {
+  const dates = Object.keys(LIFE_DATES) as LifeDate[];
+  return {
+    placed: dates.filter((d) => p.leftOut.includes(LIFE_DATES[d])),
+    editable: dates.filter((d) => !p.hinted.includes(LIFE_DATES[d])),
+  };
 }

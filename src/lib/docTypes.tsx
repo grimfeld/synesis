@@ -226,16 +226,20 @@ function datesInFile({ frontmatter, types, owned }: HubDates): string[] {
  * written or retyped, the file and the schema alone say where it is shown.
  * `present` is every name the page has
  * or was just given, once each — what `dateAdds` reads.
+ *
+ * `placed` names the Dates whose Place is shown beside them (a Character's
+ * Born and Died, spec #355): such a row shows, with an empty Date, even when
+ * the file holds no Date of that name, as an added one does.
  */
 export function dateRows<R extends { name: string }>(
-  hub: HubDates & { dates: readonly R[]; added: readonly string[] },
+  hub: HubDates & { dates: readonly R[]; added: readonly string[]; placed?: readonly string[] },
 ): {
   present: string[];
   rows: { name: string; value: string; row: R | null }[];
 } {
   const span: readonly string[] = SPAN[hub.type] ?? [];
   const inFile = datesInFile(hub);
-  const pending = hub.added.filter(
+  const pending = [...hub.added, ...(hub.placed ?? [])].filter(
     (n) =>
       !Object.hasOwn(hub.frontmatter, n) && (hub.types[n] ?? "date") === "date",
   );

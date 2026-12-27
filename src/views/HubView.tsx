@@ -66,7 +66,7 @@ import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
 import { onAllTimelinesLeftOut } from "@/lib/eventShows";
 import { HUB_TIES, tiesLeftOut } from "@/lib/tieList";
-import { lifePlacesInProperties } from "@/lib/ties";
+import { lifePlaceDates, lifePlacesInProperties, type LifeDate } from "@/lib/ties";
 import { useNames } from "@/lib/useNames";
 import { formatShortcut, shortcut } from "@/lib/keys";
 import {
@@ -114,6 +114,7 @@ import { EventShowsSection } from "@/components/EventShowsSection";
 import { EventFormView, HubEventsSection } from "@/components/HubEventsSection";
 import { CharacterPicker, PlacePicker, TieSection } from "@/components/TieSection";
 import { HubTiesSection } from "@/components/HubTiesSection";
+import { LifePlaceField } from "@/components/LifePlaceField";
 import { IconButton } from "@/components/IconButton";
 import { FieldError, PanelTitle } from "@/components/Field";
 import {
@@ -1668,7 +1669,7 @@ function DateField({
   name: string;
   value: string;
   invalid: boolean;
-  /** Beside the field, wrapping under it when the row is narrow (Turn into an Event). */
+  /** Beside the field, wrapping under it when the row is narrow (Turn into an Event, a Born or Died Place). */
   action?: ReactNode;
   /** Write the value typed, or `null` to remove the Property. */
   onWrite: (value: string | null) => void;
@@ -1874,6 +1875,12 @@ function useAddedDates(id: string, frontmatter?: Frontmatter): AddedDates {
  * (`EventFormView`, test ids `date-event-form-*`) opens under that Date,
  * filled in from it; Create writes the Event, then removes the Date.
  * Test id `date-to-event-<name>` the button.
+ *
+ * Born and Died have a Place instead (spec #355, `LifePlaceField`): beside
+ * the Date, under it when the row is narrow. It writes `born_place` /
+ * `died_place`, never the Date, and a row with a Place shows even with no
+ * Date. A value that is not one link to a Place stays in Properties, as
+ * written, and the row offers no picker that would overwrite it.
  */
 function DatesSection({
   doc,
@@ -1915,8 +1922,21 @@ function DatesSection({
   });
   const dates = useMemo(() => data?.dates ?? [], [data]);
   const eventDates = useMemo(() => data?.eventDates ?? [], [data]);
+  // A Character's birth and death Places (spec #355), beside Born and Died,
+  // exactly when Properties leaves them out (`lifePlacesInProperties`).
+  const names = useNames();
+  const lifePlaces = useMemo(
+    () =>
+      lifePlaceDates(
+        doc.summary.type === "character"
+          ? lifePlacesInProperties(fm, splitFrontmatter(doc.text).fm, s.docs, names)
+          : { leftOut: [], hinted: ["born_place", "died_place"] },
+      ),
+    [doc.summary.type, fm, doc.text, s.docs, names],
+  );
   // The suggested pair first, then the page's other Dates in the file's
-  // order, then a Date just named — each one a field (`dateRows`).
+  // order, then a Date just named — each one a field (`dateRows`). Born or
+  // Died with a Place shows even with no Date.
   const { present, rows } = dateRows({
     type: doc.summary.type,
     frontmatter: doc.frontmatter,
@@ -1924,7 +1944,10 @@ function DatesSection({
     owned: ownedProperties(doc.summary.type),
     dates,
     added,
+    placed: lifePlaces.placed,
   });
+  const placeOf = (name: string) =>
+    (lifePlaces.editable as readonly string[]).includes(name) ? (name as LifeDate) : null;
   // A name is typed Date for the whole Vault (ADR 0006) when its first value
   // is written, not when it is named: a Date named and left empty leaves no
   // trace.
@@ -1956,6 +1979,26 @@ function DatesSection({
     if (outcome === "date-kept") {
       toast.error(t.ties_edit.date_kept(propertyLabel(name, t), doc.summary.title), { id: "date-event-kept" });
     }
+  };
+  // Beside a Date's field: Born and Died's Place, or Turn into an Event.
+  const rowAction = (name: string, value: string) => {
+    const place = placeOf(name);
+    if (place) return <LifePlaceField doc={doc} date={place} />;
+    if (!turnable(name, value) || turning?.name === name) return null;
+    return (
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost"
+        data-testid={`date-to-event-${name}`}
+        aria-label={t.ties_edit.turn_into_event_label(propertyLabel(name, t))}
+        onClick={() => setTurning({ name, form: dateEventForm(doc.summary, name, value, s.docs, t) })}
+        className="h-auto min-h-6 max-w-full text-left whitespace-normal text-muted-foreground"
+      >
+        <CalendarPlus />
+        {t.ties_edit.turn_into_event}
+      </Button>
+    );
   };
   // The type's Span halves are the page's own: no menu to retype or remove
   // them. Every other Date opens the Properties menu from its label, and a
@@ -2011,25 +2054,7 @@ function DatesSection({
                     invalid={value.trim() !== "" && row != null && !row.date}
                     onWrite={(v) => write(name, v).catch(console.error)}
                     autoFocus={focus === name}
-                    action={
-                      turnable(name, value) &&
-                      turning?.name !== name && (
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="ghost"
-                          data-testid={`date-to-event-${name}`}
-                          aria-label={t.ties_edit.turn_into_event_label(propertyLabel(name, t))}
-                          onClick={() =>
-                            setTurning({ name, form: dateEventForm(doc.summary, name, value, s.docs, t) })
-                          }
-                          className="h-auto min-h-6 max-w-full text-left whitespace-normal text-muted-foreground"
-                        >
-                          <CalendarPlus />
-                          {t.ties_edit.turn_into_event}
-                        </Button>
-                      )
-                    }
+                    action={rowAction(name, value)}
                   />
                 </div>
                 {turning?.name === name && (

@@ -3,7 +3,15 @@
 import { describe, expect, it } from "vitest";
 import type { DocSummary, DocType, NameEntry, PlaceTie } from "../api";
 import { NameIndex } from "../names";
-import { hubTieRemovable, hubTies, lifePlacesInProperties, withPlace, withoutPlace } from "../ties";
+import {
+  hubTieRemovable,
+  hubTies,
+  lifePlaceDates,
+  lifePlacesInProperties,
+  withLifePlace,
+  withPlace,
+  withoutPlace,
+} from "../ties";
 
 function doc(id: string, title: string, type: DocType): DocSummary {
   return {
@@ -216,6 +224,40 @@ describe("lifePlacesInProperties", () => {
     expect(check(live, fm('born_place: "[[Bethlehem]]" # or Nazareth'))).toEqual({
       leftOut: [],
       hinted: ["born_place"],
+    });
+  });
+});
+
+describe("a Born or Died Place, written from the Dates rows (spec #355)", () => {
+  const fm = (...lines: string[]) => `---\n${lines.join("\n")}\n---\n`;
+  const docs = [david, paul, bethlehem, jerusalem];
+
+  it("sets the Place as one link beside the Date, the Date's text untouched", () => {
+    expect(withLifePlace(fm("type: character", "born: c. 2 BCE (or 4)"), "born", bethlehem, docs)).toBe(
+      fm("type: character", "born: c. 2 BCE (or 4)", 'born_place: "[[Bethlehem]]"'),
+    );
+  });
+
+  it("changes the Place in place", () => {
+    expect(withLifePlace(fm('died_place: "[[Bethlehem]]"', "died: 33 CE"), "died", jerusalem, docs)).toBe(
+      fm('died_place: "[[Jerusalem]]"', "died: 33 CE"),
+    );
+  });
+
+  it("clears the Place by removing the Property, never the Date", () => {
+    expect(withLifePlace(fm("born: 2 BCE", 'born_place: "[[Bethlehem]]"', "tags: [x]"), "born", null, docs)).toBe(
+      fm("born: 2 BCE", "tags: [x]"),
+    );
+  });
+
+  it("puts a Place on its Date's row when it is a Place, offers none when it is shown as written", () => {
+    expect(lifePlaceDates({ leftOut: ["died_place"], hinted: [] })).toEqual({
+      placed: ["died"],
+      editable: ["born", "died"],
+    });
+    expect(lifePlaceDates({ leftOut: [], hinted: ["born_place"] })).toEqual({
+      placed: [],
+      editable: ["died"],
     });
   });
 });
