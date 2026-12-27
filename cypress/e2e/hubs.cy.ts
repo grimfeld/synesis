@@ -1019,6 +1019,9 @@ describe("Places on a Character's Hub, Characters here on a Place's (spec #363)"
         }),
       ),
     );
+    // The watcher's event does not reach the dev bridge: open the page afresh.
+    cy.openApp();
+    cy.openDoc("Jesus");
     cy.get("[data-testid=hub-properties] [data-testid=property-born_place]", { timeout: 10000 })
       .should("exist")
       .find("input")

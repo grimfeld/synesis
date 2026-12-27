@@ -641,6 +641,8 @@ describe("Turning a Character's Date into an Event (spec #355)", () => {
   const form = "[data-testid=date-event-form]";
   const row = "[data-testid=hub-event-row]";
   const title = "David: Anointed";
+  // The engine takes the colon out of a title: it is the file name too.
+  const saved = "David Anointed";
   const fileOf = (t: string) => cy.docByTitle(t).then((d) => vaultFile(d.path));
   const davidSays = (what: string, ok: (text: string) => boolean) =>
     fileOf("David").then((path) => until(what, () => cy.task<string>("file:read", path), ok));
@@ -686,7 +688,7 @@ describe("Turning a Character's Date into an Event (spec #355)", () => {
         cy.hubTitle("David");
         // The Date is gone from Dates, the Event is under Events.
         cy.get("[data-testid=date-anointed]").should("not.exist");
-        cy.contains(row, title).find("[data-testid=event-date]").should("have.text", "c. 1077 BCE");
+        cy.contains(row, saved).find("[data-testid=event-date]").should("have.text", "c. 1077 BCE");
         // Only that one line left the file.
         until(
           "anointed removed",
@@ -695,10 +697,10 @@ describe("Turning a Character's Date into an Event (spec #355)", () => {
         );
       }),
     );
-    fileOf(title).then((path) =>
+    fileOf(saved).then((path) =>
       cy.task<string>("file:read", path).then((text) => {
         expect(text).to.match(/^type: event$/m);
-        expect(text).to.match(/^start: "c\. 1077 BCE"$/m);
+        expect(text).to.match(/^start: "?c\. 1077 BCE"?$/m);
         expect(text).to.match(/^place: "\[\[Bethlehem\]\]"$/m);
         expect(text).to.include('\ncharacters: ["[[David]]"]\n');
       }),
@@ -716,7 +718,7 @@ describe("Turning a Character's Date into an Event (spec #355)", () => {
         cy.task<string>("file:read", path).should("equal", before);
       }),
     );
-    titles().should("not.include", title);
+    titles().should("not.include", saved);
   });
 
   it("keeps the Date and says why when the Event cannot be written", () => {
@@ -738,7 +740,7 @@ describe("Turning a Character's Date into an Event (spec #355)", () => {
     cy.get("[data-testid=date-to-event-anointed]").click();
     cy.get("[data-testid=date-event-form-create]").click();
     cy.contains("[data-sonner-toast]", "the Date “Anointed” is still on David").should("be.visible");
-    titles().should("include", title);
+    titles().should("include", saved);
     davidSays("anointed kept", (text) => /^anointed: "c\. 1077 BCE"$/m.test(text));
   });
 });

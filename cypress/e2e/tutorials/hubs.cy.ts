@@ -131,7 +131,8 @@ describe("Tutorial: Hubs & Backlinks", () => {
     cy.get("[data-testid=date-event-form]").should("not.exist");
     cy.hubTitle("Solomon");
     cy.get("[data-testid=date-reign_start]").should("not.exist");
-    cy.contains("[data-testid=hub-event-row]", reign).within(() => {
+    // The engine takes the colon out of a title: it is the file name too.
+    cy.contains("[data-testid=hub-event-row]", "Solomon Reign start").within(() => {
       cy.get("[data-testid=event-date]").should("have.text", "1037 BCE");
       cy.get("[data-testid=hub-event-row-place]").should("contain", "Jerusalem");
     });
