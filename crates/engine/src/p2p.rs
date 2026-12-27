@@ -919,15 +919,17 @@ impl Node {
         name: &str,
     ) -> Result<bool, String> {
         let path = self.sync_dir.join(&self.me.device_id).join(name);
-        // Its time first: a save landing in between leaves an older time on
-        // newer bytes, which the next Round sends again.
-        let mtime_ms = mtime_ms(&path);
         let Ok(size) = fs::metadata(&path).map(|m| m.len()) else {
             return Ok(false);
         };
         let Some(_room) = limit.admit_first(size).await else {
             return Ok(false);
         };
+        // Read once room is given, so saves that each sent it while it
+        // waited find the same version. Its time first: a save landing in
+        // between leaves an older time on newer bytes, which the next Round
+        // sends again.
+        let mtime_ms = mtime_ms(&path);
         let Some(bytes) = fs::read(&path).ok().filter(|b| b.len() <= MAX_FILE) else {
             return Ok(false);
         };
@@ -943,13 +945,16 @@ impl Node {
         };
         let peer: NodeId = *conn.remote_id().as_bytes();
         // On its way: the Round this save wakes leaves it, and once it is
-        // answered for, every later one (#304).
-        self.sending(&peer, &entry, true);
+        // answered for, every later one (#304). A version already on its
+        // way, or answered for, is not sent again.
+        if !self.start_sending(&peer, &entry) {
+            return Ok(false);
+        }
         let sent = self.ask(conn, &put).await;
         if sent.is_ok() {
             self.answer(&peer, &entry);
         }
-        self.sending(&peer, &entry, false);
+        self.stop_sending(&peer, &entry);
         sent.map(|_| true)
     }
 
@@ -2036,16 +2041,20 @@ impl Node {
         f(st.ledgers.entry(*peer).or_default())
     }
 
-    /// Record that this version of a snapshot is being sent to `peer` at
-    /// once, or no longer is.
-    fn sending(&self, peer: &NodeId, e: &Entry, on: bool) {
+    /// Mark this version of a snapshot as on its way to `peer`, unless it
+    /// already is or `peer` has answered for it, checked and marked at
+    /// once. Whether it was marked.
+    fn start_sending(&self, peer: &NodeId, e: &Entry) -> bool {
         let mut st = self.state.lock().unwrap();
-        let sending = &mut st.ledgers.entry(*peer).or_default().sending;
-        if on {
-            sending.insert(version(e));
-        } else {
-            sending.remove(&version(e));
-        }
+        let ledger = st.ledgers.entry(*peer).or_default();
+        let v = version(e);
+        !ledger.answered.contains(&v) && ledger.sending.insert(v)
+    }
+
+    /// Record that this version of a snapshot, marked by `start_sending`,
+    /// is no longer being sent to `peer`.
+    fn stop_sending(&self, peer: &NodeId, e: &Entry) {
+        self.ledger(peer, |l| l.sending.remove(&version(e)));
     }
 
     /// Whether `peer` has answered for this version of a snapshot.
@@ -6216,6 +6225,56 @@ mod tests {
         assert!(
             until(Duration::from_secs(20), || rounds() > before).await,
             "the save woke no Round"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(
+            c.files(),
+            ["DOC000.loro", "DOC000.loro"],
+            "the edit was sent once"
+        );
+        assert!(drain(&mut rx).iter().all(|e| !is_error(e)));
+        a.shutdown().await;
+    }
+
+    /// #298 review: saves that each sent the edit at once while it waited
+    /// for room upload it once: the bytes are read after room is given,
+    /// with their time, and a version already on its way or answered for
+    /// is not sent again.
+    #[tokio::test]
+    async fn edits_that_waited_for_room_upload_one_snapshot_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, mut rx) = node_holding(dir.path(), 1, 100).await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.pair_with(&a);
+        assert!(
+            until(Duration::from_secs(20), || !c.files().is_empty()).await,
+            "the first Round never sent the file"
+        );
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        // Every room taken, as by the Round's files on their way.
+        let limit = a.in_flight(c.endpoint.id().as_bytes());
+        let mut rooms = Vec::new();
+        for _ in 0..IN_FLIGHT_FILES {
+            rooms.push(limit.admit(1).await.unwrap());
+        }
+        let own = dir
+            .path()
+            .join("a")
+            .join(HIDDEN_DIR)
+            .join(SYNC_DIR)
+            .join(a.me.device_id.as_str());
+        // Three saves, each sending the edit at once (no Round woken).
+        for (i, byte) in b"pqr".iter().copied().enumerate() {
+            std::thread::sleep(Duration::from_millis(20));
+            fs::write(own.join("DOC000.loro"), vec![byte; 120 + i]).unwrap();
+            tokio::spawn(a.clone().send_snapshots(vec!["DOC000".to_string()]));
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(c.files(), ["DOC000.loro"], "sent before room was given");
+        drop(rooms);
+        assert!(
+            until(Duration::from_secs(20), || c.files().len() > 1).await,
+            "the edit never went"
         );
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert_eq!(
