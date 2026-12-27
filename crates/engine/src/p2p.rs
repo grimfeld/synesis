@@ -32,6 +32,17 @@
 //! under a temporary name of its own, then renamed into place, so two Devices
 //! sending the same file at once cannot mix their bytes.
 //!
+//! No snapshot travels twice without need (#304), worked out from what each
+//! Device sees on its own connection with the other (`Ledger`), nothing new
+//! said between them. When both run a Round at once, the document list the
+//! other Device sends shows what its Round will fetch; this Device's Round
+//! does not also send it. And a version the other Device has answered for
+//! (fetched, sent, or been sent) is neither offered nor asked for again on
+//! that connection, so a Device whose clock runs fast, whose copies are
+//! stamped back to a day ahead, does not look busy for ever. A newer save is
+//! another version and always travels. With a Device on v0.0.29 a file may
+//! still travel twice.
+//!
 //! Every paired Device has its own Round, run by its own loop
 //! (`device_loop`), so a Device that is slow or gone holds up no other. A
 //! loop runs a Round when it starts, on every wake (a local change, a
@@ -471,6 +482,40 @@ struct State {
     /// Each peer's last self-reported address (`peers.json`).
     addrs: HashMap<NodeId, EndpointAddr>,
     joining: Option<Invite>,
+    /// What this Device saw of each connected member's snapshots (#304),
+    /// forgotten when a connection with it closes.
+    ledgers: HashMap<NodeId, Ledger>,
+}
+
+/// One snapshot version: its Device folder, name, modification time and
+/// size, as a document list gives them. A newer save is another version.
+type Version = (String, String, i64, u64);
+
+fn version(e: &Entry) -> Version {
+    (e.device.clone(), e.name.clone(), e.mtime_ms, e.size)
+}
+
+/// What this Device saw of one member's snapshots on its connection with
+/// it (#304), so that no file travels twice without need. Worked out from
+/// the requests alone: nothing is said between Devices for it.
+#[derive(Default)]
+struct Ledger {
+    /// Versions the member has answered for: fetched from this Device, sent
+    /// to it, fetched from it or sent by it. Neither offered nor asked for
+    /// again: with a clock running fast, the copy kept here or there is
+    /// stamped back to a day ahead and would look older every Round.
+    answered: HashSet<Version>,
+    /// Versions the member's last document list showed it lacks: its own
+    /// Round is fetching them, so this Device's Round does not send them.
+    pulling: HashSet<Version>,
+}
+
+impl Ledger {
+    /// Whether this Device's Round may still send `e`.
+    fn needs(&self, e: &Entry) -> bool {
+        let v = version(e);
+        !self.answered.contains(&v) && !self.pulling.contains(&v)
+    }
 }
 
 impl State {
@@ -549,6 +594,12 @@ pub struct Node {
     /// modification time stand, so a round every 30 seconds does not reread
     /// every picture in the Vault.
     hashes: Mutex<HashMap<String, KnownHash>>,
+    /// Snapshot files that crossed to or from this node as a server: each
+    /// `GetFile` it answered with bytes and each `PutFile` it took. Every
+    /// file that crosses between two nodes is counted once, by the side
+    /// that served it.
+    #[cfg(test)]
+    crossed: std::sync::atomic::AtomicUsize,
 }
 
 /// An attachment's size, modification time and hash.
@@ -688,6 +739,7 @@ impl Node {
                 dialing: HashSet::new(),
                 addrs: load_addrs(local_dir),
                 joining: None,
+                ledgers: HashMap::new(),
             })),
             events,
             wake: watch::Sender::new(0),
@@ -697,6 +749,8 @@ impl Node {
             attachments_dir: vault_root.join(crate::attachments::FOLDER),
             vault_root: vault_root.to_path_buf(),
             hashes: Mutex::new(HashMap::new()),
+            #[cfg(test)]
+            crossed: std::sync::atomic::AtomicUsize::new(0),
         });
         tokio::spawn(Node::accept_loop(node.clone()));
         tokio::spawn(Node::dial_loop(node.clone()));
@@ -1073,9 +1127,45 @@ impl Node {
                 self.learn_addr(remote, addr);
                 Response::Hello(self.endpoint.addr())
             }
-            Request::Manifest(_) => Response::Manifest(self.manifest()),
-            Request::GetFile { device, name } => Response::File(self.read_file(&device, &name)),
+            Request::Manifest(theirs) => {
+                // Their Round fetches what this list shows they lack: this
+                // Device's Round leaves it to them (#304).
+                let mine = self.manifest();
+                let their_device = self.device_of(&remote);
+                let pulling = newer(&mine, &theirs, their_device.as_ref().map(|d| d.as_str()))
+                    .into_iter()
+                    .map(version)
+                    .collect();
+                self.state
+                    .lock()
+                    .unwrap()
+                    .ledgers
+                    .entry(remote)
+                    .or_default()
+                    .pulling = pulling;
+                Response::Manifest(mine)
+            }
+            Request::GetFile { device, name } => {
+                let path = self.sync_dir.join(&device).join(&name);
+                let mtime = mtime_ms(&path);
+                let bytes = self.read_file(&device, &name);
+                if let Some(b) = &bytes {
+                    #[cfg(test)]
+                    self.crossed.fetch_add(1, Ordering::SeqCst);
+                    let e = Entry {
+                        device,
+                        name,
+                        size: b.len() as u64,
+                        mtime_ms: mtime,
+                    };
+                    self.answer(&remote, &e);
+                }
+                Response::File(bytes)
+            }
             Request::PutFile { entry, bytes } => {
+                #[cfg(test)]
+                self.crossed.fetch_add(1, Ordering::SeqCst);
+                self.answer(&remote, &entry);
                 if self.write_file(&entry, &bytes) {
                     self.arrived(&entry).await;
                 }
@@ -1181,6 +1271,9 @@ impl Node {
                 .get(&remote)
                 .is_some_and(|c| c.close_reason().is_none());
             st.conns.insert(remote, conn.clone());
+            if !live {
+                st.ledgers.remove(&remote);
+            }
             !live
         };
         let node = self.clone();
@@ -1204,6 +1297,8 @@ impl Node {
                 if current {
                     st.conns.remove(&remote);
                 }
+                // What was seen on a connection holds for it alone (#304).
+                st.ledgers.remove(&remote);
                 current
             };
             if gone {
@@ -1529,7 +1624,9 @@ impl Node {
     }
 
     /// Snapshot files both ways: pull what the peer has newer, push what
-    /// this Device has newer, each side's own folder excepted.
+    /// this Device has newer, each side's own folder excepted. A version
+    /// the peer has already answered for is neither fetched nor sent again,
+    /// and one its own Round is fetching is not sent (#304).
     async fn snapshot_round(
         self: &Arc<Self>,
         conn: &Connection,
@@ -1537,21 +1634,23 @@ impl Node {
         mine: &[Entry],
         theirs: &[Entry],
     ) -> Result<(), String> {
-        let key = |e: &Entry| (e.device.clone(), e.name.clone());
-        let mine_by: HashMap<_, _> = mine.iter().map(|e| (key(e), e)).collect();
-        let theirs_by: HashMap<_, _> = theirs.iter().map(|e| (key(e), e)).collect();
+        let peer: NodeId = *conn.remote_id().as_bytes();
         // Pull what they have newer, except my own device folder.
-        let pulls = theirs_by.iter().filter(|(k, e)| {
-            self.me.device_id != e.device.as_str()
-                && mine_by.get(*k).is_none_or(|m| {
-                    e.mtime_ms > m.mtime_ms || (e.mtime_ms == m.mtime_ms && e.size != m.size)
-                })
-        });
-        let pulls = pulls
-            .map(|(_, e)| (e.size, (*e).clone()))
-            .collect::<Vec<_>>();
+        let pulls = {
+            let st = self.state.lock().unwrap();
+            let ledger = st.ledgers.get(&peer);
+            newer(theirs, mine, Some(self.me.device_id.as_str()))
+                .into_iter()
+                .filter(|e| ledger.is_none_or(|l| !l.answered.contains(&version(e))))
+                .map(|e| (e.size, e.clone()))
+                .collect::<Vec<_>>()
+        };
         let pulled = self
-            .transfers(conn, limit, pulls, |me, conn, e: Entry| async move {
+            .transfers(conn, limit, pulls, move |me, conn, e: Entry| async move {
+                // They may have sent it meanwhile, in their own Round.
+                if me.answered_for(&peer, &e) {
+                    return Ok(None);
+                }
                 let req = Request::GetFile {
                     device: e.device.clone(),
                     name: e.name.clone(),
@@ -1559,6 +1658,7 @@ impl Node {
                 let Response::File(Some(bytes)) = me.ask(&conn, &req).await? else {
                     return Ok(None);
                 };
+                me.answer(&peer, &e);
                 if me.write_file(&e, &bytes) {
                     me.arrived(&e).await;
                 }
@@ -1567,31 +1667,29 @@ impl Node {
             .await?
             .len();
         // Push what I have newer, except their own device folder.
-        let their_device = self
-            .state
-            .lock()
-            .unwrap()
-            .membership
-            .members
-            .iter()
-            .find(|m| m.node == *conn.remote_id().as_bytes())
-            .map(|m| m.device_id.clone());
-        let pushes = mine_by.iter().filter(|(k, e)| {
-            !their_device
-                .as_ref()
-                .is_some_and(|d| *d == e.device.as_str())
-                && theirs_by.get(*k).is_none_or(|t| {
-                    e.mtime_ms > t.mtime_ms || (e.mtime_ms == t.mtime_ms && e.size != t.size)
-                })
-        });
-        let pushes = pushes
-            .map(|(_, e)| (e.size, (*e).clone()))
+        let their_device = self.device_of(&peer);
+        let pushes = newer(mine, theirs, their_device.as_ref().map(|d| d.as_str()))
+            .into_iter()
+            .filter(|e| self.sends(&peer, e))
+            .map(|e| (e.size, e.clone()))
             .collect::<Vec<_>>();
-        self.transfers(conn, limit, pushes, |me, conn, e: Entry| async move {
+        self.transfers(conn, limit, pushes, move |me, conn, e: Entry| async move {
+            // Their Round may have fetched it, or begun to, meanwhile.
+            if !me.sends(&peer, &e) {
+                return Ok(None);
+            }
             let Some(bytes) = me.read_file(&e.device, &e.name) else {
                 return Ok(None);
             };
-            me.ask(&conn, &Request::PutFile { entry: e, bytes }).await?;
+            me.ask(
+                &conn,
+                &Request::PutFile {
+                    entry: e.clone(),
+                    bytes,
+                },
+            )
+            .await?;
+            me.answer(&peer, &e);
             Ok(Some(()))
         })
         .await?;
@@ -1600,6 +1698,43 @@ impl Node {
             self.emit(Event::Synced { files: pulled }).await;
         }
         Ok(())
+    }
+
+    /// The Device id of the member at `node`, if it is one.
+    fn device_of(&self, node: &NodeId) -> Option<DeviceId> {
+        self.state
+            .lock()
+            .unwrap()
+            .membership
+            .members
+            .iter()
+            .find(|m| m.node == *node)
+            .map(|m| m.device_id.clone())
+    }
+
+    /// Record that `peer` has answered for this version of a snapshot (#304).
+    fn answer(&self, peer: &NodeId, e: &Entry) {
+        let mut st = self.state.lock().unwrap();
+        st.ledgers
+            .entry(*peer)
+            .or_default()
+            .answered
+            .insert(version(e));
+    }
+
+    /// Whether `peer` has answered for this version of a snapshot.
+    fn answered_for(&self, peer: &NodeId, e: &Entry) -> bool {
+        let st = self.state.lock().unwrap();
+        st.ledgers
+            .get(peer)
+            .is_some_and(|l| l.answered.contains(&version(e)))
+    }
+
+    /// Whether this version of a snapshot is still to be sent to `peer`:
+    /// it has not answered for it, and its own Round is not fetching it.
+    fn sends(&self, peer: &NodeId, e: &Entry) -> bool {
+        let st = self.state.lock().unwrap();
+        st.ledgers.get(peer).is_none_or(|l| l.needs(e))
     }
 
     /// Border files both ways, whole, newest stamp wins (ADR 0023): a Border
@@ -2049,6 +2184,31 @@ impl InFlight {
         let bytes = self.kib.clone().acquire_many_owned(kib).await.ok()?;
         Some((file, bytes))
     }
+}
+
+/// The entries of `mine` that `theirs` lacks or holds older, outside the
+/// folder of the Device `except`: what one side of a Round fetches from the
+/// other, or sends it.
+fn newer<'a>(mine: &'a [Entry], theirs: &[Entry], except: Option<&str>) -> Vec<&'a Entry> {
+    let theirs: HashMap<(&str, &str), &Entry> = theirs
+        .iter()
+        .map(|e| ((e.device.as_str(), e.name.as_str()), e))
+        .collect();
+    // One per file, as a list that names one twice still moves it once.
+    let mine: HashMap<(&str, &str), &'a Entry> = mine
+        .iter()
+        .map(|e| ((e.device.as_str(), e.name.as_str()), e))
+        .collect();
+    mine.into_values()
+        .filter(|e| except != Some(e.device.as_str()))
+        .filter(|e| {
+            theirs
+                .get(&(e.device.as_str(), e.name.as_str()))
+                .is_none_or(|t| {
+                    e.mtime_ms > t.mtime_ms || (e.mtime_ms == t.mtime_ms && e.size != t.size)
+                })
+        })
+        .collect()
 }
 
 /// The name a received file is written under before it is renamed into
@@ -3427,6 +3587,16 @@ mod tests {
 
         let total = joiner.arrived.load(std::sync::atomic::Ordering::SeqCst);
         assert!(total >= DOCS, "{total} files arrived");
+        // No file travels twice without need (#304): a snapshot the joiner
+        // fetched in its own Round is not also sent to it by the host's.
+        let crossed: usize = [&host, &joiner]
+            .iter()
+            .map(|r| r.node.crossed.load(std::sync::atomic::Ordering::SeqCst))
+            .sum();
+        assert!(
+            crossed * 10 <= DOCS * 11,
+            "{crossed} snapshot files crossed for {DOCS} documents"
+        );
         let first = first_readable
             .lock()
             .unwrap()
@@ -4347,6 +4517,69 @@ mod tests {
                 .collect();
             assert!(left.is_empty(), "turn {turn}: left behind {left:?}");
         }
+        a.shutdown().await;
+    }
+
+    // ------------------------------------------------ offered once (#304)
+
+    /// #304: a file version the other Device has answered for is not
+    /// offered again on the same connection. The stand-in's clock runs two
+    /// days ahead, so the copies fetched from it are stamped a day back
+    /// from theirs and look older here every Round; and it keeps listing
+    /// none of what it was sent. A second Round carries nothing.
+    #[tokio::test]
+    async fn a_device_whose_clock_runs_ahead_is_offered_each_file_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, mut rx) = node_holding(dir.path(), 3, 100).await;
+        let device = id();
+        let ahead = config::now_ms() + 2 * config::MAX_SKEW_MS;
+        let docs = stand_in_docs(&device, 3, 100)
+            .into_iter()
+            .map(|(e, b)| {
+                let e = Entry {
+                    mtime_ms: ahead,
+                    ..e
+                };
+                (e, b)
+            })
+            .collect();
+        let c = StandIn::start(
+            device,
+            Holdings {
+                docs,
+                ..Holdings::default()
+            },
+        )
+        .await;
+        c.pair_with(&a);
+        let rounds = || {
+            c.asked()
+                .iter()
+                .filter(|n| **n == "AttachmentManifest")
+                .count()
+        };
+        assert!(
+            until(Duration::from_secs(20), || c.files().len() >= 6).await,
+            "the first Round never moved every file: {:?}",
+            c.files()
+        );
+        // Settle: the first Round's files are all answered for.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let first = c.files().len();
+        assert_eq!(first, 6, "3 fetched and 3 sent: {:?}", c.files());
+        let before = rounds();
+        a.notify_changed();
+        assert!(
+            until(Duration::from_secs(20), || rounds() > before).await,
+            "no second Round"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(
+            c.files()[first..],
+            [] as [String; 0],
+            "the second Round carried files again"
+        );
+        assert!(drain(&mut rx).iter().all(|e| !is_error(e)));
         a.shutdown().await;
     }
 }
