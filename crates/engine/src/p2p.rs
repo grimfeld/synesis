@@ -740,10 +740,12 @@ impl Node {
                 membership.save(local_dir)?;
             }
         }
+        let sync_dir = vault_root.join(HIDDEN_DIR).join(SYNC_DIR);
+        clear_half_written(&sync_dir);
         let node = Arc::new(Node {
             endpoint,
             vault: crate::meta::VaultMeta::adopt(vault_root)?,
-            sync_dir: vault_root.join(HIDDEN_DIR).join(SYNC_DIR),
+            sync_dir,
             hidden_dir: vault_root.join(HIDDEN_DIR),
             local_dir: local_dir.to_path_buf(),
             me,
@@ -2302,6 +2304,26 @@ fn newer<'a>(mine: &'a [Entry], theirs: &[Entry], except: Option<&str>) -> Vec<&
                 })
         })
         .collect()
+}
+
+/// Delete the half-written files a crash left in the Device folders under
+/// `sync_dir`: a received snapshot is written under a `.part` name of its
+/// own (`vault_path::temp_name`), which nothing else ever picks up.
+fn clear_half_written(sync_dir: &Path) {
+    let Ok(devices) = fs::read_dir(sync_dir) else {
+        return;
+    };
+    for d in devices.flatten() {
+        let Ok(files) = fs::read_dir(d.path()) else {
+            continue;
+        };
+        for f in files.flatten() {
+            let half = f.file_name().to_string_lossy().ends_with(".part");
+            if half && f.file_type().is_ok_and(|t| t.is_file()) {
+                let _ = fs::remove_file(f.path());
+            }
+        }
+    }
 }
 
 fn sha256(bytes: &[u8]) -> [u8; 32] {
@@ -5176,6 +5198,27 @@ mod tests {
                 .collect();
             assert!(left.is_empty(), "turn {turn}: left behind {left:?}");
         }
+        a.shutdown().await;
+    }
+
+    /// #298 review: a half-written file left by a crash is deleted when the
+    /// node starts; the snapshots beside it stay.
+    #[tokio::test]
+    async fn half_written_files_left_by_a_crash_are_deleted_on_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("a");
+        let folder = root.join(HIDDEN_DIR).join(SYNC_DIR).join(id().as_str());
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("DOC.loro"), b"whole").unwrap();
+        fs::write(folder.join("DOC.loro.4242-7.part"), b"half").unwrap();
+        fs::write(folder.join("device.json.4242-8.part"), b"half").unwrap();
+        let (a, _rx) = start_at(&root, &dir.path().join("a-data"), &id(), "A").await;
+        let left: Vec<String> = fs::read_dir(&folder)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(left, ["DOC.loro"]);
         a.shutdown().await;
     }
 
