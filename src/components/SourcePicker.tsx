@@ -123,6 +123,7 @@ export function SourcePicker({
   label,
   ariaLabel,
   inlineList,
+  autoFocus,
   restoreOnLeave,
 }: {
   /** What this place hides, creates and allows (`SourcePlace`). */
@@ -162,6 +163,8 @@ export function SourcePicker({
    * in a dialog that scrolls, which would clip a floating list.
    */
   inlineList?: boolean;
+  /** Focus the box on mount: a popover that opens on the picker. */
+  autoFocus?: boolean;
   /**
    * The box shows `value` whenever it is not being typed in: a new value,
    * an empty one included, starts it afresh, and focus leaving the picker
@@ -219,9 +222,16 @@ export function SourcePicker({
     setDraft(value);
   };
 
+  // A place that repeats (Add Source) empties the box for the next pick and
+  // keeps its focus there; the others show the Source chosen.
+  const afterChoice = (d: DocSummary) => {
+    if (!place.repeats) return void setDraft(d.title);
+    setDraft("");
+    inputRef.current?.focus();
+  };
   const pick = (d: DocSummary) => {
-    setDraft(d.title);
-    box.close();
+    afterChoice(d);
+    if (!place.repeats) box.close();
     onChange(d);
   };
   // The create panel, freshly open on the place's default kind.
@@ -265,7 +275,7 @@ export function SourcePicker({
         const now = document.activeElement;
         if (focusWasInPanel && (!now || now === document.body || panelEl?.contains(now))) inputRef.current?.focus();
         setPanel(null);
-        setDraft(created.title);
+        afterChoice(created);
         onChange(created);
         return created;
       } catch (err) {
@@ -356,6 +366,7 @@ export function SourcePicker({
           aria-label={ariaLabel}
           placeholder={placeholder}
           disabled={disabled}
+          autoFocus={autoFocus}
           data-testid={testId}
           {...{ [MARK]: "" }}
           data-panel-open={panelOpen ? "" : undefined}
@@ -454,7 +465,12 @@ export function SourcePicker({
           </p>
           <div className="grid min-w-0 gap-1.5">
             <span className="text-xs font-medium text-muted-foreground">{t.kind}</span>
-            <div role="radiogroup" aria-label={t.kind} className="grid min-w-0 grid-cols-3 gap-1">
+            {/* Three columns, fewer where a kind's name would break ("Périodique" beside a Property's label). */}
+            <div
+              role="radiogroup"
+              aria-label={t.kind}
+              className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(max(4.8rem,30%),1fr))] gap-1"
+            >
               {SOURCE_KINDS.map((k) => (
                 <button
                   key={k}
