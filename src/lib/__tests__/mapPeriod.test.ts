@@ -218,3 +218,59 @@ describe("mapInPeriod with the shared Tags and Places", () => {
     expect(at({ from: 40, to: 60 })).toEqual([]);
   });
 });
+
+// A birth or a death at a Place on the Map (CONTEXT.md: Tie): the pin card
+// lists the Character when that Date is in the Period, never for their life.
+describe("mapInPeriod with a birth or a death Place", () => {
+  const bethlehem = doc("bethlehem", "place");
+  const jesus = doc("jesus", "character");
+  const year = (y: number) => ({ year: y, month: null, day: null, certainty: "exact" as const });
+  const life = (
+    place: DocSummary,
+    kind: "born" | "died",
+    date: string | null,
+    y: number | null,
+  ): PlaceTie => ({
+    character: jesus,
+    place,
+    kind,
+    event: null,
+    date,
+    start: y == null ? null : year(y),
+    end: y == null ? null : year(y),
+  });
+  const base = {
+    ...input,
+    places: [...input.places, bethlehem],
+    rows: [...input.rows, dated(jesus, "born", bce(2)), dated(jesus, "died", 33)],
+    characters: [jesus],
+  };
+  const card = (placeTies: PlaceTie[], place: string, period: { from: number; to: number } | null) =>
+    ids(mapInPeriod({ ...base, placeTies, period }).charactersAt.get(place) ?? []);
+
+  it("lists a Character on the pin card of the Place they were born or died at, in its Period", () => {
+    const ties = [life(bethlehem, "born", "2 BCE", bce(2)), life(jerusalem, "died", "14 Nisan 33 CE", 33)];
+    expect(card(ties, bethlehem.id, { from: bce(5), to: 1 })).toEqual(["jesus"]);
+    expect(card(ties, jerusalem.id, { from: 30, to: 40 })).toEqual(["jesus"]);
+    // Alive in 10–20 CE, but neither born nor dead then.
+    expect(card(ties, bethlehem.id, { from: 10, to: 20 })).toEqual([]);
+    expect(card(ties, jerusalem.id, { from: 10, to: 20 })).toEqual([]);
+    // Without a Period, every tie counts.
+    expect(card(ties, bethlehem.id, null)).toEqual(["jesus"]);
+  });
+
+  it("keeps a chosen Place's Character born there only in that Date's Period", () => {
+    const ties = [life(bethlehem, "born", "2 BCE", bce(2))];
+    const kept = (period: { from: number; to: number }) =>
+      ids(mapInPeriod({ ...base, placeTies: ties, chosenPlaces: [bethlehem.id], period }).places);
+    expect(kept({ from: bce(5), to: 1 })).toEqual(["bethlehem"]);
+    const r = mapInPeriod({ ...base, placeTies: ties, chosenPlaces: [bethlehem.id], tags: [], period: { from: 10, to: 20 } });
+    expect(r.charactersAt.get(bethlehem.id)).toBeUndefined();
+  });
+
+  it("lists a Character whose birth Date cannot be read only without a Period", () => {
+    const ties = [life(bethlehem, "born", "in Herod's days", null)];
+    expect(card(ties, bethlehem.id, null)).toEqual(["jesus"]);
+    expect(card(ties, bethlehem.id, { from: bce(5), to: 40 })).toEqual([]);
+  });
+});
