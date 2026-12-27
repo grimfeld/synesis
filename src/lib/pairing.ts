@@ -1,16 +1,22 @@
-// Pairing state for the UI: polls the engine node's status and listens to its
-// events. One hook, used by the wizard, the Settings card and the approval dialog.
+// Pairing state for the UI: asks the engine for the sync state and listens to
+// its events. One hook, used by the wizard, the Settings card, the approval
+// dialog and the sync indicator.
 import { useCallback, useEffect, useState } from "react";
-import { api, type PairingEvent, type PairingMember, type PairingStatus } from "./api";
+import { api, type PairingEvent, type PairingMember, type PairingNodeStatus, type PairingStatus } from "./api";
 
 export function memberNode(m: PairingMember): string {
   return m.node.map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/**
+ * `sync`: the open Vault's whole sync state, read again on every Pairing
+ * event (`sync_state` among them) and every 5 seconds. `status`: the running
+ * node's status, null unless Pairing runs.
+ */
 export function usePairing(active = true) {
-  const [status, setStatus] = useState<PairingStatus | null>(null);
+  const [sync, setSync] = useState<PairingStatus | null>(null);
   const [lastEvent, setLastEvent] = useState<PairingEvent | null>(null);
-  const refresh = useCallback(() => api.pairingStatus().then(setStatus).catch(() => setStatus(null)), []);
+  const refresh = useCallback(() => api.pairingStatus().then(setSync).catch(() => setSync(null)), []);
   useEffect(() => {
     if (!active) return;
     refresh();
@@ -27,7 +33,8 @@ export function usePairing(active = true) {
       window.clearInterval(timer);
     };
   }, [active, refresh]);
-  return { status, lastEvent, refresh };
+  const status: PairingNodeStatus | null = sync?.state === "running" ? sync : null;
+  return { sync, status, lastEvent, refresh };
 }
 
 /** Whether this platform can scan a QR code with the camera (mobile builds only). */

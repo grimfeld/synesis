@@ -794,14 +794,26 @@ export interface PairingMember {
   platform: string;
 }
 
-export interface PairingStatus {
+/** The running node's status (`engine::p2p::Status`). */
+export interface PairingNodeStatus {
   node: string;
   relay: string | null;
+  /** The other Devices online now, as node ids. */
   connected: string[];
   pending: PairingMember[];
   members: PairingMember[];
   joining: boolean;
 }
+
+/**
+ * The open Vault's whole sync state (`engine::sync_state::PairingStatus`):
+ * not paired, Pairing starting, Pairing data damaged, or running.
+ */
+export type PairingStatus =
+  | { state: "not_paired" }
+  | { state: "starting" }
+  | { state: "damaged"; message: string }
+  | ({ state: "running" } & PairingNodeStatus);
 
 export type PairingEvent =
   | { kind: "join_request"; node: string; member: PairingMember }
@@ -818,7 +830,9 @@ export type PairingEvent =
   /** Pictures a peer delivered (ADR 0020), vault-relative paths. */
   | { kind: "attachments"; names: string[] }
   /** Region Borders a peer delivered (ADR 0023), vault-relative paths. */
-  | { kind: "borders"; names: string[] };
+  | { kind: "borders"; names: string[] }
+  /** The sync state changed: ask `pairingStatus` for it. At most 4 a second. */
+  | { kind: "sync_state" };
 
 export type SyncMethod =
   "pairing" | "icloud" | "syncthing" | "provider" | "none";
@@ -1005,17 +1019,17 @@ export const api = {
   requestStorageAccess: () => invoke<void>("request_storage_access"),
   /** Phone only: status and navigation bars in `color` (#rrggbb), light icons when `dark`. */
   setSystemBars: (color: string, dark: boolean) => invoke<void>("set_system_bars", { color, dark }),
-  pairingStatus: () => invoke<PairingStatus | null>("pairing_status"),
+  pairingStatus: () => invoke<PairingStatus>("pairing_status"),
   /** The Invite, and how long it stays open: it is single use and expires. */
   pairingInvite: () => invoke<{ code: string; expires_in_ms: number }>("pairing_invite"),
   pairingRevokeInvite: () => invoke<{ code: string; expires_in_ms: number }>("pairing_revoke_invite"),
   pairingJoin: (code: string, path: string) =>
-    invoke<PairingStatus>("pairing_join", { code, path }),
+    invoke<PairingNodeStatus>("pairing_join", { code, path }),
   pairingApprove: (node: string, allow: boolean) =>
     invoke<boolean>("pairing_approve", { node, allow }),
   pairingRemove: (node: string) => invoke<void>("pairing_remove", { node }),
   pairingStop: () => invoke<void>("pairing_stop"),
-  pairingSyncNow: () => invoke<PairingStatus | null>("pairing_sync_now"),
+  pairingSyncNow: () => invoke<PairingStatus>("pairing_sync_now"),
   setRelay: (url: string | null) => invoke<void>("set_relay", { url }),
   setBackgroundSync: (enabled: boolean) =>
     invoke<void>("set_background_sync", { enabled }),

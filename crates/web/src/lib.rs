@@ -173,7 +173,8 @@ impl State {
             }
             "set_background_sync" => ok(()),
             "set_check_updates" => ok(()),
-            "pairing_status" => ok(Value::Null),
+            // No Pairing in the browser: never paired (spec #299).
+            "pairing_status" => ok(json!({ "state": "not_paired" })),
             "sync_status" => ok(self.vault()?.devices()),
             "sync_locations" => ok(json!({
                 "platform": "web",
@@ -534,6 +535,13 @@ mod tests {
             vault: None,
             settings: default_settings(),
         }
+    }
+
+    #[test]
+    fn the_web_build_is_never_paired() {
+        let mut s = state();
+        let st = s.dispatch("pairing_status", Value::Null).unwrap();
+        assert_eq!(st, json!({ "state": "not_paired" }));
     }
 
     #[test]

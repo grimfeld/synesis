@@ -1110,9 +1110,14 @@ export const en = {
     relay: "Relay server (optional)",
     relay_placeholder: "Leave empty for Iroh's public relays",
     sync_now: "Sync now",
-    connected_n: (n: number) => `${n} device${n === 1 ? "" : "s"} connected`,
-    no_peer_online: "No paired device online right now",
-    received_n: (n: number) => `received ${n} change${n === 1 ? "" : "s"}`,
+  },
+  /** The sync indicator (spec #299), in the sidebar footer and Settings → Sync. */
+  sync_indicator: {
+    connecting: "Connecting…",
+    synced: (n: number) => `Synced · ${n} device${n === 1 ? "" : "s"}`,
+    no_device_online: "No device online",
+    paused: "Sync paused",
+    open: "Open sync settings",
   },
   appearance: {
     title: "Appearance",

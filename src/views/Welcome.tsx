@@ -22,7 +22,7 @@ import { LandsIn } from "@/components/LandsIn";
 import { SyncSetup } from "@/components/SyncSetup";
 import { JoinPairing, JoinWaiting } from "@/components/Pairing";
 import { usePairing } from "@/lib/pairing";
-import type { PairingStatus } from "@/lib/api";
+import type { PairingNodeStatus } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
@@ -58,7 +58,7 @@ export function Welcome() {
   const [path, setPath] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [joinStatus, setJoinStatus] = useState<PairingStatus | null>(null);
+  const [joinStatus, setJoinStatus] = useState<PairingNodeStatus | null>(null);
   const joining = joinStatus !== null;
   const pairing = usePairing(joining);
   const known = s.settings?.vaults ?? [];

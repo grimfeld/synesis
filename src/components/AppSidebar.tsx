@@ -63,6 +63,7 @@ import {
 import { TypeDot } from "./DocLink";
 import { TutorialButton } from "./TutorialPanel";
 import { FolderTreeView, GroupFolderMenu, useFolderActions } from "./SidebarFolders";
+import { SidebarSyncIndicator } from "./SyncIndicator";
 
 // Clipping is absent deliberately: it has no title to list, and it belongs to
 // its Source rather than to a folder of its own (ADR 0013). Clippings are
@@ -185,6 +186,7 @@ export function AppSidebar() {
 
       <SidebarFooter>
         <SidebarMenu>
+          <SidebarSyncIndicator />
           <SidebarMenuItem>
             <SidebarMenuButton
               data-testid="nav-settings"

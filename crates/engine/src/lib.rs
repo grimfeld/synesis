@@ -29,6 +29,8 @@ pub mod query;
 pub mod scripture;
 pub mod skin;
 pub mod sync;
+#[cfg(feature = "p2p")]
+pub mod sync_state;
 pub mod templates;
 pub mod turns;
 pub mod unlinked;

@@ -475,6 +475,10 @@ pub enum Event {
     /// hands it to `MergeQueue::push_round_end`, so the Scripture pages the
     /// round's documents cite are created once the peer's own have arrived.
     RoundEnded,
+    /// The sync state changed (`sync_state::SyncState`): ask the Pairing
+    /// status for it. Sent by the shell, at most 4 times a second, never by
+    /// the node.
+    SyncState,
 }
 
 #[derive(Debug, Clone, Serialize)]
