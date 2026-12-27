@@ -1,8 +1,15 @@
 // How the Timeline filters are set, shown and saved (PLAN §16.5): the hidden
 // Lanes per Vault, the kinds and modes per Device.
 import { describe, expect, it, vi } from "vitest";
-import { NO_FILTERS, type Filters } from "../timeline";
-import { hideLane, inOrder, timelineFilterSetter, withKnownLanes } from "../timelineFilters";
+import type { DocSummary, DocType, EventCharacters } from "../api";
+import { matchedLanes, NO_FILTERS, type Filters } from "../timeline";
+import {
+  hideLane,
+  inOrder,
+  openInTimeline,
+  timelineFilterSetter,
+  withKnownLanes,
+} from "../timelineFilters";
 
 function harness(opts: { known?: string[] | null; failLanes?: boolean } = {}) {
   let current: Filters = NO_FILTERS;
@@ -76,6 +83,88 @@ describe("hideLane", () => {
   it("adds an id once", () => {
     const f = hideLane("paul")(hideLane("paul")(NO_FILTERS));
     expect(f.hiddenLanes).toEqual(["paul"]);
+  });
+});
+
+describe("openInTimeline", () => {
+  const summary = (id: string, title: string, type: DocType): DocSummary => ({
+    id,
+    path: `${title}.md`,
+    title,
+    label: title,
+    type,
+    mtime: 0,
+    book: null,
+    chapter: null,
+    verse: null,
+    lat: null,
+    lon: null,
+    first_verse: null,
+    start: null,
+    end: null,
+  });
+  const jeremiah = summary("jeremiah", "Jeremiah", "character");
+  const baruch = summary("baruch", "Baruch", "character");
+  const discovery = summary("discovery", "Discovery of the book of the law", "event");
+  const one: EventCharacters = {
+    event: "discovery",
+    count: 1,
+    characters: ["jeremiah"],
+    on_all_timelines: null,
+  };
+
+  it("searches for the Subject's title and brings back its own Lane", () => {
+    const f: Filters = { ...NO_FILTERS, hiddenLanes: ["jeremiah", "baruch"] };
+    expect(openInTimeline(f, jeremiah)).toEqual({
+      ...f,
+      search: "Jeremiah",
+      hiddenLanes: ["baruch"],
+    });
+  });
+
+  it("brings back the Lane of the one Character an Event shows on, and lands on the Event there", () => {
+    const f: Filters = { ...NO_FILTERS, hiddenLanes: ["jeremiah", "baruch"] };
+    const opened = openInTimeline(f, discovery, one);
+    expect(opened).toEqual({
+      ...f,
+      search: "Discovery of the book of the law",
+      hiddenLanes: ["baruch"],
+    });
+    const lanes = matchedLanes(
+      {
+        rows: [
+          { doc: jeremiah, name: "born", text: "650 BC", date: { year: -650, month: null, day: null, certainty: "exact" }, precision: "year" },
+          { doc: discovery, name: "date", text: "622 BC", date: { year: -622, month: null, day: null, certainty: "exact" }, precision: "year" },
+        ],
+        links: [{ event: "discovery", subject: "jeremiah", tie: "character" }],
+        characters: [one],
+        docs: [jeremiah, baruch, discovery],
+        eventsTitle: "Events",
+      },
+      opened,
+    );
+    expect(lanes.map((l) => [l.id, l.marks.map((m) => m.key)])).toEqual([
+      ["jeremiah", ["jeremiah:discovery:date"]],
+    ]);
+  });
+
+  it("leaves the hidden Lanes alone for an Event shown for everyone", () => {
+    const f: Filters = { ...NO_FILTERS, hiddenLanes: ["jeremiah"] };
+    const everyone = { ...one, on_all_timelines: true };
+    expect(openInTimeline(f, discovery, everyone).hiddenLanes).toEqual(["jeremiah"]);
+    // Not counted (the count could not be read): as for everyone.
+    expect(openInTimeline(f, discovery).hiddenLanes).toEqual(["jeremiah"]);
+  });
+
+  it("brings back every Character's Lane of an Event switched off with several", () => {
+    const f: Filters = { ...NO_FILTERS, hiddenLanes: ["jeremiah", "baruch", "ruth"] };
+    const off: EventCharacters = {
+      ...one,
+      count: 2,
+      characters: ["jeremiah", "baruch"],
+      on_all_timelines: false,
+    };
+    expect(openInTimeline(f, discovery, off).hiddenLanes).toEqual(["ruth"]);
   });
 });
 

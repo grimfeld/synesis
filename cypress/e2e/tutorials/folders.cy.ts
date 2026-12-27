@@ -53,7 +53,7 @@ describe("Tutorial: Folders", () => {
     cy.contains("[data-testid=folder-tree-note] [data-testid=doc-row]", "Reading plan").find("[data-testid=doc-menu]").click();
     cy.get("[data-testid=doc-menu-move]").click();
     cy.get("[data-testid=folder-pick][data-folder='Sermons 2026']").click();
-    cy.docByTitle("Reading plan").its("path").should("equal", "Notes/Sermons 2026/reading plan.md");
+    cy.docAt("Reading plan", "Notes/Sermons 2026/reading plan.md");
     cy.get('[data-testid=folder-tree-note] [data-folder="Sermons 2026"] > [data-testid=folder-count]').should("have.text", "1");
     // The step's Command link is the same move, from the open Note.
     cy.tutorialCommand("doc.move_to_folder");

@@ -11,19 +11,25 @@ import { BORDERS_CHANGED, isRegion } from "./border";
 import { useQuery } from "./useQuery";
 import { useStore } from "./store";
 
-export function useBorders(): Border[] {
+const NO_BORDERS: Border[] = [];
+
+export function useBorders(): {
+  borders: Border[];
+  /** Whether `borders` is the engine's current answer: not before the first one, nor while asking again. */
+  settled: boolean;
+} {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const on = () => setTick((n) => n + 1);
     window.addEventListener(BORDERS_CHANGED, on);
     return () => window.removeEventListener(BORDERS_CHANGED, on);
   }, []);
-  const { data } = useQuery<Border[]>({
+  const { data, status } = useQuery<Border[]>({
     key: [tick],
     deps: { types: ["place"] },
     fetch: () => api.borders(),
   });
-  return data ?? [];
+  return { borders: data ?? NO_BORDERS, settled: status === "ready" };
 }
 
 /**
@@ -32,9 +38,12 @@ export function useBorders(): Border[] {
  * summary does not carry, so it is read from the Map's facts.
  */
 export function useRegionIds(): Set<string> {
+  const { info } = useStore();
   const { data } = useQuery<PlaceFact[]>({
     key: [],
     deps: { types: ["place"] },
+    // The Commands are built on the setup wizard too, before any Vault is open.
+    enabled: info !== null,
     fetch: () => api.placeFacts(),
   });
   return useMemo(

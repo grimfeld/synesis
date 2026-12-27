@@ -1,6 +1,7 @@
 // Walks the Hubs & Backlinks Tutorial (docs/tutorials/hubs.en.md) step by step
 // on the demo vault, so a change to Hubs that outdates the Tutorial fails here
 // (PLAN §25.13).
+import { until } from "../../support/until";
 import { vaultFile } from "../../support/vault";
 
 describe("Tutorial: Hubs & Backlinks", () => {
@@ -43,8 +44,47 @@ describe("Tutorial: Hubs & Backlinks", () => {
     cy.hubTitle("Antioch");
     cy.tutorialNext();
 
-    // 4. Do it once: write an About on a Hub whose About is empty.
+    // 4. Add an Event from a Character's Hub: a name that matches nothing opens
+    // the short form in place, Jeremiah filled in; Create stays on his Hub.
     cy.tutorialStep(3);
+    const discovery = "Discovery of the book of the law";
+    cy.openDoc("Jeremiah");
+    cy.hubTitle("Jeremiah");
+    cy.get("[data-testid=hub-events] [data-testid=hub-event-row]").should("not.exist");
+    cy.get("[data-testid=hub-events-add]").click();
+    cy.get("[data-testid=tie-picker-input]").type(discovery);
+    cy.get("[data-testid=hub-events-picker] [data-testid=picker-create]").should("contain", "New Event").click();
+    cy.get("[data-testid=hub-event-form-title]").should("have.value", discovery);
+    cy.docByTitle("Jeremiah").then((jeremiah) =>
+      cy.get("[data-testid=hub-event-form-characters-row]").should("have.length", 1).and("have.attr", "data-id", jeremiah.id),
+    );
+    cy.get("[data-testid=hub-event-form-start]").type("622 BCE");
+    cy.get("[data-testid=hub-event-form-place-add]").click();
+    cy.get("[data-testid=hub-event-form-place-picker]").within(() => {
+      cy.get("[data-testid=tie-picker-input]").type("Jerusalem");
+      cy.contains("[data-testid=picker-option]", "Jerusalem").click();
+    });
+    cy.get("[data-testid=hub-event-form-create]").click();
+    cy.get("[data-testid=hub-event-form]").should("not.exist");
+    cy.hubTitle("Jeremiah");
+    cy.contains("[data-testid=hub-event-row]", discovery).within(() => {
+      cy.get("[data-testid=event-date]").should("have.text", "622 BCE");
+      cy.get("[data-testid=hub-event-row-place]").should("contain", "Jerusalem");
+    });
+    cy.docByTitle(discovery).then((d) =>
+      until(
+        "the new Event's Place and Characters",
+        () => cy.task<string>("file:read", vaultFile(d.path)),
+        // The Book of Jeremiah carries the same title: the Character is tied by its path.
+        (text) =>
+          /^place: "\[\[Jerusalem\]\]"$/m.test(text) &&
+          text.includes('\ncharacters: ["[[Characters/jeremiah|Jeremiah]]"]\n'),
+      ),
+    );
+    cy.tutorialNext();
+
+    // 5. Do it once: write an About on a Hub whose About is empty.
+    cy.tutorialStep(4);
     cy.openDoc("Timothy");
     cy.hubTitle("Timothy");
     cy.get("[data-testid=hub-about] button").contains("Add a note about Timothy").click();

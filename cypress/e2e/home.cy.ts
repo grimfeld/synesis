@@ -32,6 +32,13 @@ describe("Home", () => {
     });
   });
 
+  it("quick capture creates one Note, however often the key is pressed", () => {
+    cy.intercept("POST", "**/invoke/create_document").as("create");
+    cy.get("[data-testid=home-quick] .cm-content").type("Pressed twice.{ctrl}{enter}{enter}");
+    cy.get("[data-testid=home-quick] .cm-content").should("not.contain", "Pressed twice.");
+    cy.get("@create.all").should("have.length", 1);
+  });
+
   it("quick capture creates a Note", () => {
     cy.get("[data-testid=home-quick] .cm-content").type(
       "Captured from Cypress, see Ro 12:2.{ctrl}{enter}",

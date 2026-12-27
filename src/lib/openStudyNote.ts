@@ -1,5 +1,6 @@
 import { toast } from "sonner";
 import { api, type DocSummary } from "./api";
+import { sourceLink } from "./docPicker";
 import { chooseStudyNote } from "./studyNote";
 import type { useStore } from "./store";
 import type { Dict } from "@/i18n/en";
@@ -26,11 +27,12 @@ export async function openStudyNote(s: Store, t: Dict, source: DocSummary): Prom
     return;
   }
   // Titled after the Source but never the same, so `[[<Source title>]]`
-  // keeps naming the Source alone. Cited with no Locator: the whole Source.
+  // keeps naming the Source alone. Cited with no Locator: the whole Source,
+  // by a path link when another document shares its title.
   const d = await s.createDoc(
     "note",
     t.study_note_title(source.title),
-    { source: `[[${source.title}]]` },
+    { source: sourceLink(source, s.docs) },
     undefined,
     false,
   );

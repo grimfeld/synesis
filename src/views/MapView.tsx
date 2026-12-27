@@ -242,7 +242,7 @@ export function MapView() {
     fetch: () => api.kindSuggestions(),
   });
   const fillKinds = useFillKinds();
-  const borders = useBorders();
+  const { borders, settled: bordersSettled } = useBorders();
   const places = useMemo(() => placesData ?? [], [placesData]);
   placesById.current = new Map(places.map((p) => [p.id, p]));
   const rawFacts = useMemo(() => factsData ?? [], [factsData]);
@@ -688,6 +688,7 @@ export function MapView() {
           host={host}
           ready={ready}
           borders={borders}
+          settled={bordersSettled}
           regions={regions}
           skinTick={skinTick}
         />

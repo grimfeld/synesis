@@ -318,12 +318,13 @@ fn explicit_references(text: &str, zones: &[(usize, usize)]) -> Vec<Detected> {
 /// explicit reference before it in the same section and flagged `inferred`.
 fn bare_verses(text: &str, zones: &[(usize, usize)], explicit: &[Detected]) -> Vec<Detected> {
     let breaks = section_breaks(text, zones);
+    let named = spans(explicit);
     let mut inferred = Vec::new();
     for caps in CONTEXT_RE.captures_iter(text) {
         let kw = caps.name("kw").unwrap();
         let num = caps.name("num").unwrap();
         let start = kw.start();
-        if in_zone(zones, start, num.end()) || in_zone(&spans(explicit), start, num.end()) {
+        if in_zone(zones, start, num.end()) || in_zone(&named, start, num.end()) {
             continue;
         }
         let Some(last) = context_at(explicit, &breaks, start) else {
@@ -366,6 +367,36 @@ fn context_at<'a>(explicit: &'a [Detected], breaks: &[usize], pos: usize) -> Opt
 /// Convert byte offsets to UTF-16 code unit offsets (what the editor uses).
 pub fn byte_to_utf16(text: &str, byte: usize) -> usize {
     text[..byte.min(text.len())].encode_utf16().count()
+}
+
+/// [`byte_to_utf16`] for many offsets of one text: each is counted from the
+/// one asked before, not from the start, so offsets in order cost one pass.
+pub struct Utf16Offsets<'a> {
+    text: &'a str,
+    byte: usize,
+    units: usize,
+}
+
+impl<'a> Utf16Offsets<'a> {
+    pub fn new(text: &'a str) -> Self {
+        Utf16Offsets {
+            text,
+            byte: 0,
+            units: 0,
+        }
+    }
+
+    pub fn at(&mut self, byte: usize) -> usize {
+        let byte = byte.min(self.text.len());
+        let units = |from: usize, to: usize| self.text[from..to].encode_utf16().count();
+        self.units = if byte >= self.byte {
+            self.units + units(self.byte, byte)
+        } else {
+            self.units - units(byte, self.byte)
+        };
+        self.byte = byte;
+        self.units
+    }
 }
 
 #[cfg(test)]
@@ -567,6 +598,51 @@ mod tests {
         let d = detect(text);
         assert_eq!(&text[d[0].start..d[0].end], "Éph 4:5");
         assert_eq!(byte_to_utf16(text, d[0].start), 5);
+    }
+
+    #[test]
+    fn offsets_counted_from_the_last_equal_those_counted_from_the_start() {
+        // Two-, three- and four-byte characters; an emoji is two UTF-16 units.
+        let text = "Éph 4:5 — 🙏 à v. 6 👨‍👩‍👧 fin";
+        let bounds: Vec<usize> = (0..=text.len() + 2)
+            .filter(|&b| b > text.len() || text.is_char_boundary(b))
+            .collect();
+        let mut forward = Utf16Offsets::new(text);
+        for &b in &bounds {
+            assert_eq!(forward.at(b), byte_to_utf16(text, b), "byte {b}");
+        }
+        // Back as well as forward.
+        for &b in bounds.iter().rev().chain([&0, &text.len(), &0]) {
+            assert_eq!(forward.at(b), byte_to_utf16(text, b), "byte {b}");
+        }
+    }
+
+    #[test]
+    fn bare_verses_among_accents_emoji_and_later_references() {
+        let text = "Médité 🙏 Éph 4:5, puis v. 6 🙏 et versets 7, 8.\n\nJean 3:16 (v. 17) 🕊️ v. 18, Jean 4:1";
+        let got: Vec<(&str, Vec<String>, bool)> = detect(text)
+            .iter()
+            .map(|d| {
+                let names = d.passages.iter().map(|p| p.display(Lang::En)).collect();
+                (&text[d.start..d.end], names, d.inferred)
+            })
+            .collect();
+        let of = |written, names: &[&str], inferred| {
+            let names = names.iter().map(|n| n.to_string()).collect();
+            (written, names, inferred)
+        };
+        assert_eq!(
+            got,
+            vec![
+                of("Éph 4:5", &["Ephesians 4:5"], false),
+                of("v. 6", &["Ephesians 4:6"], true),
+                of("versets 7, 8", &["Ephesians 4:7", "Ephesians 4:8"], true),
+                of("Jean 3:16", &["John 3:16"], false),
+                of("v. 17", &["John 3:17"], true),
+                of("v. 18", &["John 3:18"], true),
+                of("Jean 4:1", &["John 4:1"], false),
+            ]
+        );
     }
 
     #[test]

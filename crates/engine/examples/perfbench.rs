@@ -8,7 +8,8 @@
 //! `perfbench run <vault> <data> [--keep]`: print `name<TAB>median ms` lines.
 //! Without `--keep` the data folder is wiped first and `open_cold` is timed.
 //!
-//! Only `Vault::open`, `scan`, `apply_remote` and `query` are used, and
+//! Only `Vault::open`, `scan`, `apply_remote`, `query` and
+//! `api::detect_passages` are used, and
 //! queries are read from JSON, so this file builds at older commits too: a
 //! query an older engine does not know prints `n/a`.
 use engine::query::Query;
@@ -24,6 +25,7 @@ const QUERIES: &[(&str, &str)] = &[
     ("q_place_facts", r#"{"kind":"placeFacts"}"#),
     ("q_timeline", r#"{"kind":"timeline"}"#),
     ("q_event_links", r#"{"kind":"eventLinks"}"#),
+    ("q_event_characters", r#"{"kind":"eventCharacters"}"#),
     ("q_journeys", r#"{"kind":"journeys"}"#),
     ("q_place_ties", r#"{"kind":"placeTies","id":null}"#),
     ("q_regions", r#"{"kind":"regions"}"#),
@@ -108,6 +110,16 @@ fn run(root: &Path, data: &Path, keep: bool) {
             .map(|q| median_ms(10, || drop(v.query(q.clone()).expect(name))));
         report(name, ms);
     }
+    // What the editor asks after each pause in typing, by length of the Note.
+    for kb in [10, 50, 100, 200] {
+        let text = long_note(kb * 1024);
+        report(
+            &format!("detect_{kb}k"),
+            Some(median_ms(10, || {
+                drop(engine::api::detect_passages(&text, Lang::En))
+            })),
+        );
+    }
     report(
         "merge_1000_snapshots",
         Some(merge_snapshots(&data.with_extension("merge"), 1000)),
@@ -154,6 +166,22 @@ fn merge_snapshots(work: &Path, n: usize) -> f64 {
     let _ = std::fs::remove_dir_all(work);
     times.sort_by(f64::total_cmp);
     times[1]
+}
+
+/// A Note of at least `bytes`, each paragraph naming a Passage and continuing
+/// it with bare verses, with accents and an emoji so offsets differ by unit.
+fn long_note(bytes: usize) -> String {
+    let mut text = String::new();
+    let mut i = 0;
+    while text.len() < bytes {
+        i += 1;
+        let _ = write!(
+            text,
+            "Médité ce matin 🙏 on Romans 8:{}, then v. {} and verses {}, {} of the same chapter, which the talk may open with.\n\n",
+            1 + i % 30, 1 + i % 25, 1 + i % 20, 2 + i % 20
+        );
+    }
+    text
 }
 
 // ---- the Vault ------------------------------------------------------------

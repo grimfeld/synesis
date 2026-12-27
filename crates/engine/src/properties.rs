@@ -60,6 +60,9 @@ impl PropertyType {
 /// Names every vault knows, whether or not the schema file mentions them.
 pub const BUILTIN: &[(&str, PropertyType)] = &[
     ("aliases", PropertyType::List),
+    // Kinship (ADR 0027): the Characters this one descends from, the
+    // generations between unknown. Stored on the descendant only.
+    ("ancestors", PropertyType::List),
     // A region Place's Border: the `.geojson` file beside it (ADR 0023).
     ("border", PropertyType::Link),
     ("born", PropertyType::Date),
@@ -83,6 +86,9 @@ pub const BUILTIN: &[(&str, PropertyType)] = &[
     ("modern_name", PropertyType::Text),
     ("mother", PropertyType::Link),
     ("occasion", PropertyType::Text),
+    // An Event's overrule of where it shows (ADR 0028): on everyone's Timeline
+    // or only on its Characters'. Written only when it differs from the count.
+    ("on_all_timelines", PropertyType::Checkbox),
     ("parent", PropertyType::Link),
     ("place", PropertyType::Link),
     ("places", PropertyType::List),
@@ -186,6 +192,7 @@ mod tests {
         assert_eq!(s.type_of("source"), PropertyType::Link);
         assert_eq!(s.type_of("sources"), PropertyType::List);
         assert_eq!(s.type_of("duration"), PropertyType::Number);
+        assert_eq!(s.type_of("on_all_timelines"), PropertyType::Checkbox);
         assert_eq!(s.type_of("whatever"), PropertyType::Text);
     }
 

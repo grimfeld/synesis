@@ -4,9 +4,10 @@
 import { dragRowOntoLine } from "../../support/drag";
 
 describe("Tutorial: Candidates", () => {
-  /** A Candidate row's button in the panel, by document id. */
-  const candidateRow = (id: string) =>
-    `[data-testid=right-panel] [data-testid=candidate][data-doc="${id}"] [data-testid=candidate-open]`;
+  /** A Candidate row's button, by document id, to find within one of the panel's lists. */
+  const rowButton = (id: string) => `[data-testid=candidate][data-doc="${id}"] [data-testid=candidate-open]`;
+  /** The same button from the top of the page, wherever in the panel its list is. */
+  const candidateRow = (id: string) => `[data-testid=right-panel] ${rowButton(id)}`;
 
   const dragOntoLine = (id: string, line: string) => dragRowOntoLine(candidateRow(id), line);
 
@@ -52,7 +53,12 @@ describe("Tutorial: Candidates", () => {
     cy.tutorialCommand("composition.addSource");
     cy.get("[data-testid=add-source-dialog]").should("be.visible");
     cy.get("[data-testid=add-source-input]").type("Insight on");
-    cy.contains("[data-testid=picker-option]", "Insight on the Scriptures").click();
+    // Its part "Insight: Ephesus" is found by the book's title too, below it.
+    cy.get('[data-testid=picker-option][data-id="01M26CD294EVVTESBDQ0B899XM"]').click();
+    // The dialog stays open for another Source (spec #325); Done closes it.
+    cy.get("[data-testid=add-source-dialog]").should("be.visible");
+    cy.get('[data-testid=picker-option][data-id="01M26CD294EVVTESBDQ0B899XM"]').should("not.exist");
+    cy.get("[data-testid=add-source-done]").click();
     cy.get("[data-testid=add-source-dialog]").should("not.exist");
     cy.get(`${sourcesRow} [data-testid=source-chip]`)
       .should("have.length", 2)
@@ -70,7 +76,7 @@ describe("Tutorial: Candidates", () => {
     cy.docByTitle("Week 10").then((week) => {
       cy.get("[data-testid=right-panel] [data-testid=candidates]")
         .parent()
-        .find(candidateRow(week.id))
+        .find(rowButton(week.id))
         .should("have.attr", "draggable", "true");
       dragOntoLine(week.id, "Jas 1:2 sounds impossible");
       // A Note arrives as a link, inline where it was dropped.

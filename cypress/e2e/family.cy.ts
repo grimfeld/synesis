@@ -2,6 +2,10 @@
 // the child or on one spouse, and read the other way on the Hub. Reading
 // changes no file; "Editing Kinship" below writes only by a pick, a clear, a
 // remove or Add child (#152), each checked on disk through the bridge.
+import { freshVaultEachTest } from "../support/vault";
+
+// Every test starts from the demo's families, whatever the ones before gave them.
+freshVaultEachTest();
 
 /** The chips of one Family row, by their titles. */
 const kin = (row: string) => cy.get(`[data-testid=hub-family] [data-testid=family-${row}] [data-testid=family-kin]`);
@@ -290,6 +294,154 @@ describe("Editing Kinship", () => {
   });
 });
 
+// Ancestors (#350; ADR 0027): written once, in the descendant's
+// `ancestors`, from either Hub. Add ancestor writes this file; Add
+// descendant writes the picked Character's. Each checked on disk.
+describe("Ancestors and Descendants", () => {
+  beforeEach(() => cy.openApp());
+
+  /** The Ancestors chip for `title` and its ×. */
+  const removeAncestor = (title: string) =>
+    cy.contains("[data-testid=family-ancestors] [data-testid=family-kin]", title).parent().find("[data-testid=family-remove]");
+
+  it("shows David's ancestor, and David under Judah's Descendants with no ×", () => {
+    cy.openDoc("David", { exact: true });
+    kin("ancestors").should("have.length", 1).and("contain", "Judah (son of Jacob)");
+    cy.openDoc("Judah (son of Jacob)", { exact: true });
+    kin("descendants").should("contain", "David");
+    cy.get("[data-testid=family-descendants] [data-testid=family-remove]").should("not.exist");
+    // Judah names no ancestor: the row is absent, the buttons stay.
+    cy.get("[data-testid=family-ancestors]").should("not.exist");
+    cy.get("[data-testid=family-add-ancestor]").should("be.visible");
+    cy.get("[data-testid=family-add-descendant]").should("be.visible");
+  });
+
+  it("Add ancestor writes this file's ancestors, a second after the first, and leaves the ancestor's file", () => {
+    characterFile("Abraham").then((abrahamBefore) => {
+      cy.openDoc("Paul", { exact: true });
+      cy.get("[data-testid=family-ancestors]").should("not.exist");
+      cy.get("[data-testid=family-add-ancestor]").click();
+      cy.get("[data-testid=family-add-ancestor-picker]").should("be.visible");
+      pickCharacter("Abraham");
+      cy.get("[data-testid=family-picker]").should("not.exist");
+      kin("ancestors").should("have.length", 1).and("contain", "Abraham");
+      characterFile("Paul").should("match", /^ancestors: \["\[\[Abraham\]\]"\]$/m);
+      cy.get("[data-testid=family-add-ancestor]").click();
+      pickCharacter("Moses");
+      // Asked again until the second save shows.
+      kin("ancestors").should(($c) => {
+        expect([...$c].map((c) => c.textContent?.trim())).to.deep.equal(["Abraham", "Moses"]);
+      });
+      characterFile("Paul").should("match", /^ancestors: \["\[\[Abraham\]\]", "\[\[Moses\]\]"\]$/m);
+      // Not a Relation, nor a raw Property row.
+      cy.get("[data-testid=hub-properties] [data-testid=property-ancestors]").should("not.exist");
+      characterFile("Abraham").should("equal", abrahamBefore);
+      cy.openDoc("Abraham", { exact: true });
+      kin("descendants").should("contain", "Paul");
+    });
+  });
+
+  it("Add descendant writes the picked or created Character's ancestors, after any there, and leaves this file", () => {
+    characterFile("Moses").then((mosesBefore) => {
+      cy.openDoc("Moses", { exact: true });
+      cy.get("[data-testid=family-add-descendant]").click();
+      cy.get("[data-testid=family-add-descendant-picker]").should("be.visible");
+      pickCharacter("David");
+      // No father-or-mother question.
+      cy.get("[data-testid=family-role-question]").should("not.exist");
+      cy.get("[data-testid=family-picker]").should("not.exist");
+      kin("descendants").should("contain", "David");
+      characterFile("David").should("match", /^ancestors: \["\[\[Judah \(son of Jacob\)\]\]", "\[\[Moses\]\]"\]$/m);
+      cy.get("[data-testid=family-add-descendant]").click();
+      cy.get("[data-testid=family-picker-input]").type("Gershom");
+      cy.get("[data-testid=picker-create]").click();
+      kin("descendants").should("contain", "Gershom");
+      characterFile("Gershom").should("match", /^ancestors: \["\[\[Moses\]\]"\]$/m);
+      characterFile("Moses").should("equal", mosesBefore);
+    });
+  });
+
+  it("removes an ancestor with its ×, keeping the others, and the Property with the last", () => {
+    cy.bridge("create_document", {
+      docType: "character",
+      title: "Elizabeth",
+      fields: { ancestors: ["[[Abraham]]", "[[Moses]]"] },
+      body: "",
+    });
+    cy.openApp();
+    cy.openDoc("Elizabeth", { exact: true });
+    removeAncestor("Abraham").click();
+    kin("ancestors").should("have.length", 1).and("contain", "Moses");
+    characterFile("Elizabeth").should("match", /^ancestors: \["\[\[Moses\]\]"\]$/m);
+    removeAncestor("Moses").click();
+    cy.get("[data-testid=family-ancestors]").should("not.exist");
+    characterFile("Elizabeth").should("not.match", /^ancestors:/m);
+  });
+
+  it("warns about an entry that is not a Character or closes a circle, and removes it from the warning", () => {
+    cy.bridge("create_document", {
+      docType: "character",
+      title: "Elizabeth",
+      fields: { ancestors: ["[[Jerusalem]]", "[[Elizabeth]]", "[[Moses]]"] },
+      body: "",
+    });
+    cy.openApp();
+    cy.openDoc("Elizabeth", { exact: true });
+    kin("ancestors").should("have.length", 1).and("contain", "Moses");
+    cy.get("[data-testid=family-warning][data-kind=not_a_character]").should("contain", "Jerusalem");
+    cy.get("[data-testid=family-warning][data-kind=cycle]").should("contain", "Elizabeth → Elizabeth");
+    cy.get("[data-testid=family-warning][data-kind=not_a_character] [data-testid=family-warning-remove]").click();
+    cy.get("[data-testid=family-warning][data-kind=not_a_character]").should("not.exist");
+    characterFile("Elizabeth").should("match", /^ancestors: \["\[\[Elizabeth\]\]", "\[\[Moses\]\]"\]$/m);
+    cy.get("[data-testid=family-warning][data-kind=cycle] [data-testid=family-warning-remove]").click();
+    cy.get("[data-testid=family-warning]").should("not.exist");
+    characterFile("Elizabeth").should("match", /^ancestors: \["\[\[Moses\]\]"\]$/m);
+  });
+
+  it("leaves out the Character, linked ones, parents, children and anyone making a circle", () => {
+    /** Type `name` in the open picker: it is left out, and offered no Create. */
+    const leftOut = (name: string) => {
+      cy.get("[data-testid=family-picker-input]").clear().type(name);
+      cy.get("[data-testid=picker-excluded]").should("be.visible").and("contain", name);
+      cy.get("[data-testid=picker-create]").should("not.exist");
+    };
+    cy.openDoc("Jacob", { exact: true });
+    cy.get("[data-testid=family-add-ancestor]").click();
+    // Himself, his father, his son, and David, below him through Judah.
+    for (const name of ["Jacob", "Isaac", "Joseph", "David"]) leftOut(name);
+    cy.get("body").type("{esc}");
+    cy.openDoc("Judah (son of Jacob)", { exact: true });
+    cy.get("[data-testid=family-add-descendant]").click();
+    // His father, his grandfather above him, and David, already his descendant.
+    for (const name of ["Jacob", "Abraham", "David"]) leftOut(name);
+    cy.get("[data-testid=family-picker-input]").clear().type("Paul");
+    cy.contains("[data-testid=picker-option]", "Paul").should("be.visible");
+  });
+
+  it("writes nothing when ancestors holds a value it cannot write back, and says so", () => {
+    cy.bridge("create_document", { docType: "character", title: "Ruth", fields: {}, body: "" });
+    cy.docByTitle("Ruth").then((ruth) =>
+      cy.bridge<{ text: string }>("get_document", { id: ruth.id }).then(({ text }) => {
+        // A map entry the app cannot rewrite unchanged.
+        const unsafe = text.replace(/^---\n/, '---\nancestors:\n  - "[[Moses]]"\n  - line: "[[Abraham]]"\n');
+        cy.bridge("save_document", { id: ruth.id, text: unsafe });
+        cy.openApp();
+        cy.openDoc("Ruth", { exact: true });
+        cy.get("[data-testid=family-add-ancestor]").click();
+        pickCharacter("Paul");
+        cy.get("[data-sonner-toast]").should("contain", "nothing was written");
+        characterFile("Ruth").should("equal", unsafe);
+        // Nor from the other side.
+        cy.openDoc("Paul", { exact: true });
+        cy.get("[data-testid=family-add-descendant]").click();
+        pickCharacter("Ruth");
+        cy.get("[data-sonner-toast]").should("contain", "nothing was written");
+        characterFile("Ruth").should("equal", unsafe);
+      }),
+    );
+  });
+});
+
 // Relations (#153; CONTEXT.md, Relation): a link Property between Characters
 // that is not Kinship, shown on both Hubs in the Property's own word. Read
 // from the files as written; nothing is written.
@@ -398,6 +550,27 @@ describe("Family tree", () => {
       },
     );
     cy.get("[data-testid=family-tree-counts]").should("contain", "Characters").and("contain", "1 family");
+  });
+
+  it("joins David to Judah by a dotted line, David below, in one family (#352)", () => {
+    cy.runCommand("Go to Family tree");
+    cy.get("[data-testid=family-tree]").should("be.visible").and("have.attr", "data-families", "1");
+    ids("David", "Judah (son of Jacob)").then(([david, judah]) => {
+      // David's only tie is his ancestor Judah: he is in the tree all the same.
+      person(david).should("have.length", 1);
+      cy.get(`[data-testid=family-tree-ancestor-line][data-ancestor="${judah}"][data-descendant="${david}"]`)
+        .should("have.length", 1)
+        .and("have.attr", "stroke-dasharray");
+      // Never a parent: no solid line comes down to him.
+      cy.get(`[data-testid=family-tree-line][data-child="${david}"]`).should("not.exist");
+      person(judah).invoke("attr", "data-generation").then((g) =>
+        person(david).invoke("attr", "data-generation").then((d) => expect(Number(d)).to.be.greaterThan(Number(g))),
+      );
+      person(judah).should("have.attr", "data-family").then((f) => person(david).should("have.attr", "data-family", f));
+    });
+    // His Hub offers the tree.
+    cy.openDoc("David", { exact: true });
+    cy.get("[data-testid=hub-family-tree]").should("be.visible");
   });
 
   it("opens from the sidebar, and a double-click on a person opens their Hub", () => {
@@ -592,6 +765,25 @@ describe("Family tree focused on a Character", () => {
     cy.get("[data-testid=family-tree-counts]").should("contain", "1 family");
   });
 
+  it("counts David's dotted line to Judah as one generation: at Ancestors 1, Judah is drawn (#353)", () => {
+    cy.openDoc("David", { exact: true });
+    cy.get("[data-testid=hub-family-tree]").click();
+    ids("David", "Judah (son of Jacob)", "Jacob").then(([david, judah, jacob]) => {
+      cy.get("[data-testid=family-tree]").should("have.attr", "data-focus", david);
+      choose("up", "1");
+      cy.get("[data-testid=family-tree]").should("have.attr", "data-up", "1");
+      person(judah).should("have.length", 1);
+      cy.get(`[data-testid=family-tree-ancestor-line][data-ancestor="${judah}"][data-descendant="${david}"]`).should(
+        "have.length",
+        1,
+      );
+      // Judah's father is a second generation up.
+      person(jacob).should("not.exist");
+      choose("up", "2");
+      person(jacob).should("have.length", 1);
+    });
+  });
+
   it("Show in Family tree focuses on the Character, and Back returns to the previous focus", () => {
     cy.openDoc("Joseph", { exact: true });
     cy.runCommand("Show in Family tree");
@@ -624,7 +816,9 @@ describe("Family tree focused on a Character", () => {
     cy.get("[data-testid=hub-family-tree]").should("not.exist");
     // One rule for both: the Command is not offered either.
     cy.palette(">Show in Family tree");
-    cy.get("[data-testid=palette] [cmdk-item]").should("not.contain.text", "Show in Family tree");
+    // No Command matches at all, so the palette has no row to look inside.
+    cy.get("[data-testid=palette] [cmdk-empty]").should("be.visible");
+    cy.get("[data-testid=palette] [cmdk-item]").should("not.exist");
   });
 
   it("says why a focused tree is empty when its Character's kin were removed since", () => {
@@ -680,7 +874,21 @@ describe("Family tree focused on a Character", () => {
       person(joseph).focus();
       cy.press(Cypress.Keyboard.Keys.ENTER);
       cy.focused().should("have.attr", "data-testid", "family-tree-card-focus");
-      cy.press(Cypress.Keyboard.Keys.ENTER);
+      // Through the browser itself, which clicks a button on Enter: `cy.press`
+      // sends no click, and the one `type` sends does not bubble to React.
+      for (const type of ["keyDown", "keyUp"])
+        cy.then(() =>
+          Cypress.automation("remote:debugger:protocol", {
+            command: "Input.dispatchKeyEvent",
+            params: {
+              type,
+              key: "Enter",
+              code: "Enter",
+              windowsVirtualKeyCode: 13,
+              ...(type === "keyDown" && { text: "\r" }),
+            },
+          }),
+        );
       cy.get("[data-testid=family-tree]").should("have.attr", "data-focus", joseph);
       cy.get("[data-testid=family-tree-card]").should("not.exist");
       cy.focused().should("have.attr", "data-id", joseph);

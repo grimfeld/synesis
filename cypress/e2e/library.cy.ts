@@ -103,6 +103,17 @@ describe("Library", () => {
     cy.docByTitle("Chapter 2").its("type").should("equal", "source");
   });
 
+  it("keeps the focus in the field while a part is being created", () => {
+    cy.openDoc("Jesus, the Way");
+    cy.intercept("POST", "**/invoke/create_document", (req) => req.on("response", (res) => void res.setDelay(500))).as("create");
+    cy.get("[data-testid=add-child-input]").type("Chapter 3{enter}");
+    cy.get("[data-testid=add-child-input]").should("have.attr", "readonly");
+    cy.focused().should("have.attr", "data-testid", "add-child-input");
+    cy.wait("@create");
+    cy.get("[data-testid=add-child-input]").should("have.value", "").and("not.have.attr", "readonly");
+    cy.focused().should("have.attr", "data-testid", "add-child-input");
+  });
+
   it("lists parts in natural order, not alphabetical", () => {
     // "Chapter 10" before "Chapter 2" is what plain string ordering gives and
     // what makes a contents list read scrambled.
@@ -208,7 +219,8 @@ describe("Part of is never plain text", () => {
     cy.runCommand("New Source");
     cy.get("[data-testid=new-doc-form] [data-testid=new-doc-title]").type("A Real Chapter");
     cy.get("[data-testid=parent-picker]").type("Watchtower");
-    cy.get("[data-testid=parent-picker]").parent().find("li button").first().click();
+    // Rows are list items (#325), not buttons.
+    cy.get("[data-testid=new-doc-form] [data-testid=picker-option]").first().click();
     cy.get("[data-testid=submit-doc]").click();
     cy.docByTitle("A Real Chapter").then((doc: { id: string }) => {
       cy.bridge<{ text: string }>("get_document", { id: doc.id }).then((full) => {

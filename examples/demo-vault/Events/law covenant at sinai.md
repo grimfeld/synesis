@@ -7,5 +7,6 @@ start: "1513 BCE"
 end: ""
 place: "[[Mount Sinai]]"
 characters: ["[[Moses]]"]
+on_all_timelines: true
 ---
 Ex 19-24. Israel becomes a nation under law.

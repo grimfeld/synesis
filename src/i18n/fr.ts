@@ -1,4 +1,8 @@
 import type { Dict } from "./en";
+
+/** "de David", "d’Abraham": the name after "de", elided before a vowel or an h. */
+const de = (name: string) => (/^[aeiouhàâäéèêëîïôöùûüœæ]/i.test(name) ? `d’${name}` : `de ${name}`);
+
 export const fr: Dict = {
   app: "Synesis",
   demo_banner: "Démo : un coffre d’exemple dans votre navigateur. Rien de ce que vous écrivez n’est conservé.",
@@ -164,6 +168,42 @@ export const fr: Dict = {
   ties_characters: "Personnages présents",
   ties_places: "Lieux",
   tie_lifelong: "Toute sa vie",
+  event_shows_everyone: "Affiché dans la chronologie de tous",
+  event_shows_only: (names: string[]) =>
+    names.length === 1
+      ? `Affiché dans la chronologie ${de(names[0])} uniquement`
+      : `Affiché dans les chronologies ${de(new Intl.ListFormat("fr").format(names))} uniquement`,
+  event_shows_failed: "Impossible d’enregistrer où cet Événement s’affiche",
+  ties_edit: {
+    add_place: "Ajouter un Lieu",
+    change_place: "Changer de Lieu",
+    search_places: "Chercher un Lieu ou un lieu biblique…",
+    create_place: (name: string) => `Créer le Lieu «\u202f${name}\u202f»`,
+    lookup_new: (modern: string | null) => (modern ? `${modern} · nouveau Lieu` : "Nouveau Lieu"),
+    not_a_place: "Ce n’est pas un Lieu",
+    add_character: "Ajouter un Personnage",
+    search_characters: "Chercher un Personnage…",
+    create_character: (name: string) => `Créer le Personnage «\u202f${name}\u202f»`,
+    not_a_character: "Ce n’est pas un Personnage",
+    not_a_link: "Ce n’est pas un lien vers une page",
+    no_page: "Aucune page de ce nom",
+    remove: (name: string) => `Retirer ${name}`,
+    unreadable: (property: string) =>
+      `${property} est écrit sous une forme que l’app ne peut pas modifier sans risque. Modifiez-le dans les Propriétés.`,
+    save_failed: "Impossible d’enregistrer cette modification",
+    places_unreadable: (character: string) =>
+      `Les Lieux de ${character} sont écrits sous une forme que l’app ne peut pas modifier sans risque. Modifiez-les sur la page de ${character}.`,
+    add_event: "Ajouter un Événement",
+    search_events: "Chercher un Événement…",
+    new_event: (name: string) => `Nouvel Événement «\u202f${name}\u202f»…`,
+    event_form: "Nouvel Événement",
+    event_create_failed: (detail: string) => `Impossible de créer cet Événement\u202f: ${detail}`,
+    leave_event: (event: string) => `Retirer cette page de ${event}`,
+    event_elsewhere: (place: string) => `Indisponible\u202f: son Lieu est ${place}`,
+    event_has_place: "Cet Événement a déjà un Lieu",
+    event_unreadable: (event: string, property: string) =>
+      `L’app ne peut pas modifier sans risque la propriété «\u202f${property}\u202f» de ${event} telle qu’elle est écrite. Modifiez plutôt la page de ${event}.`,
+  },
   relations: {
     title: "Relations",
     named: (label: string) => `${label} :`,
@@ -176,6 +216,8 @@ export const fr: Dict = {
     spouses: "Conjoints",
     children: "Enfants",
     siblings: "Frères et sœurs",
+    ancestors: "Ancêtres",
+    descendants: "Descendants",
     not_named: "Non renseigné",
     with_other: (name: string) => `Avec ${name}`,
     mother_not_named: "Mère non renseignée",
@@ -188,6 +230,8 @@ export const fr: Dict = {
       `${property} contient plus d’un lien (${targets}). Un Personnage n’en a qu’un : aucun n’est montré.`,
     warn_cycle: (path: string) =>
       `Ce Personnage est son propre ancêtre : ${path}. Ces liens sont laissés hors de la famille.`,
+    warn_cycle_ancestor: (path: string, ancestor: string) =>
+      `Ce Personnage serait son propre ancêtre : ${path}. ${ancestor} est laissé hors de ses ancêtres ; le père et la mère restent.`,
     choose: "Choisir…",
     choose_father: "Choisir le père",
     choose_mother: "Choisir la mère",
@@ -196,6 +240,11 @@ export const fr: Dict = {
     add_spouse: "Ajouter un conjoint",
     add_child: "Ajouter un enfant",
     remove_spouse: (name: string) => `Retirer ${name} des conjoints`,
+    add_ancestor: "Ajouter un ancêtre",
+    add_descendant: "Ajouter un descendant",
+    remove_ancestor: (name: string) => `Retirer ${name} des ancêtres`,
+    unsafe_value: (property: string, character: string) =>
+      `${property} (${character}) contient une valeur que Synesis ne peut pas réécrire à l’identique : rien n’a été écrit. Modifiez-la dans le fichier.`,
     search: "Chercher un Personnage…",
     create_character: (name: string) => `Créer le Personnage «\u202f${name}\u202f»`,
     role_question: (parent: string, child: string) => `Qui est ${parent} pour ${child} : le père ou la mère ?`,
@@ -271,6 +320,7 @@ export const fr: Dict = {
    */
   property_labels: {
     aliases: "Aussi appelé",
+    ancestors: "Ancêtres",
     border: "Frontière",
     born: "Naissance",
     characters: "Personnages",
@@ -288,6 +338,7 @@ export const fr: Dict = {
     modern_name: "Nom moderne",
     mother: "Mère",
     occasion: "Occasion",
+    on_all_timelines: "Afficher dans la chronologie de tous",
     parent: "Fait partie de",
     place: "Lieu",
     places: "Lieux",
@@ -500,6 +551,11 @@ export const fr: Dict = {
   add_many_confirm: (n: number) => `Créer ${n} Sources ?`,
   add_many_hint: "Collez une liste de titres pour les créer d'un coup.",
   create_named: (n: string) => `Créer « ${n} »`,
+  create_another_named: (n: string) => `Créer un autre « ${n} »`,
+  source_within: (parents: string) => `dans ${parents}`,
+  source_clear: "Retirer la Source",
+  source_remove: "Retirer",
+  not_a_source: "Pas une Source de ce coffre",
   picker_excluded: "Indisponible ici",
   child_count: (n: number) => (n === 1 ? "1 partie" : `${n} parties`),
   scroll_left: "Défiler à gauche",
@@ -670,6 +726,7 @@ export const fr: Dict = {
   add_source: "Ajouter une Source",
   add_source_hint: "Seules les Sources pas encore rattachées à cette Composition sont proposées.",
   add_source_placeholder: "Chercher une Source…",
+  add_source_done: "Terminé",
   remove_source: (title: string) => `Retirer ${title}`,
   source_not_open: "Ouvrez la Composition pour y rattacher une Source.",
   source_unresolved: "Pas une Source dans ce coffre",

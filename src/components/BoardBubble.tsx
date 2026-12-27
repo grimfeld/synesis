@@ -5,7 +5,7 @@
 // cards, the editor Commands. Blur or Escape hands the text back to the Board,
 // which saves it through its own debounced save; every keystroke is also told
 // to the Board (`onDraft`), which writes it if it is left with the bubble open.
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { EditorView } from "@codemirror/view";
 import { Editor } from "@/editor/Editor";
 import type { EditorEnv } from "@/editor/decorations";
@@ -66,8 +66,19 @@ export const BoardBubble = memo(function BoardBubble({
   const at = useRef<{ x: number; y: number } | null>(null);
   /** Handed back already, this time round: blur and a focus elsewhere both say so. */
   const finished = useRef(false);
+  // While the effects are taken down the editor goes, and a focus it held is
+  // lost: not the user leaving the bubble. In development StrictMode takes a
+  // new bubble's effects down and runs them again. A layout effect, whose
+  // cleanup runs before the Editor's.
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const finish = () => {
-    if (finished.current) return;
+    if (finished.current || !mounted.current) return;
     finished.current = true;
     onDone(id, draft.current === openedWith.current ? null : draft.current);
   };

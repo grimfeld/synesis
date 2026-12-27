@@ -6,6 +6,7 @@
 // Home's quick-capture box (#223), the Quick capture dialog and the New
 // document dialog's Clipping text (#224), and the Source capture box (#225),
 // with the same helpers.
+import { until } from "../support/until";
 import { vaultFile } from "../support/vault";
 
 const HOME = "[data-testid=home-quick]";
@@ -28,6 +29,24 @@ function pastePicture(selector: string) {
       cy.get(selector).then(($el) => {
         $el[0].dispatchEvent(new win.ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
       });
+    });
+  });
+}
+
+/**
+ * Paste `text` and press Ctrl+Enter in the same tick, `presses` times: the
+ * editor has the text, and React has had no chance to render it, or that a save
+ * is running. The box must submit it all the same, and once.
+ */
+function pasteAndSubmitAtOnce(box: string, text: string, presses = 1) {
+  cy.window().then((win) => {
+    const dt = new win.DataTransfer();
+    dt.setData("text/plain", text);
+    content(box).then(($c) => {
+      const init = { bubbles: true, cancelable: true };
+      const ctrlEnter = { ...init, key: "Enter", code: "Enter", keyCode: 13, ctrlKey: true };
+      $c[0].dispatchEvent(new win.ClipboardEvent("paste", { ...init, clipboardData: dt }));
+      for (let i = 0; i < presses; i++) $c[0].dispatchEvent(new win.KeyboardEvent("keydown", ctrlEnter));
     });
   });
 }
@@ -93,6 +112,25 @@ describe("Writing boxes: Home's quick capture", () => {
     cy.get(`${HOME} .cm-line`).should("have.length", 1);
   });
 
+  it("keeps every letter typed while the names are reloading", () => {
+    const text = "Every letter typed here has to be kept, whatever the Vault announces meanwhile.";
+    let timer = 0;
+    cy.window().then((win) => {
+      const announce = () =>
+        (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit("vault:changed", {
+          changed: [],
+          removed: [],
+          boards: [],
+        });
+      timer = win.setInterval(announce, 25);
+    });
+    // No pause between keys, whatever the suite's own: with one, the page draws
+    // between two letters and none is at risk.
+    content(HOME).click().type(text, { delay: 0 });
+    cy.window().then((win) => win.clearInterval(timer));
+    content(HOME).should("have.text", text);
+  });
+
   it("decorates a Passage and shows its hover card", () => {
     content(HOME).click().type("Read Jas 1:2-4 today");
     cy.get(`${HOME} .cm-passage`).should("contain", "Jas 1:2-4").trigger("mouseover");
@@ -122,11 +160,20 @@ describe("Writing boxes: Home's quick capture", () => {
       content(HOME).should("contain", "**bold me**").and("contain", "- [ ] a task");
     });
     // From the palette: focus leaves the box for the palette and the Command still reaches it.
-    content(HOME).click().type("{ctrl}{end}{enter}lean");
+    content(HOME).click().type("{ctrl}{end}").type("{enter}lean");
     content(HOME).type("{ctrl}a");
     cy.runCommand("Italic");
     inSource(HOME, () => {
       content(HOME).should("contain", "***bold me**");
+    });
+  });
+
+  it("keeps the words typed right before Ctrl/⌘+Enter", () => {
+    content(HOME).click();
+    pasteAndSubmitAtOnce(HOME, "every last letter on Home");
+    cy.get(`${HOME} .cm-placeholder`).should("exist");
+    capturedNotes().should((texts) => {
+      expect(texts.some((t) => t.includes("every last letter on Home"))).to.eq(true);
     });
   });
 
@@ -277,6 +324,22 @@ describe("Writing boxes: the Source capture box", () => {
     cy.hubTitle(SOURCE);
     cy.get("[data-testid=hub-clippings]").should("contain", "Kept");
     clippingText("par. 98").should("contain", "> *Kept* in [[Paul]] today\n> second **line**\n");
+  });
+
+  it("keeps the words typed right before Ctrl/⌘+Enter", () => {
+    cy.get("[data-testid=capture-locator]").type("par. 55");
+    content(BOX).click();
+    pasteAndSubmitAtOnce(BOX, "every last letter from the Source");
+    cy.get("[data-testid=hub-clippings]").should("contain", "every last letter from the Source");
+  });
+
+  it("creates one Clipping, however often the key is pressed", () => {
+    cy.intercept("POST", "**/invoke/create_document").as("create");
+    content(BOX).click();
+    pasteAndSubmitAtOnce(BOX, "Pressed twice", 2);
+    cy.get(`${BOX} .cm-placeholder`).should("exist");
+    cy.get("[data-testid=hub-clippings]").should("contain", "Pressed twice");
+    cy.get("@create.all").should("have.length", 1);
   });
 
   it("Ctrl/⌘+Enter keeps a Note citing the Source and keeps the focus, empty", () => {
@@ -507,6 +570,13 @@ describe("Writing boxes: the Quick capture dialog", () => {
     });
   });
 
+  it("keeps the words typed right before Ctrl/⌘+Enter", () => {
+    openQuick();
+    pasteAndSubmitAtOnce(QUICK, "every last letter in the dialog");
+    cy.get("[role=dialog]").should("not.exist");
+    cy.get(PAGE).should("contain", "every last letter in the dialog");
+  });
+
   it("closes the autocomplete popup on the first Escape, the dialog on the second", () => {
     openQuick();
     escapeOrder(QUICK);
@@ -602,6 +672,36 @@ describe("Writing boxes: the New document dialog's Clipping text", () => {
     });
   });
 
+  it("keeps the words typed right before Ctrl/⌘+Enter", () => {
+    openClipping();
+    pickSource("Keep Enduring with Joy");
+    content(CLIP).click().type("Typed in ");
+    pasteAndSubmitAtOnce(CLIP, "one breath");
+    cy.get("[role=dialog]").should("not.exist");
+    cy.get("[data-testid=doc-citation]").should("contain", "Keep Enduring with Joy");
+    cy.get(".cm-content").should("contain", "Typed in one breath");
+  });
+
+  it("creates one Clipping, however often the key is pressed, and again after a failure", () => {
+    let failing = true;
+    cy.intercept("POST", "**/invoke/create_document", (req) => {
+      if (failing) return req.reply({ statusCode: 500, body: { error: "disk full" }, delay: 500 });
+      req.continue((res) => {
+        res.setDelay(500);
+      });
+    }).as("create");
+    openClipping();
+    pickSource("Keep Enduring with Joy");
+    content(CLIP).click().type("Pressed twice{ctrl}{enter}{enter}");
+    cy.get("[role=dialog]").should("contain", "disk full");
+    cy.get("@create.all").should("have.length", 1);
+    cy.then(() => (failing = false));
+    content(CLIP).type("{ctrl}{enter}{enter}");
+    cy.get("[role=dialog]").should("not.exist");
+    cy.get(".cm-content").should("contain", "Pressed twice");
+    cy.get("@create.all").should("have.length", 2);
+  });
+
   it("names a pasted picture after the chosen Source", () => {
     openClipping();
     pickSource("Keep Enduring with Joy");
@@ -692,7 +792,7 @@ describe("Writing boxes: a Board's bubbles", () => {
     bubble("Trials feel like").dblclick();
     cy.get(editingBox).should("have.length", 1).and("contain", "Trials feel like");
     cy.get(`${editingBox} .cm-content`).should("have.attr", "contenteditable", "true");
-    cy.get(`${editingBox} .cm-content`).type("{ctrl}{end} See [[Geth", { delay: 150 });
+    cy.get(`${editingBox} .cm-content`).type("{ctrl}{end}").type(" See [[Geth", { delay: 150 });
     cy.get(".cm-tooltip-autocomplete").should("be.visible").and("contain", "Gethsemane");
     cy.get(`${editingBox} .cm-content`).type("{enter}");
     cy.get(`${editingBox} .cm-wikilink`).should("contain", "Gethsemane");
@@ -719,9 +819,27 @@ describe("Writing boxes: a Board's bubbles", () => {
     bubble("Trials feel like").find(".cm-wikilink").should("contain", "Gethsemane");
   });
 
+  it("closes on an Escape right after typing, and only the popup when one is open", () => {
+    // Right after a letter the autocomplete is still looking, with nothing shown.
+    bubble("Trials feel like").dblclick();
+    cy.get(`${editingBox} .cm-content`).type(" in haste{esc}", { delay: 0 });
+    cy.get(editingBox).should("not.exist");
+    cy.get("[data-testid=board-root]").should("have.focus");
+    saved((b) => expect(b.nodes.find((x) => x.id === TRIALS)!.text).to.contain("in haste"));
+    // An open popup has Escape first, even while a letter refreshes it.
+    bubble("Trials feel like").dblclick();
+    cy.get(`${editingBox} .cm-content`).type(" [[Get", { delay: 150 });
+    cy.get(".cm-tooltip-autocomplete").should("be.visible");
+    cy.get(`${editingBox} .cm-content`).type("h{esc}", { delay: 0 });
+    cy.get(".cm-tooltip-autocomplete").should("not.exist");
+    cy.get(editingBox).should("have.length", 1);
+    cy.get(`${editingBox} .cm-content`).type("{esc}");
+    cy.get(editingBox).should("not.exist");
+  });
+
   it("runs editor Commands in the bubble and saves on a click elsewhere", () => {
     bubble("Trials feel like").dblclick();
-    cy.get(`${editingBox} .cm-content`).type("{ctrl}{end}{enter}bold me{shift}{home}{ctrl}b");
+    cy.get(`${editingBox} .cm-content`).type("{ctrl}{end}").type("{enter}bold me").type("{shift}{home}").type("{ctrl}b");
     cy.get("[data-testid=board-canvas]").click("bottom");
     cy.get(editingBox).should("not.exist");
     saved((b) => {
@@ -766,6 +884,8 @@ describe("Writing boxes: a Board's bubbles", () => {
     cy.get("[data-testid=board-add-note]").focus().trigger("keydown", { key: "Enter" });
     cy.get(editingBox).should("not.exist");
     cy.get("[data-testid=board-add-note]").should("have.focus").click();
+    // The button's tooltip takes an Escape for itself until it has faded out.
+    cy.get("[data-slot=tooltip-content]").should("not.exist");
     cy.get(editingBox).should("have.length", 1).and("not.contain", "Trials feel like");
     cy.get(`${editingBox} .cm-content`).should("have.focus").type("{esc}");
     cy.get(editingBox).should("not.exist");
@@ -799,15 +919,11 @@ describe("Writing boxes: a Board's bubbles", () => {
           );
           cy.task("file:write", { path: file, text: JSON.stringify(board, null, 2) });
         });
-        const folded = (tries = 30): void => {
-          cy.bridge<Saved>("get_board", { id: talk.id }).then((b) => {
-            if (b.nodes.find((n) => n.id === CLOSE)?.text === MARK) return;
-            if (tries <= 0) throw new Error("the watcher never folded the canvas");
-            cy.wait(250);
-            folded(tries - 1);
-          });
-        };
-        folded();
+        until(
+          "the watcher to fold the canvas",
+          () => cy.bridge<Saved>("get_board", { id: talk.id }),
+          (b) => b.nodes.find((n) => n.id === CLOSE)?.text === MARK,
+        );
         cy.window().then((win) =>
           (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit("vault:changed", {
             changed: [],
@@ -821,7 +937,7 @@ describe("Writing boxes: a Board's bubbles", () => {
 
     it("saves what was typed over the outside text", () => {
       bubble("Trials feel like").dblclick();
-      cy.get(`${editingBox} .cm-content`).type("{ctrl}{end} typed in the app", { delay: 50 });
+      cy.get(`${editingBox} .cm-content`).type("{ctrl}{end}").type(" typed in the app", { delay: 50 });
       editOutside();
       // Still being typed, as typed.
       cy.get(editingBox).should("contain", "typed in the app").and("not.contain", OUTSIDE);
@@ -852,7 +968,7 @@ describe("Writing boxes: a Board's bubbles", () => {
 
   it("keeps what was typed when a palette Command leaves the Board with the bubble open", () => {
     bubble("Trials feel like").dblclick();
-    cy.get(`${editingBox} .cm-content`).type("{ctrl}{end} kept on leaving", { delay: 50 });
+    cy.get(`${editingBox} .cm-content`).type("{ctrl}{end}").type(" kept on leaving", { delay: 50 });
     // The palette keeps the bubble open, so a Command picked there reaches
     // it; this one switches to the talk, taking the Board off screen.
     cy.palette(">Talk");

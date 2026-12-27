@@ -190,13 +190,42 @@ describe("Editor (Writing page)", () => {
     cy.get("[data-testid=right-panel] [data-testid=property-source]").should(
       "exist",
     );
+    // The Source picker, showing the Source it links (spec #326).
     cy.get(
-      "[data-testid=right-panel] input[value='[[Keep Enduring with Joy]]']",
-    ).should("exist");
+      "[data-testid=right-panel] [data-testid=property-source-picker]",
+    ).should("have.value", "Keep Enduring with Joy");
     cy.get("button[aria-label='Toggle side panel']").click();
     cy.get("[data-testid=right-panel]").should("not.exist");
     cy.get("button[aria-label='Toggle side panel']").click();
     cy.get("[data-testid=right-panel]").should("exist");
+  });
+
+  it("puts the cursor on the line clicked below several Embeds", () => {
+    // CodeMirror finds the line from the heights it measured: a gap round an
+    // Embed that it cannot see moves every click below it, more with each one.
+    const tail = ["First line below", "Second line below", "Third line below"];
+    cy.bridge<{ summary: { path: string } }>("create_document", {
+      docType: "clipping",
+      title: "",
+      fields: { source: "[[Keep Enduring with Joy]]", locator: "par. 3" },
+      body: "> Kept to be embedded.\n",
+    }).then(({ summary }) => {
+      const embed = `![[${summary.path.replace(/\.md$/, "").split("/").pop()}]]`;
+      cy.bridge("create_document", {
+        docType: "composition",
+        title: "Three Embeds",
+        fields: {},
+        body: [embed, embed, embed, ...tail].join("\n\n") + "\n",
+      });
+    });
+    cy.openApp();
+    cy.openDoc("Three Embeds");
+    cy.get(".cm-embed-box").should("have.length", 3).each(($b) => cy.wrap($b).should("contain", "Kept to be embedded."));
+    for (const line of tail) {
+      cy.contains(".cm-line", line).click("bottomRight");
+      cy.focused().type(" (here)");
+      cy.contains(".cm-line", line).should("have.text", `${line} (here)`);
+    }
   });
 
   it("shows candidate material on a Composition", () => {

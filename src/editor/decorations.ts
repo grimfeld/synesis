@@ -133,9 +133,14 @@ class EmbedWidget extends WidgetType {
   }
   toDOM(view: EditorView) {
     const env = view.state.facet(envFacet);
+    // CodeMirror measures a block widget without its margins, so any on the
+    // outermost element shift every line below it: the gap is a wrapper's padding.
+    const outer = document.createElement("div");
+    outer.className = "cm-embed-block";
     const box = document.createElement("div");
     box.className = "cm-embed-box";
-    box.style.cssText = "margin:6px 0 10px; padding:10px 14px; border-left:3px solid var(--c-clipping); background:var(--muted); border-radius:6px; font-size:.95em; white-space:pre-wrap;";
+    outer.append(box);
+    box.style.cssText = "padding:10px 14px; border-left:3px solid var(--c-clipping); background:var(--muted); border-radius:6px; font-size:.95em; white-space:pre-wrap;";
     box.textContent = "…";
     env.embedText(this.target).then((r) => {
       if (!r) {
@@ -150,7 +155,7 @@ class EmbedWidget extends WidgetType {
       box.appendChild(h);
       box.appendChild(clippingBody(r.body.trim()));
     });
-    return box;
+    return outer;
   }
   ignoreEvent() {
     return true;

@@ -31,6 +31,16 @@ describe("Tutorial: Timeline", () => {
     );
     // Each Event shown draws its faint line down through the Lanes.
     cy.get("[data-testid=tl-event-line]").should("have.length.greaterThan", 1);
+    // An Event naming only Paul sits on Paul's Lane, not on the Events Lane
+    // (searched for, so no Cluster hides its mark).
+    cy.get("[data-testid=tl-search]").type("conversion");
+    cy.docByTitle("Paul's conversion").then((ev) => {
+      cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).should("not.exist");
+      cy.docByTitle("Paul").then((paul) =>
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-mark][data-doc=${ev.id}]`).should("exist"),
+      );
+    });
+    cy.get("[data-testid=tl-search]").clear();
     cy.tutorialNext();
 
     // 2. Zoom in and fit back; crowded Dates form Clusters at fit zoom.
@@ -55,7 +65,7 @@ describe("Tutorial: Timeline", () => {
       cy.get("[data-testid=tl-filter-clear]").click();
       cy.get("[data-testid=tl-lane]").should("have.length", all);
     });
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.tutorialNext();
 
     // 4. Hide a Lane, and bring it back from Filter.
@@ -63,12 +73,16 @@ describe("Tutorial: Timeline", () => {
     cy.docByTitle("Paul").then((paul) => {
       cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`).click({ force: true });
       cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+      // Paul's conversion showed only on his Lane, so it goes with it.
+      cy.docByTitle("Paul's conversion").then((ev) =>
+        cy.get(`[data-testid=tl-mark][data-doc=${ev.id}]`).should("not.exist"),
+      );
       cy.get("[data-testid=tl-filter]").click();
       cy.get(`[data-testid=tl-hidden-lane][data-id=${paul.id}] [data-testid=tl-hidden-show]`).click();
       cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("exist");
       cy.get("[data-testid=tl-hidden-lanes]").should("not.exist");
     });
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.tutorialNext();
 
     // 5. A Period narrows to what overlaps it, and clears in one click.
@@ -76,7 +90,7 @@ describe("Tutorial: Timeline", () => {
     cy.get("[data-testid=period]").click();
     cy.get("[data-testid=period-from]").type("1100");
     cy.get("[data-testid=period-to]").type("1000");
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
     cy.docByTitle("David").then((david) =>
       cy.get(`[data-testid=tl-lane][data-lane=${david.id}]`).should("exist"),
@@ -90,7 +104,7 @@ describe("Tutorial: Timeline", () => {
     cy.docByTitle("Bethlehem").then((p) =>
       cy.get(`[data-testid=period-place-option][data-id="${p.id}"]`).click(),
     );
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.docByTitle("David").then((david) =>
       cy.get(`[data-testid=tl-lane][data-lane=${david.id}]`).should("exist"),
     );
@@ -114,17 +128,17 @@ describe("Tutorial: Timeline", () => {
     cy.docByTitle("Judah").then((p) =>
       cy.get(`[data-testid=period-place-option][data-id="${p.id}"]`).click(),
     );
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     lane("David").should("exist");
     lane("Jeremiah").should("exist");
     lane("Moses").should("not.exist");
     cy.get("[data-testid=tl-filter]").click();
     cy.get("[data-slot=popover-content]").contains("button", "prophet").click();
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=period]").click();
     cy.get("[data-testid=period-from]").type("640");
     cy.get("[data-testid=period-to]").type("580");
-    cy.get("body").type("{esc}");
+    cy.closePopover();
     cy.get("[data-testid=period-text]").should("contain", "640–580 BCE");
     cy.get("[data-testid=tl-lane][data-type=character]")
       .should("have.length", 1)
@@ -149,8 +163,38 @@ describe("Tutorial: Timeline", () => {
     cy.get("[data-testid=tl-search]").should("have.value", "Death of Jesus").clear();
     cy.tutorialNext();
 
-    // 8. Do it once: a new Event with a Start Date lands on the Events Lane.
+    // 8. An Event naming only David shows on his Lane; the switch puts it on
+    //    everyone's Timeline, and back.
     cy.tutorialStep(7);
+    const where = "[data-testid=event-shows-where]";
+    const toggle = "[data-testid=event-on-all-timelines]";
+    const onEventsLane = (id: string) =>
+      cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${id}]`);
+    cy.openDoc("David anointed king");
+    cy.get(where).should("have.attr", "data-everyone", "false").and("contain", "David");
+    cy.get(toggle).should("have.attr", "aria-checked", "false").click();
+    cy.get(where).should("have.attr", "data-everyone", "true");
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("button[aria-label='Fit all']").click();
+    cy.get("[data-testid=tl-search]").type("David anointed");
+    cy.docByTitle("David anointed king").then((ev) => {
+      onEventsLane(ev.id).should("exist");
+      cy.get("[data-testid=tl-search]").clear();
+      cy.openDoc("David anointed king");
+      cy.get(toggle).should("have.attr", "aria-checked", "true").click();
+      cy.get(where).should("have.attr", "data-everyone", "false");
+      cy.get("[data-testid=nav-timeline]").click();
+      cy.get("[data-testid=tl-search]").type("David anointed");
+      onEventsLane(ev.id).should("not.exist");
+      cy.docByTitle("David").then((david) =>
+        cy.get(`[data-testid=tl-lane][data-lane=${david.id}] [data-testid=tl-mark][data-doc=${ev.id}]`).should("exist"),
+      );
+      cy.get("[data-testid=tl-search]").clear();
+    });
+    cy.tutorialNext();
+
+    // 9. Do it once: a new Event with a Start Date lands on the Events Lane.
+    cy.tutorialStep(8);
     cy.tutorialCommand("create.event");
     cy.get("[data-testid=new-doc-form]").should("contain", "Event");
     cy.get("[data-testid=new-doc-form] input").first().type("Paul shipwrecked on Malta");

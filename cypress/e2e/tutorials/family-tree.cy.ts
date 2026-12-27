@@ -1,8 +1,9 @@
 // Walks the Family Tutorial (docs/tutorials/family-tree.en.md) step by step
 // on the demo vault, so a change to Kinship that outdates the Tutorial fails
-// here (PLAN §25.13). Steps 4 and 5 edit Kinship (#152), step 6 reads a
-// Relation (#153), step 7 reads the Family tree (#154), steps 8 and 9 focus
-// it on one Character (#155).
+// here (PLAN §25.13). Steps 4 and 5 edit Kinship (#152), step 6 adds an
+// ancestor (#347), step 7 reads a Relation (#153), step 8 reads the Family
+// tree (#154) with its dotted ancestor lines (#348), steps 9 and 10 focus it
+// on one Character (#155).
 describe("Tutorial: Family", () => {
   beforeEach(() => cy.openApp());
 
@@ -80,8 +81,35 @@ describe("Tutorial: Family", () => {
     });
     cy.tutorialNext();
 
-    // 6. Elisha's Relations: "Mentor: Elijah", and "Mentor of: Elisha" on Elijah.
+    // 6. David's Ancestors, then Add ancestor on Jesus: Jesus's file gains `ancestors`, Jesus stands under David's Descendants.
     cy.tutorialStep(5);
+    fileOf("David").then((davidBefore) => {
+      cy.tutorialCommand("nav.search");
+      cy.get("[data-testid=palette] input[cmdk-input]").type("David");
+      cy.contains("[data-testid=palette] [data-testid=palette-doc-name]", /^David$/).click();
+      cy.get("[data-testid=palette]").should("not.exist");
+      cy.hubTitle("David");
+      kin("ancestors").should("have.length", 1).and("contain", "Judah (son of Jacob)");
+      cy.openDoc("Jesus", { exact: true });
+      cy.hubTitle("Jesus");
+      cy.get("[data-testid=family-add-ancestor]").click();
+      cy.get("[data-testid=family-picker-input]").type("David");
+      cy.contains("[data-testid=picker-option]", "David").click();
+      cy.get("[data-testid=family-picker]").should("not.exist");
+      kin("ancestors").should("have.length", 1).and("contain", "David");
+      cy.get("[data-testid=family-ancestors] [data-testid=family-remove]").should("exist");
+      fileOf("Jesus").should("match", /^ancestors: \["\[\[David\]\]"\]$/m);
+      fileOf("David").should("equal", davidBefore);
+      cy.openDoc("David", { exact: true });
+      cy.hubTitle("David");
+      kin("descendants").should("contain", "Jesus");
+      cy.get("[data-testid=family-descendants] [data-testid=family-remove]").should("not.exist");
+      cy.get("[data-testid=family-add-descendant]").should("be.visible");
+    });
+    cy.tutorialNext();
+
+    // 7. Elisha's Relations: "Mentor: Elijah", and "Mentor of: Elisha" on Elijah.
+    cy.tutorialStep(6);
     fileOf("Elijah").then((elijahBefore) => {
       cy.tutorialCommand("nav.search");
       cy.get("[data-testid=palette] input[cmdk-input]").type("Elisha");
@@ -102,10 +130,25 @@ describe("Tutorial: Family", () => {
     });
     cy.tutorialNext();
 
-    // 7. The Family tree: everyone once, Abraham and Sarah under Terah, Jacob opens his Hub.
-    cy.tutorialStep(6);
+    // 8. The Family tree: everyone once, Abraham and Sarah under Terah, dotted lines Judah > David > Jesus, Jacob opens his Hub.
+    cy.tutorialStep(7);
     cy.tutorialCommand("nav.family-tree");
     cy.get("[data-testid=family-tree]").should("be.visible");
+    cy.query<{ id: string; title: string }[]>({ kind: "list", docType: "character" }).then((docs) => {
+      const id = (t: string) => docs.find((d) => d.title === t)!.id;
+      const dotted = (a: string, d: string) =>
+        cy.get(`[data-testid=family-tree-ancestor-line][data-ancestor="${id(a)}"][data-descendant="${id(d)}"]`);
+      dotted("Judah (son of Jacob)", "David").should("have.length", 1);
+      dotted("David", "Jesus").should("have.length", 1);
+      cy.get(`[data-testid=family-tree-person][data-id="${id("Judah (son of Jacob)")}"]`)
+        .invoke("attr", "data-generation")
+        .then((g) =>
+          cy
+            .get(`[data-testid=family-tree-person][data-id="${id("David")}"]`)
+            .invoke("attr", "data-generation")
+            .then((d) => expect(Number(d)).to.equal(Number(g) + 1)),
+        );
+    });
     cy.docByTitle("Terah").then((terah) =>
       cy.docByTitle("Abraham").then((abraham) =>
         cy.docByTitle("Sarah").then((sarah) => {
@@ -120,9 +163,9 @@ describe("Tutorial: Family", () => {
     cy.hubTitle("Jacob");
     cy.tutorialNext();
 
-    // 8. Show in Family tree on Jacob: his line alone, then the generations.
+    // 9. Show in Family tree on Jacob: his line alone, then the generations.
     const person = (id: string) => cy.get(`[data-testid=family-tree-person][data-id="${id}"]`);
-    cy.tutorialStep(7);
+    cy.tutorialStep(8);
     cy.query<{ id: string; title: string }[]>({ kind: "list", docType: "character" }).then((docs) => {
       const id = (t: string) => docs.find((d) => d.title === t)!.id;
       cy.tutorialCommand("doc.show_in_family_tree");
@@ -141,8 +184,8 @@ describe("Tutorial: Family", () => {
       person(id("Terah")).should("exist");
       cy.tutorialNext();
 
-      // 9. Joseph's card, Focus here, Back, the search box, Everyone.
-      cy.tutorialStep(8);
+      // 10. Joseph's card, Focus here, Back, the search box, Everyone.
+      cy.tutorialStep(9);
       person(id("Joseph")).click();
       cy.get("[data-testid=family-tree-card-name]").should("have.text", "Joseph");
       cy.get("[data-testid=family-tree-card-span]").should("exist");
@@ -159,8 +202,8 @@ describe("Tutorial: Family", () => {
     });
     cy.tutorialNext();
 
-    // 10. Do it once: set a Character's Father, then find them among his Children, and below him in his line.
-    cy.tutorialStep(9);
+    // 11. Do it once: set a Character's Father, then find them among his Children, and below him in his line.
+    cy.tutorialStep(10);
     cy.openDoc("Timothy", { exact: true });
     cy.hubTitle("Timothy");
     cy.get("[data-testid=family-father-choose]").click();

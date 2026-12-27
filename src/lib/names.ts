@@ -23,6 +23,11 @@ export function fold(s: string): string {
     .toLowerCase();
 }
 
+/** A name index of the documents' titles alone, no aliases. */
+export function titleNames(docs: DocSummary[]): NameIndex {
+  return new NameIndex(docs.map((d) => ({ name: d.title, id: d.id, type: d.type, alias: false })));
+}
+
 export class NameIndex {
   private byNorm = new Map<string, NameEntry>();
   entries: NameEntry[] = [];

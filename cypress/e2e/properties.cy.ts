@@ -30,8 +30,7 @@ describe("Add Date", () => {
     cy.get("[data-testid=add-date-pair]").should("not.exist");
     cy.get("[data-testid=add-date-half]").should("not.exist");
     cy.get("body").type("{esc}");
-    // Radix keeps pointer events off for a moment after a menu closes.
-    cy.wait(500);
+    cy.menuClosed();
     cy.get("[data-testid=date-input-died]").type("c. 1370 BCE").blur();
     cy.get("[data-testid=date-died]").should("have.attr", "data-valid", "true");
     timelineLane("Othniel").then((lane) => {
@@ -408,8 +407,7 @@ describe("Add Date", () => {
       "data-prop-type",
       "text",
     );
-    // Radix keeps pointer events off for a moment after a menu closes.
-    cy.wait(500);
+    cy.menuClosed();
     cy.get(
       "[data-testid=hub-properties] [data-testid=property-sealed] [data-testid=property-label]",
     ).click();
@@ -420,7 +418,7 @@ describe("Add Date", () => {
     );
     cy.get("[data-testid=hub-properties] [data-testid=property-sealed]").should("not.exist");
     // A Property that was not a Date when the page opened is read as one at once.
-    cy.wait(500);
+    cy.menuClosed();
     cy.get(
       "[data-testid=hub-properties] [data-testid=property-forsaken] [data-testid=property-label]",
     ).click();
@@ -449,8 +447,7 @@ describe("Add Date", () => {
       cy.get(`[data-testid=date-${name}] [data-testid=property-label]`).click();
       cy.get("[data-testid=property-type-text]").click();
       cy.get(`[data-testid=date-${name}]`).should("not.exist");
-      // Radix keeps pointer events off for a moment after a menu closes.
-      cy.wait(500);
+      cy.menuClosed();
     };
     // Written, then retyped: in Properties, and only there.
     addDate("raised");
@@ -501,6 +498,16 @@ describe("Add Date", () => {
 describe("Properties", () => {
   beforeEach(() => cy.openApp());
 
+  /**
+   * Ephesus's Hub with all its sections in. Properties come last, so one that
+   * loads later pushes them down, and an open label menu goes off the screen.
+   */
+  const openEphesus = () => {
+    cy.openDoc("Ephesus");
+    for (const section of ["hub-dates", "hub-events", "hub-ties", "unlinked-mentions"])
+      cy.get(`[data-testid=${section}]`).should("exist");
+  };
+
   it("built-in names get their widget: lat is a number, source a link", () => {
     cy.openDoc("Ephesus");
     cy.get("[data-testid=property-lat]").should(
@@ -524,9 +531,7 @@ describe("Properties", () => {
       "data-prop-type",
       "link",
     );
-    cy.get("[data-testid=property-source] button[aria-label=Open]").should(
-      "exist",
-    );
+    cy.get("[data-testid=property-source-open]").should("exist");
   });
 
   it("hands a new Date to the Dates section, focused, and records it with its first value", () => {
@@ -661,7 +666,7 @@ describe("Properties", () => {
   });
 
   it("number values are written bare and a name can be retyped from its label", () => {
-    cy.openDoc("Ephesus");
+    openEphesus();
     cy.get("[data-testid=property-lat] input").clear().type("38.5").blur();
     cy.wait(800);
     cy.docByTitle("Ephesus").then((d) => {
@@ -680,8 +685,7 @@ describe("Properties", () => {
       "data-prop-type",
       "link",
     );
-    // Radix keeps pointer events off for a moment after a menu closes.
-    cy.wait(500);
+    cy.menuClosed();
     cy.get(
       "[data-testid=property-modern_name] [data-testid=property-label]",
     ).click();
@@ -694,7 +698,7 @@ describe("Properties", () => {
   });
 
   it("a Property can be removed from its label menu, and leaves the file", () => {
-    cy.openDoc("Ephesus");
+    openEphesus();
     cy.get("[data-testid=property-modern_name]").should("exist");
     cy.get(
       "[data-testid=property-modern_name] [data-testid=property-label]",
@@ -715,6 +719,321 @@ describe("Properties", () => {
   });
 });
 
+// A Note's `source` Property is the Source picker (spec #326, F): picking
+// writes the link at once, typing alone never writes, Remove empties it, and
+// a value that is not one link keeps the plain field.
+describe("A Note's Source in Properties", () => {
+  const ROW = "[data-testid=property-source]";
+  const PICKER = "[data-testid=property-source-picker]";
+
+  beforeEach(() => cy.openApp());
+
+  /** A Note holding `source`, opened, its file read by `then`. */
+  const note = (title: string, source: unknown) => {
+    cy.bridge("create_document", { docType: "note", title, fields: { source }, body: "Body.\n" });
+    cy.openApp();
+    cy.openDoc(title);
+  };
+  const fileOf = (title: string) =>
+    cy.docByTitle(title).then((d) => cy.task<string>("file:read", vaultFile(d.path)));
+
+  it("picks another Source, written at once, and its open button opens it", () => {
+    note("Picked note", "[[Keep Enduring with Joy]]");
+    cy.get(ROW).should("have.attr", "data-source-state", "source");
+    cy.get(PICKER).should("have.value", "Keep Enduring with Joy");
+    cy.get(PICKER).clear().type("Insight: Eph");
+    cy.contains("[data-testid=picker-option]", "Insight: Ephesus").click();
+    // No blur, no Save: the pick is the edit.
+    cy.get(PICKER).should("have.value", "Insight: Ephesus");
+    cy.wait(800);
+    fileOf("Picked note").then((text) => {
+      expect(text).to.contain('source: "[[Insight: Ephesus]]"');
+      expect(text).not.to.contain("Keep Enduring with Joy");
+    });
+    cy.get("[data-testid=property-source-open]").click();
+    cy.hubTitle("Insight: Ephesus");
+  });
+
+  it("links a Source whose title is shared by its path", () => {
+    cy.bridge("create_document", { docType: "source", title: "Introduction", fields: { kind: "chapter" }, body: "" });
+    cy.bridge<{ summary: { path: string } }>("create_document", {
+      docType: "source",
+      title: "Introduction",
+      fields: { kind: "article" },
+      body: "",
+    }).then(({ summary }) => {
+      note("Shared title note", "");
+      cy.get(PICKER).type("Introduction");
+      cy.get("[data-testid=picker-option]").should("have.length.at.least", 2);
+      cy.contains("[data-testid=picker-option]", "Article").click();
+      cy.wait(800);
+      fileOf("Shared title note").then((text) => {
+        const stem = summary.path.replace(/\.md$/, "");
+        expect(text).to.contain(`source: "[[${stem}|Introduction]]"`);
+      });
+    });
+  });
+
+  it("writes nothing when a name is typed and left without a pick", () => {
+    note("Typed note", "[[Keep Enduring with Joy]]");
+    cy.get(PICKER).clear().type("Something never picked");
+    cy.get("[data-testid=add-property-input]").click();
+    // Left without a pick, the box shows the Source the file still holds.
+    cy.get(PICKER).should("have.value", "Keep Enduring with Joy");
+    cy.wait(800);
+    fileOf("Typed note").then((text) => {
+      expect(text).to.contain('source: "[[Keep Enduring with Joy]]"');
+    });
+    // Emptied and left, likewise.
+    cy.get(PICKER).clear();
+    cy.get("[data-testid=add-property-input]").click();
+    cy.get(PICKER).should("have.value", "Keep Enduring with Joy");
+  });
+
+  it("keeps the focus in the box after a keyboard pick", () => {
+    note("Keyboard note", "[[Keep Enduring with Joy]]");
+    cy.get(PICKER).clear().type("Insight: Eph");
+    cy.contains("[data-testid=picker-option]", "Insight: Ephesus").should("exist");
+    cy.get(PICKER).type("{downArrow}{enter}");
+    cy.get(ROW).should("have.attr", "data-source-state", "source");
+    cy.get(PICKER).should("have.value", "Insight: Ephesus").and("have.focus");
+    cy.wait(800);
+    fileOf("Keyboard note").then((text) => expect(text).to.contain('source: "[[Insight: Ephesus]]"'));
+    cy.get(PICKER).should("have.focus");
+  });
+
+  it("creates a Source from the panel, an article by default, and Back leaves no file", () => {
+    note("Created note", "");
+    cy.get(PICKER).type("A Source made from Properties");
+    cy.get("[data-testid=picker-create]").click();
+    cy.get("[data-testid=property-source-picker-kind-article]").should("have.attr", "aria-checked", "true");
+    cy.get("[data-testid=property-source-picker-back]").click();
+    cy.wait(800);
+    cy.query<{ title: string }[]>({ kind: "list", docType: "source" }).then((docs) => {
+      expect(docs.map((d) => d.title)).not.to.contain("A Source made from Properties");
+    });
+    fileOf("Created note").then((text) => expect(text).to.match(/^source: ""$/m));
+    cy.get(PICKER).focus();
+    cy.get("[data-testid=picker-create]").click();
+    cy.get("[data-testid=property-source-picker-confirm]").click();
+    cy.get(PICKER).should("have.value", "A Source made from Properties");
+    // The panel's Create button goes with the panel: the focus stays in the box.
+    cy.get(PICKER).should("have.focus");
+    cy.wait(800);
+    fileOf("Created note").then((text) => {
+      expect(text).to.contain('source: "[[A Source made from Properties]]"');
+    });
+    fileOf("A Source made from Properties").then((text) => expect(text).to.match(/^kind: article$/m));
+  });
+
+  it("Back from the create panel puts the focus in the box, and leaving shows the stored Source", () => {
+    note("Back note", "[[Keep Enduring with Joy]]");
+    cy.get(PICKER).clear().type("A Source never made");
+    cy.get("[data-testid=picker-create]").click();
+    cy.get("[data-testid=property-source-picker-back]").click();
+    cy.get("[data-testid=property-source-picker-panel]").should("not.exist");
+    cy.get(PICKER).should("have.focus");
+    cy.get("[data-testid=add-property-input]").click();
+    cy.get(PICKER).should("have.value", "Keep Enduring with Joy");
+    cy.wait(800);
+    fileOf("Back note").then((text) => expect(text).to.contain('source: "[[Keep Enduring with Joy]]"'));
+  });
+
+  it("keeps the create panel and the typed name when focus leaves for elsewhere", () => {
+    note("Panel kept note", "[[Keep Enduring with Joy]]");
+    cy.get(PICKER).clear().type("A Source being made");
+    cy.get("[data-testid=picker-create]").click();
+    cy.get("[data-testid=add-property-input]").click();
+    cy.get("[data-testid=property-source-picker-panel]").should("exist");
+    cy.get(PICKER).should("have.value", "A Source being made");
+  });
+
+  it("keeps a half-typed search when the window loses focus", () => {
+    note("Window note", "[[Keep Enduring with Joy]]");
+    cy.get(PICKER).clear().type("Half typ");
+    // Switching windows: a blur with no relatedTarget, the box still focused.
+    cy.get(PICKER).then(($box) => {
+      const Focus = $box[0].ownerDocument.defaultView!.FocusEvent;
+      $box[0].dispatchEvent(new Focus("blur", { relatedTarget: null }));
+      $box[0].dispatchEvent(new Focus("focusout", { bubbles: true, relatedTarget: null }));
+    });
+    // Give a reset the moment it would take to show.
+    cy.wait(300);
+    cy.get(PICKER).should("have.focus").and("have.value", "Half typ");
+  });
+
+  it("Remove empties source and keeps the picker to choose again", () => {
+    note("Removed note", "[[Keep Enduring with Joy]]");
+    cy.get("[data-testid=property-source-remove]").click();
+    cy.get(ROW).should("have.attr", "data-source-state", "empty");
+    cy.get(PICKER).should("have.value", "").and("have.focus");
+    cy.get("[data-testid=property-source-remove]").should("not.exist");
+    cy.wait(800);
+    fileOf("Removed note").then((text) => {
+      // Emptied, not deleted: the Property stays, as on a new Note.
+      expect(text).to.match(/^source: ""$/m);
+    });
+    cy.get(PICKER).type("Keep Enduring");
+    cy.contains("[data-testid=picker-option]", "Keep Enduring with Joy").click();
+    cy.wait(800);
+    fileOf("Removed note").then((text) => expect(text).to.contain('source: "[[Keep Enduring with Joy]]"'));
+  });
+
+  it("shows a source naming a Character as written, and rewrites nothing until a pick", () => {
+    note("Character note", "[[Paul]]");
+    cy.get(ROW).should("have.attr", "data-source-state", "elsewhere");
+    cy.get("[data-testid=property-source-elsewhere]")
+      .should("contain", "[[Paul]]")
+      .and("contain", "Not a Source in this Vault");
+    cy.get(PICKER).should("have.value", "");
+    cy.wait(800);
+    fileOf("Character note").then((text) => expect(text).to.contain('source: "[[Paul]]"'));
+    cy.get(PICKER).type("Insight: Eph");
+    cy.contains("[data-testid=picker-option]", "Insight: Ephesus").click();
+    cy.get(ROW).should("have.attr", "data-source-state", "source");
+    cy.get("[data-testid=property-source-elsewhere]").should("not.exist");
+    cy.wait(800);
+    fileOf("Character note").then((text) => expect(text).to.contain('source: "[[Insight: Ephesus]]"'));
+  });
+
+  it("keeps the plain field for a list or plain text", () => {
+    note("Listed note", ["[[Keep Enduring with Joy]]", "[[Insight: Ephesus]]"]);
+    cy.get(ROW).should("not.have.attr", "data-source-state");
+    cy.get(PICKER).should("not.exist");
+    cy.get(`${ROW} input`).should("have.value", "[[Keep Enduring with Joy]], [[Insight: Ephesus]]");
+    note("Plain text note", "page 4 of a pamphlet");
+    cy.get(PICKER).should("not.exist");
+    cy.get(`${ROW} input`).should("have.value", "page 4 of a pamphlet");
+  });
+
+  it("shows the Source and its open button in Reading mode, nothing to change", () => {
+    cy.window().then((w) => w.localStorage.removeItem("synesis.readingMode"));
+    note("Read note", "[[Keep Enduring with Joy]]");
+    cy.get("[data-testid=reading-toggle]").click();
+    cy.get("[data-testid=reading-toggle]").should("have.attr", "aria-pressed", "true");
+    cy.get("[data-testid=property-source-value]").should("have.text", "Keep Enduring with Joy");
+    cy.get(PICKER).should("not.exist");
+    cy.get("[data-testid=property-source-remove]").should("not.exist");
+    cy.get(`${ROW} input`).should("not.exist");
+    // Cypress never sends a click to anything inside a disabled fieldset, a
+    // link included, though the browser does: click it as the browser would.
+    cy.get("[data-testid=property-source-open]").then(($a) => $a[0].click());
+    cy.hubTitle("Keep Enduring with Joy");
+    // A Hub has no Reading toggle: forget the mode for the next test.
+    cy.window().then((w) => w.localStorage.removeItem("synesis.readingMode"));
+  });
+});
+
+// A Clipping's `source` row is the same picker, without Remove: a Clipping
+// always has a Source (spec #326). Its label menu still retypes it.
+describe("A Clipping's Source in Properties", () => {
+  const ROW = "[data-testid=property-source]";
+  const PICKER = "[data-testid=property-source-picker]";
+
+  beforeEach(() => cy.openApp());
+
+  /** A Clipping of `words` citing `source`, opened from the Clippings view; yields its path. */
+  const clipping = (words: string, source: string) =>
+    cy
+      .bridge<{ summary: { path: string } }>("create_document", {
+        docType: "clipping",
+        title: "",
+        fields: { source, locator: "p. 1" },
+        body: `> ${words}\n`,
+      })
+      .then(({ summary }) => {
+        cy.openApp();
+        cy.runCommand("Go to Clippings");
+        cy.get("[data-testid=clipping-card]").contains(words).click();
+        cy.get(ROW).should("exist");
+        return cy.wrap(summary.path);
+      });
+
+  const openMenu = (name: string) => cy.get(`[data-testid=property-${name}] [data-testid=property-label]`).click();
+  const closeMenu = () => {
+    cy.get("body").type("{esc}");
+    // Radix keeps pointer events off for a moment after a menu closes.
+    cy.wait(500);
+  };
+
+  it("picks another Source, written at once, with no Remove", () => {
+    clipping("Picked from Properties.", "[[Keep Enduring with Joy]]").then((path) => {
+      cy.get(ROW).should("have.attr", "data-source-state", "source");
+      cy.get(PICKER).should("have.value", "Keep Enduring with Joy");
+      cy.get("[data-testid=property-source-remove]").should("not.exist");
+      cy.get(PICKER).clear().type("Insight: Eph");
+      cy.contains("[data-testid=picker-option]", "Insight: Ephesus").click();
+      cy.get(PICKER).should("have.value", "Insight: Ephesus");
+      cy.get("[data-testid=property-source-remove]").should("not.exist");
+      cy.wait(800);
+      cy.task<string>("file:read", vaultFile(path)).then((text) => {
+        expect(text).to.contain('source: "[[Insight: Ephesus]]"');
+      });
+      cy.get("[data-testid=property-source-open]").click();
+      cy.hubTitle("Insight: Ephesus");
+    });
+  });
+
+  it("shows its Source again when the box is emptied and left", () => {
+    clipping("Emptied in Properties.", "[[Keep Enduring with Joy]]").then((path) => {
+      cy.get(PICKER).clear();
+      cy.get("[data-testid=property-locator] input").click();
+      cy.get(PICKER).should("have.value", "Keep Enduring with Joy");
+      cy.wait(800);
+      cy.task<string>("file:read", vaultFile(path)).then((text) => {
+        expect(text).to.contain('source: "[[Keep Enduring with Joy]]"');
+      });
+    });
+  });
+
+  it("leaves Remove property out of its Source's menu, and keeps it everywhere else", () => {
+    clipping("Kept in its menu.", "[[Keep Enduring with Joy]]");
+    openMenu("source");
+    cy.get("[data-testid=property-type-link]").should("be.visible");
+    cy.get("[data-testid=remove-property-source]").should("not.exist");
+    closeMenu();
+    // The Clipping's other Properties can still be removed.
+    openMenu("locator");
+    cy.get("[data-testid=remove-property-locator]").should("be.visible");
+    closeMenu();
+    // A Note's Source too.
+    cy.bridge("create_document", {
+      docType: "note",
+      title: "Menu note",
+      fields: { source: "[[Keep Enduring with Joy]]" },
+      body: "Body.\n",
+    });
+    cy.openApp();
+    cy.openDoc("Menu note");
+    openMenu("source");
+    cy.get("[data-testid=remove-property-source]").should("be.visible");
+    closeMenu();
+  });
+
+  it("shows its Source and open button in Reading mode, nothing to change", () => {
+    cy.window().then((w) => w.localStorage.removeItem("synesis.readingMode"));
+    clipping("Read from Properties.", "[[Keep Enduring with Joy]]");
+    cy.get("[data-testid=reading-toggle]").click();
+    cy.get("[data-testid=reading-toggle]").should("have.attr", "aria-pressed", "true");
+    cy.get("[data-testid=property-source-value]").should("have.text", "Keep Enduring with Joy");
+    cy.get(PICKER).should("not.exist");
+    cy.get("[data-testid=property-source-open]").should("be.visible");
+    cy.get("[data-testid=reading-toggle]").click();
+    cy.window().then((w) => w.localStorage.removeItem("synesis.readingMode"));
+  });
+
+  it("still changes its Source's type from the label menu", () => {
+    clipping("Retyped from its menu.", "[[Keep Enduring with Joy]]");
+    openMenu("source");
+    cy.get("[data-testid=property-type-text]").click();
+    cy.get(ROW).should("have.attr", "data-prop-type", "text");
+    cy.wait(500);
+    openMenu("source");
+    cy.get("[data-testid=property-type-link]").click();
+    cy.get(ROW).should("have.attr", "data-prop-type", "link");
+  });
+});
+
 // A Property's text outlives a retype: a widget that cannot show the value gives
 // way to a text field, and a field only visited never writes to the file.
 describe("Retyped Properties keep their text", () => {
@@ -731,8 +1050,10 @@ describe("Retyped Properties keep their text", () => {
     cy.get(`[data-testid=property-${name}] [data-testid=property-label]`).click();
     cy.get(`[data-testid=property-type-${type}]`).click();
     cy.get(`[data-testid=property-${name}]`).should("have.attr", "data-prop-type", type);
-    // Radix keeps pointer events off for a moment after a menu closes.
-    cy.wait(500);
+    cy.menuClosed();
+    // The menu gives the focus back to its label last of all; a field focused
+    // before that would lose it.
+    cy.get(`[data-testid=property-${name}] [data-testid=property-label]`).should("have.focus");
   };
 
   /** Focus and leave the field, and check the file is the same to the byte. */

@@ -123,7 +123,8 @@ impl<T> Drop for FairGuard<'_, T> {
 /// when it finds none (the Vault was closed), the rest of the batch is
 /// dropped: its files are on disk and are merged at the next opening.
 /// `after_step` runs after each step, still holding the lock, with the
-/// documents that step changed.
+/// documents that step changed. A document that cannot land waits for the
+/// next merge (`Vault::changes_waiting`), and its failure is logged.
 pub fn merge_in_steps<T>(
     lock: &FairLock<T>,
     mut batch: MergeBatch,
@@ -136,7 +137,12 @@ pub fn merge_in_steps<T>(
         let Some(v) = vault(&mut held) else {
             return Ok(());
         };
-        let changed = v.merge_step(&mut batch, budget)?;
+        // A document that failed waits for the next merge; the rest goes on,
+        // and what did land is told all the same.
+        let changed = v.merge_step(&mut batch, budget).unwrap_or_else(|e| {
+            eprintln!("another Device's change could not be applied: {}", e.error);
+            e.changed
+        });
         after_step(&mut held, changed);
     }
     Ok(())

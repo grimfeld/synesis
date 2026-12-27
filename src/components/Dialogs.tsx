@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { FolderPicker } from "@/components/FolderPicker";
 import { leaf } from "@/lib/folders";
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import { CalendarPicker } from "@/components/CalendarPicker";
 import { AddSource } from "@/components/CompositionSources";
+import { CharacterPicker, TieListField } from "@/components/TieSection";
 import { cn } from "cn";
 import {
   api,
@@ -38,13 +40,16 @@ import { diffBoards, type BoardChange } from "@/lib/board";
 import { useCommands, type Command, type CommandGroup } from "@/lib/commands";
 import { formatShortcut, shortcut } from "@/lib/keys";
 import { FRONTMATTER, SPAN, titleFor } from "@/lib/docTypes";
+import { useBoxText } from "@/lib/useBoxText";
+import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
+import { hold, useCombobox } from "@/lib/useCombobox";
 import { NameIndex } from "@/lib/names";
 import {
   canCreate as offersCreate,
   enterChoice,
-  moveActive,
   searchPicker,
+  sourceLink,
 } from "@/lib/docPicker";
 import {
   parsePaletteQuery,
@@ -95,10 +100,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { CaptureBox, closeBoxPopup } from "@/components/CaptureBox";
+import { SourcePicker, closePickerList, createSource, type SourcePickerHandle } from "@/components/SourcePicker";
+import { CLIPPING_SOURCE, NOTE_SOURCE, PART_OF_SOURCE, type SourceDraft } from "@/lib/sourcePicker";
 import { keepZoneClosed } from "@/editor/active";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import L from "leaflet";
 import { diffLines, diffStats } from "@/lib/diff";
+import { highlightedRow, movedTo, type Moved } from "@/lib/paletteHighlight";
 import { Field } from "./Field";
 import { SyncSetup } from "./SyncSetup";
 import { PairingPanel } from "./Pairing";
@@ -506,6 +514,7 @@ export function Shell({
   description,
   wide,
   className,
+  focusOnOpen,
   onClose,
   children,
 }: {
@@ -513,6 +522,8 @@ export function Shell({
   description?: string;
   wide?: boolean;
   className?: string;
+  /** What takes the focus as it opens, rather than the first control. */
+  focusOnOpen?: RefObject<HTMLElement | null>;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -520,10 +531,15 @@ export function Shell({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent
         className={cn(wide && "sm:max-w-2xl", className)}
+        onOpenAutoFocus={(e) => {
+          if (!focusOnOpen?.current) return;
+          e.preventDefault();
+          focusOnOpen.current.focus();
+        }}
         // A capture box's autocomplete popup has Escape first: the first
         // Escape closes only the popup, the next one the dialog (spec #206).
         onEscapeKeyDown={(e) => {
-          if (closeBoxPopup(e)) e.preventDefault();
+          if (closeBoxPopup(e) || closePickerList(e)) e.preventDefault();
         }}
       >
         <DialogHeader className="shrink-0">
@@ -562,6 +578,7 @@ function TypePicker({
         <ToggleGroupItem
           key={x}
           value={x}
+          data-testid={`new-doc-type-${x}`}
           className="gap-1.5 data-[state=on]:bg-accent"
         >
           <TypeDot type={x} />
@@ -570,6 +587,17 @@ function TypePicker({
       ))}
     </ToggleGroup>
   );
+}
+
+/** A row of a `DocPicker`'s caller, after its matches (`extras`). */
+export interface PickerExtra {
+  key: string;
+  label: string;
+  /** Beside the label, muted: "Modern name · new". */
+  detail?: string;
+  /** Its dot's colour. */
+  type: DocType;
+  onPick: () => void;
 }
 
 /**
@@ -587,24 +615,32 @@ export function DocPicker({
   onChange,
   onCreate,
   placeholder,
-  disabled,
   testId,
   filter,
+  unavailable,
   autoFocus,
   aliases,
   createLabel,
   inlineList,
+  extras,
+  onQuery,
 }: {
   types: DocType[];
   /** Narrows the candidates further, e.g. a Source never inside itself. */
   filter?: (d: DocSummary) => boolean;
+  /**
+   * Why a candidate cannot be picked here, or `null` when it can: such a
+   * candidate is shown greyed with that reason after the matches (an Event
+   * already in Babylon, on Jerusalem's Hub), never chosen, and its exact name
+   * offers no Create.
+   */
+  unavailable?: (d: DocSummary) => string | null;
   autoFocus?: boolean;
   value: string;
   onChange: (v: string, doc?: DocSummary) => void;
   /** Offered as an explicit row when the typed name matches nothing. */
   onCreate?: (title: string) => void;
   placeholder?: string;
-  disabled?: boolean;
   testId?: string;
   /**
    * Also find a document by its Aliases, accent-insensitive (`matchByName`):
@@ -618,42 +654,46 @@ export function DocPicker({
    * inside a Popover or a phone Sheet, which then grows to hold them.
    */
   inlineList?: boolean;
+  /**
+   * Rows of the caller's own after the matches, before Create: the Place
+   * picker's Bible places to look up. Reached by the arrows like the rest;
+   * Enter alone never picks one.
+   */
+  extras?: PickerExtra[];
+  /** What is typed, trimmed, as it changes: for a caller computing `extras`. */
+  onQuery?: (q: string) => void;
 }) {
   const s = useStore();
   const t = useT();
   // Every document of the picker's types, the filtered-out ones too: a name
   // one of them already has is no name to create (`searchPicker`).
   const all = useMemo(() => s.docs.filter((d) => types.includes(d.type)), [s.docs, types]);
-  // What the user is typing, kept apart from the accepted value: the box may
-  // show a half-typed name that is not yet anybody's title.
-  const [draft, setDraft] = useState(value);
-  const [focus, setFocus] = useState(false);
-  useEffect(() => setDraft(value), [value]);
+  const box = useCombobox(value);
+  const { setDraft, q } = box;
+  useEffect(() => setDraft(value), [value, setDraft]);
   const [names, setNames] = useState<NameEntry[]>([]);
   useEffect(() => {
     if (!aliases) return;
     namesApi.names().then(setNames).catch(console.error);
   }, [aliases, s.docs]);
 
-  const q = draft.trim();
   const found = useMemo(
-    () => searchPicker(all, q, { allowed: filter, entries: aliases ? names : null }),
-    [all, q, filter, aliases, names],
+    () => searchPicker(all, q, { allowed: filter, unavailable, entries: aliases ? names : null }),
+    [all, q, filter, unavailable, aliases, names],
   );
   const matches = found.matches.map((m) => m.doc);
   const exact = found.exact?.doc ?? null;
   const canCreate = offersCreate(found, q, !!onCreate);
-  // The option the arrow keys moved to: the matches, then the Create row.
-  // `null` until an arrow is pressed, and again whenever the text changes.
-  const [active, setActive] = useState<number | null>(null);
-  useEffect(() => setActive(null), [q]);
-  const count = matches.length + (canCreate ? 1 : 0);
-  const listId = useId();
-  const optionId = (i: number) => `${listId}-${i}`;
-  const open = focus && (count > 0 || !!found.excluded);
-  useEffect(() => {
-    if (active !== null) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
-  }, [active, listId]);
+  const more = extras ?? [];
+  const queried = useRef(onQuery);
+  queried.current = onQuery;
+  useEffect(() => queried.current?.(q), [q]);
+  // The options: the matches, the ones not available here (reached, never
+  // chosen), the caller's own rows, then the Create row.
+  const greyed = found.unavailable.length;
+  const extrasFrom = matches.length + greyed;
+  const createAt = extrasFrom + more.length;
+  const count = createAt + (canCreate ? 1 : 0);
 
   // A floating list keeps one line per row; one in the flow (a phone Sheet)
   // wraps, so a long name to create is read whole.
@@ -662,57 +702,42 @@ export function DocPicker({
 
   const pick = (d: DocSummary) => {
     setDraft(d.title);
-    setFocus(false);
+    box.close();
     onChange(d.title, d);
+  };
+  const pickExtra = (x: PickerExtra) => {
+    box.close();
+    x.onPick();
   };
   const create = () => {
     if (!canCreate) return;
-    setFocus(false);
+    box.close();
     onCreate!(q);
   };
-  // The box keeps the focus while an option is clicked.
-  const hold = (e: React.MouseEvent) => e.preventDefault();
+  const { open, inputProps, listProps, optionProps } = box.bind({
+    value,
+    count,
+    listed: count > 0 || !!found.excluded,
+    // Typing clears any previous pick: the value is only ever a document the
+    // user chose, never the characters they left behind.
+    onType: () => {
+      if (value) onChange("");
+    },
+    onEnter: (active) => {
+      const choice = enterChoice(matches, exact, canCreate, active, more.length, greyed);
+      if (choice?.kind === "doc") pick(choice.doc);
+      else if (choice?.kind === "extra") pickExtra(more[choice.index]);
+      else if (choice?.kind === "create") create();
+    },
+  });
+  const { active } = box;
 
   return (
     <div className="relative">
-      <Input
-        value={draft}
-        placeholder={placeholder}
-        disabled={disabled}
-        data-testid={testId}
-        autoFocus={autoFocus}
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-activedescendant={open && active !== null && active < count ? optionId(active) : undefined}
-        onChange={(e) => {
-          setDraft(e.target.value);
-          setFocus(true);
-          // Typing clears any previous pick: the value is only ever a
-          // document the user chose, never the characters they left behind.
-          if (value) onChange("");
-        }}
-        onFocus={() => setFocus(true)}
-        onBlur={() => setTimeout(() => setFocus(false), 150)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault();
-            setFocus(true);
-            setActive((i) => moveActive(i, count, e.key === "ArrowDown" ? 1 : -1));
-            return;
-          }
-          if (e.key !== "Enter") return;
-          e.preventDefault();
-          const choice = enterChoice(matches, exact, canCreate, active);
-          if (choice?.kind === "doc") pick(choice.doc);
-          else if (choice?.kind === "create") create();
-        }}
-      />
+      <Input {...inputProps} placeholder={placeholder} data-testid={testId} autoFocus={autoFocus} />
       {open && (
         <ul
-          id={listId}
-          role="listbox"
+          {...listProps}
           className={cn(
             "mt-1 max-h-48 w-full overflow-auto rounded-lg border bg-popover p-1 text-popover-foreground",
             inlineList ? "min-w-0" : "absolute z-20 shadow-md",
@@ -721,14 +746,10 @@ export function DocPicker({
           {found.matches.map(({ doc: d, alias }, i) => (
             <li
               key={d.id}
-              id={optionId(i)}
-              role="option"
-              aria-selected={active === i}
+              {...optionProps(i)}
               data-testid="picker-option"
               data-id={d.id}
               className={cn(row, "hover:bg-accent", active === i && "bg-accent text-accent-foreground")}
-              onMouseDown={hold}
-              onMouseEnter={() => setActive(i)}
               onClick={() => pick(d)}
             >
               <TypeDot type={d.type} />
@@ -736,6 +757,30 @@ export function DocPicker({
               {alias && <span className={cn(label, "text-xs text-muted-foreground")}>{alias}</span>}
             </li>
           ))}
+          {found.unavailable.map(({ doc: d, reason }, j) => {
+            const i = matches.length + j;
+            return (
+              <li
+                key={d.id}
+                {...optionProps(i)}
+                aria-disabled
+                data-testid="picker-unavailable"
+                data-id={d.id}
+                className={cn(
+                  row,
+                  "cursor-default text-muted-foreground",
+                  inlineList && "flex-wrap",
+                  active === i && "bg-accent/50",
+                )}
+              >
+                <TypeDot type={d.type} />
+                <span className={label}>{d.label}</span>
+                <span data-testid="picker-unavailable-reason" className={cn(label, "text-xs")}>
+                  {reason}
+                </span>
+              </li>
+            );
+          })}
           {found.excluded && (
             <li
               role="option"
@@ -751,15 +796,27 @@ export function DocPicker({
               <span className={cn(label, "text-xs")}>{t.picker_excluded}</span>
             </li>
           )}
+          {more.map((x, j) => {
+            const i = extrasFrom + j;
+            return (
+              <li
+                key={x.key}
+                {...optionProps(i)}
+                data-testid="picker-extra"
+                className={cn(row, "hover:bg-accent", active === i && "bg-accent text-accent-foreground")}
+                onClick={() => pickExtra(x)}
+              >
+                <TypeDot type={x.type} />
+                <span className={label}>{x.label}</span>
+                {x.detail && <span className={cn(label, "text-xs text-muted-foreground")}>{x.detail}</span>}
+              </li>
+            );
+          })}
           {canCreate && (
             <li
-              id={optionId(matches.length)}
-              role="option"
-              aria-selected={active === matches.length}
+              {...optionProps(createAt)}
               data-testid="picker-create"
-              className={cn(row, "hover:bg-accent", active === matches.length && "bg-accent text-accent-foreground")}
-              onMouseDown={hold}
-              onMouseEnter={() => setActive(matches.length)}
+              className={cn(row, "hover:bg-accent", active === createAt && "bg-accent text-accent-foreground")}
               onClick={create}
             >
               <Plus className="size-3.5 shrink-0" />
@@ -950,14 +1007,21 @@ function KindSelect({
  * writes: `born`/`died` for a Character, `start`/`end` for an Event or a
  * Journey. One component, because it is one concept whichever page it is on.
  */
-function SpanFields({
+/**
+ * The Span a type suggests, each half its own Date field with its picker:
+ * the New dialog's, and a Hub's short New Event form (spec #363). Test ids
+ * `${prefix}-${name}` and `${prefix}-date-picker-${name}`.
+ */
+export function SpanFields({
   f,
   set,
   type,
+  prefix = "new",
 }: {
   f: Record<string, string>;
   set: (k: string, v: string) => void;
   type: DocType;
+  prefix?: string;
 }) {
   const t = useT();
   const span = SPAN[type];
@@ -971,12 +1035,12 @@ function SpanFields({
             value={f[name] ?? ""}
             onChange={(v) => set(name, v)}
             placeholder={t.date_placeholder}
-            testId={`new-${name}`}
+            testId={`${prefix}-${name}`}
             picker={
               <DatePicker
                 text={f[name] ?? ""}
                 onPick={(v) => set(name, v)}
-                testId={`new-date-picker-${name}`}
+                testId={`${prefix}-date-picker-${name}`}
               />
             }
           />
@@ -985,6 +1049,17 @@ function SpanFields({
     </div>
   );
 }
+
+/**
+ * A Cover picked before its document existed, copied in now under `title`:
+ * from disk, or a copy of the page's picture (ADR 0012).
+ */
+const storeCover = (title: string, staged: { path?: string; url?: string }): Promise<string> =>
+  staged.path ? api.attachImage(title, staged.path) : api.saveRemoteCover(title, staged.url!);
+
+/** `docs` with `doc` in it: a Source created this instant is not in the store's list yet. */
+const withDoc = (docs: DocSummary[], doc: DocSummary | undefined) =>
+  doc && !docs.some((d) => d.id === doc.id) ? [...docs, doc] : docs;
 
 const TYPE_FIELDS: Record<
   DocType,
@@ -995,28 +1070,25 @@ const TYPE_FIELDS: Record<
     setTitle: (t: string) => void;
     s: ReturnType<typeof useStore>;
     t: ReturnType<typeof useT>;
+    /** The Note's Source picker, for the dialog's Create to confirm its panel. */
+    sourceRef: RefObject<SourcePickerHandle | null>;
   }) => ReactNode) | null
 > = {
-  note: ({ f, set, s, t }) => (
-    <Field label={t.source}>
-      <DocPicker
-        types={["source"]}
-        testId="source-picker"
-        value={f.source ?? ""}
-        onChange={(v, d) => {
-          set("source", d ? d.title : v);
-          set("source_id", d?.id ?? "");
-        }}
-        onCreate={async (name) => {
-          const created = await s.createDoc("source", name, {
-            kind: "article",
-          });
-          set("source", created.summary.title);
-          set("source_id", created.summary.id);
-        }}
-        placeholder="(optional)"
-      />
-    </Field>
+  note: ({ f, set, s, t, sourceRef }) => (
+    <SourcePicker
+      label={t.source}
+      inlineList
+      place={NOTE_SOURCE}
+      value={f.source ?? ""}
+      valueId={f.source_id}
+      onChange={(d) => {
+        set("source", d?.title ?? "");
+        set("source_id", d?.id ?? "");
+      }}
+      onCreate={(draft) => createSource(s, draft)}
+      handle={sourceRef}
+      placeholder="(optional)"
+    />
   ),
   composition: ({ f, set, t }) => (
     <div className="grid grid-cols-2 gap-3">
@@ -1036,17 +1108,32 @@ const TYPE_FIELDS: Record<
   ),
   event: ({ f, set, t }) => (
     <>
-      <div className="grid grid-cols-2 gap-3">
-        <SpanFields f={f} set={set} type="event" />
-      </div>
+      <SpanFields f={f} set={set} type="event" />
       <Field label={t.types.place}>
         <DocPicker
           types={["place"]}
           value={f.place ?? ""}
           onChange={(v) => set("place", v)}
           placeholder="(optional)"
+          testId="event-place"
+          inlineList
         />
       </Field>
+      {/* Several Characters, each a link (`tieEntry`), written as a list.
+          A group, not a <label>: a click on a picked name must not reach
+          its ×, the label's first control. */}
+      <div role="group" aria-labelledby="new-characters-label" className="grid gap-1.5">
+        <span id="new-characters-label" className="text-xs font-medium text-muted-foreground">
+          {propertyLabel("characters", t)}
+        </span>
+        <TieListField
+          value={f.characters}
+          onChange={(v) => set("characters", v)}
+          testId="new-characters"
+          add={t.ties_edit.add_character}
+          picker={(p) => <CharacterPicker {...p} />}
+        />
+      </div>
     </>
   ),
   place: ({ f, set, title, setTitle, t }) => (
@@ -1126,12 +1213,14 @@ function NewDocument({
   const [type, setType] = useState<DocType>(initial ?? "note");
   const inFolder = folder && type === initial ? folder : undefined;
   const [title, setTitle] = useState(initialTitle ?? "");
-  const [body, setBody] = useState(initialBody ?? "");
+  const { text: body, textRef: bodyRef, change: changeBody } = useBoxText(initialBody);
   const [f, setF] = useState<Record<string, string>>({
     kind: "article",
     ...fields,
   });
-  const [busy, setBusy] = useState(false);
+  const [fetching, setFetching] = useState(false);
+  const { busy: saving, once } = useOnce();
+  const busy = fetching || saving;
   const [error, setError] = useState<string | null>(null);
   // A Cover picked before the Source exists waits here: the file it becomes is
   // named after the title, which is not settled until submit (ADR 0012).
@@ -1141,13 +1230,22 @@ function NewDocument({
   } | null>(null);
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
   const titleRef = useRef<HTMLInputElement>(null);
-  useEffect(() => titleRef.current?.focus(), []);
   const formRef = useRef<HTMLFormElement>(null);
+  // The Source pickers whose create panel the dialog's Create confirms first.
+  const sourceRef = useRef<SourcePickerHandle>(null);
+  const parentRef = useRef<SourcePickerHandle>(null);
+  const clippingRef = useRef<SourcePickerHandle>(null);
+  // The picker whose panel the dialog's Create confirms, by type.
+  const pickerFor: Partial<Record<DocType, RefObject<SourcePickerHandle | null>>> = {
+    note: sourceRef,
+    source: parentRef,
+    clipping: clippingRef,
+  };
   const clippingLabel = useId();
 
   const fetchMeta = async () => {
     if (!f.url) return;
-    setBusy(true);
+    setFetching(true);
     try {
       const existing = await api.findSourceByUrl(f.url);
       if (existing) {
@@ -1163,51 +1261,43 @@ function NewDocument({
           // remote until the user asks to keep a copy (ADR 0012).
           if (m.image) set("cover", m.image);
         } else {
-          if (m.title) set("source", m.title);
+          // A page that is not a Source yet: the create panel opens filled
+          // with it, and nothing is written until it is confirmed (#331).
           if (m.date) set("date", m.date);
           if (m.image) set("cover", m.image);
-          set("source_id", "");
+          if (m.title) clippingRef.current?.openPanel(m.title);
         }
       }
     } catch (e) {
       setError(String(e));
     } finally {
-      setBusy(false);
+      setFetching(false);
     }
   };
 
-  const submit = async (e: React.FormEvent) => {
+  const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true);
+    void once(save);
+  };
+  const save = async () => {
+    const submitted = bodyRef.current;
     setError(null);
     try {
+      // An open create panel counts as confirmed: the page is never saved
+      // without the Source being made. A failed one shows why in the panel.
+      const confirmed = await pickerFor[type]?.current?.confirm();
+      if (confirmed === null) return;
+      const created = confirmed ?? undefined;
+      const docs = withDoc(s.docs, created);
+      // The Source picked, or the one a panel has just created: never a name
+      // typed and left there (spec #324).
+      const pickedSource = (id?: string) => created ?? (id ? s.docsById.get(id) : undefined);
       const fields: Frontmatter = {};
       let finalTitle = title.trim();
       if (type === "clipping") {
-        // Source: existing by title, or create from URL metadata.
-        let sourceTitle = f.source?.trim();
-        if (sourceTitle) {
-          const existing = f.source_id
-            ? s.docsById.get(f.source_id)
-            : ((await api.resolveLink(sourceTitle)) ?? undefined);
-          if (existing) sourceTitle = existing.title;
-          else {
-            const created = await s.createDoc(
-              "source",
-              sourceTitle,
-              {
-                kind: f.kind || "article",
-                url: f.url ?? "",
-                date: f.date ?? "",
-                cover: f.cover ?? "",
-              },
-              "",
-              false,
-            );
-            sourceTitle = created.summary.title;
-          }
-          fields.source = `[[${sourceTitle}]]`;
-        }
+        // Linked by `sourceLink`, a path link when its title is shared.
+        const picked = pickedSource(f.source_id);
+        if (picked) fields.source = sourceLink(picked, docs);
         if (f.locator) fields.locator = f.locator;
         // No title is invented here, and none is sent: the engine names the
         // file from the Citation in these fields (ADR 0013).
@@ -1215,33 +1305,51 @@ function NewDocument({
       } else {
         // Every other type's fields are a pure function of the form
         // (src/lib/docTypes.tsx), tested without a dialog or a vault.
-        Object.assign(fields, FRONTMATTER[type]?.(f) ?? {});
+        // A Note names the Source picked by the link that opens it, also
+        // when its title is shared (`sourceLink`, a path link then).
+        // A Source's Part of is linked the same way.
+        let form = f;
+        if (type === "note") {
+          const picked = pickedSource(f.source_id);
+          if (picked) form = { ...f, source_link: sourceLink(picked, docs) };
+        } else if (type === "source") {
+          const parent = pickedSource(f.parent_id);
+          if (parent) form = { ...f, parent_link: sourceLink(parent, docs) };
+        }
+        Object.assign(fields, FRONTMATTER[type]?.(form) ?? {});
       }
       finalTitle = titleFor(type, finalTitle, stamp, t.untitled);
       // Now the title is final, so the picture can be copied in under a name
       // that identifies it. Before this point there was nothing to name it
       // after (ADR 0012).
-      if (stagedCover) {
-        fields.cover = stagedCover.path
-          ? await api.attachImage(finalTitle, stagedCover.path)
-          : await api.saveRemoteCover(finalTitle, stagedCover.url!);
-      }
+      // A Clipping's staged Cover was its new Source's, written with it.
+      if (stagedCover && type !== "clipping") fields.cover = await storeCover(finalTitle, stagedCover);
       // Someone else's words are stored as a blockquote, so the file reads as
       // a quotation in Obsidian too (ADR 0013, ADR 0003).
       await s.createDoc(
         type,
         finalTitle,
         fields,
-        type === "clipping" ? quoteBody(body) : body,
+        type === "clipping" ? quoteBody(submitted) : submitted,
         true,
         inFolder,
       );
       onClose();
     } catch (err) {
       setError(String(err));
-    } finally {
-      setBusy(false);
     }
+  };
+
+  /**
+   * A Clipping's new Source, from its picker's panel: its kind and Part of,
+   * the page it came from, and the date and Cover the panel holds. A Cover
+   * picked from disk is copied in now, named after the Source (ADR 0012).
+   */
+  const createClippingSource = async (draft: SourceDraft): Promise<DocSummary> => {
+    const cover = stagedCover ? await storeCover(draft.title, stagedCover) : f.cover;
+    const created = await createSource(s, { ...draft, url: f.url, date: f.date, cover });
+    setStagedCover(null);
+    return created;
   };
 
   const urlField = (
@@ -1256,6 +1364,7 @@ function NewDocument({
         <Button
           type="button"
           variant="outline"
+          data-testid="fetch-metadata"
           onClick={fetchMeta}
           disabled={busy || !f.url}
         >
@@ -1293,8 +1402,12 @@ function NewDocument({
   return (
     <Shell
       title={`${t.new} · ${t.types[type]}`}
+      focusOnOpen={titleRef}
       onClose={onClose}
       wide={type === "clipping"}
+      // A Source picker's create panel, with a Clipping's date and Cover, can
+      // make the form taller than the screen: it scrolls, its Create reachable.
+      className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
     >
       <form ref={formRef} data-testid="new-doc-form" onSubmit={submit} className="grid gap-4">
         <TypePicker value={type} onChange={setType} />
@@ -1330,7 +1443,7 @@ function NewDocument({
                 data-testid="clipping-text"
                 ariaLabelledBy={clippingLabel}
                 value={body}
-                onChange={setBody}
+                onChange={changeBody}
                 onSubmit={() => formRef.current?.requestSubmit()}
                 minLines={6}
                 maxLines={12}
@@ -1339,33 +1452,39 @@ function NewDocument({
               />
             </div>
             {urlField}
-            <Field label={t.source}>
-              <DocPicker
-                types={["source"]}
-                testId="source-picker"
-                value={f.source ?? ""}
-                onChange={(v, d) => {
-                  set("source", d ? d.title : v);
-                  set("source_id", d?.id ?? "");
-                }}
-                // Creating the Source here is what the dialog is for; the row
-                // only makes it deliberate rather than a consequence of typing.
-                // It is marked `new` so the kind and date fields appear, and
-                // the Source itself is written on submit with them.
-                onCreate={(name) => {
-                  set("source", name);
-                  set("source_id", "");
-                  set("source_new", "1");
-                }}
-                placeholder={t.source_existing + " / " + t.source_new}
-              />
-            </Field>
-            {f.source_new === "1" && !f.source_id && f.source && (
-              <>
-                {sourceMeta}
-                {coverField}
-              </>
-            )}
+            <SourcePicker
+              label={t.source}
+              inlineList
+              place={CLIPPING_SOURCE}
+              value={f.source ?? ""}
+              valueId={f.source_id}
+              onChange={(d) => {
+                set("source", d?.title ?? "");
+                set("source_id", d?.id ?? "");
+              }}
+              // Creating the Source here is what the dialog is for; its
+              // panel also holds the date and Cover (the page's, after a
+              // Fetch), written with the Source on its Create.
+              onCreate={createClippingSource}
+              handle={clippingRef}
+              panelExtra={(name) => (
+                <>
+                  <Field label={t.date}>
+                    <CalendarDateField value={f.date ?? ""} onChange={(v) => set("date", v)} />
+                  </Field>
+                  <Field label={t.cover}>
+                    <CoverField
+                      title={name}
+                      value={f.cover ?? ""}
+                      onChange={(v) => set("cover", v)}
+                      staged={stagedCover}
+                      onStage={setStagedCover}
+                    />
+                  </Field>
+                </>
+              )}
+              placeholder={t.source_existing + " / " + t.source_new}
+            />
             <Field label={t.locator}>
               <Input
                 value={f.locator ?? ""}
@@ -1380,32 +1499,28 @@ function NewDocument({
             {urlField}
             {sourceMeta}
             {coverField}
-            <Field label={t.parent_source}>
-              <DocPicker
-                types={["source"]}
-                testId="parent-picker"
-                // Opened from a Source's own page, the parent is already
-                // settled; leaving it editable invites changing it by accident.
-                disabled={!!fields?.parent_id}
-                value={f.parent ?? ""}
-                // The title is what the wikilink needs; the id proves the
-                // Source exists, so a typo can never become a parent.
-                onChange={(v, d) => {
-                  set("parent", d ? d.title : v);
-                  set("parent_id", d?.id ?? "");
-                }}
-                onCreate={async (name) => {
-                  const created = await s.createDoc("source", name, {
-                    kind: "book",
-                  });
-                  set("parent", created.summary.title);
-                  set("parent_id", created.summary.id);
-                }}
-              />
-            </Field>
+            <SourcePicker
+              label={t.parent_source}
+              inlineList
+              place={PART_OF_SOURCE}
+              testId="parent-picker"
+              // Opened from a Source's own page, the parent is already
+              // settled; leaving it editable invites changing it by accident.
+              disabled={!!fields?.parent_id}
+              value={f.parent ?? ""}
+              valueId={f.parent_id}
+              // The title is what the wikilink needs; the id proves the
+              // Source exists, so a typo can never become a parent.
+              onChange={(d) => {
+                set("parent", d?.title ?? "");
+                set("parent_id", d?.id ?? "");
+              }}
+              onCreate={(draft) => createSource(s, draft)}
+              handle={parentRef}
+            />
           </>
         )}
-        {TYPE_FIELDS[type]?.({ f, set, title, setTitle, s, t })}
+        {TYPE_FIELDS[type]?.({ f, set, title, setTitle, s, t, sourceRef })}
         {error && <div className="text-sm text-destructive">{error}</div>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
@@ -1423,12 +1538,14 @@ function NewDocument({
 function QuickCapture({ onClose }: { onClose: () => void }) {
   const s = useStore();
   const t = useT();
-  const [text, setText] = useState("");
-  const submit = async () => {
-    if (!text.trim()) return onClose();
-    await s.createDoc("note", stamp(), {}, text.trim() + "\n");
-    onClose();
-  };
+  const { text, textRef, change } = useBoxText();
+  const { busy, once } = useOnce();
+  const submit = () =>
+    once(async () => {
+      const submitted = textRef.current;
+      if (submitted.trim()) await s.createDoc("note", stamp(), {}, submitted.trim() + "\n");
+      onClose();
+    });
   return (
     <Shell
       title={t.quick_capture}
@@ -1444,7 +1561,7 @@ function QuickCapture({ onClose }: { onClose: () => void }) {
         data-testid="quick-capture-box"
         className="flex min-h-0 flex-col [&_.cm-editor]:min-h-0"
         value={text}
-        onChange={setText}
+        onChange={change}
         onSubmit={submit}
         ariaLabel={t.quick_capture_box}
         minLines={6}
@@ -1455,7 +1572,7 @@ function QuickCapture({ onClose }: { onClose: () => void }) {
         <Button variant="outline" onClick={onClose}>
           {t.cancel}
         </Button>
-        <Button data-testid="quick-capture-create" onClick={submit}>
+        <Button data-testid="quick-capture-create" onClick={submit} disabled={busy}>
           {t.create}
           <Kbd className="bg-primary-foreground/20 text-primary-foreground">
             {shortcut("↵")}
@@ -1476,6 +1593,12 @@ function matchesCommand(c: Command, q: string): boolean {
     .filter(Boolean)
     .every((w) => hay.includes(w));
 }
+
+// The palette rows' values. Trimmed, as cmdk trims the ones it hands back.
+const typedRow = (d: DocSummary) => `t:${d.id}`;
+const titleRow = (n: NameEntry) => `n:${n.id}:${n.name}`.trim();
+const contentRow = (h: SearchHit) => `d:${h.doc.id}`;
+const CREATE_ROW = "__create__";
 
 /** The Command Palette: documents by default, Commands when the query starts with ">". */
 function Palette({
@@ -1576,6 +1699,16 @@ function Palette({
     }
     return out;
   }, [commands, query]);
+  // Every row's value, in the order drawn, and the one highlighted.
+  const rows = commandMode
+    ? grouped.flatMap(({ items }) => items.map((c) => c.id))
+    : [
+        ...typedDocs.map((d) => typedRow(d)),
+        ...titleHits.map((n) => titleRow(n)),
+        ...contentHits.map((h) => contentRow(h)),
+        ...(query ? [CREATE_ROW] : []),
+      ];
+  const [moved, setMoved] = useState<Moved | null>(null);
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -1593,6 +1726,8 @@ function Palette({
         </DialogDescription>
         <CommandRoot
           shouldFilter={false}
+          value={highlightedRow(rows, moved, q)}
+          onValueChange={(v) => setMoved(movedTo(rows, v, q))}
           className="[&_[cmdk-input-wrapper]]:h-12"
         >
           <CommandInput
@@ -1675,7 +1810,7 @@ function Palette({
                     {typedDocs.map((d) => (
                       <CommandItem
                         key={d.id}
-                        value={"t:" + d.id}
+                        value={typedRow(d)}
                         data-testid="palette-doc"
                         onSelect={() => go(d.id)}
                       >
@@ -1691,7 +1826,7 @@ function Palette({
                     {titleHits.map((n) => (
                       <CommandItem
                         key={n.id + ":" + n.name}
-                        value={"n:" + n.id + ":" + n.name}
+                        value={titleRow(n)}
                         data-testid="palette-doc"
                         onSelect={() => go(n.id)}
                       >
@@ -1717,7 +1852,7 @@ function Palette({
                     {contentHits.map((h) => (
                       <CommandItem
                         key={h.doc.id}
-                        value={"d:" + h.doc.id}
+                        value={contentRow(h)}
                         data-testid="palette-doc"
                         onSelect={() => go(h.doc.id)}
                         className="items-start"
@@ -1741,7 +1876,7 @@ function Palette({
                 {query && (
                   <CommandGroupUi>
                     <CommandItem
-                      value="__create__"
+                      value={CREATE_ROW}
                       data-testid="palette-create"
                       onSelect={() =>
                         s.setDialog({ kind: "new", title: query, type: createType })

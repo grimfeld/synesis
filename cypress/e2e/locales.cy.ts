@@ -3,9 +3,21 @@
 // the overflow (Card is overflow-hidden). Every view must stay inside its box in
 // every language, at phone width as well as on a desktop window.
 import { expectNoOverflow } from "../support/layout";
-import { vaultFile } from "../support/vault";
+import { freshVaultEachTest, vaultFile } from "../support/vault";
 
 const LANGS = ["en", "fr"] as const;
+
+/** `inner` spans the width of `outer`, give or take its padding. */
+const fillsWidth = (inner: string, outer: string) =>
+  cy.get(outer).then(($o) => {
+    const o = $o[0].getBoundingClientRect();
+    cy.get(inner).should(($i) => {
+      const i = $i[0].getBoundingClientRect();
+      expect(i.left, "starts inside").to.be.gte(o.left - 1);
+      expect(i.right, "ends inside").to.be.lte(o.right + 1);
+      expect(i.width, "takes the width").to.be.greaterThan(o.width * 0.85);
+    });
+  });
 
 /**
  * Type `[[Ge` into the capture box's editor and check the autocomplete popup
@@ -44,6 +56,8 @@ function jaelWithALifespan() {
 }
 
 describe("Locale layout", () => {
+  // The languages run the same tests, which make the same documents.
+  freshVaultEachTest();
   // Every other spec asserts English strings, so never leave the app in French.
   afterEach(() => {
     cy.bridge("set_language", { lang: "en" });
@@ -125,8 +139,7 @@ describe("Locale layout", () => {
         expectNoOverflow();
         cy.get("body").type("{esc}");
         cy.get(`[data-testid='remove-property-${name}']`).should("not.exist");
-        // Radix keeps pointer events off for a moment after a menu closes.
-        cy.wait(500);
+        cy.menuClosed();
         cy.get(`[data-testid='property-${name}']`).should("not.exist");
         cy.get("[data-testid=add-property-input]").type("entrée : Jérusalem{enter}");
         cy.get("[data-testid=add-property-error]").should("be.visible");
@@ -342,6 +355,9 @@ describe("Locale layout", () => {
           );
           expectNoOverflow();
           cy.get("body").type("{esc}");
+          // Closed for good: as it goes it hands the focus back to its button,
+          // which would close the next popover were it already open.
+          cy.get("[data-testid=period-places-search]").should("not.exist");
         }
         cy.get("[data-testid=period-place]").should("have.length", 3);
         cy.get("[data-testid=period]").click();
@@ -396,7 +412,8 @@ describe("Locale layout", () => {
       // The seeded vault has no other Device, so one is planted: the dialog's
       // label is long in French and it is the only place it is seen.
       it("keeps the evict-device dialog inside the screen", () => {
-        const dir = vaultFile(".bible-study/sync/01LOCALESGHOSTDEVICE00000");
+        // Shaped like a ULID (no I, L, O or U), or the engine does not read it as a Device.
+        const dir = vaultFile(".bible-study/sync/01N0CANESGH0STDEV1CE000000");
         cy.task("file:write", {
           path: `${dir}/device.json`,
           text: JSON.stringify({ name: "Ancien téléphone", platform: "android" }),
@@ -666,6 +683,28 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // Where an Event shows (ADR 0028): "Affiché dans la chronologie de …
+      // uniquement" with a long Character name, and the switch's label beside
+      // it, both wrap at phone width.
+      it("keeps an Event's line and its Show on everyone's timeline switch inside the screen", () => {
+        const name = "Abiezer the Anathothite, one of David's mighty men";
+        cy.bridge("create_document", { docType: "character", title: name, fields: {}, body: "" });
+        cy.bridge("create_document", {
+          docType: "event",
+          title: "Abiezer guards the king",
+          fields: { start: "c. 1000 BCE", characters: [`[[${name}]]`] },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc("Abiezer guards the king");
+        cy.get("[data-testid=event-shows-where]")
+          .scrollIntoView()
+          .should("have.attr", "data-everyone", "false")
+          .and("contain", name);
+        cy.get("[data-testid=event-on-all-timelines]").should("be.visible");
+        expectNoOverflow();
+      });
+
       // Jacob's Family is the longest the demo vault holds: four Spouses, his
       // children under four mothers ("Avec Zilpah"), "Frères et sœurs" with
       // "Par Isaac et Rebekah", and "Judah (son of Jacob)" as a chip. A
@@ -684,6 +723,210 @@ describe("Locale layout", () => {
         cy.openApp();
         cy.openDoc("Nahor", { exact: true });
         cy.get("[data-testid=family-warning]").should("have.length", 2);
+        expectNoOverflow();
+      });
+
+      // An Event's Place (spec #362): "Changer de Lieu", an entry written as a
+      // long name naming no page with its hint, the × beside each, and the
+      // picker as a bottom Sheet with "Créer le Lieu « … »" and a Bible place.
+      it("keeps an Event's Place section and its picker inside the screen", () => {
+        cy.bridge("create_document", {
+          docType: "event",
+          title: "Paul before the council of the elders of Ephesus at Miletus",
+          fields: { place: ["[[The harbour of Miletus where the elders came down]]", "[[Ephesus]]"] },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc("Paul before the council of the elders of Ephesus at Miletus");
+        cy.get("[data-testid=hub-event-place]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=hub-event-place-row][data-problem=no_page]").should("be.visible");
+        cy.get("[data-testid=hub-event-place-remove]").should("have.length", 2).and("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=hub-event-place-add]").click();
+        cy.get("[data-testid=hub-event-place-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=tie-picker-input]").type("Miletus by the sea");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=tie-picker-input]").clear().type("Miletus");
+        cy.get("[data-testid=picker-extra]").should("be.visible");
+        expectNoOverflow();
+      });
+
+      // An Event's Characters (spec #362): many long names wrap, each with its
+      // × beside it at phone width; "Ajouter un Personnage", an entry naming no
+      // page with its hint, and the picker as a bottom Sheet with
+      // "Créer le Personnage « … »".
+      it("keeps an Event's Characters section and its picker inside the screen", () => {
+        const title = `The elders of Ephesus come down to Miletus (${lang})`;
+        cy.bridge("create_document", {
+          docType: "event",
+          title,
+          fields: {
+            characters: [
+              "[[Paul]]",
+              "[[Timothy]]",
+              "[[Trophimus the Ephesian who went up with Paul to Jerusalem]]",
+              "[[Peter]]",
+              "[[John]]",
+              "[[Moses]]",
+              "Tychicus of the province of Asia",
+            ],
+          },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc(title);
+        cy.get("[data-testid=hub-event-characters]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=hub-event-characters-row]").should("have.length", 7);
+        cy.get("[data-testid=hub-event-characters-row][data-problem=no_page]").should("be.visible");
+        cy.get("[data-testid=hub-event-characters-row][data-problem=not_a_link]").should("be.visible");
+        cy.get("[data-testid=hub-event-characters-remove]").should("have.length", 7).each(($x) => {
+          cy.wrap($x).scrollIntoView().should("be.visible");
+        });
+        expectNoOverflow();
+        cy.get("[data-testid=hub-event-characters-add]").scrollIntoView().click();
+        cy.get("[data-testid=hub-event-characters-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=tie-picker-input]").type("Eutychus the young man who fell from the window");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+      });
+
+      // Places on a Character's Hub and Characters here on a Place's (spec
+      // #363): long names wrap beside their ×, "Ajouter un Lieu" / "Ajouter un
+      // Personnage" wrap rather than widen the section, and each picker is a
+      // bottom Sheet with "Créer … « … »".
+      it("keeps a Character's Places and a Place's Characters here inside the screen", () => {
+        const place = `The field at Anathoth that Jeremiah bought from his cousin (${lang})`;
+        const character = `Hanamel son of Shallum, cousin of Jeremiah, who sold the field (${lang})`;
+        cy.bridge("create_document", { docType: "place", title: place, fields: {} });
+        cy.bridge("create_document", {
+          docType: "character",
+          title: character,
+          fields: { places: [`[[${place}]]`, "[[Anathoth]]", "[[Jerusalem]]"] },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc(character);
+        cy.get("[data-testid=hub-ties]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=hub-tie]").should("have.length", 3);
+        cy.get("[data-testid=hub-tie-remove]").should("have.length", 3).each(($x) => {
+          cy.wrap($x).scrollIntoView().should("be.visible");
+        });
+        expectNoOverflow();
+        cy.get("[data-testid=hub-ties-add]").scrollIntoView().click();
+        cy.get("[data-testid=hub-ties-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=tie-picker-input]").type("The potter's house in the valley of the son of Hinnom");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=tie-picker-input]").type("{esc}");
+        cy.get("[data-testid=hub-ties-picker]").should("not.exist");
+        cy.openDoc(place);
+        cy.get("[data-testid=hub-ties]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=hub-tie-remove]").scrollIntoView().should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=hub-ties-add]").scrollIntoView().click();
+        cy.get("[data-testid=hub-ties-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=tie-picker-input]").type("Baruch son of Neriah, who wrote the scroll");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+      });
+
+      // A Place's Add Event (spec #363): an Event in another Place shows, not
+      // available, with that Place's name, wrapping inside the bottom Sheet.
+      it("keeps a Place's Add Event picker, not-available Events included, inside the screen", () => {
+        const place = `The upper room in the house of Mary, mother of John Mark (${lang})`;
+        const event = `The disciples gathered in the house of Mary, praying for Peter (${lang})`;
+        cy.bridge("create_document", { docType: "place", title: place, fields: {} });
+        cy.bridge("create_document", {
+          docType: "event",
+          title: event,
+          fields: { start: "44 CE", place: `[[${place}]]`, characters: ["[[Peter]]"] },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc("Jerusalem");
+        cy.get("[data-testid=hub-events-add]").scrollIntoView().click();
+        cy.get("[data-testid=hub-events-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=tie-picker-input]").type("The disciples gathered");
+        cy.get("[data-testid=picker-unavailable]").should("be.visible");
+        expectNoOverflow();
+      });
+
+      // The New Event dialog's Characters (spec #362): long names wrap, each
+      // with its × beside it; "Ajouter un Personnage" wraps rather than
+      // widening the dialog, and its picker is a bottom Sheet.
+      it("keeps the New Event dialog's Characters inside the dialog on a phone", () => {
+        cy.bridge("create_document", {
+          docType: "character",
+          title: "Trophimus the Ephesian who went up with Paul to Jerusalem",
+          fields: {},
+        });
+        cy.openApp();
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=sidebar-search]").click();
+        cy.get("[data-testid=palette] input[cmdk-input]").type(">event");
+        cy.get("[data-testid=palette] [cmdk-item][data-value='create.event']").first().click();
+        cy.get("[data-testid=new-characters-add]").scrollIntoView().should("be.visible");
+        expectNoOverflow();
+        for (const name of ["Trophimus", "Timothy"]) {
+          cy.get("[data-testid=new-characters-add]").scrollIntoView().click();
+          cy.get("[data-testid=new-characters-picker]").should("have.attr", "data-shell", "sheet");
+          cy.get("[data-testid=tie-picker-input]").type(name);
+          cy.get("[data-testid=new-characters-picker] [data-testid=picker-option]").first().click();
+        }
+        cy.get("[data-testid=new-characters-row]").should("have.length", 2);
+        cy.get("[data-testid=new-characters-remove]").each(($x) => {
+          cy.wrap($x).scrollIntoView().should("be.visible");
+        });
+        expectNoOverflow();
+        cy.get("[data-testid=new-characters-add]").scrollIntoView().click();
+        cy.get("[data-testid=tie-picker-input]").type("Eutychus the young man who fell from the window");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+      });
+
+      // Ancestors (#350) at 390px: "Ajouter un conjoint", "Ajouter un
+      // enfant", "Ajouter un ancêtre" and "Ajouter un descendant" wrap in one
+      // row; the Ancestors row carries a chip with its ×, an entry that is not
+      // a Character its warning with a ×, and the ancestor's Hub lists the
+      // Character under Descendants. Both pickers open as the phone Sheet.
+      it("keeps the Family section's Ancestors, Descendants and four buttons inside the screen", () => {
+        const name = `Elisheba daughter of Amminadab of the tribe of Judah ${lang}`;
+        cy.bridge("create_document", {
+          docType: "character",
+          title: name,
+          fields: { ancestors: ["[[Judah (son of Jacob)]]", "[[Jerusalem]]"] },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc(name, { exact: true });
+        cy.get("[data-testid=hub-family]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=family-ancestors] [data-testid=family-kin]").should("contain", "Judah (son of Jacob)");
+        cy.get("[data-testid=family-ancestors] [data-testid=family-remove]").should("be.visible");
+        cy.get("[data-testid=family-warning-remove]").should("be.visible");
+        for (const b of ["add-spouse", "add-child", "add-ancestor", "add-descendant"])
+          cy.get(`[data-testid=family-${b}]`).should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=family-add-ancestor]").scrollIntoView().click();
+        cy.get("[data-testid=family-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=family-picker-input]").type("Shelomith daughter of Dibri of the tribe of Dan");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+        cy.get("body").type("{esc}");
+        cy.get("[data-testid=family-picker]").should("not.exist");
+        cy.get("[data-testid=family-add-descendant]").scrollIntoView().click();
+        cy.get("[data-testid=family-picker]").should("have.attr", "data-shell", "sheet");
+        // Not Abraham: an ancestor already (through Judah), so the picker leaves him out.
+        cy.get("[data-testid=family-picker-input]").type("Mos");
+        cy.get("[data-testid=picker-option]").should("be.visible");
+        expectNoOverflow();
+        cy.get("body").type("{esc}");
+        cy.openDoc("Judah (son of Jacob)", { exact: true });
+        cy.get("[data-testid=family-descendants] [data-testid=family-kin]")
+          .should("contain", "David")
+          .and("contain", name);
+        cy.get("[data-testid=family-descendants] [data-testid=family-remove]").should("not.exist");
+        cy.get("[data-testid=hub-family]").scrollIntoView();
         expectNoOverflow();
       });
 
@@ -1019,25 +1262,35 @@ describe("Locale layout", () => {
           }
         });
       });
+    });
+  }
+});
 
-      it("keeps the wizard's three cards inside the screen", () => {
-        // Three cards, each a title beside a badge with a sentence under it,
-        // and the French bodies run half again as long: "Un dossier qu'une
-        // autre app garde synchronisé…" against "A folder another app keeps
-        // in sync…". The vault must be closed for the wizard to show.
-        cy.bridge("close_vault");
-        cy.visit("/");
-        cy.get("[data-testid=wizard-step-1]", { timeout: 15000 }).should("exist");
-        expectNoOverflow();
-        cy.get("[data-testid=wizard-next]").click();
-        cy.get("[data-testid=wizard-routes]").should("be.visible");
-        expectNoOverflow();
-        cy.get("[data-testid=route-local]").click();
-        cy.get("[data-testid=route-screen-local]").should("be.visible");
-        expectNoOverflow();
-        // The spec opens the seeded vault once, in before(); put it back.
-        cy.bridge("open_vault", { path: Cypress.expose("vault") });
-      });
+// The Vault must be closed for the wizard to show, and closed before the app
+// opens: a page still reading from it would report that none is open.
+describe("Locale layout: the wizard", () => {
+  afterEach(() => {
+    cy.bridge("open_vault", { path: Cypress.expose("vault") });
+    cy.bridge("set_language", { lang: "en" });
+  });
+
+  for (const lang of LANGS) {
+    // Three cards, each a title beside a badge with a sentence under it, and
+    // the French bodies run half again as long: "Un dossier qu'une autre app
+    // garde synchronisé…" against "A folder another app keeps in sync…".
+    it(`keeps the wizard's three cards inside the screen (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      cy.bridge("close_vault");
+      cy.visit("/");
+      cy.get("[data-testid=wizard-step-1]", { timeout: 15000 }).should("exist");
+      expectNoOverflow();
+      cy.get("[data-testid=wizard-next]").click();
+      cy.get("[data-testid=wizard-routes]").should("be.visible");
+      expectNoOverflow();
+      cy.get("[data-testid=route-local]").click();
+      cy.get("[data-testid=route-screen-local]").should("be.visible");
+      expectNoOverflow();
     });
   }
 });
@@ -1067,6 +1320,207 @@ describe("Locale layout: the Source capture box", () => {
         cy.get("[data-testid=capture-text] .cm-content").type("x".repeat(80) + " Jas 1:2-4");
         expectNoOverflow();
       }
+    });
+  }
+});
+
+// The Source picker in a new Clipping (spec #324): a long title and a long
+// parent line wrap in its list, and its create panel, date and Cover
+// included, takes the dialog's width. Its own describe, so it runs even when
+// a case above stops "Locale layout".
+describe("Locale layout: the Source picker", () => {
+  const book = "The Endurance of the Faithful in Every Trial of This Present Wicked System";
+  const chapter = "How the Faithful Kept Their Integrity Under Long and Severe Persecution";
+  before(() => {
+    cy.bridge("create_document", { docType: "source", title: book, fields: { kind: "book" }, body: "" });
+    cy.bridge("create_document", {
+      docType: "source",
+      title: chapter,
+      fields: { kind: "chapter", parent: `[[${book}]]` },
+      body: "",
+    });
+  });
+  afterEach(() => cy.bridge("set_language", { lang: "en" }));
+
+  for (const lang of LANGS) {
+    it(`keeps the Source picker's list and create panel inside a new Clipping on a phone (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      cy.openApp();
+      cy.get("body").type("{ctrl}n");
+      cy.get("[data-testid=new-doc-type-clipping]").click();
+      cy.get("[data-testid=source-picker]").type("Endurance of the Faithful");
+      cy.get("[data-testid=picker-option] [data-testid=source-line]")
+        .should("be.visible")
+        .and("contain", book);
+      fillsWidth("[role=listbox]", "[data-testid=new-doc-form]");
+      expectNoOverflow();
+      cy.get("[data-testid=source-picker]").clear().type(`${chapter} and Other Long Titles`, { delay: 0 });
+      cy.get("[data-testid=picker-create]").click();
+      cy.get("[data-testid=source-picker-panel] [data-testid=cover-input]").should("be.visible");
+      cy.get("[data-testid=source-picker-kind-chapter]").click();
+      cy.get("[data-testid=source-picker-part-of]").type("Endurance");
+      cy.contains("[data-testid=picker-option]", book).click();
+      fillsWidth("[data-testid=source-picker-panel]", "[data-testid=new-doc-form]");
+      expectNoOverflow();
+    });
+
+    // A Note's `source` Property (spec #326, F): the picker sits under its
+    // label, so its list and its create panel take the panel's whole width.
+    it(`keeps a Note's Source picker and its create panel inside the Properties panel on a phone (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      cy.bridge("create_document", {
+        docType: "note",
+        title: `Sourced note ${lang}`,
+        fields: { source: `[[${chapter}]]` },
+        body: "Words.\n",
+      });
+      cy.openApp();
+      cy.openDoc(`Sourced note ${lang}`);
+      cy.get("[data-testid=toggle-panel]").click();
+      const props = "[data-testid=right-panel] [data-testid=properties]";
+      cy.get(`${props} [data-testid=property-source-picker]`).should("have.value", chapter);
+      cy.get(`${props} [data-testid=property-source-remove]`).should("be.visible");
+      expectNoOverflow();
+      cy.get(`${props} [data-testid=property-source-picker]`).clear().type("Endurance of the Faithful");
+      cy.get(`${props} [data-testid=picker-option] [data-testid=source-line]`).should("be.visible");
+      fillsWidth(`${props} [role=listbox]`, props);
+      expectNoOverflow();
+      cy.get(`${props} [data-testid=property-source-picker]`).clear().type(`${chapter} and Other Long Titles`, { delay: 0 });
+      cy.get(`${props} [data-testid=picker-create]`).click();
+      cy.get(`${props} [data-testid=property-source-picker-kind-chapter]`).click();
+      cy.get(`${props} [data-testid=property-source-picker-part-of]`).should("be.visible");
+      fillsWidth(`${props} [data-testid=property-source-picker-panel]`, props);
+      expectNoOverflow();
+      cy.get(`${props} [data-testid=property-source-picker-back]`).click();
+    });
+  }
+});
+
+// Part of on a Source's page (spec #325): the breadcrumb's popover holds the
+// Source picker, whose long rows wrap and whose create panel takes the
+// popover's width. Its own describe, so it merges and runs on its own.
+describe("Locale layout: Part of on a Source's page", () => {
+  const book = "The Patient Endurance of Those Who Keep Waiting on Jehovah Through Many Trials";
+  const chapter = "Why Faithful Servants Kept Waiting Even When the Promise Seemed Far Away";
+  const other = "Another Long Book About Keeping Integrity Under Every Kind of Pressure and Trial";
+  before(() => {
+    cy.bridge("create_document", { docType: "source", title: book, fields: { kind: "book" }, body: "" });
+    cy.bridge("create_document", { docType: "source", title: other, fields: { kind: "book" }, body: "" });
+    cy.bridge("create_document", {
+      docType: "source",
+      title: chapter,
+      fields: { kind: "chapter", parent: `[[${book}]]` },
+      body: "",
+    });
+  });
+  afterEach(() => cy.bridge("set_language", { lang: "en" }));
+
+  for (const lang of LANGS) {
+    it(`keeps the Part of picker's list and create panel inside its popover on a phone (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      cy.openApp();
+      cy.openDoc(chapter);
+      cy.get("[data-testid=part-of-edit]").click();
+      cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]").clear().type("Another Long Book");
+      cy.get("[data-testid=part-of-popover] [data-testid=picker-option]").should("be.visible").and("contain", other);
+      fillsWidth("[data-testid=part-of-popover] [role=listbox]", "[data-testid=part-of-popover]");
+      expectNoOverflow();
+      cy.get("[data-testid=part-of-popover] [data-testid=part-of-picker]")
+        .clear()
+        .type("A New Volume With a Remarkably Long Title for the Phone", { delay: 0 });
+      cy.get("[data-testid=part-of-popover] [data-testid=picker-create]").click();
+      cy.get("[data-testid=part-of-picker-panel]").should("be.visible");
+      fillsWidth("[data-testid=part-of-picker-panel]", "[data-testid=part-of-popover]");
+      expectNoOverflow();
+      cy.get("[data-testid=part-of-picker-back]").click();
+      cy.get("body").type("{esc}");
+    });
+
+    // In Properties the picker has the room its label leaves: the panel's
+    // kinds take fewer columns there rather than break a word ("Périodiq|ue").
+    it(`keeps every kind of the Part of picker's create panel in one piece in Properties on a phone (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      cy.openApp();
+      cy.openDoc(book);
+      cy.get("[data-testid=hub-part-of] [data-testid=part-of-picker]").type("A New Volume");
+      cy.get("[data-testid=hub-part-of] [data-testid=picker-create]").click();
+      cy.get("[data-testid^=part-of-picker-kind-]")
+        .should("have.length", 9)
+        .each(($b) => {
+          const words = $b[0].ownerDocument.createRange();
+          words.selectNodeContents($b[0]);
+          expect(words.getClientRects(), `"${$b.text()}" on one line`).to.have.length(1);
+        });
+      expectNoOverflow();
+    });
+  }
+});
+
+// Add Source on a Composition (spec #325): the Source picker's list, a long
+// title with its parent line, and its create panel take the dialog's width
+// at phone width, with Done below. Its own describe, so it runs on its own.
+describe("Locale layout: Add Source", () => {
+  const book = "The Endurance of the Faithful Through Every Trial of a Long and Difficult Life";
+  const chapter = "How the Faithful Held to Their Integrity Under Severe and Prolonged Persecution";
+  const command = { en: "Add Source", fr: "Ajouter une Source" } as const;
+  before(() => {
+    cy.bridge("create_document", { docType: "source", title: book, fields: { kind: "book" }, body: "" });
+    cy.bridge("create_document", {
+      docType: "source",
+      title: chapter,
+      fields: { kind: "chapter", parent: `[[${book}]]` },
+      body: "",
+    });
+  });
+  afterEach(() => cy.bridge("set_language", { lang: "en" }));
+
+  for (const lang of LANGS) {
+    it(`keeps Add Source's list, create panel and Done inside the dialog on a phone (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      cy.openApp();
+      cy.openDoc("Talk on endurance");
+      cy.runCommand(command[lang]);
+      cy.get("[data-testid=add-source-input]").type("Endurance of the Faithful Through");
+      cy.get("[data-testid=picker-option] [data-testid=source-line]").should("be.visible").and("contain", book);
+      fillsWidth("[role=listbox]", "[data-testid=add-source-dialog]");
+      cy.get("[data-testid=add-source-done]").should("be.visible");
+      expectNoOverflow();
+      cy.get("[data-testid=add-source-input]").clear().type(`${chapter} and Other Long Titles`, { delay: 0 });
+      cy.get("[data-testid=picker-create]").click();
+      cy.get("[data-testid=add-source-input-kind-book]").should("have.attr", "aria-checked", "true");
+      cy.get("[data-testid=add-source-input-kind-chapter]").click();
+      cy.get("[data-testid=add-source-input-part-of]").should("be.visible");
+      fillsWidth("[data-testid=add-source-input-panel]", "[data-testid=add-source-dialog]");
+      expectNoOverflow();
+      // Closed without creating: nothing is written.
+      cy.get("[data-testid=add-source-done]").click();
+      cy.get("[data-testid=add-source-dialog]").should("not.exist");
+    });
+
+    // A phone with its keyboard up: the dialog scrolls to Create.
+    it(`scrolls Add Source to its Create on a short screen (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 500);
+      cy.openApp();
+      cy.openDoc("Talk on endurance");
+      cy.runCommand(command[lang]);
+      cy.get("[data-testid=add-source-input]").type(`${chapter} and Other Long Titles`, { delay: 0 });
+      cy.get("[data-testid=picker-create]").click();
+      cy.get("[data-testid=add-source-input-kind-chapter]").click();
+      cy.get("[data-testid=add-source-input-confirm]")
+        .scrollIntoView()
+        .should(($b) => {
+          const r = $b[0].getBoundingClientRect();
+          expect(r.top, "Create's top on screen").to.be.gte(0);
+          expect(r.bottom, "Create's bottom on screen").to.be.lte(500);
+        });
+      cy.get("[data-testid=add-source-done]").scrollIntoView().should("be.visible").click();
+      cy.get("[data-testid=add-source-dialog]").should("not.exist");
     });
   }
 });

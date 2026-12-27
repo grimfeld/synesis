@@ -249,9 +249,11 @@ impl MergeQueue {
     /// steps of [`MERGE_STEP`], until the queue is closed. `vault` finds the
     /// Vault in what the lock guards; `changed` runs after each step, the
     /// lock still held, with the documents that step changed, and after a
-    /// batch that ends the round with the Scripture pages created. A batch
-    /// that fails is given up: its files stay on disk, and the next full
-    /// comparison (at the latest, the next opening) takes them in.
+    /// batch that ends the round with the Scripture pages created. A
+    /// document that cannot land waits (`Vault::changes_waiting`) and every
+    /// later batch takes it first; a batch that cannot start is given up,
+    /// its files on disk for the next full comparison (at the latest, the
+    /// next opening).
     pub fn run<T>(
         &self,
         lock: &FairLock<T>,

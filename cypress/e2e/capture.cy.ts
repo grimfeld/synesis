@@ -2,6 +2,7 @@
 // leaving the work being read. The Source is settled by standing on its page,
 // so the box shows it rather than asking for it, and a Clipping is stored as a
 // blockquote with no title at all (ADR 0013).
+import { openIntroduction, pathLink, twoIntroductions } from "../support/sameTitled";
 import { vaultFile } from "../support/vault";
 
 describe("Capture on a Source Hub", () => {
@@ -158,6 +159,28 @@ describe("Capture on a Source Hub", () => {
       "exist",
     );
     cy.get("body").type("{esc}");
+  });
+
+  // #323: of two Sources with one title, the Clipping cites the one captured on.
+  it("cites the Source it was captured on when another shares its title", () => {
+    twoIntroductions().then(({ second }) => {
+      openIntroduction("Cy Book B");
+      cy.get(TEXT).type("Words from the second introduction.");
+      cy.get("[data-testid=capture-locator]").type("p. 9");
+      cy.get("[data-testid=capture-submit]").click();
+      cy.get("[data-testid=hub-clippings]").should("contain", "Words from the second introduction.");
+      cy.query<{ path: string; type: string }[]>({ kind: "list", docType: null }).then((docs) => {
+        const kept = docs.filter((d) => d.type === "clipping" && d.path.includes("p. 9"));
+        expect(kept, "one Clipping").to.have.length(1);
+        // Named by its Citation's words, never by the Source's path.
+        expect(kept[0].path).to.match(/^Clippings\/introduction p\. 9[^/]*\.md$/);
+        cy.task<string>("file:read", vaultFile(kept[0].path)).should("contain", pathLink(second));
+      });
+      // Not the first one's.
+      openIntroduction("Cy Book A");
+      cy.get("[data-testid=hub-capture]").should("exist");
+      cy.contains("Words from the second introduction.").should("not.exist");
+    });
   });
 
   it("does not offer the box on a Subject, which no Clipping can cite", () => {

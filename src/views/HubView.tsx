@@ -34,6 +34,7 @@ import {
   type DocSummary,
   type DocType,
   type DocumentPayload,
+  type EventCharacters,
   type Journey,
   type GazetteerHit,
   type Frontmatter,
@@ -52,23 +53,27 @@ import {
   type AddedDates,
   type SectionProps,
 } from "@/lib/docTypes";
+import { splitFrontmatter } from "@/lib/frontmatter";
 import { checkNewProperty, nameProblem } from "@/lib/propertyName";
+import { useBoxText } from "@/lib/useBoxText";
+import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
-import { hubTies } from "@/lib/ties";
+import { onAllTimelinesLeftOut } from "@/lib/eventShows";
+import { HUB_TIES, tiesLeftOut } from "@/lib/tieList";
 import { formatShortcut, shortcut } from "@/lib/keys";
 import {
   ancestorsOf,
   childKindFor,
-  descendantIds,
   holderKindFor,
   isContainerKind,
   isSourceKind,
+  partOfName,
   SOURCE_KINDS,
   type SourceKind,
 } from "@/lib/library";
 import { quoteBody } from "@/lib/clippingBody";
 import { removeField, setField } from "@/lib/frontmatter";
-import { kindCatalogue, kindOf, stopChoices, type KindDef, type StopChoice } from "@/lib/map";
+import { kindCatalogue, kindOf, placeFields, stopChoices, type KindDef, type StopChoice } from "@/lib/map";
 import { addAtlas, removeMap } from "@/lib/atlas";
 import { pinIconSvg } from "@/lib/pinIcons";
 import { useStore, usePane } from "@/lib/store";
@@ -76,6 +81,7 @@ import { deliverLatest } from "@/lib/latest";
 import { editableCorners, isRegion } from "@/lib/border";
 import { useBorders, useDeleteBorder, useDrawBorder, useImportBorder } from "@/lib/useBorders";
 import { useDocument } from "@/lib/useDocument";
+import { sourceLink } from "@/lib/docPicker";
 import { findStudyNote, openStudyNote } from "@/lib/openStudyNote";
 import { toast } from "sonner";
 import type { LiveBody } from "@/lib/liveDocument";
@@ -84,7 +90,9 @@ import { Editor } from "@/editor/Editor";
 import { attachPictures } from "@/editor/pictures";
 import type { EditorEnv } from "@/editor/decorations";
 import { useEditorEnv } from "@/editor/useEditorEnv";
-import { DocPicker, stamp } from "@/components/Dialogs";
+import { stamp } from "@/components/Dialogs";
+import { SourcePicker, closePickerList, createSource } from "@/components/SourcePicker";
+import { partOfLink, sourcePagePartOf } from "@/lib/sourcePicker";
 import { ChipsRow, TagsRow, TitleEditor } from "@/components/DocHeader";
 import { KindPicker } from "@/components/KindPicker";
 import { EventDate, TypeDot } from "@/components/DocLink";
@@ -94,6 +102,10 @@ import { sectionEntries, wholeExcerpt } from "@/lib/sections";
 import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { FamilySection, FamilyTreeButton } from "@/components/FamilySection";
 import { RelationsSection } from "@/components/RelationsSection";
+import { EventShowsSection } from "@/components/EventShowsSection";
+import { HubEventsSection } from "@/components/HubEventsSection";
+import { CharacterPicker, PlacePicker, TieSection } from "@/components/TieSection";
+import { HubTiesSection } from "@/components/HubTiesSection";
 import { IconButton } from "@/components/IconButton";
 import { FieldError, PanelTitle } from "@/components/Field";
 import {
@@ -187,6 +199,19 @@ export function HubView({ id }: { id: string }) {
     enabled: isSource,
   });
   const library = useMemo(() => libraryData ?? [], [libraryData]);
+  // An Event's Character count, for where it shows and its switch (ADR 0028).
+  // Naming, creating or renaming a Character elsewhere changes the count.
+  const isEvent = doc?.summary.type === "event";
+  const { data: eventCharactersData } = useQuery<EventCharacters[]>({
+    key: [id, mtime],
+    deps: { types: ["character", "event"] },
+    fetch: () => api.eventCharacters(),
+    enabled: isEvent,
+  });
+  const eventCharacters = useMemo(
+    () => (isEvent ? eventCharactersData?.find((e) => e.event === id) : undefined),
+    [isEvent, eventCharactersData, id],
+  );
   // Where a Source sits is read by the sidebar, the Library and this page's
   // breadcrumb, none of which a page's own save reaches: the engine announces
   // only changes made outside the app. So a saved change of parent or kind is
@@ -374,6 +399,7 @@ export function HubView({ id }: { id: string }) {
         {type === "source" && (
           <IconButton
             label={t.add_child_to(sum.title)}
+            data-testid="hub-add-child"
             onClick={() =>
               s.setDialog({
                 kind: "new",
@@ -469,6 +495,8 @@ export function HubView({ id }: { id: string }) {
               fm={d.fm}
               onFmChange={d.onFmChange}
               added={added}
+              status={d.status}
+              eventCharacters={eventCharacters}
             />
             {boards.length > 0 && (
               <Section
@@ -516,6 +544,7 @@ export function HubView({ id }: { id: string }) {
                 fm={d.fm}
                 onFmChange={d.onFmChange}
                 library={library}
+                eventCharacters={eventCharacters}
                 onAddDate={
                   HAS_DATES_SECTION.includes(type)
                     ? (name) => added.add([name])
@@ -745,8 +774,8 @@ function HubHeader({
   );
 }
 
-// A Character's Kinship as written in its front matter (ADR 0024).
-const KINSHIP_PROPERTIES = ["father", "mother", "spouses"];
+// A Character's Kinship as written in its front matter (ADR 0024, 0027).
+const KINSHIP_PROPERTIES = ["father", "mother", "spouses", "ancestors"];
 
 // Every Topical Subject may go by other names. Scripture generates its own,
 // and a Source's other names are not something it links by.
@@ -781,11 +810,14 @@ function HubProperties({
   onFmChange,
   library,
   onAddDate,
+  eventCharacters,
 }: {
   doc: DocumentPayload;
   fm: string;
   onFmChange: (fm: string) => void;
   library: LibraryEntry[];
+  /** An Event's count: a yes or no its switch shows is not offered again here. */
+  eventCharacters?: EventCharacters;
   /** Where a Date named in "Add property" goes, on a Hub with a Dates section. */
   onAddDate?: (name: string) => void;
 }) {
@@ -800,9 +832,15 @@ function HubProperties({
         type,
         frontmatter: doc.frontmatter,
         types: s.schema.types,
-        owned: ownedProperties(type),
+        owned: [
+          ...ownedProperties(type),
+          ...(type === "event" ? onAllTimelinesLeftOut(eventCharacters, doc.frontmatter) : []),
+          // An Event's Place and Characters, where their own sections can
+          // show them: read back in the live front matter and the saved text.
+          ...tiesLeftOut(type, fm, splitFrontmatter(doc.text).fm),
+        ],
       }),
-    [type, doc.frontmatter, s.schema.types],
+    [type, doc.frontmatter, doc.text, s.schema.types, eventCharacters, fm],
   );
   // A Source inside another changes that from its breadcrumb; one that
   // stands alone has no breadcrumb, so its "Part of" is here (§28.3).
@@ -812,8 +850,9 @@ function HubProperties({
     <section data-testid="hub-properties">
       <PanelTitle className="mb-3">{t.properties}</PanelTitle>
       {standsAlone && (
-        <div className="mb-1.5 flex items-center gap-2 text-sm" data-testid="hub-part-of">
-          <span className="w-24 shrink-0 truncate text-xs text-muted-foreground">
+        <div className="mb-1.5 flex items-start gap-2 text-sm" data-testid="hub-part-of">
+          {/* Beside the box, not mid-way down the list opened under it. */}
+          <span className="w-24 shrink-0 truncate pt-2 text-xs text-muted-foreground">
             {t.parent_source}
           </span>
           <div className="min-w-0 flex-1">
@@ -837,10 +876,12 @@ function HubProperties({
 }
 
 /**
- * Choose the Source this one sits inside (§20.11): an existing Source, picked
- * by name, or an explicit "Create X". Never itself or one of its own parts,
- * which would make a loop. `holder` narrows it to the kind that holds this
- * one, when a chapter or an issue was just named (§28.7).
+ * Choose the Source this one sits inside (§20.11) with the Source picker
+ * (spec #325): an existing Source, told apart by its kind and parents, or
+ * "Create '<name>'". Never itself or one of its own parts, which would make a
+ * loop. `holder` narrows it to the kind that holds this one, when a chapter
+ * or an issue was just named (§28.7), and a Source created here starts as
+ * that kind, else as a book (`sourcePagePartOf`).
  */
 function PartOfPicker({
   doc,
@@ -860,37 +901,32 @@ function PartOfPicker({
   autoFocus?: boolean;
 }) {
   const s = useStore();
+  const t = useT();
   const id = doc.summary.id;
-  const current = linkTarget(fmString(doc.frontmatter.parent));
-  const kindOfId = useMemo(() => new Map(library.map((e) => [e.id, e.kind.trim().toLowerCase()])), [library]);
-  const inside = useMemo(() => descendantIds(library, id), [library, id]);
-  const filter = useCallback(
-    (d: DocSummary) => !inside.has(d.id) && (!holder || kindOfId.get(d.id) === holder),
-    [inside, holder, kindOfId],
-  );
+  const own = library.find((e) => e.id === id);
+  const current = partOfName(library, id, fmString(doc.frontmatter.parent)) ?? "";
+  const place = useMemo(() => sourcePagePartOf(library, id, holder ?? null), [library, id, holder]);
   return (
-    <DocPicker
-      types={SOURCE_TYPES}
+    <SourcePicker
+      place={place}
       testId="part-of-picker"
+      ariaLabel={t.parent_source}
       value={current}
-      filter={filter}
+      valueId={own?.parent_id ?? undefined}
+      inlineList
       autoFocus={autoFocus}
-      // Only a pick writes: typing clears the box, never the file.
-      onChange={(_, d) => {
+      // Only a pick writes: typing over the box takes nothing from the file;
+      // "Not part of anything" is what empties it.
+      onChange={(d) => {
         if (!d) return;
-        onFmChange(setField(fm, "parent", `[[${d.title}]]`));
+        onFmChange(setField(fm, "parent", partOfLink(d, s.docs)));
         onDone?.();
       }}
-      onCreate={async (name) => {
-        const created = await s.createDoc("source", name, { kind: holder ?? "book" }, undefined, false);
-        onFmChange(setField(fm, "parent", `[[${created.summary.title}]]`));
-        onDone?.();
-      }}
+      // Its panel asks no Part of: a chapter made here waits on Unshelved.
+      onCreate={(draft) => createSource(s, draft)}
     />
   );
 }
-
-const SOURCE_TYPES: DocType[] = ["source"];
 
 /**
  * Where a Source sits (§28.3): each Source it is inside, outermost first,
@@ -938,7 +974,15 @@ function SourceBreadcrumb({
             <Pencil />
           </IconButton>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-72 space-y-2" data-testid="part-of-popover">
+        <PopoverContent
+          align="start"
+          className="max-h-(--radix-popover-content-available-height) w-72 max-w-[calc(100vw-1rem)] space-y-2 overflow-y-auto"
+          data-testid="part-of-popover"
+          // Escape closes the picker's list or backs out of its panel first.
+          onEscapeKeyDown={(e) => {
+            if (closePickerList(e)) e.preventDefault();
+          }}
+        >
           {/* Above the picker, where its list of names cannot cover it. */}
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <span className="text-xs font-medium text-muted-foreground">{t.parent_source}</span>
@@ -989,6 +1033,10 @@ function SourceKindLine({
 }) {
   const t = useT();
   const [ask, setAsk] = useState<SourceKind | null>(null);
+  /** What to ask for once the menu of kinds has gone. */
+  const toAsk = useRef<SourceKind | null>(null);
+  const kindButton = useRef<HTMLButtonElement>(null);
+  const kindsOpen = useRef(false);
   const raw = fmString(doc.frontmatter.kind).trim();
   const kind = raw.toLowerCase();
   const known = isSourceKind(kind);
@@ -1003,23 +1051,38 @@ function SourceKindLine({
           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" data-testid="hub-kind-line">
             <Select
               value={known ? kind : raw}
+              onOpenChange={(o) => {
+                kindsOpen.current = o;
+              }}
               onValueChange={(k) => {
                 onFmChange(setField(fm, "kind", k));
-                const holder = holderKindFor(k);
-                // After the menu has closed and handed focus back to its
-                // trigger: opened sooner, that focus move dismisses it.
-                if (holder && !hasParent) setTimeout(() => setAsk(holder), 0);
+                const holder = hasParent ? null : holderKindFor(k);
+                // Typing on the closed button picks a kind too, with no menu to wait
+                // for, only the key: asked sooner, its letter lands in the question.
+                if (kindsOpen.current) toAsk.current = holder;
+                else setTimeout(() => setAsk(holder), 0);
               }}
             >
               <SelectTrigger
                 size="sm"
                 aria-label={t.kind}
+                ref={kindButton}
                 data-testid="hub-source-kind"
                 className="h-auto min-h-7 max-w-full text-xs whitespace-normal"
               >
                 <SelectValue placeholder={t.kind} />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent
+                onCloseAutoFocus={(e) => {
+                  if (!toAsk.current) return;
+                  // The menu hands the focus back to its button only now, and
+                  // that move would dismiss a question asked any sooner.
+                  e.preventDefault();
+                  kindButton.current?.focus({ preventScroll: true });
+                  setAsk(toAsk.current);
+                  toAsk.current = null;
+                }}
+              >
                 {/* A hand-written kind is shown as written, never rewritten
                     until the user picks one of the nine (ADR 0003). */}
                 {raw && !known && (
@@ -1041,7 +1104,14 @@ function SourceKindLine({
             )}
           </div>
         </PopoverAnchor>
-        <PopoverContent align="start" className="w-72 space-y-2" data-testid="part-of-ask">
+        <PopoverContent
+          align="start"
+          className="max-h-(--radix-popover-content-available-height) w-72 max-w-[calc(100vw-1rem)] space-y-2 overflow-y-auto"
+          data-testid="part-of-ask"
+          onEscapeKeyDown={(e) => {
+            if (closePickerList(e)) e.preventDefault();
+          }}
+        >
           <div className="text-sm font-medium">{t.part_of_ask}</div>
           <p className="text-xs text-muted-foreground">{t.part_of_ask_hint}</p>
           <PartOfPicker
@@ -1147,28 +1217,83 @@ const HUB_SECTIONS: Record<
     before: ({ doc, fm, onFmChange }) => (
       <JourneySection doc={doc} fm={fm} onFmChange={onFmChange} />
     ),
+    // The Events naming it, read-only: no Add on a Journey's Hub (spec #363).
+    after: ({ doc }) => <HubEventsSection doc={doc} />,
   },
-  event: null,
+  event: {
+    after: (p) => (
+      <>
+        <EventShowsSection
+          doc={p.doc}
+          fm={p.fm}
+          onFmChange={p.onFmChange}
+          status={p.status}
+          entry={p.eventCharacters}
+        />
+        <EventPlace doc={p.doc} fm={p.fm} />
+        <EventCharacters doc={p.doc} fm={p.fm} />
+      </>
+    ),
+  },
   character: {
     after: ({ doc, fm, onFmChange }) => (
       <>
+        <HubEventsSection doc={doc} side="character" />
         <FamilySection doc={doc} fm={fm} onFmChange={onFmChange} />
         <RelationsSection doc={doc} />
-        <TiesSection doc={doc} />
+        <HubTiesSection doc={doc} fm={fm} />
       </>
     ),
   },
   place: {
     before: ({ doc }) => <BorderSection doc={doc} />,
-    after: ({ doc }) => <TiesSection doc={doc} />,
+    after: ({ doc, fm }) => (
+      <>
+        <HubEventsSection doc={doc} side="place" />
+        <HubTiesSection doc={doc} fm={fm} />
+      </>
+    ),
   },
-  concept: null,
+  // The Events naming it, read-only: no Add on a Concept's Hub (spec #363).
+  concept: { after: ({ doc }) => <HubEventsSection doc={doc} /> },
   // Writings open in the editor and have no Hub of their own (CONTEXT.md).
   note: null,
   clipping: null,
   composition: null,
   other: null,
 };
+
+/** An Event's Place (spec #362): picked, changed and cleared on its Hub. */
+function EventPlace({ doc, fm }: { doc: DocumentPayload; fm: string }) {
+  const t = useT();
+  const tie = HUB_TIES.event!.find((x) => x.key === "place")!;
+  return (
+    <TieSection
+      doc={doc}
+      fm={fm}
+      tie={tie}
+      testId="hub-event-place"
+      words={{ add: t.ties_edit.add_place, change: t.ties_edit.change_place, wrongType: t.ties_edit.not_a_place }}
+      picker={(p) => <PlacePicker {...p} />}
+    />
+  );
+}
+
+/** An Event's Characters (spec #362): added and removed on its Hub, many wrapping. */
+function EventCharacters({ doc, fm }: { doc: DocumentPayload; fm: string }) {
+  const t = useT();
+  const tie = HUB_TIES.event!.find((x) => x.key === "characters")!;
+  return (
+    <TieSection
+      doc={doc}
+      fm={fm}
+      tie={tie}
+      testId="hub-event-characters"
+      words={{ add: t.ties_edit.add_character, wrongType: t.ties_edit.not_a_character }}
+      picker={(p) => <CharacterPicker {...p} />}
+    />
+  );
+}
 
 function TypeSection(p: SectionProps) {
   const type = p.doc.summary.type;
@@ -1401,7 +1526,7 @@ function StopPicker({ onAdd }: { onAdd: (title: string) => void }) {
     try {
       if (c.kind === "place") onAdd(c.doc.title);
       else {
-        const d = await s.createDoc("place", c.title, { lat: c.hit.lat, lon: c.hit.lon, modern_name: c.hit.modern_name, ...(c.hit.kind ? { kind: c.hit.kind } : {}) }, undefined, false);
+        const d = await s.createDoc("place", c.title, placeFields(c.hit), undefined, false);
         onAdd(d.summary.title);
       }
       setQ("");
@@ -1567,7 +1692,7 @@ function DateField({
  */
 function BorderSection({ doc }: { doc: DocumentPayload }) {
   const t = useT();
-  const borders = useBorders();
+  const { borders } = useBorders();
   const confirmDelete = useDeleteBorder();
   const importBorder = useImportBorder();
   const drawBorder = useDrawBorder();
@@ -1734,16 +1859,15 @@ function DatesSection({
     deps: { types: ["event"] },
     fetch: async () => {
       const dates = await api.datesOf(id);
-      if (isEvent) return { dates, events: [], eventDates: [] };
+      if (isEvent) return { dates, eventDates: [] };
       const events = await api.eventsNaming(id);
       const eventDates = await Promise.all(
         events.map(async (e) => ({ doc: e, dates: await api.datesOf(e.id) })),
       );
-      return { dates, events, eventDates };
+      return { dates, eventDates };
     },
   });
   const dates = useMemo(() => data?.dates ?? [], [data]);
-  const events = useMemo(() => data?.events ?? [], [data]);
   const eventDates = useMemo(() => data?.eventDates ?? [], [data]);
   // The suggested pair first, then the page's other Dates in the file's
   // order, then a Date just named — each one a field (`dateRows`).
@@ -1828,18 +1952,6 @@ function DatesSection({
           </ul>
         )}
       </div>
-      {!isEvent && events.length > 0 && (
-        <div data-testid="hub-events">
-          <PanelTitle className="mb-3">{t.events}</PanelTitle>
-          <ul className="space-y-0.5">
-            {events.map((e) => (
-              <li key={e.id}>
-                <DocLink doc={e} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </section>
   );
 }
@@ -1983,57 +2095,6 @@ function AddDate({
 }
 
 /**
- * Who was in this Place, or where this Character was (CONTEXT.md, Character):
- * one row per Character or Place, merged from the Character's own `places`,
- * which holds for their whole life, and from Events naming both, each holding
- * for the Event's time. Read-only: `places` is edited in Properties, Events
- * on their own pages.
- */
-function TiesSection({ doc }: { doc: DocumentPayload }) {
-  const t = useT();
-  const id = doc.summary.id;
-  const isPlace = doc.summary.type === "place";
-  const { data } = useQuery({
-    key: [id, doc.summary.mtime],
-    deps: { types: ["character", "place", "event"] },
-    fetch: () => api.placeTies(id),
-  });
-  const rows = useMemo(() => hubTies(data ?? [], id), [data, id]);
-  if (rows.length === 0) return null;
-  return (
-    <section data-testid="hub-ties">
-      <PanelTitle className="mb-3">
-        {isPlace ? t.ties_characters : t.ties_places}
-      </PanelTitle>
-      <ul className="space-y-1">
-        {rows.map((r) => (
-          <li
-            key={r.other.id}
-            data-testid="hub-tie"
-            data-lifelong={r.lifelong ? "true" : "false"}
-            className="min-w-0"
-          >
-            <DocLink doc={r.other} />
-            <ul className="ml-6 min-w-0 space-y-0.5 text-xs text-muted-foreground">
-              {r.lifelong && (
-                <li data-testid="hub-tie-lifelong" className="px-2">
-                  {t.tie_lifelong}
-                </li>
-              )}
-              {r.events.map((e) => (
-                <li key={e.id} data-testid="hub-tie-event" className="min-w-0">
-                  <DocLink doc={e} className="py-0.5 text-xs" />
-                </li>
-              ))}
-            </ul>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/**
  * Add parts to a Source without leaving its page (ADR 0012).
  *
  * Title only: the parent, and the kind a parent of this kind usually holds,
@@ -2060,14 +2121,23 @@ function AddChildren({
   const input = useRef<HTMLInputElement>(null);
   const kind = childKindFor(parentKind);
 
+  // The confirm takes the field's place; when it goes, the focus comes back.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (busy || pending || !refocus.current) return;
+    refocus.current = false;
+    input.current?.focus();
+  }, [busy, pending]);
+
   const create = async (titles: string[]) => {
+    if (busy) return;
     setBusy(true);
     try {
       for (const title of titles) {
         await s.createDoc(
           "source",
           title,
-          { kind, parent: `[[${parent.title}]]` },
+          { kind, parent: sourceLink(parent, s.docs) },
           "",
           // Stay on the parent: the point of the row is to add a dozen parts
           // without leaving the page, and opening each one defeats it.
@@ -2077,10 +2147,8 @@ function AddChildren({
       setValue("");
       setPending(null);
     } finally {
+      refocus.current = true;
       setBusy(false);
-      // After re-enabling, not before: a disabled input cannot take focus, and
-      // keeping it is what makes a run of a dozen parts one keystroke each.
-      requestAnimationFrame(() => input.current?.focus());
     }
   };
 
@@ -2109,10 +2177,13 @@ function AddChildren({
       data-testid="add-child-input"
       className="h-8 text-sm"
       value={value}
-      disabled={busy}
+      // Not `disabled`, which drops the focus: keeping it is what makes a run
+      // of a dozen parts one keystroke each.
+      readOnly={busy}
       placeholder={t.add_child_placeholder}
       onChange={(e) => setValue(e.target.value)}
       onPaste={(e) => {
+        if (busy) return;
         const lines = e.clipboardData
           .getData("text")
           .split(/\r?\n/)
@@ -2145,28 +2216,21 @@ function SourceCapture({ source }: { source: DocSummary }) {
   const s = useStore();
   const t = useT();
   const [type, setType] = useState<"clipping" | "note">("clipping");
-  const [text, setText] = useState("");
-  // The box's text as of now, which a create in flight reads when it ends.
-  const textRef = useRef("");
-  const change = (v: string) => {
-    textRef.current = v;
-    setText(v);
-  };
+  const { text, textRef, change } = useBoxText();
   const [locator, setLocator] = useState("");
   const [title, setTitle] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, once } = useOnce();
   // Bumped to empty the box after a capture without losing its focus.
   const [revision, setRevision] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
   const clipping = type === "clipping";
 
-  const submit = async () => {
+  const save = async () => {
     const submitted = textRef.current;
-    if (!submitted.trim() || busy) return;
-    setBusy(true);
+    if (!submitted.trim()) return;
     try {
       const fields: Record<string, string> = {
-        source: `[[${source.title}]]`,
+        source: sourceLink(source, s.docs),
       };
       if (clipping && locator.trim()) fields.locator = locator.trim();
       await s.createDoc(
@@ -2187,7 +2251,6 @@ function SourceCapture({ source }: { source: DocSummary }) {
       setLocator("");
       setTitle("");
     } finally {
-      setBusy(false);
       // Back to the box for the next one, also from the button or the
       // Locator's Enter. A failed create keeps the text there.
       requestAnimationFrame(() =>
@@ -2195,6 +2258,7 @@ function SourceCapture({ source }: { source: DocSummary }) {
       );
     }
   };
+  const submit = () => once(save);
 
   return (
     <section

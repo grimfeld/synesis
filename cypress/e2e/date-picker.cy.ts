@@ -172,6 +172,9 @@ describe("Date picker", () => {
   /** Choose `value` in the picker's `segment` (month or day) Select. */
   function choose(segment: "month" | "day", value: string) {
     cy.get(at(`-${segment}`)).click();
+    // The list ignores the release of the click that opened it, and listens for
+    // it only once it is up: it then has the focus on its selected item.
+    cy.get("[role=option][data-state=checked]").should("have.focus");
     cy.get(at(`-${segment}-${value}`)).click();
   }
 
@@ -242,6 +245,29 @@ describe("Date picker", () => {
     cy.get(field).should("have.value", "14 Nisan 33 CE");
     cy.get("[data-testid=date-preview-born]").should("have.attr", "data-ok", "true");
     bornInFile().should("contain", "14 Nisan 33 CE");
+  });
+
+  it("keeps the calendar picked before the engine has read the field again", () => {
+    noteWithBorn("c. 1050 BC");
+    cy.get("[data-testid=date-preview-born]").should("have.attr", "data-ok", "true");
+    // Opening reads the field once more; here the answer comes after the pick.
+    let answered = false;
+    cy.intercept("POST", "**/invoke/read_date", (req) => {
+      req.on("response", (res) => {
+        res.setDelay(1500);
+      });
+      req.on("after:response", () => {
+        answered = true;
+      });
+    });
+    cy.get(at("-open")).click();
+    cy.get(at("-year")).should("have.value", "1050");
+    cy.get(at("-calendar-hebrew")).click();
+    cy.wrap(null).should(() => expect(answered, "the field was read again").to.equal(true));
+    cy.wait(100);
+    cy.get(at("-calendar-hebrew")).should("have.attr", "data-state", "on");
+    choose("month", "nisan");
+    cy.get(field).should("have.value", "c. Nisan 1050 BC");
   });
 
   it("writes the Hebrew month in French in the French form", () => {
