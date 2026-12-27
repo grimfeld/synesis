@@ -601,6 +601,22 @@ pub fn set_hidden_lanes(all: &mut HiddenLanes, vault_id: &str, ids: Vec<String>)
     }
 }
 
+/// After a Device was removed (`pairing_remove`, `forget_device`): its
+/// folder is no longer counted, so publish every document only it had
+/// published, in the short steps merges take
+/// ([`crate::turns::publish_in_steps`]), so the other Devices and those that
+/// join later still receive them. Then `notify` the peers. `vault` finds the
+/// Vault in what `lock` guards. Returns how many documents were published.
+pub fn republish_after_removal<T>(
+    lock: &crate::turns::FairLock<T>,
+    vault: impl FnMut(&mut T) -> Option<&mut Vault>,
+    notify: impl FnOnce(),
+) -> crate::Result<usize> {
+    let published = crate::turns::publish_in_steps(lock, crate::turns::MERGE_STEP, vault, |_| {});
+    notify();
+    published
+}
+
 /// Make the vault folder and the folders each document type is written to.
 pub fn prepare_vault_folder(root: &std::path::Path) -> std::io::Result<()> {
     std::fs::create_dir_all(root)?;

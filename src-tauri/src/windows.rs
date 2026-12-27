@@ -9,6 +9,7 @@
 //! saves (`flush_all_then`).
 
 use crate::err;
+use engine::vault::OutsideEdit;
 use engine::windows::{Exit, ExitGate, Joined, SyncReply, SyncRequest, Windows, MAIN};
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -139,6 +140,32 @@ pub fn saved(state: &WindowState, id: &str, text: &str) {
     if let Ok(mut w) = state.windows.lock() {
         w.saved(id, text);
     }
+}
+
+/// What the file held when the Windows showing `id` last saved or read it:
+/// the base a save from them is merged from (#316). `None` when no Window
+/// session holds it.
+pub fn disk_text(state: &WindowState, id: &str) -> Option<String> {
+    state.windows.lock().ok()?.disk_text(id)
+}
+
+/// A save of `id` was merged with an edit the file held and wrote `text`:
+/// the Windows showing it take the edit in and are told (`doc:poke`).
+pub fn merged(app: &AppHandle, state: &WindowState, id: &str, edit: &OutsideEdit, text: &str) {
+    let tell = match state.windows.lock() {
+        Ok(mut w) => w.outside(id, edit, text),
+        Err(_) => return,
+    };
+    for label in tell {
+        let _ = app.emit_to(label.as_str(), "doc:poke", Poke { id });
+    }
+}
+
+/// Whether `id` is open in some Window: a merge announces it at once (#316).
+pub fn is_open(app: &AppHandle, id: &str) -> bool {
+    app.try_state::<WindowState>()
+        .and_then(|s| s.windows.lock().ok().map(|w| w.disk_text(id).is_some()))
+        .unwrap_or(false)
 }
 
 /// The Vault changed (opened, closed, left): every session ends.

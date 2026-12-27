@@ -2,7 +2,7 @@
 // same rules are tested in Rust), with the IPC between it and each Window
 // made explicit: every request waits in `queue` until the test delivers it,
 // in whatever order the test likes, as Tauri commands may land.
-import { apply, diff, type Op } from "../textOp";
+import { apply, diff, transform, type Op } from "../textOp";
 import type { SyncEntry, SyncReply, SyncRequest, SyncTransport } from "../docSync";
 
 interface Session {
@@ -53,6 +53,31 @@ export class FakeEngine {
     if (!s) return;
     s.saved.add(text);
     s.onDisk = text;
+  }
+
+  /** What the file held when the Windows last saved or read it (`Windows::disk_text`). */
+  diskText(id: string): string | undefined {
+    return this.sessions.get(id)?.onDisk;
+  }
+
+  /**
+   * A save was merged with an edit the file held (`Windows::outside`): the
+   * edit goes into the shared text, as a change every Window saves, and
+   * every Window is told.
+   */
+  outside(id: string, base: string, file: string, saved: string) {
+    const s = this.sessions.get(id);
+    if (!s) return;
+    const typed = diff(base, s.text);
+    const edit = diff(base, file);
+    const merged = typed && edit ? apply(transform(typed, edit)[1], s.text) : typed ? s.text : file;
+    const op = diff(s.text, merged);
+    if (op) {
+      s.text = merged;
+      s.log.push({ op, disk: false });
+    }
+    this.saved(id, saved);
+    for (const [, poke] of this.pokes) this.queue.push(() => poke(id));
   }
 
   sync(window: string, req: SyncRequest): SyncReply {

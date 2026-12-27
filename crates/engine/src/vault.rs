@@ -13,7 +13,7 @@ use crate::parser::Detected;
 use crate::properties::{PropertySchema, PropertyType};
 use crate::query::{Answer, Query};
 use crate::scripture::{Lang, Passage};
-use crate::sync::{HistoryPoint, RemoteChange, Sync, Version};
+use crate::sync::{Arrived, HistoryPoint, Interrupt, MergeBatch, RemoteChange, Sync, Version};
 use crate::templates;
 use crate::unlinked;
 use crate::vault_path::VaultPath;
@@ -21,10 +21,10 @@ use crate::{Error, Result};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::HashSet;
 use std::fs;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 pub const HIDDEN_DIR: &str = ".bible-study";
 
@@ -40,6 +40,22 @@ pub fn is_document_path(rel: &str) -> bool {
         && rel
             .split('/')
             .all(|seg| !seg.is_empty() && !seg.starts_with('.'))
+}
+
+/// What [`Vault::write_from`] wrote.
+#[derive(Debug, Clone)]
+pub struct Saved {
+    pub view: DocumentView,
+    /// The file had changed since the editor's base: the save was merged with it.
+    pub outside: Option<OutsideEdit>,
+}
+
+/// An edit the file held that the editor had not seen: the file went from
+/// `base` to `file` while the user typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutsideEdit {
+    pub base: String,
+    pub file: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -119,6 +135,23 @@ impl DocTypeInfo {
     }
 }
 
+/// The documents missing a snapshot, published a few at a time by
+/// [`Vault::publish_step`].
+#[derive(Debug, Default)]
+pub struct PublishBatch {
+    docs: std::collections::VecDeque<(String, String)>,
+}
+
+impl PublishBatch {
+    pub fn len(&self) -> usize {
+        self.docs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.docs.is_empty()
+    }
+}
+
 pub struct Vault {
     root: PathBuf,
     /// Where this Device's state for this Vault lives (`local_dir_for`). Held
@@ -130,7 +163,23 @@ pub struct Vault {
     lang: Lang,
     sync: Option<Sync>,
     schema: PropertySchema,
+    /// Scripture pages cited by documents a merge wrote, not created yet:
+    /// the other Device's own page may still be on its way. Created when the
+    /// round ends or pauses ([`Vault::materialise_pending`]), or at the next
+    /// opening; kept in [`PENDING_PAGES_FILE`] meanwhile.
+    pending_pages: std::collections::BTreeSet<Page>,
+    pending_dirty: bool,
+    /// A merge is writing documents: the pages they cite wait.
+    merging: bool,
 }
+
+/// A Scripture page: Book, Chapter (none for a Book), Verse (none for a
+/// Book or Chapter).
+type Page = (u8, Option<u16>, Option<u16>);
+
+/// The Scripture pages waiting for a round's end, in this Vault's local
+/// folder, so a round cut short leaves them to the next opening.
+const PENDING_PAGES_FILE: &str = "scripture-pending.json";
 
 /// Where per-device state for a vault lives: `<data_dir>/vaults/<hash of root>/`.
 pub fn local_dir_for(data_dir: &Path, root: &Path) -> PathBuf {
@@ -263,13 +312,14 @@ enum Landing {
     Wait,
 }
 
-/// What `Vault::index_awaited` made of the files changes were waiting for.
-#[derive(Default)]
-struct Awaited {
-    indexed: Vec<DocSummary>,
-    /// Documents whose file could not be indexed, and the first reason why.
-    failed: HashSet<String>,
-    first_err: Option<Error>,
+/// Whether another Device's change of `id` has to wait, by what is now at
+/// the path this Device last knew it at (`recorded`, else the index's).
+fn change_must_wait(index: &Index, root: &Path, id: &str, recorded: Option<&str>) -> bool {
+    match LastKnown::find(index, root, id, recorded) {
+        Ok(known) => known.is_some_and(|k| k.must_wait()),
+        // Imported now, the change would have nowhere to land.
+        Err(_) => true,
+    }
 }
 
 /// What `Vault::apply_remote` returns when a change failed. The others landed
@@ -281,6 +331,13 @@ pub struct PartlyApplied {
     /// The first failure.
     pub error: Error,
 }
+
+/// What a merge tells of each [`Interrupt`] point of a document: the
+/// point, the document's id, and how many changes were imported (after
+/// merging) or files written (after writing). `Break` stops the merge dead
+/// there, as a killed app would; the tests act between the import and the
+/// landing through it.
+type Seam<'a> = dyn FnMut(&mut Vault, Interrupt, &str, usize) -> ControlFlow<()> + 'a;
 
 struct Landed {
     id: String,
@@ -502,8 +559,18 @@ impl Vault {
             lang,
             sync: Some(sync),
             schema,
+            pending_pages: Default::default(),
+            pending_dirty: false,
+            merging: false,
         };
+        // A round cut short left these: created now, after the merges
+        // opening makes, so a page that arrived meanwhile is not doubled.
+        v.pending_pages = fs::read_to_string(v.local_dir.join(PENDING_PAGES_FILE))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
         v.catch_up()?;
+        v.materialise_pending()?;
         Ok(v)
     }
 
@@ -518,7 +585,7 @@ impl Vault {
                 self.index.remove_id(&id)?;
             }
         }
-        self.scan_files(stale)?;
+        self.scan_files(stale, true)?;
         if stale {
             self.index.set_parser_version(index::PARSER_VERSION)?;
         }
@@ -629,31 +696,82 @@ impl Vault {
         self.sync_mut()?.history(id)
     }
 
-    /// Publish a snapshot for every document that has none yet, so a Device
-    /// that pairs (or a cloud folder that starts syncing) receives the whole
-    /// vault and not only what was edited since sync began.
+    /// Publish a snapshot for every document missing one (no trusted
+    /// Device's folder holds one), so a Device that pairs (or a cloud folder
+    /// that starts syncing) receives the whole vault and not only what was
+    /// edited since sync began. All at once; the app goes through
+    /// [`Vault::start_publish_missing`] and [`Vault::publish_step`].
     pub fn publish_missing(&mut self) -> Result<usize> {
-        if let Some(sync) = self.sync.as_mut() {
-            sync.flush_unsaved();
-        }
+        let mut batch = self.start_publish_missing()?;
+        self.publish_step(&mut batch, Duration::MAX)
+    }
+
+    /// The documents missing a snapshot, for [`Vault::publish_step`]: every
+    /// indexed document no trusted Device's folder holds a snapshot of.
+    /// Each Device folder is read once. Nothing is published yet, but what
+    /// the disk refused before is written again first (`flush_unsaved`).
+    pub fn start_publish_missing(&mut self) -> Result<PublishBatch> {
+        let Some(sync) = self.sync.as_mut() else {
+            return Ok(PublishBatch::default());
+        };
+        sync.flush_unsaved();
+        let published = sync.published_somewhere();
         let docs = self.index.list(None)?;
+        Ok(PublishBatch {
+            docs: docs
+                .into_iter()
+                .filter(|d| !published.contains(&d.id))
+                .map(|d| (d.id, d.path))
+                .collect(),
+        })
+    }
+
+    /// Publish documents of `batch` until `budget` is spent, at least one,
+    /// so the caller can give the Vault to others between two steps. Each
+    /// is checked again first: a save or another Device may have published
+    /// it since the batch was made. Returns how many this step published.
+    pub fn publish_step(&mut self, batch: &mut PublishBatch, budget: Duration) -> Result<usize> {
+        let started = Instant::now();
         let mut n = 0;
-        for d in docs {
-            let missing = self.sync.as_ref().is_some_and(|s| !s.is_published(&d.id));
-            if !missing {
-                continue;
+        while let Some((id, path)) = batch.docs.pop_front() {
+            if self.publish_if_missing(&id, &path)? {
+                n += 1;
             }
-            let Ok(abs) = self.abs(&d.path) else { continue };
-            let Ok(text) = fs::read_to_string(abs) else {
-                continue;
-            };
-            if let Some(sync) = self.sync.as_mut() {
-                if or_unsaved(&d.path, sync.republish(&d.id, &text, &d.path))?.is_some() {
-                    n += 1;
-                }
+            if started.elapsed() >= budget {
+                break;
             }
         }
         Ok(n)
+    }
+
+    /// Publish this document's snapshot when no trusted Device's folder
+    /// holds one. Whether it did: not when the disk refused its history,
+    /// which `flush_unsaved` tries again.
+    fn publish_if_missing(&mut self, id: &str, path: &str) -> Result<bool> {
+        let Some(sync) = self.sync.as_mut() else {
+            return Ok(false);
+        };
+        if !sync.is_missing(id) {
+            return Ok(false);
+        }
+        let Ok(abs) = self.abs(path) else {
+            return Ok(false);
+        };
+        let Ok(text) = fs::read_to_string(abs) else {
+            return Ok(false);
+        };
+        match self.sync.as_mut() {
+            Some(sync) => Ok(or_unsaved(path, sync.republish(id, &text, path))?.is_some()),
+            None => Ok(false),
+        }
+    }
+
+    /// How many documents were checked for a missing snapshot one by one
+    /// since this Vault opened: for the test that a save checks only what
+    /// it wrote.
+    #[doc(hidden)]
+    pub fn snapshot_checks(&self) -> usize {
+        self.sync.as_ref().map_or(0, |s| s.snapshot_checks())
     }
 
     pub fn device_id(&self) -> Option<&str> {
@@ -662,26 +780,37 @@ impl Vault {
 
     /// Merge every new snapshot from other devices and materialise the result
     /// to disk. Returns the documents that changed, with the error too when
-    /// one of the changes failed.
+    /// one of the changes failed. The full comparison with every snapshot,
+    /// all at once, as a scan makes it (opening a Vault); the merge queue
+    /// merges in steps ([`Vault::start_full_merge`], [`Vault::start_merge`],
+    /// [`Vault::merge_step`]).
     ///
     /// A change waits (`changes_waiting`) while the file where the document
     /// was cannot be told for that document's: it may be another one, and may
     /// equally be the document with its YAML broken by hand. It waits too when
     /// the file is plainly another one and the index still has the document
-    /// there. It lands once the file is mended, read or gone, or a scan finds
-    /// the document elsewhere.
+    /// there, and when its file could not be written, moved or deleted. It
+    /// lands once the file is mended, read, gone or writable, or a scan finds
+    /// the document elsewhere: every merge takes the waiting documents first.
+    ///
+    /// Nothing more arrives during it, so it ends as a round does: the
+    /// Scripture pages merged documents cite are created at its end.
     pub fn apply_remote(&mut self) -> std::result::Result<Vec<DocSummary>, PartlyApplied> {
-        let awaited = self.index_awaited();
-        let (mut changed, failed) = match self.import_changes(&awaited.failed) {
-            Ok(changes) => self.land_changes(changes),
-            Err(e) => (Vec::new(), Some(e)),
+        let mut batch = self.start_full_merge().map_err(|error| PartlyApplied {
+            changed: Vec::new(),
+            error,
+        })?;
+        let (mut changed, mut first_err) = match self.merge_step(&mut batch, Duration::MAX) {
+            Ok(changed) => (changed, None),
+            Err(e) => (e.changed, Some(e.error)),
         };
-        for d in awaited.indexed {
-            if !changed.iter().any(|o| o.id == d.id) {
-                changed.push(d);
+        match self.materialise_pending() {
+            Ok(created) => changed.extend(created),
+            Err(e) => {
+                first_err.get_or_insert(e);
             }
         }
-        match awaited.first_err.or(failed) {
+        match first_err {
             Some(error) => Err(PartlyApplied { changed, error }),
             None => Ok(changed),
         }
@@ -697,38 +826,212 @@ impl Vault {
         })
     }
 
-    /// Merge every new snapshot that need not wait into the CRDT. One for a
-    /// document in `failed` waits: what the user did to its file is not
-    /// recorded yet.
-    fn import_changes(&mut self, failed: &HashSet<String>) -> Result<Vec<RemoteChange>> {
-        let (index, root) = (&self.index, &self.root);
-        let must_wait = |id: &str, recorded: Option<&str>| {
-            if failed.contains(id) {
-                return true;
-            }
-            match LastKnown::find(index, root, id, recorded) {
-                Ok(known) => known.is_some_and(|k| k.must_wait()),
-                // Imported now, the change would have nowhere to land.
-                Err(_) => true,
-            }
+    /// Merge the snapshot files that arrived, and only those (plus every
+    /// document whose change waits), and materialise the result to disk, as
+    /// [`Vault::apply_remote`].
+    pub fn merge_arrived(
+        &mut self,
+        files: &[Arrived],
+    ) -> std::result::Result<Vec<DocSummary>, PartlyApplied> {
+        let mut batch = self.start_merge(files).map_err(|error| PartlyApplied {
+            changed: Vec::new(),
+            error,
+        })?;
+        self.merge_step(&mut batch, Duration::MAX)
+    }
+
+    /// The batch that merges the snapshot files that arrived, plus every
+    /// document whose change waits, for [`Vault::merge_step`]. Nothing is
+    /// merged yet. Empty when this Vault does not sync.
+    pub fn start_merge(&mut self, files: &[Arrived]) -> Result<MergeBatch> {
+        let Some(sync) = self.sync.as_mut() else {
+            return Ok(MergeBatch::default());
         };
-        match self.sync.as_mut() {
-            Some(s) => s.import_remote(must_wait),
-            None => Ok(vec![]),
+        if !sync.begin_merge() {
+            return Ok(MergeBatch::default());
+        }
+        Ok(MergeBatch::new(files, sync.waiting_ids()))
+    }
+
+    /// [`Vault::start_merge`] for every trusted Device's snapshot not
+    /// imported yet: the full comparison of [`Vault::apply_remote`], in
+    /// steps.
+    pub fn start_full_merge(&mut self) -> Result<MergeBatch> {
+        let Some(sync) = self.sync.as_mut() else {
+            return Ok(MergeBatch::default());
+        };
+        if !sync.begin_merge() {
+            return Ok(MergeBatch::default());
+        }
+        Ok(MergeBatch::new(&sync.unimported(), sync.waiting_ids()))
+    }
+
+    /// Merge documents of `batch` until `budget` is spent, at least one, so
+    /// the caller can give the Vault to others between two steps. One
+    /// document is never split over two steps: reading its file, merging
+    /// and writing it happen in one, so a save made between two steps is
+    /// merged with what arrives, not written over. A document that cannot
+    /// land waits (`changes_waiting`) and the others go on. The import list
+    /// is written by the step that empties the batch, or by any step that
+    /// left a change to wait. Returns the documents that changed in this
+    /// step, with the first error too when one failed.
+    pub fn merge_step(
+        &mut self,
+        batch: &mut MergeBatch,
+        budget: Duration,
+    ) -> std::result::Result<Vec<DocSummary>, PartlyApplied> {
+        self.merge_step_with(batch, budget, &mut |_, _, _, _| ControlFlow::Continue(()))
+    }
+
+    /// [`Vault::merge_step`], with `seam` told of each [`Interrupt`] point
+    /// of each document. When it answers `Break`, the merge stops dead there,
+    /// as a killed app would: nothing more is written, not even the import
+    /// list.
+    fn merge_step_with(
+        &mut self,
+        batch: &mut MergeBatch,
+        budget: Duration,
+        seam: &mut Seam,
+    ) -> std::result::Result<Vec<DocSummary>, PartlyApplied> {
+        let started = Instant::now();
+        let mut changed: Vec<DocSummary> = Vec::new();
+        let mut first_err = None;
+        while let Some((id, files)) = batch.next() {
+            let (docs, err) = match self.merge_one(&id, &files, seam) {
+                ControlFlow::Continue(done) => done,
+                ControlFlow::Break(()) => return Ok(changed),
+            };
+            for d in docs {
+                if !changed.iter().any(|o| o.id == d.id) {
+                    changed.push(d);
+                }
+            }
+            first_err = first_err.or(err);
+            if started.elapsed() >= budget {
+                break;
+            }
+        }
+        let done = batch.is_empty();
+        if let Some(Err(e)) = self.sync.as_mut().map(|s| s.end_merge(done)) {
+            first_err.get_or_insert(e);
+        }
+        if let Err(e) = self.save_pending_pages() {
+            first_err.get_or_insert(e);
+        }
+        match first_err {
+            Some(error) => Err(PartlyApplied { changed, error }),
+            None => Ok(changed),
         }
     }
 
-    /// Bring the files and the index to what the CRDT merged. A change whose
+    /// [`Vault::merge_arrived`], stopped dead at `stop` in the first
+    /// document that has something to land, as a killed app would stop: for
+    /// the tests of what the next start makes of an interrupted merge.
+    /// Nothing more is written.
+    #[doc(hidden)]
+    pub fn merge_arrived_until(
+        &mut self,
+        files: &[Arrived],
+        stop: Option<Interrupt>,
+    ) -> std::result::Result<Vec<DocSummary>, PartlyApplied> {
+        let Some(stop) = stop else {
+            return self.merge_arrived(files);
+        };
+        let mut batch = self.start_merge(files).map_err(|error| PartlyApplied {
+            changed: Vec::new(),
+            error,
+        })?;
+        self.merge_step_with(&mut batch, Duration::MAX, &mut |_, at, _, n| {
+            if at == stop && n > 0 {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        })
+    }
+
+    /// Merge one document: what the user did to its file while its change
+    /// waited is recorded first, its snapshots are imported, its files
+    /// written or moved, and only then is the import kept and the document
+    /// indexed. A file that cannot be used now puts the import back to wait
+    /// (`Sync::put_back`). All of it in this one call, so nothing can be
+    /// saved in between, and nothing but this document is ever imported and
+    /// not yet kept: indexing it may publish another document (a Board's
+    /// card), which must never take an import back with it. `seam` is told
+    /// of each [`Interrupt`] point, with how many changes were imported or
+    /// files written. Returns the documents that changed, and the first
+    /// error; `Break` when `seam` stopped it.
+    fn merge_one(
+        &mut self,
+        id: &str,
+        files: &[Arrived],
+        seam: &mut Seam,
+    ) -> ControlFlow<(), (Vec<DocSummary>, Option<Error>)> {
+        let Some(sync) = self.sync.as_ref() else {
+            return ControlFlow::Continue((Vec::new(), None));
+        };
+        let mut changed = Vec::new();
+        let mut first_err = None;
+        // What the user did to the file meanwhile is not recorded yet when
+        // indexing it fails: the change waits on.
+        let mut failed = false;
+        if sync.is_waiting(id) {
+            match self.index_awaited(id) {
+                Ok(d) => changed.extend(d),
+                Err(e) => {
+                    failed = true;
+                    first_err = Some(e);
+                }
+            }
+        }
+        let changes: Vec<RemoteChange> = self
+            .import_document(id, files, failed)
+            .into_iter()
+            .collect();
+        if seam(self, Interrupt::AfterMerging, id, changes.len()).is_break() {
+            return ControlFlow::Break(());
+        }
+        // The pages the document cites wait for the round's end.
+        self.merging = true;
+        let (landed, err) = self.land_all_files(changes);
+        first_err = first_err.or(err);
+        if seam(self, Interrupt::AfterWriting, id, landed.len()).is_break() {
+            self.merging = false;
+            return ControlFlow::Break(());
+        }
+        if let Some(Err(e)) = self.sync.as_mut().map(Sync::commit_imported) {
+            first_err.get_or_insert(e);
+        }
+        let (docs, err) = self.index_landed(landed);
+        self.merging = false;
+        for d in docs {
+            if !changed.iter().any(|o: &DocSummary| o.id == d.id) {
+                changed.push(d);
+            }
+        }
+        ControlFlow::Continue((changed, first_err.or(err)))
+    }
+
+    /// Import the snapshots of one document that need not wait into the
+    /// CRDT (`Sync::import_document`). One whose file `failed` to be indexed
+    /// waits: what the user did to it is not recorded yet.
+    fn import_document(
+        &mut self,
+        id: &str,
+        files: &[Arrived],
+        failed: bool,
+    ) -> Option<RemoteChange> {
+        let (index, root) = (&self.index, &self.root);
+        let must_wait = |id: &str, recorded: Option<&str>| {
+            failed || change_must_wait(index, root, id, recorded)
+        };
+        self.sync.as_mut()?.import_document(id, files, must_wait)
+    }
+
+    /// The files' half of each change ([`Vault::land_files`]). A change whose
     /// file cannot be used now is put back to wait, and the others go on.
-    /// Returns every document whose file was written, and the first error.
-    ///
-    /// All the files first, then the CRDT and the index. The merge is saved
-    /// only between the two (`Sync::commit_import`), so the app may stop at any
-    /// point and the change is met again. Indexing one document can write to
-    /// another (a Board's card for a renamed Note) and publishes that at once,
-    /// so by then nothing may be left to put back: `put_back` would take back
-    /// what other Devices already have.
-    fn land_changes(&mut self, changes: Vec<RemoteChange>) -> (Vec<DocSummary>, Option<Error>) {
+    /// Returns what landed, and the first error.
+    fn land_all_files(&mut self, changes: Vec<RemoteChange>) -> (Vec<Landed>, Option<Error>) {
         let mut first_err = None;
         let mut landed = Vec::new();
         for c in changes {
@@ -747,9 +1050,15 @@ impl Vault {
                 sync.put_back(&c.id);
             }
         }
-        if let Some(Err(e)) = self.sync.as_mut().map(Sync::commit_import) {
-            first_err.get_or_insert(e);
-        }
+        (landed, first_err)
+    }
+
+    /// The CRDT and index half of what landed, once the import is kept: the
+    /// user's own later words are folded in, and each document is indexed
+    /// where it now is. Returns every document whose file was written, and
+    /// the first error.
+    fn index_landed(&mut self, landed: Vec<Landed>) -> (Vec<DocSummary>, Option<Error>) {
+        let mut first_err = None;
         let mut moves = Vec::with_capacity(landed.len());
         for l in landed {
             if let (Some(sync), Some(text)) = (self.sync.as_mut(), &l.newer) {
@@ -903,27 +1212,15 @@ impl Vault {
         })
     }
 
-    /// Index each file a change was waiting for that says which document it
-    /// is by now, before that change is imported: what the user did to the
+    /// Index the file of a change that waited, when it says which document
+    /// it is by now, before that change is imported: what the user did to the
     /// file meanwhile is then this Device's own edit, and the two merge.
-    fn index_awaited(&mut self) -> Awaited {
-        let waiting = self.sync.as_mut().map(Sync::waiting).unwrap_or_default();
-        let mut out = Awaited::default();
-        for (id, recorded) in waiting {
-            let known = LastKnown::find(&self.index, &self.root, &id, recorded.as_deref());
-            let indexed = known.and_then(|k| match k {
-                Some(k) if k.file == FileIs::This => self.index_file(&k.path),
-                _ => Ok(None),
-            });
-            match indexed {
-                Ok(d) => out.indexed.extend(d),
-                Err(e) => {
-                    out.failed.insert(id);
-                    out.first_err.get_or_insert(e);
-                }
-            }
+    fn index_awaited(&mut self, id: &str) -> Result<Option<DocSummary>> {
+        let recorded = self.sync.as_mut().and_then(|s| s.recorded_path(id));
+        match LastKnown::find(&self.index, &self.root, id, recorded.as_deref())? {
+            Some(k) if k.file == FileIs::This => self.index_file(&k.path),
+            _ => Ok(None),
         }
-        out
     }
 
     /// Whether another Device's change is waiting for its file (see
@@ -978,20 +1275,33 @@ impl Vault {
     /// Walk the folder and bring the index up to date. Files whose mtime is
     /// unchanged are skipped; files that vanished are forgotten.
     pub fn scan(&mut self) -> Result<Vec<DocSummary>> {
-        self.scan_files(false)
+        self.scan_files(false, true)
+    }
+
+    /// [`Vault::scan`] without merging what other Devices sent: their
+    /// snapshots are left to the merge queue (`merge_queue`), which merges
+    /// in short steps. For the app's rescans while a Vault is open.
+    pub fn scan_without_merging(&mut self) -> Result<Vec<DocSummary>> {
+        self.scan_files(false, false)
     }
 
     /// [`Vault::scan`], re-parsing every file when `all` is set rather than
-    /// only those whose mtime moved.
-    fn scan_files(&mut self, all: bool) -> Result<Vec<DocSummary>> {
-        let mut changed = self.apply_remote_if_it_can();
+    /// only those whose mtime moved, and merging every new snapshot first
+    /// when `merge` is set.
+    fn scan_files(&mut self, all: bool, merge: bool) -> Result<Vec<DocSummary>> {
+        let mut changed = match merge {
+            true => self.apply_remote_if_it_can(),
+            false => Vec::new(),
+        };
         let files = self.markdown_files();
         let walked: std::collections::HashSet<String> =
             files.iter().map(|(rel, _)| rel.clone()).collect();
         changed.extend(self.reindex(files, all)?);
         self.forget_vanished(&walked)?;
-        // The walk may have found where a waiting change belongs.
-        if self.changes_waiting() {
+        // The walk may have found where a waiting change belongs. Without
+        // merging, the merge queue meets it: the app asks for it after a
+        // rescan while a change waits.
+        if merge && self.changes_waiting() {
             changed.extend(self.apply_remote_if_it_can());
         }
         self.index_boards()?;
@@ -1001,6 +1311,7 @@ impl Vault {
         // A Border file can change while the app is closed, with its Place
         // untouched (another tool, Pairing, iCloud): every one is read again.
         self.refresh_borders()?;
+        self.save_pending_pages()?;
         Ok(changed)
     }
 
@@ -1244,7 +1555,35 @@ impl Vault {
         if d.as_ref().is_some_and(|d| d.doc_type == DocType::Place) {
             self.note_border_names()?;
         }
+        if !self.merging {
+            self.save_pending_pages()?;
+        }
         Ok(d)
+    }
+
+    /// A markdown file the folder watcher saw change: indexed, unless the
+    /// index already holds it as it is on disk. Most of what the watcher
+    /// sees is this app's own writes, a merge's or a save's, indexed as they
+    /// were written; taking each in again would cost a first sync its every
+    /// document twice. Such a file still gives its indexed summary, for the
+    /// watcher to announce: a save announces nothing itself, and the other
+    /// Panes and Windows refresh only on the announcement.
+    pub fn file_changed(&mut self, rel: &str) -> Result<Option<DocSummary>> {
+        let on_disk = self
+            .abs(rel)
+            .ok()
+            .filter(|abs| !crate::vault_path::is_link(abs))
+            .and_then(|abs| fs::read_to_string(abs).ok());
+        if on_disk.is_some() && self.index.text_at(rel)? == on_disk {
+            return self.index.get_by_path(rel);
+        }
+        self.index_file(rel)
+    }
+
+    /// Whether Scripture pages wait for a round's end
+    /// ([`Vault::materialise_pending`]).
+    pub fn has_pending_pages(&self) -> bool {
+        !self.pending_pages.is_empty()
     }
 
     /// `index_file`, told whether the file was just written by this app from
@@ -1274,24 +1613,57 @@ impl Vault {
         };
         let (mut text, mut parsed, id) = self.ensure_id(rel, text)?;
         let mut mtime = mtime_of(&abs);
+        // The file holds what merging another Device's edits gave, and
+        // nothing of this Device's since: the echo of a merge's write (the
+        // folder watcher sees each one). Its pages wait like the merge's.
+        let mut merged_echo = false;
+        // Another Device's snapshot of this document waits for the merge (a
+        // scan that does not merge met its file first), and the file is not
+        // newer than that snapshot: it may hold that Device's edit, which
+        // this CRDT has not seen. Neither rewritten nor recorded; the merge
+        // settles both. A file edited after the snapshot arrived (Obsidian,
+        // Finder) is the user's newest text and is recorded as usual, so the
+        // merge folds the snapshot into it, and a snapshot that never
+        // imports holds back nothing edited after it. Not the merge's own
+        // write, indexed before its snapshots count as imported. Not a
+        // change left to wait for its file either (`changes_waiting`): the
+        // user's file is recorded first, then the change merges with it.
+        let awaits_merge = !own_write
+            && !self.merging
+            && self.sync.as_ref().is_some_and(|s| {
+                !s.is_waiting(&id)
+                    && s.awaits_import(&id)
+                    && s.remote_mtime(&id).is_some_and(|m| m >= mtime)
+            });
         let mut saved = true;
-        if let Some(sync) = self.sync.as_mut() {
+        if let Some(sync) = self.sync.as_mut().filter(|_| !awaits_merge) {
             // A file older than another device's snapshot is a stale copy the
             // cloud has not finished replacing: prefer the merged CRDT text.
             if let Some(crdt) = sync.text_of(&id) {
-                if !own_write && crdt != text && sync.remote_mtime(&id).is_some_and(|m| m > mtime) {
+                let remote = sync.remote_mtime(&id);
+                let stale = !own_write && crdt != text && remote.is_some_and(|m| m > mtime);
+                merged_echo = !own_write && remote.is_some() && (stale || crdt == text);
+                if stale {
                     write_atomic(&abs, &crdt)?;
                     text = crdt;
                     parsed = document::parse(rel, &text);
                     mtime = mtime_of(&abs);
                 }
             }
-            saved = or_unsaved(rel, sync.record_local(&id, &text, rel))?.is_some();
+            let recorded = or_unsaved(rel, sync.record_local(&id, &text, rel))?;
+            saved = recorded.is_some();
+            // A save checks only the document it wrote for a missing
+            // snapshot (a changed one was just published), never the whole
+            // Vault: that is `publish_missing`'s, when Pairing starts and on
+            // "Sync now".
+            if own_write && recorded == Some(false) && sync.is_missing(&id) {
+                saved = or_unsaved(rel, sync.republish(&id, &text, rel))?.is_some();
+            }
         }
         let date_names = self.schema.date_names();
         self.index
             .upsert(&id, rel, mtime, &text, &parsed, &date_names)?;
-        let done = self.index_rest(&id, rel, &parsed);
+        let done = self.index_rest(&id, rel, &parsed, self.merging || merged_echo);
         if !saved || done.is_err() {
             self.index.mark_stale(rel, mtime)?;
         }
@@ -1299,8 +1671,15 @@ impl Vault {
         self.index.get(&id)
     }
 
-    /// What indexing a file does once its own row is written.
-    fn index_rest(&mut self, id: &str, rel: &str, parsed: &ParsedDoc) -> Result<()> {
+    /// What indexing a file does once its own row is written. The Scripture
+    /// pages it cites wait for the round's end when `pages_wait`.
+    fn index_rest(
+        &mut self,
+        id: &str,
+        rel: &str,
+        parsed: &ParsedDoc,
+        pages_wait: bool,
+    ) -> Result<()> {
         if parsed.doc_type == DocType::Place {
             self.index_containment(id, rel, &parsed.frontmatter)?;
         }
@@ -1309,7 +1688,14 @@ impl Vault {
             .iter()
             .flat_map(|d| d.passages.iter().copied())
             .collect();
-        self.materialise(&passages)?;
+        if pages_wait {
+            let before = self.pending_pages.len();
+            self.pending_pages
+                .extend(passages.iter().flat_map(templates::pages_for));
+            self.pending_dirty |= self.pending_pages.len() != before;
+        } else {
+            self.materialise(&passages)?;
+        }
         Ok(())
     }
 
@@ -1372,11 +1758,46 @@ impl Vault {
 
     /// Create the Book / Chapter / Verse pages a set of Passages implies.
     pub fn materialise(&mut self, passages: &[Passage]) -> Result<Vec<DocSummary>> {
-        let mut created = Vec::new();
-        let mut wanted: Vec<(u8, Option<u16>, Option<u16>)> =
-            passages.iter().flat_map(templates::pages_for).collect();
+        let mut wanted: Vec<Page> = passages.iter().flat_map(templates::pages_for).collect();
         wanted.sort();
         wanted.dedup();
+        self.create_pages(wanted)
+    }
+
+    /// Create the Scripture pages documents written by merges cite, those
+    /// no page has arrived for meanwhile: when the round ends or pauses, so
+    /// the other Device's own page arrives first and each page exists once.
+    /// Returns the pages created.
+    pub fn materialise_pending(&mut self) -> Result<Vec<DocSummary>> {
+        let wanted = std::mem::take(&mut self.pending_pages);
+        let created = self.create_pages(wanted.iter().copied());
+        if created.is_err() {
+            self.pending_pages.extend(wanted);
+        }
+        let created = created?;
+        let file = self.local_dir.join(PENDING_PAGES_FILE);
+        if file.exists() {
+            fs::remove_file(file)?;
+        }
+        self.pending_dirty = false;
+        Ok(created)
+    }
+
+    /// Record the pages waiting for the round's end, when they changed.
+    fn save_pending_pages(&mut self) -> Result<()> {
+        if !self.pending_dirty {
+            return Ok(());
+        }
+        write_atomic(
+            &self.local_dir.join(PENDING_PAGES_FILE),
+            &serde_json::to_string(&self.pending_pages)?,
+        )?;
+        self.pending_dirty = false;
+        Ok(())
+    }
+
+    fn create_pages(&mut self, wanted: impl IntoIterator<Item = Page>) -> Result<Vec<DocSummary>> {
+        let mut created = Vec::new();
         for (b, c, v) in wanted {
             let rel = templates::scripture_path(b, c, v);
             if self.index.has_path(&rel)? || cloud::occupied(&self.abs(&rel)?) {
@@ -1812,6 +2233,47 @@ impl Vault {
             self.note_border_names()?;
         }
         self.read(id)
+    }
+
+    /// Save a document typed from `base`, the text the editor started from
+    /// (#316). When the file has changed since (an arriving edit was merged
+    /// in, or it was edited outside the app), the save is merged with it
+    /// rather than written over it, so neither the edit nor the typing is
+    /// lost. Without a base, the same as [`Vault::write`].
+    pub fn write_from(&mut self, id: &str, text: &str, base: Option<&str>) -> Result<Saved> {
+        let summary = self
+            .index
+            .get(id)?
+            .ok_or_else(|| Error::NotFound(id.into()))?;
+        let abs = self.abs(&summary.path)?;
+        let lf = |s: &str| s.replace("\r\n", "\n");
+        let file = match base {
+            Some(_) if !cloud::is_evicted(&abs) => fs::read_to_string(&abs).ok(),
+            _ => None,
+        };
+        let outside = match (base, file) {
+            (Some(base), Some(file)) if lf(&file) != lf(base) && lf(&file) != lf(text) => {
+                Some(OutsideEdit {
+                    base: base.to_string(),
+                    file,
+                })
+            }
+            _ => None,
+        };
+        let view = match &outside {
+            Some(o) => {
+                // Merged with "\n" line breaks, then given the save's own.
+                let merged = crate::merge_text::merge3(&lf(&o.base), &lf(&o.file), &lf(text));
+                let merged = if text.contains("\r\n") {
+                    merged.replace('\n', "\r\n")
+                } else {
+                    merged
+                };
+                self.write(id, &merged)?
+            }
+            None => self.write(id, text)?,
+        };
+        Ok(Saved { view, outside })
     }
 
     /// The Board of a Composition, or `None` when it has none yet.
@@ -2946,6 +3408,22 @@ impl Vault {
 mod tests {
     use super::*;
 
+    /// The full comparison, merged as the app merges it ([`Vault::merge_step`]),
+    /// with `seam` told of each [`Interrupt`] point of each document.
+    fn merge_all(v: &mut Vault, seam: &mut Seam) -> (Vec<DocSummary>, Option<Error>) {
+        let mut batch = v.start_full_merge().unwrap();
+        merged(v.merge_step_with(&mut batch, Duration::MAX, seam))
+    }
+
+    fn merged(
+        r: std::result::Result<Vec<DocSummary>, PartlyApplied>,
+    ) -> (Vec<DocSummary>, Option<Error>) {
+        match r {
+            Ok(changed) => (changed, None),
+            Err(e) => (e.changed, Some(e.error)),
+        }
+    }
+
     /// The file is locked, broken or replaced after a change was imported and
     /// before it is written: nothing is touched, and the change lands with
     /// this Device's own later edit once the file is itself again.
@@ -2975,10 +3453,15 @@ mod tests {
                 }
                 fs::write(&file, &doc.text).unwrap();
 
-                let changes = a.import_changes(&HashSet::new()).unwrap();
-                assert_eq!(changes.len(), 1, "{case}");
-                fs::write(&file, spoilt).unwrap();
-                let (landed, failed) = a.land_changes(changes);
+                let mut imported = 0;
+                let (landed, failed) = merge_all(&mut a, &mut |_, at, _, n| {
+                    if at == Interrupt::AfterMerging {
+                        imported += n;
+                        fs::write(&file, spoilt).unwrap();
+                    }
+                    ControlFlow::Continue(())
+                });
+                assert_eq!(imported, 1, "{case}");
                 assert!(landed.is_empty() && failed.is_none(), "{case}");
                 assert_eq!(fs::read(&file).unwrap(), spoilt, "{case}");
                 assert!(a.changes_waiting(), "{case}");
@@ -3022,9 +3505,20 @@ mod tests {
             b.write(&id, &format!("{}B's line.\n", doc.text)).unwrap();
             fs::write(&file, &doc.text).unwrap();
 
-            let changes = a.import_changes(&HashSet::new()).unwrap();
+            let stop = match written {
+                true => Interrupt::AfterWriting,
+                false => Interrupt::AfterMerging,
+            };
+            let mut landed = 0;
+            merge_all(&mut a, &mut |_, at, _, n| {
+                if at != stop {
+                    return ControlFlow::Continue(());
+                }
+                landed = n;
+                ControlFlow::Break(())
+            });
             if written {
-                assert!(matches!(a.land_files(&changes[0]), Ok(Landing::Landed(_))));
+                assert_eq!(landed, 1);
             }
             drop(a);
             let text = open("devA").read(&id).unwrap().text;
@@ -3074,12 +3568,22 @@ mod tests {
         b.rename(&note.id, "Renamed").unwrap();
         b.write(&id, &format!("{}B's line.\n", talk.text)).unwrap();
         send(&b, &a);
-        let mut changes = a.import_changes(&HashSet::new()).unwrap();
-        assert_eq!(changes.len(), 2);
-        changes.sort_by_key(|c| c.id == id);
+        let mut files = a.sync.as_ref().unwrap().unimported();
+        files.sort_by_key(|f| f.id == id);
+        let mut batch = a.start_merge(&files).unwrap();
         let file = a.root().join(&talk.summary.path);
-        fs::write(&file, "---\ntitle: [unclosed\n---\nThe words.\n").unwrap();
-        assert!(a.land_changes(changes).1.is_none());
+        let mut imported = 0;
+        let result = a.merge_step_with(&mut batch, Duration::MAX, &mut |_, at, doc, n| {
+            if at == Interrupt::AfterMerging {
+                imported += n;
+                if doc == id {
+                    fs::write(&file, "---\ntitle: [unclosed\n---\nThe words.\n").unwrap();
+                }
+            }
+            ControlFlow::Continue(())
+        });
+        assert_eq!(imported, 2);
+        assert!(merged(result).1.is_none());
         assert!(a.changes_waiting());
         // B hears from A while the change waits.
         send(&a, &b);
@@ -3133,11 +3637,17 @@ mod tests {
             .unwrap();
         fs::remove_file(root.join(&doc.summary.path)).unwrap();
         let id = doc.summary.id;
-        assert_eq!(a.import_changes(&HashSet::new()).unwrap().len(), 1);
-        let sync = a.sync.as_mut().unwrap();
-        sync.put_back(&id);
-        assert!(sync.changes_waiting());
-        assert_eq!(sync.text_of(&id), None);
+        let mut met = false;
+        merge_all(&mut a, &mut |v, _, _, n| {
+            assert_eq!(n, 1);
+            let sync = v.sync.as_mut().unwrap();
+            sync.put_back(&id);
+            assert!(sync.changes_waiting());
+            assert_eq!(sync.text_of(&id), None);
+            met = true;
+            ControlFlow::Break(())
+        });
+        assert!(met);
         a.apply_remote().unwrap();
         assert!(!a.changes_waiting());
         assert_eq!(a.read(&id).unwrap().text, doc.text);
@@ -3168,8 +3678,10 @@ mod tests {
         fs::remove_dir(&local).unwrap();
         fs::write(&local, kept).unwrap();
 
-        a.import_changes(&HashSet::new()).unwrap();
-        a.sync.as_mut().unwrap().put_back(&id);
+        merge_all(&mut a, &mut |v, _, _, _| {
+            v.sync.as_mut().unwrap().put_back(&id);
+            ControlFlow::Break(())
+        });
         a.scan().unwrap();
         assert!(a.get(&id).unwrap().is_none(), "the deletion was lost");
         b.scan().unwrap();
@@ -3885,11 +4397,21 @@ Antioch is where they met.
         assert!(!dir.path().join("Characters/paul of tarsus.md").exists());
     }
 
+    /// The snapshot this Device published of a document, in `sync/`.
+    fn snapshot_of(dir: &tempfile::TempDir, v: &Vault, id: &str) -> PathBuf {
+        dir.path()
+            .join(HIDDEN_DIR)
+            .join("sync")
+            .join(v.device_id().unwrap())
+            .join(format!("{id}.loro"))
+    }
+
     #[test]
     fn publish_missing_snapshots_every_document() {
         let (dir, mut v) = vault();
         // A file that arrived outside the app (Obsidian, a cloud folder) gets its snapshot at scan time;
-        // a lost snapshot (older app data, wiped folder) is what publish_missing repairs.
+        // a lost snapshot (older app data, wiped folder) is what publish_missing repairs,
+        // when Pairing starts and on "Sync now", in steps.
         fs::write(
             dir.path().join("Notes/External.md"),
             "Written elsewhere.
@@ -3898,13 +4420,7 @@ Antioch is where they met.
         .unwrap();
         v.scan().unwrap();
         let ext = v.get_by_path("Notes/External.md").unwrap().unwrap().id;
-        let dev = v.device_id().unwrap().to_string();
-        let snap = dir
-            .path()
-            .join(HIDDEN_DIR)
-            .join("sync")
-            .join(&dev)
-            .join(format!("{ext}.loro"));
+        let snap = snapshot_of(&dir, &v, &ext);
         assert!(snap.exists(), "scan snapshots new files");
         assert_eq!(
             v.publish_missing().unwrap(),
@@ -3912,13 +4428,48 @@ Antioch is where they met.
             "nothing missing after a scan"
         );
         fs::remove_file(&snap).unwrap();
-        let n = v.publish_missing().unwrap();
-        assert!(n >= 1, "the missing snapshot is republished");
+        let mut batch = v.start_publish_missing().unwrap();
+        assert_eq!(batch.len(), 1, "only the document missing one");
+        assert_eq!(v.publish_step(&mut batch, Duration::ZERO).unwrap(), 1);
+        assert!(batch.is_empty());
         assert!(snap.exists());
         assert_eq!(
             v.publish_missing().unwrap(),
             0,
             "second call publishes nothing new"
+        );
+    }
+
+    /// A save checks only the document it wrote for a missing snapshot,
+    /// never every document in the Vault, and publishes that one's when it
+    /// was lost.
+    #[test]
+    fn a_save_checks_only_the_document_it_wrote_for_a_missing_snapshot() {
+        let (dir, mut v) = vault();
+        let ids: Vec<String> = (0..20)
+            .map(|i| {
+                v.create(DocType::Note, &format!("Note {i}"), &Map::new(), "Words.")
+                    .unwrap()
+                    .summary
+                    .id
+            })
+            .collect();
+        for id in &ids {
+            fs::remove_file(snapshot_of(&dir, &v, id)).unwrap();
+        }
+        let before = v.snapshot_checks();
+        let text = v.read(&ids[0]).unwrap().text;
+        v.write(&ids[0], &text).unwrap();
+        assert_eq!(v.snapshot_checks() - before, 1, "one document checked");
+        assert!(
+            snapshot_of(&dir, &v, &ids[0]).exists(),
+            "the saved document's lost snapshot is published again"
+        );
+        assert!(
+            ids[1..]
+                .iter()
+                .all(|id| !snapshot_of(&dir, &v, id).exists()),
+            "the other documents were left for publish_missing"
         );
     }
 

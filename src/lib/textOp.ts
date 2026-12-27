@@ -8,7 +8,7 @@
 // rebases each over the other, so both texts end up the same and neither
 // loses a keystroke; `compose` folds typing not yet sent into one operation.
 // The classic operational-transformation pair, after ot.js (MIT).
-import { textChange } from "@/editor/textChange";
+import { textChange, textChanges } from "@/editor/textChange";
 
 export type Part = number | string;
 export type Op = Part[];
@@ -89,6 +89,24 @@ export function diff(a: string, b: string): Op | null {
     .insert(c.insert)
     .delete(c.to - c.from)
     .retain(a.length - c.to).ops;
+}
+
+/**
+ * The change from `a` to `b` with one part per region that differs, or null
+ * when they are equal. Typing rebased over it stays where it was typed, even
+ * between two places it changed, where one span from the first difference to
+ * the last would carry it to one of them.
+ */
+export function diffRegions(a: string, b: string): Op | null {
+  const cs = textChanges(a, b);
+  if (!cs.length) return null;
+  const out = new Builder();
+  let at = 0;
+  for (const c of cs) {
+    out.retain(c.from - at).insert(c.insert).delete(c.to - c.from);
+    at = c.to;
+  }
+  return out.retain(a.length - at).ops;
 }
 
 /** Reads an operation part by part, taking a part in pieces where the other operation's are shorter. */

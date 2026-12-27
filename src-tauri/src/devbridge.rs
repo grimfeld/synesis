@@ -226,7 +226,7 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
             arg(&a, "id")?,
             arg(&a, "deleteDocuments")?,
         )?),
-        "forget_device" => ok(forget_device(state, arg(&a, "device")?)?),
+        "forget_device" => ok(forget_device(app.clone(), state, arg(&a, "device")?)?),
         "pairing_status" => ok(tauri::async_runtime::block_on(
             crate::pairing::pairing_status(state),
         )?),
@@ -243,7 +243,7 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
             crate::pairing::pairing_approve(state, arg(&a, "node")?, arg(&a, "allow")?),
         )?),
         "pairing_remove" => ok(tauri::async_runtime::block_on(
-            crate::pairing::pairing_remove(state, arg(&a, "node")?),
+            crate::pairing::pairing_remove(app.clone(), state, arg(&a, "node")?),
         )?),
         "pairing_stop" => ok(tauri::async_runtime::block_on(
             crate::pairing::pairing_stop(state),
@@ -307,10 +307,12 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
         )?),
         "delete_folder" => ok(delete_folder(state, arg(&a, "docType")?, arg(&a, "path")?)?),
         "save_document" => ok(save_document(
+            app.clone(),
             state,
             app.state::<crate::windows::WindowState>(),
             arg(&a, "id")?,
             arg(&a, "text")?,
+            arg(&a, "base")?,
         )?),
         "create_document" => ok(create_document(
             state,

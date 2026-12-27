@@ -268,9 +268,10 @@ impl State {
             }
             "save_document" => {
                 let (id, text): (String, String) = (arg(&a, "id")?, arg(&a, "text")?);
+                let base: Option<String> = arg(&a, "base")?;
                 let v = self.vault_mut()?;
-                let view = v.write(&id, &text).map_err(err)?;
-                ok(api::payload(v, view))
+                let saved = v.write_from(&id, &text, base.as_deref()).map_err(err)?;
+                ok(api::payload(v, saved.view))
             }
             "create_document" => {
                 let fields: Option<Map<String, Value>> = arg(&a, "fields")?;
