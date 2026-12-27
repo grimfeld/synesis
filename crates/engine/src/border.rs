@@ -629,8 +629,7 @@ pub fn accept(root: &Path, local: &Path, name: &str, bytes: &[u8], stamp: i64) -
     if let Some(parent) = p.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let tmp = p.with_extension(format!("{EXT}.part"));
-    if fs::write(&tmp, bytes).is_err() || fs::rename(&tmp, &p).is_err() {
+    if crate::vault_path::write_whole(&p, bytes).is_err() {
         return false;
     }
     // The file's stamp here is the peer's, so the two agree and neither
@@ -746,9 +745,7 @@ fn put(root: &Path, rel: &str, text: impl FnOnce(i64) -> Result<String>) -> Resu
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = p.with_extension(format!("{EXT}.part"));
-    fs::write(&tmp, text)?;
-    fs::rename(&tmp, &p)?;
+    crate::vault_path::write_whole(&p, text.as_bytes())?;
     Ok(())
 }
 
@@ -1366,5 +1363,56 @@ mod tests {
         let ok = read(d.path(), "x", "Places/D.geojson");
         assert_eq!(ok.status, BorderStatus::Ok);
         assert_eq!(ok.polygons.len(), 1);
+    }
+
+    /// #298 review: two Devices delivering the same Border at once leave one
+    /// whole file, the bytes of a delivery that landed, and no temporary
+    /// file behind. Each delivery runs on a thread of its own.
+    #[test]
+    fn two_deliveries_of_one_border_at_once_leave_one_whole_file() {
+        let (root, local) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let name = "Places/Judea.geojson";
+        let dir = root.path().join("Places");
+        let now = crate::config::now_ms();
+        for turn in 0..30i64 {
+            let stamps = [now + turn * 2, now + turn * 2 + 1];
+            let copies: Vec<Vec<u8>> = (0..2)
+                .map(|s| {
+                    let pad = ["x", "y"][s as usize].repeat((4 << 20) - 4096 * s as usize);
+                    json!({ "type": "FeatureCollection", "features": [], "pad": pad })
+                        .to_string()
+                        .into_bytes()
+                })
+                .collect();
+            let together = std::sync::Barrier::new(2);
+            let landed: Vec<bool> = std::thread::scope(|s| {
+                let writers: Vec<_> = copies
+                    .iter()
+                    .zip(stamps)
+                    .map(|(bytes, stamp)| {
+                        let (root, local, together) = (root.path(), local.path(), &together);
+                        s.spawn(move || {
+                            together.wait();
+                            accept(root, local, name, bytes, stamp)
+                        })
+                    })
+                    .collect();
+                writers.into_iter().map(|w| w.join().unwrap()).collect()
+            });
+            let got = fs::read(dir.join("Judea.geojson")).unwrap();
+            let whole = copies.iter().zip(&landed).any(|(c, l)| *l && *c == got);
+            assert!(
+                whole,
+                "turn {turn}: {} bytes, not those of a delivery that landed ({landed:?})",
+                got.len()
+            );
+            let left: Vec<_> = fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .filter(|n| n != "Judea.geojson")
+                .collect();
+            assert!(left.is_empty(), "turn {turn}: left behind {left:?}");
+        }
     }
 }

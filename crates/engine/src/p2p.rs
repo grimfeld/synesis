@@ -2124,12 +2124,12 @@ impl Node {
             }
             return false;
         }
-        let tmp = dir.join(temp_name(&e.name));
-        if fs::write(&tmp, bytes).is_ok() && fs::rename(&tmp, &path).is_ok() {
+        // Under a temporary name of its own, so two Devices sending the same
+        // file at once cannot mix their bytes (#303).
+        if crate::vault_path::write_whole(&path, bytes).is_ok() {
             Self::set_mtime(&path, mtime);
             return true;
         }
-        let _ = fs::remove_file(&tmp);
         false
     }
 
@@ -2302,16 +2302,6 @@ fn newer<'a>(mine: &'a [Entry], theirs: &[Entry], except: Option<&str>) -> Vec<&
                 })
         })
         .collect()
-}
-
-/// The name a received file is written under before it is renamed into
-/// place (#303): one of its own per write, so two Devices delivering the same
-/// file at once never write into one temporary file. It ends in `.part`, so
-/// a half-written file is never taken for a snapshot (`.loro`).
-fn temp_name(name: &str) -> String {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    format!("{name}.{}-{n}.part", std::process::id())
 }
 
 fn sha256(bytes: &[u8]) -> [u8; 32] {

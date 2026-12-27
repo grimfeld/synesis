@@ -218,11 +218,7 @@ fn accept_at(hidden: &Path, name: &str, bytes: &[u8], now: i64) -> bool {
     if let Some(parent) = p.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let tmp = p.with_extension("json.part");
-    if fs::write(&tmp, bytes).is_err() {
-        return false;
-    }
-    let ok = fs::rename(&tmp, &p).is_ok();
+    let ok = crate::vault_path::write_whole(&p, bytes).is_ok();
     if ok {
         // Keep the mtime in step with the stamp, for readers that fall back to it.
         if let Some(t) = file_time(incoming.stamp) {
@@ -438,5 +434,55 @@ mod tests {
             later.to_string().as_bytes(),
             NOW + 1_000
         ));
+    }
+
+    /// #298 review: two Devices delivering the same settings file at once
+    /// leave one whole file, the bytes of a delivery that landed, and no
+    /// temporary file behind. Each delivery runs on a thread of its own.
+    #[test]
+    fn two_deliveries_of_one_settings_file_at_once_leave_one_whole_file() {
+        let hidden = tempfile::tempdir().unwrap();
+        let dir = hidden.path().join("skins");
+        let now = now_ms();
+        for turn in 0..30i64 {
+            // Two versions, as long as each other give or take a page, of
+            // other letters: bytes of one left in the other would show.
+            let copies: Vec<Vec<u8>> = (0..2i64)
+                .map(|s| {
+                    let pad = ["x", "y"][s as usize].repeat((4 << 20) - 4096 * s as usize);
+                    serde_json::json!({ "updated": now + turn * 2 + s, "pad": pad })
+                        .to_string()
+                        .into_bytes()
+                })
+                .collect();
+            let together = std::sync::Barrier::new(2);
+            let landed: Vec<bool> = std::thread::scope(|s| {
+                let writers: Vec<_> = copies
+                    .iter()
+                    .map(|bytes| {
+                        let (hidden, together) = (hidden.path(), &together);
+                        s.spawn(move || {
+                            together.wait();
+                            accept_at(hidden, "skins/sepia.json", bytes, now)
+                        })
+                    })
+                    .collect();
+                writers.into_iter().map(|w| w.join().unwrap()).collect()
+            });
+            let got = fs::read(dir.join("sepia.json")).unwrap();
+            let whole = copies.iter().zip(&landed).any(|(c, l)| *l && *c == got);
+            assert!(
+                whole,
+                "turn {turn}: {} bytes, not those of a delivery that landed ({landed:?})",
+                got.len()
+            );
+            let left: Vec<_> = fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .filter(|n| n != "sepia.json")
+                .collect();
+            assert!(left.is_empty(), "turn {turn}: left behind {left:?}");
+        }
     }
 }

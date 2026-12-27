@@ -16,6 +16,7 @@
 use crate::{Error, Result};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A checked vault-relative path, `/`-separated.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -122,6 +123,33 @@ fn confined_without_links(root: &Path, abs: &Path) -> bool {
 pub fn is_link(abs: &Path) -> bool {
     abs.symlink_metadata()
         .is_ok_and(|m| m.file_type().is_symlink())
+}
+
+/// The name a file is written under before it is renamed into place over
+/// `name` (#303): one of its own per write, so two writers of the same file
+/// at once (two Devices delivering it) never share a temporary file. It ends
+/// in `.part`, which no snapshot, settings file, Border or picture list takes
+/// for a file of theirs, and the file watcher skips.
+pub(crate) fn temp_name(name: &str) -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    format!("{name}.{}-{n}.part", std::process::id())
+}
+
+/// Write `bytes` to `path` whole: under a temporary name of its own beside
+/// it (`temp_name`), then renamed into place. On failure the temporary file
+/// is removed and `path` is left as it was.
+pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let tmp = path.with_file_name(temp_name(&name));
+    let written = std::fs::write(&tmp, bytes).and_then(|_| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
 }
 
 #[cfg(test)]
