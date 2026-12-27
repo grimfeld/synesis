@@ -191,6 +191,18 @@ export const fr: Dict = {
     unreadable: (property: string) =>
       `${property} est écrit sous une forme que l’app ne peut pas modifier sans risque. Modifiez-le dans les Propriétés.`,
     save_failed: "Impossible d’enregistrer cette modification",
+    places_unreadable: (character: string) =>
+      `Les Lieux de ${character} sont écrits sous une forme que l’app ne peut pas modifier sans risque. Modifiez-les sur la page de ${character}.`,
+    add_event: "Ajouter un Événement",
+    search_events: "Chercher un Événement…",
+    new_event: (name: string) => `Nouvel Événement «\u202f${name}\u202f»…`,
+    event_form: "Nouvel Événement",
+    event_create_failed: (detail: string) => `Impossible de créer cet Événement\u202f: ${detail}`,
+    leave_event: (event: string) => `Retirer cette page de ${event}`,
+    event_elsewhere: (place: string) => `Indisponible\u202f: son Lieu est ${place}`,
+    event_has_place: "Cet Événement a déjà un Lieu",
+    event_unreadable: (event: string, property: string) =>
+      `L’app ne peut pas modifier sans risque la propriété «\u202f${property}\u202f» de ${event} telle qu’elle est écrite. Modifiez plutôt la page de ${event}.`,
   },
   relations: {
     title: "Relations",

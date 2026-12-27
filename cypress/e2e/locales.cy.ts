@@ -791,6 +791,67 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // Places on a Character's Hub and Characters here on a Place's (spec
+      // #363): long names wrap beside their ×, "Ajouter un Lieu" / "Ajouter un
+      // Personnage" wrap rather than widen the section, and each picker is a
+      // bottom Sheet with "Créer … « … »".
+      it("keeps a Character's Places and a Place's Characters here inside the screen", () => {
+        const place = `The field at Anathoth that Jeremiah bought from his cousin (${lang})`;
+        const character = `Hanamel son of Shallum, cousin of Jeremiah, who sold the field (${lang})`;
+        cy.bridge("create_document", { docType: "place", title: place, fields: {} });
+        cy.bridge("create_document", {
+          docType: "character",
+          title: character,
+          fields: { places: [`[[${place}]]`, "[[Anathoth]]", "[[Jerusalem]]"] },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc(character);
+        cy.get("[data-testid=hub-ties]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=hub-tie]").should("have.length", 3);
+        cy.get("[data-testid=hub-tie-remove]").should("have.length", 3).each(($x) => {
+          cy.wrap($x).scrollIntoView().should("be.visible");
+        });
+        expectNoOverflow();
+        cy.get("[data-testid=hub-ties-add]").scrollIntoView().click();
+        cy.get("[data-testid=hub-ties-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=tie-picker-input]").type("The potter's house in the valley of the son of Hinnom");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=tie-picker-input]").type("{esc}");
+        cy.get("[data-testid=hub-ties-picker]").should("not.exist");
+        cy.openDoc(place);
+        cy.get("[data-testid=hub-ties]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=hub-tie-remove]").scrollIntoView().should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=hub-ties-add]").scrollIntoView().click();
+        cy.get("[data-testid=hub-ties-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=tie-picker-input]").type("Baruch son of Neriah, who wrote the scroll");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+      });
+
+      // A Place's Add Event (spec #363): an Event in another Place shows, not
+      // available, with that Place's name, wrapping inside the bottom Sheet.
+      it("keeps a Place's Add Event picker, not-available Events included, inside the screen", () => {
+        const place = `The upper room in the house of Mary, mother of John Mark (${lang})`;
+        const event = `The disciples gathered in the house of Mary, praying for Peter (${lang})`;
+        cy.bridge("create_document", { docType: "place", title: place, fields: {} });
+        cy.bridge("create_document", {
+          docType: "event",
+          title: event,
+          fields: { start: "44 CE", place: `[[${place}]]`, characters: ["[[Peter]]"] },
+          body: "",
+        });
+        cy.openApp();
+        cy.openDoc("Jerusalem");
+        cy.get("[data-testid=hub-events-add]").scrollIntoView().click();
+        cy.get("[data-testid=hub-events-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=tie-picker-input]").type("The disciples gathered");
+        cy.get("[data-testid=picker-unavailable]").should("be.visible");
+        expectNoOverflow();
+      });
+
       // The New Event dialog's Characters (spec #362): long names wrap, each
       // with its × beside it; "Ajouter un Personnage" wraps rather than
       // widening the dialog, and its picker is a bottom Sheet.

@@ -68,6 +68,41 @@ describe("searchPicker", () => {
   });
 });
 
+describe("searchPicker's unavailable rows", () => {
+  // Jerusalem's Hub: the Events already in another Place are shown, not offered.
+  const ev = (id: string, title: string) => ({ ...d(id, title), type: "event" }) as DocSummary;
+  const exile = ev("exile", "Exile to Babylon");
+  const fall = ev("fall", "Fall of Babylon");
+  const feast = ev("feast", "Feast of Babylon");
+  const events = [exile, fall, feast];
+  const unavailable = (x: DocSummary) => (x.id === "feast" ? null : "in Babylon");
+
+  it("moves an unavailable candidate out of the matches, with its reason", () => {
+    const s = searchPicker(events, "babylon", { unavailable });
+    expect(s.matches.map((m) => m.doc.id)).toEqual(["feast"]);
+    expect(s.unavailable.map((u) => [u.doc.id, u.reason])).toEqual([
+      ["exile", "in Babylon"],
+      ["fall", "in Babylon"],
+    ]);
+  });
+
+  it("offers no Create, and no exact pick, for the exact title of an unavailable one", () => {
+    const s = searchPicker(events, "fall of babylon", { unavailable });
+    expect(s.exact).toBeNull();
+    expect(s.matches).toEqual([]);
+    expect(canCreate(s, "fall of babylon", true)).toBe(false);
+  });
+
+  it("leaves out what the filter leaves out, before asking", () => {
+    const s = searchPicker(events, "babylon", { unavailable, allowed: (x) => x.id !== "exile" });
+    expect(s.unavailable.map((u) => u.doc.id)).toEqual(["fall"]);
+  });
+
+  it("has none when nothing is unavailable", () => {
+    expect(searchPicker(events, "babylon").unavailable).toEqual([]);
+  });
+});
+
 describe("picker keys", () => {
   it("moves the active option, wrapping, starting from either end", () => {
     expect(moveActive(null, 3, 1)).toBe(0);
@@ -98,6 +133,15 @@ describe("picker keys", () => {
     expect(enterChoice([isaac, esau], null, true, 2, 2)).toEqual({ kind: "extra", index: 0 });
     expect(enterChoice([isaac, esau], null, true, 3, 2)).toEqual({ kind: "extra", index: 1 });
     expect(enterChoice([isaac, esau], null, true, 4, 2)).toEqual({ kind: "create" });
+  });
+
+  it("reaches the not-available rows after the matches, where Enter chooses nothing", () => {
+    // Matches Isaac; two Events not available; one extra row; then Create.
+    expect(enterChoice([isaac], null, true, 0, 1, 2)).toEqual({ kind: "doc", doc: isaac });
+    expect(enterChoice([isaac], null, true, 1, 1, 2)).toBeNull();
+    expect(enterChoice([isaac], null, true, 2, 1, 2)).toBeNull();
+    expect(enterChoice([isaac], null, true, 3, 1, 2)).toEqual({ kind: "extra", index: 0 });
+    expect(enterChoice([isaac], null, true, 4, 1, 2)).toEqual({ kind: "create" });
   });
 
   it("Enter with nothing moved and only extra rows chooses nothing: a lookup or a bare page is the user's pick", () => {

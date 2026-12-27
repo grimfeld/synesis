@@ -617,6 +617,7 @@ export function DocPicker({
   placeholder,
   testId,
   filter,
+  unavailable,
   autoFocus,
   aliases,
   createLabel,
@@ -627,6 +628,13 @@ export function DocPicker({
   types: DocType[];
   /** Narrows the candidates further, e.g. a Source never inside itself. */
   filter?: (d: DocSummary) => boolean;
+  /**
+   * Why a candidate cannot be picked here, or `null` when it can: such a
+   * candidate is shown greyed with that reason after the matches (an Event
+   * already in Babylon, on Jerusalem's Hub), never chosen, and its exact name
+   * offers no Create.
+   */
+  unavailable?: (d: DocSummary) => string | null;
   autoFocus?: boolean;
   value: string;
   onChange: (v: string, doc?: DocSummary) => void;
@@ -670,8 +678,8 @@ export function DocPicker({
   }, [aliases, s.docs]);
 
   const found = useMemo(
-    () => searchPicker(all, q, { allowed: filter, entries: aliases ? names : null }),
-    [all, q, filter, aliases, names],
+    () => searchPicker(all, q, { allowed: filter, unavailable, entries: aliases ? names : null }),
+    [all, q, filter, unavailable, aliases, names],
   );
   const matches = found.matches.map((m) => m.doc);
   const exact = found.exact?.doc ?? null;
@@ -680,8 +688,11 @@ export function DocPicker({
   const queried = useRef(onQuery);
   queried.current = onQuery;
   useEffect(() => queried.current?.(q), [q]);
-  // The options: the matches, the caller's own rows, then the Create row.
-  const createAt = matches.length + more.length;
+  // The options: the matches, the ones not available here (reached, never
+  // chosen), the caller's own rows, then the Create row.
+  const greyed = found.unavailable.length;
+  const extrasFrom = matches.length + greyed;
+  const createAt = extrasFrom + more.length;
   const count = createAt + (canCreate ? 1 : 0);
 
   // A floating list keeps one line per row; one in the flow (a phone Sheet)
@@ -713,7 +724,7 @@ export function DocPicker({
       if (value) onChange("");
     },
     onEnter: (active) => {
-      const choice = enterChoice(matches, exact, canCreate, active, more.length);
+      const choice = enterChoice(matches, exact, canCreate, active, more.length, greyed);
       if (choice?.kind === "doc") pick(choice.doc);
       else if (choice?.kind === "extra") pickExtra(more[choice.index]);
       else if (choice?.kind === "create") create();
@@ -746,6 +757,30 @@ export function DocPicker({
               {alias && <span className={cn(label, "text-xs text-muted-foreground")}>{alias}</span>}
             </li>
           ))}
+          {found.unavailable.map(({ doc: d, reason }, j) => {
+            const i = matches.length + j;
+            return (
+              <li
+                key={d.id}
+                {...optionProps(i)}
+                aria-disabled
+                data-testid="picker-unavailable"
+                data-id={d.id}
+                className={cn(
+                  row,
+                  "cursor-default text-muted-foreground",
+                  inlineList && "flex-wrap",
+                  active === i && "bg-accent/50",
+                )}
+              >
+                <TypeDot type={d.type} />
+                <span className={label}>{d.label}</span>
+                <span data-testid="picker-unavailable-reason" className={cn(label, "text-xs")}>
+                  {reason}
+                </span>
+              </li>
+            );
+          })}
           {found.excluded && (
             <li
               role="option"
@@ -762,7 +797,7 @@ export function DocPicker({
             </li>
           )}
           {more.map((x, j) => {
-            const i = matches.length + j;
+            const i = extrasFrom + j;
             return (
               <li
                 key={x.key}
@@ -972,14 +1007,21 @@ function KindSelect({
  * writes: `born`/`died` for a Character, `start`/`end` for an Event or a
  * Journey. One component, because it is one concept whichever page it is on.
  */
-function SpanFields({
+/**
+ * The Span a type suggests, each half its own Date field with its picker:
+ * the New dialog's, and a Hub's short New Event form (spec #363). Test ids
+ * `${prefix}-${name}` and `${prefix}-date-picker-${name}`.
+ */
+export function SpanFields({
   f,
   set,
   type,
+  prefix = "new",
 }: {
   f: Record<string, string>;
   set: (k: string, v: string) => void;
   type: DocType;
+  prefix?: string;
 }) {
   const t = useT();
   const span = SPAN[type];
@@ -993,12 +1035,12 @@ function SpanFields({
             value={f[name] ?? ""}
             onChange={(v) => set(name, v)}
             placeholder={t.date_placeholder}
-            testId={`new-${name}`}
+            testId={`${prefix}-${name}`}
             picker={
               <DatePicker
                 text={f[name] ?? ""}
                 onPick={(v) => set(name, v)}
-                testId={`new-date-picker-${name}`}
+                testId={`${prefix}-date-picker-${name}`}
               />
             }
           />

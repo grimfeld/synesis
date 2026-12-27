@@ -192,6 +192,25 @@ export const en = {
     unreadable: (property: string) =>
       `${property} is written in a form the app cannot change without risk. Edit it under Properties.`,
     save_failed: "Could not save this change",
+    /** On a Place's Hub, why Add Character or × wrote nothing: that Character's `places` is left as it is. */
+    places_unreadable: (character: string) =>
+      `${character}'s Places are written in a form the app cannot change without risk. Edit them on ${character}'s page.`,
+    // A Character's or a Place's Events on its Hub (spec #363).
+    add_event: "Add Event",
+    search_events: "Search Events…",
+    /** The picker's row for a name that matches no Event: it opens the short form. */
+    new_event: (name: string) => `New Event “${name}”…`,
+    event_form: "New Event",
+    event_create_failed: (detail: string) => `Could not create this Event: ${detail}`,
+    /** A row's ×: this page leaves the Event; the Event itself stays. */
+    leave_event: (event: string) => `Take this page out of ${event}`,
+    /** On a Place's Hub, an Event that already has another Place: shown in Add Event, not offered. */
+    event_elsewhere: (place: string) => `Not available: in ${place}`,
+    /** On a Place's Hub, why picking an Event wrote nothing: its Place names another page, or a name with no page, and is never replaced. */
+    event_has_place: "This Event already has a Place",
+    /** Why Add Event or a row's × wrote nothing: that Event's Property (Characters, Place) is left as it is. */
+    event_unreadable: (event: string, property: string) =>
+      `The app cannot change ${property} in ${event} without risk, as it is written. Edit ${event}'s page instead.`,
   },
   /** A Character's Hub, Relations section (CONTEXT.md, Relation; PLAN §32). */
   relations: {

@@ -6,9 +6,8 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { CircleAlert, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type DocSummary, type DocumentPayload, type GazetteerHit } from "@/lib/api";
-import { editFrontmatter } from "@/lib/editFrontmatter";
+import type { FrontmatterEdit } from "@/lib/editFrontmatter";
 import { splitFrontmatter } from "@/lib/frontmatter";
-import { live } from "@/lib/live";
 import { linkWords } from "@/lib/linkText";
 import { placeFields, stopChoices } from "@/lib/map";
 import { pickTie, pickedTies, unpickTie } from "@/lib/docTypes";
@@ -26,16 +25,14 @@ import {
 import { useNames } from "@/lib/useNames";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
+import { useTieWrite } from "@/lib/useTieWrite";
 import { propertyLabel, useT } from "@/i18n";
 import { DocPicker, type PickerExtra } from "@/components/Dialogs";
 import { TypeDot } from "@/components/DocLink";
 import { PanelTitle } from "@/components/Field";
-import { IconButton } from "@/components/IconButton";
+import { IconButton, REMOVE_BUTTON } from "@/components/IconButton";
 import { PickerShell } from "@/components/PickerShell";
 import { Button } from "@/components/ui/button";
-
-/** A finger-sized × on a phone, the glyph at its desktop size; always shown, never on hover. */
-const REMOVE_BUTTON = "size-10 shrink-0 text-muted-foreground md:size-6";
 
 /** What a section's picker is handed: the pages already tied, and where a pick goes. */
 export interface TiePickerProps {
@@ -83,7 +80,7 @@ export function TieSection({
   const s = useStore();
   const names = useNames();
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { busy, write: writeTie } = useTieWrite();
   const id = doc.summary.id;
   // The rows follow the saved file, so a write that fails leaves them as they were.
   const saved = useMemo(() => readTies(splitFrontmatter(doc.text).fm, tie.key), [doc.text, tie.key]);
@@ -96,31 +93,24 @@ export function TieSection({
   const current = tie.shape.list ? null : (tied[0] ?? null);
   const exclude = useMemo(() => new Set(tied.map((r) => r.doc!.id)), [tied]);
 
-  const write = useCallback(
-    async (edit: (fm: string) => string | null) => {
-      setBusy(true);
-      try {
-        await editFrontmatter({ engine: api, live, announce: s.announceChanged }, id, edit);
-      } catch (e) {
-        console.error(e);
-        toast.error(t.ties_edit.save_failed, { id: "tie-save-failed" });
-      } finally {
-        setBusy(false);
+  /** Edit this page's Property, saying so when it cannot be read back (it changed since it was shown). */
+  const write = (edit: FrontmatterEdit) =>
+    void writeTie(id, edit).then((outcome) => {
+      if (outcome === "unreadable") {
+        toast.error(t.ties_edit.unreadable(propertyLabel(tie.key, t)), { id: "tie-save-failed" });
       }
-    },
-    [id, s.announceChanged, t],
-  );
+    });
 
   const pick = (d: DocSummary) => {
     setOpen(false);
     const entry = tieEntry(d, s.docs);
-    void write((f) =>
+    write((f) =>
       current
         ? replaceTie(f, tie.key, current.index, current.entry, entry, tie.shape)
         : addTie(f, tie.key, entry, tie.shape),
     );
   };
-  const remove = (r: TieRow) => void write((f) => removeTie(f, tie.key, r.index, r.entry, tie.shape));
+  const remove = (r: TieRow) => write((f) => removeTie(f, tie.key, r.index, r.entry, tie.shape));
 
   const label = current && words.change ? words.change : words.add;
   const hint = (p: TieProblem) =>
