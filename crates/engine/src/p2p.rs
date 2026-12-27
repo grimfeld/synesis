@@ -2389,10 +2389,12 @@ fn free_attachment_name(dir: &Path, name: &str, hash: &[u8; 32]) -> Option<Strin
 }
 
 /// Send `req` on a stream of its own and read the reply. A Device that owes
-/// a step (taking the request, answering it) and moves no byte for `silence`
-/// counts as gone offline: the connection is closed, which is what tells the
-/// rest of this Device so (#302). Each piece that moves restarts the window,
-/// so a slow transfer that still moves is never cut.
+/// a step (taking the request, answering it) while nothing moves on its
+/// connection for `silence` counts as gone offline: the connection is
+/// closed, which is what tells the rest of this Device so (#302). Each piece
+/// of this request or its reply that moves restarts the window, and so does
+/// anything else the connection still carries (`Pulse`): a request that
+/// waits its turn on a slow link shared with others is never cut.
 async fn request(conn: &Connection, req: &Request, silence: Duration) -> Result<Response, String> {
     match request_within(conn, req, silence, MAX_FILE + FRAMING).await? {
         Reply::Answer(r) => Ok(r),
@@ -2417,26 +2419,23 @@ async fn request_within(
     silence: Duration,
     limit: usize,
 ) -> Result<Reply, String> {
-    let silent = || {
-        conn.close(iroh::endpoint::VarInt::from_u32(0), b"silent");
-        format!("no answer for {} s", silence.as_secs())
-    };
-    let (mut send, mut recv) = tokio::time::timeout(silence, conn.open_bi())
-        .await
-        .map_err(|_| silent())?
+    let mut pulse = Pulse::new(conn, silence);
+    let (mut send, mut recv) = pulse
+        .within(conn.open_bi())
+        .await?
         .map_err(|e| e.to_string())?;
     let bytes = postcard::to_allocvec(req).map_err(|e| e.to_string())?;
     for piece in bytes.chunks(PIECE) {
-        tokio::time::timeout(silence, send.write_all(piece))
-            .await
-            .map_err(|_| silent())?
+        pulse
+            .within(send.write_all(piece))
+            .await?
             .map_err(|e| e.to_string())?;
     }
     send.finish().map_err(|e| e.to_string())?;
     let mut reply = Vec::new();
-    while let Some(piece) = tokio::time::timeout(silence, recv.read_chunk(PIECE))
-        .await
-        .map_err(|_| silent())?
+    while let Some(piece) = pulse
+        .within(recv.read_chunk(PIECE))
+        .await?
         .map_err(|e| e.to_string())?
     {
         if reply.len() + piece.len() > limit {
@@ -2447,6 +2446,80 @@ async fn request_within(
     postcard::from_bytes(&reply)
         .map(Reply::Answer)
         .map_err(|e| e.to_string())
+}
+
+/// How often an idle Iroh connection sends a keep-alive (its heartbeat).
+const KEEP_ALIVE: Duration = Duration::from_secs(5);
+
+/// The silence rule for one request (#302): whether anything moved on its
+/// connection in the last window, read from the connection's own counters
+/// (`Connection::stats`). The other Device sending data on any stream, or
+/// taking this Device's (it grants more room as it reads), is movement; so
+/// are its acknowledgements beyond the few its keep-alives bring. A Device
+/// whose app has stopped answering sends none of these, a slow link that
+/// still carries bytes does.
+struct Pulse<'a> {
+    conn: &'a Connection,
+    silence: Duration,
+    last: (u64, u64),
+    since: Instant,
+}
+
+impl<'a> Pulse<'a> {
+    fn new(conn: &'a Connection, silence: Duration) -> Pulse<'a> {
+        Pulse {
+            conn,
+            silence,
+            last: Self::counters(conn),
+            since: Instant::now(),
+        }
+    }
+
+    /// Data and room the other Device sent; its acknowledgements.
+    fn counters(conn: &Connection) -> (u64, u64) {
+        let rx = conn.stats().frame_rx;
+        (
+            rx.stream + rx.max_data + rx.max_stream_data,
+            rx.acks + rx.path_acks,
+        )
+    }
+
+    /// Start a new window from now.
+    fn restart(&mut self) {
+        self.last = Self::counters(self.conn);
+        self.since = Instant::now();
+    }
+
+    /// Whether the connection moved since the window began; starts the next.
+    fn moved(&mut self) -> bool {
+        let (data, acks) = Self::counters(self.conn);
+        // Each keep-alive, this Device's and the other's, may bring one.
+        let noise = 4 + 2 * (self.since.elapsed().as_secs() / KEEP_ALIVE.as_secs());
+        let moved = data > self.last.0 || acks.saturating_sub(self.last.1) > noise;
+        self.restart();
+        moved
+    }
+
+    /// Wait for `step`, for as long as the connection keeps moving. When a
+    /// whole window passes with nothing, the Device counts as gone offline:
+    /// its connection is closed.
+    async fn within<T>(&mut self, step: impl Future<Output = T>) -> Result<T, String> {
+        tokio::pin!(step);
+        loop {
+            match tokio::time::timeout(self.silence, &mut step).await {
+                Ok(out) => {
+                    self.restart();
+                    return Ok(out);
+                }
+                Err(_) if self.moved() => continue,
+                Err(_) => {
+                    self.conn
+                        .close(iroh::endpoint::VarInt::from_u32(0), b"silent");
+                    return Err(format!("no answer for {} s", self.silence.as_secs()));
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -4015,7 +4088,14 @@ mod tests {
         Trickle(Duration),
         /// Wait this long, then answer at once: a link with some delay.
         Late(Duration),
+        /// Read the requests one at a time, `TRICKLE_IN` bytes at a time
+        /// with this pause after each, then answer at once: a slow link
+        /// that several uploads share.
+        Throttle(Duration),
     }
+
+    /// How many bytes of a request a throttled stand-in reads at a time.
+    const TRICKLE_IN: usize = 64 * 1024;
 
     /// How many bytes of a reply a trickling stand-in sends at a time.
     const TRICKLE: usize = 256;
@@ -4129,6 +4209,8 @@ mod tests {
         files: Mutex<Vec<String>>,
         open: std::sync::atomic::AtomicUsize,
         most_open: std::sync::atomic::AtomicUsize,
+        /// Held by a throttled stand-in while it reads one request.
+        reading: tokio::sync::Mutex<()>,
     }
 
     /// What a stand-in behaving like v0.0.29 knows besides its holdings.
@@ -4181,6 +4263,7 @@ mod tests {
                 files: Mutex::default(),
                 open: Default::default(),
                 most_open: Default::default(),
+                reading: Default::default(),
             });
             let me = StandIn {
                 endpoint: endpoint.clone(),
@@ -4296,7 +4379,31 @@ mod tests {
                 let (open, most_open) = (&shared.open, &shared.most_open);
                 // Open from its first byte to its answer.
                 most_open.fetch_max(open.fetch_add(1, SeqCst) + 1, SeqCst);
-                let read = recv.read_to_end(MAX_FILE + 4096).await;
+                let throttle = match *shared.behaviour.lock().unwrap() {
+                    Behaviour::Throttle(pause) => Some(pause),
+                    _ => None,
+                };
+                let read = match throttle {
+                    None => recv.read_to_end(MAX_FILE + 4096).await.map_err(|_| ()),
+                    Some(pause) => {
+                        let _one = shared.reading.lock().await;
+                        let (mut got, mut tick) = (Vec::new(), 0);
+                        loop {
+                            match recv.read_chunk(TRICKLE_IN - tick).await {
+                                Ok(Some(piece)) => {
+                                    got.extend_from_slice(&piece);
+                                    tick += piece.len();
+                                }
+                                Ok(None) => break Ok(got),
+                                Err(_) => break Err(()),
+                            }
+                            if tick == TRICKLE_IN {
+                                tick = 0;
+                                tokio::time::sleep(pause).await;
+                            }
+                        }
+                    }
+                };
                 let req = read
                     .ok()
                     .and_then(|b| postcard::from_bytes::<Request>(&b).ok());
@@ -4329,7 +4436,7 @@ mod tests {
                     Behaviour::Silent => {
                         let _ = send.stopped().await;
                     }
-                    Behaviour::Answer => {
+                    Behaviour::Answer | Behaviour::Throttle(_) => {
                         let _ = send.write_all(&out).await;
                     }
                     Behaviour::Late(wait) => {
@@ -4867,6 +4974,37 @@ mod tests {
             !seen.iter().any(|e| went_offline(e, &c.hex())),
             "a slow Device was counted offline: {seen:?}"
         );
+        assert!(!seen.iter().any(is_error), "an error was shown: {seen:?}");
+        a.shutdown().await;
+    }
+
+    /// #298 review: several uploads sharing a slow link wait their turn
+    /// longer than the silence window, each with its bytes still on the
+    /// way. While the connection still moves they are not silence.
+    #[tokio::test]
+    async fn uploads_waiting_on_a_slow_link_are_not_silence() {
+        let dir = tempfile::tempdir().unwrap();
+        // Each file takes about 2 s to be read, twice the silence window;
+        // what is left of one once it is all sent (a stream's window,
+        // 1.25 MB) takes 0.4 s.
+        let (a, mut rx) = node_holding(dir.path(), 3, 6 * MIB).await;
+        a.set_silence(Duration::from_secs(1));
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.behave(Behaviour::Throttle(Duration::from_millis(20)));
+        c.pair_with(&a);
+        let mut seen = Vec::new();
+        let sent = until(Duration::from_secs(40), || {
+            seen.extend(drain(&mut rx));
+            c.files().len() >= 3 || seen.iter().any(|e| went_offline(e, &c.hex()))
+        })
+        .await;
+        assert!(sent, "the uploads never ended: {:?}", c.files());
+        assert!(
+            !seen.iter().any(|e| went_offline(e, &c.hex())),
+            "a slow link was counted offline: {:?}",
+            c.files()
+        );
+        assert_eq!(c.files().len(), 3, "{:?}", c.files());
         assert!(!seen.iter().any(is_error), "an error was shown: {seen:?}");
         a.shutdown().await;
     }
