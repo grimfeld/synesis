@@ -529,13 +529,16 @@ struct Ledger {
     /// Versions the member's last document list showed it lacks: its own
     /// Round is fetching them, so this Device's Round does not send them.
     pulling: HashSet<Version>,
+    /// Versions an edit sent at once is putting to the member now: the
+    /// Round a save wakes does not send them too (`send_now`).
+    sending: HashSet<Version>,
 }
 
 impl Ledger {
     /// Whether this Device's Round may still send `e`.
     fn needs(&self, e: &Entry) -> bool {
         let v = version(e);
-        !self.answered.contains(&v) && !self.pulling.contains(&v)
+        !self.answered.contains(&v) && !self.pulling.contains(&v) && !self.sending.contains(&v)
     }
 }
 
@@ -887,10 +890,16 @@ impl Node {
             entry: entry.clone(),
             bytes,
         };
-        self.ask(conn, &put).await?;
-        // Answered for: the Round this save wakes leaves it (#304).
-        self.answer(conn.remote_id().as_bytes(), &entry);
-        Ok(true)
+        let peer: NodeId = *conn.remote_id().as_bytes();
+        // On its way: the Round this save wakes leaves it, and once it is
+        // answered for, every later one (#304).
+        self.sending(&peer, &entry, true);
+        let sent = self.ask(conn, &put).await;
+        if sent.is_ok() {
+            self.answer(&peer, &entry);
+        }
+        self.sending(&peer, &entry, false);
+        sent.map(|_| true)
     }
 
     /// What this Device has in flight with `peer`: one limit per connected
@@ -1879,6 +1888,18 @@ impl Node {
             .or_default()
             .answered
             .insert(version(e));
+    }
+
+    /// Record that this version of a snapshot is being sent to `peer` at
+    /// once, or no longer is.
+    fn sending(&self, peer: &NodeId, e: &Entry, on: bool) {
+        let mut st = self.state.lock().unwrap();
+        let sending = &mut st.ledgers.entry(*peer).or_default().sending;
+        if on {
+            sending.insert(version(e));
+        } else {
+            sending.remove(&version(e));
+        }
     }
 
     /// Whether `peer` has answered for this version of a snapshot.
@@ -4190,6 +4211,9 @@ mod tests {
         Trickle(Duration),
         /// Wait this long, then answer at once: a link with some delay.
         Late(Duration),
+        /// Answer every request at once but a `PutFile`, which it answers
+        /// after this long: a file still on its way.
+        LatePuts(Duration),
         /// Read the requests one at a time, `TRICKLE_IN` bytes at a time
         /// with this pause after each, then answer at once: a slow link
         /// that several uploads share.
@@ -4537,7 +4561,13 @@ mod tests {
                     }
                     _ => {}
                 }
-                let behaviour = *shared.behaviour.lock().unwrap();
+                let mut behaviour = *shared.behaviour.lock().unwrap();
+                if let Behaviour::LatePuts(wait) = behaviour {
+                    behaviour = match req {
+                        Request::PutFile { .. } => Behaviour::Late(wait),
+                        _ => Behaviour::Answer,
+                    };
+                }
                 let sent_in = match &req {
                     Request::PutFile { bytes, .. }
                     | Request::PutConfig { bytes, .. }
@@ -4563,7 +4593,7 @@ mod tests {
                     Behaviour::Silent => {
                         let _ = send.stopped().await;
                     }
-                    Behaviour::Answer | Behaviour::Throttle(_) => {
+                    Behaviour::Answer | Behaviour::Throttle(_) | Behaviour::LatePuts(_) => {
                         let _ = send.write_all(&out).await;
                     }
                     Behaviour::Late(wait) => {
@@ -5754,6 +5784,51 @@ mod tests {
             "the save woke no Round"
         );
         tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(
+            c.files(),
+            ["DOC000.loro", "DOC000.loro"],
+            "the edit was sent once"
+        );
+        assert!(drain(&mut rx).iter().all(|e| !is_error(e)));
+        a.shutdown().await;
+    }
+
+    /// #298 review: a Round woken by a save does not send the edit that is
+    /// still on its way, sent at once.
+    #[tokio::test]
+    async fn a_round_woken_by_a_save_leaves_the_edit_still_on_its_way() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, mut rx) = node_holding(dir.path(), 1, 100).await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.pair_with(&a);
+        assert!(
+            until(Duration::from_secs(20), || !c.files().is_empty()).await,
+            "the first Round never sent the file"
+        );
+        let rounds = || {
+            c.asked()
+                .iter()
+                .filter(|n| **n == "AttachmentManifest")
+                .count()
+        };
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let before = rounds();
+        // The edit is answered for only after the Round it wakes is over.
+        c.behave(Behaviour::LatePuts(Duration::from_millis(1_500)));
+        let own = dir
+            .path()
+            .join("a")
+            .join(HIDDEN_DIR)
+            .join(SYNC_DIR)
+            .join(a.me.device_id.as_str());
+        std::thread::sleep(Duration::from_millis(20));
+        fs::write(own.join("DOC000.loro"), vec![b'y'; 120]).unwrap();
+        a.send_now(&["DOC000".to_string()]);
+        assert!(
+            until(Duration::from_secs(20), || rounds() > before).await,
+            "the save woke no Round"
+        );
+        tokio::time::sleep(Duration::from_millis(2_000)).await;
         assert_eq!(
             c.files(),
             ["DOC000.loro", "DOC000.loro"],
