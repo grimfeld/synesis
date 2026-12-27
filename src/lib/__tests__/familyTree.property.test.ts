@@ -525,7 +525,9 @@ describe("familyLayout on random families with ancestor links (#352)", () => {
     // Families sound without their links and not with them: rows moved for
     // the links crowd a gap, the class the layout without links shows too
     // (19 families of these 4000 are unsound without links). Each pinned case is
-    // that kind only; a new one, or another kind, fails.
+    // that kind only; a new one, or another kind, fails. An exception the owner
+    // accepted (#352, amended for #348's review F23): the list may not grow and
+    // the kind may not change. #380 fixes these bars for every tree.
     const pinned = new Set(["2/116", "3/110", "4/467", "7/170"]);
     const kind = /^the bar of \S+ under \S+$/;
     const failures: string[] = [];
@@ -655,7 +657,8 @@ describe("focused trees and the dotted lines of the whole tree (#348)", () => {
           // no line, solid or dotted, through another Character's box. What the
           // same focus draws as unsoundly without any links is the layout's own
           // (a bar under another's line in a crowded gap, as the 4000 above
-          // skip), not the links'.
+          // skip), not the links'. This filter is the owner's accepted
+          // exception (#352, #348's review F23), until #380 fixes those bars.
           let found: string[] = [...new Set([...problems(l), ...dottedProblems(l)])];
           if (found.length) {
             const own = new Set(problems(familyLayout({ ...g, ancestors: new Map(), descendants: new Map() }, { focus })));
