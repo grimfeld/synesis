@@ -552,6 +552,27 @@ describe("Family tree", () => {
     cy.get("[data-testid=family-tree-counts]").should("contain", "Characters").and("contain", "1 family");
   });
 
+  it("joins David to Judah by a dotted line, David below, in one family (#352)", () => {
+    cy.runCommand("Go to Family tree");
+    cy.get("[data-testid=family-tree]").should("be.visible").and("have.attr", "data-families", "1");
+    ids("David", "Judah (son of Jacob)").then(([david, judah]) => {
+      // David's only tie is his ancestor Judah: he is in the tree all the same.
+      person(david).should("have.length", 1);
+      cy.get(`[data-testid=family-tree-ancestor-line][data-ancestor="${judah}"][data-descendant="${david}"]`)
+        .should("have.length", 1)
+        .and("have.attr", "stroke-dasharray");
+      // Never a parent: no solid line comes down to him.
+      cy.get(`[data-testid=family-tree-line][data-child="${david}"]`).should("not.exist");
+      person(judah).invoke("attr", "data-generation").then((g) =>
+        person(david).invoke("attr", "data-generation").then((d) => expect(Number(d)).to.be.greaterThan(Number(g))),
+      );
+      person(judah).should("have.attr", "data-family").then((f) => person(david).should("have.attr", "data-family", f));
+    });
+    // His Hub offers the tree.
+    cy.openDoc("David", { exact: true });
+    cy.get("[data-testid=hub-family-tree]").should("be.visible");
+  });
+
   it("opens from the sidebar, and a double-click on a person opens their Hub", () => {
     cy.get("[data-testid=nav-family-tree]").click();
     cy.get("[data-testid=family-tree]").should("be.visible");
@@ -742,6 +763,25 @@ describe("Family tree focused on a Character", () => {
     cy.get("[data-testid=family-tree]").should("not.have.attr", "data-focus");
     cy.get("[data-testid=family-tree-up]").should("not.exist");
     cy.get("[data-testid=family-tree-counts]").should("contain", "1 family");
+  });
+
+  it("counts David's dotted line to Judah as one generation: at Ancestors 1, Judah is drawn (#353)", () => {
+    cy.openDoc("David", { exact: true });
+    cy.get("[data-testid=hub-family-tree]").click();
+    ids("David", "Judah (son of Jacob)", "Jacob").then(([david, judah, jacob]) => {
+      cy.get("[data-testid=family-tree]").should("have.attr", "data-focus", david);
+      choose("up", "1");
+      cy.get("[data-testid=family-tree]").should("have.attr", "data-up", "1");
+      person(judah).should("have.length", 1);
+      cy.get(`[data-testid=family-tree-ancestor-line][data-ancestor="${judah}"][data-descendant="${david}"]`).should(
+        "have.length",
+        1,
+      );
+      // Judah's father is a second generation up.
+      person(jacob).should("not.exist");
+      choose("up", "2");
+      person(jacob).should("have.length", 1);
+    });
   });
 
   it("Show in Family tree focuses on the Character, and Back returns to the previous focus", () => {

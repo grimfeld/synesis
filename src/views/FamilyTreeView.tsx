@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { CircleAlert, Maximize2, Minus, Network, Plus, Search, X } from "lucide-react";
 import { cn } from "cn";
 import { api, type DatedProperty } from "@/lib/api";
-import { kinGraph } from "@/lib/kinship";
+import { kinGraph, type KinGraph } from "@/lib/kinship";
 import {
   DEFAULT_GENERATIONS,
   MAX_GENERATIONS,
@@ -86,6 +86,24 @@ function Drawing({
           fill="none"
           style={{ stroke: "var(--muted-foreground)" }}
           strokeWidth={1.5}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
+      {layout.ancestors.map((a) => (
+        <polyline
+          key={`ancestor-${a.ancestor}-${a.descendant}`}
+          data-testid="family-tree-ancestor-line"
+          data-ancestor={a.ancestor}
+          data-descendant={a.descendant}
+          points={a.points.map(([x, y]) => `${x},${y}`).join(" ")}
+          fill="none"
+          style={{ stroke: "var(--muted-foreground)" }}
+          // A descent with the generations between unknown (ADR 0027): round
+          // dots, set apart from the dashed bar of two unmarried parents, and
+          // sized on screen, not in the drawing, so they hold zoomed out.
+          strokeWidth={2.5}
+          strokeLinecap="round"
+          strokeDasharray="0.1 5"
           vectorEffect="non-scaling-stroke"
         />
       ))}
@@ -490,15 +508,26 @@ export function FamilyTreeView({ view }: { view: FamilyTreeKind }) {
   // The layout never throws on bad data (familyTree.test.ts); should it all
   // the same, the view shows its error state rather than taking the app down,
   // since a saved layout reopens this view on every launch.
-  const built = useMemo((): { layout: FamilyLayout | null; failed: boolean } => {
-    if (!data) return { layout: null, failed: false };
+  // One graph per answer: the ancestor links it draws are judged once on it
+  // (`judgeAncestorLinks`), and changing the focus reuses that.
+  const graph = useMemo((): { g: KinGraph | null; failed: boolean } => {
+    if (!data) return { g: null, failed: false };
     try {
-      return { layout: familyLayout(kinGraph(data), { focus }), failed: false };
+      return { g: kinGraph(data), failed: false };
+    } catch (e) {
+      console.error("family tree layout failed", e);
+      return { g: null, failed: true };
+    }
+  }, [data]);
+  const built = useMemo((): { layout: FamilyLayout | null; failed: boolean } => {
+    if (!graph.g) return { layout: null, failed: graph.failed };
+    try {
+      return { layout: familyLayout(graph.g, { focus }), failed: false };
     } catch (e) {
       console.error("family tree layout failed", e);
       return { layout: null, failed: true };
     }
-  }, [data, focus]);
+  }, [graph, focus]);
   const layout = built.layout;
   const pz = usePanZoom();
   const names = pz.view.k >= NAMES_FROM_ZOOM;

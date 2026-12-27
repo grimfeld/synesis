@@ -3,9 +3,12 @@
 // tree side by side. Built on the Kinship graph (`src/lib/kinship.ts`), a
 // hand-written layered (Sugiyama-style) layout: rows from parent links, an
 // order that keeps lines from crossing, then positions that put children
-// under the parents they name. Pure: no engine, no React, no DOM.
+// under the parents they name. An ancestor link (ADR 0027) is a dotted line
+// from ancestor down to descendant (#352): never a parent, it only keeps the
+// descendant in a lower row and the two in one family. Pure: no engine, no
+// React, no DOM.
 import type { DocSummary } from "./api";
-import type { KinGraph } from "./kinship";
+import { drawnAncestors, type KinGraph } from "./kinship";
 
 /** Box height, the room between rows, and the gaps in a row. */
 export const BOX_HEIGHT = 36;
@@ -58,12 +61,18 @@ export function generations(raw: unknown): Generations {
 /**
  * Who a focused tree draws (#155), each with their distance from the focus
  * in generations (negative above): the focus, their ancestors `up`
- * generations up through `father` and `mother`, their descendants `down`
- * generations down, and the spouses of everyone so reached, beside them, at
- * the distance of the partner nearest the focus. Siblings and cousins are not
- * in it: they are another Character's line. Empty when the focus has no kin.
+ * generations up through `father`, `mother` and drawn ancestor links (each
+ * one generation), their descendants `down` generations down, and the
+ * spouses of everyone so reached, beside them, at the distance of the
+ * partner nearest the focus. Siblings and cousins are not in it: they are
+ * another Character's line. Empty when the focus has no kin. `drawn`: the
+ * ancestor links the whole tree draws (`judgeAncestorLinks`).
  */
-export function focusSubset(g: KinGraph, f: Focus): Map<string, number> {
+export function focusSubset(
+  g: KinGraph,
+  f: Focus,
+  drawn: Map<string, string[]> = judgeAncestorLinks(g).drawn,
+): Map<string, number> {
   const out = new Map<string, number>();
   if (!g.docs.has(f.id)) return out;
   out.set(f.id, 0);
@@ -81,8 +90,17 @@ export function focusSubset(g: KinGraph, f: Focus): Map<string, number> {
       ring = nextRing;
     }
   };
-  walk((id) => [g.father.get(id), g.mother.get(id)].filter((p): p is string => !!p), reach(f.up), -1);
-  walk((id) => g.children.get(id) ?? [], reach(f.down), 1);
+  // A drawn dotted line is one generation each way (#353); a link the whole
+  // tree leaves out counts for nothing.
+  const dottedUp = drawn;
+  const dottedDown = new Map<string, string[]>();
+  for (const [d, ups] of dottedUp) for (const a of ups) add(dottedDown, a, d);
+  walk(
+    (id) => [g.father.get(id), g.mother.get(id), ...(dottedUp.get(id) ?? [])].filter((p): p is string => !!p),
+    reach(f.up),
+    -1,
+  );
+  walk((id) => [...(g.children.get(id) ?? []), ...(dottedDown.get(id) ?? [])], reach(f.down), 1);
   // Spouses beside the line, nearest the focus first, so each takes the
   // distance of the partner nearest the focus.
   const line = [...out.entries()].sort((a, b) => Math.abs(a[1]) - Math.abs(b[1]));
@@ -94,6 +112,13 @@ export function focusSubset(g: KinGraph, f: Focus): Map<string, number> {
 /** `g` with only the Characters in `keep`, and only the ties between them. */
 export function subGraph(g: KinGraph, keep: { has: (id: string) => boolean }): KinGraph {
   const docs = new Map([...g.docs].filter(([id]) => keep.has(id)));
+  const docLists = (m: Map<string, DocSummary[]>) =>
+    new Map(
+      [...m]
+        .filter(([id]) => docs.has(id))
+        .map(([id, xs]) => [id, xs.filter((x) => docs.has(x.id))] as [string, DocSummary[]])
+        .filter(([, xs]) => xs.length > 0),
+    );
   const ties = (m: Map<string, string>) => new Map([...m].filter(([c, p]) => docs.has(c) && docs.has(p)));
   const lists = (m: Map<string, string[]>) =>
     new Map(
@@ -108,9 +133,9 @@ export function subGraph(g: KinGraph, keep: { has: (id: string) => boolean }): K
     mother: ties(g.mother),
     children: lists(g.children),
     spouses: lists(g.spouses),
-    // Not drawn yet (ADR 0027): the tree reads no ancestor link.
-    ancestors: new Map(),
-    descendants: new Map(),
+    // Which links are drawn is judged on the whole graph (`judgeAncestorLinks`), never on this cut.
+    ancestors: docLists(g.ancestors),
+    descendants: docLists(g.descendants),
     warnings: [],
   };
 }
@@ -155,10 +180,23 @@ export interface ParentLine {
   points: [number, number][];
 }
 
+/**
+ * An ancestor link drawn (#352): a dotted line from the bottom of the
+ * ancestor's box down to the top of the descendant's, in a lower row, through
+ * no other box.
+ */
+export interface AncestorLine {
+  ancestor: string;
+  descendant: string;
+  points: [number, number][];
+}
+
 export interface FamilyLayout {
   people: PersonBox[];
   couples: CoupleBar[];
   lines: ParentLine[];
+  /** The ancestor links drawn: those the whole tree draws (`judgeAncestorLinks`), between Characters drawn here. */
+  ancestors: AncestorLine[];
   /** How many unrelated families, side by side. */
   families: number;
   width: number;
@@ -366,19 +404,50 @@ interface Unit {
   turned: number;
 }
 
-/** Lay out every family in `g`, or, with `opts.focus`, that Character's line. */
-export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLayout {
-  const widthOf = opts.width ?? defaultWidth;
-  const near = opts.focus ? focusSubset(full, opts.focus) : null;
-  const g = near ? subGraph(full, near) : full;
-  /** How far from the focus, for a spouse choosing a partner's row; 0 everywhere unfocused. */
-  const distance = (id: string) => Math.abs(near?.get(id) ?? 0);
+/** A Kinship graph's Characters by title, and that order. */
+function titleOrder(g: KinGraph) {
   const byTitle = (a: string, b: string) => {
     const da = g.docs.get(a)!;
     const db = g.docs.get(b)!;
     return da.title.localeCompare(db.title) || a.localeCompare(b);
   };
-  const ids = [...g.docs.keys()].sort(byTitle);
+  return { ids: [...g.docs.keys()].sort(byTitle), byTitle };
+}
+
+/** The ties a layout's rows come from, and the rows. */
+interface Rows {
+  parentsOf: Map<string, string[]>;
+  childrenOf: Map<string, string[]>;
+  partners: Map<string, string[]>;
+  pairs: Map<string, { a: string; b: string; named: boolean }>;
+  /** Families joined by a parent tie or a bar (an ancestor link not yet counted). */
+  uf: UnionFind;
+  skippedTies: Set<string>;
+  gen: Map<string, number>;
+  /** The ancestor links standing, [descendant, ancestor]: each descendant in a lower row than the ancestor. */
+  dotted: [string, string][];
+  /** Rows moved while settling, one per Character a step looked at: bounded, however many links are left out. */
+  work: number;
+}
+
+/**
+ * The rows of `g`'s Characters, with the ancestor `links` ([descendant,
+ * ancestor]) each standing their descendant below their ancestor. With
+ * `judge`, each link is tried in turn, on the families it joins only, and one
+ * the parent ties contradict is left out; without, they all stand (they were
+ * judged on the whole graph, a focused tree's cut): when the cut's own rows
+ * cannot hold them all (a parent the walk cut away no longer lifts a row), it
+ * starts from the rows `seed` gives instead (`focusedRows`: the cut's rules
+ * with the parents it cut away added back, rows only), so a cut never leaves
+ * out a link the whole tree draws.
+ */
+function rowsOf(
+  g: KinGraph,
+  links: [string, string][],
+  o: { focus?: Focus; distance: (id: string) => number; judge: boolean; seed?: () => Map<string, number> },
+): Rows {
+  const { ids, byTitle } = titleOrder(g);
+  const inLink = new Set(links.flat());
 
   // ---- parent ties, with any cycle broken (a back edge of a depth-first walk).
   // A father and a mother naming the same Character is one parent: a bad edge, drawn once.
@@ -460,10 +529,11 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
   // another partner's row (Bilhah, wife of Jacob and of his father, beside
   // Jacob); they are placed once the rest stands.
   const followers = new Set(
-    near
+    o.focus
       ? ids.filter(
           (id) =>
-            id !== opts.focus!.id &&
+            id !== o.focus!.id &&
+            !inLink.has(id) &&
             parentsOf.get(id)!.length === 0 &&
             !(childrenOf.get(id) ?? []).length &&
             (partners.get(id) ?? []).length > 0,
@@ -509,40 +579,246 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
     };
   });
   const gen = new Map<string, number>(ids.map((id) => [id, 0]));
-  // Each step only moves rows down; a marriage that loops back into one's own
-  // descendants could push forever, so it stops after as many steps as people.
-  for (let step = 0; step <= ids.length; step++) {
-    let moved = false;
-    const set = (id: string, n: number) => {
-      if (gen.get(id) !== n) moved = true;
-      gen.set(id, n);
-    };
+  let work = 0;
+  /**
+   * Ancestor links kept (#352): each descendant at least a row below their
+   * ancestor. The row a descendant needs passes up to the parents standing
+   * lowest, and on up to Characters with no parents, who move down to it, so
+   * parent ties stay a row apart.
+   */
+  const kept: [string, string][] = [];
+  const needs = (inTopo: string[], links: [string, string][]) => {
+    const need = new Map<string, number>();
+    if (!links.length) return need;
+    const ask = (id: string, n: number) => need.set(id, Math.max(need.get(id) ?? -Infinity, n));
+    for (const [d, a] of links) ask(d, gen.get(a)! + 1);
+    for (let i = inTopo.length - 1; i >= 0; i--) {
+      const n = need.get(inTopo[i]);
+      const ps = parentsOf.get(inTopo[i])!;
+      if (n === undefined || !ps.length) continue;
+      const low = Math.max(...ps.map((p) => gen.get(p)!));
+      for (const p of ps) if (gen.get(p) === low) ask(p, n - 1);
+    }
+    return need;
+  };
+  /**
+   * Rows until nothing moves, among `scope` (everyone when absent); `false`
+   * when it stopped still moving, or when `stop` said so after a step.
+   */
+  const settle = (scope?: Set<string>, stop?: () => boolean): boolean => {
+    const inTopo = scope ? topo.filter((id) => scope.has(id)) : topo;
+    const inGroups = scope ? groups.filter(({ group }) => scope.has(group[0])) : groups;
+    const inKept = scope ? kept.filter(([d]) => scope.has(d)) : kept;
+    // Each step only moves rows down; a marriage that loops back into one's own
+    // descendants could push forever, so it stops after as many steps as people.
+    const steps = scope ? scope.size : ids.length;
+    for (let step = 0; step <= steps; step++) {
+      work += steps;
+      let moved = false;
+      const set = (id: string, n: number) => {
+        if (gen.get(id) !== n) moved = true;
+        gen.set(id, n);
+      };
+      for (const id of inTopo) {
+        const ps = parentsOf.get(id)!;
+        if (ps.length) set(id, Math.max(...ps.map((p) => gen.get(p)! + 1)));
+      }
+      const need = needs(inTopo, inKept);
+      for (const { group, anchors, children } of inGroups) {
+        let n = anchors.length
+          ? Math.min(...anchors.map((a) => gen.get(a)!))
+          : children.length
+            ? Math.min(...children.map((c) => gen.get(c)!)) - 1
+            : 0;
+        for (const id of group) n = Math.max(n, need.get(id) ?? -Infinity);
+        // Never above where it stood: a row only ever moves down.
+        for (const id of group) set(id, Math.max(gen.get(id)!, n));
+      }
+      if (!moved) return true;
+      if (stop?.()) return false;
+    }
+    return false;
+  };
+  settle();
+  /**
+   * Each link in turn, settled on the families it joins only (an unrelated
+   * family whose rows never settle judges none of them): one that cannot
+   * stand its descendant below its ancestor is left out, the rows as they
+   * stood before it. A gap between the two rows that stays shut two steps
+   * running gives it away: the descendant's row then follows the ancestor's,
+   * so the two would push each other down for ever (the descendant's line
+   * already runs through a later generation of the ancestor's, as a brother
+   * named as his brother's ancestor). One the ancestor follows only a step or
+   * two, until another tie holds them, still settles.
+   */
+  const judgeEach = (candidates: [string, string][]) => {
+    const fam = new UnionFind();
+    for (const id of ids) fam.union(uf.find(id), id);
+    for (const [d, a] of kept) fam.union(d, a);
+    for (const [d, a] of candidates) {
+      const scope = new Set(ids.filter((id) => fam.find(id) === fam.find(d) || fam.find(id) === fam.find(a)));
+      const was = [...scope].map((id) => [id, gen.get(id)!] as const);
+      let gap = gen.get(d)! - gen.get(a)!;
+      let still = 0; // steps the gap has not grown while shut
+      const shut = () => {
+        const now = gen.get(d)! - gen.get(a)!;
+        still = now <= 0 && now <= gap ? still + 1 : 0;
+        gap = now;
+        return still >= 2;
+      };
+      kept.push([d, a]);
+      if (settle(scope, shut) && gen.get(d)! > gen.get(a)!) {
+        fam.union(d, a);
+        continue;
+      }
+      kept.pop();
+      for (const [id, n] of was) gen.set(id, n);
+    }
+  };
+  if (o.judge) judgeEach(links);
+  else if (links.length) {
+    // Judged on the whole graph: all stand at once. Should this cut's rows not
+    // hold them, it starts from the seed's (each row there below every parent
+    // and ancestor); a cut never judges a link again.
+    kept.push(...links);
+    if (!settle() || links.some(([d, a]) => gen.get(d)! <= gen.get(a)!)) {
+      const seed = o.seed?.();
+      for (const id of ids) gen.set(id, seed?.get(id) ?? 0);
+    }
+  }
+  // Whatever stopped the loop, every child stands below its parents, and
+  // every descendant of a link kept below its ancestor (a few steps, as parent
+  // ties a cycle broke differently on a cut may ask; none once settled).
+  for (let step = 0, moved = true; moved && step <= ids.length; step++) {
+    moved = false;
     for (const id of topo) {
       const ps = parentsOf.get(id)!;
-      if (ps.length) set(id, Math.max(...ps.map((p) => gen.get(p)! + 1)));
+      const n = Math.max(gen.get(id)!, ...ps.map((p) => gen.get(p)! + 1));
+      if (n !== gen.get(id)) (gen.set(id, n), (moved = true));
     }
-    for (const { group, anchors, children } of groups) {
-      const n = anchors.length
-        ? Math.min(...anchors.map((a) => gen.get(a)!))
-        : children.length
-          ? Math.min(...children.map((c) => gen.get(c)!)) - 1
-          : 0;
-      // Never above where it stood: a row only ever moves down.
-      for (const id of group) set(id, Math.max(gen.get(id)!, n));
-    }
-    if (!moved) break;
-  }
-  // Whatever stopped the loop, every child stands below its parents.
-  for (const id of topo) {
-    const ps = parentsOf.get(id)!;
-    if (ps.length) gen.set(id, Math.max(gen.get(id)!, ...ps.map((p) => gen.get(p)! + 1)));
+    for (const [d, a] of kept)
+      if (gen.get(d)! <= gen.get(a)!) (gen.set(d, gen.get(a)! + 1), (moved = true));
   }
   for (const id of followers) {
-    const nearest = [...partners.get(id)!].filter((p) => !followers.has(p)).sort((a, b) => distance(a) - distance(b))[0];
+    const nearest = [...partners.get(id)!].filter((p) => !followers.has(p)).sort((a, b) => o.distance(a) - o.distance(b))[0];
     if (nearest !== undefined) gen.set(id, gen.get(nearest)!);
   }
+  const dotted = kept.filter(([d, a]) => gen.get(d)! > gen.get(a)!);
+  return { parentsOf, childrenOf, partners, pairs, uf, skippedTies, gen, dotted, work };
+}
 
-  // ---- each family on its own.
+/**
+ * The ancestor links the Family tree draws (#352), decided once, on the whole
+ * graph, and the unfocused rows they stand in: those `drawnAncestors` keeps
+ * (no other way up joins the two, no circle), less those the parent ties
+ * contradict in the rows (a brother named as his brother's ancestor). Another
+ * way up counts only through links that stand, so it is asked again, without
+ * the links left out, until none more is. A focused tree draws and walks only
+ * these (`focusSubset`, `familyLayout`): its cut never judges them again.
+ */
+export function judgeAncestorLinks(g: KinGraph): { drawn: Map<string, string[]>; rows: Rows } {
+  // Once per Kinship graph (a graph is never changed once built): changing the focus reuses it.
+  let judged = judgedOf.get(g);
+  if (!judged) judgedOf.set(g, (judged = judgeNow(g)));
+  return judged;
+}
+const judgedOf = new WeakMap<KinGraph, { drawn: Map<string, string[]>; rows: Rows }>();
+
+function judgeNow(g: KinGraph): { drawn: Map<string, string[]>; rows: Rows } {
+  const { ids } = titleOrder(g);
+  const out = new Set<string>(); // `${descendant}\0${ancestor}`, left out by the rows
+  let work = 0;
+  for (;;) {
+    const cut: KinGraph = out.size
+      ? {
+          ...g,
+          ancestors: new Map([...g.ancestors].map(([d, xs]) => [d, xs.filter((x) => !out.has(`${d}\0${x.id}`))])),
+        }
+      : g;
+    const judged = drawnAncestors(cut);
+    const links: [string, string][] = [];
+    for (const d of ids) for (const a of judged.get(d) ?? []) if (g.docs.has(a)) links.push([d, a]);
+    const rows = rowsOf(g, links, { distance: () => 0, judge: true });
+    work += rows.work;
+    const standing = new Set(rows.dotted.map(([d, a]) => `${d}\0${a}`));
+    const left = links.filter(([d, a]) => !standing.has(`${d}\0${a}`));
+    if (!left.length) {
+      const drawn = new Map<string, string[]>();
+      for (const [d, a] of rows.dotted) add(drawn, d, a);
+      return { drawn, rows: { ...rows, work } };
+    }
+    for (const [d, a] of left) out.add(`${d}\0${a}`);
+  }
+}
+
+/**
+ * Rows a focused cut (`near`) can start from when its own cannot hold the
+ * whole tree's dotted lines between its Characters (#348): the cut laid out by
+ * its own rules, with the parents and ancestors it cut away from above each
+ * link's descendant added back as row-only Characters (never drawn), so they
+ * hold the descendant's row as they do in the whole tree (R1's mother, cut
+ * away, keeps him below his half-brother K2). Should even those rows not hold
+ * every link, the whole tree's do.
+ */
+function focusedRows(
+  full: KinGraph,
+  near: Map<string, number>,
+  focus: Focus,
+  whole: { drawn: Map<string, string[]>; rows: Rows },
+): Map<string, number> {
+  const keep = new Set(near.keys());
+  const stack: string[] = [];
+  for (const d of near.keys()) if ((whole.drawn.get(d) ?? []).some((a) => near.has(a))) stack.push(d);
+  const seen = new Set(stack);
+  while (stack.length) {
+    const id = stack.pop()!;
+    for (const p of [full.father.get(id), full.mother.get(id), ...(whole.drawn.get(id) ?? [])])
+      if (p && full.docs.has(p) && !seen.has(p)) {
+        seen.add(p);
+        keep.add(p);
+        stack.push(p);
+      }
+  }
+  const g = subGraph(full, keep);
+  const { ids } = titleOrder(g);
+  const links: [string, string][] = [];
+  for (const d of ids) for (const a of whole.drawn.get(d) ?? []) if (g.docs.has(a)) links.push([d, a]);
+  return rowsOf(g, links, {
+    focus,
+    // Characters added back stand furthest from the focus.
+    distance: (id) => Math.abs(near.get(id) ?? Infinity),
+    judge: false,
+    seed: () => whole.rows.gen,
+  }).gen;
+}
+
+/** Lay out every family in `g`, or, with `opts.focus`, that Character's line. */
+export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLayout {
+  const widthOf = opts.width ?? defaultWidth;
+  // Which ancestor links are drawn: decided once, on the whole graph.
+  const whole = judgeAncestorLinks(full);
+  const near = opts.focus ? focusSubset(full, opts.focus, whole.drawn) : null;
+  const g = near ? subGraph(full, near) : full;
+  /** How far from the focus, for a spouse choosing a partner's row; 0 everywhere unfocused. */
+  const distance = (id: string) => Math.abs(near?.get(id) ?? 0);
+  const { ids, byTitle } = titleOrder(g);
+  const linked: [string, string][] = []; // [descendant, ancestor]
+  for (const d of ids) for (const a of whole.drawn.get(d) ?? []) if (g.docs.has(a)) linked.push([d, a]);
+  const { parentsOf, childrenOf, partners, pairs, uf, skippedTies, gen, dotted } = near
+    ? rowsOf(g, linked, {
+        focus: opts.focus,
+        distance,
+        judge: false,
+        seed: () => focusedRows(full, near, opts.focus!, whole),
+      })
+    : whole.rows;
+
+  // ---- each family on its own: an ancestor link drawn joins two.
+  const dottedUp = new Map<string, string[]>(); // descendant → ancestors drawn
+  for (const [d, a] of dotted) {
+    uf.union(a, d);
+    add(dottedUp, d, a);
+  }
   const families = new Map<string, string[]>();
   for (const id of ids) {
     const r = uf.find(id);
@@ -553,6 +829,7 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
   const people: PersonBox[] = [];
   const couples: CoupleBar[] = [];
   const lines: ParentLine[] = [];
+  const ancestorLines: AncestorLine[] = [];
   const rowY = (n: number) => n * (BOX_HEIGHT + ROW_GAP);
   let left = 0;
   let maxGen = 0;
@@ -821,6 +1098,8 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
       return n;
     };
     const crossRow = (ps: string[]) => ps.length === 2 && ps[0] !== ps[1] && rowOf.get(ps[0]) !== rowOf.get(ps[1]);
+    /** A child more than a row below parents in one row: only in a focused cut that left out a parent holding their row (#348). */
+    const long = (c: string, ps: string[]) => ps.length > 0 && !crossRow(ps) && rowOf.get(c)! > rowOf.get(ps[0])! + 1;
     /** The x a child of these parents goes down at: the bar between them, or the one parent's box. */
     const drop = (ps: string[]): number => {
       const [a, b] = ps;
@@ -899,6 +1178,8 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
         const ps = parentsOf.get(m)!;
         const mid = u.at[i] + widthOf(g.docs.get(m)!) / 2;
         if (ps.length) [sum, weight] = [sum + drop(ps) - mid, weight + 1];
+        // No parents drawn: under the ancestors they name, as under parents.
+        else for (const a of dottedUp.get(m) ?? []) [sum, weight] = [sum + centerOf(a) - mid, weight + 1];
         // A little towards a partner in a row above, where the bar between them comes from.
         for (const p of partners.get(m) ?? [])
           if (rowOf.has(p) && rowOf.get(p)! < rowOf.get(m)!)
@@ -1185,7 +1466,8 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
       if (crossRow(ps)) {
         const at = `${keyOf(ps)}\n${way.get(c)}`;
         deepest.set(at, Math.max(deepest.get(at) ?? 0, rowOf.get(c)!));
-      } else through(Math.max(...ps.map((p) => rowOf.get(p)!)) + 1, rowOf.get(c)!, drop(ps), keyOf(ps));
+      } else if (long(c, ps)) through(rowOf.get(ps[0])! + 1, rowOf.get(ps[0])! + 1, drop(ps), keyOf(ps));
+      else through(Math.max(...ps.map((p) => rowOf.get(p)!)) + 1, rowOf.get(c)!, drop(ps), keyOf(ps));
     }
     /** `x` a few pixels from every other line going down through gaps `top` to `bottom`, and from every box of rows `top` to `bottom - 1`. */
     const clearAt = (top: number, bottom: number, k: string, x: number) => {
@@ -1230,31 +1512,34 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
       moved();
       through(top, bottom, edge + dir * off, k);
     }
-    // The bar of parents more than a row apart comes down through the rows
-    // between them where it crosses fewest lines on its way there and on to
-    // the lower parent, clear of their boxes and lines, nearest where its
-    // children go down.
-    const downThrough = new Map<string, number>();
-    for (const ps of acrossRows) {
-      const { up, low, far, dir } = bar(ps);
-      if (!far) continue;
-      const k = pairKey(ps[0], ps[1]);
-      const [top, bottom] = [rowOf.get(up)! + 1, rowOf.get(low)!];
-      const px = bar(ps, dir).x;
-      const sx = offMiddle(up, px);
-      const cost = (x: number) => {
-        const lx = offMiddle(low, x);
-        return linesInto(top, Math.min(sx, x), Math.max(sx, x)) + linesInto(bottom, Math.min(x, lx), Math.max(x, lx));
-      };
+    /**
+     * The x a line of `k` comes down at through rows `top` to `bottom - 1`,
+     * clear of their boxes and of every other line down through gaps `top`
+     * to `bottom`: where it crosses fewest lines (`cost`), nearest `px`,
+     * looked for near `px` or `sx`, else anywhere. `units`: off every whole
+     * unit too, and so the bars between its members.
+     */
+    const downBetween = (
+      top: number,
+      bottom: number,
+      k: string,
+      px: number,
+      sx: number,
+      cost: (x: number) => number,
+      units = false,
+    ) => {
       // Free stretches of the rows between, from `lo` to `hi`: off every box and other line there.
       const freeIn = (lo: number, hi: number) => {
         const blocked: [number, number][] = [];
         for (let r = top; r < bottom; r++)
           for (const w of rowUnits[r])
-            if (w.x - NEAR < hi && w.x + w.width + NEAR > lo)
-              w.members.forEach((m, i) =>
-                blocked.push([w.x + w.at[i] - NEAR, w.x + w.at[i] + widthOf(g.docs.get(m)!) + NEAR]),
-              );
+            if (w.x - NEAR < hi && w.x + w.width + NEAR > lo) {
+              if (units) blocked.push([w.x - NEAR, w.x + w.width + NEAR]);
+              else
+                w.members.forEach((m, i) =>
+                  blocked.push([w.x + w.at[i] - NEAR, w.x + w.at[i] + widthOf(g.docs.get(m)!) + NEAR]),
+                );
+            }
         for (let r = top; r <= bottom; r++) {
           const list = downIn(r);
           let [i, j] = [0, list.length];
@@ -1287,7 +1572,7 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
           }
         }
       };
-      // Near where its children go down, or where it leaves; else anywhere.
+      // Near where it goes, or where it leaves; else anywhere.
       pick(freeIn(px - 4 * UNIT_GAP, px + 4 * UNIT_GAP));
       pick(freeIn(sx - 4 * UNIT_GAP, sx + 4 * UNIT_GAP));
       if (!best) {
@@ -1300,11 +1585,49 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
         );
       }
       const x = best?.[1] ?? px;
-      downThrough.set(k, x);
       through(top, bottom, x, k);
+      return x;
+    };
+    // The bar of parents more than a row apart comes down through the rows
+    // between them where it crosses fewest lines on its way there and on to
+    // the lower parent, clear of their boxes and lines, nearest where its
+    // children go down.
+    const downThrough = new Map<string, number>();
+    for (const ps of acrossRows) {
+      const { up, low, far, dir } = bar(ps);
+      if (!far) continue;
+      const k = pairKey(ps[0], ps[1]);
+      const [top, bottom] = [rowOf.get(up)! + 1, rowOf.get(low)!];
+      const px = bar(ps, dir).x;
+      const sx = offMiddle(up, px);
+      const cost = (x: number) => {
+        const lx = offMiddle(low, x);
+        return linesInto(top, Math.min(sx, x), Math.max(sx, x)) + linesInto(bottom, Math.min(x, lx), Math.max(x, lx));
+      };
+      downThrough.set(k, downBetween(top, bottom, k, px, sx, cost));
     }
-    /** Where the line to `c` goes down from its parents. */
-    const downAt = (c: string, ps: string[]) => (crossRow(ps) ? bar(ps, way.get(c)).x : drop(ps));
+    // A child more than a row below parents in one row (a focused cut whose
+    // dotted lines hold them below a parent it left out, #348): the line
+    // leaves the drop along a lane of the gap below the parents, as the
+    // line to a child a row down does, comes down through the rows between
+    // where it crosses no box and no other line, and goes on along a lane
+    // of the gap above the child's row.
+    const longDown = new Map<string, number>(); // child → the x it comes down at
+    for (const c of members) {
+      const ps = parentsOf.get(c)!;
+      if (!long(c, ps)) continue;
+      const k = keyOf(ps);
+      const [top, bottom] = [rowOf.get(ps[0])! + 1, rowOf.get(c)!];
+      const sx = drop(ps);
+      const cx = centerOf(c);
+      const cost = (x: number) =>
+        linesInto(top, Math.min(sx, x), Math.max(sx, x), ps.join("\0")) +
+        linesInto(bottom, Math.min(x, cx), Math.max(x, cx), ps.join("\0"));
+      longDown.set(c, downBetween(top, bottom, k, cx, sx, cost, true));
+    }
+    /** Where the line to `c` goes down from its parents (into the child's gap, for one more than a row below them). */
+    const downAt = (c: string, ps: string[]) =>
+      crossRow(ps) ? bar(ps, way.get(c)).x : (longDown.get(c) ?? drop(ps));
     // Each bar between two rows: where it leaves and lands, a little apart from another's on the same box.
     const ends = new Map<string, { sx: number; xv: number; entry: number; lx: number }>();
     {
@@ -1353,21 +1676,103 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
     for (const c of members) {
       const ps = parentsOf.get(c)!;
       if (!ps.length) continue;
+      if (long(c, ps)) extend(rowOf.get(ps[0])! + 1, keyOf(ps), [drop(ps)], [downAt(c, ps)]);
       extend(rowOf.get(c)!, keyOf(ps), [downAt(c, ps)], [centerOf(c)], crossRow(ps));
       if (crossRow(ps)) extend(rowOf.get(bar(ps).low)!, keyOf(ps), [], [downAt(c, ps)], true);
     }
+    // Ancestor links (#352): from the bottom of the ancestor's box down into
+    // the gap below, along a lane, down between the units of the rows between
+    // (clear of their boxes and bars, and of the lines going down there), and
+    // along a lane of the gap above the descendant's row to the top of their
+    // box: a little apart from every other line leaving or landing on a box.
+    const famLeft = left - FAMILY_GAP / 2;
+    const famRight = left + x1 - x0 + FAMILY_GAP / 2;
+    /** The x nearest `want` within [lo, hi] at least NEAR from every line down through gap `r` but link `k`'s own. */
+    const spot = (r: number, want: number, lo: number, hi: number, k: string) => {
+      const free = (x: number) => downIn(r).every((v) => v.k === k || Math.abs(v.x - x) >= NEAR);
+      for (let k = 0; k <= 2 * Math.ceil((hi - lo) / SIDE_STEP); k++) {
+        const x = want + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * SIDE_STEP;
+        if (x >= lo && x <= hi && free(x)) return x;
+      }
+      return Math.max(lo, Math.min(hi, want));
+    };
+    type Dotted = { a: string; d: string; k: string; sx: number; xv: number | null; dx: number };
+    const routes: Dotted[] = [];
+    const dottedRuns = new Map<number, { k: string; a: number; b: number }[]>();
+    for (const d of members)
+      for (const a of dottedUp.get(d) ?? []) {
+        const [ra, rd] = [rowOf.get(a)!, rowOf.get(d)!];
+        const k = `\u0001${a}\0${d}`;
+        const [ac, dc] = [centerOf(a), centerOf(d)];
+        let xv: number | null = null;
+        if (rd > ra + 1) {
+          // Free stretches of the rows between: off every unit (and the bars in it) and every line down there.
+          const blocked: [number, number][] = [];
+          for (let r = ra + 1; r < rd; r++)
+            for (const w of rowUnits[r]) blocked.push([w.x - 2 * NEAR, w.x + w.width + 2 * NEAR]);
+          for (let r = ra + 1; r <= rd; r++) for (const v of downIn(r)) blocked.push([v.x - NEAR, v.x + NEAR]);
+          blocked.sort((p, q) => p[0] - q[0]);
+          let best: [number, number] | null = null; // [cost, x]
+          let from = famLeft;
+          const pick = (l: number, r: number) => {
+            if (r - l < 1) return;
+            for (const x of [ac, dc, l + 0.5, r - 0.5].map((x) => Math.max(l + 0.5, Math.min(r - 0.5, x)))) {
+              const c = Math.abs(x - ac) + Math.abs(x - dc);
+              if (!best || c < best[0]) best = [c, x];
+            }
+          };
+          for (const [l, r] of blocked) {
+            if (l > from) pick(from, Math.min(l, famRight));
+            from = Math.max(from, r);
+          }
+          if (from < famRight) pick(from, famRight);
+          xv = best?.[1] ?? famLeft;
+        }
+        const aw = widthOf(g.docs.get(a)!);
+        const dw = widthOf(g.docs.get(d)!);
+        const sx = spot(ra + 1, Math.max(leftOf(a) + 8, Math.min(leftOf(a) + aw - 8, xv ?? dc)), leftOf(a) + 6, leftOf(a) + aw - 6, k);
+        through(ra + 1, ra + 1, sx, k);
+        if (xv !== null) through(ra + 1, rd, xv, k);
+        if (xv !== null && Math.abs(xv - sx) < 0.5) xv = sx;
+        const come = xv ?? sx;
+        let dx = spot(rd, Math.max(leftOf(d) + 8, Math.min(leftOf(d) + dw - 8, come)), leftOf(d) + 6, leftOf(d) + dw - 6, k);
+        if (Math.abs(dx - come) < 0.5) dx = come;
+        through(rd, rd, dx, k);
+        routes.push({ a, d, k, sx, xv, dx });
+        const run = (gap: number, x: number, y: number) => {
+          if (Math.abs(x - y) >= 0.5)
+            add(dottedRuns, gap, { k, a: Math.min(x, y), b: Math.max(x, y) });
+        };
+        if (xv === null) run(rd, sx, dx);
+        else {
+          run(ra + 1, sx, xv);
+          run(rd, xv, dx);
+        }
+      }
     const lane = new Map<string, number>();
     const byGap = new Map<number, Run[]>();
     for (const run of runs.values()) add(byGap, run.gap, run);
-    for (const [gap, list] of byGap) {
+    for (const gap of new Set([...byGap.keys(), ...dottedRuns.keys()])) {
+      const list = byGap.get(gap) ?? [];
       const live = list.filter((r) => r.b - r.a >= 0.5); // The rest go straight down.
       live.sort((p, q) => p.a - q.a || p.b - q.b || (p.k < q.k ? -1 : 1));
       const level = laneLevels(live);
-      const n = Math.max(0, ...level) + 1;
+      // Dotted runs below every solid one, each on a lane no dotted run it would overlap holds.
+      const extra = dottedRuns.get(gap) ?? [];
+      const base = live.length ? Math.max(0, ...level) + 1 : 0;
+      const dotLevel = extra.map(() => 0);
+      extra.forEach((r, i) => {
+        let lv = base;
+        while (extra.some((q, j) => j < i && dotLevel[j] === lv && q.a < r.b + UNIT_GAP / 4 && r.a < q.b + UNIT_GAP / 4))
+          lv++;
+        dotLevel[i] = lv;
+      });
+      const n = Math.max(base, ...dotLevel.map((l) => l + 1), 1);
       const step = n > 1 ? Math.min(LANE_STEP, (ROW_GAP - 2 * LANE_MARGIN) / (n - 1)) : 0;
       const mid = gapTop(gap) + ROW_GAP / 2;
       for (const run of list) lane.set(`${gap}\n${run.k}`, mid);
       live.forEach((run, i) => lane.set(`${gap}\n${run.k}`, mid + (level[i] - (n - 1) / 2) * step));
+      extra.forEach((run, i) => lane.set(`${gap}\n${run.k}`, mid + (dotLevel[i] - (n - 1) / 2) * step));
     }
     const laneOf = (gap: number, ps: string[]) => lane.get(`${gap}\n${keyOf(ps)}`) ?? gapTop(gap) + ROW_GAP / 2;
 
@@ -1430,7 +1835,7 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
       const mid = laneOf(rowOf.get(c)!, ps);
       const cx = centerOf(c);
       let head: [number, number][];
-      if (ps.length === 1) head = [[px, rowY(rowOf.get(ps[0])!) + BOX_HEIGHT]];
+      if (ps.length === 1 && !long(c, ps)) head = [[px, rowY(rowOf.get(ps[0])!) + BOX_HEIGHT]];
       else if (crossRow(ps)) {
         // From the bar's run above the lower row: straight down where it passes, else along from its nearer end.
         const { entry, lx } = ends.get(keyOf(ps))!;
@@ -1443,12 +1848,38 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
                 [px < l ? l : r, y],
                 [px, y],
               ];
+      } else if (long(c, ps)) {
+        // From the drop along the gap below the parents to where it comes down.
+        const sx = drop(ps);
+        const y = laneOf(rowOf.get(ps[0])! + 1, ps);
+        const from = ps.length === 1 ? rowY(rowOf.get(ps[0])!) + BOX_HEIGHT : rowY(rowOf.get(ps[0])!) + BOX_HEIGHT / 2;
+        head = [
+          [sx, from],
+          [sx, y],
+          [px, y],
+        ];
       } else head = [[px, rowY(rowOf.get(ps[0])!) + BOX_HEIGHT / 2]];
       lines.push({
         child: c,
         parents: ps,
         points: [...head, [px, mid], [cx, mid], [cx, childTop]],
       });
+    }
+    for (const { a, d, k, sx, xv, dx } of routes) {
+      const [ra, rd] = [rowOf.get(a)!, rowOf.get(d)!];
+      const laneY = (gap: number) => lane.get(`${gap}\n${k}`) ?? gapTop(gap) + ROW_GAP / 2;
+      const pts: [number, number][] = [[sx, rowY(ra) + BOX_HEIGHT]];
+      if (xv === null) pts.push([sx, laneY(rd)], [dx, laneY(rd)]);
+      else pts.push([sx, laneY(ra + 1)], [xv, laneY(ra + 1)], [xv, laneY(rd)], [dx, laneY(rd)]);
+      pts.push([dx, rowY(rd)]);
+      // Straight on where a run has no length.
+      const points = pts.filter(
+        (p, i) =>
+          i === 0 ||
+          i === pts.length - 1 ||
+          !(p[0] === pts[i - 1][0] && pts[i + 1][0] === p[0]),
+      );
+      ancestorLines.push({ ancestor: a, descendant: d, points });
     }
     left += x1 - x0 + FAMILY_GAP;
   });
@@ -1457,6 +1888,7 @@ export function familyLayout(full: KinGraph, opts: LayoutOptions = {}): FamilyLa
     people,
     couples,
     lines,
+    ancestors: ancestorLines,
     families: order.length,
     width: Math.max(0, left - FAMILY_GAP),
     height: people.length ? rowY(maxGen) + BOX_HEIGHT : 0,

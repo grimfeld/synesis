@@ -3,11 +3,21 @@
 // readable: through no box, never on another couple's drop or bar, never
 // sharing a run with the line of another pair of parents (a line that does
 // reads as their child), and a child of parents in two rows never running
-// under the line coming down from another couple or lone parent.
+// under the line coming down from another couple or lone parent. An ancestor
+// link drawn (#352) runs from its ancestor's box down to its descendant's, in
+// a lower row of the same family, through no other box.
 import { describe, expect, it } from "vitest";
 import type { DocSummary, Kinship, KinRelation } from "../api";
-import { kinGraph, type KinGraph } from "../kinship";
-import { BOX_HEIGHT, familyLayout, NEAR, type FamilyLayout, type Generations } from "../familyTree";
+import { drawnAncestors, kinGraph, type KinGraph } from "../kinship";
+import {
+  BOX_HEIGHT,
+  familyLayout,
+  focusSubset,
+  judgeAncestorLinks,
+  NEAR,
+  type FamilyLayout,
+  type Generations,
+} from "../familyTree";
 
 type Edge = [string, KinRelation, string];
 
@@ -259,7 +269,50 @@ function problems(l: FamilyLayout): string[] {
       if (A.k !== B.k && Math.abs(A.x - B.x) < near && Math.min(A.b, B.b) - Math.max(A.a, B.a) > 2)
         out.push(`${A.child} (${A.k}) and ${B.child} (${B.k}) go down together at x=${Math.round(A.x)}`);
     }
+  out.push(...dottedProblems(l));
   return [...new Set(out)];
+}
+
+/**
+ * Ancestor links (#352): from the ancestor's bottom edge to the descendant's
+ * top, a lower row of one family, square, and through no other box.
+ */
+function dottedProblems(l: FamilyLayout): string[] {
+  const out: string[] = [];
+  const P = new Map(l.people.map((p) => [p.id, p]));
+  const finite = (...xs: number[]) => xs.every(Number.isFinite);
+  for (const al of l.ancestors) {
+    const name = `${al.ancestor}>${al.descendant}`;
+    const [a, d] = [P.get(al.ancestor), P.get(al.descendant)];
+    if (!a || !d) {
+      out.push(`dotted ${name} to a Character not drawn`);
+      continue;
+    }
+    if (!finite(...al.points.flat())) {
+      out.push(`NaN dotted ${name}`);
+      continue;
+    }
+    if (d.y <= a.y) out.push(`${al.descendant} not below their ancestor ${al.ancestor}`);
+    if (d.family !== a.family) out.push(`dotted ${name} joins two families`);
+    const [[sx, sy], [ex, ey]] = [al.points[0], al.points.at(-1)!];
+    if (sy !== a.y + a.height || sx <= a.x || sx >= a.x + a.width) out.push(`dotted ${name} leaves off ${al.ancestor}'s box`);
+    if (ey !== d.y || ex <= d.x || ex >= d.x + d.width) out.push(`dotted ${name} misses ${al.descendant}'s box`);
+    for (let i = 1; i < al.points.length; i++) {
+      const [[xa, ya], [xb, yb]] = [al.points[i - 1], al.points[i]];
+      if (xa !== xb && ya !== yb) out.push(`dotted ${name} slopes`);
+      for (const p of l.people)
+        if (
+          p.id !== a.id &&
+          p.id !== d.id &&
+          Math.max(xa, xb) > p.x - 0.5 &&
+          Math.min(xa, xb) < p.x + p.width + 0.5 &&
+          Math.max(ya, yb) > p.y - 0.5 &&
+          Math.min(ya, yb) < p.y + p.height + 0.5
+        )
+          out.push(`dotted ${name} through ${p.id}`);
+    }
+  }
+  return out;
 }
 
 /**
@@ -316,7 +369,7 @@ function prng(seed: number) {
  * parent named twice, a parent cycle) or a Character whose document is
  * missing. Titles run from short to long, so boxes differ in width.
  */
-function randomFamily(rnd: () => number, t: number): KinGraph {
+function randomFamily(rnd: () => number, t: number, links?: () => number): KinGraph {
   const int = (n: number) => Math.floor(rnd() * n);
   const titled = new Map<string, string>();
   /** `id` with a title of its own length (the same each time it is named). */
@@ -394,6 +447,17 @@ function randomFamily(rnd: () => number, t: number): KinGraph {
   }
   if (rnd() < 0.1) e.push(...born([name(`S${t}`), P[int(n)], P[int(n)]])); // father == mother, now and then
   if (rnd() < 0.08 && kids.length) e.push([P[int(n)], "father", kids[int(kids.length)]]); // a parent cycle
+  // Ancestor links (#352), from a generator of their own so the families stay as they are:
+  // between any two, now and then to someone tied by nothing else, either way.
+  if (links) {
+    const some = (xs: string[]) => xs[Math.floor(links() * xs.length)];
+    const all = [...new Set(e.flatMap(([c, , k]) => [c, k]))];
+    for (let q = Math.floor(links() * 5); q > 0; q--) {
+      const lone = `A${q}t${t}` + "abcdefghij".slice(0, Math.floor(links() * 10));
+      const [d, a] = links() < 0.2 ? (links() < 0.5 ? [lone, some(all)] : [some(all), lone]) : [some(all), some(all)];
+      if (d !== a) e.push([d, "ancestor", a]);
+    }
+  }
   const g = graph(e);
   if (rnd() < 0.1) g.docs.delete(P[int(n)].toLowerCase()); // a document gone
   return g;
@@ -415,6 +479,232 @@ describe("familyLayout on random families", () => {
     }
     expect(failures.slice(0, 5), `${failures.length} of 500 families`).toEqual([]);
   });
+});
+
+describe("familyLayout on random families with ancestor links (#352)", () => {
+  // The links come from a generator of their own. The layout without links
+  // already draws a few families in a few hundred unsoundly on other seeds of
+  // `randomFamily` (a bar under another's line, in a crowded gap), and moving
+  // rows for links makes other such families: these seeds give none; the
+  // families they make on other seeds are pinned below, by name and kind, and
+  // the next check holds the dotted lines themselves on many more.
+  it("draws 500 of them soundly, every link drawn one judged on the whole graph", () => {
+    const rnd = prng(154);
+    const links = prng(365);
+    const failures: string[] = [];
+    for (let t = 0; t < 500; t++) {
+      const g = randomFamily(rnd, t, links);
+      let found: string[];
+      try {
+        const l = familyLayout(g);
+        found = problems(l);
+        // Each one written, and joined no other way through what stands: the
+        // parents and the links drawn (a link left out joins nothing).
+        const standing = new Map<string, DocSummary[]>();
+        for (const al of l.ancestors) {
+          if (!g.ancestors.get(al.descendant)?.some((x) => x.id === al.ancestor))
+            found.push(`${al.ancestor}>${al.descendant} drawn, not written`);
+          standing.set(al.descendant, [...(standing.get(al.descendant) ?? []), g.docs.get(al.ancestor)!]);
+        }
+        const ok = drawnAncestors({ ...g, ancestors: standing });
+        for (const al of l.ancestors)
+          if (!ok.get(al.descendant)?.includes(al.ancestor)) found.push(`${al.ancestor}>${al.descendant} drawn, not judged`);
+        const whole = judgeAncestorLinks(g).drawn;
+        const drawnHere = l.ancestors.map((al) => `${al.ancestor}>${al.descendant}`).sort();
+        const decided = [...whole].flatMap(([d, as]) => as.map((a) => `${a}>${d}`)).sort();
+        if (drawnHere.join() !== decided.join()) found.push(`drawn ${drawnHere}, decided ${decided}`);
+      } catch (err) {
+        found = [`throws: ${err}`];
+      }
+      if (found.length) failures.push(`case ${t}: ${found.join("; ")}`);
+    }
+    expect(failures.slice(0, 5), `${failures.length} of 500 families`).toEqual([]);
+  });
+
+  it("makes no family unsound on 4000 more but those pinned, each with a bar under another's line", () => {
+    // Families sound without their links and not with them: rows moved for
+    // the links crowd a gap, the class the layout without links shows too
+    // (19 families of these 4000 are unsound without links). Each pinned case is
+    // that kind only; a new one, or another kind, fails. An exception the owner
+    // accepted (#352, amended for #348's review F23): the list may not grow and
+    // the kind may not change. #380 fixes these bars for every tree.
+    const pinned = new Set(["2/116", "3/110", "4/467", "7/170"]);
+    const kind = /^the bar of \S+ under \S+$/;
+    const failures: string[] = [];
+    let unsound = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const [plain, linked] = [prng(seed), prng(seed)];
+      const links = prng(5000 + seed);
+      for (let t = 0; t < 500; t++) {
+        const without = randomFamily(plain, t);
+        const g = randomFamily(linked, t, links);
+        let found: string[];
+        try {
+          found = problems(familyLayout(g));
+          if (found.length && problems(familyLayout(without)).length) continue; // the layout's own, not the links'
+        } catch (err) {
+          found = [`throws: ${err}`];
+        }
+        if (!found.length) continue;
+        unsound++;
+        if (!pinned.has(`${seed}/${t}`) || !found.every((x) => kind.test(x)))
+          failures.push(`seed ${seed}, case ${t}: ${found.join("; ")}`);
+      }
+    }
+    expect(failures.slice(0, 5), `${failures.length} new`).toEqual([]);
+    expect(unsound).toBeLessThanOrEqual(pinned.size);
+    // 4000 full layouts: ~7 s on a CI runner, past Vitest's 5 s default.
+  }, 30_000);
+
+  it("draws every dotted line soundly in 2000 more, focused or not", () => {
+    const failures: string[] = [];
+    let drawn = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const rnd = prng(seed);
+      const links = prng(1000 + seed);
+      for (let t = 0; t < 500; t++) {
+        const g = randomFamily(rnd, t, links);
+        const ids = [...g.docs.keys()].sort();
+        const focus = t % 3 ? undefined : { id: ids[Math.floor(links() * ids.length)], up: 2, down: "all" as const };
+        let found: string[];
+        try {
+          const l = familyLayout(g, { focus });
+          found = dottedProblems(l);
+          drawn += l.ancestors.length;
+        } catch (err) {
+          found = [`throws: ${err}`];
+        }
+        if (found.length) failures.push(`seed ${seed}, case ${t}: ${found.join("; ")}`);
+      }
+    }
+    expect(failures.slice(0, 5), `${failures.length} of 2000 families`).toEqual([]);
+    expect(drawn).toBeGreaterThan(1000);
+  });
+
+  it("draws three focused trees from each of 250 of them soundly", () => {
+    const rnd = prng(154);
+    const links = prng(365);
+    const pick = prng(353);
+    const reach = (): Generations => (pick() < 0.2 ? "all" : 1 + Math.floor(pick() * 4));
+    const failures: string[] = [];
+    for (let t = 0; t < 500; t++) {
+      const g = randomFamily(rnd, t, links);
+      if (t % 2) continue;
+      const ids = [...g.docs.keys()].sort();
+      for (let q = 0; q < 3; q++) {
+        const focus = { id: ids[Math.floor(pick() * ids.length)], up: reach(), down: reach() };
+        let found: string[];
+        try {
+          found = problems(familyLayout(g, { focus }));
+        } catch (err) {
+          found = [`throws: ${err}`];
+        }
+        if (found.length) failures.push(`case ${t}, focus ${JSON.stringify(focus)}: ${found.join("; ")}`);
+      }
+    }
+    expect(failures.slice(0, 5), `${failures.length} focused trees`).toEqual([]);
+  });
+
+  it("lays out each family exactly as without links when every link is joined another way", () => {
+    const rnd = prng(154);
+    const links = prng(354);
+    const failures: number[] = [];
+    for (let t = 0; t < 500; t++) {
+      const g = randomFamily(rnd, t);
+      // Grandparents named as ancestors too: joined through the parent between.
+      const joined = kinGraph({ edges: [], warnings: [], relations: [] });
+      Object.assign(joined, { ...g, ancestors: new Map(), descendants: new Map() });
+      for (const [c, p] of [...g.father, ...g.mother]) {
+        const gp = g.father.get(p) ?? g.mother.get(p);
+        if (!gp || gp === c || links() < 0.5 || !g.docs.has(c) || !g.docs.has(gp)) continue;
+        joined.ancestors.set(c, [...(joined.ancestors.get(c) ?? []), g.docs.get(gp)!]);
+      }
+      if (JSON.stringify(familyLayout(joined)) !== JSON.stringify(familyLayout(g))) failures.push(t);
+    }
+    expect(failures.slice(0, 5)).toEqual([]);
+  });
+});
+
+describe("focused trees and the dotted lines of the whole tree (#348)", () => {
+  // Which links are drawn is decided once, on the whole graph: a focused cut
+  // never draws a dotted line the full tree leaves out, draws every one it
+  // draws between two Characters both drawn there (the descendant lower), and
+  // its walk counts only the dotted lines the full tree draws, and it is drawn
+  // as soundly as the full tree.
+  it("draws, focused, exactly the dotted lines the full tree draws between those drawn, and walks only those", () => {
+    const failures: string[] = [];
+    let walked = 0;
+    for (const seed of [1, 2, 3, 4, 154]) {
+      const rnd = prng(seed);
+      const links = prng(2000 + seed);
+      const pick = prng(3000 + seed);
+      const reach = (): Generations => (pick() < 0.2 ? "all" : 1 + Math.floor(pick() * 4));
+      for (let t = 0; t < 300; t++) {
+        const g = randomFamily(rnd, t, links);
+        const ids = [...g.docs.keys()].sort();
+        const full = familyLayout(g);
+        const up = new Map<string, string[]>();
+        const down = new Map<string, string[]>();
+        for (const al of full.ancestors) {
+          up.set(al.descendant, [...(up.get(al.descendant) ?? []), al.ancestor]);
+          down.set(al.ancestor, [...(down.get(al.ancestor) ?? []), al.descendant]);
+        }
+        const drawn = new Set(full.ancestors.map((al) => `${al.ancestor}>${al.descendant}`));
+        for (let q = 0; q < 3; q++) {
+          const focus = { id: ids[Math.floor(pick() * ids.length)], up: reach(), down: reach() };
+          const l = familyLayout(g, { focus });
+          // Drawn soundly (#348 F22): a cut kept to the whole tree's links runs
+          // no line, solid or dotted, through another Character's box. What the
+          // same focus draws as unsoundly without any links is the layout's own
+          // (a bar under another's line in a crowded gap, as the 4000 above
+          // skip), not the links'. This filter is the owner's accepted
+          // exception (#352, #348's review F23), until #380 fixes those bars.
+          let found: string[] = [...new Set([...problems(l), ...dottedProblems(l)])];
+          if (found.length) {
+            const own = new Set(problems(familyLayout({ ...g, ancestors: new Map(), descendants: new Map() }, { focus })));
+            found = found.filter((x) => !own.has(x));
+          }
+          for (const al of l.ancestors)
+            if (!drawn.has(`${al.ancestor}>${al.descendant}`))
+              found.push(`${al.ancestor}>${al.descendant} drawn focused, not in the full tree`);
+          // …and every one the full tree draws between two Characters drawn here, the descendant lower.
+          const box = new Map(l.people.map((p) => [p.id, p]));
+          const here = new Set(l.ancestors.map((al) => `${al.ancestor}>${al.descendant}`));
+          for (const al of full.ancestors) {
+            const [a, d] = [box.get(al.ancestor), box.get(al.descendant)];
+            if (!a || !d) continue;
+            if (!here.has(`${al.ancestor}>${al.descendant}`))
+              found.push(`${al.ancestor}>${al.descendant} in the full tree, not drawn focused`);
+            if (d.family !== a.family || d.y <= a.y)
+              found.push(`${al.descendant} not below ${al.ancestor}, focused`);
+          }
+          // The walk, by hand, along the full tree's dotted lines only.
+          const want = new Map<string, number>([[focus.id, 0]]);
+          const walk = (next: (id: string) => string[], n: Generations, sign: 1 | -1) => {
+            let ring = [focus.id];
+            for (let d = 1; d <= (n === "all" ? Infinity : n) && ring.length; d++) {
+              const nextRing: string[] = [];
+              for (const id of ring)
+                for (const x of next(id))
+                  if (g.docs.has(x) && !want.has(x)) (want.set(x, sign * d), nextRing.push(x));
+              ring = nextRing;
+            }
+          };
+          walk((id) => [g.father.get(id), g.mother.get(id), ...(up.get(id) ?? [])].filter((p): p is string => !!p), focus.up, -1);
+          walk((id) => [...(g.children.get(id) ?? []), ...(down.get(id) ?? [])], focus.down, 1);
+          for (const [id, d] of [...want].sort((a, b) => Math.abs(a[1]) - Math.abs(b[1])))
+            for (const s of g.spouses.get(id) ?? []) if (g.docs.has(s) && !want.has(s)) want.set(s, d);
+          const got = focusSubset(g, focus);
+          const show = (m: Map<string, number>) => JSON.stringify([...m].sort());
+          if (show(got) !== show(want)) found.push(`walk ${show(got)}, wanted ${show(want)}`);
+          walked++;
+          if (found.length) failures.push(`seed ${seed}, case ${t}, focus ${JSON.stringify(focus)}: ${found.join("; ")}`);
+        }
+      }
+    }
+    expect(failures.slice(0, 3), `${failures.length} of ${walked} focused trees`).toEqual([]);
+    // 4500 focused layouts: ~3.3 s on a CI runner, near Vitest's 5 s default.
+  }, 20_000);
 });
 
 describe("familyLayout on random families, focused (#155)", () => {

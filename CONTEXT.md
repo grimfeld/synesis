@@ -128,7 +128,7 @@ The family ties between Characters: a father, a mother, spouses, and ancestors, 
 _Avoid_: Relationship, family link, genealogy (that is what Kinship adds up to)
 
 **Family tree**:
-The view that draws Kinship: every family at once, or one Character's ancestors and descendants a chosen number of generations each way. Each Character is drawn once, however many ways they descend from someone.
+The view that draws Kinship: every family at once, or one Character's ancestors and descendants a chosen number of generations each way. Each Character is drawn once, however many ways they descend from someone. A descent with unknown generations is a dotted line, and counts as one generation.
 _Avoid_: Genealogy, pedigree, lineage
 
 **Relation**:

@@ -2,7 +2,8 @@
 // on the demo vault, so a change to Kinship that outdates the Tutorial fails
 // here (PLAN §25.13). Steps 4 and 5 edit Kinship (#152), step 6 adds an
 // ancestor (#347), step 7 reads a Relation (#153), step 8 reads the Family
-// tree (#154), steps 9 and 10 focus it on one Character (#155).
+// tree (#154) with its dotted ancestor lines (#348), steps 9 and 10 focus it
+// on one Character (#155).
 describe("Tutorial: Family", () => {
   beforeEach(() => cy.openApp());
 
@@ -129,10 +130,25 @@ describe("Tutorial: Family", () => {
     });
     cy.tutorialNext();
 
-    // 8. The Family tree: everyone once, Abraham and Sarah under Terah, Jacob opens his Hub.
+    // 8. The Family tree: everyone once, Abraham and Sarah under Terah, dotted lines Judah > David > Jesus, Jacob opens his Hub.
     cy.tutorialStep(7);
     cy.tutorialCommand("nav.family-tree");
     cy.get("[data-testid=family-tree]").should("be.visible");
+    cy.query<{ id: string; title: string }[]>({ kind: "list", docType: "character" }).then((docs) => {
+      const id = (t: string) => docs.find((d) => d.title === t)!.id;
+      const dotted = (a: string, d: string) =>
+        cy.get(`[data-testid=family-tree-ancestor-line][data-ancestor="${id(a)}"][data-descendant="${id(d)}"]`);
+      dotted("Judah (son of Jacob)", "David").should("have.length", 1);
+      dotted("David", "Jesus").should("have.length", 1);
+      cy.get(`[data-testid=family-tree-person][data-id="${id("Judah (son of Jacob)")}"]`)
+        .invoke("attr", "data-generation")
+        .then((g) =>
+          cy
+            .get(`[data-testid=family-tree-person][data-id="${id("David")}"]`)
+            .invoke("attr", "data-generation")
+            .then((d) => expect(Number(d)).to.equal(Number(g) + 1)),
+        );
+    });
     cy.docByTitle("Terah").then((terah) =>
       cy.docByTitle("Abraham").then((abraham) =>
         cy.docByTitle("Sarah").then((sarah) => {

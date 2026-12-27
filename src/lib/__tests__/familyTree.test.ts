@@ -10,6 +10,7 @@ import {
   familyLayout,
   focusSubset,
   generations,
+  judgeAncestorLinks,
   laneLevels,
   packRow,
   type FamilyLayout,
@@ -478,6 +479,250 @@ describe("familyLayout", () => {
     const big = layout(edges);
     expect(big.people).toHaveLength(600);
     expect(performance.now() - started).toBeLessThan(2000);
+  });
+});
+
+// Ancestor links (#352, ADR 0027): a dotted line from ancestor to descendant.
+describe("familyLayout, ancestor links", () => {
+  const aaron: [string, KinRelation, string][] = [
+    ["Aaron", "father", "Amram"],
+    ["Moses", "father", "Amram"],
+    ["Eleazar", "father", "Aaron"],
+    ["Elizabeth", "spouse", "Zechariah"],
+    ["John", "father", "Zechariah"],
+    ["John", "mother", "Elizabeth"],
+  ];
+  const dotted = (l: FamilyLayout) => l.ancestors.map((a) => `${a.ancestor}>${a.descendant}`).sort();
+  const lineOf = (l: FamilyLayout, a: string, d: string) =>
+    l.ancestors.find((x) => x.ancestor === a && x.descendant === d)!;
+
+  it("draws a dotted line from the ancestor's box down to the descendant's, a row or more below", () => {
+    const l = layout([...aaron, ["Elizabeth", "ancestor", "Aaron"]]);
+    expect(dotted(l)).toEqual(["aaron>elizabeth"]);
+    expect(box(l, "elizabeth").generation).toBeGreaterThan(box(l, "aaron").generation);
+    const pts = lineOf(l, "aaron", "elizabeth").points;
+    const [a, e] = [box(l, "aaron"), box(l, "elizabeth")];
+    expect(pts[0][1]).toBe(a.y + a.height);
+    expect(pts[0][0]).toBeGreaterThan(a.x);
+    expect(pts[0][0]).toBeLessThan(a.x + a.width);
+    expect(pts.at(-1)![1]).toBe(e.y);
+    expect(pts.at(-1)![0]).toBeGreaterThan(e.x);
+    expect(pts.at(-1)![0]).toBeLessThan(e.x + e.width);
+    // Never a parent: no line from Aaron to Elizabeth, and her husband beside her.
+    expect(l.lines.some((x) => x.child === "elizabeth")).toBe(false);
+    expect(box(l, "zechariah").generation).toBe(box(l, "elizabeth").generation);
+  });
+
+  it("counts the two as one family", () => {
+    expect(layout(aaron).families).toBe(2);
+    const l = layout([...aaron, ["Elizabeth", "ancestor", "Aaron"]]);
+    expect(l.families).toBe(1);
+    expect(box(l, "elizabeth").family).toBe(box(l, "aaron").family);
+  });
+
+  it("puts a descendant with parents below the ancestor, the parents moved down with them", () => {
+    // David's father and grandfather, and Judah four generations from the top.
+    const l = layout([
+      ...patriarchs,
+      ["David", "father", "Jesse"],
+      ["Jesse", "father", "Obed"],
+      ["David", "ancestor", "Judah"],
+    ]);
+    expect(dotted(l)).toEqual(["judah>david"]);
+    const gen = (id: string) => box(l, id).generation;
+    expect(gen("david")).toBeGreaterThan(gen("judah"));
+    // Parent ties stay one row apart.
+    expect([gen("jesse") - gen("obed"), gen("david") - gen("jesse")]).toEqual([1, 1]);
+  });
+
+  it("draws two lines for two ancestors, and no bar between them", () => {
+    const l = layout([...aaron, ["Elizabeth", "ancestor", "Aaron"], ["Elizabeth", "ancestor", "Moses"]]);
+    expect(dotted(l)).toEqual(["aaron>elizabeth", "moses>elizabeth"]);
+    expect(l.couples.some((c) => [c.a, c.b].sort().join() === "aaron,moses")).toBe(false);
+    // Each lands on its own spot.
+    const ends = l.ancestors.map((a) => a.points.at(-1)![0]);
+    expect(Math.abs(ends[0] - ends[1])).toBeGreaterThan(2);
+  });
+
+  it("draws no line where another way up already joins the two", () => {
+    const l = layout([
+      ...aaron,
+      ["Elizabeth", "ancestor", "Eleazar"],
+      ["Elizabeth", "ancestor", "Aaron"],
+    ]);
+    // Eleazar is Aaron's son: Elizabeth reaches Aaron through him.
+    expect(dotted(l)).toEqual(["eleazar>elizabeth"]);
+  });
+
+  it("leaves out a link the parent ties contradict: a brother as his brother's ancestor", () => {
+    // Aaron and Moses are both Amram's sons: Moses cannot stand below Aaron.
+    const l = layout([...aaron, ["Moses", "ancestor", "Aaron"]]);
+    expect(dotted(l)).toEqual([]);
+    expect(box(l, "moses").generation).toBe(box(l, "aaron").generation);
+  });
+
+  it("leaves the brother's link out of a focused tree too, drawn and walked", () => {
+    const edges: [string, KinRelation, string][] = [
+      ["Aaron", "father", "Amram"],
+      ["Moses", "father", "Amram"],
+      ["Moses", "ancestor", "Aaron"],
+    ];
+    // Focused on Aaron, one generation down: Moses is no descendant of his.
+    const down = layout(edges, { id: "aaron", up: 0, down: 1 });
+    expect(dotted(down)).toEqual([]);
+    expect(down.people.map((p) => p.id)).not.toContain("moses");
+    expect(near(edges, "aaron", 0, 1)).not.toHaveProperty("moses");
+    // Focused on Moses, one generation up: his father, not his brother.
+    expect(near(edges, "moses", 1, 0)).toEqual({ amram: -1, moses: 0 });
+    const up = layout(edges, { id: "moses", up: 1, down: 0 });
+    expect(up.people.map((p) => p.id).sort()).toEqual(["amram", "moses"]);
+    expect(dotted(up)).toEqual([]);
+  });
+
+  it("draws a link beside an unrelated marriage loop whose rows never settle", () => {
+    // X and Y each marry the other's grandchild: their rows push each other down for ever.
+    const loop: [string, KinRelation, string][] = [
+      ["X1", "father", "X"],
+      ["X2", "father", "X1"],
+      ["Y1", "father", "Y"],
+      ["Y2", "father", "Y1"],
+      ["X", "spouse", "Y2"],
+      ["Y", "spouse", "X2"],
+    ];
+    const l = layout([...aaron, ...loop, ["Elizabeth", "ancestor", "Aaron"]]);
+    expect(dotted(l)).toEqual(["aaron>elizabeth"]);
+    expect(box(l, "elizabeth").generation).toBeGreaterThan(box(l, "aaron").generation);
+  });
+
+  it("gives up on each contradicted link in a few steps, however large the family", () => {
+    // 2000 generations, and ten brothers each named as his brother's ancestor.
+    const n = 2000;
+    const edges: [string, KinRelation, string][] = [];
+    for (let i = 1; i < n; i++) edges.push([`C${i}`, "father", `C${i - 1}`]);
+    for (let i = 0; i < 10; i++)
+      edges.push([`A${i}`, "father", `C${i * 20}`], [`B${i}`, "father", `C${i * 20}`], [`B${i}`, "ancestor", `A${i}`]);
+    const { drawn, rows } = judgeAncestorLinks(graphOf(edges));
+    expect(drawn.size).toBe(0);
+    // Each link settles a step or two, not one per Character (n * n each).
+    expect(rows.work).toBeLessThan(50 * n);
+  });
+
+  it("keeps a link that moves its ancestor down a step before the gap opens", () => {
+    // P2 and P0 have K; P2's row follows his nearest child, and M stands deep
+    // (under F3). P0 named below P2 pushes K down, which moves P2 down once,
+    // then M holds him and P0 settles a row below.
+    const edges: [string, KinRelation, string][] = [
+      ["F2", "father", "F1"],
+      ["F3", "father", "F2"],
+      ["M", "father", "P2"],
+      ["M", "mother", "F3"],
+      ["K", "father", "P2"],
+      ["K", "mother", "P0"],
+      ["P1", "father", "X"],
+      ["P0", "spouse", "P1"],
+      ["P0", "ancestor", "P2"],
+    ];
+    const l = layout(edges);
+    expect(dotted(l)).toEqual(["p2>p0"]);
+    expect(box(l, "p0").generation).toBeGreaterThan(box(l, "p2").generation);
+  });
+
+  it("judges a graph's links once, whatever the focus", () => {
+    const g = graphOf([...aaron, ["Elizabeth", "ancestor", "Aaron"]]);
+    const first = judgeAncestorLinks(g);
+    familyLayout(g, { focus: { id: "elizabeth", up: 1, down: 1 } });
+    expect(judgeAncestorLinks(g)).toBe(first);
+    expect(judgeAncestorLinks(graphOf(aaron))).not.toBe(first);
+  });
+
+  it("draws a straight line to a lone descendant centred under the ancestor", () => {
+    const l = layout([["David", "ancestor", "Judah"]]);
+    const [j, d] = [box(l, "judah"), box(l, "david")];
+    expect(d.x + d.width / 2).toBe(j.x + j.width / 2);
+    const xs = new Set(lineOf(l, "judah", "david").points.map(([x]) => x));
+    expect([...xs]).toEqual([j.x + j.width / 2]);
+  });
+
+  it("puts a Character tied only by an ancestor link in the tree", () => {
+    const l = layout([["David", "ancestor", "Judah"]]);
+    expect(l.people.map((p) => p.id).sort()).toEqual(["david", "judah"]);
+    expect(box(l, "david").generation).toBe(1);
+    expect(dotted(l)).toEqual(["judah>david"]);
+  });
+
+  // Focus counting (#353): a drawn dotted line is one generation, up and down.
+  const linked: [string, KinRelation, string][] = [...aaron, ["Elizabeth", "ancestor", "Aaron"]];
+  const near = (edges: [string, KinRelation, string][], id: string, up: Focus["up"], down: Focus["down"]) =>
+    Object.fromEntries([...focusSubset(graphOf(edges), { id, up, down })].sort(([a], [b]) => a.localeCompare(b)));
+
+  it("counts a dotted line as one generation up when focused", () => {
+    expect(near(linked, "elizabeth", 1, 0)).toEqual({ aaron: -1, elizabeth: 0, zechariah: 0 });
+    // Aaron's father is one more step up.
+    expect(near(linked, "elizabeth", 2, 0)).toMatchObject({ aaron: -1, amram: -2 });
+    expect(near(linked, "elizabeth", 0, 0)).not.toHaveProperty("aaron");
+    const l = layout(linked, { id: "elizabeth", up: 1, down: 0 });
+    expect(l.people.map((p) => p.id).sort()).toEqual(["aaron", "elizabeth", "zechariah"]);
+    expect(dotted(l)).toEqual(["aaron>elizabeth"]);
+  });
+
+  it("counts a dotted line as one generation down when focused", () => {
+    expect(near(linked, "aaron", 0, 1)).toMatchObject({ aaron: 0, eleazar: 1, elizabeth: 1, zechariah: 1 });
+    expect(near(linked, "aaron", 0, 1)).not.toHaveProperty("john");
+    expect(near(linked, "aaron", 0, 2)).toMatchObject({ john: 2 });
+    expect(dotted(layout(linked, { id: "aaron", up: 0, down: 1 }))).toEqual(["aaron>elizabeth"]);
+  });
+
+  it("counts a link joined another way for nothing when focused", () => {
+    // Joseph names Abraham, his great-grandfather through Jacob and Isaac: no line, three steps.
+    const edges: [string, KinRelation, string][] = [...patriarchs, ["Joseph", "ancestor", "Abraham"]];
+    expect(near(edges, "joseph", 1, 0)).not.toHaveProperty("abraham");
+    expect(near(edges, "joseph", 3, 0)).toMatchObject({ abraham: -3 });
+    expect(near(edges, "abraham", 0, 1)).not.toHaveProperty("joseph");
+    // Judged on the whole graph, even when the cut leaves the other way out.
+    expect(dotted(layout(edges, { id: "joseph", up: 1, down: 0 }))).toEqual([]);
+  });
+
+  it("keeps a parent's line clear of another child's box in a focused tree whose cut leaves out the other parent (#348 F22)", () => {
+    // R1's mother K0 holds him below K2 in the whole tree; focused on K2 she
+    // is cut away, and R1 still stands below K2, his father's line two rows long.
+    const edges: [string, KinRelation, string][] = [
+      ["K0", "father", "P1"],
+      ["K2", "father", "P1"],
+      ["R1", "father", "P1"],
+      ["R1", "mother", "K0"],
+      ["R1", "ancestor", "K2"],
+    ];
+    const l = layout(edges, { id: "k2", up: "all", down: 1 });
+    expect(l.people.map((p) => p.id).sort()).toEqual(["k2", "p1", "r1"]);
+    expect(dotted(l)).toEqual(["k2>r1"]);
+    expect(box(l, "r1").generation).toBeGreaterThan(box(l, "k2").generation);
+    // No line, solid or dotted, runs through a box but its own two ends.
+    const crossings: string[] = [];
+    const paths = [
+      ...l.lines.map((x) => ({ name: `line to ${x.child}`, ends: [x.child, ...x.parents], points: x.points })),
+      ...l.ancestors.map((x) => ({ name: `dotted to ${x.descendant}`, ends: [x.ancestor, x.descendant], points: x.points })),
+    ];
+    for (const { name, ends, points } of paths)
+      for (let i = 1; i < points.length; i++) {
+        const [[xa, ya], [xb, yb]] = [points[i - 1], points[i]];
+        for (const p of l.people)
+          if (
+            !ends.includes(p.id) &&
+            Math.max(xa, xb) > p.x - 0.5 &&
+            Math.min(xa, xb) < p.x + p.width + 0.5 &&
+            Math.max(ya, yb) > p.y - 0.5 &&
+            Math.min(ya, yb) < p.y + p.height + 0.5
+          )
+            crossings.push(`${name} through ${p.id}`);
+      }
+    expect(crossings).toEqual([]);
+  });
+
+  it("lays out a family without ancestor links exactly as one whose links are all joined another way", () => {
+    const plain = layout(patriarchs);
+    const joined = layout([...patriarchs, ["Joseph", "ancestor", "Abraham"], ["Esau", "ancestor", "Terah"]]);
+    expect(joined).toEqual(plain);
+    expect(plain.ancestors).toEqual([]);
   });
 });
 
