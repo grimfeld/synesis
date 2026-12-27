@@ -2675,3 +2675,156 @@ fn the_watcher_passes_over_a_file_the_index_already_holds() {
         "taken in once"
     );
 }
+
+/// Each line of `lines` in `text` exactly once.
+fn holds_once(text: &str, lines: &[&str]) {
+    for line in lines {
+        assert_eq!(text.matches(line).count(), 1, "{line:?} in {text}");
+    }
+}
+
+/// Stamp the snapshot of `id` that `device` sent, in `root`, `skew` seconds
+/// from this Device's clock: Pairing keeps the sender's mtime.
+fn stamp_snapshot(root: &std::path::Path, device: &str, id: &str, skew: i64) {
+    let snap = root
+        .join(engine::vault::HIDDEN_DIR)
+        .join("sync")
+        .join(device)
+        .join(format!("{id}.loro"));
+    let now = std::time::SystemTime::now();
+    let d = std::time::Duration::from_secs(skew.unsigned_abs());
+    let at = if skew >= 0 { now + d } else { now - d };
+    fs::File::options()
+        .write(true)
+        .open(snap)
+        .unwrap()
+        .set_modified(at)
+        .unwrap();
+}
+
+/// Append `line` to `rel` in `root` as Obsidian would, a moment after what
+/// came before, and let the watcher see it.
+fn edit_outside(v: &mut Vault, root: &std::path::Path, rel: &str, line: &str) {
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let file = root.join(rel);
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(&file, format!("{text}{line}\n")).unwrap();
+    v.file_changed(rel).unwrap();
+}
+
+/// F37: the other Device's edit has arrived and waits for the merge when the
+/// user edits the Note in Obsidian. Both edits end on both Devices, once
+/// each, whichever way the other Device's clock is off.
+fn an_outside_edit_while_an_arrived_edit_waits(skew: Option<i64>) {
+    let (tmp, mut a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let (da, db) = (
+        a.device_id().unwrap().to_string(),
+        b.device_id().unwrap().to_string(),
+    );
+    let arrived = deliver(&ra, &rb, &da, &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let path = b.read(&note).unwrap().summary.path;
+
+    let base = a.read(&note).unwrap().text;
+    a.write(&note, &format!("{base}A line.\n")).unwrap();
+    deliver(&ra, &rb, &da, &note);
+    if let Some(skew) = skew {
+        stamp_snapshot(&rb, &da, &note, skew);
+    }
+    edit_outside(&mut b, &rb, &path, "Obsidian line.");
+
+    b.apply_remote().unwrap();
+    let on_b = fs::read_to_string(rb.join(&path)).unwrap();
+    holds_once(&on_b, &["See John 3:16.", "A line.", "Obsidian line."]);
+
+    deliver(&rb, &ra, &db, &note);
+    a.apply_remote().unwrap();
+    let on_a = a.read(&note).unwrap().text;
+    holds_once(&on_a, &["See John 3:16.", "A line.", "Obsidian line."]);
+}
+
+#[test]
+fn an_outside_edit_while_an_arrived_edit_waits_keeps_both() {
+    an_outside_edit_while_an_arrived_edit_waits(None);
+}
+
+#[test]
+fn an_outside_edit_keeps_both_when_the_sender_clock_runs_ahead() {
+    an_outside_edit_while_an_arrived_edit_waits(Some(60 * 60));
+}
+
+#[test]
+fn an_outside_edit_keeps_both_when_the_sender_clock_runs_behind() {
+    an_outside_edit_while_an_arrived_edit_waits(Some(-60 * 60));
+}
+
+/// F37: a snapshot that brings nothing new waits for the merge (sent again)
+/// when the user edits the Note in Obsidian. The edit is recorded and
+/// published, and an edit arriving later does not overwrite it.
+#[test]
+fn an_outside_edit_while_a_snapshot_with_nothing_new_waits_is_recorded() {
+    let (tmp, mut a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let (da, db) = (
+        a.device_id().unwrap().to_string(),
+        b.device_id().unwrap().to_string(),
+    );
+    let arrived = deliver(&ra, &rb, &da, &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let path = b.read(&note).unwrap().summary.path;
+
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    deliver(&ra, &rb, &da, &note);
+    edit_outside(&mut b, &rb, &path, "Obsidian line.");
+    b.apply_remote().unwrap();
+
+    deliver(&rb, &ra, &db, &note);
+    a.apply_remote().unwrap();
+    let on_a = a.read(&note).unwrap().text;
+    holds_once(&on_a, &["Obsidian line."]);
+
+    a.write(&note, &format!("{on_a}A later line.\n")).unwrap();
+    deliver(&ra, &rb, &da, &note);
+    b.apply_remote().unwrap();
+    let on_b = fs::read_to_string(rb.join(&path)).unwrap();
+    holds_once(
+        &on_b,
+        &["See John 3:16.", "Obsidian line.", "A later line."],
+    );
+}
+
+/// F39: a snapshot that never imports (damaged here) must not stop the
+/// document's outside edits being recorded.
+#[test]
+fn a_snapshot_that_never_imports_does_not_stop_outside_edits() {
+    let (tmp, a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let (da, db) = (
+        a.device_id().unwrap().to_string(),
+        b.device_id().unwrap().to_string(),
+    );
+    let mut a = a;
+    let arrived = deliver(&ra, &rb, &da, &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let path = b.read(&note).unwrap().summary.path;
+
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let snap = rb
+        .join(engine::vault::HIDDEN_DIR)
+        .join("sync")
+        .join(&da)
+        .join(format!("{note}.loro"));
+    fs::write(&snap, b"not a snapshot").unwrap();
+    let _ = b.apply_remote();
+    edit_outside(&mut b, &rb, &path, "Obsidian line.");
+    edit_outside(&mut b, &rb, &path, "Then a later one.");
+
+    deliver(&rb, &ra, &db, &note);
+    a.apply_remote().unwrap();
+    let on_a = a.read(&note).unwrap().text;
+    holds_once(
+        &on_a,
+        &["See John 3:16.", "Obsidian line.", "Then a later one."],
+    );
+}
