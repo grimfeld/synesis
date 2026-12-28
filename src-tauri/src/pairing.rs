@@ -2,7 +2,7 @@
 //! forwards its events to the UI as `pairing:event`, and keeps the desktop
 //! app alive in the tray so a closed window still syncs.
 use crate::{err, AppState, CmdResult};
-use engine::p2p::{Event, Invite, Member, Node, NodeId, Status};
+use engine::p2p::{Event, Invite, Landed, Member, Node, NodeId, Status};
 use engine::sync_state::{PairingStatus, Phase};
 use serde::Serialize;
 use std::sync::Arc;
@@ -236,13 +236,20 @@ pub fn after_merge(state: &AppState, vault: &mut engine::Vault) {
     }
 }
 
+/// The documents Pairing fetched that are still to merge, as the merge queue
+/// takes a batch.
+pub fn landed(state: &AppState) -> Landed {
+    let node = state.p2p.lock().ok().and_then(|g| g.clone());
+    node.map(|n| n.landed()).unwrap_or_default()
+}
+
 /// After a batch of the merge queue: the documents Pairing fetched among
-/// `files` (or all, after a full comparison) are done (#310), and the sync
-/// state says it changed.
-pub fn merged(state: &AppState, files: &[engine::sync::Arrived], full: bool) {
+/// `files` (or all, after a full comparison) that were in `landed` are done
+/// (#310), and the sync state says it changed.
+pub fn merged(state: &AppState, landed: &Landed, files: &[engine::sync::Arrived], full: bool) {
     let node = state.p2p.lock().ok().and_then(|g| g.clone());
     if let Some(n) = node {
-        n.merged(files, full);
+        n.merged(landed, files, full);
         state.sync.changed();
     }
 }

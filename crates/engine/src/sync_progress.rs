@@ -62,6 +62,11 @@ impl Change {
     }
 }
 
+/// The snapshots that had landed when the merge queue took a batch
+/// ([`Progress::landed_so_far`]).
+#[derive(Debug, Default)]
+pub struct Landed(Vec<(NodeId, Change)>);
+
 /// The counts the Pairing status reports while something is to sync.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct SyncProgress {
@@ -301,24 +306,38 @@ impl Progress {
         self.tidy();
     }
 
+    /// The snapshots that landed and wait for the merge queue. One that
+    /// lands later may miss the batch that is about to be merged.
+    pub fn landed_so_far(&self) -> Landed {
+        let waiting = |(n, t): (&NodeId, &Tally)| {
+            t.merging
+                .iter()
+                .map(|c| (*n, c.clone()))
+                .collect::<Vec<_>>()
+        };
+        Landed(self.peers.iter().flat_map(waiting).collect())
+    }
+
     /// The merge queue took in these documents (Device folder, id); with
     /// `everything`, a full comparison took in every file that arrived.
+    /// `landed` is what had landed when it took the batch: a file that
+    /// landed since, a newer version of a document in it too, is merged by
+    /// the next one.
     pub fn merged<'a>(
         &mut self,
+        landed: &Landed,
         docs: impl IntoIterator<Item = (&'a str, &'a str)>,
         everything: bool,
     ) {
         let docs: HashSet<(&str, &str)> = docs.into_iter().collect();
-        for t in self.peers.values_mut() {
-            let merged: Vec<Change> = t
-                .merging
-                .iter()
-                .filter(|c| everything || c.doc().is_some_and(|d| docs.contains(&d)))
-                .cloned()
-                .collect();
-            for c in merged {
-                t.merging.remove(&c);
-                t.done.insert(c);
+        for (peer, c) in &landed.0 {
+            if !everything && !c.doc().is_some_and(|d| docs.contains(&d)) {
+                continue;
+            }
+            if let Some(t) = self.peers.get_mut(peer) {
+                if t.merging.remove(c) {
+                    t.done.insert(c.clone());
+                }
             }
         }
         self.tidy();
@@ -396,6 +415,38 @@ mod tests {
             .map(|s| (s.done, s.total, s.bytes_done, s.bytes_total))
     }
 
+    /// A batch of the merge queue that takes in what has landed by now.
+    fn merge<'a>(
+        p: &mut Progress,
+        docs: impl IntoIterator<Item = (&'a str, &'a str)>,
+        everything: bool,
+    ) {
+        let landed = p.landed_so_far();
+        p.merged(&landed, docs, everything);
+    }
+
+    #[test]
+    fn a_batch_counts_only_what_had_landed_when_it_was_taken() {
+        let mut p = Progress::default();
+        let saved_at = |t| Change::Doc("01DEV".into(), "D1.loro".into(), t, 10);
+        p.expect(&A, saved_at(5), 0);
+        p.expect(&A, doc("D2"), 0);
+        p.landed(&A, saved_at(5));
+        let batch = p.landed_so_far();
+        // While it is merged, a newer version of its document lands, and
+        // another document: both wait for the next batch.
+        p.expect(&A, saved_at(6), 0);
+        p.landed(&A, saved_at(6));
+        p.landed(&A, doc("D2"));
+        p.merged(&batch, [("01DEV", "D1")], false);
+        assert_eq!(counts(&p), Some((1, 3, 0, 0)), "one version was in it");
+        // The same for a full comparison.
+        p.merged(&batch, [], true);
+        assert_eq!(counts(&p), Some((1, 3, 0, 0)), "it was before them");
+        merge(&mut p, [], true);
+        assert_eq!(counts(&p), None);
+    }
+
     #[test]
     fn a_round_with_nothing_to_carry_shows_nothing() {
         let mut p = Progress::default();
@@ -411,7 +462,7 @@ mod tests {
         assert_eq!(counts(&p), Some((0, 2, 0, 0)));
         p.landed(&A, doc("D1"));
         assert_eq!(counts(&p), Some((0, 2, 0, 0)), "landed is not merged");
-        p.merged([("01DEV", "D1")], false);
+        merge(&mut p, [("01DEV", "D1")], false);
         assert_eq!(counts(&p), Some((1, 2, 0, 0)));
         // The other Device sent the second itself, in its own Round.
         p.done(&A, doc("D2"), 0);
@@ -472,7 +523,7 @@ mod tests {
         p.landed(&A, doc("D1"));
         p.end(&A);
         assert_eq!(counts(&p), Some((0, 1, 0, 0)));
-        p.merged([], true);
+        merge(&mut p, [], true);
         assert_eq!(counts(&p), None);
     }
 
@@ -485,7 +536,7 @@ mod tests {
         // B's lists arrive late: the total grows, nothing goes back.
         p.expect(&B, doc("D2"), 0);
         assert_eq!(counts(&p), Some((0, 2, 0, 0)));
-        p.merged([("01DEV", "D1")], false);
+        merge(&mut p, [("01DEV", "D1")], false);
         assert_eq!(counts(&p), Some((1, 2, 0, 0)));
         p.done(&B, doc("D2"), 0);
         assert_eq!(counts(&p), None);
@@ -527,7 +578,7 @@ mod tests {
         // Their next Round's lists come: D2 never came, it is settled.
         p.their_round(&A);
         assert_eq!(counts(&p), Some((1, 2, 0, 0)));
-        p.merged([("01DEV", "D1")], false);
+        merge(&mut p, [("01DEV", "D1")], false);
         assert_eq!(counts(&p), None, "the sync is over");
     }
 
@@ -654,7 +705,7 @@ mod tests {
         p.expect(&A, saved_at(1), 0);
         p.landed(&A, saved_at(3));
         assert_eq!(counts(&p), Some((0, 1, 0, 0)));
-        p.merged([("01DEV", "D1")], false);
+        merge(&mut p, [("01DEV", "D1")], false);
         assert_eq!(counts(&p), None);
     }
 
@@ -704,7 +755,7 @@ mod tests {
         p.landed(&A, newer.clone());
         p.refused(&A, older.clone(), Some(newer.clone()));
         assert!(p.owes(&A));
-        p.merged([("01DEV", "D1")], false);
+        merge(&mut p, [("01DEV", "D1")], false);
         assert_eq!(counts(&p), Some((0, 1, 0, 0)), "over before it went");
         p.done(&A, newer.clone(), 0);
         assert_eq!(counts(&p), None);

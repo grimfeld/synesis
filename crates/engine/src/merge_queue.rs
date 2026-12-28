@@ -255,19 +255,22 @@ impl MergeQueue {
     /// its files on disk for the next full comparison (at the latest, the
     /// next opening). `merged` runs once a batch is over, the lock
     /// released, with its files and whether it was a full comparison, so
-    /// the sync's counts know what is merged (#310).
-    pub fn run<T>(
+    /// the sync's counts know what is merged (#310), and with what `taken`
+    /// gave just before its merge began: what lands during it may miss it.
+    pub fn run<T, L>(
         &self,
         lock: &FairLock<T>,
         mut vault: impl FnMut(&mut T) -> Option<&mut Vault>,
         mut changed: impl FnMut(&mut T, Vec<DocSummary>),
-        mut merged: impl FnMut(&[Arrived], bool),
+        mut taken: impl FnMut() -> L,
+        mut merged: impl FnMut(L, &[Arrived], bool),
     ) {
         while let Some(batch) = self.next() {
             let generation = batch.generation;
             if !batch.files.is_empty() || batch.full {
+                let landed = taken();
                 self.merge(lock, &batch, &mut vault, &mut changed);
-                merged(&batch.files, batch.full);
+                merged(landed, &batch.files, batch.full);
             }
             if batch.round_end {
                 let Ok(mut held) = lock.lock() else { continue };
