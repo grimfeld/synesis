@@ -299,6 +299,7 @@ mod state_tests {
                 bytes_done: 12_000_000,
                 bytes_total: 48_000_000,
             }),
+            paused: vec!["bb".into()],
         };
         let s = json(state.status(Some(node)));
         assert_eq!(s["state"], "running");
@@ -312,6 +313,8 @@ mod state_tests {
             s["progress"],
             serde_json::json!({"done": 37, "total": 120, "bytes_done": 12_000_000, "bytes_total": 48_000_000})
         );
+        // The Devices that went offline owing changes (#313).
+        assert_eq!(s["paused"], serde_json::json!(["bb"]));
         // Running, but the node is gone (stopped meanwhile): not paired.
         assert_eq!(
             json(state.status(None)),

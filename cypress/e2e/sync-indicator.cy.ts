@@ -18,6 +18,7 @@ type Status =
       round_started: number;
       round_ended: Record<string, number>;
       progress: Progress | null;
+      paused: string[];
     };
 type Progress = { done: number; total: number; bytes_done: number; bytes_total: number };
 
@@ -32,9 +33,10 @@ const member = (byte: number, name: string, platform = "linux"): Member => ({ no
  * This Device (0x01) with Paul's iPhone (0x02) and a desktop (0x03); `online`
  * are the others online now. `started` is the last Round started, `ended` the
  * last Round that ended with each Device, by its byte. `progress` is how far
- * the sync has got (#310), null for nothing to sync.
+ * the sync has got (#310), null for nothing to sync. `paused` are the
+ * Devices that went offline with changes still to sync (#313), by byte.
  */
-function running(online: number[], started = 0, ended: Record<number, number> = {}, progress: Progress | null = null): Status {
+function running(online: number[], started = 0, ended: Record<number, number> = {}, progress: Progress | null = null, paused: number[] = []): Status {
   return {
     state: "running",
     node: hex(1),
@@ -46,8 +48,12 @@ function running(online: number[], started = 0, ended: Record<number, number> = 
     round_started: started,
     round_ended: Object.fromEntries(Object.entries(ended).map(([b, r]) => [hex(Number(b)), r])),
     progress,
+    paused: paused.map(hex),
   };
 }
+
+/** The iPhone (0x02) went offline with changes still to sync (#313); the desktop is online. */
+const paused = (progress: Progress | null = null) => running([3], 0, {}, progress, [2]);
 
 /** Both Devices online, syncing with these counts. */
 const syncing = (p: Progress) => running([2, 3], 0, {}, p);
@@ -234,6 +240,46 @@ for (const size of sizes) {
       cy.window().its("__syncStates").should("not.include", "syncing");
     });
 
+    it("when a Device goes offline with changes still to sync, says Sync paused with its name, no dialog, no retry (#313)", () => {
+      playEngine(running([2, 3]));
+      cy.openApp();
+      footer().find("[data-testid=sync-indicator]").should("have.attr", "data-sync-state", "synced");
+      announce(paused());
+      footer().find("[data-testid=sync-indicator]").should("have.attr", "data-sync-state", "paused");
+      footer().find("[data-testid=sync-indicator-words]").should("have.text", "Sync paused — Paul's iPhone went offline");
+      footer().find("[data-testid=sync-indicator-device]").should("have.text", "Paul's iPhone");
+      footer().find("[data-testid=sync-indicator]").should("have.attr", "data-sync-icon", "paused");
+      footer().find("[data-testid=sync-indicator-status]").should("have.text", "Sync paused — Paul's iPhone went offline");
+      footer().find("[data-testid=sync-indicator] button").should("not.exist");
+      cy.get("[role=dialog]:not([data-mobile=true]), [role=alertdialog]").should("not.exist");
+      // Settings → Sync shows the same words.
+      footer().find("[data-testid=sync-indicator]").click();
+      cy.get("[data-testid=pairing-activity-words]").should("have.text", "Sync paused — Paul's iPhone went offline");
+      // Back, and a Round with it completes: it clears by itself.
+      announce(running([2, 3]));
+      cy.get("[data-testid=pairing-activity-words]").should("have.text", "Synced · 2 devices");
+      footer().find("[data-testid=sync-indicator]").should("have.attr", "data-sync-state", "synced");
+    });
+
+    it("syncing wins over paused, paused over idle; removing the Device clears it (#313)", () => {
+      playEngine(paused());
+      cy.openApp();
+      footer().find("[data-testid=sync-indicator]").should("have.attr", "data-sync-state", "paused");
+      // Another Device syncs meanwhile: syncing shows, then paused again once it is over.
+      announce(paused(counts(3, 9)));
+      footer().find("[data-testid=sync-indicator]").should("have.attr", "data-sync-state", "syncing");
+      footer().find("[data-testid=sync-indicator-words]").should("have.text", "Syncing 3 of 9 changes");
+      announce(paused());
+      footer().find("[data-testid=sync-indicator]").should("have.attr", "data-sync-state", "paused");
+      // The iPhone is removed: it is no longer a member, nothing is paused.
+      cy.then(() => {
+        const s = paused();
+        if (s.state === "running") s.members = s.members.filter((m) => m.node[0] !== 2);
+        announce(s);
+      });
+      footer().find("[data-testid=sync-indicator]").should("have.attr", "data-sync-state", "synced").and("contain", "Synced · 1 device");
+    });
+
     it("tapping it with Settings already open still brings the Sync card into view", () => {
       playEngine(running([2]));
       cy.openApp();
@@ -314,6 +360,10 @@ for (const size of sizes) {
       compact().should("have.attr", "data-sync-state", "synced").and("have.attr", "aria-label", "Synced · 2 devices");
       announce(running([]));
       compact().should("have.attr", "data-sync-state", "offline").and("have.attr", "aria-label", "No device online");
+      announce(paused());
+      compact().should("have.attr", "data-sync-state", "paused").and("have.attr", "aria-label", "Sync paused — Paul's iPhone went offline");
+      compact().should("have.attr", "data-sync-icon", "paused");
+      fitsTopBar();
       announce({ state: "damaged", message: "The Pairing data of this Vault could not be read." });
       compact().should("have.attr", "data-sync-state", "damaged").and("have.attr", "aria-label", "Sync paused");
       announce({ state: "not_paired" });

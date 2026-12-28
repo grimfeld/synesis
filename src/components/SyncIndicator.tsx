@@ -104,6 +104,25 @@ export function SyncIndicatorIconFor({ icon, value = 0, className }: { icon: Syn
   }
 }
 
+/**
+ * The indicator's words. Paused, the Device name alone is cut short with an
+ * ellipsis when it is too long, and the words around it wrap rather than
+ * being cut: give the parent `whitespace-normal`.
+ */
+export function SyncWords({ indicator }: { indicator: SyncIndicator }) {
+  const d = indicator.device;
+  if (!d) return <>{indicator.progress?.label ?? indicator.words}</>;
+  return (
+    <>
+      {d.before}
+      <span className="inline-block max-w-full truncate align-bottom" data-testid="sync-indicator-device">
+        {d.name}
+      </span>
+      {d.after}
+    </>
+  );
+}
+
 /** The full form, a row of the sidebar footer: nothing when not paired. */
 export function SidebarSyncIndicator() {
   const s = useStore();
@@ -116,9 +135,15 @@ export function SidebarSyncIndicator() {
       <SidebarMenuButton
         data-testid="sync-indicator"
         data-sync-state={indicator.state}
+        data-sync-icon={indicator.icon}
         title={t.sync_indicator.open}
         onClick={() => openSettingsAt(s.navigate, "sync")}
-        className={cn("text-xs", indicator.state === "offline" && "text-muted-foreground", progress && "h-auto min-h-8 items-start")}
+        className={cn(
+          "text-xs",
+          indicator.state === "offline" && "text-muted-foreground",
+          progress && "h-auto min-h-8 items-start",
+          indicator.device && "h-auto min-h-8",
+        )}
       >
         {progress ? (
           // Syncing: the words, the size while pictures sync, and the bar.
@@ -136,8 +161,8 @@ export function SidebarSyncIndicator() {
         ) : (
           <>
             <SyncIndicatorIconFor icon={indicator.icon} />
-            <span className="min-w-0 truncate" data-testid="sync-indicator-words">
-              {indicator.words}
+            <span className={cn("min-w-0 truncate", indicator.device && "whitespace-normal!")} data-testid="sync-indicator-words">
+              <SyncWords indicator={indicator} />
             </span>
           </>
         )}
@@ -168,6 +193,7 @@ export function TopBarSyncIndicator() {
       label={indicator.progress?.label ?? indicator.words}
       data-testid="sync-indicator-compact"
       data-sync-state={indicator.state}
+      data-sync-icon={indicator.icon}
       onClick={() => openSettingsAt(s.navigate, "sync")}
       className="shrink-0"
     >

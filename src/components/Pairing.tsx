@@ -9,7 +9,7 @@ import { canAsk, destination, looksLikeInvite, visible } from "@/lib/onboarding"
 import { LandsIn } from "@/components/LandsIn";
 import { canScan, memberNode, scanCode, usePairing } from "@/lib/pairing";
 import { syncNowDone, syncNowWait, type SyncNowWait } from "@/lib/syncNow";
-import { SyncIndicatorIconFor, useSyncIndicatorFor } from "@/components/SyncIndicator";
+import { SyncIndicatorIconFor, SyncWords, useSyncIndicatorFor } from "@/components/SyncIndicator";
 import { useStore } from "@/lib/store";
 import { deliverLatest } from "@/lib/latest";
 import { useT } from "@/i18n";
@@ -131,7 +131,7 @@ export function PairingPanel({ className, compact }: { className?: string; compa
             {busy ? <Loader2 className="animate-spin" /> : <QrCode />}
             {t.pairing.show_code}
           </Button>
-          <span className="min-w-0 text-xs text-muted-foreground" data-testid={expired ? "pairing-code-expired" : undefined}>
+          <span className="min-w-0 text-xs text-muted-foreground" data-testid={expired ? "pairing-code-expired" : "pairing-show-hint"}>
             {expired ? t.pairing.code_expired : t.pairing.show_hint}
           </span>
         </div>
@@ -176,7 +176,9 @@ export function PairingPanel({ className, compact }: { className?: string; compa
           {indicator && (
             <span className="flex min-w-0 items-center gap-1.5" data-testid="pairing-activity-words">
               <SyncIndicatorIconFor icon={indicator.icon} value={indicator.progress?.value} className="size-3.5 shrink-0" />
-              <span className="min-w-0">{indicator.progress?.label ?? indicator.words}</span>
+              <span className="min-w-0">
+                <SyncWords indicator={indicator} />
+              </span>
             </span>
           )}
           <Button

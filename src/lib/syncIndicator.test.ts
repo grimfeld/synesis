@@ -10,7 +10,7 @@ const member = (byte: number, name: string): PairingMember => ({ node: Array(32)
 const hex = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
 
 /** This Device (0x01) running with `others`, `online` of them online now. */
-function running(others: number, online: number, progress: SyncProgress | null = null): PairingStatus {
+function running(others: number, online: number, progress: SyncProgress | null = null, paused: number[] = []): PairingStatus {
   const members = [member(1, "Laptop"), ...Array.from({ length: others }, (_, i) => member(i + 2, `Device ${i + 2}`))];
   return {
     state: "running",
@@ -23,6 +23,7 @@ function running(others: number, online: number, progress: SyncProgress | null =
     round_started: 0,
     round_ended: {},
     progress,
+    paused: paused.map(hex),
   };
 }
 
@@ -151,6 +152,40 @@ describe("syncIndicator", () => {
     it("syncing wins over Devices online or not", () => {
       const s = running(2, 0, counts(3, 9));
       expect(syncIndicator(s, en.sync_indicator, readings([0, s]), SHOW_AFTER_MS)?.state).toBe("syncing");
+    });
+  });
+
+  describe("paused (#313)", () => {
+    it("says which Device went offline with changes still to sync, with a warning icon", () => {
+      const s = running(2, 1, null, [3]);
+      expect(syncIndicator(s, en.sync_indicator)).toEqual({
+        state: "paused",
+        icon: "paused",
+        words: "Sync paused — Device 3 went offline",
+        device: { before: "Sync paused — ", name: "Device 3", after: " went offline" },
+      });
+      expect(syncIndicator(s, fr.sync_indicator)?.words).toBe("Synchronisation en pause — Device 3 est hors ligne");
+    });
+
+    it("names the Device that went offline last", () => {
+      expect(syncIndicator(running(3, 0, null, [4, 2]), en.sync_indicator)?.words).toBe("Sync paused — Device 2 went offline");
+    });
+
+    it("ignores a paused node that is not a member", () => {
+      expect(syncIndicator(running(2, 2, null, [9]), en.sync_indicator)?.state).toBe("synced");
+    });
+
+    it("clears once the engine no longer lists the Device", () => {
+      expect(syncIndicator(running(2, 2, null, []), en.sync_indicator)?.state).toBe("synced");
+    });
+
+    it("syncing wins over paused, paused over idle", () => {
+      const both = running(2, 1, counts(3, 9), [3]);
+      expect(syncIndicator(both, en.sync_indicator, readings([0, both]), SHOW_AFTER_MS)?.state).toBe("syncing");
+      // Within the half second, it is not syncing yet: paused shows.
+      expect(syncIndicator(both, en.sync_indicator, readings([0, both]), SHOW_AFTER_MS - 1)?.state).toBe("paused");
+      expect(syncIndicator(running(2, 0, null, [3]), en.sync_indicator)?.state).toBe("paused");
+      expect(syncIndicator(running(2, 2, null, [3]), en.sync_indicator)?.state).toBe("paused");
     });
   });
 });

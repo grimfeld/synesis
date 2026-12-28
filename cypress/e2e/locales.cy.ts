@@ -1246,6 +1246,61 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // The sync indicator (#313) with a long Device name, syncing and
+      // paused: « Synchronisation en pause — … est hors ligne » in the phone's
+      // sidebar sheet, the top bar and Settings → Sync. Only the name is cut.
+      it("keeps the sync indicator's syncing and paused words inside the sidebar, the top bar and Settings", () => {
+        const name = "Paul's iPhone from the Wednesday evening Bible study group";
+        const hex = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
+        const member = (byte: number, n: string) => ({ node: Array(32).fill(byte), device_id: `dev${byte}`, name: n, platform: "ios" });
+        const running = (progress: object | null, paused: number[]) => ({
+          state: "running",
+          node: hex(1),
+          relay: null,
+          connected: [hex(3)],
+          pending: [],
+          members: [member(1, "Laptop"), member(2, name), member(3, "Study desktop")],
+          joining: false,
+          round_started: 0,
+          round_ended: {},
+          progress,
+          paused: paused.map(hex),
+        });
+        let current: object = running(null, [2]);
+        cy.intercept("POST", "**/invoke/pairing_status", (req) => req.reply(current));
+        const announce = (next: object) => {
+          cy.then(() => {
+            current = next;
+          });
+          cy.window().then((win) => (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit("pairing:event", { kind: "sync_state" }));
+        };
+        announce(current);
+        // The top bar's compact form.
+        cy.get("[data-testid=sync-indicator-compact]").should("have.attr", "data-sync-state", "paused");
+        expectNoOverflow();
+        // The full form in the sidebar sheet: the name cut, the words around it whole.
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=sync-indicator]").should("have.attr", "data-sync-state", "paused").and("be.visible");
+        cy.get("[data-testid=sync-indicator] [data-testid=sync-indicator-device]").should(($d) => {
+          expect($d[0].scrollWidth, "the name is cut").to.be.greaterThan($d[0].clientWidth);
+          expect($d.css("text-overflow")).to.eq("ellipsis");
+        });
+        cy.get("[data-testid=sync-indicator] [data-testid=sync-indicator-words]").should(($w) => {
+          expect($w[0].scrollWidth, "the words are not cut").to.be.at.most($w[0].clientWidth);
+          expect($w[0].scrollHeight, "nor their lines").to.be.at.most($w[0].clientHeight + 1);
+        });
+        expectNoOverflow();
+        // Syncing, with pictures, wins over paused.
+        announce(running({ done: 1234, total: 5678, bytes_done: 12_000_000, bytes_total: 480_000_000 }, [2]));
+        cy.get("[data-testid=sync-indicator]", { timeout: 5000 }).should("have.attr", "data-sync-state", "syncing");
+        expectNoOverflow();
+        // Settings → Sync, paused again.
+        announce(running(null, [2]));
+        cy.get("[data-testid=sync-indicator]").should("have.attr", "data-sync-state", "paused").click();
+        cy.get("[data-testid=pairing-activity-words] [data-testid=sync-indicator-device]").scrollIntoView().should("be.visible");
+        expectNoOverflow();
+      });
+
       it("keeps the sync setup dialog inside the screen", () => {
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-settings]").click();
