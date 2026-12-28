@@ -1755,7 +1755,8 @@ impl Node {
                 // often hold two connections, and the first to close
                 // settles the other Device's Round (below): what was owed
                 // then is judged when the last one goes.
-                let owed = st.progress.owes(&remote) | st.owed_on_close.remove(&remote);
+                let owed_then = st.owed_on_close.remove(&remote);
+                let owed = st.progress.owes(&remote) || owed_then;
                 let online = st
                     .conns
                     .get(&remote)
