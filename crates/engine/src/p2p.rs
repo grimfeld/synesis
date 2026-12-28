@@ -2910,7 +2910,9 @@ fn newer<'a>(mine: &'a [Entry], theirs: &[Entry], except: Option<&str>) -> Vec<&
 
 /// Delete the half-written files a crash left in the Device folders under
 /// `sync_dir`: a received snapshot is written under a `.part` name of its
-/// own (`vault_path::temp_name`), which nothing else ever picks up.
+/// own (`vault_path::temp_name`), which nothing else ever picks up. Versions
+/// up to v0.0.30 wrote `<name>.part`. Only a real folder named by a Device id
+/// is looked in, and any other file stays.
 fn clear_half_written(sync_dir: &Path) {
     let Ok(devices) = fs::read_dir(sync_dir) else {
         return;
@@ -2920,8 +2922,9 @@ fn clear_half_written(sync_dir: &Path) {
             continue;
         };
         for f in files.flatten() {
-            let half = f.file_name().to_string_lossy().ends_with(".part");
-            if half && f.file_type().is_ok_and(|t| t.is_file()) {
+            let file = f.file_name().to_string_lossy().to_string();
+            let old = file.strip_suffix(".part").is_some_and(ours);
+            if old && f.file_type().is_ok_and(|t| t.is_file()) {
                 let _ = fs::remove_file(f.path());
             }
         }
@@ -2972,6 +2975,13 @@ async fn request(conn: &Connection, req: &Request, silence: Duration) -> Result<
 /// Room in a reply for what wraps a file's bytes.
 const FRAMING: usize = 4096;
 
+        let named = DeviceId::parse(&d.file_name().to_string_lossy()).is_some();
+        // The entry's own type: a link to a folder is not one.
+        if !named || !d.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let ours = |name: &str| name.ends_with(".loro") || name == crate::sync::DEVICE_FILE;
+        crate::vault_path::clear_temps(&d.path(), ours);
 /// A reply read within a limit.
 enum Reply {
     Answer(Response),
@@ -6387,12 +6397,15 @@ mod tests {
         fs::write(folder.join("DOC.loro.4242-7.part"), b"half").unwrap();
         fs::write(folder.join("device.json.4242-8.part"), b"half").unwrap();
         let (a, _rx) = start_at(&root, &dir.path().join("a-data"), &id(), "A").await;
-        let left: Vec<String> = fs::read_dir(&folder)
+        let mut left: Vec<String> = fs::read_dir(&folder)
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().to_string())
             .collect();
-        assert_eq!(left, ["DOC.loro"]);
+        left.sort();
+        assert_eq!(left, ["DOC.loro", "film.mkv.part"]);
+        assert!(other.join("DOC.loro.4242-9.part").exists());
+        assert!(elsewhere.join("DOC.loro.4242-9.part").exists());
         a.shutdown().await;
     }
 
@@ -6448,6 +6461,24 @@ mod tests {
         let (a, mut rx) = node_holding(dir.path(), 1, 100).await;
         let c = StandIn::start(id(), Holdings::default()).await;
         c.pair_with(&a);
+        // As versions up to v0.0.30 named them.
+        fs::write(folder.join("DOC.loro.part"), b"half").unwrap();
+        fs::write(folder.join("device.json.part"), b"half").unwrap();
+        // Not Pairing's: another `.part` file, and one in a folder that is
+        // no Device's or is only a link to one elsewhere.
+        fs::write(folder.join("film.mkv.part"), b"theirs").unwrap();
+        let other = root.join(HIDDEN_DIR).join(SYNC_DIR).join("not a device");
+        let elsewhere = dir.path().join("elsewhere");
+        for d in [&other, &elsewhere] {
+            fs::create_dir_all(d).unwrap();
+            fs::write(d.join("DOC.loro.4242-9.part"), b"theirs").unwrap();
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(
+            &elsewhere,
+            root.join(HIDDEN_DIR).join(SYNC_DIR).join(id().as_str()),
+        )
+        .unwrap();
         assert!(
             until(Duration::from_secs(20), || !c.files().is_empty()).await,
             "the first Round never sent the file"
