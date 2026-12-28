@@ -35,9 +35,12 @@ pub(crate) enum Change {
 }
 
 impl Change {
-    /// Whether this is the snapshot of document `id` in Device folder `device`.
-    fn is_doc(&self, device: &str, id: &str) -> bool {
-        matches!(self, Change::Doc(d, name, ..) if d == device && name.strip_suffix(".loro") == Some(id))
+    /// The document this snapshot is of (Device folder, id), if it is one.
+    fn doc(&self) -> Option<(&str, &str)> {
+        match self {
+            Change::Doc(d, name, ..) => Some((d.as_str(), name.strip_suffix(".loro")?)),
+            _ => None,
+        }
     }
 }
 
@@ -182,12 +185,12 @@ impl Progress {
         docs: impl IntoIterator<Item = (&'a str, &'a str)>,
         everything: bool,
     ) {
-        let docs: Vec<_> = docs.into_iter().collect();
+        let docs: HashSet<(&str, &str)> = docs.into_iter().collect();
         for t in self.peers.values_mut() {
             let merged: Vec<Change> = t
                 .merging
                 .iter()
-                .filter(|c| everything || docs.iter().any(|(d, id)| c.is_doc(d, id)))
+                .filter(|c| everything || c.doc().is_some_and(|d| docs.contains(&d)))
                 .cloned()
                 .collect();
             for c in merged {
