@@ -127,15 +127,27 @@ impl Progress {
 
     /// `peer`'s Round sent its list of `list`, which shows these changes
     /// to carry with this Device. The documents' list is the first of
-    /// every Round: the last one is over.
+    /// every Round: the last one is over, but what this one names again
+    /// is not dropped with it, so the sync goes on rather than starting
+    /// again from nothing.
     pub fn their_list(
         &mut self,
         peer: &NodeId,
         list: List,
         changes: impl IntoIterator<Item = (Change, u64)>,
     ) {
+        let changes: Vec<(Change, u64)> = changes.into_iter().collect();
         if list == List::Docs {
-            self.their_round(peer);
+            if let Some(t) = self.peers.get_mut(peer) {
+                t.theirs = changes
+                    .iter()
+                    .filter(|(c, _)| t.expected.contains_key(c))
+                    .map(|(c, _)| c.clone())
+                    .collect();
+                t.lists_due.clear();
+                t.settle();
+            }
+            self.tidy();
         }
         for (c, bytes) in changes {
             self.expect_theirs(peer, c, bytes);
@@ -461,6 +473,26 @@ mod tests {
         assert_eq!(counts(&p), Some((1, 1, 0, 0)));
         p.their_list(&A, List::Docs, [(doc("D2"), 0)]);
         assert_eq!(counts(&p), Some((0, 1, 0, 0)));
+    }
+
+    /// A Device's next Round may start before its last one carried
+    /// everything: what both Rounds name is still the same sync, so what
+    /// is done stays done, and nothing is counted again from nothing.
+    #[test]
+    fn a_devices_next_round_that_names_what_is_still_due_goes_on_with_the_sync() {
+        let mut p = Progress::default();
+        p.their_list(
+            &A,
+            List::Docs,
+            [(doc("D1"), 0), (doc("D2"), 0), (doc("D3"), 0)],
+        );
+        p.done(&A, doc("D1"), 0);
+        assert_eq!(counts(&p), Some((1, 3, 0, 0)));
+        // Its next Round still names D2; D3 it no longer carries.
+        p.their_list(&A, List::Docs, [(doc("D2"), 0)]);
+        assert_eq!(counts(&p), Some((1, 2, 0, 0)), "the bar does not go back");
+        p.done(&A, doc("D2"), 0);
+        assert_eq!(counts(&p), Some((2, 2, 0, 0)), "its next lists may come");
     }
 
     #[test]
