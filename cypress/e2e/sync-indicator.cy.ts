@@ -179,6 +179,168 @@ for (const size of sizes) {
   });
 }
 
+/** The compact form in the top bar of the Pane `pane` (any Pane when omitted). */
+const compact = (pane?: 0 | 1) =>
+  cy.get(pane === undefined ? "[data-testid=sync-indicator-compact]" : `[data-testid=pane][data-pane=${pane}] [data-testid=sync-indicator-compact]`);
+
+/** Hold the engine's answer for the next document read for `ms`, so the page shows its loading state. */
+function slowDocument(ms = 4000) {
+  cy.intercept("POST", "**/invoke/get_document", (req) => {
+    req.on("response", (res) => {
+      res.setDelay(ms);
+    });
+  });
+}
+
+/** The top bar holding the compact form keeps everything in its width (a phone has little room). */
+function fitsTopBar() {
+  cy.get("[data-testid=sync-indicator-compact]").closest("header").should(($h) => {
+    expect($h[0].scrollWidth, "the top bar's content width").to.be.at.most($h[0].clientWidth);
+  });
+}
+
+/** Start the next test on one Pane: the layout is kept per Device. */
+function forgetPanes() {
+  cy.window().then((w) => {
+    for (const k of Object.keys(w.localStorage)) if (k.startsWith("synesis.panes:")) w.localStorage.removeItem(k);
+  });
+}
+
+for (const size of sizes) {
+  describe(`Sync indicator, compact form in the top bar (${size.name})`, () => {
+    const phone = size.name === "phone";
+    beforeEach(() => cy.viewport(size.width, size.height));
+
+    /** Hide the sidebar: a phone never shows it beside the page; a computer collapses it. */
+    const hideSidebar = () => {
+      if (!phone) {
+        cy.get("[data-testid=pane] header [data-sidebar=trigger]").first().click();
+        cy.get("[data-slot=sidebar][data-state=collapsed]").should("exist");
+      }
+    };
+
+    it("sits in the top bar only while the sidebar is hidden", () => {
+      playEngine(running([2, 3]));
+      cy.openApp();
+      if (!phone) {
+        // The sidebar shows the full form, so the top bar shows none.
+        cy.get("[data-testid=sync-indicator]").should("be.visible");
+        compact().should("not.exist");
+      }
+      hideSidebar();
+      cy.get("[data-testid=home-recent]").closest("[data-testid=pane]").find("header [data-testid=sync-indicator-compact]").should("be.visible");
+      if (!phone) {
+        cy.get("[data-testid=pane] header [data-sidebar=trigger]").first().click();
+        compact().should("not.exist");
+      }
+    });
+
+    it("shows each state as an icon whose label is the full text", () => {
+      playEngine({ state: "starting" });
+      cy.openApp();
+      hideSidebar();
+      compact().should("have.attr", "data-sync-state", "connecting").and("have.attr", "aria-label", "Connecting…");
+      announce(running([2, 3]));
+      compact().should("have.attr", "data-sync-state", "synced").and("have.attr", "aria-label", "Synced · 2 devices");
+      announce(running([]));
+      compact().should("have.attr", "data-sync-state", "offline").and("have.attr", "aria-label", "No device online");
+      announce({ state: "damaged", message: "The Pairing data of this Vault could not be read." });
+      compact().should("have.attr", "data-sync-state", "damaged").and("have.attr", "aria-label", "Sync paused");
+      announce({ state: "not_paired" });
+      compact().should("not.exist");
+    });
+
+    it("is in the top bar of a document's page and a Hub page, their loading states included", () => {
+      playEngine(running([2]));
+      cy.openApp();
+      hideSidebar();
+      slowDocument();
+      cy.openDoc("Endurance in trials");
+      cy.get("[data-testid=doc-loading] header [data-testid=sync-indicator-compact]").should("be.visible");
+      cy.get("[data-testid=doc-title]", { timeout: 10000 }).should("have.value", "Endurance in trials");
+      cy.get("[data-testid=doc-loading]").should("not.exist");
+      cy.get("[data-testid=talk]").closest("[data-testid=pane]").find("header [data-testid=sync-indicator-compact]").should("be.visible").and("have.attr", "aria-label", "Synced · 1 device");
+      fitsTopBar();
+      slowDocument();
+      cy.openDoc("Paul");
+      cy.get("[data-testid=hub-loading] header [data-testid=sync-indicator-compact]").should("be.visible");
+      cy.hubTitle("Paul");
+      cy.get("[data-testid=hub-loading]").should("not.exist");
+      cy.get("[data-testid=hub-header]").closest("[data-testid=pane]").find("header [data-testid=sync-indicator-compact]").should("be.visible");
+      fitsTopBar();
+      // A whole-pane view's shared header has it too.
+      cy.runCommand("Go to Library");
+      cy.get("[data-testid=pane] header [data-testid=sync-indicator-compact]").should("be.visible");
+    });
+
+    it("tapping it opens Settings with the Sync card in view", () => {
+      playEngine(running([2, 3]));
+      cy.openApp();
+      hideSidebar();
+      compact().click();
+      cy.get("[data-testid=settings-sync]").should(($card) => {
+        expect($card[0].getBoundingClientRect().top, "the card's top is on screen").to.be.within(0, size.height / 2);
+      });
+      // Settings' own header keeps it.
+      compact().should("be.visible");
+    });
+
+    it("shows none anywhere when this Device is not paired", () => {
+      playEngine({ state: "not_paired" });
+      cy.openApp();
+      hideSidebar();
+      cy.get("[data-testid=pane] header [data-sidebar=trigger]").should("be.visible");
+      compact().should("not.exist");
+      cy.openDoc("Endurance in trials");
+      cy.get("[data-testid=doc-title]").should("have.value", "Endurance in trials");
+      compact().should("not.exist");
+    });
+
+    it("shows none in the full-screen Delivery view", () => {
+      playEngine(running([2, 3]));
+      cy.openApp();
+      hideSidebar();
+      cy.openDoc("Talk on endurance");
+      compact().should("be.visible");
+      cy.get("[data-testid=deliver]").click();
+      cy.get("[data-testid=delivery]").should("be.visible");
+      compact().should("not.exist");
+      cy.get("[data-testid=sync-indicator]").should("not.exist");
+      cy.get("[data-testid=delivery-exit]").click();
+      compact().should("be.visible");
+    });
+  });
+}
+
+describe("Sync indicator with two Panes", () => {
+  beforeEach(() => cy.viewport(1400, 900));
+  afterEach(forgetPanes);
+
+  it("is in the first Pane's bar only", () => {
+    playEngine(running([2, 3]));
+    cy.openApp();
+    forgetPanes();
+    cy.openDoc("Endurance in trials");
+    cy.get("[data-testid=pane][data-pane=0] .cm-content [data-link=\"Undeserved kindness in Romans\"]").first().click({ ctrlKey: true });
+    cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+    // The sidebar shows the full form: no compact one in either bar.
+    compact().should("not.exist");
+    cy.get("[data-testid=pane][data-pane=0] header [data-sidebar=trigger]").click();
+    compact(0).should("have.length", 1).and("be.visible");
+    compact(1).should("not.exist");
+    compact().should("have.length", 1);
+    // The second Pane used last does not move it.
+    cy.get("[data-testid=pane][data-pane=1] .cm-content").click();
+    cy.get("[data-testid=pane][data-pane=1]").should("have.attr", "data-last-used", "true");
+    compact(0).should("be.visible");
+    compact(1).should("not.exist");
+    // Closing the first Pane leaves one, which shows it.
+    cy.get("[data-testid=pane][data-pane=0] [data-testid=pane-close]").click();
+    cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
+    compact().should("have.length", 1).and("be.visible");
+  });
+});
+
 describe("Sync indicator in French", () => {
   it("speaks the app language", () => {
     playEngine(running([2, 3]));

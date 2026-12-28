@@ -132,6 +132,7 @@ import { DatePicker } from "@/components/DatePicker";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { TopBarSyncIndicator } from "@/components/SyncIndicator";
 import { TutorialButton } from "@/components/TutorialPanel";
 import { PaneButtons } from "@/components/Panes";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -248,9 +249,10 @@ export function HubView({ id }: { id: string }) {
 
   if (!doc)
     return (
-      <div className="flex h-full flex-col">
+      <div className="flex h-full flex-col" data-testid="hub-loading">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
           <SidebarTrigger className="-ml-1" />
+          <TopBarSyncIndicator />
           <Skeleton className="h-4 w-48" />
         </header>
         <div className="mx-auto w-full max-w-[860px] space-y-3 px-8 py-8">
@@ -312,6 +314,7 @@ export function HubView({ id }: { id: string }) {
     <div className="flex h-full min-h-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-1 border-b bg-background px-3">
         <SidebarTrigger className="-ml-1" />
+        <TopBarSyncIndicator />
         {/* Not on a phone, as on a document's page: a Source's header needs
             the room for its own actions. */}
         <Separator
