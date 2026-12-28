@@ -124,7 +124,7 @@ export function PairingPanel({ className, compact }: { className?: string; compa
   };
 
   return (
-    <div className={cn("grid gap-4", className)} data-testid="pairing-panel">
+    <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-4", className)} data-testid="pairing-panel">
       {!code ? (
         <div className="flex flex-wrap items-center gap-3">
           <Button onClick={showInvite} disabled={busy} data-testid="pairing-show">
@@ -172,7 +172,7 @@ export function PairingPanel({ className, compact }: { className?: string; compa
       )}
       {status && status.members.length > 0 && <Members status={status} onDone={refresh} />}
       {status && status.members.length > 1 && (
-        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground" data-testid="pairing-activity">
+        <div className="flex min-w-0 flex-wrap items-center gap-3 text-xs text-muted-foreground" data-testid="pairing-activity">
           {indicator && (
             <span className="flex min-w-0 items-center gap-1.5" data-testid="pairing-activity-words">
               <SyncIndicatorIconFor icon={indicator.icon} value={indicator.progress?.value} className="size-3.5 shrink-0" />
