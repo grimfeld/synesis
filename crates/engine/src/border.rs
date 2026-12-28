@@ -556,6 +556,12 @@ fn local_entry_in(root: &Path, r: &Register, name: &str) -> Option<BorderEntry> 
     }
 }
 
+/// Whether the Border file `name` may be handed to another Device: not one
+/// in a folder that is a link out of the Vault (#86).
+pub(crate) fn served(root: &Path, name: &str) -> bool {
+    is_synced(name) && crate::vault_path::confined(root, &join(root, name))
+}
+
 /// Every Border this Device advertises: each named file it holds, and each
 /// tombstone that no later file has replaced.
 pub fn manifest(root: &Path, local: &Path) -> Vec<BorderEntry> {
@@ -609,14 +615,9 @@ pub(crate) fn clear_half_written(root: &Path, local: &Path) {
 }
 
 pub fn read_file(root: &Path, name: &str) -> Option<Vec<u8>> {
-    if !is_synced(name) {
-        return None;
-    }
-    let p = join(root, name);
-    if !crate::vault_path::confined(root, &p) {
-        return None;
-    }
-    fs::read(p).ok()
+    served(root, name)
+        .then(|| fs::read(join(root, name)).ok())
+        .flatten()
 }
 
 /// Take a Border file from a peer, which stamped it `stamp`, when that is

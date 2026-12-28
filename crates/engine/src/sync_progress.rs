@@ -306,6 +306,13 @@ impl Progress {
         self.tidy();
     }
 
+    /// `peer` was removed: nothing more is to sync with it, and nothing it
+    /// counted is waited for.
+    pub fn forget(&mut self, peer: &NodeId) {
+        self.peers.remove(peer);
+        self.tidy();
+    }
+
     /// The snapshots that landed and wait for the merge queue. One that
     /// lands later may miss the batch that is about to be merged.
     pub fn landed_so_far(&self) -> Landed {

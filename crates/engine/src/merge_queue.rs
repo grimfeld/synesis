@@ -406,6 +406,30 @@ mod tests {
         assert!(!q.next().unwrap().full, "asked for once");
     }
 
+    /// What landed by the time a batch is merged is asked for before the
+    /// merge begins: what lands during it may miss it (#299 review F7).
+    #[test]
+    fn what_landed_is_taken_before_the_merge() {
+        let q = MergeQueue::with_limits(Duration::ZERO, 100);
+        let said = std::cell::RefCell::new(Vec::new());
+        q.push([file(1)]);
+        q.run(
+            &FairLock::new(()),
+            |_| {
+                said.borrow_mut().push("merge");
+                None
+            },
+            |_, _| {},
+            || said.borrow_mut().push("taken"),
+            |_, files, _| {
+                assert_eq!(files, [file(1)]);
+                said.borrow_mut().push("merged");
+                q.close();
+            },
+        );
+        assert_eq!(*said.borrow(), ["taken", "merge", "merged"]);
+    }
+
     #[test]
     fn a_batch_belongs_to_its_vault() {
         let q = MergeQueue::with_limits(Duration::ZERO, 100);

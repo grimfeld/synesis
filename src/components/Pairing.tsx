@@ -37,7 +37,7 @@ const NONE_ONLINE_MS = 3000;
 export function PairingPanel({ className, compact }: { className?: string; compact?: boolean }) {
   const t = useT();
   const s = useStore();
-  const { sync, status, refresh, lastEvent, forgetEvent } = usePairing();
+  const { sync, status, refresh, lastEvent, lastError, forgetError } = usePairing();
   // The same words as the sync indicator, under the Devices.
   const indicator = useVaultSyncIndicator();
   // Damaged Pairing data: the explanation, also for a Window opened later.
@@ -82,7 +82,7 @@ export function PairingPanel({ className, compact }: { className?: string; compa
   const syncNow = async () => {
     // What an earlier press or Round failed on is being tried again.
     setError(null);
-    forgetEvent();
+    forgetError();
     const none = syncNowWait(sync) === null;
     setNoneOnline(none);
     setPressed(!none);
@@ -208,7 +208,7 @@ export function PairingPanel({ className, compact }: { className?: string; compa
           <span role="status" className="sr-only" data-testid="pairing-sync-now-status">
             {noneOnline ? t.sync_indicator.no_device_online : ""}
           </span>
-          {lastEvent?.kind === "error" && <span className="min-w-0 text-destructive [overflow-wrap:anywhere]">{lastEvent.message}</span>}
+          {lastError && <span className="min-w-0 text-destructive [overflow-wrap:anywhere]">{lastError}</span>}
         </div>
       )}
     </div>

@@ -229,8 +229,13 @@ for (const size of sizes) {
         emit("pairing:event", { kind: "error", message: "iPhone: unexpected reply" });
       });
       cy.get("[data-testid=pairing-activity]").should("contain", "unexpected reply");
-      // What the engine announces next, as it does after every Round.
+      // What the engine announces next, as it does after every Round, and
+      // another Device coming online.
       announce(running([2], 6, { 2: 6 }));
+      cy.window().then((win) => {
+        const emit = (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit;
+        emit("pairing:event", { kind: "peer", node: "03".repeat(32), connected: true });
+      });
       cy.wait(300);
       cy.get("[data-testid=pairing-activity]").should("contain", "unexpected reply");
       cy.get("[data-testid=pairing-sync-now]").click();
