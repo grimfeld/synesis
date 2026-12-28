@@ -630,6 +630,13 @@ impl Ledger {
 }
 
 impl State {
+    /// `node` went offline owing changes: the sync is paused with it, the
+    /// latest last (#313).
+    fn pause(&mut self, node: NodeId) {
+        self.paused.retain(|n| *n != node);
+        self.paused.push(node);
+    }
+
     /// Whether `secret` opens this Device's Invite now.
     fn invite_open(&self, secret: &[u8; 32]) -> bool {
         self.membership
@@ -1739,6 +1746,11 @@ impl Node {
                     .is_some_and(|c| c.stable_id() == conn.stable_id());
                 if current {
                     st.conns.remove(&remote);
+                    // Gone still owing changes, its own Round's or this
+                    // Device's: the sync is paused with it (#313).
+                    if st.progress.owes(&remote) {
+                        st.pause(remote);
+                    }
                 }
                 // What was seen on a connection holds for it alone (#304),
                 // and its Round on it is over (#311).
@@ -1932,8 +1944,7 @@ impl Node {
             // the connection says whether it went offline, not the result.
             let offline = conn.close_reason().is_some();
             if offline && st.progress.owes(&m.node) {
-                st.paused.retain(|n| *n != m.node);
-                st.paused.push(m.node);
+                st.pause(m.node);
             } else if !offline && result.is_ok() {
                 st.paused.retain(|n| *n != m.node);
             }
@@ -5868,6 +5879,54 @@ mod tests {
         a.remove(c.endpoint.id().as_bytes());
         assert!(a.status().paused.is_empty(), "removing C clears the pause");
         a.shutdown().await;
+    }
+
+    /// #313: a Device whose own Round was to carry changes with this one
+    /// (here, one on v0.0.29 that only asks) and that goes offline before
+    /// they crossed leaves the sync paused, though this Device's Round with
+    /// it had already ended.
+    #[tokio::test]
+    async fn a_device_gone_while_its_own_round_owes_changes_pauses_the_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data, device) = (dir.path().join("b"), dir.path().join("b-data"), id());
+        lay_out(&root, &data, &device, "New");
+        let (b, _rx) = start_at(&root, &data, &device, "B").await;
+        let old_device = id();
+        let held = old_holdings(&old_device, "Old");
+        // A member with no address, on the connection it opens.
+        let c = StandIn::start(old_device, held.clone()).await;
+        b.state.lock().unwrap().membership.members.push(c.member());
+        let conn = c.endpoint.connect(b.addr(), ALPN).await.unwrap();
+        // It answers this Device's requests on that connection.
+        tokio::spawn(serve_streams(
+            c.endpoint.clone(),
+            conn.clone(),
+            c.shared.clone(),
+        ));
+        let mine: Vec<Entry> = held.docs.iter().map(|(e, _)| e.clone()).collect();
+        let Ok(Response::Manifest(_)) = old_request(&conn, &Request::Manifest(mine)).await else {
+            panic!("no document list")
+        };
+        assert!(b.status().progress.is_some(), "its list was counted");
+        // This Device's own Round with it, on that connection, ends first:
+        // what its Round is to fetch from here is still to cross.
+        let c_hex = c.hex();
+        assert!(
+            until(Duration::from_secs(10), || ended_with(&b, &c_hex) > 0).await,
+            "this Device's Round never ended"
+        );
+        assert!(b.status().progress.is_some(), "its fetches are still owed");
+        assert!(b.status().paused.is_empty(), "online: not paused");
+        // It goes, every connection with it.
+        c.endpoint.close().await;
+        assert!(
+            until(Duration::from_secs(10), || b.status().paused
+                == [c_hex.clone()])
+            .await,
+            "the sync was not paused: {:?}",
+            b.status()
+        );
+        b.shutdown().await;
     }
 
     /// #313: two Devices on this version, one fetching from the other. The

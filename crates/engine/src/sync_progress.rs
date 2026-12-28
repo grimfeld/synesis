@@ -170,9 +170,9 @@ impl Progress {
         self.tidy();
     }
 
-    /// Whether `peer` still owes this Device changes its Round was to
-    /// carry: counted with it, neither done nor landed here. A Device that
-    /// goes offline owing some leaves the sync paused (#313).
+    /// Whether changes with `peer` are still to cross, either Device's
+    /// Round's: counted with it, neither done nor landed here. A Device
+    /// that goes offline with some leaves the sync paused (#313).
     pub fn owes(&self, peer: &NodeId) -> bool {
         self.peers.get(peer).is_some_and(|t| {
             t.expected
