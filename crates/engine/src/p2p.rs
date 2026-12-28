@@ -2564,9 +2564,12 @@ impl Node {
         let (peer, k) = (*conn.remote_id().as_bytes(), border_key(e));
         let change = || Change::Border(k.0.clone(), k.1, k.2);
         if e.deleted {
-            let forgot = crate::border::forget(root, local, &e.name, e.stamp);
-            self.count_done(&peer, change(), 0).await;
-            return Ok(forgot);
+            // Done unless the file could not be removed: still to take.
+            let landing = crate::border::take_deletion(root, local, &e.name, e.stamp);
+            if landing != Landing::Failed {
+                self.count_done(&peer, change(), 0).await;
+            }
+            return Ok(landing == Landing::Landed);
         }
         // They may have sent it meanwhile, in their own Round.
         if self.ledger(&peer, |l| l.borders.answered.contains(&k)) {
