@@ -63,6 +63,16 @@
 //! let in ahead of the Round's files still waiting, and each is read just
 //! before it is sent.
 //!
+//! Two versions of one snapshot are never on their way to one Device at the
+//! same time (`Lanes`): each travels on a stream of its own, so after a gap
+//! in the network they would land in any order, and an older one could
+//! replace a newer one that already counts as answered for. The next version
+//! goes once the one before is answered, and saves made meanwhile go as one:
+//! the file as it is by then. A version that lands late all the same (sent by
+//! a third Device, or over an earlier connection) is refused when the
+//! snapshot here already holds everything in it (`supersedes`), which the
+//! snapshots themselves say, not their times.
+//!
 //! A Device on v0.0.29 asks one request at a time, the lists one after
 //! another, runs a single Round for all its Devices and remembers nothing of
 //! what was offered. The bytes are the same (`wire_bytes`), so it still syncs
@@ -143,6 +153,13 @@ const PIECE: usize = 64 * 1024;
 const MEMBERS_EVERY: Duration = Duration::from_secs(1);
 /// The most snapshots a save sends at once (#306); more go with a Round.
 const SEND_AT_ONCE: usize = 16;
+/// How long after a Device has fetched a snapshot another version of it is
+/// held back: a Device up to v0.0.30 writes what it fetched after taking it
+/// in, and two versions written at once share a temporary file there.
+const SETTLE: Duration = Duration::from_millis(250);
+/// How long a file still on its way over a connection that a newer one has
+/// replaced may hold up the next version before that connection is closed.
+const REPLACED_AFTER: Duration = Duration::from_secs(5);
 
 pub type NodeId = [u8; 32];
 
@@ -530,11 +547,11 @@ struct State {
     addrs: HashMap<NodeId, EndpointAddr>,
     joining: Option<Invite>,
     /// What this Device saw of each connected member's snapshots (#304),
-    /// forgotten when a connection with it closes.
+    /// forgotten when the connection in use with it closes.
     ledgers: HashMap<NodeId, Ledger>,
     /// What this Device has in flight with each connected member, its
-    /// Round and the edits sent at once together (#303), forgotten when a
-    /// connection with it closes.
+    /// Round and the edits sent at once together (#303), forgotten when the
+    /// connection in use with it closes.
     limits: HashMap<NodeId, Arc<InFlight>>,
     /// The number of the last Round started, with any Device (#312).
     round_started: u64,
@@ -550,6 +567,99 @@ struct State {
     /// Devices one of whose connections closed with changes still to
     /// cross while another stayed open: paused if that one goes too (#313).
     owed_on_close: HashSet<NodeId>,
+}
+
+/// One snapshot file and the Device it goes to: the Device, then the file's
+/// Device folder and name.
+type LaneKey = (NodeId, String, String);
+
+/// Which snapshots are on their way to which Device, one version of each at
+/// a time. Kept apart from the `Ledger`, which is forgotten with a
+/// connection: what an earlier connection still carries counts too.
+#[derive(Default)]
+struct Lanes {
+    lanes: Mutex<HashMap<LaneKey, Arc<Lane>>>,
+    /// Edits sent at once that have yet to read their file: a save made
+    /// meanwhile goes with them.
+    edits: Mutex<HashSet<LaneKey>>,
+}
+
+/// The way of one snapshot to one Device.
+#[derive(Default)]
+struct Lane {
+    turn: Arc<tokio::sync::Mutex<()>>,
+    /// The connection the version now on its way uses.
+    on: Mutex<Option<Connection>>,
+}
+
+/// A snapshot's turn on its lane, given back when dropped.
+struct OnItsWay {
+    lanes: Arc<Lanes>,
+    key: LaneKey,
+    lane: Arc<Lane>,
+    turn: Option<tokio::sync::OwnedMutexGuard<()>>,
+}
+
+impl OnItsWay {
+    /// Say which connection it goes over, now that it has its turn.
+    fn uses(&self, conn: &Connection) {
+        *self.lane.on.lock().unwrap() = Some(conn.clone());
+    }
+}
+
+impl Drop for OnItsWay {
+    fn drop(&mut self) {
+        if self.turn.is_some() {
+            *self.lane.on.lock().unwrap() = None;
+        }
+        self.turn = None;
+        let mut lanes = self.lanes.lanes.lock().unwrap();
+        // Only the map and this one hold it: nobody else waits.
+        if Arc::strong_count(&self.lane) == 2 {
+            lanes.remove(&self.key);
+        }
+    }
+}
+
+/// An edit waiting to read its file, counted until dropped.
+struct EditQueued {
+    lanes: Arc<Lanes>,
+    key: LaneKey,
+}
+
+impl Drop for EditQueued {
+    fn drop(&mut self) {
+        self.lanes.edits.lock().unwrap().remove(&self.key);
+    }
+}
+
+impl Lanes {
+    /// Queue an edit of `key`, unless one already waits: that one reads the
+    /// file later than now, so it carries this save too.
+    fn queue_edit(self: &Arc<Self>, key: &LaneKey) -> Option<EditQueued> {
+        let new = self.edits.lock().unwrap().insert(key.clone());
+        new.then(|| EditQueued {
+            lanes: self.clone(),
+            key: key.clone(),
+        })
+    }
+
+    /// A place in the line of `key`, its turn yet to come.
+    fn join(self: &Arc<Self>, key: LaneKey) -> OnItsWay {
+        let lane = self
+            .lanes
+            .lock()
+            .unwrap()
+            .entry(key.clone())
+            .or_default()
+            .clone();
+        OnItsWay {
+            lanes: self.clone(),
+            key,
+            lane,
+            turn: None,
+        }
+    }
 }
 
 /// One snapshot version: its Device folder, name, modification time and
@@ -578,9 +688,10 @@ struct Ledger {
     /// Versions the member's last document list showed it lacks: its own
     /// Round is fetching them, so this Device's Round does not send them.
     pulling: HashSet<Version>,
-    /// Versions an edit sent at once is putting to the member now: the
-    /// Round a save wakes does not send them too (`send_now`).
-    sending: HashSet<Version>,
+    /// Versions the member sent or offered that this Device refused, as it
+    /// holds a newer one. Not answered for: they are not asked for again,
+    /// and the member is sent the newer one, whatever the times say.
+    refused: HashSet<Version>,
     /// The same for settings files and Borders, by name and stamp, and
     /// for pictures, by content hash.
     configs: Seen<ConfigKey>,
@@ -625,10 +736,16 @@ impl<K: std::hash::Hash + Eq> Seen<K> {
 }
 
 impl Ledger {
+    /// Whether this Device's Round may still fetch `e`.
+    fn wants(&self, e: &Entry) -> bool {
+        let v = version(e);
+        !self.answered.contains(&v) && !self.refused.contains(&v)
+    }
+
     /// Whether this Device's Round may still send `e`.
     fn needs(&self, e: &Entry) -> bool {
         let v = version(e);
-        !self.answered.contains(&v) && !self.pulling.contains(&v) && !self.sending.contains(&v)
+        !self.answered.contains(&v) && !self.pulling.contains(&v)
     }
 }
 
@@ -697,6 +814,10 @@ pub struct Node {
     local_dir: PathBuf,
     me: Member,
     state: Arc<Mutex<State>>,
+    lanes: Arc<Lanes>,
+    /// Held while a received snapshot is compared with the one here and
+    /// written, so of two landing at once the newer stays.
+    landing: Mutex<()>,
     events: mpsc::Sender<Event>,
     /// Bumped by every wake (a local change, a connection, "Sync now"):
     /// each Device's loop watches it, so a wake reaches every one, and one
@@ -879,6 +1000,8 @@ impl Node {
                 ledgers: HashMap::new(),
                 limits: HashMap::new(),
             })),
+            lanes: Arc::default(),
+            landing: Mutex::new(()),
             events,
             wake: watch::Sender::new(0),
             silence_ms: AtomicU64::new(SILENCE.as_millis() as u64),
@@ -946,22 +1069,20 @@ impl Node {
         if names.is_empty() {
             return;
         }
-        let conns: Vec<Connection> = {
+        let peers: Vec<NodeId> = {
             let st = self.state.lock().unwrap();
             st.conns
-                .iter()
-                .filter(|(n, _)| st.membership.is_member(n))
-                .map(|(_, c)| c.clone())
+                .keys()
+                .filter(|n| st.membership.is_member(n))
+                .copied()
                 .collect()
         };
         let names = Arc::new(names);
-        for conn in conns {
+        for peer in peers {
             let (node, names) = (self.clone(), names.clone());
             tokio::spawn(async move {
-                let peer: NodeId = *conn.remote_id().as_bytes();
-                let limit = node.in_flight(&peer);
                 for name in names.iter() {
-                    if node.send_one(&conn, &limit, name).await.is_err() {
+                    if node.send_one(&peer, name).await.is_err() {
                         break;
                     }
                 }
@@ -969,52 +1090,170 @@ impl Node {
         }
     }
 
-    /// Put this Device's own snapshot `name` to the Device at `conn`, within
-    /// `limit`, ahead of the Round's files. Whether it went.
-    async fn send_one(
-        &self,
-        conn: &Connection,
-        limit: &Arc<InFlight>,
-        name: &str,
-    ) -> Result<bool, String> {
+    /// Put this Device's own snapshot `name` to `peer`, within the limit
+    /// this Device has with it, ahead of the Round's files. Whether it went:
+    /// not when an earlier save's is still waiting to, as that one carries
+    /// this save. It goes over the connection in use once its turn comes, so
+    /// one queued before the Device came back on a new connection still goes
+    /// at once, with the saves that joined it.
+    async fn send_one(self: &Arc<Self>, peer: &NodeId, name: &str) -> Result<bool, String> {
+        let device = String::from(self.me.device_id.clone());
+        let Some(queued) = self.lanes.queue_edit(&(*peer, device.clone(), name.into())) else {
+            return Ok(false);
+        };
         let path = self.sync_dir.join(&self.me.device_id).join(name);
-        let Ok(size) = fs::metadata(&path).map(|m| m.len()) else {
-            return Ok(false);
+        let (lane, conn, _room) = loop {
+            let Ok(size) = fs::metadata(&path).map(|m| m.len()) else {
+                return Ok(false);
+            };
+            let limit = self.in_flight(peer);
+            let Some(room) = limit.admit_first(size).await else {
+                return Ok(false);
+            };
+            let lane = self.turn(peer, None, &device, name).await;
+            let Some(conn) = self.current(peer) else {
+                // Gone: its next connection starts with a Round.
+                return Ok(false);
+            };
+            // Room taken before the Device went and came back is not room
+            // with the connection it is on now.
+            if Arc::ptr_eq(&limit, &self.in_flight(peer)) {
+                lane.uses(&conn);
+                break (lane, conn, room);
+            }
         };
-        let Some(_room) = limit.admit_first(size).await else {
-            return Ok(false);
+        // From here a new save queues an edit of its own: this one reads
+        // the file next.
+        drop(queued);
+        // Their Round may be fetching it: an edit does not count on that.
+        self.put_snapshot(&conn, lane, device, name.to_string(), |l, e| {
+            !l.answered.contains(&version(e))
+        })
+        .await
+    }
+
+    /// The connection in use with `peer`, if there is one.
+    fn current(&self, peer: &NodeId) -> Option<Connection> {
+        self.state.lock().unwrap().conns.get(peer).cloned()
+    }
+
+    /// Wait for the turn of the snapshot `name` in `device`'s folder on its
+    /// way to the Device at `conn`, and take it for that connection.
+    async fn lane(&self, conn: &Connection, device: &str, name: &str) -> OnItsWay {
+        let place = self
+            .turn(conn.remote_id().as_bytes(), Some(conn), device, name)
+            .await;
+        place.uses(conn);
+        place
+    }
+
+    /// Wait until no other version of the snapshot `name` in `device`'s
+    /// folder is on its way to `peer`, and take the turn: for `over`, or for
+    /// whichever connection is in use by then.
+    ///
+    /// Only the network is waited for: whoever has the turn holds its room
+    /// already, so two Devices never wait for each other here. One still on
+    /// its way over a connection the current one replaced (the Device
+    /// restarted, and never said the old one was over) is given up once
+    /// nothing moved on that connection for `REPLACED_AFTER`: it is closed,
+    /// and nothing it carried can land any more. One that still moves is
+    /// waited for: two Devices that dialled each other at once each keep the
+    /// other's connection, so it can be the one the other Device uses.
+    async fn turn(
+        &self,
+        peer: &NodeId,
+        over: Option<&Connection>,
+        device: &str,
+        name: &str,
+    ) -> OnItsWay {
+        let mut place = self
+            .lanes
+            .join((*peer, device.to_string(), name.to_string()));
+        let turn = place.lane.turn.clone().lock_owned();
+        tokio::pin!(turn);
+        let turn = loop {
+            let ahead = place.lane.on.lock().unwrap().clone();
+            let before = ahead.as_ref().map(Traffic::of);
+            if let Ok(turn) = tokio::time::timeout(REPLACED_AFTER, &mut turn).await {
+                break turn;
+            }
+            let (Some(old), Some(before)) = (ahead, before) else {
+                continue;
+            };
+            // Another one may have had its turn meanwhile.
+            let now = place.lane.on.lock().unwrap().clone();
+            if now.map(|c| c.stable_id()) != Some(old.stable_id())
+                || Traffic::of(&old).since(before).moved()
+            {
+                continue;
+            }
+            let Some(current) = self.current(peer).map(|c| c.stable_id()) else {
+                continue;
+            };
+            let waits_on_it = over.is_none_or(|c| c.stable_id() == current);
+            if waits_on_it && old.stable_id() != current {
+                old.close(iroh::endpoint::VarInt::from_u32(0), b"replaced");
+            }
         };
-        // Read once room is given, so saves that each sent it while it
-        // waited find the same version. Its time first: a save landing in
-        // between leaves an older time on newer bytes, which the next Round
-        // sends again.
-        let mtime_ms = mtime_ms(&path);
-        let Some(bytes) = fs::read(&path).ok().filter(|b| b.len() <= MAX_FILE) else {
+        place.turn = Some(turn);
+        place
+    }
+
+    /// Put the snapshot `name` in `device`'s folder, as it is now, to the
+    /// Device at `conn`, on its turn (`lane`), if `due` says from what was
+    /// seen of that Device that it still has to go. Whether it went.
+    async fn put_snapshot(
+        self: &Arc<Self>,
+        conn: &Connection,
+        lane: OnItsWay,
+        device: String,
+        name: String,
+        due: impl Fn(&Ledger, &Entry) -> bool,
+    ) -> Result<bool, String> {
+        // Its time first: a save landing in between leaves an older time on
+        // newer bytes, which the next Round sends again.
+        let mtime_ms = mtime_ms(&self.sync_dir.join(&device).join(&name));
+        let Some(bytes) = self.read_file(&device, &name) else {
             return Ok(false);
         };
         let entry = Entry {
-            device: String::from(self.me.device_id.clone()),
-            name: name.to_string(),
+            device,
+            name,
             size: bytes.len() as u64,
             mtime_ms,
         };
-        let put = Request::PutFile {
-            entry: entry.clone(),
-            bytes,
-        };
         let peer: NodeId = *conn.remote_id().as_bytes();
-        // On its way: the Round this save wakes leaves it, and once it is
-        // answered for, every later one (#304). A version already on its
-        // way, or answered for, is not sent again.
-        if !self.start_sending(&peer, &entry) {
+        if !self.ledger(&peer, |l| due(l, &entry)) {
+            // Gone there already, and any version it replaced with it.
+            if self.answered_for(&peer, &entry) {
+                self.count_done(&peer, doc_change(&entry), 0).await;
+            }
             return Ok(false);
         }
-        let sent = self.ask(conn, &put).await;
-        if sent.is_ok() {
-            self.answer(&peer, &entry);
-        }
-        self.stop_sending(&peer, &entry);
-        sent.map(|_| true)
+        // On a task of its own, so that a Round that stops part-way does not
+        // give the turn back while this is still on its way.
+        let (node, conn) = (self.clone(), conn.clone());
+        let put = tokio::spawn(async move {
+            let _lane = lane;
+            let req = Request::PutFile {
+                entry: entry.clone(),
+                bytes,
+            };
+            let taken = node.give(&conn, &req).await?;
+            if taken {
+                node.answer(&peer, &entry);
+                node.count_done(&peer, doc_change(&entry), 0).await;
+            }
+            Ok(taken)
+        });
+        put.await.map_err(|e| e.to_string())?
+    }
+
+    /// Send a file with `req`, a `Put*` request or a deletion. Whether the
+    /// Device took it: one that does not know this Device as a member (yet)
+    /// says no, and has not answered for it.
+    async fn give(&self, conn: &Connection, req: &Request) -> Result<bool, String> {
+        Ok(matches!(self.ask(conn, req).await?, Response::Ok))
     }
 
     /// What this Device has in flight with `peer`: one limit per connected
@@ -1370,10 +1609,13 @@ impl Node {
 
     async fn serve(
         &self,
-        remote: NodeId,
+        conn: &Connection,
         mut send: SendStream,
         mut recv: RecvStream,
     ) -> Result<(), String> {
+        let remote: NodeId = *conn.remote_id().as_bytes();
+        // A snapshot this answer hands out, and its turn on its lane.
+        let mut handed_out: Option<(OnItsWay, Entry)> = None;
         // Who is asking decides how much is read (#70): a stranger is never
         // buffered more than a join request's worth.
         let is_member = self.state.lock().unwrap().membership.is_member(&remote);
@@ -1470,6 +1712,8 @@ impl Node {
                 Response::Manifest(mine)
             }
             Request::GetFile { device, name } => {
+                // Another version of it on its way there lands first (#298).
+                let lane = self.lane(conn, &device, &name).await;
                 let path = self.sync_dir.join(&device).join(&name);
                 let mtime = mtime_ms(&path);
                 let bytes = self.read_file(&device, &name);
@@ -1482,32 +1726,15 @@ impl Node {
                         size: b.len() as u64,
                         mtime_ms: mtime,
                     };
-                    self.answer(&remote, &e);
-                    self.count_done(&remote, doc_change(&e), 0).await;
+                    handed_out = Some((lane, e));
                 }
                 Response::File(bytes)
             }
             Request::PutFile { entry, bytes } => {
                 #[cfg(test)]
                 self.crossed.fetch_add(1, Ordering::SeqCst);
-                // Answered for once it is on disk: one that failed to save
-                // is still to come.
                 let landing = self.write_file(&entry, &bytes);
-                if landing != Landing::Failed {
-                    self.answer(&remote, &entry);
-                }
-                // A document that landed is done once merged (#311).
-                let merges = Arrived::of_file(&entry.device, &entry.name).is_some();
-                match landing {
-                    Landing::Landed if merges => {
-                        self.progress(|p| p.landed(&remote, doc_change(&entry)));
-                        self.emit(Event::Progress).await;
-                    }
-                    Landing::Landed | Landing::Kept => {
-                        self.count_done(&remote, doc_change(&entry), 0).await
-                    }
-                    Landing::Failed => {}
-                }
+                self.record_landing(&remote, &entry, landing).await;
                 if landing == Landing::Landed {
                     self.arrived(&entry).await;
                 }
@@ -1687,7 +1914,16 @@ impl Node {
         let out = postcard::to_allocvec(&resp).map_err(|e| e.to_string())?;
         send.write_all(&out).await.map_err(|e| e.to_string())?;
         send.finish().map_err(|e| e.to_string())?;
-        let _ = send.stopped().await;
+        let all_read = matches!(send.stopped().await, Ok(None));
+        if let Some((_lane, e)) = handed_out {
+            // Answered for once all of it is there: a reply lost with its
+            // connection, or cut short by the other Device, is still to go.
+            if all_read {
+                self.answer(&remote, &e);
+                self.count_done(&remote, doc_change(&e), 0).await;
+                tokio::time::sleep(SETTLE).await;
+            }
+        }
         Ok(())
     }
 
@@ -1706,7 +1942,7 @@ impl Node {
                 } else {
                     // A joining or removed Device, or a member this one has
                     // not heard of yet: answered, never kept (#70).
-                    node.serve_stranger(remote_id, &conn).await;
+                    node.serve_stranger(&conn).await;
                 }
             });
         }
@@ -1738,7 +1974,7 @@ impl Node {
                 })
                 .await;
             }
-            node.serve_conn(remote, &conn).await;
+            node.serve_conn(&conn).await;
             // Only the connection still on record speaks for the peer: an
             // older one closing after a newer replaced it changes nothing.
             let gone = {
@@ -1749,6 +1985,10 @@ impl Node {
                     .is_some_and(|c| c.stable_id() == conn.stable_id());
                 if current {
                     st.conns.remove(&remote);
+                    // What was seen of the peer, and its limit, go with it:
+                    // the files in flight on a newer connection still count.
+                    st.ledgers.remove(&remote);
+                    st.limits.remove(&remote);
                 }
                 // Gone still owing changes, its own Round's or this
                 // Device's: the sync is paused with it (#313). Two Devices
@@ -1768,10 +2008,12 @@ impl Node {
                         st.pause(remote);
                     }
                 }
-                // What was seen on a connection holds for it alone (#304),
-                // and its Round on it is over (#311).
-                st.ledgers.remove(&remote);
-                st.limits.remove(&remote);
+                if current {
+                    // What was refused is forgotten with the ledger: its next
+                    // connection starts with a Round, which lists it again.
+                    st.progress.forget_owed(&remote);
+                }
+                // Its Round on this connection is over (#311).
                 st.progress.their_round(&remote);
                 current
             };
@@ -1791,11 +2033,11 @@ impl Node {
     /// capped by `serve` and bounded in time, and the connection closed once
     /// it falls idle. A stranger can then hold at most one small request in
     /// memory per connection, however many streams it opens (#70).
-    async fn serve_stranger(&self, remote: NodeId, conn: &Connection) {
+    async fn serve_stranger(&self, conn: &Connection) {
         while let Ok(Ok((send, recv))) =
             tokio::time::timeout(STRANGER_TIMEOUT, conn.accept_bi()).await
         {
-            if tokio::time::timeout(STRANGER_TIMEOUT, self.serve(remote, send, recv))
+            if tokio::time::timeout(STRANGER_TIMEOUT, self.serve(conn, send, recv))
                 .await
                 .is_err()
             {
@@ -1805,11 +2047,11 @@ impl Node {
         conn.close(iroh::endpoint::VarInt::from_u32(0), b"not a member");
     }
 
-    async fn serve_conn(self: &Arc<Self>, remote: NodeId, conn: &Connection) {
+    async fn serve_conn(self: &Arc<Self>, conn: &Connection) {
         while let Ok((send, recv)) = conn.accept_bi().await {
-            let node = self.clone();
+            let (node, conn) = (self.clone(), conn.clone());
             tokio::spawn(async move {
-                let _ = node.serve(remote, send, recv).await;
+                let _ = node.serve(&conn, send, recv).await;
             });
         }
     }
@@ -1947,6 +2189,8 @@ impl Node {
         let number = {
             let mut st = self.state.lock().unwrap();
             st.round_started += 1;
+            // It sends what refusals so far left owed (#299).
+            st.progress.start(&m.node);
             st.round_started
         };
         let result = self.round(&conn).await;
@@ -2137,7 +2381,9 @@ impl Node {
     /// Snapshot files both ways: pull what the peer has newer, push what
     /// this Device has newer, each side's own folder excepted. A version
     /// the peer has already answered for is neither fetched nor sent again,
-    /// and one its own Round is fetching is not sent (#304).
+    /// and one its own Round is fetching is not sent (#304). One it holds
+    /// that was refused here, being older than this Device's, is not fetched
+    /// again either, and the newer one is sent whatever their times say.
     async fn snapshot_round(
         self: &Arc<Self>,
         conn: &Connection,
@@ -2155,8 +2401,10 @@ impl Node {
         let pulled = self
             .transfers(conn, limit, pulls, move |me, conn, e: Entry| async move {
                 // They may have sent it meanwhile, in their own Round.
-                if me.answered_for(&peer, &e) {
-                    me.count_done(&peer, doc_change(&e), 0).await;
+                if !me.ledger(&peer, |l| l.wants(&e)) {
+                    if me.answered_for(&peer, &e) {
+                        me.count_done(&peer, doc_change(&e), 0).await;
+                    }
                     return Ok(None);
                 }
                 let req = Request::GetFile {
@@ -2166,27 +2414,10 @@ impl Node {
                 let Some(bytes) = me.fetch(&conn, &req, e.size).await? else {
                     return Ok(None);
                 };
-                // Answered for once it is on disk: one that failed to save
-                // is fetched again by a later Round.
                 let landing = me.write_file(&e, &bytes);
-                if landing != Landing::Failed {
-                    me.answer(&peer, &e);
-                }
-                // A document that landed is done once the merge queue has
-                // taken it in (`merged`); anything else is done now.
-                let merges = Arrived::of_file(&e.device, &e.name).is_some();
-                match landing {
-                    Landing::Landed if merges => {
-                        me.progress(|p| p.landed(&peer, doc_change(&e)));
-                        me.emit(Event::Progress).await;
-                        me.arrived(&e).await;
-                    }
-                    Landing::Landed => {
-                        me.arrived(&e).await;
-                        me.count_done(&peer, doc_change(&e), 0).await;
-                    }
-                    Landing::Kept => me.count_done(&peer, doc_change(&e), 0).await,
-                    Landing::Failed => {}
+                me.record_landing(&peer, &e, landing).await;
+                if landing == Landing::Landed {
+                    me.arrived(&e).await;
                 }
                 Ok(Some(()))
             })
@@ -2208,20 +2439,13 @@ impl Node {
                 }
                 return Ok(None);
             }
-            let Some(bytes) = me.read_file(&e.device, &e.name) else {
-                return Ok(None);
-            };
-            me.ask(
-                &conn,
-                &Request::PutFile {
-                    entry: e.clone(),
-                    bytes,
-                },
-            )
-            .await?;
-            me.answer(&peer, &e);
-            me.count_done(&peer, doc_change(&e), 0).await;
-            Ok(Some(()))
+            // On its turn, and as it is by then: an edit sent at once may
+            // have carried this version there, or a newer one.
+            let lane = me.lane(&conn, &e.device, &e.name).await;
+            let sent = me
+                .put_snapshot(&conn, lane, e.device, e.name, Ledger::needs)
+                .await?;
+            Ok(sent.then_some(()))
         })
         .await?;
         if pulled > 0 {
@@ -2232,25 +2456,32 @@ impl Node {
     }
 
     /// The snapshots this Device's Round fetches from `peer`: what it has
-    /// newer, except this Device's own folder and what it answered for.
+    /// newer, except this Device's own folder, what it answered for and what
+    /// was refused here.
     fn doc_pulls(&self, peer: &NodeId, mine: &[Entry], theirs: &[Entry]) -> Vec<Entry> {
         let st = self.state.lock().unwrap();
         let ledger = st.ledgers.get(peer);
         newer(theirs, mine, Some(self.me.device_id.as_str()))
             .into_iter()
-            .filter(|e| ledger.is_none_or(|l| !l.answered.contains(&version(e))))
+            .filter(|e| ledger.is_none_or(|l| l.wants(e)))
             .cloned()
             .collect()
     }
 
     /// The snapshots this Device's Round sends `peer`, before it leaves out
     /// what `peer`'s own Round is fetching: what it has newer, except
-    /// `peer`'s own folder and what `peer` answered for.
+    /// `peer`'s own folder and what `peer` answered for. A version refused
+    /// here looks newer by its time alone, so `peer` counts as lacking it.
     fn doc_gives<'a>(&self, peer: &NodeId, mine: &'a [Entry], theirs: &[Entry]) -> Vec<&'a Entry> {
         let their_device = self.device_of(peer);
         let st = self.state.lock().unwrap();
         let ledger = st.ledgers.get(peer);
-        newer(mine, theirs, their_device.as_ref().map(|d| d.as_str()))
+        let kept = theirs
+            .iter()
+            .filter(|e| ledger.is_none_or(|l| !l.refused.contains(&version(e))))
+            .cloned()
+            .collect::<Vec<_>>();
+        newer(mine, &kept, their_device.as_ref().map(|d| d.as_str()))
             .into_iter()
             .filter(|e| ledger.is_none_or(|l| !l.answered.contains(&version(e))))
             .collect()
@@ -2486,28 +2717,58 @@ impl Node {
         f(st.ledgers.entry(*peer).or_default())
     }
 
-    /// Mark this version of a snapshot as on its way to `peer`, unless it
-    /// already is or `peer` has answered for it, checked and marked at
-    /// once. Whether it was marked.
-    fn start_sending(&self, peer: &NodeId, e: &Entry) -> bool {
-        let mut st = self.state.lock().unwrap();
-        let ledger = st.ledgers.entry(*peer).or_default();
-        let v = version(e);
-        !ledger.answered.contains(&v) && ledger.sending.insert(v)
+    /// Record what became of a snapshot `peer` delivered: answered for once
+    /// it is on disk. One that failed to save is still to come. An older one
+    /// refused is not answered for (`Ledger::refused`), and nor is any other
+    /// version any more: the newer one may have been replaced over there.
+    ///
+    /// The sync counts it the same way (#299). A document that landed is
+    /// done once the merge queue has taken it in (`merged`), any other file
+    /// at once. A refused one is not to come any more; the newer one is
+    /// owed back in its place, so the sync is not over before it went.
+    async fn record_landing(&self, peer: &NodeId, e: &Entry, landing: Landing) {
+        let change = doc_change(e);
+        match landing {
+            Landing::Landed if Arrived::of_file(&e.device, &e.name).is_some() => {
+                self.answer(peer, e);
+                self.progress(|p| p.landed(peer, change));
+                self.emit(Event::Progress).await;
+            }
+            Landing::Landed | Landing::Kept => {
+                self.answer(peer, e);
+                self.count_done(peer, change, 0).await;
+            }
+            Landing::Older => {
+                self.ledger(peer, |l| {
+                    l.answered.retain(|v| v.0 != e.device || v.1 != e.name);
+                    l.refused.insert(version(e));
+                });
+                let newer = self.owed_for(peer, e).map(|e| doc_change(&e));
+                self.progress(|p| p.refused(peer, change, newer));
+                self.emit(Event::Progress).await;
+            }
+            Landing::Failed => {}
+        }
     }
 
-    /// Record that this version of a snapshot, marked by `start_sending`,
-    /// is no longer being sent to `peer`.
-    fn stop_sending(&self, peer: &NodeId, e: &Entry) {
-        self.ledger(peer, |l| l.sending.remove(&version(e)));
+    /// The version this Device's next Round sends `peer` for `e`, an older
+    /// one it was refused; none in `peer`'s own folder, which only it writes.
+    fn owed_for(&self, peer: &NodeId, e: &Entry) -> Option<Entry> {
+        if self.device_of(peer).is_some_and(|d| d.as_str() == e.device) {
+            return None;
+        }
+        let path = self.sync_dir.join(&e.device).join(&e.name);
+        let size = fs::metadata(&path).ok()?.len();
+        Some(Entry {
+            size,
+            mtime_ms: mtime_ms(&path),
+            ..e.clone()
+        })
     }
 
     /// Whether `peer` has answered for this version of a snapshot.
     fn answered_for(&self, peer: &NodeId, e: &Entry) -> bool {
-        let st = self.state.lock().unwrap();
-        st.ledgers
-            .get(peer)
-            .is_some_and(|l| l.answered.contains(&version(e)))
+        self.ledger(peer, |l| l.answered.contains(&version(e)))
     }
 
     /// Whether this version of a snapshot is still to be sent to `peer`:
@@ -2609,9 +2870,10 @@ impl Node {
             })
         };
         if let Some(req) = req {
-            self.ask(conn, &req).await?;
-            self.ledger(&peer, |l| l.borders.answered.insert(k));
-            self.count_done(&peer, change, 0).await;
+            if self.give(conn, &req).await? {
+                self.ledger(&peer, |l| l.borders.answered.insert(k));
+                self.count_done(&peer, change, 0).await;
+            }
         }
         Ok(())
     }
@@ -2676,9 +2938,10 @@ impl Node {
                     return Ok(None);
                 };
                 let req = Request::PutAttachment { entry: e, bytes };
-                me.ask(&conn, &req).await?;
-                me.ledger(&peer, |l| l.pictures.answered.insert(hash));
-                me.count_done(&peer, Change::Picture(hash), size).await;
+                if me.give(&conn, &req).await? {
+                    me.ledger(&peer, |l| l.pictures.answered.insert(hash));
+                    me.count_done(&peer, Change::Picture(hash), size).await;
+                }
                 Ok(Some(()))
             },
         )
@@ -2749,16 +3012,14 @@ impl Node {
                 let Some(bytes) = config::read(&me.hidden_dir, &e.name) else {
                     return Ok(None);
                 };
-                me.ask(
-                    &conn,
-                    &Request::PutConfig {
-                        name: e.name,
-                        bytes,
-                    },
-                )
-                .await?;
-                me.ledger(&peer, |l| l.configs.answered.insert(k));
-                me.count_done(&peer, change, 0).await;
+                let req = Request::PutConfig {
+                    name: e.name,
+                    bytes,
+                };
+                if me.give(&conn, &req).await? {
+                    me.ledger(&peer, |l| l.configs.answered.insert(k));
+                    me.count_done(&peer, change, 0).await;
+                }
                 Ok(Some(()))
             },
         )
@@ -2859,8 +3120,9 @@ impl Node {
     /// named by a Device id, compared case-blind with this Device's own and
     /// the retired ones, since the disk may not tell `01abc` from `01ABC`
     /// (#90). `Landed` when new bytes landed; an unchanged or refused file
-    /// is `Kept`, not news; a write that failed is `Failed`, and the file
-    /// is still to fetch.
+    /// is `Kept`, not news; one the snapshot here supersedes is `Older` and
+    /// changes nothing; a write that failed is `Failed`, and the file is
+    /// still to fetch.
     fn write_file(&self, e: &Entry, bytes: &[u8]) -> Landing {
         let Some(device) = DeviceId::parse(&e.device) else {
             return Landing::Kept;
@@ -2889,13 +3151,18 @@ impl Node {
         // one: a time near `i64::MAX` would win every round and does not fit
         // in a file time everywhere.
         let mtime = config::clamp_stamp(e.mtime_ms);
-        if fs::read(&path).is_ok_and(|mine| mine == bytes) {
+        let _one_at_a_time = self.landing.lock().unwrap_or_else(|p| p.into_inner());
+        let mine = fs::read(&path).ok();
+        if mine.as_deref() == Some(bytes) {
             // Nothing new. A fast clock offers the same file every round;
             // touching it would make it look freshly arrived each time.
             if config::plausible(e.mtime_ms) && e.mtime_ms > mtime_ms(&path) {
                 Self::set_mtime(&path, mtime);
             }
             return Landing::Kept;
+        }
+        if mine.is_some_and(|mine| supersedes(&mine, bytes)) {
+            return Landing::Older;
         }
         // Under a temporary name of its own, so two Devices sending the same
         // file at once cannot mix their bytes (#303).
@@ -3122,6 +3389,31 @@ impl InFlight {
     }
 }
 
+/// Whether the snapshot `mine` already holds every change in `other`, and
+/// more: `other` is an older version of it. The snapshots say so themselves
+/// (Loro's version vectors), so the files' times have no part in it:
+/// v0.0.29 can leave an older version under a later time.
+///
+/// Not when `other` ends with a later change all the same: a Device that lost
+/// its own copy counts its changes from the start again. That one is news.
+/// The changes carry the time of the clock they were made under, so one more
+/// than a day ahead in `mine` alone says nothing: a Device whose clock ran
+/// fast once would be refused until that day.
+///
+/// Nor when either cannot be read: then nothing is known. `mine` is checked
+/// whole, as a damaged one that no Device can open must not keep a good one
+/// out; `other` is not, so a damaged older one is still refused.
+fn supersedes(mine: &[u8], other: &[u8]) -> bool {
+    let read = loro::LoroDoc::decode_import_blob_meta;
+    let (Ok(mine), Ok(other)) = (read(mine, true), read(other, false)) else {
+        return false;
+    };
+    let likely = |seconds: i64| config::plausible(seconds.saturating_mul(1000));
+    let ends_later = mine.end_timestamp < other.end_timestamp
+        || (!likely(mine.end_timestamp) && likely(other.end_timestamp));
+    mine.partial_end_vv > other.partial_end_vv && !ends_later
+}
+
 /// The entries of `mine` that `theirs` lacks or holds older, outside the
 /// folder of the Device `except`: what one side of a Round fetches from the
 /// other, or sends it.
@@ -3149,18 +3441,28 @@ fn newer<'a>(mine: &'a [Entry], theirs: &[Entry], except: Option<&str>) -> Vec<&
 
 /// Delete the half-written files a crash left in the Device folders under
 /// `sync_dir`: a received snapshot is written under a `.part` name of its
-/// own (`vault_path::temp_name`), which nothing else ever picks up.
+/// own (`vault_path::temp_name`), which nothing else ever picks up. Versions
+/// up to v0.0.30 wrote `<name>.part`. Only a real folder named by a Device id
+/// is looked in, and any other file stays.
 fn clear_half_written(sync_dir: &Path) {
     let Ok(devices) = fs::read_dir(sync_dir) else {
         return;
     };
     for d in devices.flatten() {
+        let named = DeviceId::parse(&d.file_name().to_string_lossy()).is_some();
+        // The entry's own type: a link to a folder is not one.
+        if !named || !d.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let ours = |name: &str| name.ends_with(".loro") || name == crate::sync::DEVICE_FILE;
+        crate::vault_path::clear_temps(&d.path(), ours);
         let Ok(files) = fs::read_dir(d.path()) else {
             continue;
         };
         for f in files.flatten() {
-            let half = f.file_name().to_string_lossy().ends_with(".part");
-            if half && f.file_type().is_ok_and(|t| t.is_file()) {
+            let file = f.file_name().to_string_lossy().to_string();
+            let old = file.strip_suffix(".part").is_some_and(ours);
+            if old && f.file_type().is_ok_and(|t| t.is_file()) {
                 let _ = fs::remove_file(f.path());
             }
         }
@@ -4974,6 +5276,9 @@ mod tests {
         /// Answer every request at once but a `PutFile`, which it answers
         /// after this long: a file still on its way.
         LatePuts(Duration),
+        /// Answer every request at once, but refuse every `PutFile`: a
+        /// Device that does not know the sender as a member yet.
+        DenyPuts,
         /// Read the requests one at a time, `TRICKLE_IN` bytes at a time
         /// with this pause after each, then answer at once: a slow link
         /// that several uploads share.
@@ -5101,6 +5406,9 @@ mod tests {
         /// File contents on the requests open now, and the most at once.
         open_bytes: std::sync::atomic::AtomicUsize,
         most_bytes: std::sync::atomic::AtomicUsize,
+        /// For each file it was sent: the `PutFile`s open now, and the most
+        /// at once.
+        puts: Mutex<HashMap<String, (usize, usize)>>,
         /// Held by a throttled stand-in while it reads one request.
         reading: tokio::sync::Mutex<()>,
     }
@@ -5157,6 +5465,7 @@ mod tests {
                 most_open: Default::default(),
                 open_bytes: Default::default(),
                 most_bytes: Default::default(),
+                puts: Default::default(),
                 reading: Default::default(),
             });
             let me = StandIn {
@@ -5261,6 +5570,18 @@ mod tests {
             self.shared.most_open.load(Ordering::SeqCst)
         }
 
+        /// The files on their way to it now.
+        fn open_puts(&self) -> usize {
+            let puts = self.shared.puts.lock().unwrap();
+            puts.values().map(|(now, _)| *now).sum()
+        }
+
+        /// The most versions of one file it has had on their way at once.
+        fn most_puts_of_one(&self) -> usize {
+            let puts = self.shared.puts.lock().unwrap();
+            puts.values().map(|(_, most)| *most).max().unwrap_or(0)
+        }
+
         /// The most file contents it has had on open requests at once.
         fn most_bytes(&self) -> usize {
             self.shared.most_bytes.load(Ordering::SeqCst)
@@ -5347,7 +5668,20 @@ mod tests {
                     | Request::PutBorder { bytes, .. } => bytes.len(),
                     _ => 0,
                 };
+                let denied =
+                    behaviour == Behaviour::DenyPuts && matches!(req, Request::PutFile { .. });
+                let putting = match &req {
+                    Request::PutFile { entry, .. } => Some(entry.name.clone()),
+                    _ => None,
+                };
+                if let Some(name) = &putting {
+                    let mut puts = shared.puts.lock().unwrap();
+                    let n = puts.entry(name.clone()).or_default();
+                    n.0 += 1;
+                    n.1 = n.1.max(n.0);
+                }
                 let reply = match &shared.old {
+                    _ if denied => Response::Denied,
                     Some(old) => old_answer(&shared.holdings, old, remote, req, addr),
                     None => shared.holdings.lock().unwrap().answer(req, addr),
                 };
@@ -5368,6 +5702,7 @@ mod tests {
                     Behaviour::Answer
                     | Behaviour::Throttle(_)
                     | Behaviour::LatePuts(_)
+                    | Behaviour::DenyPuts
                     | Behaviour::SilentOnFetches => {
                         let _ = send.write_all(&out).await;
                     }
@@ -5381,6 +5716,9 @@ mod tests {
                             tokio::time::sleep(pause).await;
                         }
                     }
+                }
+                if let Some(name) = &putting {
+                    shared.puts.lock().unwrap().get_mut(name).unwrap().0 -= 1;
                 }
                 open.fetch_sub(1, SeqCst);
                 open_bytes.fetch_sub(carried, SeqCst);
@@ -7070,13 +7408,34 @@ mod tests {
         fs::write(folder.join("DOC.loro"), b"whole").unwrap();
         fs::write(folder.join("DOC.loro.4242-7.part"), b"half").unwrap();
         fs::write(folder.join("device.json.4242-8.part"), b"half").unwrap();
+        // As versions up to v0.0.30 named them.
+        fs::write(folder.join("DOC.loro.part"), b"half").unwrap();
+        fs::write(folder.join("device.json.part"), b"half").unwrap();
+        // Not Pairing's: another `.part` file, and one in a folder that is
+        // no Device's or is only a link to one elsewhere.
+        fs::write(folder.join("film.mkv.part"), b"theirs").unwrap();
+        let other = root.join(HIDDEN_DIR).join(SYNC_DIR).join("not a device");
+        let elsewhere = dir.path().join("elsewhere");
+        for d in [&other, &elsewhere] {
+            fs::create_dir_all(d).unwrap();
+            fs::write(d.join("DOC.loro.4242-9.part"), b"theirs").unwrap();
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(
+            &elsewhere,
+            root.join(HIDDEN_DIR).join(SYNC_DIR).join(id().as_str()),
+        )
+        .unwrap();
         let (a, _rx) = start_at(&root, &dir.path().join("a-data"), &id(), "A").await;
-        let left: Vec<String> = fs::read_dir(&folder)
+        let mut left: Vec<String> = fs::read_dir(&folder)
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().to_string())
             .collect();
-        assert_eq!(left, ["DOC.loro"]);
+        left.sort();
+        assert_eq!(left, ["DOC.loro", "film.mkv.part"]);
+        assert!(other.join("DOC.loro.4242-9.part").exists());
+        assert!(elsewhere.join("DOC.loro.4242-9.part").exists());
         a.shutdown().await;
     }
 
@@ -7322,6 +7681,696 @@ mod tests {
         );
         assert!(drain(&mut rx).iter().all(|e| !is_error(e)));
         a.shutdown().await;
+    }
+
+    // ------------------------------------- one version at a time (#298)
+
+    /// A document as this app publishes it, saved `saves` times: one
+    /// snapshot per save, each holding everything the one before did, and
+    /// each with its text.
+    fn saved(saves: usize) -> Vec<Vec<u8>> {
+        let doc = loro::LoroDoc::new();
+        doc.set_peer_id(7).unwrap();
+        doc.set_record_timestamp(true);
+        doc.set_change_merge_interval(-1);
+        (0..saves)
+            .map(|i| {
+                let body = doc.get_text("body");
+                body.insert(body.len_unicode(), &format!("save {i}. "))
+                    .unwrap();
+                doc.commit();
+                doc.export(loro::ExportMode::Snapshot).unwrap()
+            })
+            .collect()
+    }
+
+    /// The text of the snapshot `bytes`.
+    fn text_in(bytes: &[u8]) -> String {
+        let doc = loro::LoroDoc::new();
+        doc.import(bytes).unwrap();
+        doc.get_text("body").to_string()
+    }
+
+    /// A snapshot of `saves` changes by one Device, a second apart from
+    /// `from` (Unix seconds).
+    fn saved_from(saves: usize, from: i64) -> Vec<u8> {
+        let doc = loro::LoroDoc::new();
+        doc.set_peer_id(7).unwrap();
+        doc.set_change_merge_interval(-1);
+        for i in 0..saves {
+            doc.set_next_commit_timestamp(from + i as i64);
+            doc.get_text("body").insert(0, "word ").unwrap();
+            doc.commit();
+        }
+        doc.export(loro::ExportMode::Snapshot).unwrap()
+    }
+
+    /// #298 review F43: which of two snapshots is older. One whose changes
+    /// are all here is, unless it ends later: a Device that lost its own copy
+    /// counts from the start again.
+    #[test]
+    fn a_snapshot_is_older_when_its_changes_are_all_here_and_it_ends_no_later() {
+        let now = config::now_ms() / 1000;
+        let long = saved_from(20, now - 5_000);
+        assert!(supersedes(&long, &saved_from(3, now - 5_000)));
+        assert!(!supersedes(&saved_from(3, now - 5_000), &long));
+        assert!(!supersedes(&long, &long), "the same is not older");
+        let again = saved_from(3, now);
+        assert!(!supersedes(&long, &again), "counted from the start again");
+        // #298 review F35: made under a clock a year ahead, since set right.
+        let year = 365 * 24 * 60 * 60;
+        let ahead = saved_from(20, now + year);
+        assert!(!supersedes(&ahead, &again), "refused for a year");
+        // While that clock still runs ahead, an older one is still older.
+        assert!(supersedes(&ahead, &saved_from(3, now + year)));
+    }
+
+    /// #298 review F35: a damaged copy here, which no Device can open, does
+    /// not keep a good one out, though it says it holds more changes. A good
+    /// one here still refuses a damaged older one.
+    #[test]
+    fn a_damaged_snapshot_supersedes_nothing() {
+        let versions = saved(8);
+        let damage = |bytes: &[u8]| {
+            let mut bytes = bytes.to_vec();
+            let at = bytes.len() - 12;
+            bytes[at] ^= 0xff;
+            assert!(loro::LoroDoc::new().import(&bytes).is_err());
+            bytes
+        };
+        assert!(supersedes(&versions[7], &versions[2]));
+        assert!(!supersedes(&damage(&versions[7]), &versions[2]));
+        assert!(supersedes(&versions[7], &damage(&versions[2])));
+    }
+
+    /// `node`'s own published snapshot `name`.
+    fn own_file(root: &Path, node: &Node, name: &str) -> PathBuf {
+        root.join(HIDDEN_DIR)
+            .join(SYNC_DIR)
+            .join(node.me.device_id.as_str())
+            .join(name)
+    }
+
+    /// Ask `node` for one thing, as the member at the other end of `conn`.
+    async fn ask_as_peer(conn: &Connection, req: Request) -> Response {
+        old_request(conn, &req).await.unwrap()
+    }
+
+    /// The regression of #298: saves less than a second apart while the
+    /// network is gone left several versions of one document on the way at
+    /// once, which land in any order when it is back. Only one version of a
+    /// document is on its way to a Device at a time, the saves made
+    /// meanwhile go as one, and the last save always arrives.
+    #[tokio::test]
+    async fn one_version_of_a_document_is_on_its_way_at_a_time_and_the_last_arrives() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, mut rx) = node_holding(dir.path(), 1, 100).await;
+        let c = StandIn::old(id(), Holdings::default()).await;
+        c.pair_with(&a);
+        assert!(until(Duration::from_secs(20), || !c.files().is_empty()).await);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let before = c.files().len();
+        c.behave(Behaviour::LatePuts(Duration::from_millis(1_000)));
+        let own = own_file(&dir.path().join("a"), &a, "DOC000.loro");
+        let versions = saved(8);
+        for bytes in &versions {
+            fs::write(&own, bytes).unwrap();
+            a.send_now(&["DOC000".to_string()]);
+            tokio::time::sleep(Duration::from_millis(60)).await;
+        }
+        let held = || {
+            let h = c.holdings();
+            let doc = h.docs.iter().find(|(e, _)| e.name == "DOC000.loro");
+            doc.map(|(_, b)| b.clone())
+        };
+        assert!(
+            until(Duration::from_secs(10), || held().as_ref()
+                == versions.last())
+            .await,
+            "the last save never arrived"
+        );
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        assert_eq!(
+            held().as_ref(),
+            versions.last(),
+            "an older save landed on it"
+        );
+        assert_eq!(
+            c.most_puts_of_one(),
+            1,
+            "two versions of one document were on their way at once"
+        );
+        let sent = c.files().len() - before;
+        assert!(sent <= 3, "{sent} files for 8 saves made while one was out");
+        assert!(drain(&mut rx).iter().all(|e| !is_error(e)));
+        a.shutdown().await;
+    }
+
+    /// Deliver every version of a document to a node, the last one first,
+    /// as streams that were held up together may: the last one stays, and
+    /// the older ones refused are not taken as answered for.
+    #[tokio::test]
+    async fn an_older_version_landing_late_is_refused_whatever_its_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("a");
+        let (a, _rx) = start_at(&root, &dir.path().join("a-data"), &id(), "A").await;
+        let device = id();
+        let c = StandIn::start(device.clone(), Holdings::default()).await;
+        c.pair_with(&a);
+        let conn = c.endpoint.connect(a.addr(), ALPN).await.unwrap();
+        let versions = saved(3);
+        let now = config::now_ms();
+        let path = root
+            .join(HIDDEN_DIR)
+            .join(SYNC_DIR)
+            .join(device.as_str())
+            .join("DOC.loro");
+        // The last save, then the ones before it: one with an earlier time,
+        // as a save has, one with a later time, as v0.0.29 can leave it.
+        let mut older = Vec::new();
+        for (i, at) in [(2, now), (0, now - 700), (1, now + 700)] {
+            let entry = Entry {
+                device: device.as_str().into(),
+                name: "DOC.loro".into(),
+                size: versions[i].len() as u64,
+                mtime_ms: at,
+            };
+            if i != 2 {
+                older.push(entry.clone());
+            }
+            let bytes = versions[i].clone();
+            ask_as_peer(&conn, Request::PutFile { entry, bytes }).await;
+            assert_eq!(
+                text_in(&fs::read(&path).unwrap()),
+                "save 0. save 1. save 2. ",
+                "version {i} replaced a newer one"
+            );
+            assert_eq!(mtime_ms(&path), now, "the kept file's time moved");
+        }
+        for e in &older {
+            assert!(
+                !a.answered_for(c.endpoint.id().as_bytes(), e),
+                "a refused version was taken as answered for"
+            );
+        }
+        // One edited further still lands, though its time is behind: a
+        // clock set back does not hold an edit up.
+        let last = saved(4).pop().unwrap();
+        let entry = Entry {
+            device: device.as_str().into(),
+            name: "DOC.loro".into(),
+            size: last.len() as u64,
+            mtime_ms: now - 60_000,
+        };
+        ask_as_peer(
+            &conn,
+            Request::PutFile {
+                entry,
+                bytes: last.clone(),
+            },
+        )
+        .await;
+        assert_eq!(fs::read(&path).unwrap(), last);
+        a.shutdown().await;
+    }
+
+    /// A Device that holds an older version under a later time (v0.0.29
+    /// can leave that) is asked for it once, keeps this one's from being
+    /// replaced, and is sent the newer one.
+    #[tokio::test]
+    async fn a_device_holding_an_older_version_under_a_later_time_is_sent_the_newer() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("a");
+        let third = id();
+        let folder = root.join(HIDDEN_DIR).join(SYNC_DIR).join(third.as_str());
+        fs::create_dir_all(&folder).unwrap();
+        let versions = saved(3);
+        fs::write(folder.join("DOC.loro"), &versions[2]).unwrap();
+        let (a, mut rx) = start_at(&root, &dir.path().join("a-data"), &id(), "A").await;
+        let entry = Entry {
+            device: third.as_str().into(),
+            name: "DOC.loro".into(),
+            size: versions[0].len() as u64,
+            mtime_ms: config::now_ms() + 60_000,
+        };
+        let c = StandIn::old(
+            id(),
+            Holdings {
+                docs: vec![(entry, versions[0].clone())],
+                ..Holdings::default()
+            },
+        )
+        .await;
+        c.pair_with(&a);
+        let healed = until(Duration::from_secs(20), || {
+            a.notify_changed();
+            c.holdings().docs.iter().any(|(_, b)| *b == versions[2])
+        })
+        .await;
+        assert!(healed, "the other Device kept the older version");
+        // Again, once it has answered for the newer one: another older
+        // version lands there over it.
+        let entry = Entry {
+            device: third.as_str().into(),
+            name: "DOC.loro".into(),
+            size: versions[1].len() as u64,
+            mtime_ms: config::now_ms() + 90_000,
+        };
+        c.holdings().docs = vec![(entry, versions[1].clone())];
+        let healed = until(Duration::from_secs(20), || {
+            a.notify_changed();
+            c.holdings().docs.iter().any(|(_, b)| *b == versions[2])
+        })
+        .await;
+        assert!(
+            healed,
+            "the other Device kept the older version it was left"
+        );
+        assert_eq!(fs::read(folder.join("DOC.loro")).unwrap(), versions[2]);
+        let files = c.files().len();
+        a.notify_changed();
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        assert_eq!(c.files().len(), files, "still busy with it");
+        assert!(drain(&mut rx).iter().all(|e| !is_error(e)));
+        a.shutdown().await;
+    }
+
+    /// #299 on #298's delivery rules: the other Device's lists show it lacks
+    /// a version, and saves made while that one is on its way wait and go as
+    /// one. The sync lasts until the last save was answered for, and is then
+    /// over: the versions it replaced do not hold the count below the end.
+    #[tokio::test]
+    async fn a_version_replaced_while_it_waited_does_not_hold_the_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _rx) = node_holding(dir.path(), 1, 100).await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.pair_with(&a);
+        let quiet = || !c.files().is_empty() && a.status().progress.is_none();
+        assert!(until(Duration::from_secs(20), quiet).await);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let peer = *c.endpoint.id().as_bytes();
+        let conn = c.endpoint.connect(a.addr(), ALPN).await.unwrap();
+        tokio::spawn(serve_streams(
+            c.endpoint.clone(),
+            conn.clone(),
+            c.shared.clone(),
+        ));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        c.behave(Behaviour::LatePuts(Duration::from_millis(500)));
+        let own = own_file(&dir.path().join("a"), &a, "DOC000.loro");
+        let versions = saved(4);
+        let save = |i: usize| {
+            fs::write(&own, &versions[i]).unwrap();
+            Entry {
+                device: a.me.device_id.as_str().into(),
+                name: "DOC000.loro".into(),
+                size: versions[i].len() as u64,
+                mtime_ms: mtime_ms(&own),
+            }
+        };
+        let send = || {
+            let node = a.clone();
+            tokio::spawn(async move { node.send_one(&peer, "DOC000.loro").await })
+        };
+        save(0);
+        let first = send();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // It waits for the first, and its Round lists it meanwhile.
+        save(1);
+        let edit = send();
+        ask_as_peer(&conn, Request::Manifest(Vec::new())).await;
+        ask_as_peer(&conn, Request::ConfigManifest(Vec::new())).await;
+        ask_as_peer(&conn, Request::AttachmentManifest(Vec::new())).await;
+        ask_as_peer(&conn, Request::BorderManifest(Vec::new())).await;
+        save(2);
+        let last = save(3);
+        assert_eq!(first.await.unwrap(), Ok(true));
+        let mut early = false;
+        let over = until(Duration::from_secs(5), || {
+            let over = a.status().progress.is_none();
+            early |= over && !a.answered_for(&peer, &last);
+            over
+        });
+        assert!(over.await, "stuck at {:?}", a.status().progress);
+        assert!(!early, "over before the last save was answered for");
+        assert_eq!(edit.await.unwrap(), Ok(true));
+        a.shutdown().await;
+    }
+
+    /// The same for a version refused here as older than this Device's: it
+    /// is not waited for, and the newer one counts as still to go until the
+    /// next Round has sent it, though the other Device had it before.
+    #[tokio::test]
+    async fn a_refused_version_keeps_the_sync_open_until_the_newer_one_went() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("a");
+        let third = id();
+        let folder = root.join(HIDDEN_DIR).join(SYNC_DIR).join(third.as_str());
+        fs::create_dir_all(&folder).unwrap();
+        let versions = saved(3);
+        fs::write(folder.join("DOC.loro"), &versions[2]).unwrap();
+        let (a, _rx) = start_at(&root, &dir.path().join("a-data"), &id(), "A").await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.pair_with(&a);
+        let quiet = || !c.files().is_empty() && a.status().progress.is_none();
+        assert!(until(Duration::from_secs(20), quiet).await);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let conn = c.endpoint.connect(a.addr(), ALPN).await.unwrap();
+        tokio::spawn(serve_streams(
+            c.endpoint.clone(),
+            conn.clone(),
+            c.shared.clone(),
+        ));
+        // The Round a new connection wakes, over before what follows.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        c.behave(Behaviour::LatePuts(Duration::from_millis(500)));
+        let sent = c.files().len();
+        let older = |device: &DeviceId| Request::PutFile {
+            entry: Entry {
+                device: device.as_str().into(),
+                name: "DOC.loro".into(),
+                size: versions[0].len() as u64,
+                mtime_ms: config::now_ms() + 60_000,
+            },
+            bytes: versions[0].clone(),
+        };
+        ask_as_peer(&conn, older(&third)).await;
+        let counts = || a.status().progress.map(|p| (p.done, p.total));
+        assert_eq!(counts(), Some((0, 1)), "over while it holds the older");
+        a.notify_changed();
+        assert!(until(Duration::from_secs(5), || c.files().len() > sent).await);
+        assert_eq!(counts(), Some((0, 1)), "over before it was answered for");
+        let over = until(Duration::from_secs(5), || counts().is_none());
+        assert!(over.await, "stuck at {:?}", counts());
+        assert_eq!(c.files().len(), sent + 1);
+        a.shutdown().await;
+    }
+
+    /// An acknowledgement that never comes: the connection goes with the
+    /// edit unanswered. It does not count as answered for, and the last
+    /// save goes over the next connection.
+    #[tokio::test]
+    async fn an_edit_whose_acknowledgement_is_lost_is_sent_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _rx) = node_holding(dir.path(), 1, 100).await;
+        a.set_silence(Duration::from_millis(700));
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.pair_with(&a);
+        assert!(until(Duration::from_secs(20), || !c.files().is_empty()).await);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let own = own_file(&dir.path().join("a"), &a, "DOC000.loro");
+        let versions = saved(4);
+        c.behave(Behaviour::Silent);
+        for bytes in &versions {
+            fs::write(&own, bytes).unwrap();
+            a.send_now(&["DOC000".to_string()]);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let last = Entry {
+            device: a.me.device_id.as_str().into(),
+            name: "DOC000.loro".into(),
+            size: versions[3].len() as u64,
+            mtime_ms: mtime_ms(&own),
+        };
+        let peer: NodeId = *c.endpoint.id().as_bytes();
+        assert!(!a.answered_for(&peer, &last), "taken as answered for");
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        c.behave(Behaviour::Answer);
+        assert!(
+            until(Duration::from_secs(20), || a.answered_for(&peer, &last)).await,
+            "the last save was never sent again"
+        );
+        a.shutdown().await;
+    }
+
+    /// A reply that refuses the file (the other Device does not know this
+    /// one as a member yet) is not an answer for it.
+    #[tokio::test]
+    async fn an_edit_the_other_device_denies_is_not_answered_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _rx) = node_holding(dir.path(), 1, 100).await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.behave(Behaviour::DenyPuts);
+        c.pair_with(&a);
+        let sent = || c.files().len();
+        assert!(until(Duration::from_secs(20), || sent() == 1).await);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        c.behave(Behaviour::Answer);
+        a.notify_changed();
+        assert!(
+            until(Duration::from_secs(20), || sent() == 2).await,
+            "a denied file was never sent again"
+        );
+        a.shutdown().await;
+    }
+
+    /// A Device fetching a document in its own Round, as v0.0.29 does, is
+    /// not sent a newer save of it until the fetched one is written there:
+    /// that version writes both through one temporary file. And one already
+    /// on its way is not also handed out.
+    #[tokio::test]
+    async fn a_fetch_and_an_edit_of_one_document_do_not_cross() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _rx) = node_holding(dir.path(), 1, 100).await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.pair_with(&a);
+        assert!(until(Duration::from_secs(20), || !c.files().is_empty()).await);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let own = own_file(&dir.path().join("a"), &a, "DOC000.loro");
+        let versions = saved(2);
+        let conn = c.endpoint.connect(a.addr(), ALPN).await.unwrap();
+        // This one is now the connection to it.
+        tokio::spawn(serve_streams(
+            c.endpoint.clone(),
+            conn.clone(),
+            c.shared.clone(),
+        ));
+        let get = || Request::GetFile {
+            device: a.me.device_id.as_str().into(),
+            name: "DOC000.loro".into(),
+        };
+        // An edit on its way: the fetch waits for its answer.
+        c.behave(Behaviour::LatePuts(Duration::from_millis(800)));
+        let before = c.files().len();
+        fs::write(&own, &versions[0]).unwrap();
+        a.send_now(&["DOC000".to_string()]);
+        assert!(until(Duration::from_secs(5), || c.files().len() > before).await);
+        let asked = Instant::now();
+        ask_as_peer(&conn, get()).await;
+        assert!(asked.elapsed() > Duration::from_millis(400), "they crossed");
+        // A fetch just answered: the edit waits for it to be written.
+        let before = c.files().len();
+        fs::write(&own, &versions[1]).unwrap();
+        a.send_now(&["DOC000".to_string()]);
+        let fetched = Instant::now();
+        assert!(until(Duration::from_secs(5), || c.files().len() > before).await);
+        assert!(fetched.elapsed() > SETTLE / 2, "sent over the fetch");
+        a.shutdown().await;
+    }
+
+    /// A Device that restarted without closing its connection comes back on
+    /// a new one: a file still unanswered on the old one holds the edit up
+    /// for `REPLACED_AFTER` at most, not until the silence rule ends it.
+    #[tokio::test]
+    async fn a_file_stuck_on_a_replaced_connection_holds_nothing_up_for_long() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _rx) = node_holding(dir.path(), 1, 100).await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.pair_with(&a);
+        assert!(until(Duration::from_secs(20), || !c.files().is_empty()).await);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let own = own_file(&dir.path().join("a"), &a, "DOC000.loro");
+        let versions = saved(2);
+        c.behave(Behaviour::Silent);
+        let before = c.files().len();
+        fs::write(&own, &versions[0]).unwrap();
+        a.send_now(&["DOC000".to_string()]);
+        assert!(until(Duration::from_secs(5), || c.files().len() > before).await);
+        c.behave(Behaviour::Answer);
+        let conn = c.endpoint.connect(a.addr(), ALPN).await.unwrap();
+        tokio::spawn(serve_streams(c.endpoint.clone(), conn, c.shared.clone()));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let before = c.files().len();
+        fs::write(&own, &versions[1]).unwrap();
+        a.send_now(&["DOC000".to_string()]);
+        assert!(
+            until(REPLACED_AFTER + Duration::from_secs(5), || c.files().len()
+                > before)
+            .await,
+            "the edit waited for the old connection"
+        );
+        a.shutdown().await;
+    }
+
+    /// #298 review F33: two Devices that dialled each other at once use a
+    /// connection each. A slow fetch that still moves on the one this Device
+    /// does not use is not cut by a save of the same document here, and the
+    /// save goes once the fetch is over.
+    #[tokio::test]
+    async fn a_slow_fetch_on_the_other_connection_survives_a_save() {
+        const SIZE: usize = 8 * MIB;
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _rx) = node_holding(dir.path(), 1, SIZE).await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.pair_with(&a);
+        assert!(until(Duration::from_secs(20), || !c.files().is_empty()).await);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let mut conns = Vec::new();
+        for _ in 0..2 {
+            let conn = c.endpoint.connect(a.addr(), ALPN).await.unwrap();
+            tokio::spawn(serve_streams(
+                c.endpoint.clone(),
+                conn.clone(),
+                c.shared.clone(),
+            ));
+            conns.push(conn);
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        let get = Request::GetFile {
+            device: a.me.device_id.as_str().into(),
+            name: "DOC000.loro".into(),
+        };
+        let (mut send, mut recv) = conns[0].open_bi().await.unwrap();
+        send.write_all(&postcard::to_allocvec(&get).unwrap())
+            .await
+            .unwrap();
+        send.finish().unwrap();
+        let (mut got, mut rested, mut saved_at) = (0, 0, None);
+        let mut beside = None;
+        let sent = c.files().len();
+        while let Some(piece) = recv
+            .read_chunk(64 * 1024)
+            .await
+            .unwrap_or_else(|e| panic!("the fetch was cut at {got} bytes: {e}"))
+        {
+            got += piece.len();
+            if saved_at.is_none() {
+                saved_at = Some(Instant::now());
+                let own = own_file(&dir.path().join("a"), &a, "DOC000.loro");
+                fs::write(own, b"saved meanwhile").unwrap();
+                a.send_now(&["DOC000".to_string()]);
+            }
+            // Past the limit for one that stands still, with more to come than
+            // the connection takes in ahead of the reader.
+            let waited = saved_at.is_some_and(|t: Instant| t.elapsed() > REPLACED_AFTER);
+            if waited && beside.is_none() {
+                assert!(got < SIZE - 2 * MIB, "too quick: {got} bytes");
+                beside = Some(c.files().len() - sent);
+            }
+            if got - rested > 128 * 1024 {
+                rested = got;
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
+        assert!(got > SIZE, "{got} bytes");
+        assert_eq!(beside, Some(0), "sent beside the fetch");
+        assert!(
+            until(Duration::from_secs(5), || c.files().len() > sent).await,
+            "the save never went"
+        );
+        a.shutdown().await;
+    }
+
+    /// #298 review F34: an older connection closing changes nothing for the
+    /// one in use: the files in flight there still count, and what was
+    /// answered for there is not sent again.
+    #[tokio::test]
+    async fn an_older_connection_closing_forgets_nothing_of_the_one_in_use() {
+        const DOCS: usize = 24;
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _rx) = node_holding(dir.path(), DOCS, 1000).await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.pair_with(&a);
+        assert!(until(Duration::from_secs(20), || c.files().len() >= DOCS).await);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let peer = *c.endpoint.id().as_bytes();
+        let older = a.current(&peer).unwrap();
+        let conn = c.endpoint.connect(a.addr(), ALPN).await.unwrap();
+        tokio::spawn(serve_streams(c.endpoint.clone(), conn, c.shared.clone()));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        c.behave(Behaviour::LatePuts(Duration::from_secs(2)));
+        let save = |i: usize| {
+            let own = own_file(&dir.path().join("a"), &a, &format!("DOC{i:03}.loro"));
+            fs::write(own, vec![b'y'; 2000]).unwrap();
+            a.send_now(&[format!("DOC{i:03}")]);
+        };
+        (0..8).for_each(save);
+        assert!(until(Duration::from_secs(1), || c.open_puts() == 8).await);
+        older.close(0u32.into(), b"gone");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        (8..16).for_each(save);
+        let mut most = 0;
+        let all = until(Duration::from_secs(15), || {
+            most = most.max(c.open_puts());
+            c.files().len() >= DOCS + 16 && c.open_puts() == 0
+        });
+        assert!(all.await);
+        tokio::time::sleep(Duration::from_millis(1_000)).await;
+        assert_eq!(most, 8, "more in flight than the limit");
+        assert_eq!(c.files().len(), DOCS + 16, "sent again");
+        a.shutdown().await;
+    }
+
+    /// #298 review F36: an edit that waits its turn while the Device comes
+    /// back on a new connection goes over that one, with the saves that
+    /// joined it, rather than fail on the old one and wait for a Round.
+    #[tokio::test]
+    async fn an_edit_that_waited_goes_over_the_connection_in_use_by_then() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _rx) = node_holding(dir.path(), 1, 100).await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.pair_with(&a);
+        assert!(until(Duration::from_secs(20), || !c.files().is_empty()).await);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let peer = *c.endpoint.id().as_bytes();
+        let older = a.current(&peer).unwrap();
+        // Another version is on its way over the first connection.
+        let ahead = a.lane(&older, a.me.device_id.as_str(), "DOC000.loro").await;
+        let own = own_file(&dir.path().join("a"), &a, "DOC000.loro");
+        fs::write(&own, b"first save").unwrap();
+        let node = a.clone();
+        let edit = tokio::spawn(async move { node.send_one(&peer, "DOC000.loro").await });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let conn = c.endpoint.connect(a.addr(), ALPN).await.unwrap();
+        tokio::spawn(serve_streams(c.endpoint.clone(), conn, c.shared.clone()));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        older.close(0u32.into(), b"gone");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        fs::write(&own, b"the last save").unwrap();
+        assert_eq!(a.send_one(&peer, "DOC000.loro").await, Ok(false), "joins");
+        drop(ahead);
+        assert_eq!(edit.await.unwrap(), Ok(true), "the edit did not go");
+        let last = Entry {
+            device: a.me.device_id.as_str().into(),
+            name: "DOC000.loro".into(),
+            size: b"the last save".len() as u64,
+            mtime_ms: mtime_ms(&own),
+        };
+        assert!(a.answered_for(&peer, &last), "the last save did not go");
+        a.shutdown().await;
+    }
+
+    /// The same between two real Vaults: saves 100 ms apart over a link that
+    /// answers late all end up as the last one says in the other's markdown.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_last_of_many_quick_saves_is_in_the_other_markdown_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, joiner, root_b) = host_and_joiner(dir.path(), 1).await;
+        let has = |t: &str| markdown_of(&joiner, &root_b, "Note 0").is_some_and(|m| m.contains(t));
+        assert!(until(Duration::from_secs(20), || has("Line 0.")).await);
+        let id = host.vault.lock().unwrap().list(None).unwrap()[0].id.clone();
+        for i in 0..40 {
+            let text = format!("Line 0. Save {i}.");
+            host.vault.lock().unwrap().write(&id, &text).unwrap();
+            after_save(&host);
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+        assert!(
+            until(Duration::from_secs(5), || has("Save 39.")).await,
+            "the last save is missing: {:?}",
+            markdown_of(&joiner, &root_b, "Note 0")
+        );
+        stop([host, joiner]).await;
     }
 
     /// #298 review: no settings file, picture or Border travels twice
@@ -7589,7 +8638,10 @@ mod tests {
                 Ok(Response::File(Some(_)))
             ));
         }
-        assert_eq!(counts(), Some((docs, 2 * docs)), "sent once it took them");
+        // Done once its connection says it read all of each: a moment later.
+        let sent = || counts() == Some((docs, 2 * docs));
+        let took = until(Duration::from_secs(2), sent).await;
+        assert!(took, "sent once it took them: {:?}", counts());
         for (e, bytes) in &held.docs {
             let put = Request::PutFile {
                 entry: e.clone(),
@@ -7661,11 +8713,10 @@ mod tests {
                 Ok(Response::File(Some(_)))
             ));
         }
-        assert_eq!(
-            counts(),
-            Some((docs, docs)),
-            "its next lists are still to come"
-        );
+        // Done once its connection says it read all of each: a moment later.
+        let sent = || counts() == Some((docs, docs));
+        let took = until(Duration::from_secs(2), sent).await;
+        assert!(took, "its next lists are still to come: {:?}", counts());
         let keep = |_: Request| {};
         old_configs(&conn, &held, &keep).await.unwrap();
         assert_eq!(counts(), Some((docs + 2, docs + 2)));

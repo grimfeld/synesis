@@ -14,6 +14,13 @@
 //! other Device's Round: when its next Round's lists come, or it goes),
 //! and the sync is over, its counts gone, once every change counted is
 //! done: every document that arrived is merged.
+//!
+//! The counts follow what the node delivers (#298). One version of a
+//! document travels at a time, and one that waits is still to do. A newer
+//! save goes in its place, so a version listed and never sent leaves the
+//! count once a newer one crossed. A version refused as older than the one
+//! here leaves it too, and the newer one, now owed to the Device that sent
+//! it, takes its place.
 
 use std::collections::{HashMap, HashSet};
 
@@ -35,6 +42,17 @@ pub(crate) enum Change {
 }
 
 impl Change {
+    /// Whether this is a version of the file `other` is a version of, saved
+    /// no later.
+    fn replaced_by(&self, other: &Change) -> bool {
+        match (self, other) {
+            (Change::Doc(d, n, t, _), Change::Doc(d2, n2, t2, _)) => {
+                self != other && d == d2 && n == n2 && t <= t2
+            }
+            _ => false,
+        }
+    }
+
     /// The document this snapshot is of (Device folder, id), if it is one.
     fn doc(&self) -> Option<(&str, &str)> {
         match self {
@@ -77,6 +95,12 @@ struct Tally {
     /// What its Round with this Device is to carry, as worked out from the
     /// lists it sent (#311), until its next Round's lists come.
     theirs: HashSet<Change>,
+    /// What it is owed because this Device refused an older version from it,
+    /// until this Device's next Round, which sends it.
+    owed: HashSet<Change>,
+    /// The versions counted of each snapshot file, by Device folder and
+    /// name.
+    versions: HashMap<(String, String), Vec<Change>>,
     /// The lists its Round has still to send: a Device on v0.0.29 sends
     /// them one after another, each just before its files, so its Round
     /// may still add changes once everything counted so far is done.
@@ -84,6 +108,47 @@ struct Tally {
 }
 
 impl Tally {
+    /// Count `change`, once.
+    fn count(&mut self, change: &Change, bytes: u64) {
+        if self.expected.contains_key(change) {
+            return;
+        }
+        self.expected.insert(change.clone(), bytes);
+        if let Change::Doc(device, name, ..) = change {
+            let file = (device.clone(), name.clone());
+            self.versions.entry(file).or_default().push(change.clone());
+        }
+    }
+
+    /// Stop counting `change`: it is not to cross any more. One that did
+    /// still counts.
+    fn drop_undone(&mut self, change: &Change) {
+        if self.done.contains(change) || self.merging.contains(change) {
+            return;
+        }
+        self.expected.remove(change);
+        self.ours.remove(change);
+        self.theirs.remove(change);
+        self.owed.remove(change);
+    }
+
+    /// `change` crossed: the versions it replaced, which waited for their
+    /// turn or were listed before it was saved, are not to cross any more.
+    fn crossed(&mut self, change: &Change) {
+        self.owed.remove(change);
+        let Change::Doc(device, name, ..) = change else {
+            return;
+        };
+        let file = (device.clone(), name.clone());
+        let versions = self.versions.get(&file).cloned().unwrap_or_default();
+        for older in versions.iter().filter(|v| v.replaced_by(change)) {
+            self.drop_undone(older);
+        }
+        if let Some(v) = self.versions.get_mut(&file) {
+            v.retain(|c| self.expected.contains_key(c));
+        }
+    }
+
     /// Drop what is expected and neither done, merging, nor still to come
     /// in a Round that runs.
     fn settle(&mut self) {
@@ -93,10 +158,19 @@ impl Tally {
             merging,
             ours,
             theirs,
+            owed,
             ..
         } = self;
         expected.retain(|c, _| {
-            done.contains(c) || merging.contains(c) || ours.contains(c) || theirs.contains(c)
+            done.contains(c)
+                || merging.contains(c)
+                || ours.contains(c)
+                || theirs.contains(c)
+                || owed.contains(c)
+        });
+        self.versions.retain(|_, versions| {
+            versions.retain(|c| self.expected.contains_key(c));
+            !versions.is_empty()
         });
     }
 }
@@ -112,7 +186,7 @@ impl Progress {
     /// A change already counted with it is not counted again.
     pub fn expect(&mut self, peer: &NodeId, change: Change, bytes: u64) {
         let t = self.peers.entry(*peer).or_default();
-        t.expected.entry(change.clone()).or_insert(bytes);
+        t.count(&change, bytes);
         t.ours.insert(change);
     }
 
@@ -121,7 +195,7 @@ impl Progress {
     /// Round is still one change.
     pub fn expect_theirs(&mut self, peer: &NodeId, change: Change, bytes: u64) {
         let t = self.peers.entry(*peer).or_default();
-        t.expected.entry(change.clone()).or_insert(bytes);
+        t.count(&change, bytes);
         t.theirs.insert(change);
     }
 
@@ -176,7 +250,8 @@ impl Progress {
     pub fn done(&mut self, peer: &NodeId, change: Change, bytes: u64) {
         let t = self.peers.entry(*peer).or_default();
         t.merging.remove(&change);
-        t.expected.entry(change.clone()).or_insert(bytes);
+        t.count(&change, bytes);
+        t.crossed(&change);
         t.done.insert(change);
         self.tidy();
     }
@@ -184,10 +259,43 @@ impl Progress {
     /// The snapshot `change` from `peer` landed: done once it is merged.
     pub fn landed(&mut self, peer: &NodeId, change: Change) {
         let t = self.peers.entry(*peer).or_default();
-        t.expected.entry(change.clone()).or_insert(0);
+        t.count(&change, 0);
+        t.crossed(&change);
         if !t.done.contains(&change) {
             t.merging.insert(change);
         }
+    }
+
+    /// The snapshot `change` from `peer` was refused, being older than the
+    /// one here: it is not to come any more. `newer`, the one here, is to go
+    /// to `peer`, again if it had: what `peer` holds is the older one.
+    pub fn refused(&mut self, peer: &NodeId, change: Change, newer: Option<Change>) {
+        let t = self.peers.entry(*peer).or_default();
+        t.drop_undone(&change);
+        if let Some(newer) = newer {
+            t.count(&newer, 0);
+            t.done.remove(&newer);
+            t.owed.insert(newer);
+        }
+        self.tidy();
+    }
+
+    /// This Device's Round with `peer` starts: it carries what `peer` is
+    /// owed. What is refused from now on waits for the next one.
+    pub fn start(&mut self, peer: &NodeId) {
+        if let Some(t) = self.peers.get_mut(peer) {
+            let owed = std::mem::take(&mut t.owed);
+            t.ours.extend(owed);
+        }
+    }
+
+    /// `peer` went offline, and what was refused from it is forgotten.
+    pub fn forget_owed(&mut self, peer: &NodeId) {
+        if let Some(t) = self.peers.get_mut(peer) {
+            t.owed.clear();
+            t.settle();
+        }
+        self.tidy();
     }
 
     /// The merge queue took in these documents (Device folder, id); with
@@ -518,5 +626,88 @@ mod tests {
         p.expect(&A, doc("D1"), 0);
         p.done(&A, Change::Border("Places/x.geojson".into(), 3, false), 0);
         assert_eq!(counts(&p), Some((1, 2, 0, 0)));
+    }
+
+    /// A version of one document saved at `at`.
+    fn saved_at(at: i64) -> Change {
+        Change::Doc("01DEV".into(), "D1.loro".into(), at, 10)
+    }
+
+    /// #298: a version waits while an earlier one is on its way. It is still
+    /// to do, and the save that goes in its place takes it off the count.
+    #[test]
+    fn a_version_a_newer_save_replaced_is_not_waited_for() {
+        let mut p = Progress::default();
+        // Listed by either Device's Round.
+        p.expect(&A, saved_at(1), 0);
+        p.expect_theirs(&A, saved_at(1), 0);
+        p.expect(&A, doc("D2"), 0);
+        assert_eq!(counts(&p), Some((0, 2, 0, 0)), "waiting is not done");
+        p.done(&A, saved_at(3), 0);
+        assert_eq!(counts(&p), Some((1, 2, 0, 0)), "one document, once");
+        p.done(&A, doc("D2"), 0);
+        assert_eq!(counts(&p), None, "stuck on the version replaced");
+        // The same for one that lands here.
+        p.expect(&A, saved_at(1), 0);
+        p.landed(&A, saved_at(3));
+        assert_eq!(counts(&p), Some((0, 1, 0, 0)));
+        p.merged([("01DEV", "D1")], false);
+        assert_eq!(counts(&p), None);
+    }
+
+    /// An earlier version that crossed does not settle a later one, nor the
+    /// same document's version of another Device, nor with another Device.
+    #[test]
+    fn a_newer_save_still_to_go_keeps_the_sync_open() {
+        let mut p = Progress::default();
+        p.expect(&A, saved_at(1), 0);
+        p.expect(&A, saved_at(3), 0);
+        p.expect(&B, saved_at(1), 0);
+        let other = Change::Doc("02DEV".into(), "D1.loro".into(), 1, 10);
+        p.expect(&A, other.clone(), 0);
+        p.done(&A, saved_at(1), 0);
+        assert_eq!(counts(&p), Some((1, 4, 0, 0)), "over too early");
+        p.done(&A, saved_at(3), 0);
+        p.done(&A, other, 0);
+        assert_eq!(counts(&p), Some((3, 4, 0, 0)));
+        p.done(&B, saved_at(1), 0);
+        assert_eq!(counts(&p), None);
+    }
+
+    /// #298: a version refused as older is not to come any more, and the
+    /// newer one is to go back: the sync lasts until it did, again if it had
+    /// gone before.
+    #[test]
+    fn a_refused_version_gives_way_to_the_newer_one_owed() {
+        let mut p = Progress::default();
+        let (older, newer) = (saved_at(9), saved_at(3));
+        p.expect(&A, older.clone(), 0);
+        p.expect(&A, doc("D2"), 0);
+        p.done(&A, newer.clone(), 0);
+        assert_eq!(counts(&p), Some((1, 3, 0, 0)));
+        p.refused(&A, older.clone(), Some(newer.clone()));
+        assert_eq!(counts(&p), Some((0, 2, 0, 0)), "done too early");
+        p.done(&A, doc("D2"), 0);
+        // Refused after this Device's Round listed its files: the next one
+        // carries it, so this one's end does not drop it.
+        p.end(&A);
+        assert_eq!(counts(&p), Some((1, 2, 0, 0)));
+        assert!(p.owes(&A));
+        p.start(&A);
+        p.done(&A, newer.clone(), 0);
+        assert_eq!(counts(&p), None);
+        // In that Device's own folder nothing is owed back.
+        p.expect(&A, older.clone(), 0);
+        p.refused(&A, older.clone(), None);
+        assert_eq!(counts(&p), None, "stuck on the version refused");
+        // One the next Round did not send either is let go, and so is one
+        // owed to a Device that went offline.
+        p.refused(&A, older.clone(), Some(newer.clone()));
+        p.start(&A);
+        p.end(&A);
+        assert_eq!(counts(&p), None);
+        p.refused(&A, older, Some(newer));
+        p.forget_owed(&A);
+        assert_eq!(counts(&p), None);
     }
 }

@@ -134,6 +134,8 @@ pub(crate) enum Landing {
     /// Nothing new: the same bytes were there, it is not newer, or the file
     /// is refused.
     Kept,
+    /// An older version of the snapshot that is there, which stays.
+    Older,
     /// It could not be written: it is still to fetch.
     Failed,
 }

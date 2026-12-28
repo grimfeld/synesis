@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 pub const SYNC_DIR: &str = "sync";
-const DEVICE_FILE: &str = "device.json";
+pub(crate) const DEVICE_FILE: &str = "device.json";
 /// Written by `p2p` beside the Vault's CRDT state; read here for the roster.
 const ROSTER_FILE: &str = "pairing.json";
 /// Which snapshot files this Device has imported, beside its CRDT state.
