@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { cn } from "cn";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { TopBarSyncIndicator } from "@/components/SyncIndicator";
 import { TutorialButton } from "@/components/TutorialPanel";
 import { PaneButtons } from "@/components/Panes";
 import type { TutorialPlace } from "@/lib/tutorials";
@@ -15,6 +16,7 @@ export function ViewHeader({ title, icon, children, className, tutorials, device
   return (
     <header className={cn("flex h-12 shrink-0 items-center gap-2 border-b bg-background px-3", className)}>
       <SidebarTrigger className="-ml-1" />
+      <TopBarSyncIndicator />
       <Separator orientation="vertical" className="mr-1 data-vertical:h-4 data-vertical:self-center" />
       {icon && <span className="text-muted-foreground [&_svg]:size-4">{icon}</span>}
       {title && <h1 className="min-w-0 truncate text-sm font-semibold">{title}</h1>}
