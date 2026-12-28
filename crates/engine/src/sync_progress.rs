@@ -223,12 +223,16 @@ impl Progress {
     /// The counts, summed over every Device, or `None` while there is
     /// nothing to sync.
     pub fn summary(&self) -> Option<SyncProgress> {
+        // Sizes come from other Devices' lists: added up saturating, so
+        // huge ones cannot overflow.
+        let sum = |a: u64, b: u64| a.saturating_add(b);
         let mut p = SyncProgress::default();
         for t in self.peers.values() {
             p.total += t.expected.len() as u64;
             p.done += t.done.len() as u64;
-            p.bytes_total += t.expected.values().sum::<u64>();
-            p.bytes_done += t.done.iter().map(|c| t.expected[c]).sum::<u64>();
+            p.bytes_total = sum(p.bytes_total, t.expected.values().copied().fold(0, sum));
+            let done = t.done.iter().map(|c| t.expected[c]).fold(0, sum);
+            p.bytes_done = sum(p.bytes_done, done);
         }
         (p.total > 0).then_some(p)
     }
@@ -299,6 +303,15 @@ mod tests {
         assert_eq!(counts(&p), Some((1, 3, 3_000_000, 4_000_000)));
         p.done(&A, Change::Picture([8; 32]), 1_000_000);
         assert_eq!(counts(&p), Some((2, 3, 4_000_000, 4_000_000)));
+    }
+
+    #[test]
+    fn sizes_too_big_to_add_up_do_not_overflow_the_counts() {
+        let mut p = Progress::default();
+        p.expect(&A, Change::Picture([7; 32]), u64::MAX);
+        p.expect(&B, Change::Picture([8; 32]), u64::MAX);
+        p.done(&A, Change::Picture([7; 32]), u64::MAX);
+        assert_eq!(counts(&p), Some((1, 2, u64::MAX, u64::MAX)));
     }
 
     #[test]

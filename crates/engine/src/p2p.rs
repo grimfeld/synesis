@@ -1596,7 +1596,7 @@ impl Node {
                 if taken.is_ok() {
                     self.ledger(&remote, |l| l.pictures.answered.insert(entry.hash));
                     let change = Change::Picture(entry.hash);
-                    self.count_done(&remote, change, entry.size).await;
+                    self.count_done(&remote, change, bytes.len() as u64).await;
                 }
                 if let Ok(Some(name)) = taken {
                     self.emit(Event::Attachments { names: vec![name] }).await;
@@ -2353,6 +2353,7 @@ impl Node {
                 !my_hashes.contains(&e.hash)
                     && seen.insert(e.hash)
                     && Self::attachment_name_ok(&e.name)
+                    && e.size <= MAX_FILE as u64
                     && !self.ledger(peer, |l| l.pictures.answered.contains(&e.hash))
             })
             .cloned()
@@ -2408,7 +2409,10 @@ impl Node {
         let takes = self.picture_takes(peer, mine, theirs);
         let gives = self.picture_gives(peer, mine, theirs);
         let both = takes.iter().chain(gives);
-        both.map(|e| (Change::Picture(e.hash), e.size)).collect()
+        // A size from their list counts at most `MAX_FILE`, the most a
+        // picture that travels can be.
+        both.map(|e| (Change::Picture(e.hash), e.size.min(MAX_FILE as u64)))
+            .collect()
     }
 
     /// Count what a Round is to carry with the other Device, both ways,
@@ -2629,6 +2633,7 @@ impl Node {
                 move |me, conn, e: AttachmentEntry| async move {
                     // They may have sent it meanwhile, in their own Round.
                     if me.ledger(&peer, |l| l.pictures.answered.contains(&e.hash)) {
+                        // `picture_takes` let in no size over `MAX_FILE`.
                         me.count_done(&peer, Change::Picture(e.hash), e.size).await;
                         return Ok(None);
                     }
@@ -2640,7 +2645,8 @@ impl Node {
                     // Answered for unless it failed to save.
                     if taken.is_ok() {
                         me.ledger(&peer, |l| l.pictures.answered.insert(e.hash));
-                        me.count_done(&peer, Change::Picture(e.hash), e.size).await;
+                        let size = bytes.len() as u64;
+                        me.count_done(&peer, Change::Picture(e.hash), size).await;
                     }
                     Ok(taken.ok().flatten())
                 },
