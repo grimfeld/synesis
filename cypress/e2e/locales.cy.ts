@@ -63,6 +63,7 @@ describe("Locale layout", () => {
     cy.bridge("set_language", { lang: "en" });
     // A Lane hidden here is remembered for this Vault: hide none in the next test.
     cy.resetTimelineFilters();
+    cy.bridge("set_map_filters", { books: [], mentionedOnly: false, colorBy: "kind" });
   });
 
   for (const lang of LANGS) {
@@ -1303,25 +1304,27 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // Paired with one Device, online, nothing to sync.
+      const hex = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
+      const member = (byte: number) => ({ node: Array(32).fill(byte), device_id: `dev${byte}`, name: `Device ${byte}`, platform: "ios" });
+      const paired = {
+        state: "running",
+        node: hex(1),
+        relay: null,
+        connected: [hex(2)],
+        pending: [],
+        members: [member(1), member(2)],
+        joining: false,
+        round_started: 0,
+        round_ended: {},
+        progress: null,
+        paused: [],
+      };
+
       // The compact indicator takes room in every page's header (#299
       // review F2): each control stays on the screen, on a small phone too.
       for (const width of [390, 360]) {
         it(`keeps every header control on a ${width}px phone while paired`, () => {
-          const hex = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
-          const member = (byte: number) => ({ node: Array(32).fill(byte), device_id: `dev${byte}`, name: `Device ${byte}`, platform: "ios" });
-          const paired = {
-            state: "running",
-            node: hex(1),
-            relay: null,
-            connected: [hex(2)],
-            pending: [],
-            members: [member(1), member(2)],
-            joining: false,
-            round_started: 0,
-            round_ended: {},
-            progress: null,
-            paused: [],
-          };
           cy.intercept("POST", "**/invoke/pairing_status", (req) => req.reply(paired));
           cy.viewport(width, 844);
           cy.openApp();
@@ -1358,21 +1361,6 @@ describe("Locale layout", () => {
       // beside the Timeline's and the Map's own controls (#299 review F38).
       for (const width of [390, 360]) {
         it(`keeps every view's header controls on a ${width}px phone while paired`, () => {
-          const hex = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
-          const member = (byte: number) => ({ node: Array(32).fill(byte), device_id: `dev${byte}`, name: `Device ${byte}`, platform: "ios" });
-          const paired = {
-            state: "running",
-            node: hex(1),
-            relay: null,
-            connected: [hex(2)],
-            pending: [],
-            members: [member(1), member(2)],
-            joining: false,
-            round_started: 0,
-            round_ended: {},
-            progress: null,
-            paused: [],
-          };
           cy.intercept("POST", "**/invoke/pairing_status", (req) => req.reply(paired));
           cy.bridge("set_timeline_filters", { hiddenTypes: ["event"], inView: true, eventLines: true });
           cy.viewport(width, 844);
@@ -1384,8 +1372,9 @@ describe("Locale layout", () => {
             if (view === "timeline") cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1");
             if (view === "map") {
               cy.get("[data-testid=map-filter]").click();
-              cy.get("[data-testid=map-mentioned-only]").click();
+              cy.get("[data-testid=map-mentioned-only]").check();
               cy.closePopover();
+              cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "1");
             }
             cy.get("header [data-testid=sync-indicator-compact]")
               .should("be.visible")

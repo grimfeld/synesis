@@ -438,6 +438,18 @@ for (const size of sizes) {
       compact().should("have.attr", "aria-label", "Syncing 90 of 120 changes");
       compact().find("[data-testid=sync-ring]").should("have.attr", "data-value", "0.750");
       fitsTopBar();
+      // All counted so far is done, but the sync still runs: the ring keeps a
+      // gap that can be seen, which round ends would cover.
+      announce(syncing(counts(120, 120)));
+      compact().should("have.attr", "aria-label", "Syncing 120 of 120 changes");
+      compact()
+        .find("[data-testid=sync-ring] circle")
+        .last()
+        .should("have.attr", "stroke-linecap", "butt")
+        .and(($c) => {
+          const [drawn, whole] = $c.attr("stroke-dasharray")!.split(" ").map(Number);
+          expect(drawn / whole, "how much of the ring is drawn").to.be.at.most(0.951);
+        });
       announce(running([2, 3]));
       compact().should("have.attr", "data-sync-state", "synced").find("[data-testid=sync-ring]").should("not.exist");
     });

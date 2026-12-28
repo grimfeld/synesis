@@ -34,6 +34,12 @@ export function useSyncIndicator(): SyncIndicator | null {
   return s.delivery ? null : indicator;
 }
 
+/**
+ * How much of the ring is drawn at most: at its size, less of a gap cannot be
+ * seen, and a sync that still runs would look over.
+ */
+const RING_END = 0.95;
+
 /** A ring that fills as far as `value` (0 to 1): the compact form while syncing. */
 function SyncRing({ value, className }: { value: number; className?: string }) {
   const r = 9;
@@ -48,8 +54,8 @@ function SyncRing({ value, className }: { value: number; className?: string }) {
         fill="none"
         stroke="currentColor"
         strokeWidth="3"
-        strokeLinecap="round"
-        strokeDasharray={`${length * value} ${length}`}
+        strokeLinecap="butt"
+        strokeDasharray={`${length * Math.min(value, RING_END)} ${length}`}
         transform="rotate(-90 12 12)"
         className="transition-[stroke-dasharray] duration-300"
       />
