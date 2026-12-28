@@ -5,7 +5,7 @@
 // ended with each Device (`round_ended`), so a Round already under way at
 // the press, numbered at most `round_started`, does not end the wait.
 import type { PairingStatus } from "./api";
-import { memberNode } from "./pairing";
+import { memberNode } from "./member";
 
 /** What a press waits for: these Devices (node ids), each to end a Round numbered past `after`. */
 export interface SyncNowWait {

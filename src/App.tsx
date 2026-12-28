@@ -5,6 +5,7 @@ import { AppearanceProvider } from "./lib/appearance";
 import { useCommands } from "./lib/commands";
 import { matchShortcut, typingInField } from "./lib/keys";
 import { AppSidebar } from "./components/AppSidebar";
+import { SyncStatusAnnouncer } from "./components/SyncIndicator";
 import { Dialogs } from "./components/Dialogs";
 import { DocView } from "./views/DocView";
 import { DeliveryView } from "./views/DeliveryView";
@@ -147,6 +148,8 @@ function Shell() {
       className="h-full min-h-0 overflow-clip"
     >
       <AppSidebar />
+      {/* What a screen reader hears of the sync, whether or not the sidebar is mounted. */}
+      <SyncStatusAnnouncer />
       {/* min-w-0: as a flex item it would otherwise refuse to be narrower than
           its content, the open document plus the Tutorial panel, and the
           clipped root would cut the panel off the right edge instead. */}

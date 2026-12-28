@@ -1,38 +1,35 @@
-// Pairing state for the UI: asks the engine for the sync state and listens to
-// its events. One hook, used by the wizard, the Settings card, the approval
-// dialog and the sync indicator.
-import { useCallback, useEffect, useState } from "react";
-import { api, type PairingEvent, type PairingMember, type PairingNodeStatus, type PairingStatus } from "./api";
+// Pairing state for the UI: the engine's sync state and its events, held
+// once for the whole UI (`syncStore`). Used by the wizard, the Settings card
+// and the sync indicator in all its forms.
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { api, type PairingEvent, type PairingNodeStatus } from "./api";
+import { createSyncStore, type SyncSnapshot } from "./syncStore";
 
-export function memberNode(m: PairingMember): string {
-  return m.node.map((b) => b.toString(16).padStart(2, "0")).join("");
+export { memberNode } from "./member";
+
+/** The one sync state: one subscription to the engine's events, one poll. */
+export const syncStore = createSyncStore({ status: () => api.pairingStatus(), onEvent: (cb) => api.onPairingEvent(cb) });
+
+const IDLE: SyncSnapshot = { sync: null, seen: null };
+const noSubscription = () => () => {};
+
+/** The shared sync state, read only while `active`. */
+export function useSyncState(active = true): SyncSnapshot {
+  const snap = useSyncExternalStore(active ? syncStore.subscribe : noSubscription, syncStore.get);
+  return active ? snap : IDLE;
 }
 
 /**
  * `sync`: the open Vault's whole sync state, read again on every Pairing
  * event (`sync_state` among them) and every 5 seconds. `status`: the running
- * node's status, null unless Pairing runs.
+ * node's status, null unless Pairing runs. `lastEvent`: the last Pairing
+ * event since this hook became active.
  */
 export function usePairing(active = true) {
-  const [sync, setSync] = useState<PairingStatus | null>(null);
+  const { sync } = useSyncState(active);
   const [lastEvent, setLastEvent] = useState<PairingEvent | null>(null);
-  const refresh = useCallback(() => api.pairingStatus().then(setSync).catch(() => setSync(null)), []);
-  useEffect(() => {
-    if (!active) return;
-    refresh();
-    let un: (() => void) | undefined;
-    api
-      .onPairingEvent((e) => {
-        setLastEvent(e);
-        refresh();
-      })
-      .then((u) => (un = u));
-    const timer = window.setInterval(refresh, 5000);
-    return () => {
-      un?.();
-      window.clearInterval(timer);
-    };
-  }, [active, refresh]);
+  useEffect(() => (active ? syncStore.onEvent(setLastEvent) : undefined), [active]);
+  const refresh = useCallback(() => syncStore.refresh(), []);
   const status: PairingNodeStatus | null = sync?.state === "running" ? sync : null;
   return { sync, status, lastEvent, refresh };
 }

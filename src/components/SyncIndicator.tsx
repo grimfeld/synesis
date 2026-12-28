@@ -1,50 +1,37 @@
 // The sync indicator (spec #299): the full form in the sidebar footer, and
 // the compact form in the top bar while the sidebar is hidden. What it says
-// comes from `syncIndicator` (src/lib/syncIndicator.ts); tapping either opens
-// Settings with the Sync card in view.
-import { useEffect, useMemo, useRef, useState } from "react";
+// comes from `syncIndicator` (src/lib/syncIndicator.ts), on the one sync
+// state every form reads (`useSyncState`, src/lib/syncStore.ts); tapping
+// either opens Settings with the Sync card in view.
 import { CloudCheck, CloudOff, RefreshCw, TriangleAlert } from "lucide-react";
 import { cn } from "cn";
-import type { PairingStatus } from "@/lib/api";
-import { usePairing } from "@/lib/pairing";
+import { useSyncState } from "@/lib/pairing";
 import { usePane, useStore } from "@/lib/store";
 import { openSettingsAt } from "@/lib/settingsCard";
-import { SHOW_AFTER_MS, seeSync, syncIndicator, type SyncIndicator, type SyncIndicatorIcon, type SyncSeen } from "@/lib/syncIndicator";
+import { syncIndicator, type SyncIndicator, type SyncIndicatorIcon } from "@/lib/syncIndicator";
 import { useFormat, useT } from "@/i18n";
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { IconButton } from "@/components/IconButton";
 
 /**
- * The open Vault's sync indicator, or null for nothing. Nothing while the
+ * The open Vault's sync indicator in the app language, or null for nothing,
+ * the same in every form: Settings → Sync shows it too.
+ */
+export function useVaultSyncIndicator(): SyncIndicator | null {
+  const t = useT();
+  const format = useFormat().number;
+  const { sync, seen } = useSyncState();
+  return syncIndicator(sync, t.sync_indicator, seen, Date.now(), format);
+}
+
+/**
+ * The indicator the app shows, or null for nothing. Nothing while the
  * full-screen Delivery view is up: it covers the app and shows none.
  */
 export function useSyncIndicator(): SyncIndicator | null {
   const s = useStore();
-  const { sync } = usePairing();
-  const indicator = useSyncIndicatorFor(sync);
+  const indicator = useVaultSyncIndicator();
   return s.delivery ? null : indicator;
-}
-
-/**
- * The indicator for the sync state `sync`, in the app language. It keeps
- * what `syncIndicator` needs of earlier readings (since when this sync runs,
- * how far the bar got) and looks again once the half second is up, so a
- * sync shows then even when the status has not changed meanwhile.
- */
-export function useSyncIndicatorFor(sync: PairingStatus | null): SyncIndicator | null {
-  const t = useT();
-  const format = useFormat().number;
-  const seenRef = useRef<SyncSeen | null>(null);
-  const seen = useMemo(() => (seenRef.current = seeSync(seenRef.current, sync, Date.now())), [sync]);
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    if (!seen) return;
-    const left = seen.since + SHOW_AFTER_MS - Date.now();
-    if (left <= 0) return;
-    const timer = window.setTimeout(() => setTick((n) => n + 1), left);
-    return () => window.clearTimeout(timer);
-  }, [seen]);
-  return syncIndicator(sync, t.sync_indicator, seen, Date.now(), format);
 }
 
 /** A ring that fills as far as `value` (0 to 1): the compact form while syncing. */
@@ -70,7 +57,10 @@ function SyncRing({ value, className }: { value: number; className?: string }) {
   );
 }
 
-/** The bar while syncing, announced as a progress bar. */
+/**
+ * The bar while syncing, announced as a progress bar: beside the button,
+ * not in it, so it is exposed as one, and the row's hover leaves it be.
+ */
 function SyncBarFor({ indicator }: { indicator: SyncIndicator }) {
   const value = Math.round((indicator.progress?.value ?? 0) * 100);
   return (
@@ -82,7 +72,7 @@ function SyncBarFor({ indicator }: { indicator: SyncIndicator }) {
       aria-label={indicator.progress?.announce}
       data-testid="sync-progress"
       data-value={value}
-      className="h-1 w-full overflow-hidden rounded-full bg-sidebar-accent"
+      className="mx-2 mb-1.5 h-1 overflow-hidden rounded-full bg-sidebar-border"
     >
       <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${value}%` }} />
     </div>
@@ -146,7 +136,7 @@ export function SidebarSyncIndicator() {
         )}
       >
         {progress ? (
-          // Syncing: the words, the size while pictures sync, and the bar.
+          // Syncing: the words, and the size while pictures sync.
           <span className="grid min-w-0 flex-1 gap-1">
             <span className="min-w-0 truncate" data-testid="sync-indicator-words">
               {indicator.words}
@@ -156,7 +146,6 @@ export function SidebarSyncIndicator() {
                 {progress.bytes}
               </span>
             )}
-            <SyncBarFor indicator={indicator} />
           </span>
         ) : (
           <>
@@ -167,11 +156,22 @@ export function SidebarSyncIndicator() {
           </>
         )}
       </SidebarMenuButton>
-      {/* A screen reader hears a change of state, not every step of the sync. */}
-      <span role="status" className="sr-only" data-testid="sync-indicator-status">
-        {progress?.announce ?? indicator.words}
-      </span>
+      {progress && <SyncBarFor indicator={indicator} />}
     </SidebarMenuItem>
+  );
+}
+
+/**
+ * What a screen reader hears of the sync: one status region for the whole
+ * app, mounted whether or not the sidebar is (a phone's is only while
+ * open). It says the indicator's state, not every step of a sync.
+ */
+export function SyncStatusAnnouncer() {
+  const indicator = useSyncIndicator();
+  return (
+    <span role="status" className="sr-only" data-testid="sync-indicator-status">
+      {indicator ? (indicator.progress?.announce ?? indicator.words) : ""}
+    </span>
   );
 }
 

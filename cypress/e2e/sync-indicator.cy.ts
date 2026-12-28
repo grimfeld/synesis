@@ -206,13 +206,15 @@ for (const size of sizes) {
       footer().find("[data-testid=sync-indicator-words]").should("have.text", "Syncing 37 of 120 changes");
       footer().find("[data-testid=sync-indicator-bytes]").should("have.text", "12 of 48 MB");
       footer().find("[data-testid=sync-progress]").should("have.attr", "role", "progressbar").and("have.attr", "aria-valuenow", "31");
+      // Beside the button, not in it, so it is exposed as a progress bar.
+      footer().find("[data-testid=sync-indicator] [data-testid=sync-progress]").should("not.exist");
       // A screen reader hears the state, not each step.
-      footer().find("[data-testid=sync-indicator-status]").should("have.attr", "role", "status").and("have.text", "Syncing…");
+      cy.get("[data-testid=sync-indicator-status]").should("have.attr", "role", "status").and("have.text", "Syncing…");
       // Another Device's lists come: the total grows, the bar holds still.
       announce(syncing(counts(38, 200, 13 * MB, 48 * MB)));
       footer().find("[data-testid=sync-indicator-words]").should("have.text", "Syncing 38 of 200 changes");
       footer().find("[data-testid=sync-progress]").should("have.attr", "aria-valuenow", "31");
-      footer().find("[data-testid=sync-indicator-status]").should("have.text", "Syncing…");
+      cy.get("[data-testid=sync-indicator-status]").should("have.text", "Syncing…");
       // Past it, the bar moves on; once every picture is in, the size goes.
       announce(syncing(counts(150, 200, 48 * MB, 48 * MB)));
       footer().find("[data-testid=sync-progress]").should("have.attr", "aria-valuenow", "75");
@@ -249,7 +251,7 @@ for (const size of sizes) {
       footer().find("[data-testid=sync-indicator-words]").should("have.text", "Sync paused — Paul's iPhone went offline");
       footer().find("[data-testid=sync-indicator-device]").should("have.text", "Paul's iPhone");
       footer().find("[data-testid=sync-indicator]").should("have.attr", "data-sync-icon", "paused");
-      footer().find("[data-testid=sync-indicator-status]").should("have.text", "Sync paused — Paul's iPhone went offline");
+      cy.get("[data-testid=sync-indicator-status]").should("have.text", "Sync paused — Paul's iPhone went offline");
       footer().find("[data-testid=sync-indicator] button").should("not.exist");
       cy.get("[role=dialog]:not([data-mobile=true]), [role=alertdialog]").should("not.exist");
       // Settings → Sync shows the same words.
@@ -384,6 +386,32 @@ for (const size of sizes) {
       fitsTopBar();
       announce(running([2, 3]));
       compact().should("have.attr", "data-sync-state", "synced").find("[data-testid=sync-ring]").should("not.exist");
+    });
+
+    it("opening another page mid-sync keeps it syncing, its ring where it got, and a screen reader hears the state", () => {
+      playEngine(running([2, 3]));
+      cy.openApp();
+      hideSidebar();
+      // The sidebar is not mounted beside the page on a phone, collapsed on a computer.
+      if (phone) cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+      announce(syncing(counts(37, 120)));
+      compact().should("have.attr", "data-sync-state", "syncing").find("[data-testid=sync-ring]").should("have.attr", "data-value", "0.308");
+      cy.get("[data-testid=sync-indicator-status]").should("have.attr", "role", "status").and("have.text", "Syncing…");
+      // Another Device's lists come: the total grows, the ring holds still.
+      announce(syncing(counts(38, 200)));
+      compact().should("have.attr", "aria-label", "Syncing 38 of 200 changes").find("[data-testid=sync-ring]").should("have.attr", "data-value", "0.308");
+      recordStates();
+      cy.openDoc("Endurance in trials");
+      cy.get("[data-testid=doc-title]").should("have.value", "Endurance in trials");
+      cy.get("[data-testid=talk]").closest("[data-testid=pane]").find("header [data-testid=sync-indicator-compact]").should("have.attr", "data-sync-state", "syncing");
+      compact().find("[data-testid=sync-ring]").should("have.attr", "data-value", "0.308");
+      cy.window().its("__syncStates").should("not.include", "synced");
+      cy.get("[data-testid=sync-indicator-status]").should("have.text", "Syncing…");
+      if (phone) cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+      // Over: the status says so.
+      announce(running([2, 3]));
+      compact().should("have.attr", "data-sync-state", "synced");
+      cy.get("[data-testid=sync-indicator-status]").should("have.text", "Synced · 2 devices");
     });
 
     it("is in the top bar of a document's page and a Hub page, their loading states included", () => {

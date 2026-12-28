@@ -9,7 +9,7 @@ import { canAsk, destination, looksLikeInvite, visible } from "@/lib/onboarding"
 import { LandsIn } from "@/components/LandsIn";
 import { canScan, memberNode, scanCode, usePairing } from "@/lib/pairing";
 import { syncNowDone, syncNowWait, type SyncNowWait } from "@/lib/syncNow";
-import { SyncIndicatorIconFor, SyncWords, useSyncIndicatorFor } from "@/components/SyncIndicator";
+import { SyncIndicatorIconFor, SyncWords, useVaultSyncIndicator } from "@/components/SyncIndicator";
 import { useStore } from "@/lib/store";
 import { deliverLatest } from "@/lib/latest";
 import { useT } from "@/i18n";
@@ -39,7 +39,7 @@ export function PairingPanel({ className, compact }: { className?: string; compa
   const s = useStore();
   const { sync, status, refresh, lastEvent } = usePairing();
   // The same words as the sync indicator, under the Devices.
-  const indicator = useSyncIndicatorFor(sync);
+  const indicator = useVaultSyncIndicator();
   // Damaged Pairing data: the explanation, also for a Window opened later.
   const damage = sync?.state === "damaged" ? sync.message : !status && lastEvent?.kind === "error" ? lastEvent.message : null;
   const [code, setCode] = useState<string | null>(null);

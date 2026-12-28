@@ -12,7 +12,7 @@
 // "Sync paused — ⟨device⟩ went offline" until a Round with that Device
 // completes or it is removed. Syncing wins over paused, paused over idle.
 import type { PairingStatus, SyncProgress } from "./api";
-import { memberNode } from "./pairing";
+import { memberNode } from "./member";
 
 /** The words the indicator uses, `t.sync_indicator`. */
 export interface SyncIndicatorWords {
