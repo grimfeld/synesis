@@ -52,6 +52,15 @@ pub struct SyncProgress {
     pub bytes_total: u64,
 }
 
+/// The lists a Round sends, the documents' first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum List {
+    Docs,
+    Configs,
+    Pictures,
+    Borders,
+}
+
 /// What this Device counted with one Device.
 #[derive(Debug, Default)]
 struct Tally {
@@ -65,6 +74,10 @@ struct Tally {
     /// What its Round with this Device is to carry, as worked out from the
     /// lists it sent (#311), until its next Round's lists come.
     theirs: HashSet<Change>,
+    /// The lists its Round has still to send: a Device on v0.0.29 sends
+    /// them one after another, each just before its files, so its Round
+    /// may still add changes once everything counted so far is done.
+    lists_due: Vec<List>,
 }
 
 impl Tally {
@@ -77,6 +90,7 @@ impl Tally {
             merging,
             ours,
             theirs,
+            ..
         } = self;
         expected.retain(|c, _| {
             done.contains(c) || merging.contains(c) || ours.contains(c) || theirs.contains(c)
@@ -108,11 +122,36 @@ impl Progress {
         t.theirs.insert(change);
     }
 
+    /// `peer`'s Round sent its list of `list`, which shows these changes
+    /// to carry with this Device. The documents' list is the first of
+    /// every Round: the last one is over.
+    pub fn their_list(
+        &mut self,
+        peer: &NodeId,
+        list: List,
+        changes: impl IntoIterator<Item = (Change, u64)>,
+    ) {
+        if list == List::Docs {
+            self.their_round(peer);
+        }
+        for (c, bytes) in changes {
+            self.expect_theirs(peer, c, bytes);
+        }
+        let t = self.peers.entry(*peer).or_default();
+        if list == List::Docs {
+            t.lists_due = vec![List::Configs, List::Pictures, List::Borders];
+        } else {
+            t.lists_due.retain(|l| *l != list);
+        }
+        self.tidy();
+    }
+
     /// `peer`'s Round is over: its next Round's lists came, or its
     /// connection closed. What it was to carry and did not is dropped.
     pub fn their_round(&mut self, peer: &NodeId) {
         if let Some(t) = self.peers.get_mut(peer) {
             t.theirs.clear();
+            t.lists_due.clear();
             t.settle();
         }
         self.tidy();
@@ -197,12 +236,14 @@ impl Progress {
     /// Once every change counted is done, the sync is over: its counts go,
     /// and the next change starts a sync of its own. A Round's changes are
     /// all counted from its lists before the first is done, so this is
-    /// never before the Round has carried them.
+    /// never before the Round has carried them; nor while another Device's
+    /// Round has lists still to send (it ends when its next Round's first
+    /// list comes, or its connection closes).
     fn tidy(&mut self) {
         if self
             .peers
             .values()
-            .all(|t| t.done.len() == t.expected.len())
+            .all(|t| t.lists_due.is_empty() && t.done.len() == t.expected.len())
         {
             self.peers.clear();
         }
@@ -359,6 +400,67 @@ mod tests {
         p.their_round(&A);
         assert_eq!(counts(&p), Some((0, 1, 0, 0)), "this Round still runs");
         p.end(&A);
+        assert_eq!(counts(&p), None);
+    }
+
+    /// F4: a Device on v0.0.29 sends its lists one after another, each just
+    /// before its files. Once the first list's documents are done, its
+    /// Round may still send lists: the sync goes on, it does not end and
+    /// start again with the next list.
+    #[test]
+    fn a_device_whose_lists_come_one_after_another_is_one_sync() {
+        let mut p = Progress::default();
+        p.their_list(&A, List::Docs, [(doc("D1"), 0), (doc("D2"), 0)]);
+        p.done(&A, doc("D1"), 0);
+        assert_eq!(counts(&p), Some((1, 2, 0, 0)));
+        p.done(&A, doc("D2"), 0);
+        assert_eq!(counts(&p), Some((2, 2, 0, 0)), "its next list may come");
+        let skin = Change::Config("skin.json".into(), 4);
+        p.their_list(&A, List::Configs, [(skin.clone(), 0)]);
+        assert_eq!(counts(&p), Some((2, 3, 0, 0)));
+        p.done(&A, skin, 0);
+        assert_eq!(counts(&p), Some((3, 3, 0, 0)), "two lists still to come");
+        p.their_list(&A, List::Pictures, []);
+        assert_eq!(counts(&p), Some((3, 3, 0, 0)), "one list still to come");
+        p.their_list(&A, List::Borders, []);
+        assert_eq!(counts(&p), None, "every list came, everything done");
+    }
+
+    #[test]
+    fn a_device_whose_round_stops_before_its_last_list_ends_the_sync_when_it_goes() {
+        let mut p = Progress::default();
+        p.their_list(&A, List::Docs, [(doc("D1"), 0)]);
+        p.done(&A, doc("D1"), 0);
+        assert_eq!(counts(&p), Some((1, 1, 0, 0)));
+        // Its connection closes.
+        p.their_round(&A);
+        assert_eq!(counts(&p), None);
+    }
+
+    #[test]
+    fn a_devices_next_round_ends_its_last_one_and_starts_a_sync_of_its_own() {
+        let mut p = Progress::default();
+        p.their_list(&A, List::Docs, [(doc("D1"), 0)]);
+        p.done(&A, doc("D1"), 0);
+        assert_eq!(counts(&p), Some((1, 1, 0, 0)));
+        p.their_list(&A, List::Docs, [(doc("D2"), 0)]);
+        assert_eq!(counts(&p), Some((0, 1, 0, 0)));
+    }
+
+    #[test]
+    fn a_device_whose_lists_are_open_holds_the_sync_for_another() {
+        let mut p = Progress::default();
+        p.their_list(&A, List::Docs, []);
+        p.expect(&B, doc("D1"), 0);
+        p.done(&B, doc("D1"), 0);
+        assert_eq!(
+            counts(&p),
+            Some((1, 1, 0, 0)),
+            "A's Round may still send lists"
+        );
+        p.their_list(&A, List::Configs, []);
+        p.their_list(&A, List::Pictures, []);
+        p.their_list(&A, List::Borders, []);
         assert_eq!(counts(&p), None);
     }
 

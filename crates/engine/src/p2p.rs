@@ -88,7 +88,7 @@ use crate::border::BorderEntry;
 use crate::config::{self, ConfigEntry};
 use crate::device_id::DeviceId;
 use crate::sync::{write_durable, Arrived, ROSTER_DAMAGED, SYNC_DIR};
-use crate::sync_progress::{Change, Progress, SyncProgress};
+use crate::sync_progress::{Change, List, Progress, SyncProgress};
 use crate::vault::HIDDEN_DIR;
 use crate::vault_path::Landing;
 use base64::Engine as _;
@@ -1465,9 +1465,8 @@ impl Node {
                 // The first list of every Round, on every version: their
                 // last Round is over, and this one carries what this list
                 // shows, either way (#311).
-                self.progress(|p| p.their_round(&remote));
                 let changes = self.doc_changes(&remote, &mine, &theirs);
-                self.expect_theirs(&remote, changes).await;
+                self.expect_theirs(&remote, List::Docs, changes).await;
                 Response::Manifest(mine)
             }
             Request::GetFile { device, name } => {
@@ -1528,7 +1527,7 @@ impl Node {
                     .collect();
                 self.ledger(&remote, |l| l.configs.pulling = pulling);
                 let changes = self.config_changes(&remote, &mine, &theirs);
-                self.expect_theirs(&remote, changes).await;
+                self.expect_theirs(&remote, List::Configs, changes).await;
                 Response::ConfigManifest(mine)
             }
             Request::GetConfig(name) => {
@@ -1574,7 +1573,7 @@ impl Node {
                     .collect();
                 self.ledger(&remote, |l| l.pictures.pulling = pulling);
                 let changes = self.picture_changes(&remote, &mine, &theirs);
-                self.expect_theirs(&remote, changes).await;
+                self.expect_theirs(&remote, List::Pictures, changes).await;
                 Response::AttachmentManifest(mine)
             }
             Request::GetAttachment(name) => {
@@ -1615,7 +1614,7 @@ impl Node {
                     .collect();
                 self.ledger(&remote, |l| l.borders.pulling = pulling);
                 let changes = self.border_changes(&remote, &mine, &theirs);
-                self.expect_theirs(&remote, changes).await;
+                self.expect_theirs(&remote, List::Borders, changes).await;
                 Response::BorderManifest(mine)
             }
             Request::GetBorder(name) => {
@@ -2446,17 +2445,11 @@ impl Node {
     }
 
     /// Count what `peer`'s own Round is to carry with this Device, worked
-    /// out from a list it sent (#311): a Device on v0.0.29 sends them one
-    /// after another, each just before its files, so the total may grow.
-    async fn expect_theirs(&self, peer: &NodeId, changes: Vec<(Change, u64)>) {
-        if changes.is_empty() {
-            return;
-        }
-        self.progress(|p| {
-            for (c, bytes) in changes {
-                p.expect_theirs(peer, c, bytes);
-            }
-        });
+    /// out from its list of `list` (#311): a Device on v0.0.29 sends them
+    /// one after another, each just before its files, so the total may
+    /// grow, and the sync lasts until its last list came.
+    async fn expect_theirs(&self, peer: &NodeId, list: List, changes: Vec<(Change, u64)>) {
+        self.progress(|p| p.their_list(peer, list, changes));
         self.emit(Event::Progress).await;
     }
 
@@ -7618,6 +7611,58 @@ mod tests {
             seen.windows(2).all(|w| w[1].total >= w[0].total),
             "every change expected came: {seen:?}"
         );
+        b.shutdown().await;
+    }
+
+    /// F4: a Device on v0.0.29 that only fetches documents. Once it took
+    /// them all, its Round still sends the other lists, one after another:
+    /// the sync goes on until the last, it does not end and start again.
+    #[tokio::test]
+    async fn a_device_on_v0_0_29_that_only_fetches_is_one_sync_until_its_last_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data, device) = (dir.path().join("b"), dir.path().join("b-data"), id());
+        lay_out(&root, &data, &device, "New");
+        let (b, _rx) = start_at(&root, &data, &device, "B").await;
+        b.set_silence(Duration::from_secs(120));
+        let old_device = id();
+        // No document of its own to send.
+        let held = Holdings {
+            docs: Vec::new(),
+            ..old_holdings(&old_device, "Old")
+        };
+        let c = StandIn::start(old_device.clone(), held.clone()).await;
+        b.state.lock().unwrap().membership.members.push(c.member());
+        let conn = c.endpoint.connect(b.addr(), ALPN).await.unwrap();
+        let counts = || b.status().progress.map(|p| (p.done, p.total));
+        let docs = OLD_DOCS as u64;
+        let Ok(Response::Manifest(theirs)) =
+            old_request(&conn, &Request::Manifest(Vec::new())).await
+        else {
+            panic!("no document list")
+        };
+        assert_eq!(counts(), Some((0, docs)));
+        for e in &theirs {
+            let get = Request::GetFile {
+                device: e.device.clone(),
+                name: e.name.clone(),
+            };
+            assert!(matches!(
+                old_request(&conn, &get).await,
+                Ok(Response::File(Some(_)))
+            ));
+        }
+        assert_eq!(
+            counts(),
+            Some((docs, docs)),
+            "its next lists are still to come"
+        );
+        let keep = |_: Request| {};
+        old_configs(&conn, &held, &keep).await.unwrap();
+        assert_eq!(counts(), Some((docs + 2, docs + 2)));
+        old_pictures(&conn, &held, &keep).await.unwrap();
+        assert_eq!(counts(), Some((docs + 4, docs + 4)));
+        old_borders(&conn, &held, &keep).await.unwrap();
+        assert_eq!(counts(), None, "its last list came: the sync is over");
         b.shutdown().await;
     }
 
