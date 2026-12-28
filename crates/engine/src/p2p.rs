@@ -547,6 +547,9 @@ struct State {
     /// latest last. One leaves once a Round with it completes or it is
     /// removed; the list goes with the node when the Vault is closed.
     paused: Vec<NodeId>,
+    /// Devices one of whose connections closed with changes still to
+    /// cross while another stayed open: paused if that one goes too (#313).
+    owed_on_close: HashSet<NodeId>,
 }
 
 /// One snapshot version: its Device folder, name, modification time and
@@ -872,6 +875,7 @@ impl Node {
                 round_ended: HashMap::new(),
                 progress: Progress::default(),
                 paused: Vec::new(),
+                owed_on_close: HashSet::new(),
                 ledgers: HashMap::new(),
                 limits: HashMap::new(),
             })),
@@ -1746,9 +1750,21 @@ impl Node {
                     .is_some_and(|c| c.stable_id() == conn.stable_id());
                 if current {
                     st.conns.remove(&remote);
-                    // Gone still owing changes, its own Round's or this
-                    // Device's: the sync is paused with it (#313).
-                    if st.progress.owes(&remote) {
+                }
+                // Gone still owing changes, its own Round's or this
+                // Device's: the sync is paused with it (#313). Two Devices
+                // often hold two connections, and the first to close
+                // settles the other Device's Round (below): what was owed
+                // then is judged when the last one goes.
+                let owed = st.progress.owes(&remote) | st.owed_on_close.remove(&remote);
+                let online = st
+                    .conns
+                    .get(&remote)
+                    .is_some_and(|c| c.close_reason().is_none());
+                if owed && st.membership.is_member(&remote) {
+                    if online {
+                        st.owed_on_close.insert(remote);
+                    } else {
                         st.pause(remote);
                     }
                 }
@@ -1947,6 +1963,7 @@ impl Node {
                 st.pause(m.node);
             } else if !offline && result.is_ok() {
                 st.paused.retain(|n| *n != m.node);
+                st.owed_on_close.remove(&m.node);
             }
             // What the Round expected and did not carry is settled now.
             st.progress.end(&m.node);
