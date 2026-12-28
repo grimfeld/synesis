@@ -841,7 +841,6 @@ export type PairingEvent =
   /** The Invite used to join has expired or was already used. */
   | { kind: "invite_expired" }
   | { kind: "peer"; node: string; connected: boolean }
-  | { kind: "synced"; files: number }
   | { kind: "membership" }
   | { kind: "error"; message: string }
   /** Config files a peer delivered (ADR 0016), relative to `.bible-study/`. */

@@ -123,9 +123,10 @@ async fn start(app: &AppHandle, state: &AppState) -> CmdResult<Arc<Node>> {
             if engine::sync_state::changes_state(&ev) {
                 forward.state::<AppState>().sync.changed();
             }
-            // A Round ended, the counts moved: the sync state carries it,
-            // the event itself is for nobody.
-            if let Event::RoundOver { .. } | Event::Progress = &ev {
+            // A Round ended, the counts moved, files arrived: the sync
+            // state carries it, the event itself is for nobody (one per
+            // file sent here would have the UI read the status each time).
+            if let Event::RoundOver { .. } | Event::Progress | Event::Synced { .. } = &ev {
                 continue;
             }
             let _ = forward.emit("pairing:event", &ev);
