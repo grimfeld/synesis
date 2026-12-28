@@ -228,7 +228,8 @@ Syncthing was judged too involved for most users. Decided: a built-in peer-to-pe
 
 1. **Positioning**: the wizard's sync step leads with *Pair your devices* for every device set (including iOS + Android). The folder tutorials sit under *Use a folder you already sync*. Both can coexist on one Vault.
 2. **Flow**: a Device that has the Vault shows an Invite as a QR and as a copyable code (~60 chars). A phone scans it (camera plugin); a desktop pastes it. The joiner requests to join; every paired online Device shows *Allow <name> to join?*; the first tap approves and the prompt clears elsewhere. The joiner shows *Waiting for approval on …* meanwhile, then receives the Vault key and member list, creates the Vault at the default path (`<home>/Synesis/<vault name>`), downloads every snapshot and opens.
-3. **Trust**: the Invite carries the showing Device's node id, a relay hint and an invite secret; it stays valid until revoked, and joining always needs approval. Membership changes (join, remove) are gossiped to all peers.
+3. **Trust**: the Invite carries the showing Device's node id, a relay hint and an invite secret; it lasts 15 minutes and admits one Device (`p2p::INVITE_TTL`), *Revoke* ends it sooner, and joining always needs approval. Membership changes (join, remove) are gossiped to all peers.
+   **Amended (spec #299):** the Invite used to stay valid until revoked; since #89 it is single use and lasts 15 minutes, and the Invite hint says so.
 4. **Scope**: Pairing is per Vault. Each Vault has its own member list and Invite.
 5. **Relays**: Iroh's public relays by default (encrypted packets only, nothing stored); a custom relay URL in Settings for self-hosters. No hosted store will follow (ADR 0021).
 6. **Background**: on desktop, closing the window leaves a tray / menu-bar icon that keeps syncing; *Quit* stops it; a setting turns this off. Mobile syncs while the app is open.
@@ -1452,7 +1453,7 @@ A Date on a Character had no Place, so "Jesus, born 2 BCE in Bethlehem" needed a
 
 ## 39. Pairing: batches, short steps and a sync indicator (spec #294)
 
-A first sync froze the app and showed nothing for a long time: a Device merged the files it fetched only once the last one had arrived, in one go, holding the Vault the whole time, and merged the files it was sent one by one, each merge checking every snapshot. This section is written in parts; part 1 (spec #297) is the batches and the short steps, part 2 (spec #298) the transfers and Rounds. The bytes Devices exchange do not change, and a test pins them (`p2p::wire_bytes`).
+A first sync froze the app and showed nothing for a long time: a Device merged the files it fetched only once the last one had arrived, in one go, holding the Vault the whole time, and merged the files it was sent one by one, each merge checking every snapshot. This section is written in parts; part 1 (spec #297) is the batches and the short steps, part 2 (spec #298) the transfers and Rounds, part 3 (spec #299) the sync indicator. The bytes Devices exchange do not change, and a test pins them (`p2p::wire_bytes`).
 
 ### Batches and short steps
 
@@ -1478,3 +1479,24 @@ Part 2 (spec #298). A first sync carried files one per request, each waiting for
 6. **The 30-second silence rule.** A Device that owes an answer and sends no byte for 30 seconds (`p2p::SILENCE`) counts as gone offline: its connection is closed, the Round stops without a dialog, an error or a retry of its own, and what arrived is kept. A slow transfer that still moves is not silence, nor is a request waiting its turn on a slow link while the connection still carries bytes (`p2p::Pulse`, read from the connection's own counters). When the Device is back, its next Round carries on from what is already there and sends nothing it already has.
 7. **Devices on v0.0.29.** Such a Device asks one request at a time, the lists one after another, runs a single Round for all its Devices and remembers nothing of what was offered. It still syncs documents, settings files, pictures and Borders both ways with this version, as the one joining and as the one joined; with it a file may still travel twice, as before.
 8. **Tested** in the engine (`p2p::tests`): a stand-in Device that speaks the requests directly checks the order of a Round, the limits on what is in flight, a Device gone silent beside one online, and, behaving like v0.0.29 (`StandIn::old`), a first sync in both roles; the 1,000-document test above checks that no more than 1.1 snapshot files cross per document; two real Vaults check that a saved edit reaches the other's markdown file within 2 seconds, and before a first sync ends.
+
+### The sync indicator
+
+Part 3 (spec #299). Nobody could tell what sync was doing: "Sync now" spun for 0.8 seconds whatever happened, and a sync that stopped halfway said nothing.
+
+1. **The engine owns the sync state** (`engine::sync_state`, held by the shell). The Pairing status tells not paired, Pairing starting, Pairing data damaged and running apart; running, it carries the node's status: the Devices online, the Rounds (Transfers and Rounds, point 1), how far the sync has got (`progress`) and the Devices that left it paused (`paused`). Events only say it changed, at most 4 times a second, so a Window opened mid-sync reads the whole state from the status command.
+2. **Progress.** A change is one file to sync: one Device's version of a document, a settings file, a picture or a Border, counted once per Device and summed over Devices (`engine::sync_progress`). A Round counts what it will fetch from the lists, before a file moves, with the rules its sub-rounds fetch by; a change is done once merged here (a document, once the merge queue took it in) or once the other Device answered for it. What a Round expected and did not carry is dropped when it ends, and the counts go once everything counted is done.
+3. **One indicator, everywhere** (`src/lib/syncIndicator.ts`, `src/components/SyncIndicator.tsx`). The full form sits in the sidebar footer; whenever the sidebar is hidden, on a phone or a computer, a compact icon sits in the first Pane's top bar, labelled with the full text. Both open Settings with the Sync card in view, whose line under the Devices shows the same words beside "Sync now". None with no paired Device, nor in the Delivery view.
+
+   | State | Full form | Compact form |
+   |---|---|---|
+   | Pairing starting | "Connecting…" | plain icon |
+   | Idle | "Synced · 2 devices" (the other Devices online now) | check icon |
+   | Nobody online | "No device online" | muted icon |
+   | Syncing | bar + "Syncing 37 of 120 changes", and "12 of 48 MB" while pictures come | ring that fills |
+   | Paused | "Sync paused — Paul's iPhone went offline" | warning icon |
+   | Pairing data damaged | "Sync paused"; Settings shows the explanation | warning icon |
+
+   Syncing wins over paused, paused over idle. A sync shows only once it has run for half a second, so a short one does not flash, and its bar never moves back when the total grows. Screen readers hear a change of state, not every step.
+4. **Sync paused.** When a Device goes offline (Transfers and Rounds, point 6: its connection closed, or 30 seconds of silence) with changes counted with it still to cross, either Device's Round's, neither done nor landed (`Progress::owes`), the node records it (`p2p::Status::paused`, the latest last; the indicator names the latest). No dialog, no retry button: what arrived is kept and the next Round carries on. It stays until a Round with that Device is carried through with its connection still open, the Device is removed, or the Vault is closed. A long Device name is cut with an ellipsis, never the words around it, which wrap instead.
+5. **Tested** in the engine by two local nodes paired in one process, one shut down mid-sync and brought back (`p2p::tests::a_device_gone_mid_sync_pauses_it_until_a_round_with_it_completes`), and by a stand-in Device that goes silent once its lists are sent; in Vitest for the words and the order of the states; in Cypress (`cypress/e2e/sync-indicator.cy.ts`, which plays the engine) for every state at desktop and phone width, and in `locales.cy.ts` for syncing and paused with a long Device name in both languages at phone width.

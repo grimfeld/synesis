@@ -7,6 +7,10 @@
 // back when the total grows. Both need what was seen before: `seeSync` keeps
 // it between readings of the status, and `syncIndicator` takes it with the
 // time now.
+//
+// When a Device goes offline with changes still to sync (#313) it says
+// "Sync paused — ⟨device⟩ went offline" until a Round with that Device
+// completes or it is removed. Syncing wins over paused, paused over idle.
 import type { PairingStatus, SyncProgress } from "./api";
 import { memberNode } from "./pairing";
 
@@ -16,6 +20,8 @@ export interface SyncIndicatorWords {
   synced: (n: number) => string;
   no_device_online: string;
   paused: string;
+  /** "Sync paused — ⟨device⟩ went offline": the words before and after the Device name. */
+  paused_offline: { before: string; after: string };
   /** "Syncing 37 of 120 changes": the counts formatted, and the total as a number for the plural. */
   syncing: (done: string, total: string, count: number) => string;
   /** "12 of 48 MB", the sizes formatted. */
@@ -24,7 +30,7 @@ export interface SyncIndicatorWords {
   syncing_state: string;
 }
 
-export type SyncIndicatorState = "connecting" | "synced" | "offline" | "damaged" | "syncing";
+export type SyncIndicatorState = "connecting" | "synced" | "offline" | "damaged" | "syncing" | "paused";
 export type SyncIndicatorIcon = "connecting" | "synced" | "offline" | "paused" | "syncing";
 
 /** The bar while syncing. */
@@ -45,6 +51,8 @@ export interface SyncIndicator {
   words: string;
   /** Only while syncing. */
   progress?: SyncBar;
+  /** Only while paused: `words` in three, so only the Device name is cut short. */
+  device?: { before: string; name: string; after: string };
 }
 
 /** How long a sync must have run before the indicator shows it, so a short one does not flash. */
@@ -86,7 +94,8 @@ function megabytes(bytes: number): number {
  * What the indicator shows, or null for nothing: not paired, or paired with
  * no other Device yet. Idle, it counts the other Devices online now. While
  * changes sync, and `seen` says for half a second by `now`, it counts them;
- * syncing wins over the rest. `format` writes a number in the app language.
+ * syncing wins over the rest. Then a Device gone offline owing changes
+ * (paused) wins over idle. `format` writes a number in the app language.
  */
 export function syncIndicator(
   status: PairingStatus | null,
@@ -109,6 +118,13 @@ export function syncIndicator(
       if (others.size === 0) return null;
       const p = progressOf(status);
       if (p && seen && now - seen.since >= SHOW_AFTER_MS) return syncing(p, seen, w, format);
+      // Paused (#313): a Device went offline owing changes; the latest named.
+      const gone = status.paused.filter((n) => others.has(n) && n !== status.node).at(-1);
+      const member = gone && status.members.find((m) => memberNode(m) === gone);
+      if (member) {
+        const { before, after } = w.paused_offline;
+        return { state: "paused", icon: "paused", words: before + member.name + after, device: { before, name: member.name, after } };
+      }
       const online = status.connected.filter((n) => others.has(n)).length;
       return online > 0 ? { state: "synced", icon: "synced", words: w.synced(online) } : { state: "offline", icon: "offline", words: w.no_device_online };
     }

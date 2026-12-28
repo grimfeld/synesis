@@ -170,6 +170,17 @@ impl Progress {
         self.tidy();
     }
 
+    /// Whether changes with `peer` are still to cross, either Device's
+    /// Round's: counted with it, neither done nor landed here. A Device
+    /// that goes offline with some leaves the sync paused (#313).
+    pub fn owes(&self, peer: &NodeId) -> bool {
+        self.peers.get(peer).is_some_and(|t| {
+            t.expected
+                .keys()
+                .any(|c| !t.done.contains(c) && !t.merging.contains(c))
+        })
+    }
+
     /// The counts, summed over every Device, or `None` while there is
     /// nothing to sync.
     pub fn summary(&self) -> Option<SyncProgress> {
@@ -301,6 +312,21 @@ mod tests {
         // The next change is a sync of its own.
         p.expect(&A, doc("D3"), 0);
         assert_eq!(counts(&p), Some((0, 1, 0, 0)));
+    }
+
+    #[test]
+    fn a_device_owes_what_it_was_to_carry_and_has_neither_done_nor_landed() {
+        let mut p = Progress::default();
+        assert!(!p.owes(&A), "nothing counted, nothing owed");
+        p.expect(&A, doc("D1"), 0);
+        p.expect(&A, doc("D2"), 0);
+        p.expect(&B, doc("D3"), 0);
+        assert!(p.owes(&A));
+        p.done(&A, doc("D1"), 0);
+        p.landed(&A, doc("D2"));
+        // D2 is here, waiting for the merge queue: A owes nothing more.
+        assert!(!p.owes(&A));
+        assert!(p.owes(&B));
     }
 
     #[test]

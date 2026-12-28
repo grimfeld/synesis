@@ -19,6 +19,7 @@ function running(online: number[], started: number, ended: Record<number, number
     round_started: started,
     round_ended: Object.fromEntries(Object.entries(ended).map(([b, r]) => [hex(Number(b)), r])),
     progress: null,
+    paused: [],
   };
 }
 

@@ -510,6 +510,9 @@ pub struct Status {
     /// How far the sync has got (#310), summed over every Device; `None`
     /// while there is nothing to sync.
     pub progress: Option<SyncProgress>,
+    /// The members (node ids) that went offline with changes still to sync
+    /// (#313), the latest last: "Sync paused".
+    pub paused: Vec<String>,
 }
 
 struct State {
@@ -540,6 +543,13 @@ struct State {
     /// How far the sync has got (#310, #311): what Rounds with this Device
     /// carry, either way.
     progress: Progress,
+    /// Devices that went offline owing this Device changes (#313), the
+    /// latest last. One leaves once a Round with it completes or it is
+    /// removed; the list goes with the node when the Vault is closed.
+    paused: Vec<NodeId>,
+    /// Devices one of whose connections closed with changes still to
+    /// cross while another stayed open: paused if that one goes too (#313).
+    owed_on_close: HashSet<NodeId>,
 }
 
 /// One snapshot version: its Device folder, name, modification time and
@@ -623,6 +633,13 @@ impl Ledger {
 }
 
 impl State {
+    /// `node` went offline owing changes: the sync is paused with it, the
+    /// latest last (#313).
+    fn pause(&mut self, node: NodeId) {
+        self.paused.retain(|n| *n != node);
+        self.paused.push(node);
+    }
+
     /// Whether `secret` opens this Device's Invite now.
     fn invite_open(&self, secret: &[u8; 32]) -> bool {
         self.membership
@@ -857,6 +874,8 @@ impl Node {
                 round_started: 0,
                 round_ended: HashMap::new(),
                 progress: Progress::default(),
+                paused: Vec::new(),
+                owed_on_close: HashSet::new(),
                 ledgers: HashMap::new(),
                 limits: HashMap::new(),
             })),
@@ -1126,6 +1145,12 @@ impl Node {
                 .map(|(n, r)| (node_id_hex(n), *r))
                 .collect(),
             progress: st.progress.summary(),
+            paused: st
+                .paused
+                .iter()
+                .filter(|n| st.membership.members.iter().any(|m| m.node == **n))
+                .map(node_id_hex)
+                .collect(),
         }
     }
 
@@ -1216,6 +1241,7 @@ impl Node {
             if let Some(c) = st.conns.remove(&node) {
                 c.close(iroh::endpoint::VarInt::from_u32(0), b"removed");
             }
+            st.paused.retain(|n| *n != node);
         }
         st.membership.bump();
         st.rotate_secrets();
@@ -1249,6 +1275,7 @@ impl Node {
         if let Some(c) = st.conns.remove(node) {
             c.close(iroh::endpoint::VarInt::from_u32(0), b"removed");
         }
+        st.paused.retain(|n| n != node);
         drop(st);
         self.notify_changed();
     }
@@ -1724,6 +1751,23 @@ impl Node {
                 if current {
                     st.conns.remove(&remote);
                 }
+                // Gone still owing changes, its own Round's or this
+                // Device's: the sync is paused with it (#313). Two Devices
+                // often hold two connections, and the first to close
+                // settles the other Device's Round (below): what was owed
+                // then is judged when the last one goes.
+                let owed = st.progress.owes(&remote) | st.owed_on_close.remove(&remote);
+                let online = st
+                    .conns
+                    .get(&remote)
+                    .is_some_and(|c| c.close_reason().is_none());
+                if owed && st.membership.is_member(&remote) {
+                    if online {
+                        st.owed_on_close.insert(remote);
+                    } else {
+                        st.pause(remote);
+                    }
+                }
                 // What was seen on a connection holds for it alone (#304),
                 // and its Round on it is over (#311).
                 st.ledgers.remove(&remote);
@@ -1910,6 +1954,17 @@ impl Node {
             let mut st = self.state.lock().unwrap();
             let ended = st.round_ended.entry(m.node).or_default();
             *ended = (*ended).max(number);
+            // Gone offline still owing changes: the sync is paused with it
+            // (#313). A Round carried through with it ends that. A Round
+            // may carry on past a fetch the closed connection failed, so
+            // the connection says whether it went offline, not the result.
+            let offline = conn.close_reason().is_some();
+            if offline && st.progress.owes(&m.node) {
+                st.pause(m.node);
+            } else if !offline && result.is_ok() {
+                st.paused.retain(|n| *n != m.node);
+                st.owed_on_close.remove(&m.node);
+            }
             // What the Round expected and did not carry is settled now.
             st.progress.end(&m.node);
         }
@@ -4920,6 +4975,9 @@ mod tests {
         /// with this pause after each, then answer at once: a slow link
         /// that several uploads share.
         Throttle(Duration),
+        /// Answer every request at once but a file fetch (`Get*`), which
+        /// it never answers: a Device gone quiet once its lists were sent.
+        SilentOnFetches,
     }
 
     /// How many bytes of a request a throttled stand-in reads at a time.
@@ -5270,6 +5328,15 @@ mod tests {
                         _ => Behaviour::Answer,
                     };
                 }
+                if behaviour == Behaviour::SilentOnFetches {
+                    behaviour = match req {
+                        Request::GetFile { .. }
+                        | Request::GetConfig(_)
+                        | Request::GetBorder(_)
+                        | Request::GetAttachment(_) => Behaviour::Silent,
+                        _ => Behaviour::Answer,
+                    };
+                }
                 let sent_in = match &req {
                     Request::PutFile { bytes, .. }
                     | Request::PutConfig { bytes, .. }
@@ -5295,7 +5362,10 @@ mod tests {
                     Behaviour::Silent => {
                         let _ = send.stopped().await;
                     }
-                    Behaviour::Answer | Behaviour::Throttle(_) | Behaviour::LatePuts(_) => {
+                    Behaviour::Answer
+                    | Behaviour::Throttle(_)
+                    | Behaviour::LatePuts(_)
+                    | Behaviour::SilentOnFetches => {
                         let _ = send.write_all(&out).await;
                     }
                     Behaviour::Late(wait) => {
@@ -5790,6 +5860,151 @@ mod tests {
         assert!(!c.asked().is_empty(), "it was never asked anything");
         assert!(!seen.iter().any(is_error), "an error was shown: {seen:?}");
         a.shutdown().await;
+    }
+
+    /// #313: a Device that stops answering (the silence rule) while it still
+    /// owes this Device files leaves the sync paused with its name; removing
+    /// it clears that.
+    #[tokio::test]
+    async fn a_silent_device_owing_files_pauses_the_sync_until_it_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _rx) = start_at(
+            &dir.path().join("a"),
+            &dir.path().join("a-data"),
+            &id(),
+            "A",
+        )
+        .await;
+        a.set_silence(Duration::from_millis(300));
+        let device = id();
+        let holdings = Holdings {
+            docs: stand_in_docs(&device, 4, 1_000),
+            ..Holdings::default()
+        };
+        let c = StandIn::start(device, holdings).await;
+        // Its lists come, then it goes quiet before any file.
+        c.behave(Behaviour::SilentOnFetches);
+        c.pair_with(&a);
+        let c_hex = c.hex();
+        assert!(
+            until(Duration::from_secs(10), || a.status().paused
+                == [c_hex.clone()])
+            .await,
+            "the sync was not paused: {:?}",
+            a.status()
+        );
+        a.remove(c.endpoint.id().as_bytes());
+        assert!(a.status().paused.is_empty(), "removing C clears the pause");
+        a.shutdown().await;
+    }
+
+    /// #313: a Device whose own Round was to carry changes with this one
+    /// (here, one on v0.0.29 that only asks) and that goes offline before
+    /// they crossed leaves the sync paused, though this Device's Round with
+    /// it had already ended.
+    #[tokio::test]
+    async fn a_device_gone_while_its_own_round_owes_changes_pauses_the_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data, device) = (dir.path().join("b"), dir.path().join("b-data"), id());
+        lay_out(&root, &data, &device, "New");
+        let (b, _rx) = start_at(&root, &data, &device, "B").await;
+        let old_device = id();
+        let held = old_holdings(&old_device, "Old");
+        // A member with no address, on the connection it opens.
+        let c = StandIn::start(old_device, held.clone()).await;
+        b.state.lock().unwrap().membership.members.push(c.member());
+        let conn = c.endpoint.connect(b.addr(), ALPN).await.unwrap();
+        // It answers this Device's requests on that connection.
+        tokio::spawn(serve_streams(
+            c.endpoint.clone(),
+            conn.clone(),
+            c.shared.clone(),
+        ));
+        let mine: Vec<Entry> = held.docs.iter().map(|(e, _)| e.clone()).collect();
+        let Ok(Response::Manifest(_)) = old_request(&conn, &Request::Manifest(mine)).await else {
+            panic!("no document list")
+        };
+        assert!(b.status().progress.is_some(), "its list was counted");
+        // This Device's own Round with it, on that connection, ends first:
+        // what its Round is to fetch from here is still to cross.
+        let c_hex = c.hex();
+        assert!(
+            until(Duration::from_secs(10), || ended_with(&b, &c_hex) > 0).await,
+            "this Device's Round never ended"
+        );
+        assert!(b.status().progress.is_some(), "its fetches are still owed");
+        assert!(b.status().paused.is_empty(), "online: not paused");
+        // It goes, every connection with it.
+        c.endpoint.close().await;
+        assert!(
+            until(Duration::from_secs(10), || b.status().paused
+                == [c_hex.clone()])
+            .await,
+            "the sync was not paused: {:?}",
+            b.status()
+        );
+        b.shutdown().await;
+    }
+
+    /// #313: two Devices on this version, one fetching from the other. The
+    /// other stops answering mid-sync: the sync is paused with its node,
+    /// and stays so until it is back and a Round with it completes.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_device_gone_mid_sync_pauses_it_until_a_round_with_it_completes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data, device) = (dir.path().join("a"), dir.path().join("a-data"), id());
+        let own = root.join(HIDDEN_DIR).join(SYNC_DIR).join(device.as_str());
+        fs::create_dir_all(&own).unwrap();
+        for i in 0..60 {
+            fs::write(own.join(format!("DOC{i:03}.loro")), vec![b'x'; 2 * MIB]).unwrap();
+        }
+        let (a, _ra) = start_at(&root, &data, &device, "A").await;
+        let (b, _rb) = start_at(
+            &dir.path().join("b"),
+            &dir.path().join("b-data"),
+            &id(),
+            "B",
+        )
+        .await;
+        pair(&a, &b);
+        // As soon as B's Round has counted what it is to fetch, A goes.
+        let counted = tokio::time::timeout(Duration::from_secs(20), async {
+            while b.status().progress.is_none() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await;
+        assert!(counted.is_ok(), "B never counted A's files");
+        a.shutdown().await;
+        let a_hex = node_id_hex(&a.id());
+        assert!(
+            until(Duration::from_secs(10), || b.status().paused
+                == [a_hex.clone()])
+            .await,
+            "the sync was not paused: {:?}",
+            b.status()
+        );
+        // A comes back, with the same node: B's next Round with it carries
+        // the rest and clears the pause.
+        let (back, _rback) = start_at(&root, &data, &device, "A").await;
+        assert_eq!(back.id(), a.id());
+        assert!(
+            until(Duration::from_secs(30), || b.status().paused.is_empty()).await,
+            "the pause never cleared: {:?}",
+            b.status()
+        );
+        // Everything carried: going offline now owes nothing, pauses nothing.
+        back.shutdown().await;
+        assert!(
+            until(Duration::from_secs(10), || !b
+                .status()
+                .connected
+                .contains(&a_hex))
+            .await
+        );
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(b.status().paused.is_empty(), "{:?}", b.status());
+        b.shutdown().await;
     }
 
     /// The number of the last Round that ended between `a` and `peer`, 0 for none.

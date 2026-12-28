@@ -7,10 +7,13 @@ describe("Pairing", () => {
 
   it("shows a pairing code and QR for the open vault, and this device as a member", () => {
     cy.get("[data-testid=nav-settings]").click();
+    // The hint says how long a code lasts and how many it admits (#313).
+    cy.get("[data-testid=pairing-show-hint]").should("contain", "15 minutes").and("contain", "one device");
     cy.get("[data-testid=pairing-panel] [data-testid=pairing-show]").click();
     cy.get("[data-testid=pairing-code]").invoke("val").should("match", /^synesis:[A-Za-z0-9_-]{40,}$/);
     cy.get("[data-testid=pairing-qr] svg").should("exist");
     cy.get("[data-testid=pairing-members] li").should("have.length", 1).and("contain", "this device");
+    cy.bridge<{ state: string; paused: unknown[] }>("pairing_status").its("paused").should("deep.equal", []);
     cy.bridge<{ sync_method: string | null }>("get_settings").its("sync_method").should("equal", "pairing");
     cy.bridge<{ state: string; members: unknown[]; joining: boolean; node: string }>("pairing_status").then((s) => {
       expect(s.state, "the sync state: Pairing runs").to.equal("running");

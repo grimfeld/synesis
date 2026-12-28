@@ -809,6 +809,8 @@ export interface PairingNodeStatus {
   round_ended: Record<string, number>;
   /** How far the sync has got (#310), summed over every Device; null while there is nothing to sync. */
   progress: SyncProgress | null;
+  /** The members (node ids) that went offline with changes still to sync (#313), the latest last. */
+  paused: string[];
 }
 
 /**
