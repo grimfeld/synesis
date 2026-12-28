@@ -8319,7 +8319,10 @@ mod tests {
             fs::remove_file(root.join(name)).unwrap();
             fs::create_dir(root.join(name)).unwrap();
             for f in fs::read_dir(&outside).unwrap().flatten() {
-                fs::copy(f.path(), root.join(name).join(f.file_name())).unwrap();
+                let to = root.join(name).join(f.file_name());
+                fs::copy(f.path(), &to).unwrap();
+                // The same version, as a Border's stamp is its file's time.
+                Node::set_mtime(&to, mtime_ms(&f.path()));
             }
         }
         more_rounds(&a, &b).await;
