@@ -275,6 +275,8 @@ impl Progress {
         if let Some(newer) = newer {
             t.count(&newer, 0);
             t.done.remove(&newer);
+            // Nor does merging it here send it there.
+            t.merging.remove(&newer);
             t.owed.insert(newer);
         }
         self.tidy();
@@ -289,7 +291,8 @@ impl Progress {
         }
     }
 
-    /// `peer` went offline, and what was refused from it is forgotten.
+    /// `peer` went offline or was removed: what was refused from it is
+    /// forgotten.
     pub fn forget_owed(&mut self, peer: &NodeId) {
         if let Some(t) = self.peers.get_mut(peer) {
             t.owed.clear();
@@ -694,6 +697,15 @@ mod tests {
         assert_eq!(counts(&p), Some((1, 2, 0, 0)));
         assert!(p.owes(&A));
         p.start(&A);
+        p.done(&A, newer.clone(), 0);
+        assert_eq!(counts(&p), None);
+        // The newer one came from that Device too and is still to merge:
+        // merging it here does not send it back.
+        p.landed(&A, newer.clone());
+        p.refused(&A, older.clone(), Some(newer.clone()));
+        assert!(p.owes(&A));
+        p.merged([("01DEV", "D1")], false);
+        assert_eq!(counts(&p), Some((0, 1, 0, 0)), "over before it went");
         p.done(&A, newer.clone(), 0);
         assert_eq!(counts(&p), None);
         // In that Device's own folder nothing is owed back.

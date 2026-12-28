@@ -2008,9 +2008,9 @@ impl Node {
                         st.pause(remote);
                     }
                 }
-                if current {
-                    // What was refused is forgotten with the ledger: its next
-                    // connection starts with a Round, which lists it again.
+                if !online {
+                    // Gone, or removed: its next connection starts with a
+                    // Round, which lists again what was refused from it.
                     st.progress.forget_owed(&remote);
                 }
                 // Its Round on this connection is over (#311).
@@ -2744,7 +2744,13 @@ impl Node {
                     l.refused.insert(version(e));
                 });
                 let newer = self.owed_for(peer, e).map(|e| doc_change(&e));
-                self.progress(|p| p.refused(peer, change, newer));
+                {
+                    // Owed only while it is connected, under the lock its
+                    // connection closing takes to forget what it is owed.
+                    let mut st = self.state.lock().unwrap();
+                    let newer = newer.filter(|_| st.conns.contains_key(peer));
+                    st.progress.refused(peer, change, newer);
+                }
                 self.emit(Event::Progress).await;
             }
             Landing::Failed => {}
@@ -8017,19 +8023,24 @@ mod tests {
         a.shutdown().await;
     }
 
-    /// The same for a version refused here as older than this Device's: it
-    /// is not waited for, and the newer one counts as still to go until the
-    /// next Round has sent it, though the other Device had it before.
-    #[tokio::test]
-    async fn a_refused_version_keeps_the_sync_open_until_the_newer_one_went() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("a");
-        let third = id();
+    /// A node that holds a third Device's document, a stand-in it sent it to,
+    /// the connection in use between them, and the older version of that
+    /// document for the stand-in to deliver late.
+    async fn node_and_an_older_version(
+        dir: &Path,
+    ) -> (
+        Arc<Node>,
+        StandIn,
+        Connection,
+        Request,
+        mpsc::Receiver<Event>,
+    ) {
+        let (root, third) = (dir.join("a"), id());
         let folder = root.join(HIDDEN_DIR).join(SYNC_DIR).join(third.as_str());
         fs::create_dir_all(&folder).unwrap();
         let versions = saved(3);
         fs::write(folder.join("DOC.loro"), &versions[2]).unwrap();
-        let (a, _rx) = start_at(&root, &dir.path().join("a-data"), &id(), "A").await;
+        let (a, rx) = start_at(&root, &dir.join("a-data"), &id(), "A").await;
         let c = StandIn::start(id(), Holdings::default()).await;
         c.pair_with(&a);
         let quiet = || !c.files().is_empty() && a.status().progress.is_none();
@@ -8043,18 +8054,28 @@ mod tests {
         ));
         // The Round a new connection wakes, over before what follows.
         tokio::time::sleep(Duration::from_millis(500)).await;
-        c.behave(Behaviour::LatePuts(Duration::from_millis(500)));
-        let sent = c.files().len();
-        let older = |device: &DeviceId| Request::PutFile {
+        let older = Request::PutFile {
             entry: Entry {
-                device: device.as_str().into(),
+                device: third.as_str().into(),
                 name: "DOC.loro".into(),
                 size: versions[0].len() as u64,
                 mtime_ms: config::now_ms() + 60_000,
             },
             bytes: versions[0].clone(),
         };
-        ask_as_peer(&conn, older(&third)).await;
+        (a, c, conn, older, rx)
+    }
+
+    /// The same for a version refused here as older than this Device's: it
+    /// is not waited for, and the newer one counts as still to go until the
+    /// next Round has sent it, though the other Device had it before.
+    #[tokio::test]
+    async fn a_refused_version_keeps_the_sync_open_until_the_newer_one_went() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, c, conn, older, _rx) = node_and_an_older_version(dir.path()).await;
+        c.behave(Behaviour::LatePuts(Duration::from_millis(500)));
+        let sent = c.files().len();
+        ask_as_peer(&conn, older).await;
         let counts = || a.status().progress.map(|p| (p.done, p.total));
         assert_eq!(counts(), Some((0, 1)), "over while it holds the older");
         a.notify_changed();
@@ -8063,6 +8084,56 @@ mod tests {
         let over = until(Duration::from_secs(5), || counts().is_none());
         assert!(over.await, "stuck at {:?}", counts());
         assert_eq!(c.files().len(), sent + 1);
+        a.shutdown().await;
+    }
+
+    /// Nothing stays owed to a Device that was removed before the next Round
+    /// could send it: no later sync would ever be over.
+    #[tokio::test]
+    async fn a_removed_device_is_owed_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, c, conn, older, _rx) = node_and_an_older_version(dir.path()).await;
+        ask_as_peer(&conn, older).await;
+        assert!(a.status().progress.is_some(), "nothing owed to begin with");
+        a.remove(c.endpoint.id().as_bytes());
+        let over = until(Duration::from_secs(5), || a.status().progress.is_none());
+        assert!(over.await, "stuck at {:?}", a.status().progress);
+        a.shutdown().await;
+    }
+
+    /// Nor to one that went offline while its older version was compared
+    /// with the one here: the refusal comes after its connection closed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_version_refused_once_its_device_is_gone_is_owed_to_nobody() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, c, conn, older, _rx) = node_and_an_older_version(dir.path()).await;
+        let (Request::PutFile { entry, .. }, peer) = (&older, *c.endpoint.id().as_bytes()) else {
+            unreachable!()
+        };
+        let refused = version(entry);
+        // Held on a thread of its own, as a lock is not kept over a wait.
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let node = a.clone();
+        let held = std::thread::spawn(move || {
+            let _landing = node.landing.lock().unwrap();
+            let _ = wait.recv();
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let (mut send, _recv) = conn.open_bi().await.unwrap();
+        send.write_all(&postcard::to_allocvec(&older).unwrap())
+            .await
+            .unwrap();
+        send.finish().unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        c.endpoint.close().await;
+        let gone = until(Duration::from_secs(5), || a.current(&peer).is_none());
+        assert!(gone.await, "still connected");
+        go.send(()).unwrap();
+        held.join().unwrap();
+        let seen = || a.ledger(&peer, |l| l.refused.contains(&refused));
+        assert!(until(Duration::from_secs(5), seen).await, "never refused");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(a.status().progress, None, "stuck while it is offline");
         a.shutdown().await;
     }
 
