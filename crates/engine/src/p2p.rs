@@ -94,7 +94,7 @@ use base64::Engine as _;
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, SecretKey};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -475,6 +475,12 @@ pub enum Event {
     /// hands it to `MergeQueue::push_round_end`, so the Scripture pages the
     /// round's documents cite are created once the peer's own have arrived.
     RoundEnded,
+    /// A Round with this Device ended (#312), whether it carried everything,
+    /// failed or was cut: `Status::round_ended` moved. For the sync state,
+    /// not the UI: the shell announces a change of the sync state instead.
+    RoundOver {
+        node: String,
+    },
     /// The sync state changed (`sync_state::SyncState`): ask the Pairing
     /// status for it. Sent by the shell, at most 4 times a second, never by
     /// the node.
@@ -489,6 +495,14 @@ pub struct Status {
     pub pending: Vec<Member>,
     pub members: Vec<Member>,
     pub joining: bool,
+    /// The number of the last Round this Device started, with any Device
+    /// (#312). Rounds are numbered from 1 in the order they start.
+    pub round_started: u64,
+    /// For each Device (node id) a Round has ended with, the number of the
+    /// last one, whether it carried everything, failed or was cut when the
+    /// Device went offline. "Sync now" is done with a Device once this is
+    /// past the `round_started` it answered with.
+    pub round_ended: BTreeMap<String, u64>,
 }
 
 struct State {
@@ -512,6 +526,10 @@ struct State {
     /// Round and the edits sent at once together (#303), forgotten when a
     /// connection with it closes.
     limits: HashMap<NodeId, Arc<InFlight>>,
+    /// The number of the last Round started, with any Device (#312).
+    round_started: u64,
+    /// The number of the last Round that ended with each Device.
+    round_ended: HashMap<NodeId, u64>,
 }
 
 /// One snapshot version: its Device folder, name, modification time and
@@ -821,6 +839,8 @@ impl Node {
                 dialing: HashSet::new(),
                 addrs: load_addrs(local_dir),
                 joining: None,
+                round_started: 0,
+                round_ended: HashMap::new(),
                 ledgers: HashMap::new(),
                 limits: HashMap::new(),
             })),
@@ -1083,7 +1103,23 @@ impl Node {
             pending: st.pending.clone(),
             members: st.membership.members.clone(),
             joining: st.joining.is_some(),
+            round_started: st.round_started,
+            round_ended: st
+                .round_ended
+                .iter()
+                .map(|(n, r)| (node_id_hex(n), *r))
+                .collect(),
         }
+    }
+
+    /// "Sync now": wake every Device's loop, so each Device online starts a
+    /// Round, and return the status as it was just before. A Round that
+    /// ends with a number past its `round_started` started after the press;
+    /// one under way at the press ends with a number at most that.
+    pub fn sync_now(&self) -> Status {
+        let before = self.status();
+        self.notify_changed();
+        before
     }
 
     /// Approve or deny a pending join. Either answer uses up the Invite
@@ -1782,7 +1818,22 @@ impl Node {
             self.dial(m.node);
             return false;
         };
-        if let Err(e) = self.round(&conn).await {
+        let number = {
+            let mut st = self.state.lock().unwrap();
+            st.round_started += 1;
+            st.round_started
+        };
+        let result = self.round(&conn).await;
+        {
+            let mut st = self.state.lock().unwrap();
+            let ended = st.round_ended.entry(m.node).or_default();
+            *ended = (*ended).max(number);
+        }
+        self.emit(Event::RoundOver {
+            node: node_id_hex(&m.node),
+        })
+        .await;
+        if let Err(e) = result {
             // A connection that closed mid-round is the peer going away, not
             // an error: its closing already woke the loop to redial.
             if conn.close_reason().is_none() {
@@ -5395,6 +5446,109 @@ mod tests {
         assert!(offline, "a silent Device stayed online: {seen:?}");
         assert!(!c.asked().is_empty(), "it was never asked anything");
         assert!(!seen.iter().any(is_error), "an error was shown: {seen:?}");
+        a.shutdown().await;
+    }
+
+    /// The number of the last Round that ended between `a` and `peer`, 0 for none.
+    fn ended_with(a: &Node, peer: &str) -> u64 {
+        a.status().round_ended.get(peer).copied().unwrap_or(0)
+    }
+
+    /// #312: "Sync now" starts a Round with every Device online, and the
+    /// status shows when one started after the press has ended with each.
+    #[tokio::test]
+    async fn sync_now_plays_a_round_with_every_online_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _ra) = start_at(
+            &dir.path().join("a"),
+            &dir.path().join("a-data"),
+            &id(),
+            "A",
+        )
+        .await;
+        let (b, _rb) = start_at(
+            &dir.path().join("b"),
+            &dir.path().join("b-data"),
+            &id(),
+            "B",
+        )
+        .await;
+        pair(&a, &b);
+        let b_hex = node_id_hex(&b.id());
+        assert!(
+            until(Duration::from_secs(10), || ended_with(&a, &b_hex) > 0).await,
+            "the first Round never ended: {:?}",
+            a.status().round_ended
+        );
+        // Quiet now: the Rounds pairing woke have ended.
+        assert!(
+            until(Duration::from_secs(10), || ended_with(&a, &b_hex)
+                == a.status().round_started)
+            .await
+        );
+        let pressed = a.sync_now();
+        assert!(
+            pressed.connected.contains(&b_hex),
+            "B is online at the press"
+        );
+        assert!(
+            pressed.round_ended[&b_hex] <= pressed.round_started,
+            "no Round started after the press has ended yet: {pressed:?}"
+        );
+        assert!(
+            until(Duration::from_secs(10), || ended_with(&a, &b_hex)
+                > pressed.round_started)
+            .await,
+            "no Round started after the press ended with B: {:?}",
+            a.status()
+        );
+        a.shutdown().await;
+        b.shutdown().await;
+    }
+
+    /// #312: a Round already under way when "Sync now" is pressed ends with a
+    /// number the press has already counted, so it does not end the wait.
+    #[tokio::test]
+    async fn a_round_under_way_at_sync_now_does_not_count_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _rx) = start_at(
+            &dir.path().join("a"),
+            &dir.path().join("a-data"),
+            &id(),
+            "A",
+        )
+        .await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.behave(Behaviour::Late(Duration::from_millis(400)));
+        c.pair_with(&a);
+        let c_hex = c.hex();
+        // A Round with C under way: started, not ended.
+        assert!(
+            until(Duration::from_secs(10), || {
+                let s = a.status();
+                s.connected.contains(&c_hex)
+                    && s.round_started > s.round_ended.get(&c_hex).copied().unwrap_or(0)
+            })
+            .await,
+            "no Round with C got under way"
+        );
+        let pressed = a.sync_now();
+        let under_way = pressed.round_started;
+        let before = ended_with(&a, &c_hex);
+        // The Round under way ends with a number at most the press's.
+        assert!(until(Duration::from_secs(10), || ended_with(&a, &c_hex) > before).await);
+        let first_end = ended_with(&a, &c_hex);
+        assert!(
+            first_end <= under_way,
+            "the Round under way counted as started after the press: {first_end} > {under_way}"
+        );
+        // The press's own Round follows it.
+        assert!(
+            until(Duration::from_secs(15), || ended_with(&a, &c_hex)
+                > under_way)
+            .await,
+            "no Round started after the press ended with C"
+        );
         a.shutdown().await;
     }
 

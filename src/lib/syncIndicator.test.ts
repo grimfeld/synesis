@@ -20,6 +20,8 @@ function running(others: number, online: number): PairingStatus {
     pending: [],
     members,
     joining: false,
+    round_started: 0,
+    round_ended: {},
   };
 }
 
