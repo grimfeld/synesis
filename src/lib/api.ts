@@ -803,6 +803,10 @@ export interface PairingNodeStatus {
   pending: PairingMember[];
   members: PairingMember[];
   joining: boolean;
+  /** The number of the last Round this Device started, with any Device (#312). */
+  round_started: number;
+  /** For each Device (node id), the number of the last Round that ended with it. */
+  round_ended: Record<string, number>;
 }
 
 /**
@@ -1029,6 +1033,7 @@ export const api = {
     invoke<boolean>("pairing_approve", { node, allow }),
   pairingRemove: (node: string) => invoke<void>("pairing_remove", { node }),
   pairingStop: () => invoke<void>("pairing_stop"),
+  /** Start a Round with every Device online; the status as it was at the press (`syncNowWait`). */
   pairingSyncNow: () => invoke<PairingStatus>("pairing_sync_now"),
   setRelay: (url: string | null) => invoke<void>("set_relay", { url }),
   setBackgroundSync: (enabled: boolean) =>

@@ -107,12 +107,17 @@ impl SyncState {
 }
 
 /// Whether one of the node's events changes the sync state: a Device
-/// coming online or leaving, the members changing, a join answered.
+/// coming online or leaving, the members changing, a join answered, a
+/// Round ended with a Device.
 /// Deliveries do not; their files reach the UI through their own events.
 pub fn changes_state(e: &Event) -> bool {
     matches!(
         e,
-        Event::Peer { .. } | Event::Membership | Event::Approved | Event::Denied
+        Event::Peer { .. }
+            | Event::Membership
+            | Event::Approved
+            | Event::Denied
+            | Event::RoundOver { .. }
     )
 }
 
@@ -285,11 +290,16 @@ mod state_tests {
             pending: vec![],
             members: vec![],
             joining: false,
+            round_started: 4,
+            round_ended: [("bb".to_string(), 3)].into_iter().collect(),
         };
         let s = json(state.status(Some(node)));
         assert_eq!(s["state"], "running");
         assert_eq!(s["node"], "aa");
         assert_eq!(s["connected"], serde_json::json!(["bb"]));
+        // The Rounds "Sync now" waits on (#312).
+        assert_eq!(s["round_started"], 4);
+        assert_eq!(s["round_ended"], serde_json::json!({"bb": 3}));
         // Running, but the node is gone (stopped meanwhile): not paired.
         assert_eq!(
             json(state.status(None)),
@@ -329,6 +339,8 @@ mod state_tests {
         assert!(changes_state(&peer));
         assert!(changes_state(&Event::Membership));
         assert!(changes_state(&Event::Approved));
+        // A Round ended with a Device: "Sync now" waits on it (#312).
+        assert!(changes_state(&Event::RoundOver { node: "bb".into() }));
         assert!(!changes_state(&Event::Synced { files: 3 }));
         assert!(!changes_state(&Event::Config { names: vec![] }));
         assert!(!changes_state(&Event::SyncState));

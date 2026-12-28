@@ -123,6 +123,11 @@ async fn start(app: &AppHandle, state: &AppState) -> CmdResult<Arc<Node>> {
             if engine::sync_state::changes_state(&ev) {
                 forward.state::<AppState>().sync.changed();
             }
+            // A Round ended: the sync state carries it, the event itself
+            // is for nobody.
+            if let Event::RoundOver { .. } = &ev {
+                continue;
+            }
             let _ = forward.emit("pairing:event", &ev);
         }
     });
@@ -242,10 +247,9 @@ fn send_now(state: &AppState, published: &[String]) {
 pub async fn pairing_sync_now(state: tauri::State<'_, AppState>) -> CmdResult<PairingStatus> {
     let _ = publish_missing(&state);
     let n = state.p2p.lock().map_err(err)?.clone();
-    if let Some(n) = n {
-        n.notify_changed();
-    }
-    sync_status(&state)
+    // The status as it was at the press, then a Round with every Device
+    // online: the UI waits until one past `round_started` ends with each.
+    Ok(state.sync.status(n.map(|n| n.sync_now())))
 }
 
 /// Something local changed: push it to connected peers now.

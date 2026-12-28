@@ -9,6 +9,7 @@ import { canAsk, destination, looksLikeInvite, visible } from "@/lib/onboarding"
 import { LandsIn } from "@/components/LandsIn";
 import { canScan, memberNode, scanCode, usePairing } from "@/lib/pairing";
 import { syncIndicator } from "@/lib/syncIndicator";
+import { syncNowDone, syncNowWait, type SyncNowWait } from "@/lib/syncNow";
 import { SyncIndicatorIconFor } from "@/components/SyncIndicator";
 import { useStore } from "@/lib/store";
 import { deliverLatest } from "@/lib/latest";
@@ -29,6 +30,9 @@ function useQr(text: string | null) {
   }, [text]);
   return svg;
 }
+
+/** How long "Sync now" says "No device online" after a press with none. */
+const NONE_ONLINE_MS = 3000;
 
 /** The vault's Invite: QR + code, pending requests, members. Needs an open vault. */
 export function PairingPanel({ className, compact }: { className?: string; compact?: boolean }) {
@@ -61,16 +65,31 @@ export function PairingPanel({ className, compact }: { className?: string; compa
     const timer = window.setTimeout(hideCode, Math.max(0, expiresAt - Date.now()));
     return () => window.clearTimeout(timer);
   }, [expiresAt]);
-  const [syncing, setSyncing] = useState(false);
+  // "Sync now" (#312): spins until a Round started after the press has
+  // ended with every Device online at that moment (`syncNowDone`), or says
+  // at once that no Device is online.
+  const [wait, setWait] = useState<SyncNowWait | null>(null);
+  const [noneOnline, setNoneOnline] = useState(false);
+  useEffect(() => {
+    if (wait && syncNowDone(wait, sync)) setWait(null);
+  }, [wait, sync]);
+  useEffect(() => {
+    if (!noneOnline) return;
+    const timer = window.setTimeout(() => setNoneOnline(false), NONE_ONLINE_MS);
+    return () => window.clearTimeout(timer);
+  }, [noneOnline]);
   const syncNow = async () => {
-    setSyncing(true);
+    setNoneOnline(false);
     try {
-      await api.pairingSyncNow();
-      refresh();
-    } finally {
-      window.setTimeout(() => setSyncing(false), 800);
+      const w = syncNowWait(await api.pairingSyncNow());
+      setWait(w);
+      setNoneOnline(!w);
+    } catch (e) {
+      setError(String(e));
     }
+    refresh();
   };
+  const syncing = wait !== null;
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const svg = useQr(code);
@@ -161,9 +180,17 @@ export function PairingPanel({ className, compact }: { className?: string; compa
               <span className="min-w-0">{indicator.words}</span>
             </span>
           )}
-          <Button variant="ghost" size="xs" onClick={syncNow} disabled={syncing} data-testid="pairing-sync-now">
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={syncNow}
+            disabled={syncing}
+            aria-busy={syncing}
+            data-testid="pairing-sync-now"
+            data-sync-now={syncing ? "syncing" : noneOnline ? "none" : "idle"}
+          >
             <RefreshCw className={cn(syncing && "animate-spin")} />
-            {t.pairing.sync_now}
+            <span role={noneOnline ? "status" : undefined}>{noneOnline ? t.sync_indicator.no_device_online : t.pairing.sync_now}</span>
           </Button>
           {lastEvent?.kind === "error" && <span className="text-destructive">{lastEvent.message}</span>}
         </div>
