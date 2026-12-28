@@ -21,7 +21,7 @@ import { useT } from "@/i18n";
 import { LandsIn } from "@/components/LandsIn";
 import { SyncSetup } from "@/components/SyncSetup";
 import { JoinPairing, JoinWaiting } from "@/components/Pairing";
-import { usePairing } from "@/lib/pairing";
+import { syncStore, usePairing } from "@/lib/pairing";
 import type { PairingNodeStatus } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -50,6 +50,7 @@ function RouteCard({ icon: Icon, title, body, recommended, onClick, testid }: { 
 export function Welcome() {
   const t = useT();
   const s = useStore();
+  const { attachVault } = s;
   const [step, setStep] = useState<Step>(1);
   const [route, setRoute] = useState<Route | null>(null);
   const [locations, setLocations] = useState<SyncLocations | null>(null);
@@ -64,19 +65,22 @@ export function Welcome() {
   const known = s.settings?.vaults ?? [];
   const tutorials = useTutorials();
 
-  // Joined and approved: the engine has the vault open; adopt it.
+  // How the other Device answered this join. Each event is taken as it comes,
+  // not the last one held: an earlier join's answer is not this one's, and
+  // another event may come right after the answer.
   useEffect(() => {
-    if (joining && pairing.lastEvent?.kind === "approved") s.attachVault().catch(console.error);
-    if (joining && pairing.lastEvent?.kind === "denied") {
+    if (!joining) return;
+    const refused = (why: string) => {
       setJoinStatus(null);
-      setError(t.pairing.denied);
-    }
-    if (joining && pairing.lastEvent?.kind === "invite_expired") {
-      setJoinStatus(null);
-      setError(t.pairing.invite_expired);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pairing.lastEvent, joining]);
+      setError(why);
+    };
+    return syncStore.onEvent((e) => {
+      // Let in: the engine has the Vault open; adopt it.
+      if (e.kind === "approved") attachVault().catch(console.error);
+      if (e.kind === "denied") refused(t.pairing.denied);
+      if (e.kind === "invite_expired") refused(t.pairing.invite_expired);
+    });
+  }, [joining, attachVault, t]);
 
   const reload = useCallback(() => {
     api.syncLocations().then(setLocations).catch(console.error);
