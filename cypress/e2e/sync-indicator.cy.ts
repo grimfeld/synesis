@@ -20,11 +20,11 @@ type Status =
       progress: Progress | null;
       paused: string[];
     };
-type Progress = { done: number; total: number; bytes_done: number; bytes_total: number };
+type Progress = { sync: number; done: number; total: number; bytes_done: number; bytes_total: number };
 
 const MB = 1_000_000;
 /** The sync's counts (#310): changes done and in all, bytes of pictures done and in all. */
-const counts = (done: number, total: number, bytes_done = 0, bytes_total = 0): Progress => ({ done, total, bytes_done, bytes_total });
+const counts = (done: number, total: number, bytes_done = 0, bytes_total = 0): Progress => ({ sync: 1, done, total, bytes_done, bytes_total });
 
 const hex = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
 const member = (byte: number, name: string, platform = "linux"): Member => ({ node: Array(32).fill(byte), device_id: `dev${byte}`, name, platform });

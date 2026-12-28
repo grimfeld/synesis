@@ -60,9 +60,11 @@ export const SHOW_AFTER_MS = 500;
 
 /** What the indicator remembers of the sync between readings of the status. */
 export interface SyncSeen {
+  /** Which sync this is (`SyncProgress.sync`). */
+  sync: number;
   /** When it first saw this sync, in ms. */
   since: number;
-  /** How far its bar has got, 0 to 1. */
+  /** How far its bar has got, 0 to `BAR_END`. */
   bar: number;
 }
 
@@ -73,15 +75,27 @@ function progressOf(status: PairingStatus | null): SyncProgress | null {
 }
 
 /**
+ * As far as the bar goes while a sync runs. A sync that is over has no
+ * counts, so one with counts is never at the end, even with all of them done:
+ * a Device on v0.0.29 may have lists still to send.
+ */
+const BAR_END = 0.99;
+
+function barOf(p: SyncProgress): number {
+  return Math.min(BAR_END, p.done / p.total);
+}
+
+/**
  * What the indicator remembers after reading `status` at `now`: null while
  * nothing syncs; else since when this sync runs, and the bar, which only
- * moves forward.
+ * moves forward. Another sync than the last one read starts both afresh.
  */
 export function seeSync(prev: SyncSeen | null, status: PairingStatus | null, now: number): SyncSeen | null {
   const p = progressOf(status);
   if (!p) return null;
-  const value = Math.min(1, p.done / p.total);
-  return prev ? { since: prev.since, bar: Math.max(prev.bar, value) } : { since: now, bar: value };
+  const bar = barOf(p);
+  if (prev?.sync !== p.sync) return { sync: p.sync, since: now, bar };
+  return { ...prev, bar: Math.max(prev.bar, bar) };
 }
 
 /** Megabytes, one decimal under 10. */
@@ -141,7 +155,7 @@ function syncing(p: SyncProgress, seen: SyncSeen, w: SyncIndicatorWords, format:
     icon: "syncing",
     words,
     progress: {
-      value: Math.max(seen.bar, Math.min(1, p.done / p.total)),
+      value: Math.max(seen.bar, barOf(p)),
       bytes,
       label: bytes ? `${words} · ${bytes}` : words,
       announce: w.syncing_state,

@@ -70,6 +70,9 @@ pub struct Landed(Vec<(NodeId, Change)>);
 /// The counts the Pairing status reports while something is to sync.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct SyncProgress {
+    /// Which sync these counts are of: another number, another sync. One
+    /// may follow the last with nothing read between them.
+    pub sync: u64,
     /// Changes done, and changes in all.
     pub done: u64,
     pub total: u64,
@@ -184,6 +187,8 @@ impl Tally {
 #[derive(Debug, Default)]
 pub(crate) struct Progress {
     peers: HashMap<NodeId, Tally>,
+    /// Counted up each time a sync is over ([`SyncProgress::sync`]).
+    sync: u64,
 }
 
 impl Progress {
@@ -378,7 +383,10 @@ impl Progress {
         // Sizes come from other Devices' lists: added up saturating, so
         // huge ones cannot overflow.
         let sum = |a: u64, b: u64| a.saturating_add(b);
-        let mut p = SyncProgress::default();
+        let mut p = SyncProgress {
+            sync: self.sync,
+            ..Default::default()
+        };
         for t in self.peers.values() {
             p.total += t.expected.len() as u64;
             p.done += t.done.len() as u64;
@@ -402,6 +410,7 @@ impl Progress {
             .all(|t| t.lists_due.is_empty() && t.done.len() == t.expected.len())
         {
             self.peers.clear();
+            self.sync += 1;
         }
     }
 }
@@ -640,8 +649,16 @@ mod tests {
         p.their_list(&A, List::Docs, [(doc("D1"), 0)]);
         p.done(&A, doc("D1"), 0);
         assert_eq!(counts(&p), Some((1, 1, 0, 0)));
+        let first = p.summary().unwrap().sync;
         p.their_list(&A, List::Docs, [(doc("D2"), 0)]);
         assert_eq!(counts(&p), Some((0, 1, 0, 0)));
+        // Nothing showed between them, so the number tells them apart; it
+        // stays while the sync goes on.
+        let second = p.summary().unwrap().sync;
+        assert_ne!(second, first, "the next sync looks like the last one");
+        p.expect(&B, doc("D3"), 0);
+        p.done(&A, doc("D2"), 0);
+        assert_eq!(p.summary().unwrap().sync, second);
     }
 
     /// A Device's next Round may start before its last one carried

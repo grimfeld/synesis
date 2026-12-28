@@ -20,7 +20,7 @@ const running = (progress: SyncProgress | null): PairingStatus => ({
   progress,
   paused: [],
 });
-const counts = (done: number, total: number): SyncProgress => ({ done, total, bytes_done: 0, bytes_total: 0 });
+const counts = (done: number, total: number): SyncProgress => ({ sync: 1, done, total, bytes_done: 0, bytes_total: 0 });
 
 /** A played engine: `status` answers with `current`, each answer held until `answer()` when `held`. */
 function playedEngine() {
@@ -119,7 +119,7 @@ describe("the shared sync state", () => {
     await vi.advanceTimersByTimeAsync(100);
     e.emit({ kind: "sync_state" });
     await flush();
-    expect(store.get().seen).toEqual({ since: first.since, bar: first.bar });
+    expect(store.get().seen).toEqual({ sync: 1, since: first.since, bar: first.bar });
     again();
   });
 

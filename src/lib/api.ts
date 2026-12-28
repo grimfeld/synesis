@@ -815,9 +815,11 @@ export interface PairingNodeStatus {
 
 /**
  * The sync's counts (`engine::sync_progress::SyncProgress`): changes done and
- * in all (a change is one file to sync), and the bytes of pictures.
+ * in all (a change is one file to sync), and the bytes of pictures. `sync`
+ * says which sync they are of: another number, another sync.
  */
 export interface SyncProgress {
+  sync: number;
   done: number;
   total: number;
   bytes_done: number;

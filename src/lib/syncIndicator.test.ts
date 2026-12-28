@@ -28,7 +28,7 @@ function running(others: number, online: number, progress: SyncProgress | null =
 }
 
 const MB = 1_000_000;
-const counts = (done: number, total: number, bytes_done = 0, bytes_total = 0): SyncProgress => ({ done, total, bytes_done, bytes_total });
+const counts = (done: number, total: number, bytes_done = 0, bytes_total = 0, sync = 1): SyncProgress => ({ sync, done, total, bytes_done, bytes_total });
 
 /** Read `statuses` one after another at the times given, as the indicator does: what it remembers after the last. */
 function readings(...steps: [number, PairingStatus][]): SyncSeen | null {
@@ -137,6 +137,26 @@ describe("syncIndicator", () => {
       const next = readings([0, syncing(counts(9, 10))], [100, running(2, 2)], [5000, syncing(counts(1, 10))]);
       expect(next?.bar).toBeCloseTo(0.1);
       expect(next?.since).toBe(5000);
+    });
+
+    it("the bar never looks full while the sync still runs, nor while more is still to be listed", () => {
+      const shown = (s: PairingStatus, seen: SyncSeen | null) => syncIndicator(s, en.sync_indicator, seen, SHOW_AFTER_MS)?.progress?.value ?? 0;
+      for (const [done, total] of [[1195, 1200], [40, 40]]) {
+        const s = syncing(counts(done, total));
+        expect(Math.round(shown(s, readings([0, s])) * 100), `${done} of ${total}`).toBeLessThan(100);
+      }
+      // All that was listed is done, then another list comes (v0.0.29).
+      const more = syncing(counts(41, 80));
+      const seen = readings([0, syncing(counts(40, 40))], [100, more]);
+      expect(Math.round(shown(more, seen) * 100)).toBeLessThan(100);
+    });
+
+    it("a sync that follows the last one with no gap starts its bar and its half second afresh", () => {
+      const next = syncing(counts(0, 50, 0, 0, 2));
+      const seen = readings([0, syncing(counts(118, 120))], [5000, next]);
+      expect(seen).toMatchObject({ since: 5000, bar: 0 });
+      expect(syncIndicator(next, en.sync_indicator, seen, 5000)?.state).toBe("synced");
+      expect(syncIndicator(next, en.sync_indicator, seen, 5000 + SHOW_AFTER_MS)?.progress?.value).toBe(0);
     });
 
     it("tells a screen reader the state, not every step, and labels the compact form with the full text", () => {

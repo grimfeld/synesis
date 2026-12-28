@@ -38,7 +38,7 @@ pub enum PairingStatus {
     },
     /// The node's status: its members, and in `connected` the other
     /// Devices online now.
-    Running(Status),
+    Running(Box<Status>),
 }
 
 /// The sync state of the open Vault, shared by the shell and its commands.
@@ -82,7 +82,7 @@ impl SyncState {
             (Phase::NotPaired, _) | (Phase::Running, None) => PairingStatus::NotPaired,
             (Phase::Starting, _) => PairingStatus::Starting,
             (Phase::Damaged { message }, _) => PairingStatus::Damaged { message },
-            (Phase::Running, Some(s)) => PairingStatus::Running(s),
+            (Phase::Running, Some(s)) => PairingStatus::Running(Box::new(s)),
         }
     }
 
@@ -294,6 +294,7 @@ mod state_tests {
             round_started: 4,
             round_ended: [("bb".to_string(), 3)].into_iter().collect(),
             progress: Some(crate::sync_progress::SyncProgress {
+                sync: 2,
                 done: 37,
                 total: 120,
                 bytes_done: 12_000_000,
@@ -311,7 +312,7 @@ mod state_tests {
         // How far the sync has got (#310).
         assert_eq!(
             s["progress"],
-            serde_json::json!({"done": 37, "total": 120, "bytes_done": 12_000_000, "bytes_total": 48_000_000})
+            serde_json::json!({"sync": 2, "done": 37, "total": 120, "bytes_done": 12_000_000, "bytes_total": 48_000_000})
         );
         // The Devices that went offline owing changes (#313).
         assert_eq!(s["paused"], serde_json::json!(["bb"]));
