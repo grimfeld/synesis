@@ -721,6 +721,10 @@ fn border_key(e: &BorderEntry) -> BorderKey {
 struct Seen<K> {
     answered: HashSet<K>,
     pulling: HashSet<K>,
+    /// Listed by the member, but not handed out when it was asked for: every
+    /// Round asks again, but the sync does not wait for it, so it is not
+    /// counted (#299). Once it comes, it is answered for.
+    unserved: HashSet<K>,
 }
 
 impl<K> Default for Seen<K> {
@@ -728,6 +732,7 @@ impl<K> Default for Seen<K> {
         Seen {
             answered: HashSet::new(),
             pulling: HashSet::new(),
+            unserved: HashSet::new(),
         }
     }
 }
@@ -1535,6 +1540,7 @@ impl Node {
                 c.close(iroh::endpoint::VarInt::from_u32(0), b"removed");
             }
             st.paused.retain(|n| *n != node);
+            st.forget_counts(&node);
         }
         st.membership.bump();
         st.rotate_secrets();
@@ -2680,7 +2686,10 @@ impl Node {
         mine: &[BorderEntry],
         theirs: &[BorderEntry],
     ) -> Vec<(Change, u64)> {
-        let takes = self.border_takes(peer, mine, theirs);
+        let mut takes = self.border_takes(peer, mine, theirs);
+        self.ledger(peer, |l| {
+            takes.retain(|e| !l.borders.unserved.contains(&border_key(e)))
+        });
         let gives = self.border_gives(peer, mine, theirs);
         let both = takes.iter().chain(gives);
         both.filter(|e| e.size <= MAX_FILE as u64)
@@ -2695,7 +2704,10 @@ impl Node {
         mine: &[AttachmentEntry],
         theirs: &[AttachmentEntry],
     ) -> Vec<(Change, u64)> {
-        let takes = self.picture_takes(peer, mine, theirs);
+        let mut takes = self.picture_takes(peer, mine, theirs);
+        self.ledger(peer, |l| {
+            takes.retain(|e| !l.pictures.unserved.contains(&e.hash))
+        });
         let gives = self.picture_gives(peer, mine, theirs);
         let both = takes.iter().chain(gives);
         // A size from their list counts at most `MAX_FILE`, the most a
@@ -2917,9 +2929,7 @@ impl Node {
         }
         let get = Request::GetBorder(e.name.clone());
         let Some(bytes) = self.fetch(conn, &get, e.size).await? else {
-            // Listed but not handed out: nothing to wait for, nor to ask
-            // for again on this connection.
-            self.ledger(&peer, |l| l.borders.answered.insert(k));
+            self.ledger(&peer, |l| l.borders.unserved.insert(k));
             return Ok(false);
         };
         let landing = crate::border::take(root, local, &e.name, &bytes, e.stamp);
@@ -2986,8 +2996,7 @@ impl Node {
                     }
                     let req = Request::GetAttachment(e.name.clone());
                     let Some(bytes) = me.fetch(&conn, &req, e.size).await? else {
-                        // Listed but not handed out, as for a Border.
-                        me.ledger(&peer, |l| l.pictures.answered.insert(e.hash));
+                        me.ledger(&peer, |l| l.pictures.unserved.insert(e.hash));
                         return Ok(None);
                     };
                     let taken = me.accept_attachment(&e, &bytes);
@@ -8305,6 +8314,19 @@ mod tests {
         let over = || a.status().progress.is_none() && b.status().progress.is_none();
         let (pa, pb) = (a.status().progress, b.status().progress);
         assert!(until(Duration::from_secs(3), over).await, "{pa:?} {pb:?}");
+        // Not given up on: once handed out, they cross without reconnecting.
+        for name in [crate::attachments::FOLDER, "Borders"] {
+            fs::remove_file(root.join(name)).unwrap();
+            fs::create_dir(root.join(name)).unwrap();
+            for f in fs::read_dir(&outside).unwrap().flatten() {
+                fs::copy(f.path(), root.join(name).join(f.file_name())).unwrap();
+            }
+        }
+        more_rounds(&a, &b).await;
+        let there = dir.path().join("b");
+        assert!(there.join("Attachments/athens.png").exists(), "no picture");
+        assert!(there.join("Borders/Israel.geojson").exists(), "no Border");
+        assert!(until(Duration::from_secs(3), over).await, "still counted");
         b.shutdown().await;
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert!(a.status().paused.is_empty(), "paused with nothing to sync");
@@ -8343,6 +8365,28 @@ mod tests {
         assert_eq!(a.status().progress, None, "still counted once removed");
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert_eq!(a.status().progress, None, "counted again");
+        a.shutdown().await;
+    }
+
+    /// The same when another Device removed it: this one hears of it from
+    /// the membership they share.
+    #[tokio::test]
+    async fn a_device_removed_elsewhere_during_a_round_leaves_no_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, c, _conns, _list, _rx) =
+            node_with_two_connections(dir.path(), 4, Behaviour::SilentOnFetches).await;
+        assert!(a.status().progress.is_some(), "the Round counted nothing");
+        {
+            let mut st = a.state.lock().unwrap();
+            let mut theirs = st.membership.clone();
+            let node = *c.endpoint.id().as_bytes();
+            theirs.members.retain(|m| m.node != node);
+            theirs.removed.push(node);
+            theirs.bump();
+            assert!(st.merge(&theirs));
+        }
+        let over = || a.status().progress.is_none();
+        assert!(until(Duration::from_secs(5), over).await, "still counted");
         a.shutdown().await;
     }
 
