@@ -2557,7 +2557,7 @@ impl Node {
     }
 
     /// The Borders, and deletions of Borders, this Device's Round gives
-    /// `peer`, the same way; none it would not hand out (`border::served`).
+    /// `peer`, the same way; none it would not hand out (`border::travels`).
     fn border_gives<'a>(
         &self,
         peer: &NodeId,
@@ -2568,7 +2568,7 @@ impl Node {
             .1
             .into_iter()
             .filter(|e| !self.ledger(peer, |l| l.borders.answered.contains(&border_key(e))))
-            .filter(|e| e.deleted || crate::border::served(&self.vault_root, &e.name))
+            .filter(|e| e.deleted || crate::border::travels(&self.vault_root, &e.name))
             .collect()
     }
 
