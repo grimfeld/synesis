@@ -3,14 +3,14 @@
 import { describe, expect, it } from "vitest";
 import { en } from "@/i18n/en";
 import { fr } from "@/i18n/fr";
-import type { PairingMember, PairingStatus } from "./api";
-import { syncIndicator } from "./syncIndicator";
+import type { PairingMember, PairingStatus, SyncProgress } from "./api";
+import { SHOW_AFTER_MS, seeSync, syncIndicator, type SyncSeen } from "./syncIndicator";
 
 const member = (byte: number, name: string): PairingMember => ({ node: Array(32).fill(byte), device_id: `dev${byte}`, name, platform: "linux" });
 const hex = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
 
 /** This Device (0x01) running with `others`, `online` of them online now. */
-function running(others: number, online: number): PairingStatus {
+function running(others: number, online: number, progress: SyncProgress | null = null): PairingStatus {
   const members = [member(1, "Laptop"), ...Array.from({ length: others }, (_, i) => member(i + 2, `Device ${i + 2}`))];
   return {
     state: "running",
@@ -22,7 +22,18 @@ function running(others: number, online: number): PairingStatus {
     joining: false,
     round_started: 0,
     round_ended: {},
+    progress,
   };
+}
+
+const MB = 1_000_000;
+const counts = (done: number, total: number, bytes_done = 0, bytes_total = 0): SyncProgress => ({ done, total, bytes_done, bytes_total });
+
+/** Read `statuses` one after another at the times given, as the indicator does: what it remembers after the last. */
+function readings(...steps: [number, PairingStatus][]): SyncSeen | null {
+  let seen: SyncSeen | null = null;
+  for (const [now, status] of steps) seen = seeSync(seen, status, now);
+  return seen;
 }
 
 describe("syncIndicator", () => {
@@ -66,5 +77,80 @@ describe("syncIndicator", () => {
     if (s.state !== "running") throw new Error("running");
     s.joining = true;
     expect(syncIndicator(s, en.sync_indicator)?.state).toBe("connecting");
+  });
+
+  describe("syncing (#310)", () => {
+    const syncing = (p: SyncProgress) => running(2, 2, p);
+
+    it("shows the changes synced and in all, with a bar, once the sync has run for half a second", () => {
+      const s = syncing(counts(37, 120));
+      const seen = readings([1000, s]);
+      expect(syncIndicator(s, en.sync_indicator, seen, 1000 + SHOW_AFTER_MS - 1)?.state).toBe("synced");
+      const i = syncIndicator(s, en.sync_indicator, seen, 1000 + SHOW_AFTER_MS);
+      expect(i).toMatchObject({ state: "syncing", icon: "syncing", words: "Syncing 37 of 120 changes" });
+      expect(i?.progress?.value).toBeCloseTo(37 / 120);
+      expect(i?.progress?.bytes).toBeNull();
+      expect(syncIndicator(s, fr.sync_indicator, seen, 1000 + SHOW_AFTER_MS)?.words).toBe("Synchronisation : 37 sur 120 modifications");
+      expect(syncIndicator(syncing(counts(0, 1)), en.sync_indicator, readings([0, syncing(counts(0, 1))]), SHOW_AFTER_MS)?.words).toBe("Syncing 0 of 1 change");
+    });
+
+    it("formats the numbers in the app language", () => {
+      const s = syncing(counts(1200, 3400));
+      const fmt = (n: number) => n.toLocaleString("fr");
+      expect(syncIndicator(s, fr.sync_indicator, readings([0, s]), SHOW_AFTER_MS, fmt)?.words).toBe(`Synchronisation : ${fmt(1200)} sur ${fmt(3400)} modifications`);
+    });
+
+    it("adds the pictures' size while pictures are syncing", () => {
+      const s = syncing(counts(37, 120, 12 * MB, 48 * MB));
+      const i = syncIndicator(s, en.sync_indicator, readings([0, s]), SHOW_AFTER_MS);
+      expect(i?.progress?.bytes).toBe("12 of 48 MB");
+      expect(i?.progress?.label).toBe("Syncing 37 of 120 changes · 12 of 48 MB");
+      expect(syncIndicator(s, fr.sync_indicator, readings([0, s]), SHOW_AFTER_MS)?.progress?.bytes).toBe("12 sur 48 Mo");
+      const small = syncing(counts(1, 4, 1_250_000, 3_400_000));
+      expect(syncIndicator(small, en.sync_indicator, readings([0, small]), SHOW_AFTER_MS)?.progress?.bytes).toBe("1.3 of 3.4 MB");
+      // Every picture in: no size any more.
+      const pictures_done = syncing(counts(40, 120, 48 * MB, 48 * MB));
+      expect(syncIndicator(pictures_done, en.sync_indicator, readings([0, pictures_done]), SHOW_AFTER_MS)?.progress?.bytes).toBeNull();
+    });
+
+    it("a sync over within half a second never shows as syncing", () => {
+      const s = syncing(counts(1, 3));
+      const seen = readings([0, s], [300, running(2, 2)]);
+      expect(seen).toBeNull();
+      expect(syncIndicator(running(2, 2), en.sync_indicator, seen, 600)).toEqual({ state: "synced", icon: "synced", words: "Synced · 2 devices" });
+    });
+
+    it("nothing to sync never shows as syncing", () => {
+      expect(readings([0, running(2, 2)])).toBeNull();
+      expect(syncIndicator(running(2, 2), en.sync_indicator, null, 10_000)?.state).toBe("synced");
+    });
+
+    it("the bar never moves back when the total grows, and moves on once the count passes it", () => {
+      const seen = readings([0, syncing(counts(50, 100))], [200, syncing(counts(52, 200))]);
+      const now = SHOW_AFTER_MS;
+      expect(syncIndicator(syncing(counts(52, 200)), en.sync_indicator, seen, now)?.progress?.value).toBeCloseTo(0.5);
+      expect(syncIndicator(syncing(counts(52, 200)), en.sync_indicator, seen, now)?.words).toBe("Syncing 52 of 200 changes");
+      const later = seeSync(seen, syncing(counts(150, 200)), 900);
+      expect(syncIndicator(syncing(counts(150, 200)), en.sync_indicator, later, 900)?.progress?.value).toBeCloseTo(0.75);
+      // The next sync starts its bar afresh.
+      const next = readings([0, syncing(counts(9, 10))], [100, running(2, 2)], [5000, syncing(counts(1, 10))]);
+      expect(next?.bar).toBeCloseTo(0.1);
+      expect(next?.since).toBe(5000);
+    });
+
+    it("tells a screen reader the state, not every step, and labels the compact form with the full text", () => {
+      const a = syncing(counts(37, 120, 12 * MB, 48 * MB));
+      const b = syncing(counts(38, 120, 13 * MB, 48 * MB));
+      const ia = syncIndicator(a, en.sync_indicator, readings([0, a]), SHOW_AFTER_MS);
+      const ib = syncIndicator(b, en.sync_indicator, readings([0, a], [100, b]), SHOW_AFTER_MS);
+      expect(ia?.progress?.announce).toBe("Syncing…");
+      expect(ib?.progress?.announce).toBe(ia?.progress?.announce);
+      expect(syncIndicator(a, fr.sync_indicator, readings([0, a]), SHOW_AFTER_MS)?.progress?.announce).toBe("Synchronisation…");
+    });
+
+    it("syncing wins over Devices online or not", () => {
+      const s = running(2, 0, counts(3, 9));
+      expect(syncIndicator(s, en.sync_indicator, readings([0, s]), SHOW_AFTER_MS)?.state).toBe("syncing");
+    });
   });
 });

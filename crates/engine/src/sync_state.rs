@@ -118,6 +118,7 @@ pub fn changes_state(e: &Event) -> bool {
             | Event::Approved
             | Event::Denied
             | Event::RoundOver { .. }
+            | Event::Progress
     )
 }
 
@@ -292,6 +293,12 @@ mod state_tests {
             joining: false,
             round_started: 4,
             round_ended: [("bb".to_string(), 3)].into_iter().collect(),
+            progress: Some(crate::sync_progress::SyncProgress {
+                done: 37,
+                total: 120,
+                bytes_done: 12_000_000,
+                bytes_total: 48_000_000,
+            }),
         };
         let s = json(state.status(Some(node)));
         assert_eq!(s["state"], "running");
@@ -300,6 +307,11 @@ mod state_tests {
         // The Rounds "Sync now" waits on (#312).
         assert_eq!(s["round_started"], 4);
         assert_eq!(s["round_ended"], serde_json::json!({"bb": 3}));
+        // How far the sync has got (#310).
+        assert_eq!(
+            s["progress"],
+            serde_json::json!({"done": 37, "total": 120, "bytes_done": 12_000_000, "bytes_total": 48_000_000})
+        );
         // Running, but the node is gone (stopped meanwhile): not paired.
         assert_eq!(
             json(state.status(None)),
@@ -341,6 +353,8 @@ mod state_tests {
         assert!(changes_state(&Event::Approved));
         // A Round ended with a Device: "Sync now" waits on it (#312).
         assert!(changes_state(&Event::RoundOver { node: "bb".into() }));
+        // The sync's counts moved (#310).
+        assert!(changes_state(&Event::Progress));
         assert!(!changes_state(&Event::Synced { files: 3 }));
         assert!(!changes_state(&Event::Config { names: vec![] }));
         assert!(!changes_state(&Event::SyncState));

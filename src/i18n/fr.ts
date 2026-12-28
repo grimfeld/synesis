@@ -1054,6 +1054,9 @@ export const fr: Dict = {
     synced: (n: number) => `Synchronisé · ${n} appareil${n === 1 ? "" : "s"}`,
     no_device_online: "Aucun appareil en ligne",
     paused: "Synchronisation en pause",
+    syncing: (done: string, total: string, count: number) => `Synchronisation : ${done} sur ${total} modification${count === 1 ? "" : "s"}`,
+    megabytes: (done: string, total: string) => `${done} sur ${total} Mo`,
+    syncing_state: "Synchronisation…",
     open: "Ouvrir les réglages de synchronisation",
   },
   appearance: {

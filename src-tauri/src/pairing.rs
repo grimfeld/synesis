@@ -123,9 +123,9 @@ async fn start(app: &AppHandle, state: &AppState) -> CmdResult<Arc<Node>> {
             if engine::sync_state::changes_state(&ev) {
                 forward.state::<AppState>().sync.changed();
             }
-            // A Round ended: the sync state carries it, the event itself
-            // is for nobody.
-            if let Event::RoundOver { .. } = &ev {
+            // A Round ended, the counts moved: the sync state carries it,
+            // the event itself is for nobody.
+            if let Event::RoundOver { .. } | Event::Progress = &ev {
                 continue;
             }
             let _ = forward.emit("pairing:event", &ev);
@@ -232,6 +232,17 @@ pub fn after_merge(state: &AppState, vault: &mut engine::Vault) {
     let published = vault.take_published();
     if !published.is_empty() {
         send_now(state, &published);
+    }
+}
+
+/// After a batch of the merge queue: the documents Pairing fetched among
+/// `files` (or all, after a full comparison) are done (#310), and the sync
+/// state says it changed.
+pub fn merged(state: &AppState, files: &[engine::sync::Arrived], full: bool) {
+    let node = state.p2p.lock().ok().and_then(|g| g.clone());
+    if let Some(n) = node {
+        n.merged(files, full);
+        state.sync.changed();
     }
 }
 
