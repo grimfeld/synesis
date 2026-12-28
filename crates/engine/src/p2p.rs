@@ -2869,18 +2869,27 @@ impl InFlight {
 
 /// Whether the snapshot `mine` already holds every change in `other`, and
 /// more: `other` is an older version of it. The snapshots say so themselves
-/// (Loro's version vectors), so neither Device's clock has a part in it, nor
-/// the files' times: v0.0.29 can leave an older version under a later time.
+/// (Loro's version vectors), so the files' times have no part in it:
+/// v0.0.29 can leave an older version under a later time.
 ///
 /// Not when `other` ends with a later change all the same: a Device that lost
 /// its own copy counts its changes from the start again. That one is news.
-/// Nor when either is no snapshot that can be read: then nothing is known.
+/// The changes carry the time of the clock they were made under, so one more
+/// than a day ahead in `mine` alone says nothing: a Device whose clock ran
+/// fast once would be refused until that day.
+///
+/// Nor when either cannot be read: then nothing is known. `mine` is checked
+/// whole, as a damaged one that no Device can open must not keep a good one
+/// out; `other` is not, so a damaged older one is still refused.
 fn supersedes(mine: &[u8], other: &[u8]) -> bool {
-    let read = |bytes| loro::LoroDoc::decode_import_blob_meta(bytes, false);
-    let (Ok(mine), Ok(other)) = (read(mine), read(other)) else {
+    let read = loro::LoroDoc::decode_import_blob_meta;
+    let (Ok(mine), Ok(other)) = (read(mine, true), read(other, false)) else {
         return false;
     };
-    mine.partial_end_vv > other.partial_end_vv && mine.end_timestamp >= other.end_timestamp
+    let likely = |seconds: i64| config::plausible(seconds.saturating_mul(1000));
+    let ends_later = mine.end_timestamp < other.end_timestamp
+        || (!likely(mine.end_timestamp) && likely(other.end_timestamp));
+    mine.partial_end_vv > other.partial_end_vv && !ends_later
 }
 
 /// The entries of `mine` that `theirs` lacks or holds older, outside the
@@ -6752,6 +6761,58 @@ mod tests {
             "an older save landed on it"
         );
         assert_eq!(
+    /// A snapshot of `saves` changes by one Device, a second apart from
+    /// `from` (Unix seconds).
+    fn saved_from(saves: usize, from: i64) -> Vec<u8> {
+        let doc = loro::LoroDoc::new();
+        doc.set_peer_id(7).unwrap();
+        doc.set_change_merge_interval(-1);
+        for i in 0..saves {
+            doc.set_next_commit_timestamp(from + i as i64);
+            doc.get_text("body").insert(0, "word ").unwrap();
+            doc.commit();
+        }
+        doc.export(loro::ExportMode::Snapshot).unwrap()
+    }
+
+    /// #298 review F43: which of two snapshots is older. One whose changes
+    /// are all here is, unless it ends later: a Device that lost its own copy
+    /// counts from the start again.
+    #[test]
+    fn a_snapshot_is_older_when_its_changes_are_all_here_and_it_ends_no_later() {
+        let now = config::now_ms() / 1000;
+        let long = saved_from(20, now - 5_000);
+        assert!(supersedes(&long, &saved_from(3, now - 5_000)));
+        assert!(!supersedes(&saved_from(3, now - 5_000), &long));
+        assert!(!supersedes(&long, &long), "the same is not older");
+        let again = saved_from(3, now);
+        assert!(!supersedes(&long, &again), "counted from the start again");
+        // #298 review F35: made under a clock a year ahead, since set right.
+        let year = 365 * 24 * 60 * 60;
+        let ahead = saved_from(20, now + year);
+        assert!(!supersedes(&ahead, &again), "refused for a year");
+        // While that clock still runs ahead, an older one is still older.
+        assert!(supersedes(&ahead, &saved_from(3, now + year)));
+    }
+
+    /// #298 review F35: a damaged copy here, which no Device can open, does
+    /// not keep a good one out, though it says it holds more changes. A good
+    /// one here still refuses a damaged older one.
+    #[test]
+    fn a_damaged_snapshot_supersedes_nothing() {
+        let versions = saved(8);
+        let damage = |bytes: &[u8]| {
+            let mut bytes = bytes.to_vec();
+            let at = bytes.len() - 12;
+            bytes[at] ^= 0xff;
+            assert!(loro::LoroDoc::new().import(&bytes).is_err());
+            bytes
+        };
+        assert!(supersedes(&versions[7], &versions[2]));
+        assert!(!supersedes(&damage(&versions[7]), &versions[2]));
+        assert!(supersedes(&versions[7], &damage(&versions[2])));
+    }
+
             c.most_puts_of_one(),
             1,
             "two versions of one document were on their way at once"
