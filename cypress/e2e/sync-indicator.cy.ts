@@ -192,8 +192,11 @@ for (const size of sizes) {
       playSyncNow();
       cy.openApp();
       footer().find("[data-testid=sync-indicator]").click();
+      // The status is there before it fills, so a screen reader hears it.
+      cy.get("[data-testid=pairing-sync-now-status]").should("have.attr", "role", "status").and("have.text", "");
       cy.get("[data-testid=pairing-sync-now]").click();
       cy.get("[data-testid=pairing-sync-now]").should("have.attr", "data-sync-now", "none").and("contain", "No device online");
+      cy.get("[data-testid=pairing-sync-now-status]").should("have.text", "No device online");
       cy.get("[data-testid=pairing-sync-now] .animate-spin").should("not.exist");
     });
 

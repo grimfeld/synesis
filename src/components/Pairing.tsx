@@ -191,8 +191,12 @@ export function PairingPanel({ className, compact }: { className?: string; compa
             data-sync-now={syncing ? "syncing" : noneOnline ? "none" : "idle"}
           >
             <RefreshCw className={cn(syncing && "animate-spin")} />
-            <span role={noneOnline ? "status" : undefined}>{noneOnline ? t.sync_indicator.no_device_online : t.pairing.sync_now}</span>
+            <span>{noneOnline ? t.sync_indicator.no_device_online : t.pairing.sync_now}</span>
           </Button>
+          {/* Mounted before it fills, so a screen reader hears it. */}
+          <span role="status" className="sr-only" data-testid="pairing-sync-now-status">
+            {noneOnline ? t.sync_indicator.no_device_online : ""}
+          </span>
           {lastEvent?.kind === "error" && <span className="text-destructive">{lastEvent.message}</span>}
         </div>
       )}
