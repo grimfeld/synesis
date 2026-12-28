@@ -22,8 +22,14 @@ const ignored = (el: HTMLElement) => {
   // making the window wider. Its toolbar sits outside the SVG and is still
   // checked.
   if (el.closest("[data-testid=board-canvas]")) return true;
-  // Sheets and popovers that are closing are still in the DOM, parked off-screen.
-  return !!el.closest("[data-state=closed],[aria-hidden=true],[hidden]");
+  // Sheets and popovers that are closing are still in the DOM, parked
+  // off-screen. A button that opens one, or that has a tooltip (every
+  // IconButton), says `data-state=closed` too, and is on show: on a phone it
+  // is checked. Wider, it is not yet: with two Panes on a tablet a document's
+  // Delete is cut off, which is still to fix (#299's review).
+  const phone = (el.ownerDocument.defaultView?.innerWidth ?? 0) < 768;
+  const closed = phone ? "[data-state=closed]:not(button):not(a)" : "[data-state=closed]";
+  return !!el.closest(`${closed},[aria-hidden=true],[hidden]`);
 };
 
 const describeEl = (el: Element) =>

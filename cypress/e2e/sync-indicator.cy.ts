@@ -200,6 +200,52 @@ for (const size of sizes) {
       cy.get("[data-testid=pairing-sync-now] .animate-spin").should("not.exist");
     });
 
+    it("Sync now spins from the press, before the engine has answered (#299 review F8)", () => {
+      playEngine(running([2], 5, { 2: 5 }));
+      cy.intercept("POST", "**/invoke/pairing_sync_now", (req) => req.reply({ body: current, delay: 1500 })).as("syncNow");
+      cy.openApp();
+      footer().find("[data-testid=sync-indicator]").click();
+      cy.get("[data-testid=pairing-sync-now]").click();
+      cy.get("[data-testid=pairing-sync-now]", { timeout: 800 }).should("have.attr", "data-sync-now", "syncing").and("be.disabled");
+      cy.wait("@syncNow");
+      cy.get("[data-testid=pairing-sync-now]").should("have.attr", "data-sync-now", "syncing");
+      announce(running([2], 6, { 2: 6 }));
+      cy.get("[data-testid=pairing-sync-now]").should("have.attr", "data-sync-now", "idle");
+      // With no Device online there is nothing to wait for the answer for.
+      announce(running([], 6));
+      cy.get("[data-testid=pairing-activity-words]").should("contain", "No device online");
+      cy.get("[data-testid=pairing-sync-now]").click();
+      cy.get("[data-testid=pairing-sync-now]", { timeout: 800 }).should("have.attr", "data-sync-now", "none");
+    });
+
+    it("keeps a failed Round's error in Settings until the next Sync now (#299 review F3, F12)", () => {
+      playEngine(running([2], 5, { 2: 5 }));
+      playSyncNow();
+      cy.openApp();
+      footer().find("[data-testid=sync-indicator]").click();
+      cy.get("[data-testid=pairing-sync-now]").should("be.visible");
+      cy.window().then((win) => {
+        const emit = (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit;
+        emit("pairing:event", { kind: "error", message: "iPhone: unexpected reply" });
+      });
+      cy.get("[data-testid=pairing-activity]").should("contain", "unexpected reply");
+      // What the engine announces next, as it does after every Round.
+      announce(running([2], 6, { 2: 6 }));
+      cy.wait(300);
+      cy.get("[data-testid=pairing-activity]").should("contain", "unexpected reply");
+      cy.get("[data-testid=pairing-sync-now]").click();
+      cy.get("[data-testid=pairing-activity]").should("not.contain", "unexpected reply");
+      announce(running([2], 7, { 2: 7 }));
+      // A press that fails says why, and only until one that works.
+      cy.intercept("POST", "**/invoke/pairing_sync_now", { statusCode: 500, body: { error: "no Vault is open" } });
+      cy.get("[data-testid=pairing-sync-now]").should("have.attr", "data-sync-now", "idle").click();
+      cy.get("[data-testid=pairing-error]").should("contain", "no Vault is open");
+      cy.get("[data-testid=pairing-sync-now]").should("have.attr", "data-sync-now", "idle");
+      playSyncNow();
+      cy.get("[data-testid=pairing-sync-now]").click();
+      cy.get("[data-testid=pairing-error]").should("not.exist");
+    });
+
     it("while changes sync, shows the counts and a bar that never moves back, and the pictures' size (#310)", () => {
       playEngine(running([2, 3]));
       cy.openApp();
@@ -469,6 +515,7 @@ for (const size of sizes) {
       hideSidebar();
       cy.openDoc("Talk on endurance");
       compact().should("be.visible");
+      if (phone) cy.get("[data-testid=doc-more]").click();
       cy.get("[data-testid=deliver]").click();
       cy.get("[data-testid=delivery]").should("be.visible");
       compact().should("not.exist");

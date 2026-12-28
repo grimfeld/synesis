@@ -14,6 +14,7 @@ import {
   ChevronRight,
   ChevronUp,
   CircleAlert,
+  Ellipsis,
   ExternalLink,
   FilePlus,
   ImagePlus,
@@ -129,6 +130,7 @@ import { MiniTimeline } from "@/components/MiniTimeline";
 import { DatePreview } from "@/components/DatePreview";
 import { PropertyMenu } from "@/components/PropertyMenu";
 import { DatePicker } from "@/components/DatePicker";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -163,6 +165,7 @@ export function HubView({ id }: { id: string }) {
   const s = useStore();
   const t = useT();
   const d = useDocument(id);
+  const isMobile = useIsMobile();
   const [hover, setHover] = useState<HoverState | null>(null);
   // Above both the Dates and the Properties sections: either may name a Date.
   const added = useAddedDates(id, d.doc?.frontmatter);
@@ -265,6 +268,9 @@ export function HubView({ id }: { id: string }) {
 
   const sum = doc.summary;
   const type = sum.type;
+  // A Source's own actions fill a phone's header beside the sync indicator:
+  // opening its link and deleting it move behind one button.
+  const fullHeader = type === "source" && isMobile;
   const isScripture = type === "book" || type === "chapter" || type === "verse";
   const book = sum.book
     ? s.books.find((b) => b.number === sum.book)
@@ -369,7 +375,9 @@ export function HubView({ id }: { id: string }) {
         )}
         <span
           className={cn(
-            "mx-2 text-xs text-muted-foreground transition-opacity",
+            "mx-2 text-xs text-muted-foreground transition-opacity max-md:mx-1",
+            // As in a document's header: on a phone the words give way.
+            d.status !== "error" && "max-md:min-w-0 max-md:truncate",
             d.status === "idle" && "opacity-0",
           )}
           aria-live="polite"
@@ -399,7 +407,7 @@ export function HubView({ id }: { id: string }) {
         >
           <Waypoints />
         </IconButton>
-        {type === "source" && url && (
+        {type === "source" && url && !fullHeader && (
           <IconButton
             label={t.open_url}
             onClick={() => openUrl(url).catch(console.error)}
@@ -477,7 +485,28 @@ export function HubView({ id }: { id: string }) {
             <MapPin />
           </IconButton>
         )}
-        {!isScripture && (
+        {fullHeader && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="ghost" size="icon-sm" aria-label={t.more} data-testid="hub-more">
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {url && (
+                <DropdownMenuItem data-testid="hub-open-url" onSelect={() => openUrl(url).catch(console.error)}>
+                  <ExternalLink />
+                  {t.open_url}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem data-testid="hub-delete" variant="destructive" onSelect={() => s.setDialog({ kind: "delete", id })}>
+                <Trash2 />
+                {t.delete}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        {!isScripture && !fullHeader && (
           <IconButton
             label={t.delete}
             className="text-muted-foreground hover:text-destructive"

@@ -749,7 +749,10 @@ a talk is not only written in the app, it is given from it.
     page header (added at build). A Composition's header gained Deliver and
     the lock beside its tabs, and at 390px Delete was pushed off the screen.
     The two moved are the ones used least while reading; the panel toggle and
-    the lock stay in reach.
+    the lock stay in reach. **Amended by #299:** the sync indicator (§39)
+    takes a place there too, so a Composition's Deliver and Forward joined
+    them, and a Source's page got the same button for opening its link and
+    Delete. The "Saved" words give way to the controls.
 15. **The Delivery view keeps its content inside the device's safe area**
     (#203): its bar sits below the status bar, its text and Board clear the
     home indicator and side insets, and its background still fills the screen.
@@ -1487,8 +1490,8 @@ Part 2 (spec #298). A first sync carried files one per request, each waiting for
 Part 3 (spec #299). Nobody could tell what sync was doing: "Sync now" spun for 0.8 seconds whatever happened, and a sync that stopped halfway said nothing.
 
 1. **The engine owns the sync state** (`engine::sync_state`, held by the shell). The Pairing status tells not paired, Pairing starting, Pairing data damaged and running apart; running, it carries the node's status: the Devices online, the Rounds (Transfers and Rounds, point 1), how far the sync has got (`progress`) and the Devices that left it paused (`paused`). Events only say it changed, at most 4 times a second, so a Window opened mid-sync reads the whole state from the status command.
-2. **Progress.** A change is one file to sync: one Device's version of a document, a settings file, a picture or a Border, counted once per Device and summed over Devices (`engine::sync_progress`). A Round counts what it will fetch from the lists, before a file moves, with the rules its sub-rounds fetch by; a change is done once merged here (a document, once the merge queue took it in) or once the other Device answered for it. A version waiting its turn (Transfers and Rounds, point 5) is still to do; once a newer save went in its place, it leaves the count. A version refused as older leaves it too, and the newer one, owed to the Device that sent it, is counted instead until it went. What a Round expected and did not carry is dropped when it ends, and the counts go once everything counted is done.
-3. **One indicator, everywhere** (`src/lib/syncIndicator.ts`, `src/components/SyncIndicator.tsx`). The full form sits in the sidebar footer; whenever the sidebar is hidden, on a phone or a computer, a compact icon sits in the first Pane's top bar, labelled with the full text. Both open Settings with the Sync card in view, whose line under the Devices shows the same words beside "Sync now". None with no paired Device, nor in the Delivery view.
+2. **Progress.** A change is one file to sync: one Device's version of a document, a settings file, a picture or a Border, counted once per Device and summed over Devices (`engine::sync_progress`). A Round counts what it will fetch from the lists, before a file moves, with the rules its sub-rounds fetch by; a change is done once merged here (a document, once the merge queue took it in) or once the other Device answered for it. A version waiting its turn (Transfers and Rounds, point 5) is still to do; once a newer save went in its place, it leaves the count. A version refused as older leaves it too, and the newer one, owed to the Device that sent it, is counted instead until it went. What a Round expected and did not carry is dropped when it ends (the other Device's Round: when the connection it ran on closes, or its next Round starts), and the counts go once everything counted is done. A document counts as merged only if it had landed when the merge queue took the batch. A snapshot Pairing never moves (a name that is no file name everywhere, or over 64 MB) is not counted.
+3. **One indicator, everywhere** (`src/lib/syncIndicator.ts`, `src/components/SyncIndicator.tsx`). The full form sits in the sidebar footer; whenever the sidebar is hidden, on a phone or a computer, a compact icon sits in the first Pane's top bar, labelled with the full text. Both open Settings with the Sync card in view, whose line under the Devices shows the same words beside "Sync now", which spins from the press, and the last Round's error until the next press. None with no paired Device, nor in the Delivery view.
 
    | State | Full form | Compact form |
    |---|---|---|

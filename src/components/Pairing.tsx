@@ -37,7 +37,7 @@ const NONE_ONLINE_MS = 3000;
 export function PairingPanel({ className, compact }: { className?: string; compact?: boolean }) {
   const t = useT();
   const s = useStore();
-  const { sync, status, refresh, lastEvent } = usePairing();
+  const { sync, status, refresh, lastEvent, forgetEvent } = usePairing();
   // The same words as the sync indicator, under the Devices.
   const indicator = useVaultSyncIndicator();
   // Damaged Pairing data: the explanation, also for a Window opened later.
@@ -64,9 +64,11 @@ export function PairingPanel({ className, compact }: { className?: string; compa
     const timer = window.setTimeout(hideCode, Math.max(0, expiresAt - Date.now()));
     return () => window.clearTimeout(timer);
   }, [expiresAt]);
-  // "Sync now" (#312): spins until a Round started after the press has
-  // ended with every Device online at that moment (`syncNowDone`), or says
-  // at once that no Device is online.
+  // "Sync now" (#312): spins from the press until a Round started after it
+  // has ended with every Device online at that moment (`syncNowDone`), or
+  // says at once that no Device is online. The engine may take a while to
+  // answer: it first writes out what is not published yet.
+  const [pressed, setPressed] = useState(false);
   const [wait, setWait] = useState<SyncNowWait | null>(null);
   const [noneOnline, setNoneOnline] = useState(false);
   useEffect(() => {
@@ -78,17 +80,26 @@ export function PairingPanel({ className, compact }: { className?: string; compa
     return () => window.clearTimeout(timer);
   }, [noneOnline]);
   const syncNow = async () => {
-    setNoneOnline(false);
+    // What an earlier press or Round failed on is being tried again.
+    setError(null);
+    forgetEvent();
+    const none = syncNowWait(sync) === null;
+    setNoneOnline(none);
+    setPressed(!none);
     try {
       const w = syncNowWait(await api.pairingSyncNow());
       setWait(w);
-      setNoneOnline(!w);
+      // Said already when it was known at the press.
+      if (w || !none) setNoneOnline(!w);
     } catch (e) {
+      setNoneOnline(false);
       setError(String(e));
+    } finally {
+      setPressed(false);
     }
     refresh();
   };
-  const syncing = wait !== null;
+  const syncing = pressed || wait !== null;
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const svg = useQr(code);
@@ -197,7 +208,7 @@ export function PairingPanel({ className, compact }: { className?: string; compa
           <span role="status" className="sr-only" data-testid="pairing-sync-now-status">
             {noneOnline ? t.sync_indicator.no_device_online : ""}
           </span>
-          {lastEvent?.kind === "error" && <span className="text-destructive">{lastEvent.message}</span>}
+          {lastEvent?.kind === "error" && <span className="min-w-0 text-destructive [overflow-wrap:anywhere]">{lastEvent.message}</span>}
         </div>
       )}
     </div>

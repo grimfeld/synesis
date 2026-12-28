@@ -23,15 +23,23 @@ export function useSyncState(active = true): SyncSnapshot {
  * `sync`: the open Vault's whole sync state, read again on every Pairing
  * event (`sync_state` among them) and every 5 seconds. `status`: the running
  * node's status, null unless Pairing runs. `lastEvent`: the last Pairing
- * event since this hook became active.
+ * event since this hook became active or `forgetEvent` was called.
+ * `sync_state` is not one: it follows every Round, a failed one too, and
+ * would take that one's error away.
  */
 export function usePairing(active = true) {
   const { sync } = useSyncState(active);
   const [lastEvent, setLastEvent] = useState<PairingEvent | null>(null);
-  useEffect(() => (active ? syncStore.onEvent(setLastEvent) : undefined), [active]);
+  useEffect(() => {
+    if (!active) return;
+    return syncStore.onEvent((e) => {
+      if (e.kind !== "sync_state") setLastEvent(e);
+    });
+  }, [active]);
+  const forgetEvent = useCallback(() => setLastEvent(null), []);
   const refresh = useCallback(() => syncStore.refresh(), []);
   const status: PairingNodeStatus | null = sync?.state === "running" ? sync : null;
-  return { sync, status, lastEvent, refresh };
+  return { sync, status, lastEvent, forgetEvent, refresh };
 }
 
 /** Whether this platform can scan a QR code with the camera (mobile builds only). */

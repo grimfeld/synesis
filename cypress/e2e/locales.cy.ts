@@ -660,6 +660,8 @@ describe("Locale layout", () => {
       it("keeps the Delivery view's bar inside a phone", () => {
         // "Réinitialiser", "Quitter" and the timer share one wrapping row.
         cy.openDoc("Talk on endurance");
+        // On a phone, Deliver is in the header's More menu.
+        cy.get("[data-testid=doc-more]").click();
         cy.get("[data-testid=deliver]").click();
         cy.get("[data-testid=delivery-timer]").should("be.visible");
         expectNoOverflow();
@@ -1300,6 +1302,57 @@ describe("Locale layout", () => {
         cy.get("[data-testid=pairing-activity-words] [data-testid=sync-indicator-device]").scrollIntoView().should("be.visible");
         expectNoOverflow();
       });
+
+      // The compact indicator takes room in every page's header (#299
+      // review F2): each control stays on the screen, on a small phone too.
+      for (const width of [390, 360]) {
+        it(`keeps every header control on a ${width}px phone while paired`, () => {
+          const hex = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
+          const member = (byte: number) => ({ node: Array(32).fill(byte), device_id: `dev${byte}`, name: `Device ${byte}`, platform: "ios" });
+          const paired = {
+            state: "running",
+            node: hex(1),
+            relay: null,
+            connected: [hex(2)],
+            pending: [],
+            members: [member(1), member(2)],
+            joining: false,
+            round_started: 0,
+            round_ended: {},
+            progress: null,
+            paused: [],
+          };
+          cy.intercept("POST", "**/invoke/pairing_status", (req) => req.reply(paired));
+          cy.viewport(width, 844);
+          cy.openApp();
+          for (const title of ["Talk on endurance", "Insight on the Scriptures", "Paul", "Ephesus"]) {
+            cy.openDoc(title, { exact: true });
+            cy.get("header [data-testid=sync-indicator-compact]")
+              .should("be.visible")
+              .closest("header")
+              .find("button:visible")
+              .should(($b) => {
+                for (const b of $b.toArray()) {
+                  const name = b.getAttribute("aria-label") ?? b.textContent;
+                  expect(b.getBoundingClientRect().right, `${title}: ${name}`).to.be.at.most(width);
+                }
+              });
+            expectNoOverflow();
+          }
+          // What gave way is in the More menu.
+          cy.openDoc("Insight on the Scriptures", { exact: true });
+          cy.get("[data-testid=hub-more]").click();
+          cy.get("[data-testid=hub-open-url]").should("be.visible");
+          cy.get("[data-testid=hub-delete]").should("be.visible");
+          expectNoOverflow();
+          cy.get("body").type("{esc}");
+          cy.openDoc("Talk on endurance", { exact: true });
+          cy.get("[data-testid=doc-more]").click();
+          cy.get("[data-testid=deliver]").should("be.visible");
+          cy.get("[data-testid=doc-forward]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
 
       // « Synchronisation : 37 sur 120 modifications » runs wider than the
       // 16rem desktop sidebar: the syncing words and the size wrap, never cut.
