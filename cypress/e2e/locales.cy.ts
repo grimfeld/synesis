@@ -1301,6 +1301,37 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // « Synchronisation : 37 sur 120 modifications » runs wider than the
+      // 16rem desktop sidebar: the syncing words and the size wrap, never cut.
+      it("keeps the sync indicator's syncing words whole in the desktop sidebar", () => {
+        cy.viewport(1280, 800);
+        const hex = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
+        const member = (byte: number) => ({ node: Array(32).fill(byte), device_id: `dev${byte}`, name: `Device ${byte}`, platform: "linux" });
+        const syncing = {
+          state: "running",
+          node: hex(1),
+          relay: null,
+          connected: [hex(2), hex(3)],
+          pending: [],
+          members: [member(1), member(2), member(3)],
+          joining: false,
+          round_started: 0,
+          round_ended: {},
+          progress: { done: 37, total: 120, bytes_done: 12_000_000, bytes_total: 480_000_000 },
+          paused: [],
+        };
+        cy.intercept("POST", "**/invoke/pairing_status", (req) => req.reply(syncing));
+        cy.window().then((win) => (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit("pairing:event", { kind: "sync_state" }));
+        cy.get("[data-testid=sync-indicator]", { timeout: 5000 }).should("have.attr", "data-sync-state", "syncing").and("be.visible");
+        for (const id of ["sync-indicator-words", "sync-indicator-bytes"]) {
+          cy.get(`[data-testid=sync-indicator] [data-testid=${id}]`).should(($w) => {
+            expect($w[0].scrollWidth, `${id} are not cut`).to.be.at.most($w[0].clientWidth);
+            expect($w.css("text-overflow"), `${id} end in no ellipsis`).not.to.eq("ellipsis");
+          });
+        }
+        expectNoOverflow();
+      });
+
       it("keeps the sync setup dialog inside the screen", () => {
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-settings]").click();

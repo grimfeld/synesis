@@ -136,13 +136,14 @@ export function SidebarSyncIndicator() {
         )}
       >
         {progress ? (
-          // Syncing: the words, and the size while pictures sync.
-          <span className="grid min-w-0 flex-1 gap-1">
-            <span className="min-w-0 truncate" data-testid="sync-indicator-words">
+          // Syncing: the words, and the size while pictures sync. They wrap
+          // rather than being cut (French runs longer).
+          <span className="grid min-w-0 flex-1 gap-1 whitespace-normal!">
+            <span className="min-w-0 [overflow-wrap:anywhere]" data-testid="sync-indicator-words">
               {indicator.words}
             </span>
             {progress.bytes && (
-              <span className="min-w-0 truncate text-muted-foreground" data-testid="sync-indicator-bytes">
+              <span className="min-w-0 [overflow-wrap:anywhere] text-muted-foreground" data-testid="sync-indicator-bytes">
                 {progress.bytes}
               </span>
             )}
