@@ -1,16 +1,19 @@
 //! How far the sync has got (spec #299): the changes this Device's Rounds
-//! carry, counted from the lists each side already sends, and how many of
-//! them are done. Pure bookkeeping; the node feeds it (`p2p::Node`) and the
-//! Pairing status reports its [`SyncProgress`].
+//! carry, and the other Devices' Rounds with it (#311), both ways, counted
+//! from the lists each side already sends, and how many of them are done.
+//! Pure bookkeeping; the node feeds it (`p2p::Node`) and the Pairing status
+//! reports its [`SyncProgress`].
 //!
 //! A change is one file to sync: one Device's version of a document, a
 //! settings file, a picture or a Border. Each is counted once per Device
 //! (the peer it travels with), and the totals are summed over all Devices.
 //! A fetched change is done once it is merged here (a document: once the
 //! merge queue has taken it in), or once the other Device has answered for
-//! it. What a Round expected but did not carry is dropped when the Round
-//! ends, and the sync is over, its counts gone, once every change counted
-//! is done: every document that arrived is merged.
+//! it; a sent change, once the other Device has answered for it. What a
+//! Round expected but did not carry is dropped when the Round ends (the
+//! other Device's Round: when its next Round's lists come, or it goes),
+//! and the sync is over, its counts gone, once every change counted is
+//! done: every document that arrived is merged.
 
 use std::collections::{HashMap, HashSet};
 
@@ -57,6 +60,28 @@ struct Tally {
     done: HashSet<Change>,
     /// Snapshots that landed and wait for the merge queue.
     merging: HashSet<Change>,
+    /// What this Device's Round with it is to carry, while it runs.
+    ours: HashSet<Change>,
+    /// What its Round with this Device is to carry, as worked out from the
+    /// lists it sent (#311), until its next Round's lists come.
+    theirs: HashSet<Change>,
+}
+
+impl Tally {
+    /// Drop what is expected and neither done, merging, nor still to come
+    /// in a Round that runs.
+    fn settle(&mut self) {
+        let Tally {
+            expected,
+            done,
+            merging,
+            ours,
+            theirs,
+        } = self;
+        expected.retain(|c, _| {
+            done.contains(c) || merging.contains(c) || ours.contains(c) || theirs.contains(c)
+        });
+    }
 }
 
 /// The sync's counts, per Device.
@@ -69,12 +94,28 @@ impl Progress {
     /// The Round with `peer` is to carry `change` (`bytes` for a picture).
     /// A change already counted with it is not counted again.
     pub fn expect(&mut self, peer: &NodeId, change: Change, bytes: u64) {
-        self.peers
-            .entry(*peer)
-            .or_default()
-            .expected
-            .entry(change)
-            .or_insert(bytes);
+        let t = self.peers.entry(*peer).or_default();
+        t.expected.entry(change.clone()).or_insert(bytes);
+        t.ours.insert(change);
+    }
+
+    /// `peer`'s own Round is to carry `change`, to or from this Device, as
+    /// its lists show (#311). The same change counted by this Device's
+    /// Round is still one change.
+    pub fn expect_theirs(&mut self, peer: &NodeId, change: Change, bytes: u64) {
+        let t = self.peers.entry(*peer).or_default();
+        t.expected.entry(change.clone()).or_insert(bytes);
+        t.theirs.insert(change);
+    }
+
+    /// `peer`'s Round is over: its next Round's lists came, or its
+    /// connection closed. What it was to carry and did not is dropped.
+    pub fn their_round(&mut self, peer: &NodeId) {
+        if let Some(t) = self.peers.get_mut(peer) {
+            t.theirs.clear();
+            t.settle();
+        }
+        self.tidy();
     }
 
     /// `change` is done with `peer`: on disk here, or answered for by it.
@@ -118,16 +159,13 @@ impl Progress {
         self.tidy();
     }
 
-    /// The Round with `peer` ended, whether it carried everything or not:
-    /// what it expected and did not carry is dropped.
+    /// This Device's Round with `peer` ended, whether it carried
+    /// everything or not: what it expected and did not carry is dropped,
+    /// unless `peer`'s own Round may still carry it.
     pub fn end(&mut self, peer: &NodeId) {
         if let Some(t) = self.peers.get_mut(peer) {
-            let Tally {
-                expected,
-                done,
-                merging,
-            } = t;
-            expected.retain(|c, _| done.contains(c) || merging.contains(c));
+            t.ours.clear();
+            t.settle();
         }
         self.tidy();
     }
@@ -289,6 +327,39 @@ mod tests {
         // D2 is here, waiting for the merge queue: A owes nothing more.
         assert!(!p.owes(&A));
         assert!(p.owes(&B));
+    }
+
+    #[test]
+    fn what_the_other_device_sends_outlives_this_devices_round() {
+        let mut p = Progress::default();
+        // The other Device's Round is to send D1 and D2 here, and fetch D3.
+        p.expect_theirs(&A, doc("D1"), 0);
+        p.expect_theirs(&A, doc("D2"), 0);
+        p.expect_theirs(&A, doc("D3"), 0);
+        // This Device's own Round also fetches D1: the same change, once.
+        p.expect(&A, doc("D1"), 0);
+        assert_eq!(counts(&p), Some((0, 3, 0, 0)));
+        p.done(&A, doc("D3"), 0);
+        // This Device's Round ends first: theirs still carries D1 and D2.
+        p.end(&A);
+        assert_eq!(counts(&p), Some((1, 3, 0, 0)));
+        p.landed(&A, doc("D1"));
+        // Their next Round's lists come: D2 never came, it is settled.
+        p.their_round(&A);
+        assert_eq!(counts(&p), Some((1, 2, 0, 0)));
+        p.merged([("01DEV", "D1")], false);
+        assert_eq!(counts(&p), None, "the sync is over");
+    }
+
+    #[test]
+    fn what_this_devices_round_expects_outlives_the_others_round() {
+        let mut p = Progress::default();
+        p.expect(&A, doc("D1"), 0);
+        p.expect_theirs(&A, doc("D2"), 0);
+        p.their_round(&A);
+        assert_eq!(counts(&p), Some((0, 1, 0, 0)), "this Round still runs");
+        p.end(&A);
+        assert_eq!(counts(&p), None);
     }
 
     #[test]
