@@ -8,9 +8,8 @@ import { api, type InviteInfo, type PairingMember, type PairingNodeStatus, type 
 import { canAsk, destination, looksLikeInvite, visible } from "@/lib/onboarding";
 import { LandsIn } from "@/components/LandsIn";
 import { canScan, memberNode, scanCode, usePairing } from "@/lib/pairing";
-import { syncIndicator } from "@/lib/syncIndicator";
 import { syncNowDone, syncNowWait, type SyncNowWait } from "@/lib/syncNow";
-import { SyncIndicatorIconFor } from "@/components/SyncIndicator";
+import { SyncIndicatorIconFor, useSyncIndicatorFor } from "@/components/SyncIndicator";
 import { useStore } from "@/lib/store";
 import { deliverLatest } from "@/lib/latest";
 import { useT } from "@/i18n";
@@ -40,7 +39,7 @@ export function PairingPanel({ className, compact }: { className?: string; compa
   const s = useStore();
   const { sync, status, refresh, lastEvent } = usePairing();
   // The same words as the sync indicator, under the Devices.
-  const indicator = syncIndicator(sync, t.sync_indicator);
+  const indicator = useSyncIndicatorFor(sync);
   // Damaged Pairing data: the explanation, also for a Window opened later.
   const damage = sync?.state === "damaged" ? sync.message : !status && lastEvent?.kind === "error" ? lastEvent.message : null;
   const [code, setCode] = useState<string | null>(null);
@@ -176,8 +175,8 @@ export function PairingPanel({ className, compact }: { className?: string; compa
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground" data-testid="pairing-activity">
           {indicator && (
             <span className="flex min-w-0 items-center gap-1.5" data-testid="pairing-activity-words">
-              <SyncIndicatorIconFor icon={indicator.icon} className="size-3.5 shrink-0" />
-              <span className="min-w-0">{indicator.words}</span>
+              <SyncIndicatorIconFor icon={indicator.icon} value={indicator.progress?.value} className="size-3.5 shrink-0" />
+              <span className="min-w-0">{indicator.progress?.label ?? indicator.words}</span>
             </span>
           )}
           <Button

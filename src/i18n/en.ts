@@ -1117,6 +1117,9 @@ export const en = {
     synced: (n: number) => `Synced · ${n} device${n === 1 ? "" : "s"}`,
     no_device_online: "No device online",
     paused: "Sync paused",
+    syncing: (done: string, total: string, count: number) => `Syncing ${done} of ${total} change${count === 1 ? "" : "s"}`,
+    megabytes: (done: string, total: string) => `${done} of ${total} MB`,
+    syncing_state: "Syncing…",
     open: "Open sync settings",
   },
   appearance: {

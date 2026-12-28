@@ -17,7 +17,13 @@ type Status =
       joining: boolean;
       round_started: number;
       round_ended: Record<string, number>;
+      progress: Progress | null;
     };
+type Progress = { done: number; total: number; bytes_done: number; bytes_total: number };
+
+const MB = 1_000_000;
+/** The sync's counts (#310): changes done and in all, bytes of pictures done and in all. */
+const counts = (done: number, total: number, bytes_done = 0, bytes_total = 0): Progress => ({ done, total, bytes_done, bytes_total });
 
 const hex = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
 const member = (byte: number, name: string, platform = "linux"): Member => ({ node: Array(32).fill(byte), device_id: `dev${byte}`, name, platform });
@@ -25,9 +31,10 @@ const member = (byte: number, name: string, platform = "linux"): Member => ({ no
 /**
  * This Device (0x01) with Paul's iPhone (0x02) and a desktop (0x03); `online`
  * are the others online now. `started` is the last Round started, `ended` the
- * last Round that ended with each Device, by its byte.
+ * last Round that ended with each Device, by its byte. `progress` is how far
+ * the sync has got (#310), null for nothing to sync.
  */
-function running(online: number[], started = 0, ended: Record<number, number> = {}): Status {
+function running(online: number[], started = 0, ended: Record<number, number> = {}, progress: Progress | null = null): Status {
   return {
     state: "running",
     node: hex(1),
@@ -38,7 +45,27 @@ function running(online: number[], started = 0, ended: Record<number, number> = 
     joining: false,
     round_started: started,
     round_ended: Object.fromEntries(Object.entries(ended).map(([b, r]) => [hex(Number(b)), r])),
+    progress,
   };
+}
+
+/** Both Devices online, syncing with these counts. */
+const syncing = (p: Progress) => running([2, 3], 0, {}, p);
+
+/** Record every `data-sync-state` the indicators take from now on, in `window.__syncStates`. */
+function recordStates() {
+  cy.window().then((win) => {
+    const w = win as unknown as { __syncStates: string[] };
+    w.__syncStates = [];
+    new win.MutationObserver((records) => {
+      for (const r of records) {
+        const el = r.target as Element;
+        const state = el.getAttribute?.("data-sync-state");
+        if (state) w.__syncStates.push(state);
+        if (r.type === "childList") r.addedNodes.forEach((n) => n instanceof win.Element && n.querySelectorAll("[data-sync-state]").forEach((e) => w.__syncStates.push(e.getAttribute("data-sync-state") ?? "")));
+      }
+    }).observe(win.document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-sync-state"] });
+  });
 }
 
 /** What the played engine answers the Pairing status command with. */
@@ -164,6 +191,49 @@ for (const size of sizes) {
       cy.get("[data-testid=pairing-sync-now] .animate-spin").should("not.exist");
     });
 
+    it("while changes sync, shows the counts and a bar that never moves back, and the pictures' size (#310)", () => {
+      playEngine(running([2, 3]));
+      cy.openApp();
+      footer().find("[data-testid=sync-indicator]").should("contain", "Synced · 2 devices");
+      announce(syncing(counts(37, 120, 12 * MB, 48 * MB)));
+      footer().find("[data-testid=sync-indicator]").should("have.attr", "data-sync-state", "syncing");
+      footer().find("[data-testid=sync-indicator-words]").should("have.text", "Syncing 37 of 120 changes");
+      footer().find("[data-testid=sync-indicator-bytes]").should("have.text", "12 of 48 MB");
+      footer().find("[data-testid=sync-progress]").should("have.attr", "role", "progressbar").and("have.attr", "aria-valuenow", "31");
+      // A screen reader hears the state, not each step.
+      footer().find("[data-testid=sync-indicator-status]").should("have.attr", "role", "status").and("have.text", "Syncing…");
+      // Another Device's lists come: the total grows, the bar holds still.
+      announce(syncing(counts(38, 200, 13 * MB, 48 * MB)));
+      footer().find("[data-testid=sync-indicator-words]").should("have.text", "Syncing 38 of 200 changes");
+      footer().find("[data-testid=sync-progress]").should("have.attr", "aria-valuenow", "31");
+      footer().find("[data-testid=sync-indicator-status]").should("have.text", "Syncing…");
+      // Past it, the bar moves on; once every picture is in, the size goes.
+      announce(syncing(counts(150, 200, 48 * MB, 48 * MB)));
+      footer().find("[data-testid=sync-progress]").should("have.attr", "aria-valuenow", "75");
+      footer().find("[data-testid=sync-indicator-bytes]").should("not.exist");
+      // Settings → Sync shows the same words.
+      footer().find("[data-testid=sync-indicator]").click();
+      cy.get("[data-testid=pairing-activity-words]").should("have.text", "Syncing 150 of 200 changes");
+      // Over.
+      announce(running([2, 3]));
+      cy.get("[data-testid=pairing-activity-words]").should("have.text", "Synced · 2 devices");
+      footer().find("[data-testid=sync-indicator]").should("have.attr", "data-sync-state", "synced");
+      footer().find("[data-testid=sync-progress]").should("not.exist");
+    });
+
+    it("a sync over within half a second does not flash (#310)", () => {
+      playEngine(running([2, 3]));
+      cy.openApp();
+      footer().find("[data-testid=sync-indicator]").should("contain", "Synced · 2 devices");
+      recordStates();
+      announce(syncing(counts(1, 3)));
+      cy.wait(200);
+      announce(running([2, 3]));
+      cy.wait(1000);
+      footer().find("[data-testid=sync-indicator]").should("have.attr", "data-sync-state", "synced");
+      cy.window().its("__syncStates").should("not.include", "syncing");
+    });
+
     it("tapping it with Settings already open still brings the Sync card into view", () => {
       playEngine(running([2]));
       cy.openApp();
@@ -248,6 +318,22 @@ for (const size of sizes) {
       compact().should("have.attr", "data-sync-state", "damaged").and("have.attr", "aria-label", "Sync paused");
       announce({ state: "not_paired" });
       compact().should("not.exist");
+    });
+
+    it("while syncing, is a ring that fills, labelled with the full text (#310)", () => {
+      playEngine(running([2, 3]));
+      cy.openApp();
+      hideSidebar();
+      compact().should("have.attr", "data-sync-state", "synced");
+      announce(syncing(counts(37, 120, 12 * MB, 48 * MB)));
+      compact().should("have.attr", "data-sync-state", "syncing").and("have.attr", "aria-label", "Syncing 37 of 120 changes · 12 of 48 MB");
+      compact().find("[data-testid=sync-ring]").should("have.attr", "data-value", "0.308");
+      announce(syncing(counts(90, 120)));
+      compact().should("have.attr", "aria-label", "Syncing 90 of 120 changes");
+      compact().find("[data-testid=sync-ring]").should("have.attr", "data-value", "0.750");
+      fitsTopBar();
+      announce(running([2, 3]));
+      compact().should("have.attr", "data-sync-state", "synced").find("[data-testid=sync-ring]").should("not.exist");
     });
 
     it("is in the top bar of a document's page and a Hub page, their loading states included", () => {

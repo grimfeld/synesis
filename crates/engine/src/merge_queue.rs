@@ -253,17 +253,21 @@ impl MergeQueue {
     /// document that cannot land waits (`Vault::changes_waiting`) and every
     /// later batch takes it first; a batch that cannot start is given up,
     /// its files on disk for the next full comparison (at the latest, the
-    /// next opening).
+    /// next opening). `merged` runs once a batch is over, the lock
+    /// released, with its files and whether it was a full comparison, so
+    /// the sync's counts know what is merged (#310).
     pub fn run<T>(
         &self,
         lock: &FairLock<T>,
         mut vault: impl FnMut(&mut T) -> Option<&mut Vault>,
         mut changed: impl FnMut(&mut T, Vec<DocSummary>),
+        mut merged: impl FnMut(&[Arrived], bool),
     ) {
         while let Some(batch) = self.next() {
             let generation = batch.generation;
             if !batch.files.is_empty() || batch.full {
                 self.merge(lock, &batch, &mut vault, &mut changed);
+                merged(&batch.files, batch.full);
             }
             if batch.round_end {
                 let Ok(mut held) = lock.lock() else { continue };

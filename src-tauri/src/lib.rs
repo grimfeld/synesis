@@ -196,6 +196,8 @@ fn start_merge_worker(app: AppHandle) {
                     }
                     announce_changed(&app, changed);
                 },
+                // The documents Pairing fetched are done once merged (#310).
+                |files, full| pairing::merged(&state, files, full),
             );
         }
     };

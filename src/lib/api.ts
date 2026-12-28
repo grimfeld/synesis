@@ -807,6 +807,19 @@ export interface PairingNodeStatus {
   round_started: number;
   /** For each Device (node id), the number of the last Round that ended with it. */
   round_ended: Record<string, number>;
+  /** How far the sync has got (#310), summed over every Device; null while there is nothing to sync. */
+  progress: SyncProgress | null;
+}
+
+/**
+ * The sync's counts (`engine::sync_progress::SyncProgress`): changes done and
+ * in all (a change is one file to sync), and the bytes of pictures.
+ */
+export interface SyncProgress {
+  done: number;
+  total: number;
+  bytes_done: number;
+  bytes_total: number;
 }
 
 /**
