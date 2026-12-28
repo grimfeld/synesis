@@ -63,6 +63,7 @@ describe("Locale layout", () => {
     cy.bridge("set_language", { lang: "en" });
     // A Lane hidden here is remembered for this Vault: hide none in the next test.
     cy.resetTimelineFilters();
+    cy.bridge("set_map_filters", { books: [], mentionedOnly: false, colorBy: "kind" });
   });
 
   for (const lang of LANGS) {
@@ -660,6 +661,8 @@ describe("Locale layout", () => {
       it("keeps the Delivery view's bar inside a phone", () => {
         // "Réinitialiser", "Quitter" and the timer share one wrapping row.
         cy.openDoc("Talk on endurance");
+        // On a phone, Deliver is in the header's More menu.
+        cy.get("[data-testid=doc-more]").click();
         cy.get("[data-testid=deliver]").click();
         cy.get("[data-testid=delivery-timer]").should("be.visible");
         expectNoOverflow();
@@ -1243,6 +1246,181 @@ describe("Locale layout", () => {
           .should("have.length", 3)
           .find("[data-testid=unlinked-occurrence-link]")
           .should("be.visible");
+        expectNoOverflow();
+      });
+
+      // The sync indicator (#313) with a long Device name, syncing and
+      // paused: « Synchronisation en pause — … est hors ligne » in the phone's
+      // sidebar sheet, the top bar and Settings → Sync. Only the name is cut.
+      it("keeps the sync indicator's syncing and paused words inside the sidebar, the top bar and Settings", () => {
+        const name = "Paul's iPhone from the Wednesday evening Bible study group";
+        const hex = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
+        const member = (byte: number, n: string) => ({ node: Array(32).fill(byte), device_id: `dev${byte}`, name: n, platform: "ios" });
+        const running = (progress: object | null, paused: number[]) => ({
+          state: "running",
+          node: hex(1),
+          relay: null,
+          connected: [hex(3)],
+          pending: [],
+          members: [member(1, "Laptop"), member(2, name), member(3, "Study desktop")],
+          joining: false,
+          round_started: 0,
+          round_ended: {},
+          progress,
+          paused: paused.map(hex),
+        });
+        let current: object = running(null, [2]);
+        cy.intercept("POST", "**/invoke/pairing_status", (req) => req.reply(current));
+        const announce = (next: object) => {
+          cy.then(() => {
+            current = next;
+          });
+          cy.window().then((win) => (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit("pairing:event", { kind: "sync_state" }));
+        };
+        announce(current);
+        // The top bar's compact form.
+        cy.get("[data-testid=sync-indicator-compact]").should("have.attr", "data-sync-state", "paused");
+        expectNoOverflow();
+        // The full form in the sidebar sheet: the name cut, the words around it whole.
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=sync-indicator]").should("have.attr", "data-sync-state", "paused").and("be.visible");
+        cy.get("[data-testid=sync-indicator] [data-testid=sync-indicator-device]").should(($d) => {
+          expect($d[0].scrollWidth, "the name is cut").to.be.greaterThan($d[0].clientWidth);
+          expect($d.css("text-overflow")).to.eq("ellipsis");
+        });
+        cy.get("[data-testid=sync-indicator] [data-testid=sync-indicator-words]").should(($w) => {
+          expect($w[0].scrollWidth, "the words are not cut").to.be.at.most($w[0].clientWidth);
+          expect($w[0].scrollHeight, "nor their lines").to.be.at.most($w[0].clientHeight + 1);
+        });
+        expectNoOverflow();
+        // Syncing, with pictures, wins over paused.
+        announce(running({ sync: 1, done: 1234, total: 5678, bytes_done: 12_000_000, bytes_total: 480_000_000 }, [2]));
+        cy.get("[data-testid=sync-indicator]", { timeout: 5000 }).should("have.attr", "data-sync-state", "syncing");
+        expectNoOverflow();
+        // Settings → Sync, paused again.
+        announce(running(null, [2]));
+        cy.get("[data-testid=sync-indicator]").should("have.attr", "data-sync-state", "paused").click();
+        cy.get("[data-testid=pairing-activity-words] [data-testid=sync-indicator-device]").scrollIntoView().should("be.visible");
+        expectNoOverflow();
+      });
+
+      // Paired with one Device, online, nothing to sync.
+      const hex = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
+      const member = (byte: number) => ({ node: Array(32).fill(byte), device_id: `dev${byte}`, name: `Device ${byte}`, platform: "ios" });
+      const paired = {
+        state: "running",
+        node: hex(1),
+        relay: null,
+        connected: [hex(2)],
+        pending: [],
+        members: [member(1), member(2)],
+        joining: false,
+        round_started: 0,
+        round_ended: {},
+        progress: null,
+        paused: [],
+      };
+
+      // The compact indicator takes room in every page's header (#299
+      // review F2): each control stays on the screen, on a small phone too.
+      for (const width of [390, 360]) {
+        it(`keeps every header control on a ${width}px phone while paired`, () => {
+          cy.intercept("POST", "**/invoke/pairing_status", (req) => req.reply(paired));
+          cy.viewport(width, 844);
+          cy.openApp();
+          for (const title of ["Talk on endurance", "Insight on the Scriptures", "Paul", "Ephesus"]) {
+            cy.openDoc(title, { exact: true });
+            cy.get("header [data-testid=sync-indicator-compact]")
+              .should("be.visible")
+              .closest("header")
+              .find("button:visible")
+              .should(($b) => {
+                for (const b of $b.toArray()) {
+                  const name = b.getAttribute("aria-label") ?? b.textContent;
+                  expect(b.getBoundingClientRect().right, `${title}: ${name}`).to.be.at.most(width);
+                }
+              });
+            expectNoOverflow();
+          }
+          // What gave way is in the More menu.
+          cy.openDoc("Insight on the Scriptures", { exact: true });
+          cy.get("[data-testid=hub-more]").click();
+          cy.get("[data-testid=hub-open-url]").should("be.visible");
+          cy.get("[data-testid=hub-delete]").should("be.visible");
+          expectNoOverflow();
+          cy.get("body").type("{esc}");
+          cy.openDoc("Talk on endurance", { exact: true });
+          cy.get("[data-testid=doc-more]").click();
+          cy.get("[data-testid=deliver]").should("be.visible");
+          cy.get("[data-testid=doc-forward]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
+      // The same for the views that fill the page, with a filter's count
+      // beside the Timeline's and the Map's own controls (#299 review F38).
+      for (const width of [390, 360]) {
+        it(`keeps every view's header controls on a ${width}px phone while paired`, () => {
+          cy.intercept("POST", "**/invoke/pairing_status", (req) => req.reply(paired));
+          cy.bridge("set_timeline_filters", { hiddenTypes: ["event"], inView: true, eventLines: true });
+          cy.viewport(width, 844);
+          cy.openApp();
+          for (const view of ["home", "timeline", "map", "graph", "family-tree", "coverage", "library", "clippings", "settings"]) {
+            cy.get("[data-sidebar=trigger]").first().click();
+            cy.get(`[data-testid=nav-${view}]`).click();
+            cy.get(`[data-testid=nav-${view}]`).should("not.exist");
+            if (view === "timeline") cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1");
+            if (view === "map") {
+              cy.get("[data-testid=map-filter]").click();
+              cy.get("[data-testid=map-mentioned-only]").check();
+              cy.closePopover();
+              cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "1");
+            }
+            cy.get("header [data-testid=sync-indicator-compact]")
+              .should("be.visible")
+              .closest("header")
+              .should(($h) => {
+                for (const b of $h.find("button:visible").toArray()) {
+                  const name = b.getAttribute("aria-label") ?? b.textContent;
+                  expect(b.getBoundingClientRect().right, `${view}: ${name}`).to.be.at.most(width);
+                }
+                // Cut short at worst, never squeezed to nothing.
+                const title = $h.find("h1")[0];
+                expect(title.clientWidth, `${view}: its title`).to.be.at.least(Math.min(30, title.scrollWidth));
+              });
+            expectNoOverflow();
+          }
+        });
+      }
+
+      // « Synchronisation : 37 sur 120 modifications » runs wider than the
+      // 16rem desktop sidebar: the syncing words and the size wrap, never cut.
+      it("keeps the sync indicator's syncing words whole in the desktop sidebar", () => {
+        cy.viewport(1280, 800);
+        const hex = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
+        const member = (byte: number) => ({ node: Array(32).fill(byte), device_id: `dev${byte}`, name: `Device ${byte}`, platform: "linux" });
+        const syncing = {
+          state: "running",
+          node: hex(1),
+          relay: null,
+          connected: [hex(2), hex(3)],
+          pending: [],
+          members: [member(1), member(2), member(3)],
+          joining: false,
+          round_started: 0,
+          round_ended: {},
+          progress: { sync: 1, done: 37, total: 120, bytes_done: 12_000_000, bytes_total: 480_000_000 },
+          paused: [],
+        };
+        cy.intercept("POST", "**/invoke/pairing_status", (req) => req.reply(syncing));
+        cy.window().then((win) => (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit("pairing:event", { kind: "sync_state" }));
+        cy.get("[data-testid=sync-indicator]", { timeout: 5000 }).should("have.attr", "data-sync-state", "syncing").and("be.visible");
+        for (const id of ["sync-indicator-words", "sync-indicator-bytes"]) {
+          cy.get(`[data-testid=sync-indicator] [data-testid=${id}]`).should(($w) => {
+            expect($w[0].scrollWidth, `${id} are not cut`).to.be.at.most($w[0].clientWidth);
+            expect($w.css("text-overflow"), `${id} end in no ellipsis`).not.to.eq("ellipsis");
+          });
+        }
         expectNoOverflow();
       });
 

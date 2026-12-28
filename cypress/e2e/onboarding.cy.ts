@@ -50,6 +50,39 @@ describe("Onboarding wizard", () => {
     cy.get("[data-testid=welcome-tutorial-pairing]").should("contain", "Join from another device").and("contain", "Try it once");
   });
 
+  it("joins again after a refused or expired Invite, and forgets that answer (#299)", () => {
+    const joined = { node: "01".repeat(32), relay: null, connected: [], pending: [], members: [], joining: true, round_started: 0, round_ended: {}, progress: null, paused: [] };
+    cy.intercept("POST", "**/invoke/inspect_invite", { vault_id: "01V", vault_name: "Shared", check: { kind: "free" } });
+    cy.intercept("POST", "**/invoke/pairing_join", joined).as("join");
+    cy.intercept("POST", "**/invoke/pairing_status", { state: "running", ...joined });
+    const answer = (...kinds: string[]) =>
+      cy.window().then((win) => {
+        for (const kind of kinds) (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit("pairing:event", { kind });
+      });
+    cy.get("[data-testid=wizard-next]").click();
+    cy.get("[data-testid=route-pairing]").click();
+    const join = () => {
+      cy.get("[data-testid=pairing-join-code]").type("synesis:played", { delay: 0 });
+      cy.get("[data-testid=pairing-join-go]").click();
+      cy.wait("@join");
+      cy.get("[data-testid=pairing-waiting]").should("be.visible");
+    };
+    for (const [kind, words] of [["invite_expired", "expired"], ["denied", "denied the request"]]) {
+      join();
+      // Nothing answered this join yet: it stays.
+      cy.wait(500);
+      cy.get("[data-testid=pairing-waiting]").should("be.visible");
+      answer(kind);
+      cy.get("[data-testid=pairing-waiting]").should("not.exist");
+      cy.get("[data-testid=route-screen-pairing]").should("contain", words);
+    }
+    // Let in: the Vault opens, even with another event on the approval's heels.
+    join();
+    cy.intercept("POST", "**/invoke/vault_info").as("adopted");
+    answer("approved", "sync_state");
+    cy.wait("@adopted");
+  });
+
   it("recommends Syncthing with Android, iCloud for Apple-only, and refuses iOS + Android", () => {
     cy.get("[data-testid=wizard-next]").click();
     cy.get("[data-testid=route-folder]").click();

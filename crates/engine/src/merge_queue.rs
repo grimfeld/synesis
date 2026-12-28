@@ -253,17 +253,24 @@ impl MergeQueue {
     /// document that cannot land waits (`Vault::changes_waiting`) and every
     /// later batch takes it first; a batch that cannot start is given up,
     /// its files on disk for the next full comparison (at the latest, the
-    /// next opening).
-    pub fn run<T>(
+    /// next opening). `merged` runs once a batch is over, the lock
+    /// released, with its files and whether it was a full comparison, so
+    /// the sync's counts know what is merged (#310), and with what `taken`
+    /// gave just before its merge began: what lands during it may miss it.
+    pub fn run<T, L>(
         &self,
         lock: &FairLock<T>,
         mut vault: impl FnMut(&mut T) -> Option<&mut Vault>,
         mut changed: impl FnMut(&mut T, Vec<DocSummary>),
+        mut taken: impl FnMut() -> L,
+        mut merged: impl FnMut(L, &[Arrived], bool),
     ) {
         while let Some(batch) = self.next() {
             let generation = batch.generation;
             if !batch.files.is_empty() || batch.full {
+                let landed = taken();
                 self.merge(lock, &batch, &mut vault, &mut changed);
+                merged(landed, &batch.files, batch.full);
             }
             if batch.round_end {
                 let Ok(mut held) = lock.lock() else { continue };
@@ -397,6 +404,30 @@ mod tests {
         assert_eq!(batch.files, [file(1)]);
         q.push([file(2)]);
         assert!(!q.next().unwrap().full, "asked for once");
+    }
+
+    /// What landed by the time a batch is merged is asked for before the
+    /// merge begins: what lands during it may miss it (#299 review F7).
+    #[test]
+    fn what_landed_is_taken_before_the_merge() {
+        let q = MergeQueue::with_limits(Duration::ZERO, 100);
+        let said = std::cell::RefCell::new(Vec::new());
+        q.push([file(1)]);
+        q.run(
+            &FairLock::new(()),
+            |_| {
+                said.borrow_mut().push("merge");
+                None
+            },
+            |_, _| {},
+            || said.borrow_mut().push("taken"),
+            |_, files, _| {
+                assert_eq!(files, [file(1)]);
+                said.borrow_mut().push("merged");
+                q.close();
+            },
+        );
+        assert_eq!(*said.borrow(), ["taken", "merge", "merged"]);
     }
 
     #[test]

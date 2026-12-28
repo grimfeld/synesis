@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Check, Code, Copy, Download, FileText, FolderOpen, LogOut, RefreshCw, Scale, Settings } from "lucide-react";
 import { api, type DeviceInfo, type Lang, type SyncLocations } from "@/lib/api";
@@ -7,6 +7,7 @@ import { useQuery } from "@/lib/useQuery";
 import { useCommands } from "@/lib/commands";
 import { formatShortcut } from "@/lib/keys";
 import { useStore } from "@/lib/store";
+import { useSettingsCard } from "@/lib/settingsCard";
 import { deliverLatest } from "@/lib/latest";
 import { checkForUpdate, installUpdate, isDesktopApp, useUpdater } from "@/lib/updater";
 import { LICENCE_URL, SOURCE_URL, openExternal } from "@/lib/links";
@@ -69,6 +70,9 @@ export function SettingsView() {
   const ago = (ms: number) => (ms ? fmt.dateTime(ms) : "—");
   const [relay, setRelay] = useState(s.settings?.relay_url ?? "");
   useEffect(() => setRelay(s.settings?.relay_url ?? ""), [s.settings?.relay_url]);
+  // Opened from the sync indicator: the Sync card in view.
+  const syncCard = useRef<HTMLDivElement>(null);
+  useSettingsCard("sync", () => syncCard.current?.scrollIntoView({ block: "start" }));
   const saveRelay = async () => {
     await api.setRelay(relay.trim() || null);
     s.attachVault().catch(() => {});
@@ -127,7 +131,7 @@ export function SettingsView() {
               )}
             </CardContent>
           </Card>
-          <Card data-testid="settings-sync">
+          <Card ref={syncCard} data-testid="settings-sync" className="scroll-mt-4">
             <CardHeader>
               <CardTitle>{t.sync.title}</CardTitle>
               <CardDescription>{method && method !== "none" ? t.sync.method_is(t.sync.methods[method]) : t.sync.method_none}</CardDescription>

@@ -556,6 +556,13 @@ fn local_entry_in(root: &Path, r: &Register, name: &str) -> Option<BorderEntry> 
     }
 }
 
+/// Whether the Border file `name` may cross to another Device, or be written
+/// or deleted here for one: not one in a folder that is a link out of the
+/// Vault (#86).
+pub(crate) fn travels(root: &Path, name: &str) -> bool {
+    is_synced(name) && crate::vault_path::confined(root, &join(root, name))
+}
+
 /// Every Border this Device advertises: each named file it holds, and each
 /// tombstone that no later file has replaced.
 pub fn manifest(root: &Path, local: &Path) -> Vec<BorderEntry> {
@@ -609,14 +616,9 @@ pub(crate) fn clear_half_written(root: &Path, local: &Path) {
 }
 
 pub fn read_file(root: &Path, name: &str) -> Option<Vec<u8>> {
-    if !is_synced(name) {
-        return None;
-    }
-    let p = join(root, name);
-    if !crate::vault_path::confined(root, &p) {
-        return None;
-    }
-    fs::read(p).ok()
+    travels(root, name)
+        .then(|| fs::read(join(root, name)).ok())
+        .flatten()
 }
 
 /// Take a Border file from a peer, which stamped it `stamp`, when that is
@@ -632,7 +634,7 @@ pub fn accept(root: &Path, local: &Path, name: &str, bytes: &[u8], stamp: i64) -
 /// `accept`, telling a file that could not be written (`Failed`, still to
 /// fetch) from one refused or not newer (`Kept`).
 pub(crate) fn take(root: &Path, local: &Path, name: &str, bytes: &[u8], stamp: i64) -> Landing {
-    if !is_synced(name) || !plausible(stamp) {
+    if !travels(root, name) || !plausible(stamp) {
         return Landing::Kept;
     }
     match serde_json::from_slice::<Value>(bytes) {
@@ -695,7 +697,7 @@ pub fn forget(root: &Path, local: &Path, name: &str, stamp: i64) -> bool {
 /// `forget`, telling a deletion that could not be carried out (`Failed`,
 /// still to take) from one refused or not newer (`Kept`).
 pub(crate) fn take_deletion(root: &Path, local: &Path, name: &str, stamp: i64) -> Landing {
-    if !is_synced(name) || !plausible(stamp) {
+    if !travels(root, name) || !plausible(stamp) {
         return Landing::Kept;
     }
     let p = join(root, name);
@@ -1200,6 +1202,48 @@ mod tests {
         assert!(!accept(&ra, &la, rel, b"{nope", i64::MAX));
         assert!(!accept(&ra, &la, "../x.geojson", &edited, i64::MAX));
         assert!(!accept(&ra, &la, "Notes/grace.md", b"{}", i64::MAX));
+    }
+
+    /// A folder that is a link out of the Vault: what it holds is not the
+    /// Vault's, so no other Device writes or deletes there (#86).
+    #[cfg(unix)]
+    #[test]
+    fn a_peer_neither_writes_nor_deletes_through_a_link_out_of_the_vault() {
+        let (dir, root, local) = device();
+        let outside = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.join("Maps")).unwrap();
+        let later = crate::config::now_ms() + 1000;
+        let new = "Maps/New.geojson";
+        assert_eq!(
+            take(&root, &local, new, SQUARE.as_bytes(), later),
+            Landing::Kept
+        );
+        assert!(!outside.path().join("New.geojson").exists(), "written");
+        let deeper = "Maps/Deep/New.geojson";
+        assert_eq!(
+            take(&root, &local, deeper, SQUARE.as_bytes(), later),
+            Landing::Kept
+        );
+        assert!(!outside.path().join("Deep").exists(), "folder made");
+        // One this Vault's regions name is Pairing's, but not there.
+        let held = "Maps/Held.geojson";
+        fs::write(outside.path().join("Held.geojson"), SQUARE).unwrap();
+        set_named(&local, [held.to_string()]).unwrap();
+        let other = b"{\"type\":\"FeatureCollection\",\"features\":[]}";
+        assert_eq!(take(&root, &local, held, other, later), Landing::Kept);
+        assert_eq!(take_deletion(&root, &local, held, later), Landing::Kept);
+        let kept = fs::read(outside.path().join("Held.geojson")).ok();
+        assert_eq!(kept.as_deref(), Some(SQUARE.as_bytes()));
+        // A link to a folder inside the Vault is the Vault's.
+        fs::create_dir_all(root.join("Places")).unwrap();
+        std::os::unix::fs::symlink(root.join("Places"), root.join("Here")).unwrap();
+        let here = "Here/New.geojson";
+        assert_eq!(
+            take(&root, &local, here, SQUARE.as_bytes(), later),
+            Landing::Landed
+        );
+        assert!(root.join("Places/New.geojson").exists());
+        drop(dir);
     }
 
     #[test]

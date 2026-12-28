@@ -97,14 +97,16 @@
 use crate::border::BorderEntry;
 use crate::config::{self, ConfigEntry};
 use crate::device_id::DeviceId;
-use crate::sync::{write_durable, ROSTER_DAMAGED, SYNC_DIR};
+use crate::sync::{write_durable, Arrived, ROSTER_DAMAGED, SYNC_DIR};
+pub use crate::sync_progress::Landed;
+use crate::sync_progress::{Change, List, Progress, SyncProgress};
 use crate::vault::HIDDEN_DIR;
 use crate::vault_path::Landing;
 use base64::Engine as _;
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, SecretKey};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -492,6 +494,19 @@ pub enum Event {
     /// hands it to `MergeQueue::push_round_end`, so the Scripture pages the
     /// round's documents cite are created once the peer's own have arrived.
     RoundEnded,
+    /// A Round with this Device ended (#312), whether it carried everything,
+    /// failed or was cut: `Status::round_ended` moved. For the sync state,
+    /// not the UI: the shell announces a change of the sync state instead.
+    RoundOver {
+        node: String,
+    },
+    /// The sync's counts moved (#310): `Status::progress`. For the sync
+    /// state, not the UI, as `RoundOver`.
+    Progress,
+    /// The sync state changed (`sync_state::SyncState`): ask the Pairing
+    /// status for it. Sent by the shell, at most 4 times a second, never by
+    /// the node.
+    SyncState,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -502,6 +517,20 @@ pub struct Status {
     pub pending: Vec<Member>,
     pub members: Vec<Member>,
     pub joining: bool,
+    /// The number of the last Round this Device started, with any Device
+    /// (#312). Rounds are numbered from 1 in the order they start.
+    pub round_started: u64,
+    /// For each Device (node id) a Round has ended with, the number of the
+    /// last one, whether it carried everything, failed or was cut when the
+    /// Device went offline. "Sync now" is done with a Device once this is
+    /// past the `round_started` it answered with.
+    pub round_ended: BTreeMap<String, u64>,
+    /// How far the sync has got (#310), summed over every Device; `None`
+    /// while there is nothing to sync.
+    pub progress: Option<SyncProgress>,
+    /// The members (node ids) that went offline with changes still to sync
+    /// (#313), the latest last: "Sync paused".
+    pub paused: Vec<String>,
 }
 
 struct State {
@@ -525,6 +554,23 @@ struct State {
     /// Round and the edits sent at once together (#303), forgotten when the
     /// connection in use with it closes.
     limits: HashMap<NodeId, Arc<InFlight>>,
+    /// The number of the last Round started, with any Device (#312).
+    round_started: u64,
+    /// The number of the last Round that ended with each Device.
+    round_ended: HashMap<NodeId, u64>,
+    /// How far the sync has got (#310, #311): what Rounds with this Device
+    /// carry, either way.
+    progress: Progress,
+    /// Devices that went offline owing this Device changes (#313), the
+    /// latest last. One leaves once a Round with it completes or it is
+    /// removed; the list goes with the node when the Vault is closed.
+    paused: Vec<NodeId>,
+    /// Devices one of whose connections closed with changes still to
+    /// cross while another stayed open: paused if that one goes too (#313).
+    owed_on_close: HashSet<NodeId>,
+    /// The connection each Device's own Round runs on, by its stable id: the
+    /// one its last list came on. Only its closing ends that Round.
+    their_round_on: HashMap<NodeId, usize>,
 }
 
 /// One snapshot file and the Device it goes to: the Device, then the file's
@@ -628,6 +674,11 @@ fn version(e: &Entry) -> Version {
     (e.device.clone(), e.name.clone(), e.mtime_ms, e.size)
 }
 
+/// A snapshot version as a change to sync (#310).
+fn doc_change(e: &Entry) -> Change {
+    Change::Doc(e.device.clone(), e.name.clone(), e.mtime_ms, e.size)
+}
+
 /// What this Device saw of one member's snapshots on its connection with
 /// it (#304), so that no file travels twice without need. Worked out from
 /// the requests alone: nothing is said between Devices for it.
@@ -670,6 +721,10 @@ fn border_key(e: &BorderEntry) -> BorderKey {
 struct Seen<K> {
     answered: HashSet<K>,
     pulling: HashSet<K>,
+    /// Listed by the member, but not handed out when it was asked for: every
+    /// Round asks again, but the sync does not wait for it, so it is not
+    /// counted (#299). Once it comes, it is answered for.
+    unserved: HashSet<K>,
 }
 
 impl<K> Default for Seen<K> {
@@ -677,6 +732,7 @@ impl<K> Default for Seen<K> {
         Seen {
             answered: HashSet::new(),
             pulling: HashSet::new(),
+            unserved: HashSet::new(),
         }
     }
 }
@@ -703,6 +759,45 @@ impl Ledger {
 }
 
 impl State {
+    /// `node` went offline owing changes: the sync is paused with it, the
+    /// latest last (#313).
+    fn pause(&mut self, node: NodeId) {
+        self.paused.retain(|n| *n != node);
+        self.paused.push(node);
+    }
+
+    /// Whether a connection with `node` is open now.
+    fn online(&self, node: &NodeId) -> bool {
+        self.conns
+            .get(node)
+            .is_some_and(|c| c.close_reason().is_none())
+    }
+
+    /// `node` was removed: its counts go with it, whatever still runs.
+    fn forget_counts(&mut self, node: &NodeId) {
+        self.owed_on_close.remove(node);
+        self.their_round_on.remove(node);
+        self.progress.forget(node);
+    }
+
+    /// A connection with `node` closed. Gone still owing changes, its own
+    /// Round's or this Device's: the sync is paused with it (#313). Two
+    /// Devices often hold two connections, and the first to close settles
+    /// what its Round did not carry: what was owed then is judged when the
+    /// last one goes.
+    fn connection_closed(&mut self, node: &NodeId) {
+        let owed_then = self.owed_on_close.remove(node);
+        let owed = self.progress.owes(node) || owed_then;
+        if !owed || !self.membership.is_member(node) {
+            return;
+        }
+        if self.online(node) {
+            self.owed_on_close.insert(*node);
+        } else {
+            self.pause(*node);
+        }
+    }
+
     /// Whether `secret` opens this Device's Invite now.
     fn invite_open(&self, secret: &[u8; 32]) -> bool {
         self.membership
@@ -938,6 +1033,12 @@ impl Node {
                 dialing: HashSet::new(),
                 addrs: load_addrs(local_dir),
                 joining: None,
+                round_started: 0,
+                round_ended: HashMap::new(),
+                progress: Progress::default(),
+                paused: Vec::new(),
+                owed_on_close: HashSet::new(),
+                their_round_on: HashMap::new(),
                 ledgers: HashMap::new(),
                 limits: HashMap::new(),
             })),
@@ -1165,6 +1266,10 @@ impl Node {
         };
         let peer: NodeId = *conn.remote_id().as_bytes();
         if !self.ledger(&peer, |l| due(l, &entry)) {
+            // Gone there already, and any version it replaced with it.
+            if self.answered_for(&peer, &entry) {
+                self.count_done(&peer, doc_change(&entry), 0).await;
+            }
             return Ok(false);
         }
         // On a task of its own, so that a Round that stops part-way does not
@@ -1179,6 +1284,7 @@ impl Node {
             let taken = node.give(&conn, &req).await?;
             if taken {
                 node.answer(&peer, &entry);
+                node.count_done(&peer, doc_change(&entry), 0).await;
             }
             Ok(taken)
         });
@@ -1313,7 +1419,70 @@ impl Node {
             pending: st.pending.clone(),
             members: st.membership.members.clone(),
             joining: st.joining.is_some(),
+            round_started: st.round_started,
+            round_ended: st
+                .round_ended
+                .iter()
+                .map(|(n, r)| (node_id_hex(n), *r))
+                .collect(),
+            progress: st.progress.summary(),
+            paused: st
+                .paused
+                .iter()
+                .filter(|n| st.membership.members.iter().any(|m| m.node == **n))
+                .map(node_id_hex)
+                .collect(),
         }
+    }
+
+    /// Change the sync's counts (#310).
+    fn progress<R>(&self, f: impl FnOnce(&mut Progress) -> R) -> R {
+        f(&mut self.state.lock().unwrap().progress)
+    }
+
+    /// Count something with `peer`, unless it was removed: what still runs
+    /// with it then must not bring back the counts that went with it.
+    fn count_with(&self, peer: &NodeId, f: impl FnOnce(&mut Progress)) {
+        let mut st = self.state.lock().unwrap();
+        if st.membership.is_member(peer) {
+            f(&mut st.progress);
+        }
+    }
+
+    /// Count `change` done with `peer`, and say the counts moved.
+    async fn count_done(&self, peer: &NodeId, change: Change, bytes: u64) {
+        self.count_with(peer, |p| p.done(peer, change, bytes));
+        self.emit(Event::Progress).await;
+    }
+
+    /// The documents that landed and are still to merge, as the merge queue
+    /// takes a batch: what [`Node::merged`] may count once it is over.
+    pub fn landed(&self) -> Landed {
+        self.progress(|p| p.landed_so_far())
+    }
+
+    /// The merge queue took in `files` (`everything`: a full comparison,
+    /// which takes in every file that arrived): the documents among them
+    /// this Device fetched are done (#310), if they were in `landed`. The
+    /// caller announces the change.
+    pub fn merged(&self, landed: &Landed, files: &[Arrived], everything: bool) {
+        self.progress(|p| {
+            p.merged(
+                landed,
+                files.iter().map(|f| (f.device.as_str(), f.id.as_str())),
+                everything,
+            )
+        });
+    }
+
+    /// "Sync now": wake every Device's loop, so each Device online starts a
+    /// Round, and return the status as it was just before. A Round that
+    /// ends with a number past its `round_started` started after the press;
+    /// one under way at the press ends with a number at most that.
+    pub fn sync_now(&self) -> Status {
+        let before = self.status();
+        self.notify_changed();
+        before
     }
 
     /// Approve or deny a pending join. Either answer uses up the Invite
@@ -1370,6 +1539,8 @@ impl Node {
             if let Some(c) = st.conns.remove(&node) {
                 c.close(iroh::endpoint::VarInt::from_u32(0), b"removed");
             }
+            st.paused.retain(|n| *n != node);
+            st.forget_counts(&node);
         }
         st.membership.bump();
         st.rotate_secrets();
@@ -1403,6 +1574,8 @@ impl Node {
         if let Some(c) = st.conns.remove(node) {
             c.close(iroh::endpoint::VarInt::from_u32(0), b"removed");
         }
+        st.paused.retain(|n| n != node);
+        st.forget_counts(node);
         drop(st);
         self.notify_changed();
     }
@@ -1592,6 +1765,11 @@ impl Node {
                     .entry(remote)
                     .or_default()
                     .pulling = pulling;
+                // The first list of every Round, on every version: their
+                // last Round is over, and this one carries what this list
+                // shows, either way (#311).
+                let changes = self.doc_changes(&remote, &mine, &theirs);
+                self.expect_theirs(conn, List::Docs, changes).await;
                 Response::Manifest(mine)
             }
             Request::GetFile { device, name } => {
@@ -1617,7 +1795,7 @@ impl Node {
                 #[cfg(test)]
                 self.crossed.fetch_add(1, Ordering::SeqCst);
                 let landing = self.write_file(&entry, &bytes);
-                self.record_landing(&remote, &entry, landing);
+                self.record_landing(&remote, &entry, landing).await;
                 if landing == Landing::Landed {
                     self.arrived(&entry).await;
                 }
@@ -1628,13 +1806,16 @@ impl Node {
                 // Their Round fetches what this list has newer: this
                 // Device's Round leaves it to them.
                 let mine = config::manifest(&self.hidden_dir);
-                let theirs: HashMap<_, _> = theirs.iter().map(|e| (e.name.as_str(), e)).collect();
+                let theirs_by: HashMap<_, _> =
+                    theirs.iter().map(|e| (e.name.as_str(), e)).collect();
                 let pulling = mine
                     .iter()
-                    .filter(|e| config::is_newer(e, theirs.get(e.name.as_str()).copied()))
+                    .filter(|e| config::is_newer(e, theirs_by.get(e.name.as_str()).copied()))
                     .map(config_key)
                     .collect();
                 self.ledger(&remote, |l| l.configs.pulling = pulling);
+                let changes = self.config_changes(&remote, &mine, &theirs);
+                self.expect_theirs(conn, List::Configs, changes).await;
                 Response::ConfigManifest(mine)
             }
             Request::GetConfig(name) => {
@@ -1643,7 +1824,9 @@ impl Node {
                     #[cfg(test)]
                     self.crossed_other[0].fetch_add(1, Ordering::SeqCst);
                     let k = (name.clone(), config::stamp_in(&self.hidden_dir, &name, b));
+                    let change = Change::Config(k.0.clone(), k.1);
                     self.ledger(&remote, |l| l.configs.answered.insert(k));
+                    self.count_done(&remote, change, 0).await;
                 }
                 Response::File(bytes)
             }
@@ -1657,6 +1840,8 @@ impl Node {
                     if landing != Landing::Failed {
                         let k = (name.clone(), stamp);
                         self.ledger(&remote, |l| l.configs.answered.insert(k));
+                        self.count_done(&remote, Change::Config(name.clone(), stamp), 0)
+                            .await;
                     }
                 }
                 if landing == Landing::Landed {
@@ -1668,13 +1853,15 @@ impl Node {
                 // Their Round fetches the pictures this list has and theirs
                 // lacks: this Device's Round leaves them to them.
                 let mine = self.attachment_manifest();
-                let theirs: HashSet<[u8; 32]> = theirs.iter().map(|e| e.hash).collect();
+                let their_hashes: HashSet<[u8; 32]> = theirs.iter().map(|e| e.hash).collect();
                 let pulling = mine
                     .iter()
                     .map(|e| e.hash)
-                    .filter(|h| !theirs.contains(h))
+                    .filter(|h| !their_hashes.contains(h))
                     .collect();
                 self.ledger(&remote, |l| l.pictures.pulling = pulling);
+                let changes = self.picture_changes(&remote, &mine, &theirs);
+                self.expect_theirs(conn, List::Pictures, changes).await;
                 Response::AttachmentManifest(mine)
             }
             Request::GetAttachment(name) => {
@@ -1684,6 +1871,8 @@ impl Node {
                     self.crossed_other[1].fetch_add(1, Ordering::SeqCst);
                     let hash = sha256(b);
                     self.ledger(&remote, |l| l.pictures.answered.insert(hash));
+                    let size = b.len() as u64;
+                    self.count_done(&remote, Change::Picture(hash), size).await;
                 }
                 Response::File(bytes)
             }
@@ -1694,6 +1883,8 @@ impl Node {
                 // Answered for unless it failed to save.
                 if taken.is_ok() {
                     self.ledger(&remote, |l| l.pictures.answered.insert(entry.hash));
+                    let change = Change::Picture(entry.hash);
+                    self.count_done(&remote, change, bytes.len() as u64).await;
                 }
                 if let Ok(Some(name)) = taken {
                     self.emit(Event::Attachments { names: vec![name] }).await;
@@ -1710,6 +1901,8 @@ impl Node {
                     .map(border_key)
                     .collect();
                 self.ledger(&remote, |l| l.borders.pulling = pulling);
+                let changes = self.border_changes(&remote, &mine, &theirs);
+                self.expect_theirs(conn, List::Borders, changes).await;
                 Response::BorderManifest(mine)
             }
             Request::GetBorder(name) => {
@@ -1720,6 +1913,8 @@ impl Node {
                     let stamp = crate::border::stamp_in(&self.vault_root, &name, b);
                     let k = (name.clone(), stamp, false);
                     self.ledger(&remote, |l| l.borders.answered.insert(k));
+                    let change = Change::Border(name.clone(), stamp, false);
+                    self.count_done(&remote, change, 0).await;
                 }
                 Response::File(bytes)
             }
@@ -1736,7 +1931,9 @@ impl Node {
                 );
                 // Answered for unless it failed to save.
                 if landing != Landing::Failed {
+                    let change = Change::Border(k.0.clone(), k.1, k.2);
                     self.ledger(&remote, |l| l.borders.answered.insert(k));
+                    self.count_done(&remote, change, 0).await;
                 }
                 if landing == Landing::Landed {
                     self.emit(Event::Borders {
@@ -1762,7 +1959,9 @@ impl Node {
                 };
                 // Answered for unless the file could not be removed.
                 if landing != Landing::Failed {
+                    let change = Change::Border(k.0.clone(), k.1, k.2);
                     self.ledger(&remote, |l| l.borders.answered.insert(k));
+                    self.count_done(&remote, change, 0).await;
                 }
                 if landing == Landing::Landed {
                     self.emit(Event::Borders {
@@ -1782,6 +1981,7 @@ impl Node {
             // connection, or cut short by the other Device, is still to go.
             if all_read {
                 self.answer(&remote, &e);
+                self.count_done(&remote, doc_change(&e), 0).await;
                 tokio::time::sleep(SETTLE).await;
             }
         }
@@ -1850,6 +2050,18 @@ impl Node {
                     // the files in flight on a newer connection still count.
                     st.ledgers.remove(&remote);
                     st.limits.remove(&remote);
+                }
+                st.connection_closed(&remote);
+                let online = st.online(&remote);
+                if !online {
+                    // Gone, or removed: its next connection starts with a
+                    // Round, which lists again what was refused from it.
+                    st.progress.forget_owed(&remote);
+                }
+                // Its Round, if it ran on this connection, is over (#311).
+                if !online || st.their_round_on.get(&remote) == Some(&conn.stable_id()) {
+                    st.their_round_on.remove(&remote);
+                    st.progress.their_round(&remote);
                 }
                 current
             };
@@ -1955,6 +2167,10 @@ impl Node {
                 if !keep {
                     task.abort();
                 }
+                // Removed, maybe by another Device, with a Round running.
+                if !members.contains(id) {
+                    node.state.lock().unwrap().forget_counts(id);
+                }
                 keep
             });
             for id in members {
@@ -2022,7 +2238,36 @@ impl Node {
             self.dial(m.node);
             return false;
         };
-        if let Err(e) = self.round(&conn).await {
+        let number = {
+            let mut st = self.state.lock().unwrap();
+            st.round_started += 1;
+            // It sends what refusals so far left owed (#299).
+            st.progress.start(&m.node);
+            st.round_started
+        };
+        let result = self.round(&conn).await;
+        {
+            let mut st = self.state.lock().unwrap();
+            let ended = st.round_ended.entry(m.node).or_default();
+            *ended = (*ended).max(number);
+            // Gone offline still owing changes: the sync is paused with it
+            // (#313). A Round carried through with it ends that. A Round
+            // may carry on past a fetch the closed connection failed, so
+            // the connection says whether it went offline, not the result.
+            if conn.close_reason().is_some() {
+                st.connection_closed(&m.node);
+            } else if result.is_ok() {
+                st.paused.retain(|n| *n != m.node);
+                st.owed_on_close.remove(&m.node);
+            }
+            // What the Round expected and did not carry is settled now.
+            st.progress.end(&m.node);
+        }
+        self.emit(Event::RoundOver {
+            node: node_id_hex(&m.node),
+        })
+        .await;
+        if let Err(e) = result {
             // A connection that closed mid-round is the peer going away, not
             // an error: its closing already woke the loop to redial.
             if conn.close_reason().is_none() {
@@ -2113,6 +2358,15 @@ impl Node {
             Ok(Response::AttachmentManifest(t)) => Some(t),
             _ => None,
         };
+        // What the Round is to carry, counted before a file moves (#310).
+        self.expect_changes(
+            conn,
+            (&docs, &their_docs),
+            their_configs.as_deref().map(|t| (&configs[..], t)),
+            their_borders.as_deref().map(|t| (&borders[..], t)),
+            their_pictures.as_deref().map(|t| (&pictures[..], t)),
+        )
+        .await;
         // Then the files, several at a time within the one limit this Device
         // has with the other, which edits sent at once share. Settings first: a new Property schema re-reads the whole
         // Vault, cheap while it is still empty.
@@ -2190,19 +2444,18 @@ impl Node {
     ) -> Result<(), String> {
         let peer: NodeId = *conn.remote_id().as_bytes();
         // Pull what they have newer, except my own device folder.
-        let pulls = {
-            let st = self.state.lock().unwrap();
-            let ledger = st.ledgers.get(&peer);
-            newer(theirs, mine, Some(self.me.device_id.as_str()))
-                .into_iter()
-                .filter(|e| ledger.is_none_or(|l| l.wants(e)))
-                .map(|e| (e.size, e.clone()))
-                .collect::<Vec<_>>()
-        };
+        let pulls = self
+            .doc_pulls(&peer, mine, theirs)
+            .into_iter()
+            .map(|e| (e.size, e))
+            .collect::<Vec<_>>();
         let pulled = self
             .transfers(conn, limit, pulls, move |me, conn, e: Entry| async move {
                 // They may have sent it meanwhile, in their own Round.
                 if !me.ledger(&peer, |l| l.wants(&e)) {
+                    if me.answered_for(&peer, &e) {
+                        me.count_done(&peer, doc_change(&e), 0).await;
+                    }
                     return Ok(None);
                 }
                 let req = Request::GetFile {
@@ -2213,7 +2466,7 @@ impl Node {
                     return Ok(None);
                 };
                 let landing = me.write_file(&e, &bytes);
-                me.record_landing(&peer, &e, landing);
+                me.record_landing(&peer, &e, landing).await;
                 if landing == Landing::Landed {
                     me.arrived(&e).await;
                 }
@@ -2222,21 +2475,19 @@ impl Node {
             .await?
             .len();
         // Push what I have newer, except their own device folder.
-        let their_device = self.device_of(&peer);
-        let their_device = their_device.as_ref().map(|d| d.as_str());
-        // What was refused looks newer by its time alone.
-        let theirs: Vec<Entry> = self.ledger(&peer, |l| {
-            let kept = theirs.iter().filter(|e| !l.refused.contains(&version(e)));
-            kept.cloned().collect()
-        });
-        let pushes = newer(mine, &theirs, their_device)
+        let pushes = self
+            .doc_gives(&peer, mine, theirs)
             .into_iter()
             .filter(|e| self.sends(&peer, e))
             .map(|e| (e.size, e.clone()))
             .collect::<Vec<_>>();
         self.transfers(conn, limit, pushes, move |me, conn, e: Entry| async move {
-            // Their Round may have fetched it, or begun to, meanwhile.
+            // Their Round may have fetched it, or begun to, meanwhile: done
+            // once it answered for it, which serving it counts (#311).
             if !me.sends(&peer, &e) {
+                if me.answered_for(&peer, &e) {
+                    me.count_done(&peer, doc_change(&e), 0).await;
+                }
                 return Ok(None);
             }
             // On its turn, and as it is by then: an edit sent at once may
@@ -2253,6 +2504,272 @@ impl Node {
             self.emit(Event::Synced { files: pulled }).await;
         }
         Ok(())
+    }
+
+    /// The snapshots this Device's Round fetches from `peer`: what it has
+    /// newer, except this Device's own folder, what it answered for and what
+    /// was refused here.
+    fn doc_pulls(&self, peer: &NodeId, mine: &[Entry], theirs: &[Entry]) -> Vec<Entry> {
+        let st = self.state.lock().unwrap();
+        let ledger = st.ledgers.get(peer);
+        newer(theirs, mine, Some(self.me.device_id.as_str()))
+            .into_iter()
+            .filter(|e| Self::travels(e) && ledger.is_none_or(|l| l.wants(e)))
+            .cloned()
+            .collect()
+    }
+
+    /// The snapshots this Device's Round sends `peer`, before it leaves out
+    /// what `peer`'s own Round is fetching: what it has newer, except
+    /// `peer`'s own folder and what `peer` answered for. A version refused
+    /// here looks newer by its time alone, so `peer` counts as lacking it.
+    fn doc_gives<'a>(&self, peer: &NodeId, mine: &'a [Entry], theirs: &[Entry]) -> Vec<&'a Entry> {
+        let their_device = self.device_of(peer);
+        let st = self.state.lock().unwrap();
+        let ledger = st.ledgers.get(peer);
+        let kept = theirs
+            .iter()
+            .filter(|e| ledger.is_none_or(|l| !l.refused.contains(&version(e))))
+            .cloned()
+            .collect::<Vec<_>>();
+        newer(mine, &kept, their_device.as_ref().map(|d| d.as_str()))
+            .into_iter()
+            .filter(|e| {
+                Self::travels(e) && ledger.is_none_or(|l| !l.answered.contains(&version(e)))
+            })
+            .collect()
+    }
+
+    /// The settings files this Device's Round sends `peer`, the same way.
+    fn config_gives<'a>(
+        &self,
+        peer: &NodeId,
+        mine: &'a [ConfigEntry],
+        theirs: &[ConfigEntry],
+    ) -> Vec<&'a ConfigEntry> {
+        let theirs_by: HashMap<_, _> = theirs.iter().map(|e| (e.name.as_str(), e)).collect();
+        mine.iter()
+            .filter(|e| {
+                config::is_newer(e, theirs_by.get(e.name.as_str()).copied())
+                    && !self.ledger(peer, |l| l.configs.answered.contains(&config_key(e)))
+            })
+            .collect()
+    }
+
+    /// The Borders, and deletions of Borders, this Device's Round gives
+    /// `peer`, the same way; none it would not hand out (`border::travels`).
+    fn border_gives<'a>(
+        &self,
+        peer: &NodeId,
+        mine: &'a [BorderEntry],
+        theirs: &'a [BorderEntry],
+    ) -> Vec<&'a BorderEntry> {
+        crate::border::exchange(mine, theirs)
+            .1
+            .into_iter()
+            .filter(|e| !self.ledger(peer, |l| l.borders.answered.contains(&border_key(e))))
+            .filter(|e| e.deleted || crate::border::travels(&self.vault_root, &e.name))
+            .collect()
+    }
+
+    /// The pictures this Device's Round sends `peer`, each once, the same way.
+    fn picture_gives<'a>(
+        &self,
+        peer: &NodeId,
+        mine: &'a [AttachmentEntry],
+        theirs: &[AttachmentEntry],
+    ) -> Vec<&'a AttachmentEntry> {
+        let their_hashes: HashSet<[u8; 32]> = theirs.iter().map(|e| e.hash).collect();
+        let mut seen = HashSet::new();
+        // `read_attachment` hands out none of a folder that is a link out of
+        // the Vault. They stay listed, so that nobody sends them back here.
+        if !crate::vault_path::confined(&self.vault_root, &self.attachments_dir) {
+            return Vec::new();
+        }
+        mine.iter()
+            .filter(|e| {
+                !their_hashes.contains(&e.hash)
+                    && seen.insert(e.hash)
+                    && !self.ledger(peer, |l| l.pictures.answered.contains(&e.hash))
+            })
+            .collect()
+    }
+
+    /// The settings files this Device's Round fetches from `peer`.
+    fn config_takes(
+        &self,
+        peer: &NodeId,
+        mine: &[ConfigEntry],
+        theirs: &[ConfigEntry],
+    ) -> Vec<ConfigEntry> {
+        let mine_by: HashMap<_, _> = mine.iter().map(|e| (e.name.as_str(), e)).collect();
+        theirs
+            .iter()
+            .filter(|e| {
+                // One only a later version of the app syncs is left to it.
+                config::is_synced(&e.name)
+                    && config::is_newer(e, mine_by.get(e.name.as_str()).copied())
+                    && !self.ledger(peer, |l| l.configs.answered.contains(&config_key(e)))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// The Borders, and deletions of Borders, this Device's Round takes
+    /// from `peer`.
+    fn border_takes(
+        &self,
+        peer: &NodeId,
+        mine: &[BorderEntry],
+        theirs: &[BorderEntry],
+    ) -> Vec<BorderEntry> {
+        crate::border::exchange(mine, theirs)
+            .0
+            .into_iter()
+            .filter(|e| !self.ledger(peer, |l| l.borders.answered.contains(&border_key(e))))
+            .cloned()
+            .collect()
+    }
+
+    /// The pictures this Device's Round fetches from `peer`, each once.
+    fn picture_takes(
+        &self,
+        peer: &NodeId,
+        mine: &[AttachmentEntry],
+        theirs: &[AttachmentEntry],
+    ) -> Vec<AttachmentEntry> {
+        let my_hashes: HashSet<[u8; 32]> = mine.iter().map(|e| e.hash).collect();
+        let mut seen = HashSet::new();
+        theirs
+            .iter()
+            .filter(|e| {
+                !my_hashes.contains(&e.hash)
+                    && seen.insert(e.hash)
+                    && Self::attachment_name_ok(&e.name)
+                    && e.size <= MAX_FILE as u64
+                    && !self.ledger(peer, |l| l.pictures.answered.contains(&e.hash))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// The snapshots that cross between this Device and `peer` in a sync,
+    /// either way, from both sides' lists, as changes (#310, #311). Each
+    /// side's Round moves them by the same rules, so this Device's lists or
+    /// the ones `peer` sends give the same changes.
+    fn doc_changes(&self, peer: &NodeId, mine: &[Entry], theirs: &[Entry]) -> Vec<(Change, u64)> {
+        let takes = self.doc_pulls(peer, mine, theirs);
+        let gives = self.doc_gives(peer, mine, theirs);
+        let both = takes.iter().chain(gives);
+        both.map(|e| (doc_change(e), 0)).collect()
+    }
+
+    /// The same for settings files.
+    fn config_changes(
+        &self,
+        peer: &NodeId,
+        mine: &[ConfigEntry],
+        theirs: &[ConfigEntry],
+    ) -> Vec<(Change, u64)> {
+        let takes = self.config_takes(peer, mine, theirs);
+        let gives = self.config_gives(peer, mine, theirs);
+        let both = takes.iter().chain(gives);
+        both.filter(|e| e.size <= MAX_FILE as u64)
+            .map(|e| (Change::Config(e.name.clone(), e.stamp), 0))
+            .collect()
+    }
+
+    /// The same for Borders.
+    fn border_changes(
+        &self,
+        peer: &NodeId,
+        mine: &[BorderEntry],
+        theirs: &[BorderEntry],
+    ) -> Vec<(Change, u64)> {
+        let mut takes = self.border_takes(peer, mine, theirs);
+        self.ledger(peer, |l| {
+            takes.retain(|e| !l.borders.unserved.contains(&border_key(e)))
+        });
+        let gives = self.border_gives(peer, mine, theirs);
+        let both = takes.iter().chain(gives);
+        both.filter(|e| e.size <= MAX_FILE as u64)
+            .map(|e| (Change::Border(e.name.clone(), e.stamp, e.deleted), 0))
+            .collect()
+    }
+
+    /// The same for pictures, with their bytes.
+    fn picture_changes(
+        &self,
+        peer: &NodeId,
+        mine: &[AttachmentEntry],
+        theirs: &[AttachmentEntry],
+    ) -> Vec<(Change, u64)> {
+        let mut takes = self.picture_takes(peer, mine, theirs);
+        self.ledger(peer, |l| {
+            takes.retain(|e| !l.pictures.unserved.contains(&e.hash))
+        });
+        let gives = self.picture_gives(peer, mine, theirs);
+        let both = takes.iter().chain(gives);
+        // A size from their list counts at most `MAX_FILE`, the most a
+        // picture that travels can be.
+        both.map(|e| (Change::Picture(e.hash), e.size.min(MAX_FILE as u64)))
+            .collect()
+    }
+
+    /// Count what a Round is to carry with the other Device, both ways,
+    /// from both sides' lists (#310, #311). A list the other Device could
+    /// not give counts nothing.
+    async fn expect_changes(
+        &self,
+        conn: &Connection,
+        docs: (&[Entry], &[Entry]),
+        configs: Option<(&[ConfigEntry], &[ConfigEntry])>,
+        borders: Option<(&[BorderEntry], &[BorderEntry])>,
+        pictures: Option<(&[AttachmentEntry], &[AttachmentEntry])>,
+    ) {
+        let peer: NodeId = *conn.remote_id().as_bytes();
+        let mut changes = self.doc_changes(&peer, docs.0, docs.1);
+        if let Some((mine, theirs)) = configs {
+            changes.extend(self.config_changes(&peer, mine, theirs));
+        }
+        if let Some((mine, theirs)) = borders {
+            changes.extend(self.border_changes(&peer, mine, theirs));
+        }
+        if let Some((mine, theirs)) = pictures {
+            changes.extend(self.picture_changes(&peer, mine, theirs));
+        }
+        if changes.is_empty() {
+            return;
+        }
+        self.count_with(&peer, |p| {
+            for (c, bytes) in changes {
+                p.expect(&peer, c, bytes);
+            }
+        });
+        self.emit(Event::Progress).await;
+    }
+
+    /// Count what `peer`'s own Round is to carry with this Device, worked
+    /// out from its list of `list` (#311): a Device on v0.0.29 sends them
+    /// one after another, each just before its files, so the total may
+    /// grow, and the sync lasts until its last list came.
+    async fn expect_theirs(&self, conn: &Connection, list: List, changes: Vec<(Change, u64)>) {
+        let peer: NodeId = *conn.remote_id().as_bytes();
+        {
+            // Closed while its list was compared: what it lists is not to
+            // come. Checked under the lock its closing takes to settle its
+            // Round, so a list is either settled there or never counted.
+            // Nor is one from a Device with no connection kept (`adopt`):
+            // removed, or learnt of since it connected.
+            let mut st = self.state.lock().unwrap();
+            if conn.close_reason().is_some() || !st.online(&peer) || !st.membership.is_member(&peer)
+            {
+                return;
+            }
+            st.their_round_on.insert(peer, conn.stable_id());
+            st.progress.their_list(&peer, list, changes);
+        }
+        self.emit(Event::Progress).await;
     }
 
     /// The Device id of the member at `node`, if it is one.
@@ -2287,21 +2804,59 @@ impl Node {
     /// it is on disk. One that failed to save is still to come. An older one
     /// refused is not answered for (`Ledger::refused`), and nor is any other
     /// version any more: the newer one may have been replaced over there.
-    fn record_landing(&self, peer: &NodeId, e: &Entry, landing: Landing) {
+    ///
+    /// The sync counts it the same way (#299). A document that landed is
+    /// done once the merge queue has taken it in (`merged`), any other file
+    /// at once. A refused one is not to come any more; the newer one is
+    /// owed back in its place, so the sync is not over before it went.
+    async fn record_landing(&self, peer: &NodeId, e: &Entry, landing: Landing) {
+        let change = doc_change(e);
         match landing {
-            Landing::Landed | Landing::Kept => self.answer(peer, e),
+            Landing::Landed if Arrived::of_file(&e.device, &e.name).is_some() => {
+                self.answer(peer, e);
+                self.count_with(peer, |p| p.landed(peer, change));
+                self.emit(Event::Progress).await;
+            }
+            Landing::Landed | Landing::Kept => {
+                self.answer(peer, e);
+                self.count_done(peer, change, 0).await;
+            }
             Landing::Older => {
                 self.ledger(peer, |l| {
                     l.answered.retain(|v| v.0 != e.device || v.1 != e.name);
                     l.refused.insert(version(e));
                 });
+                let newer = self.owed_for(peer, e).map(|e| doc_change(&e));
+                {
+                    // Owed only while it is connected, under the lock its
+                    // connection closing takes to forget what it is owed.
+                    let mut st = self.state.lock().unwrap();
+                    let newer = newer.filter(|_| st.conns.contains_key(peer));
+                    st.progress.refused(peer, change, newer);
+                }
+                self.emit(Event::Progress).await;
             }
             Landing::Failed => {}
         }
     }
 
+    /// The version this Device's next Round sends `peer` for `e`, an older
+    /// one it was refused; none in `peer`'s own folder, which only it writes.
+    fn owed_for(&self, peer: &NodeId, e: &Entry) -> Option<Entry> {
+        if self.device_of(peer).is_some_and(|d| d.as_str() == e.device) {
+            return None;
+        }
+        let path = self.sync_dir.join(&e.device).join(&e.name);
+        let size = fs::metadata(&path).ok()?.len();
+        Some(Entry {
+            size,
+            mtime_ms: mtime_ms(&path),
+            ..e.clone()
+        })
+        .filter(Self::travels)
+    }
+
     /// Whether `peer` has answered for this version of a snapshot.
-    #[cfg(test)]
     fn answered_for(&self, peer: &NodeId, e: &Entry) -> bool {
         self.ledger(peer, |l| l.answered.contains(&version(e)))
     }
@@ -2327,11 +2882,11 @@ impl Node {
         theirs: &[BorderEntry],
     ) -> Result<(), String> {
         let peer: NodeId = *conn.remote_id().as_bytes();
-        let (take, give) = crate::border::exchange(mine, theirs);
-        let take = take
+        let give = self.border_gives(&peer, mine, theirs);
+        let take = self
+            .border_takes(&peer, mine, theirs)
             .into_iter()
-            .filter(|e| !self.ledger(&peer, |l| l.borders.answered.contains(&border_key(e))))
-            .map(|e| (e.size, e.clone()))
+            .map(|e| (e.size, e))
             .collect::<Vec<_>>();
         let got = self
             .transfers(conn, limit, take, |me, conn, e: BorderEntry| async move {
@@ -2357,22 +2912,31 @@ impl Node {
     /// changed here.
     async fn take_border(&self, conn: &Connection, e: &BorderEntry) -> Result<bool, String> {
         let (root, local) = (&self.vault_root, &self.local_dir);
-        if e.deleted {
-            return Ok(crate::border::forget(root, local, &e.name, e.stamp));
-        }
         let (peer, k) = (*conn.remote_id().as_bytes(), border_key(e));
+        let change = || Change::Border(k.0.clone(), k.1, k.2);
+        if e.deleted {
+            // Done unless the file could not be removed: still to take.
+            let landing = crate::border::take_deletion(root, local, &e.name, e.stamp);
+            if landing != Landing::Failed {
+                self.count_done(&peer, change(), 0).await;
+            }
+            return Ok(landing == Landing::Landed);
+        }
         // They may have sent it meanwhile, in their own Round.
         if self.ledger(&peer, |l| l.borders.answered.contains(&k)) {
+            self.count_done(&peer, change(), 0).await;
             return Ok(false);
         }
         let get = Request::GetBorder(e.name.clone());
         let Some(bytes) = self.fetch(conn, &get, e.size).await? else {
+            self.ledger(&peer, |l| l.borders.unserved.insert(k));
             return Ok(false);
         };
         let landing = crate::border::take(root, local, &e.name, &bytes, e.stamp);
         // Answered for unless it failed to save.
         if landing != Landing::Failed {
-            self.ledger(&peer, |l| l.borders.answered.insert(k));
+            self.ledger(&peer, |l| l.borders.answered.insert(k.clone()));
+            self.count_done(&peer, change(), 0).await;
         }
         Ok(landing == Landing::Landed)
     }
@@ -2380,8 +2944,12 @@ impl Node {
     /// Give a peer this Device's newer Border, or its deletion.
     async fn give_border(&self, conn: &Connection, e: &BorderEntry) -> Result<(), String> {
         let (peer, k) = (*conn.remote_id().as_bytes(), border_key(e));
+        let change = Change::Border(k.0.clone(), k.1, k.2);
         // Their Round may have taken it, or begun to, meanwhile.
         if !self.ledger(&peer, |l| l.borders.needs(&k)) {
+            if self.ledger(&peer, |l| l.borders.answered.contains(&k)) {
+                self.count_done(&peer, change, 0).await;
+            }
             return Ok(());
         }
         let req = if e.deleted {
@@ -2395,6 +2963,7 @@ impl Node {
         if let Some(req) = req {
             if self.give(conn, &req).await? {
                 self.ledger(&peer, |l| l.borders.answered.insert(k));
+                self.count_done(&peer, change, 0).await;
             }
         }
         Ok(())
@@ -2411,16 +2980,8 @@ impl Node {
         theirs: &[AttachmentEntry],
     ) -> Result<(), String> {
         let peer: NodeId = *conn.remote_id().as_bytes();
-        let my_hashes: HashSet<[u8; 32]> = mine.iter().map(|e| e.hash).collect();
-        let their_hashes: HashSet<[u8; 32]> = theirs.iter().map(|e| e.hash).collect();
-        let mut seen = HashSet::new();
-        let take = theirs.iter().filter(|e| {
-            !my_hashes.contains(&e.hash)
-                && seen.insert(e.hash)
-                && Self::attachment_name_ok(&e.name)
-                && !self.ledger(&peer, |l| l.pictures.answered.contains(&e.hash))
-        });
-        let take = take.map(|e| (e.size, e.clone())).collect::<Vec<_>>();
+        let take = self.picture_takes(&peer, mine, theirs);
+        let take = take.into_iter().map(|e| (e.size, e)).collect::<Vec<_>>();
         let got = self
             .transfers(
                 conn,
@@ -2429,44 +2990,49 @@ impl Node {
                 move |me, conn, e: AttachmentEntry| async move {
                     // They may have sent it meanwhile, in their own Round.
                     if me.ledger(&peer, |l| l.pictures.answered.contains(&e.hash)) {
+                        // `picture_takes` let in no size over `MAX_FILE`.
+                        me.count_done(&peer, Change::Picture(e.hash), e.size).await;
                         return Ok(None);
                     }
                     let req = Request::GetAttachment(e.name.clone());
                     let Some(bytes) = me.fetch(&conn, &req, e.size).await? else {
+                        me.ledger(&peer, |l| l.pictures.unserved.insert(e.hash));
                         return Ok(None);
                     };
                     let taken = me.accept_attachment(&e, &bytes);
                     // Answered for unless it failed to save.
                     if taken.is_ok() {
                         me.ledger(&peer, |l| l.pictures.answered.insert(e.hash));
+                        let size = bytes.len() as u64;
+                        me.count_done(&peer, Change::Picture(e.hash), size).await;
                     }
                     Ok(taken.ok().flatten())
                 },
             )
             .await?;
-        let mut sent = HashSet::new();
-        let give = mine.iter().filter(|e| {
-            !their_hashes.contains(&e.hash)
-                && sent.insert(e.hash)
-                && self.ledger(&peer, |l| l.pictures.needs(&e.hash))
-        });
+        let give = self.picture_gives(&peer, mine, theirs).into_iter();
+        let give = give.filter(|e| self.ledger(&peer, |l| l.pictures.needs(&e.hash)));
         let give = give.map(|e| (e.size, e.clone())).collect::<Vec<_>>();
         self.transfers(
             conn,
             limit,
             give,
             move |me, conn, e: AttachmentEntry| async move {
+                let (hash, size) = (e.hash, e.size);
                 // Their Round may have fetched it, or begun to, meanwhile.
-                if !me.ledger(&peer, |l| l.pictures.needs(&e.hash)) {
+                if !me.ledger(&peer, |l| l.pictures.needs(&hash)) {
+                    if me.ledger(&peer, |l| l.pictures.answered.contains(&hash)) {
+                        me.count_done(&peer, Change::Picture(hash), size).await;
+                    }
                     return Ok(None);
                 }
                 let Some(bytes) = me.read_attachment(&e.name) else {
                     return Ok(None);
                 };
-                let hash = e.hash;
                 let req = Request::PutAttachment { entry: e, bytes };
                 if me.give(&conn, &req).await? {
                     me.ledger(&peer, |l| l.pictures.answered.insert(hash));
+                    me.count_done(&peer, Change::Picture(hash), size).await;
                 }
                 Ok(Some(()))
             },
@@ -2488,14 +3054,9 @@ impl Node {
         mine: &[ConfigEntry],
         theirs: &[ConfigEntry],
     ) -> Result<(), String> {
-        let mine_by: HashMap<_, _> = mine.iter().map(|e| (e.name.as_str(), e)).collect();
-        let theirs_by: HashMap<_, _> = theirs.iter().map(|e| (e.name.as_str(), e)).collect();
         let peer: NodeId = *conn.remote_id().as_bytes();
-        let take = theirs.iter().filter(|e| {
-            config::is_newer(e, mine_by.get(e.name.as_str()).copied())
-                && !self.ledger(&peer, |l| l.configs.answered.contains(&config_key(e)))
-        });
-        let take = take.map(|e| (e.size, e.clone())).collect::<Vec<_>>();
+        let take = self.config_takes(&peer, mine, theirs);
+        let take = take.into_iter().map(|e| (e.size, e)).collect::<Vec<_>>();
         let got = self
             .transfers(
                 conn,
@@ -2503,8 +3064,10 @@ impl Node {
                 take,
                 move |me, conn, e: ConfigEntry| async move {
                     let k = config_key(&e);
+                    let change = Change::Config(k.0.clone(), k.1);
                     // They may have sent it meanwhile, in their own Round.
                     if me.ledger(&peer, |l| l.configs.answered.contains(&k)) {
+                        me.count_done(&peer, change, 0).await;
                         return Ok(None);
                     }
                     let req = Request::GetConfig(e.name.clone());
@@ -2515,15 +3078,14 @@ impl Node {
                     // Answered for unless it failed to save.
                     if landing != Landing::Failed {
                         me.ledger(&peer, |l| l.configs.answered.insert(k));
+                        me.count_done(&peer, change, 0).await;
                     }
                     Ok((landing == Landing::Landed).then_some(e.name))
                 },
             )
             .await?;
-        let give = mine
-            .iter()
-            .filter(|e| config::is_newer(e, theirs_by.get(e.name.as_str()).copied()))
-            .filter(|e| self.ledger(&peer, |l| l.configs.needs(&config_key(e))));
+        let give = self.config_gives(&peer, mine, theirs).into_iter();
+        let give = give.filter(|e| self.ledger(&peer, |l| l.configs.needs(&config_key(e))));
         let give = give.map(|e| (e.size, e.clone())).collect::<Vec<_>>();
         self.transfers(
             conn,
@@ -2531,8 +3093,12 @@ impl Node {
             give,
             move |me, conn, e: ConfigEntry| async move {
                 let k = config_key(&e);
+                let change = Change::Config(k.0.clone(), k.1);
                 // Their Round may have fetched it, or begun to, meanwhile.
                 if !me.ledger(&peer, |l| l.configs.needs(&k)) {
+                    if me.ledger(&peer, |l| l.configs.answered.contains(&k)) {
+                        me.count_done(&peer, change, 0).await;
+                    }
                     return Ok(None);
                 }
                 let Some(bytes) = config::read(&me.hidden_dir, &e.name) else {
@@ -2544,6 +3110,7 @@ impl Node {
                 };
                 if me.give(&conn, &req).await? {
                     me.ledger(&peer, |l| l.configs.answered.insert(k));
+                    me.count_done(&peer, change, 0).await;
                 }
                 Ok(Some(()))
             },
@@ -2628,6 +3195,13 @@ impl Node {
                 .any(|c| c.is_control() || "/\\:<>\"|?*".contains(c))
             && !RESERVED.contains(&stem.as_str())
             && !numbered
+    }
+
+    /// Whether a snapshot a list names is one Pairing moves: a name that is
+    /// a file name on every platform, and no more than `MAX_FILE`. The rest
+    /// is neither asked for, sent nor counted (#299).
+    fn travels(e: &Entry) -> bool {
+        DeviceId::parse(&e.device).is_some() && Self::safe(&e.name) && e.size <= MAX_FILE as u64
     }
 
     fn read_file(&self, device: &str, name: &str) -> Option<Vec<u8>> {
@@ -4368,12 +4942,14 @@ mod tests {
                 }
             }
         });
-        let (q, lock, n) = (queue.clone(), vault.clone(), arrived.clone());
+        let (q, lock, n, counts) = (queue.clone(), vault.clone(), arrived.clone(), node.clone());
         let worker = std::thread::spawn(move || {
             q.run(
                 &lock,
                 |v| Some(v),
                 |v, changed| on_step(v, changed, n.load(Ordering::SeqCst)),
+                || counts.landed(),
+                |landed, files, full| counts.merged(&landed, files, full),
             );
         });
         Running {
@@ -4807,6 +5383,9 @@ mod tests {
         /// with this pause after each, then answer at once: a slow link
         /// that several uploads share.
         Throttle(Duration),
+        /// Answer every request at once but a file fetch (`Get*`), which
+        /// it never answers: a Device gone quiet once its lists were sent.
+        SilentOnFetches,
     }
 
     /// How many bytes of a request a throttled stand-in reads at a time.
@@ -5173,6 +5752,15 @@ mod tests {
                         _ => Behaviour::Answer,
                     };
                 }
+                if behaviour == Behaviour::SilentOnFetches {
+                    behaviour = match req {
+                        Request::GetFile { .. }
+                        | Request::GetConfig(_)
+                        | Request::GetBorder(_)
+                        | Request::GetAttachment(_) => Behaviour::Silent,
+                        _ => Behaviour::Answer,
+                    };
+                }
                 let sent_in = match &req {
                     Request::PutFile { bytes, .. }
                     | Request::PutConfig { bytes, .. }
@@ -5214,7 +5802,8 @@ mod tests {
                     Behaviour::Answer
                     | Behaviour::Throttle(_)
                     | Behaviour::LatePuts(_)
-                    | Behaviour::DenyPuts => {
+                    | Behaviour::DenyPuts
+                    | Behaviour::SilentOnFetches => {
                         let _ = send.write_all(&out).await;
                     }
                     Behaviour::Late(wait) => {
@@ -5712,6 +6301,467 @@ mod tests {
         assert!(!c.asked().is_empty(), "it was never asked anything");
         assert!(!seen.iter().any(is_error), "an error was shown: {seen:?}");
         a.shutdown().await;
+    }
+
+    /// #313: a Device that stops answering (the silence rule) while it still
+    /// owes this Device files leaves the sync paused with its name; removing
+    /// it clears that.
+    #[tokio::test]
+    async fn a_silent_device_owing_files_pauses_the_sync_until_it_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _rx) = start_at(
+            &dir.path().join("a"),
+            &dir.path().join("a-data"),
+            &id(),
+            "A",
+        )
+        .await;
+        a.set_silence(Duration::from_millis(300));
+        let device = id();
+        let holdings = Holdings {
+            docs: stand_in_docs(&device, 4, 1_000),
+            ..Holdings::default()
+        };
+        let c = StandIn::start(device, holdings).await;
+        // Its lists come, then it goes quiet before any file.
+        c.behave(Behaviour::SilentOnFetches);
+        c.pair_with(&a);
+        let c_hex = c.hex();
+        assert!(
+            until(Duration::from_secs(10), || a.status().paused
+                == [c_hex.clone()])
+            .await,
+            "the sync was not paused: {:?}",
+            a.status()
+        );
+        a.remove(c.endpoint.id().as_bytes());
+        assert!(a.status().paused.is_empty(), "removing C clears the pause");
+        a.shutdown().await;
+    }
+
+    /// #313: a Device whose own Round was to carry changes with this one
+    /// (here, one on v0.0.29 that only asks) and that goes offline before
+    /// they crossed leaves the sync paused, though this Device's Round with
+    /// it had already ended.
+    #[tokio::test]
+    async fn a_device_gone_while_its_own_round_owes_changes_pauses_the_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data, device) = (dir.path().join("b"), dir.path().join("b-data"), id());
+        lay_out(&root, &data, &device, "New");
+        let (b, _rx) = start_at(&root, &data, &device, "B").await;
+        let old_device = id();
+        let held = old_holdings(&old_device, "Old");
+        // A member with no address, on the connection it opens.
+        let c = StandIn::start(old_device, held.clone()).await;
+        b.state.lock().unwrap().membership.members.push(c.member());
+        let conn = c.endpoint.connect(b.addr(), ALPN).await.unwrap();
+        // It answers this Device's requests on that connection.
+        tokio::spawn(serve_streams(
+            c.endpoint.clone(),
+            conn.clone(),
+            c.shared.clone(),
+        ));
+        let mine: Vec<Entry> = held.docs.iter().map(|(e, _)| e.clone()).collect();
+        let Ok(Response::Manifest(_)) = old_request(&conn, &Request::Manifest(mine)).await else {
+            panic!("no document list")
+        };
+        assert!(b.status().progress.is_some(), "its list was counted");
+        // This Device's own Round with it, on that connection, ends first:
+        // what its Round is to fetch from here is still to cross.
+        let c_hex = c.hex();
+        assert!(
+            until(Duration::from_secs(10), || ended_with(&b, &c_hex) > 0).await,
+            "this Device's Round never ended"
+        );
+        assert!(b.status().progress.is_some(), "its fetches are still owed");
+        assert!(b.status().paused.is_empty(), "online: not paused");
+        // It goes, every connection with it.
+        c.endpoint.close().await;
+        assert!(
+            until(Duration::from_secs(10), || b.status().paused
+                == [c_hex.clone()])
+            .await,
+            "the sync was not paused: {:?}",
+            b.status()
+        );
+        b.shutdown().await;
+    }
+
+    /// #313: two Devices on this version, one fetching from the other. The
+    /// other stops answering mid-sync: the sync is paused with its node,
+    /// and stays so until it is back and a Round with it completes.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_device_gone_mid_sync_pauses_it_until_a_round_with_it_completes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data, device) = (dir.path().join("a"), dir.path().join("a-data"), id());
+        let own = root.join(HIDDEN_DIR).join(SYNC_DIR).join(device.as_str());
+        fs::create_dir_all(&own).unwrap();
+        for i in 0..60 {
+            fs::write(own.join(format!("DOC{i:03}.loro")), vec![b'x'; 2 * MIB]).unwrap();
+        }
+        let (a, _ra) = start_at(&root, &data, &device, "A").await;
+        let (b, _rb) = start_at(
+            &dir.path().join("b"),
+            &dir.path().join("b-data"),
+            &id(),
+            "B",
+        )
+        .await;
+        pair(&a, &b);
+        // As soon as B's Round has counted what it is to fetch, A goes.
+        let counted = tokio::time::timeout(Duration::from_secs(20), async {
+            while b.status().progress.is_none() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await;
+        assert!(counted.is_ok(), "B never counted A's files");
+        a.shutdown().await;
+        let a_hex = node_id_hex(&a.id());
+        assert!(
+            until(Duration::from_secs(10), || b.status().paused
+                == [a_hex.clone()])
+            .await,
+            "the sync was not paused: {:?}",
+            b.status()
+        );
+        // A comes back, with the same node: B's next Round with it carries
+        // the rest and clears the pause.
+        let (back, _rback) = start_at(&root, &data, &device, "A").await;
+        assert_eq!(back.id(), a.id());
+        assert!(
+            until(Duration::from_secs(30), || b.status().paused.is_empty()).await,
+            "the pause never cleared: {:?}",
+            b.status()
+        );
+        // Everything carried: going offline now owes nothing, pauses nothing.
+        back.shutdown().await;
+        assert!(
+            until(Duration::from_secs(10), || !b
+                .status()
+                .connected
+                .contains(&a_hex))
+            .await
+        );
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(b.status().paused.is_empty(), "{:?}", b.status());
+        b.shutdown().await;
+    }
+
+    /// The number of the last Round that ended between `a` and `peer`, 0 for none.
+    fn ended_with(a: &Node, peer: &str) -> u64 {
+        a.status().round_ended.get(peer).copied().unwrap_or(0)
+    }
+
+    /// #312: "Sync now" starts a Round with every Device online, and the
+    /// status shows when one started after the press has ended with each.
+    #[tokio::test]
+    async fn sync_now_plays_a_round_with_every_online_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _ra) = start_at(
+            &dir.path().join("a"),
+            &dir.path().join("a-data"),
+            &id(),
+            "A",
+        )
+        .await;
+        let (b, _rb) = start_at(
+            &dir.path().join("b"),
+            &dir.path().join("b-data"),
+            &id(),
+            "B",
+        )
+        .await;
+        pair(&a, &b);
+        let b_hex = node_id_hex(&b.id());
+        assert!(
+            until(Duration::from_secs(10), || ended_with(&a, &b_hex) > 0).await,
+            "the first Round never ended: {:?}",
+            a.status().round_ended
+        );
+        // Quiet now: the Rounds pairing woke have ended.
+        assert!(
+            until(Duration::from_secs(10), || ended_with(&a, &b_hex)
+                == a.status().round_started)
+            .await
+        );
+        let pressed = a.sync_now();
+        assert!(
+            pressed.connected.contains(&b_hex),
+            "B is online at the press"
+        );
+        assert!(
+            pressed.round_ended[&b_hex] <= pressed.round_started,
+            "no Round started after the press has ended yet: {pressed:?}"
+        );
+        assert!(
+            until(Duration::from_secs(10), || ended_with(&a, &b_hex)
+                > pressed.round_started)
+            .await,
+            "no Round started after the press ended with B: {:?}",
+            a.status()
+        );
+        a.shutdown().await;
+        b.shutdown().await;
+    }
+
+    /// #312: a Round already under way when "Sync now" is pressed ends with a
+    /// number the press has already counted, so it does not end the wait.
+    #[tokio::test]
+    async fn a_round_under_way_at_sync_now_does_not_count_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _rx) = start_at(
+            &dir.path().join("a"),
+            &dir.path().join("a-data"),
+            &id(),
+            "A",
+        )
+        .await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.behave(Behaviour::Late(Duration::from_millis(400)));
+        c.pair_with(&a);
+        let c_hex = c.hex();
+        // A Round with C under way: started, not ended.
+        assert!(
+            until(Duration::from_secs(10), || {
+                let s = a.status();
+                s.connected.contains(&c_hex)
+                    && s.round_started > s.round_ended.get(&c_hex).copied().unwrap_or(0)
+            })
+            .await,
+            "no Round with C got under way"
+        );
+        let pressed = a.sync_now();
+        let under_way = pressed.round_started;
+        let before = ended_with(&a, &c_hex);
+        // The Round under way ends with a number at most the press's.
+        assert!(until(Duration::from_secs(10), || ended_with(&a, &c_hex) > before).await);
+        let first_end = ended_with(&a, &c_hex);
+        assert!(
+            first_end <= under_way,
+            "the Round under way counted as started after the press: {first_end} > {under_way}"
+        );
+        // The press's own Round follows it.
+        assert!(
+            until(Duration::from_secs(15), || ended_with(&a, &c_hex)
+                > under_way)
+            .await,
+            "no Round started after the press ended with C"
+        );
+        a.shutdown().await;
+    }
+
+    /// Every Pairing status `progress` seen while `f` runs, polled.
+    struct Sampler {
+        seen: Arc<Mutex<Vec<Option<SyncProgress>>>>,
+        stop: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl Sampler {
+        fn start(node: &Arc<Node>) -> Sampler {
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let (n, s, halt) = (node.clone(), seen.clone(), stop.clone());
+            tokio::spawn(async move {
+                while !halt.load(Ordering::SeqCst) {
+                    s.lock().unwrap().push(n.status().progress);
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                }
+            });
+            Sampler { seen, stop }
+        }
+
+        /// What it saw, after checking what is done never went back within
+        /// one sync and never showed more done than in all. (The total
+        /// may shrink when a Round ends without a change it expected.)
+        fn finish(self) -> Vec<SyncProgress> {
+            self.stop.store(true, Ordering::SeqCst);
+            let seen = self.seen.lock().unwrap().clone();
+            for w in seen.windows(2) {
+                if let (Some(a), Some(b)) = (w[0], w[1]) {
+                    assert!(
+                        b.done >= a.done && b.bytes_done >= a.bytes_done,
+                        "went back: {a:?} -> {b:?}"
+                    );
+                }
+            }
+            for p in seen.iter().flatten() {
+                assert!(p.done <= p.total && p.bytes_done <= p.bytes_total, "{p:?}");
+                assert!(p.total > 0, "nothing to sync shows as nothing: {p:?}");
+            }
+            seen.into_iter().flatten().collect()
+        }
+    }
+
+    /// The documents an old stand-in's holdings hold, as the merge queue names them.
+    fn arrivals(h: &Holdings) -> Vec<crate::sync::Arrived> {
+        h.docs
+            .iter()
+            .filter_map(|(e, _)| crate::sync::Arrived::of_file(&e.device, &e.name))
+            .collect()
+    }
+
+    /// #310: a Round counts what it is to fetch from the lists, before a
+    /// file moves: every document, settings file, Border and picture, the
+    /// pictures' bytes too. A second Device's lists, arriving while the
+    /// first Round runs, add to the total; nothing goes back. Documents are
+    /// done once merged, so the sync lasts until the merge queue took them in.
+    #[tokio::test]
+    async fn the_sync_counts_what_rounds_fetch_and_a_later_device_adds_to_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (b, _rx) = start_at(
+            &dir.path().join("b"),
+            &dir.path().join("b-data"),
+            &id(),
+            "B",
+        )
+        .await;
+        let (paul, anna) = (id(), id());
+        let (paul_h, anna_h) = (old_holdings(&paul, "Paul"), old_holdings(&anna, "Anna"));
+        let picture_bytes = |h: &Holdings| h.pictures[0].0.size;
+        let bytes = picture_bytes(&paul_h) + picture_bytes(&anna_h);
+        let first = StandIn::start(paul, paul_h.clone()).await;
+        // Its Round takes a while: every answer comes late.
+        first.behave(Behaviour::Late(Duration::from_millis(150)));
+        let second = StandIn::start(anna, anna_h.clone()).await;
+        let sampler = Sampler::start(&b);
+        // Each: its documents, a Skin, a Border and a picture.
+        let each = (OLD_DOCS + 3) as u64;
+        first.pair_with(&b);
+        assert!(
+            until(Duration::from_secs(10), || b
+                .status()
+                .progress
+                .is_some_and(|p| p.total == each))
+            .await,
+            "the first Round's lists were not counted: {:?}",
+            b.status().progress
+        );
+        second.pair_with(&b);
+        let (p_hex, a_hex) = (first.hex(), second.hex());
+        assert!(
+            until(Duration::from_secs(20), || ended_with(&b, &p_hex) > 0
+                && ended_with(&b, &a_hex) > 0)
+            .await,
+            "the Rounds never ended"
+        );
+        // Over, but the documents wait for the merge queue.
+        let left = b.status().progress.expect("documents still to merge");
+        assert_eq!(left.total, 2 * each, "{left:?}");
+        assert_eq!(
+            left.done,
+            2 * 3,
+            "only the Skins, Borders and pictures: {left:?}"
+        );
+        assert_eq!((left.bytes_done, left.bytes_total), (bytes, bytes));
+        let mut docs = arrivals(&paul_h);
+        b.merged(&b.landed(), &docs, false);
+        assert_eq!(b.status().progress.map(|p| p.done), Some(each + 3));
+        docs = arrivals(&anna_h);
+        b.merged(&b.landed(), &docs, false);
+        assert_eq!(b.status().progress, None, "the sync is over");
+        let seen = sampler.finish();
+        assert!(
+            seen.windows(2).all(|w| w[1].total >= w[0].total),
+            "every change expected came, so the total never shrank: {seen:?}"
+        );
+        assert!(
+            seen.iter().any(|p| p.total == each) && seen.iter().any(|p| p.total == 2 * each),
+            "the total grew as the second Device's lists came: {seen:?}"
+        );
+        // Later Rounds fetch nothing, but send each stand-in what this
+        // Device took from the other, which it forgets (it only answers):
+        // what they send counts (#311), and that sync ends too.
+        let sampler = Sampler::start(&b);
+        b.sync_now();
+        let (p_end, a_end) = (ended_with(&b, &p_hex), ended_with(&b, &a_hex));
+        assert!(
+            until(Duration::from_secs(10), || ended_with(&b, &p_hex) > p_end
+                && ended_with(&b, &a_hex) > a_end
+                && b.status().progress.is_none())
+            .await,
+            "the later sync never ended: {:?}",
+            b.status().progress
+        );
+        let later = sampler.finish();
+        assert!(
+            later
+                .iter()
+                .all(|p| p.total <= 2 * each && p.bytes_total <= bytes),
+            "only what one took from the other: {later:?}"
+        );
+        b.shutdown().await;
+    }
+
+    /// #310: two Devices on this version paired in one process, with the
+    /// merge queue as the shell runs it: the joiner's counts never go back,
+    /// and the sync ends, counts gone, once every document is merged.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_first_sync_counts_up_and_ends_once_merged() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, joiner, _) = host_and_joiner(dir.path(), 120).await;
+        let sampler = Sampler::start(&joiner.node);
+        let merged = |r: &Running| r.vault.lock().unwrap().list(None).map_or(0, |l| l.len());
+        assert!(
+            until(Duration::from_secs(30), || merged(&joiner) >= 120
+                && joiner.node.status().progress.is_none())
+            .await,
+            "the sync never ended: {} merged, {:?}",
+            merged(&joiner),
+            joiner.node.status().progress
+        );
+        let seen = sampler.finish();
+        let most = seen.iter().map(|p| p.total).max();
+        assert!(
+            most.is_some_and(|m| m >= 1),
+            "the joiner's Round counted what it fetched: {seen:?}"
+        );
+        stop([host, joiner]).await;
+    }
+
+    /// #311: the Device that sends a first sync's files shows its progress
+    /// too: what it sends counts from the joiner's lists and its own, each
+    /// file once whichever Round carries it, done once the joiner answered
+    /// for it. Nothing goes back, and the sync ends there, counts gone.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_device_sending_a_first_sync_counts_it_once_per_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, joiner, root_b) = host_and_joiner(dir.path(), 120).await;
+        let sampler = Sampler::start(&host.node);
+        let merged = |r: &Running| r.vault.lock().unwrap().list(None).map_or(0, |l| l.len());
+        assert!(
+            until(Duration::from_secs(30), || merged(&joiner) >= 120
+                && host.node.status().progress.is_none()
+                && joiner.node.status().progress.is_none())
+            .await,
+            "the sync never ended: {} merged, host {:?}, joiner {:?}",
+            merged(&joiner),
+            host.node.status().progress,
+            joiner.node.status().progress
+        );
+        let seen = sampler.finish();
+        // Every snapshot that crossed, either way, is now in both sync
+        // folders; nothing else differs between two fresh Vaults.
+        let sync = root_b.join(crate::vault::HIDDEN_DIR).join(SYNC_DIR);
+        let crossed: usize = fs::read_dir(&sync)
+            .unwrap()
+            .flatten()
+            .map(|d| fs::read_dir(d.path()).unwrap().count())
+            .sum();
+        assert!(crossed > 120, "{crossed}");
+        let most = seen.iter().map(|p| p.total).max();
+        assert_eq!(
+            most,
+            Some(crossed as u64),
+            "each file counted once, sent or fetched: {seen:?}"
+        );
+        // Polled, the last counts before the sync ends may be missed.
+        let most_done = seen.iter().map(|p| p.done).max().unwrap_or(0);
+        assert!(
+            most_done > crossed as u64 / 2,
+            "what it sent was done once answered for: {seen:?}"
+        );
+        stop([host, joiner]).await;
     }
 
     /// #302: a slow transfer that still moves is not silence, even when it
@@ -7005,6 +8055,490 @@ mod tests {
         a.shutdown().await;
     }
 
+    /// #299 on #298's delivery rules: the other Device's lists show it lacks
+    /// a version, and saves made while that one is on its way wait and go as
+    /// one. The sync lasts until the last save was answered for, and is then
+    /// over: the versions it replaced do not hold the count below the end.
+    #[tokio::test]
+    async fn a_version_replaced_while_it_waited_does_not_hold_the_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _rx) = node_holding(dir.path(), 1, 100).await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.pair_with(&a);
+        let quiet = || !c.files().is_empty() && a.status().progress.is_none();
+        assert!(until(Duration::from_secs(20), quiet).await);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let peer = *c.endpoint.id().as_bytes();
+        let conn = c.endpoint.connect(a.addr(), ALPN).await.unwrap();
+        tokio::spawn(serve_streams(
+            c.endpoint.clone(),
+            conn.clone(),
+            c.shared.clone(),
+        ));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        c.behave(Behaviour::LatePuts(Duration::from_millis(500)));
+        let own = own_file(&dir.path().join("a"), &a, "DOC000.loro");
+        let versions = saved(4);
+        let save = |i: usize| {
+            fs::write(&own, &versions[i]).unwrap();
+            Entry {
+                device: a.me.device_id.as_str().into(),
+                name: "DOC000.loro".into(),
+                size: versions[i].len() as u64,
+                mtime_ms: mtime_ms(&own),
+            }
+        };
+        let send = || {
+            let node = a.clone();
+            tokio::spawn(async move { node.send_one(&peer, "DOC000.loro").await })
+        };
+        save(0);
+        let first = send();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // It waits for the first, and its Round lists it meanwhile.
+        save(1);
+        let edit = send();
+        ask_as_peer(&conn, Request::Manifest(Vec::new())).await;
+        ask_as_peer(&conn, Request::ConfigManifest(Vec::new())).await;
+        ask_as_peer(&conn, Request::AttachmentManifest(Vec::new())).await;
+        ask_as_peer(&conn, Request::BorderManifest(Vec::new())).await;
+        save(2);
+        let last = save(3);
+        assert_eq!(first.await.unwrap(), Ok(true));
+        let mut early = false;
+        let over = until(Duration::from_secs(5), || {
+            let over = a.status().progress.is_none();
+            early |= over && !a.answered_for(&peer, &last);
+            over
+        });
+        assert!(over.await, "stuck at {:?}", a.status().progress);
+        assert!(!early, "over before the last save was answered for");
+        assert_eq!(edit.await.unwrap(), Ok(true));
+        a.shutdown().await;
+    }
+
+    /// A node that holds a third Device's document, a stand-in it sent it to,
+    /// the connection in use between them, and the older version of that
+    /// document for the stand-in to deliver late.
+    async fn node_and_an_older_version(
+        dir: &Path,
+    ) -> (
+        Arc<Node>,
+        StandIn,
+        Connection,
+        Request,
+        mpsc::Receiver<Event>,
+    ) {
+        let (root, third) = (dir.join("a"), id());
+        let folder = root.join(HIDDEN_DIR).join(SYNC_DIR).join(third.as_str());
+        fs::create_dir_all(&folder).unwrap();
+        let versions = saved(3);
+        fs::write(folder.join("DOC.loro"), &versions[2]).unwrap();
+        let (a, rx) = start_at(&root, &dir.join("a-data"), &id(), "A").await;
+        let c = StandIn::start(id(), Holdings::default()).await;
+        c.pair_with(&a);
+        let quiet = || !c.files().is_empty() && a.status().progress.is_none();
+        assert!(until(Duration::from_secs(20), quiet).await);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let conn = c.endpoint.connect(a.addr(), ALPN).await.unwrap();
+        tokio::spawn(serve_streams(
+            c.endpoint.clone(),
+            conn.clone(),
+            c.shared.clone(),
+        ));
+        // The Round a new connection wakes, over before what follows.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let older = Request::PutFile {
+            entry: Entry {
+                device: third.as_str().into(),
+                name: "DOC.loro".into(),
+                size: versions[0].len() as u64,
+                mtime_ms: config::now_ms() + 60_000,
+            },
+            bytes: versions[0].clone(),
+        };
+        (a, c, conn, older, rx)
+    }
+
+    /// The same for a version refused here as older than this Device's: it
+    /// is not waited for, and the newer one counts as still to go until the
+    /// next Round has sent it, though the other Device had it before.
+    #[tokio::test]
+    async fn a_refused_version_keeps_the_sync_open_until_the_newer_one_went() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, c, conn, older, _rx) = node_and_an_older_version(dir.path()).await;
+        c.behave(Behaviour::LatePuts(Duration::from_millis(500)));
+        let sent = c.files().len();
+        ask_as_peer(&conn, older).await;
+        let counts = || a.status().progress.map(|p| (p.done, p.total));
+        assert_eq!(counts(), Some((0, 1)), "over while it holds the older");
+        a.notify_changed();
+        assert!(until(Duration::from_secs(5), || c.files().len() > sent).await);
+        assert_eq!(counts(), Some((0, 1)), "over before it was answered for");
+        let over = until(Duration::from_secs(5), || counts().is_none());
+        assert!(over.await, "stuck at {:?}", counts());
+        assert_eq!(c.files().len(), sent + 1);
+        a.shutdown().await;
+    }
+
+    /// Nothing stays owed to a Device that was removed before the next Round
+    /// could send it: no later sync would ever be over.
+    #[tokio::test]
+    async fn a_removed_device_is_owed_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, c, conn, older, _rx) = node_and_an_older_version(dir.path()).await;
+        ask_as_peer(&conn, older).await;
+        assert!(a.status().progress.is_some(), "nothing owed to begin with");
+        a.remove(c.endpoint.id().as_bytes());
+        let over = until(Duration::from_secs(5), || a.status().progress.is_none());
+        assert!(over.await, "stuck at {:?}", a.status().progress);
+        a.shutdown().await;
+    }
+
+    /// Nor to one that went offline while its older version was compared
+    /// with the one here: the refusal comes after its connection closed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_version_refused_once_its_device_is_gone_is_owed_to_nobody() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, c, conn, older, _rx) = node_and_an_older_version(dir.path()).await;
+        let (Request::PutFile { entry, .. }, peer) = (&older, *c.endpoint.id().as_bytes()) else {
+            unreachable!()
+        };
+        let refused = version(entry);
+        // Held on a thread of its own, as a lock is not kept over a wait.
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let node = a.clone();
+        let held = std::thread::spawn(move || {
+            let _landing = node.landing.lock().unwrap();
+            let _ = wait.recv();
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let (mut send, _recv) = conn.open_bi().await.unwrap();
+        send.write_all(&postcard::to_allocvec(&older).unwrap())
+            .await
+            .unwrap();
+        send.finish().unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        c.endpoint.close().await;
+        let gone = until(Duration::from_secs(5), || a.current(&peer).is_none());
+        assert!(gone.await, "still connected");
+        go.send(()).unwrap();
+        held.join().unwrap();
+        let seen = || a.ledger(&peer, |l| l.refused.contains(&refused));
+        assert!(until(Duration::from_secs(5), seen).await, "never refused");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(a.status().progress, None, "stuck while it is offline");
+        a.shutdown().await;
+    }
+
+    /// Two more Rounds with each other, one after the other, by both.
+    async fn more_rounds(a: &Node, b: &Node) {
+        let (a_hex, b_hex) = (node_id_hex(&a.id()), node_id_hex(&b.id()));
+        for _ in 0..2 {
+            let (ra, rb) = (ended_with(a, &b_hex), ended_with(b, &a_hex));
+            a.notify_changed();
+            b.notify_changed();
+            let again = || ended_with(a, &b_hex) > ra && ended_with(b, &a_hex) > rb;
+            assert!(until(Duration::from_secs(20), again).await, "no Round");
+        }
+    }
+
+    /// #299 review F1: a document whose id is no file name everywhere never
+    /// travels (`Node::safe`), so neither Device counts it: it would keep
+    /// the sync open for ever, and pause it once one of them left.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_document_that_never_travels_is_not_counted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data, device) = (dir.path().join("a"), dir.path().join("a-data"), id());
+        let own = root.join(HIDDEN_DIR).join(SYNC_DIR).join(device.as_str());
+        fs::create_dir_all(&own).unwrap();
+        fs::write(own.join("DOC.loro"), &saved(1)[0]).unwrap();
+        fs::write(own.join("2024-01-01T10:00.loro"), &saved(1)[0]).unwrap();
+        // Over the limit, without its bytes on the disk.
+        let big = fs::File::create(own.join("BIG.loro")).unwrap();
+        big.set_len(MAX_FILE as u64 + 1).unwrap();
+        let (a, _ra) = start_at(&root, &data, &device, "A").await;
+        let (b, _rb) = start_at(
+            &dir.path().join("b"),
+            &dir.path().join("b-data"),
+            &id(),
+            "B",
+        )
+        .await;
+        pair(&a, &b);
+        let landed = dir.path().join("b").join(HIDDEN_DIR).join(SYNC_DIR);
+        let landed = landed.join(device.as_str()).join("DOC.loro");
+        assert!(until(Duration::from_secs(20), || landed.exists()).await);
+        // Both sides' lists again, with nothing left that travels.
+        more_rounds(&a, &b).await;
+        let doc = [crate::sync::Arrived::new(device.as_str(), "DOC")];
+        b.merged(&b.landed(), &doc, false);
+        assert_eq!(a.status().progress, None, "A counts it");
+        assert_eq!(b.status().progress, None, "B counts it");
+        b.shutdown().await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(a.status().paused.is_empty(), "paused with nothing to sync");
+        a.shutdown().await;
+    }
+
+    /// The same for a picture and a Border in a folder that is a link out
+    /// of the Vault: listed, never served (#86).
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn files_in_a_linked_folder_are_not_counted_for_ever() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data) = (dir.path().join("a"), dir.path().join("a-data"));
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("athens.png"), b"picture").unwrap();
+        fs::write(outside.join("Israel.geojson"), b"{}").unwrap();
+        let link = |name: &str| std::os::unix::fs::symlink(&outside, root.join(name)).unwrap();
+        link(crate::attachments::FOLDER);
+        link("Borders");
+        let (a, _ra) = start_at(&root, &data, &id(), "A").await;
+        let border = "Borders/Israel.geojson".to_string();
+        crate::border::set_named(&a.local_dir, [border]).unwrap();
+        let (b, _rb) = start_at(
+            &dir.path().join("b"),
+            &dir.path().join("b-data"),
+            &id(),
+            "B",
+        )
+        .await;
+        assert_eq!(a.attachment_manifest().len(), 1, "listed");
+        let borders = crate::border::manifest(&a.vault_root, &a.local_dir);
+        assert_eq!(borders.len(), 1, "listed");
+        pair(&a, &b);
+        more_rounds(&a, &b).await;
+        let over = || a.status().progress.is_none() && b.status().progress.is_none();
+        let (pa, pb) = (a.status().progress, b.status().progress);
+        assert!(until(Duration::from_secs(3), over).await, "{pa:?} {pb:?}");
+        // Not given up on: once handed out, they cross without reconnecting.
+        for name in [crate::attachments::FOLDER, "Borders"] {
+            fs::remove_file(root.join(name)).unwrap();
+            fs::create_dir(root.join(name)).unwrap();
+            for f in fs::read_dir(&outside).unwrap().flatten() {
+                let to = root.join(name).join(f.file_name());
+                fs::copy(f.path(), &to).unwrap();
+                // The same version, as a Border's stamp is its file's time.
+                Node::set_mtime(&to, mtime_ms(&f.path()));
+            }
+        }
+        more_rounds(&a, &b).await;
+        let there = dir.path().join("b");
+        assert!(there.join("Attachments/athens.png").exists(), "no picture");
+        assert!(there.join("Borders/Israel.geojson").exists(), "no Border");
+        assert!(until(Duration::from_secs(3), over).await, "still counted");
+        b.shutdown().await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(a.status().paused.is_empty(), "paused with nothing to sync");
+        a.shutdown().await;
+    }
+
+    /// The same for a settings file only a newer version of the app syncs.
+    #[tokio::test]
+    async fn a_settings_file_this_version_does_not_sync_is_not_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _ra) = start_at(
+            &dir.path().join("a"),
+            &dir.path().join("a-data"),
+            &id(),
+            "A",
+        )
+        .await;
+        let theirs = [ConfigEntry {
+            name: "from-a-later-version.json".into(),
+            stamp: 1_000,
+            size: 2,
+        }];
+        assert!(a.config_changes(&[7; 32], &[], &theirs).is_empty());
+        a.shutdown().await;
+    }
+
+    /// #299 review F10: a Device removed while a Round with it runs, on a
+    /// connection a newer one replaced: its counts go with it.
+    #[tokio::test]
+    async fn a_device_removed_during_a_round_leaves_no_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, c, _conns, _list, _rx) =
+            node_with_two_connections(dir.path(), 4, Behaviour::SilentOnFetches).await;
+        assert!(a.status().progress.is_some(), "the Round counted nothing");
+        a.remove(c.endpoint.id().as_bytes());
+        assert_eq!(a.status().progress, None, "still counted once removed");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(a.status().progress, None, "counted again");
+        a.shutdown().await;
+    }
+
+    /// The same when another Device removed it: this one hears of it from
+    /// the membership they share.
+    #[tokio::test]
+    async fn a_device_removed_elsewhere_during_a_round_leaves_no_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, c, _conns, _list, _rx) =
+            node_with_two_connections(dir.path(), 4, Behaviour::SilentOnFetches).await;
+        assert!(a.status().progress.is_some(), "the Round counted nothing");
+        {
+            let mut st = a.state.lock().unwrap();
+            let mut theirs = st.membership.clone();
+            let node = *c.endpoint.id().as_bytes();
+            theirs.members.retain(|m| m.node != node);
+            theirs.removed.push(node);
+            theirs.bump();
+            assert!(st.merge(&theirs));
+        }
+        let over = || a.status().progress.is_none();
+        assert!(until(Duration::from_secs(5), over).await, "still counted");
+        a.shutdown().await;
+    }
+
+    /// A Device this one learns of while it is connected is served there,
+    /// but nothing would settle what that connection's lists counted: only
+    /// lists over a connection that is kept are counted.
+    #[tokio::test]
+    async fn a_list_over_a_connection_not_kept_is_not_counted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _ra) = start_at(
+            &dir.path().join("a"),
+            &dir.path().join("a-data"),
+            &id(),
+            "A",
+        )
+        .await;
+        let device = id();
+        let docs = stand_in_docs(&device, 3, 1_000);
+        let list = docs.iter().map(|(e, _)| e.clone()).collect();
+        let c = StandIn::start(device, Holdings::default()).await;
+        let conn = c.endpoint.connect(a.addr(), ALPN).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        a.state.lock().unwrap().membership.members.push(c.member());
+        old_request(&conn, &Request::Manifest(list)).await.unwrap();
+        assert_eq!(a.status().progress, None);
+        a.shutdown().await;
+    }
+
+    /// A node with one document, a stand-in that is a member with no
+    /// address, and two connections it opened to the node, the first one
+    /// replaced by the second. The stand-in holds `docs` documents.
+    async fn node_with_two_connections(
+        dir: &Path,
+        docs: usize,
+        behaviour: Behaviour,
+    ) -> (
+        Arc<Node>,
+        StandIn,
+        [Connection; 2],
+        Vec<Entry>,
+        mpsc::Receiver<Event>,
+    ) {
+        let (a, rx) = start_at(&dir.join("a"), &dir.join("a-data"), &id(), "A").await;
+        let device = id();
+        let holdings = Holdings {
+            docs: stand_in_docs(&device, docs, 1_000),
+            ..Holdings::default()
+        };
+        let list = holdings.docs.iter().map(|(e, _)| e.clone()).collect();
+        let c = StandIn::start(device, holdings).await;
+        c.behave(behaviour);
+        a.state.lock().unwrap().membership.members.push(c.member());
+        let mut conns = Vec::new();
+        for _ in 0..2 {
+            let conn = c.endpoint.connect(a.addr(), ALPN).await.unwrap();
+            tokio::spawn(serve_streams(
+                c.endpoint.clone(),
+                conn.clone(),
+                c.shared.clone(),
+            ));
+            let used = conns.len() + 1;
+            conns.push(conn);
+            // The node takes each up, and starts a Round on the first.
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            assert!(a.status().connected == [c.hex()], "connection {used}");
+        }
+        let conns = conns.try_into().unwrap();
+        (a, c, conns, list, rx)
+    }
+
+    /// #299 review F9: the connection a Round uses closes while a newer one
+    /// is open. The Device is still online, so the sync is not paused.
+    #[tokio::test]
+    async fn a_round_cut_on_a_replaced_connection_pauses_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        // Its files never come, so the Round is still on the first one.
+        let (a, c, conns, _list, _rx) =
+            node_with_two_connections(dir.path(), 4, Behaviour::SilentOnFetches).await;
+        assert!(a.status().progress.is_some(), "the Round counted nothing");
+        assert_eq!(ended_with(&a, &c.hex()), 0, "the Round is over");
+        conns[0].close(0u32.into(), b"replaced");
+        assert!(until(Duration::from_secs(5), || ended_with(&a, &c.hex()) > 0).await);
+        assert_eq!(a.status().connected, [c.hex()]);
+        assert!(a.status().paused.is_empty(), "paused while it is online");
+        // Gone for good, still owing them: now it is.
+        c.endpoint.close().await;
+        let paused = || a.status().paused == [c.hex()];
+        assert!(until(Duration::from_secs(5), paused).await);
+        a.shutdown().await;
+    }
+
+    /// #299 review F11: an older connection closing says nothing of the
+    /// other Device's Round on the one in use, which still counts. Closing
+    /// the one its Round runs on ends that Round.
+    #[tokio::test]
+    async fn an_older_connection_closing_ends_no_round_on_the_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, c, conns, list, _rx) =
+            node_with_two_connections(dir.path(), 4, Behaviour::Answer).await;
+        // This Device's Rounds took its documents: nothing is left to sync.
+        let taken = || {
+            a.merged(&a.landed(), &[], true);
+            a.status().progress.is_none()
+        };
+        assert!(until(Duration::from_secs(10), taken).await);
+        // Its own Round, on the connection in use, lists newer versions.
+        let newer = |by: i64| {
+            let later = |e: &Entry| Entry {
+                mtime_ms: e.mtime_ms + by,
+                ..e.clone()
+            };
+            Request::Manifest(list.iter().map(later).collect())
+        };
+        let total = || a.status().progress.map_or(0, |p| p.total);
+        old_request(&conns[1], &newer(60_000)).await.unwrap();
+        assert_eq!(total(), 4, "its list was not counted");
+        conns[0].close(0u32.into(), b"replaced");
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(total(), 4, "its Round was taken for over");
+        // The other way round: its Round ran on the one that closes.
+        let older = conns[1].clone();
+        let third = c.endpoint.connect(a.addr(), ALPN).await.unwrap();
+        tokio::spawn(serve_streams(c.endpoint.clone(), third, c.shared.clone()));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        older.close(0u32.into(), b"replaced");
+        let over = until(Duration::from_secs(5), || a.status().progress.is_none());
+        assert!(over.await, "stuck at {:?}", a.status().progress);
+        a.shutdown().await;
+    }
+
+    /// #299 review F10: a list still being compared when its connection
+    /// closed is not counted: nobody would ever settle it.
+    #[tokio::test]
+    async fn a_list_from_a_closed_connection_is_not_counted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, c, _conns, list, _rx) =
+            node_with_two_connections(dir.path(), 1, Behaviour::Answer).await;
+        let peer = *c.endpoint.id().as_bytes();
+        let conn = a.current(&peer).unwrap();
+        a.merged(&a.landed(), &[], true);
+        a.remove(&peer);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(a.status().progress, None);
+        let late = vec![(doc_change(&list[0]), 0)];
+        a.expect_theirs(&conn, List::Docs, late).await;
+        assert_eq!(a.status().progress, None, "counted for a Device removed");
+        a.shutdown().await;
+    }
+
     /// An acknowledgement that never comes: the connection goes with the
     /// edit unanswered. It does not count as answered for, and the last
     /// save goes over the next connection.
@@ -7525,6 +9059,145 @@ mod tests {
             out.push(format!("there: {}", border_name(mine)));
         }
         out
+    }
+
+    /// #311: the Device a v0.0.29 Device sends files to, and fetches
+    /// files from, counts them from that Device's lists, which come one
+    /// after another, each just before its files: the total grows with
+    /// each list, a file it fetched from here is done once it took it, a
+    /// file it sent is done once it is here (a document: once merged).
+    /// This Device's own Round is left waiting on an answer that never
+    /// comes, so only the other Device's Round moves files.
+    #[tokio::test]
+    async fn a_device_on_v0_0_29_sending_and_fetching_is_counted_here() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data, device) = (dir.path().join("b"), dir.path().join("b-data"), id());
+        lay_out(&root, &data, &device, "New");
+        let (b, _rx) = start_at(&root, &data, &device, "B").await;
+        b.set_silence(Duration::from_secs(120));
+        let old_device = id();
+        let held = old_holdings(&old_device, "Old");
+        // A member with no address, which never answers on the connection
+        // it opens: it only asks, the way its Round does.
+        let c = StandIn::start(old_device.clone(), held.clone()).await;
+        b.state.lock().unwrap().membership.members.push(c.member());
+        let conn = c.endpoint.connect(b.addr(), ALPN).await.unwrap();
+        let sampler = Sampler::start(&b);
+        let counts = || b.status().progress.map(|p| (p.done, p.total));
+        let docs = OLD_DOCS as u64;
+        // Documents: its list, then what it fetches, then what it sends.
+        let mine: Vec<Entry> = held.docs.iter().map(|(e, _)| e.clone()).collect();
+        let Ok(Response::Manifest(theirs)) = old_request(&conn, &Request::Manifest(mine)).await
+        else {
+            panic!("no document list")
+        };
+        assert_eq!(
+            counts(),
+            Some((0, 2 * docs)),
+            "its list counts what it sends and what it fetches"
+        );
+        let fetches: Vec<&Entry> = theirs
+            .iter()
+            .filter(|e| e.name.ends_with(".loro"))
+            .collect();
+        assert_eq!(fetches.len(), OLD_DOCS);
+        for e in &fetches {
+            let get = Request::GetFile {
+                device: e.device.clone(),
+                name: e.name.clone(),
+            };
+            assert!(matches!(
+                old_request(&conn, &get).await,
+                Ok(Response::File(Some(_)))
+            ));
+        }
+        // Done once its connection says it read all of each: a moment later.
+        let sent = || counts() == Some((docs, 2 * docs));
+        let took = until(Duration::from_secs(2), sent).await;
+        assert!(took, "sent once it took them: {:?}", counts());
+        for (e, bytes) in &held.docs {
+            let put = Request::PutFile {
+                entry: e.clone(),
+                bytes: bytes.clone(),
+            };
+            old_request(&conn, &put).await.unwrap();
+        }
+        assert_eq!(
+            counts(),
+            Some((docs, 2 * docs)),
+            "its documents are here, waiting for the merge queue"
+        );
+        // Then settings files, pictures and Borders, each list just before
+        // its files: the total grows by what each list adds.
+        let keep = |_: Request| {};
+        old_configs(&conn, &held, &keep).await.unwrap();
+        assert_eq!(counts(), Some((docs + 2, 2 * docs + 2)));
+        old_pictures(&conn, &held, &keep).await.unwrap();
+        let p = b.status().progress.unwrap();
+        let bytes = held.pictures[0].0.size + picture_of("New").len() as u64;
+        assert_eq!((p.done, p.total), (docs + 4, 2 * docs + 4));
+        assert_eq!((p.bytes_done, p.bytes_total), (bytes, bytes));
+        old_borders(&conn, &held, &keep).await.unwrap();
+        assert_eq!(counts(), Some((docs + 6, 2 * docs + 6)));
+        b.merged(&b.landed(), &arrivals(&held), false);
+        assert_eq!(b.status().progress, None, "the sync is over");
+        let seen = sampler.finish();
+        assert!(
+            seen.windows(2).all(|w| w[1].total >= w[0].total),
+            "every change expected came: {seen:?}"
+        );
+        b.shutdown().await;
+    }
+
+    /// F4: a Device on v0.0.29 that only fetches documents. Once it took
+    /// them all, its Round still sends the other lists, one after another:
+    /// the sync goes on until the last, it does not end and start again.
+    #[tokio::test]
+    async fn a_device_on_v0_0_29_that_only_fetches_is_one_sync_until_its_last_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, data, device) = (dir.path().join("b"), dir.path().join("b-data"), id());
+        lay_out(&root, &data, &device, "New");
+        let (b, _rx) = start_at(&root, &data, &device, "B").await;
+        b.set_silence(Duration::from_secs(120));
+        let old_device = id();
+        // No document of its own to send.
+        let held = Holdings {
+            docs: Vec::new(),
+            ..old_holdings(&old_device, "Old")
+        };
+        let c = StandIn::start(old_device.clone(), held.clone()).await;
+        b.state.lock().unwrap().membership.members.push(c.member());
+        let conn = c.endpoint.connect(b.addr(), ALPN).await.unwrap();
+        let counts = || b.status().progress.map(|p| (p.done, p.total));
+        let docs = OLD_DOCS as u64;
+        let Ok(Response::Manifest(theirs)) =
+            old_request(&conn, &Request::Manifest(Vec::new())).await
+        else {
+            panic!("no document list")
+        };
+        assert_eq!(counts(), Some((0, docs)));
+        for e in &theirs {
+            let get = Request::GetFile {
+                device: e.device.clone(),
+                name: e.name.clone(),
+            };
+            assert!(matches!(
+                old_request(&conn, &get).await,
+                Ok(Response::File(Some(_)))
+            ));
+        }
+        // Done once its connection says it read all of each: a moment later.
+        let sent = || counts() == Some((docs, docs));
+        let took = until(Duration::from_secs(2), sent).await;
+        assert!(took, "its next lists are still to come: {:?}", counts());
+        let keep = |_: Request| {};
+        old_configs(&conn, &held, &keep).await.unwrap();
+        assert_eq!(counts(), Some((docs + 2, docs + 2)));
+        old_pictures(&conn, &held, &keep).await.unwrap();
+        assert_eq!(counts(), Some((docs + 4, docs + 4)));
+        old_borders(&conn, &held, &keep).await.unwrap();
+        assert_eq!(counts(), None, "its last list came: the sync is over");
+        b.shutdown().await;
     }
 
     /// #307: a Device on v0.0.29 joins a Vault on this version through an

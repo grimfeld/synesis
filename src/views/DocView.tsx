@@ -44,6 +44,7 @@ import { TypeDot } from "@/components/DocLink";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { TopBarSyncIndicator } from "@/components/SyncIndicator";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sheet,
@@ -191,9 +192,10 @@ export function DocView({ id }: { id: string }) {
   const doc = d.doc;
   if (!doc)
     return (
-      <div className="flex h-full flex-col">
+      <div className="flex h-full flex-col" data-testid="doc-loading">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
           <SidebarTrigger className="-ml-1" />
+          <TopBarSyncIndicator />
           <Skeleton className="h-4 w-48" />
         </header>
         <div className="mx-auto w-full max-w-(--prose-width) space-y-3 px-8 py-8">
@@ -208,6 +210,8 @@ export function DocView({ id }: { id: string }) {
   // Only a Composition has a Board, so a stale tab from a previous document
   // can never hide a Note's text.
   const hasBoard = sum.type === "composition";
+  // Its tabs fill a phone's header: some controls move to the More menu.
+  const fullHeader = hasBoard && isMobile;
   // Split is offered only where both sides fit; a split that no longer fits
   // shows the talk, the deliverable, and comes back when there is room
   // (PLAN §22.5). The stored tab is left as it is.
@@ -278,6 +282,7 @@ export function DocView({ id }: { id: string }) {
       <div ref={columnRef} className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-1 border-b bg-background px-3">
           <SidebarTrigger className="-ml-1" />
+          <TopBarSyncIndicator />
           {!isMobile && (
             <Separator
               orientation="vertical"
@@ -293,14 +298,16 @@ export function DocView({ id }: { id: string }) {
           >
             <ArrowLeft />
           </IconButton>
-          <IconButton
-            label={t.forward}
-            shortcut={formatShortcut("Alt+ArrowRight").join(" ")}
-            disabled={!s.canForward}
-            onClick={s.forward}
-          >
-            <ArrowRight />
-          </IconButton>
+          {!fullHeader && (
+            <IconButton
+              label={t.forward}
+              shortcut={formatShortcut("Alt+ArrowRight").join(" ")}
+              disabled={!s.canForward}
+              onClick={s.forward}
+            >
+              <ArrowRight />
+            </IconButton>
+          )}
           {!isMobile && <TypeDot type={sum.type} className="mx-1.5" />}
           <span
             className="min-w-0 flex-1 truncate text-sm text-muted-foreground"
@@ -310,7 +317,10 @@ export function DocView({ id }: { id: string }) {
           </span>
           <span
             className={cn(
-              "mx-2 text-xs text-muted-foreground transition-opacity",
+              "mx-2 text-xs text-muted-foreground transition-opacity max-md:mx-1",
+              // On a phone the words give way to the controls; an error's
+              // icon never does.
+              d.status !== "error" && "max-md:min-w-0 max-md:truncate",
               d.status === "idle" && "opacity-0",
             )}
             aria-live="polite"
@@ -357,7 +367,7 @@ export function DocView({ id }: { id: string }) {
               ))}
             </div>
           )}
-          {hasBoard && (
+          {hasBoard && !fullHeader && (
             <IconButton
               label={t.deliver}
               data-testid="deliver"
@@ -414,8 +424,9 @@ export function DocView({ id }: { id: string }) {
           )}
           {isMobile ? (
             // A phone's header cannot hold every control once a Composition
-            // adds its tabs, Deliver and the lock (PLAN §23): the two used
-            // least while reading move behind one button.
+            // adds its tabs, Deliver and the lock (PLAN §23), beside the
+            // sync indicator (§39): the ones used least while reading move
+            // behind one button, a Composition's Deliver and Forward too.
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -429,6 +440,18 @@ export function DocView({ id }: { id: string }) {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                {fullHeader && (
+                  <>
+                    <DropdownMenuItem data-testid="deliver" onSelect={() => s.openDelivery(id)}>
+                      <Presentation />
+                      {t.deliver}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem data-testid="doc-forward" disabled={!s.canForward} onSelect={s.forward}>
+                      <ArrowRight />
+                      {t.forward}
+                    </DropdownMenuItem>
+                  </>
+                )}
                 {!showBoard && (
                   <DropdownMenuItem onSelect={() => s.setSourceMode(!s.sourceMode)}>
                     <Code />

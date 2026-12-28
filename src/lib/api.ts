@@ -794,14 +794,47 @@ export interface PairingMember {
   platform: string;
 }
 
-export interface PairingStatus {
+/** The running node's status (`engine::p2p::Status`). */
+export interface PairingNodeStatus {
   node: string;
   relay: string | null;
+  /** The other Devices online now, as node ids. */
   connected: string[];
   pending: PairingMember[];
   members: PairingMember[];
   joining: boolean;
+  /** The number of the last Round this Device started, with any Device (#312). */
+  round_started: number;
+  /** For each Device (node id), the number of the last Round that ended with it. */
+  round_ended: Record<string, number>;
+  /** How far the sync has got (#310), summed over every Device; null while there is nothing to sync. */
+  progress: SyncProgress | null;
+  /** The members (node ids) that went offline with changes still to sync (#313), the latest last. */
+  paused: string[];
 }
+
+/**
+ * The sync's counts (`engine::sync_progress::SyncProgress`): changes done and
+ * in all (a change is one file to sync), and the bytes of pictures. `sync`
+ * says which sync they are of: another number, another sync.
+ */
+export interface SyncProgress {
+  sync: number;
+  done: number;
+  total: number;
+  bytes_done: number;
+  bytes_total: number;
+}
+
+/**
+ * The open Vault's whole sync state (`engine::sync_state::PairingStatus`):
+ * not paired, Pairing starting, Pairing data damaged, or running.
+ */
+export type PairingStatus =
+  | { state: "not_paired" }
+  | { state: "starting" }
+  | { state: "damaged"; message: string }
+  | ({ state: "running" } & PairingNodeStatus);
 
 export type PairingEvent =
   | { kind: "join_request"; node: string; member: PairingMember }
@@ -810,7 +843,6 @@ export type PairingEvent =
   /** The Invite used to join has expired or was already used. */
   | { kind: "invite_expired" }
   | { kind: "peer"; node: string; connected: boolean }
-  | { kind: "synced"; files: number }
   | { kind: "membership" }
   | { kind: "error"; message: string }
   /** Config files a peer delivered (ADR 0016), relative to `.bible-study/`. */
@@ -818,7 +850,9 @@ export type PairingEvent =
   /** Pictures a peer delivered (ADR 0020), vault-relative paths. */
   | { kind: "attachments"; names: string[] }
   /** Region Borders a peer delivered (ADR 0023), vault-relative paths. */
-  | { kind: "borders"; names: string[] };
+  | { kind: "borders"; names: string[] }
+  /** The sync state changed: ask `pairingStatus` for it. At most 4 a second. */
+  | { kind: "sync_state" };
 
 export type SyncMethod =
   "pairing" | "icloud" | "syncthing" | "provider" | "none";
@@ -1005,17 +1039,18 @@ export const api = {
   requestStorageAccess: () => invoke<void>("request_storage_access"),
   /** Phone only: status and navigation bars in `color` (#rrggbb), light icons when `dark`. */
   setSystemBars: (color: string, dark: boolean) => invoke<void>("set_system_bars", { color, dark }),
-  pairingStatus: () => invoke<PairingStatus | null>("pairing_status"),
+  pairingStatus: () => invoke<PairingStatus>("pairing_status"),
   /** The Invite, and how long it stays open: it is single use and expires. */
   pairingInvite: () => invoke<{ code: string; expires_in_ms: number }>("pairing_invite"),
   pairingRevokeInvite: () => invoke<{ code: string; expires_in_ms: number }>("pairing_revoke_invite"),
   pairingJoin: (code: string, path: string) =>
-    invoke<PairingStatus>("pairing_join", { code, path }),
+    invoke<PairingNodeStatus>("pairing_join", { code, path }),
   pairingApprove: (node: string, allow: boolean) =>
     invoke<boolean>("pairing_approve", { node, allow }),
   pairingRemove: (node: string) => invoke<void>("pairing_remove", { node }),
   pairingStop: () => invoke<void>("pairing_stop"),
-  pairingSyncNow: () => invoke<PairingStatus | null>("pairing_sync_now"),
+  /** Start a Round with every Device online; the status as it was at the press (`syncNowWait`). */
+  pairingSyncNow: () => invoke<PairingStatus>("pairing_sync_now"),
   setRelay: (url: string | null) => invoke<void>("set_relay", { url }),
   setBackgroundSync: (enabled: boolean) =>
     invoke<void>("set_background_sync", { enabled }),

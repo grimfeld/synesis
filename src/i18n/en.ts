@@ -1083,7 +1083,7 @@ export const en = {
     title: "Pair your devices",
     intro: "Show a code on a device that has the vault; scan or paste it on the other one; tap Allow. From then on they sync directly whenever both are online. Nothing to install, no account.",
     show_code: "Show pairing code",
-    show_hint: "Creates this vault's code. It stays valid until you revoke it; every join still needs your approval.",
+    show_hint: "Creates this vault's code. It lasts 15 minutes and lets one device join; every join still needs your approval.",
     scan_hint: "On the other device, choose “Join from another device” and scan this code (or paste the text).",
     copy: "Copy code",
     revoke: "Revoke and make a new code",
@@ -1110,9 +1110,19 @@ export const en = {
     relay: "Relay server (optional)",
     relay_placeholder: "Leave empty for Iroh's public relays",
     sync_now: "Sync now",
-    connected_n: (n: number) => `${n} device${n === 1 ? "" : "s"} connected`,
-    no_peer_online: "No paired device online right now",
-    received_n: (n: number) => `received ${n} change${n === 1 ? "" : "s"}`,
+  },
+  /** The sync indicator (spec #299), in the sidebar footer and Settings → Sync. */
+  sync_indicator: {
+    connecting: "Connecting…",
+    synced: (n: number) => `Synced · ${n} device${n === 1 ? "" : "s"}`,
+    no_device_online: "No device online",
+    paused: "Sync paused",
+    /** "Sync paused — Paul's iPhone went offline", around the Device name, which alone is cut short. */
+    paused_offline: { before: "Sync paused — ", after: " went offline" },
+    syncing: (done: string, total: string, count: number) => `Syncing ${done} of ${total} change${count === 1 ? "" : "s"}`,
+    megabytes: (done: string, total: string) => `${done} of ${total} MB`,
+    syncing_state: "Syncing…",
+    open: "Open sync settings",
   },
   appearance: {
     title: "Appearance",
