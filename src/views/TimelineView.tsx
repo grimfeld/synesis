@@ -469,7 +469,12 @@ export function TimelineView() {
 
   return (
     <div className="flex h-full flex-col">
-      <ViewHeader title={t.views.timeline} icon={<CalendarRange />} tutorials={{ kind: "timeline" }}>
+      <ViewHeader
+        title={t.views.timeline}
+        icon={<CalendarRange />}
+        className="max-md:h-auto max-md:min-h-12 max-md:flex-wrap max-md:gap-y-1.5 max-md:py-1.5"
+        tutorials={{ kind: "timeline" }}
+      >
         <span className="hidden truncate text-xs text-muted-foreground md:inline">
           {lanes.length === 0 ? t.no_timeline : t.timeline_hint}
         </span>

@@ -1293,7 +1293,7 @@ describe("Locale layout", () => {
         });
         expectNoOverflow();
         // Syncing, with pictures, wins over paused.
-        announce(running({ done: 1234, total: 5678, bytes_done: 12_000_000, bytes_total: 480_000_000 }, [2]));
+        announce(running({ sync: 1, done: 1234, total: 5678, bytes_done: 12_000_000, bytes_total: 480_000_000 }, [2]));
         cy.get("[data-testid=sync-indicator]", { timeout: 5000 }).should("have.attr", "data-sync-state", "syncing");
         expectNoOverflow();
         // Settings → Sync, paused again.
@@ -1354,6 +1354,56 @@ describe("Locale layout", () => {
         });
       }
 
+      // The same for the views that fill the page, with a filter's count
+      // beside the Timeline's and the Map's own controls (#299 review F38).
+      for (const width of [390, 360]) {
+        it(`keeps every view's header controls on a ${width}px phone while paired`, () => {
+          const hex = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
+          const member = (byte: number) => ({ node: Array(32).fill(byte), device_id: `dev${byte}`, name: `Device ${byte}`, platform: "ios" });
+          const paired = {
+            state: "running",
+            node: hex(1),
+            relay: null,
+            connected: [hex(2)],
+            pending: [],
+            members: [member(1), member(2)],
+            joining: false,
+            round_started: 0,
+            round_ended: {},
+            progress: null,
+            paused: [],
+          };
+          cy.intercept("POST", "**/invoke/pairing_status", (req) => req.reply(paired));
+          cy.bridge("set_timeline_filters", { hiddenTypes: ["event"], inView: true, eventLines: true });
+          cy.viewport(width, 844);
+          cy.openApp();
+          for (const view of ["home", "timeline", "map", "graph", "family-tree", "coverage", "library", "clippings", "settings"]) {
+            cy.get("[data-sidebar=trigger]").first().click();
+            cy.get(`[data-testid=nav-${view}]`).click();
+            cy.get(`[data-testid=nav-${view}]`).should("not.exist");
+            if (view === "timeline") cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1");
+            if (view === "map") {
+              cy.get("[data-testid=map-filter]").click();
+              cy.get("[data-testid=map-mentioned-only]").click();
+              cy.closePopover();
+            }
+            cy.get("header [data-testid=sync-indicator-compact]")
+              .should("be.visible")
+              .closest("header")
+              .should(($h) => {
+                for (const b of $h.find("button:visible").toArray()) {
+                  const name = b.getAttribute("aria-label") ?? b.textContent;
+                  expect(b.getBoundingClientRect().right, `${view}: ${name}`).to.be.at.most(width);
+                }
+                // Cut short at worst, never squeezed to nothing.
+                const title = $h.find("h1")[0];
+                expect(title.clientWidth, `${view}: its title`).to.be.at.least(Math.min(30, title.scrollWidth));
+              });
+            expectNoOverflow();
+          }
+        });
+      }
+
       // « Synchronisation : 37 sur 120 modifications » runs wider than the
       // 16rem desktop sidebar: the syncing words and the size wrap, never cut.
       it("keeps the sync indicator's syncing words whole in the desktop sidebar", () => {
@@ -1370,7 +1420,7 @@ describe("Locale layout", () => {
           joining: false,
           round_started: 0,
           round_ended: {},
-          progress: { done: 37, total: 120, bytes_done: 12_000_000, bytes_total: 480_000_000 },
+          progress: { sync: 1, done: 37, total: 120, bytes_done: 12_000_000, bytes_total: 480_000_000 },
           paused: [],
         };
         cy.intercept("POST", "**/invoke/pairing_status", (req) => req.reply(syncing));
