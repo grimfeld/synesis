@@ -269,8 +269,45 @@ describe("Tutorial: Map & Journeys", () => {
     );
     cy.tutorialNext();
 
-    // 10. Do it once: a Journey through a Place the gazetteer makes, kind and all.
+    // 10. A picked Bible place says which it is, with Aliases, and carries its
+    //     ID; the Stop picker then offers both Antiochs as the user's own (PLAN §42).
     cy.tutorialStep(9);
+    cy.tutorialCommand("create.place");
+    cy.get("[data-testid=gazetteer] input").type("Antioch");
+    cy.get("[data-testid=gazetteer-option]")
+      .filter(":has([data-testid=place-row-note]:contains('in Pisidia'))")
+      .click();
+    cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch (of Pisidia)");
+    cy.get("[data-testid=new-doc-alias]").should(($a) =>
+      expect([...$a].map((e) => (e as HTMLInputElement).value)).to.deep.equal(["Antioch", "Antioche"]),
+    );
+    cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
+    cy.hubTitle("Antioch (of Pisidia)");
+    cy.get("[data-testid=chips-aliases] [data-testid=chip]").should("contain", "Antioch").and("contain", "Antioche");
+    // The ID is in the file, not in the Properties panel.
+    cy.get("[data-testid=property-lat]").should("exist");
+    cy.get("[data-testid=property-bible_place]").should("not.exist");
+    cy.docByTitle("Antioch (of Pisidia)").then((d) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+        expect(text).to.match(/^bible_place: a6c704a$/m);
+      });
+    });
+    // The demo Vault's Antioch (Syria) keeps its title.
+    cy.docByTitle("Antioch").should("exist");
+    cy.openDoc("Paul's second missionary journey");
+    cy.hubTitle("Paul's second missionary journey");
+    cy.get("[data-testid=journey-add-stop]").click();
+    cy.get("[data-testid=journey-stop-input]").type("antioch");
+    cy.get("[data-testid=journey-stop-option][data-kind=place][data-recognized]")
+      .should("have.length", 2)
+      .and("contain", "In your Vault");
+    for (const id of ["ae41ab4", "a6c704a"])
+      cy.get(`[data-testid=journey-stop-option][data-kind=gazetteer][data-id=${id}]`).should("not.exist");
+    cy.get("[data-testid=journey-stop-close]").click();
+    cy.tutorialNext();
+
+    // 11. Do it once: a Journey through a Place the gazetteer makes, kind and all.
+    cy.tutorialStep(10);
     cy.tutorialCommand("create.journey");
     cy.get("[data-testid=new-doc-title]").type("Paul's first journey");
     cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
@@ -299,6 +336,13 @@ describe("Tutorial: Map & Journeys", () => {
     cy.docByTitle("Paul's first journey").then((d) => {
       cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).to.contain('places: ["[[Antioch]]", "[[Philippi]]", "[[Corinth]]"]');
+      });
+    });
+    // Philippi, made from the list: its ID, and its French name as an Alias.
+    cy.docByTitle("Philippi").then((d) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+        expect(text).to.match(/^bible_place: a49e1d0$/m);
+        expect(text).to.contain("Philippes");
       });
     });
     cy.tutorialDone();
