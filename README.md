@@ -8,7 +8,7 @@ A local-first, Obsidian-compatible note-taking app for Bible study. Notes, Clipp
 
 ## Stack
 
-Tauri 2 (macOS, Windows, iOS, Android). Rust engine (`crates/engine`) for parsing, indexing, and sync. React + TypeScript + Tailwind UI (`src`). CodeMirror 6 editor.
+Tauri 2 (macOS, Windows, iOS, Android). Rust engine (`crates/engine`) for parsing, indexing, and sync. React + TypeScript + Tailwind UI (`src`). CodeMirror 6 editor. The Map view is drawn with MapLibre GL JS and needs WebGL2 (on a Mac, Safari 15's WebKit or later); where WebGL2 is missing, the Map page explains this and lists the Places and Journeys instead.
 
 ## Development
 
@@ -93,7 +93,7 @@ This program will not transfer any information to other networked systems unless
 
 - **Pairing** connects your own Devices directly over [Iroh](https://iroh.computer), through n0's public relays or a relay you set in Settings → Sync. The connection between Devices is encrypted.
 - **Source details**: when you paste a link into a Clipping or Source, the app fetches that page to read its title.
-- **Map close-ups**: zooming the Map in past the bundled atlas loads [OpenStreetMap](https://www.openstreetmap.org) tiles.
+- **Set location close-ups**: zooming the small map in a Place's Set location past the bundled atlas loads [OpenStreetMap](https://www.openstreetmap.org) tiles. The Map view itself draws only the bundled atlas and reaches nothing.
 - **Skin gallery**: opening it downloads the list of Skins from this repository on GitHub.
 - **Updates** (desktop): the app asks GitHub for the latest release; turn this off in Settings.
 

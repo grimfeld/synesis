@@ -64,7 +64,7 @@ Files are named in English. UI is localised (English and French in alpha, built 
 - **Rust engine:** vault watcher, markdown + Passage parser, SQLite index (search, backlinks, graph, coverage), CRDT (Loro or Automerge), sync transports, external-edit reconciliation on launch.
 - **React + TypeScript + Tailwind + Vite** UI with an in-memory mirror of the index; never touches files directly.
 - **CodeMirror 6** live-preview editor.
-- **Leaflet or MapLibre** map view.
+- **Leaflet or MapLibre** map view. *Decided (issue #418):* MapLibre GL JS for the Map view, for continuous zoom; Leaflet for the small maps until #412's part 3.
 - Engine API vocabulary: get document, replace body, links to, search, subscribe to changes.
 
 ## 7. Alpha scope
@@ -1049,6 +1049,12 @@ meaning and the Map an atlas look. Vocabulary in [CONTEXT.md](../CONTEXT.md)
 9. **Base layer: a bundled Natural Earth shaded-relief atlas**, zooms 3–8 over
    the eastern Mediterranean to Mesopotamia, toned from Skin tokens; beyond
    zoom 8 a muted online layer fades in when there is a network. ADR 0018.
+   *Superseded for the Map view (2026-12-29, issue #418):* the Map is drawn
+   with MapLibre GL JS instead of Leaflet, zooms continuously, and shows the
+   bundled atlas offline at every zoom up to 15, the relief drawn larger past
+   its zoom 7; the online layer is gone from it. The small maps (a Place's
+   page, Set location) keep Leaflet, and Set location its online close-up,
+   until #412's part 3.
 10. **Atlas labels**: no boxes; text with a halo in the land colour, typeset
     by kind: settlements and sites regular, water italic in the water colour,
     mountains small italic, regions spaced capitals, larger and fainter.
