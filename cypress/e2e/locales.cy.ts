@@ -270,7 +270,9 @@ describe("Locale layout", () => {
           cy.get("[data-sidebar=trigger]").first().click();
           cy.get("[data-testid=nav-timeline]").click();
           cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
-          cy.get("[data-testid=timeline] > svg").trigger("wheel", { deltaY: 100, clientX: 200, clientY: 300 });
+          // On the Timeline itself, where the listener is: the Lanes run past
+          // the bottom of a 640px screen, so their centre is out of sight.
+          cy.get("[data-testid=timeline]").trigger("wheel", { deltaY: 100, clientX: 200, clientY: 300 });
           cy.get("[data-testid=tl-wheel-hint]").should("be.visible").and(($h) => {
             const r = $h[0].getBoundingClientRect();
             expect(r.left, "hint left").to.be.gte(0);
