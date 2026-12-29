@@ -81,7 +81,7 @@ Required on `main`: `Typecheck, tests, fmt, clippy, Tauri build check` (CI), and
 
 After changing that list here and merging it, re-run `/swe-factory:setup-ship`: it syncs the ruleset to it.
 
-Run locally before marking a PR ready: `npm run check` (rustfmt check, typecheck, unit tests, clippy with `-D warnings`), plus `cargo test -p engine` and the Cypress spec of any UI feature touched (`npx cypress run --spec cypress/e2e/<spec>.cy.ts`, with `npm run tauri dev` running).
+Run locally before marking a PR ready: `npm run check` (rustfmt check, typecheck, unit tests, clippy with `-D warnings`), plus `cargo test -p engine` and the Cypress spec of any UI feature touched (`npx cypress run --spec cypress/e2e/<spec>.cy.ts`, with `npm run tauri dev` running). In a cloud session the app runs too: start it with `xvfb-run -a npm run tauri dev`, then run the Cypress spec.
 
 ## After merge
 
@@ -110,8 +110,8 @@ proves each one works. **Image** is a container image Setup pulls; commands that
 `/swe-factory:setup-ship` to change them.
 
 - **Image:** none
-- **Setup:** `command -v cargo >/dev/null || (curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y)`, `npm ci`, `npx --yes playwright@1.63.0 install --with-deps`, `command -v ffmpeg >/dev/null || (apt-get update && apt-get install -y ffmpeg)`
-- **Check:** `cargo --version`, `node --version`, `npx --yes playwright@1.63.0 --version`
+- **Setup:** `command -v cargo >/dev/null || (curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y)`, `pkg-config --exists webkit2gtk-4.1 || (apt-get update && apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev)`, `npm ci`, `npx --yes playwright@1.63.0 install --with-deps`, `command -v ffmpeg >/dev/null || (apt-get update && apt-get install -y ffmpeg)`
+- **Check:** `cargo --version`, `pkg-config --exists webkit2gtk-4.1`, `node --version`, `npx --yes playwright@1.63.0 --version`
 
 ## Shift
 
