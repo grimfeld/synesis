@@ -213,6 +213,9 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
             arg(&a, "vaultId")?,
             arg(&a, "ids")?,
         )?),
+        "set_timeline_wheel_hint_seen" => {
+            ok(set_timeline_wheel_hint_seen(state, arg(&a, "seen")?)?)
+        }
         "set_map_filters" => ok(set_map_filters(
             state,
             arg(&a, "books")?,
