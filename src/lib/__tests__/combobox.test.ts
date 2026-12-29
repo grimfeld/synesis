@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeOption, comboboxKey, comboboxOpen, type ComboboxState } from "../combobox";
+import { activeOption, comboboxKey, comboboxOpen, enterPick, type ComboboxState } from "../combobox";
 
 const state = (o: Partial<ComboboxState> = {}): ComboboxState => ({
   open: true,
@@ -63,5 +63,22 @@ describe("activeOption", () => {
     expect(activeOption(true, null, 3)).toBeNull();
     // The options shrank under it: nothing is named.
     expect(activeOption(true, 3, 3)).toBeNull();
+  });
+});
+
+describe("enterPick", () => {
+  it("picks the option the arrows moved to", () => {
+    expect(enterPick(1, 3)).toBe(1);
+    expect(enterPick(0, 1)).toBe(0);
+  });
+
+  it("picks the only option when none is pointed at, and nothing among several", () => {
+    expect(enterPick(null, 1)).toBe(0);
+    expect(enterPick(null, 3)).toBeNull();
+    expect(enterPick(null, 0)).toBeNull();
+  });
+
+  it("picks nothing past the end of a list that shrank", () => {
+    expect(enterPick(4, 2)).toBeNull();
   });
 });

@@ -425,6 +425,7 @@ function AboutCard() {
           <div className="text-sm font-medium">{t.licence.data_title}</div>
           <ul className="grid gap-1 text-muted-foreground">
             <li>OpenBible.info: {t.licence.data.openbible}</li>
+            <li>ACAI: {t.licence.data.acai}</li>
             <li>Natural Earth: {t.licence.data.natural_earth}</li>
             <li>Mapzen Terrain Tiles: {t.licence.data.mapzen}</li>
             <li>© OpenStreetMap: {t.licence.data.osm}</li>

@@ -103,6 +103,7 @@ export function LifePlaceField({ doc, date }: { doc: DocumentPayload; date: Life
       >
         <div className="grid min-w-0 gap-2">
           <PlacePicker
+            page={doc.summary.id}
             exclude={new Set(place ? [place.id] : [])}
             onPick={(d) => {
               setOpen(false);

@@ -320,6 +320,23 @@ pub fn linkables(v: &Vault, id: &str, text: &str) -> crate::Result<Vec<Linkable>
     Ok(out)
 }
 
+/// Bible places by name for a picker on `page` (PLAN §40): those its
+/// Passages name come first ([`crate::gazetteer::search_cited`]). With no
+/// page, or one citing no Scripture, by name, then mentions. A query that is
+/// a Passage ("Acts 13") then lists the places it names, in verse order.
+pub fn gazetteer(
+    v: &Vault,
+    query: &str,
+    limit: usize,
+    page: Option<&str>,
+) -> crate::Result<Vec<crate::gazetteer::GazetteerHit>> {
+    let cited = match page {
+        Some(id) => v.cited_verses(id)?,
+        None => vec![],
+    };
+    Ok(crate::gazetteer::search_cited(query, limit, &cited))
+}
+
 /// What one linking edit restored, so a batch can be undone.
 #[derive(Serialize)]
 pub struct LinkedEdit {
@@ -1689,5 +1706,62 @@ mod border_tests {
                 .get("border"),
             Some(&crate::properties::PropertyType::Link)
         );
+    }
+}
+
+#[cfg(test)]
+mod gazetteer_tests {
+    use super::*;
+    use crate::scripture::VerseId;
+    use std::fs;
+
+    const SYRIA: &str = "ae41ab4";
+    const PISIDIA: &str = "a6c704a";
+
+    /// A Vault of Notes, one per `(id, body)`.
+    fn vault(notes: &[(&str, &str)]) -> (tempfile::TempDir, Vault) {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("Notes")).unwrap();
+        for (id, body) in notes {
+            fs::write(
+                dir.path().join(format!("Notes/{id}.md")),
+                format!("---\nid: {id}\n---\n{body}\n"),
+            )
+            .unwrap();
+        }
+        let data = dir.path().join(".data");
+        let v = Vault::open(dir.path().join("."), &data, Lang::En).unwrap();
+        (dir, v)
+    }
+
+    fn first_antioch(hits: &[crate::gazetteer::GazetteerHit]) -> &str {
+        hits.iter()
+            .map(|h| h.id.as_str())
+            .find(|id| [SYRIA, PISIDIA].contains(id))
+            .unwrap()
+    }
+
+    #[test]
+    fn places_named_in_the_page_s_cited_verse_come_first() {
+        let (_dir, v) = vault(&[
+            ("pisidia", "Paul preaches in Acts 13:14."),
+            ("syria", "The church of Acts 13:1."),
+            ("none", "No Scripture here."),
+        ]);
+        let hits = |page| gazetteer(&v, "Antioch", 8, page).unwrap();
+        assert_eq!(first_antioch(&hits(Some("pisidia"))), PISIDIA);
+        assert_eq!(first_antioch(&hits(Some("syria"))), SYRIA);
+        // No Scripture on the page, or no page: by name, then mentions.
+        assert_eq!(hits(Some("none")), crate::gazetteer::search("Antioch", 8));
+        assert_eq!(hits(None), crate::gazetteer::search("Antioch", 8));
+    }
+
+    #[test]
+    fn a_cited_chapter_cites_each_of_its_verses() {
+        let (_dir, v) = vault(&[("acts13", "Read Acts 13 tonight.")]);
+        let hits = gazetteer(&v, "Antioch", 8, Some("acts13")).unwrap();
+        let verse = |id: &str| hits.iter().find(|h| h.id == id).unwrap().cited_verse;
+        assert_eq!(verse(SYRIA), Some(VerseId::new(44, 13, 1)));
+        assert_eq!(verse(PISIDIA), Some(VerseId::new(44, 13, 14)));
     }
 }

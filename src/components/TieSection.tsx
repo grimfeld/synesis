@@ -9,7 +9,7 @@ import { api, type DocSummary, type DocumentPayload, type GazetteerHit } from "@
 import type { FrontmatterEdit } from "@/lib/editFrontmatter";
 import { splitFrontmatter } from "@/lib/frontmatter";
 import { linkWords } from "@/lib/linkText";
-import { placeFields, stopChoices } from "@/lib/map";
+import { lookupChoices, placeFields } from "@/lib/map";
 import { pickTie, pickedTies, unpickTie } from "@/lib/docTypes";
 import {
   addTie,
@@ -26,7 +26,7 @@ import { useNames } from "@/lib/useNames";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { useTieWrite } from "@/lib/useTieWrite";
-import { propertyLabel, useT } from "@/i18n";
+import { propertyLabel, useLang, useT } from "@/i18n";
 import { DocPicker, type PickerExtra } from "@/components/Dialogs";
 import { TypeDot } from "@/components/DocLink";
 import { PanelTitle } from "@/components/Field";
@@ -38,6 +38,8 @@ import { Button } from "@/components/ui/button";
 export interface TiePickerProps {
   exclude: Set<string>;
   onPick: (d: DocSummary) => void;
+  /** The page the picker is on, whose Passages put the Bible places they name first. */
+  page?: string;
 }
 
 /**
@@ -193,7 +195,7 @@ export function TieSection({
           </Button>
         }
       >
-        <div className="grid min-w-0 gap-2">{picker({ exclude, onPick: pick })}</div>
+        <div className="grid min-w-0 gap-2">{picker({ exclude, onPick: pick, page: doc.summary.id })}</div>
       </PickerShell>
     </section>
   );
@@ -202,19 +204,21 @@ export function TieSection({
 const PLACE: DocSummary["type"][] = ["place"];
 
 /**
- * The Place picker: the Vault's Places by title or Alias, then the bundled
- * Bible places the Vault does not hold (picking one makes the Place with its
+ * The Place picker: the Vault's Places by title or Alias, then those the
+ * search found by a Passage, then the bundled Bible places the Vault does not hold (picking one makes the Place with its
  * position, as adding a Stop to a Journey does), then "Create Place “X”".
  */
-export function PlacePicker({ exclude, onPick }: TiePickerProps) {
+export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
   const s = useStore();
   const t = useT();
+  const lang = useLang();
   const [q, setQ] = useState("");
   const { data: hits } = useQuery<GazetteerHit[]>({
-    key: [q],
-    deps: { none: true },
+    key: [q, page ?? null],
+    // The list ships with the app: only the page's Passages change its order.
+    deps: page ? { ids: [page] } : { none: true },
     enabled: q !== "",
-    fetch: () => api.gazetteer(q, 8),
+    fetch: () => api.gazetteer(q, 8, page ?? null),
   });
   const places = useMemo(() => s.docs.filter((d) => d.type === "place"), [s.docs]);
   const filter = useCallback((d: DocSummary) => !exclude.has(d.id), [exclude]);
@@ -232,23 +236,25 @@ export function PlacePicker({ exclude, onPick }: TiePickerProps) {
   const extras = useMemo<PickerExtra[]>(
     () =>
       q && hits
-        ? stopChoices(q, places, hits, Infinity).flatMap((c) =>
-            c.kind === "gazetteer"
-              ? [
-                  {
-                    key: `${c.hit.name}|${c.hit.lat}|${c.hit.lon}`,
-                    label: c.title,
-                    detail: t.ties_edit.lookup_new(
-                      c.hit.modern_name && c.hit.modern_name !== c.title ? c.hit.modern_name : null,
-                    ),
-                    type: "place" as const,
-                    onPick: () => void make(c.title, placeFields(c.hit)),
-                  },
-                ]
-              : [],
-          )
+        ? lookupChoices(q, places, hits, s.books, lang).flatMap((c): PickerExtra[] => {
+            if (c.kind === "place")
+              // A Place the Vault holds that the search found by a Passage.
+              return exclude.has(c.doc.id)
+                ? []
+                : [{ key: c.doc.id, doc: c.doc.id, label: c.doc.label, type: "place", onPick: () => onPick(c.doc) }];
+            return [
+              {
+                key: c.hit.id,
+                label: c.title,
+                detail: t.journey_stop_new,
+                place: c.row,
+                type: "place",
+                onPick: () => void make(c.title, placeFields(c.hit)),
+              },
+            ];
+          })
         : [],
-    [q, hits, places, t, make],
+    [q, hits, places, s.books, t, make, lang, exclude, onPick],
   );
   return (
     <DocPicker
