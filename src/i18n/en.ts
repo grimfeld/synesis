@@ -177,7 +177,6 @@ export const en = {
     change_place: "Change Place",
     search_places: "Search Places or Bible places…",
     create_place: (name: string) => `Create Place “${name}”`,
-    /** A Bible place from the bundled lookup: its modern name, then that picking it makes a Place. */
     not_a_place: "Not a Place",
     add_character: "Add Character",
     search_characters: "Search Characters…",
