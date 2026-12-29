@@ -405,11 +405,12 @@ export function panView([from, to]: readonly [number, number], years: number): V
 
 /**
  * The views to go Back to, latest last, held in memory only like the zoom.
+ * A null step is Fit all, which follows the Vault extent as it changes.
  * `gesture` is the id of the gesture that recorded the latest step, so the
  * rest of that gesture adds nothing.
  */
 export interface ViewHistory {
-  readonly past: readonly View[];
+  readonly past: readonly (View | null)[];
   readonly gesture: string | null;
 }
 
@@ -428,21 +429,23 @@ export function sameView(a: readonly [number, number], b: readonly [number, numb
 
 /**
  * Record `before`, the view a move or zoom is leaving for `after` (already
- * kept inside the limits), as one step Back. A move that leaves the view as
- * it was (Zoom out at the limits, Zoom in at one year, a pan against a limit)
- * records nothing, so Back never does nothing. One continuous gesture is one
- * step: the caller gives every change of one gesture the same `gesture` id (a
- * drag: one id per press; the wheel: one id per burst, renewed after a
- * pause), and only its first change records. A change with no id (a button,
- * a key) is always a step of its own.
+ * kept inside the limits), as one step Back; null is Fit all, showing
+ * `extent`. A move that leaves the years on screen as they were (Zoom out at
+ * the limits, Zoom in at one year, a pan against a limit, Fit all at the
+ * extent) records nothing, so Back never does nothing. One continuous
+ * gesture is one step: the caller gives every change of one gesture the same
+ * `gesture` id (a drag: one id per press; the wheel: one id per burst,
+ * renewed after a pause), and only its first change records. A change with
+ * no id (a button, a key) is always a step of its own.
  */
 export function recordView(
   h: ViewHistory,
-  before: View,
-  after: View,
+  before: View | null,
+  after: View | null,
+  extent: View,
   gesture?: string,
 ): ViewHistory {
-  if (sameView(before, after)) return h;
+  if (sameView(before ?? extent, after ?? extent)) return h;
   if (gesture != null && gesture === h.gesture) return h;
   const past = [...h.past, before];
   return { past: past.slice(-HISTORY_MAX), gesture: gesture ?? null };
@@ -454,12 +457,12 @@ export function canGoBack(h: ViewHistory): boolean {
 }
 
 /**
- * Back: the view before the last move, and the history without it; `view`
- * is null when there is nothing to go back to. A gesture still going on after
- * Back records afresh.
+ * Back: the view before the last move (null for Fit all), and the history
+ * without it; null when there is nothing to go back to. A gesture still going
+ * on after Back records afresh.
  */
-export function goBack(h: ViewHistory): { history: ViewHistory; view: View | null } {
-  if (h.past.length === 0) return { history: h, view: null };
+export function goBack(h: ViewHistory): { history: ViewHistory; view: View | null } | null {
+  if (h.past.length === 0) return null;
   return {
     history: { past: h.past.slice(0, -1), gesture: null },
     view: h.past[h.past.length - 1],

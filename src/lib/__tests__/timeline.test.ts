@@ -250,38 +250,60 @@ describe("panView", () => {
 });
 
 describe("the view history (Back)", () => {
+  /** The Vault extent Fit all shows. */
+  const EXTENT: [number, number] = [-2100, 100];
+  /** Back all the way: each view returned to, latest first. */
+  const backs = (h: ReturnType<typeof recordView>) => {
+    const out: (readonly number[] | null)[] = [];
+    for (let b = goBack(h); b; b = goBack(b.history)) out.push(b.view);
+    return out;
+  };
+
+  it("returns to Fit all itself, which then follows the Vault extent", () => {
+    // Zoom in from Fit all, then Back: null, not a copy of the extent.
+    const h = recordView(NO_HISTORY, null, [-1500, -500], EXTENT);
+    expect(backs(h)).to.deep.equal([null]);
+  });
+
+  it("records no step between Fit all and a view showing the extent", () => {
+    let h = recordView(NO_HISTORY, null, [...EXTENT], EXTENT);
+    h = recordView(h, [...EXTENT], null, EXTENT);
+    h = recordView(h, null, null, EXTENT);
+    expect(canGoBack(h)).to.equal(false);
+  });
+
   it("is empty to start with, and Back then gives nothing", () => {
     expect(canGoBack(NO_HISTORY)).to.equal(false);
-    expect(goBack(NO_HISTORY)).to.deep.equal({ history: NO_HISTORY, view: null });
+    expect(goBack(NO_HISTORY)).to.equal(null);
   });
 
   it("goes back to the view before each move, latest first", () => {
-    let h = recordView(NO_HISTORY, [-2000, 0], [-1000, 0]);
-    h = recordView(h, [-1000, 0], [-500, 0]);
+    let h = recordView(NO_HISTORY, [-2000, 0], [-1000, 0], EXTENT);
+    h = recordView(h, [-1000, 0], [-500, 0], EXTENT);
     expect(canGoBack(h)).to.equal(true);
-    const one = goBack(h);
+    const one = goBack(h)!;
     expect(one.view).to.deep.equal([-1000, 0]);
-    const two = goBack(one.history);
+    const two = goBack(one.history)!;
     expect(two.view).to.deep.equal([-2000, 0]);
     expect(canGoBack(two.history)).to.equal(false);
   });
 
   it("makes one continuous gesture one step", () => {
     // A drag: the first move records where it started, the rest are the same gesture.
-    let h = recordView(NO_HISTORY, [-2000, 0], [-1990, 10], "drag-1");
-    h = recordView(h, [-1990, 10], [-1980, 20], "drag-1");
-    h = recordView(h, [-1980, 20], [-1970, 30], "drag-1");
+    let h = recordView(NO_HISTORY, [-2000, 0], [-1990, 10], EXTENT, "drag-1");
+    h = recordView(h, [-1990, 10], [-1980, 20], EXTENT, "drag-1");
+    h = recordView(h, [-1980, 20], [-1970, 30], EXTENT, "drag-1");
     expect(goBack(h)).to.deep.equal({ history: NO_HISTORY, view: [-2000, 0] });
   });
 
   it("starts a new step for another gesture, or for a move with none", () => {
-    let h = recordView(NO_HISTORY, [-2000, 0], [-1900, 100], "drag-1");
-    h = recordView(h, [-1900, 100], [-1500, 0], "wheel-2");
-    h = recordView(h, [-1500, 0], [-1400, 0]);
-    h = recordView(h, [-1400, 0], [-1300, 0]);
+    let h = recordView(NO_HISTORY, [-2000, 0], [-1900, 100], EXTENT, "drag-1");
+    h = recordView(h, [-1900, 100], [-1500, 0], EXTENT, "wheel-2");
+    h = recordView(h, [-1500, 0], [-1400, 0], EXTENT);
+    h = recordView(h, [-1400, 0], [-1300, 0], EXTENT);
     const views: (readonly number[] | null)[] = [];
     while (canGoBack(h)) {
-      const b = goBack(h);
+      const b = goBack(h)!;
       views.push(b.view);
       h = b.history;
     }
@@ -289,43 +311,43 @@ describe("the view history (Back)", () => {
   });
 
   it("does not coalesce a gesture across a Back", () => {
-    let h = recordView(NO_HISTORY, [-2000, 0], [-1000, 0], "drag-1");
-    h = goBack(h).history;
-    h = recordView(h, [-1000, 0], [-900, 0], "drag-1");
+    let h = recordView(NO_HISTORY, [-2000, 0], [-1000, 0], EXTENT, "drag-1");
+    h = goBack(h)!.history;
+    h = recordView(h, [-1000, 0], [-900, 0], EXTENT, "drag-1");
     expect(canGoBack(h)).to.equal(true);
   });
 
   it("records no step for a move that leaves the view as it was", () => {
     // Zoom out at the limits, Zoom in at one year, a pan against a limit.
     const all: [number, number] = [...TIMELINE_LIMITS];
-    let h = recordView(NO_HISTORY, all, zoomAround(all, 2));
+    let h = recordView(NO_HISTORY, all, zoomAround(all, 2), EXTENT);
     const year: [number, number] = [33, 34];
-    h = recordView(h, year, zoomAround(year, 0.5));
+    h = recordView(h, year, zoomAround(year, 0.5), EXTENT);
     const edge: [number, number] = [1500, 2500];
-    h = recordView(h, edge, panView(edge, 100), "wheel-1");
+    h = recordView(h, edge, panView(edge, 100), EXTENT, "wheel-1");
     // Float rounding is no change either.
-    h = recordView(h, [-1000.1, 0.2], [-1000.1 + 1e-10, 0.2 - 1e-10]);
+    h = recordView(h, [-1000.1, 0.2], [-1000.1 + 1e-10, 0.2 - 1e-10], EXTENT);
     expect(canGoBack(h)).to.equal(false);
   });
 
   it("zoom out at the limits leaves canGoBack false", () => {
     const all: [number, number] = [...TIMELINE_LIMITS];
-    expect(canGoBack(recordView(NO_HISTORY, all, zoomAround(all, 2)))).to.equal(false);
+    expect(canGoBack(recordView(NO_HISTORY, all, zoomAround(all, 2), EXTENT))).to.equal(false);
   });
 
   it("lets a gesture that starts with no change record once it moves", () => {
-    let h = recordView(NO_HISTORY, [1500, 2500], [1500, 2500], "drag-1");
-    h = recordView(h, [1500, 2500], [1400, 2400], "drag-1");
-    expect(goBack(h).view).to.deep.equal([1500, 2500]);
+    let h = recordView(NO_HISTORY, [1500, 2500], [1500, 2500], EXTENT, "drag-1");
+    h = recordView(h, [1500, 2500], [1400, 2400], EXTENT, "drag-1");
+    expect(goBack(h)!.view).to.deep.equal([1500, 2500]);
   });
 
   it("forgets the oldest steps past its length", () => {
     let h = NO_HISTORY;
-    for (let i = 0; i < HISTORY_MAX + 5; i++) h = recordView(h, [i, i + 10], [i + 1, i + 11]);
+    for (let i = 0; i < HISTORY_MAX + 5; i++) h = recordView(h, [i, i + 10], [i + 1, i + 11], EXTENT);
     let n = 0;
     let last: readonly number[] | null = null;
     while (canGoBack(h)) {
-      const b = goBack(h);
+      const b = goBack(h)!;
       last = b.view;
       h = b.history;
       n++;
