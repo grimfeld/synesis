@@ -76,6 +76,32 @@ describe("Places", () => {
     cy.get("[data-testid=gazetteer-option] [data-testid=place-row-note]").contains("de Syrie");
   });
 
+  it("New Place: a Passage lists the places it names, in verse order (PLAN §40, by Passage)", () => {
+    cy.runCommand("New Place");
+    const names = () => cy.get("[data-testid=gazetteer-option] [data-testid=place-row-name]");
+    cy.get("[data-testid=gazetteer] input").type("Acts 13");
+    // Acts 13:1 names Antioch in Syria and Cyrene, 13:4 Cyprus and Seleucia, 13:5 Salamis.
+    names()
+      .then((els) => [...els].slice(0, 5).map((el) => el.textContent))
+      .should("deep.equal", ["Antioch", "Cyrene", "Cyprus", "Seleucia", "Salamis"]);
+    cy.get("[data-testid=gazetteer-option]").first().find("[data-testid=place-row-note]").should("have.text", "in Syria");
+    cy.get("[data-testid=gazetteer-option]").first().find("[data-testid=place-row-verses]").should("contain", "Acts 13:1");
+    // The picker's usual limit.
+    cy.get("[data-testid=gazetteer-option]").should("have.length", 8);
+    // In French, and a range of verses.
+    cy.get("[data-testid=gazetteer] input").clear().type("Actes 13:4-14");
+    names().first().should("have.text", "Cyprus");
+    names().should("not.contain", "Cyrene");
+    // A bare Book name is a name: "Dan" finds the place, "Dan 5" the Chapter.
+    cy.get("[data-testid=gazetteer] input").clear().type("Dan");
+    names().first().should("have.text", "Dan");
+    cy.get("[data-testid=gazetteer] input").clear().type("Dan 5");
+    names().should("contain", "Babylon").and("not.contain", "Dannah");
+    // Picking one makes the Place, as by name.
+    names().contains(/^Babylon$/).click();
+    cy.get("[data-testid=new-doc-title]").should("have.value", "Babylon");
+  });
+
   it("New Place: two places of one name read differently (PLAN §40, rows)", () => {
     cy.runCommand("New Place");
     cy.get("[data-testid=gazetteer] input").type("Antioch");
