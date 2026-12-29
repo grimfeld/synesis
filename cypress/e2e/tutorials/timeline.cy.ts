@@ -252,8 +252,23 @@ describe("Tutorial: Timeline", () => {
       pickByName(david.id);
       cy.get("[data-testid=tl-pick-band]").should("exist");
       cy.get("[data-testid=tl-lane][data-dimmed=true]").should("exist");
-      cy.get("[data-testid=tl-pick-close]").click();
+      cy.get("[data-testid=tl-pick-hub]").should("be.visible");
+      // Zoom to its years: born c. 1107 BCE, died 1037 BCE (astronomical -1106, -1036).
+      cy.get("[data-testid=tl-pick-zoom]").click();
+      cy.get(plot).should(($svg) => {
+        const v = view($svg);
+        expect(v.from).to.be.at.most(-1106);
+        expect(v.to).to.be.at.least(-1036);
+        expect(v.span).to.be.below(200);
+      });
+      // Hide hides his Lane and closes the pick; Filter lists it.
+      cy.get("[data-testid=tl-pick-hide]").click();
       cy.get(pickLane).should("not.exist");
+      cy.get(laneOf(david.id)).should("not.exist");
+      cy.get("[data-testid=tl-filter]").click();
+      cy.get(`[data-testid=tl-hidden-lane][data-id=${david.id}] [data-testid=tl-hidden-show]`).click();
+      cy.closePopover();
+      cy.get("[data-testid=tl-fit]").click();
       cy.get(`${laneOf(david.id)} [data-testid=tl-lane-name]`).dblclick();
       cy.hubTitle("David");
       cy.get("[data-testid=hub-minitimeline]").should("be.visible");
@@ -261,7 +276,6 @@ describe("Tutorial: Timeline", () => {
       cy.get("h1").should("contain", "Timeline");
       cy.get(pickLane).should("have.attr", "data-lane", david.id);
       cy.get("[data-testid=tl-search]").should("have.value", "");
-      // Born c. 1107 BCE, died 1037 BCE (astronomical -1106, -1036).
       cy.get(plot).should(($svg) => {
         const v = view($svg);
         expect(v.from).to.be.at.most(-1106);
