@@ -1,0 +1,23 @@
+gazetteer-fr.tsv holds French names of Bible places taken from ACAI
+(https://github.com/BibleAquifer/ACAI), © Mission Mutual, licensed under
+Creative Commons Attribution-ShareAlike 4.0 International
+(https://creativecommons.org/licenses/by-sa/4.0/). gazetteer-fr.tsv, as a
+work adapted from it, is under the same licence. This licence covers
+gazetteer-fr.tsv and gazetteer-fr-corrections.tsv only, not the rest of
+the place list (GAZETTEER-NOTICE.txt) or the app.
+
+It is rebuilt by scripts/gazetteer.mjs from ACAI's places/json records at
+the commit named in the script (ACAI_COMMIT). Columns: OpenBible ID (as in
+gazetteer.tsv), French name, and the spellings a correction replaced
+("|"-separated; searchable, never shown).
+
+Changes made to ACAI's French labels: each ACAI record is matched to an
+OpenBible place by the OpenBible ID it carries, else by an English name only
+one ACAI record and one OpenBible place have, else by the verses naming it
+(a record with most of the place's verses and at least twice as alike as
+any other of that name); a place with no certain match has no French name.
+The note in brackets that tells places of one name apart ("Antioche (de
+Pisidie)", "Jéricho (Ancien Testament)") is dropped, the first letter is
+capitalised and apostrophes are typographic (’). The corrections in
+gazetteer-fr-corrections.tsv are then applied. The French names of Israel
+and Judah (IDs synesis-israel, synesis-judah) are not from ACAI.

@@ -57,12 +57,12 @@ import {
   TYPE_FILTERS,
 } from "@/lib/paletteQuery";
 import { useStore } from "@/lib/store";
-import { gazetteerTitle } from "@/lib/map";
+import { placeTitle } from "@/lib/map";
 import { KindPicker } from "@/components/KindPicker";
 import { addAtlas } from "@/lib/atlas";
 import { quoteBody } from "@/lib/clippingBody";
 import { snippetParts } from "@/lib/snippet";
-import { propertyLabel, useT } from "@/i18n";
+import { propertyLabel, useLang, useT } from "@/i18n";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -336,15 +336,19 @@ function VersionDialog({
   );
 }
 
-/** Type a Bible place name, pick a hit from the bundled gazetteer. */
+/**
+ * Type a Bible place name, pick a hit from the bundled gazetteer; the pick
+ * comes with the title a Place made from it gets, in the app's language.
+ */
 function GazetteerPicker({
   onPick,
   autoFocus,
 }: {
-  onPick: (hit: GazetteerHit) => void;
+  onPick: (hit: GazetteerHit, title: string) => void;
   autoFocus?: boolean;
 }) {
   const t = useT();
+  const lang = useLang();
   const [q, setQ] = useState("");
   const [focus, setFocus] = useState(false);
   // The gazetteer is a table shipped with the app, not something the vault
@@ -377,12 +381,12 @@ function GazetteerPicker({
                 type="button"
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
                 onMouseDown={() => {
-                  onPick(h);
+                  onPick(h, placeTitle(h, lang));
                   setQ("");
                 }}
               >
                 <TypeDot type="place" />
-                <span className="truncate">{h.name}</span>
+                <span className="truncate">{(lang === "fr" && h.name_fr) || h.name}</span>
                 <span className="ml-auto shrink-0 truncate text-xs text-muted-foreground">
                   {h.modern_name !== h.name ? h.modern_name : ""}
                 </span>
@@ -1140,8 +1144,8 @@ const TYPE_FIELDS: Record<
     <>
     <Field label={t.lookup_place}>
       <GazetteerPicker
-        onPick={(h) => {
-          if (!title.trim()) setTitle(gazetteerTitle(h.name));
+        onPick={(h, picked) => {
+          if (!title.trim()) setTitle(picked);
           set("lat", String(h.lat));
           set("lon", String(h.lon));
           set("modern_name", h.modern_name);

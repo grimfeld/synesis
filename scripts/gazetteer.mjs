@@ -1,10 +1,13 @@
 // Builds the bundled list of Bible places, crates/engine/data/gazetteer.tsv
-// (PLAN §14.6, §27.12, §40), from OpenBible.info's Bible Geocoding Data. The
-// output is committed, so no build needs the network; a rerun on the same
-// source gives the same bytes.
+// (PLAN §14.6, §27.12, §40), from OpenBible.info's Bible Geocoding Data, and
+// their French names, crates/engine/data/gazetteer-fr.tsv, from ACAI by
+// Mission Mutual. The output is committed, so no build needs the network; a
+// rerun on the same sources gives the same bytes.
 //
-//   node scripts/gazetteer.mjs            fetch ancient.jsonl and rewrite
-//   node scripts/gazetteer.mjs FILE       use a local copy instead
+//   node scripts/gazetteer.mjs                    fetch both sources and rewrite
+//   node scripts/gazetteer.mjs FILE               a local ancient.jsonl instead
+//   node scripts/gazetteer.mjs FILE ACAI          and a local ACAI: its tarball
+//                                                 (.tar.gz) or an unpacked copy
 //
 // One line per OpenBible place that has a modern identification, sorted by
 // name (code points), then the regions added by hand. For each place the
@@ -12,13 +15,20 @@
 // name. A place with the same name (without its number) at the same spot as
 // an earlier one names that one in `same_as`: the engine offers them as one,
 // with the verses and names of all, and keeps each row for "Fill in kinds".
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 
 const SOURCE =
   "https://raw.githubusercontent.com/openbibleinfo/Bible-Geocoding-Data/main/data/ancient.jsonl";
-const TSV = join(dirname(fileURLToPath(import.meta.url)), "../crates/engine/data/gazetteer.tsv");
+/** ACAI is read at this commit, so a rerun reads the same records. Move it to take ACAI's changes. */
+const ACAI_COMMIT = "d63ac077f8dcfaebc53ec26c483b85928341ea6c";
+const ACAI_SOURCE = `https://codeload.github.com/BibleAquifer/ACAI/tar.gz/${ACAI_COMMIT}`;
+const DATA = join(dirname(fileURLToPath(import.meta.url)), "../crates/engine/data");
+const TSV = join(DATA, "gazetteer.tsv");
+const FR_TSV = join(DATA, "gazetteer-fr.tsv");
+const FR_CORRECTIONS = join(DATA, "gazetteer-fr-corrections.tsv");
 
 /**
  * OpenBible type -> built-in kind. Unlisted types map to nothing. OpenBible
@@ -79,8 +89,8 @@ const EXTRA_NAMES = {
  * Their IDs cannot collide with OpenBible's (`a` and six hex digits).
  */
 const BY_HAND = [
-  { id: "synesis-israel", name: "Israel", lat: 32.3, lon: 35.25, names: ["Kingdom of Israel"] },
-  { id: "synesis-judah", name: "Judah", lat: 31.55, lon: 35.0, names: ["Kingdom of Judah"] },
+  { id: "synesis-israel", name: "Israel", fr: "Israël", lat: 32.3, lon: 35.25, names: ["Kingdom of Israel"] },
+  { id: "synesis-judah", name: "Judah", fr: "Juda", lat: 31.55, lon: 35.0, names: ["Kingdom of Judah"] },
 ];
 
 /** A distinguishing note longer than this is a scholar's comment, not a label. */
@@ -92,6 +102,66 @@ async function source() {
   const res = await fetch(SOURCE);
   if (!res.ok) throw new Error(`${SOURCE}: ${res.status}`);
   return res.text();
+}
+
+/** The files of a tar archive, as [path, bytes]; pax headers give long paths and GitHub's commit. */
+function untar(buf) {
+  const files = [];
+  let commit;
+  let paxPath;
+  for (let off = 0; off + 512 <= buf.length; ) {
+    const h = buf.subarray(off, off + 512);
+    if (h.every((b) => b === 0)) break;
+    const field = (a, b) => h.subarray(a, b).toString("utf8").replace(/\0.*$/s, "");
+    const size = parseInt(field(124, 136).trim() || "0", 8);
+    const type = String.fromCharCode(h[156]);
+    const body = buf.subarray(off + 512, off + 512 + size);
+    off += 512 + Math.ceil(size / 512) * 512;
+    const pax = (key) => new RegExp(`^\\d+ ${key}=(.*)$`, "m").exec(body.toString("utf8"))?.[1];
+    if (type === "g") commit ??= pax("comment");
+    else if (type === "x") paxPath = pax("path");
+    else if (type === "0" || type === "\0") {
+      const prefix = field(345, 500);
+      files.push([paxPath ?? (prefix ? `${prefix}/${field(0, 100)}` : field(0, 100)), body]);
+      paxPath = undefined;
+    } else paxPath = undefined;
+  }
+  return { files, commit };
+}
+
+/** Every file of an unpacked copy, as [path, bytes]. */
+function walk(dir, out = []) {
+  for (const name of readdirSync(dir).sort(byCodePoint)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) walk(path, out);
+    else if (/\/places\/json\/[^/]+\.json$/.test(path)) out.push([path, readFileSync(path)]);
+  }
+  return out;
+}
+
+/** ACAI's place records, from its tarball at ACAI_COMMIT or a local copy. */
+async function acaiSource() {
+  const local = process.argv[3];
+  let files;
+  if (local && statSync(local).isDirectory()) files = walk(local);
+  else {
+    let bytes;
+    if (local) bytes = readFileSync(local);
+    else {
+      const res = await fetch(ACAI_SOURCE);
+      if (!res.ok) throw new Error(`${ACAI_SOURCE}: ${res.status}`);
+      bytes = Buffer.from(await res.arrayBuffer());
+    }
+    const tar = untar(gunzipSync(bytes));
+    if (tar.commit && tar.commit !== ACAI_COMMIT)
+      console.warn(`ACAI tarball is commit ${tar.commit}, not ACAI_COMMIT ${ACAI_COMMIT}`);
+    files = tar.files;
+  }
+  return files
+    .filter(([path]) => /(^|\/)places\/json\/[^/]+\.json$/.test(path))
+    .map(([, bytes]) => JSON.parse(bytes.toString("utf8")))
+    .filter((r) => r.type === "place")
+    .sort((a, b) => byCodePoint(a.id, b.id));
 }
 
 /** As the engine compares names: no accents, no case. */
@@ -175,6 +245,7 @@ function placeOf(d) {
     names: namesOf(baseName(d.friendly_id), best.name, d.translation_name_counts, EXTRA_NAMES[d.id] ?? []),
     comment: d.comment,
     verses: versesOf(d.verses),
+    verseIds: new Set((d.verses ?? []).map((v) => Number(v.sort))),
   };
 }
 
@@ -217,4 +288,131 @@ const merged = places.filter((p) => p.sameAs).length;
 console.log(
   `gazetteer.tsv: ${places.length} source rows (${merged} merged into another), ${BY_HAND.length} by hand, ` +
     `${places.filter((p) => p.kind).length} with a kind`,
+);
+
+// French names, from ACAI. Each OpenBible row is matched to an ACAI record by
+// the OpenBible ID the record carries, else by a name only one record has,
+// else by the verses naming it. A match that is not certain leaves the row in
+// English.
+
+/**
+ * ACAI's label as a title: without its note ("Antioche (de Pisidie)",
+ * "Jéricho (Ancien Testament)"), with a capital ("mer Rouge" is "Mer
+ * Rouge") and French apostrophes.
+ */
+function frenchName(label) {
+  const name = label
+    .replace(/\s*\([^)]*\)\s*$/, "")
+    .replace(/'/g, "’")
+    .replace(/\s+/g, " ")
+    .trim();
+  return clean("French name", name.charAt(0).toLocaleUpperCase("fr") + name.slice(1));
+}
+
+/** ACAI's English label without its note: what it is matched on by name. */
+const englishBase = (r) => fold(r.localizations?.eng?.preferred_label?.replace(/\s*\([^)]*\)\s*$/, "") ?? "");
+
+/** ACAI's verses, BBCCCVVV: the packing of OpenBible's (and the engine's). */
+const acaiVerses = (r) => new Set((r.references ?? []).map(Number));
+
+/**
+ * How alike two places' verses are: those they share against all of them
+ * (1 is the same verses), and how many of `a`'s the other has. ACAI counts
+ * verses as the Hebrew Bible does, which in some chapters is one verse off
+ * the English count, so a verse next to one of the other's counts as shared.
+ */
+function likeness(a, b) {
+  let n = 0;
+  for (const x of a) n += b.has(x) || b.has(x - 1) || b.has(x + 1);
+  n = Math.min(n, a.size, b.size);
+  return { same: n ? n / (a.size + b.size - n) : 0, covered: a.size ? n / a.size : 0 };
+}
+
+/**
+ * A verse match is certain when the record has most of the place's verses
+ * and is at least twice as like it as any other record of the name.
+ */
+const COVERED_SURE = 0.5;
+
+function matchFrench(places, acai) {
+  const byObi = new Map();
+  for (const r of acai) for (const id of r.alternate_sources?.obi ?? []) byObi.set(id, r);
+  const claimed = new Set([...byObi.values()]);
+  const byName = new Map();
+  for (const r of acai) {
+    const key = englishBase(r);
+    if (key) byName.set(key, [...(byName.get(key) ?? []), r]);
+  }
+  // OpenBible's names, counting a merged row with the one it is merged into.
+  const sharing = new Map();
+  for (const p of places)
+    if (!p.sameAs) sharing.set(fold(baseName(p.name)), (sharing.get(fold(baseName(p.name))) ?? 0) + 1);
+
+  const how = { id: 0, name: 0, verses: 0, none: 0 };
+  const matched = new Map();
+  for (const p of places) {
+    let r = byObi.get(p.id);
+    if (r) how.id++;
+    else {
+      const key = fold(baseName(p.name));
+      const candidates = (byName.get(key) ?? []).filter((c) => !claimed.has(c));
+      if (candidates.length === 1 && sharing.get(key) === 1 && !(byName.get(key).length > 1)) {
+        r = candidates[0];
+        how.name++;
+      } else if (candidates.length) {
+        const scored = candidates
+          .map((c) => ({ c, ...likeness(p.verseIds, acaiVerses(c)) }))
+          .sort((a, b) => b.same - a.same || byCodePoint(a.c.id, b.c.id));
+        const [best, second] = scored;
+        if (best.covered >= COVERED_SURE && (!second || second.same * 2 <= best.same)) {
+          r = best.c;
+          how.verses++;
+        }
+      }
+    }
+    if (!r) {
+      how.none++;
+      continue;
+    }
+    matched.set(p.id, frenchName(r.localizations.fra.preferred_label));
+  }
+  return { matched, how };
+}
+
+/**
+ * The owner's corrections to ACAI's French names, by OpenBible ID: `from` is
+ * the name the build makes of ACAI's label (blank where it gives none), `to`
+ * the one shown. The name it replaces stays searchable. A `from` that no longer matches stops the build,
+ * so a correction is never applied to a label ACAI has since changed.
+ */
+function corrections() {
+  const out = new Map();
+  for (const line of readFileSync(FR_CORRECTIONS, "utf8").split("\n")) {
+    if (!line.trim() || line.startsWith("#")) continue;
+    const [id, from, to] = line.split("\t");
+    if (from === undefined || !to) throw new Error(`gazetteer-fr-corrections.tsv: ${JSON.stringify(line)}`);
+    out.set(id, { from, to: clean("French name", to) });
+  }
+  return out;
+}
+
+const acai = await acaiSource();
+const { matched, how } = matchFrench(places, acai);
+const fixes = corrections();
+const FR_HEADER = "# id\tname_fr\tnames_fr";
+const fr = [FR_HEADER];
+for (const p of places) {
+  const name = matched.get(p.id);
+  const fix = fixes.get(p.id);
+  if (fix && fix.from !== (name ?? ""))
+    throw new Error(`correction of ${p.id} (${p.name}): ACAI's name is ${name ?? "none"} now, not ${fix.from}`);
+  const shown = fix?.to ?? name;
+  if (shown) fr.push([p.id, shown, fix?.from && fold(fix.from) !== fold(fix.to) ? fix.from : ""].join("\t"));
+}
+for (const id of fixes.keys()) if (!places.some((p) => p.id === id)) throw new Error(`correction of ${id}: no such place`);
+for (const h of BY_HAND) fr.push([h.id, h.fr, ""].join("\t"));
+writeFileSync(FR_TSV, fr.join("\n") + "\n");
+console.log(
+  `gazetteer-fr.tsv: ${fr.length - 1} French names (${how.id} by ID, ${how.name} by name, ${how.verses} by verses, ` +
+    `${BY_HAND.length} by hand), ${how.none} rows not matched, ${fixes.size} corrections`,
 );

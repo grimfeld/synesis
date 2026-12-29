@@ -784,6 +784,7 @@ export const fr: Dict = {
     data_title: "Données incluses",
     data: {
       openbible: "lieux bibliques, par Stephen Smith, CC BY 4.0",
+      acai: "noms français des lieux bibliques, par Mission Mutual, CC BY-SA 4.0",
       natural_earth: "terres, lacs et fleuves de la Carte, domaine public",
       mapzen: "le relief de la Carte (SRTM, GMTED2010, ETOPO1 ; domaine public)",
       osm: "les tuiles de la Carte en ligne aux forts zooms, ODbL",

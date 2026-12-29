@@ -6,7 +6,7 @@
 // here (everything is a Place) and its viewport cull is meaningless (the map is
 // a viewport; panning already culls), so the four are Tags, title search, the
 // Book a Place is mentioned in, and whether anything mentions it at all.
-import type { DocSummary, Frontmatter, GazetteerHit } from "./api";
+import type { DocSummary, Frontmatter, GazetteerHit, Lang } from "./api";
 import { fold } from "./names";
 
 /** What the Map's four filters currently restrict to (PLAN §19.5). */
@@ -235,6 +235,14 @@ export function gazetteerTitle(name: string): string {
   return name.replace(/ \d+$/, "");
 }
 
+/**
+ * The title a Place made from a gazetteer entry gets: its plain name in the
+ * app's language, the English one where it has no French one (PLAN §40).
+ */
+export function placeTitle(hit: GazetteerHit, lang: Lang): string {
+  return (lang === "fr" && hit.name_fr) || gazetteerTitle(hit.name);
+}
+
 /** A choice in the Stop picker: a Place the Vault holds, or one to create from the gazetteer. */
 export type StopChoice = { kind: "place"; doc: DocSummary } | { kind: "gazetteer"; hit: GazetteerHit; title: string };
 
@@ -252,7 +260,13 @@ export function placeFields(hit: GazetteerHit): Frontmatter {
  * that name. A twelve-Stop Journey must not mean twelve trips to the New
  * Place dialog, and picking a gazetteer entry makes the Place (§19.11).
  */
-export function stopChoices(query: string, places: DocSummary[], hits: GazetteerHit[], limit = 8): StopChoice[] {
+export function stopChoices(
+  query: string,
+  places: DocSummary[],
+  hits: GazetteerHit[],
+  limit = 8,
+  lang: Lang = "en",
+): StopChoice[] {
   const q = fold(query.trim());
   if (!q) return [];
   const score = (title: string) => {
@@ -268,9 +282,11 @@ export function stopChoices(query: string, places: DocSummary[], hits: Gazetteer
   const seen = new Set<string>();
   const found: StopChoice[] = [];
   for (const hit of hits) {
-    const title = gazetteerTitle(hit.name);
+    const title = placeTitle(hit, lang);
     const key = fold(title);
-    if (held.has(key) || seen.has(`${key}|${hit.lat}|${hit.lon}`)) continue;
+    // Held under its name in either language.
+    const names = [gazetteerTitle(hit.name), hit.name_fr ?? ""].map(fold);
+    if (names.some((n) => held.has(n)) || seen.has(`${key}|${hit.lat}|${hit.lon}`)) continue;
     seen.add(`${key}|${hit.lat}|${hit.lon}`);
     found.push({ kind: "gazetteer", hit, title });
   }

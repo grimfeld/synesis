@@ -591,7 +591,7 @@ export interface Journey {
   stops: JourneyStop[];
 }
 
-/** A hit in the bundled Bible-place gazetteer (OpenBible.info, CC BY 4.0). */
+/** A hit in the bundled Bible-place gazetteer (OpenBible.info, CC BY 4.0; French names from ACAI, CC BY-SA 4.0). */
 export interface GazetteerHit {
   /** The place's ID in the source (OpenBible's, or `synesis-…` for a region added by hand). */
   id: string;
@@ -600,6 +600,8 @@ export interface GazetteerHit {
   lat: number;
   lon: number;
   modern_name: string;
+  /** Its plain French name ("Éphèse"), or null where it has none and is offered under the English one. */
+  name_fr: string | null;
   /** How many verses mention it. */
   verses: number;
   /** The first of those verses (packed VerseIds, canonical order), at most three. */

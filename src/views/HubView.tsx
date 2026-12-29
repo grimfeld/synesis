@@ -92,7 +92,7 @@ import { sourceLink } from "@/lib/docPicker";
 import { findStudyNote, openStudyNote } from "@/lib/openStudyNote";
 import { toast } from "sonner";
 import type { LiveBody } from "@/lib/liveDocument";
-import { propertyLabel, useT } from "@/i18n";
+import { propertyLabel, useLang, useT } from "@/i18n";
 import { Editor } from "@/editor/Editor";
 import { attachPictures } from "@/editor/pictures";
 import type { EditorEnv } from "@/editor/decorations";
@@ -1541,7 +1541,11 @@ function StopPicker({ onAdd }: { onAdd: (title: string) => void }) {
     fetch: () => api.gazetteer(q, 8),
   });
   const places = useMemo(() => s.docs.filter((d) => d.type === "place"), [s.docs]);
-  const choices = useMemo(() => stopChoices(q, places, q.trim() ? (hits ?? []) : []), [q, places, hits]);
+  const lang = useLang();
+  const choices = useMemo(
+    () => stopChoices(q, places, q.trim() ? (hits ?? []) : [], 8, lang),
+    [q, places, hits, lang],
+  );
   useEffect(() => setActive(0), [q]);
 
   const pick = async (c: StopChoice) => {

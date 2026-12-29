@@ -838,6 +838,7 @@ export const en = {
     data_title: "Bundled data",
     data: {
       openbible: "Bible places, by Stephen Smith, CC BY 4.0",
+      acai: "French names of Bible places, by Mission Mutual, CC BY-SA 4.0",
       natural_earth: "land, lakes and rivers of the Map, public domain",
       mapzen: "the Map's relief (SRTM, GMTED2010, ETOPO1; public domain)",
       osm: "the online Map tiles when zoomed in, ODbL",

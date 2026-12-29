@@ -16,6 +16,7 @@ import {
   type LabelBox,
   type PinBox,
   gazetteerTitle,
+  placeTitle,
   stopChoices,
   bezierLeg,
   controlPoint,
@@ -245,12 +246,13 @@ describe("chip lists", () => {
 
 describe("stopChoices", () => {
   const places = [place("a", "Antioch"), place("p", "Pisidian Antioch"), place("c", "Corinth")];
-  const hit = (name: string, lat = 1, lon = 2): GazetteerHit => ({
+  const hit = (name: string, lat = 1, lon = 2, name_fr: string | null = null): GazetteerHit => ({
     id: `a-${name}`,
     name,
     lat,
     lon,
     modern_name: "",
+    name_fr,
     verses: 1,
     first_verses: [],
     names: [],
@@ -289,6 +291,26 @@ describe("stopChoices", () => {
   it("gives disambiguated gazetteer names a plain title", () => {
     expect(gazetteerTitle("Bethlehem 1")).toBe("Bethlehem");
     expect(gazetteerTitle("Mount Sinai")).toBe("Mount Sinai");
+  });
+
+  it("titles a gazetteer place in the app's language", () => {
+    const antioch = hit("Antioch 2", 38.3, 31.2, "Antioche");
+    expect(placeTitle(antioch, "fr")).toBe("Antioche");
+    expect(placeTitle(antioch, "en")).toBe("Antioch");
+    // No French name: the English one, without its number.
+    expect(placeTitle(hit("Hamath 1"), "fr")).toBe("Hamath");
+  });
+
+  it("offers a gazetteer place under its name in the app's language", () => {
+    const ephesus = hit("Ephesus", 37.9, 27.3, "Éphèse");
+    expect(stopChoices("eph", [], [ephesus], 8, "fr")).toEqual([{ kind: "gazetteer", hit: ephesus, title: "Éphèse" }]);
+    expect(stopChoices("eph", [], [ephesus], 8, "en")).toEqual([{ kind: "gazetteer", hit: ephesus, title: "Ephesus" }]);
+  });
+
+  it("does not offer a place the Vault holds under its other language's name", () => {
+    const ephesus = hit("Ephesus", 37.9, 27.3, "Éphèse");
+    expect(stopChoices("eph", [place("e", "Ephesus")], [ephesus], 8, "fr").map((c) => c.kind)).toEqual(["place"]);
+    expect(stopChoices("eph", [place("e", "Éphèse")], [ephesus], 8, "en").map((c) => c.kind)).toEqual(["place"]);
   });
 });
 
