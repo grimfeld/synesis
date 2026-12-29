@@ -358,9 +358,12 @@ function closeLookupList(e: KeyboardEvent): boolean {
 function GazetteerPicker({
   onPick,
   autoFocus,
+  page,
 }: {
   onPick: (hit: GazetteerHit, title: string) => void;
   autoFocus?: boolean;
+  /** The page it is opened for, whose Passages put the places they name first. */
+  page?: string;
 }) {
   const t = useT();
   const lang = useLang();
@@ -368,12 +371,12 @@ function GazetteerPicker({
   const box = useCombobox("");
   const { q, setDraft } = box;
   // The gazetteer is a table shipped with the app, not something the vault
-  // holds, so nothing written can change what it answers.
+  // holds: only a change to the page's Passages changes what it answers.
   const { data: hitsData } = useQuery<GazetteerHit[]>({
-    key: [q],
-    deps: { none: true },
+    key: [q, page ?? null],
+    deps: page ? { ids: [page] } : { none: true },
     enabled: q !== "",
-    fetch: () => api.gazetteer(q, 8),
+    fetch: () => api.gazetteer(q, 8, page ?? null),
   });
   const hits = useMemo(() => (q ? (hitsData ?? []) : []), [q, hitsData]);
   const pick = (h: GazetteerHit) => {
@@ -503,6 +506,7 @@ function SetLocation({
       <div data-testid="set-location" className="grid gap-3">
         <GazetteerPicker
           autoFocus
+          page={id}
           onPick={(h) => {
             setPos([h.lat, h.lon]);
             setModern(h.modern_name);
@@ -1181,10 +1185,13 @@ const TYPE_FIELDS: Record<
       </div>
     </>
   ),
-  place: ({ f, set, title, setTitle, t }) => (
+  place: ({ f, set, title, setTitle, s, t }) => (
     <>
     <Field label={t.lookup_place}>
       <GazetteerPicker
+        // The page open behind the dialog: the places its Passages name come
+        // first (PLAN §40). With none open, the order is the search's own.
+        page={s.view.kind === "doc" ? s.view.id : undefined}
         onPick={(h, picked) => {
           if (!title.trim()) setTitle(picked);
           set("lat", String(h.lat));

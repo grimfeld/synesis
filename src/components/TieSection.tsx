@@ -38,6 +38,8 @@ import { Button } from "@/components/ui/button";
 export interface TiePickerProps {
   exclude: Set<string>;
   onPick: (d: DocSummary) => void;
+  /** The page the picker is on, whose Passages put the Bible places they name first. */
+  page?: string;
 }
 
 /**
@@ -193,7 +195,7 @@ export function TieSection({
           </Button>
         }
       >
-        <div className="grid min-w-0 gap-2">{picker({ exclude, onPick: pick })}</div>
+        <div className="grid min-w-0 gap-2">{picker({ exclude, onPick: pick, page: doc.summary.id })}</div>
       </PickerShell>
     </section>
   );
@@ -206,16 +208,17 @@ const PLACE: DocSummary["type"][] = ["place"];
  * Bible places the Vault does not hold (picking one makes the Place with its
  * position, as adding a Stop to a Journey does), then "Create Place “X”".
  */
-export function PlacePicker({ exclude, onPick }: TiePickerProps) {
+export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
   const s = useStore();
   const t = useT();
   const lang = useLang();
   const [q, setQ] = useState("");
   const { data: hits } = useQuery<GazetteerHit[]>({
-    key: [q],
-    deps: { none: true },
+    key: [q, page ?? null],
+    // The list ships with the app: only the page's Passages change its order.
+    deps: page ? { ids: [page] } : { none: true },
     enabled: q !== "",
-    fetch: () => api.gazetteer(q, 8),
+    fetch: () => api.gazetteer(q, 8, page ?? null),
   });
   const places = useMemo(() => s.docs.filter((d) => d.type === "place"), [s.docs]);
   const filter = useCallback((d: DocSummary) => !exclude.has(d.id), [exclude]);

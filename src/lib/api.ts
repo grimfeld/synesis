@@ -614,6 +614,12 @@ export interface GazetteerHit {
   note_fr: string | null;
   /** A built-in Place kind (PLAN §27.3), or null where none fits. */
   kind: string | null;
+  /**
+   * The verse that ranked it for the page searched from (packed VerseId): the
+   * first of its verses the page cites, else its first in a Chapter the page
+   * cites; null for neither, or with no page.
+   */
+  cited_verse: number | null;
 }
 
 /** A named moment in a Composition's history (ADR 0007). */
@@ -1277,8 +1283,9 @@ export const api = {
   textAt: (id: string, frontier: string) =>
     invoke<string>("text_at", { id, frontier }),
   history: (id: string) => invoke<HistoryPoint[]>("history", { id }),
-  gazetteer: (query: string, limit = 8) =>
-    invoke<GazetteerHit[]>("gazetteer", { query, limit }),
+  /** Bible places by name; with `page`, those its Passages name first (PLAN §40). */
+  gazetteer: (query: string, limit = 8, page: string | null = null) =>
+    invoke<GazetteerHit[]>("gazetteer", { query, limit, page }),
   candidates: (id: string) => query<CandidateList>({ kind: "candidates", id }),
   getBoard: (id: string) => invoke<Board | null>("get_board", { id }),
   saveBoard: (id: string, board: Board) =>
