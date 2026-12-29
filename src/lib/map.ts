@@ -323,10 +323,54 @@ export function placeFields(hit: GazetteerHit): Frontmatter {
 }
 
 /**
+ * A query's choices in three runs: the Vault's Places whose title matches,
+ * best match first; the Places the Vault holds that the search found by
+ * something else (a Passage, "Acts 13", names Cyprus), in the search's order;
+ * then the gazetteer entries the Vault does not hold under either name.
+ */
+function choiceRuns(query: string, places: DocSummary[], hits: GazetteerHit[], books: BookNames, lang: Lang) {
+  const q = fold(query.trim());
+  if (!q) return { own: [], held: [], found: [] };
+  const score = (title: string) => {
+    const n = fold(title);
+    return n.startsWith(q) ? 3 : n.includes(" " + q) ? 2 : n.includes(q) ? 1 : 0;
+  };
+  const own = places
+    .map((doc) => ({ doc, s: score(doc.title) }))
+    .filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s || a.doc.title.length - b.doc.title.length || a.doc.title.localeCompare(b.doc.title))
+    .map((x): Extract<StopChoice, { kind: "place" }> => ({ kind: "place", doc: x.doc }));
+  const byTitle = new Map<string, DocSummary>();
+  for (const p of places) if (!byTitle.has(fold(p.title))) byTitle.set(fold(p.title), p);
+  const listed = new Set(own.map((c) => c.doc.id));
+  const held: Extract<StopChoice, { kind: "place" }>[] = [];
+  const seen = new Set<string>();
+  const found: Extract<StopChoice, { kind: "gazetteer" }>[] = [];
+  for (const hit of hits) {
+    const title = hitName(hit, lang);
+    const key = fold(title);
+    // Held under its name in either language: the Vault's Place, once.
+    const doc = [hitName(hit, "en"), hitName(hit, "fr")].map((n) => byTitle.get(fold(n))).find(Boolean);
+    if (doc) {
+      if (!listed.has(doc.id)) {
+        listed.add(doc.id);
+        held.push({ kind: "place", doc });
+      }
+      continue;
+    }
+    if (seen.has(`${key}|${hit.lat}|${hit.lon}`)) continue;
+    seen.add(`${key}|${hit.lat}|${hit.lon}`);
+    found.push({ kind: "gazetteer", hit, title, row: placeRow(hit, books, lang) });
+  }
+  return { own, held, found };
+}
+
+/**
  * What the Stop picker offers for a query: the Vault's Places first, best
- * match first, then gazetteer entries the Vault does not already hold under
- * that name. A twelve-Stop Journey must not mean twelve trips to the New
- * Place dialog, and picking a gazetteer entry makes the Place (§19.11).
+ * match first, then the Places it holds that the search found by a Passage,
+ * then gazetteer entries the Vault does not already hold under that name. A
+ * twelve-Stop Journey must not mean twelve trips to the New Place dialog, and
+ * picking a gazetteer entry makes the Place (§19.11).
  */
 export function stopChoices(
   query: string,
@@ -336,36 +380,15 @@ export function stopChoices(
   lang: Lang,
   limit = 8,
 ): StopChoice[] {
-  const q = fold(query.trim());
-  if (!q) return [];
-  const score = (title: string) => {
-    const n = fold(title);
-    return n.startsWith(q) ? 3 : n.includes(" " + q) ? 2 : n.includes(q) ? 1 : 0;
-  };
-  const own = places
-    .map((doc) => ({ doc, s: score(doc.title) }))
-    .filter((x) => x.s > 0)
-    .sort((a, b) => b.s - a.s || a.doc.title.length - b.doc.title.length || a.doc.title.localeCompare(b.doc.title))
-    .map((x): StopChoice => ({ kind: "place", doc: x.doc }));
-  const held = new Set(places.map((p) => fold(p.title)));
-  const seen = new Set<string>();
-  const found: StopChoice[] = [];
-  for (const hit of hits) {
-    const title = hitName(hit, lang);
-    const key = fold(title);
-    // Held under its name in either language.
-    const heldAs = [hitName(hit, "en"), hitName(hit, "fr")].map(fold);
-    if (heldAs.some((n) => held.has(n)) || seen.has(`${key}|${hit.lat}|${hit.lon}`)) continue;
-    seen.add(`${key}|${hit.lat}|${hit.lon}`);
-    found.push({ kind: "gazetteer", hit, title, row: placeRow(hit, books, lang) });
-  }
-  return [...own, ...found].slice(0, limit);
+  const { own, held, found } = choiceRuns(query, places, hits, books, lang);
+  return [...own, ...held, ...found].slice(0, limit);
 }
 
 /**
- * The Bible places the shared Place picker (Character, Event, Born / Died)
- * offers after the Vault's own matches, which it finds itself: every hit the
- * Vault does not already hold under that name.
+ * What the shared Place picker (Character, Event, Born / Died) offers after
+ * the Vault's own matches, which it finds itself by title or Alias: the
+ * Places the Vault holds that the search found otherwise (by a Passage), then
+ * every Bible place the Vault does not already hold under that name.
  */
 export function lookupChoices(
   query: string,
@@ -373,10 +396,9 @@ export function lookupChoices(
   hits: GazetteerHit[],
   books: BookNames,
   lang: Lang,
-): Extract<StopChoice, { kind: "gazetteer" }>[] {
-  return stopChoices(query, places, hits, books, lang, Infinity).filter(
-    (c): c is Extract<StopChoice, { kind: "gazetteer" }> => c.kind === "gazetteer",
-  );
+): StopChoice[] {
+  const { held, found } = choiceRuns(query, places, hits, books, lang);
+  return [...held, ...found];
 }
 
 // ---------------------------------------------------------------------------
