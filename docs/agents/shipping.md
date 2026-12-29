@@ -81,7 +81,23 @@ Required on `main`: `Typecheck, tests, fmt, clippy, Tauri build check` (CI), and
 
 After changing that list here and merging it, re-run `/swe-factory:setup-ship`: it syncs the ruleset to it.
 
-Run locally before marking a PR ready: `npm run check` (rustfmt check, typecheck, unit tests, clippy with `-D warnings`), plus `cargo test -p engine` and the Cypress spec of any UI feature touched (`npx cypress run --spec cypress/e2e/<spec>.cy.ts`, with `npm run tauri dev` running). In a cloud session the app runs too: start it with `xvfb-run -a npm run tauri dev`, then run the Cypress spec.
+Run locally before marking a PR ready: `npm run check` (rustfmt check, typecheck, unit tests, clippy with `-D warnings`), plus `cargo test -p engine`, the component specs of any screen it touches (`npm run test:component -- <spec>`, no app needed; CI runs them all), and any e2e spec the PR adds or changes (`npx cypress run --spec cypress/e2e/<spec>.cy.ts`, with `npm run tauri dev` running; in a cloud session start it with `xvfb-run -a npm run tauri dev`). Never the full e2e suite: that runs every night.
+
+### Which test a change gets
+
+Each fact is tested once, at the lowest level that proves it.
+
+| What changed | Test | Runs |
+| --- | --- | --- |
+| Logic: a rule, a parser, a calculation, a query | unit: `src/**/*.test.ts`, or a Rust test in the engine | every PR |
+| A screen, dialog or component: its states, variants, wording, layout, focus, keys | component: `cypress/component/*.cy.ts` | a PR that changes the UI (`.github/workflows/components.yml`), and every night |
+| A whole user task across engine, files and screens, or anything only the real app does (files on disk, outside edits, several Vaults, Pairing) | e2e: `cypress/e2e/*.cy.ts` | every night on `main` (`.github/workflows/nightly-e2e.yml`) |
+
+- A new screen or feature gets component tests. It gets an e2e case only when it brings a new main user task, and then one: the task done once, start to end.
+- While building, run the component specs you touch by name: `npm run test:component -- locales.fr --cases "Timeline+Map"` runs the cases whose title holds one of these texts.
+- Neither the component tests nor the nightly run is a required check. A red component test on a PR is still the PR's to fix; a PR that touches no UI has none.
+- A red night opens an issue labelled `ready-for-agent`, "Nightly e2e fails on main", or comments on the open one. Fix the app or the test; never skip a case.
+- Cases still in `cypress/e2e` that belong lower down are listed in `docs/agents/e2e-cut-list.md`.
 
 ## After merge
 
