@@ -615,7 +615,10 @@ export const fr: Dict = {
     "Lieux avec coordonnées. Créez un Lieu et renseignez lat / lon pour le voir ici.",
   no_places: "Aucun Lieu avec coordonnées pour l’instant.",
   map_credits: "Relief : Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Formes : Natural Earth",
-  map_cannot_draw: "Cet appareil ne peut pas dessiner la Carte : il lui faut WebGL2.",
+  map_cannot_draw: "La Carte ne peut pas être dessinée ici",
+  map_cannot_draw_why:
+    "Pour dessiner la Carte, il faut WebGL2, que cet appareil n’offre pas (sur un Mac, il est arrivé avec Safari 15). Vos Lieux et vos Voyages sont listés ci-dessous à la place : chacun ouvre sa page.",
+  map_cannot_draw_none: "Aucun pour l’instant.",
   map_filter_books: "Mentionné dans",
   map_filter_mentioned: "Seulement les Lieux mentionnés",
   map_filter_search: "Rechercher des Lieux",
