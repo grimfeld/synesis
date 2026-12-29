@@ -74,7 +74,7 @@ Every copy offers its source: Settings → About in the app and the web build (w
 
 The licences of every npm package and crate the app ships are in [public/third-party-licenses.txt](public/third-party-licenses.txt), shown under Settings → About → Third-party licences; `npm run licenses` regenerates it after a dependency change, and CI fails while it is out of date.
 
-Bundled data keeps its own terms, credited in Settings → About: OpenBible.info places (CC BY 4.0, `crates/engine/data/GAZETTEER-NOTICE.txt`), Natural Earth (public domain) and Mapzen Terrain Tiles (`public/atlas/NOTICE.txt`).
+Bundled data keeps its own terms, credited in Settings → About: OpenBible.info places with their other names and verses (CC BY 4.0, `crates/engine/data/GAZETTEER-NOTICE.txt`, rebuilt by `node scripts/gazetteer.mjs`), Natural Earth (public domain) and Mapzen Terrain Tiles (`public/atlas/NOTICE.txt`).
 
 ## Code signing policy
 
