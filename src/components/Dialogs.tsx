@@ -44,6 +44,7 @@ import { useBoxText } from "@/lib/useBoxText";
 import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
 import { hold, useCombobox } from "@/lib/useCombobox";
+import { enterPick } from "@/lib/combobox";
 import { NameIndex } from "@/lib/names";
 import {
   canCreate as offersCreate,
@@ -57,12 +58,13 @@ import {
   TYPE_FILTERS,
 } from "@/lib/paletteQuery";
 import { useStore } from "@/lib/store";
-import { gazetteerTitle } from "@/lib/map";
+import { hitName, placeRow, type PlaceRow } from "@/lib/map";
+import { PlaceRowText } from "./PlaceRowText";
 import { KindPicker } from "@/components/KindPicker";
 import { addAtlas } from "@/lib/atlas";
 import { quoteBody } from "@/lib/clippingBody";
 import { snippetParts } from "@/lib/snippet";
-import { propertyLabel, useT } from "@/i18n";
+import { propertyLabel, useLang, useT } from "@/i18n";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -336,57 +338,88 @@ function VersionDialog({
   );
 }
 
-/** Type a Bible place name, pick a hit from the bundled gazetteer. */
+/**
+ * The Bible-place lookup's box marks itself so the dialog's Escape closes
+ * only its open list (`closeLookupList`), as a Source picker's does.
+ */
+const LOOKUP = "data-place-lookup";
+
+/** A dialog's Escape with the Bible-place lookup's list open: the list closes, the dialog stays. */
+function closeLookupList(e: KeyboardEvent): boolean {
+  return e.target instanceof Element && e.target.matches(`[${LOOKUP}][aria-expanded=true]`);
+}
+
+/**
+ * Type a Bible place name, pick a hit from the bundled gazetteer; the pick
+ * comes with the title a Place made from it gets, in the app's language.
+ * A combobox like `DocPicker`'s: the arrows move through the rows, Enter
+ * picks the one pointed at (or the only one), Escape closes the list.
+ */
 function GazetteerPicker({
   onPick,
   autoFocus,
 }: {
-  onPick: (hit: GazetteerHit) => void;
+  onPick: (hit: GazetteerHit, title: string) => void;
   autoFocus?: boolean;
 }) {
   const t = useT();
-  const [q, setQ] = useState("");
-  const [focus, setFocus] = useState(false);
+  const lang = useLang();
+  const s = useStore();
+  const box = useCombobox("");
+  const { q, setDraft } = box;
   // The gazetteer is a table shipped with the app, not something the vault
   // holds, so nothing written can change what it answers.
   const { data: hitsData } = useQuery<GazetteerHit[]>({
-    key: [q.trim()],
+    key: [q],
     deps: { none: true },
-    enabled: q.trim() !== "",
+    enabled: q !== "",
     fetch: () => api.gazetteer(q, 8),
   });
-  const hits = useMemo(
-    () => (q.trim() ? (hitsData ?? []) : []),
-    [q, hitsData],
-  );
+  const hits = useMemo(() => (q ? (hitsData ?? []) : []), [q, hitsData]);
+  const pick = (h: GazetteerHit) => {
+    onPick(h, hitName(h, lang));
+    setDraft("");
+    box.close();
+  };
+  const { open, inputProps, listProps, optionProps } = box.bind({
+    value: "",
+    count: hits.length,
+    listed: hits.length > 0,
+    // The dialog has let this Escape through (`closeLookupList`).
+    escapeClosesList: true,
+    onType: () => {},
+    onEnter: (active) => {
+      const i = enterPick(active, hits.length);
+      if (i !== null) pick(hits[i]);
+    },
+  });
   return (
     <div className="relative" data-testid="gazetteer">
       <Input
-        value={q}
+        {...inputProps}
+        {...{ [LOOKUP]: "" }}
         placeholder={t.lookup_place}
+        aria-label={t.lookup_place}
         autoFocus={autoFocus}
-        onChange={(e) => setQ(e.target.value)}
-        onFocus={() => setFocus(true)}
-        onBlur={() => setTimeout(() => setFocus(false), 150)}
       />
-      {focus && hits.length > 0 && (
-        <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md">
-          {hits.map((h) => (
-            <li key={h.name}>
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
-                onMouseDown={() => {
-                  onPick(h);
-                  setQ("");
-                }}
-              >
-                <TypeDot type="place" />
-                <span className="truncate">{h.name}</span>
-                <span className="ml-auto shrink-0 truncate text-xs text-muted-foreground">
-                  {h.modern_name !== h.name ? h.modern_name : ""}
-                </span>
-              </button>
+      {open && (
+        <ul
+          {...listProps}
+          className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
+        >
+          {hits.map((h, i) => (
+            <li
+              key={h.id}
+              {...optionProps(i)}
+              data-testid="gazetteer-option"
+              className={cn(
+                "flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent",
+                box.active === i && "bg-accent text-accent-foreground",
+              )}
+              onClick={() => pick(h)}
+            >
+              <TypeDot type="place" className="mt-1.5" />
+              <PlaceRowText row={placeRow(h, s.books, lang)} />
             </li>
           ))}
         </ul>
@@ -397,7 +430,6 @@ function GazetteerPicker({
     </div>
   );
 }
-
 
 /** Pick a Place's coordinates on a map or from the gazetteer; the page applies them. */
 function SetLocation({
@@ -539,7 +571,7 @@ export function Shell({
         // A capture box's autocomplete popup has Escape first: the first
         // Escape closes only the popup, the next one the dialog (spec #206).
         onEscapeKeyDown={(e) => {
-          if (closeBoxPopup(e) || closePickerList(e)) e.preventDefault();
+          if (closeBoxPopup(e) || closePickerList(e) || closeLookupList(e)) e.preventDefault();
         }}
       >
         <DialogHeader className="shrink-0">
@@ -595,6 +627,8 @@ export interface PickerExtra {
   label: string;
   /** Beside the label, muted: "Modern name · new". */
   detail?: string;
+  /** A Bible place's row, shown instead of the label, with `detail` as its tag. */
+  place?: PlaceRow;
   /** Its dot's colour. */
   type: DocType;
   onPick: () => void;
@@ -803,12 +837,23 @@ export function DocPicker({
                 key={x.key}
                 {...optionProps(i)}
                 data-testid="picker-extra"
-                className={cn(row, "hover:bg-accent", active === i && "bg-accent text-accent-foreground")}
+                className={cn(
+                  row,
+                  "hover:bg-accent",
+                  x.place && "items-start",
+                  active === i && "bg-accent text-accent-foreground",
+                )}
                 onClick={() => pickExtra(x)}
               >
-                <TypeDot type={x.type} />
-                <span className={label}>{x.label}</span>
-                {x.detail && <span className={cn(label, "text-xs text-muted-foreground")}>{x.detail}</span>}
+                <TypeDot type={x.type} className={x.place && "mt-1.5"} />
+                {x.place ? (
+                  <PlaceRowText row={x.place} tag={x.detail} />
+                ) : (
+                  <>
+                    <span className={label}>{x.label}</span>
+                    {x.detail && <span className={cn(label, "text-xs text-muted-foreground")}>{x.detail}</span>}
+                  </>
+                )}
               </li>
             );
           })}
@@ -1140,8 +1185,8 @@ const TYPE_FIELDS: Record<
     <>
     <Field label={t.lookup_place}>
       <GazetteerPicker
-        onPick={(h) => {
-          if (!title.trim()) setTitle(gazetteerTitle(h.name));
+        onPick={(h, picked) => {
+          if (!title.trim()) setTitle(picked);
           set("lat", String(h.lat));
           set("lon", String(h.lon));
           set("modern_name", h.modern_name);

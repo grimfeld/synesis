@@ -197,8 +197,6 @@ export const en = {
     change_place: "Change Place",
     search_places: "Search Places or Bible places…",
     create_place: (name: string) => `Create Place “${name}”`,
-    /** A Bible place from the bundled lookup: its modern name, then that picking it makes a Place. */
-    lookup_new: (modern: string | null) => (modern ? `${modern} · new Place` : "New Place"),
     not_a_place: "Not a Place",
     add_character: "Add Character",
     search_characters: "Search Characters…",
@@ -858,6 +856,7 @@ export const en = {
     data_title: "Bundled data",
     data: {
       openbible: "Bible places, by Stephen Smith, CC BY 4.0",
+      acai: "French names of Bible places, by Mission Mutual, CC BY-SA 4.0",
       natural_earth: "land, lakes and rivers of the Map, public domain",
       mapzen: "the Map's relief (SRTM, GMTED2010, ETOPO1; public domain)",
       osm: "the online Map tiles when zoomed in, ODbL",
@@ -997,7 +996,8 @@ export const en = {
   use_location: "Use this location",
   lookup_place: "Look up a Bible place",
   gazetteer_hint:
-    "Places from OpenBible.info (CC BY 4.0), by their English name. Pick one to fill the coordinates.",
+    "Places from OpenBible.info (CC BY 4.0), found by their name, another Bible spelling or their modern name. Pick one to fill the coordinates.",
+  place_row_verses: (n: number) => (n === 1 ? "1 verse" : `${n} verses`),
   place_map_hint:
     "Click the map to set the location, or look the place up above.",
   from_source: (n: string) => `from ${n}`,

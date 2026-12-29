@@ -194,7 +194,6 @@ export const fr: Dict = {
     change_place: "Changer de Lieu",
     search_places: "Chercher un Lieu ou un lieu biblique…",
     create_place: (name: string) => `Créer le Lieu «\u202f${name}\u202f»`,
-    lookup_new: (modern: string | null) => (modern ? `${modern} · nouveau Lieu` : "Nouveau Lieu"),
     not_a_place: "Ce n’est pas un Lieu",
     add_character: "Ajouter un Personnage",
     search_characters: "Chercher un Personnage…",
@@ -799,6 +798,7 @@ export const fr: Dict = {
     data_title: "Données incluses",
     data: {
       openbible: "lieux bibliques, par Stephen Smith, CC BY 4.0",
+      acai: "noms français des lieux bibliques, par Mission Mutual, CC BY-SA 4.0",
       natural_earth: "terres, lacs et fleuves de la Carte, domaine public",
       mapzen: "le relief de la Carte (SRTM, GMTED2010, ETOPO1 ; domaine public)",
       osm: "les tuiles de la Carte en ligne aux forts zooms, ODbL",
@@ -935,7 +935,8 @@ export const fr: Dict = {
   use_location: "Utiliser cette position",
   lookup_place: "Chercher un lieu biblique",
   gazetteer_hint:
-    "Lieux d’OpenBible.info (CC BY 4.0), à chercher par leur nom anglais (Ephesus, pas Éphèse). Choisissez-en un pour remplir les coordonnées.",
+    "Lieux d’OpenBible.info (CC BY 4.0), à chercher par leur nom, une autre graphie biblique ou leur nom moderne. Choisissez-en un pour remplir les coordonnées.",
+  place_row_verses: (n: number) => (n === 1 ? "1 verset" : `${n} versets`),
   place_map_hint:
     "Cliquez sur la carte pour définir la position, ou cherchez le lieu ci-dessus.",
   show_on_map: "Voir sur la carte",

@@ -6,7 +6,7 @@
 // here (everything is a Place) and its viewport cull is meaningless (the map is
 // a viewport; panning already culls), so the four are Tags, title search, the
 // Book a Place is mentioned in, and whether anything mentions it at all.
-import type { DocSummary, Frontmatter, GazetteerHit } from "./api";
+import { unpackVerse, type BookMeta, type DocSummary, type Frontmatter, type GazetteerHit, type Lang } from "./api";
 import { fold } from "./names";
 
 /** What the Map's four filters currently restrict to (PLAN §19.5). */
@@ -235,8 +235,73 @@ export function gazetteerTitle(name: string): string {
   return name.replace(/ \d+$/, "");
 }
 
+/**
+ * The name a Bible place is shown and titled under, in the app's language:
+ * its French name in French, else the English one without its number (PLAN
+ * §40). Every picker's row and the title a pick gives go through here.
+ */
+export function hitName(hit: GazetteerHit, lang: Lang): string {
+  return (lang === "fr" && hit.name_fr) || gazetteerTitle(hit.name);
+}
+
+/** What a Bible place's row reads (PLAN §40, rows), so that two places of one name read differently. */
+export interface PlaceRow {
+  name: string;
+  /** What tells it apart when its name is shared ("in Pisidia", "de Pisidie"), or null. */
+  note: string | null;
+  /** The note's language where it is not the row's: an English note in a French row. */
+  noteLang?: Lang;
+  /** Its modern name, when that is not the name itself. */
+  modern: string | null;
+  /** The modern name's language where it is not the row's: it is the English source's. */
+  modernLang?: Lang;
+  /** Its first verses as Passages, the book named again only when it changes. */
+  verses: string[];
+  /** How many verses name it in all. */
+  count: number;
+}
+
+/** The books' names in the app's language, as `api.books` gives them. */
+export type BookNames = Pick<BookMeta, "number" | "name">[];
+
+/** Packed VerseIds as Passages ("Acts 13:14", "14:19", "2 Timothy 3:11"). */
+function verseLabels(verses: number[], books: BookNames): string[] {
+  let last: number | null = null;
+  return verses.map((packed) => {
+    const { book, chapter, verse } = unpackVerse(packed);
+    const ref = `${chapter}:${verse}`;
+    const same = book === last;
+    last = book;
+    return same ? ref : `${books.find((b) => b.number === book)?.name ?? String(book)} ${ref}`;
+  });
+}
+
+/**
+ * A Bible place's row in the app's language. In French its note is ACAI's
+ * French one, else the English note; the English note and the modern name
+ * say they are English there, so a screen reader reads them as English.
+ */
+export function placeRow(hit: GazetteerHit, books: BookNames, lang: Lang): PlaceRow {
+  const name = hitName(hit, lang);
+  const frNote = lang === "fr" ? hit.note_fr : null;
+  const note = frNote || hit.note || null;
+  const modern = hit.modern_name && hit.modern_name !== name ? hit.modern_name : null;
+  const inFrench = lang === "fr";
+  return {
+    name,
+    note,
+    noteLang: inFrench && note && note !== frNote ? "en" : undefined,
+    modern,
+    modernLang: inFrench && modern ? "en" : undefined,
+    verses: verseLabels(hit.first_verses, books),
+    count: hit.verses,
+  };
+}
+
 /** A choice in the Stop picker: a Place the Vault holds, or one to create from the gazetteer. */
-export type StopChoice = { kind: "place"; doc: DocSummary } | { kind: "gazetteer"; hit: GazetteerHit; title: string };
+export type StopChoice =
+  | { kind: "place"; doc: DocSummary }
+  | { kind: "gazetteer"; hit: GazetteerHit; title: string; row: PlaceRow };
 
 /**
  * The front matter a Place made from a gazetteer entry starts with: its
@@ -252,7 +317,14 @@ export function placeFields(hit: GazetteerHit): Frontmatter {
  * that name. A twelve-Stop Journey must not mean twelve trips to the New
  * Place dialog, and picking a gazetteer entry makes the Place (§19.11).
  */
-export function stopChoices(query: string, places: DocSummary[], hits: GazetteerHit[], limit = 8): StopChoice[] {
+export function stopChoices(
+  query: string,
+  places: DocSummary[],
+  hits: GazetteerHit[],
+  books: BookNames,
+  lang: Lang,
+  limit = 8,
+): StopChoice[] {
   const q = fold(query.trim());
   if (!q) return [];
   const score = (title: string) => {
@@ -268,13 +340,32 @@ export function stopChoices(query: string, places: DocSummary[], hits: Gazetteer
   const seen = new Set<string>();
   const found: StopChoice[] = [];
   for (const hit of hits) {
-    const title = gazetteerTitle(hit.name);
+    const title = hitName(hit, lang);
     const key = fold(title);
-    if (held.has(key) || seen.has(`${key}|${hit.lat}|${hit.lon}`)) continue;
+    // Held under its name in either language.
+    const heldAs = [hitName(hit, "en"), hitName(hit, "fr")].map(fold);
+    if (heldAs.some((n) => held.has(n)) || seen.has(`${key}|${hit.lat}|${hit.lon}`)) continue;
     seen.add(`${key}|${hit.lat}|${hit.lon}`);
-    found.push({ kind: "gazetteer", hit, title });
+    found.push({ kind: "gazetteer", hit, title, row: placeRow(hit, books, lang) });
   }
   return [...own, ...found].slice(0, limit);
+}
+
+/**
+ * The Bible places the shared Place picker (Character, Event, Born / Died)
+ * offers after the Vault's own matches, which it finds itself: every hit the
+ * Vault does not already hold under that name.
+ */
+export function lookupChoices(
+  query: string,
+  places: DocSummary[],
+  hits: GazetteerHit[],
+  books: BookNames,
+  lang: Lang,
+): Extract<StopChoice, { kind: "gazetteer" }>[] {
+  return stopChoices(query, places, hits, books, lang, Infinity).filter(
+    (c): c is Extract<StopChoice, { kind: "gazetteer" }> => c.kind === "gazetteer",
+  );
 }
 
 // ---------------------------------------------------------------------------
