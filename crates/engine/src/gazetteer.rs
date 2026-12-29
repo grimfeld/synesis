@@ -9,7 +9,7 @@ use crate::names::normalize;
 use crate::scripture::VerseId;
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const DATA: &str = include_str!("../data/gazetteer.tsv");
 /// French names by ID: `id  name_fr  names_fr  note_fr` (the spellings a
@@ -51,6 +51,10 @@ pub struct GazetteerHit {
     /// One of the built-in Place kinds (PLAN §27.3), or `None` where
     /// OpenBible's classification has no clear kind (a campsite, a valley).
     pub kind: Option<String>,
+    /// The verse that put it near the top for the page it is searched from
+    /// ([`search_cited`]): the first of its verses the page cites, else its
+    /// first verse in a Chapter the page cites; `None` for neither.
+    pub cited_verse: Option<VerseId>,
 }
 
 /// One line of the data: a place of the source, or one added by hand.
@@ -218,6 +222,7 @@ static PLACES: Lazy<Vec<Place>> = Lazy::new(|| {
                 note: row.note.clone(),
                 note_fr: None,
                 kind: row.kind.clone(),
+                cited_verse: None,
             },
         });
     }
@@ -312,11 +317,21 @@ pub fn len() -> usize {
 /// place's own names, English or French, come before its other names and its
 /// modern name; then the most-mentioned first.
 pub fn search(query: &str, limit: usize) -> Vec<GazetteerHit> {
+    search_cited(query, limit, &[])
+}
+
+/// [`search`] for a page citing these verses (a cited Chapter is each of its
+/// verses): places named in a cited verse first, then those named in the
+/// Chapter of one, then the rest; within each band, the order of [`search`].
+/// Each hit carries the verse that put it in its band.
+pub fn search_cited(query: &str, limit: usize, cited: &[VerseId]) -> Vec<GazetteerHit> {
     let q = key(query);
     if q.is_empty() {
         return vec![];
     }
-    let mut scored: Vec<(usize, &Place)> = PLACES
+    let verses: HashSet<VerseId> = cited.iter().copied().collect();
+    let chapters: HashSet<(u8, u16)> = cited.iter().map(|v| (v.book(), v.chapter())).collect();
+    let mut scored: Vec<(u8, usize, Option<VerseId>, &Place)> = PLACES
         .iter()
         .filter_map(|p| {
             let rank = p.keys.iter().filter_map(|k| {
@@ -331,18 +346,34 @@ pub fn search(query: &str, limit: usize) -> Vec<GazetteerHit> {
                     None
                 }
             });
-            rank.min().map(|r| (r, p))
+            let rank = rank.min()?;
+            let (band, verse) = match p.verses.iter().find(|v| verses.contains(v)) {
+                Some(v) => (0, Some(*v)),
+                None => match p
+                    .verses
+                    .iter()
+                    .find(|v| chapters.contains(&(v.book(), v.chapter())))
+                {
+                    Some(v) => (1, Some(*v)),
+                    None => (2, None),
+                },
+            };
+            Some((band, rank, verse, p))
         })
         .collect();
     scored.sort_by(|a, b| {
         a.0.cmp(&b.0)
-            .then(b.1.hit.verses.cmp(&a.1.hit.verses))
-            .then(a.1.hit.name.cmp(&b.1.hit.name))
+            .then(a.1.cmp(&b.1))
+            .then(b.3.hit.verses.cmp(&a.3.hit.verses))
+            .then(a.3.hit.name.cmp(&b.3.hit.name))
     });
     scored
         .into_iter()
         .take(limit)
-        .map(|(_, p)| p.hit.clone())
+        .map(|(_, _, verse, p)| GazetteerHit {
+            cited_verse: verse,
+            ..p.hit.clone()
+        })
         .collect()
 }
 
@@ -535,6 +566,74 @@ mod tests {
         assert_eq!(note("a6c704a").as_deref(), Some("in Pisidia"));
         // A name nobody else has needs none.
         assert_eq!(search("Iconium", 1)[0].note, None);
+    }
+
+    const SYRIA: &str = "ae41ab4";
+    const PISIDIA: &str = "a6c704a";
+
+    fn ids(hits: &[GazetteerHit]) -> Vec<&str> {
+        hits.iter().map(|h| h.id.as_str()).collect()
+    }
+
+    #[test]
+    fn a_place_named_in_a_cited_verse_comes_first() {
+        // Acts 13:14 names Antioch in Pisidia, Acts 13:1 Antioch in Syria.
+        let pisidia = search_cited("Antioch", 8, &[VerseId::new(44, 13, 14)]);
+        assert_eq!(pisidia[0].id, PISIDIA);
+        // So does Pisidia the region, found by its modern name "Antioch in
+        // Pisidia": named in the verse, it comes before Syria's, which is
+        // only in the same Chapter.
+        assert_eq!(ids(&pisidia)[..3], [PISIDIA, "a55aded", SYRIA]);
+        let syria = search_cited("Antioch", 2, &[VerseId::new(44, 13, 1)]);
+        assert_eq!(ids(&syria), [SYRIA, PISIDIA]);
+    }
+
+    #[test]
+    fn then_a_place_named_in_the_same_chapter_then_the_rest() {
+        // 2 Timothy 3:11 names Antioch in Pisidia; 3:1 names neither.
+        let hits = search_cited("Antioch", 2, &[VerseId::new(55, 3, 1)]);
+        assert_eq!(ids(&hits), [PISIDIA, SYRIA]);
+        // A cited verse beats the same Chapter: Acts 13:1 names Syria's,
+        // and Pisidia's is in Acts 13 too (13:14).
+        let hits = search_cited(
+            "Antioch",
+            2,
+            &[VerseId::new(44, 13, 1), VerseId::new(55, 3, 1)],
+        );
+        assert_eq!(ids(&hits), [SYRIA, PISIDIA]);
+    }
+
+    #[test]
+    fn a_hit_carries_the_verse_that_matched() {
+        let verse = |hits: &[GazetteerHit], id: &str| {
+            hits.iter().find(|h| h.id == id).and_then(|h| h.cited_verse)
+        };
+        let hits = search_cited("Antioch", 8, &[VerseId::new(44, 13, 14)]);
+        assert_eq!(verse(&hits, PISIDIA), Some(VerseId::new(44, 13, 14)));
+        // Named in the same Chapter: its first verse there.
+        assert_eq!(verse(&hits, SYRIA), Some(VerseId::new(44, 13, 1)));
+        let hits = search_cited("Antioch", 8, &[VerseId::new(55, 3, 1)]);
+        assert_eq!(verse(&hits, PISIDIA), Some(VerseId::new(55, 3, 11)));
+        assert_eq!(verse(&hits, SYRIA), None);
+    }
+
+    #[test]
+    fn within_a_band_the_best_name_match_then_the_most_mentioned() {
+        // Acts 13, cited whole, names both Antiochs: in the one band, the
+        // most-mentioned comes first.
+        let cited: Vec<VerseId> = (1..=52).map(|v| VerseId::new(44, 13, v)).collect();
+        let hits = search_cited("Antioch", 2, &cited);
+        assert_eq!(ids(&hits), [SYRIA, PISIDIA]);
+        // An exact name in the band beats a longer one starting the same.
+        let j = search_cited("Jerusalem", 3, &[VerseId::new(44, 13, 13)]);
+        assert_eq!(j[0].name, "Jerusalem");
+    }
+
+    #[test]
+    fn no_passages_gives_the_order_by_name_then_mentions() {
+        assert_eq!(search_cited("Antioch", 8, &[]), search("Antioch", 8));
+        assert_eq!(ids(&search("Antioch", 2)), [SYRIA, PISIDIA]);
+        assert!(search("Antioch", 2).iter().all(|h| h.cited_verse.is_none()));
     }
 
     /// Every title and position the list knew before it gained names and

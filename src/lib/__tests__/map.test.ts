@@ -269,6 +269,7 @@ describe("stopChoices", () => {
     note: null,
     note_fr: null,
     kind: null,
+    cited_verse: null,
     ...more,
   });
   // The two Antiochs as the bundled list gives them (#406).
@@ -387,6 +388,7 @@ describe("placeRow", () => {
     note: null,
     note_fr: null,
     kind: null,
+    cited_verse: null,
     ...more,
   });
 
@@ -421,6 +423,15 @@ describe("placeRow", () => {
     expect(placeRow(syria, BOOKS, "en")).toMatchObject({ modern: "Antakya", modernLang: undefined });
   });
 
+  it("leads with the verse of the page's Passages that names it", () => {
+    const cited = placeRow(hit({ cited_verse: v(44, 14, 8) }), BOOKS, "en");
+    expect(cited.verses).toEqual(["Actes 14:8", "14:6", "14:21"]);
+    // Beyond its first verses, the cited one still leads, the count unchanged.
+    const later = placeRow(hit({ cited_verse: v(55, 3, 11) }), BOOKS, "en");
+    expect(later.verses).toEqual(["2 Timothée 3:11", "Actes 14:6", "14:8"]);
+    expect(later.count).toBe(6);
+  });
+
   it("has no verses for a region added by hand", () => {
     const row = placeRow(hit({ id: "synesis-judah", name: "Judah", verses: 0, first_verses: [] }), BOOKS, "en");
     expect(row).toEqual({ name: "Judah", note: null, modern: "Lystra", verses: [], count: 0 });
@@ -441,6 +452,7 @@ describe("lookupChoices (the shared Place picker's Bible places)", () => {
     note: null,
     note_fr: null,
     kind: null,
+    cited_verse: null,
     ...more,
   });
 
@@ -449,6 +461,18 @@ describe("lookupChoices (the shared Place picker's Bible places)", () => {
     const got = lookupChoices("antioch", [place("a", "Antiochus")], hits, BOOKS, "en");
     expect(got).toHaveLength(10);
     expect(got[1].row).toEqual({ name: "Antioch", note: "note 2", modern: null, verses: ["Actes 13:14"], count: 2 });
+  });
+
+  it("keeps the order the page's Passages give, after the Vault's own Places", () => {
+    // A Note citing Acts 13:14: the search puts Antioch in Pisidia first.
+    const pisidia = hit("Antioch 2", 38, { note: "in Pisidia", verses: 4, cited_verse: v(44, 13, 14) });
+    const syria = hit("Antioch 1", 36, { note: "in Syria", verses: 18, first_verses: [v(44, 6, 5)], cited_verse: v(44, 13, 1) });
+    const got = lookupChoices("antioch", [], [pisidia, syria], BOOKS, "en");
+    expect(got.map((c) => c.row.note)).toEqual(["in Pisidia", "in Syria"]);
+    expect(got.map((c) => c.row.verses[0])).toEqual(["Actes 13:14", "Actes 13:1"]);
+    // The Stop picker, which shows the Vault's Places too, puts them first.
+    const stops = stopChoices("antioch", [place("a", "Antioch of mine")], [pisidia, syria], BOOKS, "en");
+    expect(stops.map((c) => (c.kind === "place" ? c.doc.title : c.row.note))).toEqual(["Antioch of mine", "in Pisidia", "in Syria"]);
   });
 
   it("names each row in the app's language", () => {

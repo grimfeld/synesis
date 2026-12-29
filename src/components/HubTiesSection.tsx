@@ -164,7 +164,7 @@ export function HubTiesSection({ doc, fm }: { doc: DocumentPayload; fm: string }
         }
       >
         <div className="grid min-w-0 gap-2">
-          {isPlace ? <CharacterPicker exclude={exclude} onPick={pick} /> : <PlacePicker exclude={exclude} onPick={pick} />}
+          {isPlace ? <CharacterPicker exclude={exclude} onPick={pick} /> : <PlacePicker exclude={exclude} onPick={pick} page={id} />}
         </div>
       </PickerShell>
     </section>
