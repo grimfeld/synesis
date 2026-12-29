@@ -3,7 +3,8 @@
 // A span (start+end, born+died) is a bar; any other Date Property is a mark
 // labelled by its name (`propertyLabel`); an Event is also drawn on the lanes
 // of the Characters and Place it names. Wheel / pinch zooms around the
-// cursor, drag pans.
+// cursor, drag pans, never past the drawing limits (`TIMELINE_LIMITS`). Each
+// move is recorded for Back (`recordView`), one step per gesture.
 import {
   useCallback,
   useEffect,
@@ -22,7 +23,16 @@ import {
   emphasizedLines,
   eventLines,
   type Emphasis,
-  extentOf,
+  clampView,
+  drawableLanes,
+  NO_HISTORY,
+  panView,
+  recordView,
+  vaultExtent,
+  type View,
+  type ViewHistory,
+  yearTicks,
+  zoomAround,
   hiddenLaneList,
   hiddenMatches,
   clearFilters,
@@ -31,7 +41,6 @@ import {
   matchedLanes,
   NO_FILTERS,
   formatYear,
-  niceStep,
   placeMarks,
   runsOnAttr,
   propertyNames,
@@ -66,6 +75,8 @@ const GUTTER_NARROW = 84; // a phone cannot spare 150px of lane labels
 const RIGHT_PAD = 24;
 const AXIS_H = 36;
 const LANE_H = 34;
+/** Wheel events closer together than this are one gesture, one step Back. */
+const WHEEL_GESTURE_MS = 300;
 
 /** Roughly how wide an 11px label draws, without measuring the SVG text. */
 const labelWidth = (label: string) => label.length * 5.7;
@@ -230,11 +241,20 @@ export function TimelineView() {
   const host = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
   const fadeIds = useFadeIds();
-  const [range, setRange] = useState<[number, number] | null>(null);
-  const drag = useRef<{ x: number; from: number; to: number } | null>(null);
+  // The view, or null to show the Vault extent (Fit all). In memory only.
+  const [range, setRange] = useState<View | null>(null);
+  // The views Back returns to; the Back button reads it (`goBack`, `canGoBack`).
+  const [, setHistory] = useState<ViewHistory>(NO_HISTORY);
+  // Each press, pinch and wheel burst gets its own id: one gesture, one step Back.
+  const gestures = useRef(0);
+  const nextGesture = (kind: string) => `${kind}-${++gestures.current}`;
+  const wheel = useRef<{ id: string; at: number } | null>(null);
+  const drag = useRef<{ x: number; from: number; to: number; gesture: string } | null>(null);
   // Live touch points, so a second finger turns the drag into a pinch.
   const touches = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<{ dist: number; from: number; to: number } | null>(null);
+  const pinch = useRef<
+    { dist: number; from: number; to: number; gesture: string } | null
+  >(null);
 
   // Any Subject may carry a Date and any document may Tag one, so the Lanes
   // move with the whole vault. Three reads that have to agree with each
@@ -314,11 +334,28 @@ export function TimelineView() {
     }),
     [links, data, s.docs, t.events, label],
   );
-  const allLanes = useMemo(() => matchedLanes(input(rows), NO_FILTERS), [input, rows]);
-  const matched = useMemo(() => matchedLanes(input(perioded.rows), f), [input, perioded.rows, f]);
-  // The extent ignores the filters, so narrowing them does not move the view.
-  const extent = useMemo(() => extentOf(allLanes), [allLanes]);
+  // Nothing outside the drawing limits is drawn (`drawableLanes`).
+  const allLanes = useMemo(
+    () => drawableLanes(matchedLanes(input(rows), NO_FILTERS)),
+    [input, rows],
+  );
+  const matched = useMemo(
+    () => drawableLanes(matchedLanes(input(perioded.rows), f)),
+    [input, perioded.rows, f],
+  );
+  // The Vault extent ignores the filters, so narrowing them does not move the
+  // view; Fit all shows it.
+  const extent = useMemo(() => vaultExtent(allLanes), [allLanes]);
   const [from, to] = range ?? extent;
+  /** Show `next`, kept inside the limits, and record the view it leaves for Back. */
+  const move = useCallback(
+    (next: View | null, gesture?: string) => {
+      if (next === null && range === null) return; // already Fit all
+      setHistory((h) => recordView(h, [from, to], gesture));
+      setRange(next && clampView(next));
+    },
+    [from, to, range],
+  );
   const GUTTER = width < 520 ? GUTTER_NARROW : GUTTER_WIDE;
   const plotW = Math.max(200, width - GUTTER - RIGHT_PAD);
   const x = useCallback(
@@ -328,15 +365,9 @@ export function TimelineView() {
   const yearAt = (px: number) => from + ((px - GUTTER) / plotW) * (to - from);
 
   const zoom = useCallback(
-    (factor: number, aroundYear?: number) => {
-      const center = aroundYear ?? (from + to) / 2;
-      let span = (to - from) * factor;
-      const full = extent[1] - extent[0];
-      span = Math.min(Math.max(span, 1), full * 4);
-      const left = center - (center - from) * (span / (to - from));
-      setRange([left, left + span]);
-    },
-    [from, to, extent],
+    (factor: number, aroundYear?: number, gesture?: string) =>
+      move(zoomAround([from, to], factor, aroundYear), gesture),
+    [from, to, move],
   );
 
   const onWheel = (e: ReactWheelEvent<SVGSVGElement>) => {
@@ -344,7 +375,11 @@ export function TimelineView() {
     const rect = e.currentTarget.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const factor = Math.exp(e.ctrlKey ? e.deltaY * 0.01 : e.deltaY * 0.0015);
-    zoom(factor, px >= GUTTER ? yearAt(px) : undefined);
+    const now = e.timeStamp;
+    const w = wheel.current;
+    const id = w && now - w.at < WHEEL_GESTURE_MS ? w.id : nextGesture("wheel");
+    wheel.current = { id, at: now };
+    zoom(factor, px >= GUTTER ? yearAt(px) : undefined, id);
   };
   /** The plot x of a pointer, and the two-finger midpoint / spread when pinching. */
   const spread = () => {
@@ -357,10 +392,10 @@ export function TimelineView() {
     capture(e.currentTarget, e.pointerId);
     if (touches.current.size === 2) {
       drag.current = null;
-      pinch.current = { dist: spread().dist, from, to };
+      pinch.current = { dist: spread().dist, from, to, gesture: nextGesture("pinch") };
     } else {
       pinch.current = null;
-      drag.current = { x: e.clientX, from, to };
+      drag.current = { x: e.clientX, from, to, gesture: nextGesture("drag") };
     }
   };
   const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
@@ -370,28 +405,25 @@ export function TimelineView() {
     if (p && touches.current.size === 2) {
       const { dist, mid } = spread();
       if (dist < 1) return;
-      const span = Math.min(
-        Math.max((p.to - p.from) * (p.dist / dist), 1),
-        (extent[1] - extent[0]) * 4,
-      );
       const rect = e.currentTarget.getBoundingClientRect();
       const px = Math.max(mid - rect.left, GUTTER);
       const center = p.from + ((px - GUTTER) / plotW) * (p.to - p.from);
-      const left = center - ((center - p.from) * span) / (p.to - p.from);
-      setRange([left, left + span]);
+      move(zoomAround([p.from, p.to], p.dist / dist, center), p.gesture);
       return;
     }
     const d = drag.current;
     if (!d) return;
     const dy = ((e.clientX - d.x) / plotW) * (d.to - d.from);
-    setRange([d.from - dy, d.to - dy]);
+    if (dy !== 0) move(panView([d.from, d.to], -dy), d.gesture);
   };
   const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
     touches.current.delete(e.pointerId);
     pinch.current = null;
     // The finger still down keeps panning from where it now is.
     const [rest] = [...touches.current.values()];
-    drag.current = rest ? { x: rest.x, from, to } : null;
+    drag.current = rest
+      ? { x: rest.x, from, to, gesture: nextGesture("drag") }
+      : null;
   };
 
   // Cluster members shown on hover, or on tap where there is no hover.
@@ -417,9 +449,9 @@ export function TimelineView() {
       const hi = Math.max(...ys);
       const span = Math.max((hi - lo) * 3, 1);
       const mid = (lo + hi) / 2;
-      setRange([mid - span / 2, mid + span / 2]);
+      move([mid - span / 2, mid + span / 2]);
     },
-    [],
+    [move],
   );
 
   // The cull comes last, so it narrows what the other filters already matched.
@@ -459,9 +491,7 @@ export function TimelineView() {
   );
   const propChips = useMemo(() => propertyNames(rows), [rows]);
 
-  const step = niceStep(to - from, plotW);
-  const ticks: number[] = [];
-  for (let y = Math.ceil(from / step) * step; y <= to; y += step) ticks.push(y);
+  const ticks = yearTicks(from, to, plotW);
   // A floor of three Lanes' worth, so an empty result still leaves a plot the
   // user can pan and zoom back to where the Lanes are.
   const height = AXIS_H + Math.max(lanes.length, 3) * LANE_H + 8;
@@ -516,7 +546,7 @@ export function TimelineView() {
             size="icon-sm"
             variant="outline"
             aria-label={t.zoom_fit}
-            onClick={() => setRange(null)}
+            onClick={() => move(null)}
           >
             <Maximize2 />
           </Button>

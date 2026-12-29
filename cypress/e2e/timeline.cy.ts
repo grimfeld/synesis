@@ -153,6 +153,29 @@ describe("Timeline", () => {
     cy.hubTitle("Death of Jesus");
   });
 
+  it("writes round axis years and never zooms past the drawing limits", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    // Years as people say them: "4000 BCE", "1 CE", never "4001 BCE" or a year 0.
+    cy.get("[data-testid=tl-year]").each(($t) => {
+      const m = /^(\d+) (BCE|CE)$/.exec($t.text());
+      expect(m, `axis year "${$t.text()}"`).to.not.equal(null);
+      const n = Number(m![1]);
+      expect(n, "no year 0").to.be.greaterThan(0);
+      if (!(n === 1 && m![2] === "CE")) expect(n % 2, `${$t.text()} is round`).to.equal(0);
+    });
+    // Zooming far out stops at 5000 BCE (astronomical -4999) and 2500 CE.
+    for (let i = 0; i < 6; i++) cy.get("button[aria-label='Zoom out']").click();
+    cy.get("[data-testid=timeline] > svg").should(($z) => {
+      expect(Number($z.attr("data-from"))).to.equal(-4999);
+      expect(Number($z.attr("data-to"))).to.equal(2500);
+    });
+    // The closest zoom is one year across.
+    for (let i = 0; i < 14; i++) cy.get("button[aria-label='Zoom in']").click();
+    cy.get("[data-testid=timeline] > svg").should(($z) => {
+      expect(Number($z.attr("data-to")) - Number($z.attr("data-from"))).to.equal(1);
+    });
+  });
+
   it("is reachable from the Command Palette", () => {
     cy.runCommand("Timeline");
     cy.get("h1").should("contain", "Timeline");
