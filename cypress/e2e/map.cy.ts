@@ -205,6 +205,15 @@ describe("Map", () => {
     cy.openDoc("Paul's second missionary journey");
     cy.get("[data-testid=journey-add-stop]").click();
     cy.get("[data-testid=journey-stop-input]").type("philippi");
+    // Its row reads its first verses, how many there are, and that picking it makes a Place.
+    cy.get("[data-testid=journey-stop-option][data-kind=gazetteer]")
+      .first()
+      .within(() => {
+        cy.get("[data-testid=place-row-name]").should("have.text", "Philippi");
+        cy.get("[data-testid=place-row-verses]").should("have.text", "Acts 16:12, 20:6, Philippians 1:1");
+        cy.get("[data-testid=place-row-count]").should("have.text", "4 verses");
+        cy.get("[data-testid=place-row-tag]").should("have.text", "New Place");
+      });
     cy.get("[data-testid=journey-stop-option][data-kind=gazetteer]").first().should("contain", "Philippi").click();
     cy.get("[data-testid=journey-stop]").last().should("contain", "Philippi").and("have.attr", "data-status", "ok");
     cy.docByTitle("Philippi").then((d) => {
@@ -219,6 +228,27 @@ describe("Map", () => {
     cy.get("[data-testid=journey-stop-option]").first().should("have.attr", "data-kind", "place");
     cy.get("[data-testid=journey-stop-close]").click();
     cy.get("[data-testid=journey-add-stop]").should("exist");
+  });
+
+  it("offers first, as a Stop, the Antioch its Journey's page cites (PLAN §40)", () => {
+    // The demo Vault holds an Antioch, which hides both Bible Antiochs: name it apart for this test.
+    cy.docByTitle("Antioch").then((antioch) => {
+      cy.bridge("rename_document", { id: antioch.id, title: "Antioch (mine)" });
+      cy.bridge("create_document", { docType: "journey", title: "To Pisidia", fields: {}, body: "Paul stood up in the synagogue, Acts 13:14.\n" });
+      cy.openApp();
+      cy.openDoc("To Pisidia");
+      cy.get("[data-testid=journey-add-stop]").click();
+      cy.get("[data-testid=journey-stop-input]").type("Antioch");
+      // The Vault's own Place still comes first, then the Bible place the page cites.
+      cy.get("[data-testid=journey-stop-option]").first().should("have.attr", "data-kind", "place");
+      cy.get("[data-testid=journey-stop-option][data-kind=gazetteer]")
+        .first()
+        .within(() => {
+          cy.get("[data-testid=place-row-note]").should("have.text", "in Pisidia");
+          cy.get("[data-testid=place-row-verses]").should("contain.text", "Acts 13:14");
+        });
+      cy.bridge("rename_document", { id: antioch.id, title: "Antioch" });
+    });
   });
 
   it("keeps the Book filter across a round-trip to a Hub", () => {
@@ -356,7 +386,7 @@ describe("Map", () => {
     cy.runCommand("Go to Map");
     cy.get("header").contains("button", "Place").click();
     cy.get("[data-testid=new-doc-form] [data-testid=gazetteer] input").type("Mount Tabor");
-    cy.get("[data-testid=new-doc-form] [data-testid=gazetteer] li button").first().click();
+    cy.get("[data-testid=new-doc-form] [data-testid=gazetteer-option]").first().click();
     cy.get("[data-testid=new-doc-title]").should("have.value", "Mount Tabor");
     cy.get("[data-testid=new-doc-form] [data-testid=kind-picker]").should("have.attr", "data-kind", "mountain");
   });

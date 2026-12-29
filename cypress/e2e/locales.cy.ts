@@ -3,6 +3,7 @@
 // the overflow (Card is overflow-hidden). Every view must stay inside its box in
 // every language, at phone width as well as on a desktop window.
 import { expectNoOverflow } from "../support/layout";
+import { restoreWheelHint, unseeWheelHint } from "../support/timeline";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
 
 const LANGS = ["en", "fr"] as const;
@@ -63,6 +64,8 @@ describe("Locale layout", () => {
     cy.bridge("set_language", { lang: "en" });
     // A Lane hidden here is remembered for this Vault: hide none in the next test.
     cy.resetTimelineFilters();
+    // The wheel hint is a per-Device setting: put the Device's own value back.
+    restoreWheelHint();
   });
 
   for (const lang of LANGS) {
@@ -258,6 +261,77 @@ describe("Locale layout", () => {
         cy.get("[data-testid=period-clear]").should("be.visible");
         expectNoOverflow();
       });
+
+      // "Pour zoomer, maintenez Ctrl en faisant tourner la molette…": the
+      // wheel hint wraps inside the pinned header on a 320px phone.
+      it("keeps the Timeline's wheel hint inside a narrow phone", () => {
+        unseeWheelHint();
+        cy.viewport(320, 640);
+        cy.openApp();
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        // On the Timeline itself, where the listener is: the Lanes run past
+        // the bottom of a 640px screen, so their centre is out of sight.
+        cy.get("[data-testid=timeline]").trigger("wheel", { deltaY: 100, clientX: 200, clientY: 300 });
+        cy.get("[data-testid=tl-wheel-hint]").should("be.visible").and(($h) => {
+          const r = $h[0].getBoundingClientRect();
+          expect(r.left, "hint left").to.be.gte(0);
+          expect(r.right, "hint right").to.be.lte(320);
+        });
+        expectNoOverflow();
+      });
+
+      // "4273 av. n. è. – 348 de n. è. · 4 620 ans" over the Overview strip,
+      // with Back among the header's buttons and the note on the Dates
+      // outside the limits, at 390px and 320px: the strip keeps the full
+      // width with fewer years, none of them overlapping, and the header's
+      // buttons stay on one row inside the screen.
+      for (const width of [390, 320]) {
+        it(`keeps the Overview strip, the written range and Back inside a ${width}px phone`, () => {
+          // Fresh Vault: a Date past the limits, so the note shows too.
+          cy.bridge("create_document", { docType: "character", title: "Methuselah", fields: { born: "9000 BCE" } });
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-timeline]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          cy.get("[data-testid=tl-range]")
+            .invoke("text")
+            .should("match", lang === "fr" ? / av\. n\. è\. – .* · [\d\s\u202f]+ ans$/ : / BCE – .* · [\d,]+ years$/);
+          cy.get("[data-testid=tl-outside]").should("be.visible");
+          fillsWidth("[data-testid=tl-strip]", "[data-testid=timeline]");
+          cy.get("[data-testid=tl-strip-year]").should(($ys) => {
+            expect($ys.length, "strip years").to.be.within(1, 5);
+            const boxes = [...$ys].map((y) => y.getBoundingClientRect());
+            for (const b of boxes) {
+              expect(b.left, "strip year left").to.be.gte(0);
+              expect(b.right, "strip year right").to.be.lte(width);
+            }
+            for (let i = 1; i < boxes.length; i++)
+              expect(boxes[i].left, "strip years apart").to.be.greaterThan(boxes[i - 1].right);
+          });
+          cy.get("[data-testid=tl-year]").should(($ys) => {
+            const boxes = [...$ys].map((y) => y.getBoundingClientRect());
+            for (let i = 1; i < boxes.length; i++)
+              expect(boxes[i].left, "axis years apart").to.be.greaterThan(boxes[i - 1].right);
+          });
+          cy.get("[data-testid=tl-back]").should("be.visible");
+          cy.get("[data-testid=tl-back]").closest("header").find("button:visible").should(($bs) => {
+            const tops = new Set([...$bs].map((b) => Math.round(b.getBoundingClientRect().top)));
+            expect(tops.size, "header buttons on one row").to.equal(1);
+            for (const b of $bs) expect(b.getBoundingClientRect().right, "header button right").to.be.lte(width);
+          });
+          expectNoOverflow();
+          cy.get("[data-testid=tl-outside]").click();
+          cy.get("[data-testid=tl-outside-list]").should(($p) => {
+            const r = $p[0].getBoundingClientRect();
+            expect(r.left, "list left").to.be.gte(0);
+            expect(r.right, "list right").to.be.lte(width);
+          });
+          expectNoOverflow();
+        });
+      }
 
       // "Lignes des Événements" beside its checkbox, in a popover on a 320px
       // phone: the label wraps rather than pushing the popover off screen.
@@ -1262,6 +1336,28 @@ describe("Locale layout", () => {
         cy.get("[data-testid=journey-add-stop]").click();
         cy.get("[data-testid=journey-stop-input]").type("kadesh");
         cy.get("[data-testid=journey-stop-option][data-kind=gazetteer]").should("exist");
+        expectNoOverflow();
+      });
+
+      // Bible-place rows (spec #403): a shared name with what tells it apart,
+      // the modern name, the first verses as Passages and « 18 versets », in
+      // the New Place dialog's lookup and the Stop picker, wrapping at phone width.
+      it("keeps the Bible-place rows of the lookup and the Stop picker inside the screen", () => {
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=sidebar-search]").click();
+        cy.get("[data-testid=palette] input[cmdk-input]").type(">place");
+        cy.get("[data-testid=palette] [cmdk-item][data-value='create.place']").first().click();
+        cy.get("[data-testid=new-doc-form] [data-testid=gazetteer] input").type("Antioch");
+        cy.get("[data-testid=gazetteer-option] [data-testid=place-row-note]").should("have.length.at.least", 2);
+        cy.get("[data-testid=gazetteer-option] [data-testid=place-row-verses]").first().should("be.visible");
+        expectNoOverflow();
+        // The first Escape closes the lookup's list, the second the dialog.
+        cy.get("[data-testid=new-doc-form] [data-testid=gazetteer] input").type("{esc}{esc}");
+        cy.get("[data-testid=new-doc-form]").should("not.exist");
+        cy.openDoc("Paul's second missionary journey");
+        cy.get("[data-testid=journey-add-stop]").click();
+        cy.get("[data-testid=journey-stop-input]").type("antioch");
+        cy.get("[data-testid=journey-stop-option][data-kind=gazetteer] [data-testid=place-row-count]").should("exist");
         expectNoOverflow();
       });
 

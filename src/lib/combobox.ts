@@ -57,3 +57,13 @@ export function comboboxOpen(focus: boolean, shown: boolean, listed: boolean): b
 export function activeOption(open: boolean, active: number | null, count: number): number | null {
   return open && active !== null && active < count ? active : null;
 }
+
+/**
+ * The option Enter picks in a list with no Create row (the Bible-place
+ * lookup): the one the arrows moved to, else the only one; among several
+ * with none pointed at, nothing.
+ */
+export function enterPick(active: number | null, count: number): number | null {
+  if (active !== null) return active < count ? active : null;
+  return count === 1 ? 0 : null;
+}
