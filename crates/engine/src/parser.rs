@@ -662,4 +662,25 @@ mod tests {
         // A document named like a Passage is not a Picture.
         assert_eq!(refs("[[1 John 3]]"), vec!["1 John 3"]);
     }
+
+    /// The last verse of six chapters was missing from the versification, so
+    /// neither a Passage naming it nor a range up to it was detected.
+    #[test]
+    fn the_last_verse_of_chapters_that_were_one_short() {
+        for (text, passage) in [
+            ("Matthew 2:23", "Matthew 2:23"),
+            ("Mt 22:46", "Matthew 22:46"),
+            ("Matthieu 26:75", "Matthew 26:75"),
+            ("Mark 4:41", "Mark 4:41"),
+            ("Mr 7:37", "Mark 7:37"),
+            ("Marc 8:38", "Mark 8:38"),
+        ] {
+            assert_eq!(refs(text), vec![passage], "{text}");
+        }
+        assert_eq!(refs("Matthew 26:69-75"), vec!["Matthew 26:69-75"]);
+        assert_eq!(refs("Mark 4:35-41"), vec!["Mark 4:35-41"]);
+        // The verse after the last one is still no Passage.
+        assert!(refs("Matthew 2:24").is_empty());
+        assert!(refs("Mark 8:39").is_empty());
+    }
 }
