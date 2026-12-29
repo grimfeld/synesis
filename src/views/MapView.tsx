@@ -43,7 +43,7 @@ import { isFiltered, NO_PERIOD_FILTER, ordered } from "@/lib/period";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { sliderExtent } from "@/lib/periodSlider";
 import { yearOf } from "@/lib/timeline";
-import { createMap, LngLatBounds, type AtlasMap, type MlMap } from "@/lib/maplibre";
+import { canDrawMap, createMap, LngLatBounds, type AtlasMap, type MlMap } from "@/lib/maplibre";
 import { MarkerLayer, onMarker, type MarkerSpec } from "@/lib/mapMarkers";
 import { ShapeOverlay, viewportOf, type OverlayShape } from "@/lib/mapOverlay";
 import { useQuery } from "@/lib/useQuery";
@@ -53,6 +53,7 @@ import { useT } from "@/i18n";
 import { ViewHeader } from "@/components/ViewHeader";
 import { MapFilters } from "@/components/MapFilters";
 import { MapLegend } from "@/components/MapLegend";
+import { MapCannotDraw } from "@/components/MapCannotDraw";
 import { PeriodBar } from "@/components/PeriodBar";
 import { PeriodSlider } from "@/components/PeriodSlider";
 import { Button } from "@/components/ui/button";
@@ -385,6 +386,9 @@ export function MapView() {
     if (!el || map.current) return;
     let made: AtlasMap;
     try {
+      // MapLibre would fall back to WebGL1, which the Map is not built or
+      // tested on: without WebGL2 it lists the Places instead (#424).
+      if (!canDrawMap()) throw new Error("no WebGL2");
       made = createMap(el, { center: [35.2, 31.8], zoom: 5, credits: credits.current });
     } catch (e) {
       // No WebGL2 here: say so on the page rather than leave it blank (#424).
@@ -692,11 +696,7 @@ export function MapView() {
           within the Map, so the mobile sheet and the dialogs (z-50) cover them. */}
       <div className="relative isolate min-h-0 flex-1">
         <div data-testid="map" ref={host} className="size-full" />
-        {cannotDraw && (
-          <p data-testid="map-cannot-draw" className="absolute inset-x-0 top-1/3 z-[1000] px-8 text-center text-sm text-muted-foreground">
-            {t.map_cannot_draw}
-          </p>
-        )}
+        {cannotDraw && <MapCannotDraw places={places} journeys={journeys} onOpen={s.openDoc} />}
         <BorderDrawing
           map={map}
           overlay={overlay}
@@ -770,7 +770,7 @@ export function MapView() {
               </div>
             );
           })()}
-        {shown.length > 0 && (
+        {!cannotDraw && shown.length > 0 && (
           <MapLegend
             kinds={legend.kinds}
             plain={legend.plain}
@@ -788,7 +788,7 @@ export function MapView() {
             onFill={() => fillKinds().catch(console.error)}
           />
         )}
-        {places.length > 0 && shown.length === 0 && (
+        {!cannotDraw && places.length > 0 && shown.length === 0 && (
           <div className="pointer-events-none absolute inset-x-0 top-1/3 z-[1000] flex flex-col items-center gap-3 px-8 text-center">
             <p data-testid="map-empty" className="text-sm text-muted-foreground">
               {t.map_filtered_empty}

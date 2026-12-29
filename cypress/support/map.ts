@@ -29,3 +29,19 @@ export function placeCorners(points: [number, number][]) {
   });
   map().dblclick(...points[points.length - 1]);
 }
+
+/**
+ * Take WebGL2 away from the page loaded now, as on a device without it
+ * (#424): every canvas answers `null` for a `webgl2` context, so the Map
+ * cannot be drawn and shows its page of Places and Journeys instead. Call it
+ * after `cy.openApp()` and before opening the Map; the next visit undoes it.
+ */
+export function withoutWebGL2() {
+  cy.window().then((win) => {
+    const proto = win.HTMLCanvasElement.prototype;
+    const getContext = proto.getContext;
+    cy.stub(proto, "getContext").callsFake(function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+      return kind === "webgl2" ? null : getContext.call(this, kind, ...(rest as []));
+    });
+  });
+}
