@@ -10,7 +10,23 @@ describe("Tutorial: Timeline", () => {
   });
   afterEach(() => cy.resetTimelineFilters());
 
-  const span = ($svg: JQuery) => Number($svg.attr("data-to")) - Number($svg.attr("data-from"));
+  /** The years on screen, read off the scrolling Lanes' SVG. */
+  const plot = "[data-testid=timeline] > svg";
+  const view = ($svg: JQuery) => ({
+    from: Number($svg.attr("data-from")),
+    to: Number($svg.attr("data-to")),
+    span: Number($svg.attr("data-to")) - Number($svg.attr("data-from")),
+  });
+  /** Press at `x` on the Overview strip's band and drag `dx` pixels, as a mouse does. */
+  const dragStrip = (x: number, dx: number) =>
+    cy.get("[data-testid=tl-strip]").then(($s) => {
+      const y = $s[0].getBoundingClientRect().top + 9;
+      cy.get("[data-testid=tl-strip]")
+        .trigger("pointerdown", { pointerId: 1, pointerType: "mouse", button: 0, clientX: x, clientY: y })
+        .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: x + dx / 2, clientY: y })
+        .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: x + dx, clientY: y })
+        .trigger("pointerup", { pointerId: 1, pointerType: "mouse", clientX: x + dx, clientY: y });
+    });
 
   it("can be followed to the end", () => {
     cy.get("[data-testid=nav-timeline]").click();
@@ -43,20 +59,114 @@ describe("Tutorial: Timeline", () => {
     cy.get("[data-testid=tl-search]").clear();
     cy.tutorialNext();
 
-    // 2. Zoom in and fit back; crowded Dates form Clusters at fit zoom.
+    // 2. Ctrl + wheel, the buttons and the keys zoom; the plain wheel only
+    //    scrolls, under the pinned years and Events Lane; crowded Dates form
+    //    Clusters at fit zoom.
     cy.tutorialStep(1);
     cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]").should("exist");
-    cy.get("[data-testid=timeline] > svg").then(($svg) => {
-      const all = span($svg);
-      cy.get("button[aria-label='Zoom in']").click();
-      cy.get("[data-testid=timeline] > svg").should(($z) => expect(span($z)).to.be.lessThan(all));
+    cy.get(plot).then(($svg) => {
+      const all = view($svg);
+      cy.get(plot).trigger("wheel", { deltaY: 200, clientX: 600, clientY: 200 });
+      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
+      cy.get("[data-testid=tl-head]").should("have.attr", "data-pinned", "events");
+      cy.get(plot).trigger("wheel", { deltaY: -100, ctrlKey: true, clientX: 600, clientY: 200 });
+      cy.get(plot).should(($z) => expect(view($z).span).to.be.lessThan(all.span));
       cy.get("button[aria-label='Fit all']").click();
-      cy.get("[data-testid=timeline] > svg").should(($z) => expect(span($z)).to.equal(all));
+      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
+      cy.get("button[aria-label='Zoom in']").click();
+      cy.get(plot).should(($z) => expect(view($z).span).to.be.lessThan(all.span));
+      cy.get("[data-testid=timeline]").focus().type("-");
+      cy.get(plot).should(($z) => expect(view($z).span).to.be.closeTo(all.span, 2));
+      cy.get("[data-testid=timeline]").type("+0");
+      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
     });
     cy.tutorialNext();
 
-    // 3. Search narrows the Lanes; Clear filters restores them.
+    // 3. Shift + wheel, a sideways swipe, a drag and the arrows move through
+    //    the years, width kept; the range above writes them out.
     cy.tutorialStep(2);
+    cy.get("button[aria-label='Zoom in']").click();
+    const moves = (act: () => void, later: boolean) =>
+      cy.get(plot).then(($svg) => {
+        const start = view($svg);
+        act();
+        cy.get(plot).should(($m) => {
+          expect(view($m).span).to.be.closeTo(start.span, start.span * 0.02);
+          if (later) expect(view($m).from).to.be.greaterThan(start.from);
+          else expect(view($m).from).to.be.lessThan(start.from);
+        });
+      });
+    moves(() => cy.get(plot).trigger("wheel", { deltaY: 200, shiftKey: true, clientX: 600, clientY: 200 }), true);
+    moves(() => cy.get(plot).trigger("wheel", { deltaX: -300, deltaY: 10, clientX: 600, clientY: 200 }), false);
+    moves(
+      () =>
+        cy.get(plot).then(($svg) => {
+          const r = $svg[0].getBoundingClientRect();
+          const x = r.left + r.width * 0.7;
+          const y = r.top + 40;
+          cy.get(plot)
+            .trigger("pointerdown", { pointerId: 1, pointerType: "mouse", button: 0, clientX: x, clientY: y })
+            .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: x - 50, clientY: y })
+            .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: x - 100, clientY: y })
+            .trigger("pointerup", { pointerId: 1, pointerType: "mouse", clientX: x - 100, clientY: y });
+        }),
+      true,
+    );
+    moves(() => cy.get("[data-testid=timeline]").focus().type("{rightarrow}"), true);
+    moves(() => cy.get("[data-testid=timeline]").type("{leftarrow}"), false);
+    cy.get("[data-testid=tl-range]")
+      .invoke("text")
+      .should("match", /^\d+ (BCE|CE) – \d+ (BCE|CE) · [\d,]+ years?$/);
+    cy.get("button[aria-label='Fit all']").click();
+    cy.tutorialNext();
+
+    // 4. The Overview strip spans the whole chronology, whatever the filters;
+    //    dragging its window moves the view; Back steps back, never off the
+    //    Timeline.
+    cy.tutorialStep(3);
+    cy.get(plot).then(($svg) => {
+      const all = view($svg);
+      cy.get("[data-testid=tl-strip]").should(($s) => {
+        expect(Number($s.attr("data-from"))).to.equal(all.from);
+        expect(Number($s.attr("data-to"))).to.equal(all.to);
+      });
+      cy.get("[data-testid=tl-strip-mark]").should("have.length.greaterThan", 0);
+      // A search narrows the Lanes, never the strip.
+      cy.get("[data-testid=tl-search]").type("Paul");
+      cy.get("[data-testid=tl-strip]").should(($s) => {
+        expect(Number($s.attr("data-from"))).to.equal(all.from);
+        expect(Number($s.attr("data-to"))).to.equal(all.to);
+      });
+      cy.get("[data-testid=tl-search]").clear();
+      // Back holds this visit's views: leaving the Timeline starts it again.
+      cy.get("[data-testid=tl-back]").should("not.be.disabled");
+      cy.get("[data-testid=nav-coverage]").click();
+      cy.get("[data-testid=nav-timeline]").click();
+      cy.get("[data-testid=tl-back]").should("be.disabled");
+      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
+      cy.get("button[aria-label='Zoom in']").click();
+      cy.get(plot).then(($z) => {
+        const zoomed = view($z);
+        cy.get("[data-testid=tl-strip-window]").then(($w) => {
+          const w = $w[0].getBoundingClientRect();
+          dragStrip(w.left + w.width / 2, 60);
+        });
+        cy.get(plot).should(($m) => {
+          expect(view($m).from).to.be.greaterThan(zoomed.from);
+          expect(view($m).span).to.be.closeTo(zoomed.span, 2);
+        });
+        cy.get("[data-testid=tl-back]").click();
+        cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(zoomed));
+        cy.get("[data-testid=tl-back]").click();
+        cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(all));
+        cy.get("[data-testid=tl-back]").should("be.disabled");
+        cy.get("h1").should("contain", "Timeline");
+      });
+    });
+    cy.tutorialNext();
+
+    // 5. Search narrows the Lanes; Clear filters restores them.
+    cy.tutorialStep(4);
     cy.get("[data-testid=tl-lane]").its("length").then((all) => {
       cy.get("[data-testid=tl-search]").type("Paul");
       cy.get("[data-testid=tl-lane][data-type=character]").should("have.length", 1).and("contain", "Paul");
@@ -68,8 +178,8 @@ describe("Tutorial: Timeline", () => {
     cy.closePopover();
     cy.tutorialNext();
 
-    // 4. Hide a Lane, and bring it back from Filter.
-    cy.tutorialStep(3);
+    // 6. Hide a Lane, and bring it back from Filter.
+    cy.tutorialStep(5);
     cy.docByTitle("Paul").then((paul) => {
       cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`).click({ force: true });
       cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
@@ -85,8 +195,8 @@ describe("Tutorial: Timeline", () => {
     cy.closePopover();
     cy.tutorialNext();
 
-    // 5. A Period narrows to what overlaps it, and clears in one click.
-    cy.tutorialStep(4);
+    // 7. A Period narrows to what overlaps it, and clears in one click.
+    cy.tutorialStep(6);
     cy.get("[data-testid=period]").click();
     cy.get("[data-testid=period-from]").type("1100");
     cy.get("[data-testid=period-to]").type("1000");
@@ -118,9 +228,9 @@ describe("Tutorial: Timeline", () => {
     );
     cy.tutorialNext();
 
-    // 6. A region takes in every Place inside its Border: prophets in Judah,
+    // 8. A region takes in every Place inside its Border: prophets in Judah,
     //    640–580 BCE, is Jeremiah alone.
-    cy.tutorialStep(5);
+    cy.tutorialStep(7);
     const lane = (title: string) =>
       cy.docByTitle(title).then((d) => cy.get(`[data-testid=tl-lane][data-lane=${d.id}]`));
     cy.get("[data-testid=period-places]").click();
@@ -150,8 +260,8 @@ describe("Tutorial: Timeline", () => {
     lane("Moses").should("exist");
     cy.tutorialNext();
 
-    // 7. A mark opens its Hub, which shows its Lane in miniature.
-    cy.tutorialStep(6);
+    // 9. A mark opens its Hub, which shows its Lane in miniature.
+    cy.tutorialStep(8);
     cy.get("[data-testid=tl-search]").type("Death of Jesus");
     cy.docByTitle("Death of Jesus").then((ev) => {
       cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).click({ force: true });
@@ -163,9 +273,9 @@ describe("Tutorial: Timeline", () => {
     cy.get("[data-testid=tl-search]").should("have.value", "Death of Jesus").clear();
     cy.tutorialNext();
 
-    // 8. An Event naming only David shows on his Lane; the switch puts it on
+    // 10. An Event naming only David shows on his Lane; the switch puts it on
     //    everyone's Timeline, and back.
-    cy.tutorialStep(7);
+    cy.tutorialStep(9);
     const where = "[data-testid=event-shows-where]";
     const toggle = "[data-testid=event-on-all-timelines]";
     const onEventsLane = (id: string) =>
@@ -193,8 +303,8 @@ describe("Tutorial: Timeline", () => {
     });
     cy.tutorialNext();
 
-    // 9. Do it once: a new Event with a Start Date lands on the Events Lane.
-    cy.tutorialStep(8);
+    // 11. Do it once: a new Event with a Start Date lands on the Events Lane.
+    cy.tutorialStep(10);
     cy.tutorialCommand("create.event");
     cy.get("[data-testid=new-doc-form]").should("contain", "Event");
     cy.get("[data-testid=new-doc-form] input").first().type("Paul shipwrecked on Malta");
