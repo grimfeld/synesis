@@ -62,8 +62,9 @@ shrink below its content is simply clipped. When adding UI:
 ## Keyboard focus
 
 When an action removes, disables or closes what holds the keyboard focus (a chip's ×, a form's
-Cancel, a menu), move the focus on purpose: to the next item, else to the control that opened it.
-Never leave it on `<body>`. Test it.
+Cancel, a menu), move the focus on purpose: to what the action opened or added, else the next
+item, else the box or button it belongs to. Never leave it on `<body>`. Assert where it lands in
+the feature's Cypress spec (`.should("have.focus")`).
 
 ## UI smoke testing without the Tauri window
 
