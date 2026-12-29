@@ -1,7 +1,7 @@
 // The Map view (PLAN §19): today's baseline — every Place with coordinates
 // plots, and a marker opens its Hub. Tiles are unreliable offline, so the view
 // is asserted through the `data-zoom` / `data-center` hooks MapView exposes.
-import { mapSettled } from "../support/map";
+import { mapSettled, withoutWebGL2 } from "../support/map";
 import { vaultFile } from "../support/vault";
 
 describe("Map", () => {
@@ -87,6 +87,35 @@ describe("Map", () => {
   it("credits the Map's data sources on it", () => {
     cy.runCommand("Go to Map");
     cy.get("[data-testid=map] .maplibregl-ctrl-attrib").should("contain", "Natural Earth").and("contain", "Mapzen");
+  });
+
+  // #424: without WebGL2 the Map says why it cannot be drawn and lists the
+  // Places and Journeys instead, each opening its Hub.
+  it("lists the Places and Journeys when the map cannot be drawn", () => {
+    withoutWebGL2();
+    cy.runCommand("Go to Map");
+    cy.get("[data-testid=map-cannot-draw]").should("be.visible");
+    cy.get("[data-testid=map-cannot-draw-why]").should("contain", "WebGL2");
+    cy.get("[data-testid=map] .maplibregl-canvas").should("not.exist");
+    cy.get("[data-testid=map-legend-open]").should("not.exist");
+    cy.query<{ id: string }[]>({ kind: "places" }).then((places) => {
+      cy.get("[data-testid=map-cannot-draw-place]").should("have.length", places.length);
+    });
+    cy.query<{ doc: { id: string } }[]>({ kind: "journeys" }).then((journeys) => {
+      expect(journeys.length, "Journeys in the demo vault").to.be.greaterThan(0);
+      cy.get("[data-testid=map-cannot-draw-journey]").should("have.length", journeys.length);
+    });
+    cy.contains("[data-testid=map-cannot-draw-place]", "Corinth").click();
+    cy.hubTitle("Corinth");
+    cy.get("[data-testid=hub-header]").should("contain", "Place");
+  });
+
+  it("opens a Journey's Hub from the page shown when the map cannot be drawn", () => {
+    withoutWebGL2();
+    cy.runCommand("Go to Map");
+    cy.contains("[data-testid=map-cannot-draw-journey]", "The Exodus route").click();
+    cy.hubTitle("The Exodus route");
+    cy.get("[data-testid=hub-header]").should("contain", "Journey");
   });
 
   it("opens a Place's Hub when its marker is clicked", () => {
