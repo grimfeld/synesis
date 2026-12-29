@@ -56,6 +56,8 @@ describe("Places", () => {
   it("New Place in French: a Bible place is found, shown and titled by its French name (PLAN §40)", () => {
     cy.bridge("set_language", { lang: "fr" });
     cy.openApp();
+    // The page says it is French, so a screen reader reads it with a French voice.
+    cy.get("html").should("have.attr", "lang", "fr");
     cy.palette(">place");
     cy.get("[data-testid=palette] [cmdk-item][data-value='create.place']").first().click();
     for (const q of ["Ephesus", "Éphèse"]) {
