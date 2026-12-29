@@ -289,4 +289,28 @@ mod tests {
         assert!(!Passage::verse(43, 3, 99).is_valid());
         assert!(Passage::verse(19, 119, 176).is_valid());
     }
+
+    /// These six chapters were each one verse short.
+    #[test]
+    fn chapters_that_were_one_verse_short() {
+        for (book, chapter, verses) in [
+            (40, 2, 23),
+            (40, 22, 46),
+            (40, 26, 75),
+            (41, 4, 41),
+            (41, 7, 37),
+            (41, 8, 38),
+        ] {
+            assert_eq!(
+                verse_count(book, chapter),
+                Some(verses),
+                "{} {chapter}",
+                super::book(book).english
+            );
+            assert_eq!(
+                Passage::chapter(book, chapter).last(),
+                VerseId::new(book, chapter, verses)
+            );
+        }
+    }
 }

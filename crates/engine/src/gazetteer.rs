@@ -494,12 +494,8 @@ mod tests {
 
     #[test]
     fn every_verse_exists_in_english_versification() {
-        // The app's table gives Matthew 2 22 verses where English Bibles have
-        // 23 ("He shall be called a Nazarene"): the table's fault, not the
-        // source's, so Nazareth keeps the verse.
-        let missing_from_table = [VerseId::new(40, 2, 23)];
         for p in PLACES.iter() {
-            for v in p.verses.iter().filter(|v| !missing_from_table.contains(v)) {
+            for v in &p.verses {
                 let max = crate::scripture::verse_count(v.book(), v.chapter());
                 assert!(
                     max.is_some_and(|m| v.verse() >= 1 && v.verse() <= m),
