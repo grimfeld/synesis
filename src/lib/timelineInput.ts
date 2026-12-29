@@ -88,10 +88,13 @@ const KEYS: Record<string, KeyAction> = {
 
 /**
  * What a key does on the focused Timeline, or null to leave it alone: never
- * while typing in a field, never with Ctrl, ⌘ or Alt (the app's shortcuts).
+ * while typing in a field, never with Ctrl, ⌘ or Alt (the app's shortcuts),
+ * and, given the Timeline's own element `host`, never for a key from outside
+ * it (React bubbles a portaled popover's keys to the Timeline).
  */
-export function timelineKey(e: KeyInput): KeyAction | null {
+export function timelineKey(e: KeyInput, host?: Node | null): KeyAction | null {
   if (e.ctrlKey || e.metaKey || e.altKey || typingInField(e.target)) return null;
+  if (host && !(e.target instanceof Node && host.contains(e.target))) return null;
   return KEYS[e.key] ?? null;
 }
 

@@ -202,7 +202,7 @@ export function useTimelineView({
   }, [wheelHint]);
   /** ← → ↑ ↓ + − 0 on the focused Timeline, never while typing in a field. */
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const a = timelineKey(e);
+    const a = timelineKey(e, host.current);
     if (!a || !enabled) return;
     e.preventDefault();
     if (a.kind === "scroll") {

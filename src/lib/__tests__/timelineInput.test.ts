@@ -77,6 +77,20 @@ const key = (k: string, over: Partial<Parameters<typeof timelineKey>[0]> = {}) =
   timelineKey({ key: k, ctrlKey: false, metaKey: false, altKey: false, target: null, ...over });
 
 describe("timelineKey", () => {
+  it("leaves alone a key from outside the Timeline, such as a popover it opened", () => {
+    const host = document.createElement("div");
+    const inside = document.createElement("button");
+    host.appendChild(inside);
+    // A portaled popover's list: React bubbles its keys to the Timeline.
+    const popover = document.createElement("button");
+    document.body.append(host, popover);
+    const press = (target: EventTarget) =>
+      timelineKey({ key: "ArrowLeft", ctrlKey: false, metaKey: false, altKey: false, target }, host);
+    expect(press(popover)).toBe(null);
+    expect(press(inside)).toEqual({ kind: "pan", dir: -1 });
+    expect(press(host)).toEqual({ kind: "pan", dir: -1 });
+  });
+
   it("moves through the years with ← and →", () => {
     expect(key("ArrowLeft")).toEqual({ kind: "pan", dir: -1 });
     expect(key("ArrowRight")).toEqual({ kind: "pan", dir: 1 });
