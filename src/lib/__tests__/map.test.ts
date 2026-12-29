@@ -245,7 +245,18 @@ describe("chip lists", () => {
 
 describe("stopChoices", () => {
   const places = [place("a", "Antioch"), place("p", "Pisidian Antioch"), place("c", "Corinth")];
-  const hit = (name: string, lat = 1, lon = 2): GazetteerHit => ({ name, lat, lon, modern_name: "", verses: 1, kind: null });
+  const hit = (name: string, lat = 1, lon = 2): GazetteerHit => ({
+    id: `a-${name}`,
+    name,
+    lat,
+    lon,
+    modern_name: "",
+    verses: 1,
+    first_verses: [],
+    names: [],
+    note: null,
+    kind: null,
+  });
 
   it("offers nothing until something is typed", () => {
     expect(stopChoices("  ", places, [hit("Antioch 1")])).toEqual([]);

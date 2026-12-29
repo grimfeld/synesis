@@ -593,11 +593,21 @@ export interface Journey {
 
 /** A hit in the bundled Bible-place gazetteer (OpenBible.info, CC BY 4.0). */
 export interface GazetteerHit {
+  /** The place's ID in the source (OpenBible's, or `synesis-…` for a region added by hand). */
+  id: string;
+  /** The source's name, numbered where several places share it ("Antioch 2"). */
   name: string;
   lat: number;
   lon: number;
   modern_name: string;
+  /** How many verses mention it. */
   verses: number;
+  /** The first of those verses (packed VerseIds, canonical order), at most three. */
+  first_verses: number[];
+  /** Other Bible spellings it is found by, most used first. Searchable only, never Aliases. */
+  names: string[];
+  /** What tells it apart from places of the same name ("in Pisidia"), or null. */
+  note: string | null;
   /** A built-in Place kind (PLAN §27.3), or null where none fits. */
   kind: string | null;
 }
