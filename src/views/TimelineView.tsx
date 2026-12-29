@@ -415,6 +415,16 @@ export function TimelineView() {
     (y: number) => GUTTER + ((y - from) / (to - from)) * plotW,
     [from, to, plotW, GUTTER],
   );
+  // "Open in Timeline" asked for the picked Subject's years: the view Zoom to
+  // its years shows, moved to once its Lane is known, then forgotten (also
+  // when it has no Lane to show).
+  const goTo = s.timelineGoTo;
+  const setGoTo = s.setTimelineGoTo;
+  useEffect(() => {
+    if (!data || goTo == null) return;
+    if (picked?.id === goTo && pickYears) move(pickZoomView(pickYears));
+    setGoTo(null);
+  }, [data, goTo, picked, pickYears, move, setGoTo]);
   // Cluster members shown on hover, or on tap where there is no hover.
   const [card, setCard] = useState<CardState | null>(null);
   // The mark a mouse is over, for its Event line's emphasis; never remembered.

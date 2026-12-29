@@ -681,15 +681,16 @@ describe("Timeline", () => {
     });
   });
 
-  it("brings a hidden Subject back when its Hub opens it in the Timeline", () => {
+  it("picks a hidden Subject when its Hub opens it in the Timeline, and keeps its Lane hidden", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.docByTitle("Abraham").then((abraham) => {
       cy.get(`[data-testid=tl-lane][data-lane=${abraham.id}] [data-testid=tl-lane-hide]`).click({ force: true });
       cy.get(`[data-testid=tl-lane][data-lane=${abraham.id}]`).should("not.exist");
       cy.openDoc("Abraham");
       cy.get("[data-testid=tl-open-full]").click();
-      cy.get("[data-testid=tl-search]").should("have.value", "Abraham");
-      cy.get(`[data-testid=tl-lane][data-lane=${abraham.id}]`).should("exist");
+      cy.get(pickLane).should("have.attr", "data-lane", abraham.id);
+      cy.get("[data-testid=tl-search]").should("have.value", "");
+      cy.get(`[data-testid=tl-lane][data-lane=${abraham.id}]`).should("not.exist");
       cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1");
     });
   });
