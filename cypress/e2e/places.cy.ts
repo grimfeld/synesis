@@ -125,12 +125,14 @@ describe("Places", () => {
     antiochs().then((n) => expect([...n].map((e) => e.textContent)).to.deep.equal(["in Pisidia", "in Syria"]));
     // Nothing is chosen for the user.
     cy.get("[data-testid=set-location-pos]").should("not.contain", "38.3061");
-    cy.get("[data-testid=set-location]").contains("button", "Cancel").click();
+    cy.contains("[role=dialog] button", "Cancel").click();
+    cy.get("[data-testid=set-location]").should("not.exist");
 
     lookUp("Where the prophets met");
     note(0).should("have.text", "in Syria");
     verses(0).should("contain.text", "Acts 13:1");
-    cy.get("[data-testid=set-location]").contains("button", "Cancel").click();
+    cy.contains("[role=dialog] button", "Cancel").click();
+    cy.get("[data-testid=set-location]").should("not.exist");
 
     // A page that cites no Scripture: the most-mentioned first, as before.
     lookUp("Somewhere quiet");
