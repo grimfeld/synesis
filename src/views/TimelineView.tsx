@@ -967,6 +967,7 @@ export function TimelineView() {
               </div>
               <div className="relative">
                 <svg
+                  data-testid="tl-head-plot"
                   width={svgW}
                   height={headH}
                   className={plotClass}

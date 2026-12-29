@@ -106,7 +106,7 @@ describe("Touch", () => {
   it("gives each Timeline swipe one job: sideways moves, up-down scrolls, a pinch zooms", () => {
     goTo("timeline");
     // The pinned header takes the same gestures as the Lanes below it.
-    cy.get("[data-testid=tl-head] > svg").should(($h) =>
+    cy.get("[data-testid=tl-head-plot]").should(($h) =>
       expect(getComputedStyle($h[0]).touchAction).to.match(/pan-y/),
     );
     cy.get("[data-testid=timeline] > svg").then(($svg) => {
@@ -118,7 +118,7 @@ describe("Touch", () => {
         expect(span($z)).to.equal(start.span);
       });
       // A pinch on the pinned axis zooms, nothing else.
-      cy.get("[data-testid=tl-head] > svg").then(($h) => {
+      cy.get("[data-testid=tl-head-plot]").then(($h) => {
         pinch($h[0], 250, 20, 60, 200);
         cy.get("[data-testid=timeline] > svg").should(($z) => {
           expect(span($z)).to.be.lessThan(start.span / 2);
