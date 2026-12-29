@@ -6,7 +6,7 @@
 // here (everything is a Place) and its viewport cull is meaningless (the map is
 // a viewport; panning already culls), so the four are Tags, title search, the
 // Book a Place is mentioned in, and whether anything mentions it at all.
-import { unpackVerse, type BookMeta, type DocSummary, type Frontmatter, type GazetteerHit } from "./api";
+import { unpackVerse, type BookMeta, type DocSummary, type Frontmatter, type GazetteerHit, type Lang } from "./api";
 import { fold } from "./names";
 
 /** What the Map's four filters currently restrict to (PLAN §19.5). */
@@ -236,12 +236,12 @@ export function gazetteerTitle(name: string): string {
 }
 
 /**
- * The name a Bible place is shown and titled under. Every picker's row and the
- * title a pick gives go through here, so a name in the app's language (#407)
- * plugs in at this one place.
+ * The name a Bible place is shown and titled under, in the app's language:
+ * its French name in French, else the English one without its number (PLAN
+ * §40). Every picker's row and the title a pick gives go through here.
  */
-export function hitName(hit: GazetteerHit): string {
-  return gazetteerTitle(hit.name);
+export function hitName(hit: GazetteerHit, lang: Lang = "en"): string {
+  return (lang === "fr" && hit.name_fr) || gazetteerTitle(hit.name);
 }
 
 /** What a Bible place's row reads (PLAN §40, rows), so that two places of one name read differently. */
@@ -272,8 +272,8 @@ function verseLabels(verses: number[], books: BookNames): string[] {
   });
 }
 
-export function placeRow(hit: GazetteerHit, books: BookNames): PlaceRow {
-  const name = hitName(hit);
+export function placeRow(hit: GazetteerHit, books: BookNames, lang: Lang = "en"): PlaceRow {
+  const name = hitName(hit, lang);
   return {
     name,
     note: hit.note || null,
@@ -308,6 +308,7 @@ export function stopChoices(
   hits: GazetteerHit[],
   books: BookNames,
   limit = 8,
+  lang: Lang = "en",
 ): StopChoice[] {
   const q = fold(query.trim());
   if (!q) return [];
@@ -324,11 +325,13 @@ export function stopChoices(
   const seen = new Set<string>();
   const found: StopChoice[] = [];
   for (const hit of hits) {
-    const title = hitName(hit);
+    const title = hitName(hit, lang);
     const key = fold(title);
-    if (held.has(key) || seen.has(`${key}|${hit.lat}|${hit.lon}`)) continue;
+    // Held under its name in either language.
+    const heldAs = [hitName(hit, "en"), hitName(hit, "fr")].map(fold);
+    if (heldAs.some((n) => held.has(n)) || seen.has(`${key}|${hit.lat}|${hit.lon}`)) continue;
     seen.add(`${key}|${hit.lat}|${hit.lon}`);
-    found.push({ kind: "gazetteer", hit, title, row: placeRow(hit, books) });
+    found.push({ kind: "gazetteer", hit, title, row: placeRow(hit, books, lang) });
   }
   return [...own, ...found].slice(0, limit);
 }
@@ -343,8 +346,9 @@ export function lookupChoices(
   places: DocSummary[],
   hits: GazetteerHit[],
   books: BookNames,
+  lang: Lang = "en",
 ): Extract<StopChoice, { kind: "gazetteer" }>[] {
-  return stopChoices(query, places, hits, books, Infinity).filter(
+  return stopChoices(query, places, hits, books, Infinity, lang).filter(
     (c): c is Extract<StopChoice, { kind: "gazetteer" }> => c.kind === "gazetteer",
   );
 }

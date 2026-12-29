@@ -1467,7 +1467,7 @@ A first sync froze the app and showed nothing for a long time: a Device merged t
 
 ## 40. Finding Bible places by name and Passage (spec #403, part 1 of #392)
 
-The built-in place list was searched by its English name only, so "Jaffa", "Konya" or "Lake of Gennesaret" found nothing, Israel was missing, and 58 rows repeated a place under the same name at the same spot. This section is written in parts; part 1 (ticket #406) is the list's data and its search.
+The built-in place list was searched by its English name only, so "Jaffa", "Konya" or "Lake of Gennesaret" found nothing, Israel was missing, and 58 rows repeated a place under the same name at the same spot. This section is written in parts; part 1 (tickets #406, #407) is the list's data, its French names and its search.
 
 ### The list and its search
 
@@ -1486,4 +1486,12 @@ The New Place dialog's lookup, **Set location**, a Journey's Stop picker and the
 2. **One shape, one place to change it.** `placeRow` (`src/lib/map.ts`) turns a `GazetteerHit` into the row and `PlaceRowText` (`src/components/PlaceRowText.tsx`) draws it; the Stop picker's choices (`stopChoices`) and the shared picker's (`lookupChoices`) carry it. `hitName` gives both the row's name and the title a pick gives the Place, so a name in the app's language is one change.
 3. **Rows wrap.** Every part breaks onto the next line rather than widening the row or being cut off, at phone width and in French (`locales.cy.ts`).
 4. **The hint** under the lookup says places are found by their name, another Bible spelling or their modern name.
+
+### French names (ticket #407)
+
+1. **From ACAI** by Mission Mutual (CC BY-SA 4.0), read by the same script at a pinned commit (`ACAI_COMMIT`; its tarball from codeload, or a local tarball or copy) into their own file, `crates/engine/data/gazetteer-fr.tsv`, with its own notice (`GAZETTEER-FR-NOTICE.txt`), so the share-alike licence covers that file only.
+2. **Matching.** An OpenBible row takes the French name of the ACAI record that carries its ID; else of the one record with its English name, when no other OpenBible place has that name; else of the record of that name with most of its verses, at least twice as alike as any other (ACAI counts verses as the Hebrew Bible does, so a verse one off counts as shared). Anything less certain stays English: of 1,335 rows, 511 match by ID, 446 by name, 241 by verses, and 137 have none (Mount Zion, Hamath, Greece among the most-mentioned). A merged row's name serves the place it is merged into when that has none.
+3. **Plain titles.** The build drops ACAI's bracketed note ("Antioche (de Pisidie)", "Jéricho (Ancien Testament)"), capitalises the first letter ("Mer Rouge") and makes apostrophes typographic. Israel and Judah are given Israël and Juda by hand.
+4. **Corrections** are kept in `gazetteer-fr-corrections.tsv` (ID, the name the build makes of ACAI's label, the name shown) and applied on every build. A correction whose `from` no longer matches stops the build, so a changed ACAI label is looked at again. The replaced spelling is written beside the name and stays searchable.
+5. **Search and title.** The French name is one of the place's own names in `gazetteer::search` (it ranks like the English one); replaced spellings rank as other names; a typographic apostrophe matches a straight one. A hit carries `name_fr`. A row's name and a picked place's title are `hitName(hit, lang)` (`src/lib/map.ts`): the French name in French, else the English one without its number.
 

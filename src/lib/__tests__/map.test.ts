@@ -262,6 +262,7 @@ describe("stopChoices", () => {
     lat,
     lon,
     modern_name: "",
+    name_fr: null,
     verses: 1,
     first_verses: [],
     names: [],
@@ -345,6 +346,30 @@ describe("stopChoices", () => {
     expect(gazetteerTitle("Mount Sinai")).toBe("Mount Sinai");
     expect(hitName(hit("Bethlehem 1"))).toBe("Bethlehem");
   });
+
+  it("names a gazetteer place in the app's language", () => {
+    const antioch = { ...pisidia, name_fr: "Antioche" };
+    expect(hitName(antioch, "fr")).toBe("Antioche");
+    expect(hitName(antioch, "en")).toBe("Antioch");
+    // No French name: the English one, without its number.
+    expect(hitName(hit("Hamath 1"), "fr")).toBe("Hamath");
+  });
+
+  it("offers a gazetteer place under its name in the app's language", () => {
+    const ephesus = hit("Ephesus", 37.9, 27.3, { name_fr: "Éphèse" });
+    const [fr] = stopChoices("eph", [], [ephesus], BOOKS, 8, "fr");
+    expect(fr).toMatchObject({ kind: "gazetteer", title: "Éphèse", row: { name: "Éphèse" } });
+    const [en] = stopChoices("eph", [], [ephesus], BOOKS, 8, "en");
+    expect(en).toMatchObject({ kind: "gazetteer", title: "Ephesus", row: { name: "Ephesus" } });
+  });
+
+  it("does not offer a place the Vault holds under its other language's name", () => {
+    const ephesus = hit("Ephesus", 37.9, 27.3, { name_fr: "Éphèse" });
+    const kinds = (title: string, lang: "en" | "fr") =>
+      stopChoices("eph", [place("e", title)], [ephesus], BOOKS, 8, lang).map((c) => c.kind);
+    expect(kinds("Ephesus", "fr")).toEqual(["place"]);
+    expect(kinds("Éphèse", "en")).toEqual(["place"]);
+  });
 });
 
 describe("placeRow", () => {
@@ -354,6 +379,7 @@ describe("placeRow", () => {
     lat: 37.6,
     lon: 32.3,
     modern_name: "Lystra",
+    name_fr: null,
     verses: 6,
     first_verses: [v(44, 14, 6), v(44, 14, 8), v(44, 14, 21)],
     names: [],
@@ -394,6 +420,7 @@ describe("lookupChoices (the shared Place picker's Bible places)", () => {
     lat,
     lon: 30,
     modern_name: "",
+    name_fr: null,
     verses: 2,
     first_verses: [v(44, 13, 14)],
     names: [],
@@ -407,6 +434,11 @@ describe("lookupChoices (the shared Place picker's Bible places)", () => {
     const got = lookupChoices("antioch", [place("a", "Antiochus")], hits, BOOKS);
     expect(got).toHaveLength(10);
     expect(got[1].row).toEqual({ name: "Antioch", note: "note 2", modern: null, verses: ["Actes 13:14"], count: 2 });
+  });
+
+  it("names each row in the app's language", () => {
+    const got = lookupChoices("eph", [], [hit("Ephesus", 37, { name_fr: "Éphèse" })], BOOKS, "fr");
+    expect(got.map((c) => [c.title, c.row.name])).toEqual([["Éphèse", "Éphèse"]]);
   });
 
   it("leaves out a Bible place the Vault already holds under that name", () => {

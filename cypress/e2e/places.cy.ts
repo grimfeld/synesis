@@ -2,6 +2,8 @@
 // Set-location dialog on the Place hub (pick from the gazetteer or click the map).
 describe("Places", () => {
   beforeEach(() => cy.openApp());
+  // One test switches to French; the rest assert English strings.
+  afterEach(() => cy.bridge("set_language", { lang: "en" }));
 
   it("New Place: picking a gazetteer hit fills title, coordinates and modern name", () => {
     cy.runCommand("New Place");
@@ -25,6 +27,19 @@ describe("Places", () => {
       "have.value",
       "Ephesus",
     );
+  });
+
+  it("New Place in French: a Bible place is found, shown and titled by its French name (PLAN §40)", () => {
+    cy.bridge("set_language", { lang: "fr" });
+    cy.openApp();
+    cy.palette(">place");
+    cy.get("[data-testid=palette] [cmdk-item][data-value='create.place']").first().click();
+    for (const q of ["Ephesus", "Éphèse"]) {
+      cy.get("[data-testid=gazetteer] input").clear().type(q);
+      cy.get("[data-testid=gazetteer-option] [data-testid=place-row-name]").first().should("have.text", "Éphèse");
+    }
+    cy.get("[data-testid=gazetteer-option]").first().trigger("mousedown");
+    cy.get("[data-testid=new-doc-title]").should("have.value", "Éphèse");
   });
 
   it("New Place: two places of one name read differently (PLAN §40, rows)", () => {

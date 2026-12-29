@@ -1,7 +1,8 @@
 //! Bundled gazetteer of Bible places (PLAN §14.6, §40): name, coordinates,
 //! modern name, other Bible spellings and the verses naming each identifiable
 //! place in Scripture, derived from the OpenBible.info geocoding data (CC BY
-//! 4.0, see data/GAZETTEER-NOTICE.txt) by `scripts/gazetteer.mjs`. Works
+//! 4.0, see data/GAZETTEER-NOTICE.txt), and French names from ACAI (CC BY-SA
+//! 4.0, see data/GAZETTEER-FR-NOTICE.txt), by `scripts/gazetteer.mjs`. Works
 //! offline; the user picks a hit and the Place gets its coordinates.
 
 use crate::names::normalize;
@@ -11,6 +12,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 const DATA: &str = include_str!("../data/gazetteer.tsv");
+/// French names by ID: `id  name_fr  names_fr` (the spellings a correction
+/// replaced, `|`-separated, searchable only).
+const FR_DATA: &str = include_str!("../data/gazetteer-fr.tsv");
 
 /// How many of a place's verses a hit carries; the rest are counted.
 pub const FIRST_VERSES: usize = 3;
@@ -26,6 +30,9 @@ pub struct GazetteerHit {
     pub lat: f64,
     pub lon: f64,
     pub modern_name: String,
+    /// Its plain name in French ("Éphèse"), or `None` where the source gives
+    /// no certain one: the place is then offered under its English name.
+    pub name_fr: Option<String>,
     /// How many verses mention the place: a proxy for how likely the user
     /// means it.
     pub verses: u32,
@@ -70,10 +77,40 @@ struct Place {
     hit: GazetteerHit,
     /// Every verse of its rows, canonical order.
     verses: Vec<VerseId>,
-    /// Its name without the number ("Antioch 1" is "antioch"), then its
-    /// other names and its modern name, normalized for search.
-    keys: Vec<String>,
+    /// Its own ID, then those of the rows merged into it.
+    ids: Vec<&'static str>,
+    /// Its names, normalized for search ([`key`]): its own first (the
+    /// English one without its number, "Antioch 1" is "antioch", and the
+    /// French one), then its other names, the French spellings a correction
+    /// replaced and its modern name.
+    keys: Vec<Key>,
 }
+
+struct Key {
+    text: String,
+    /// One of the place's own names, which ranks before its other names.
+    own: bool,
+}
+
+/// A name as search compares it: no accents, case, spaces or dots, and a
+/// French apostrophe (’) is a straight one.
+fn key(s: &str) -> String {
+    normalize(s).replace('’', "'")
+}
+
+/// The French name of each ID, and the spellings a correction replaced.
+static FRENCH: Lazy<HashMap<&'static str, (&'static str, Vec<&'static str>)>> = Lazy::new(|| {
+    FR_DATA
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .filter_map(|l| {
+            let mut f = l.split('\t');
+            let (id, name) = (f.next()?, f.next()?);
+            let old = f.next().unwrap_or("").split('|').filter(|s| !s.is_empty());
+            Some((id, (name, old.collect())))
+        })
+        .collect()
+});
 
 /// The name without its disambiguating number ("Antioch 1" is "antioch"),
 /// which is the title a Place made from it carries.
@@ -140,6 +177,7 @@ static PLACES: Lazy<Vec<Place>> = Lazy::new(|| {
             let p = &mut places[i];
             p.verses.extend(&row.verses);
             p.hit.names.extend(row.names.iter().cloned());
+            p.ids.push(&row.id);
             at.insert(&row.id, i);
             continue;
         }
@@ -147,12 +185,14 @@ static PLACES: Lazy<Vec<Place>> = Lazy::new(|| {
         places.push(Place {
             verses: row.verses.clone(),
             keys: vec![],
+            ids: vec![&row.id],
             hit: GazetteerHit {
                 id: row.id.clone(),
                 name: row.name.clone(),
                 lat: row.lat,
                 lon: row.lon,
                 modern_name: row.modern_name.clone(),
+                name_fr: None,
                 verses: 0,
                 first_verses: vec![],
                 names: row.names.clone(),
@@ -174,9 +214,22 @@ static PLACES: Lazy<Vec<Place>> = Lazy::new(|| {
             seen.push(k);
             new
         });
+        // Its French name, or that of a row merged into it.
+        let french = p.ids.iter().find_map(|id| FRENCH.get(id));
+        p.hit.name_fr = french.map(|(name, _)| name.to_string());
         let modern = Some(&p.hit.modern_name).filter(|m| !m.is_empty());
-        p.keys = std::iter::once(own)
-            .chain(p.hit.names.iter().chain(modern).map(|n| normalize(n)))
+        let own_names = std::iter::once(key(&own)).chain(french.map(|(name, _)| key(name)));
+        let others = p
+            .hit
+            .names
+            .iter()
+            .map(String::as_str)
+            .chain(french.into_iter().flat_map(|(_, old)| old.iter().copied()))
+            .chain(modern.map(String::as_str))
+            .map(key);
+        p.keys = own_names
+            .map(|text| Key { text, own: true })
+            .chain(others.map(|text| Key { text, own: false }))
             .collect();
     }
     places
@@ -235,23 +288,23 @@ pub fn len() -> usize {
 
 /// Places one of whose names is `query` (accent- and case-insensitive), then
 /// those with a name starting with it, then containing it. At each step a
-/// place's own name comes before its other names and its modern name; then
-/// the most-mentioned first.
+/// place's own names, English or French, come before its other names and its
+/// modern name; then the most-mentioned first.
 pub fn search(query: &str, limit: usize) -> Vec<GazetteerHit> {
-    let q = normalize(query);
+    let q = key(query);
     if q.is_empty() {
         return vec![];
     }
     let mut scored: Vec<(usize, &Place)> = PLACES
         .iter()
         .filter_map(|p| {
-            let rank = p.keys.iter().enumerate().filter_map(|(i, k)| {
-                let other = (i > 0) as usize;
-                if *k == q {
+            let rank = p.keys.iter().filter_map(|k| {
+                let other = !k.own as usize;
+                if k.text == q {
                     Some(other)
-                } else if k.starts_with(&q) {
+                } else if k.text.starts_with(&q) {
                     Some(2 + other)
-                } else if k.contains(&q) {
+                } else if k.text.contains(&q) {
                     Some(4 + other)
                 } else {
                     None
@@ -494,6 +547,90 @@ mod tests {
             (probes.len(), found, hash),
             (6262, 4726, 17778843309143408454)
         );
+    }
+
+    #[test]
+    fn finds_a_place_by_its_french_name_and_carries_it() {
+        let first = |q: &str| search(q, 3)[0].clone();
+        for q in ["Éphèse", "ephese", "EPHÈSE", "Ephesus"] {
+            let hit = first(q);
+            assert_eq!(hit.name, "Ephesus", "{q}");
+            assert_eq!(hit.name_fr.as_deref(), Some("Éphèse"), "{q}");
+        }
+        assert_eq!(first("Égypte").name, "Egypt");
+        assert_eq!(first("Judée").name_fr.as_deref(), Some("Judée"));
+        assert!(first("Judée").name.starts_with("Judea"));
+        assert_eq!(first("Antioche").name_fr.as_deref(), Some("Antioche"));
+        // A French apostrophe or a straight one.
+        assert_eq!(
+            first("Torrent de l'Araba").name_fr.as_deref(),
+            Some("Torrent de l’Araba")
+        );
+    }
+
+    #[test]
+    fn israel_and_judah_are_found_by_their_french_names() {
+        let israel = &search("Israël", 1)[0];
+        assert_eq!(israel.id, "synesis-israel");
+        assert_eq!(israel.name_fr.as_deref(), Some("Israël"));
+        let judah = &search("Juda", 1)[0];
+        assert_eq!(judah.id, "synesis-judah");
+        assert_eq!(judah.name_fr.as_deref(), Some("Juda"));
+    }
+
+    #[test]
+    fn a_place_acai_gives_no_certain_french_name_stays_english() {
+        // ACAI's one Hamath names OpenBible's Hamath-zobah: no certain match.
+        let hamath = &search("Hamath", 1)[0];
+        assert_eq!(hamath.name, "Hamath 1");
+        assert_eq!(hamath.name_fr, None);
+    }
+
+    #[test]
+    fn french_names_are_plain_titles() {
+        let names: Vec<&str> = PLACES
+            .iter()
+            .filter_map(|p| p.hit.name_fr.as_deref())
+            .collect();
+        assert!(names.len() > 1100, "{}", names.len());
+        for n in &names {
+            assert!(n.chars().next().is_some_and(char::is_uppercase), "{n}");
+            assert!(!n.contains('(') && !n.contains("Testament"), "{n}");
+            assert_eq!(n.trim(), *n);
+        }
+        let fr = |q: &str| search(q, 1)[0].name_fr.clone();
+        assert_eq!(fr("Mount Sinai").as_deref(), Some("Mont Sinaï"));
+        assert_eq!(fr("Red Sea").as_deref(), Some("Mer Rouge"));
+        assert_eq!(fr("Jericho").as_deref(), Some("Jéricho"));
+    }
+
+    #[test]
+    fn a_corrected_french_name_is_shown_and_the_replaced_one_still_finds_it() {
+        let arabah = &search("Araba", 1)[0];
+        assert_eq!(arabah.id, "a2bb5ef");
+        assert_eq!(arabah.name_fr.as_deref(), Some("Araba"));
+        // A name ACAI does not give, added by a correction.
+        let zion = &search("Mont Sion", 1)[0];
+        assert_eq!(zion.id, "abd9596");
+        assert_eq!(zion.name_fr.as_deref(), Some("Mont Sion"));
+        // Every replaced spelling still finds its place.
+        for line in FR_DATA.lines().filter(|l| !l.starts_with('#')) {
+            let f: Vec<&str> = line.split('\t').collect();
+            for old in f[2].split('|').filter(|s| !s.is_empty()) {
+                let hits = search(old, 50);
+                let id = by_id(f[0]).map(|h| h.id);
+                assert!(hits.iter().any(|h| Some(&h.id) == id.as_ref()), "{old}");
+            }
+        }
+    }
+
+    #[test]
+    fn its_french_name_ranks_as_its_own() {
+        // "Assur" is Asshur's French name, and one of Assyria's other names:
+        // the place it names comes first, though Assyria is far more mentioned.
+        let hits = search("Assur", 2);
+        assert_eq!(hits[0].name, "Asshur");
+        assert_eq!(hits[1].name, "Assyria");
     }
 
     #[test]

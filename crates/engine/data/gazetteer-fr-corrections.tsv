@@ -1,0 +1,6 @@
+# Corrections to ACAI's French place names, applied by scripts/gazetteer.mjs on
+# every build. Columns: OpenBible ID, the name the build makes of ACAI's label,
+# the name shown instead. The replaced name still finds the place.
+# id	from	to
+a2bb5ef	Arabah	Araba
+abd9596		Mont Sion

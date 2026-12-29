@@ -26,7 +26,7 @@ import { useNames } from "@/lib/useNames";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { useTieWrite } from "@/lib/useTieWrite";
-import { propertyLabel, useT } from "@/i18n";
+import { propertyLabel, useLang, useT } from "@/i18n";
 import { DocPicker, type PickerExtra } from "@/components/Dialogs";
 import { TypeDot } from "@/components/DocLink";
 import { PanelTitle } from "@/components/Field";
@@ -209,6 +209,7 @@ const PLACE: DocSummary["type"][] = ["place"];
 export function PlacePicker({ exclude, onPick }: TiePickerProps) {
   const s = useStore();
   const t = useT();
+  const lang = useLang();
   const [q, setQ] = useState("");
   const { data: hits } = useQuery<GazetteerHit[]>({
     key: [q],
@@ -232,7 +233,7 @@ export function PlacePicker({ exclude, onPick }: TiePickerProps) {
   const extras = useMemo<PickerExtra[]>(
     () =>
       q && hits
-        ? lookupChoices(q, places, hits, s.books).map((c) => ({
+        ? lookupChoices(q, places, hits, s.books, lang).map((c) => ({
             key: c.hit.id,
             label: c.title,
             detail: t.ties_edit.lookup_new(null),
@@ -241,7 +242,7 @@ export function PlacePicker({ exclude, onPick }: TiePickerProps) {
             onPick: () => void make(c.title, placeFields(c.hit)),
           }))
         : [],
-    [q, hits, places, s.books, t, make],
+    [q, hits, places, s.books, t, make, lang],
   );
   return (
     <DocPicker

@@ -63,7 +63,7 @@ import { KindPicker } from "@/components/KindPicker";
 import { addAtlas } from "@/lib/atlas";
 import { quoteBody } from "@/lib/clippingBody";
 import { snippetParts } from "@/lib/snippet";
-import { propertyLabel, useT } from "@/i18n";
+import { propertyLabel, useLang, useT } from "@/i18n";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -337,15 +337,19 @@ function VersionDialog({
   );
 }
 
-/** Type a Bible place name, pick a hit from the bundled gazetteer. */
+/**
+ * Type a Bible place name, pick a hit from the bundled gazetteer; the pick
+ * comes with the title a Place made from it gets, in the app's language.
+ */
 function GazetteerPicker({
   onPick,
   autoFocus,
 }: {
-  onPick: (hit: GazetteerHit) => void;
+  onPick: (hit: GazetteerHit, title: string) => void;
   autoFocus?: boolean;
 }) {
   const t = useT();
+  const lang = useLang();
   const s = useStore();
   const [q, setQ] = useState("");
   const [focus, setFocus] = useState(false);
@@ -380,12 +384,12 @@ function GazetteerPicker({
                 data-testid="gazetteer-option"
                 className="flex w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
                 onMouseDown={() => {
-                  onPick(h);
+                  onPick(h, hitName(h, lang));
                   setQ("");
                 }}
               >
                 <TypeDot type="place" className="mt-1.5" />
-                <PlaceRowText row={placeRow(h, s.books)} />
+                <PlaceRowText row={placeRow(h, s.books, lang)} />
               </button>
             </li>
           ))}
@@ -1153,8 +1157,8 @@ const TYPE_FIELDS: Record<
     <>
     <Field label={t.lookup_place}>
       <GazetteerPicker
-        onPick={(h) => {
-          if (!title.trim()) setTitle(hitName(h));
+        onPick={(h, picked) => {
+          if (!title.trim()) setTitle(picked);
           set("lat", String(h.lat));
           set("lon", String(h.lon));
           set("modern_name", h.modern_name);
