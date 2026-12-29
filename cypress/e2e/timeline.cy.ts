@@ -1,3 +1,4 @@
+import { dragStrip, plot, stripWindow, view } from "../support/timeline";
 import { until } from "../support/until";
 
 // Timeline view: lanes by Subject, Events lane on top, zoom and pan.
@@ -119,7 +120,7 @@ describe("Timeline", () => {
       const span =
         Number($svg.attr("data-to")) - Number($svg.attr("data-from"));
       expect(span).to.be.greaterThan(2000);
-      cy.get("button[aria-label='Zoom in']").click();
+      cy.get("[data-testid=tl-zoom-in]").click();
       cy.get("[data-testid=timeline] > svg").should(($z) => {
         expect(
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
@@ -137,7 +138,7 @@ describe("Timeline", () => {
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
         ).to.be.lessThan(span / 2);
       });
-      cy.get("button[aria-label='Fit all']").click();
+      cy.get("[data-testid=tl-fit]").click();
       cy.get("[data-testid=timeline] > svg").should(($z) => {
         expect(
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
@@ -154,14 +155,6 @@ describe("Timeline", () => {
     cy.get("[data-testid=hub-header]").should("contain", "Event");
     cy.hubTitle("Death of Jesus");
   });
-
-  /** The years on screen, read off the scrolling Lanes' SVG. */
-  const view = ($svg: JQuery<HTMLElement>) => ({
-    from: Number($svg.attr("data-from")),
-    to: Number($svg.attr("data-to")),
-    span: Number($svg.attr("data-to")) - Number($svg.attr("data-from")),
-  });
-  const plot = "[data-testid=timeline] > svg";
 
   it("keeps the year axis and the Events Lane pinned while the Lanes scroll", () => {
     cy.get("[data-testid=nav-timeline]").click();
@@ -202,7 +195,7 @@ describe("Timeline", () => {
 
   it("gives each wheel gesture one job: scroll, move through the years, or zoom", () => {
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("button[aria-label='Zoom in']").click();
+    cy.get("[data-testid=tl-zoom-in]").click();
     cy.get(plot).then(($svg) => {
       const start = view($svg);
       // The plain wheel leaves the years alone (the browser scrolls the Lanes).
@@ -326,31 +319,17 @@ describe("Timeline", () => {
       if (!(n === 1 && m![2] === "CE")) expect(n % 2, `${$t.text()} is round`).to.equal(0);
     });
     // Zooming far out stops at 5000 BCE (astronomical -4999) and 2500 CE.
-    for (let i = 0; i < 6; i++) cy.get("button[aria-label='Zoom out']").click();
+    for (let i = 0; i < 6; i++) cy.get("[data-testid=tl-zoom-out]").click();
     cy.get("[data-testid=timeline] > svg").should(($z) => {
       expect(Number($z.attr("data-from"))).to.equal(-4999);
       expect(Number($z.attr("data-to"))).to.equal(2500);
     });
     // The closest zoom is one year across.
-    for (let i = 0; i < 14; i++) cy.get("button[aria-label='Zoom in']").click();
+    for (let i = 0; i < 14; i++) cy.get("[data-testid=tl-zoom-in]").click();
     cy.get("[data-testid=timeline] > svg").should(($z) => {
       expect(Number($z.attr("data-to")) - Number($z.attr("data-from"))).to.equal(1);
     });
   });
-
-  /** The Overview strip's window, in page pixels. */
-  const stripWindow = () =>
-    cy.get("[data-testid=tl-strip-window]").then(($w) => $w[0].getBoundingClientRect());
-  /** Press at `x` on the strip's band and drag `dx` pixels, as a mouse does. */
-  const dragStrip = (x: number, dx: number) =>
-    cy.get("[data-testid=tl-strip]").then(($s) => {
-      const y = $s[0].getBoundingClientRect().top + 9;
-      cy.get("[data-testid=tl-strip]")
-        .trigger("pointerdown", { pointerId: 1, pointerType: "mouse", button: 0, clientX: x, clientY: y })
-        .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: x + dx / 2, clientY: y })
-        .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: x + dx, clientY: y })
-        .trigger("pointerup", { pointerId: 1, pointerType: "mouse", clientX: x + dx, clientY: y });
-    });
 
   it("moves and zooms the view from the Overview strip, whatever the filters", () => {
     cy.get("[data-testid=nav-timeline]").click();
@@ -369,8 +348,8 @@ describe("Timeline", () => {
         cy.get("[data-testid=tl-range]")
           .invoke("text")
           .should("match", /^\d+ BCE – \d+ (BCE|CE) · [\d,]+ years$/);
-        cy.get("button[aria-label='Zoom in']").click();
-        cy.get("button[aria-label='Zoom in']").click();
+        cy.get("[data-testid=tl-zoom-in]").click();
+        cy.get("[data-testid=tl-zoom-in]").click();
         cy.get(plot).then(($z) => {
           const zoomed = view($z);
           // Dragging the window moves the view later, its width kept.
@@ -461,7 +440,7 @@ describe("Timeline", () => {
     cy.get("[data-testid=tl-back]").should("be.disabled");
     cy.get(plot).then(($svg) => {
       const all = view($svg);
-      cy.get("button[aria-label='Zoom in']").click();
+      cy.get("[data-testid=tl-zoom-in]").click();
       cy.get("[data-testid=tl-back]").should("not.be.disabled");
       cy.get(plot).then(($z) => {
         const zoomed = view($z);
@@ -503,8 +482,8 @@ describe("Timeline", () => {
           expect(view($z).to).to.equal(2500);
         });
         // From Fit all, Zoom out at the limits and Fit all again change nothing.
-        cy.get("button[aria-label='Zoom out']").click();
-        cy.get("button[aria-label='Fit all']").click();
+        cy.get("[data-testid=tl-zoom-out]").click();
+        cy.get("[data-testid=tl-fit]").click();
         cy.get("[data-testid=tl-back]").should("be.disabled");
         cy.bridge("delete_document", { id: late.id });
         cy.bridge("delete_document", { id: early.id });
@@ -810,7 +789,7 @@ describe("Timeline", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-lane]").its("length").then((all) => {
       // Zooming in drops the Lanes whose Dates fall outside the visible years.
-      cy.get("button[aria-label='Zoom in']").click().click().click();
+      cy.get("[data-testid=tl-zoom-in]").click().click().click();
       cy.get("[data-testid=tl-lane]").should("have.length.lessThan", all);
       cy.get("[data-testid=tl-filter]").click();
       cy.get("[data-testid=tl-in-view]").uncheck();

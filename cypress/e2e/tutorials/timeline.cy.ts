@@ -1,6 +1,8 @@
 // Walks the Timeline Tutorial (docs/tutorials/timeline.en.md) step by step on
 // the demo vault, so a change to the Timeline that outdates the Tutorial fails
 // here (PLAN §25.13).
+import { dragStrip, plot, view } from "../../support/timeline";
+
 describe("Tutorial: Timeline", () => {
   // Kinds and the cull persist in settings, so start and end unfiltered, as
   // timeline.cy.ts does.
@@ -9,24 +11,6 @@ describe("Tutorial: Timeline", () => {
     cy.openApp();
   });
   afterEach(() => cy.resetTimelineFilters());
-
-  /** The years on screen, read off the scrolling Lanes' SVG. */
-  const plot = "[data-testid=timeline] > svg";
-  const view = ($svg: JQuery) => ({
-    from: Number($svg.attr("data-from")),
-    to: Number($svg.attr("data-to")),
-    span: Number($svg.attr("data-to")) - Number($svg.attr("data-from")),
-  });
-  /** Press at `x` on the Overview strip's band and drag `dx` pixels, as a mouse does. */
-  const dragStrip = (x: number, dx: number) =>
-    cy.get("[data-testid=tl-strip]").then(($s) => {
-      const y = $s[0].getBoundingClientRect().top + 9;
-      cy.get("[data-testid=tl-strip]")
-        .trigger("pointerdown", { pointerId: 1, pointerType: "mouse", button: 0, clientX: x, clientY: y })
-        .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: x + dx / 2, clientY: y })
-        .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: x + dx, clientY: y })
-        .trigger("pointerup", { pointerId: 1, pointerType: "mouse", clientX: x + dx, clientY: y });
-    });
 
   it("can be followed to the end", () => {
     cy.get("[data-testid=nav-timeline]").click();
@@ -71,9 +55,9 @@ describe("Tutorial: Timeline", () => {
       cy.get("[data-testid=tl-head]").should("have.attr", "data-pinned", "events");
       cy.get(plot).trigger("wheel", { deltaY: -100, ctrlKey: true, clientX: 600, clientY: 200 });
       cy.get(plot).should(($z) => expect(view($z).span).to.be.lessThan(all.span));
-      cy.get("button[aria-label='Fit all']").click();
+      cy.get("[data-testid=tl-fit]").click();
       cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
-      cy.get("button[aria-label='Zoom in']").click();
+      cy.get("[data-testid=tl-zoom-in]").click();
       cy.get(plot).should(($z) => expect(view($z).span).to.be.lessThan(all.span));
       cy.get("[data-testid=timeline]").focus().type("-");
       cy.get(plot).should(($z) => expect(view($z).span).to.be.closeTo(all.span, 2));
@@ -85,7 +69,7 @@ describe("Tutorial: Timeline", () => {
     // 3. Shift + wheel, a sideways swipe, a drag and the arrows move through
     //    the years, width kept; the range above writes them out.
     cy.tutorialStep(2);
-    cy.get("button[aria-label='Zoom in']").click();
+    cy.get("[data-testid=tl-zoom-in]").click();
     const moves = (act: () => void, later: boolean) =>
       cy.get(plot).then(($svg) => {
         const start = view($svg);
@@ -117,7 +101,7 @@ describe("Tutorial: Timeline", () => {
     cy.get("[data-testid=tl-range]")
       .invoke("text")
       .should("match", /^\d+ (BCE|CE) – \d+ (BCE|CE) · [\d,]+ years?$/);
-    cy.get("button[aria-label='Fit all']").click();
+    cy.get("[data-testid=tl-fit]").click();
     cy.tutorialNext();
 
     // 4. The Overview strip spans the whole chronology, whatever the filters;
@@ -144,7 +128,7 @@ describe("Tutorial: Timeline", () => {
       cy.get("[data-testid=nav-timeline]").click();
       cy.get("[data-testid=tl-back]").should("be.disabled");
       cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
-      cy.get("button[aria-label='Zoom in']").click();
+      cy.get("[data-testid=tl-zoom-in]").click();
       cy.get(plot).then(($z) => {
         const zoomed = view($z);
         cy.get("[data-testid=tl-strip-window]").then(($w) => {
@@ -285,7 +269,7 @@ describe("Tutorial: Timeline", () => {
     cy.get(toggle).should("have.attr", "aria-checked", "false").click();
     cy.get(where).should("have.attr", "data-everyone", "true");
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("button[aria-label='Fit all']").click();
+    cy.get("[data-testid=tl-fit]").click();
     cy.get("[data-testid=tl-search]").type("David anointed");
     cy.docByTitle("David anointed king").then((ev) => {
       onEventsLane(ev.id).should("exist");
@@ -320,7 +304,7 @@ describe("Tutorial: Timeline", () => {
     cy.hubTitle("Paul shipwrecked on Malta");
     cy.get("[data-testid=nav-timeline]").click();
     // Open in Timeline left the range on 33 CE; fit back to see everything.
-    cy.get("button[aria-label='Fit all']").click();
+    cy.get("[data-testid=tl-fit]").click();
     cy.get("[data-testid=tl-search]").type("shipwrecked");
     cy.docByTitle("Paul shipwrecked on Malta").then((ev) => {
       expect(ev.path).to.match(/^Events\//);

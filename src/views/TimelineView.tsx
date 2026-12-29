@@ -523,6 +523,7 @@ export function TimelineView() {
           <Button
             size="icon-sm"
             variant="outline"
+            data-testid="tl-zoom-in"
             aria-label={t.zoom_in}
             onClick={() => zoom(0.5)}
           >
@@ -531,6 +532,7 @@ export function TimelineView() {
           <Button
             size="icon-sm"
             variant="outline"
+            data-testid="tl-zoom-out"
             aria-label={t.zoom_out}
             onClick={() => zoom(2)}
           >
@@ -539,6 +541,7 @@ export function TimelineView() {
           <Button
             size="icon-sm"
             variant="outline"
+            data-testid="tl-fit"
             aria-label={t.zoom_fit}
             onClick={() => move(null)}
           >
