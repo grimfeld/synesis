@@ -127,6 +127,7 @@ export function OverviewStrip({
       onPointerLeave={() => setHover("elsewhere")}
     >
       <rect x={0} y={0} width={width} height={BAND_H} rx={4} className="fill-muted" />
+      {/* At full opacity: 0.7 fell below 3:1 against the band in light theme. */}
       <g className="fill-muted-foreground">
         {marks.map((m) => {
           // Taller where more Dates fall together, never past the band.
@@ -140,7 +141,6 @@ export function OverviewStrip({
               y={BAND_H - 2 - h}
               width={STRIP_BIN_PX - 1}
               height={h}
-              opacity={0.7}
             />
           );
         })}
