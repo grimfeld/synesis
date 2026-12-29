@@ -172,11 +172,12 @@ export function useTimelineView({
       trackpadPinch.current = { from, to, gesture: nextGesture("pinch") };
       return;
     }
-    const p = trackpadPinch.current;
-    if (e.type === "gestureend" || !p || !e.scale) {
-      if (e.type === "gestureend") trackpadPinch.current = null;
+    if (e.type === "gestureend") {
+      trackpadPinch.current = null;
       return;
     }
+    const p = trackpadPinch.current;
+    if (!p || !e.scale) return;
     const px = (e.clientX ?? 0) - el.getBoundingClientRect().left;
     const center = yearUnder(px, [p.from, p.to], plotBox);
     move(zoomAround([p.from, p.to], 1 / e.scale, center), p.gesture);
@@ -249,8 +250,8 @@ export function useTimelineView({
     }
     const d = drag.current;
     if (!d) return;
-    const dy = ((e.clientX - d.x) / plotW) * (d.to - d.from);
-    if (dy !== 0) move(panView([d.from, d.to], -dy), d.gesture);
+    const years = ((e.clientX - d.x) / plotW) * (d.to - d.from);
+    if (years !== 0) move(panView([d.from, d.to], -years), d.gesture);
   };
   const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
     touches.current.delete(e.pointerId);

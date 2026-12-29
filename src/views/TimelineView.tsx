@@ -613,7 +613,7 @@ export function TimelineView() {
                   view={[from, to]}
                   rows={rows}
                   width={svgW - 16}
-                  onMove={(next, gesture) => move(next, gesture)}
+                  onMove={move}
                   nextGesture={nextGesture}
                 />
               </div>
