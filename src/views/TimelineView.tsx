@@ -666,24 +666,30 @@ export function TimelineView() {
                   )}
                   {pinned === 1 && laneRow(lanes[0], 0, AXIS_H, "tl-plot")}
                 </svg>
-                {wheelHint && (
-                  <div
-                    data-testid="tl-wheel-hint"
-                    role="status"
-                    className="absolute right-2 top-1 z-20 flex max-w-[calc(100%-1rem)] min-w-0 items-center gap-2 rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md sm:max-w-sm"
-                  >
-                    <span className="min-w-0">{t.tl_wheel_hint(MOD)}</span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      data-testid="tl-wheel-hint-close"
-                      className="h-auto min-h-7 shrink-0 px-2 text-xs"
-                      onClick={closeWheelHint}
+                {/* Always mounted, so a screen reader announces the hint
+                    when it appears in the live region. */}
+                <div
+                  role="status"
+                  className="absolute right-2 top-1 z-20 min-w-0 max-w-[calc(100%-1rem)] sm:max-w-sm"
+                >
+                  {wheelHint && (
+                    <div
+                      data-testid="tl-wheel-hint"
+                      className="flex min-w-0 items-center gap-2 rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md"
                     >
-                      {t.tl_wheel_hint_close}
-                    </Button>
-                  </div>
-                )}
+                      <span className="min-w-0">{t.tl_wheel_hint(MOD)}</span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        data-testid="tl-wheel-hint-close"
+                        className="h-auto min-h-7 shrink-0 px-2 text-xs"
+                        onClick={closeWheelHint}
+                      >
+                        {t.tl_wheel_hint_close}
+                      </Button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
             {/* The Lanes that scroll. */}
