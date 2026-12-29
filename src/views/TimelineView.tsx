@@ -387,11 +387,11 @@ export function TimelineView() {
   /** Show `next`, kept inside the limits, and record the view it leaves for Back. */
   const move = useCallback(
     (next: View | null, gesture?: string) => {
-      if (next === null && range === null) return; // already Fit all
-      setHistory((h) => recordView(h, [from, to], gesture));
-      setRange(next && clampView(next));
+      const after = next && clampView(next);
+      setHistory((h) => recordView(h, [from, to], after ?? extent, gesture));
+      setRange(after);
     },
-    [from, to, range],
+    [from, to, extent],
   );
   /** Back: the view before the last move or zoom; it records nothing itself. */
   const back = () => {

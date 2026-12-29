@@ -483,6 +483,35 @@ describe("Timeline", () => {
     });
   });
 
+  it("records no Back step for a move that changes nothing", () => {
+    // Dates near both limits, so Fit all already shows 5000 BCE – 2500 CE.
+    cy.bridge<{ summary: { id: string } }>("create_document", {
+      docType: "character",
+      title: "Cy At Start",
+      fields: { born: "4990 BCE" },
+    }).then(({ summary: early }) => {
+      cy.bridge<{ summary: { id: string } }>("create_document", {
+        docType: "character",
+        title: "Cy At End",
+        fields: { born: "2490 CE" },
+      }).then(({ summary: late }) => {
+        // The bridge's writes do not reach the open page: reload it.
+        cy.openApp();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get(plot).should(($z) => {
+          expect(view($z).from).to.equal(-4999);
+          expect(view($z).to).to.equal(2500);
+        });
+        // From Fit all, Zoom out at the limits and Fit all again change nothing.
+        cy.get("button[aria-label='Zoom out']").click();
+        cy.get("button[aria-label='Fit all']").click();
+        cy.get("[data-testid=tl-back]").should("be.disabled");
+        cy.bridge("delete_document", { id: late.id });
+        cy.bridge("delete_document", { id: early.id });
+      });
+    });
+  });
+
   it("is reachable from the Command Palette", () => {
     cy.runCommand("Timeline");
     cy.get("h1").should("contain", "Timeline");

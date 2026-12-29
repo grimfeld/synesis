@@ -418,14 +418,31 @@ export const NO_HISTORY: ViewHistory = { past: [], gesture: null };
 /** How many steps Back keeps; older ones are forgotten. */
 export const HISTORY_MAX = 50;
 
+/** Views closer than this, in years at either end, are the same: float rounding. */
+const SAME_VIEW_YEARS = 1e-6;
+
+/** Whether two views show the same years, float rounding aside. */
+export function sameView(a: readonly [number, number], b: readonly [number, number]): boolean {
+  return Math.abs(a[0] - b[0]) < SAME_VIEW_YEARS && Math.abs(a[1] - b[1]) < SAME_VIEW_YEARS;
+}
+
 /**
- * Record `before`, the view a move or zoom is leaving, as one step Back.
- * One continuous gesture is one step: the caller gives every change of one
- * gesture the same `gesture` id (a drag: one id per press; the wheel: one id
- * per burst, renewed after a pause), and only its first change records. A
- * change with no id (a button, a key) is always a step of its own.
+ * Record `before`, the view a move or zoom is leaving for `after` (already
+ * kept inside the limits), as one step Back. A move that leaves the view as
+ * it was (Zoom out at the limits, Zoom in at one year, a pan against a limit)
+ * records nothing, so Back never does nothing. One continuous gesture is one
+ * step: the caller gives every change of one gesture the same `gesture` id (a
+ * drag: one id per press; the wheel: one id per burst, renewed after a
+ * pause), and only its first change records. A change with no id (a button,
+ * a key) is always a step of its own.
  */
-export function recordView(h: ViewHistory, before: View, gesture?: string): ViewHistory {
+export function recordView(
+  h: ViewHistory,
+  before: View,
+  after: View,
+  gesture?: string,
+): ViewHistory {
+  if (sameView(before, after)) return h;
   if (gesture != null && gesture === h.gesture) return h;
   const past = [...h.past, before];
   return { past: past.slice(-HISTORY_MAX), gesture: gesture ?? null };
