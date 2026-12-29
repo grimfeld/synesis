@@ -8,6 +8,7 @@ import {
   WHEEL_GESTURE_MS,
   wheelHintDue,
   wheelIntent,
+  yearUnder,
 } from "../timelineInput";
 
 const wheel = (over: Partial<Parameters<typeof wheelIntent>[0]> = {}) => ({
@@ -171,5 +172,20 @@ describe("keyGesture", () => {
     expect(keyGesture(a, false, next)).toBe("g-2");
     // A repeat with no press before it (focus came mid-hold) starts one.
     expect(keyGesture(null, true, next)).toBe("g-3");
+  });
+});
+
+describe("yearUnder", () => {
+  const plot = { gutter: 150, width: 600 };
+
+  it("gives the year under a pointer over the plot", () => {
+    expect(yearUnder(150, [-1000, 200], plot)).toBe(-1000);
+    expect(yearUnder(450, [-1000, 200], plot)).toBe(-400);
+    expect(yearUnder(750, [-1000, 200], plot)).toBe(200);
+  });
+
+  it("gives none over the gutter, so a zoom there keeps the view's centre", () => {
+    expect(yearUnder(149, [-1000, 200], plot)).toBeUndefined();
+    expect(yearUnder(0, [-1000, 200], plot)).toBeUndefined();
   });
 });

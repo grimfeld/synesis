@@ -70,6 +70,7 @@ import {
   type WheelBurst,
   wheelHintDue,
   wheelIntent,
+  yearUnder,
 } from "@/lib/timelineInput";
 import { MOD } from "@/lib/keys";
 import { filterByPeriod, isFiltered, itemsOf, NO_PERIOD_FILTER, tiesOf } from "@/lib/period";
@@ -413,7 +414,7 @@ export function TimelineView() {
     (y: number) => GUTTER + ((y - from) / (to - from)) * plotW,
     [from, to, plotW, GUTTER],
   );
-  const yearAt = (px: number) => from + ((px - GUTTER) / plotW) * (to - from);
+  const plotBox = { gutter: GUTTER, width: plotW };
 
   const zoom = useCallback(
     (factor: number, aroundYear?: number, gesture?: string) =>
@@ -451,7 +452,7 @@ export function TimelineView() {
       return;
     }
     const px = e.clientX - el.getBoundingClientRect().left;
-    zoom(intent.factor, px >= GUTTER ? yearAt(px) : undefined, id);
+    zoom(intent.factor, yearUnder(px, [from, to], plotBox), id);
   };
   // A trackpad pinch in Safari's engine (the macOS and iOS app) is a
   // `gesture*` event rather than Ctrl + wheel. A pinch on a touch screen also
@@ -475,8 +476,7 @@ export function TimelineView() {
       return;
     }
     const px = (e.clientX ?? 0) - el.getBoundingClientRect().left;
-    const center =
-      px >= GUTTER ? p.from + ((px - GUTTER) / plotW) * (p.to - p.from) : undefined;
+    const center = yearUnder(px, [p.from, p.to], plotBox);
     move(zoomAround([p.from, p.to], 1 / e.scale, center), p.gesture);
   };
   useEffect(() => {
@@ -541,8 +541,7 @@ export function TimelineView() {
       const { dist, mid } = spread();
       if (dist < 1) return;
       const rect = e.currentTarget.getBoundingClientRect();
-      const px = Math.max(mid - rect.left, GUTTER);
-      const center = p.from + ((px - GUTTER) / plotW) * (p.to - p.from);
+      const center = yearUnder(mid - rect.left, [p.from, p.to], plotBox);
       move(zoomAround([p.from, p.to], p.dist / dist, center), p.gesture);
       return;
     }

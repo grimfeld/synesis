@@ -137,3 +137,23 @@ export function wheelBurst(
 export function keyGesture(last: string | null, repeat: boolean, newId: () => string): string {
   return repeat && last != null ? last : newId();
 }
+
+/** Where the plot sits in the Timeline: the gutter of Lane names, then the plot. */
+export interface PlotBox {
+  gutter: number;
+  width: number;
+}
+
+/**
+ * The year under `px`, pixels from the Timeline's left edge, in `view`: what
+ * the wheel, a trackpad pinch and a touch pinch zoom around. Over the gutter
+ * there is none, so the zoom keeps the view's centre.
+ */
+export function yearUnder(
+  px: number,
+  [from, to]: readonly [number, number],
+  plot: PlotBox,
+): number | undefined {
+  if (px < plot.gutter) return undefined;
+  return from + ((px - plot.gutter) / plot.width) * (to - from);
+}
