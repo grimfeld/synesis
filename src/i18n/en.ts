@@ -76,7 +76,7 @@ export const en = {
   },
   /** `mod` is the platform's zoom key: "⌘" on a Mac, "Ctrl" elsewhere. */
   timeline_hint: (mod: string) =>
-    `Events and dated Subjects along the Bible's chronology. Scroll for the Lanes, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click to open.`,
+    `Events and dated Subjects along the Bible's chronology. Scroll for the Lanes, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click a Subject to pick it, double-click to open.`,
   /** Shown once per Device, at the first plain wheel over the Timeline. */
   tl_wheel_hint: (mod: string) =>
     `To zoom, hold ${mod} while you scroll, or pinch. Shift + scroll moves through the years.`,
@@ -110,6 +110,9 @@ export const en = {
   tl_filter_in_view: "Only Lanes in view",
   tl_filter_event_lines: "Event lines",
   tl_lane_hide: (name: string) => `Hide ${name}`,
+  /** The picked Subject's Lane (CONTEXT.md, Pick), pinned under the Events Lane. */
+  tl_pick_label: (name: string) => `Picked: ${name}`,
+  tl_pick_close: (name: string) => `Close ${name}`,
   tl_hidden_lanes: "Hidden Lanes",
   tl_hidden_show: "Show",
   tl_hidden_show_name: (name: string) => `Show ${name}`,

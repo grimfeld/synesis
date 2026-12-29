@@ -2,7 +2,12 @@
 // button that hides it, and its placed marks in the plot: a bar for a span, a
 // point, or a Cluster's count. An Event echoed on a Subject's Lane is drawn
 // small (ADR 0028). The view places the marks (`placeMarks`, `resolveLabels`)
-// and owns the hover and the Cluster card; this only draws them.
+// and owns the hover and the Cluster card; this only draws them. One mark is
+// `LaneMark`, which the picked Lane draws too (`TimelinePickedLane`).
+//
+// A click on a Subject's mark or name picks it (CONTEXT.md, Pick); a click on
+// an Event still opens its Hub (#383 part 2 changes that); a double-click on
+// either opens its Hub. No gesture here changes a Date.
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { EyeOff } from "lucide-react";
 import { markTitle, runsOnAttr, type Emphasis, type Lane, type Mark, type Placed } from "@/lib/timeline";
@@ -14,8 +19,138 @@ import { certaintyAttrs, pointLook, spanFill } from "@/components/CertaintyShape
 /** A Lane's height, in pixels. */
 export const LANE_H = 34;
 
+/** How faint a Lane sharing no year with the picked Subject is drawn. */
+export const DIMMED_OPACITY = 0.35;
+
 /** A mark's colour: its document type's. */
 const color = (m: Mark) => `var(--c-${m.type === "other" ? "note" : m.type})`;
+
+/** The test ids a mark carries: the Lanes' own, or the picked Lane's. */
+export interface MarkTestIds {
+  mark: string;
+  cluster: string;
+}
+
+const LANE_IDS: MarkTestIds = { mark: "tl-mark", cluster: "tl-cluster" };
+
+/**
+ * One placed mark: a bar for a span, a point, or a Cluster's count, centred
+ * on `mid`. Its inline label is drawn after it unless `inlineLabel` is off
+ * (the picked Lane stacks its labels below instead).
+ */
+export function LaneMark({
+  p,
+  laneId,
+  mid,
+  fadeId,
+  inlineLabel = true,
+  ids = LANE_IDS,
+  onCluster,
+  onPick,
+  onEnter,
+  onLeave,
+}: {
+  p: Placed;
+  /** The Lane it sits on, for the Event lines' emphasis. */
+  laneId: string;
+  mid: number;
+  /** This mark's own fade gradient id. */
+  fadeId: string;
+  inlineLabel?: boolean;
+  ids?: MarkTestIds;
+  onCluster: (p: Placed) => void;
+  /** A Subject's own mark clicked: pick that Subject. */
+  onPick: (id: string) => void;
+  onEnter: (p: Placed, on: Emphasis, x: number, y: number) => void;
+  onLeave: () => void;
+}) {
+  const s = useStore();
+  const [m] = p.marks;
+  const cluster = p.marks.length > 1;
+  const look = pointLook(m.fromCertainty);
+  const bar =
+    p.x2 != null ? spanFill(fadeId, color(m), p.x2 - p.x, m.fromCertainty, m.toCertainty) : null;
+  const tint = color(m);
+  // An Event also on the Events Lane is echoed small
+  // here; one shown only on these Lanes reads like
+  // the Lane's own Dates (ADR 0028).
+  const onLane = m.echo === true;
+  // A point over a span rides above the bar rather than on it.
+  const cy = mid - (p.overSpan ? 7 : 0);
+  const click = (e: ReactMouseEvent) => {
+    e.stopPropagation();
+    if (cluster) onCluster(p);
+    else if (m.type === "event") s.openDoc(m.doc.id);
+    else onPick(m.doc.id);
+  };
+  const open = (e: ReactMouseEvent) => {
+    e.stopPropagation();
+    if (!cluster) s.openDoc(m.doc.id);
+  };
+  return (
+    <g
+      data-testid={cluster ? ids.cluster : ids.mark}
+      data-doc={cluster ? undefined : m.doc.id}
+      data-count={cluster ? p.marks.length : undefined}
+      {...(cluster ? {} : certaintyAttrs(m, p.x2 != null))}
+      data-runs-on={runsOnAttr(p)}
+      className="cursor-pointer"
+      onClick={click}
+      onDoubleClick={open}
+      onPointerEnter={(e) =>
+        onEnter(p, { lane: laneId, pointer: e.pointerType, marks: p.marks }, e.clientX, e.clientY)
+      }
+      onPointerLeave={onLeave}
+      // A span fades along its bar instead (`bar`).
+      opacity={cluster || p.x2 != null ? 1 : look.opacity}
+    >
+      {!cluster && <title>{markTitle(m)}</title>}
+      {bar?.def}
+      {p.x2 != null ? (
+        <rect
+          x={p.x}
+          y={mid - (onLane ? 4 : 7)}
+          width={p.x2 - p.x}
+          height={onLane ? 8 : 14}
+          rx={4}
+          fill={bar?.fill}
+        />
+      ) : cluster ? (
+        <>
+          <circle cx={p.x} cy={cy} r={9} fill="var(--background)" stroke={tint} strokeWidth={2} />
+          <text
+            x={p.x}
+            y={cy + 3.5}
+            textAnchor="middle"
+            className="fill-foreground text-[10px] font-semibold tabular-nums"
+          >
+            {p.marks.length}
+          </text>
+        </>
+      ) : (
+        <circle
+          cx={p.x}
+          cy={cy}
+          r={onLane ? 4 : 6}
+          fill={onLane || look.hollow ? "var(--background)" : tint}
+          stroke={tint}
+          strokeWidth={2}
+          strokeLinecap={look.hollow ? "round" : undefined}
+          strokeDasharray={look.dash}
+        />
+      )}
+      {inlineLabel && p.label != null && !cluster && !onLane && (
+        <text
+          x={(p.x2 ?? p.x) + 8}
+          y={mid + 4}
+          className="pointer-events-none fill-foreground text-[11px]"
+        >
+          {p.label}
+        </text>
+      )}
+    </g>
+  );
+}
 
 export function TimelineLane({
   lane,
@@ -24,7 +159,10 @@ export function TimelineLane({
   clip,
   gutter,
   fadeId,
+  dimmed = false,
+  picked = false,
   onCluster,
+  onPick,
   onEnter,
   onLeave,
 }: {
@@ -38,8 +176,14 @@ export function TimelineLane({
   gutter: number;
   /** A prefix for the bars' fade gradients, unique to this Lane in the view. */
   fadeId: string;
+  /** It shares no year with the picked Subject: drawn faint, never hidden. */
+  dimmed?: boolean;
+  /** It is the picked Subject's own Lane. */
+  picked?: boolean;
   /** A Cluster clicked: zoom it apart. */
   onCluster: (p: Placed) => void;
+  /** A Subject's mark or name clicked: pick it. */
+  onPick: (id: string) => void;
   /** The pointer entered a mark or Cluster at (x, y). */
   onEnter: (p: Placed, on: Emphasis, x: number, y: number) => void;
   onLeave: () => void;
@@ -48,7 +192,15 @@ export function TimelineLane({
   const t = useT();
   const mid = top + LANE_H / 2;
   return (
-    <g data-testid="tl-lane" data-lane={lane.id} data-type={lane.type} className="group/lane">
+    <g
+      data-testid="tl-lane"
+      data-lane={lane.id}
+      data-type={lane.type}
+      data-dimmed={dimmed ? "true" : undefined}
+      data-picked={picked ? "true" : undefined}
+      opacity={dimmed ? DIMMED_OPACITY : undefined}
+      className="group/lane"
+    >
       {/* HTML in the gutter, so the name truncates to whatever
           the hide button leaves it, in any language. */}
       <foreignObject x={0} y={top} width={gutter} height={LANE_H}>
@@ -75,112 +227,30 @@ export function TimelineLane({
             data-testid="tl-lane-name"
             className={
               lane.doc
-                ? "min-w-0 cursor-pointer truncate text-xs text-foreground hover:underline"
+                ? `min-w-0 cursor-pointer truncate text-xs text-foreground hover:underline${picked ? " font-semibold" : ""}`
                 : "min-w-0 truncate text-[11px] font-semibold uppercase text-muted-foreground"
             }
-            onClick={() => lane.doc && s.openDoc(lane.doc.id)}
+            onClick={() => lane.doc && onPick(lane.doc.id)}
+            onDoubleClick={() => lane.doc && s.openDoc(lane.doc.id)}
           >
             {lane.title}
           </span>
         </div>
       </foreignObject>
       <g clipPath={`url(#${clip})`}>
-        {placed.map((p, j) => {
-          const [m] = p.marks;
-          const cluster = p.marks.length > 1;
-          const look = pointLook(m.fromCertainty);
-          const bar =
-            p.x2 != null
-              ? spanFill(`${fadeId}-${j}`, color(m), p.x2 - p.x, m.fromCertainty, m.toCertainty)
-              : null;
-          const tint = color(m);
-          // An Event also on the Events Lane is echoed small
-          // here; one shown only on these Lanes reads like
-          // the Lane's own Dates (ADR 0028).
-          const onLane = m.echo === true;
-          // A point over a span rides above the bar rather than on it.
-          const cy = mid - (p.overSpan ? 7 : 0);
-          const open = (e: ReactMouseEvent) => {
-            e.stopPropagation();
-            if (cluster) onCluster(p);
-            else s.openDoc(m.doc.id);
-          };
-          return (
-            <g
-              key={p.key}
-              data-testid={cluster ? "tl-cluster" : "tl-mark"}
-              data-doc={cluster ? undefined : m.doc.id}
-              data-count={cluster ? p.marks.length : undefined}
-              {...(cluster ? {} : certaintyAttrs(m, p.x2 != null))}
-              data-runs-on={runsOnAttr(p)}
-              className="cursor-pointer"
-              onClick={open}
-              onPointerEnter={(e) =>
-                onEnter(
-                  p,
-                  { lane: lane.id, pointer: e.pointerType, marks: p.marks },
-                  e.clientX,
-                  e.clientY,
-                )
-              }
-              onPointerLeave={onLeave}
-              // A span fades along its bar instead (`bar`).
-              opacity={cluster || p.x2 != null ? 1 : look.opacity}
-            >
-              {!cluster && <title>{markTitle(m)}</title>}
-              {bar?.def}
-              {p.x2 != null ? (
-                <rect
-                  x={p.x}
-                  y={mid - (onLane ? 4 : 7)}
-                  width={p.x2 - p.x}
-                  height={onLane ? 8 : 14}
-                  rx={4}
-                  fill={bar?.fill}
-                />
-              ) : cluster ? (
-                <>
-                  <circle
-                    cx={p.x}
-                    cy={cy}
-                    r={9}
-                    fill="var(--background)"
-                    stroke={tint}
-                    strokeWidth={2}
-                  />
-                  <text
-                    x={p.x}
-                    y={cy + 3.5}
-                    textAnchor="middle"
-                    className="fill-foreground text-[10px] font-semibold tabular-nums"
-                  >
-                    {p.marks.length}
-                  </text>
-                </>
-              ) : (
-                <circle
-                  cx={p.x}
-                  cy={cy}
-                  r={onLane ? 4 : 6}
-                  fill={onLane || look.hollow ? "var(--background)" : tint}
-                  stroke={tint}
-                  strokeWidth={2}
-                  strokeLinecap={look.hollow ? "round" : undefined}
-                  strokeDasharray={look.dash}
-                />
-              )}
-              {p.label != null && !cluster && !onLane && (
-                <text
-                  x={(p.x2 ?? p.x) + 8}
-                  y={mid + 4}
-                  className="pointer-events-none fill-foreground text-[11px]"
-                >
-                  {p.label}
-                </text>
-              )}
-            </g>
-          );
-        })}
+        {placed.map((p, j) => (
+          <LaneMark
+            key={p.key}
+            p={p}
+            laneId={lane.id}
+            mid={mid}
+            fadeId={`${fadeId}-${j}`}
+            onCluster={onCluster}
+            onPick={onPick}
+            onEnter={onEnter}
+            onLeave={onLeave}
+          />
+        ))}
       </g>
     </g>
   );

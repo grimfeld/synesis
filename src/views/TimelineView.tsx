@@ -8,7 +8,10 @@
 // `TimelineLane`. Above the axis, the years on screen are written out
 // (`writtenRange`) beside the note on the Dates outside the limits
 // (`OutsideDates`), over the Overview strip (`OverviewStrip`), which runs over
-// the Vault extent whatever the filters.
+// the Vault extent whatever the filters. A click on a Subject picks it
+// (CONTEXT.md, Pick): its whole Lane is pinned under the Events Lane
+// (`TimelinePickedLane`), a band marks its years through every Lane and the
+// Subjects sharing none are dimmed; a double-click opens a Hub.
 import {
   useCallback,
   useEffect,
@@ -44,6 +47,14 @@ import {
   type Placed,
 } from "@/lib/timeline";
 import { writtenRange } from "@/lib/overviewStrip";
+import {
+  dimmedLanes,
+  laneYears,
+  lifePlaces,
+  pickedLabelItems,
+  pickedLane,
+  stackLabels,
+} from "@/lib/timelinePick";
 import { useTimelineView } from "@/lib/useTimelineView";
 import { MOD } from "@/lib/keys";
 import { filterByPeriod, isFiltered, itemsOf, NO_PERIOD_FILTER, tiesOf } from "@/lib/period";
@@ -58,6 +69,7 @@ import { OverviewStrip } from "@/components/OverviewStrip";
 import { OutsideDates } from "@/components/OutsideDates";
 import { ViewHeader } from "@/components/ViewHeader";
 import { LANE_H, TimelineLane } from "@/components/TimelineLane";
+import { PICK_MAX_LINES, TimelinePickedLane } from "@/components/TimelinePickedLane";
 import { Button } from "@/components/ui/button";
 import { TypeDot } from "@/components/DocLink";
 import { spanFill, useFadeIds } from "@/components/CertaintyShapes";
@@ -316,6 +328,16 @@ export function TimelineView() {
     () => drawableLanes(matchedLanes(input(perioded.rows), f)),
     [input, perioded.rows, f],
   );
+  // The pick is a view of one thing, not a filter: its Lane is built with no
+  // filter, so it shows whatever the filters leave out.
+  const pick = s.timelinePick;
+  const setPick = s.setTimelinePick;
+  const picked = useMemo(() => (pick ? pickedLane(allLanes, pick) : null), [allLanes, pick]);
+  const pickYears = useMemo(() => (picked ? laneYears(picked) : null), [picked]);
+  // Deleted, or its Dates removed: the pick closes (once the Lanes have loaded).
+  useEffect(() => {
+    if (data && pick && !picked) setPick(null);
+  }, [data, pick, picked, setPick]);
   // The Vault extent ignores the filters, so narrowing them does not move the
   // view; Fit all shows it.
   const extent = useMemo(() => vaultExtent(allLanes), [allLanes]);
@@ -395,6 +417,19 @@ export function TimelineView() {
   );
   // Placed once per render: the Events Lane's marks are also where its lines go.
   const placed = lanes.map((lane) => placedFor(lane));
+  const dimmed = pickYears ? dimmedLanes(lanes, pickYears) : null;
+  const pickPlaced = picked ? placeMarks(picked.marks, x, GUTTER + plotW) : [];
+  const pickLabels = picked
+    ? stackLabels(
+        pickedLabelItems(pickPlaced, lifePlaces(data?.placeTies ?? [], picked.id), [
+          GUTTER,
+          GUTTER + plotW,
+        ]),
+        labelWidth,
+        [GUTTER, GUTTER + plotW],
+        PICK_MAX_LINES,
+      )
+    : [];
   const eventsAt = lanes.findIndex((l) => l.id === "events");
   const lines =
     f.eventLines && eventsAt >= 0
@@ -436,6 +471,39 @@ export function TimelineView() {
     return () => ro.disconnect();
   }, [hasHead]);
   const plotClass = "block touch-pan-y cursor-grab select-none active:cursor-grabbing";
+  /** Close the pick; the focus goes back to the Timeline it belongs to. */
+  const closePick = () => {
+    setPick(null);
+    host.current?.focus();
+  };
+  // The pick closed by itself (its document deleted) while the focus was in
+  // its Lane: the focus goes to the Timeline rather than to nowhere.
+  const hadFocus = useRef(false);
+  useEffect(() => {
+    if (picked || !hadFocus.current) return;
+    hadFocus.current = false;
+    const el = document.activeElement;
+    if (!el || el === document.body) host.current?.focus();
+  }, [picked]);
+  const pickPlace = (id: string) => setPick({ kind: "subject", id });
+  /** The picked Subject's years, from `y1` down to `y2`: a light band. */
+  const band = (y1: number, y2: number) => {
+    if (!pickYears || !picked) return null;
+    const x1 = x(pickYears[0]);
+    const w = Math.max(x(pickYears[1]) - x1, 2);
+    return (
+      <rect
+        data-testid="tl-pick-band"
+        x={x1}
+        y={y1}
+        width={w}
+        height={Math.max(y2 - y1, 0)}
+        fill={`var(--c-${picked.type === "other" ? "note" : picked.type})`}
+        fillOpacity={0.08}
+        className="pointer-events-none"
+      />
+    );
+  };
   /** The dashed year lines, from `y1` down to `y2`. */
   const tickLines = (y1: number, y2: number) =>
     ticks.map((y) => (
@@ -464,7 +532,10 @@ export function TimelineView() {
       clip={clip}
       gutter={GUTTER}
       fadeId={`${fadeIds}-${i}`}
+      dimmed={dimmed?.has(lane.id) ?? false}
+      picked={picked?.id === lane.id}
       onCluster={zoomToCluster}
+      onPick={pickPlace}
       onEnter={enterMark}
       onLeave={() => setHover(null)}
     />
@@ -472,7 +543,17 @@ export function TimelineView() {
   const eraLabels = { bce: t.bce, ce: t.ce };
 
   return (
-    <div className="flex h-full flex-col">
+    <div
+      className="flex h-full flex-col"
+      // Escape closes the pick, from anywhere in the view (not from a
+      // popover's portal, which handles its own Escape).
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !picked || e.defaultPrevented) return;
+        if (!e.currentTarget.contains(e.target as Node)) return;
+        e.preventDefault();
+        closePick();
+      }}
+    >
       <ViewHeader
         title={t.views.timeline}
         icon={<CalendarRange />}
@@ -664,8 +745,45 @@ export function TimelineView() {
                       clip="tl-plot"
                     />
                   )}
+                  <g clipPath="url(#tl-plot)">{band(AXIS_H - 8, headH)}</g>
                   {pinned === 1 && laneRow(lanes[0], 0, AXIS_H, "tl-plot")}
                 </svg>
+                {picked && (
+                  <div onFocus={() => (hadFocus.current = true)}>
+                    <TimelinePickedLane
+                      lane={picked}
+                      placed={pickPlaced}
+                      labels={pickLabels}
+                      width={svgW}
+                      clip="tl-plot-pick"
+                      gutter={GUTTER}
+                      plotW={plotW}
+                      fadeId={`${fadeIds}-pick`}
+                      plotProps={plotHandlers}
+                      onClose={closePick}
+                      onCluster={zoomToCluster}
+                      onPick={pickPlace}
+                      onEnter={enterMark}
+                      onLeave={() => setHover(null)}
+                      background={(h) => (
+                        <>
+                          {tickLines(0, h)}
+                          <g clipPath="url(#tl-plot-pick)">{band(0, h)}</g>
+                          {lines.length > 0 && (
+                            <EventLinesLayer
+                              lines={lines}
+                              top={0}
+                              bottom={h}
+                              active={active}
+                              clip="tl-plot-pick"
+                              below
+                            />
+                          )}
+                        </>
+                      )}
+                    />
+                  </div>
+                )}
                 {/* Always mounted, so a screen reader announces the hint
                     when it appears in the live region. */}
                 <div
@@ -720,6 +838,7 @@ export function TimelineView() {
                   />
                 ) : null,
               )}
+              <g clipPath="url(#tl-plot-below)">{band(0, bodyH)}</g>
               {lines.length > 0 && lanes.length > pinned && (
                 <EventLinesLayer
                   lines={lines}
