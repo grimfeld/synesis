@@ -90,6 +90,18 @@ export const en = {
   zoom_out: "Zoom out",
   zoom_fit: "Fit all",
   zoom_to_these: "Zoom to these",
+  /** The Timeline's Back: the view before the last move or zoom, never another page. */
+  tl_back: "Back",
+  tl_back_title: "Back to the previous view",
+  /** The written range's count: `n` is already formatted in the app language. */
+  tl_range_years: (n: string, count: number) => `${n} year${count === 1 ? "" : "s"}`,
+  tl_strip_label:
+    "Overview strip: drag the window to move through the years, drag its edges to zoom, click elsewhere to centre the view there",
+  /** `from` and `to` are the drawing limits, written as the axis writes years. */
+  tl_outside: (n: string, count: number, from: string, to: string) =>
+    `${n} Date${count === 1 ? "" : "s"} outside ${from} – ${to}`,
+  tl_outside_title: (from: string, to: string) =>
+    `Not drawn: the Timeline only runs from ${from} to ${to}, and each Date stays as written. Open its page to see or correct it.`,
   tl_filter: "Filter",
   tl_filter_types: "Kinds",
   tl_filter_tags: "Tags",

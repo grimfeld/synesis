@@ -281,6 +281,57 @@ describe("Locale layout", () => {
         });
       });
 
+      // "4273 av. n. è. – 348 de n. è. · 4 620 ans" over the Overview strip,
+      // with Back among the header's buttons and the note on the Dates
+      // outside the limits, at 390px and 320px: the strip keeps the full
+      // width with fewer years, none of them overlapping, and the header's
+      // buttons stay on one row inside the screen.
+      for (const width of [390, 320]) {
+        it(`keeps the Overview strip, the written range and Back inside a ${width}px phone`, () => {
+          // Fresh Vault: a Date past the limits, so the note shows too.
+          cy.bridge("create_document", { docType: "character", title: "Methuselah", fields: { born: "9000 BCE" } });
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-timeline]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          cy.get("[data-testid=tl-range]")
+            .invoke("text")
+            .should("match", lang === "fr" ? / av\. n\. è\. – .* · [\d\s\u202f]+ ans$/ : / BCE – .* · [\d,]+ years$/);
+          cy.get("[data-testid=tl-outside]").should("be.visible");
+          fillsWidth("[data-testid=tl-strip]", "[data-testid=timeline]");
+          cy.get("[data-testid=tl-strip-year]").should(($ys) => {
+            expect($ys.length, "strip years").to.be.within(1, 5);
+            const boxes = [...$ys].map((y) => y.getBoundingClientRect());
+            for (const b of boxes) {
+              expect(b.left, "strip year left").to.be.gte(0);
+              expect(b.right, "strip year right").to.be.lte(width);
+            }
+            for (let i = 1; i < boxes.length; i++)
+              expect(boxes[i].left, "strip years apart").to.be.greaterThan(boxes[i - 1].right);
+          });
+          cy.get("[data-testid=tl-year]").should(($ys) => {
+            const boxes = [...$ys].map((y) => y.getBoundingClientRect());
+            for (let i = 1; i < boxes.length; i++)
+              expect(boxes[i].left, "axis years apart").to.be.greaterThan(boxes[i - 1].right);
+          });
+          cy.get("[data-testid=tl-back]").should("be.visible");
+          cy.get("[data-testid=tl-back]").closest("header").find("button:visible").should(($bs) => {
+            const tops = new Set([...$bs].map((b) => Math.round(b.getBoundingClientRect().top)));
+            expect(tops.size, "header buttons on one row").to.equal(1);
+            for (const b of $bs) expect(b.getBoundingClientRect().right, "header button right").to.be.lte(width);
+          });
+          expectNoOverflow();
+          cy.get("[data-testid=tl-outside]").click();
+          cy.get("[data-testid=tl-outside-list]").should(($p) => {
+            const r = $p[0].getBoundingClientRect();
+            expect(r.left, "list left").to.be.gte(0);
+            expect(r.right, "list right").to.be.lte(width);
+          });
+          expectNoOverflow();
+        });
+      }
+
       // "Lignes des Événements" beside its checkbox, in a popover on a 320px
       // phone: the label wraps rather than pushing the popover off screen.
       it("keeps the Timeline's Filter popover, Event lines included, inside a narrow phone", () => {

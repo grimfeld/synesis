@@ -338,6 +338,148 @@ describe("Timeline", () => {
     });
   });
 
+  /** The Overview strip's window, in page pixels. */
+  const stripWindow = () =>
+    cy.get("[data-testid=tl-strip-window]").then(($w) => $w[0].getBoundingClientRect());
+  /** Press at `x` on the strip's band and drag `dx` pixels, as a mouse does. */
+  const dragStrip = (x: number, dx: number) =>
+    cy.get("[data-testid=tl-strip]").then(($s) => {
+      const y = $s[0].getBoundingClientRect().top + 9;
+      cy.get("[data-testid=tl-strip]")
+        .trigger("pointerdown", { pointerId: 1, pointerType: "mouse", button: 0, clientX: x, clientY: y })
+        .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: x + dx / 2, clientY: y })
+        .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: x + dx, clientY: y })
+        .trigger("pointerup", { pointerId: 1, pointerType: "mouse", clientX: x + dx, clientY: y });
+    });
+
+  it("moves and zooms the view from the Overview strip, whatever the filters", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get(plot).then(($svg) => {
+      const all = view($svg);
+      // The strip runs over the years Fit all shows, its window the whole of it.
+      cy.get("[data-testid=tl-strip]").should(($s) => {
+        expect(Number($s.attr("data-from"))).to.equal(all.from);
+        expect(Number($s.attr("data-to"))).to.equal(all.to);
+      });
+      cy.get("[data-testid=tl-strip-mark]").should("have.length.greaterThan", 5);
+      cy.get("[data-testid=tl-strip]").then(($s) => {
+        const strip = $s[0].getBoundingClientRect();
+        stripWindow().then((w) => expect(w.width).to.be.closeTo(strip.width, 2));
+        // The years on screen, written out.
+        cy.get("[data-testid=tl-range]")
+          .invoke("text")
+          .should("match", /^\d+ BCE – \d+ (BCE|CE) · [\d,]+ years$/);
+        cy.get("button[aria-label='Zoom in']").click();
+        cy.get("button[aria-label='Zoom in']").click();
+        cy.get(plot).then(($z) => {
+          const zoomed = view($z);
+          // Dragging the window moves the view later, its width kept.
+          stripWindow().then((w) => dragStrip(w.left + w.width / 2, 60));
+          cy.get(plot).should(($m) => {
+            expect(view($m).from).to.be.greaterThan(zoomed.from);
+            expect(view($m).span).to.be.closeTo(zoomed.span, 2);
+          });
+          // Dragging its right edge zooms out, its left edge staying put.
+          cy.get(plot).then(($m) => {
+            const moved = view($m);
+            stripWindow().then((w) => dragStrip(w.right, 40));
+            cy.get(plot).should(($e) => {
+              expect(view($e).from).to.be.closeTo(moved.from, 1);
+              expect(view($e).span).to.be.greaterThan(moved.span);
+            });
+          });
+          // A click elsewhere centres the view there, its width kept.
+          cy.get(plot).then(($e) => {
+            const before = view($e);
+            dragStrip(strip.left + 4, 0);
+            cy.get(plot).should(($c) => {
+              expect(view($c).from).to.be.lessThan(before.from);
+              expect(view($c).span).to.be.closeTo(before.span, 2);
+            });
+          });
+        });
+      });
+      // Filters never change the strip's years or its marks.
+      cy.get("[data-testid=tl-strip-mark]").its("length").then((marks) => {
+        cy.get("[data-testid=tl-search]").type("Paul");
+        cy.get("[data-testid=tl-strip]").should(($s) => {
+          expect(Number($s.attr("data-from"))).to.equal(all.from);
+          expect(Number($s.attr("data-to"))).to.equal(all.to);
+        });
+        cy.get("[data-testid=tl-strip-mark]").should("have.length", marks);
+        cy.get("[data-testid=tl-search]").clear();
+      });
+    });
+  });
+
+  it("extends the strip with an earlier Date, and leaves out a Date past the limits", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-outside]").should("not.exist");
+    cy.get("[data-testid=tl-strip]").then(($s) => {
+      const from = Number($s.attr("data-from"));
+      cy.bridge<{ summary: { id: string } }>("create_document", {
+        docType: "character",
+        title: "Cy Early",
+        fields: { born: "4500 BCE" },
+      }).then(({ summary: early }) => {
+        cy.bridge<{ summary: { id: string } }>("create_document", {
+          docType: "character",
+          title: "Cy Before Time",
+          fields: { born: "9000 BCE" },
+        }).then(({ summary: far }) => {
+          // An earlier Date stretches the strip; one past 5000 BCE does not.
+          cy.get("[data-testid=tl-strip]").should(($t) => {
+            expect(Number($t.attr("data-from"))).to.be.lessThan(from);
+            expect(Number($t.attr("data-from"))).to.be.within(-4999, -4500);
+          });
+          cy.get(`[data-testid=tl-lane][data-lane=${far.id}]`).should("not.exist");
+          // The note counts it and lists it; the item opens its Hub.
+          cy.get("[data-testid=tl-outside]")
+            .should("have.attr", "data-count", "1")
+            .invoke("text")
+            .should("match", /^1 Date outside 5000 BCE – 2500 CE$/);
+          cy.get("[data-testid=tl-outside]").click();
+          cy.get("[data-testid=tl-outside-item]").should("have.length", 1).and("have.attr", "data-doc", far.id);
+          cy.get("[data-testid=tl-outside-item]").click();
+          cy.hubTitle("Cy Before Time");
+          // No Date is changed.
+          cy.bridge<unknown>("get_document", { id: far.id }).then((d) =>
+            expect(JSON.stringify(d)).to.contain("9000 BCE"),
+          );
+          cy.bridge("delete_document", { id: far.id });
+          cy.bridge("delete_document", { id: early.id });
+        });
+      });
+    });
+  });
+
+  it("goes Back through the views, one step per gesture, and never leaves the Timeline", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-back]").should("be.disabled");
+    cy.get(plot).then(($svg) => {
+      const all = view($svg);
+      cy.get("button[aria-label='Zoom in']").click();
+      cy.get("[data-testid=tl-back]").should("not.be.disabled");
+      cy.get(plot).then(($z) => {
+        const zoomed = view($z);
+        // One drag of many moves is one step.
+        cy.get(plot)
+          .trigger("pointerdown", { pointerId: 1, pointerType: "mouse", button: 0, clientX: 700, clientY: 200 })
+          .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 650, clientY: 200 })
+          .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 600, clientY: 200 })
+          .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 550, clientY: 200 })
+          .trigger("pointerup", { pointerId: 1, pointerType: "mouse", clientX: 550, clientY: 200 });
+        cy.get(plot).should(($m) => expect(view($m).from).to.be.greaterThan(zoomed.from));
+        cy.get("[data-testid=tl-back]").click();
+        cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(zoomed));
+        cy.get("[data-testid=tl-back]").click();
+        cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(all));
+        cy.get("[data-testid=tl-back]").should("be.disabled");
+        cy.get("h1").should("contain", "Timeline");
+      });
+    });
+  });
+
   it("is reachable from the Command Palette", () => {
     cy.runCommand("Timeline");
     cy.get("h1").should("contain", "Timeline");
