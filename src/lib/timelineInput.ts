@@ -103,3 +103,37 @@ export function timelineKey(e: KeyInput): KeyAction | null {
 export function wheelHintDue(intent: WheelIntent, seen: boolean | undefined): boolean {
   return intent.kind === "scroll" && seen !== true;
 }
+
+/** Wheel events closer together than this are one gesture, one step Back. */
+export const WHEEL_GESTURE_MS = 300;
+
+/** The latest wheel burst: its gesture id, its kind, and when its last event came. */
+export interface WheelBurst {
+  id: string;
+  kind: string;
+  at: number;
+}
+
+/**
+ * The burst a wheel event of `kind` at `at` (ms) belongs to: the last one
+ * while the kind stays and the events come closer than `WHEEL_GESTURE_MS`,
+ * otherwise a new gesture with an id from `newId`. A move after a zoom is a
+ * new gesture too.
+ */
+export function wheelBurst(
+  last: WheelBurst | null,
+  kind: string,
+  at: number,
+  newId: () => string,
+): WheelBurst {
+  const same = last != null && last.kind === kind && at - last.at < WHEEL_GESTURE_MS;
+  return { id: same ? last.id : newId(), kind, at };
+}
+
+/**
+ * The gesture id of a key press: a held key's repeats keep the id of the
+ * press that started it (one step Back); a new press gets one from `newId`.
+ */
+export function keyGesture(last: string | null, repeat: boolean, newId: () => string): string {
+  return repeat && last != null ? last : newId();
+}

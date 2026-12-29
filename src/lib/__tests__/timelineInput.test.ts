@@ -1,7 +1,14 @@
 // One job per gesture on the Timeline (#382): wheel, keys, the wheel hint.
 // Vitest: `npm run test:unit`.
 import { describe, expect, it } from "vitest";
-import { timelineKey, wheelHintDue, wheelIntent } from "../timelineInput";
+import {
+  keyGesture,
+  timelineKey,
+  wheelBurst,
+  WHEEL_GESTURE_MS,
+  wheelHintDue,
+  wheelIntent,
+} from "../timelineInput";
 
 const wheel = (over: Partial<Parameters<typeof wheelIntent>[0]> = {}) => ({
   deltaX: 0,
@@ -115,5 +122,54 @@ describe("wheelHintDue", () => {
   it("is not due for a wheel that already zooms or moves", () => {
     expect(wheelHintDue({ kind: "zoom", factor: 2 }, false)).toBe(false);
     expect(wheelHintDue({ kind: "pan", px: 10 }, false)).toBe(false);
+  });
+});
+
+/** A fresh gesture id each call, as the view's counter gives them. */
+const counter = () => {
+  let n = 0;
+  return () => `g-${++n}`;
+};
+
+describe("wheelBurst", () => {
+  it("keeps one id for wheel events of one kind closer than the pause", () => {
+    const next = counter();
+    const a = wheelBurst(null, "zoom", 1000, next);
+    const b = wheelBurst(a, "zoom", 1000 + WHEEL_GESTURE_MS - 1, next);
+    const c = wheelBurst(b, "zoom", 1000 + 2 * WHEEL_GESTURE_MS - 2, next);
+    expect([a.id, b.id, c.id]).toEqual(["g-1", "g-1", "g-1"]);
+    expect(WHEEL_GESTURE_MS).toBe(300);
+  });
+
+  it("starts a new gesture after a pause", () => {
+    const next = counter();
+    const a = wheelBurst(null, "pan", 1000, next);
+    expect(wheelBurst(a, "pan", 1000 + WHEEL_GESTURE_MS, next).id).toBe("g-2");
+  });
+
+  it("starts a new gesture when the kind changes, a move after a zoom", () => {
+    const next = counter();
+    const a = wheelBurst(null, "zoom", 1000, next);
+    const b = wheelBurst(a, "pan", 1010, next);
+    expect(b.id).toBe("g-2");
+    expect(wheelBurst(b, "zoom", 1020, next).id).toBe("g-3");
+  });
+});
+
+describe("keyGesture", () => {
+  it("makes a held key one step, its repeats keeping the id", () => {
+    const next = counter();
+    const a = keyGesture(null, false, next);
+    const b = keyGesture(a, true, next);
+    const c = keyGesture(b, true, next);
+    expect([a, b, c]).toEqual(["g-1", "g-1", "g-1"]);
+  });
+
+  it("makes each new press a step of its own", () => {
+    const next = counter();
+    const a = keyGesture(null, false, next);
+    expect(keyGesture(a, false, next)).toBe("g-2");
+    // A repeat with no press before it (focus came mid-hold) starts one.
+    expect(keyGesture(null, true, next)).toBe("g-3");
   });
 });

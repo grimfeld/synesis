@@ -63,7 +63,14 @@ import {
   type Placed,
 } from "@/lib/timeline";
 import { writtenRange } from "@/lib/overviewStrip";
-import { timelineKey, wheelHintDue, wheelIntent } from "@/lib/timelineInput";
+import {
+  keyGesture as keyGestureId,
+  timelineKey,
+  wheelBurst,
+  type WheelBurst,
+  wheelHintDue,
+  wheelIntent,
+} from "@/lib/timelineInput";
 import { MOD } from "@/lib/keys";
 import { filterByPeriod, isFiltered, itemsOf, NO_PERIOD_FILTER, tiesOf } from "@/lib/period";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
@@ -90,8 +97,6 @@ const GUTTER_NARROW = 84; // a phone cannot spare 150px of lane labels
 const RIGHT_PAD = 24;
 const AXIS_H = 36;
 const LANE_H = 34;
-/** Wheel events closer together than this are one gesture, one step Back. */
-const WHEEL_GESTURE_MS = 300;
 /** ← → move this share of the years on screen. */
 const KEY_PAN = 0.1;
 /** ↑ ↓ scroll this many Lanes. */
@@ -281,7 +286,7 @@ export function TimelineView() {
   const gestures = useRef(0);
   const nextGesture = (kind: string) => `${kind}-${++gestures.current}`;
   // The latest wheel burst: a new kind (pan after zoom) is a new gesture too.
-  const wheel = useRef<{ id: string; kind: string; at: number } | null>(null);
+  const wheel = useRef<WheelBurst | null>(null);
   // A held key repeats as one gesture.
   const keyGesture = useRef<string | null>(null);
   // The hint on how to zoom, at the first plain wheel on this Device.
@@ -416,13 +421,10 @@ export function TimelineView() {
     [from, to, move],
   );
 
-  /** One wheel burst of one kind, one gesture: one step Back. */
+  /** One wheel burst of one kind, one gesture: one step Back (`wheelBurst`). */
   const wheelGesture = (kind: string, at: number) => {
-    const w = wheel.current;
-    const id =
-      w && w.kind === kind && at - w.at < WHEEL_GESTURE_MS ? w.id : nextGesture(`wheel-${kind}`);
-    wheel.current = { id, kind, at };
-    return id;
+    wheel.current = wheelBurst(wheel.current, kind, at, () => nextGesture(`wheel-${kind}`));
+    return wheel.current.id;
   };
   /** Years for `px` pixels of plot at the current zoom. */
   const yearsFor = (px: number) => (px / plotW) * (to - from);
@@ -509,8 +511,7 @@ export function TimelineView() {
       move(null);
       return;
     }
-    const id =
-      e.repeat && keyGesture.current ? keyGesture.current : nextGesture("key");
+    const id = keyGestureId(keyGesture.current, e.repeat, () => nextGesture("key"));
     keyGesture.current = id;
     if (a.kind === "pan") move(panView([from, to], a.dir * KEY_PAN * (to - from)), id);
     else zoom(a.factor, undefined, id);
