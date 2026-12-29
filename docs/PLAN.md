@@ -1487,6 +1487,15 @@ The New Place dialog's lookup, **Set location**, a Journey's Stop picker and the
 3. **Rows wrap.** Every part breaks onto the next line rather than widening the row or being cut off, at phone width and in French (`locales.cy.ts`).
 4. **The hint** under the lookup says places are found by their name, another Bible spelling or their modern name.
 
+### The order by the page's Passages (spec #404)
+
+When several Bible places share a name, the one the page is about comes first: a Note citing Acts 13:14 is offered Antioch in Pisidia before Antioch in Syria, and one citing Acts 13:1 the other way round.
+
+1. **Three bands.** Places named in a verse the page cites come first, then those named in the same Chapter as a cited verse, then the rest. A cited whole Chapter counts as citing each of its verses. Within a band, the order of §40 "Search": the best name match, then the most-mentioned. OpenBible's verses follow English versification, the app's own, so a cited verse and a place's verse compare as Verse identities.
+2. **The matching verse is shown.** A hit in the first two bands carries it (`cited_verse`), and its row lists it first ("Acts 13:14, 14:19, 14:21"); the rest show their first verses as before.
+3. **Which page.** The engine reads the page's cited verses from the index (`api::gazetteer(v, query, limit, page)`), so a picker passes only the page's id. The shared Place picker (a Character's, an Event's, Born / Died) and **Set location** pass their own page; a Journey's Stop picker passes the Journey's; the New Place dialog passes the page open behind it in the last-used Pane, and with no page open (Home, the Map, any other view) it passes none.
+4. **No page, or no Scripture on it:** the order is as it was, best name match then most-mentioned. Nothing is ever chosen for the user, and the user's own Places still come before the list's.
+
 ### French names (ticket #407)
 
 1. **From ACAI** by Mission Mutual (CC BY-SA 4.0), read by the same script at a pinned commit (`ACAI_COMMIT`; its tarball from codeload, or a local tarball or copy) into their own file, `crates/engine/data/gazetteer-fr.tsv`, with its own notice (`GAZETTEER-FR-NOTICE.txt`), so the share-alike licence covers that file only.

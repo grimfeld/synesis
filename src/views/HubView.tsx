@@ -1499,6 +1499,7 @@ function JourneySection({
         </ol>
       )}
       <StopPicker
+        page={id}
         onAdd={(title) =>
           write([...places(), `[[${title}]]`])
         }
@@ -1525,9 +1526,10 @@ function JourneySection({
  * gazetteer second; picking a gazetteer entry makes the Place, coordinates and
  * all, so a twelve-Stop Journey is twelve picks rather than twelve trips to
  * the New Place dialog. It stays open after a pick, because Stops come in
- * runs, and appends: the move buttons put a Stop where it belongs.
+ * runs, and appends: the move buttons put a Stop where it belongs. `page` is
+ * the Journey's: the Bible places its Passages name come first (§40).
  */
-function StopPicker({ onAdd }: { onAdd: (title: string) => void }) {
+function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => void }) {
   const s = useStore();
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -1536,10 +1538,11 @@ function StopPicker({ onAdd }: { onAdd: (title: string) => void }) {
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const { data: hits } = useQuery<GazetteerHit[]>({
-    key: [q.trim()],
-    deps: { none: true },
+    key: [q.trim(), page],
+    // The list ships with the app: only the Journey's Passages change its order (§40).
+    deps: { ids: [page] },
     enabled: open && q.trim() !== "",
-    fetch: () => api.gazetteer(q, 8),
+    fetch: () => api.gazetteer(q, 8, page),
   });
   const places = useMemo(() => s.docs.filter((d) => d.type === "place"), [s.docs]);
   const lang = useLang();

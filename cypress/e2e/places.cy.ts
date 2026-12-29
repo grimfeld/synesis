@@ -140,6 +140,24 @@ describe("Places", () => {
     verses(0).should("have.text", "Acts 6:5, 11:19, 11:20");
   });
 
+  it("New Place: over a page citing Acts 13:14 Antioch in Pisidia comes first; over no page, as before (PLAN §40)", () => {
+    cy.bridge("create_document", { docType: "note", title: "In the synagogue", fields: {}, body: "Paul stood up, Acts 13:14.\n" });
+    cy.openApp();
+    const first = () => cy.get("[data-testid=gazetteer-option]").first();
+    // No page open behind the dialog: the most-mentioned Antioch first.
+    cy.runCommand("New Place");
+    cy.get("[data-testid=gazetteer] input").type("Antioch");
+    first().find("[data-testid=place-row-note]").should("have.text", "in Syria");
+    cy.contains("[role=dialog] button", "Cancel").click();
+    cy.get("[data-testid=new-doc-form]").should("not.exist");
+
+    cy.openDoc("In the synagogue");
+    cy.runCommand("New Place");
+    cy.get("[data-testid=gazetteer] input").type("Antioch");
+    first().find("[data-testid=place-row-note]").should("have.text", "in Pisidia");
+    first().find("[data-testid=place-row-verses]").should("contain.text", "Acts 13:14");
+  });
+
   it("Set location on a Place hub: gazetteer pick, then a click on the map", () => {
     cy.openDoc("Corinth");
     cy.get("[data-testid=property-lat] input").should("have.value", "37.9058");
