@@ -375,8 +375,7 @@ fn search_in(places: &[Place], query: &str, limit: usize, cited: &[VerseId]) -> 
     scored.sort_by(|a, b| {
         a.0.cmp(&b.0)
             .then(a.1.cmp(&b.1))
-            .then(b.3.hit.verses.cmp(&a.3.hit.verses))
-            .then(a.3.hit.name.cmp(&b.3.hit.name))
+            .then(by_mentions(a.3, b.3))
     });
     let named: HashSet<&str> = scored.iter().map(|s| s.3.hit.id.as_str()).collect();
     let in_passage = typed_passage(query).map(|passages| {
@@ -391,11 +390,7 @@ fn search_in(places: &[Place], query: &str, limit: usize, cited: &[VerseId]) -> 
                 Some((*first, p))
             })
             .collect();
-        found.sort_by(|a, b| {
-            a.0.cmp(&b.0)
-                .then(b.1.hit.verses.cmp(&a.1.hit.verses))
-                .then(a.1.hit.name.cmp(&b.1.hit.name))
-        });
+        found.sort_by(|a, b| a.0.cmp(&b.0).then(by_mentions(a.1, b.1)));
         found
     });
     scored
@@ -415,6 +410,14 @@ fn search_in(places: &[Place], query: &str, limit: usize, cited: &[VerseId]) -> 
         .collect()
 }
 
+/// The most-mentioned place first, then by name: the tie-break of every band.
+fn by_mentions(a: &Place, b: &Place) -> std::cmp::Ordering {
+    b.hit
+        .verses
+        .cmp(&a.hit.verses)
+        .then(a.hit.name.cmp(&b.hit.name))
+}
+
 /// The Passages the whole query is, read by the Passage parser in either
 /// language ("Acts 13", "Actes 13", "Ac 13:4-14"), whatever its case; `None`
 /// when it is not one. A Passage needs a number, so a bare Book name ("Dan")
@@ -428,7 +431,8 @@ fn typed_passage(query: &str) -> Option<Vec<Passage>> {
     let [found] = &parser::detect(&text)[..] else {
         return None;
     };
-    (!found.inferred && found.start == 0 && found.end == text.len()).then(|| found.passages.clone())
+    // One Passage alone has nothing before it to be inferred from.
+    (found.start == 0 && found.end == text.len()).then(|| found.passages.clone())
 }
 
 #[cfg(test)]
@@ -913,6 +917,19 @@ mod tests {
     }
 
     #[test]
+    fn only_a_query_that_is_wholly_a_passage_lists_its_places() {
+        for query in ["near Acts 13", "Acts 13 foo"] {
+            assert!(
+                search(query, 50).iter().all(|h| h.cited_verse.is_none()),
+                "{query}"
+            );
+        }
+        assert!(typed_passage("Acts 13 foo").is_none());
+        assert!(typed_passage("near Acts 13").is_none());
+        assert!(typed_passage("Acts 13").is_some());
+    }
+
+    #[test]
     fn the_picker_limit_applies_to_a_passage() {
         let all = search("Acts 13", 50);
         assert!(all.len() > 3);
@@ -922,7 +939,8 @@ mod tests {
     #[test]
     fn a_name_match_comes_before_the_passages_places() {
         // No place of the list has a name a Passage matches, so two made up:
-        // one called after "Dan 5", one Daniel 5:1 names; each listed once.
+        // one called after "Dan 5" that Daniel 5:2 names too, one Daniel 5:1
+        // names; each listed once, the name match first and as a name match.
         let place = |id: &'static str, name: &str, verses: Vec<VerseId>| Place {
             hit: GazetteerHit {
                 id: id.into(),
@@ -948,7 +966,8 @@ mod tests {
         };
         let places = [
             place("named", "Daniel 5:1", vec![VerseId::new(27, 5, 1)]),
-            place("tell", "Dan 5 Tell", vec![VerseId::new(1, 1, 1)]),
+            // Matches both ways: by name, and by Daniel 5:2.
+            place("tell", "Dan 5 Tell", vec![VerseId::new(27, 5, 2)]),
         ];
         let hits = search_in(&places, "Dan 5", 8, &[]);
         assert_eq!(ids(&hits), ["tell", "named"]);
