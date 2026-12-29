@@ -78,8 +78,13 @@ export const fr: Dict = {
     "family-tree": "Arbre généalogique",
     settings: "Réglages",
   },
-  timeline_hint:
-    "Événements et Sujets datés le long de la chronologie biblique. Molette pour zoomer, glisser pour déplacer, clic pour ouvrir.",
+  timeline_hint: (mod: string) =>
+    `Événements et Sujets datés le long de la chronologie biblique. Molette pour les Pistes, Maj + molette ou glisser pour parcourir les années, ${mod} + molette ou pincer pour zoomer, clic pour ouvrir.`,
+  tl_wheel_hint: (mod: string) =>
+    `Pour zoomer, maintenez ${mod} en faisant tourner la molette, ou pincez. Maj + molette parcourt les années.`,
+  tl_wheel_hint_close: "Compris",
+  tl_plot_label:
+    "Chronologie : ← → parcourent les années, ↑ ↓ font défiler les Pistes, + − zooment, 0 affiche tout",
   no_timeline:
     "Rien de daté pour l’instant. Créez un Événement ou donnez une Date de naissance / mort à un Personnage.",
   zoom_in: "Zoom avant",

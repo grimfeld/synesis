@@ -113,7 +113,7 @@ describe("Timeline", () => {
       .and("have.attr", "data-to-certainty", "approximate");
   });
 
-  it("zooms with the buttons and the wheel, fits back, and opens a mark", () => {
+  it("zooms with the buttons and Ctrl + wheel, fits back, and opens a mark", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=timeline] > svg").then(($svg) => {
       const span =
@@ -125,8 +125,10 @@ describe("Timeline", () => {
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
         ).to.be.lessThan(span);
       });
+      // Ctrl + wheel zooms (the plain wheel scrolls the Lanes instead).
       cy.get("[data-testid=timeline] > svg").trigger("wheel", {
         deltaY: -600,
+        ctrlKey: true,
         clientX: 700,
         clientY: 100,
       });
@@ -151,6 +153,166 @@ describe("Timeline", () => {
     });
     cy.get("[data-testid=hub-header]").should("contain", "Event");
     cy.hubTitle("Death of Jesus");
+  });
+
+  /** The years on screen, read off the scrolling Lanes' SVG. */
+  const view = ($svg: JQuery<HTMLElement>) => ({
+    from: Number($svg.attr("data-from")),
+    to: Number($svg.attr("data-to")),
+    span: Number($svg.attr("data-to")) - Number($svg.attr("data-from")),
+  });
+  const plot = "[data-testid=timeline] > svg";
+
+  it("keeps the year axis and the Events Lane pinned while the Lanes scroll", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-head]")
+      .should("have.attr", "data-pinned", "events")
+      .within(() => {
+        cy.get("[data-testid=tl-year]").should("have.length.greaterThan", 0);
+        cy.get("[data-testid=tl-lane]").should("have.length", 1).and("have.attr", "data-lane", "events");
+      });
+    cy.get(plot).then(($svg) => {
+      const before = view($svg);
+      cy.get("[data-testid=timeline]").scrollTo(0, 300, { ensureScrollable: true });
+      cy.get("[data-testid=timeline]").should(($h) => expect($h[0].scrollTop).to.be.greaterThan(0));
+      // Scrolled down, the header still sits at the top of the plot.
+      cy.get("[data-testid=timeline]").then(($h) => {
+        const top = $h[0].getBoundingClientRect().top;
+        cy.get("[data-testid=tl-head]").should(($head) =>
+          expect($head[0].getBoundingClientRect().top).to.be.closeTo(top, 1),
+        );
+      });
+      cy.get("[data-testid=tl-head] [data-testid=tl-year]").first().should("be.visible");
+      cy.get("[data-testid=tl-head] [data-testid=tl-lane][data-lane=events] [data-testid=tl-lane-name]").should(
+        "be.visible",
+      );
+      // Scrolling never changes the years.
+      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(before));
+    });
+    // Without an Events Lane, the axis stays alone.
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-slot=popover-content]").contains("button", "Events").click();
+    cy.closePopover();
+    cy.get("[data-testid=tl-head]")
+      .should("have.attr", "data-pinned", "axis")
+      .find("[data-testid=tl-lane]")
+      .should("not.exist");
+    cy.get("[data-testid=tl-head] [data-testid=tl-year]").should("have.length.greaterThan", 0);
+  });
+
+  it("gives each wheel gesture one job: scroll, move through the years, or zoom", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("button[aria-label='Zoom in']").click();
+    cy.get(plot).then(($svg) => {
+      const start = view($svg);
+      // The plain wheel leaves the years alone (the browser scrolls the Lanes).
+      cy.get(plot).trigger("wheel", { deltaY: 200, clientX: 600, clientY: 200 });
+      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(start));
+      // Shift + wheel moves later without resizing the view.
+      cy.get(plot).trigger("wheel", { deltaY: 200, shiftKey: true, clientX: 600, clientY: 200 });
+      cy.get(plot).should(($z) => {
+        expect(view($z).span).to.be.closeTo(start.span, start.span * 0.02);
+        expect(view($z).from).to.be.greaterThan(start.from);
+      });
+    });
+    cy.get(plot).then(($svg) => {
+      const start = view($svg);
+      // Two fingers sideways (a horizontal delta) move earlier.
+      cy.get(plot).trigger("wheel", { deltaX: -300, deltaY: 10, clientX: 600, clientY: 200 });
+      cy.get(plot).should(($z) => {
+        expect(view($z).span).to.be.closeTo(start.span, start.span * 0.02);
+        expect(view($z).from).to.be.lessThan(start.from);
+      });
+    });
+    // Ctrl + wheel (also a trackpad pinch) zooms and keeps the year under the pointer.
+    cy.get("[data-testid=timeline]").then(($h) => {
+      const left = $h[0].getBoundingClientRect().left;
+      const width = $h[0].clientWidth;
+      const gutter = width < 520 ? 84 : 150;
+      const plotW = Math.max(200, width - gutter - 24);
+      const clientX = left + gutter + plotW * 0.75;
+      const yearAt = (v: ReturnType<typeof view>) => v.from + ((clientX - left - gutter) / plotW) * v.span;
+      cy.get(plot).then(($svg) => {
+        const start = view($svg);
+        const year = yearAt(start);
+        cy.get(plot).trigger("wheel", { deltaY: -100, ctrlKey: true, clientX, clientY: 200 });
+        cy.get(plot).should(($z) => {
+          const z = view($z);
+          expect(z.span).to.be.lessThan(start.span * 0.75);
+          expect(yearAt(z)).to.be.closeTo(year, start.span * 0.02);
+        });
+        cy.get(plot).trigger("wheel", { deltaY: 100, metaKey: true, clientX, clientY: 200 });
+        cy.get(plot).should(($z) => expect(view($z).span).to.be.closeTo(start.span, start.span * 0.02));
+      });
+    });
+  });
+
+  it("moves, scrolls, zooms and fits with the keys on the focused Timeline, never in a field", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get(plot).then(($svg) => {
+      const all = view($svg);
+      cy.get("[data-testid=timeline]").focus().type("+");
+      cy.get(plot).should(($z) => expect(view($z).span).to.be.closeTo(all.span / 2, 2));
+      cy.get(plot).then(($z) => {
+        const zoomed = view($z);
+        cy.get("[data-testid=timeline]").type("{rightarrow}");
+        cy.get(plot).should(($m) => {
+          expect(view($m).from).to.be.greaterThan(zoomed.from);
+          expect(view($m).span).to.be.closeTo(zoomed.span, 2);
+        });
+        cy.get("[data-testid=timeline]").type("{leftarrow}");
+        cy.get(plot).should(($m) => expect(view($m).from).to.be.closeTo(zoomed.from, 2));
+      });
+      cy.get("[data-testid=timeline]").type("-");
+      cy.get(plot).should(($z) => expect(view($z).span).to.be.closeTo(all.span, 2));
+      cy.get("[data-testid=timeline]").type("+0");
+      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
+      // ↓ scrolls the Lanes; the years stay.
+      cy.get("[data-testid=timeline]").type("{downarrow}");
+      cy.get("[data-testid=timeline]").should(($h) => expect($h[0].scrollTop).to.be.greaterThan(0));
+      cy.get("[data-testid=timeline]").type("{uparrow}");
+      cy.get("[data-testid=timeline]").should(($h) => expect($h[0].scrollTop).to.equal(0));
+      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
+      // Typed in the search field, none of them moves the Timeline.
+      cy.get("[data-testid=tl-search]").type("0+-{leftarrow}{rightarrow}");
+      cy.get("[data-testid=tl-search]").should("have.value", "0+-").clear();
+      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
+    });
+  });
+
+  it("shows how to zoom at the first plain wheel on a Device, then never again", () => {
+    // A per-Device setting: put the Device's own value back afterwards.
+    cy.bridge<{ timeline_wheel_hint_seen?: boolean }>("get_settings").then((st) => {
+      const was = st.timeline_wheel_hint_seen ?? false;
+      cy.bridge("set_timeline_wheel_hint_seen", { seen: false });
+      cy.openApp();
+      cy.get("[data-testid=nav-timeline]").click();
+      cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
+      // A zoom or a move is no plain wheel: no hint.
+      cy.get(plot).trigger("wheel", { deltaY: -50, ctrlKey: true, clientX: 600, clientY: 200 });
+      cy.get(plot).trigger("wheel", { deltaY: 50, shiftKey: true, clientX: 600, clientY: 200 });
+      cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
+      cy.get(plot).trigger("wheel", { deltaY: 100, clientX: 600, clientY: 200 });
+      cy.get("[data-testid=tl-wheel-hint]")
+        .should("be.visible")
+        .invoke("text")
+        .should("match", /⌘|Ctrl/);
+      until(
+        "the hint remembered as seen",
+        () => cy.bridge<{ timeline_wheel_hint_seen?: boolean }>("get_settings"),
+        (s) => s.timeline_wheel_hint_seen === true,
+      );
+      cy.get("[data-testid=tl-wheel-hint-close]").click();
+      cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
+      cy.get(plot).trigger("wheel", { deltaY: 100, clientX: 600, clientY: 200 });
+      cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
+      // Not after a restart either.
+      cy.openApp();
+      cy.get("[data-testid=nav-timeline]").click();
+      cy.get(plot).trigger("wheel", { deltaY: 100, clientX: 600, clientY: 200 });
+      cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
+      cy.bridge("set_timeline_wheel_hint_seen", { seen: was });
+    });
   });
 
   it("writes round axis years and never zooms past the drawing limits", () => {
