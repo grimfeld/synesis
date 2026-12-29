@@ -427,6 +427,9 @@ describe("Timeline", () => {
           title: "Cy Before Time",
           fields: { born: "9000 BCE" },
         }).then(({ summary: far }) => {
+          // The bridge's writes do not reach the open page: reload it.
+          cy.openApp();
+          cy.get("[data-testid=nav-timeline]").click();
           // An earlier Date stretches the strip; one past 5000 BCE does not.
           cy.get("[data-testid=tl-strip]").should(($t) => {
             expect(Number($t.attr("data-from"))).to.be.lessThan(from);
