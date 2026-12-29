@@ -9,7 +9,7 @@ import { api, type DocSummary, type DocumentPayload, type GazetteerHit } from "@
 import type { FrontmatterEdit } from "@/lib/editFrontmatter";
 import { splitFrontmatter } from "@/lib/frontmatter";
 import { linkWords } from "@/lib/linkText";
-import { lookupChoices, placeFields } from "@/lib/map";
+import { lookupChoices, pickedPlace } from "@/lib/map";
 import { pickTie, pickedTies, unpickTie } from "@/lib/docTypes";
 import {
   addTie,
@@ -249,7 +249,11 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
                 detail: t.journey_stop_new,
                 place: c.row,
                 type: "place",
-                onPick: () => void make(c.title, placeFields(c.hit)),
+                onPick: () => {
+                  // The names a pick gives (PLAN §41): its title, Aliases and `bible_place`.
+                  const p = pickedPlace(c.hit, lang, places);
+                  void make(p.title, p.fields);
+                },
               },
             ];
           })

@@ -325,6 +325,7 @@ export const fr: Dict = {
   property_labels: {
     aliases: "Aussi appelé",
     ancestors: "Ancêtres",
+    bible_place: "Lieu biblique",
     border: "Frontière",
     born: "Naissance",
     born_place: "Lieu de naissance",
@@ -915,6 +916,7 @@ export const fr: Dict = {
   verses: "Versets",
   aliases: "Alias",
   add_alias: "Ajouter un alias",
+  alias_remove: (name: string) => `Retirer l’alias ${name}`,
   no_mentions: "Rien ne mentionne ceci pour l’instant.",
   set_location: "Définir la position",
   use_location: "Utiliser cette position",

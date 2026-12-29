@@ -363,6 +363,7 @@ export const en = {
   property_labels: {
     aliases: "Also known as",
     ancestors: "Ancestors",
+    bible_place: "Bible place",
     border: "Border",
     born: "Born",
     born_place: "Birthplace",
@@ -970,6 +971,7 @@ export const en = {
   verses: "Verses",
   aliases: "Aliases",
   add_alias: "Add alias",
+  alias_remove: (name: string) => `Remove the Alias ${name}`,
   no_mentions: "Nothing mentions this yet.",
   show_on_map: "Show on map",
   set_location: "Set location",

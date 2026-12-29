@@ -88,6 +88,19 @@ describe("FRONTMATTER", () => {
     expect(FRONTMATTER.place!({ kind: "article", place_kind: "mountain" })).toEqual({ kind: "mountain" });
   });
 
+  it("gives a picked Place its bible_place ID and the Aliases left in the dialog (PLAN §41)", () => {
+    const fm = FRONTMATTER.place!({
+      lat: "38.3061",
+      lon: "31.1892",
+      bible_place: "a6c704a",
+      aliases: JSON.stringify(["Antioch", " Antioche ", "", "Antioch"]),
+    });
+    expect(fm).toEqual({ lat: 38.3061, lon: 31.1892, bible_place: "a6c704a", aliases: ["Antioch", "Antioche"] });
+    // Every Alias removed, or none: no `aliases:` line.
+    expect(FRONTMATTER.place!({ aliases: "[]", bible_place: "" })).toEqual({});
+    expect(FRONTMATTER.place!({ aliases: JSON.stringify(["  "]) })).toEqual({});
+  });
+
   it("keeps an Event's Dates as the reader wrote them", () => {
     // ADR 0005: a Date is human text; the engine parses it, nothing rewrites it.
     const fm = FRONTMATTER.event!({ start: "c. 1513 BCE", end: "52 CE" });

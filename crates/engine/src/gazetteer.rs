@@ -57,6 +57,24 @@ pub struct GazetteerHit {
     /// first verse in a Chapter the page cites; `None` for neither. Found by
     /// a typed Passage, the first verse of it that names the place.
     pub cited_verse: Option<VerseId>,
+    /// Whether other places have its English title ("Antioch"), and if so
+    /// whether it is the most-mentioned of them, which takes the plain title
+    /// when picked (PLAN §41).
+    pub share_en: NameShare,
+    /// The same for its French title ("Antioche"; its English one where it
+    /// has no French name).
+    pub share_fr: NameShare,
+}
+
+/// How a place's title in one language stands among the places offered
+/// (merged rows aside): its own, or shared, and then the most-mentioned
+/// of those sharing it or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameShare {
+    Alone,
+    MostMentioned,
+    Other,
 }
 
 /// One line of the data: a place of the source, or one added by hand.
@@ -225,6 +243,8 @@ static PLACES: Lazy<Vec<Place>> = Lazy::new(|| {
                 note_fr: None,
                 kind: row.kind.clone(),
                 cited_verse: None,
+                share_en: NameShare::Alone,
+                share_fr: NameShare::Alone,
             },
         });
     }
@@ -260,8 +280,43 @@ static PLACES: Lazy<Vec<Place>> = Lazy::new(|| {
             .chain(others.map(|text| Key { text, own: false }))
             .collect();
     }
+    share_titles(&mut places);
     places
 });
+
+/// Marks each place's title in each language as its own or shared, and the
+/// most-mentioned of those sharing one ([`by_mentions`]).
+fn share_titles(places: &mut [Place]) {
+    let title = |p: &Place, fr: bool| {
+        let name = if fr { p.hit.name_fr.as_deref() } else { None };
+        key(name
+            .unwrap_or(&p.hit.name)
+            .trim_end_matches(|c: char| c.is_ascii_digit())
+            .trim_end())
+    };
+    for fr in [false, true] {
+        let mut by_title: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, p) in places.iter().enumerate() {
+            by_title.entry(title(p, fr)).or_default().push(i);
+        }
+        for mut group in by_title.into_values().filter(|g| g.len() > 1) {
+            group.sort_by(|a, b| by_mentions(&places[*a], &places[*b]));
+            for (n, i) in group.into_iter().enumerate() {
+                let share = if n == 0 {
+                    NameShare::MostMentioned
+                } else {
+                    NameShare::Other
+                };
+                let hit = &mut places[i].hit;
+                if fr {
+                    hit.share_fr = share;
+                } else {
+                    hit.share_en = share;
+                }
+            }
+        }
+    }
+}
 
 /// The place this ID leads to: its own, or that of a row merged into it.
 pub fn by_id(id: &str) -> Option<GazetteerHit> {
@@ -626,6 +681,84 @@ mod tests {
         assert_eq!(search("Iconium", 1)[0].note, None);
     }
 
+    #[test]
+    fn among_places_sharing_a_title_the_most_mentioned_is_first() {
+        // Antioch in Syria is named in 18 verses, Antioch in Pisidia in 4:
+        // the first takes the plain title in both languages (PLAN §41).
+        let syria = by_id(SYRIA).unwrap();
+        let pisidia = by_id(PISIDIA).unwrap();
+        assert_eq!(
+            (syria.share_en, syria.share_fr),
+            (NameShare::MostMentioned, NameShare::MostMentioned)
+        );
+        assert_eq!(
+            (pisidia.share_en, pisidia.share_fr),
+            (NameShare::Other, NameShare::Other)
+        );
+        // A name nobody else has.
+        let ephesus = by_id("a5feb15").unwrap();
+        assert_eq!(
+            (ephesus.share_en, ephesus.share_fr),
+            (NameShare::Alone, NameShare::Alone)
+        );
+        // Search answers carry it too.
+        let hit = search("Antioch", 8)
+            .into_iter()
+            .find(|h| h.id == PISIDIA)
+            .unwrap();
+        assert_eq!(hit.share_en, NameShare::Other);
+    }
+
+    #[test]
+    fn a_place_merged_into_another_does_not_share_its_name() {
+        // Bethlehem 3 is merged into Bethlehem 2: Bethlehem has two places, not three.
+        let shares: Vec<NameShare> = PLACES
+            .iter()
+            .filter(|p| base(&p.hit.name) == "bethlehem")
+            .map(|p| p.hit.share_en)
+            .collect();
+        assert_eq!(shares.len(), 2);
+        assert_eq!(
+            shares
+                .iter()
+                .filter(|s| **s == NameShare::MostMentioned)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_title_is_shared_in_each_language_on_its_own() {
+        // Every title of a language shared by several places has exactly one
+        // most-mentioned among them, and a title of its own is alone.
+        for fr in [false, true] {
+            let mut by_title: HashMap<String, Vec<NameShare>> = HashMap::new();
+            for p in PLACES.iter() {
+                let (title, share) = if fr {
+                    (
+                        key(p.hit.name_fr.as_deref().unwrap_or(&p.hit.name)),
+                        p.hit.share_fr,
+                    )
+                } else {
+                    (key(&p.hit.name), p.hit.share_en)
+                };
+                let title = title
+                    .trim_end_matches(|c: char| c.is_ascii_digit())
+                    .to_string();
+                by_title.entry(title).or_default().push(share);
+            }
+            for (title, shares) in by_title {
+                if shares.len() == 1 {
+                    assert_eq!(shares, [NameShare::Alone], "{title}");
+                } else {
+                    let first = shares.iter().filter(|s| **s == NameShare::MostMentioned);
+                    assert_eq!(first.count(), 1, "{title} {shares:?}");
+                    assert!(!shares.contains(&NameShare::Alone), "{title}");
+                }
+            }
+        }
+    }
+
     const SYRIA: &str = "ae41ab4";
     const PISIDIA: &str = "a6c704a";
 
@@ -956,6 +1089,8 @@ mod tests {
                 note_fr: None,
                 kind: None,
                 cited_verse: None,
+                share_en: NameShare::Alone,
+                share_fr: NameShare::Alone,
             },
             keys: vec![Key {
                 text: key(name),

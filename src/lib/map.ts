@@ -316,10 +316,58 @@ export type StopChoice =
 
 /**
  * The front matter a Place made from a gazetteer entry starts with: its
- * position, modern name and kind, so it is on the Map at once (§19.11).
+ * position, modern name and kind, so it is on the Map at once (§19.11), and
+ * the ID of its entry in the list (`bible_place`, ADR 0029).
  */
 export function placeFields(hit: GazetteerHit): Frontmatter {
-  return { lat: hit.lat, lon: hit.lon, modern_name: hit.modern_name, ...(hit.kind ? { kind: hit.kind } : {}) };
+  return {
+    lat: hit.lat,
+    lon: hit.lon,
+    modern_name: hit.modern_name,
+    ...(hit.kind ? { kind: hit.kind } : {}),
+    bible_place: hit.id,
+  };
+}
+
+/** The names a Place picked from the Bible places gets (PLAN §41). */
+export interface PickedPlace {
+  /** In the app's language; "Antioch (of Pisidia)" where the name is shared and the plain one is not its own. */
+  title: string;
+  /** The plain name when the title says which it is, then its name in the other language; never a modern name. */
+  aliases: string[];
+  /** `placeFields`, with the Aliases when there are any. */
+  fields: Frontmatter;
+}
+
+/**
+ * What tells a Bible place apart in a title, in `lang`: its note there, else
+ * the other language's, else its modern name. An English note "in Pisidia"
+ * reads "of Pisidia" after a name, as "Antioch of Pisidia" does.
+ */
+function qualifier(hit: GazetteerHit, lang: Lang, plain: string): string | null {
+  if (lang === "fr" && hit.note_fr) return hit.note_fr;
+  if (hit.note) return lang === "en" ? hit.note.replace(/^in /, "of ") : hit.note;
+  if (hit.note_fr) return hit.note_fr;
+  return hit.modern_name && fold(hit.modern_name) !== fold(plain) ? hit.modern_name : null;
+}
+
+/**
+ * The title, Aliases and front matter a Bible place picked in `lang` gives a
+ * new Place. Titled in the app's language, its name in the other language an
+ * Alias (none when they are the same). Among places sharing a name the
+ * most-mentioned takes the plain title and the others say which they are,
+ * with the plain name as an Alias; so does the most-mentioned when one of
+ * the Vault's `places` already has the plain title, which is never renamed.
+ */
+export function pickedPlace(hit: GazetteerHit, lang: Lang, places: DocSummary[]): PickedPlace {
+  const plain = hitName(hit, lang);
+  const other = hitName(hit, lang === "fr" ? "en" : "fr");
+  const share = lang === "fr" ? hit.share_fr : hit.share_en;
+  const taken = places.some((p) => fold(p.title) === fold(plain));
+  const which = share === "other" || (share === "most_mentioned" && taken) ? qualifier(hit, lang, plain) : null;
+  const title = which ? `${plain} (${which})` : plain;
+  const aliases = [...new Set([plain, other])].filter((n) => n !== title);
+  return { title, aliases, fields: { ...placeFields(hit), ...(aliases.length ? { aliases } : {}) } };
 }
 
 /**

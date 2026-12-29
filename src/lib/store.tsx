@@ -280,6 +280,7 @@ const BUILTIN_SCHEMA: PropertySchema = {
   types: {
     aliases: "list",
     ancestors: "list",
+    bible_place: "text",
     born: "date",
     born_place: "link",
     characters: "list",

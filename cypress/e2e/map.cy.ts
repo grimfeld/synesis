@@ -221,6 +221,9 @@ describe("Map", () => {
       cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).to.match(/lat: 4\d\./);
         expect(text).to.match(/lon: 2\d\./);
+        // Its entry in the list, and its French name as an Alias (PLAN §41).
+        expect(text).to.match(/^bible_place: a49e1d0$/m);
+        expect(text).to.contain("Philippes");
       });
     });
     // A Place the Vault now holds is offered as itself, not created twice.
