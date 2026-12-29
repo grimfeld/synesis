@@ -155,6 +155,12 @@ impl State {
                 self.set("timeline_hidden_lanes", ok(all)?);
                 ok(())
             }
+            // The wheel hint is shown once per Device (#382); missing = not seen.
+            "set_timeline_wheel_hint_seen" => {
+                let seen: bool = arg(&a, "seen")?;
+                self.set("timeline_wheel_hint_seen", json!(seen));
+                ok(())
+            }
             "set_map_filters" => {
                 self.set("map_books", arg(&a, "books")?);
                 self.set("map_mentioned_only", arg(&a, "mentionedOnly")?);
@@ -384,8 +390,12 @@ impl State {
                 ok(engine::skin::set_appearance(self.vault()?.root(), &ap).map_err(err)?)
             }
             "gazetteer" => {
-                let (q, limit): (String, Option<usize>) = (arg(&a, "query")?, arg(&a, "limit")?);
-                ok(engine::gazetteer::search(&q, limit.unwrap_or(8)))
+                let (q, limit, page): (String, Option<usize>, Option<String>) =
+                    (arg(&a, "query")?, arg(&a, "limit")?, arg(&a, "page")?);
+                ok(
+                    engine::api::gazetteer(self.vault()?, &q, limit.unwrap_or(8), page.as_deref())
+                        .map_err(err)?,
+                )
             }
             "versions" => ok(self
                 .vault_mut()?
@@ -562,5 +572,17 @@ mod tests {
         .unwrap();
         let st = s.dispatch("get_settings", Value::Null).unwrap();
         assert_eq!(st["timeline_hidden_lanes"], json!({ "b": ["ruth"] }));
+    }
+
+    #[test]
+    fn the_wheel_hint_starts_unseen_and_stays_seen_for_the_session() {
+        let mut s = state();
+        // Missing means not seen, as in an older settings file.
+        let st = s.dispatch("get_settings", Value::Null).unwrap();
+        assert_eq!(st.get("timeline_wheel_hint_seen"), None);
+        s.dispatch("set_timeline_wheel_hint_seen", json!({ "seen": true }))
+            .unwrap();
+        let st = s.dispatch("get_settings", Value::Null).unwrap();
+        assert_eq!(st["timeline_wheel_hint_seen"], json!(true));
     }
 }

@@ -591,15 +591,35 @@ export interface Journey {
   stops: JourneyStop[];
 }
 
-/** A hit in the bundled Bible-place gazetteer (OpenBible.info, CC BY 4.0). */
+/** A hit in the bundled Bible-place gazetteer (OpenBible.info, CC BY 4.0; French names from ACAI, CC BY-SA 4.0). */
 export interface GazetteerHit {
+  /** The place's ID in the source (OpenBible's, or `synesis-…` for a region added by hand). */
+  id: string;
+  /** The source's name, numbered where several places share it ("Antioch 2"). */
   name: string;
   lat: number;
   lon: number;
   modern_name: string;
+  /** Its plain French name ("Éphèse"), or null where it has none and is offered under the English one. */
+  name_fr: string | null;
+  /** How many verses mention it. */
   verses: number;
+  /** The first of those verses (packed VerseIds, canonical order), at most three. */
+  first_verses: number[];
+  /** Other Bible spellings it is found by, most used first. Searchable only, never Aliases. */
+  names: string[];
+  /** What tells it apart from places of the same name ("in Pisidia"), or null. */
+  note: string | null;
+  /** The same in French ("de Pisidie"), or null where the English note is shown. */
+  note_fr: string | null;
   /** A built-in Place kind (PLAN §27.3), or null where none fits. */
   kind: string | null;
+  /**
+   * The verse that ranked it for the page searched from (packed VerseId): the
+   * first of its verses the page cites, else its first in a Chapter the page
+   * cites; null for neither, or with no page.
+   */
+  cited_verse: number | null;
 }
 
 /** A named moment in a Composition's history (ADR 0007). */
@@ -770,6 +790,12 @@ export interface Settings {
    * whose Lane is hidden on this Device (PLAN §16.5).
    */
   timeline_hidden_lanes: Record<string, string[]>;
+  /**
+   * Timeline: the hint on how to zoom, shown at the first plain wheel on this
+   * Device, was seen (#382). Missing (the web test build, an older file) means
+   * not seen.
+   */
+  timeline_wheel_hint_seen?: boolean;
   /** Map: Book numbers the Places must be mentioned in (PLAN §19.13). */
   map_books: number[];
   /** Map: hide Places nothing mentions. */
@@ -1046,6 +1072,8 @@ export const api = {
     eventLines: boolean,
   ) =>
     invoke<void>("set_timeline_filters", { hiddenTypes, inView, eventLines }),
+  /** The Timeline's hint on how to zoom was seen on this Device; it never comes back. */
+  setTimelineWheelHintSeen: () => invoke<void>("set_timeline_wheel_hint_seen", { seen: true }),
   /** Replace one Vault's hidden Timeline Lanes; an empty list forgets them. */
   setTimelineHiddenLanes: (vaultId: string, ids: string[]) =>
     invoke<void>("set_timeline_hidden_lanes", { vaultId, ids }),
@@ -1255,8 +1283,9 @@ export const api = {
   textAt: (id: string, frontier: string) =>
     invoke<string>("text_at", { id, frontier }),
   history: (id: string) => invoke<HistoryPoint[]>("history", { id }),
-  gazetteer: (query: string, limit = 8) =>
-    invoke<GazetteerHit[]>("gazetteer", { query, limit }),
+  /** Bible places by name; with `page`, those its Passages name first (PLAN §40). */
+  gazetteer: (query: string, limit = 8, page: string | null = null) =>
+    invoke<GazetteerHit[]>("gazetteer", { query, limit, page }),
   candidates: (id: string) => query<CandidateList>({ kind: "candidates", id }),
   getBoard: (id: string) => invoke<Board | null>("get_board", { id }),
   saveBoard: (id: string, board: Board) =>

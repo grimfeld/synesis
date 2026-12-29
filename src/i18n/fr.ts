@@ -78,14 +78,29 @@ export const fr: Dict = {
     "family-tree": "Arbre généalogique",
     settings: "Réglages",
   },
-  timeline_hint:
-    "Événements et Sujets datés le long de la chronologie biblique. Molette pour zoomer, glisser pour déplacer, clic pour ouvrir.",
+  timeline_hint: (mod: string) =>
+    `Événements et Sujets datés le long de la chronologie biblique. Molette pour les Pistes, Maj + molette ou glisser pour parcourir les années, ${mod} + molette ou pincer pour zoomer, clic pour ouvrir.`,
+  tl_wheel_hint: (mod: string) =>
+    `Pour zoomer, maintenez ${mod} en faisant tourner la molette, ou pincez. Maj + molette parcourt les années.`,
+  tl_wheel_hint_close: "Compris",
+  tl_plot_label:
+    "Chronologie : ← → parcourent les années, ↑ ↓ font défiler les Pistes, + − zooment, 0 affiche tout",
   no_timeline:
     "Rien de daté pour l’instant. Créez un Événement ou donnez une Date de naissance / mort à un Personnage.",
   zoom_in: "Zoom avant",
   zoom_out: "Zoom arrière",
   zoom_fit: "Tout afficher",
   zoom_to_these: "Zoomer dessus",
+  tl_back: "Retour",
+  tl_back_title: "Revenir à la vue précédente",
+  tl_range_years: (n: string, count: number) => `${n} an${count > 1 ? "s" : ""}`,
+  tl_strip_label:
+    "Bande d’ensemble : faites glisser la fenêtre pour parcourir les années, ses bords pour zoomer, cliquez ailleurs pour y centrer la vue",
+  tl_outside: (n: string, count: number, from: string, to: string) =>
+    `${n} Date${count > 1 ? "s" : ""} hors de ${from} – ${to}`,
+  tl_outside_title: (from: string, to: string) =>
+    // The years end in "è.", so the sentence goes on after them.
+    `Non dessinées : la Chronologie ne va que de ${from} à ${to}, et chaque Date reste telle qu’écrite. Ouvrez sa page pour la voir ou la corriger.`,
   tl_filter: "Filtrer",
   tl_filter_types: "Types",
   tl_filter_tags: "Étiquettes",
@@ -179,7 +194,6 @@ export const fr: Dict = {
     change_place: "Changer de Lieu",
     search_places: "Chercher un Lieu ou un lieu biblique…",
     create_place: (name: string) => `Créer le Lieu «\u202f${name}\u202f»`,
-    lookup_new: (modern: string | null) => (modern ? `${modern} · nouveau Lieu` : "Nouveau Lieu"),
     not_a_place: "Ce n’est pas un Lieu",
     add_character: "Ajouter un Personnage",
     search_characters: "Chercher un Personnage…",
@@ -789,6 +803,7 @@ export const fr: Dict = {
     data_title: "Données incluses",
     data: {
       openbible: "lieux bibliques, par Stephen Smith, CC BY 4.0",
+      acai: "noms français des lieux bibliques, par Mission Mutual, CC BY-SA 4.0",
       natural_earth: "terres, lacs et fleuves de la Carte, domaine public",
       mapzen: "le relief de la Carte (SRTM, GMTED2010, ETOPO1 ; domaine public)",
       osm: "les tuiles de la Carte en ligne aux forts zooms, ODbL",
@@ -925,7 +940,8 @@ export const fr: Dict = {
   use_location: "Utiliser cette position",
   lookup_place: "Chercher un lieu biblique",
   gazetteer_hint:
-    "Lieux d’OpenBible.info (CC BY 4.0), à chercher par leur nom anglais (Ephesus, pas Éphèse). Choisissez-en un pour remplir les coordonnées.",
+    "Lieux d’OpenBible.info (CC BY 4.0), à chercher par leur nom, une autre graphie biblique ou leur nom moderne. Choisissez-en un pour remplir les coordonnées.",
+  place_row_verses: (n: number) => (n === 1 ? "1 verset" : `${n} versets`),
   place_map_hint:
     "Cliquez sur la carte pour définir la position, ou cherchez le lieu ci-dessus.",
   show_on_map: "Voir sur la carte",

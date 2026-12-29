@@ -183,6 +183,11 @@ function Shell() {
 
 function LangBridge() {
   const s = useStore();
+  // The page's own language follows the app's, so assistive technology
+  // reads French text with a French voice (WCAG 3.1.1).
+  useEffect(() => {
+    document.documentElement.lang = s.lang;
+  }, [s.lang]);
   return (
     <LangContext.Provider value={s.lang}>
       <AppearanceProvider>

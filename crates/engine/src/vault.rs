@@ -12,7 +12,7 @@ use crate::meta::VaultMeta;
 use crate::parser::Detected;
 use crate::properties::{PropertySchema, PropertyType};
 use crate::query::{Answer, Query};
-use crate::scripture::{Lang, Passage};
+use crate::scripture::{Lang, Passage, VerseId};
 use crate::sync::{Arrived, HistoryPoint, Interrupt, MergeBatch, RemoteChange, Sync, Version};
 use crate::templates;
 use crate::unlinked;
@@ -3144,6 +3144,10 @@ impl Vault {
     }
     pub fn coverage(&self) -> Result<Vec<CoverageCell>> {
         self.index.coverage()
+    }
+    /// Every verse the document's Passages cite (PLAN §40).
+    pub fn cited_verses(&self, id: &str) -> Result<Vec<VerseId>> {
+        self.index.cited_verses(id)
     }
     pub fn verse_coverage(&self, book: u8, chapter: u16) -> Result<Vec<(u16, u32)>> {
         self.index.verse_coverage(book, chapter)

@@ -16,6 +16,9 @@ import {
   type LabelBox,
   type PinBox,
   gazetteerTitle,
+  hitName,
+  lookupChoices,
+  placeRow,
   stopChoices,
   bezierLeg,
   legArrow,
@@ -269,41 +272,257 @@ describe("chip lists", () => {
   });
 });
 
+// Acts is book 44 and 2 Timothy 55; the names are the app's language's (`api.books`).
+const BOOKS = [
+  { number: 44, name: "Actes" },
+  { number: 55, name: "2 Timothée" },
+];
+// Packed VerseIds: book * 1_000_000 + chapter * 1000 + verse.
+const v = (book: number, chapter: number, verse: number) => book * 1_000_000 + chapter * 1000 + verse;
+
 describe("stopChoices", () => {
   const places = [place("a", "Antioch"), place("p", "Pisidian Antioch"), place("c", "Corinth")];
-  const hit = (name: string, lat = 1, lon = 2): GazetteerHit => ({ name, lat, lon, modern_name: "", verses: 1, kind: null });
+  const hit = (name: string, lat = 1, lon = 2, more: Partial<GazetteerHit> = {}): GazetteerHit => ({
+    id: `a-${name}`,
+    name,
+    lat,
+    lon,
+    modern_name: "",
+    name_fr: null,
+    verses: 1,
+    first_verses: [],
+    names: [],
+    note: null,
+    note_fr: null,
+    kind: null,
+    cited_verse: null,
+    ...more,
+  });
+  // The two Antiochs as the bundled list gives them (#406).
+  const syria = hit("Antioch 1", 36.2267, 36.1717, {
+    id: "ae41ab4",
+    modern_name: "Antioch on the Orontes",
+    verses: 18,
+    first_verses: [v(44, 6, 5), v(44, 11, 19), v(44, 11, 20)],
+    note: "in Syria",
+  });
+  const pisidia = hit("Antioch 2", 38.3061, 31.1892, {
+    id: "a6c704a",
+    modern_name: "Antioch in Pisidia",
+    verses: 4,
+    first_verses: [v(44, 13, 14), v(44, 14, 19), v(44, 14, 21)],
+    note: "in Pisidia",
+  });
 
   it("offers nothing until something is typed", () => {
-    expect(stopChoices("  ", places, [hit("Antioch 1")])).toEqual([]);
+    expect(stopChoices("  ", places, [hit("Antioch 1")], BOOKS, "en")).toEqual([]);
   });
 
   it("puts the Vault's Places first, best match first", () => {
-    const got = stopChoices("antioch", places, [hit("Antioch 2", 36, 36)]);
+    const got = stopChoices("antioch", places, [hit("Antioch 2", 36, 36)], BOOKS, "en");
     expect(got.map((c) => (c.kind === "place" ? c.doc.title : `+${c.title}`))).toEqual(["Antioch", "Pisidian Antioch"]);
   });
 
-  it("offers gazetteer entries the Vault does not hold, as a plain title", () => {
-    const got = stopChoices("phil", places, [hit("Philippi", 41, 24)]);
-    expect(got).toEqual([{ kind: "gazetteer", hit: hit("Philippi", 41, 24), title: "Philippi" }]);
+  it("offers gazetteer entries the Vault does not hold, as a plain title with their row", () => {
+    const got = stopChoices("phil", places, [hit("Philippi", 41, 24, { verses: 0 })], BOOKS, "en");
+    expect(got).toEqual([
+      {
+        kind: "gazetteer",
+        hit: hit("Philippi", 41, 24, { verses: 0 }),
+        title: "Philippi",
+        row: { name: "Philippi", note: null, modern: null, verses: [], count: 0 },
+      },
+    ]);
   });
 
   it("does not offer to create a Place the Vault already holds", () => {
-    const got = stopChoices("cor", places, [hit("Corinth", 37.9, 22.9)]);
+    const got = stopChoices("cor", places, [hit("Corinth", 37.9, 22.9)], BOOKS, "en");
     expect(got.map((c) => c.kind)).toEqual(["place"]);
   });
 
   it("keeps two gazetteer places that share a name but not a location", () => {
-    const got = stopChoices("beth", [], [hit("Bethlehem 1", 31.7, 35.2), hit("Bethlehem 2", 32.7, 35.2)]);
+    const got = stopChoices("beth", [], [hit("Bethlehem 1", 31.7, 35.2), hit("Bethlehem 2", 32.7, 35.2)], BOOKS, "en");
     expect(got).toHaveLength(2);
   });
 
+  it("reads the two Antiochs differently: their note, their first verses and how many", () => {
+    const got = stopChoices("antioch", [], [syria, pisidia], BOOKS, "en");
+    expect(got.map((c) => (c.kind === "gazetteer" ? c.row : null))).toEqual([
+      {
+        name: "Antioch",
+        note: "in Syria",
+        modern: "Antioch on the Orontes",
+        verses: ["Actes 6:5", "11:19", "11:20"],
+        count: 18,
+      },
+      {
+        name: "Antioch",
+        note: "in Pisidia",
+        modern: "Antioch in Pisidia",
+        verses: ["Actes 13:14", "14:19", "14:21"],
+        count: 4,
+      },
+    ]);
+  });
+
+  it("orders the Bible places as the Journey's page cites them, after the Vault's Places (PLAN §40)", () => {
+    // The search for a Journey citing Acts 13:14 answers Antioch in Pisidia first, with that verse.
+    const cited = { ...pisidia, cited_verse: v(44, 13, 14) };
+    const sameChapter = { ...syria, cited_verse: v(44, 13, 1) };
+    const got = stopChoices("antioch", [place("p", "Antioch Road")], [cited, sameChapter], BOOKS, "en");
+    expect(got.map((c) => (c.kind === "place" ? c.doc.title : `${c.row.note}: ${c.row.verses.join(", ")}`))).toEqual([
+      "Antioch Road",
+      "in Pisidia: Actes 13:14, 14:19, 14:21",
+      "in Syria: Actes 13:1, 6:5, 11:19",
+    ]);
+    // A page citing nothing: the order the search gives, most-mentioned first.
+    const plain = stopChoices("antioch", [], [syria, pisidia], BOOKS, "en");
+    expect(plain.map((c) => (c.kind === "gazetteer" ? c.row.note : null))).toEqual(["in Syria", "in Pisidia"]);
+  });
+
   it("folds accents and case", () => {
-    expect(stopChoices("CORÏNTH", places, []).map((c) => c.kind)).toEqual(["place"]);
+    expect(stopChoices("CORÏNTH", places, [], BOOKS, "en").map((c) => c.kind)).toEqual(["place"]);
   });
 
   it("gives disambiguated gazetteer names a plain title", () => {
     expect(gazetteerTitle("Bethlehem 1")).toBe("Bethlehem");
     expect(gazetteerTitle("Mount Sinai")).toBe("Mount Sinai");
+    expect(hitName(hit("Bethlehem 1"), "en")).toBe("Bethlehem");
+  });
+
+  it("names a gazetteer place in the app's language", () => {
+    const antioch = { ...pisidia, name_fr: "Antioche" };
+    expect(hitName(antioch, "fr")).toBe("Antioche");
+    expect(hitName(antioch, "en")).toBe("Antioch");
+    // No French name: the English one, without its number.
+    expect(hitName(hit("Hamath 1"), "fr")).toBe("Hamath");
+  });
+
+  it("offers a gazetteer place under its name in the app's language", () => {
+    const ephesus = hit("Ephesus", 37.9, 27.3, { name_fr: "Éphèse" });
+    const [fr] = stopChoices("eph", [], [ephesus], BOOKS, "fr");
+    expect(fr).toMatchObject({ kind: "gazetteer", title: "Éphèse", row: { name: "Éphèse" } });
+    const [en] = stopChoices("eph", [], [ephesus], BOOKS, "en");
+    expect(en).toMatchObject({ kind: "gazetteer", title: "Ephesus", row: { name: "Ephesus" } });
+  });
+
+  it("does not offer a place the Vault holds under its other language's name", () => {
+    const ephesus = hit("Ephesus", 37.9, 27.3, { name_fr: "Éphèse" });
+    const kinds = (title: string, lang: "en" | "fr") =>
+      stopChoices("eph", [place("e", title)], [ephesus], BOOKS, lang).map((c) => c.kind);
+    expect(kinds("Ephesus", "fr")).toEqual(["place"]);
+    expect(kinds("Éphèse", "en")).toEqual(["place"]);
+  });
+});
+
+describe("placeRow", () => {
+  const hit = (more: Partial<GazetteerHit>): GazetteerHit => ({
+    id: "x",
+    name: "Lystra",
+    lat: 37.6,
+    lon: 32.3,
+    modern_name: "Lystra",
+    name_fr: null,
+    verses: 6,
+    first_verses: [v(44, 14, 6), v(44, 14, 8), v(44, 14, 21)],
+    names: [],
+    note: null,
+    note_fr: null,
+    kind: null,
+    cited_verse: null,
+    ...more,
+  });
+
+  it("names the book again only when it changes", () => {
+    const row = placeRow(hit({ first_verses: [v(44, 14, 21), v(55, 3, 11)] }), BOOKS, "en");
+    expect(row.verses).toEqual(["Actes 14:21", "2 Timothée 3:11"]);
+  });
+
+  it("leaves out a modern name that is the name itself", () => {
+    expect(placeRow(hit({}), BOOKS, "en").modern).toBeNull();
+  });
+
+  it("shows only the first verses, and how many there are in all", () => {
+    const row = placeRow(hit({ verses: 41 }), BOOKS, "en");
+    expect(row.verses).toHaveLength(3);
+    expect(row.count).toBe(41);
+  });
+
+  it("falls back to the book's number for a book it has no name for", () => {
+    expect(placeRow(hit({ first_verses: [v(1, 12, 6)] }), BOOKS, "en").verses).toEqual(["1 12:6"]);
+  });
+
+  it("tells a place apart in French by its French note, the English one marked as English otherwise", () => {
+    const pisidia = hit({ note: "in Pisidia", note_fr: "de Pisidie", modern_name: "Yalvaç" });
+    expect(placeRow(pisidia, BOOKS, "fr")).toMatchObject({ note: "de Pisidie", noteLang: undefined });
+    expect(placeRow(pisidia, BOOKS, "en")).toMatchObject({ note: "in Pisidia", noteLang: undefined });
+    // No French note: the English one, said to be English.
+    const syria = hit({ note: "in Syria", modern_name: "Antakya" });
+    expect(placeRow(syria, BOOKS, "fr")).toMatchObject({ note: "in Syria", noteLang: "en" });
+    // The modern name is the English source's, so it is English in a French row.
+    expect(placeRow(syria, BOOKS, "fr")).toMatchObject({ modern: "Antakya", modernLang: "en" });
+    expect(placeRow(syria, BOOKS, "en")).toMatchObject({ modern: "Antakya", modernLang: undefined });
+  });
+
+  it("leads with the verse of the page's Passages that names it", () => {
+    const cited = placeRow(hit({ cited_verse: v(44, 14, 8) }), BOOKS, "en");
+    expect(cited.verses).toEqual(["Actes 14:8", "14:6", "14:21"]);
+    // Beyond its first verses, the cited one still leads, the count unchanged.
+    const later = placeRow(hit({ cited_verse: v(55, 3, 11) }), BOOKS, "en");
+    expect(later.verses).toEqual(["2 Timothée 3:11", "Actes 14:6", "14:8"]);
+    expect(later.count).toBe(6);
+  });
+
+  it("has no verses for a region added by hand", () => {
+    const row = placeRow(hit({ id: "synesis-judah", name: "Judah", verses: 0, first_verses: [] }), BOOKS, "en");
+    expect(row).toEqual({ name: "Judah", note: null, modern: "Lystra", verses: [], count: 0 });
+  });
+});
+
+describe("lookupChoices (the shared Place picker's Bible places)", () => {
+  const hit = (name: string, lat: number, more: Partial<GazetteerHit> = {}): GazetteerHit => ({
+    id: `a-${name}`,
+    name,
+    lat,
+    lon: 30,
+    modern_name: "",
+    name_fr: null,
+    verses: 2,
+    first_verses: [v(44, 13, 14)],
+    names: [],
+    note: null,
+    note_fr: null,
+    kind: null,
+    cited_verse: null,
+    ...more,
+  });
+
+  it("offers only the Bible places, every one, each with its row", () => {
+    const hits = Array.from({ length: 10 }, (_, i) => hit(`Antioch ${i + 1}`, i, { note: `note ${i + 1}` }));
+    const got = lookupChoices("antioch", [place("a", "Antiochus")], hits, BOOKS, "en");
+    expect(got).toHaveLength(10);
+    expect(got[1].row).toEqual({ name: "Antioch", note: "note 2", modern: null, verses: ["Actes 13:14"], count: 2 });
+  });
+
+  it("keeps the order the page's Passages give, after the Vault's own Places", () => {
+    // A Note citing Acts 13:14: the search puts Antioch in Pisidia first.
+    const pisidia = hit("Antioch 2", 38, { note: "in Pisidia", verses: 4, cited_verse: v(44, 13, 14) });
+    const syria = hit("Antioch 1", 36, { note: "in Syria", verses: 18, first_verses: [v(44, 6, 5)], cited_verse: v(44, 13, 1) });
+    const got = lookupChoices("antioch", [], [pisidia, syria], BOOKS, "en");
+    expect(got.map((c) => c.row.note)).toEqual(["in Pisidia", "in Syria"]);
+    expect(got.map((c) => c.row.verses[0])).toEqual(["Actes 13:14", "Actes 13:1"]);
+    // The Stop picker, which shows the Vault's Places too, puts them first.
+    const stops = stopChoices("antioch", [place("a", "Antioch of mine")], [pisidia, syria], BOOKS, "en");
+    expect(stops.map((c) => (c.kind === "place" ? c.doc.title : c.row.note))).toEqual(["Antioch of mine", "in Pisidia", "in Syria"]);
+  });
+
+  it("names each row in the app's language", () => {
+    const got = lookupChoices("eph", [], [hit("Ephesus", 37, { name_fr: "Éphèse" })], BOOKS, "fr");
+    expect(got.map((c) => [c.title, c.row.name])).toEqual([["Éphèse", "Éphèse"]]);
+  });
+
+  it("leaves out a Bible place the Vault already holds under that name", () => {
+    expect(lookupChoices("cor", [place("c", "Corinth")], [hit("Corinth", 37)], BOOKS, "en")).toEqual([]);
   });
 });
 

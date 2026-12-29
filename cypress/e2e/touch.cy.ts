@@ -106,6 +106,30 @@ describe("Touch", () => {
     });
   });
 
+  it("gives each Timeline swipe one job: sideways moves, up-down scrolls, a pinch zooms", () => {
+    goTo("timeline");
+    // The pinned header takes the same gestures as the Lanes below it.
+    cy.get("[data-testid=tl-head-plot]").should(($h) =>
+      expect(getComputedStyle($h[0]).touchAction).to.match(/pan-y/),
+    );
+    cy.get("[data-testid=timeline] > svg").then(($svg) => {
+      const start = { from: from($svg), span: span($svg) };
+      // Up and down is the browser's scroll: the years stay where they are.
+      swipe($svg[0], 250, 500, 250, 200);
+      cy.get("[data-testid=timeline] > svg").should(($z) => {
+        expect(from($z)).to.equal(start.from);
+        expect(span($z)).to.equal(start.span);
+      });
+      // A pinch on the pinned axis zooms, nothing else.
+      cy.get("[data-testid=tl-head-plot]").then(($h) => {
+        pinch($h[0], 250, 20, 60, 200);
+        cy.get("[data-testid=timeline] > svg").should(($z) => {
+          expect(span($z)).to.be.lessThan(start.span / 2);
+        });
+      });
+    });
+  });
+
   it("pans, pinch-zooms and opens a node in the Graph", () => {
     goTo("graph");
     cy.get("[data-testid=graph-canvas]").should("exist");

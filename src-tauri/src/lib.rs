@@ -77,6 +77,10 @@ pub struct Settings {
     /// Vault id (PLAN §16.5). Ids, so a renamed Subject stays hidden.
     #[serde(default)]
     pub timeline_hidden_lanes: api::HiddenLanes,
+    /// Timeline: the hint on how to zoom, shown at the first plain wheel on
+    /// this Device, was seen. Missing means not seen.
+    #[serde(default)]
+    pub timeline_wheel_hint_seen: bool,
     /// Map: Book numbers a Place must be mentioned in (PLAN §19.13).
     #[serde(default)]
     pub map_books: Vec<u8>,
@@ -317,6 +321,14 @@ fn set_timeline_hidden_lanes(
         &vault_id,
         ids,
     );
+    state.save_settings()
+}
+
+/// Whether the Timeline's hint on how to zoom was seen on this Device (#382).
+/// The app only ever sets it; a spec puts it back to show the hint again.
+#[tauri::command]
+fn set_timeline_wheel_hint_seen(state: State<AppState>, seen: bool) -> CmdResult<()> {
+    state.settings.lock().map_err(err)?.timeline_wheel_hint_seen = seen;
     state.save_settings()
 }
 
@@ -1270,9 +1282,15 @@ fn history(state: State<AppState>, id: String) -> CmdResult<Vec<HistoryPoint>> {
     state.with_vault_mut(|v| v.history(&id))
 }
 
+/// Bible places by name; those the Passages of `page` name first (PLAN §40).
 #[tauri::command]
-fn gazetteer(query: String, limit: Option<usize>) -> Vec<engine::gazetteer::GazetteerHit> {
-    engine::gazetteer::search(&query, limit.unwrap_or(8))
+fn gazetteer(
+    state: State<AppState>,
+    query: String,
+    limit: Option<usize>,
+    page: Option<String>,
+) -> CmdResult<Vec<engine::gazetteer::GazetteerHit>> {
+    state.with_vault(|v| api::gazetteer(v, &query, limit.unwrap_or(8), page.as_deref()))
 }
 
 /// A Composition's Board, or null when it has none yet (ADR 0009).
@@ -1687,6 +1705,7 @@ pub fn run() {
             set_graph_level,
             set_timeline_filters,
             set_timeline_hidden_lanes,
+            set_timeline_wheel_hint_seen,
             set_sync_method,
             pairing::pairing_status,
             pairing::pairing_invite,
@@ -1851,6 +1870,17 @@ mod tests {
         let st: Settings = serde_json::from_str(old).unwrap();
         assert!(st.timeline_event_lines);
         assert_eq!(st.timeline_hidden_types, vec!["place".to_string()]);
+    }
+
+    #[test]
+    fn a_settings_file_from_before_the_wheel_hint_loads_with_it_unseen() {
+        let old = r#"{"vault_path":null,"timeline_in_view":false}"#;
+        let st: Settings = serde_json::from_str(old).unwrap();
+        assert!(!st.timeline_wheel_hint_seen);
+        let mut seen = st.clone();
+        seen.timeline_wheel_hint_seen = true;
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&seen).unwrap()).unwrap();
+        assert!(back.timeline_wheel_hint_seen);
     }
 
     #[test]

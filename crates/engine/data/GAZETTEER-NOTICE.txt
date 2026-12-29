@@ -3,8 +3,21 @@ gazetteer.tsv is derived from the OpenBible.info Bible Geocoding Data
 licensed under Creative Commons Attribution 4.0 International
 (https://creativecommons.org/licenses/by/4.0/).
 
+It is rebuilt by scripts/gazetteer.mjs from the source's data/ancient.jsonl
+at commit 7eb18a5ee62f27b9b93bd6689ea272d76dd23b8f (OPENBIBLE_COMMIT in the
+script).
 For each ancient place the highest-scoring modern identification was kept:
-its coordinates and modern name. Columns: name, latitude, longitude,
-modern name, number of verses mentioning the place, OpenBible slug, score,
-kind (OpenBible's place type mapped onto the app's five Place kinds by
-scripts/gazetteer-kinds.mjs; blank where no kind fits).
+its coordinates and modern name. Columns: OpenBible ID, name, latitude,
+longitude, modern name, kind (OpenBible's place type mapped onto the app's
+five Place kinds; blank where no kind fits), same_as (the ID of an earlier
+row of the same name at the same spot, which the app offers in its stead),
+OpenBible slug, other names (the spellings of the ten English translations
+OpenBible indexes, "|"-separated, most used first), note (the first clause
+of OpenBible's comment, kept only where places share a name), and verses
+(book:chapter.verse,verse;chapter.verse ..., book numbers as in the app's
+66-book canon).
+
+Changes: places without a modern identification are left out; "Lake of
+Gennesaret" and "Lake Gennesaret" are added as names of the Sea of Galilee;
+the regions Israel and Judah (IDs synesis-israel, synesis-judah) are added
+by hand, without verses.

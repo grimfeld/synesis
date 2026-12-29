@@ -74,14 +74,34 @@ export const en = {
     "family-tree": "Family tree",
     settings: "Settings",
   },
-  timeline_hint:
-    "Events and dated Subjects along the Bible's chronology. Scroll to zoom, drag to pan, click to open.",
+  /** `mod` is the platform's zoom key: "⌘" on a Mac, "Ctrl" elsewhere. */
+  timeline_hint: (mod: string) =>
+    `Events and dated Subjects along the Bible's chronology. Scroll for the Lanes, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click to open.`,
+  /** Shown once per Device, at the first plain wheel over the Timeline. */
+  tl_wheel_hint: (mod: string) =>
+    `To zoom, hold ${mod} while you scroll, or pinch. Shift + scroll moves through the years.`,
+  tl_wheel_hint_close: "Got it",
+  /** The focused Timeline's name, with its keys. */
+  tl_plot_label:
+    "Timeline: ← → move through the years, ↑ ↓ scroll the Lanes, + − zoom, 0 fits all",
   no_timeline:
     "Nothing dated yet. Create an Event, or give a Character a born / died Date.",
   zoom_in: "Zoom in",
   zoom_out: "Zoom out",
   zoom_fit: "Fit all",
   zoom_to_these: "Zoom to these",
+  /** The Timeline's Back: the view before the last move or zoom, never another page. */
+  tl_back: "Back",
+  tl_back_title: "Back to the previous view",
+  /** The written range's count: `n` is already formatted in the app language. */
+  tl_range_years: (n: string, count: number) => `${n} year${count === 1 ? "" : "s"}`,
+  tl_strip_label:
+    "Overview strip: drag the window to move through the years, drag its edges to zoom, click elsewhere to centre the view there",
+  /** `from` and `to` are the drawing limits, written as the axis writes years. */
+  tl_outside: (n: string, count: number, from: string, to: string) =>
+    `${n} Date${count === 1 ? "" : "s"} outside ${from} – ${to}`,
+  tl_outside_title: (from: string, to: string) =>
+    `Not drawn: the Timeline only runs from ${from} to ${to}, and each Date stays as written. Open its page to see or correct it.`,
   tl_filter: "Filter",
   tl_filter_types: "Kinds",
   tl_filter_tags: "Tags",
@@ -177,8 +197,6 @@ export const en = {
     change_place: "Change Place",
     search_places: "Search Places or Bible places…",
     create_place: (name: string) => `Create Place “${name}”`,
-    /** A Bible place from the bundled lookup: its modern name, then that picking it makes a Place. */
-    lookup_new: (modern: string | null) => (modern ? `${modern} · new Place` : "New Place"),
     not_a_place: "Not a Place",
     add_character: "Add Character",
     search_characters: "Search Characters…",
@@ -844,6 +862,7 @@ export const en = {
     data_title: "Bundled data",
     data: {
       openbible: "Bible places, by Stephen Smith, CC BY 4.0",
+      acai: "French names of Bible places, by Mission Mutual, CC BY-SA 4.0",
       natural_earth: "land, lakes and rivers of the Map, public domain",
       mapzen: "the Map's relief (SRTM, GMTED2010, ETOPO1; public domain)",
       osm: "the online Map tiles when zoomed in, ODbL",
@@ -983,7 +1002,8 @@ export const en = {
   use_location: "Use this location",
   lookup_place: "Look up a Bible place",
   gazetteer_hint:
-    "Places from OpenBible.info (CC BY 4.0), by their English name. Pick one to fill the coordinates.",
+    "Places from OpenBible.info (CC BY 4.0), found by their name, another Bible spelling or their modern name. Pick one to fill the coordinates.",
+  place_row_verses: (n: number) => (n === 1 ? "1 verse" : `${n} verses`),
   place_map_hint:
     "Click the map to set the location, or look the place up above.",
   from_source: (n: string) => `from ${n}`,
