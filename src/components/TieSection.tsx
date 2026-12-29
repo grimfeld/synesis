@@ -236,7 +236,7 @@ export function PlacePicker({ exclude, onPick }: TiePickerProps) {
         ? lookupChoices(q, places, hits, s.books, lang).map((c) => ({
             key: c.hit.id,
             label: c.title,
-            detail: t.ties_edit.lookup_new(null),
+            detail: t.journey_stop_new,
             place: c.row,
             type: "place" as const,
             onPick: () => void make(c.title, placeFields(c.hit)),

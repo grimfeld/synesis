@@ -179,7 +179,6 @@ export const fr: Dict = {
     change_place: "Changer de Lieu",
     search_places: "Chercher un Lieu ou un lieu biblique…",
     create_place: (name: string) => `Créer le Lieu «\u202f${name}\u202f»`,
-    lookup_new: (modern: string | null) => (modern ? `${modern} · nouveau Lieu` : "Nouveau Lieu"),
     not_a_place: "Ce n’est pas un Lieu",
     add_character: "Ajouter un Personnage",
     search_characters: "Chercher un Personnage…",
