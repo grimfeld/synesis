@@ -1,0 +1,283 @@
+// The Timeline's view and how input moves it (#382): which years are on
+// screen, Back, and every wheel, trackpad pinch, key, drag and touch pinch.
+// One job per gesture (`timelineInput`): the plain wheel scrolls the Lanes,
+// Shift + wheel, a sideways wheel, a drag or a sideways swipe moves through
+// the years, Ctrl/⌘ + wheel or a pinch zooms around the pointer, never past
+// the drawing limits (`TIMELINE_LIMITS`). Each move is recorded for Back
+// (`recordView`), one step per gesture. The view only draws what this gives.
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from "react";
+import {
+  canGoBack,
+  clampView,
+  goBack,
+  NO_HISTORY,
+  panView,
+  recordView,
+  type View,
+  type ViewHistory,
+  zoomAround,
+} from "@/lib/timeline";
+import {
+  keyGesture as keyGestureId,
+  timelineKey,
+  wheelBurst,
+  type WheelBurst,
+  wheelHintDue,
+  wheelIntent,
+  yearUnder,
+} from "@/lib/timelineInput";
+
+/** ← → move this share of the years on screen. */
+const KEY_PAN = 0.1;
+/** ↑ ↓ scroll this many Lanes. */
+const KEY_SCROLL_LANES = 3;
+/** How long the wheel hint stays, unless dismissed first. */
+const WHEEL_HINT_MS = 8000;
+
+/** Capturing a pointer the browser does not know about throws; the drag works without it. */
+function capture(el: Element, id: number) {
+  try {
+    el.setPointerCapture(id);
+  } catch {
+    /* synthetic pointer, or already released */
+  }
+}
+
+export interface TimelineViewInput {
+  /** The scrolling Timeline: it gets the wheel and pinch listeners and the key scroll. */
+  host: RefObject<HTMLDivElement | null>;
+  /** The Vault extent, which Fit all shows. */
+  extent: View;
+  /** Whether there is anything to move through; with no Lanes, input does nothing. */
+  enabled: boolean;
+  /** The gutter of Lane names, left of the plot, and the plot's width, in pixels. */
+  gutter: number;
+  plotW: number;
+  /** One Lane's height, for ↑ ↓. */
+  laneH: number;
+  /** The per-Device setting: whether the wheel hint was seen (missing: not seen). */
+  hintSeen: boolean | undefined;
+  /** Remember the hint as seen, as it shows. */
+  onHintShown: () => void;
+}
+
+export function useTimelineView({
+  host,
+  extent,
+  enabled,
+  gutter,
+  plotW,
+  laneH,
+  hintSeen,
+  onHintShown,
+}: TimelineViewInput) {
+  // The view, or null to show the Vault extent (Fit all). In memory only.
+  const [range, setRange] = useState<View | null>(null);
+  // The views Back returns to; the Back button reads it (`goBack`, `canGoBack`).
+  const [history, setHistory] = useState<ViewHistory>(NO_HISTORY);
+  // Each press, pinch and wheel burst gets its own id: one gesture, one step Back.
+  const gestures = useRef(0);
+  const nextGesture = useCallback((kind: string) => `${kind}-${++gestures.current}`, []);
+  // The latest wheel burst: a new kind (pan after zoom) is a new gesture too.
+  const wheel = useRef<WheelBurst | null>(null);
+  // A held key repeats as one gesture.
+  const keyGesture = useRef<string | null>(null);
+  // The hint on how to zoom, at the first plain wheel on this Device.
+  const [wheelHint, setWheelHint] = useState(false);
+  const drag = useRef<{ x: number; from: number; to: number; gesture: string } | null>(null);
+  // Live touch points, so a second finger turns the drag into a pinch.
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ dist: number; from: number; to: number; gesture: string } | null>(
+    null,
+  );
+
+  const [from, to] = range ?? extent;
+  /** Show `next`, kept inside the limits, and record the view it leaves for Back. */
+  const move = useCallback(
+    (next: View | null, gesture?: string) => {
+      const after = next && clampView(next);
+      setHistory((h) => recordView(h, [from, to], after ?? extent, gesture));
+      setRange(after);
+    },
+    [from, to, extent],
+  );
+  /** Back: the view before the last move or zoom; it records nothing itself. */
+  const back = () => {
+    const b = goBack(history);
+    if (!b.view) return;
+    setHistory(b.history);
+    setRange(b.view);
+  };
+  const plotBox = { gutter, width: plotW };
+
+  const zoom = useCallback(
+    (factor: number, aroundYear?: number, gesture?: string) =>
+      move(zoomAround([from, to], factor, aroundYear), gesture),
+    [from, to, move],
+  );
+
+  /** One wheel burst of one kind, one gesture: one step Back (`wheelBurst`). */
+  const wheelGesture = (kind: string, at: number) => {
+    wheel.current = wheelBurst(wheel.current, kind, at, () => nextGesture(`wheel-${kind}`));
+    return wheel.current.id;
+  };
+  /** Years for `px` pixels of plot at the current zoom. */
+  const yearsFor = (px: number) => (px / plotW) * (to - from);
+  // The wheel: a native listener, not React's passive one, so the browser's
+  // own scroll can be cancelled when the wheel moves or zooms instead. The
+  // plain vertical wheel is left alone: the Lanes scroll, the years stay.
+  const onWheel = useRef<(e: WheelEvent) => void>(() => {});
+  onWheel.current = (e) => {
+    const el = host.current;
+    if (!el || !enabled) return;
+    const intent = wheelIntent(e, el.clientHeight);
+    if (intent.kind === "scroll") {
+      if (wheelHintDue(intent, hintSeen)) {
+        setWheelHint(true);
+        onHintShown();
+      }
+      return;
+    }
+    e.preventDefault();
+    if (intent.kind === "none") return;
+    const id = wheelGesture(intent.kind, e.timeStamp);
+    if (intent.kind === "pan") {
+      move(panView([from, to], yearsFor(intent.px)), id);
+      return;
+    }
+    const px = e.clientX - el.getBoundingClientRect().left;
+    zoom(intent.factor, yearUnder(px, [from, to], plotBox), id);
+  };
+  // A trackpad pinch in Safari's engine (the macOS and iOS app) is a
+  // `gesture*` event rather than Ctrl + wheel. A pinch on a touch screen also
+  // sends pointers, which `onPointerMove` already zooms by, so then it is only
+  // kept from zooming the page.
+  const onGesture = useRef<(e: Event & { scale?: number; clientX?: number }) => void>(
+    () => {},
+  );
+  const trackpadPinch = useRef<{ from: number; to: number; gesture: string } | null>(null);
+  onGesture.current = (e) => {
+    e.preventDefault();
+    const el = host.current;
+    if (!el || !enabled || touches.current.size > 0) return;
+    if (e.type === "gesturestart") {
+      trackpadPinch.current = { from, to, gesture: nextGesture("pinch") };
+      return;
+    }
+    const p = trackpadPinch.current;
+    if (e.type === "gestureend" || !p || !e.scale) {
+      if (e.type === "gestureend") trackpadPinch.current = null;
+      return;
+    }
+    const px = (e.clientX ?? 0) - el.getBoundingClientRect().left;
+    const center = yearUnder(px, [p.from, p.to], plotBox);
+    move(zoomAround([p.from, p.to], 1 / e.scale, center), p.gesture);
+  };
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const listen = (e: WheelEvent) => onWheel.current(e);
+    const gesture = (e: Event) => onGesture.current(e);
+    el.addEventListener("wheel", listen, { passive: false });
+    for (const g of ["gesturestart", "gesturechange", "gestureend"])
+      el.addEventListener(g, gesture, { passive: false });
+    return () => {
+      el.removeEventListener("wheel", listen);
+      for (const g of ["gesturestart", "gesturechange", "gestureend"])
+        el.removeEventListener(g, gesture);
+    };
+  }, [host]);
+  useEffect(() => {
+    if (!wheelHint) return;
+    const timer = window.setTimeout(() => setWheelHint(false), WHEEL_HINT_MS);
+    return () => window.clearTimeout(timer);
+  }, [wheelHint]);
+  /** ← → ↑ ↓ + − 0 on the focused Timeline, never while typing in a field. */
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const a = timelineKey(e);
+    if (!a || !enabled) return;
+    e.preventDefault();
+    if (a.kind === "scroll") {
+      host.current?.scrollBy({ top: a.dir * KEY_SCROLL_LANES * laneH });
+      return;
+    }
+    if (a.kind === "fit") {
+      move(null);
+      return;
+    }
+    const id = keyGestureId(keyGesture.current, e.repeat, () => nextGesture("key"));
+    keyGesture.current = id;
+    if (a.kind === "pan") move(panView([from, to], a.dir * KEY_PAN * (to - from)), id);
+    else zoom(a.factor, undefined, id);
+  };
+  /** The plot x of a pointer, and the two-finger midpoint / spread when pinching. */
+  const spread = () => {
+    const [a, b] = [...touches.current.values()];
+    return { dist: Math.hypot(a.x - b.x, a.y - b.y), mid: (a.x + b.x) / 2 };
+  };
+  const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    capture(e.currentTarget, e.pointerId);
+    if (touches.current.size === 2) {
+      drag.current = null;
+      pinch.current = { dist: spread().dist, from, to, gesture: nextGesture("pinch") };
+    } else {
+      pinch.current = null;
+      drag.current = { x: e.clientX, from, to, gesture: nextGesture("drag") };
+    }
+  };
+  const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (touches.current.has(e.pointerId))
+      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const p = pinch.current;
+    if (p && touches.current.size === 2) {
+      const { dist, mid } = spread();
+      if (dist < 1) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const center = yearUnder(mid - rect.left, [p.from, p.to], plotBox);
+      move(zoomAround([p.from, p.to], p.dist / dist, center), p.gesture);
+      return;
+    }
+    const d = drag.current;
+    if (!d) return;
+    const dy = ((e.clientX - d.x) / plotW) * (d.to - d.from);
+    if (dy !== 0) move(panView([d.from, d.to], -dy), d.gesture);
+  };
+  const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
+    touches.current.delete(e.pointerId);
+    pinch.current = null;
+    // The finger still down keeps panning from where it now is.
+    const [rest] = [...touches.current.values()];
+    drag.current = rest ? { x: rest.x, from, to, gesture: nextGesture("drag") } : null;
+  };
+
+  return {
+    /** The years on screen. */
+    from,
+    to,
+    move,
+    zoom,
+    back,
+    canGoBack: canGoBack(history),
+    nextGesture,
+    onKeyDown,
+    /** Drag and touch pinch, for each of the plot's SVGs. */
+    plotHandlers: {
+      onPointerDown,
+      onPointerMove,
+      onPointerUp,
+      onPointerCancel: onPointerUp,
+    },
+    wheelHint,
+    closeWheelHint: () => setWheelHint(false),
+  };
+}

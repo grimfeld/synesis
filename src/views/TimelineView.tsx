@@ -3,12 +3,9 @@
 // A span (start+end, born+died) is a bar; any other Date Property is a mark
 // labelled by its name (`propertyLabel`); an Event is also drawn on the lanes
 // of the Characters and Place it names. The year axis and the Events Lane
-// stay pinned at the top while the Lanes scroll. One job per gesture
-// (`timelineInput`): the plain wheel scrolls the Lanes, Shift + wheel, a
-// sideways wheel, a drag or a sideways swipe moves through the years, Ctrl/⌘
-// + wheel or a pinch zooms around the pointer, never past the drawing limits
-// (`TIMELINE_LIMITS`). Each move is recorded for Back (`recordView`), one step
-// per gesture. Above the axis, the years on screen are written out
+// stay pinned at the top while the Lanes scroll. The years on screen, Back and
+// every gesture that moves them are `useTimelineView`; one Lane's row is
+// `TimelineLane`. Above the axis, the years on screen are written out
 // (`writtenRange`) beside the note on the Dates outside the limits
 // (`OutsideDates`), over the Overview strip (`OverviewStrip`), which runs over
 // the Vault extent whatever the filters.
@@ -18,12 +15,8 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
-  type ReactNode,
 } from "react";
-import { CalendarRange, EyeOff, Maximize2, Plus, Search, Undo2, ZoomIn, ZoomOut } from "lucide-react";
+import { CalendarRange, Maximize2, Plus, Search, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { api } from "@/lib/api";
 import {
   activeCount,
@@ -31,94 +24,50 @@ import {
   emphasizedLines,
   eventLines,
   type Emphasis,
-  canGoBack,
-  clampView,
   drawableLanes,
-  goBack,
-  NO_HISTORY,
   outsideLimits,
-  panView,
-  recordView,
   vaultExtent,
-  type View,
-  type ViewHistory,
   yearTicks,
-  zoomAround,
   hiddenLaneList,
   hiddenMatches,
   clearFilters,
   leastCertain,
-  markTitle,
   matchedLanes,
   NO_FILTERS,
   formatYear,
   placeMarks,
-  runsOnAttr,
   propertyNames,
   resolveLabels,
   type EventLine,
   type Lane,
   type LaneInput,
-  type Mark,
   type Placed,
 } from "@/lib/timeline";
 import { writtenRange } from "@/lib/overviewStrip";
-import {
-  keyGesture as keyGestureId,
-  timelineKey,
-  wheelBurst,
-  type WheelBurst,
-  wheelHintDue,
-  wheelIntent,
-  yearUnder,
-} from "@/lib/timelineInput";
+import { useTimelineView } from "@/lib/useTimelineView";
 import { MOD } from "@/lib/keys";
 import { filterByPeriod, isFiltered, itemsOf, NO_PERIOD_FILTER, tiesOf } from "@/lib/period";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { useQuery } from "@/lib/useQuery";
 import { TimelineFilters } from "@/components/TimelineFilters";
-import { hideLane } from "@/lib/timelineFilters";
 import { PeriodBar } from "@/components/PeriodBar";
 import { Input } from "@/components/ui/input";
 import { useStore } from "@/lib/store";
 import { propertyLabel, useFormat, useT } from "@/i18n";
 import { OutsideDates, OverviewStrip } from "@/components/OverviewStrip";
 import { ViewHeader } from "@/components/ViewHeader";
+import { LANE_H, TimelineLane } from "@/components/TimelineLane";
 import { Button } from "@/components/ui/button";
 import { TypeDot } from "@/components/DocLink";
-import {
-  certaintyAttrs,
-  pointLook,
-  spanFill,
-  useFadeIds,
-} from "@/components/CertaintyShapes";
+import { spanFill, useFadeIds } from "@/components/CertaintyShapes";
 
 const GUTTER_WIDE = 150;
 const GUTTER_NARROW = 84; // a phone cannot spare 150px of lane labels
 const RIGHT_PAD = 24;
 const AXIS_H = 36;
-const LANE_H = 34;
-/** ← → move this share of the years on screen. */
-const KEY_PAN = 0.1;
-/** ↑ ↓ scroll this many Lanes. */
-const KEY_SCROLL_LANES = 3;
-/** How long the wheel hint stays, unless dismissed first. */
-const WHEEL_HINT_MS = 8000;
 
 /** Roughly how wide an 11px label draws, without measuring the SVG text. */
 const labelWidth = (label: string) => label.length * 5.7;
-
-/** A mark's colour: its document type's. */
-const color = (m: Mark) => `var(--c-${m.type === "other" ? "note" : m.type})`;
-
-/** Capturing a pointer the browser does not know about throws; the drag works without it. */
-function capture(el: Element, id: number) {
-  try {
-    el.setPointerCapture(id);
-  } catch {
-    /* synthetic pointer, or already released */
-  }
-}
 
 /**
  * Each shown Event's faint line (a band for a Span) from the Events Lane down
@@ -278,27 +227,7 @@ export function TimelineView() {
   const host = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
   const fadeIds = useFadeIds();
-  // The view, or null to show the Vault extent (Fit all). In memory only.
-  const [range, setRange] = useState<View | null>(null);
-  // The views Back returns to; the Back button reads it (`goBack`, `canGoBack`).
-  const [history, setHistory] = useState<ViewHistory>(NO_HISTORY);
   const fmt = useFormat();
-  // Each press, pinch and wheel burst gets its own id: one gesture, one step Back.
-  const gestures = useRef(0);
-  const nextGesture = (kind: string) => `${kind}-${++gestures.current}`;
-  // The latest wheel burst: a new kind (pan after zoom) is a new gesture too.
-  const wheel = useRef<WheelBurst | null>(null);
-  // A held key repeats as one gesture.
-  const keyGesture = useRef<string | null>(null);
-  // The hint on how to zoom, at the first plain wheel on this Device.
-  const [wheelHint, setWheelHint] = useState(false);
-  const drag = useRef<{ x: number; from: number; to: number; gesture: string } | null>(null);
-  // Live touch points, so a second finger turns the drag into a pinch.
-  const touches = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<
-    { dist: number; from: number; to: number; gesture: string } | null
-  >(null);
-
   // Any Subject may carry a Date and any document may Tag one, so the Lanes
   // move with the whole vault. Three reads that have to agree with each
   // other, so they are one query and arrive together.
@@ -389,177 +318,36 @@ export function TimelineView() {
   // The Vault extent ignores the filters, so narrowing them does not move the
   // view; Fit all shows it.
   const extent = useMemo(() => vaultExtent(allLanes), [allLanes]);
-  const [from, to] = range ?? extent;
-  /** Show `next`, kept inside the limits, and record the view it leaves for Back. */
-  const move = useCallback(
-    (next: View | null, gesture?: string) => {
-      const after = next && clampView(next);
-      setHistory((h) => recordView(h, [from, to], after ?? extent, gesture));
-      setRange(after);
-    },
-    [from, to, extent],
-  );
-  /** Back: the view before the last move or zoom; it records nothing itself. */
-  const back = () => {
-    const b = goBack(history);
-    if (!b.view) return;
-    setHistory(b.history);
-    setRange(b.view);
-  };
   // The Dates nothing draws, whatever the filters: the note counts and lists them.
   const outside = useMemo(() => outsideLimits(rows), [rows]);
   const GUTTER = width < 520 ? GUTTER_NARROW : GUTTER_WIDE;
   const plotW = Math.max(200, width - GUTTER - RIGHT_PAD);
+  const {
+    from,
+    to,
+    move,
+    zoom,
+    back,
+    canGoBack,
+    nextGesture,
+    onKeyDown,
+    plotHandlers,
+    wheelHint,
+    closeWheelHint,
+  } = useTimelineView({
+    host,
+    extent,
+    enabled: allLanes.length > 0,
+    gutter: GUTTER,
+    plotW,
+    laneH: LANE_H,
+    hintSeen: s.settings?.timeline_wheel_hint_seen,
+    onHintShown: s.markWheelHintSeen,
+  });
   const x = useCallback(
     (y: number) => GUTTER + ((y - from) / (to - from)) * plotW,
     [from, to, plotW, GUTTER],
   );
-  const plotBox = { gutter: GUTTER, width: plotW };
-
-  const zoom = useCallback(
-    (factor: number, aroundYear?: number, gesture?: string) =>
-      move(zoomAround([from, to], factor, aroundYear), gesture),
-    [from, to, move],
-  );
-
-  /** One wheel burst of one kind, one gesture: one step Back (`wheelBurst`). */
-  const wheelGesture = (kind: string, at: number) => {
-    wheel.current = wheelBurst(wheel.current, kind, at, () => nextGesture(`wheel-${kind}`));
-    return wheel.current.id;
-  };
-  /** Years for `px` pixels of plot at the current zoom. */
-  const yearsFor = (px: number) => (px / plotW) * (to - from);
-  // The wheel: a native listener, not React's passive one, so the browser's
-  // own scroll can be cancelled when the wheel moves or zooms instead. The
-  // plain vertical wheel is left alone: the Lanes scroll, the years stay.
-  const onWheel = useRef<(e: WheelEvent) => void>(() => {});
-  onWheel.current = (e) => {
-    const el = host.current;
-    if (!el || allLanes.length === 0) return;
-    const intent = wheelIntent(e, el.clientHeight);
-    if (intent.kind === "scroll") {
-      if (wheelHintDue(intent, s.settings?.timeline_wheel_hint_seen)) {
-        setWheelHint(true);
-        s.markWheelHintSeen();
-      }
-      return;
-    }
-    e.preventDefault();
-    if (intent.kind === "none") return;
-    const id = wheelGesture(intent.kind, e.timeStamp);
-    if (intent.kind === "pan") {
-      move(panView([from, to], yearsFor(intent.px)), id);
-      return;
-    }
-    const px = e.clientX - el.getBoundingClientRect().left;
-    zoom(intent.factor, yearUnder(px, [from, to], plotBox), id);
-  };
-  // A trackpad pinch in Safari's engine (the macOS and iOS app) is a
-  // `gesture*` event rather than Ctrl + wheel. A pinch on a touch screen also
-  // sends pointers, which `onPointerMove` already zooms by, so then it is only
-  // kept from zooming the page.
-  const onGesture = useRef<(e: Event & { scale?: number; clientX?: number }) => void>(
-    () => {},
-  );
-  const trackpadPinch = useRef<{ from: number; to: number; gesture: string } | null>(null);
-  onGesture.current = (e) => {
-    e.preventDefault();
-    const el = host.current;
-    if (!el || allLanes.length === 0 || touches.current.size > 0) return;
-    if (e.type === "gesturestart") {
-      trackpadPinch.current = { from, to, gesture: nextGesture("pinch") };
-      return;
-    }
-    const p = trackpadPinch.current;
-    if (e.type === "gestureend" || !p || !e.scale) {
-      if (e.type === "gestureend") trackpadPinch.current = null;
-      return;
-    }
-    const px = (e.clientX ?? 0) - el.getBoundingClientRect().left;
-    const center = yearUnder(px, [p.from, p.to], plotBox);
-    move(zoomAround([p.from, p.to], 1 / e.scale, center), p.gesture);
-  };
-  useEffect(() => {
-    const el = host.current;
-    if (!el) return;
-    const listen = (e: WheelEvent) => onWheel.current(e);
-    const gesture = (e: Event) => onGesture.current(e);
-    el.addEventListener("wheel", listen, { passive: false });
-    for (const g of ["gesturestart", "gesturechange", "gestureend"])
-      el.addEventListener(g, gesture, { passive: false });
-    return () => {
-      el.removeEventListener("wheel", listen);
-      for (const g of ["gesturestart", "gesturechange", "gestureend"])
-        el.removeEventListener(g, gesture);
-    };
-  }, []);
-  useEffect(() => {
-    if (!wheelHint) return;
-    const timer = window.setTimeout(() => setWheelHint(false), WHEEL_HINT_MS);
-    return () => window.clearTimeout(timer);
-  }, [wheelHint]);
-  /** ← → ↑ ↓ + − 0 on the focused Timeline, never while typing in a field. */
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const a = timelineKey(e);
-    if (!a || allLanes.length === 0) return;
-    e.preventDefault();
-    if (a.kind === "scroll") {
-      host.current?.scrollBy({ top: a.dir * KEY_SCROLL_LANES * LANE_H });
-      return;
-    }
-    if (a.kind === "fit") {
-      move(null);
-      return;
-    }
-    const id = keyGestureId(keyGesture.current, e.repeat, () => nextGesture("key"));
-    keyGesture.current = id;
-    if (a.kind === "pan") move(panView([from, to], a.dir * KEY_PAN * (to - from)), id);
-    else zoom(a.factor, undefined, id);
-  };
-  /** The plot x of a pointer, and the two-finger midpoint / spread when pinching. */
-  const spread = () => {
-    const [a, b] = [...touches.current.values()];
-    return { dist: Math.hypot(a.x - b.x, a.y - b.y), mid: (a.x + b.x) / 2 };
-  };
-  const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    capture(e.currentTarget, e.pointerId);
-    if (touches.current.size === 2) {
-      drag.current = null;
-      pinch.current = { dist: spread().dist, from, to, gesture: nextGesture("pinch") };
-    } else {
-      pinch.current = null;
-      drag.current = { x: e.clientX, from, to, gesture: nextGesture("drag") };
-    }
-  };
-  const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
-    if (touches.current.has(e.pointerId))
-      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const p = pinch.current;
-    if (p && touches.current.size === 2) {
-      const { dist, mid } = spread();
-      if (dist < 1) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      const center = yearUnder(mid - rect.left, [p.from, p.to], plotBox);
-      move(zoomAround([p.from, p.to], p.dist / dist, center), p.gesture);
-      return;
-    }
-    const d = drag.current;
-    if (!d) return;
-    const dy = ((e.clientX - d.x) / plotW) * (d.to - d.from);
-    if (dy !== 0) move(panView([d.from, d.to], -dy), d.gesture);
-  };
-  const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
-    touches.current.delete(e.pointerId);
-    pinch.current = null;
-    // The finger still down keeps panning from where it now is.
-    const [rest] = [...touches.current.values()];
-    drag.current = rest
-      ? { x: rest.x, from, to, gesture: nextGesture("drag") }
-      : null;
-  };
-
   // Cluster members shown on hover, or on tap where there is no hover.
   const [card, setCard] = useState<
     { p: Placed; x: number; y: number; on: Emphasis } | null
@@ -646,12 +434,6 @@ export function TimelineView() {
     setHeadPx(el.offsetHeight);
     return () => ro.disconnect();
   }, [hasHead]);
-  const plotHandlers = {
-    onPointerDown,
-    onPointerMove,
-    onPointerUp,
-    onPointerCancel: onPointerUp,
-  };
   const plotClass = "block touch-pan-y cursor-grab select-none active:cursor-grabbing";
   /** The dashed year lines, from `y1` down to `y2`. */
   const tickLines = (y1: number, y2: number) =>
@@ -666,160 +448,26 @@ export function TimelineView() {
         strokeDasharray="2 4"
       />
     ));
-  /** One Lane's row: its name in the gutter, its marks in the plot. */
-  const laneRow = (lane: Lane, i: number, top: number, clip: string): ReactNode => {
-    const mid = top + LANE_H / 2;
-    return (
-      <g
-        key={lane.id}
-        data-testid="tl-lane"
-        data-lane={lane.id}
-        data-type={lane.type}
-        className="group/lane"
-      >
-        {/* HTML in the gutter, so the name truncates to whatever
-            the hide button leaves it, in any language. */}
-        <foreignObject x={0} y={top} width={GUTTER} height={LANE_H}>
-          <div className="flex h-full min-w-0 items-center justify-end gap-0.5 pr-2">
-            {lane.doc && (
-              <button
-                type="button"
-                data-testid="tl-lane-hide"
-                aria-label={t.tl_lane_hide(lane.title)}
-                title={t.tl_lane_hide(lane.title)}
-                className="flex h-8 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-fine:opacity-0 pointer-fine:group-hover/lane:opacity-100 pointer-fine:focus-visible:opacity-100"
-                // The plot pans on a press anywhere in the SVG; not here.
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  // An update, not `f`: a burst of hides all sticks.
-                  s.setTimelineFilters(hideLane(lane.id));
-                }}
-              >
-                <EyeOff className="size-3.5" />
-              </button>
-            )}
-            <span
-              data-testid="tl-lane-name"
-              className={
-                lane.doc
-                  ? "min-w-0 cursor-pointer truncate text-xs text-foreground hover:underline"
-                  : "min-w-0 truncate text-[11px] font-semibold uppercase text-muted-foreground"
-              }
-              onClick={() => lane.doc && s.openDoc(lane.doc.id)}
-            >
-              {lane.title}
-            </span>
-          </div>
-        </foreignObject>
-        <g clipPath={`url(#${clip})`}>
-          {placed[i].map((p, j) => {
-            const [m] = p.marks;
-            const cluster = p.marks.length > 1;
-            const look = pointLook(m.fromCertainty);
-            const bar =
-              p.x2 != null
-                ? spanFill(
-                    `${fadeIds}-${i}-${j}`,
-                    color(m),
-                    p.x2 - p.x,
-                    m.fromCertainty,
-                    m.toCertainty,
-                  )
-                : null;
-            const tint = color(m);
-            // An Event also on the Events Lane is echoed small
-            // here; one shown only on these Lanes reads like
-            // the Lane's own Dates (ADR 0028).
-            const onLane = m.echo === true;
-            // A point over a span rides above the bar rather than on it.
-            const cy = mid - (p.overSpan ? 7 : 0);
-            const open = (e: ReactMouseEvent) => {
-              e.stopPropagation();
-              if (cluster) zoomToCluster(p);
-              else s.openDoc(m.doc.id);
-            };
-            return (
-              <g
-                key={p.key}
-                data-testid={cluster ? "tl-cluster" : "tl-mark"}
-                data-doc={cluster ? undefined : m.doc.id}
-                data-count={cluster ? p.marks.length : undefined}
-                {...(cluster ? {} : certaintyAttrs(m, p.x2 != null))}
-                data-runs-on={runsOnAttr(p)}
-                className="cursor-pointer"
-                onClick={open}
-                onPointerEnter={(e) => {
-                  const on = {
-                    lane: lane.id,
-                    pointer: e.pointerType,
-                    marks: p.marks,
-                  };
-                  setHover({ key: p.key, on });
-                  showCard(p, e.clientX, e.clientY, on);
-                }}
-                onPointerLeave={() => setHover(null)}
-                // A span fades along its bar instead (`bar`).
-                opacity={cluster || p.x2 != null ? 1 : look.opacity}
-              >
-                {!cluster && <title>{markTitle(m)}</title>}
-                {bar?.def}
-                {p.x2 != null ? (
-                  <rect
-                    x={p.x}
-                    y={mid - (onLane ? 4 : 7)}
-                    width={p.x2 - p.x}
-                    height={onLane ? 8 : 14}
-                    rx={4}
-                    fill={bar?.fill}
-                  />
-                ) : cluster ? (
-                  <>
-                    <circle
-                      cx={p.x}
-                      cy={cy}
-                      r={9}
-                      fill="var(--background)"
-                      stroke={tint}
-                      strokeWidth={2}
-                    />
-                    <text
-                      x={p.x}
-                      y={cy + 3.5}
-                      textAnchor="middle"
-                      className="fill-foreground text-[10px] font-semibold tabular-nums"
-                    >
-                      {p.marks.length}
-                    </text>
-                  </>
-                ) : (
-                  <circle
-                    cx={p.x}
-                    cy={cy}
-                    r={onLane ? 4 : 6}
-                    fill={onLane || look.hollow ? "var(--background)" : tint}
-                    stroke={tint}
-                    strokeWidth={2}
-                    strokeLinecap={look.hollow ? "round" : undefined}
-                    strokeDasharray={look.dash}
-                  />
-                )}
-                {p.label != null && !cluster && !onLane && (
-                  <text
-                    x={(p.x2 ?? p.x) + 8}
-                    y={mid + 4}
-                    className="pointer-events-none fill-foreground text-[11px]"
-                  >
-                    {p.label}
-                  </text>
-                )}
-              </g>
-            );
-          })}
-        </g>
-      </g>
-    );
+  /** A mark entered: its Event line's emphasis, and a Cluster's card. */
+  const enterMark = (p: Placed, on: Emphasis, cx: number, cy: number) => {
+    setHover({ key: p.key, on });
+    showCard(p, cx, cy, on);
   };
+  /** One Lane's row: its name in the gutter, its marks in the plot. */
+  const laneRow = (lane: Lane, i: number, top: number, clip: string) => (
+    <TimelineLane
+      key={lane.id}
+      lane={lane}
+      placed={placed[i]}
+      top={top}
+      clip={clip}
+      gutter={GUTTER}
+      fadeId={`${fadeIds}-${i}`}
+      onCluster={zoomToCluster}
+      onEnter={enterMark}
+      onLeave={() => setHover(null)}
+    />
+  );
   const eraLabels = { bce: t.bce, ce: t.ce };
 
   return (
@@ -867,7 +515,7 @@ export function TimelineView() {
             data-testid="tl-back"
             aria-label={t.tl_back}
             title={t.tl_back_title}
-            disabled={!canGoBack(history)}
+            disabled={!canGoBack}
             onClick={back}
           >
             <Undo2 />
@@ -1026,7 +674,7 @@ export function TimelineView() {
                       variant="ghost"
                       data-testid="tl-wheel-hint-close"
                       className="h-auto min-h-7 shrink-0 px-2 text-xs"
-                      onClick={() => setWheelHint(false)}
+                      onClick={closeWheelHint}
                     >
                       {t.tl_wheel_hint_close}
                     </Button>
