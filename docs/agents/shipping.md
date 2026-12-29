@@ -85,7 +85,7 @@ Run locally before marking a PR ready: `npm run check` (rustfmt check, typecheck
 
 ### Cypress in a build
 
-Cypress is the slowest check here, so each spec runs when its result can have changed, and `locales` (the layout spec, about 16 minutes in a cloud session) runs once. Never the whole suite. Copy this section into the brief of every implementer and fixer.
+Cypress is the slowest check here, so each spec runs when its result can have changed, and `locales` (the layout spec, 16 to 25 minutes in a cloud session) runs once. Never the whole suite. Copy this section into the brief of every implementer and fixer.
 
 - **Building a ticket, and the check before the review:** the specs of the screens and features the change touches, and the walks (`cypress/e2e/tutorials/<id>.cy.ts`) of the Tutorials it changes. A spec that passed on a ticket runs again only if a later commit touches what it covers. Not `locales`: run only the cases you add or change in it, by title: `npx cypress run --spec cypress/e2e/locales.cy.ts --expose cases="<text in a title>+<another>"`.
 - **Fixing review findings or a red check:** only the specs that cover what the fixes touch, once the round's fixes are committed.
