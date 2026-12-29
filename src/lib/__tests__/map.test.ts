@@ -256,6 +256,8 @@ const BOOKS = [
 ];
 // Packed VerseIds: book * 1_000_000 + chapter * 1000 + verse.
 const v = (book: number, chapter: number, verse: number) => book * 1_000_000 + chapter * 1000 + verse;
+// What the engine's lookup says the Vault holds of a hit (PLAN §42).
+const same = (...docs: string[]): Partial<GazetteerHit> => ({ vault: docs.map((doc) => ({ doc, tie: "same" as const })) });
 
 describe("stopChoices", () => {
   const places = [place("a", "Antioch"), place("p", "Pisidian Antioch"), place("c", "Corinth")];
@@ -275,6 +277,7 @@ describe("stopChoices", () => {
     cited_verse: null,
     share_en: "alone",
     share_fr: "alone",
+    vault: [],
     ...more,
   });
   // The two Antiochs as the bundled list gives them (#406).
@@ -299,7 +302,8 @@ describe("stopChoices", () => {
 
   it("puts the Vault's Places first, best match first", () => {
     const got = stopChoices("antioch", places, [hit("Antioch 2", 36, 36)], BOOKS, "en");
-    expect(got.map((c) => (c.kind === "place" ? c.doc.title : `+${c.title}`))).toEqual(["Antioch", "Pisidian Antioch"]);
+    // The engine did not recognize either as the list's Antioch: it is offered after them.
+    expect(got.map((c) => (c.kind === "place" ? c.doc.title : `+${c.title}`))).toEqual(["Antioch", "Pisidian Antioch", "+Antioch"]);
   });
 
   it("offers gazetteer entries the Vault does not hold, as a plain title with their row", () => {
@@ -315,7 +319,7 @@ describe("stopChoices", () => {
   });
 
   it("does not offer to create a Place the Vault already holds", () => {
-    const got = stopChoices("cor", places, [hit("Corinth", 37.9, 22.9)], BOOKS, "en");
+    const got = stopChoices("cor", places, [hit("Corinth", 37.9, 22.9, same("c"))], BOOKS, "en");
     expect(got.map((c) => c.kind)).toEqual(["place"]);
   });
 
@@ -388,7 +392,7 @@ describe("stopChoices", () => {
   it("does not offer a place the Vault holds under its other language's name", () => {
     const ephesus = hit("Ephesus", 37.9, 27.3, { name_fr: "Éphèse" });
     const kinds = (title: string, lang: "en" | "fr") =>
-      stopChoices("eph", [place("e", title)], [ephesus], BOOKS, lang).map((c) => c.kind);
+      stopChoices("eph", [place("e", title)], [{ ...ephesus, ...same("e") }], BOOKS, lang).map((c) => c.kind);
     expect(kinds("Ephesus", "fr")).toEqual(["place"]);
     expect(kinds("Éphèse", "en")).toEqual(["place"]);
   });
@@ -396,13 +400,54 @@ describe("stopChoices", () => {
   it("offers a held Place a Passage search finds, after the name matches and before the list's (#405)", () => {
     // "Acts 13" matches no title: the search answers by the places Acts 13 names.
     const vault = [place("cy", "Cyprus"), place("ac", "Acts 13 notes place"), place("sa", "Salamis")];
-    const hits = [hit("Seleucia", 36, 35), hit("Cyprus", 35, 33), hit("Salamis", 35.2, 33.9), hit("Paphos", 34.8, 32.4)];
+    const hits = [
+      hit("Seleucia", 36, 35),
+      hit("Cyprus", 35, 33, same("cy")),
+      hit("Salamis", 35.2, 33.9, same("sa")),
+      hit("Paphos", 34.8, 32.4),
+    ];
     const got = stopChoices("Acts 13", vault, hits, BOOKS, "en");
     expect(got.map((c) => (c.kind === "place" ? c.doc.id : `+${c.title}`))).toEqual(["ac", "cy", "sa", "+Seleucia", "+Paphos"]);
   });
 
+  it("marks a recognized Place as the user's own and offers the other Antioch (PLAN §42)", () => {
+    // The Vault's "Antioch" is Antioch in Syria (by its ID): Pisidia is still offered.
+    const vault = [place("a", "Antioch")];
+    const got = stopChoices("antioch", vault, [{ ...syria, ...same("a") }, pisidia], BOOKS, "en");
+    expect(got.map((c) => (c.kind === "place" ? c.doc.id : c.hit.id))).toEqual(["a", "a6c704a"]);
+    // The user's own row reads its title, with what the list knows of it.
+    expect(got[0]).toMatchObject({ kind: "place", row: { name: "Antioch", note: "in Syria", count: 18 } });
+    // A Place renamed since, found by its ID: listed after the title matches, marked.
+    const renamed = stopChoices("antioch", [place("h", "Home church")], [{ ...syria, ...same("h") }, pisidia], BOOKS, "en");
+    expect(renamed.map((c) => (c.kind === "place" ? c.row?.name : c.hit.id))).toEqual(["Home church", "a6c704a"]);
+  });
+
+  it("offers a Place of the Vault's title as new when the engine does not recognize it", () => {
+    // The Vault's Corinth is somewhere else: both rows, the list's with its verses.
+    const far = hit("Corinth", 37.9, 22.9, { vault: [{ doc: "c", tie: "name" }], first_verses: [v(44, 18, 1)] });
+    const got = stopChoices("cor", places, [far], BOOKS, "en");
+    expect(got.map((c) => c.kind)).toEqual(["place", "gazetteer"]);
+    expect(got[0]).toEqual({ kind: "place", doc: places[2] });
+    expect(got[1]).toMatchObject({ row: { name: "Corinth", verses: ["Actes 18:1"] } });
+    // Found by a Passage, the Place of that name is listed too.
+    const byPassage = stopChoices("Acts 18", places, [far], BOOKS, "en");
+    expect(byPassage.map((c) => (c.kind === "place" ? c.doc.id : `+${c.title}`))).toEqual(["c", "+Corinth"]);
+  });
+
+  it("asks which one when the Vault's Place lies near two of that name (the Jerichos)", () => {
+    const j1 = hit("Jericho 1", 31.87, 35.44, { id: "j1", verses: 57 });
+    const j2 = hit("Jericho 2", 31.85, 35.44, { id: "j2", verses: 1 });
+    const unsure = { vault: [{ doc: "j", tie: "unsure" as const, near: [j1, j2] }] };
+    const vault = [place("j", "Jericho")];
+    const got = stopChoices("jer", vault, [{ ...j1, ...unsure }, { ...j2, ...unsure }], BOOKS, "en");
+    expect(got.map((c) => (c.kind === "place" ? c.doc.id : c.hit.id))).toEqual(["j", "j1", "j2"]);
+    expect(got[1]).toMatchObject({ kind: "gazetteer", ask: { doc: vault[0], near: [j1, j2] } });
+    // Not asked without a tie of that kind.
+    expect(stopChoices("jer", [], [j1], BOOKS, "en")[0]).not.toHaveProperty("ask");
+  });
+
   it("lists a held Place once when its title matches too", () => {
-    const got = stopChoices("cyp", [place("cy", "Cyprus")], [hit("Cyprus", 35, 33)], BOOKS, "en");
+    const got = stopChoices("cyp", [place("cy", "Cyprus")], [hit("Cyprus", 35, 33, same("cy"))], BOOKS, "en");
     expect(got.map((c) => (c.kind === "place" ? c.doc.id : c.title))).toEqual(["cy"]);
   });
 });
@@ -424,6 +469,7 @@ describe("placeRow", () => {
     cited_verse: null,
     share_en: "alone",
     share_fr: "alone",
+    vault: [],
     ...more,
   });
 
@@ -491,6 +537,7 @@ describe("lookupChoices (the shared Place picker's Bible places)", () => {
     cited_verse: null,
     share_en: "alone",
     share_fr: "alone",
+    vault: [],
     ...more,
   });
 
@@ -518,16 +565,17 @@ describe("lookupChoices (the shared Place picker's Bible places)", () => {
     expect(got.map((c) => (c.kind === "gazetteer" ? [c.title, c.row.name] : null))).toEqual([["Éphèse", "Éphèse"]]);
   });
 
-  it("leaves out a Bible place the Vault already holds under that name", () => {
-    expect(lookupChoices("cor", [place("c", "Corinth")], [hit("Corinth", 37)], BOOKS, "en")).toEqual([]);
+  it("leaves out a Bible place the Vault already holds, listing the Place for the picker to mark", () => {
+    const got = lookupChoices("cor", [place("c", "Corinth")], [hit("Corinth", 37, same("c"))], BOOKS, "en");
+    expect(got.map((c) => c.kind)).toEqual(["place"]);
   });
 
   it("offers a held Place the picker's own matches miss, before the Bible places (#405)", () => {
     // "Acts 13" finds no Place by title or Alias, yet the Vault holds Cyprus.
     const cyprus = place("cy", "Cyprus");
-    const got = lookupChoices("Acts 13", [cyprus], [hit("Seleucia", 36), hit("Cyprus", 35)], BOOKS, "en");
+    const got = lookupChoices("Acts 13", [cyprus], [hit("Seleucia", 36), hit("Cyprus", 35, same("cy"))], BOOKS, "en");
     expect(got.map((c) => (c.kind === "place" ? c.doc.id : c.title))).toEqual(["cy", "Seleucia"]);
-    expect(got[0]).toEqual({ kind: "place", doc: cyprus });
+    expect(got[0]).toMatchObject({ kind: "place", doc: cyprus, row: { name: "Cyprus", verses: ["Actes 13:14"] } });
   });
 });
 
@@ -733,7 +781,7 @@ describe("legendKinds", () => {
   });
 });
 
-describe("pickedPlace (the names a picked Bible place gets, PLAN §41)", () => {
+describe("pickedPlace (the names a picked Bible place gets, PLAN §42)", () => {
   const hit = (name: string, more: Partial<GazetteerHit> = {}): GazetteerHit => ({
     id: `id-${name}`,
     name,
@@ -750,6 +798,7 @@ describe("pickedPlace (the names a picked Bible place gets, PLAN §41)", () => {
     cited_verse: null,
     share_en: "alone",
     share_fr: "alone",
+    vault: [],
     ...more,
   });
   const ephesus = hit("Ephesus", { id: "a5feb15", name_fr: "Éphèse", modern_name: "Selçuk", names: ["Ephesian"] });

@@ -980,6 +980,12 @@ export const en = {
   gazetteer_hint:
     "Places from OpenBible.info (CC BY 4.0), found by their name, another Bible spelling, their modern name or a Passage that names them (“Acts 13”). Pick one to fill the coordinates.",
   place_row_verses: (n: number) => (n === 1 ? "1 verse" : `${n} verses`),
+  /** A picker row for a Place the Vault holds that is this Bible place (PLAN §42). */
+  place_in_vault: "In your Vault",
+  /** The question when the user's Place lies near two Bible places of its name (PLAN §42). */
+  place_question_title: (title: string) => `Which place is your “${title}”?`,
+  place_question_body: "It lies within 50 km of more than one Bible place of this name. Which one is it?",
+  place_question_neither: "Neither of these",
   place_map_hint:
     "Click the map to set the location, or look the place up above.",
   from_source: (n: string) => `from ${n}`,

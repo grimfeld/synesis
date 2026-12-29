@@ -924,6 +924,10 @@ export const fr: Dict = {
   gazetteer_hint:
     "Lieux d’OpenBible.info (CC BY 4.0), à chercher par leur nom, une autre graphie biblique, leur nom moderne ou un Passage qui les nomme (« Actes 13 »). Choisissez-en un pour remplir les coordonnées.",
   place_row_verses: (n: number) => (n === 1 ? "1 verset" : `${n} versets`),
+  place_in_vault: "Dans votre coffre",
+  place_question_title: (title: string) => `Quel lieu est votre «\u202f${title}\u202f»\u202f?`,
+  place_question_body: "Il se trouve à moins de 50 km de plusieurs lieux bibliques de ce nom. Lequel est-ce\u202f?",
+  place_question_neither: "Aucun de ceux-ci",
   place_map_hint:
     "Cliquez sur la carte pour définir la position, ou cherchez le lieu ci-dessus.",
   show_on_map: "Voir sur la carte",

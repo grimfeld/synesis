@@ -88,7 +88,7 @@ describe("FRONTMATTER", () => {
     expect(FRONTMATTER.place!({ kind: "article", place_kind: "mountain" })).toEqual({ kind: "mountain" });
   });
 
-  it("gives a picked Place its bible_place ID and the Aliases left in the dialog (PLAN §41)", () => {
+  it("gives a picked Place its bible_place ID and the Aliases left in the dialog (PLAN §42)", () => {
     const fm = FRONTMATTER.place!({
       lat: "38.3061",
       lon: "31.1892",

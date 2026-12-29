@@ -59,12 +59,60 @@ pub struct GazetteerHit {
     pub cited_verse: Option<VerseId>,
     /// Whether other places have its English title ("Antioch"), and if so
     /// whether it is the most-mentioned of them, which takes the plain title
-    /// when picked (PLAN §41).
+    /// when picked (PLAN §42).
     pub share_en: NameShare,
     /// The same for its French title ("Antioche"; its English one where it
     /// has no French name).
     pub share_fr: NameShare,
+    /// The Vault's Places tied to it ([`recognize`]): empty from a plain
+    /// search, filled in by the picker's lookup (`api::gazetteer`).
+    #[serde(default)]
+    pub vault: Vec<VaultTie>,
 }
+
+/// A Vault Place as recognition reads it (PLAN §42).
+#[derive(Debug, Clone, PartialEq)]
+pub struct VaultPlace {
+    /// The Place's document ID.
+    pub doc: String,
+    /// Its title, then its Aliases.
+    pub names: Vec<String>,
+    /// Its position, when it has one.
+    pub at: Option<(f64, f64)>,
+    /// Its `bible_place` Property (ADR 0029), as written.
+    pub bible_place: Option<String>,
+}
+
+/// How a Vault Place stands to a Bible place (PLAN §42).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VaultTie {
+    /// The Place's document ID.
+    pub doc: String,
+    pub tie: Tie,
+    /// For [`Tie::Unsure`], every Bible place of its name within
+    /// [`SAME_PLACE_KM`] of it, the most-mentioned first, for the app to ask
+    /// which one it is; empty otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub near: Vec<GazetteerHit>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tie {
+    /// The Vault's Place is this Bible place: by its ID, or by name and
+    /// position. The picker offers the Place, never the entry as new.
+    Same,
+    /// It has the name, but not the position (or none): maybe another place.
+    /// The picker shows both.
+    Name,
+    /// It has the name, and lies within [`SAME_PLACE_KM`] of this and of
+    /// another Bible place of that name (the two Jerichos): the app asks.
+    Unsure,
+}
+
+/// The same name this near is the same place (PLAN §42): about the half
+/// degree [`kind_for`] uses.
+pub const SAME_PLACE_KM: f64 = 50.0;
 
 /// How a place's title in one language stands among the places offered
 /// (merged rows aside): its own, or shared, and then the most-mentioned
@@ -245,6 +293,7 @@ static PLACES: Lazy<Vec<Place>> = Lazy::new(|| {
                 cited_verse: None,
                 share_en: NameShare::Alone,
                 share_fr: NameShare::Alone,
+                vault: vec![],
             },
         });
     }
@@ -320,12 +369,125 @@ fn share_titles(places: &mut [Place]) {
 
 /// The place this ID leads to: its own, or that of a row merged into it.
 pub fn by_id(id: &str) -> Option<GazetteerHit> {
-    let row = ROWS.iter().find(|r| r.id == id)?;
-    let id = row.same_as.as_deref().unwrap_or(id);
-    PLACES
+    place_of(id).map(|i| PLACES[i].hit.clone())
+}
+
+/// The index in [`PLACES`] of the place this ID leads to.
+fn place_of(id: &str) -> Option<usize> {
+    BY_ID.get(id).copied()
+}
+
+/// Every ID, merged rows' too, to the index in [`PLACES`] of its place:
+/// recognition looks up each Vault Place's `bible_place` on every keystroke.
+static BY_ID: Lazy<HashMap<&'static str, usize>> = Lazy::new(|| {
+    let at: HashMap<&str, usize> = PLACES
         .iter()
-        .find(|p| p.hit.id == id)
-        .map(|p| p.hit.clone())
+        .enumerate()
+        .map(|(i, p)| (p.hit.id.as_str(), i))
+        .collect();
+    ROWS.iter()
+        .filter_map(|r| {
+            let id = r.same_as.as_deref().unwrap_or(&r.id);
+            Some((r.id.as_str(), *at.get(id)?))
+        })
+        .collect()
+});
+
+/// The places by title in each language ([`title_key`]): what a Vault
+/// Place's title or Alias is compared with.
+static BY_TITLE: Lazy<HashMap<String, Vec<usize>>> = Lazy::new(|| {
+    let mut out: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, p) in PLACES.iter().enumerate() {
+        let en = title_key(&p.hit.name);
+        let fr = p.hit.name_fr.as_deref().map(title_key);
+        for k in std::iter::once(en.clone()).chain(fr.filter(|f| *f != en)) {
+            out.entry(k).or_default().push(i);
+        }
+    }
+    out
+});
+
+/// A name as a title compares: [`key`], without the source's number.
+fn title_key(name: &str) -> String {
+    key(name
+        .trim_end_matches(|c: char| c.is_ascii_digit())
+        .trim_end())
+}
+
+/// Great-circle distance in km.
+fn km((lat1, lon1): (f64, f64), (lat2, lon2): (f64, f64)) -> f64 {
+    let (p1, p2) = (lat1.to_radians(), lat2.to_radians());
+    let dp = p2 - p1;
+    let dl = (lon2 - lon1).to_radians();
+    let a = (dp / 2.0).sin().powi(2) + p1.cos() * p2.cos() * (dl / 2.0).sin().powi(2);
+    6371.0 * 2.0 * a.sqrt().asin()
+}
+
+/// The Bible places one Vault Place is tied to, as `(index in PLACES, tie)`.
+///
+/// By its `bible_place` ID when an entry has it, whatever its name and pin.
+/// Else by its title and Aliases, in either language, with its position: the
+/// one place of that name within [`SAME_PLACE_KM`] is it; two or more there
+/// are a question; none there (or no position) leaves each a name only,
+/// unless the name is a region's that no other place has.
+fn ties_of(p: &VaultPlace) -> Vec<(usize, Tie)> {
+    if let Some(i) = p.bible_place.as_deref().and_then(place_of) {
+        return vec![(i, Tie::Same)];
+    }
+    let mut named: Vec<usize> = p
+        .names
+        .iter()
+        .filter_map(|n| BY_TITLE.get(&title_key(n)))
+        .flatten()
+        .copied()
+        .collect();
+    named.sort_by(|a, b| by_mentions(&PLACES[*a], &PLACES[*b]));
+    named.dedup();
+    if let [only] = named[..] {
+        if PLACES[only].hit.kind.as_deref() == Some("region") {
+            return vec![(only, Tie::Same)];
+        }
+    }
+    let near: Vec<usize> = match p.at {
+        Some(at) => named
+            .iter()
+            .copied()
+            .filter(|i| km(at, (PLACES[*i].hit.lat, PLACES[*i].hit.lon)) <= SAME_PLACE_KM)
+            .collect(),
+        None => vec![],
+    };
+    match near[..] {
+        [] => named.into_iter().map(|i| (i, Tie::Name)).collect(),
+        [one] => vec![(one, Tie::Same)],
+        _ => near.into_iter().map(|i| (i, Tie::Unsure)).collect(),
+    }
+}
+
+/// `hits` with the Vault's Places tied to each ([`GazetteerHit::vault`]).
+pub fn recognize(mut hits: Vec<GazetteerHit>, vault: &[VaultPlace]) -> Vec<GazetteerHit> {
+    for p in vault {
+        let ties = ties_of(p);
+        let near: Vec<GazetteerHit> = ties
+            .iter()
+            .filter(|(_, t)| *t == Tie::Unsure)
+            .map(|(i, _)| PLACES[*i].hit.clone())
+            .collect();
+        for (i, tie) in ties {
+            let id = &PLACES[i].hit.id;
+            for hit in hits.iter_mut().filter(|h| &h.id == id) {
+                hit.vault.push(VaultTie {
+                    doc: p.doc.clone(),
+                    tie,
+                    near: if tie == Tie::Unsure {
+                        near.clone()
+                    } else {
+                        vec![]
+                    },
+                });
+            }
+        }
+    }
+    hits
 }
 
 /// The kind the gazetteer gives a Place of this title (PLAN §27.13), or None
@@ -684,7 +846,7 @@ mod tests {
     #[test]
     fn among_places_sharing_a_title_the_most_mentioned_is_first() {
         // Antioch in Syria is named in 18 verses, Antioch in Pisidia in 4:
-        // the first takes the plain title in both languages (PLAN §41).
+        // the first takes the plain title in both languages (PLAN §42).
         let syria = by_id(SYRIA).unwrap();
         let pisidia = by_id(PISIDIA).unwrap();
         assert_eq!(
@@ -1091,6 +1253,7 @@ mod tests {
                 cited_verse: None,
                 share_en: NameShare::Alone,
                 share_fr: NameShare::Alone,
+                vault: vec![],
             },
             keys: vec![Key {
                 text: key(name),
@@ -1115,5 +1278,127 @@ mod tests {
         assert!(search("", 5).is_empty());
         assert_eq!(search("éphesus", 1)[0].name, "Ephesus");
         assert!(search("zzzzqqq", 5).is_empty());
+    }
+
+    // ---- recognizing what the Vault holds (PLAN §42)
+
+    const EPHESUS: &str = "a5feb15";
+    const JERICHO_1: &str = "a231f80";
+    const JERICHO_2: &str = "aaf03fa";
+    const CAPPADOCIA: &str = "a33fbde";
+
+    fn vault_place(
+        doc: &str,
+        names: &[&str],
+        at: Option<(f64, f64)>,
+        id: Option<&str>,
+    ) -> VaultPlace {
+        VaultPlace {
+            doc: doc.into(),
+            names: names.iter().map(|n| n.to_string()).collect(),
+            at,
+            bible_place: id.map(String::from),
+        }
+    }
+
+    /// What `vault` holds of the Bible place `id`: each tie as (doc, tie).
+    fn ties(id: &str, vault: &[VaultPlace]) -> Vec<(String, Tie)> {
+        let hit = recognize(vec![by_id(id).unwrap()], vault).remove(0);
+        hit.vault.into_iter().map(|t| (t.doc, t.tie)).collect()
+    }
+
+    #[test]
+    fn a_place_with_the_id_is_recognized_after_a_rename_and_a_move() {
+        // Renamed and moved far from Ephesus: the ID still ties it.
+        let vault = [vault_place(
+            "mine",
+            &["My city"],
+            Some((10.0, 10.0)),
+            Some(EPHESUS),
+        )];
+        assert_eq!(ties(EPHESUS, &vault), [("mine".into(), Tie::Same)]);
+        // An ID merged into another leads to that one (Samaria 2 is Samaria 1).
+        let vault = [vault_place("s", &["Sebaste"], None, Some("a282dce"))];
+        assert_eq!(ties("a041bb3", &vault), [("s".into(), Tie::Same)]);
+        // An ID no entry has is ignored: then name and position decide.
+        let vault = [vault_place(
+            "e",
+            &["Éphèse"],
+            Some((37.94, 27.34)),
+            Some("nope"),
+        )];
+        assert_eq!(ties(EPHESUS, &vault), [("e".into(), Tie::Same)]);
+    }
+
+    #[test]
+    fn the_id_says_which_of_two_places_sharing_a_name_it_is() {
+        // Antioch in Syria, with its ID: Antioch in Pisidia is not it.
+        let vault = [vault_place(
+            "a",
+            &["Antioch"],
+            Some((36.2, 36.2)),
+            Some(SYRIA),
+        )];
+        assert_eq!(ties(SYRIA, &vault), [("a".into(), Tie::Same)]);
+        assert_eq!(ties(PISIDIA, &vault), []);
+    }
+
+    #[test]
+    fn without_the_id_a_name_within_50_km_is_the_same_place() {
+        // Its French title, or an Alias, in either language, near Ephesus.
+        for names in [&["Éphèse"][..], &["Ephesus"], &["Old town", "ephese"]] {
+            let vault = [vault_place("e", names, Some((38.1, 27.5)), None)];
+            assert_eq!(
+                ties(EPHESUS, &vault),
+                [("e".into(), Tie::Same)],
+                "{names:?}"
+            );
+        }
+        // Antioch by the Orontes is Antioch in Syria, not the one in Pisidia.
+        let vault = [vault_place("a", &["Antioche"], Some((36.25, 36.15)), None)];
+        assert_eq!(ties(SYRIA, &vault), [("a".into(), Tie::Same)]);
+        assert_eq!(ties(PISIDIA, &vault), []);
+    }
+
+    #[test]
+    fn a_name_far_away_or_without_a_position_is_only_a_name() {
+        // About 100 km from Ephesus.
+        let far = [vault_place("e", &["Ephesus"], Some((38.8, 27.4)), None)];
+        assert_eq!(ties(EPHESUS, &far), [("e".into(), Tie::Name)]);
+        let nowhere = [vault_place("e", &["Ephesus"], None, None)];
+        assert_eq!(ties(EPHESUS, &nowhere), [("e".into(), Tie::Name)]);
+        // Antioch with no position may be either.
+        let either = [vault_place("a", &["Antioch"], None, None)];
+        assert_eq!(ties(SYRIA, &either), [("a".into(), Tie::Name)]);
+        assert_eq!(ties(PISIDIA, &either), [("a".into(), Tie::Name)]);
+        // Another name entirely is no tie.
+        let other = [vault_place("x", &["Smyrna"], Some((37.94, 27.34)), None)];
+        assert_eq!(ties(EPHESUS, &other), []);
+    }
+
+    #[test]
+    fn a_region_whose_name_only_one_place_has_is_it_wherever_its_pin() {
+        let pinned = [vault_place("c", &["Cappadoce"], Some((40.5, 30.0)), None)];
+        assert_eq!(ties(CAPPADOCIA, &pinned), [("c".into(), Tie::Same)]);
+        let unpinned = [vault_place("c", &["Cappadocia"], None, None)];
+        assert_eq!(ties(CAPPADOCIA, &unpinned), [("c".into(), Tie::Same)]);
+        // A town is not a region: far from Ephesus it stays a name.
+        let town = [vault_place("e", &["Ephesus"], Some((40.5, 30.0)), None)];
+        assert_eq!(ties(EPHESUS, &town), [("e".into(), Tie::Name)]);
+    }
+
+    #[test]
+    fn two_places_of_the_name_within_50_km_are_a_question() {
+        let vault = [vault_place("j", &["Jericho"], Some((31.86, 35.44)), None)];
+        let hit = recognize(vec![by_id(JERICHO_1).unwrap()], &vault).remove(0);
+        let [tie] = &hit.vault[..] else {
+            panic!("{:?}", hit.vault)
+        };
+        assert_eq!((tie.doc.as_str(), tie.tie), ("j", Tie::Unsure));
+        // Both, the most-mentioned first, for the question to show with their verses.
+        let near: Vec<&str> = tie.near.iter().map(|h| h.id.as_str()).collect();
+        assert_eq!(near, [JERICHO_1, JERICHO_2]);
+        assert!(tie.near.iter().all(|h| h.vault.is_empty() && h.verses > 0));
+        assert_eq!(ties(JERICHO_2, &vault), [("j".into(), Tie::Unsure)]);
     }
 }

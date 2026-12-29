@@ -3146,6 +3146,9 @@ impl Vault {
         self.index.coverage()
     }
     /// Every verse the document's Passages cite (PLAN §40).
+    pub fn vault_places(&self) -> Result<Vec<crate::gazetteer::VaultPlace>> {
+        self.index.vault_places()
+    }
     pub fn cited_verses(&self, id: &str) -> Result<Vec<VerseId>> {
         self.index.cited_verses(id)
     }

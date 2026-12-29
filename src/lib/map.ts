@@ -309,10 +309,26 @@ export function placeRow(hit: GazetteerHit, books: BookNames, lang: Lang): Place
   };
 }
 
-/** A choice in the Stop picker: a Place the Vault holds, or one to create from the gazetteer. */
+/**
+ * A choice in the Stop picker: a Place the Vault holds, or one to create from
+ * the gazetteer. A Place the engine recognized as a Bible place carries that
+ * place's row under its own title, so the picker marks it as the user's own
+ * with what the list knows of it (PLAN §42). A Bible place the Vault may
+ * already hold, near another of its name, carries the question to ask first.
+ */
 export type StopChoice =
-  | { kind: "place"; doc: DocSummary }
-  | { kind: "gazetteer"; hit: GazetteerHit; title: string; row: PlaceRow };
+  | { kind: "place"; doc: DocSummary; row?: PlaceRow }
+  | { kind: "gazetteer"; hit: GazetteerHit; title: string; row: PlaceRow; ask?: PlaceQuestion };
+
+/**
+ * "Which one is your Jericho?" (PLAN §42): the Vault's Place lies within 50 km
+ * of two or more Bible places of its name, so the app asks rather than guess.
+ */
+export interface PlaceQuestion {
+  doc: DocSummary;
+  /** The Bible places it may be, the most-mentioned first, each shown with its verses. */
+  near: GazetteerHit[];
+}
 
 /**
  * The front matter a Place made from a gazetteer entry starts with: its
@@ -329,7 +345,7 @@ export function placeFields(hit: GazetteerHit): Frontmatter {
   };
 }
 
-/** The names a Place picked from the Bible places gets (PLAN §41). */
+/** The names a Place picked from the Bible places gets (PLAN §42). */
 export interface PickedPlace {
   /** In the app's language; "Antioch (of Pisidia)" where the name is shared and the plain one is not its own. */
   title: string;
@@ -373,8 +389,11 @@ export function pickedPlace(hit: GazetteerHit, lang: Lang, places: DocSummary[])
 /**
  * A query's choices in three runs: the Vault's Places whose title matches,
  * best match first; the Places the Vault holds that the search found by
- * something else (a Passage, "Acts 13", names Cyprus), in the search's order;
- * then the gazetteer entries the Vault does not hold under either name.
+ * something else (by ID or a Passage: "Acts 13" names Cyprus), in the
+ * search's order; then the Bible places the engine did not recognize in the
+ * Vault (PLAN §42). A Place it recognized carries the Bible place's row; one
+ * that only shares the name is listed beside the list's row, which asks
+ * first when the Place lies near two of that name.
  */
 function choiceRuns(query: string, places: DocSummary[], hits: GazetteerHit[], books: BookNames, lang: Lang) {
   const q = fold(query.trim());
@@ -383,32 +402,48 @@ function choiceRuns(query: string, places: DocSummary[], hits: GazetteerHit[], b
     const n = fold(title);
     return n.startsWith(q) ? 3 : n.includes(" " + q) ? 2 : n.includes(q) ? 1 : 0;
   };
+  const byId = new Map(places.map((p) => [p.id, p]));
+  // The Bible place each recognized Place is, as its row under the Place's title.
+  const rows = new Map<string, PlaceRow>();
+  for (const hit of hits)
+    for (const t of hit.vault ?? []) {
+      const doc = byId.get(t.doc);
+      if (t.tie === "same" && doc && !rows.has(doc.id)) rows.set(doc.id, { ...placeRow(hit, books, lang), name: doc.title });
+    }
+  const choice = (doc: DocSummary): Extract<StopChoice, { kind: "place" }> => {
+    const row = rows.get(doc.id);
+    return row ? { kind: "place", doc, row } : { kind: "place", doc };
+  };
   const own = places
     .map((doc) => ({ doc, s: score(doc.title) }))
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s || a.doc.title.length - b.doc.title.length || a.doc.title.localeCompare(b.doc.title))
-    .map((x): Extract<StopChoice, { kind: "place" }> => ({ kind: "place", doc: x.doc }));
-  const byTitle = new Map<string, DocSummary>();
-  for (const p of places) if (!byTitle.has(fold(p.title))) byTitle.set(fold(p.title), p);
+    .map((x) => choice(x.doc));
   const listed = new Set(own.map((c) => c.doc.id));
   const held: Extract<StopChoice, { kind: "place" }>[] = [];
   const seen = new Set<string>();
   const found: Extract<StopChoice, { kind: "gazetteer" }>[] = [];
   for (const hit of hits) {
-    const title = hitName(hit, lang);
-    const key = fold(title);
-    // Held under its name in either language: the Vault's Place, once.
-    const doc = [hitName(hit, "en"), hitName(hit, "fr")].map((n) => byTitle.get(fold(n))).find(Boolean);
-    if (doc) {
-      if (!listed.has(doc.id)) {
-        listed.add(doc.id);
-        held.push({ kind: "place", doc });
+    const ties = (hit.vault ?? []).filter((t) => byId.has(t.doc));
+    // Every Place tied to it is listed, once: the user's own come before the list's.
+    for (const t of ties)
+      if (!listed.has(t.doc)) {
+        listed.add(t.doc);
+        held.push(choice(byId.get(t.doc)!));
       }
-      continue;
-    }
-    if (seen.has(`${key}|${hit.lat}|${hit.lon}`)) continue;
-    seen.add(`${key}|${hit.lat}|${hit.lon}`);
-    found.push({ kind: "gazetteer", hit, title, row: placeRow(hit, books, lang) });
+    // Recognized: the Vault's Place is this one, never offered as new.
+    if (ties.some((t) => t.tie === "same")) continue;
+    const title = hitName(hit, lang);
+    const key = `${fold(title)}|${hit.lat}|${hit.lon}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const unsure = ties.find((t) => t.tie === "unsure");
+    const row = placeRow(hit, books, lang);
+    found.push(
+      unsure
+        ? { kind: "gazetteer", hit, title, row, ask: { doc: byId.get(unsure.doc)!, near: unsure.near ?? [hit] } }
+        : { kind: "gazetteer", hit, title, row },
+    );
   }
   return { own, held, found };
 }
@@ -416,7 +451,7 @@ function choiceRuns(query: string, places: DocSummary[], hits: GazetteerHit[], b
 /**
  * What the Stop picker offers for a query: the Vault's Places first, best
  * match first, then the Places it holds that the search found by a Passage,
- * then gazetteer entries the Vault does not already hold under that name. A
+ * then gazetteer entries the engine did not recognize in the Vault. A
  * twelve-Stop Journey must not mean twelve trips to the New Place dialog, and
  * picking a gazetteer entry makes the Place (§19.11).
  */
@@ -435,8 +470,10 @@ export function stopChoices(
 /**
  * What the shared Place picker (Character, Event, Born / Died) offers after
  * the Vault's own matches, which it finds itself by title or Alias: the
- * Places the Vault holds that the search found otherwise (by a Passage), then
- * every Bible place the Vault does not already hold under that name.
+ * Places the Vault holds that the search found otherwise (by ID or a
+ * Passage), then every Bible place the engine did not recognize in the
+ * Vault. A recognized Place its own matches list comes too, with its row,
+ * for the picker to mark that match as the Bible place.
  */
 export function lookupChoices(
   query: string,
@@ -445,8 +482,8 @@ export function lookupChoices(
   books: BookNames,
   lang: Lang,
 ): StopChoice[] {
-  const { held, found } = choiceRuns(query, places, hits, books, lang);
-  return [...held, ...found];
+  const { own, held, found } = choiceRuns(query, places, hits, books, lang);
+  return [...own.filter((c) => c.row), ...held, ...found];
 }
 
 // ---------------------------------------------------------------------------
