@@ -31,6 +31,84 @@ export function placeCorners(points: [number, number][]) {
 }
 
 /**
+ * A finger tap at (x,y) in the page, on whatever is there: what a phone sends,
+ * short of the click it may add.
+ */
+function fingerTap(doc: Document, x: number, y: number, id: number) {
+  const el = doc.elementFromPoint(x, y);
+  if (!el) throw new Error(`nothing to tap at ${x},${y}`);
+  for (const type of ["pointerdown", "pointerup"])
+    el.dispatchEvent(
+      new PointerEvent(type, {
+        pointerId: id,
+        pointerType: "touch",
+        isPrimary: true,
+        clientX: x,
+        clientY: y,
+        button: 0,
+        buttons: type === "pointerup" ? 0 : 1,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+}
+
+/**
+ * Tap the Map with a finger at each of `points` (relative to the Map's top
+ * left), then tap the last one twice, the way a Border's corners are placed
+ * on a phone. With `close: false`, the corners are only placed.
+ */
+export function tapCorners(points: [number, number][], { close = true } = {}) {
+  mapSettled();
+  const canvas = () => cy.get("[data-testid=map] .maplibregl-canvas");
+  let id = 1;
+  const tapAt = (doc: Document, r: DOMRect, [x, y]: [number, number]) => fingerTap(doc, r.left + x, r.top + y, id++);
+  const placed = close ? points.slice(0, -1) : points;
+  placed.forEach((p, i) => {
+    canvas().then(($c) => tapAt($c[0].ownerDocument, $c[0].getBoundingClientRect(), p));
+    cy.get("[data-testid=border-corner]").should("have.length", i + 1);
+    // Kept apart, so two corners are never read as one double tap.
+    cy.wait(DOUBLE_CLICK_MS + 150);
+  });
+  if (!close) return;
+  // The last corner, tapped twice at once; the second tap lands a few pixels
+  // off, as a finger does.
+  const [x, y] = points[points.length - 1];
+  canvas().then(($c) => {
+    const doc = $c[0].ownerDocument;
+    const r = $c[0].getBoundingClientRect();
+    tapAt(doc, r, [x, y]);
+    tapAt(doc, r, [x + 4, y - 3]);
+  });
+}
+
+/** Drag a Border's corner with one finger by (dx,dy), in touch events, as the map library reads a finger. */
+export function touchDragCorner(index: number, dx: number, dy: number) {
+  cy.get("[data-testid=border-corner]")
+    .eq(index)
+    .then(($s) => {
+      const el = $s[0];
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      const y = r.top + r.height / 2;
+      const touch = (cx: number, cy2: number) => new Touch({ identifier: 7, target: el, clientX: cx, clientY: cy2 });
+      const send = (type: string, t: Touch, down: boolean) =>
+        el.dispatchEvent(
+          new TouchEvent(type, {
+            touches: down ? [t] : [],
+            targetTouches: down ? [t] : [],
+            changedTouches: [t],
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      send("touchstart", touch(x, y), true);
+      for (let i = 1; i <= 8; i++) send("touchmove", touch(x + (dx * i) / 8, y + (dy * i) / 8), true);
+      send("touchend", touch(x + dx, y + dy), false);
+    });
+}
+
+/**
  * Take WebGL2 away from the page loaded now, as on a device without it
  * (#424): every canvas answers `null` for a `webgl2` context, so the Map
  * cannot be drawn and shows its page of Places and Journeys instead. Call it

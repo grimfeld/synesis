@@ -13,6 +13,7 @@ import { cssVar, esc } from "@/lib/utils";
 import { Marker, type MlMap } from "@/lib/maplibre";
 import type { MapMouseEvent } from "maplibre-gl";
 import { onMarker } from "@/lib/mapMarkers";
+import { tapRecognizer } from "@/lib/taps";
 import type { ShapeOverlay } from "@/lib/mapOverlay";
 import { useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
@@ -133,38 +134,89 @@ export function BorderDrawing({
   const save = useRef(saveBorder);
   save.current = saveBorder;
 
-  // Click to place a corner, double-click to close (and save) the Border.
+  // Click or tap to place a corner, double-click or double tap to close (and
+  // save) the Border. A finger is read from pointer events (lib/taps): the map
+  // library makes no double click of a double tap, as Leaflet did, and the
+  // clicks a phone adds to taps are left out, so a tap counts once.
   useEffect(() => {
     const m = map.current;
     const el = host.current;
     if (!ready || !m || !el || !drawing) return;
     m.doubleClickZoom.disable();
     el.classList.add("map-drawing");
-    // A click on a corner's handle (a drag's end) places nothing.
-    const onClick = (e: MapMouseEvent) => {
-      if (closed || onMarker(e)) return;
-      setCorners((cs) => addCorner(cs, [e.lngLat.lat, e.lngLat.lng]));
+    const box = m.getCanvasContainer();
+    let byFinger = false;
+    // The ref is brought up to date at once, so a second tap that comes
+    // before React renders the first still closes on every corner.
+    const place = (at: LatLon) => {
+      cornersRef.current = addCorner(cornersRef.current, at);
+      setCorners(cornersRef.current);
     };
-    const onDouble = (e: MapMouseEvent) => {
-      if (closed || onMarker(e)) return;
-      const at: LatLon = [e.lngLat.lat, e.lngLat.lng];
-      setCorners((cs) => addCorner(cs, at));
-      // Outside the updater, which React may run twice: one save per close.
-      const done = addCorner(cornersRef.current, at);
+    const close = (at: LatLon | null) => {
+      if (at) place(at);
+      // Outside an updater, which React may run twice: one save per close.
+      const done = cornersRef.current;
       if (canClose(done)) {
         setClosed(true);
         save.current(drawing, done);
       }
     };
+    // A click on a corner's handle (a drag's end) places nothing.
+    const onClick = (e: MapMouseEvent) => {
+      if (closed || byFinger || onMarker(e)) return;
+      place([e.lngLat.lat, e.lngLat.lng]);
+    };
+    const onDouble = (e: MapMouseEvent) => {
+      if (closed || byFinger || onMarker(e)) return;
+      close([e.lngLat.lat, e.lngLat.lng]);
+    };
+    const taps = tapRecognizer();
+    const pointer = (e: PointerEvent) => ({ id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY, t: e.timeStamp });
+    const onDown = (e: PointerEvent) => {
+      byFinger = e.pointerType === "touch";
+      taps.down(pointer(e));
+    };
+    const onMove = (e: PointerEvent) => taps.move(pointer(e));
+    const onCancel = (e: PointerEvent) => taps.cancel(e.pointerId);
+    const onUp = (e: PointerEvent) => {
+      const tap = taps.up(pointer(e));
+      // A tap on a corner's handle places nothing either.
+      if (!tap || closed || (e.target instanceof Element && e.target.closest(".maplibregl-marker"))) return;
+      const r = box.getBoundingClientRect();
+      const p = m.unproject([tap.x - r.left, tap.y - r.top]);
+      // The second tap of a double tap lands a little off the first: it
+      // closes the Border on the corners placed, adding none.
+      if (tap.kind === "double") close(null);
+      else place([p.lat, p.lng]);
+    };
     m.on("click", onClick);
     m.on("dblclick", onDouble);
+    box.addEventListener("pointerdown", onDown, true);
+    box.addEventListener("pointermove", onMove, true);
+    box.addEventListener("pointerup", onUp, true);
+    box.addEventListener("pointercancel", onCancel, true);
     return () => {
       m.off("click", onClick);
       m.off("dblclick", onDouble);
+      box.removeEventListener("pointerdown", onDown, true);
+      box.removeEventListener("pointermove", onMove, true);
+      box.removeEventListener("pointerup", onUp, true);
+      box.removeEventListener("pointercancel", onCancel, true);
       m.doubleClickZoom.enable();
       el.classList.remove("map-drawing");
     };
   }, [ready, map, host, drawing, closed]);
+
+  // The bar holds the focus when its Cancel, Save or a close takes it away:
+  // the focus goes to the Map it was drawing on, never to the page's body.
+  const region = useRef<HTMLSelectElement>(null);
+  const barHasFocus = useRef(false);
+  useEffect(() => {
+    if (draw || !barHasFocus.current) return;
+    barHasFocus.current = false;
+    const a = document.activeElement;
+    if (!a || a === document.body) map.current?.getCanvas().focus({ preventScroll: true });
+  }, [draw, map]);
 
   const confirmDelete = useDeleteBorder();
   const drawnBorder = drawing ? borderOf.get(drawing) : undefined;
@@ -174,6 +226,8 @@ export function BorderDrawing({
   return (
     <div
       data-testid="border-toolbar"
+      onFocus={() => (barHasFocus.current = true)}
+      onBlur={(e) => (barHasFocus.current = e.currentTarget.contains(e.relatedTarget))}
       className="absolute inset-x-2 top-2 z-[1000] mx-auto flex min-w-0 max-w-xl flex-wrap items-center gap-2 rounded-md border bg-popover p-2 text-popover-foreground shadow-md"
     >
       {regions.length === 0 && !drawing ? (
@@ -183,6 +237,7 @@ export function BorderDrawing({
           <label className="flex min-w-0 items-center gap-2 text-xs">
             <span className="shrink-0 text-muted-foreground">{t.border_pick}</span>
             <select
+              ref={region}
               data-testid="border-region"
               className="min-w-0 max-w-[12rem] truncate rounded border bg-background px-1 py-0.5 text-xs"
               value={drawing ?? ""}
@@ -205,7 +260,17 @@ export function BorderDrawing({
       )}
       <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1">
         {drawing && corners.length > 0 && !closed && (
-          <Button size="sm" variant="ghost" className="h-auto min-h-8" data-testid="border-undo" onClick={() => setCorners((cs) => cs.slice(0, -1))}>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-auto min-h-8"
+            data-testid="border-undo"
+            onClick={() => {
+              // Undoing the last corner takes this button away: the focus goes to the region picker.
+              if (corners.length === 1) region.current?.focus();
+              setCorners((cs) => cs.slice(0, -1));
+            }}
+          >
             <Undo2 />
             {t.border_undo}
           </Button>

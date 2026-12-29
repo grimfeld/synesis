@@ -1,8 +1,10 @@
 // Touch input on a phone: the Timeline pans and pinches, the Graph pans, pinches
-// and opens a node by tap, the Map keeps the view the reader chose, and a
-// Board pans with one finger and moves a card only after a long press.
-// Cypress only dispatches the events, so these drive pointer events directly.
-import { mapSettled } from "../support/map";
+// and opens a node by tap, the Map keeps the view the reader chose and draws a
+// Border by tap, and a Board pans with one finger and moves a card only after a
+// long press. Cypress only dispatches the events, so these drive pointer events
+// (and, for the map library's own corner drag, touch events) directly.
+import { mapSettled, tapCorners, touchDragCorner } from "../support/map";
+import { vaultFile } from "../support/vault";
 
 type Pt = { id: number; x: number; y: number };
 
@@ -223,6 +225,53 @@ describe("Touch", () => {
       view().should("equal", zoomed);
     });
   });
+  describe("drawing a Border", () => {
+    // Egypt is the demo's region with no Border; each test starts it with none.
+    beforeEach(() => {
+      cy.docByTitle("Egypt").then((egypt) => cy.bridge("delete_border", { id: egypt.id }));
+    });
+    const egyptFile = () =>
+      cy.docByTitle("Egypt").then((egypt) => vaultFile(`${egypt.path.replace(/[^/]+$/, "")}Egypt.geojson`));
+    const startDrawing = () => {
+      cy.openDoc("Egypt");
+      cy.hubTitle("Egypt");
+      cy.get("[data-testid=hub-border-draw]").click();
+      cy.get("[data-testid=border-toolbar]").should("be.visible");
+    };
+
+    it("places corners by tap and closes the Border by double tap", () => {
+      startDrawing();
+      tapCorners([[80, 260], [300, 260], [300, 460], [80, 460]]);
+      cy.get("[data-testid=border-toolbar]").should("not.exist");
+      cy.docByTitle("Egypt").then((egypt) => cy.get(`[data-testid=map-border][data-id=${egypt.id}]`).should("exist"));
+      egyptFile().then((file) =>
+        cy.task<string | null>("file:read", file).then((text) => {
+          // Four corners and the repeat that closes the ring: the double tap added none.
+          expect(JSON.parse(text ?? "{}").features[0].geometry.coordinates[0]).to.have.length(5);
+        }),
+      );
+    });
+
+    it("moves a corner dragged by a finger, and a drag places no corner", () => {
+      startDrawing();
+      tapCorners([[80, 260], [300, 260], [190, 460]]);
+      cy.get("[data-testid=border-toolbar]").should("not.exist");
+      egyptFile().then((file) =>
+        cy.task<string>("file:read", file).then((before) => {
+          // Edit Border, from the Hub.
+          startDrawing();
+          cy.get("[data-testid=border-corner]").should("have.length", 3);
+          mapSettled();
+          touchDragCorner(0, -40, 60);
+          cy.get("[data-testid=border-corner]").should("have.length", 3);
+          cy.get("[data-testid=border-save]").click();
+          cy.get("[data-testid=border-toolbar]").should("not.exist");
+          cy.task<string>("file:read", file).should("not.equal", before);
+        }),
+      );
+    });
+  });
+
   describe("on a Board", () => {
     // The demo Board's bubble "Trials feel like…" (talk on endurance.canvas).
     const TRIALS = "a1b2c3d4e5f60002";
