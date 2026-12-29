@@ -163,8 +163,16 @@ describe("Tutorial: Map & Journeys", () => {
     cy.hubTitle("Troas");
     cy.get("button[aria-label='Set location']").click();
     cy.get("[data-testid=set-location]").should("be.visible");
-    cy.get("[data-testid=gazetteer] input").type("Troas");
-    cy.get("[data-testid=gazetteer] button").contains(/^Troas$/).click();
+    cy.get("[data-testid=gazetteer] input").type("Alexandria Troas");
+    // Found by its modern name too; its row reads the verses that name it.
+    cy.get("[data-testid=gazetteer-option]")
+      .first()
+      .within(() => {
+        cy.get("[data-testid=place-row-name]").should("have.text", "Troas");
+        cy.get("[data-testid=place-row-verses]").should("have.text", "Acts 16:8, 16:11, 20:5");
+        cy.get("[data-testid=place-row-count]").should("have.text", "6 verses");
+      });
+    cy.get("[data-testid=gazetteer-option]").contains("[data-testid=place-row-name]", /^Troas$/).click();
     cy.contains("button", "Use this location").click();
     cy.get("[data-testid=set-location]").should("not.exist");
     cy.get("[data-testid=property-lat] input").should("have.value", "39.7519");

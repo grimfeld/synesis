@@ -1265,6 +1265,27 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // Bible-place rows (spec #403): a shared name with what tells it apart,
+      // the modern name, the first verses as Passages and « 18 versets », in
+      // the New Place dialog's lookup and the Stop picker, wrapping at phone width.
+      it("keeps the Bible-place rows of the lookup and the Stop picker inside the screen", () => {
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=sidebar-search]").click();
+        cy.get("[data-testid=palette] input[cmdk-input]").type(">place");
+        cy.get("[data-testid=palette] [cmdk-item][data-value='create.place']").first().click();
+        cy.get("[data-testid=new-doc-form] [data-testid=gazetteer] input").type("Antioch");
+        cy.get("[data-testid=gazetteer-option] [data-testid=place-row-note]").should("have.length.at.least", 2);
+        cy.get("[data-testid=gazetteer-option] [data-testid=place-row-verses]").first().should("be.visible");
+        expectNoOverflow();
+        cy.get("body").type("{esc}");
+        cy.get("[data-testid=new-doc-form]").should("not.exist");
+        cy.openDoc("Paul's second missionary journey");
+        cy.get("[data-testid=journey-add-stop]").click();
+        cy.get("[data-testid=journey-stop-input]").type("antioch");
+        cy.get("[data-testid=journey-stop-option][data-kind=gazetteer] [data-testid=place-row-count]").should("exist");
+        expectNoOverflow();
+      });
+
       // A region's Border section on its Hub (« Pas encore de frontière… »,
       // « Tracer la frontière ») and the Map's drawing bar with its region
       // picker, hint and « Enregistrer la frontière ».
