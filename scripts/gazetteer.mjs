@@ -20,8 +20,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 
-const SOURCE =
-  "https://raw.githubusercontent.com/openbibleinfo/Bible-Geocoding-Data/main/data/ancient.jsonl";
+/** OpenBible is read at this commit, so a rerun reads the same places. Move it to take OpenBible's changes. */
+const OPENBIBLE_COMMIT = "7eb18a5ee62f27b9b93bd6689ea272d76dd23b8f";
+const SOURCE = `https://raw.githubusercontent.com/openbibleinfo/Bible-Geocoding-Data/${OPENBIBLE_COMMIT}/data/ancient.jsonl`;
 /** ACAI is read at this commit, so a rerun reads the same records. Move it to take ACAI's changes. */
 const ACAI_COMMIT = "d63ac077f8dcfaebc53ec26c483b85928341ea6c";
 const ACAI_SOURCE = `https://codeload.github.com/BibleAquifer/ACAI/tar.gz/${ACAI_COMMIT}`;
@@ -154,7 +155,7 @@ async function acaiSource() {
     }
     const tar = untar(gunzipSync(bytes));
     if (tar.commit && tar.commit !== ACAI_COMMIT)
-      console.warn(`ACAI tarball is commit ${tar.commit}, not ACAI_COMMIT ${ACAI_COMMIT}`);
+      throw new Error(`ACAI tarball is commit ${tar.commit}, not ACAI_COMMIT ${ACAI_COMMIT}`);
     files = tar.files;
   }
   return files
@@ -235,13 +236,13 @@ function placeOf(d) {
   if (!lonlat) throw new Error(`${d.friendly_id}: no position for ${modernId}`);
   const [lon, lat] = lonlat.split(",").map(Number);
   return {
-    id: d.id,
+    id: clean("id", d.id),
     name: clean("name", d.friendly_id),
     lat: lat.toFixed(4),
     lon: lon.toFixed(4),
     modern: clean("modern name", best.name),
     kind: (d.types ?? []).map((t) => KIND_OF_TYPE[t]).find(Boolean) ?? "",
-    slug: d.url_slug,
+    slug: clean("slug", d.url_slug),
     names: namesOf(baseName(d.friendly_id), best.name, d.translation_name_counts, EXTRA_NAMES[d.id] ?? []),
     comment: d.comment,
     verses: versesOf(d.verses),
