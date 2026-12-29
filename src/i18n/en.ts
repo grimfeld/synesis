@@ -664,6 +664,8 @@ export const en = {
   map_hint:
     "Places with coordinates. Create a Place and set lat / lon to see it here.",
   no_places: "No Places with coordinates yet.",
+  map_credits: "Relief: Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Shapes: Natural Earth",
+  map_cannot_draw: "This device cannot draw the Map: it needs WebGL2.",
   map_filter_books: "Mentioned in",
   map_filter_mentioned: "Only Places something mentions",
   map_filter_search: "Search Places",
@@ -840,7 +842,6 @@ export const en = {
       openbible: "Bible places, by Stephen Smith, CC BY 4.0",
       natural_earth: "land, lakes and rivers of the Map, public domain",
       mapzen: "the Map's relief (SRTM, GMTED2010, ETOPO1; public domain)",
-      osm: "the online Map tiles when zoomed in, ODbL",
     },
     about_command: "About Synesis",
     source_command: "Synesis source code",

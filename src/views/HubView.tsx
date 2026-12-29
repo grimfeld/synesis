@@ -1184,7 +1184,7 @@ function MiniMap({ lat, lon, kind }: { lat: number; lon: number; kind: KindDef |
       keyboard: false,
       touchZoom: false,
     });
-    const atlas = addAtlas(map, { online: false });
+    const atlas = addAtlas(map);
     // The same badge the Map draws, in its kind's colour (PLAN §27.15).
     const marker = L.marker([lat, lon], {
       interactive: false,

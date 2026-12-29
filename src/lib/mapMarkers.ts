@@ -1,0 +1,148 @@
+// Page elements on the MapLibre Map (#418): Places' pins, Event marks and
+// route arrows. They stay elements of the page so they can be focused, read
+// by a screen reader and found by `data-testid`. Off-screen ones are not
+// drawn (`onScreen`), and names are laid out with the pure projection
+// (`hiddenAt`), so both hold at any zoom, whole or not.
+import { Marker, type MlMap } from "./maplibre";
+import { hiddenAt, onScreen, type LatLon, type PlacedName } from "./map";
+import { viewportOf } from "./mapOverlay";
+
+/** One element on the map. */
+export interface MarkerSpec {
+  /** Unique within its layer. */
+  key: string;
+  at: LatLon;
+  /** The class of the zero-size box the element is drawn around. */
+  className: string;
+  html: string;
+  /** Stacking: the higher, the more on top. */
+  z?: number;
+  /** For a focusable one: its name, read and shown on hover. */
+  title?: string;
+  onOpen?: () => void;
+  /** A Place's name, laid out so names never overlap (PLAN §27.10). */
+  label?: Omit<PlacedName, "at" | "name" | "title"> & { title: string };
+}
+
+interface Drawn {
+  spec: MarkerSpec;
+  el: HTMLElement;
+  marker: InstanceType<typeof Marker> | null;
+}
+
+/** Whether a map event started on one of these elements rather than the map. */
+export function onMarker(e: { originalEvent?: Event }): boolean {
+  const t = e.originalEvent?.target;
+  return t instanceof Element && !!t.closest(".maplibregl-marker");
+}
+
+export class MarkerLayer {
+  private drawn: Drawn[] = [];
+  private frame = 0;
+  private zoomTimer = 0;
+  private readonly onMove = () => {
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.cull();
+    });
+  };
+  private readonly onZoom = () => {
+    window.clearTimeout(this.zoomTimer);
+    this.zoomTimer = window.setTimeout(() => this.relabel(), 120);
+  };
+  private readonly onEnd = () => {
+    this.cull();
+    this.relabel();
+  };
+
+  constructor(private map: MlMap) {
+    map.on("move", this.onMove);
+    map.on("zoom", this.onZoom);
+    map.on("moveend", this.onEnd);
+    map.on("resize", this.onEnd);
+  }
+
+  /** Replace every element with these. */
+  set(specs: MarkerSpec[]) {
+    for (const d of this.drawn) d.marker?.remove();
+    this.drawn = specs.map((spec) => ({ spec, el: element(spec), marker: null }));
+    this.cull();
+    this.relabel();
+  }
+
+  /** The element drawn for a key, if it is on screen. */
+  elementOf(key: string): HTMLElement | undefined {
+    const d = this.drawn.find((x) => x.spec.key === key);
+    return d?.marker ? d.el : undefined;
+  }
+
+  /** Add what came on screen, remove what left it. */
+  cull() {
+    const v = viewportOf(this.map);
+    for (const d of this.drawn) {
+      const show = onScreen(d.spec.at, v);
+      if (show && !d.marker) {
+        d.marker = new Marker({ element: d.el, anchor: "center" }).setLngLat([d.spec.at[1], d.spec.at[0]]).addTo(this.map);
+        // MapLibre sets its own classes; the stacking is ours.
+        if (d.spec.z != null) d.el.style.zIndex = String(d.spec.z);
+      } else if (!show && d.marker) {
+        d.marker.remove();
+        d.marker = null;
+      }
+    }
+  }
+
+  /**
+   * Hide the names that would overlap, least-mentioned first, and never a
+   * Stop's. A name's size is measured, since it depends on its font, its
+   * kind's style and the Text scale; where it sits comes from the view.
+   */
+  relabel() {
+    const places: PlacedName[] = [];
+    const names = new Map<string, HTMLElement>();
+    for (const d of this.drawn) {
+      const l = d.spec.label;
+      if (!l || !d.marker) continue;
+      const name = d.el.querySelector<HTMLElement>(".map-name");
+      const r = name?.getBoundingClientRect();
+      const size = r && (r.width > 0 || r.height > 0) ? { w: r.width, h: r.height } : null;
+      if (name && size) names.set(l.id, name);
+      places.push({ ...l, at: d.spec.at, name: size });
+    }
+    const hidden = hiddenAt(places, viewportOf(this.map));
+    for (const [id, el] of names) el.classList.toggle("is-hidden", hidden.has(id));
+  }
+
+  destroy() {
+    cancelAnimationFrame(this.frame);
+    window.clearTimeout(this.zoomTimer);
+    this.map.off("move", this.onMove);
+    this.map.off("zoom", this.onZoom);
+    this.map.off("moveend", this.onEnd);
+    this.map.off("resize", this.onEnd);
+    for (const d of this.drawn) d.marker?.remove();
+    this.drawn = [];
+  }
+}
+
+function element(spec: MarkerSpec): HTMLElement {
+  const el = document.createElement("div");
+  el.className = spec.className;
+  el.innerHTML = spec.html;
+  if (spec.title) el.title = spec.title;
+  if (spec.onOpen) {
+    const open = spec.onOpen;
+    el.tabIndex = 0;
+    el.setAttribute("role", "button");
+    el.setAttribute("aria-label", spec.title ?? "");
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      open();
+    });
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") open();
+    });
+  }
+  return el;
+}

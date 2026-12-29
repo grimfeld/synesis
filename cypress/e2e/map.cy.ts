@@ -1,6 +1,7 @@
 // The Map view (PLAN §19): today's baseline — every Place with coordinates
 // plots, and a marker opens its Hub. Tiles are unreliable offline, so the view
 // is asserted through the `data-zoom` / `data-center` hooks MapView exposes.
+import { mapSettled } from "../support/map";
 import { vaultFile } from "../support/vault";
 
 describe("Map", () => {
@@ -45,6 +46,47 @@ describe("Map", () => {
       .and((z) => {
         expect(Number(z)).to.be.lessThan(6);
       });
+  });
+
+  // MapLibre (#418): the wheel, a trackpad and a pinch zoom by any amount,
+  // so the Map can rest between two whole levels.
+  it("rests between two whole zoom levels", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    cy.get("[data-testid=map]")
+      .invoke("attr", "data-zoom")
+      .then((before) => {
+        cy.get("[data-testid=map] .maplibregl-canvas").trigger("wheel", "center", { eventConstructor: "WheelEvent", deltaY: -30, deltaMode: 0, force: true });
+        cy.get("[data-testid=map]").should(($m) => {
+          const z = Number($m.attr("data-zoom"));
+          expect(z, "zoomed in").to.be.greaterThan(Number(before));
+          expect(z - Number(before), "by less than a level").to.be.lessThan(1);
+          expect(Math.abs(z - Math.round(z)), "between two whole levels").to.be.greaterThan(0.001);
+        });
+      });
+  });
+
+  it("asks nothing of the network, up to the closest zoom", () => {
+    const outside: string[] = [];
+    cy.intercept({ url: /^https?:\/\/(?!localhost|127\.0\.0\.1)/ }, (req) => {
+      outside.push(req.url);
+      req.destroy();
+    });
+    cy.runCommand("Go to Map");
+    mapSettled();
+    // The buttons zoom a whole level each; the closest is 15.
+    for (let i = 0; i < 14; i++) {
+      cy.get("[data-testid=map] .maplibregl-ctrl-zoom-in").click({ force: true });
+      mapSettled();
+    }
+    cy.get("[data-testid=map]").should("have.attr", "data-zoom", "15");
+    mapSettled();
+    cy.wrap(outside).should("deep.equal", []);
+  });
+
+  it("credits the Map's data sources on it", () => {
+    cy.runCommand("Go to Map");
+    cy.get("[data-testid=map] .maplibregl-ctrl-attrib").should("contain", "Natural Earth").and("contain", "Mapzen");
   });
 
   it("opens a Place's Hub when its marker is clicked", () => {

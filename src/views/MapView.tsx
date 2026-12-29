@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import L from "leaflet";
 import { MapPin, Plus, Search, X } from "lucide-react";
 import {
   api,
@@ -20,7 +19,6 @@ import {
   bezierLeg,
   filterPlaces,
   hasPin,
-  hiddenLabels,
   kindCatalogue,
   kindOf,
   labelStyle,
@@ -31,9 +29,10 @@ import {
   routePoints,
   routeToken,
   splitWedges,
+  toScreen,
+  PIN_SIZE,
   type KindDef,
-  type LabelBox,
-  type PinBox,
+  type LatLon,
   type PinPaint,
   type PlaceFacts,
   type RoutePoint,
@@ -44,7 +43,9 @@ import { isFiltered, NO_PERIOD_FILTER, ordered } from "@/lib/period";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { sliderExtent } from "@/lib/periodSlider";
 import { yearOf } from "@/lib/timeline";
-import { addAtlas, removeMap, type Atlas } from "@/lib/atlas";
+import { createMap, LngLatBounds, type AtlasMap, type MlMap } from "@/lib/maplibre";
+import { MarkerLayer, onMarker, type MarkerSpec } from "@/lib/mapMarkers";
+import { ShapeOverlay, viewportOf, type OverlayShape } from "@/lib/mapOverlay";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { cssVar, esc } from "@/lib/utils";
@@ -58,10 +59,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 /** A pin's diameter in CSS pixels (PLAN §27.8). */
-const PIN = 22;
+const PIN = PIN_SIZE;
 
 /**
- * One Place as Leaflet draws it: a round badge carrying the kind's glyph on
+ * One Place as the Map draws it: a round badge carrying the kind's glyph on
  * the rule's colour (split into wedges when several apply), the Stop numbers
  * in a small badge on its edge, and the name set in the atlas style of its
  * kind. A region is an area and has no pin, only its name (§27.11) — unless
@@ -106,50 +107,26 @@ function placeHtml(o: {
   );
 }
 
-/**
- * Hide the names that would overlap, least-mentioned first, and never a
- * Stop's (PLAN §27.10). Measured from the DOM because a name's width depends
- * on its font, its kind's style and the Text scale.
- */
-function relabelIn(
-  places: { id: string; title: string; el: () => HTMLElement | undefined; weight: number; pinned: boolean }[],
-) {
-  const boxes: LabelBox[] = [];
-  const pins: PinBox[] = [];
-  const names = new Map<string, HTMLElement>();
-  for (const p of places) {
-    // Every pin is an obstacle a name must not cover, and is never hidden itself.
-    const pin = p.el()?.querySelector<HTMLElement>(".map-pin");
-    if (pin) {
-      const r = pin.getBoundingClientRect();
-      pins.push({ id: p.id, x: r.left, y: r.top, w: r.width, h: r.height, weight: p.weight, pinned: p.pinned, title: p.title });
-    }
-    const name = p.el()?.querySelector<HTMLElement>(".map-name");
-    if (!name) continue;
-    const r = name.getBoundingClientRect();
-    if (r.width === 0 && r.height === 0) continue;
-    names.set(p.id, name);
-    boxes.push({ id: p.id, x: r.left, y: r.top, w: r.width, h: r.height, weight: p.weight, pinned: p.pinned, title: p.title });
-  }
-  const hidden = hiddenLabels(boxes, pins);
-  for (const [id, el] of names) el.classList.toggle("is-hidden", hidden.has(id));
-}
-
 export function MapView() {
   const s = useStore();
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
-  const map = useRef<L.Map | null>(null);
-  const relabel = () => relabelIn(drawnPlaces.current);
-  const layer = useRef<L.LayerGroup | null>(null);
-  // Region Borders, under the routes and pins (ADR 0023). The one being drawn
-  // is BorderDrawing's.
-  const bordersLayer = useRef<L.LayerGroup | null>(null);
-  // Set once the Leaflet map exists, for children that draw on it.
+  const map = useRef<MlMap | null>(null);
+  // Places' pins, then Event marks and route arrows above them: page
+  // elements, not drawn into the map (#418).
+  const pins = useRef<MarkerLayer | null>(null);
+  const marksLayer = useRef<MarkerLayer | null>(null);
+  // The names of regions that have a Border and no pin, under the pins.
+  const regionNames = useRef<MarkerLayer | null>(null);
+  // Borders, routes and the Border being drawn, under the pins (mapOverlay).
+  const overlay = useRef<ShapeOverlay | null>(null);
+  // Set once the map exists, for children that draw on it.
   const [ready, setReady] = useState(false);
-  const atlas = useRef<Atlas | null>(null);
-  // The drawn Places, so labels can be re-laid-out on zoom without a redraw.
-  const drawnPlaces = useRef<{ id: string; title: string; el: () => HTMLElement | undefined; weight: number; pinned: boolean }[]>([]);
+  // No WebGL2: the map cannot be drawn (#424 lists the Places instead).
+  const [cannotDraw, setCannotDraw] = useState(false);
+  const atlas = useRef<AtlasMap | null>(null);
+  // The data sources, credited on the map in the app's language.
+  const credits = useRef(t.map_credits);
   // Opening a Place must not re-run the marker effect: the store object changes
   // on every update, and a re-run would refit the view under the reader.
   const openDoc = useRef(s.openDoc);
@@ -179,7 +156,7 @@ export function MapView() {
       openDoc.current(id);
       return;
     }
-    const at = m.latLngToContainerPoint([p.lat, p.lon]);
+    const at = toScreen([p.lat, p.lon], viewportOf(m));
     const w = el.clientWidth;
     const h = el.clientHeight;
     const CARD = 256;
@@ -321,7 +298,7 @@ export function MapView() {
     () =>
       filterPlaces(places, mf, facts)
         .filter((p) => p.lat != null && p.lon != null)
-        .map((p) => [p.lat!, p.lon!] as L.LatLngTuple),
+        .map((p) => [p.lat!, p.lon!] as LatLon),
     [places, mf, facts],
   );
 
@@ -404,40 +381,72 @@ export function MapView() {
   }, [shown, kindById, catalogue, mf.colorBy, mf.colored, routeColorOf, facts]);
 
   useEffect(() => {
-    if (!host.current || map.current) return;
-    map.current = L.map(host.current, { center: [31.8, 35.2], zoom: 6, zoomControl: true });
-    // The current view, for tests: tiles are unreliable offline, this is not.
+    const el = host.current;
+    if (!el || map.current) return;
+    let made: AtlasMap;
+    try {
+      made = createMap(el, { center: [35.2, 31.8], zoom: 5, credits: credits.current });
+    } catch (e) {
+      // No WebGL2 here: say so on the page rather than leave it blank (#424).
+      console.warn("The Map cannot be drawn:", e);
+      setCannotDraw(true);
+      return;
+    }
+    const m = made.map;
+    map.current = m;
+    atlas.current = made;
+    overlay.current = new ShapeOverlay(m);
+    regionNames.current = new MarkerLayer(m);
+    pins.current = new MarkerLayer(m);
+    marksLayer.current = new MarkerLayer(m);
+    // The current view, for tests: what the map shows is not in the page,
+    // these are. `data-moving` is set while the view changes, a fit included.
     const mark = () => {
-      const m = map.current;
-      const el = host.current;
-      if (!m || !el) return;
       const c = m.getCenter();
-      el.dataset.zoom = String(m.getZoom());
+      el.dataset.zoom = String(Math.round(m.getZoom() * 1000) / 1000);
       el.dataset.center = `${c.lat.toFixed(3)},${c.lng.toFixed(3)}`;
     };
-    map.current.on("moveend zoomend", mark);
-    // The card points at its pin: once the map moves, or is clicked, it goes.
-    map.current.on("movestart zoomstart click", () => setPinCard(null));
-    mark();
-    // Names are measured, so measure again whenever their boxes can have
-    // moved: a zoom, the end of an animated fit, and the web font arriving.
-    map.current.on("zoomend moveend", () => relabel());
-    document.fonts?.ready.then(() => relabel()).catch(() => {});
-    atlas.current = addAtlas(map.current);
-    bordersLayer.current = L.layerGroup().addTo(map.current);
-    layer.current = L.layerGroup().addTo(map.current);
-    setReady(true);
-    // Leaflet only measures its box on a window resize; the Tutorial panel
-    // docking beside the Map, or the sidebar closing, changes it without one.
-    const ro = new ResizeObserver(() => {
-      map.current?.invalidateSize();
-      relabel();
+    m.on("movestart", () => {
+      el.dataset.moving = "true";
+      // The card points at its pin: once the map moves it goes.
+      setPinCard(null);
     });
-    ro.observe(host.current);
+    m.on("moveend", () => {
+      mark();
+      delete el.dataset.moving;
+    });
+    // A click on the map closes the card, but not the click that opened it.
+    m.on("click", (e) => {
+      if (!onMarker(e)) setPinCard(null);
+    });
+    m.once("load", () => (el.dataset.ready = "true"));
+    mark();
+    // MapLibre skips its own observer's first report, so a box that changed
+    // before it (the Period row arriving above the map) would leave the map
+    // drawn for the old size, off centre and with pins off their places.
+    // The Tutorial panel docking beside the Map changes it too.
+    const ro = new ResizeObserver(() => {
+      const c = m.getCanvas();
+      if (c.clientWidth !== el.clientWidth || c.clientHeight !== el.clientHeight) m.resize();
+    });
+    ro.observe(el);
+    // Names are measured: measure again when the web font arrives.
+    document.fonts?.ready.then(() => pins.current?.relabel()).catch(() => {});
+    setReady(true);
     return () => {
       ro.disconnect();
-      if (map.current) removeMap(map.current);
+      pins.current?.destroy();
+      marksLayer.current?.destroy();
+      regionNames.current?.destroy();
+      overlay.current?.destroy();
+      pins.current = marksLayer.current = regionNames.current = overlay.current = null;
+      // Frees its WebGL context too: a browser keeps only a few alive, and
+      // a Map left open in two Panes or reopened must never come up blank.
+      m.remove();
       map.current = null;
+      atlas.current = null;
+      fitted.current = "";
+      delete el.dataset.ready;
       setReady(false);
     };
   }, []);
@@ -455,46 +464,68 @@ export function MapView() {
 
   useEffect(() => {
     const m = map.current;
-    const g = layer.current;
-    if (!m || !g) return;
-    g.clearLayers();
+    const g = pins.current;
+    const ov = overlay.current;
+    const ms = marksLayer.current;
+    if (!ready || !m || !g || !ov || !ms) return;
     const placeColor = cssVar("--c-place", "#c04f6b");
 
     const halo = cssVar("--c-atlas-land", cssVar("--background", "#ffffff"));
 
-    // Routes first, so markers sit on top of their own lines.
+    // Fit first, so the pins are culled against the view they are seen in.
+    // Stops of a drawn route count too, as they always have.
+    const fit = [...fitTo, ...routes.flatMap((r) => r.points.map((pt) => pt.at))];
+    const key = fit.map(([a, b]) => `${a},${b}`).join(";");
+    if (fit.length && fitted.current !== key) {
+      const first = fitted.current === "";
+      fitted.current = key;
+      const lats = fit.map((p) => p[0]);
+      const lons = fit.map((p) => p[1]);
+      const [s0, n0, w0, e0] = [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)];
+      // 30% more on every side, so no pin sits on the edge.
+      const dy = (n0 - s0) * 0.3;
+      const dx = (e0 - w0) * 0.3;
+      const bounds = new LngLatBounds([w0 - dx, s0 - dy], [e0 + dx, n0 + dy]);
+      // MapLibre's zoom 8 shows what Leaflet's 9 did: its tiles are 512 px.
+      m.fitBounds(bounds, { maxZoom: 8, duration: first ? 0 : 400 });
+    }
+
+    // Routes under the pins, so markers sit on top of their own lines.
+    const lines: OverlayShape[] = [];
+    const arrows: MarkerSpec[] = [];
     for (const r of routes) {
       const color = cssVar(r.color, placeColor);
       for (let i = 0; i + 1 < r.points.length; i++) {
         const leg = bezierLeg(r.points[i].at, r.points[i + 1].at);
         // A halo in the land colour, so the route reads on shaded relief.
-        L.polyline(leg, { color: halo, weight: 6, opacity: 0.7, interactive: false }).addTo(g);
-        L.polyline(leg, {
-          color,
-          weight: 2.5,
-          opacity: 0.9,
-          className: "map-route",
-        })
-          .bindTooltip(esc(r.title), { sticky: true })
-          .addTo(g);
+        lines.push({
+          rings: [leg],
+          closed: false,
+          attrs: { class: "map-route-halo", stroke: halo, "stroke-width": 6, "stroke-opacity": 0.7, fill: "none" },
+        });
+        lines.push({
+          rings: [leg],
+          closed: false,
+          title: r.title,
+          attrs: { class: "map-route", "data-id": r.id, stroke: color, "stroke-width": 2.5, "stroke-opacity": 0.9, fill: "none" },
+        });
         // An arrowhead near the end of the leg, for direction at a glance.
         const a = leg[Math.floor(leg.length * 0.6)];
         const b = leg[Math.floor(leg.length * 0.6) + 1];
         if (a && b) {
           const angle = (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI;
-          L.marker(a, {
-            interactive: false,
-            icon: L.divIcon({
-              className: "map-arrow",
-              html: `<span style="--a:${-angle}deg;--c:${color}"></span>`,
-              iconSize: [10, 10],
-            }),
-          }).addTo(g);
+          arrows.push({
+            key: `${r.id}:${i}`,
+            at: a,
+            className: "map-arrow",
+            html: `<span style="--a:${-angle}deg;--c:${esc(color)}"></span>`,
+          });
         }
       }
     }
+    ov.set("routes", lines);
 
-    const placed: typeof drawnPlaces.current = [];
+    const placed: MarkerSpec[] = [];
     for (const p of shown) {
       if (p.lat == null || p.lon == null) continue;
       const kind = kindById.get(p.id) ?? null;
@@ -508,76 +539,44 @@ export function MapView() {
       // Numbered when a route passes through: the number is the Stop's position
       // in the whole route, and a Place visited twice carries both (§19.10).
       const stops = numbersOf.get(p.id);
-      const mk = L.marker([p.lat, p.lon], {
-        icon: L.divIcon({
-          className: "map-place-icon",
-          html: placeHtml({ id: p.id, title: p.title, kind, colors, paint, stops, stopColor: route ? cssVar(route, placeColor) : undefined }),
-          iconSize: [0, 0],
-          iconAnchor: [0, 0],
-        }),
+      const weight = facts.mentions.get(p.id) ?? 0;
+      placed.push({
+        key: p.id,
+        at: [p.lat, p.lon],
+        className: "map-place-icon",
+        html: placeHtml({ id: p.id, title: p.title, kind, colors, paint, stops, stopColor: route ? cssVar(route, placeColor) : undefined }),
         title: p.title,
-        alt: p.title,
-        riseOnHover: true,
-        keyboard: true,
+        onOpen: () => openPin.current(p.id),
         // Stops on top, muted pins underneath, and otherwise the more a Place
         // is mentioned the higher it sits, so Jerusalem covers Gethsemane
         // rather than the other way round when they touch.
-        zIndexOffset: paint.muted ? -2000 : stops ? 2000 : Math.min(facts.mentions.get(p.id) ?? 0, 1000),
-      }).addTo(g);
-      mk.on("click", () => openPin.current(p.id));
-      mk.on("keypress", (e: L.LeafletKeyboardEvent) => {
-        if (e.originalEvent.key === "Enter") openPin.current(p.id);
-      });
-      placed.push({
-        id: p.id,
-        title: p.title,
-        el: () => mk.getElement(),
-        weight: facts.mentions.get(p.id) ?? 0,
-        pinned: !!stops,
+        z: paint.muted ? 0 : stops ? 3000 : 1000 + Math.min(weight, 1000),
+        label: { id: p.id, title: p.title, weight, pinned: !!stops, pin: hasPin(kind) || !!stops },
       });
     }
-    drawnPlaces.current = placed;
+    g.set(placed);
 
     // Events in the Period, as diamonds beside their Place's pin.
     const byId = new Map(shown.map((p) => [p.id, p]));
     const stacked = new Map<string, number>();
+    const events: MarkerSpec[] = [];
     for (const mk of marks) {
       const p = byId.get(mk.place);
       if (!p || p.lat == null || p.lon == null) continue;
       const i = stacked.get(p.id) ?? 0;
       stacked.set(p.id, i + 1);
-      const ev = L.marker([p.lat, p.lon], {
-        icon: L.divIcon({
-          className: "map-event-icon",
-          html: `<span class="map-event" data-testid="map-event" data-id="${esc(mk.event.id)}" data-place="${esc(p.id)}" style="--i:${i}"></span>`,
-          iconSize: [0, 0],
-          iconAnchor: [0, 0],
-        }),
+      events.push({
+        key: `${mk.event.id}@${p.id}:${i}`,
+        at: [p.lat, p.lon],
+        className: "map-event-icon",
+        html: `<span class="map-event" data-testid="map-event" data-id="${esc(mk.event.id)}" data-place="${esc(p.id)}" style="--i:${i}"></span>`,
         title: mk.event.title,
-        alt: mk.event.title,
-        keyboard: true,
-        zIndexOffset: 3000,
-      })
-        .bindTooltip(esc(mk.event.title), { direction: "top", offset: [-12, -14 - i * 11] })
-        .addTo(g);
-      ev.on("click", () => openDoc.current(mk.event.id));
-      ev.on("keypress", (e: L.LeafletKeyboardEvent) => {
-        if (e.originalEvent.key === "Enter") openDoc.current(mk.event.id);
+        onOpen: () => openDoc.current(mk.event.id),
+        z: 4000,
       });
     }
-    // Stops of a drawn route count too, as they always have.
-    const fit = [...fitTo, ...routes.flatMap((r) => r.points.map((pt) => pt.at as L.LatLngTuple))];
-    const key = fit.map(([a, b]) => `${a},${b}`).join(";");
-    if (fit.length && fitted.current !== key) {
-      fitted.current = key;
-      m.fitBounds(L.latLngBounds(fit).pad(0.3), { maxZoom: 9 });
-    }
-    // After layout: names need their final boxes to be measured. Once more a
-    // moment later, in case a fit was still animating the first time.
-    requestAnimationFrame(() => relabelIn(drawnPlaces.current));
-    const again = window.setTimeout(() => relabelIn(drawnPlaces.current), 400);
-    return () => window.clearTimeout(again);
-  }, [shown, marks, fitTo, routes, routeColorOf, numbersOf, skinTick, kindById, mf.colorBy, mf.colored, facts]);
+    ms.set([...arrows, ...events]);
+  }, [ready, shown, marks, fitTo, routes, routeColorOf, numbersOf, skinTick, kindById, mf.colorBy, mf.colored, facts]);
 
   // ---- Borders (ADR 0023) ---------------------------------------------------
   // Drawn under the pins, in the region's own colour, for every region the
@@ -594,13 +593,15 @@ export function MapView() {
   const drawing = s.borderDraw?.placeId ?? null;
 
   useEffect(() => {
-    const g = bordersLayer.current;
-    if (!g) return;
-    g.clearLayers();
+    const ov = overlay.current;
+    const m = map.current;
+    if (!ready || !ov || !m) return;
     const placeColor = cssVar("--c-place", "#c04f6b");
     const shownIds = new Set(shown.map((p) => p.id));
     const located = new Set(places.map((p) => p.id));
     const unpinnedIn = new Set(inPeriod.regions.map((r) => r.id));
+    const shapes: OverlayShape[] = [];
+    const names: MarkerSpec[] = [];
     for (const b of borders) {
       if (b.status !== "ok" || b.doc === drawing) continue;
       if (located.has(b.doc) && !shownIds.has(b.doc)) continue;
@@ -609,36 +610,44 @@ export function MapView() {
       const kind = kindById.get(b.doc) ?? null;
       const paint = pinPaint(b.doc, kind, mf.colorBy, mf.colored, facts);
       const color = cssVar(paint.tokens[0] ?? "--c-place", placeColor);
-      const poly = L.polygon(b.polygons, {
-        color,
-        weight: 1.5,
-        opacity: paint.muted ? 0.45 : 0.9,
-        fillColor: color,
-        fillOpacity: paint.muted ? 0.06 : 0.14,
-        className: "map-border",
-      }).addTo(g);
       const title = s.docsById.get(b.doc)?.title ?? b.doc;
-      poly.bindTooltip(esc(title), { sticky: true });
-      poly.on("click", () => {
-        if (!drawingRef.current) openDoc.current(b.doc);
+      const rings = b.polygons.flat();
+      shapes.push({
+        rings,
+        closed: true,
+        title,
+        onClick: () => {
+          if (!drawingRef.current) openDoc.current(b.doc);
+        },
+        attrs: {
+          class: "map-border",
+          "data-testid": "map-border",
+          "data-id": b.doc,
+          "data-color": paint.tokens[0] ?? "",
+          stroke: color,
+          "stroke-width": 1.5,
+          "stroke-opacity": paint.muted ? 0.45 : 0.9,
+          fill: color,
+          "fill-opacity": paint.muted ? 0.06 : 0.14,
+          "fill-rule": "evenodd",
+        },
       });
-      const el = poly.getElement();
-      el?.setAttribute("data-testid", "map-border");
-      el?.setAttribute("data-id", b.doc);
-      el?.setAttribute("data-color", paint.tokens[0] ?? "");
       if (!located.has(b.doc)) {
-        L.marker(poly.getBounds().getCenter(), {
-          interactive: false,
-          icon: L.divIcon({
-            className: "map-place-icon",
-            html: `<div class="map-place map-place--region no-pin" data-testid="map-border-label" style="--pin:${esc(color)}"><span class="map-name">${esc(title)}</span></div>`,
-            iconSize: [0, 0],
-            iconAnchor: [0, 0],
-          }),
-        }).addTo(g);
+        // Its name at the middle of its extent.
+        const pts = rings.flat();
+        const lats = pts.map((p) => p[0]);
+        const lons = pts.map((p) => p[1]);
+        names.push({
+          key: b.doc,
+          at: [(Math.min(...lats) + Math.max(...lats)) / 2, (Math.min(...lons) + Math.max(...lons)) / 2],
+          className: "map-place-icon map-border-name",
+          html: `<div class="map-place map-place--region no-pin" data-testid="map-border-label" style="--pin:${esc(color)}"><span class="map-name">${esc(title)}</span></div>`,
+        });
       }
     }
-  }, [borders, shown, places, inPeriod.regions, drawing, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
+    ov.set("borders", shapes);
+    regionNames.current?.set(names);
+  }, [ready, borders, shown, places, inPeriod.regions, drawing, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
 
   return (
     <div className="flex h-full flex-col">
@@ -679,12 +688,18 @@ export function MapView() {
       <PeriodBar undated={inPeriod.undated}>
         {extent && <PeriodSlider extent={extent} />}
       </PeriodBar>
-      {/* Isolated: the overlays' z-[1000] (above Leaflet's controls) stacks only
+      {/* Isolated: the overlays' z-[1000] (above the map's controls and pins) stacks only
           within the Map, so the mobile sheet and the dialogs (z-50) cover them. */}
       <div className="relative isolate min-h-0 flex-1">
         <div data-testid="map" ref={host} className="size-full" />
+        {cannotDraw && (
+          <p data-testid="map-cannot-draw" className="absolute inset-x-0 top-1/3 z-[1000] px-8 text-center text-sm text-muted-foreground">
+            {t.map_cannot_draw}
+          </p>
+        )}
         <BorderDrawing
           map={map}
+          overlay={overlay}
           host={host}
           ready={ready}
           borders={borders}
