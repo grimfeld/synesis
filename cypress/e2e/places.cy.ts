@@ -9,7 +9,7 @@ describe("Places", () => {
     cy.runCommand("New Place");
     cy.get("[data-testid=new-doc-form]").should("contain", "Place");
     cy.get("[data-testid=gazetteer] input").type("Eph");
-    cy.get("[data-testid=gazetteer] button").contains("Ephesus").click();
+    cy.get("[data-testid=gazetteer-option]").contains("Ephesus").click();
     cy.get("[data-testid=new-doc-title]").should("have.value", "Ephesus");
     cy.get("[data-testid=new-doc-form] input[placeholder='31.7683']").should(
       "have.value",
@@ -29,6 +29,30 @@ describe("Places", () => {
     );
   });
 
+  it("New Place: a Bible place is picked with the keyboard, and Escape closes only the list", () => {
+    cy.runCommand("New Place");
+    cy.get("[data-testid=gazetteer] input").type("Antioch");
+    cy.get("[data-testid=gazetteer-option]").should("have.length.at.least", 2);
+    cy.get("[data-testid=gazetteer] input").should("have.attr", "role", "combobox").type("{downarrow}{downarrow}");
+    // The second row is the one pointed at, and the box says so.
+    cy.get("[data-testid=gazetteer-option]")
+      .eq(1)
+      .should("have.attr", "aria-selected", "true")
+      .invoke("attr", "id")
+      .then((id) => {
+        cy.get("[data-testid=gazetteer] input").should("have.attr", "aria-activedescendant", id);
+      });
+    cy.get("[data-testid=gazetteer] input").type("{enter}");
+    cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch");
+    cy.get("[data-testid=new-doc-form] input[placeholder='31.7683']").should("not.have.value", "");
+    // Escape on an open list closes the list; the dialog stays.
+    cy.get("[data-testid=gazetteer] input").type("Ephesus");
+    cy.get("[data-testid=gazetteer-option]").should("exist");
+    cy.get("[data-testid=gazetteer] input").type("{esc}");
+    cy.get("[data-testid=gazetteer-option]").should("not.exist");
+    cy.get("[data-testid=new-doc-form]").should("exist");
+  });
+
   it("New Place in French: a Bible place is found, shown and titled by its French name (PLAN §40)", () => {
     cy.bridge("set_language", { lang: "fr" });
     cy.openApp();
@@ -38,7 +62,7 @@ describe("Places", () => {
       cy.get("[data-testid=gazetteer] input").clear().type(q);
       cy.get("[data-testid=gazetteer-option] [data-testid=place-row-name]").first().should("have.text", "Éphèse");
     }
-    cy.get("[data-testid=gazetteer-option]").first().trigger("mousedown");
+    cy.get("[data-testid=gazetteer-option]").first().click();
     cy.get("[data-testid=new-doc-title]").should("have.value", "Éphèse");
   });
 
@@ -64,7 +88,7 @@ describe("Places", () => {
     // Picking one titles the Place with the plain name.
     cy.get("[data-testid=gazetteer-option]")
       .filter(":has([data-testid=place-row-note]:contains('in Pisidia'))")
-      .trigger("mousedown");
+      .click();
     cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch");
   });
 
