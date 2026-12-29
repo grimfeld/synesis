@@ -662,4 +662,41 @@ mod tests {
         // A document named like a Passage is not a Picture.
         assert_eq!(refs("[[1 John 3]]"), vec!["1 John 3"]);
     }
+
+    /// The last verse of six chapters was missing from the versification, so
+    /// neither a Passage naming it nor a range up to it was detected.
+    #[test]
+    fn the_last_verse_of_chapters_that_were_one_short() {
+        for (text, passage) in [
+            ("Matthew 2:23", "Matthew 2:23"),
+            ("Mt 22:46", "Matthew 22:46"),
+            ("Matthieu 26:75", "Matthew 26:75"),
+            ("Mark 4:41", "Mark 4:41"),
+            ("Mr 7:37", "Mark 7:37"),
+            ("Marc 8:38", "Mark 8:38"),
+        ] {
+            assert_eq!(refs(text), vec![passage], "{text}");
+        }
+        assert_eq!(refs("Matthew 26:69-75"), vec!["Matthew 26:69-75"]);
+        assert_eq!(refs("Mark 4:35-41"), vec!["Mark 4:35-41"]);
+        // The verse after the last one is still no Passage.
+        assert!(refs("Matthew 2:24").is_empty());
+        assert!(refs("Mark 8:39").is_empty());
+    }
+
+    /// Four chapters keep one verse more than the King James Version on
+    /// purpose (see `versification.rs`): shortened, a Passage naming that
+    /// verse would no longer be detected.
+    #[test]
+    fn the_extra_verses_the_versification_keeps() {
+        for text in [
+            "1 Samuel 20:43",
+            "1 Kings 22:54",
+            "3 John 1:15",
+            "Revelation 12:18",
+        ] {
+            assert_eq!(refs(text).len(), 1, "{text}");
+        }
+        assert!(refs("Revelation 12:19").is_empty());
+    }
 }

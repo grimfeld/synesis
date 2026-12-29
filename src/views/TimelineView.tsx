@@ -2,19 +2,21 @@
 // Events lane on top, then one lane per Subject carrying at least one Date.
 // A span (start+end, born+died) is a bar; any other Date Property is a mark
 // labelled by its name (`propertyLabel`); an Event is also drawn on the lanes
-// of the Characters and Place it names. Wheel / pinch zooms around the
-// cursor, drag pans.
+// of the Characters and Place it names. The year axis and the Events Lane
+// stay pinned at the top while the Lanes scroll. The years on screen, Back and
+// every gesture that moves them are `useTimelineView`; one Lane's row is
+// `TimelineLane`. Above the axis, the years on screen are written out
+// (`writtenRange`) beside the note on the Dates outside the limits
+// (`OutsideDates`), over the Overview strip (`OverviewStrip`), which runs over
+// the Vault extent whatever the filters.
 import {
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
-  type WheelEvent as ReactWheelEvent,
 } from "react";
-import { CalendarRange, EyeOff, Maximize2, Plus, Search, ZoomIn, ZoomOut } from "lucide-react";
+import { CalendarRange, Maximize2, Plus, Search, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { api } from "@/lib/api";
 import {
   activeCount,
@@ -22,65 +24,51 @@ import {
   emphasizedLines,
   eventLines,
   type Emphasis,
-  extentOf,
+  drawableLanes,
+  outsideLimits,
+  vaultExtent,
+  yearTicks,
   hiddenLaneList,
   hiddenMatches,
   clearFilters,
   leastCertain,
-  markTitle,
   matchedLanes,
   NO_FILTERS,
   formatYear,
-  niceStep,
   placeMarks,
-  runsOnAttr,
   propertyNames,
   resolveLabels,
   type EventLine,
   type Lane,
   type LaneInput,
-  type Mark,
   type Placed,
 } from "@/lib/timeline";
+import { writtenRange } from "@/lib/overviewStrip";
+import { useTimelineView } from "@/lib/useTimelineView";
+import { MOD } from "@/lib/keys";
 import { filterByPeriod, isFiltered, itemsOf, NO_PERIOD_FILTER, tiesOf } from "@/lib/period";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { useQuery } from "@/lib/useQuery";
 import { TimelineFilters } from "@/components/TimelineFilters";
-import { hideLane } from "@/lib/timelineFilters";
 import { PeriodBar } from "@/components/PeriodBar";
 import { Input } from "@/components/ui/input";
 import { useStore } from "@/lib/store";
-import { propertyLabel, useT } from "@/i18n";
+import { propertyLabel, useFormat, useT } from "@/i18n";
+import { OverviewStrip } from "@/components/OverviewStrip";
+import { OutsideDates } from "@/components/OutsideDates";
 import { ViewHeader } from "@/components/ViewHeader";
+import { LANE_H, TimelineLane } from "@/components/TimelineLane";
 import { Button } from "@/components/ui/button";
 import { TypeDot } from "@/components/DocLink";
-import {
-  certaintyAttrs,
-  pointLook,
-  spanFill,
-  useFadeIds,
-} from "@/components/CertaintyShapes";
+import { spanFill, useFadeIds } from "@/components/CertaintyShapes";
 
 const GUTTER_WIDE = 150;
 const GUTTER_NARROW = 84; // a phone cannot spare 150px of lane labels
 const RIGHT_PAD = 24;
 const AXIS_H = 36;
-const LANE_H = 34;
 
 /** Roughly how wide an 11px label draws, without measuring the SVG text. */
 const labelWidth = (label: string) => label.length * 5.7;
-
-/** A mark's colour: its document type's. */
-const color = (m: Mark) => `var(--c-${m.type === "other" ? "note" : m.type})`;
-
-/** Capturing a pointer the browser does not know about throws; the drag works without it. */
-function capture(el: Element, id: number) {
-  try {
-    el.setPointerCapture(id);
-  } catch {
-    /* synthetic pointer, or already released */
-  }
-}
 
 /**
  * Each shown Event's faint line (a band for a Span) from the Events Lane down
@@ -93,24 +81,34 @@ function EventLinesLayer({
   top,
   bottom,
   active,
+  clip,
+  below = false,
 }: {
   lines: EventLine[];
   top: number;
   bottom: number;
   /** Keys of the lines to strengthen (a hovered Event, a Cluster's members). */
   active?: ReadonlySet<string>;
+  /** The plot clip of the SVG it is drawn in. */
+  clip: string;
+  /**
+   * The lines' continuation under the pinned header, through the Lanes that
+   * scroll: drawn the same, but the lines are counted once, in the header.
+   */
+  below?: boolean;
 }) {
   const ids = useFadeIds();
+  const tag = below ? "-below" : "";
   return (
     <g
-      data-testid="tl-event-lines"
-      clipPath="url(#tl-plot)"
+      data-testid={`tl-event-lines${tag}`}
+      clipPath={`url(#${clip})`}
       className="pointer-events-none"
     >
       {lines.map((l, i) => {
         const on = active?.has(l.key) ?? false;
         const common = {
-          "data-testid": "tl-event-line",
+          "data-testid": `tl-event-line${tag}`,
           "data-doc": l.doc,
           "data-certainty": leastCertain(l.fromCertainty, l.toCertainty),
           "data-active": on ? "true" : undefined,
@@ -230,12 +228,7 @@ export function TimelineView() {
   const host = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
   const fadeIds = useFadeIds();
-  const [range, setRange] = useState<[number, number] | null>(null);
-  const drag = useRef<{ x: number; from: number; to: number } | null>(null);
-  // Live touch points, so a second finger turns the drag into a pinch.
-  const touches = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<{ dist: number; from: number; to: number } | null>(null);
-
+  const fmt = useFormat();
   // Any Subject may carry a Date and any document may Tag one, so the Lanes
   // move with the whole vault. Three reads that have to agree with each
   // other, so they are one query and arrive together.
@@ -314,86 +307,48 @@ export function TimelineView() {
     }),
     [links, data, s.docs, t.events, label],
   );
-  const allLanes = useMemo(() => matchedLanes(input(rows), NO_FILTERS), [input, rows]);
-  const matched = useMemo(() => matchedLanes(input(perioded.rows), f), [input, perioded.rows, f]);
-  // The extent ignores the filters, so narrowing them does not move the view.
-  const extent = useMemo(() => extentOf(allLanes), [allLanes]);
-  const [from, to] = range ?? extent;
+  // Nothing outside the drawing limits is drawn (`drawableLanes`).
+  const allLanes = useMemo(
+    () => drawableLanes(matchedLanes(input(rows), NO_FILTERS)),
+    [input, rows],
+  );
+  const matched = useMemo(
+    () => drawableLanes(matchedLanes(input(perioded.rows), f)),
+    [input, perioded.rows, f],
+  );
+  // The Vault extent ignores the filters, so narrowing them does not move the
+  // view; Fit all shows it.
+  const extent = useMemo(() => vaultExtent(allLanes), [allLanes]);
+  // The Dates nothing draws, whatever the filters: the note counts and lists them.
+  const outside = useMemo(() => outsideLimits(rows), [rows]);
   const GUTTER = width < 520 ? GUTTER_NARROW : GUTTER_WIDE;
   const plotW = Math.max(200, width - GUTTER - RIGHT_PAD);
+  const {
+    from,
+    to,
+    move,
+    zoom,
+    back,
+    canGoBack,
+    nextGesture,
+    onKeyDown,
+    plotHandlers,
+    wheelHint,
+    closeWheelHint,
+  } = useTimelineView({
+    host,
+    extent,
+    enabled: allLanes.length > 0,
+    gutter: GUTTER,
+    plotW,
+    laneH: LANE_H,
+    hintSeen: s.settings?.timeline_wheel_hint_seen,
+    onHintShown: s.markWheelHintSeen,
+  });
   const x = useCallback(
     (y: number) => GUTTER + ((y - from) / (to - from)) * plotW,
     [from, to, plotW, GUTTER],
   );
-  const yearAt = (px: number) => from + ((px - GUTTER) / plotW) * (to - from);
-
-  const zoom = useCallback(
-    (factor: number, aroundYear?: number) => {
-      const center = aroundYear ?? (from + to) / 2;
-      let span = (to - from) * factor;
-      const full = extent[1] - extent[0];
-      span = Math.min(Math.max(span, 1), full * 4);
-      const left = center - (center - from) * (span / (to - from));
-      setRange([left, left + span]);
-    },
-    [from, to, extent],
-  );
-
-  const onWheel = (e: ReactWheelEvent<SVGSVGElement>) => {
-    e.preventDefault();
-    const rect = e.currentTarget.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const factor = Math.exp(e.ctrlKey ? e.deltaY * 0.01 : e.deltaY * 0.0015);
-    zoom(factor, px >= GUTTER ? yearAt(px) : undefined);
-  };
-  /** The plot x of a pointer, and the two-finger midpoint / spread when pinching. */
-  const spread = () => {
-    const [a, b] = [...touches.current.values()];
-    return { dist: Math.hypot(a.x - b.x, a.y - b.y), mid: (a.x + b.x) / 2 };
-  };
-  const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    capture(e.currentTarget, e.pointerId);
-    if (touches.current.size === 2) {
-      drag.current = null;
-      pinch.current = { dist: spread().dist, from, to };
-    } else {
-      pinch.current = null;
-      drag.current = { x: e.clientX, from, to };
-    }
-  };
-  const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
-    if (touches.current.has(e.pointerId))
-      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const p = pinch.current;
-    if (p && touches.current.size === 2) {
-      const { dist, mid } = spread();
-      if (dist < 1) return;
-      const span = Math.min(
-        Math.max((p.to - p.from) * (p.dist / dist), 1),
-        (extent[1] - extent[0]) * 4,
-      );
-      const rect = e.currentTarget.getBoundingClientRect();
-      const px = Math.max(mid - rect.left, GUTTER);
-      const center = p.from + ((px - GUTTER) / plotW) * (p.to - p.from);
-      const left = center - ((center - p.from) * span) / (p.to - p.from);
-      setRange([left, left + span]);
-      return;
-    }
-    const d = drag.current;
-    if (!d) return;
-    const dy = ((e.clientX - d.x) / plotW) * (d.to - d.from);
-    setRange([d.from - dy, d.to - dy]);
-  };
-  const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
-    touches.current.delete(e.pointerId);
-    pinch.current = null;
-    // The finger still down keeps panning from where it now is.
-    const [rest] = [...touches.current.values()];
-    drag.current = rest ? { x: rest.x, from, to } : null;
-  };
-
   // Cluster members shown on hover, or on tap where there is no hover.
   const [card, setCard] = useState<
     { p: Placed; x: number; y: number; on: Emphasis } | null
@@ -417,9 +372,9 @@ export function TimelineView() {
       const hi = Math.max(...ys);
       const span = Math.max((hi - lo) * 3, 1);
       const mid = (lo + hi) / 2;
-      setRange([mid - span / 2, mid + span / 2]);
+      move([mid - span / 2, mid + span / 2]);
     },
-    [],
+    [move],
   );
 
   // The cull comes last, so it narrows what the other filters already matched.
@@ -459,19 +414,77 @@ export function TimelineView() {
   );
   const propChips = useMemo(() => propertyNames(rows), [rows]);
 
-  const step = niceStep(to - from, plotW);
-  const ticks: number[] = [];
-  for (let y = Math.ceil(from / step) * step; y <= to; y += step) ticks.push(y);
+  const ticks = yearTicks(from, to, plotW);
+  // The pinned header: the year axis, and the Events Lane when the filters
+  // leave one (it is always the first Lane). The other Lanes scroll under it.
+  const pinned = eventsAt === 0 ? 1 : 0;
+  const headH = AXIS_H + pinned * LANE_H;
   // A floor of three Lanes' worth, so an empty result still leaves a plot the
   // user can pan and zoom back to where the Lanes are.
-  const height = AXIS_H + Math.max(lanes.length, 3) * LANE_H + 8;
+  const bodyH = (Math.max(lanes.length, 3) - pinned) * LANE_H + 8;
+  const svgW = Math.max(width, 320);
+  // The pinned header's height, strip included, so a Lane scrolled to lands below it.
+  const headEl = useRef<HTMLDivElement>(null);
+  const [headPx, setHeadPx] = useState(0);
+  const hasHead = allLanes.length > 0;
+  useEffect(() => {
+    const el = headEl.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setHeadPx(el.offsetHeight));
+    ro.observe(el);
+    setHeadPx(el.offsetHeight);
+    return () => ro.disconnect();
+  }, [hasHead]);
+  const plotClass = "block touch-pan-y cursor-grab select-none active:cursor-grabbing";
+  /** The dashed year lines, from `y1` down to `y2`. */
+  const tickLines = (y1: number, y2: number) =>
+    ticks.map((y) => (
+      <line
+        key={y}
+        x1={x(y)}
+        x2={x(y)}
+        y1={y1}
+        y2={y2}
+        className="stroke-border"
+        strokeDasharray="2 4"
+      />
+    ));
+  /** A mark entered: its Event line's emphasis, and a Cluster's card. */
+  const enterMark = (p: Placed, on: Emphasis, cx: number, cy: number) => {
+    setHover({ key: p.key, on });
+    showCard(p, cx, cy, on);
+  };
+  /** One Lane's row: its name in the gutter, its marks in the plot. */
+  const laneRow = (lane: Lane, i: number, top: number, clip: string) => (
+    <TimelineLane
+      key={lane.id}
+      lane={lane}
+      placed={placed[i]}
+      top={top}
+      clip={clip}
+      gutter={GUTTER}
+      fadeId={`${fadeIds}-${i}`}
+      onCluster={zoomToCluster}
+      onEnter={enterMark}
+      onLeave={() => setHover(null)}
+    />
+  );
   const eraLabels = { bce: t.bce, ce: t.ce };
 
   return (
     <div className="flex h-full flex-col">
-      <ViewHeader title={t.views.timeline} icon={<CalendarRange />} tutorials={{ kind: "timeline" }}>
-        <span className="hidden truncate text-xs text-muted-foreground md:inline">
-          {lanes.length === 0 ? t.no_timeline : t.timeline_hint}
+      <ViewHeader
+        title={t.views.timeline}
+        icon={<CalendarRange />}
+        tutorials={{ kind: "timeline" }}
+        // Tighter below 360px, so seven buttons and the Tutorials' "?" stay
+        // on one row on a 320px phone.
+        className="max-[359px]:gap-1 max-[359px]:px-2"
+      >
+        {/* Only the room the title and the buttons leave, so the longer
+            gesture hint never cuts the title short. */}
+        <span className="hidden min-w-0 flex-1 basis-0 truncate text-xs text-muted-foreground md:inline">
+          {lanes.length === 0 ? t.no_timeline : t.timeline_hint(MOD)}
         </span>
         <div className="ml-auto flex items-center gap-1">
           <div className="relative hidden lg:block">
@@ -496,9 +509,22 @@ export function TimelineView() {
             typeLabel={(ty) => t.types_plural[ty] ?? ty}
             hidden={hiddenDocs}
           />
+          {/* Icon-only, so the row still fits a 320px phone in French. */}
           <Button
             size="icon-sm"
             variant="outline"
+            data-testid="tl-back"
+            aria-label={t.tl_back}
+            title={t.tl_back_title}
+            disabled={!canGoBack}
+            onClick={back}
+          >
+            <Undo2 />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="outline"
+            data-testid="tl-zoom-in"
             aria-label={t.zoom_in}
             onClick={() => zoom(0.5)}
           >
@@ -507,6 +533,7 @@ export function TimelineView() {
           <Button
             size="icon-sm"
             variant="outline"
+            data-testid="tl-zoom-out"
             aria-label={t.zoom_out}
             onClick={() => zoom(2)}
           >
@@ -515,8 +542,9 @@ export function TimelineView() {
           <Button
             size="icon-sm"
             variant="outline"
+            data-testid="tl-fit"
             aria-label={t.zoom_fit}
-            onClick={() => setRange(null)}
+            onClick={() => move(null)}
           >
             <Maximize2 />
           </Button>
@@ -527,9 +555,9 @@ export function TimelineView() {
             onClick={() => s.setDialog({ kind: "new", type: "event" })}
           >
             <Plus />
-            {/* Icon-only below 360px: beside four icon buttons, "Événement"
-                pushes the row past the smallest phones. */}
-            <span className="hidden min-[360px]:inline">{t.types.event}</span>
+            {/* Icon-only below 420px: beside five icon buttons (Back
+                among them), "Événement" pushes the row past a 390px phone. */}
+            <span className="hidden min-[420px]:inline">{t.types.event}</span>
           </Button>
         </div>
       </ViewHeader>
@@ -537,236 +565,177 @@ export function TimelineView() {
       <div
         ref={host}
         data-testid="timeline"
-        className="thin-scroll relative min-h-0 flex-1 overflow-auto"
+        // Focusable, so ← → ↑ ↓ + − 0 work on it (`timelineKey`).
+        tabIndex={0}
+        role="region"
+        aria-label={t.tl_plot_label}
+        onKeyDown={onKeyDown}
+        // A Lane scrolled to (a focused hide button) lands below the pinned
+        // header, not under it.
+        style={{ scrollPaddingTop: allLanes.length ? headPx || headH : undefined }}
+        className="thin-scroll relative min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         {allLanes.length === 0 ? (
-          <p data-testid="tl-empty" className="p-8 text-sm text-muted-foreground">
-            {t.no_timeline}
-          </p>
+          <div className="flex flex-col items-start gap-2 p-8">
+            <p data-testid="tl-empty" className="text-sm text-muted-foreground">
+              {t.no_timeline}
+            </p>
+            {/* Every Date outside the limits: nothing is drawn, but they can be found. */}
+            {outside.length > 0 && <OutsideDates rows={outside} />}
+          </div>
         ) : (
-          <svg
-            width={Math.max(width, 320)}
-            height={height}
-            className="block touch-pan-y cursor-grab select-none active:cursor-grabbing"
-            data-from={Math.round(from)}
-            data-to={Math.round(to)}
-            onWheel={onWheel}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-          >
-            <defs>
-              <clipPath id="tl-plot">
-                <rect x={GUTTER} y={0} width={plotW} height={height} />
-              </clipPath>
-            </defs>
-            {/* axis */}
-            <g className="text-[11px] fill-muted-foreground">
-              <line
-                x1={GUTTER}
-                x2={GUTTER + plotW}
-                y1={AXIS_H - 8}
-                y2={AXIS_H - 8}
-                className="stroke-border"
-              />
-              {ticks.map((y) => (
-                <g key={y} transform={`translate(${x(y)},0)`}>
-                  <line
-                    y1={AXIS_H - 12}
-                    y2={height}
-                    className="stroke-border"
-                    strokeDasharray="2 4"
-                  />
-                  <text
-                    data-testid="tl-year"
-                    y={AXIS_H - 14}
-                    textAnchor="middle"
-                    className="tabular-nums"
-                  >
-                    {formatYear(y, eraLabels)}
-                  </text>
-                </g>
-              ))}
-            </g>
-            {/* stripes: drawn before the Event lines, which sit above them */}
-            {lanes.map((lane, i) =>
-              i % 2 === 1 ? (
-                <rect
-                  key={lane.id}
-                  x={0}
-                  y={AXIS_H + i * LANE_H}
-                  width={Math.max(width, 320)}
-                  height={LANE_H}
-                  className="fill-muted/40"
-                />
-              ) : null,
-            )}
-            {lines.length > 0 && (
-              <EventLinesLayer
-                lines={lines}
-                // From the Events Lane's centre to the bottom of the last Lane.
-                top={AXIS_H + eventsAt * LANE_H + LANE_H / 2}
-                bottom={AXIS_H + lanes.length * LANE_H}
-                active={active}
-              />
-            )}
-            {/* lanes */}
-            {lanes.map((lane, i) => {
-              const top = AXIS_H + i * LANE_H;
-              const mid = top + LANE_H / 2;
-              return (
-                <g
-                  key={lane.id}
-                  data-testid="tl-lane"
-                  data-lane={lane.id}
-                  data-type={lane.type}
-                  className="group/lane"
-                >
-                  {/* HTML in the gutter, so the name truncates to whatever
-                      the hide button leaves it, in any language. */}
-                  <foreignObject x={0} y={top} width={GUTTER} height={LANE_H}>
-                    <div className="flex h-full min-w-0 items-center justify-end gap-0.5 pr-2">
-                      {lane.doc && (
-                        <button
-                          type="button"
-                          data-testid="tl-lane-hide"
-                          aria-label={t.tl_lane_hide(lane.title)}
-                          title={t.tl_lane_hide(lane.title)}
-                          className="flex h-8 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-fine:opacity-0 pointer-fine:group-hover/lane:opacity-100 pointer-fine:focus-visible:opacity-100"
-                          // The plot pans on a press anywhere in the SVG; not here.
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            // An update, not `f`: a burst of hides all sticks.
-                            s.setTimelineFilters(hideLane(lane.id));
-                          }}
-                        >
-                          <EyeOff className="size-3.5" />
-                        </button>
-                      )}
-                      <span
-                        data-testid="tl-lane-name"
-                        className={
-                          lane.doc
-                            ? "min-w-0 cursor-pointer truncate text-xs text-foreground hover:underline"
-                            : "min-w-0 truncate text-[11px] font-semibold uppercase text-muted-foreground"
-                        }
-                        onClick={() => lane.doc && s.openDoc(lane.doc.id)}
-                      >
-                        {lane.title}
-                      </span>
-                    </div>
-                  </foreignObject>
-                  <g clipPath="url(#tl-plot)">
-                    {placed[i].map((p, j) => {
-                      const [m] = p.marks;
-                      const cluster = p.marks.length > 1;
-                      const look = pointLook(m.fromCertainty);
-                      const bar =
-                        p.x2 != null
-                          ? spanFill(
-                              `${fadeIds}-${i}-${j}`,
-                              color(m),
-                              p.x2 - p.x,
-                              m.fromCertainty,
-                              m.toCertainty,
-                            )
-                          : null;
-                      const tint = color(m);
-                      // An Event also on the Events Lane is echoed small
-                      // here; one shown only on these Lanes reads like
-                      // the Lane's own Dates (ADR 0028).
-                      const onLane = m.echo === true;
-                      // A point over a span rides above the bar rather than on it.
-                      const cy = mid - (p.overSpan ? 7 : 0);
-                      const open = (e: ReactMouseEvent) => {
-                        e.stopPropagation();
-                        if (cluster) zoomToCluster(p);
-                        else s.openDoc(m.doc.id);
-                      };
-                      return (
-                        <g
-                          key={p.key}
-                          data-testid={cluster ? "tl-cluster" : "tl-mark"}
-                          data-doc={cluster ? undefined : m.doc.id}
-                          data-count={cluster ? p.marks.length : undefined}
-                          {...(cluster ? {} : certaintyAttrs(m, p.x2 != null))}
-                          data-runs-on={runsOnAttr(p)}
-                          className="cursor-pointer"
-                          onClick={open}
-                          onPointerEnter={(e) => {
-                            const on = {
-                              lane: lane.id,
-                              pointer: e.pointerType,
-                              marks: p.marks,
-                            };
-                            setHover({ key: p.key, on });
-                            showCard(p, e.clientX, e.clientY, on);
-                          }}
-                          onPointerLeave={() => setHover(null)}
-                          // A span fades along its bar instead (`bar`).
-                          opacity={cluster || p.x2 != null ? 1 : look.opacity}
-                        >
-                          {!cluster && <title>{markTitle(m)}</title>}
-                          {bar?.def}
-                          {p.x2 != null ? (
-                            <rect
-                              x={p.x}
-                              y={mid - (onLane ? 4 : 7)}
-                              width={p.x2 - p.x}
-                              height={onLane ? 8 : 14}
-                              rx={4}
-                              fill={bar?.fill}
-                            />
-                          ) : cluster ? (
-                            <>
-                              <circle
-                                cx={p.x}
-                                cy={cy}
-                                r={9}
-                                fill="var(--background)"
-                                stroke={tint}
-                                strokeWidth={2}
-                              />
-                              <text
-                                x={p.x}
-                                y={cy + 3.5}
-                                textAnchor="middle"
-                                className="fill-foreground text-[10px] font-semibold tabular-nums"
-                              >
-                                {p.marks.length}
-                              </text>
-                            </>
-                          ) : (
-                            <circle
-                              cx={p.x}
-                              cy={cy}
-                              r={onLane ? 4 : 6}
-                              fill={onLane || look.hollow ? "var(--background)" : tint}
-                              stroke={tint}
-                              strokeWidth={2}
-                              strokeLinecap={look.hollow ? "round" : undefined}
-                              strokeDasharray={look.dash}
-                            />
-                          )}
-                          {p.label != null && !cluster && !onLane && (
-                            <text
-                              x={(p.x2 ?? p.x) + 8}
-                              y={mid + 4}
-                              className="pointer-events-none fill-foreground text-[11px]"
-                            >
-                              {p.label}
-                            </text>
-                          )}
-                        </g>
-                      );
+          <>
+            {/* The pinned header: the axis and the Events Lane stay in
+                place while the Lanes below scroll. */}
+            <div
+              ref={headEl}
+              data-testid="tl-head"
+              data-pinned={pinned ? "events" : "axis"}
+              className="sticky top-0 z-10 bg-background"
+              style={{ width: svgW }}
+            >
+              {/* Finding your way: the years on screen written out, the
+                  Dates nothing draws, and the Overview strip. */}
+              <div data-testid="tl-overview" className="px-2 pt-1.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 pb-1 text-xs">
+                  <span data-testid="tl-range" className="min-w-0 tabular-nums">
+                    {writtenRange([from, to], {
+                      bce: t.bce,
+                      ce: t.ce,
+                      number: fmt.number,
+                      years: t.tl_range_years,
                     })}
+                  </span>
+                  {outside.length > 0 && <OutsideDates rows={outside} />}
+                </div>
+                <OverviewStrip
+                  extent={extent}
+                  view={[from, to]}
+                  rows={rows}
+                  width={svgW - 16}
+                  onMove={move}
+                  nextGesture={nextGesture}
+                />
+              </div>
+              <div className="relative">
+                <svg
+                  data-testid="tl-head-plot"
+                  width={svgW}
+                  height={headH}
+                  className={plotClass}
+                  {...plotHandlers}
+                >
+                  <defs>
+                    <clipPath id="tl-plot">
+                      <rect x={GUTTER} y={0} width={plotW} height={headH} />
+                    </clipPath>
+                  </defs>
+                  {/* axis */}
+                  <g className="text-[11px] fill-muted-foreground">
+                    <line
+                      x1={GUTTER}
+                      x2={GUTTER + plotW}
+                      y1={AXIS_H - 8}
+                      y2={AXIS_H - 8}
+                      className="stroke-border"
+                    />
+                    {tickLines(AXIS_H - 12, headH)}
+                    {ticks.map((y) => (
+                      <text
+                        key={y}
+                        data-testid="tl-year"
+                        x={x(y)}
+                        y={AXIS_H - 14}
+                        textAnchor="middle"
+                        className="tabular-nums"
+                      >
+                        {formatYear(y, eraLabels)}
+                      </text>
+                    ))}
                   </g>
-                </g>
-              );
-            })}
-          </svg>
+                  {lines.length > 0 && (
+                    <EventLinesLayer
+                      lines={lines}
+                      // From the Events Lane's centre down; the Lanes below
+                      // carry them on.
+                      top={AXIS_H + LANE_H / 2}
+                      bottom={headH}
+                      active={active}
+                      clip="tl-plot"
+                    />
+                  )}
+                  {pinned === 1 && laneRow(lanes[0], 0, AXIS_H, "tl-plot")}
+                </svg>
+                {/* Always mounted, so a screen reader announces the hint
+                    when it appears in the live region. */}
+                <div
+                  role="status"
+                  className="absolute right-2 top-1 z-20 min-w-0 max-w-[calc(100%-1rem)] sm:max-w-sm"
+                >
+                  {wheelHint && (
+                    <div
+                      data-testid="tl-wheel-hint"
+                      className="flex min-w-0 items-center gap-2 rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md"
+                    >
+                      <span className="min-w-0">{t.tl_wheel_hint(MOD)}</span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        data-testid="tl-wheel-hint-close"
+                        className="h-auto min-h-7 shrink-0 px-2 text-xs"
+                        onClick={closeWheelHint}
+                      >
+                        {t.tl_wheel_hint_close}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+            {/* The Lanes that scroll. */}
+            <svg
+              width={svgW}
+              height={bodyH}
+              className={plotClass}
+              data-from={Math.round(from)}
+              data-to={Math.round(to)}
+              {...plotHandlers}
+            >
+              <defs>
+                <clipPath id="tl-plot-below">
+                  <rect x={GUTTER} y={0} width={plotW} height={bodyH} />
+                </clipPath>
+              </defs>
+              {tickLines(0, bodyH)}
+              {/* stripes: drawn before the Event lines, which sit above them */}
+              {lanes.map((lane, i) =>
+                i % 2 === 1 ? (
+                  <rect
+                    key={lane.id}
+                    x={0}
+                    y={(i - pinned) * LANE_H}
+                    width={svgW}
+                    height={LANE_H}
+                    className="fill-muted/40"
+                  />
+                ) : null,
+              )}
+              {lines.length > 0 && lanes.length > pinned && (
+                <EventLinesLayer
+                  lines={lines}
+                  // On to the bottom of the last Lane.
+                  top={0}
+                  bottom={(lanes.length - pinned) * LANE_H}
+                  active={active}
+                  clip="tl-plot-below"
+                  below
+                />
+              )}
+              {lanes.map((lane, i) =>
+                i < pinned ? null : laneRow(lane, i, (i - pinned) * LANE_H, "tl-plot-below"),
+              )}
+            </svg>
+          </>
         )}
         {allLanes.length > 0 && lanes.length === 0 && (
           <div className="pointer-events-none absolute inset-x-0 top-1/3 flex flex-col items-center gap-3 px-8 text-center">
