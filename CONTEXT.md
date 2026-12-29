@@ -211,6 +211,10 @@ _Avoid_: Linking, connecting, registering
 The QR code or short text code a paired Device shows so another Device can request to join a Vault. Single use and short-lived: it lapses after 15 minutes, once a request it brought has been answered, or when revoked. Joining still needs approval.
 _Avoid_: Ticket, token, key
 
+**Round**:
+One exchange between two paired Devices over Pairing: each gets what the other has and it lacks. Runs when they connect, after a change, every 30 seconds, and on "Sync now". What a Round has to carry is counted in changes, one per file.
+_Avoid_: Sync cycle, session, pass
+
 ### Things the user does in the app
 
 **Home**:

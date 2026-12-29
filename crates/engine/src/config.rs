@@ -11,6 +11,7 @@
 //! Deleting a synced file leaves a tombstone, `{"deleted": true, "updated": …}`,
 //! so a Device that still holds the old file cannot bring it back.
 
+use crate::vault_path::Landing;
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -126,6 +127,12 @@ fn stamp_at(p: &Path, bytes: &[u8]) -> i64 {
     stamp_of(bytes).unwrap_or_else(|| mtime_ms(p))
 }
 
+/// The stamp the list gives the synced file `name` holding `bytes`, as
+/// `manifest` works it out.
+pub(crate) fn stamp_in(hidden: &Path, name: &str, bytes: &[u8]) -> i64 {
+    stamp_at(&path(hidden, name), bytes)
+}
+
 /// Every synced config file present in `hidden`, tombstones included.
 pub fn manifest(hidden: &Path) -> Vec<ConfigEntry> {
     let mut names: Vec<String> = TOP_FILES.iter().map(|s| s.to_string()).collect();
@@ -151,6 +158,17 @@ pub fn manifest(hidden: &Path) -> Vec<ConfigEntry> {
         .collect()
 }
 
+/// Delete the synced files a crash left half-written in `hidden`, where
+/// `manifest` looks (`vault_path::clear_temps`). Nothing else is touched.
+pub(crate) fn clear_half_written(hidden: &Path) {
+    crate::vault_path::clear_temps(hidden, |name| TOP_FILES.contains(&name));
+    for dir in DIRS {
+        crate::vault_path::clear_temps(&hidden.join(dir), |name| {
+            is_synced(&format!("{dir}/{name}"))
+        });
+    }
+}
+
 pub fn read(hidden: &Path, name: &str) -> Option<Vec<u8>> {
     if !is_synced(name) {
         return None;
@@ -166,18 +184,30 @@ pub fn is_newer(theirs: &ConfigEntry, mine: Option<&ConfigEntry>) -> bool {
 /// Take a file from a peer when it is newer than what is here. Refuses names
 /// that do not sync and bytes that are not JSON. Returns whether it was written.
 pub fn accept(hidden: &Path, name: &str, bytes: &[u8]) -> bool {
-    accept_at(hidden, name, bytes, now_ms())
+    take(hidden, name, bytes) == Landing::Landed
+}
+
+/// `accept`, telling a file that could not be written (`Failed`, still to
+/// fetch) from one refused or not newer (`Kept`).
+pub(crate) fn take(hidden: &Path, name: &str, bytes: &[u8]) -> Landing {
+    take_at(hidden, name, bytes, now_ms())
 }
 
 /// `accept` with this Device's clock reading `now`.
+#[cfg(test)]
 fn accept_at(hidden: &Path, name: &str, bytes: &[u8], now: i64) -> bool {
+    take_at(hidden, name, bytes, now) == Landing::Landed
+}
+
+/// `take` with this Device's clock reading `now`.
+fn take_at(hidden: &Path, name: &str, bytes: &[u8], now: i64) -> Landing {
     if !is_synced(name) || serde_json::from_slice::<Value>(bytes).is_err() {
-        return false;
+        return Landing::Kept;
     }
     let p = path(hidden, name);
     // Never written over while iCloud holds it (see `cloud`).
     if crate::cloud::is_evicted(&p) {
-        return false;
+        return Landing::Kept;
     }
     // A stamp from a clock far ahead would outrank every later edit here, for
     // good if it is near `i64::MAX`. Such a file is still taken when there is
@@ -188,14 +218,14 @@ fn accept_at(hidden: &Path, name: &str, bytes: &[u8], now: i64) -> bool {
     let bytes = match stamp_of(bytes) {
         Some(stamp) if !plausible_at(stamp, now) => {
             if p.exists() {
-                return false;
+                return Landing::Kept;
             }
             let Ok(Value::Object(mut map)) = serde_json::from_slice::<Value>(bytes) else {
-                return false;
+                return Landing::Kept;
             };
             map.insert("updated".into(), Value::from(clamp_stamp_at(stamp, now)));
             let Ok(text) = serde_json::to_string_pretty(&map) else {
-                return false;
+                return Landing::Kept;
             };
             clamped = text + "\n";
             clamped.as_bytes()
@@ -213,26 +243,22 @@ fn accept_at(hidden: &Path, name: &str, bytes: &[u8], now: i64) -> bool {
         size: b.len() as u64,
     });
     if !is_newer(&incoming, mine.as_ref()) {
-        return false;
+        return Landing::Kept;
     }
     if let Some(parent) = p.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let tmp = p.with_extension("json.part");
-    if fs::write(&tmp, bytes).is_err() {
-        return false;
+    if crate::vault_path::write_whole(&p, bytes).is_err() {
+        return Landing::Failed;
     }
-    let ok = fs::rename(&tmp, &p).is_ok();
-    if ok {
-        // Keep the mtime in step with the stamp, for readers that fall back to it.
-        if let Some(t) = file_time(incoming.stamp) {
-            let _ = fs::File::options()
-                .write(true)
-                .open(&p)
-                .and_then(|f| f.set_modified(t));
-        }
+    // Keep the mtime in step with the stamp, for readers that fall back to it.
+    if let Some(t) = file_time(incoming.stamp) {
+        let _ = fs::File::options()
+            .write(true)
+            .open(&p)
+            .and_then(|f| f.set_modified(t));
     }
-    ok
+    Landing::Landed
 }
 
 /// Write a config object, stamping it newer than whatever is on disk so a
@@ -438,5 +464,55 @@ mod tests {
             later.to_string().as_bytes(),
             NOW + 1_000
         ));
+    }
+
+    /// #298 review: two Devices delivering the same settings file at once
+    /// leave one whole file, the bytes of a delivery that landed, and no
+    /// temporary file behind. Each delivery runs on a thread of its own.
+    #[test]
+    fn two_deliveries_of_one_settings_file_at_once_leave_one_whole_file() {
+        let hidden = tempfile::tempdir().unwrap();
+        let dir = hidden.path().join("skins");
+        let now = now_ms();
+        for turn in 0..30i64 {
+            // Two versions, as long as each other give or take a page, of
+            // other letters: bytes of one left in the other would show.
+            let copies: Vec<Vec<u8>> = (0..2i64)
+                .map(|s| {
+                    let pad = ["x", "y"][s as usize].repeat((4 << 20) - 4096 * s as usize);
+                    serde_json::json!({ "updated": now + turn * 2 + s, "pad": pad })
+                        .to_string()
+                        .into_bytes()
+                })
+                .collect();
+            let together = std::sync::Barrier::new(2);
+            let landed: Vec<bool> = std::thread::scope(|s| {
+                let writers: Vec<_> = copies
+                    .iter()
+                    .map(|bytes| {
+                        let (hidden, together) = (hidden.path(), &together);
+                        s.spawn(move || {
+                            together.wait();
+                            accept_at(hidden, "skins/sepia.json", bytes, now)
+                        })
+                    })
+                    .collect();
+                writers.into_iter().map(|w| w.join().unwrap()).collect()
+            });
+            let got = fs::read(dir.join("sepia.json")).unwrap();
+            let whole = copies.iter().zip(&landed).any(|(c, l)| *l && *c == got);
+            assert!(
+                whole,
+                "turn {turn}: {} bytes, not those of a delivery that landed ({landed:?})",
+                got.len()
+            );
+            let left: Vec<_> = fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .filter(|n| n != "sepia.json")
+                .collect();
+            assert!(left.is_empty(), "turn {turn}: left behind {left:?}");
+        }
     }
 }

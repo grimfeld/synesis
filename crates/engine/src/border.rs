@@ -15,6 +15,7 @@
 //! an edit made in another tool, which keeps the old member, is newer.
 
 use crate::config::{next_stamp, plausible};
+use crate::vault_path::Landing;
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -456,6 +457,12 @@ pub fn stamp_of_file(p: &Path, bytes: &[u8]) -> i64 {
         .max(crate::config::mtime_ms(p))
 }
 
+/// The stamp the list gives the Border file `name` holding `bytes`, as
+/// `manifest` works it out for a file.
+pub fn stamp_in(root: &Path, name: &str, bytes: &[u8]) -> i64 {
+    stamp_of_file(&join(root, name), bytes)
+}
+
 const REGISTER: &str = "borders.json";
 
 /// The per-Device register: what is named, and what was deleted when.
@@ -576,6 +583,31 @@ pub fn offered(root: &Path, local: &Path, name: &str) -> Option<Vec<u8>> {
         .flatten()
 }
 
+/// Delete the Border files a crash left half-written in the Vault at `root`
+/// (`vault_path::clear_temps`): only beside the Borders Pairing owns here
+/// (`Register::owns`), only for those names. Nothing else is touched.
+pub(crate) fn clear_half_written(root: &Path, local: &Path) {
+    let r = register(local);
+    let mut by_folder: std::collections::BTreeMap<PathBuf, Vec<String>> = Default::default();
+    let owned = r.named.iter().chain(r.deleted.keys()).chain(&r.received);
+    for name in owned.filter(|n| is_synced(n)) {
+        let p = join(root, name);
+        let (Some(folder), Some(file)) = (p.parent(), p.file_name()) else {
+            continue;
+        };
+        if crate::vault_path::confined(root, folder) {
+            let file = file.to_string_lossy().to_string();
+            by_folder
+                .entry(folder.to_path_buf())
+                .or_default()
+                .push(file);
+        }
+    }
+    for (folder, files) in by_folder {
+        crate::vault_path::clear_temps(&folder, |name| files.iter().any(|f| f == name));
+    }
+}
+
 pub fn read_file(root: &Path, name: &str) -> Option<Vec<u8>> {
     if !is_synced(name) {
         return None;
@@ -594,28 +626,34 @@ pub fn read_file(root: &Path, name: &str) -> Option<Vec<u8>> {
 /// here that is not Pairing's (`Register::owns`). Returns whether it was
 /// written.
 pub fn accept(root: &Path, local: &Path, name: &str, bytes: &[u8], stamp: i64) -> bool {
+    take(root, local, name, bytes, stamp) == Landing::Landed
+}
+
+/// `accept`, telling a file that could not be written (`Failed`, still to
+/// fetch) from one refused or not newer (`Kept`).
+pub(crate) fn take(root: &Path, local: &Path, name: &str, bytes: &[u8], stamp: i64) -> Landing {
     if !is_synced(name) || !plausible(stamp) {
-        return false;
+        return Landing::Kept;
     }
     match serde_json::from_slice::<Value>(bytes) {
-        Err(_) => return false,
+        Err(_) => return Landing::Kept,
         Ok(v)
             if v.get("updated")
                 .and_then(Value::as_i64)
                 .is_some_and(|s| !plausible(s)) =>
         {
-            return false
+            return Landing::Kept
         }
         Ok(_) => {}
     }
     let p = join(root, name);
     // Never written over while iCloud holds it (see `cloud`).
     if crate::cloud::is_evicted(&p) {
-        return false;
+        return Landing::Kept;
     }
     let r = register(local);
     if p.exists() && !r.owns(name) {
-        return false;
+        return Landing::Kept;
     }
     let incoming = BorderEntry {
         name: name.into(),
@@ -624,14 +662,13 @@ pub fn accept(root: &Path, local: &Path, name: &str, bytes: &[u8], stamp: i64) -
         deleted: false,
     };
     if !is_newer(&incoming, local_entry_in(root, &r, name).as_ref()) {
-        return false;
+        return Landing::Kept;
     }
     if let Some(parent) = p.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let tmp = p.with_extension(format!("{EXT}.part"));
-    if fs::write(&tmp, bytes).is_err() || fs::rename(&tmp, &p).is_err() {
-        return false;
+    if crate::vault_path::write_whole(&p, bytes).is_err() {
+        return Landing::Failed;
     }
     // The file's stamp here is the peer's, so the two agree and neither
     // pushes it back.
@@ -645,23 +682,29 @@ pub fn accept(root: &Path, local: &Path, name: &str, bytes: &[u8], stamp: i64) -
         r.deleted.remove(name);
         r.received.insert(name.into());
     });
-    true
+    Landing::Landed
 }
 
 /// A peer deleted `name` at `stamp`: remove the file here unless it was
 /// edited later, and keep the tombstone. A file here that is not Pairing's
 /// (`Register::owns`) stays. Returns whether anything changed.
 pub fn forget(root: &Path, local: &Path, name: &str, stamp: i64) -> bool {
+    take_deletion(root, local, name, stamp) == Landing::Landed
+}
+
+/// `forget`, telling a deletion that could not be carried out (`Failed`,
+/// still to take) from one refused or not newer (`Kept`).
+pub(crate) fn take_deletion(root: &Path, local: &Path, name: &str, stamp: i64) -> Landing {
     if !is_synced(name) || !plausible(stamp) {
-        return false;
+        return Landing::Kept;
     }
     let p = join(root, name);
     if crate::cloud::is_evicted(&p) {
-        return false;
+        return Landing::Kept;
     }
     let r = register(local);
     if p.exists() && !r.owns(name) {
-        return false;
+        return Landing::Kept;
     }
     let tomb = BorderEntry {
         name: name.into(),
@@ -670,16 +713,20 @@ pub fn forget(root: &Path, local: &Path, name: &str, stamp: i64) -> bool {
         deleted: true,
     };
     if !is_newer(&tomb, local_entry_in(root, &r, name).as_ref()) {
-        return false;
+        return Landing::Kept;
     }
     if p.is_file() && fs::remove_file(&p).is_err() {
-        return false;
+        return Landing::Failed;
     }
-    update(local, |r| {
+    let kept = update(local, |r| {
         r.deleted.insert(name.into(), stamp);
         r.received.remove(name);
-    })
-    .is_ok()
+    });
+    if kept.is_ok() {
+        Landing::Landed
+    } else {
+        Landing::Failed
+    }
 }
 
 /// Delete a Border file here and leave its tombstone, stamped later than the
@@ -746,9 +793,7 @@ fn put(root: &Path, rel: &str, text: impl FnOnce(i64) -> Result<String>) -> Resu
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = p.with_extension(format!("{EXT}.part"));
-    fs::write(&tmp, text)?;
-    fs::rename(&tmp, &p)?;
+    crate::vault_path::write_whole(&p, text.as_bytes())?;
     Ok(())
 }
 
@@ -1366,5 +1411,56 @@ mod tests {
         let ok = read(d.path(), "x", "Places/D.geojson");
         assert_eq!(ok.status, BorderStatus::Ok);
         assert_eq!(ok.polygons.len(), 1);
+    }
+
+    /// #298 review: two Devices delivering the same Border at once leave one
+    /// whole file, the bytes of a delivery that landed, and no temporary
+    /// file behind. Each delivery runs on a thread of its own.
+    #[test]
+    fn two_deliveries_of_one_border_at_once_leave_one_whole_file() {
+        let (root, local) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let name = "Places/Judea.geojson";
+        let dir = root.path().join("Places");
+        let now = crate::config::now_ms();
+        for turn in 0..30i64 {
+            let stamps = [now + turn * 2, now + turn * 2 + 1];
+            let copies: Vec<Vec<u8>> = (0..2)
+                .map(|s| {
+                    let pad = ["x", "y"][s as usize].repeat((4 << 20) - 4096 * s as usize);
+                    json!({ "type": "FeatureCollection", "features": [], "pad": pad })
+                        .to_string()
+                        .into_bytes()
+                })
+                .collect();
+            let together = std::sync::Barrier::new(2);
+            let landed: Vec<bool> = std::thread::scope(|s| {
+                let writers: Vec<_> = copies
+                    .iter()
+                    .zip(stamps)
+                    .map(|(bytes, stamp)| {
+                        let (root, local, together) = (root.path(), local.path(), &together);
+                        s.spawn(move || {
+                            together.wait();
+                            accept(root, local, name, bytes, stamp)
+                        })
+                    })
+                    .collect();
+                writers.into_iter().map(|w| w.join().unwrap()).collect()
+            });
+            let got = fs::read(dir.join("Judea.geojson")).unwrap();
+            let whole = copies.iter().zip(&landed).any(|(c, l)| *l && *c == got);
+            assert!(
+                whole,
+                "turn {turn}: {} bytes, not those of a delivery that landed ({landed:?})",
+                got.len()
+            );
+            let left: Vec<_> = fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .filter(|n| n != "Judea.geojson")
+                .collect();
+            assert!(left.is_empty(), "turn {turn}: left behind {left:?}");
+        }
     }
 }

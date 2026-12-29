@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 pub const SYNC_DIR: &str = "sync";
-const DEVICE_FILE: &str = "device.json";
+pub(crate) const DEVICE_FILE: &str = "device.json";
 /// Written by `p2p` beside the Vault's CRDT state; read here for the roster.
 const ROSTER_FILE: &str = "pairing.json";
 /// Which snapshot files this Device has imported, beside its CRDT state.
@@ -447,6 +447,10 @@ pub struct Sync {
     /// snapshot is written, so nothing is lost meanwhile. Each of them is in
     /// `unsaved` too, which a restart keeps.
     deferred: HashSet<String>,
+    /// Documents whose published snapshot was written since Pairing last
+    /// took them (`take_published`), so a save's snapshot goes to every
+    /// connected Device at once (#306). Bounded by the Vault's documents.
+    published: HashSet<String>,
     /// Documents with a snapshot, local or published, that could not be
     /// written since their last change. Tried again by `flush_unsaved`, and by
     /// the next `record_local` or `record_canvas` even when nothing changed.
@@ -617,6 +621,7 @@ impl Sync {
             manifest,
             roster,
             deferred: Default::default(),
+            published: Default::default(),
             uncommitted: HashMap::new(),
             unsaved_before: HashMap::new(),
             unsaved,
@@ -783,9 +788,18 @@ impl Sync {
             } else {
                 write_atomic(&published, &bytes)?;
                 self.deferred.remove(id);
+                self.published.insert(id.to_string());
             }
         }
         Ok(())
+    }
+
+    /// The documents whose published snapshot was written since the last
+    /// call, each once, sorted: Pairing sends them at once (#306).
+    pub fn take_published(&mut self) -> Vec<String> {
+        let mut ids: Vec<String> = std::mem::take(&mut self.published).into_iter().collect();
+        ids.sort();
+        ids
     }
 
     /// Publish what `persist` had to hold back, for each document whose
