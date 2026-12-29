@@ -11,6 +11,18 @@ export const view = ($svg: JQuery<HTMLElement>) => ({
   span: Number($svg.attr("data-to")) - Number($svg.attr("data-from")),
 });
 
+/** The picked Subject's Lane, pinned under the Events Lane (CONTEXT.md, Pick). */
+export const pickLane = "[data-testid=tl-head] [data-testid=tl-pick]";
+
+/** A Subject's own Lane among the scrolling ones, by its document id. */
+export const laneOf = (id: string) => `[data-testid=tl-lane][data-lane=${id}]`;
+
+/** Pick a Subject by a click on its Lane's name, and wait for its pinned Lane. */
+export const pickByName = (id: string) => {
+  cy.get(`${laneOf(id)} [data-testid=tl-lane-name]`).click();
+  return cy.get(pickLane).should("have.attr", "data-lane", id);
+};
+
 /** The Overview strip's window, in page pixels. */
 export const stripWindow = () =>
   cy.get("[data-testid=tl-strip-window]").then(($w) => $w[0].getBoundingClientRect());

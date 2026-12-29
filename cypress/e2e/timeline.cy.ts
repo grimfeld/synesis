@@ -1,5 +1,8 @@
 import {
   dragStrip,
+  laneOf,
+  pickByName,
+  pickLane,
   plot,
   restoreWheelHint,
   stripWindow,
@@ -557,7 +560,7 @@ describe("Timeline", () => {
           cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).should("exist");
           cy.get("[data-testid=tl-search]").clear();
           // Timeline -> Hub -> back keeps the Lane hidden (store state).
-          cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}] [data-testid=tl-lane-name]`).click();
+          cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}] [data-testid=tl-lane-name]`).dblclick();
           cy.hubTitle("Timothy");
           cy.get("[data-testid=nav-timeline]").click();
           cy.get("[data-testid=tl-lane]").should("exist");
@@ -1112,6 +1115,137 @@ describe("Timeline", () => {
         cy.get("[data-testid=tl-cluster-card]").should("not.exist");
         cy.get("[data-testid=tl-event-line][data-active]").should("not.exist");
       });
+  });
+
+  // Picking a Subject (CONTEXT.md, Pick; spec #444). In the demo Vault, Jesus
+  // was born in Bethlehem (2 BCE) and died in Jerusalem (33 CE); Adam lived
+  // long before, and Timothy was born in his time (c. 15 CE).
+  it("picks a Subject with a click: its whole Lane pinned under the Events, its years banded, the rest dimmed", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-lane]").its("length").as("lanes");
+    cy.docByTitle("Jesus").then((jesus) =>
+      cy.docByTitle("Bethlehem").then((bethlehem) =>
+        cy.docByTitle("Jerusalem").then((jerusalem) =>
+          cy.docByTitle("Adam").then((adam) =>
+            cy.docByTitle("Timothy").then((timothy) => {
+              cy.get(pickLane).should("not.exist");
+              // A click on the Subject's own bar picks it; no Hub opens.
+              cy.get(`${laneOf(jesus.id)} [data-testid=tl-mark][data-doc=${jesus.id}]`).click({ force: true });
+              cy.get("h1").should("contain", "Timeline");
+              cy.get(pickLane)
+                .should("have.attr", "data-lane", jesus.id)
+                .and("have.attr", "aria-label", "Picked: Jesus");
+              cy.get("[data-testid=tl-pick-title]").should("have.text", "Jesus");
+              // The pinned Lane comes right after the Events Lane, in the header.
+              cy.get("[data-testid=tl-head]").should("have.attr", "data-pinned", "events");
+              // Its own bar, labelled, and the Places beside its born and died ends.
+              cy.get(`${pickLane} [data-testid=tl-pick-mark][data-doc=${jesus.id}]`).should("exist");
+              cy.contains(`${pickLane} [data-testid=tl-pick-label]`, "Jesus").should("exist");
+              cy.get(`${pickLane} [data-testid=tl-pick-place][data-place=${bethlehem.id}]`).should(
+                "have.text",
+                "Bethlehem",
+              );
+              cy.get(`${pickLane} [data-testid=tl-pick-place][data-place=${jerusalem.id}]`).should(
+                "have.text",
+                "Jerusalem",
+              );
+              // Every Event naming Jesus is on it, one mark each or counted in a Cluster.
+              cy.query<{ event: string; subject: string }[]>({ kind: "eventLinks" }).then((links) =>
+                cy.query<{ doc: { id: string }; date: unknown }[]>({ kind: "timeline" }).then((rows) => {
+                  const dated = new Set(rows.filter((r) => r.date).map((r) => r.doc.id));
+                  const named = new Set(
+                    links.filter((l) => l.subject === jesus.id && dated.has(l.event)).map((l) => l.event),
+                  );
+                  expect(named.size, "Events naming Jesus").to.be.greaterThan(1);
+                  cy.get(pickLane).should(($p) => {
+                    const marks = [...$p.find("[data-testid=tl-pick-mark]")].filter((m) =>
+                      named.has(m.getAttribute("data-doc") ?? ""),
+                    ).length;
+                    const clustered = [...$p.find("[data-testid=tl-pick-cluster]")].reduce(
+                      (n, el) => n + Number(el.getAttribute("data-count")),
+                      0,
+                    );
+                    // A Cluster may hold the Subject's own Dates too.
+                    expect(marks + clustered).to.be.at.least(named.size);
+                  });
+                }),
+              );
+              // Labels take more than one line where they crowd.
+              cy.get(pickLane).should(($p) => expect(Number($p.attr("data-lines"))).to.be.greaterThan(1));
+              // A band through every Lane: the header, the pinned Lane, the Lanes below.
+              cy.get("[data-testid=tl-pick-band]").should("have.length", 3);
+              // Adam shares no year with Jesus and is dimmed; Timothy is not. Nothing is hidden.
+              cy.get(laneOf(adam.id)).should("have.attr", "data-dimmed", "true");
+              cy.get(laneOf(timothy.id)).should("not.have.attr", "data-dimmed");
+              cy.get(laneOf(jesus.id)).should("have.attr", "data-picked", "true");
+              cy.get("@lanes").then((n) => cy.get("[data-testid=tl-lane]").should("have.length", Number(n)));
+              // It stays in place while the Lanes scroll under it.
+              cy.get("[data-testid=timeline]").scrollTo("bottom");
+              cy.get(pickLane).should("be.visible");
+              // A click on another Subject's name picks that one instead.
+              pickByName(timothy.id);
+              cy.get(laneOf(adam.id)).should("have.attr", "data-dimmed", "true");
+              // Nothing was written: Jesus's Dates are as the file has them.
+              cy.bridge<unknown>("get_document", { id: jesus.id }).then((d) => {
+                expect(JSON.stringify(d)).to.contain("2 BCE").and.to.contain("14 Nisan 33 CE");
+              });
+            }),
+          ),
+        ),
+      ),
+    );
+  });
+
+  it("closes the pick with its close button or Escape, the focus back on the Timeline", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("David").then((david) => {
+      pickByName(david.id);
+      cy.get("[data-testid=tl-pick-close]").should("have.attr", "aria-label", "Close David").click();
+      cy.get(pickLane).should("not.exist");
+      cy.get("[data-testid=tl-pick-band]").should("not.exist");
+      cy.get("[data-testid=tl-lane][data-dimmed]").should("not.exist");
+      cy.get("[data-testid=timeline]").should("have.focus");
+      pickByName(david.id);
+      cy.get("[data-testid=timeline]").type("{esc}");
+      cy.get(pickLane).should("not.exist");
+      cy.get("[data-testid=timeline]").should("have.focus");
+    });
+  });
+
+  it("opens a Subject's or an Event's Hub on a double-click", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("David").then((david) => {
+      cy.get(`${laneOf(david.id)} [data-testid=tl-mark][data-doc=${david.id}]`).first().dblclick({ force: true });
+      cy.hubTitle("David");
+    });
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-search]").type("Ephesus");
+    cy.docByTitle("Paul in Ephesus").then((ev) => {
+      cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).dblclick({
+        force: true,
+      });
+      cy.hubTitle("Paul in Ephesus");
+    });
+  });
+
+  it("closes the pick when its document is deleted", () => {
+    cy.bridge<{ summary: { id: string } }>("create_document", {
+      docType: "character",
+      title: "Cy Picked",
+      fields: { born: "1000 BCE" },
+    }).then(({ summary: doc }) => {
+      // The bridge's writes do not reach the open page: reload it.
+      cy.openApp();
+      cy.get("[data-testid=nav-timeline]").click();
+      pickByName(doc.id);
+      cy.openDoc("Cy Picked");
+      cy.get("button[aria-label=Delete]").click();
+      cy.get("[data-testid=confirm-delete]").click();
+      // Deleting goes Back, to the Timeline it was opened from.
+      cy.get("h1").should("contain", "Timeline");
+      cy.get("[data-testid=tl-lane]").should("exist");
+      cy.get(pickLane).should("not.exist");
+    });
   });
 
   it("gathers crowded Dates into a Cluster that opens and zooms apart", () => {

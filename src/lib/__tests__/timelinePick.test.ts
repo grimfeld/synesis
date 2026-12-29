@@ -1,0 +1,325 @@
+// The picked Subject's Lane (spec #444): its labels on several lines, its
+// years, and which other Subjects share none of them.
+import { describe, expect, it } from "vitest";
+import type { DatedProperty, DocSummary, DocType, PlaceTie } from "../api";
+import { buildLanes, placeMarks, TIMELINE_LIMITS, type Lane, type Mark } from "../timeline";
+import {
+  dimmedLanes,
+  laneYears,
+  lifePlaces,
+  pickedLabelItems,
+  pickedLane,
+  stackLabels,
+} from "../timelinePick";
+
+function doc(id: string, type: DocType = "character"): DocSummary {
+  return {
+    id,
+    path: `${id}.md`,
+    title: id,
+    label: id,
+    type,
+    mtime: 0,
+    book: null,
+    chapter: null,
+    verse: null,
+    lat: null,
+    lon: null,
+    first_verse: null,
+    start: null,
+    end: null,
+  };
+}
+
+/** A mark of `owner`'s on a Lane: its own Date, or an Event's copy (`echo`). */
+function mark(owner: DocSummary, from: number, to: number | null = null, extra: Partial<Mark> = {}): Mark {
+  return {
+    key: `${owner.id}:${from}`,
+    doc: owner,
+    label: owner.title,
+    text: String(from),
+    from,
+    to,
+    fromCertainty: "exact",
+    toCertainty: "exact",
+    type: owner.type,
+    ...extra,
+  };
+}
+
+function lane(d: DocSummary | null, marks: Mark[]): Lane {
+  return {
+    id: d?.id ?? "events",
+    title: d?.title ?? "Events",
+    type: d?.type ?? "event",
+    doc: d,
+    first: Math.min(...marks.map((m) => m.from)),
+    marks,
+  };
+}
+
+describe("stackLabels", () => {
+  // Every label is ten pixels wide per character, so widths read as text length.
+  const w = (s: string) => s.length * 10;
+  const PLOT: [number, number] = [0, 1000];
+
+  it("keeps labels far apart on the first line", () => {
+    const out = stackLabels(
+      [
+        { key: "a", x: 0, text: "aa" },
+        { key: "b", x: 100, text: "bb" },
+      ],
+      w,
+      PLOT,
+      3,
+    );
+    expect(out.map((l) => [l.key, l.line])).to.deep.equal([
+      ["a", 0],
+      ["b", 0],
+    ]);
+  });
+
+  it("moves a label that would overlap down a line, then further", () => {
+    const out = stackLabels(
+      [
+        { key: "a", x: 0, text: "aaaa" },
+        { key: "b", x: 20, text: "bb" },
+        { key: "c", x: 30, text: "cc" },
+        // Clear of "a" on the first line once "a" ends at 40, plus the gap.
+        { key: "d", x: 60, text: "dd" },
+      ],
+      w,
+      PLOT,
+      3,
+    );
+    expect(Object.fromEntries(out.map((l) => [l.key, l.line]))).to.deep.equal({
+      a: 0,
+      b: 1,
+      c: 2,
+      d: 0,
+    });
+  });
+
+  it("drops what fits no line under the cap", () => {
+    const out = stackLabels(
+      [
+        { key: "a", x: 0, text: "aaaa" },
+        { key: "b", x: 5, text: "bbbb" },
+        { key: "c", x: 10, text: "cccc" },
+      ],
+      w,
+      PLOT,
+      2,
+    );
+    expect(out.map((l) => l.key)).to.deep.equal(["a", "b"]);
+  });
+
+  it("lays labels out by where they start, not by the order given", () => {
+    const out = stackLabels(
+      [
+        { key: "late", x: 20, text: "bb" },
+        { key: "early", x: 0, text: "aaaa" },
+      ],
+      w,
+      PLOT,
+      3,
+    );
+    expect(Object.fromEntries(out.map((l) => [l.key, l.line]))).to.deep.equal({
+      early: 0,
+      late: 1,
+    });
+  });
+
+  it("leaves out a label whose mark is outside the plot, rather than sliding it in", () => {
+    const out = stackLabels(
+      [
+        { key: "before", x: -50, text: "aa" },
+        { key: "after", x: 1200, text: "bb" },
+        { key: "in", x: 500, text: "cc" },
+      ],
+      w,
+      PLOT,
+      3,
+    );
+    expect(out.map((l) => l.key)).to.deep.equal(["in"]);
+  });
+
+  it("ends an end-anchored label at its x", () => {
+    const [l] = stackLabels([{ key: "a", x: 500, text: "aaa", anchor: "end" }], w, PLOT, 3);
+    expect(l.x).to.equal(470);
+  });
+
+  it("slides a label in from an edge rather than clipping it", () => {
+    const out = stackLabels(
+      [
+        { key: "right", x: 990, text: "aaa" },
+        { key: "left", x: 10, text: "bbb", anchor: "end" },
+      ],
+      w,
+      PLOT,
+      3,
+    );
+    expect(Object.fromEntries(out.map((l) => [l.key, l.x]))).to.deep.equal({
+      right: 970,
+      left: 0,
+    });
+  });
+});
+
+describe("laneYears", () => {
+  it("runs from a Subject's first Date to its last, a Span to its end", () => {
+    const david = doc("david");
+    expect(laneYears(lane(david, [mark(david, -1040, -970), mark(david, -1010)]))).to.deep.equal([
+      -1040, -970,
+    ]);
+  });
+
+  it("leaves out the Events on its Lane when it has Dates of its own", () => {
+    const david = doc("david");
+    const goliath = doc("goliath-falls", "event");
+    expect(
+      laneYears(lane(david, [mark(david, -1040, -970), mark(goliath, -1100, null, { echo: true })])),
+    ).to.deep.equal([-1040, -970]);
+  });
+
+  it("is a Lane made of Events alone: their years", () => {
+    const timothy = doc("timothy");
+    const ev = doc("ev", "event");
+    const other = doc("ev2", "event");
+    expect(laneYears(lane(timothy, [mark(ev, 50), mark(other, 60, 62)]))).to.deep.equal([50, 62]);
+  });
+
+  it("runs on to the drawing limit for a Span that runs on", () => {
+    const city = doc("jerusalem", "place");
+    expect(laneYears(lane(city, [mark(city, -3000, null, { runsOn: true })]))).to.deep.equal([
+      -3000,
+      TIMELINE_LIMITS[1],
+    ]);
+  });
+});
+
+describe("dimmedLanes", () => {
+  const abraham = doc("abraham");
+  const isaac = doc("isaac");
+  const david = doc("david");
+  const ev = doc("flood", "event");
+  const lanes = [
+    lane(null, [mark(ev, -2370)]),
+    lane(abraham, [mark(abraham, -2018, -1843)]),
+    lane(isaac, [mark(isaac, -1918, -1738)]),
+    lane(david, [mark(david, -1107, -1037)]),
+  ];
+
+  it("dims the Subjects that share no year with the picked one", () => {
+    expect([...dimmedLanes(lanes, [-2018, -1843])]).to.deep.equal(["david"]);
+  });
+
+  it("counts a shared first or last year as shared", () => {
+    expect([...dimmedLanes(lanes, [-1738, -1107])].sort()).to.deep.equal(["abraham"]);
+  });
+
+  it("counts the Events on a Lane: a Subject with one there in those years is not dimmed", () => {
+    const peter = doc("peter");
+    const confession = doc("confession", "event");
+    const withEvent = [...lanes, lane(peter, [mark(peter, 64), mark(confession, -1900, null, { echo: true })])];
+    expect(dimmedLanes(withEvent, [-2018, -1843]).has("peter")).to.equal(false);
+  });
+
+  it("never dims the Events Lane", () => {
+    expect(dimmedLanes(lanes, [3000, 3001]).has("events")).to.equal(false);
+  });
+});
+
+describe("pickedLane", () => {
+  const david = doc("david");
+  const ev = doc("anointed", "event");
+  const lanes = [
+    lane(null, [mark(ev, -1077)]),
+    lane(david, [mark(david, -1107, -1037), mark(ev, -1077, null, { echo: true, key: "david:ev" })]),
+  ];
+
+  it("is the picked Subject's whole Lane, every Event on it labelled", () => {
+    const l = pickedLane(lanes, { kind: "subject", id: "david" });
+    expect(l?.id).to.equal("david");
+    expect(l?.marks).to.have.length(2);
+    expect(l?.marks.some((m) => m.echo)).to.equal(false);
+  });
+
+  it("is null once the Subject has no Lane: deleted, or its Dates removed", () => {
+    expect(pickedLane(lanes, { kind: "subject", id: "goliath" })).to.equal(null);
+  });
+
+  it("is never the Events Lane", () => {
+    expect(pickedLane(lanes, { kind: "subject", id: "events" })).to.equal(null);
+  });
+});
+
+describe("lifePlaces", () => {
+  const jesus = doc("jesus");
+  const tie = (kind: PlaceTie["kind"], place: string, character = jesus): PlaceTie => ({
+    character,
+    place: doc(place, "place"),
+    kind,
+    event: null,
+    date: null,
+    start: null,
+    end: null,
+  });
+
+  it("is a Character's birth and death Places, and none of its other Places", () => {
+    const ties = [tie("born", "bethlehem"), tie("places", "nazareth"), tie("died", "jerusalem")];
+    const out = lifePlaces(ties, "jesus");
+    expect(out.born?.id).to.equal("bethlehem");
+    expect(out.died?.id).to.equal("jerusalem");
+  });
+
+  it("is someone else's for nobody", () => {
+    expect(lifePlaces([tie("born", "ur", doc("abraham"))], "jesus")).to.deep.equal({});
+  });
+});
+
+describe("pickedLabelItems", () => {
+  const jesus = doc("jesus");
+  const year = (y: number) => ({ year: y, month: null, day: null, certainty: "exact" as const });
+  const row = (name: string, y: number): DatedProperty => ({
+    doc: jesus,
+    name,
+    text: String(y),
+    date: year(y),
+    precision: "year",
+  });
+  const px = (y: number) => y + 100;
+  const placesOf = { born: doc("bethlehem", "place"), died: doc("jerusalem", "place") };
+
+  it("labels each mark, and puts the Places at either end of a born–died Span", () => {
+    const [lane] = buildLanes([row("born", -4), row("died", 30), row("baptised", 29)], [], "Events");
+    const items = pickedLabelItems(placeMarks(lane.marks, px, 1000), placesOf, [0, 1000]);
+    expect(items.map((i) => [i.text, i.x, i.anchor ?? "start", i.place ?? null])).to.deep.equal([
+      ["jesus", 96, "start", null],
+      ["bethlehem", 96, "start", "bethlehem"],
+      ["jerusalem", 130, "end", "jerusalem"],
+      ["baptised", 129, "start", null],
+    ]);
+  });
+
+  it("puts a Place beside a lone Born Date", () => {
+    const [lane] = buildLanes([row("born", -4)], [], "Events", (n) => (n === "born" ? "Born" : n));
+    const items = pickedLabelItems(placeMarks(lane.marks, px, 1000), { born: placesOf.born }, [0, 1000]);
+    expect(items.map((i) => [i.text, i.x])).to.deep.equal([
+      ["Born", 96],
+      ["bethlehem", 96],
+    ]);
+  });
+
+  it("starts a Span's label where its bar comes into view", () => {
+    const [lane] = buildLanes([row("born", -4), row("died", 30)], [], "Events");
+    const items = pickedLabelItems(placeMarks(lane.marks, px, 1000), {}, [110, 1000]);
+    expect(items.map((i) => [i.text, i.x])).to.deep.equal([["jesus", 110]]);
+  });
+
+  it("gives a Cluster no label but its count, and still its Place", () => {
+    const [lane] = buildLanes([row("born", -4), row("circumcised", -4)], [], "Events");
+    const items = pickedLabelItems(placeMarks(lane.marks, px, 1000), { born: placesOf.born }, [0, 1000]);
+    expect(items.map((i) => i.text)).to.deep.equal(["bethlehem"]);
+  });
+});
