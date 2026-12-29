@@ -1,3 +1,11 @@
+import {
+  dragStrip,
+  plot,
+  restoreWheelHint,
+  stripWindow,
+  unseeWheelHint,
+  view,
+} from "../support/timeline";
 import { until } from "../support/until";
 
 // Timeline view: lanes by Subject, Events lane on top, zoom and pan.
@@ -10,8 +18,12 @@ describe("Timeline", () => {
     cy.openApp();
   });
 
-  // They persist, so no test may leave the Vault filtered.
-  afterEach(() => cy.resetTimelineFilters());
+  // They persist, so no test may leave the Vault filtered, nor the Device's
+  // wheel hint unseen.
+  afterEach(() => {
+    cy.resetTimelineFilters();
+    restoreWheelHint();
+  });
 
   it("draws an Events lane and one lane per dated Subject, earliest first", () => {
     cy.get("[data-testid=nav-timeline]").click();
@@ -113,20 +125,22 @@ describe("Timeline", () => {
       .and("have.attr", "data-to-certainty", "approximate");
   });
 
-  it("zooms with the buttons and the wheel, fits back, and opens a mark", () => {
+  it("zooms with the buttons and Ctrl + wheel, fits back, and opens a mark", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=timeline] > svg").then(($svg) => {
       const span =
         Number($svg.attr("data-to")) - Number($svg.attr("data-from"));
       expect(span).to.be.greaterThan(2000);
-      cy.get("button[aria-label='Zoom in']").click();
+      cy.get("[data-testid=tl-zoom-in]").click();
       cy.get("[data-testid=timeline] > svg").should(($z) => {
         expect(
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
         ).to.be.lessThan(span);
       });
+      // Ctrl + wheel zooms (the plain wheel scrolls the Lanes instead).
       cy.get("[data-testid=timeline] > svg").trigger("wheel", {
         deltaY: -600,
+        ctrlKey: true,
         clientX: 700,
         clientY: 100,
       });
@@ -135,7 +149,7 @@ describe("Timeline", () => {
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
         ).to.be.lessThan(span / 2);
       });
-      cy.get("button[aria-label='Fit all']").click();
+      cy.get("[data-testid=tl-fit]").click();
       cy.get("[data-testid=timeline] > svg").should(($z) => {
         expect(
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
@@ -151,6 +165,337 @@ describe("Timeline", () => {
     });
     cy.get("[data-testid=hub-header]").should("contain", "Event");
     cy.hubTitle("Death of Jesus");
+  });
+
+  it("keeps the year axis and the Events Lane pinned while the Lanes scroll", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-head]")
+      .should("have.attr", "data-pinned", "events")
+      .within(() => {
+        cy.get("[data-testid=tl-year]").should("have.length.greaterThan", 0);
+        cy.get("[data-testid=tl-lane]").should("have.length", 1).and("have.attr", "data-lane", "events");
+      });
+    cy.get(plot).then(($svg) => {
+      const before = view($svg);
+      cy.get("[data-testid=timeline]").scrollTo(0, 300, { ensureScrollable: true });
+      cy.get("[data-testid=timeline]").should(($h) => expect($h[0].scrollTop).to.be.greaterThan(0));
+      // Scrolled down, the header still sits at the top of the plot.
+      cy.get("[data-testid=timeline]").then(($h) => {
+        const top = $h[0].getBoundingClientRect().top;
+        cy.get("[data-testid=tl-head]").should(($head) =>
+          expect($head[0].getBoundingClientRect().top).to.be.closeTo(top, 1),
+        );
+      });
+      cy.get("[data-testid=tl-head] [data-testid=tl-year]").first().should("be.visible");
+      cy.get("[data-testid=tl-head] [data-testid=tl-lane][data-lane=events] [data-testid=tl-lane-name]").should(
+        "be.visible",
+      );
+      // Scrolling never changes the years.
+      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(before));
+    });
+    // Without an Events Lane, the axis stays alone.
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-slot=popover-content]").contains("button", "Events").click();
+    cy.closePopover();
+    cy.get("[data-testid=tl-head]")
+      .should("have.attr", "data-pinned", "axis")
+      .find("[data-testid=tl-lane]")
+      .should("not.exist");
+    cy.get("[data-testid=tl-head] [data-testid=tl-year]").should("have.length.greaterThan", 0);
+  });
+
+  it("gives each wheel gesture one job: scroll, move through the years, or zoom", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-zoom-in]").click();
+    cy.get(plot).then(($svg) => {
+      const start = view($svg);
+      // The plain wheel leaves the years alone (the browser scrolls the Lanes).
+      cy.get(plot).trigger("wheel", { deltaY: 200, clientX: 600, clientY: 200 });
+      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(start));
+      // Shift + wheel moves later without resizing the view.
+      cy.get(plot).trigger("wheel", { deltaY: 200, shiftKey: true, clientX: 600, clientY: 200 });
+      cy.get(plot).should(($z) => {
+        expect(view($z).span).to.be.closeTo(start.span, start.span * 0.02);
+        expect(view($z).from).to.be.greaterThan(start.from);
+      });
+    });
+    cy.get(plot).then(($svg) => {
+      const start = view($svg);
+      // Two fingers sideways (a horizontal delta) move earlier.
+      cy.get(plot).trigger("wheel", { deltaX: -300, deltaY: 10, clientX: 600, clientY: 200 });
+      cy.get(plot).should(($z) => {
+        expect(view($z).span).to.be.closeTo(start.span, start.span * 0.02);
+        expect(view($z).from).to.be.lessThan(start.from);
+      });
+    });
+    // Ctrl + wheel (also a trackpad pinch) zooms and keeps the year under the pointer.
+    cy.get("[data-testid=timeline]").then(($h) => {
+      const left = $h[0].getBoundingClientRect().left;
+      const width = $h[0].clientWidth;
+      const gutter = width < 520 ? 84 : 150;
+      const plotW = Math.max(200, width - gutter - 24);
+      const clientX = left + gutter + plotW * 0.75;
+      const yearAt = (v: ReturnType<typeof view>) => v.from + ((clientX - left - gutter) / plotW) * v.span;
+      cy.get(plot).then(($svg) => {
+        const start = view($svg);
+        const year = yearAt(start);
+        cy.get(plot).trigger("wheel", { deltaY: -100, ctrlKey: true, clientX, clientY: 200 });
+        cy.get(plot).should(($z) => {
+          const z = view($z);
+          expect(z.span).to.be.lessThan(start.span * 0.75);
+          expect(yearAt(z)).to.be.closeTo(year, start.span * 0.02);
+        });
+        cy.get(plot).trigger("wheel", { deltaY: 100, metaKey: true, clientX, clientY: 200 });
+        cy.get(plot).should(($z) => expect(view($z).span).to.be.closeTo(start.span, start.span * 0.02));
+      });
+    });
+  });
+
+  it("moves, scrolls, zooms and fits with the keys on the focused Timeline, never in a field", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get(plot).then(($svg) => {
+      const all = view($svg);
+      cy.get("[data-testid=timeline]").focus().type("+");
+      cy.get(plot).should(($z) => expect(view($z).span).to.be.closeTo(all.span / 2, 2));
+      cy.get(plot).then(($z) => {
+        const zoomed = view($z);
+        cy.get("[data-testid=timeline]").type("{rightarrow}");
+        cy.get(plot).should(($m) => {
+          expect(view($m).from).to.be.greaterThan(zoomed.from);
+          expect(view($m).span).to.be.closeTo(zoomed.span, 2);
+        });
+        cy.get("[data-testid=timeline]").type("{leftarrow}");
+        cy.get(plot).should(($m) => expect(view($m).from).to.be.closeTo(zoomed.from, 2));
+      });
+      cy.get("[data-testid=timeline]").type("-");
+      cy.get(plot).should(($z) => expect(view($z).span).to.be.closeTo(all.span, 2));
+      cy.get("[data-testid=timeline]").type("+0");
+      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
+      // ↓ scrolls the Lanes; the years stay.
+      cy.get("[data-testid=timeline]").type("{downarrow}");
+      cy.get("[data-testid=timeline]").should(($h) => expect($h[0].scrollTop).to.be.greaterThan(0));
+      cy.get("[data-testid=timeline]").type("{uparrow}");
+      cy.get("[data-testid=timeline]").should(($h) => expect($h[0].scrollTop).to.equal(0));
+      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
+      // Typed in the search field, none of them moves the Timeline.
+      cy.get("[data-testid=tl-search]").type("0+-{leftarrow}{rightarrow}");
+      cy.get("[data-testid=tl-search]").should("have.value", "0+-").clear();
+      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
+    });
+  });
+
+  it("shows how to zoom at the first plain wheel on a Device, then never again", () => {
+    // A per-Device setting: the afterEach puts the Device's own value back.
+    unseeWheelHint();
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
+    // A zoom or a move is no plain wheel: no hint.
+    cy.get(plot).trigger("wheel", { deltaY: -50, ctrlKey: true, clientX: 600, clientY: 200 });
+    cy.get(plot).trigger("wheel", { deltaY: 50, shiftKey: true, clientX: 600, clientY: 200 });
+    cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
+    cy.get(plot).trigger("wheel", { deltaY: 100, clientX: 600, clientY: 200 });
+    cy.get("[data-testid=tl-wheel-hint]")
+      .should("be.visible")
+      .invoke("text")
+      .should("match", /⌘|Ctrl/);
+    until(
+      "the hint remembered as seen",
+      () => cy.bridge<{ timeline_wheel_hint_seen?: boolean }>("get_settings"),
+      (s) => s.timeline_wheel_hint_seen === true,
+    );
+    cy.get("[data-testid=tl-wheel-hint-close]").click();
+    cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
+    cy.get(plot).trigger("wheel", { deltaY: 100, clientX: 600, clientY: 200 });
+    cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
+    // Not after a restart either.
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get(plot).trigger("wheel", { deltaY: 100, clientX: 600, clientY: 200 });
+    cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
+  });
+
+  it("writes round axis years and never zooms past the drawing limits", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    // Years as people say them: "4000 BCE", "1 CE", never "4001 BCE" or a year 0.
+    cy.get("[data-testid=tl-year]").each(($t) => {
+      const m = /^(\d+) (BCE|CE)$/.exec($t.text());
+      expect(m, `axis year "${$t.text()}"`).to.not.equal(null);
+      const n = Number(m![1]);
+      expect(n, "no year 0").to.be.greaterThan(0);
+      if (!(n === 1 && m![2] === "CE")) expect(n % 2, `${$t.text()} is round`).to.equal(0);
+    });
+    // Zooming far out stops at 5000 BCE (astronomical -4999) and 2500 CE.
+    for (let i = 0; i < 6; i++) cy.get("[data-testid=tl-zoom-out]").click();
+    cy.get("[data-testid=timeline] > svg").should(($z) => {
+      expect(Number($z.attr("data-from"))).to.equal(-4999);
+      expect(Number($z.attr("data-to"))).to.equal(2500);
+    });
+    // The closest zoom is one year across.
+    for (let i = 0; i < 14; i++) cy.get("[data-testid=tl-zoom-in]").click();
+    cy.get("[data-testid=timeline] > svg").should(($z) => {
+      expect(Number($z.attr("data-to")) - Number($z.attr("data-from"))).to.equal(1);
+    });
+  });
+
+  it("moves and zooms the view from the Overview strip, whatever the filters", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get(plot).then(($svg) => {
+      const all = view($svg);
+      // The strip runs over the years Fit all shows, its window the whole of it.
+      cy.get("[data-testid=tl-strip]").should(($s) => {
+        expect(Number($s.attr("data-from"))).to.equal(all.from);
+        expect(Number($s.attr("data-to"))).to.equal(all.to);
+      });
+      cy.get("[data-testid=tl-strip-mark]").should("have.length.greaterThan", 5);
+      cy.get("[data-testid=tl-strip]").then(($s) => {
+        const strip = $s[0].getBoundingClientRect();
+        stripWindow().then((w) => expect(w.width).to.be.closeTo(strip.width, 2));
+        // The years on screen, written out.
+        cy.get("[data-testid=tl-range]")
+          .invoke("text")
+          .should("match", /^\d+ BCE – \d+ (BCE|CE) · [\d,]+ years$/);
+        cy.get("[data-testid=tl-zoom-in]").click();
+        cy.get("[data-testid=tl-zoom-in]").click();
+        cy.get(plot).then(($z) => {
+          const zoomed = view($z);
+          // Dragging the window moves the view later, its width kept.
+          stripWindow().then((w) => dragStrip(w.left + w.width / 2, 60));
+          cy.get(plot).should(($m) => {
+            expect(view($m).from).to.be.greaterThan(zoomed.from);
+            expect(view($m).span).to.be.closeTo(zoomed.span, 2);
+          });
+          // Dragging its right edge zooms out, its left edge staying put.
+          cy.get(plot).then(($m) => {
+            const moved = view($m);
+            stripWindow().then((w) => dragStrip(w.right, 40));
+            cy.get(plot).should(($e) => {
+              expect(view($e).from).to.be.closeTo(moved.from, 1);
+              expect(view($e).span).to.be.greaterThan(moved.span);
+            });
+          });
+          // A click elsewhere centres the view there, its width kept.
+          cy.get(plot).then(($e) => {
+            const before = view($e);
+            dragStrip(strip.left + 4, 0);
+            cy.get(plot).should(($c) => {
+              expect(view($c).from).to.be.lessThan(before.from);
+              expect(view($c).span).to.be.closeTo(before.span, 2);
+            });
+          });
+        });
+      });
+      // Filters never change the strip's years or its marks.
+      cy.get("[data-testid=tl-strip-mark]").its("length").then((marks) => {
+        cy.get("[data-testid=tl-search]").type("Paul");
+        cy.get("[data-testid=tl-strip]").should(($s) => {
+          expect(Number($s.attr("data-from"))).to.equal(all.from);
+          expect(Number($s.attr("data-to"))).to.equal(all.to);
+        });
+        cy.get("[data-testid=tl-strip-mark]").should("have.length", marks);
+        cy.get("[data-testid=tl-search]").clear();
+      });
+    });
+  });
+
+  it("extends the strip with an earlier Date, and leaves out a Date past the limits", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-outside]").should("not.exist");
+    cy.get("[data-testid=tl-strip]").then(($s) => {
+      const from = Number($s.attr("data-from"));
+      cy.bridge<{ summary: { id: string } }>("create_document", {
+        docType: "character",
+        title: "Cy Early",
+        fields: { born: "4500 BCE" },
+      }).then(({ summary: early }) => {
+        cy.bridge<{ summary: { id: string } }>("create_document", {
+          docType: "character",
+          title: "Cy Before Time",
+          fields: { born: "9000 BCE" },
+        }).then(({ summary: far }) => {
+          // The bridge's writes do not reach the open page: reload it.
+          cy.openApp();
+          cy.get("[data-testid=nav-timeline]").click();
+          // An earlier Date stretches the strip; one past 5000 BCE does not.
+          cy.get("[data-testid=tl-strip]").should(($t) => {
+            expect(Number($t.attr("data-from"))).to.be.lessThan(from);
+            expect(Number($t.attr("data-from"))).to.be.within(-4999, -4500);
+          });
+          cy.get(`[data-testid=tl-lane][data-lane=${far.id}]`).should("not.exist");
+          // The note counts it and lists it; the item opens its Hub.
+          cy.get("[data-testid=tl-outside]")
+            .should("have.attr", "data-count", "1")
+            .invoke("text")
+            .should("match", /^1 Date outside 5000 BCE – 2500 CE$/);
+          cy.get("[data-testid=tl-outside]").click();
+          cy.get("[data-testid=tl-outside-item]").should("have.length", 1).and("have.attr", "data-doc", far.id);
+          cy.get("[data-testid=tl-outside-item]").click();
+          cy.hubTitle("Cy Before Time");
+          // No Date is changed.
+          cy.bridge<unknown>("get_document", { id: far.id }).then((d) =>
+            expect(JSON.stringify(d)).to.contain("9000 BCE"),
+          );
+          cy.bridge("delete_document", { id: far.id });
+          cy.bridge("delete_document", { id: early.id });
+        });
+      });
+    });
+  });
+
+  it("goes Back through the views, one step per gesture, and never leaves the Timeline", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-back]").should("be.disabled");
+    cy.get(plot).then(($svg) => {
+      const all = view($svg);
+      cy.get("[data-testid=tl-zoom-in]").click();
+      cy.get("[data-testid=tl-back]").should("not.be.disabled");
+      cy.get(plot).then(($z) => {
+        const zoomed = view($z);
+        // One drag of many moves is one step.
+        cy.get(plot)
+          .trigger("pointerdown", { pointerId: 1, pointerType: "mouse", button: 0, clientX: 700, clientY: 200 })
+          .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 650, clientY: 200 })
+          .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 600, clientY: 200 })
+          .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 550, clientY: 200 })
+          .trigger("pointerup", { pointerId: 1, pointerType: "mouse", clientX: 550, clientY: 200 });
+        cy.get(plot).should(($m) => expect(view($m).from).to.be.greaterThan(zoomed.from));
+        cy.get("[data-testid=tl-back]").click();
+        cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(zoomed));
+        cy.get("[data-testid=tl-back]").click();
+        cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(all));
+        cy.get("[data-testid=tl-back]").should("be.disabled");
+        cy.get("h1").should("contain", "Timeline");
+      });
+    });
+  });
+
+  it("records no Back step for a move that changes nothing", () => {
+    // Dates near both limits, so Fit all already shows 5000 BCE – 2500 CE.
+    cy.bridge<{ summary: { id: string } }>("create_document", {
+      docType: "character",
+      title: "Cy At Start",
+      fields: { born: "4990 BCE" },
+    }).then(({ summary: early }) => {
+      cy.bridge<{ summary: { id: string } }>("create_document", {
+        docType: "character",
+        title: "Cy At End",
+        fields: { born: "2490 CE" },
+      }).then(({ summary: late }) => {
+        // The bridge's writes do not reach the open page: reload it.
+        cy.openApp();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get(plot).should(($z) => {
+          expect(view($z).from).to.equal(-4999);
+          expect(view($z).to).to.equal(2500);
+        });
+        // From Fit all, Zoom out at the limits and Fit all again change nothing.
+        cy.get("[data-testid=tl-zoom-out]").click();
+        cy.get("[data-testid=tl-fit]").click();
+        cy.get("[data-testid=tl-back]").should("be.disabled");
+        cy.bridge("delete_document", { id: late.id });
+        cy.bridge("delete_document", { id: early.id });
+      });
+    });
   });
 
   it("is reachable from the Command Palette", () => {
@@ -451,7 +796,7 @@ describe("Timeline", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-lane]").its("length").then((all) => {
       // Zooming in drops the Lanes whose Dates fall outside the visible years.
-      cy.get("button[aria-label='Zoom in']").click().click().click();
+      cy.get("[data-testid=tl-zoom-in]").click().click().click();
       cy.get("[data-testid=tl-lane]").should("have.length.lessThan", all);
       cy.get("[data-testid=tl-filter]").click();
       cy.get("[data-testid=tl-in-view]").uncheck();

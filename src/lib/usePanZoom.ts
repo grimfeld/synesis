@@ -35,7 +35,7 @@ export function revealed(v: Viewport, b: Bounds, w: number, h: number, pad = 16)
 const CLICK_SLOP = 4;
 
 /** Capturing a pointer the browser does not know about throws; the drag works without it. */
-function capture(el: Element, id: number) {
+export function capture(el: Element, id: number) {
   try {
     el.setPointerCapture(id);
   } catch {
