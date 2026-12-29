@@ -1,0 +1,234 @@
+#!/usr/bin/env node
+// The nightly Cypress run (.github/workflows/nightly-e2e.yml).
+//
+//   node scripts/e2e-night.mjs run <shard> <shards>   run this runner's part of the suite
+//   node scripts/e2e-night.mjs run --spec <spec>...    run these specs, the same way
+//   node scripts/e2e-night.mjs report <dir>...        judge every spec from the results of all runners
+//
+// `run` needs a debug build of the app (`cargo build -p synesis`) and a
+// display (`xvfb-run`). Every spec gets the app freshly started with empty
+// app data, so one spec cannot slow down or break the next. A spec that fails
+// runs once more, only to say whether it fails every time: the run is red
+// either way.
+//
+// `report` starts from the spec files in the checkout, never from the results:
+// a spec with no result, or whose result holds no test, is a failure.
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const RESULTS = join(ROOT, "target", "e2e-night");
+const SPEC_TIMEOUT_MS = 30 * 60_000;
+
+/** Every spec of the suite, as cypress.config.ts finds them, with its size. */
+export function listSpecs(root = ROOT) {
+  const base = join(root, "cypress", "e2e");
+  return readdirSync(base, { recursive: true })
+    .map(String)
+    .filter((f) => f.endsWith(".cy.ts"))
+    .map((f) => ({ spec: relative(root, join(base, f)).split(sep).join("/"), size: statSync(join(base, f)).size }))
+    .sort((a, b) => a.spec.localeCompare(b.spec));
+}
+
+/** The specs of each of `shards` runners: the longest first, each to the runner with the least. */
+export function split(specs, shards) {
+  const bins = Array.from({ length: shards }, () => ({ size: 0, specs: [] }));
+  for (const s of [...specs].sort((a, b) => b.size - a.size || a.spec.localeCompare(b.spec))) {
+    const least = bins.reduce((min, b) => (b.size < min.size ? b : min));
+    least.size += s.size;
+    least.specs.push(s.spec);
+  }
+  return bins.map((b) => b.specs);
+}
+
+/** The file holding a spec's results of one try, in a results folder. */
+export const resultName = (spec, attempt) => `${spec.replace(/[\\/]/g, "__")}.${attempt}.json`;
+
+/** What went wrong with one try of a spec; null when every test of it passed. */
+function tryFailures(result) {
+  if (!result) return [{ title: "(the whole spec)", error: "it did not run to its end" }];
+  if (result.tests.length === 0) return [{ title: "(the whole spec)", error: result.error || "it ran no test" }];
+  const bad = result.tests
+    .filter((t) => t.state !== "passed")
+    .map((t) => ({ title: t.title, error: t.error || `the test was ${t.state}, not run` }));
+  if (result.error) bad.push({ title: "(the whole spec)", error: result.error });
+  return bad;
+}
+
+/**
+ * Judge every spec of `specs`. `read(spec, attempt)` gives a try's result, or
+ * null when there is none. A case that failed on the first try and not on the
+ * second is `flaky`; it is still a failure.
+ */
+export function judge(specs, read) {
+  const failures = [];
+  let tests = 0;
+  let ms = 0;
+  if (specs.length === 0) failures.push({ spec: "cypress/e2e", title: "(the whole suite)", error: "no spec was found", flaky: false });
+  for (const spec of specs) {
+    const first = read(spec, 1);
+    const second = read(spec, 2);
+    tests += first?.tests.length ?? 0;
+    ms += (first?.ms ?? 0) + (second?.ms ?? 0);
+    const again = second ? new Set(tryFailures(second).map((f) => f.title)) : null;
+    for (const f of tryFailures(first)) failures.push({ spec, ...f, flaky: again !== null && !again.has(f.title) });
+    // Only the second try failed it: a failure all the same.
+    const known = new Set(tryFailures(first).map((f) => f.title));
+    if (second) for (const f of tryFailures(second)) if (!known.has(f.title)) failures.push({ spec, ...f, flaky: true });
+  }
+  return { specs: specs.length, tests, ms, failures };
+}
+
+/** An error's first line, short enough for a list, with nothing in it Markdown or GitHub would act on. */
+const short = (text) => {
+  const line = text.split("\n").find((l) => l.trim() !== "") ?? "";
+  const plain = line.trim().replace(/`/g, "'");
+  return plain.length > 240 ? `${plain.slice(0, 240)}…` : plain;
+};
+
+/** The report as Markdown: the issue's text, and the run's summary. */
+export function markdown({ specs, tests, ms, failures }, { runUrl = "", commit = "" } = {}) {
+  const where = [commit && `\`${commit.slice(0, 7)}\``, runUrl && `[run](${runUrl})`].filter(Boolean).join(", ");
+  const head = `${tests} cases in ${specs} specs, ${Math.round(ms / 60_000)} minutes of tests${where ? ` (${where})` : ""}.`;
+  if (failures.length === 0) return `Every case passed: ${head}\n`;
+  const lines = [`**${failures.length} failing**, of ${head}`, ""];
+  let spec = "";
+  // GitHub refuses an issue longer than 65536 characters.
+  let room = 55_000;
+  for (const [i, f] of failures.entries()) {
+    const item = `- \`${f.title.replace(/`/g, "'")}\`${f.flaky ? " (failed one try of two)" : ""}\n  \`${short(f.error)}\``;
+    const block = f.spec === spec ? [item] : [`\n#### \`${f.spec}\`\n`, item];
+    room -= block.join("\n").length + 1;
+    if (room < 0) {
+      lines.push("", `…and ${failures.length - i} more: see the run.`);
+      break;
+    }
+    spec = f.spec;
+    lines.push(...block);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Wait until `url` answers, whatever it says. */
+async function answers(url, seconds, init) {
+  for (let i = 0; i < seconds * 4; i++) {
+    try {
+      const r = await fetch(url, { ...init, signal: AbortSignal.timeout(2000) });
+      await r.arrayBuffer();
+      return;
+    } catch {
+      await sleep(250);
+    }
+  }
+  throw new Error(`${url} did not answer within ${seconds} s`);
+}
+
+/** End a process and everything it started. */
+async function stop(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const ended = new Promise((r) => child.once("exit", r));
+  for (const signal of ["SIGTERM", "SIGKILL"]) {
+    try {
+      process.kill(-child.pid, signal);
+    } catch {
+      return;
+    }
+    if (await Promise.race([ended.then(() => true), sleep(5000).then(() => false)])) return;
+  }
+}
+
+async function run(mine, shard) {
+  mkdirSync(RESULTS, { recursive: true });
+  const app = join(ROOT, "target", "debug", "synesis");
+  if (!existsSync(app)) throw new Error("no debug build of the app: cargo build -p synesis");
+
+  // Bundle the packages before the first page asks for them: Vite reloads a page when it finds a new one.
+  spawnSync("npx", ["vite", "optimize"], { cwd: ROOT, stdio: "inherit" });
+  const log = (name) => openSync(join(RESULTS, name), "a");
+  const start = (cmd, args, name, env = {}) => {
+    const out = log(name);
+    return spawn(cmd, args, { cwd: ROOT, detached: true, stdio: ["ignore", out, out], env: { ...process.env, ...env } });
+  };
+  const vite = start("npx", ["vite"], `vite-${shard}.log`);
+  let failed = 0;
+  try {
+    await answers("http://localhost:1420/", 60);
+    for (const [i, spec] of mine.entries()) {
+      for (const attempt of [1, 2]) {
+        console.log(`\n=== ${i + 1}/${mine.length} ${spec}${attempt === 2 ? ", again" : ""}`);
+        const home = mkdtempSync(join(tmpdir(), "synesis-e2e-app-"));
+        const dirs = { XDG_DATA_HOME: join(home, "data"), XDG_CONFIG_HOME: join(home, "config") };
+        const running = start("xvfb-run", ["-a", app], `app-${shard}.log`, dirs);
+        const file = join(RESULTS, resultName(spec, attempt));
+        try {
+          await answers("http://127.0.0.1:4321/invoke/get_settings", 60, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: "{}",
+          });
+          spawnSync("npx", ["cypress", "run", "--spec", spec], {
+            cwd: ROOT,
+            stdio: "inherit",
+            timeout: SPEC_TIMEOUT_MS,
+            // XDG_CONFIG_HOME stays Cypress's own; XDG_DATA_HOME tells cypress.config.ts where the app's data is.
+            env: { ...process.env, XDG_DATA_HOME: dirs.XDG_DATA_HOME, E2E_RESULT: file },
+          });
+        } catch (e) {
+          console.error(`${spec}: ${e.message}`);
+        } finally {
+          await stop(running);
+        }
+        const bad = tryFailures(readResult(file));
+        if (bad.length === 0) break;
+        if (attempt === 1) failed++;
+        for (const f of bad) console.log(`FAILED ${f.title}\n       ${short(f.error)}`);
+      }
+    }
+  } finally {
+    await stop(vite);
+  }
+  console.log(`\n${mine.length - failed} of ${mine.length} specs passed on this runner.`);
+  // Not judged here: `report` sees every runner, this one's missing specs included.
+}
+
+const readResult = (file) => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+function report(dirs) {
+  // Wherever the results lie in these folders: each runner's are a folder of their own.
+  const files = dirs.flatMap((d) => readdirSync(d, { recursive: true }).map((f) => join(d, String(f))));
+  const read = (spec, attempt) => {
+    const name = resultName(spec, attempt);
+    const file = files.find((f) => basename(f) === name);
+    return file ? readResult(file) : null;
+  };
+  const verdict = judge(listSpecs().map((s) => s.spec), read);
+  const text = markdown(verdict, { runUrl: process.env.RUN_URL, commit: process.env.GITHUB_SHA });
+  mkdirSync(RESULTS, { recursive: true });
+  writeFileSync(join(RESULTS, "report.md"), text);
+  console.log(text);
+  process.exitCode = verdict.failures.length > 0 ? 1 : 0;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [what, ...args] = process.argv.slice(2);
+  if (what === "run" && args[0] === "--spec" && args.length > 1) await run(args.slice(1), "some");
+  else if (what === "run") {
+    const [shard, shards] = args.map(Number);
+    const mine = split(listSpecs(), shards)[shard - 1];
+    if (!mine?.length) throw new Error(`runner ${shard} of ${shards} has no spec`);
+    await run(mine, shard);
+  }
+  else if (what === "report") report(args.length ? args : [RESULTS]);
+  else throw new Error("e2e-night.mjs run <shard> <shards> | run --spec <spec>... | report <dir>...");
+}
