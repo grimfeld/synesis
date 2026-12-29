@@ -81,9 +81,9 @@ describe("Places", () => {
     const names = () => cy.get("[data-testid=gazetteer-option] [data-testid=place-row-name]");
     cy.get("[data-testid=gazetteer] input").type("Acts 13");
     // Acts 13:1 names Antioch in Syria and Cyrene, 13:4 Cyprus and Seleucia, 13:5 Salamis.
-    names()
-      .then((els) => [...els].slice(0, 5).map((el) => el.textContent))
-      .should("deep.equal", ["Antioch", "Cyrene", "Cyprus", "Seleucia", "Salamis"]);
+    names().should((els) =>
+      expect([...els].slice(0, 5).map((el) => el.textContent)).to.deep.equal(["Antioch", "Cyrene", "Cyprus", "Seleucia", "Salamis"]),
+    );
     cy.get("[data-testid=gazetteer-option]").first().find("[data-testid=place-row-note]").should("have.text", "in Syria");
     cy.get("[data-testid=gazetteer-option]").first().find("[data-testid=place-row-verses]").should("contain", "Acts 13:1");
     // The picker's usual limit.
