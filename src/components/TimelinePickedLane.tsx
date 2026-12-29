@@ -10,7 +10,7 @@ import type { Emphasis, Lane, Placed } from "@/lib/timeline";
 import type { StackedLabel } from "@/lib/timelinePick";
 import { useT } from "@/i18n";
 import { TypeDot } from "@/components/DocLink";
-import { LANE_H, LaneMark } from "@/components/TimelineLane";
+import { LANE_H, LaneMark, type ClusterAt } from "@/components/TimelineLane";
 import { Button } from "@/components/ui/button";
 
 /** How many lines the picked Lane's labels may take before they are left out. */
@@ -36,6 +36,7 @@ export function TimelinePickedLane({
   actions,
   plotProps,
   closeRef,
+  sectionRef,
   onClose,
   onCluster,
   onPick,
@@ -63,9 +64,11 @@ export function TimelinePickedLane({
   /** The plot's drag and pinch handlers, as on the other Lanes. */
   plotProps: object;
   closeRef?: Ref<HTMLButtonElement>;
+  /** The Lane itself, focused after a pick from the keyboard (its actions are next). */
+  sectionRef?: Ref<HTMLElement>;
   onClose: () => void;
-  onCluster: (p: Placed) => void;
-  onPick: (id: string) => void;
+  onCluster: (p: Placed, at: ClusterAt) => void;
+  onPick: (id: string, keyboard?: boolean) => void;
   onEnter: (p: Placed, on: Emphasis, x: number, y: number) => void;
   onLeave: () => void;
 }) {
@@ -75,21 +78,29 @@ export function TimelinePickedLane({
   const mid = LANE_H / 2;
   return (
     <section
+      ref={sectionRef}
+      tabIndex={-1}
       data-testid="tl-pick"
       data-lane={lane.id}
       data-type={lane.type}
       data-lines={lines}
       aria-label={t.tl_pick_label(lane.title)}
-      className="border-y bg-background"
+      className="border-y bg-background outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
-      <div className="flex min-w-0 items-center gap-2 px-2 py-1">
-        <TypeDot type={lane.type} />
-        <span data-testid="tl-pick-title" className="min-w-0 flex-1 truncate text-xs font-semibold">
-          {lane.title}
-        </span>
-        {/* The Lane's actions go here (#449), before the close button. */}
-        <div data-testid="tl-pick-actions" className="flex min-w-0 shrink-0 flex-wrap items-center gap-1">
-          {actions}
+      {/* The title, then the actions, which go under it when the row is
+          short of room (a phone, French labels); the close button stays
+          at the end of the first line. */}
+      <div className="flex min-w-0 items-start gap-2 px-2 py-1">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="flex min-h-7 min-w-0 max-w-full items-center gap-2">
+            <TypeDot type={lane.type} />
+            <span data-testid="tl-pick-title" className="min-w-0 truncate text-xs font-semibold">
+              {lane.title}
+            </span>
+          </span>
+          <div data-testid="tl-pick-actions" className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
+            {actions}
+          </div>
         </div>
         <Button
           ref={closeRef}
@@ -98,6 +109,7 @@ export function TimelinePickedLane({
           data-testid="tl-pick-close"
           aria-label={t.tl_pick_close(lane.title)}
           title={t.tl_pick_close(lane.title)}
+          className="shrink-0"
           onClick={onClose}
         >
           <X />

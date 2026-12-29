@@ -4,8 +4,12 @@ import { describe, expect, it } from "vitest";
 import type { DatedProperty, DocSummary, DocType, PlaceTie } from "../api";
 import { buildLanes, placeMarks, TIMELINE_LIMITS, type Lane, type Mark } from "../timeline";
 import {
+  clusterGesture,
   dimmedLanes,
+  laneName,
   laneYears,
+  markName,
+  pickZoomView,
   lifePlaces,
   pickedLabelItems,
   pickedLane,
@@ -321,5 +325,81 @@ describe("pickedLabelItems", () => {
     const [lane] = buildLanes([row("born", -4), row("circumcised", -4)], [], "Events");
     const items = pickedLabelItems(placeMarks(lane.marks, px, 1000), { born: placesOf.born }, [0, 1000]);
     expect(items.map((i) => i.text)).to.deep.equal(["bethlehem"]);
+  });
+});
+
+describe("pickZoomView", () => {
+  it("shows a Subject's years with a tenth of them to spare on each side", () => {
+    expect(pickZoomView([-4, 96])).to.deep.equal([-14, 106]);
+  });
+
+  it("gives a short life or a lone Date some years around it", () => {
+    expect(pickZoomView([64, 64])).to.deep.equal([59, 69]);
+    expect(pickZoomView([10, 20])).to.deep.equal([5, 25]);
+  });
+
+  it("stays inside the drawing limits", () => {
+    const [lo, hi] = pickZoomView([TIMELINE_LIMITS[0], TIMELINE_LIMITS[1]]);
+    expect(lo).to.equal(TIMELINE_LIMITS[0]);
+    expect(hi).to.equal(TIMELINE_LIMITS[1]);
+  });
+});
+
+describe("clusterGesture", () => {
+  const david = doc("david");
+  const cluster = (marks: Mark[]) => ({ key: "c", marks, x: 0, x2: null, label: null });
+
+  it("zooms a Cluster whose Dates differ", () => {
+    const p = cluster([mark(david, -1010), mark(david, -1000)]);
+    expect(clusterGesture(p, [-1500, -500])).to.equal("zoom");
+  });
+
+  it("lists a Cluster whose Dates are identical: no zoom can split it", () => {
+    const p = cluster([mark(david, -1000), mark(doc("e", "event"), -1000)]);
+    expect(clusterGesture(p, [-1500, -500])).to.equal("list");
+  });
+
+  it("lists a Cluster still together at the closest zoom", () => {
+    const p = cluster([mark(david, -1000), mark(david, -999.99)]);
+    expect(clusterGesture(p, [-1000.5, -999.5])).to.equal("list");
+  });
+});
+
+describe("markName", () => {
+  const jesus = doc("Jesus");
+
+  it("says a Span's title and its Dates", () => {
+    const m = mark(jesus, -4, 33, { label: "Jesus", text: "2 BCE – 33 CE" });
+    expect(markName(m)).to.equal("Jesus, 2 BCE – 33 CE");
+  });
+
+  it("says which Date a point is", () => {
+    const m = mark(jesus, 26, null, { label: "Baptised", text: "26 CE" });
+    expect(markName(m)).to.equal("Jesus, Baptised 26 CE");
+  });
+
+  it("says an Event's title on a Subject's Lane", () => {
+    const ev = doc("Crucifixion", "event");
+    const m = mark(ev, 33, null, { label: "Crucifixion", text: "14 Nisan 33 CE" });
+    expect(markName(m)).to.equal("Crucifixion, 14 Nisan 33 CE");
+  });
+});
+
+describe("laneName", () => {
+  it("says a Subject's title and its own Dates, not the Events on its Lane", () => {
+    const david = doc("David");
+    const ev = doc("Anointing", "event");
+    const l = lane(david, [
+      mark(david, -1040, -970, { label: "David", text: "1040 BCE – 970 BCE" }),
+      mark(ev, -1025, null, { label: "Anointing", text: "1025 BCE" }),
+      mark(david, -1010, null, { label: "Crowned", text: "1010 BCE", key: "d:crowned" }),
+    ]);
+    expect(laneName(l)).to.equal("David, 1040 BCE – 970 BCE, Crowned 1010 BCE");
+  });
+
+  it("says the title alone on a Lane of Events only", () => {
+    const peter = doc("Peter");
+    const l = lane(peter, [mark(doc("Pentecost", "event"), 30, null, { label: "Pentecost" })]);
+    expect(laneName(l)).to.equal("Peter");
   });
 });

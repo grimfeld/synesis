@@ -113,6 +113,12 @@ export const en = {
   /** The picked Subject's Lane (CONTEXT.md, Pick), pinned under the Events Lane. */
   tl_pick_label: (name: string) => `Picked: ${name}`,
   tl_pick_close: (name: string) => `Close ${name}`,
+  /** The picked Lane's actions (#449); Hide reads `tl_lane_hide` to a screen reader. */
+  tl_pick_hub: "Open Hub",
+  tl_pick_zoom: "Zoom to its years",
+  tl_pick_hide: "Hide",
+  /** A Cluster as a screen reader hears it: how many, then each member's title and Date. */
+  tl_cluster_label: (n: number, names: string) => `${n} together: ${names}`,
   tl_hidden_lanes: "Hidden Lanes",
   tl_hidden_show: "Show",
   tl_hidden_show_name: (name: string) => `Show ${name}`,

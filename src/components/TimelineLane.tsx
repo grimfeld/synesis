@@ -7,11 +7,15 @@
 //
 // A click on a Subject's mark or name picks it (CONTEXT.md, Pick); a click on
 // an Event still opens its Hub (#383 part 2 changes that); a double-click on
-// either opens its Hub. No gesture here changes a Date.
-import type { MouseEvent as ReactMouseEvent } from "react";
+// either opens its Hub. A Subject's marks and name, a Cluster and an Event
+// on the Events Lane are reached with Tab too, Enter doing what a click does,
+// and a screen reader hears the title and Date (`markName`, `laneName`). No
+// gesture here changes a Date.
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 import { EyeOff } from "lucide-react";
 import { markTitle, runsOnAttr, type Emphasis, type Lane, type Mark, type Placed } from "@/lib/timeline";
 import { hideLane } from "@/lib/timelineFilters";
+import { laneName, markName } from "@/lib/timelinePick";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
 import { certaintyAttrs, pointLook, spanFill } from "@/components/CertaintyShapes";
@@ -32,6 +36,20 @@ export interface MarkTestIds {
 }
 
 const LANE_IDS: MarkTestIds = { mark: "tl-mark", cluster: "tl-cluster" };
+
+/** Where a Cluster was opened from: the pointer's place or the focused mark's, and how. */
+export interface ClusterAt {
+  x: number;
+  y: number;
+  on: Emphasis;
+  /** The Cluster's own element, for the focus to come back to. */
+  el: Element;
+  /** Opened with Enter: its list takes the focus. */
+  keyboard: boolean;
+}
+
+/** Enter or Space on a focused mark or name: what a click there does. */
+const activates = (e: ReactKeyboardEvent) => e.key === "Enter" || e.key === " ";
 
 /**
  * One placed mark: a bar for a span, a point, or a Cluster's count, centred
@@ -58,13 +76,14 @@ export function LaneMark({
   fadeId: string;
   inlineLabel?: boolean;
   ids?: MarkTestIds;
-  onCluster: (p: Placed) => void;
-  /** A Subject's own mark clicked: pick that Subject. */
-  onPick: (id: string) => void;
+  onCluster: (p: Placed, at: ClusterAt) => void;
+  /** A Subject's own mark clicked: pick that Subject; `keyboard` when with Enter. */
+  onPick: (id: string, keyboard?: boolean) => void;
   onEnter: (p: Placed, on: Emphasis, x: number, y: number) => void;
   onLeave: () => void;
 }) {
   const s = useStore();
+  const t = useT();
   const [m] = p.marks;
   const cluster = p.marks.length > 1;
   const look = pointLook(m.fromCertainty);
@@ -77,11 +96,21 @@ export function LaneMark({
   const onLane = m.echo === true;
   // A point over a span rides above the bar rather than on it.
   const cy = mid - (p.overSpan ? 7 : 0);
+  const act = (el: Element, x: number, y: number, pointer: string, keyboard: boolean) => {
+    if (cluster) onCluster(p, { x, y, el, keyboard, on: { lane: laneId, pointer, marks: p.marks } });
+    else if (m.type === "event") s.openDoc(m.doc.id);
+    else onPick(m.doc.id, keyboard);
+  };
   const click = (e: ReactMouseEvent) => {
     e.stopPropagation();
-    if (cluster) onCluster(p);
-    else if (m.type === "event") s.openDoc(m.doc.id);
-    else onPick(m.doc.id);
+    act(e.currentTarget, e.clientX, e.clientY, "mouse", false);
+  };
+  const key = (e: ReactKeyboardEvent<SVGGElement>) => {
+    if (!activates(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const r = e.currentTarget.getBoundingClientRect();
+    act(e.currentTarget, r.left + r.width / 2, r.bottom, "keyboard", true);
   };
   const open = (e: ReactMouseEvent) => {
     e.stopPropagation();
@@ -94,8 +123,15 @@ export function LaneMark({
       data-count={cluster ? p.marks.length : undefined}
       {...(cluster ? {} : certaintyAttrs(m, p.x2 != null))}
       data-runs-on={runsOnAttr(p)}
-      className="cursor-pointer"
+      // An Event echoed small is reached on the Events Lane instead.
+      tabIndex={onLane ? undefined : 0}
+      role="button"
+      aria-label={
+        cluster ? t.tl_cluster_label(p.marks.length, p.marks.map(markName).join("; ")) : markName(m)
+      }
+      className="cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       onClick={click}
+      onKeyDown={key}
       onDoubleClick={open}
       onPointerEnter={(e) =>
         onEnter(p, { lane: laneId, pointer: e.pointerType, marks: p.marks }, e.clientX, e.clientY)
@@ -180,10 +216,10 @@ export function TimelineLane({
   dimmed?: boolean;
   /** It is the picked Subject's own Lane. */
   picked?: boolean;
-  /** A Cluster clicked: zoom it apart. */
-  onCluster: (p: Placed) => void;
-  /** A Subject's mark or name clicked: pick it. */
-  onPick: (id: string) => void;
+  /** A Cluster clicked: zoom it apart, or list it. */
+  onCluster: (p: Placed, at: ClusterAt) => void;
+  /** A Subject's mark or name clicked: pick it; `keyboard` when with Enter. */
+  onPick: (id: string, keyboard?: boolean) => void;
   /** The pointer entered a mark or Cluster at (x, y). */
   onEnter: (p: Placed, on: Emphasis, x: number, y: number) => void;
   onLeave: () => void;
@@ -225,13 +261,22 @@ export function TimelineLane({
           )}
           <span
             data-testid="tl-lane-name"
+            {...(lane.doc
+              ? { tabIndex: 0, role: "button", "aria-label": laneName(lane) }
+              : {})}
             className={
               lane.doc
-                ? `min-w-0 cursor-pointer truncate text-xs text-foreground hover:underline${picked ? " font-semibold" : ""}`
+                ? `min-w-0 cursor-pointer truncate rounded-sm text-xs text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring${picked ? " font-semibold" : ""}`
                 : "min-w-0 truncate text-[11px] font-semibold uppercase text-muted-foreground"
             }
             onClick={() => lane.doc && onPick(lane.doc.id)}
             onDoubleClick={() => lane.doc && s.openDoc(lane.doc.id)}
+            onKeyDown={(e) => {
+              if (!lane.doc || !activates(e)) return;
+              e.preventDefault();
+              e.stopPropagation();
+              onPick(lane.doc.id, true);
+            }}
           >
             {lane.title}
           </span>
