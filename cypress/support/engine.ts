@@ -7,7 +7,7 @@
 //
 // What it cannot do (Pairing, the network, a write that fails) a test answers
 // itself, with `cy.answer`.
-import { call, copyDisk, makeFolder, newDisk, readFile, start, writeFile, type Disk, type Exports, type VaultFiles } from "../../src/lib/wasmEngine";
+import { call, copyDisk, makeFolder, newDisk, nodeAt, readFile, start, writeFile, type Disk, type Exports, type VaultFiles } from "../../src/lib/wasmEngine";
 
 type Args = Record<string, unknown>;
 /** Answer a command in the engine's place. `real` gives the engine's own answer. */
@@ -71,12 +71,11 @@ export function fileTask(task: string, arg: unknown): unknown {
   const path = typeof arg === "string" ? arg : (arg as { path: string }).path;
   if (!disk || !path.startsWith(`${VAULT}/`)) throw new Error(`${task}: not in the test's Vault: ${path}`);
   const rel = path.slice(VAULT.length + 1);
-  const text = readFile(disk.vault, rel);
   switch (task) {
     case "file:read":
-      return text;
+      return readFile(disk.vault, rel);
     case "file:exists":
-      return text !== null;
+      return nodeAt(disk.vault, rel) !== undefined;
     case "file:write":
       writeFile(disk.vault, rel, { text: (arg as { text: string }).text });
       return null;

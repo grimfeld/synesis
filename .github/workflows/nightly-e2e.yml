@@ -18,7 +18,7 @@ on:
   schedule:
     - cron: "23 2 * * *" # 03:23 in Paris in winter, 04:23 in summer
   workflow_dispatch:
-  push: # TEMPORARY: the baseline run, removed before review
+  push: # TEMPORARY: one full run of this branch, removed before review
     branches: [claude/test-pyramid-1]
     paths: [.github/workflows/nightly-e2e.yml]
 

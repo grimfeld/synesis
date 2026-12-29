@@ -74,10 +74,16 @@ export function writeFile(root: Directory, path: string, body: VaultFiles[string
   dir.contents.set(name, file);
 }
 
-/** The text of the file at `path` in `root`; null when there is none. */
-export function readFile(root: Directory, path: string): string | null {
+/** The file or folder at `path` in `root`, if there is one. */
+export function nodeAt(root: Directory, path: string): unknown {
   let node: unknown = root;
   for (const p of path.split("/")) node = node instanceof Directory ? node.contents.get(p) : undefined;
+  return node;
+}
+
+/** The text of the file at `path` in `root`; null when there is none. */
+export function readFile(root: Directory, path: string): string | null {
+  const node = nodeAt(root, path);
   return node instanceof File ? new TextDecoder().decode(node.data) : null;
 }
 
