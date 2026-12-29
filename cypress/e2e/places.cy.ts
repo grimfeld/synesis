@@ -2,6 +2,8 @@
 // Set-location dialog on the Place hub (pick from the gazetteer or click the map).
 describe("Places", () => {
   beforeEach(() => cy.openApp());
+  // One test switches to French; the rest assert English strings.
+  afterEach(() => cy.bridge("set_language", { lang: "en" }));
 
   it("New Place: picking a gazetteer hit fills title, coordinates and modern name", () => {
     cy.runCommand("New Place");
@@ -27,14 +29,53 @@ describe("Places", () => {
     );
   });
 
+  it("New Place in French: a Bible place is found, shown and titled by its French name (PLAN §40)", () => {
+    cy.bridge("set_language", { lang: "fr" });
+    cy.openApp();
+    cy.palette(">place");
+    cy.get("[data-testid=palette] [cmdk-item][data-value='create.place']").first().click();
+    for (const q of ["Ephesus", "Éphèse"]) {
+      cy.get("[data-testid=gazetteer] input").clear().type(q);
+      cy.get("[data-testid=gazetteer-option] [data-testid=place-row-name]").first().should("have.text", "Éphèse");
+    }
+    cy.get("[data-testid=gazetteer-option]").first().trigger("mousedown");
+    cy.get("[data-testid=new-doc-title]").should("have.value", "Éphèse");
+  });
+
+  it("New Place: two places of one name read differently (PLAN §40, rows)", () => {
+    cy.runCommand("New Place");
+    cy.get("[data-testid=gazetteer] input").type("Antioch");
+    cy.get("[data-testid=gazetteer-option]")
+      .filter(":has([data-testid=place-row-note]:contains('in Pisidia'))")
+      .should("have.length", 1)
+      .within(() => {
+        cy.get("[data-testid=place-row-name]").should("have.text", "Antioch");
+        cy.get("[data-testid=place-row-verses]").should("have.text", "Acts 13:14, 14:19, 14:21");
+        cy.get("[data-testid=place-row-count]").should("have.text", "4 verses");
+      });
+    cy.get("[data-testid=gazetteer-option]")
+      .filter(":has([data-testid=place-row-note]:contains('in Syria'))")
+      .should("have.length", 1)
+      .within(() => {
+        cy.get("[data-testid=place-row-name]").should("have.text", "Antioch");
+        cy.get("[data-testid=place-row-verses]").should("have.text", "Acts 6:5, 11:19, 11:20");
+        cy.get("[data-testid=place-row-count]").should("have.text", "18 verses");
+      });
+    // Picking one titles the Place with the plain name.
+    cy.get("[data-testid=gazetteer-option]")
+      .filter(":has([data-testid=place-row-note]:contains('in Pisidia'))")
+      .trigger("mousedown");
+    cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch");
+  });
+
   it("Set location on a Place hub: gazetteer pick, then a click on the map", () => {
     cy.openDoc("Corinth");
     cy.get("[data-testid=property-lat] input").should("have.value", "37.9058");
     cy.get("button[aria-label='Set location']").click();
     cy.get("[data-testid=set-location]").should("be.visible");
     cy.get("[data-testid=gazetteer] input").type("Jerusalem");
-    cy.get("[data-testid=gazetteer] button")
-      .contains(/^Jerusalem$/)
+    cy.get("[data-testid=gazetteer-option]")
+      .contains("[data-testid=place-row-name]", /^Jerusalem$/)
       .click();
     cy.get("[data-testid=set-location-pos]").should(
       "contain",

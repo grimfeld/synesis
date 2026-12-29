@@ -57,7 +57,8 @@ import {
   TYPE_FILTERS,
 } from "@/lib/paletteQuery";
 import { useStore } from "@/lib/store";
-import { placeTitle } from "@/lib/map";
+import { hitName, placeRow, type PlaceRow } from "@/lib/map";
+import { PlaceRowText } from "./PlaceRowText";
 import { KindPicker } from "@/components/KindPicker";
 import { addAtlas } from "@/lib/atlas";
 import { quoteBody } from "@/lib/clippingBody";
@@ -349,6 +350,7 @@ function GazetteerPicker({
 }) {
   const t = useT();
   const lang = useLang();
+  const s = useStore();
   const [q, setQ] = useState("");
   const [focus, setFocus] = useState(false);
   // The gazetteer is a table shipped with the app, not something the vault
@@ -376,20 +378,18 @@ function GazetteerPicker({
       {focus && hits.length > 0 && (
         <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md">
           {hits.map((h) => (
-            <li key={h.name}>
+            <li key={h.id}>
               <button
                 type="button"
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+                data-testid="gazetteer-option"
+                className="flex w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
                 onMouseDown={() => {
-                  onPick(h, placeTitle(h, lang));
+                  onPick(h, hitName(h, lang));
                   setQ("");
                 }}
               >
-                <TypeDot type="place" />
-                <span className="truncate">{(lang === "fr" && h.name_fr) || h.name}</span>
-                <span className="ml-auto shrink-0 truncate text-xs text-muted-foreground">
-                  {h.modern_name !== h.name ? h.modern_name : ""}
-                </span>
+                <TypeDot type="place" className="mt-1.5" />
+                <PlaceRowText row={placeRow(h, s.books, lang)} />
               </button>
             </li>
           ))}
@@ -599,6 +599,8 @@ export interface PickerExtra {
   label: string;
   /** Beside the label, muted: "Modern name · new". */
   detail?: string;
+  /** A Bible place's row, shown instead of the label, with `detail` as its tag. */
+  place?: PlaceRow;
   /** Its dot's colour. */
   type: DocType;
   onPick: () => void;
@@ -807,12 +809,23 @@ export function DocPicker({
                 key={x.key}
                 {...optionProps(i)}
                 data-testid="picker-extra"
-                className={cn(row, "hover:bg-accent", active === i && "bg-accent text-accent-foreground")}
+                className={cn(
+                  row,
+                  "hover:bg-accent",
+                  x.place && "items-start",
+                  active === i && "bg-accent text-accent-foreground",
+                )}
                 onClick={() => pickExtra(x)}
               >
-                <TypeDot type={x.type} />
-                <span className={label}>{x.label}</span>
-                {x.detail && <span className={cn(label, "text-xs text-muted-foreground")}>{x.detail}</span>}
+                <TypeDot type={x.type} className={x.place && "mt-1.5"} />
+                {x.place ? (
+                  <PlaceRowText row={x.place} tag={x.detail} />
+                ) : (
+                  <>
+                    <span className={label}>{x.label}</span>
+                    {x.detail && <span className={cn(label, "text-xs text-muted-foreground")}>{x.detail}</span>}
+                  </>
+                )}
               </li>
             );
           })}
