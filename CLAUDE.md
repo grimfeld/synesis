@@ -59,6 +59,12 @@ shrink below its content is simply clipped. When adding UI:
   fails on anything laid out wider than the box that clips it. Add a case there when
   a new view has long labels.
 
+## Keyboard focus
+
+When an action removes, disables or closes what holds the keyboard focus (a chip's ×, a form's
+Cancel, a menu), move the focus on purpose: to the next item, else to the control that opened it.
+Never leave it on `<body>`. Test it.
+
 ## UI smoke testing without the Tauri window
 
 In debug builds the app starts an HTTP bridge on `127.0.0.1:4321` (`src-tauri/src/devbridge.rs`); `src/lib/devbridge.ts` routes `invoke` to it when the page runs in a plain browser. So with `npm run tauri dev` running, open `http://localhost:1420` in Chrome, or drive it headless with `node scripts/ui-smoke.mjs '<json steps>'` (screenshots + console errors). Webview errors are also forwarded to the terminal as `[ui:…]` lines.
