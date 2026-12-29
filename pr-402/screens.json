@@ -1,0 +1,70 @@
+[
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/01.png",
+    "caption": "Web test build, en, light, 1200px: pinned axis and Events Lane, Overview strip, written range, Back"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/02.png",
+    "caption": "en, light, 1200px: after dragging the strip window (Back enabled)"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/03.png",
+    "caption": "en, dark, 1200px"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/04.png",
+    "caption": "fr, light, 1200px"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/05.png",
+    "caption": "fr, dark, 1200px"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/06.png",
+    "caption": "en, light, 390px"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/07.png",
+    "caption": "fr, light, 390px"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/08.png",
+    "caption": "en, dark, 390px"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/09.png",
+    "caption": "fr, dark, 390px"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/10.png",
+    "caption": "en, light, 320px"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/11.png",
+    "caption": "fr, light, 320px"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/12.png",
+    "caption": "en, dark, 320px"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/13.png",
+    "caption": "fr, dark, 320px"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/14.png",
+    "caption": "Demo Vault copy with Dates at 9000 BCE and 4000 CE: the out-of-range note"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/15.png",
+    "caption": "The out-of-range list opened"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/16.png",
+    "caption": "fr, 320px: the out-of-range note"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-402/17.png",
+    "caption": "fr, 320px: the list opened"
+  }
+]
