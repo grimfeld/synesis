@@ -1,5 +1,5 @@
 // The Overview strip (CONTEXT.md) and the written range: the pure maths the
-// Timeline's strip draws and drags with (`src/lib/timeline.ts`).
+// Timeline's strip draws and drags with (`src/lib/overviewStrip.ts`).
 import { describe, expect, it } from "vitest";
 import type { BibleDate, DatedProperty, DocSummary } from "../api";
 import {
@@ -16,7 +16,7 @@ import {
   writtenRange,
   type Strip,
   type StripLabel,
-} from "../timeline";
+} from "../overviewStrip";
 
 const EN = {
   bce: "BCE",

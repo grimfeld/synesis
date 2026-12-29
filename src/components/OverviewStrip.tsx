@@ -2,14 +2,14 @@
 // Timeline's axis, with where the Dates are and the years on screen as a
 // window. Drag the window to move the view, drag an edge to zoom, press
 // elsewhere to centre the view there (and keep dragging to move on from it).
-// The maths is in `src/lib/timeline.ts` (`stripWindow`, `stripGrip`,
+// The maths is in `src/lib/overviewStrip.ts` (`stripWindow`, `stripGrip`,
 // `stripDrag`, `centreOn`, `stripMarks`, `stripTicks`); this only draws it
 // and turns presses into views.
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { DatedProperty } from "@/lib/api";
+import { formatYear, TIMELINE_LIMITS, type View } from "@/lib/timeline";
 import {
   centreOn,
-  formatYear,
   STRIP_BIN_PX,
   stripDrag,
   stripGrip,
@@ -19,9 +19,7 @@ import {
   stripYear,
   type Strip,
   type StripGrip,
-  TIMELINE_LIMITS,
-  type View,
-} from "@/lib/timeline";
+} from "@/lib/overviewStrip";
 import { Info } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { propertyLabel, useFormat, useT } from "@/i18n";

@@ -40,7 +40,6 @@ import {
   panView,
   recordView,
   vaultExtent,
-  writtenRange,
   type View,
   type ViewHistory,
   yearTicks,
@@ -63,6 +62,7 @@ import {
   type Mark,
   type Placed,
 } from "@/lib/timeline";
+import { writtenRange } from "@/lib/overviewStrip";
 import { timelineKey, wheelHintDue, wheelIntent } from "@/lib/timelineInput";
 import { MOD } from "@/lib/keys";
 import { filterByPeriod, isFiltered, itemsOf, NO_PERIOD_FILTER, tiesOf } from "@/lib/period";
