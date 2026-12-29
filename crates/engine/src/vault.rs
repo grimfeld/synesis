@@ -3145,10 +3145,11 @@ impl Vault {
     pub fn coverage(&self) -> Result<Vec<CoverageCell>> {
         self.index.coverage()
     }
-    /// Every verse the document's Passages cite (PLAN §40).
+    /// Every Place as recognition reads it (PLAN §42).
     pub fn vault_places(&self) -> Result<Vec<crate::gazetteer::VaultPlace>> {
         self.index.vault_places()
     }
+    /// Every verse the document's Passages cite (PLAN §40).
     pub fn cited_verses(&self, id: &str) -> Result<Vec<VerseId>> {
         self.index.cited_verses(id)
     }
