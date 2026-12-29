@@ -4025,8 +4025,20 @@ mod tests {
         fs::write(dir.path().join("Notes/verse.md"), "Matthew 2:23.\n").unwrap();
         fs::write(dir.path().join("Notes/chapter.md"), "Matthew 2.\n").unwrap();
         let data = dir.path().join(".data");
-        let v = Vault::open(dir.path().join("."), &data, Lang::En).unwrap();
+        let mut v = Vault::open(dir.path().join("."), &data, Lang::En).unwrap();
         let local = v.local_dir.clone();
+        // That build made no page for the verse either.
+        let page = crate::templates::scripture_path(40, Some(2), Some(23));
+        fs::remove_file(dir.path().join(&page)).unwrap();
+        v.forget(&page).unwrap();
+        let before: Vec<(String, String)> = v
+            .markdown_files()
+            .into_iter()
+            .map(|(rel, _)| {
+                let text = fs::read_to_string(dir.path().join(&rel)).unwrap();
+                (rel, text)
+            })
+            .collect();
         drop(v);
 
         // The index as the build before parser version 4 left it.
@@ -4051,6 +4063,14 @@ mod tests {
         found.sort();
         assert_eq!(found, ["Notes/chapter.md", "Notes/verse.md"]);
         assert!(!v.index.parser_stale().unwrap());
+
+        // The re-read adds the verse's page and edits no file there was.
+        assert!(dir.path().join(&page).is_file());
+        assert_eq!(v.markdown_files().len(), before.len() + 1);
+        for (rel, text) in before {
+            let now = fs::read_to_string(dir.path().join(&rel)).unwrap();
+            assert_eq!(now, text, "{rel}");
+        }
     }
 
     /// A "?" typed before a Date could be a guess was no Date to the old
