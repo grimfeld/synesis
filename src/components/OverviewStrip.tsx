@@ -230,7 +230,11 @@ export function OutsideDates({ rows }: { rows: DatedProperty[] }) {
               >
                 <TypeDot type={r.doc.type} />
                 <span className="min-w-0 truncate">{r.doc.title}</span>
-                <span className="ml-auto shrink-0 text-right text-muted-foreground" title={r.name}>
+                {/* Shrinks and wraps, so a long label or Date never pushes past the row. */}
+                <span
+                  className="ml-auto min-w-0 max-w-[60%] text-right break-words text-muted-foreground"
+                  title={r.name}
+                >
                   {propertyLabel(r.name, t)} · {r.text}
                 </span>
               </button>
