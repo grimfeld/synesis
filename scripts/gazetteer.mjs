@@ -266,7 +266,9 @@ for (const p of places) {
   if (first.has(spot)) p.sameAs = first.get(spot).id;
   else first.set(spot, p);
 }
-// A note tells apart places that share a name, so only those carry one.
+// How many places have each name, a merged row counting with the one it is
+// merged into. A note tells apart places that share a name, so only those
+// carry one; a French name is matched by name only where one place has it.
 const sharing = new Map();
 for (const p of places)
   if (!p.sameAs) sharing.set(fold(baseName(p.name)), (sharing.get(fold(baseName(p.name))) ?? 0) + 1);
@@ -335,7 +337,7 @@ function likeness(a, b) {
  */
 const COVERED_SURE = 0.5;
 
-function matchFrench(places, acai) {
+function matchFrench(places, acai, sharing) {
   const byObi = new Map();
   for (const r of acai) for (const id of r.alternate_sources?.obi ?? []) byObi.set(id, r);
   const claimed = new Set([...byObi.values()]);
@@ -344,11 +346,6 @@ function matchFrench(places, acai) {
     const key = englishBase(r);
     if (key) byName.set(key, [...(byName.get(key) ?? []), r]);
   }
-  // OpenBible's names, counting a merged row with the one it is merged into.
-  const sharing = new Map();
-  for (const p of places)
-    if (!p.sameAs) sharing.set(fold(baseName(p.name)), (sharing.get(fold(baseName(p.name))) ?? 0) + 1);
-
   const how = { id: 0, name: 0, verses: 0, none: 0 };
   const matched = new Map();
   for (const p of places) {
@@ -356,8 +353,11 @@ function matchFrench(places, acai) {
     if (r) how.id++;
     else {
       const key = fold(baseName(p.name));
-      const candidates = (byName.get(key) ?? []).filter((c) => !claimed.has(c));
-      if (candidates.length === 1 && sharing.get(key) === 1 && !(byName.get(key).length > 1)) {
+      const records = byName.get(key) ?? [];
+      const candidates = records.filter((c) => !claimed.has(c));
+      // One ACAI record and one OpenBible place of the name: they are the same place.
+      const oneRecord = records.length === 1 && sharing.get(key) === 1;
+      if (oneRecord && candidates.length === 1) {
         r = candidates[0];
         how.name++;
       } else if (candidates.length) {
@@ -398,7 +398,7 @@ function corrections() {
 }
 
 const acai = await acaiSource();
-const { matched, how } = matchFrench(places, acai);
+const { matched, how } = matchFrench(places, acai, sharing);
 const fixes = corrections();
 const FR_HEADER = "# id\tname_fr\tnames_fr";
 const fr = [FR_HEADER];
