@@ -8,7 +8,7 @@
 //   npm run test:component -- --no-build                      keep the whole build in target/component
 //
 // Fails when a spec fails, does not finish, or runs no test.
-import { execSync, spawn } from "node:child_process";
+import { execSync, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -42,12 +42,17 @@ for (const old of [RESULTS, join(ROOT, "cypress", "screenshots", "component")]) 
 mkdirSync(RESULTS, { recursive: true });
 const failed = [];
 
+// Without a display Cypress starts one, always number 99: two at once clash.
+const xvfb = process.platform === "linux" && !process.env.DISPLAY && spawnSync("which", ["xvfb-run"]).status === 0;
+
 /** Run one spec, and print its output in one piece when it ends. */
-async function runSpec(spec) {
+async function runSpec(spec, runner) {
   const file = join(RESULTS, `cypress__component__${spec.replace(/[\\/]/g, "__")}.1.json`);
   const cypress = ["cypress", "run", "--config-file", "cypress.component.config.ts", "--spec", `cypress/component/${spec}`];
   const only = cases ? ["--expose", `cases=${cases}`] : [];
-  const child = spawn("npx", [...cypress, ...runArgs(), ...only], {
+  const command = ["npx", ...cypress, ...runArgs(), ...only];
+  if (xvfb) command.unshift("xvfb-run", "-a", "-n", String(120 + 20 * runner));
+  const child = spawn(command[0], command.slice(1), {
     cwd: ROOT,
     shell: process.platform === "win32",
     env: { ...process.env, E2E_RESULT: file },
@@ -71,8 +76,8 @@ async function runSpec(spec) {
 const queue = [...specs];
 const runners = Math.max(1, Math.floor(availableParallelism() / 2));
 await Promise.all(
-  Array.from({ length: runners }, async () => {
-    for (let spec = queue.shift(); spec; spec = queue.shift()) await runSpec(spec);
+  Array.from({ length: runners }, async (_, runner) => {
+    for (let spec = queue.shift(); spec; spec = queue.shift()) await runSpec(spec, runner);
   }),
 );
 if (failed.length > 0) {
