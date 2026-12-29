@@ -3,6 +3,7 @@
 // the overflow (Card is overflow-hidden). Every view must stay inside its box in
 // every language, at phone width as well as on a desktop window.
 import { expectNoOverflow } from "../support/layout";
+import { restoreWheelHint, unseeWheelHint } from "../support/timeline";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
 
 const LANGS = ["en", "fr"] as const;
@@ -63,6 +64,8 @@ describe("Locale layout", () => {
     cy.bridge("set_language", { lang: "en" });
     // A Lane hidden here is remembered for this Vault: hide none in the next test.
     cy.resetTimelineFilters();
+    // The wheel hint is a per-Device setting: put the Device's own value back.
+    restoreWheelHint();
   });
 
   for (const lang of LANGS) {
@@ -262,25 +265,21 @@ describe("Locale layout", () => {
       // "Pour zoomer, maintenez Ctrl en faisant tourner la molette…": the
       // wheel hint wraps inside the pinned header on a 320px phone.
       it("keeps the Timeline's wheel hint inside a narrow phone", () => {
-        cy.bridge<{ timeline_wheel_hint_seen?: boolean }>("get_settings").then((st) => {
-          const was = st.timeline_wheel_hint_seen ?? false;
-          cy.bridge("set_timeline_wheel_hint_seen", { seen: false });
-          cy.viewport(320, 640);
-          cy.openApp();
-          cy.get("[data-sidebar=trigger]").first().click();
-          cy.get("[data-testid=nav-timeline]").click();
-          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
-          // On the Timeline itself, where the listener is: the Lanes run past
-          // the bottom of a 640px screen, so their centre is out of sight.
-          cy.get("[data-testid=timeline]").trigger("wheel", { deltaY: 100, clientX: 200, clientY: 300 });
-          cy.get("[data-testid=tl-wheel-hint]").should("be.visible").and(($h) => {
-            const r = $h[0].getBoundingClientRect();
-            expect(r.left, "hint left").to.be.gte(0);
-            expect(r.right, "hint right").to.be.lte(320);
-          });
-          expectNoOverflow();
-          cy.bridge("set_timeline_wheel_hint_seen", { seen: was });
+        unseeWheelHint();
+        cy.viewport(320, 640);
+        cy.openApp();
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        // On the Timeline itself, where the listener is: the Lanes run past
+        // the bottom of a 640px screen, so their centre is out of sight.
+        cy.get("[data-testid=timeline]").trigger("wheel", { deltaY: 100, clientX: 200, clientY: 300 });
+        cy.get("[data-testid=tl-wheel-hint]").should("be.visible").and(($h) => {
+          const r = $h[0].getBoundingClientRect();
+          expect(r.left, "hint left").to.be.gte(0);
+          expect(r.right, "hint right").to.be.lte(320);
         });
+        expectNoOverflow();
       });
 
       // "4273 av. n. è. – 348 de n. è. · 4 620 ans" over the Overview strip,

@@ -1,4 +1,11 @@
-import { dragStrip, plot, stripWindow, view } from "../support/timeline";
+import {
+  dragStrip,
+  plot,
+  restoreWheelHint,
+  stripWindow,
+  unseeWheelHint,
+  view,
+} from "../support/timeline";
 import { until } from "../support/until";
 
 // Timeline view: lanes by Subject, Events lane on top, zoom and pan.
@@ -11,8 +18,12 @@ describe("Timeline", () => {
     cy.openApp();
   });
 
-  // They persist, so no test may leave the Vault filtered.
-  afterEach(() => cy.resetTimelineFilters());
+  // They persist, so no test may leave the Vault filtered, nor the Device's
+  // wheel hint unseen.
+  afterEach(() => {
+    cy.resetTimelineFilters();
+    restoreWheelHint();
+  });
 
   it("draws an Events lane and one lane per dated Subject, earliest first", () => {
     cy.get("[data-testid=nav-timeline]").click();
@@ -274,38 +285,34 @@ describe("Timeline", () => {
   });
 
   it("shows how to zoom at the first plain wheel on a Device, then never again", () => {
-    // A per-Device setting: put the Device's own value back afterwards.
-    cy.bridge<{ timeline_wheel_hint_seen?: boolean }>("get_settings").then((st) => {
-      const was = st.timeline_wheel_hint_seen ?? false;
-      cy.bridge("set_timeline_wheel_hint_seen", { seen: false });
-      cy.openApp();
-      cy.get("[data-testid=nav-timeline]").click();
-      cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
-      // A zoom or a move is no plain wheel: no hint.
-      cy.get(plot).trigger("wheel", { deltaY: -50, ctrlKey: true, clientX: 600, clientY: 200 });
-      cy.get(plot).trigger("wheel", { deltaY: 50, shiftKey: true, clientX: 600, clientY: 200 });
-      cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
-      cy.get(plot).trigger("wheel", { deltaY: 100, clientX: 600, clientY: 200 });
-      cy.get("[data-testid=tl-wheel-hint]")
-        .should("be.visible")
-        .invoke("text")
-        .should("match", /⌘|Ctrl/);
-      until(
-        "the hint remembered as seen",
-        () => cy.bridge<{ timeline_wheel_hint_seen?: boolean }>("get_settings"),
-        (s) => s.timeline_wheel_hint_seen === true,
-      );
-      cy.get("[data-testid=tl-wheel-hint-close]").click();
-      cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
-      cy.get(plot).trigger("wheel", { deltaY: 100, clientX: 600, clientY: 200 });
-      cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
-      // Not after a restart either.
-      cy.openApp();
-      cy.get("[data-testid=nav-timeline]").click();
-      cy.get(plot).trigger("wheel", { deltaY: 100, clientX: 600, clientY: 200 });
-      cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
-      cy.bridge("set_timeline_wheel_hint_seen", { seen: was });
-    });
+    // A per-Device setting: the afterEach puts the Device's own value back.
+    unseeWheelHint();
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
+    // A zoom or a move is no plain wheel: no hint.
+    cy.get(plot).trigger("wheel", { deltaY: -50, ctrlKey: true, clientX: 600, clientY: 200 });
+    cy.get(plot).trigger("wheel", { deltaY: 50, shiftKey: true, clientX: 600, clientY: 200 });
+    cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
+    cy.get(plot).trigger("wheel", { deltaY: 100, clientX: 600, clientY: 200 });
+    cy.get("[data-testid=tl-wheel-hint]")
+      .should("be.visible")
+      .invoke("text")
+      .should("match", /⌘|Ctrl/);
+    until(
+      "the hint remembered as seen",
+      () => cy.bridge<{ timeline_wheel_hint_seen?: boolean }>("get_settings"),
+      (s) => s.timeline_wheel_hint_seen === true,
+    );
+    cy.get("[data-testid=tl-wheel-hint-close]").click();
+    cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
+    cy.get(plot).trigger("wheel", { deltaY: 100, clientX: 600, clientY: 200 });
+    cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
+    // Not after a restart either.
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get(plot).trigger("wheel", { deltaY: 100, clientX: 600, clientY: 200 });
+    cy.get("[data-testid=tl-wheel-hint]").should("not.exist");
   });
 
   it("writes round axis years and never zooms past the drawing limits", () => {

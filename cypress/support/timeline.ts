@@ -25,3 +25,25 @@ export const dragStrip = (x: number, dx: number) =>
       .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: x + dx, clientY: y })
       .trigger("pointerup", { pointerId: 1, pointerType: "mouse", clientX: x + dx, clientY: y });
   });
+
+/** The Device's own wheel-hint setting, while a test has it unseen. */
+let hintWas: boolean | undefined;
+
+/**
+ * Make the wheel hint due again on this Device (a per-Device setting). Put
+ * the Device's own value back with `restoreWheelHint` in an `afterEach`, so
+ * a failed test leaves it as it was.
+ */
+export function unseeWheelHint() {
+  cy.bridge<{ timeline_wheel_hint_seen?: boolean }>("get_settings").then((st) => {
+    if (hintWas === undefined) hintWas = st.timeline_wheel_hint_seen ?? false;
+    cy.bridge("set_timeline_wheel_hint_seen", { seen: false });
+  });
+}
+
+/** Put back the setting `unseeWheelHint` changed; nothing when it did not run. */
+export function restoreWheelHint() {
+  if (hintWas === undefined) return;
+  cy.bridge("set_timeline_wheel_hint_seen", { seen: hintWas });
+  hintWas = undefined;
+}
