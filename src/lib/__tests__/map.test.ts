@@ -287,16 +287,16 @@ describe("stopChoices", () => {
   });
 
   it("offers nothing until something is typed", () => {
-    expect(stopChoices("  ", places, [hit("Antioch 1")], BOOKS)).toEqual([]);
+    expect(stopChoices("  ", places, [hit("Antioch 1")], BOOKS, "en")).toEqual([]);
   });
 
   it("puts the Vault's Places first, best match first", () => {
-    const got = stopChoices("antioch", places, [hit("Antioch 2", 36, 36)], BOOKS);
+    const got = stopChoices("antioch", places, [hit("Antioch 2", 36, 36)], BOOKS, "en");
     expect(got.map((c) => (c.kind === "place" ? c.doc.title : `+${c.title}`))).toEqual(["Antioch", "Pisidian Antioch"]);
   });
 
   it("offers gazetteer entries the Vault does not hold, as a plain title with their row", () => {
-    const got = stopChoices("phil", places, [hit("Philippi", 41, 24, { verses: 0 })], BOOKS);
+    const got = stopChoices("phil", places, [hit("Philippi", 41, 24, { verses: 0 })], BOOKS, "en");
     expect(got).toEqual([
       {
         kind: "gazetteer",
@@ -308,17 +308,17 @@ describe("stopChoices", () => {
   });
 
   it("does not offer to create a Place the Vault already holds", () => {
-    const got = stopChoices("cor", places, [hit("Corinth", 37.9, 22.9)], BOOKS);
+    const got = stopChoices("cor", places, [hit("Corinth", 37.9, 22.9)], BOOKS, "en");
     expect(got.map((c) => c.kind)).toEqual(["place"]);
   });
 
   it("keeps two gazetteer places that share a name but not a location", () => {
-    const got = stopChoices("beth", [], [hit("Bethlehem 1", 31.7, 35.2), hit("Bethlehem 2", 32.7, 35.2)], BOOKS);
+    const got = stopChoices("beth", [], [hit("Bethlehem 1", 31.7, 35.2), hit("Bethlehem 2", 32.7, 35.2)], BOOKS, "en");
     expect(got).toHaveLength(2);
   });
 
   it("reads the two Antiochs differently: their note, their first verses and how many", () => {
-    const got = stopChoices("antioch", [], [syria, pisidia], BOOKS);
+    const got = stopChoices("antioch", [], [syria, pisidia], BOOKS, "en");
     expect(got.map((c) => (c.kind === "gazetteer" ? c.row : null))).toEqual([
       {
         name: "Antioch",
@@ -338,13 +338,13 @@ describe("stopChoices", () => {
   });
 
   it("folds accents and case", () => {
-    expect(stopChoices("CORÏNTH", places, [], BOOKS).map((c) => c.kind)).toEqual(["place"]);
+    expect(stopChoices("CORÏNTH", places, [], BOOKS, "en").map((c) => c.kind)).toEqual(["place"]);
   });
 
   it("gives disambiguated gazetteer names a plain title", () => {
     expect(gazetteerTitle("Bethlehem 1")).toBe("Bethlehem");
     expect(gazetteerTitle("Mount Sinai")).toBe("Mount Sinai");
-    expect(hitName(hit("Bethlehem 1"))).toBe("Bethlehem");
+    expect(hitName(hit("Bethlehem 1"), "en")).toBe("Bethlehem");
   });
 
   it("names a gazetteer place in the app's language", () => {
@@ -357,16 +357,16 @@ describe("stopChoices", () => {
 
   it("offers a gazetteer place under its name in the app's language", () => {
     const ephesus = hit("Ephesus", 37.9, 27.3, { name_fr: "Éphèse" });
-    const [fr] = stopChoices("eph", [], [ephesus], BOOKS, 8, "fr");
+    const [fr] = stopChoices("eph", [], [ephesus], BOOKS, "fr");
     expect(fr).toMatchObject({ kind: "gazetteer", title: "Éphèse", row: { name: "Éphèse" } });
-    const [en] = stopChoices("eph", [], [ephesus], BOOKS, 8, "en");
+    const [en] = stopChoices("eph", [], [ephesus], BOOKS, "en");
     expect(en).toMatchObject({ kind: "gazetteer", title: "Ephesus", row: { name: "Ephesus" } });
   });
 
   it("does not offer a place the Vault holds under its other language's name", () => {
     const ephesus = hit("Ephesus", 37.9, 27.3, { name_fr: "Éphèse" });
     const kinds = (title: string, lang: "en" | "fr") =>
-      stopChoices("eph", [place("e", title)], [ephesus], BOOKS, 8, lang).map((c) => c.kind);
+      stopChoices("eph", [place("e", title)], [ephesus], BOOKS, lang).map((c) => c.kind);
     expect(kinds("Ephesus", "fr")).toEqual(["place"]);
     expect(kinds("Éphèse", "en")).toEqual(["place"]);
   });
@@ -389,26 +389,26 @@ describe("placeRow", () => {
   });
 
   it("names the book again only when it changes", () => {
-    const row = placeRow(hit({ first_verses: [v(44, 14, 21), v(55, 3, 11)] }), BOOKS);
+    const row = placeRow(hit({ first_verses: [v(44, 14, 21), v(55, 3, 11)] }), BOOKS, "en");
     expect(row.verses).toEqual(["Actes 14:21", "2 Timothée 3:11"]);
   });
 
   it("leaves out a modern name that is the name itself", () => {
-    expect(placeRow(hit({}), BOOKS).modern).toBeNull();
+    expect(placeRow(hit({}), BOOKS, "en").modern).toBeNull();
   });
 
   it("shows only the first verses, and how many there are in all", () => {
-    const row = placeRow(hit({ verses: 41 }), BOOKS);
+    const row = placeRow(hit({ verses: 41 }), BOOKS, "en");
     expect(row.verses).toHaveLength(3);
     expect(row.count).toBe(41);
   });
 
   it("falls back to the book's number for a book it has no name for", () => {
-    expect(placeRow(hit({ first_verses: [v(1, 12, 6)] }), BOOKS).verses).toEqual(["1 12:6"]);
+    expect(placeRow(hit({ first_verses: [v(1, 12, 6)] }), BOOKS, "en").verses).toEqual(["1 12:6"]);
   });
 
   it("has no verses for a region added by hand", () => {
-    const row = placeRow(hit({ id: "synesis-judah", name: "Judah", verses: 0, first_verses: [] }), BOOKS);
+    const row = placeRow(hit({ id: "synesis-judah", name: "Judah", verses: 0, first_verses: [] }), BOOKS, "en");
     expect(row).toEqual({ name: "Judah", note: null, modern: "Lystra", verses: [], count: 0 });
   });
 });
@@ -431,7 +431,7 @@ describe("lookupChoices (the shared Place picker's Bible places)", () => {
 
   it("offers only the Bible places, every one, each with its row", () => {
     const hits = Array.from({ length: 10 }, (_, i) => hit(`Antioch ${i + 1}`, i, { note: `note ${i + 1}` }));
-    const got = lookupChoices("antioch", [place("a", "Antiochus")], hits, BOOKS);
+    const got = lookupChoices("antioch", [place("a", "Antiochus")], hits, BOOKS, "en");
     expect(got).toHaveLength(10);
     expect(got[1].row).toEqual({ name: "Antioch", note: "note 2", modern: null, verses: ["Actes 13:14"], count: 2 });
   });
@@ -442,7 +442,7 @@ describe("lookupChoices (the shared Place picker's Bible places)", () => {
   });
 
   it("leaves out a Bible place the Vault already holds under that name", () => {
-    expect(lookupChoices("cor", [place("c", "Corinth")], [hit("Corinth", 37)], BOOKS)).toEqual([]);
+    expect(lookupChoices("cor", [place("c", "Corinth")], [hit("Corinth", 37)], BOOKS, "en")).toEqual([]);
   });
 });
 

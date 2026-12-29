@@ -240,7 +240,7 @@ export function gazetteerTitle(name: string): string {
  * its French name in French, else the English one without its number (PLAN
  * §40). Every picker's row and the title a pick gives go through here.
  */
-export function hitName(hit: GazetteerHit, lang: Lang = "en"): string {
+export function hitName(hit: GazetteerHit, lang: Lang): string {
   return (lang === "fr" && hit.name_fr) || gazetteerTitle(hit.name);
 }
 
@@ -272,7 +272,7 @@ function verseLabels(verses: number[], books: BookNames): string[] {
   });
 }
 
-export function placeRow(hit: GazetteerHit, books: BookNames, lang: Lang = "en"): PlaceRow {
+export function placeRow(hit: GazetteerHit, books: BookNames, lang: Lang): PlaceRow {
   const name = hitName(hit, lang);
   return {
     name,
@@ -307,8 +307,8 @@ export function stopChoices(
   places: DocSummary[],
   hits: GazetteerHit[],
   books: BookNames,
+  lang: Lang,
   limit = 8,
-  lang: Lang = "en",
 ): StopChoice[] {
   const q = fold(query.trim());
   if (!q) return [];
@@ -346,9 +346,9 @@ export function lookupChoices(
   places: DocSummary[],
   hits: GazetteerHit[],
   books: BookNames,
-  lang: Lang = "en",
+  lang: Lang,
 ): Extract<StopChoice, { kind: "gazetteer" }>[] {
-  return stopChoices(query, places, hits, books, Infinity, lang).filter(
+  return stopChoices(query, places, hits, books, lang, Infinity).filter(
     (c): c is Extract<StopChoice, { kind: "gazetteer" }> => c.kind === "gazetteer",
   );
 }

@@ -1544,7 +1544,7 @@ function StopPicker({ onAdd }: { onAdd: (title: string) => void }) {
   const places = useMemo(() => s.docs.filter((d) => d.type === "place"), [s.docs]);
   const lang = useLang();
   const choices = useMemo(
-    () => stopChoices(q, places, q.trim() ? (hits ?? []) : [], s.books, 8, lang),
+    () => stopChoices(q, places, q.trim() ? (hits ?? []) : [], s.books, lang),
     [q, places, hits, s.books, lang],
   );
   useEffect(() => setActive(0), [q]);
