@@ -274,7 +274,7 @@ describe("stopChoices", () => {
   const syria = hit("Antioch 1", 36.2267, 36.1717, {
     id: "ae41ab4",
     modern_name: "Antioch on the Orontes",
-    verses: 19,
+    verses: 18,
     first_verses: [v(44, 6, 5), v(44, 11, 19), v(44, 11, 20)],
     note: "in Syria",
   });
@@ -325,7 +325,7 @@ describe("stopChoices", () => {
         note: "in Syria",
         modern: "Antioch on the Orontes",
         verses: ["Actes 6:5", "11:19", "11:20"],
-        count: 19,
+        count: 18,
       },
       {
         name: "Antioch",
