@@ -683,4 +683,20 @@ mod tests {
         assert!(refs("Matthew 2:24").is_empty());
         assert!(refs("Mark 8:39").is_empty());
     }
+
+    /// Four chapters keep one verse more than the King James Version on
+    /// purpose (see `versification.rs`): shortened, a Passage naming that
+    /// verse would no longer be detected.
+    #[test]
+    fn the_extra_verses_the_versification_keeps() {
+        for text in [
+            "1 Samuel 20:43",
+            "1 Kings 22:54",
+            "3 John 1:15",
+            "Revelation 12:18",
+        ] {
+            assert_eq!(refs(text).len(), 1, "{text}");
+        }
+        assert!(refs("Revelation 12:19").is_empty());
+    }
 }

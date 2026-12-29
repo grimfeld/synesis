@@ -1,10 +1,10 @@
 //! Generated from the public-domain King James Version structure. 66 books, 1189 chapters.
 //! Verse identity is language-neutral: this table is the canonical versification.
 //!
-//! Three chapters hold one verse more than most English Bibles print, on
-//! purpose: 1 Samuel 20:43, 1 Kings 22:54 and Revelation 12:18. Bibles that
-//! follow another division number those verses, and a Passage naming one must
-//! stay detected.
+//! Four chapters hold one verse more than the King James Version, on purpose:
+//! 1 Samuel 20:43, 1 Kings 22:54, 3 John 15 and Revelation 12:18. Some Bibles
+//! number those verses, and a Passage already naming one must stay detected.
+//! This is a known departure from ADR 0002's standard English numbering.
 
 /// Static description of one Book of the Bible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
