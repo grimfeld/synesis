@@ -6,7 +6,8 @@
 //! offline; the user picks a hit and the Place gets its coordinates.
 
 use crate::names::normalize;
-use crate::scripture::VerseId;
+use crate::parser;
+use crate::scripture::{Passage, VerseId};
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -53,7 +54,8 @@ pub struct GazetteerHit {
     pub kind: Option<String>,
     /// The verse that put it near the top for the page it is searched from
     /// ([`search_cited`]): the first of its verses the page cites, else its
-    /// first verse in a Chapter the page cites; `None` for neither.
+    /// first verse in a Chapter the page cites; `None` for neither. Found by
+    /// a typed Passage, the first verse of it that names the place.
     pub cited_verse: Option<VerseId>,
 }
 
@@ -313,7 +315,8 @@ pub fn len() -> usize {
 }
 
 /// Places one of whose names is `query` (accent- and case-insensitive), then
-/// those with a name starting with it, then containing it. At each step a
+/// those with a name starting with it, then containing it, then, when it is a
+/// Passage, the places it names ([`search_cited`]). At each step a
 /// place's own names, English or French, come before its other names and its
 /// modern name; then the most-mentioned first.
 pub fn search(query: &str, limit: usize) -> Vec<GazetteerHit> {
@@ -324,14 +327,22 @@ pub fn search(query: &str, limit: usize) -> Vec<GazetteerHit> {
 /// verses): places named in a cited verse first, then those named in the
 /// Chapter of one, then the rest; within each band, the order of [`search`].
 /// Each hit carries the verse that put it in its band.
+///
+/// A query that is a Passage ("Acts 13", "Actes 13", "Ac 13:4-14") then
+/// lists every other place named in it, by the first of its verses there
+/// (the verse it carries), the most-mentioned first at the same verse.
 pub fn search_cited(query: &str, limit: usize, cited: &[VerseId]) -> Vec<GazetteerHit> {
+    search_in(&PLACES, query, limit, cited)
+}
+
+fn search_in(places: &[Place], query: &str, limit: usize, cited: &[VerseId]) -> Vec<GazetteerHit> {
     let q = key(query);
     if q.is_empty() {
         return vec![];
     }
     let verses: HashSet<VerseId> = cited.iter().copied().collect();
     let chapters: HashSet<(u8, u16)> = cited.iter().map(|v| (v.book(), v.chapter())).collect();
-    let mut scored: Vec<(u8, usize, Option<VerseId>, &Place)> = PLACES
+    let mut scored: Vec<(u8, usize, Option<VerseId>, &Place)> = places
         .iter()
         .filter_map(|p| {
             let rank = p.keys.iter().filter_map(|k| {
@@ -364,17 +375,64 @@ pub fn search_cited(query: &str, limit: usize, cited: &[VerseId]) -> Vec<Gazette
     scored.sort_by(|a, b| {
         a.0.cmp(&b.0)
             .then(a.1.cmp(&b.1))
-            .then(b.3.hit.verses.cmp(&a.3.hit.verses))
-            .then(a.3.hit.name.cmp(&b.3.hit.name))
+            .then(by_mentions(a.3, b.3))
+    });
+    let named: HashSet<&str> = scored.iter().map(|s| s.3.hit.id.as_str()).collect();
+    let in_passage = typed_passage(query).map(|passages| {
+        let mut found: Vec<(VerseId, &Place)> = places
+            .iter()
+            .filter(|p| !named.contains(p.hit.id.as_str()))
+            .filter_map(|p| {
+                let first = p
+                    .verses
+                    .iter()
+                    .find(|v| passages.iter().any(|ps| ps.covers(**v)))?;
+                Some((*first, p))
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0).then(by_mentions(a.1, b.1)));
+        found
     });
     scored
         .into_iter()
+        .map(|(_, _, verse, p)| (verse, p))
+        .chain(
+            in_passage
+                .into_iter()
+                .flatten()
+                .map(|(verse, p)| (Some(verse), p)),
+        )
         .take(limit)
-        .map(|(_, _, verse, p)| GazetteerHit {
+        .map(|(verse, p)| GazetteerHit {
             cited_verse: verse,
             ..p.hit.clone()
         })
         .collect()
+}
+
+/// The most-mentioned place first, then by name: the tie-break of every band.
+fn by_mentions(a: &Place, b: &Place) -> std::cmp::Ordering {
+    b.hit
+        .verses
+        .cmp(&a.hit.verses)
+        .then(a.hit.name.cmp(&b.hit.name))
+}
+
+/// The Passages the whole query is, read by the Passage parser in either
+/// language ("Acts 13", "Actes 13", "Ac 13:4-14"), whatever its case; `None`
+/// when it is not one. A Passage needs a number, so a bare Book name ("Dan")
+/// is only ever a name.
+fn typed_passage(query: &str) -> Option<Vec<Passage>> {
+    let query = query.trim();
+    let mut chars = query.chars();
+    // The parser wants a Book name to start with a capital, as in prose;
+    // typed in a picker, "acts 13" means the same.
+    let text: String = chars.next()?.to_uppercase().chain(chars).collect();
+    let [found] = &parser::detect(&text)[..] else {
+        return None;
+    };
+    // One Passage alone has nothing before it to be inferred from.
+    (found.start == 0 && found.end == text.len()).then(|| found.passages.clone())
 }
 
 #[cfg(test)]
@@ -774,6 +832,143 @@ mod tests {
         let hits = search("Assur", 2);
         assert_eq!(hits[0].name, "Asshur");
         assert_eq!(hits[1].name, "Assyria");
+    }
+
+    const ACTS_13: (u8, u16) = (44, 13);
+
+    /// The verse each hit was found by, which must lie in this Chapter.
+    fn found_in(hits: &[GazetteerHit], (book, chapter): (u8, u16)) -> Vec<VerseId> {
+        hits.iter()
+            .map(|h| {
+                let v = h
+                    .cited_verse
+                    .unwrap_or_else(|| panic!("{} has no verse", h.name));
+                assert_eq!((v.book(), v.chapter()), (book, chapter), "{}", h.name);
+                v
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_passage_lists_the_places_it_names_in_verse_order() {
+        let hits = search("Acts 13", 50);
+        let verses = found_in(&hits, ACTS_13);
+        assert!(verses.windows(2).all(|w| w[0] <= w[1]), "{verses:?}");
+        // Acts 13:1 names Antioch in Syria; 13:4 Seleucia and Cyprus;
+        // 13:6 Paphos; 13:14 Antioch in Pisidia.
+        assert_eq!(hits[0].id, SYRIA);
+        assert_eq!(hits[0].cited_verse, Some(VerseId::new(44, 13, 1)));
+        let at = |name: &str| {
+            hits.iter()
+                .position(|h| h.name == name)
+                .unwrap_or_else(|| panic!("{name} missing: {:?}", ids(&hits)))
+        };
+        assert!(at("Seleucia") < at("Paphos"));
+        assert!(at("Cyprus") < at("Paphos"));
+        let pisidia = hits.iter().find(|h| h.id == PISIDIA).unwrap();
+        assert_eq!(pisidia.cited_verse, Some(VerseId::new(44, 13, 14)));
+        // Each place once.
+        let mut seen = HashSet::new();
+        assert!(hits.iter().all(|h| seen.insert(h.id.clone())));
+    }
+
+    #[test]
+    fn a_passage_reads_in_either_language_and_case() {
+        let english = search("Acts 13", 50);
+        assert!(!english.is_empty());
+        assert_eq!(search("Actes 13", 50), english);
+        assert_eq!(search("actes 13", 50), english);
+        assert_eq!(search("  Ac 13 ", 50), english);
+        // A range of verses: only the places named in it, from 13:4.
+        let range = search("Ac 13:4-14", 50);
+        let verses = found_in(&range, ACTS_13);
+        assert!(
+            verses.iter().all(|v| (4..=14).contains(&v.verse())),
+            "{verses:?}"
+        );
+        assert_eq!(range[0].cited_verse, Some(VerseId::new(44, 13, 4)));
+        assert!(!ids(&range).contains(&SYRIA));
+        assert!(ids(&range).contains(&PISIDIA));
+        assert_eq!(search("Actes 13:4-14", 50), range);
+    }
+
+    #[test]
+    fn a_bare_book_name_is_searched_as_a_name_only() {
+        let dan = search("Dan", 8);
+        assert!(dan[0].name.starts_with("Dan"), "{:?}", dan[0]);
+        assert!(dan.iter().all(|h| h.cited_verse.is_none()));
+        assert!(dan.iter().all(|h| h.name.to_lowercase().contains("dan")
+            || h.names
+                .iter()
+                .chain([&h.modern_name])
+                .any(|n| key(n).contains("dan"))
+            || h.name_fr.as_deref().is_some_and(|n| key(n).contains("dan"))));
+        // With a number it is the Chapter: Daniel 5 names Babylon.
+        let chapter = search("Dan 5", 20);
+        found_in(&chapter, (27, 5));
+        assert!(
+            chapter.iter().any(|h| h.name.starts_with("Babylon")),
+            "{chapter:?}"
+        );
+    }
+
+    #[test]
+    fn only_a_query_that_is_wholly_a_passage_lists_its_places() {
+        for query in ["near Acts 13", "Acts 13 foo"] {
+            assert!(
+                search(query, 50).iter().all(|h| h.cited_verse.is_none()),
+                "{query}"
+            );
+        }
+        assert!(typed_passage("Acts 13 foo").is_none());
+        assert!(typed_passage("near Acts 13").is_none());
+        assert!(typed_passage("Acts 13").is_some());
+    }
+
+    #[test]
+    fn the_picker_limit_applies_to_a_passage() {
+        let all = search("Acts 13", 50);
+        assert!(all.len() > 3);
+        assert_eq!(search("Acts 13", 3), all[..3]);
+    }
+
+    #[test]
+    fn a_name_match_comes_before_the_passages_places() {
+        // No place of the list has a name a Passage matches, so two made up:
+        // one called after "Dan 5" that Daniel 5:2 names too, one Daniel 5:1
+        // names; each listed once, the name match first and as a name match.
+        let place = |id: &'static str, name: &str, verses: Vec<VerseId>| Place {
+            hit: GazetteerHit {
+                id: id.into(),
+                name: name.into(),
+                lat: 0.0,
+                lon: 0.0,
+                modern_name: String::new(),
+                name_fr: None,
+                verses: verses.len() as u32,
+                first_verses: verses.clone(),
+                names: vec![],
+                note: None,
+                note_fr: None,
+                kind: None,
+                cited_verse: None,
+            },
+            keys: vec![Key {
+                text: key(name),
+                own: true,
+            }],
+            ids: vec![id],
+            verses,
+        };
+        let places = [
+            place("named", "Daniel 5:1", vec![VerseId::new(27, 5, 1)]),
+            // Matches both ways: by name, and by Daniel 5:2.
+            place("tell", "Dan 5 Tell", vec![VerseId::new(27, 5, 2)]),
+        ];
+        let hits = search_in(&places, "Dan 5", 8, &[]);
+        assert_eq!(ids(&hits), ["tell", "named"]);
+        assert_eq!(hits[0].cited_verse, None);
+        assert_eq!(hits[1].cited_verse, Some(VerseId::new(27, 5, 1)));
     }
 
     #[test]
