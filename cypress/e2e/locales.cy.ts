@@ -2,10 +2,14 @@
 // button that cannot shrink pushes its container past the screen and the app clips
 // the overflow (Card is overflow-hidden). Every view must stay inside its box in
 // every language, at phone width as well as on a desktop window.
+import { chosenCases } from "../support/cases";
 import { expectNoOverflow } from "../support/layout";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
 
 const LANGS = ["en", "fr"] as const;
+
+// All of them, or those `--expose cases="Timeline+Map"` names.
+const { it, done } = chosenCases();
 
 /** `inner` spans the width of `outer`, give or take its padding. */
 const fillsWidth = (inner: string, outer: string) =>
@@ -1586,3 +1590,5 @@ describe("Locale layout: Add Source", () => {
     });
   }
 });
+
+done();

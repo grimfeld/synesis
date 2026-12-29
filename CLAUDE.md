@@ -57,7 +57,8 @@ shrink below its content is simply clipped. When adding UI:
 - Target elements in tests by `data-testid`, never by a localized label.
 - `cypress/e2e/locales.cy.ts` walks the app in each language at phone width and
   fails on anything laid out wider than the box that clips it. Add a case there when
-  a new view has long labels.
+  a new view has long labels. It is slow: `--expose cases="Timeline+Map"` runs only the cases whose
+  title holds one of these, and a build runs it in full once (`docs/agents/shipping.md`, Cypress in a build).
 
 ## Keyboard focus
 

@@ -81,7 +81,18 @@ Required on `main`: `Typecheck, tests, fmt, clippy, Tauri build check` (CI), and
 
 After changing that list here and merging it, re-run `/swe-factory:setup-ship`: it syncs the ruleset to it.
 
-Run locally before marking a PR ready: `npm run check` (rustfmt check, typecheck, unit tests, clippy with `-D warnings`), plus `cargo test -p engine` and the Cypress spec of any UI feature touched (`npx cypress run --spec cypress/e2e/<spec>.cy.ts`, with `npm run tauri dev` running). In a cloud session the app runs too: start it with `xvfb-run -a npm run tauri dev`, then run the Cypress spec.
+Run locally before marking a PR ready: `npm run check` (rustfmt check, typecheck, unit tests, clippy with `-D warnings`), plus `cargo test -p engine` and the Cypress specs of the UI features touched, when "Cypress in a build" below says (`npx cypress run --spec cypress/e2e/<spec>.cy.ts`, with `npm run tauri dev` running). In a cloud session the app runs too: start it with `xvfb-run -a npm run tauri dev`, then run the Cypress specs.
+
+### Cypress in a build
+
+Cypress is the slowest check here, so each spec runs when its result can have changed, and `locales` (the layout spec, 16 to 25 minutes in a cloud session) runs once. Never the whole suite. Copy this section into the brief of every implementer and fixer.
+
+- **Building a ticket, and the check before the review:** the specs of the screens and features the change touches, and the walks (`cypress/e2e/tutorials/<id>.cy.ts`) of the Tutorials it changes. A spec that passed on a ticket runs again only if a later commit touches what it covers. Not `locales`: run only the cases you add or change in it, by title: `npx cypress run --spec cypress/e2e/locales.cy.ts --expose cases="<text in a title>+<another>"`.
+- **Fixing review findings or a red check:** only the specs that cover what the fixes touch, once the round's fixes are committed.
+- **`locales`, in full, once,** when the PR changes the UI (components, styles, strings, or the engine data a view shows). The session that leads the build runs it, never an implementer or a fixer: after the first fix round's fixes are committed and before that round's push, or, when the review asks for no fix, after the review and before finishing. Treat a failure as a red check: fix it in a fix round, then rerun the failing cases and those of the views the fix touches, by title. A second round reruns only the cases of the views it touches.
+- **After resolving a merge conflict:** the specs that cover the resolved files, and the `locales` cases of their views.
+
+The PR's Environment notes list every Cypress spec that ran, with passed/total and the head it ran on (for `locales`, "in full" or the `cases` text), and every spec this section asks for that did not run, with why. A spec that passed on an earlier head and was not rerun is listed with that head and why the later commits don't touch it. A person reruns nothing that is listed as passed: when a Before ship box asks for Cypress specs and all of them passed, tick it once finishing has written it.
 
 ## After merge
 
