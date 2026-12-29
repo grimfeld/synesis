@@ -1,5 +1,8 @@
 // Mobile layout: the sidebar is a sheet over the page. It must close once a pick
 // changed the view, and it must stay above the map (its pins carry z-indexes up to 6000).
+// A Border is drawn by finger on the Map at phone width.
+import { mapSettled, tapCorners } from "../support/map";
+
 describe("Mobile sidebar", () => {
   beforeEach(() => {
     cy.viewport(390, 844);
@@ -151,6 +154,40 @@ describe("Mobile sidebar", () => {
     cy.get("[data-testid=border-toolbar]").should("be.visible");
     openSheet();
     expectUnderSheet("[data-testid=border-toolbar]");
+  });
+
+  it("draws a Border by finger at phone width, over a pin too, and keeps the focus in reach", () => {
+    cy.docByTitle("Egypt").then((egypt) => cy.bridge("delete_border", { id: egypt.id }));
+    cy.openDoc("Egypt");
+    cy.hubTitle("Egypt");
+    cy.get("[data-testid=hub-border-draw]").click();
+    cy.get("[data-testid=border-toolbar]").should("be.visible");
+    cy.get("[data-testid=map] [data-testid=map-pin]").should("have.length.greaterThan", 1);
+    mapSettled();
+    // A tap on a pin places a corner there; it opens nothing.
+    cy.get("[data-testid=border-toolbar]").then(($bar) => {
+      const below = $bar[0].getBoundingClientRect().bottom + 20;
+      cy.get("[data-testid=map] .maplibregl-canvas").then(($c) => {
+        const c = $c[0].getBoundingClientRect();
+        const pin = [...$c[0].ownerDocument.querySelectorAll("[data-testid=map] [data-testid=map-pin]")]
+          .map((p) => p.getBoundingClientRect())
+          .find((r) => r.top > below && r.bottom < c.bottom - 20 && r.left > c.left + 20 && r.right < c.right - 20);
+        expect(pin, "a pin clear of the bar").to.exist;
+        tapCorners([[pin!.left + pin!.width / 2 - c.left, pin!.top + pin!.height / 2 - c.top]], { close: false });
+      });
+    });
+    cy.get("[data-testid=border-corner]").should("have.length", 1);
+    cy.get("[data-testid=map-pin-card]").should("not.exist");
+    cy.get("[data-testid=border-toolbar]").should("be.visible");
+    // Undoing the last corner takes the Undo button away: the focus goes to the region picker.
+    cy.get("[data-testid=border-undo]").click();
+    cy.get("[data-testid=border-corner]").should("not.exist");
+    cy.get("[data-testid=border-undo]").should("not.exist");
+    cy.get("[data-testid=border-region]").should("have.focus");
+    // Cancel closes the bar: the focus goes to the Map.
+    cy.get("[data-testid=border-cancel]").click();
+    cy.get("[data-testid=border-toolbar]").should("not.exist");
+    cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
   });
 
   it("lets a dialog over the Map cover its legend", () => {
