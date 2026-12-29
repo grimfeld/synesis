@@ -273,13 +273,16 @@ const sharing = new Map();
 for (const p of places)
   if (!p.sameAs) sharing.set(fold(baseName(p.name)), (sharing.get(fold(baseName(p.name))) ?? 0) + 1);
 
+/** The place shares its name with another, not merged into it: its row carries a note. */
+const sharesName = (p) => sharing.get(fold(baseName(p.name))) > 1 && !p.sameAs;
+
 const own = new Set(places.map((p) => fold(baseName(p.name))));
 for (const h of BY_HAND) if (own.has(fold(h.name))) throw new Error(`${h.name} is in the source now`);
 
 const HEADER = "# id\tname\tlat\tlon\tmodern_name\tkind\tsame_as\tslug\tnames\tnote\tverses";
 const out = [HEADER];
 for (const p of places) {
-  const note = sharing.get(fold(baseName(p.name))) > 1 && !p.sameAs ? clean("note", noteOf(p.comment)) : "";
+  const note = sharesName(p) ? clean("note", noteOf(p.comment)) : "";
   out.push(
     [p.id, p.name, p.lat, p.lon, p.modern, p.kind, p.sameAs ?? "", p.slug, p.names.join("|"), note, p.verses].join("\t"),
   );
@@ -310,6 +313,16 @@ function frenchName(label) {
     .replace(/\s+/g, " ")
     .trim();
   return clean("French name", name.charAt(0).toLocaleUpperCase("fr") + name.slice(1));
+}
+
+/**
+ * The note in ACAI's label, as plain text: "Antioche (de Pisidie)" is "de
+ * Pisidie". What tells apart places of one name in French, as the English
+ * note does; "" where the label has none or it is too long for a label.
+ */
+function frenchNote(label) {
+  const note = (/\(([^)]*)\)\s*$/.exec(label)?.[1] ?? "").replace(/'/g, "’").replace(/\s+/g, " ").trim();
+  return note.length <= NOTE_MAX ? clean("French note", note) : "";
 }
 
 /** ACAI's English label without its note: what it is matched on by name. */
@@ -375,7 +388,8 @@ function matchFrench(places, acai, sharing) {
       how.none++;
       continue;
     }
-    matched.set(p.id, frenchName(r.localizations.fra.preferred_label));
+    const label = r.localizations.fra.preferred_label;
+    matched.set(p.id, { name: frenchName(label), note: frenchNote(label) });
   }
   return { matched, how };
 }
@@ -400,18 +414,28 @@ function corrections() {
 const acai = await acaiSource();
 const { matched, how } = matchFrench(places, acai, sharing);
 const fixes = corrections();
-const FR_HEADER = "# id\tname_fr\tnames_fr";
+// A French note is kept where the English one is, on a place that shares its
+// name, and only when no other place of that name has the same one: "Jéricho
+// (Ancien Testament)" names both Jerichos, so tells neither apart.
+const frNote = (p) => (sharesName(p) && matched.get(p.id)?.note) || "";
+const notesOfName = new Map();
+for (const p of places) {
+  const key = `${fold(baseName(p.name))}|${fold(frNote(p))}`;
+  if (frNote(p)) notesOfName.set(key, (notesOfName.get(key) ?? 0) + 1);
+}
+const FR_HEADER = "# id\tname_fr\tnames_fr\tnote_fr";
 const fr = [FR_HEADER];
 for (const p of places) {
-  const name = matched.get(p.id);
+  const name = matched.get(p.id)?.name;
+  const note = notesOfName.get(`${fold(baseName(p.name))}|${fold(frNote(p))}`) === 1 ? frNote(p) : "";
   const fix = fixes.get(p.id);
   if (fix && fix.from !== (name ?? ""))
     throw new Error(`correction of ${p.id} (${p.name}): ACAI's name is ${name ?? "none"} now, not ${fix.from}`);
   const shown = fix?.to ?? name;
-  if (shown) fr.push([p.id, shown, fix?.from && fold(fix.from) !== fold(fix.to) ? fix.from : ""].join("\t"));
+  if (shown) fr.push([p.id, shown, fix?.from && fold(fix.from) !== fold(fix.to) ? fix.from : "", note].join("\t"));
 }
 for (const id of fixes.keys()) if (!places.some((p) => p.id === id)) throw new Error(`correction of ${id}: no such place`);
-for (const h of BY_HAND) fr.push([h.id, h.fr, ""].join("\t"));
+for (const h of BY_HAND) fr.push([h.id, h.fr, "", ""].join("\t"));
 writeFileSync(FR_TSV, fr.join("\n") + "\n");
 console.log(
   `gazetteer-fr.tsv: ${fr.length - 1} French names (${how.id} by ID, ${how.name} by name, ${how.verses} by verses, ` +

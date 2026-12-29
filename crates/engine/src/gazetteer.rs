@@ -12,8 +12,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 const DATA: &str = include_str!("../data/gazetteer.tsv");
-/// French names by ID: `id  name_fr  names_fr` (the spellings a correction
-/// replaced, `|`-separated, searchable only).
+/// French names by ID: `id  name_fr  names_fr  note_fr` (the spellings a
+/// correction replaced, `|`-separated, searchable only; what tells the place
+/// apart from others of its name, in French).
 const FR_DATA: &str = include_str!("../data/gazetteer-fr.tsv");
 
 /// How many of a place's verses a hit carries; the rest are counted.
@@ -44,6 +45,9 @@ pub struct GazetteerHit {
     /// What tells it apart from the other places of its name ("in Pisidia");
     /// `None` when the name is its own, or the source says nothing short.
     pub note: Option<String>,
+    /// The same in French ("de Pisidie"), from ACAI; `None` where it gives
+    /// none that tells the place apart, and the English note is shown.
+    pub note_fr: Option<String>,
     /// One of the built-in Place kinds (PLAN §27.3), or `None` where
     /// OpenBible's classification has no clear kind (a campsite, a valley).
     pub kind: Option<String>,
@@ -98,8 +102,15 @@ fn key(s: &str) -> String {
     normalize(s).replace('’', "'")
 }
 
-/// The French name of each ID, and the spellings a correction replaced.
-static FRENCH: Lazy<HashMap<&'static str, (&'static str, Vec<&'static str>)>> = Lazy::new(|| {
+/// A place's French name, the spellings a correction replaced and its note.
+struct French {
+    name: &'static str,
+    old: Vec<&'static str>,
+    note: Option<String>,
+}
+
+/// The French name of each ID.
+static FRENCH: Lazy<HashMap<&'static str, French>> = Lazy::new(|| {
     FR_DATA
         .lines()
         .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
@@ -107,7 +118,15 @@ static FRENCH: Lazy<HashMap<&'static str, (&'static str, Vec<&'static str>)>> = 
             let mut f = l.split('\t');
             let (id, name) = (f.next()?, f.next()?);
             let old = f.next().unwrap_or("").split('|').filter(|s| !s.is_empty());
-            Some((id, (name, old.collect())))
+            let note = some(f.next().unwrap_or(""));
+            Some((
+                id,
+                French {
+                    name,
+                    old: old.collect(),
+                    note,
+                },
+            ))
         })
         .collect()
 });
@@ -197,6 +216,7 @@ static PLACES: Lazy<Vec<Place>> = Lazy::new(|| {
                 first_verses: vec![],
                 names: row.names.clone(),
                 note: row.note.clone(),
+                note_fr: None,
                 kind: row.kind.clone(),
             },
         });
@@ -216,15 +236,16 @@ static PLACES: Lazy<Vec<Place>> = Lazy::new(|| {
         });
         // Its French name, or that of a row merged into it.
         let french = p.ids.iter().find_map(|id| FRENCH.get(id));
-        p.hit.name_fr = french.map(|(name, _)| name.to_string());
+        p.hit.name_fr = french.map(|f| f.name.to_string());
+        p.hit.note_fr = french.and_then(|f| f.note.clone());
         let modern = Some(&p.hit.modern_name).filter(|m| !m.is_empty());
-        let own_names = std::iter::once(key(&own)).chain(french.map(|(name, _)| key(name)));
+        let own_names = std::iter::once(key(&own)).chain(french.map(|f| key(f.name)));
         let others = p
             .hit
             .names
             .iter()
             .map(String::as_str)
-            .chain(french.into_iter().flat_map(|(_, old)| old.iter().copied()))
+            .chain(french.into_iter().flat_map(|f| f.old.iter().copied()))
             .chain(modern.map(String::as_str))
             .map(key);
         p.keys = own_names
@@ -576,6 +597,33 @@ mod tests {
         let judah = &search("Juda", 1)[0];
         assert_eq!(judah.id, "synesis-judah");
         assert_eq!(judah.name_fr.as_deref(), Some("Juda"));
+    }
+
+    #[test]
+    fn places_that_share_a_name_carry_a_french_note_that_tells_them_apart() {
+        let antioch = |id: &str| by_id(id).unwrap();
+        assert_eq!(antioch("ae41ab4").note_fr.as_deref(), Some("de Syrie"));
+        assert_eq!(antioch("a6c704a").note_fr.as_deref(), Some("de Pisidie"));
+        // A place whose name is its own needs no note, in either language.
+        let ephesus = &search("Éphèse", 1)[0];
+        assert_eq!(
+            (ephesus.note.as_deref(), ephesus.note_fr.as_deref()),
+            (None, None)
+        );
+        // A note is a plain label: never one two places of a name share.
+        let mut seen = std::collections::HashSet::new();
+        for p in PLACES.iter() {
+            if let Some(n) = &p.hit.note_fr {
+                assert_eq!(n.trim(), n);
+                assert!(!n.contains(['(', ')']), "{n}");
+                assert!(
+                    seen.insert((base(&p.hit.name), n.clone())),
+                    "{} {n}",
+                    p.hit.name
+                );
+            }
+        }
+        assert!(seen.len() > 100, "{}", seen.len());
     }
 
     #[test]

@@ -1277,7 +1277,8 @@ describe("Locale layout", () => {
         cy.get("[data-testid=gazetteer-option] [data-testid=place-row-note]").should("have.length.at.least", 2);
         cy.get("[data-testid=gazetteer-option] [data-testid=place-row-verses]").first().should("be.visible");
         expectNoOverflow();
-        cy.get("body").type("{esc}");
+        // The first Escape closes the lookup's list, the second the dialog.
+        cy.get("[data-testid=new-doc-form] [data-testid=gazetteer] input").type("{esc}{esc}");
         cy.get("[data-testid=new-doc-form]").should("not.exist");
         cy.openDoc("Paul's second missionary journey");
         cy.get("[data-testid=journey-add-stop]").click();

@@ -247,10 +247,14 @@ export function hitName(hit: GazetteerHit, lang: Lang): string {
 /** What a Bible place's row reads (PLAN §40, rows), so that two places of one name read differently. */
 export interface PlaceRow {
   name: string;
-  /** What tells it apart when its name is shared ("in Pisidia"), or null. */
+  /** What tells it apart when its name is shared ("in Pisidia", "de Pisidie"), or null. */
   note: string | null;
+  /** The note's language where it is not the row's: an English note in a French row. */
+  noteLang?: Lang;
   /** Its modern name, when that is not the name itself. */
   modern: string | null;
+  /** The modern name's language where it is not the row's: it is the English source's. */
+  modernLang?: Lang;
   /** Its first verses as Passages, the book named again only when it changes. */
   verses: string[];
   /** How many verses name it in all. */
@@ -272,12 +276,23 @@ function verseLabels(verses: number[], books: BookNames): string[] {
   });
 }
 
+/**
+ * A Bible place's row in the app's language. In French its note is ACAI's
+ * French one, else the English note; the English note and the modern name
+ * say they are English there, so a screen reader reads them as English.
+ */
 export function placeRow(hit: GazetteerHit, books: BookNames, lang: Lang): PlaceRow {
   const name = hitName(hit, lang);
+  const frNote = lang === "fr" ? hit.note_fr : null;
+  const note = frNote || hit.note || null;
+  const modern = hit.modern_name && hit.modern_name !== name ? hit.modern_name : null;
+  const inFrench = lang === "fr";
   return {
     name,
-    note: hit.note || null,
-    modern: hit.modern_name && hit.modern_name !== name ? hit.modern_name : null,
+    note,
+    noteLang: inFrench && note && note !== frNote ? "en" : undefined,
+    modern,
+    modernLang: inFrench && modern ? "en" : undefined,
     verses: verseLabels(hit.first_verses, books),
     count: hit.verses,
   };

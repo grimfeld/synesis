@@ -64,8 +64,16 @@ describe("Places", () => {
       cy.get("[data-testid=gazetteer] input").clear().type(q);
       cy.get("[data-testid=gazetteer-option] [data-testid=place-row-name]").first().should("have.text", "Éphèse");
     }
+    // Its modern name comes from the English source and says so.
+    cy.get("[data-testid=gazetteer-option] [data-testid=place-row-modern]").first().should("have.attr", "lang", "en");
     cy.get("[data-testid=gazetteer-option]").first().click();
     cy.get("[data-testid=new-doc-title]").should("have.value", "Éphèse");
+    // Two Antioches read apart by their French notes, in French.
+    cy.get("[data-testid=gazetteer] input").type("Antioche");
+    cy.get("[data-testid=gazetteer-option] [data-testid=place-row-note]")
+      .contains("de Pisidie")
+      .should("not.have.attr", "lang");
+    cy.get("[data-testid=gazetteer-option] [data-testid=place-row-note]").contains("de Syrie");
   });
 
   it("New Place: two places of one name read differently (PLAN §40, rows)", () => {

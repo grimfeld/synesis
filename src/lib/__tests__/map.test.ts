@@ -267,6 +267,7 @@ describe("stopChoices", () => {
     first_verses: [],
     names: [],
     note: null,
+    note_fr: null,
     kind: null,
     ...more,
   });
@@ -384,6 +385,7 @@ describe("placeRow", () => {
     first_verses: [v(44, 14, 6), v(44, 14, 8), v(44, 14, 21)],
     names: [],
     note: null,
+    note_fr: null,
     kind: null,
     ...more,
   });
@@ -407,6 +409,18 @@ describe("placeRow", () => {
     expect(placeRow(hit({ first_verses: [v(1, 12, 6)] }), BOOKS, "en").verses).toEqual(["1 12:6"]);
   });
 
+  it("tells a place apart in French by its French note, the English one marked as English otherwise", () => {
+    const pisidia = hit({ note: "in Pisidia", note_fr: "de Pisidie", modern_name: "Yalvaç" });
+    expect(placeRow(pisidia, BOOKS, "fr")).toMatchObject({ note: "de Pisidie", noteLang: undefined });
+    expect(placeRow(pisidia, BOOKS, "en")).toMatchObject({ note: "in Pisidia", noteLang: undefined });
+    // No French note: the English one, said to be English.
+    const syria = hit({ note: "in Syria", modern_name: "Antakya" });
+    expect(placeRow(syria, BOOKS, "fr")).toMatchObject({ note: "in Syria", noteLang: "en" });
+    // The modern name is the English source's, so it is English in a French row.
+    expect(placeRow(syria, BOOKS, "fr")).toMatchObject({ modern: "Antakya", modernLang: "en" });
+    expect(placeRow(syria, BOOKS, "en")).toMatchObject({ modern: "Antakya", modernLang: undefined });
+  });
+
   it("has no verses for a region added by hand", () => {
     const row = placeRow(hit({ id: "synesis-judah", name: "Judah", verses: 0, first_verses: [] }), BOOKS, "en");
     expect(row).toEqual({ name: "Judah", note: null, modern: "Lystra", verses: [], count: 0 });
@@ -425,6 +439,7 @@ describe("lookupChoices (the shared Place picker's Bible places)", () => {
     first_verses: [v(44, 13, 14)],
     names: [],
     note: null,
+    note_fr: null,
     kind: null,
     ...more,
   });

@@ -610,6 +610,8 @@ export interface GazetteerHit {
   names: string[];
   /** What tells it apart from places of the same name ("in Pisidia"), or null. */
   note: string | null;
+  /** The same in French ("de Pisidie"), or null where the English note is shown. */
+  note_fr: string | null;
   /** A built-in Place kind (PLAN §27.3), or null where none fits. */
   kind: string | null;
 }
