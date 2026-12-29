@@ -3,7 +3,8 @@ name: Nightly e2e
 # The full Cypress suite against the real app, every night on `main` (#115).
 # It is not a check on pull requests: a build runs only the e2e specs it adds
 # or changes (docs/agents/shipping.md, Checks), and this says within a day
-# what else broke.
+# what else broke. The component tests run here too, for what broke one from
+# outside the UI.
 #
 # One job builds the app, several run part of the suite each, and the last one
 # judges every spec file of the checkout: a spec that did not run, or ran no
@@ -104,9 +105,20 @@ jobs:
             cypress/screenshots
           retention-days: 14
 
+  # Pull requests run these only when they change the UI (components.yml).
+  components:
+    name: Component tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/component-tests
+
   report:
     name: Every spec ran and passed
-    needs: [build, e2e]
+    needs: [build, e2e, components]
     if: always() && !cancelled()
     runs-on: ubuntu-22.04
     permissions:
@@ -145,7 +157,7 @@ jobs:
             gh issue comment "$number" --body-file target/e2e-night/report.md
           else
             {
-              echo "The nightly run of the Cypress suite (\`.github/workflows/nightly-e2e.yml\`) failed. For each case, find whether the app or the test is wrong and fix that; never skip a case. Later red nights comment here. Close this once a night is green."
+              echo "The nightly run of the e2e suite and the component tests (\`.github/workflows/nightly-e2e.yml\`) failed. For each case, find whether the app or the test is wrong and fix that; never skip a case. Later red nights comment here. Close this once a night is green."
               echo
               cat target/e2e-night/report.md
             } > body.md

@@ -2,11 +2,13 @@
 // button that cannot shrink pushes its container past the screen and the app clips
 // the overflow (Card is overflow-hidden). Every view must stay inside its box in
 // every language, at phone width as well as on a desktop window.
+//
+// The cases of both languages: locales.en.cy.ts and locales.fr.cy.ts each run
+// this file in their own, so the two go side by side.
 import { expectNoOverflow } from "../support/layout";
-import { restoreWheelHint, unseeWheelHint } from "../support/timeline";
-import { freshVaultEachTest, vaultFile } from "../support/vault";
+import { unseeWheelHint } from "../support/timeline";
 
-const LANGS = ["en", "fr"] as const;
+const LANGS = [Cypress.spec.name.includes(".fr.") ? "fr" : "en"] as const;
 
 /** `inner` spans the width of `outer`, give or take its padding. */
 const fillsWidth = (inner: string, outer: string) =>
@@ -57,17 +59,6 @@ function jaelWithALifespan() {
 }
 
 describe("Locale layout", () => {
-  // The languages run the same tests, which make the same documents.
-  freshVaultEachTest();
-  // Every other spec asserts English strings, so never leave the app in French.
-  afterEach(() => {
-    cy.bridge("set_language", { lang: "en" });
-    // A Lane hidden here is remembered for this Vault: hide none in the next test.
-    cy.resetTimelineFilters();
-    // The wheel hint is a per-Device setting: put the Device's own value back.
-    restoreWheelHint();
-  });
-
   for (const lang of LANGS) {
     describe(lang, () => {
       beforeEach(() => {
@@ -454,7 +445,6 @@ describe("Locale layout", () => {
         cy.get("[data-testid=appearance-advanced-toggle]").click();
         cy.get("[data-testid='appearance-token-line.input']").should("be.visible");
         expectNoOverflow();
-        cy.screenshot(`appearance-${lang}-phone`, { capture: "fullPage" });
         cy.get("[data-testid=appearance-delete]").click();
         cy.get("[data-testid=appearance-delete-confirm]").click();
       });
@@ -487,14 +477,14 @@ describe("Locale layout", () => {
       // label is long in French and it is the only place it is seen.
       it("keeps the evict-device dialog inside the screen", () => {
         // Shaped like a ULID (no I, L, O or U), or the engine does not read it as a Device.
-        const dir = vaultFile(".bible-study/sync/01N0CANESGH0STDEV1CE000000");
-        cy.task("file:write", {
-          path: `${dir}/device.json`,
-          text: JSON.stringify({ name: "Ancien téléphone", platform: "android" }),
+        cy.restartEngine({
+          ".bible-study/sync/01N0CANESGH0STDEV1CE000000/device.json": JSON.stringify({
+            name: "Ancien téléphone",
+            platform: "android",
+          }),
         });
-        cy.bridge("open_vault", { path: Cypress.expose("vault") });
-        cy.visit("/");
-        cy.get("[data-testid=home-recent]", { timeout: 15000 }).should("exist");
+        cy.bridge("set_language", { lang });
+        cy.openApp();
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-settings]").click();
         cy.get("[data-testid=device-evict]").first().click();
@@ -505,8 +495,10 @@ describe("Locale layout", () => {
       it("keeps the Pairing panel inside its card once a code is shown", () => {
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-settings]").click();
+        // As long as a real one (`Invite::encode`); showing a real one is pairing.cy.ts's.
+        cy.answer("pairing_invite", () => ({ code: `synesis:${"a7k2m9x4".repeat(16)}`, expires_in_ms: 600_000 }));
         cy.get("[data-testid=pairing-show]").click();
-        cy.get("[data-testid=pairing-qr]", { timeout: 10000 }).should("be.visible");
+        cy.get("[data-testid=pairing-qr]").should("be.visible");
         expectNoOverflow();
       });
 
@@ -1009,6 +1001,8 @@ describe("Locale layout", () => {
           cy.get("[data-testid=new-characters-picker]").should("have.attr", "data-shell", "sheet");
           cy.get("[data-testid=tie-picker-input]").type(name);
           cy.get("[data-testid=new-characters-picker] [data-testid=picker-option]").first().click();
+          // Opened again while it still closes, the Sheet is left under its own overlay.
+          cy.get("[data-testid=new-characters-picker]").should("not.exist");
         }
         cy.get("[data-testid=new-characters-row]").should("have.length", 2);
         cy.get("[data-testid=new-characters-remove]").each(($x) => {
@@ -1103,11 +1097,11 @@ describe("Locale layout", () => {
         cy.get("[data-testid=family-tree-counts]").should("be.visible");
         cy.get("[data-testid=family-tree-fit]").should("be.visible");
         expectNoOverflow();
-        cy.intercept("POST", "**/invoke/query", (req) => {
-          if (req.body?.query?.kind === "kinship")
-            req.reply({ body: { kind: "kinship", value: { edges: [], warnings: [], relations: [] } } });
-          else req.continue();
-        });
+        cy.answer("query", (args, real) =>
+          (args.query as { kind: string }).kind === "kinship"
+            ? { kind: "kinship", value: { edges: [], warnings: [], relations: [] } }
+            : real(),
+        );
         cy.openApp();
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-family-tree]").click();
@@ -1405,11 +1399,6 @@ describe("Locale layout", () => {
 // The Vault must be closed for the wizard to show, and closed before the app
 // opens: a page still reading from it would report that none is open.
 describe("Locale layout: the wizard", () => {
-  afterEach(() => {
-    cy.bridge("open_vault", { path: Cypress.expose("vault") });
-    cy.bridge("set_language", { lang: "en" });
-  });
-
   for (const lang of LANGS) {
     // Three cards, each a title beside a badge with a sentence under it, and
     // the French bodies run half again as long: "Un dossier qu'une autre app
@@ -1418,7 +1407,7 @@ describe("Locale layout: the wizard", () => {
       cy.bridge("set_language", { lang });
       cy.viewport(390, 844);
       cy.bridge("close_vault");
-      cy.visit("/");
+      cy.loadApp();
       cy.get("[data-testid=wizard-step-1]", { timeout: 15000 }).should("exist");
       expectNoOverflow();
       cy.get("[data-testid=wizard-next]").click();
@@ -1434,8 +1423,6 @@ describe("Locale layout: the wizard", () => {
 // The Source capture box is the editor (spec #206, #225): in either mode it
 // takes its card's width on a phone, and a long line wraps inside it.
 describe("Locale layout: the Source capture box", () => {
-  afterEach(() => cy.bridge("set_language", { lang: "en" }));
-
   for (const lang of LANGS) {
     it(`keeps the Source capture box inside its card on a phone (${lang})`, () => {
       cy.bridge("set_language", { lang });
@@ -1467,7 +1454,7 @@ describe("Locale layout: the Source capture box", () => {
 describe("Locale layout: the Source picker", () => {
   const book = "The Endurance of the Faithful in Every Trial of This Present Wicked System";
   const chapter = "How the Faithful Kept Their Integrity Under Long and Severe Persecution";
-  before(() => {
+  beforeEach(() => {
     cy.bridge("create_document", { docType: "source", title: book, fields: { kind: "book" }, body: "" });
     cy.bridge("create_document", {
       docType: "source",
@@ -1476,8 +1463,6 @@ describe("Locale layout: the Source picker", () => {
       body: "",
     });
   });
-  afterEach(() => cy.bridge("set_language", { lang: "en" }));
-
   for (const lang of LANGS) {
     it(`keeps the Source picker's list and create panel inside a new Clipping on a phone (${lang})`, () => {
       cy.bridge("set_language", { lang });
@@ -1541,7 +1526,7 @@ describe("Locale layout: Part of on a Source's page", () => {
   const book = "The Patient Endurance of Those Who Keep Waiting on Jehovah Through Many Trials";
   const chapter = "Why Faithful Servants Kept Waiting Even When the Promise Seemed Far Away";
   const other = "Another Long Book About Keeping Integrity Under Every Kind of Pressure and Trial";
-  before(() => {
+  beforeEach(() => {
     cy.bridge("create_document", { docType: "source", title: book, fields: { kind: "book" }, body: "" });
     cy.bridge("create_document", { docType: "source", title: other, fields: { kind: "book" }, body: "" });
     cy.bridge("create_document", {
@@ -1551,8 +1536,6 @@ describe("Locale layout: Part of on a Source's page", () => {
       body: "",
     });
   });
-  afterEach(() => cy.bridge("set_language", { lang: "en" }));
-
   for (const lang of LANGS) {
     it(`keeps the Part of picker's list and create panel inside its popover on a phone (${lang})`, () => {
       cy.bridge("set_language", { lang });
@@ -1603,7 +1586,7 @@ describe("Locale layout: Add Source", () => {
   const book = "The Endurance of the Faithful Through Every Trial of a Long and Difficult Life";
   const chapter = "How the Faithful Held to Their Integrity Under Severe and Prolonged Persecution";
   const command = { en: "Add Source", fr: "Ajouter une Source" } as const;
-  before(() => {
+  beforeEach(() => {
     cy.bridge("create_document", { docType: "source", title: book, fields: { kind: "book" }, body: "" });
     cy.bridge("create_document", {
       docType: "source",
@@ -1612,8 +1595,6 @@ describe("Locale layout: Add Source", () => {
       body: "",
     });
   });
-  afterEach(() => cy.bridge("set_language", { lang: "en" }));
-
   for (const lang of LANGS) {
     it(`keeps Add Source's list, create panel and Done inside the dialog on a phone (${lang})`, () => {
       cy.bridge("set_language", { lang });

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeResults } from "./scripts/cypress-results.mjs";
 import { isTestVault, makeTestVault, testVaultRoot } from "./scripts/test-vaults.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -44,19 +45,7 @@ export default defineConfig({
     defaultCommandTimeout: 8000,
     expose: { bridge: BRIDGE },
     setupNodeEvents(on) {
-      // The nightly run (scripts/e2e-night.mjs) judges a spec from this file,
-      // so a run that never got here counts as a failure.
-      const resultFile = process.env.E2E_RESULT;
-      if (resultFile) {
-        on("after:spec", (_spec, results) => {
-          const tests = (results?.tests ?? []).map((t) => ({
-            title: t.title.join(" › "),
-            state: t.state,
-            error: t.displayError ?? "",
-          }));
-          writeFileSync(resultFile, JSON.stringify({ tests, ms: results?.stats?.duration ?? 0, error: results?.error ?? "" }));
-        });
-      }
+      writeResults(on);
       on("task", {
         /**
          * Copy the demo vault to a marked temp folder (scripts/test-vaults.mjs)

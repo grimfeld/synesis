@@ -164,11 +164,14 @@ describe("Capture on a Source Hub", () => {
   // #323: of two Sources with one title, the Clipping cites the one captured on.
   it("cites the Source it was captured on when another shares its title", () => {
     twoIntroductions().then(({ second }) => {
+      // Made behind the open app, which the bridge does not tell.
+      cy.openApp();
       openIntroduction("Cy Book B");
-      cy.get(TEXT).type("Words from the second introduction.");
+      // Without the word "introduction", which would be an Unlinked mention of both.
+      cy.get(TEXT).type("Words kept from the second one.");
       cy.get("[data-testid=capture-locator]").type("p. 9");
       cy.get("[data-testid=capture-submit]").click();
-      cy.get("[data-testid=hub-clippings]").should("contain", "Words from the second introduction.");
+      cy.get("[data-testid=hub-clippings]").should("contain", "Words kept from the second one.");
       cy.query<{ path: string; type: string }[]>({ kind: "list", docType: null }).then((docs) => {
         const kept = docs.filter((d) => d.type === "clipping" && d.path.includes("p. 9"));
         expect(kept, "one Clipping").to.have.length(1);
@@ -179,7 +182,7 @@ describe("Capture on a Source Hub", () => {
       // Not the first one's.
       openIntroduction("Cy Book A");
       cy.get("[data-testid=hub-capture]").should("exist");
-      cy.contains("Words from the second introduction.").should("not.exist");
+      cy.contains("Words kept from the second one.").should("not.exist");
     });
   });
 

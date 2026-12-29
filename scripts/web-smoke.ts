@@ -1,16 +1,16 @@
 // `npm run smoke:web`, after `npm run build:web`: start the built web test
 // build (`dist-web/`) in Node through the page's own loader
-// (`src/lib/webengine.ts`), and check that the demo Vault opens with its
+// (`src/lib/wasmEngine.ts`), and check that the demo Vault opens with its
 // documents and that a new Note can be read back. CI runs it on every PR:
 // a build that compiles can still open an empty Vault (#129).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { call, start, type VaultFiles } from "../src/lib/webengine";
+import { call, newDisk, start, type VaultFiles } from "../src/lib/wasmEngine";
 
 const dist = path.join(process.cwd(), "dist-web");
 const files = JSON.parse(readFileSync(path.join(dist, "demo-vault.json"), "utf8")) as VaultFiles;
-const engine = await start(await WebAssembly.compile(readFileSync(path.join(dist, "synesis.wasm"))), files);
+const engine = await start(await WebAssembly.compile(readFileSync(path.join(dist, "synesis.wasm"))), newDisk(files));
 const invoke = <T>(cmd: string, args: unknown = {}) => {
   try {
     return call(engine, cmd, args) as T;

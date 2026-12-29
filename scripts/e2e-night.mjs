@@ -12,20 +12,24 @@
 // either way.
 //
 // `report` starts from the spec files in the checkout, never from the results:
-// a spec with no result, or whose result holds no test, is a failure.
+// a spec with no result, or whose result holds no test, is a failure. It
+// judges the component specs too, which run in a job of their own
+// (scripts/component-tests.mjs), so an engine change that breaks one shows.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runArgs, readResult, specFailures } from "./cypress-results.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const RESULTS = join(ROOT, "target", "e2e-night");
 const SPEC_TIMEOUT_MS = 30 * 60_000;
 
-/** Every spec of the suite, as cypress.config.ts finds them, with its size. */
-export function listSpecs(root = ROOT) {
-  const base = join(root, "cypress", "e2e");
+/** Every spec of a suite (`e2e` or `component`), as its Cypress config finds them, with its size. */
+export function listSpecs(suite = "e2e", root = ROOT) {
+  const base = join(root, "cypress", suite);
   return readdirSync(base, { recursive: true })
     .map(String)
     .filter((f) => f.endsWith(".cy.ts"))
@@ -47,17 +51,6 @@ export function split(specs, shards) {
 /** The file holding a spec's results of one try, in a results folder. */
 export const resultName = (spec, attempt) => `${spec.replace(/[\\/]/g, "__")}.${attempt}.json`;
 
-/** What went wrong with one try of a spec; null when every test of it passed. */
-function tryFailures(result) {
-  if (!result) return [{ title: "(the whole spec)", error: "it did not run to its end" }];
-  if (result.tests.length === 0) return [{ title: "(the whole spec)", error: result.error || "it ran no test" }];
-  const bad = result.tests
-    .filter((t) => t.state !== "passed")
-    .map((t) => ({ title: t.title, error: t.error || `the test was ${t.state}, not run` }));
-  if (result.error) bad.push({ title: "(the whole spec)", error: result.error });
-  return bad;
-}
-
 /**
  * Judge every spec of `specs`. `read(spec, attempt)` gives a try's result, or
  * null when there is none. A case that failed on the first try and not on the
@@ -73,11 +66,11 @@ export function judge(specs, read) {
     const second = read(spec, 2);
     tests += first?.tests.length ?? 0;
     ms += (first?.ms ?? 0) + (second?.ms ?? 0);
-    const again = second ? new Set(tryFailures(second).map((f) => f.title)) : null;
-    for (const f of tryFailures(first)) failures.push({ spec, ...f, flaky: again !== null && !again.has(f.title) });
+    const again = second ? new Set(specFailures(second).map((f) => f.title)) : null;
+    for (const f of specFailures(first)) failures.push({ spec, ...f, flaky: again !== null && !again.has(f.title) });
     // Only the second try failed it: a failure all the same.
-    const known = new Set(tryFailures(first).map((f) => f.title));
-    if (second) for (const f of tryFailures(second)) if (!known.has(f.title)) failures.push({ spec, ...f, flaky: true });
+    const known = new Set(specFailures(first).map((f) => f.title));
+    if (second) for (const f of specFailures(second)) if (!known.has(f.title)) failures.push({ spec, ...f, flaky: true });
   }
   return { specs: specs.length, tests, ms, failures };
 }
@@ -112,8 +105,6 @@ export function markdown({ specs, tests, ms, failures }, { runUrl = "", commit =
   return `${lines.join("\n")}\n`;
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
 /** Wait until `url` answers, whatever it says. */
 async function answers(url, seconds, init) {
   for (let i = 0; i < seconds * 4; i++) {
@@ -122,7 +113,7 @@ async function answers(url, seconds, init) {
       await r.arrayBuffer();
       return;
     } catch {
-      await sleep(250);
+      await delay(250);
     }
   }
   throw new Error(`${url} did not answer within ${seconds} s`);
@@ -138,7 +129,7 @@ async function stop(child) {
     } catch {
       return;
     }
-    if (await Promise.race([ended.then(() => true), sleep(5000).then(() => false)])) return;
+    if (await Promise.race([ended.then(() => true), delay(5000, false, { ref: false })])) return;
   }
 }
 
@@ -149,11 +140,17 @@ async function run(mine, shard) {
 
   // Bundle the packages before the first page asks for them: Vite reloads a page when it finds a new one.
   spawnSync("npx", ["vite", "optimize"], { cwd: ROOT, stdio: "inherit" });
+  const started = [];
+  const stopAll = () => Promise.all(started.map(stop));
   const log = (name) => openSync(join(RESULTS, name), "a");
   const start = (cmd, args, name, env = {}) => {
     const out = log(name);
-    return spawn(cmd, args, { cwd: ROOT, detached: true, stdio: ["ignore", out, out], env: { ...process.env, ...env } });
+    const child = spawn(cmd, args, { cwd: ROOT, detached: true, stdio: ["ignore", out, out], env: { ...process.env, ...env } });
+    started.push(child);
+    return child;
   };
+  // Stopped by hand, take the app and Vite along.
+  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => stopAll().then(() => process.exit(1)));
   const vite = start("npx", ["vite"], `vite-${shard}.log`);
   let failed = 0;
   try {
@@ -171,19 +168,23 @@ async function run(mine, shard) {
             headers: { "content-type": "application/json" },
             body: "{}",
           });
-          spawnSync("npx", ["cypress", "run", "--spec", spec], {
+          const cypress = spawn("npx", ["cypress", "run", "--spec", spec, ...runArgs()], {
             cwd: ROOT,
-            stdio: "inherit",
-            timeout: SPEC_TIMEOUT_MS,
+            detached: true,
+            stdio: ["ignore", "inherit", "inherit"],
             // XDG_CONFIG_HOME stays Cypress's own; XDG_DATA_HOME tells cypress.config.ts where the app's data is.
             env: { ...process.env, XDG_DATA_HOME: dirs.XDG_DATA_HOME, E2E_RESULT: file },
           });
+          started.push(cypress);
+          const ended = new Promise((r) => cypress.once("exit", r));
+          await Promise.race([ended, delay(SPEC_TIMEOUT_MS, null, { ref: false })]);
+          await stop(cypress);
         } catch (e) {
           console.error(`${spec}: ${e.message}`);
         } finally {
           await stop(running);
         }
-        const bad = tryFailures(readResult(file));
+        const bad = specFailures(readResult(file));
         if (bad.length === 0) break;
         if (attempt === 1) failed++;
         for (const f of bad) console.log(`FAILED ${f.title}\n       ${short(f.error)}`);
@@ -196,14 +197,6 @@ async function run(mine, shard) {
   // Not judged here: `report` sees every runner, this one's missing specs included.
 }
 
-const readResult = (file) => {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-};
-
 function report(dirs) {
   // Wherever the results lie in these folders: each runner's are a folder of their own.
   const files = dirs.flatMap((d) => readdirSync(d, { recursive: true }).map((f) => join(d, String(f))));
@@ -212,7 +205,7 @@ function report(dirs) {
     const file = files.find((f) => basename(f) === name);
     return file ? readResult(file) : null;
   };
-  const verdict = judge(listSpecs().map((s) => s.spec), read);
+  const verdict = judge([...listSpecs("e2e"), ...listSpecs("component")].map((s) => s.spec), read);
   const text = markdown(verdict, { runUrl: process.env.RUN_URL, commit: process.env.GITHUB_SHA });
   mkdirSync(RESULTS, { recursive: true });
   writeFileSync(join(RESULTS, "report.md"), text);

@@ -9,6 +9,7 @@
 //
 //   node scripts/build-web.mjs            build everything
 //   node scripts/build-web.mjs --engine   engine + vault only (for `vite --mode web`)
+//   node scripts/build-web.mjs --vault    vault only, beside an engine already in target/web
 
 import { execSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -124,7 +125,8 @@ function copyPublic() {
   if (fs.existsSync(pub)) fs.cpSync(pub, out, { recursive: true });
 }
 
-buildEngine();
+const only = process.argv.slice(2);
+if (!only.includes("--vault")) buildEngine();
 bundleVault();
 copyPublic();
-if (!process.argv.includes("--engine")) run("npx vite build --mode web");
+if (only.length === 0) run("npx vite build --mode web");
