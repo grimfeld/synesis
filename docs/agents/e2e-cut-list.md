@@ -2,11 +2,11 @@
 
 The list for the next step: which Cypress cases stay on the real app, and where each other one goes. The rule is in `docs/agents/shipping.md`, Which test a change gets. Remove a row when its spec is done, and this file when the table is empty.
 
-The baseline of `main` had 968 e2e cases in 77 specs. `locales` (146) is already in `cypress/component`. The other 822 are below: **44 stay**, 768 move to component tests, 1 to a unit test, 9 go because a named test already covers them.
+The baseline of `main` had 968 e2e cases in 77 specs. `locales` (146) is already in `cypress/component`. The other 822, and 9 that `main` gained since (`events`, `map`, `places`), are below: **44 stay**, 777 move to component tests, 1 to a unit test, 9 go because a named test already covers them.
 
 A case stays when it is a main user task done once from start to end, or when only the real app proves it: a file on a real disk, another program's edit, a second Vault, a Device's keys, a restart. Component tests run the real engine and read back what it wrote, so a case that checks the text of a saved file can move without losing that check.
 
-**As is** counts the cases that passed as a component test with the spec file copied and nothing changed but its import paths and `freshVaultEachTest`: 726 of 822, at about 3 s a case. Nearly all the others need an edit listed under the table; three (in `updater`, `map` and `pictures`) were not looked into.
+**As is** counts the cases that passed as a component test with the spec file copied and nothing changed but its import paths and `freshVaultEachTest`: 726 of the 822, at about 3 s a case. Nearly all the others need an edit listed under the table; three (in `updater`, `map` and `pictures`) were not looked into.
 
 | Spec | Now | e2e | Component | Unit | Drop | As is | Why |
 | --- | --: | --: | --: | --: | --: | --: | --- |
@@ -22,14 +22,14 @@ A case stays when it is a main user task done once from start to end, or when on
 | `dialogs` | 25 | 2 | 23 |  |  | 15/25 | Keep *creates and deletes a Note* and *creates a Clipping with a new Source…*: the two files a user makes most. The rest is the New dialog's fields, pickers, focus and errors. |
 | `duplicate` | 2 |  | 2 |  |  | 2/2 | One list. |
 | `editor` | 15 | 1 | 14 |  |  | 15/15 | Keep *renames through the title, lowercasing the file*: the file is renamed on disk and links follow. The rest is what the editor shows. |
-| `events` | 36 | 1 | 35 |  |  | 32/36 | Keep *turns David's Anointed into an Event…*: two files change, and the Date must not be lost between them. The rest is one Hub's sections and failed writes (`cy.answer`). |
+| `events` | 37 | 1 | 36 |  |  | 32/36 | Keep *turns David's Anointed into an Event…*: two files change, and the Date must not be lost between them. The rest is one Hub's sections and failed writes (`cy.answer`). |
 | `family` | 46 |  | 46 |  |  | 45/46 | The Kinship section and the Family tree view. The task is walked for real in `tutorials/family-tree`. |
 | `graph` | 8 |  | 8 |  |  | 8/8 | One view. |
 | `home` | 5 |  | 5 |  |  | 3/5 | One view. |
 | `hubs` | 48 |  | 48 |  |  | 43/48 | One view, by Subject type. The task is walked for real in `tutorials/hubs`. |
 | `leaving` | 5 | 3 | 2 |  |  | 2/5 | Keep the three that touch folders: *leaving without deleting keeps the folder…*, *deleting the documents needs the vault's name typed…*, *evicts a device…*. Deleting the user's files is proved on a disk. |
 | `library` | 15 |  | 14 | 1 |  | 13/15 | One view. *lists parts in natural order* is the order of an engine query: a Rust test beside `library_sorts_numbered_titles_naturally`. |
-| `map` | 32 |  | 32 |  |  | 31/32 | One view. The task is walked for real in `tutorials/map`. |
+| `map` | 34 |  | 34 |  |  | 31/32 | One view. The task is walked for real in `tutorials/map`. |
 | `mobile` | 8 |  | 8 |  |  | 8/8 | Layout at phone width. |
 | `onboarding` | 11 | 1 | 10 |  |  | 7/11 | Keep *creates the vault at the typed path and lands on Home*. The rest is the wizard's screens. |
 | `outline` | 7 |  | 7 |  |  | 7/7 | One panel. |
@@ -38,7 +38,7 @@ A case stays when it is a main user task done once from start to end, or when on
 | `palette` | 10 |  | 10 |  |  | 9/10 | One dialog. |
 | `panes` | 10 |  | 10 |  |  | 10/10 | Layout and focus. |
 | `pictures` | 10 |  | 10 |  |  | 9/10 | What the editor and the Cover picker show. The task is walked for real in `tutorials/pictures`. |
-| `places` | 2 |  | 2 |  |  | 2/2 | One dialog, one Hub section. The task is walked for real in `tutorials/map`. |
+| `places` | 8 |  | 8 |  |  | 2/2 | One dialog, one Hub section. The task is walked for real in `tutorials/map`. |
 | `properties` | 52 |  | 52 |  |  | 52/52 | One panel. That a value is not altered by a visit is the engine's writing plus the field: the component tests run the real engine and read its file back. The task is walked for real in `tutorials/properties`. |
 | `reading` | 7 |  | 7 |  |  | 7/7 | One mode of the page. |
 | `responsive` | 64 |  | 64 |  |  | 44/64 | Layout, by width. Nothing in it needs the app. |
@@ -58,7 +58,7 @@ A case stays when it is a main user task done once from start to end, or when on
 | `writing-boxes` | 57 |  | 57 |  |  | 53/57 | The same editor in four boxes. |
 | `tutorials/`: boards, candidates, capture, clippings, compositions, family-tree, folders, hubs, library, linkables, map, mentions, pairing, passages, pictures, properties, skins, study-note, timeline, versions | 21 | 21 |  |  |  | 19/21 | Each does one main user task start to end and writes the user's files. `passages` also proves on the real file that finding Passages never rewrites the text. |
 | `tutorials/`: coverage, delivery, graph, palette, panes, reading, source-mode, split, sync, updates | 14 |  | 14 |  |  | 10/14 | These teach how to look, open and arrange. Where one writes a Note on the way, `dialogs` and `passages` prove that write. `sync` is one screen's variants. |
-| **Total** | **822** | **44** | **768** | **1** | **9** | | |
+| **Total** | **831** | **44** | **777** | **1** | **9** | | |
 
 ## Moving a spec
 
