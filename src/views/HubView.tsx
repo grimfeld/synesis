@@ -2053,6 +2053,7 @@ function DatesSection({
                 </div>
                 {turning?.name === name && (
                   <EventFormView
+                    page={id}
                     form={turning.form}
                     onChange={(form) => setTurning({ name, form })}
                     onDone={() => setTurning(null)}

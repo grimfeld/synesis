@@ -277,6 +277,17 @@ function verseLabels(verses: number[], books: BookNames): string[] {
 }
 
 /**
+ * The verses a row shows: its first ones, led by the one the page's Passages
+ * matched when there is one (PLAN §40), as many as the first ones.
+ */
+function shownVerses(hit: GazetteerHit): number[] {
+  const cited = hit.cited_verse;
+  if (cited == null) return hit.first_verses;
+  const n = Math.max(hit.first_verses.length, 1);
+  return [cited, ...hit.first_verses.filter((x) => x !== cited)].slice(0, n);
+}
+
+/**
  * A Bible place's row in the app's language. In French its note is ACAI's
  * French one, else the English note; the English note and the modern name
  * say they are English there, so a screen reader reads them as English.
@@ -293,7 +304,7 @@ export function placeRow(hit: GazetteerHit, books: BookNames, lang: Lang): Place
     noteLang: inFrench && note && note !== frNote ? "en" : undefined,
     modern,
     modernLang: inFrench && modern ? "en" : undefined,
-    verses: verseLabels(hit.first_verses, books),
+    verses: verseLabels(shownVerses(hit), books),
     count: hit.verses,
   };
 }

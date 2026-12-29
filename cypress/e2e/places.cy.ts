@@ -102,6 +102,44 @@ describe("Places", () => {
     cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch");
   });
 
+  it("Set location: the Antioch the page's Passage names comes first, with that verse (PLAN §40)", () => {
+    cy.bridge("create_document", { docType: "place", title: "Where Paul preached", fields: {}, body: "Paul stood up in the synagogue, Acts 13:14.\n" });
+    cy.bridge("create_document", { docType: "place", title: "Where the prophets met", fields: {}, body: "Prophets and teachers, Acts 13:1.\n" });
+    cy.bridge("create_document", { docType: "place", title: "Somewhere quiet", fields: {}, body: "No Scripture here.\n" });
+    cy.openApp();
+    const note = (i: number) => cy.get("[data-testid=gazetteer-option]").eq(i).find("[data-testid=place-row-note]");
+    const verses = (i: number) => cy.get("[data-testid=gazetteer-option]").eq(i).find("[data-testid=place-row-verses]");
+    const antiochs = () =>
+      cy
+        .get("[data-testid=gazetteer-option]")
+        .filter(":has([data-testid=place-row-name]:contains('Antioch'))")
+        .find("[data-testid=place-row-note]");
+    const lookUp = (title: string) => {
+      cy.openDoc(title);
+      cy.get("button[aria-label='Set location']").click();
+      cy.get("[data-testid=gazetteer] input").type("Antioch");
+    };
+    lookUp("Where Paul preached");
+    note(0).should("have.text", "in Pisidia");
+    verses(0).should("contain.text", "Acts 13:14");
+    antiochs().then((n) => expect([...n].map((e) => e.textContent)).to.deep.equal(["in Pisidia", "in Syria"]));
+    // Nothing is chosen for the user.
+    cy.get("[data-testid=set-location-pos]").should("not.contain", "38.3061");
+    cy.contains("[role=dialog] button", "Cancel").click();
+    cy.get("[data-testid=set-location]").should("not.exist");
+
+    lookUp("Where the prophets met");
+    note(0).should("have.text", "in Syria");
+    verses(0).should("contain.text", "Acts 13:1");
+    cy.contains("[role=dialog] button", "Cancel").click();
+    cy.get("[data-testid=set-location]").should("not.exist");
+
+    // A page that cites no Scripture: the most-mentioned first, as before.
+    lookUp("Somewhere quiet");
+    note(0).should("have.text", "in Syria");
+    verses(0).should("have.text", "Acts 6:5, 11:19, 11:20");
+  });
+
   it("Set location on a Place hub: gazetteer pick, then a click on the map", () => {
     cy.openDoc("Corinth");
     cy.get("[data-testid=property-lat] input").should("have.value", "37.9058");
