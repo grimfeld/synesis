@@ -1,3 +1,5 @@
+import { vaultFile } from "../support/vault";
+
 // Place lookup (PLAN §14.6): bundled gazetteer in the New Place dialog and a
 // Set-location dialog on the Place hub (pick from the gazetteer or click the map).
 describe("Places", () => {
@@ -5,12 +7,14 @@ describe("Places", () => {
   // One test switches to French; the rest assert English strings.
   afterEach(() => cy.bridge("set_language", { lang: "en" }));
 
-  it("New Place: picking a gazetteer hit fills title, coordinates and modern name", () => {
+  it("New Place: picking a gazetteer hit fills title, Alias, coordinates and modern name", () => {
     cy.runCommand("New Place");
     cy.get("[data-testid=new-doc-form]").should("contain", "Place");
     cy.get("[data-testid=gazetteer] input").type("Eph");
     cy.get("[data-testid=gazetteer-option]").contains("Ephesus").click();
     cy.get("[data-testid=new-doc-title]").should("have.value", "Ephesus");
+    // Its name in the app's other language is an Alias; its modern name never (PLAN §41).
+    cy.get("[data-testid=new-doc-alias]").should("have.length", 1).and("have.value", "Éphèse");
     cy.get("[data-testid=new-doc-form] input[placeholder='31.7683']").should(
       "have.value",
       "37.9391",
@@ -27,6 +31,14 @@ describe("Places", () => {
       "have.value",
       "Ephesus",
     );
+    // The entry's ID is in the file, and the Properties panel leaves it out (ADR 0029).
+    cy.get("[data-testid=property-bible_place]").should("not.exist");
+    cy.docByTitle("Ephesus (test)").then((d) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+        expect(text).to.match(/^bible_place: a5feb15$/m);
+        expect(text).to.contain("Éphèse");
+      });
+    });
   });
 
   it("New Place: a Bible place is picked with the keyboard, and Escape closes only the list", () => {
@@ -43,7 +55,8 @@ describe("Places", () => {
         cy.get("[data-testid=gazetteer] input").should("have.attr", "aria-activedescendant", id);
       });
     cy.get("[data-testid=gazetteer] input").type("{enter}");
-    cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch");
+    // The second, Antioch in Pisidia, is the less mentioned: it says which it is (PLAN §41).
+    cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch (of Pisidia)");
     cy.get("[data-testid=new-doc-form] input[placeholder='31.7683']").should("not.have.value", "");
     // Escape on an open list closes the list; the dialog stays.
     cy.get("[data-testid=gazetteer] input").type("Ephesus");
@@ -68,6 +81,7 @@ describe("Places", () => {
     cy.get("[data-testid=gazetteer-option] [data-testid=place-row-modern]").first().should("have.attr", "lang", "en");
     cy.get("[data-testid=gazetteer-option]").first().click();
     cy.get("[data-testid=new-doc-title]").should("have.value", "Éphèse");
+    cy.get("[data-testid=new-doc-alias]").should("have.length", 1).and("have.value", "Ephesus");
     // Two Antioches read apart by their French notes, in French.
     cy.get("[data-testid=gazetteer] input").type("Antioche");
     cy.get("[data-testid=gazetteer-option] [data-testid=place-row-note]")
@@ -121,11 +135,51 @@ describe("Places", () => {
         cy.get("[data-testid=place-row-verses]").should("have.text", "Acts 6:5, 11:19, 11:20");
         cy.get("[data-testid=place-row-count]").should("have.text", "18 verses");
       });
-    // Picking one titles the Place with the plain name.
+    // Picking the less mentioned titles the Place with what tells it apart.
     cy.get("[data-testid=gazetteer-option]")
       .filter(":has([data-testid=place-row-note]:contains('in Pisidia'))")
       .click();
-    cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch");
+    cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch (of Pisidia)");
+  });
+
+  it("New Place: both Antiochs in one Vault, the existing one not renamed (PLAN §41)", () => {
+    // The demo Vault holds Antioch in Syria as "Antioch".
+    cy.docByTitle("Antioch").then((syria) => {
+      cy.runCommand("New Place");
+      cy.get("[data-testid=gazetteer] input").type("Antioch");
+      cy.get("[data-testid=gazetteer-option]")
+        .filter(":has([data-testid=place-row-note]:contains('in Pisidia'))")
+        .click();
+      cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch (of Pisidia)");
+      // The plain name, then the French one.
+      cy.get("[data-testid=new-doc-alias]").should(($a) =>
+        expect([...$a].map((e) => (e as HTMLInputElement).value)).to.deep.equal(["Antioch", "Antioche"]),
+      );
+      // Removed before creating: the focus goes to the Alias before it.
+      cy.get("[data-testid=new-doc-alias-remove]").eq(1).click();
+      cy.get("[data-testid=new-doc-alias]").should("have.length", 1).first().should("have.focus");
+      // An Alias is edited like any field.
+      cy.get("[data-testid=new-doc-alias]").clear().type("Pisidian Antioch");
+      // The last one removed: the focus goes to the title.
+      cy.get("[data-testid=new-doc-alias-remove]").click();
+      cy.get("[data-testid=new-doc-aliases]").should("not.exist");
+      cy.get("[data-testid=new-doc-title]").should("have.focus");
+      cy.get("[data-testid=gazetteer] input").type("Antioch");
+      cy.get("[data-testid=gazetteer-option]")
+        .filter(":has([data-testid=place-row-note]:contains('in Pisidia'))")
+        .click();
+      cy.get("[data-testid=new-doc-alias]").eq(1).clear().type("Antioche de Pisidie");
+      cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
+      cy.hubTitle("Antioch (of Pisidia)");
+      cy.docByTitle("Antioch (of Pisidia)").then((pisidia) => {
+        cy.task<string>("file:read", vaultFile(pisidia.path)).then((text) => {
+          expect(text).to.match(/^bible_place: a6c704a$/m);
+          expect(text).to.contain("Antioche de Pisidie");
+        });
+      });
+      // The Antioch the Vault had keeps its title and its file.
+      cy.docByTitle("Antioch").its("path").should("equal", syria.path);
+    });
   });
 
   it("Set location: the Antioch the page's Passage names comes first, with that verse (PLAN §40)", () => {

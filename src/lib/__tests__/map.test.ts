@@ -18,6 +18,8 @@ import {
   gazetteerTitle,
   hitName,
   lookupChoices,
+  pickedPlace,
+  placeFields,
   placeRow,
   stopChoices,
   bezierLeg,
@@ -271,6 +273,8 @@ describe("stopChoices", () => {
     note_fr: null,
     kind: null,
     cited_verse: null,
+    share_en: "alone",
+    share_fr: "alone",
     ...more,
   });
   // The two Antiochs as the bundled list gives them (#406).
@@ -418,6 +422,8 @@ describe("placeRow", () => {
     note_fr: null,
     kind: null,
     cited_verse: null,
+    share_en: "alone",
+    share_fr: "alone",
     ...more,
   });
 
@@ -483,6 +489,8 @@ describe("lookupChoices (the shared Place picker's Bible places)", () => {
     note_fr: null,
     kind: null,
     cited_verse: null,
+    share_en: "alone",
+    share_fr: "alone",
     ...more,
   });
 
@@ -722,5 +730,105 @@ describe("legendKinds", () => {
     expect(l.kinds.map((k) => k.name)).toEqual(["settlement", "site"]);
     expect(l.plain).toBe(true);
     expect(legendKinds([kindOf("oasis", cat)], cat)).toEqual({ kinds: [cat[5]], plain: false });
+  });
+});
+
+describe("pickedPlace (the names a picked Bible place gets, PLAN §41)", () => {
+  const hit = (name: string, more: Partial<GazetteerHit> = {}): GazetteerHit => ({
+    id: `id-${name}`,
+    name,
+    lat: 1,
+    lon: 2,
+    modern_name: "",
+    name_fr: null,
+    verses: 3,
+    first_verses: [],
+    names: [],
+    note: null,
+    note_fr: null,
+    kind: null,
+    cited_verse: null,
+    share_en: "alone",
+    share_fr: "alone",
+    ...more,
+  });
+  const ephesus = hit("Ephesus", { id: "a5feb15", name_fr: "Éphèse", modern_name: "Selçuk", names: ["Ephesian"] });
+  const syria = hit("Antioch 1", {
+    id: "ae41ab4",
+    name_fr: "Antioche",
+    note: "in Syria",
+    note_fr: "de Syrie",
+    share_en: "most_mentioned",
+    share_fr: "most_mentioned",
+  });
+  const pisidia = hit("Antioch 2", {
+    id: "a6c704a",
+    name_fr: "Antioche",
+    note: "in Pisidia",
+    note_fr: "de Pisidie",
+    share_en: "other",
+    share_fr: "other",
+  });
+  const names = (h: GazetteerHit, lang: "en" | "fr", vault: DocSummary[] = []) => {
+    const { title, aliases } = pickedPlace(h, lang, vault);
+    return { title, aliases };
+  };
+
+  it("is titled in the app's language, its other-language name an Alias", () => {
+    expect(names(ephesus, "fr")).toEqual({ title: "Éphèse", aliases: ["Ephesus"] });
+    expect(names(ephesus, "en")).toEqual({ title: "Ephesus", aliases: ["Éphèse"] });
+  });
+
+  it("adds no Alias when both names are the same, and never a modern name or another spelling", () => {
+    const corinth = hit("Corinth", { name_fr: "Corinth", modern_name: "Korinthos", names: ["Corinthian"] });
+    expect(names(corinth, "fr")).toEqual({ title: "Corinth", aliases: [] });
+    // No French name: offered under the English one in French too.
+    expect(names(hit("Hamath 1", { modern_name: "Hama" }), "fr")).toEqual({ title: "Hamath", aliases: [] });
+  });
+
+  it("gives the most-mentioned of a shared name the plain title", () => {
+    expect(names(syria, "en")).toEqual({ title: "Antioch", aliases: ["Antioche"] });
+    expect(names(syria, "fr")).toEqual({ title: "Antioche", aliases: ["Antioch"] });
+  });
+
+  it("says which the others are, with the plain name as an Alias", () => {
+    expect(names(pisidia, "fr")).toEqual({ title: "Antioche (de Pisidie)", aliases: ["Antioche", "Antioch"] });
+    expect(names(pisidia, "en")).toEqual({ title: "Antioch (of Pisidia)", aliases: ["Antioch", "Antioche"] });
+  });
+
+  it("says which the most-mentioned is when the plain title is taken, renaming nothing", () => {
+    // The Vault already has an "Antioch" (Pisidia, picked earlier): Syria says which it is.
+    const vault = [place("p", "Antioch")];
+    expect(names(syria, "en", vault)).toEqual({ title: "Antioch (of Syria)", aliases: ["Antioch", "Antioche"] });
+    expect(names(syria, "fr", [place("p", "antioche")])).toEqual({
+      title: "Antioche (de Syrie)",
+      aliases: ["Antioche", "Antioch"],
+    });
+    // A name of its own keeps its title: which page it is is the pickers' question (#457).
+    expect(names(ephesus, "en", [place("e", "Ephesus")]).title).toBe("Ephesus");
+  });
+
+  it("says which a place is in French by the English note when there is no French one", () => {
+    const other = hit("Aphek 2", { note: "in Asher", share_fr: "other", share_en: "other" });
+    expect(names(other, "fr").title).toBe("Aphek (in Asher)");
+    expect(names(other, "en").title).toBe("Aphek (of Asher)");
+  });
+
+  it("says which a place is by its modern name when the list gives no note", () => {
+    const jericho2 = hit("Jericho 2", { modern_name: "Tell el Alayiq", share_en: "other", share_fr: "other" });
+    expect(names(jericho2, "en")).toEqual({ title: "Jericho (Tell el Alayiq)", aliases: ["Jericho"] });
+    // Nothing to tell it apart: the plain title.
+    expect(names(hit("Jericho 3", { share_en: "other" }), "en").title).toBe("Jericho");
+  });
+
+  it("writes the bible_place ID and the Aliases with its position", () => {
+    expect(pickedPlace(pisidia, "en", []).fields).toEqual({
+      ...placeFields(pisidia),
+      bible_place: "a6c704a",
+      aliases: ["Antioch", "Antioche"],
+    });
+    expect(placeFields(pisidia)).toMatchObject({ bible_place: "a6c704a", lat: 1, lon: 2 });
+    // No Alias, no `aliases:` line.
+    expect(pickedPlace(hit("Corinth"), "en", []).fields).not.toHaveProperty("aliases");
   });
 });

@@ -620,7 +620,17 @@ export interface GazetteerHit {
    * cites; null for neither, or with no page.
    */
   cited_verse: number | null;
+  /**
+   * Whether other Bible places have its English title, and if so whether it
+   * is the most-mentioned of them, which takes the plain title (PLAN §41).
+   */
+  share_en: NameShare;
+  /** The same for its French title (its English one where it has no French name). */
+  share_fr: NameShare;
 }
+
+/** How a Bible place's title in one language stands among the list's places. */
+export type NameShare = "alone" | "most_mentioned" | "other";
 
 /** A named moment in a Composition's history (ADR 0007). */
 export interface Version {

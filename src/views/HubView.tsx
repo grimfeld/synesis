@@ -80,7 +80,7 @@ import {
 } from "@/lib/library";
 import { quoteBody } from "@/lib/clippingBody";
 import { removeField, setField } from "@/lib/frontmatter";
-import { kindCatalogue, kindOf, placeFields, stopChoices, type KindDef, type StopChoice } from "@/lib/map";
+import { kindCatalogue, kindOf, pickedPlace, stopChoices, type KindDef, type StopChoice } from "@/lib/map";
 import { addAtlas, removeMap } from "@/lib/atlas";
 import { pinIconSvg } from "@/lib/pinIcons";
 import { useStore, usePane } from "@/lib/store";
@@ -1558,7 +1558,9 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
     try {
       if (c.kind === "place") onAdd(c.doc.title);
       else {
-        const d = await s.createDoc("place", c.title, placeFields(c.hit), undefined, false);
+        // The names a pick gives (PLAN §41): its title, Aliases and `bible_place`.
+        const p = pickedPlace(c.hit, lang, places);
+        const d = await s.createDoc("place", p.title, p.fields, undefined, false);
         onAdd(d.summary.title);
       }
       setQ("");
