@@ -45,6 +45,9 @@ Cypress.Commands.overwrite("openApp", () => {
   cy.get("[data-testid=home-recent]").should("exist");
 });
 
+// A plain reload runs the page before it is given the engine; a visit does not.
+Cypress.Commands.overwrite("reload", () => cy.visit("/"));
+
 Cypress.Commands.overwrite("stubSkinGallery", (_http, opts: { fail?: boolean } = {}) => {
   const offline = () => Promise.reject("offline");
   if (opts.fail) return void cy.answer("skin_gallery", offline);
