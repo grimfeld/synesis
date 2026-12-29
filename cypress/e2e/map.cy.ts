@@ -365,7 +365,7 @@ describe("Map", () => {
     cy.runCommand("Go to Map");
     cy.get("header").contains("button", "Place").click();
     cy.get("[data-testid=new-doc-form] [data-testid=gazetteer] input").type("Mount Tabor");
-    cy.get("[data-testid=new-doc-form] [data-testid=gazetteer] li button").first().click();
+    cy.get("[data-testid=new-doc-form] [data-testid=gazetteer-option]").first().click();
     cy.get("[data-testid=new-doc-title]").should("have.value", "Mount Tabor");
     cy.get("[data-testid=new-doc-form] [data-testid=kind-picker]").should("have.attr", "data-kind", "mountain");
   });
