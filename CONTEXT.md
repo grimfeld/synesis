@@ -229,6 +229,10 @@ _Avoid_: Era, epoch, range, time filter
 One row of a Timeline: the Events Lane on top, holding the Events shown on everyone's Timeline, then one per dated Subject. A Subject's Lane carries its own Dates and every Event naming it; a Character with no Dates has one when an Event shows only on its Characters' Lanes. A Subject's Hub shows the same Lane in miniature.
 _Avoid_: Row, track, swimlane
 
+**Overview strip**:
+The narrow band above the Timeline showing every year the Vault's Dates cover, with the years on screen marked as a window the reader can move and resize. It never changes with the filters.
+_Avoid_: Minimap, scrollbar, slider (the Map's Period slider sets the Period; the strip only moves the view)
+
 **Cluster**:
 Marks that fall too close together to draw apart, shown as one mark carrying how many it stands for. Zooming or opening it reveals the members. Spans are never Clustered.
 _Avoid_: Group, bundle, stack
