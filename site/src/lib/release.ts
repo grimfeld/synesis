@@ -3,6 +3,11 @@
 // (the app is not ready to hand out yet), and a platform opens only once its
 // file is attached to the Release: the release workflow builds for a while
 // after the Release is created, and rebuilds this site when it is published.
+//
+// The Release's .ipa is never offered: it is signed for the App Store, and no
+// iPhone can install it from a download. iPhone and iPad open only through
+// the store link in stores.ts.
+import { APP_STORE_OR_TESTFLIGHT_URL, GOOGLE_PLAY_URL, storeLink, type StoreLink } from "./stores.ts";
 
 export type PlatformId = "windows" | "macos" | "linux" | "android" | "ios";
 
@@ -22,6 +27,8 @@ export interface Platform {
    * they are attached. Empty means "not yet".
    */
   files: PlatformFile[];
+  /** The app store to send people to, when downloads are open and it lists the app. */
+  store: StoreLink | null;
 }
 
 export interface Release {
@@ -46,7 +53,7 @@ const PICK: Record<PlatformId, { match: (name: string) => boolean; variant?: Var
   ],
   linux: [{ match: (n) => n.endsWith(".AppImage") }],
   android: [{ match: (n) => n.endsWith(".apk") }],
-  ios: [{ match: (n) => n.endsWith(".ipa") }],
+  ios: [],
 };
 
 const ORDER: PlatformId[] = ["windows", "macos", "linux", "android", "ios"];
@@ -59,9 +66,15 @@ export function opensDownloads(version: string): boolean {
   return major > 0 || minor >= 1;
 }
 
-export function fromRelease(tag: string, assets: { name: string; browser_download_url: string }[]): Release {
+export function fromRelease(
+  tag: string,
+  assets: { name: string; browser_download_url: string }[],
+  links: { ios: string; android: string } = { ios: APP_STORE_OR_TESTFLIGHT_URL, android: GOOGLE_PLAY_URL },
+): Release {
   const version = tag.replace(/^v/, "");
   const open = opensDownloads(version);
+  // Read even while downloads are closed, so a wrong link fails the build early.
+  const stores = { ios: storeLink(links.ios, "ios"), android: storeLink(links.android, "android") };
   return {
     version,
     open,
@@ -73,6 +86,7 @@ export function fromRelease(tag: string, assets: { name: string; browser_downloa
             return a ? [{ name: a.name, url: a.browser_download_url, ...(variant && { variant }) }] : [];
           })
         : [],
+      store: open && (id === "ios" || id === "android") ? stores[id] : null,
     })),
   };
 }

@@ -9,6 +9,7 @@ import { formatShortcut } from "@/lib/keys";
 import { useStore } from "@/lib/store";
 import { deliverLatest } from "@/lib/latest";
 import { checkForUpdate, installUpdate, isDesktopApp, useUpdater } from "@/lib/updater";
+import { LEGAL_PAGES, legalUrl } from "@/lib/legalPages";
 import { LICENCE_URL, SOURCE_URL, openExternal } from "@/lib/links";
 import { useFormat, useT } from "@/i18n";
 import { ViewHeader } from "@/components/ViewHeader";
@@ -420,6 +421,18 @@ function AboutCard() {
             </Button>
             <ThirdPartyNotices />
           </div>
+        </div>
+        <div className="flex flex-wrap gap-2 border-t pt-3" data-testid="about-pages">
+          {LEGAL_PAGES.map((page) => {
+            const url = legalUrl(t.demo_site, page);
+            return (
+              <Button key={page} variant="outline" size="sm" className="min-h-8" asChild>
+                <a href={url} onClick={(e) => (e.preventDefault(), openExternal(url))} data-testid={`about-${page}`}>
+                  {t.licence.pages[page]}
+                </a>
+              </Button>
+            );
+          })}
         </div>
         <div className="grid gap-1 border-t pt-3 text-xs" data-testid="about-data">
           <div className="text-sm font-medium">{t.licence.data_title}</div>

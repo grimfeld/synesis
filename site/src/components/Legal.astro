@@ -1,0 +1,61 @@
+---
+// One legal page (privacy, terms, legal notice, support) in one language.
+// The words are in src/i18n/legal.ts, who publishes in src/lib/publisher.ts.
+import Base from "../layouts/Base.astro";
+import Footer from "./Footer.astro";
+import Logo from "./Logo.astro";
+import { strings, type Lang } from "../i18n/strings";
+import { LEGAL_UPDATED, legal, legalPath, type LegalPageId } from "../i18n/legal";
+import { html, unfilled } from "../lib/publisher";
+
+interface Props {
+  lang: Lang;
+  id: LegalPageId;
+}
+const { lang, id } = Astro.props;
+const t = strings[lang];
+const l = legal[lang];
+const page = l.pages[id];
+const otherLang = lang === "en" ? "fr" : "en";
+const other = legalPath(otherLang, id);
+const home = lang === "en" ? "/" : "/fr/";
+const draft = unfilled().length > 0;
+const updated = new Intl.DateTimeFormat(lang, { dateStyle: "long", timeZone: "UTC" }).format(new Date(LEGAL_UPDATED));
+---
+
+<Base t={t} title={`${page.title} · Synesis`} description={page.description} paths={{ en: legalPath("en", id), fr: legalPath("fr", id) }}>
+  <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2">{t.skip}</a>
+  <header class="border-b border-border/70">
+    <div class="mx-auto flex min-h-16 w-full max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
+      <a href={home} class="flex min-w-0 items-center gap-2.5 text-brand" aria-label={l.home}>
+        <Logo class="h-7 w-auto shrink-0" />
+        <span class="font-serif text-xl font-semibold tracking-tight text-foreground">Synesis</span>
+      </a>
+      <a href={other} hreflang={otherLang} lang={otherLang} aria-label={t.nav.otherLabel} class="ml-auto text-sm text-muted-foreground hover:text-foreground" data-testid="lang-switch">{t.nav.other}</a>
+    </div>
+  </header>
+  <main id="main" class="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 sm:py-16" data-testid={`page-${id}`}>
+    {draft && <p class="mb-8 rounded-lg border border-amber-600 bg-amber-100 px-4 py-3 text-sm font-medium text-amber-950" role="note" data-testid="draft-banner">{l.draft}</p>}
+    <h1 class="font-serif text-3xl leading-tight font-semibold tracking-tight text-balance break-words sm:text-5xl">{page.title}</h1>
+    {id !== "support" && <p class="mt-3 text-sm text-muted-foreground">{l.updated}{lang === "fr" ? "\u00a0" : ""}: <time datetime={LEGAL_UPDATED}>{updated}</time></p>}
+    <p class="mt-6 text-lg leading-relaxed text-pretty">{page.intro}</p>
+    {
+      page.sections.length > 5 && (
+        <nav class="mt-8 text-sm" aria-label={l.contents}>
+          <ul class="flex flex-wrap gap-x-5 gap-y-2">
+            {page.sections.map((s) => <li class="min-w-0"><a href={`#${s.id}`} class="text-[var(--link)] underline underline-offset-2">{s.title}</a></li>)}
+          </ul>
+        </nav>
+      )
+    }
+    {
+      page.sections.map((s) => (
+        <section id={s.id} class="legal mt-10 scroll-mt-4">
+          <h2 class="font-serif text-2xl font-semibold tracking-tight text-balance">{s.title}</h2>
+          {s.body.map((b) => (Array.isArray(b) ? <ul>{b.map((x) => <li set:html={html(x)} />)}</ul> : <p set:html={html(b)} />))}
+        </section>
+      ))
+    }
+  </main>
+  <Footer lang={lang} other={other} />
+</Base>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android's backup leaves out, up to Android 11. data_extraction_rules.xml
+     is the same list for Android 12 and later, and says why; keep both alike. -->
+<full-backup-content>
+    <exclude domain="root" path="device" />
+    <exclude domain="root" path="device.id" />
+    <exclude domain="root" path="vaults" />
+</full-backup-content>

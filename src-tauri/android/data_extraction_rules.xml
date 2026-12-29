@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android's backup to Google, and its copy to a new phone, leave out.
+     scripts/android-post-init.mjs puts this file in the generated project.
+
+     device      this Device's pairing key
+     device.id   this Device's identity in the sync history
+     vaults      per Vault: its pairing key, sync history and search index
+
+     All three or none. The history numbers each edit by Device, so a phone
+     restored with the old device.id but without its history would give new
+     edits numbers that are already taken. Without any of them the phone starts
+     as a new Device: it rebuilds the rest from the Vault, and is paired again.
+
+     "root" is the app's private folder, Tauri's app_data_dir on Android. Paths
+     take no wildcards, so the pairing key inside `vaults` cannot be named alone. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="device" />
+        <exclude domain="root" path="device.id" />
+        <exclude domain="root" path="vaults" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="device" />
+        <exclude domain="root" path="device.id" />
+        <exclude domain="root" path="vaults" />
+    </device-transfer>
+</data-extraction-rules>

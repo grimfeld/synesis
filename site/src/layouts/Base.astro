@@ -5,10 +5,14 @@ import type { Strings } from "../i18n/strings";
 
 interface Props {
   t: Strings;
+  title?: string;
+  description?: string;
+  /** The page's address in each language. */
+  paths?: { en: string; fr: string };
 }
-const { t } = Astro.props;
+const { t, title = Astro.props.t.meta.title, description = Astro.props.t.meta.description, paths = { en: "/", fr: "/fr/" } } = Astro.props;
 const site = Astro.site!;
-const path = t.lang === "en" ? "/" : `/${t.lang}/`;
+const path = paths[t.lang as "en" | "fr"];
 const og = new URL(t.lang === "en" ? "/og.png" : `/og-${t.lang}.png`, site).href;
 ---
 
@@ -17,12 +21,12 @@ const og = new URL(t.lang === "en" ? "/og.png" : `/og-${t.lang}.png`, site).href
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{t.meta.title}</title>
-    <meta name="description" content={t.meta.description} />
+    <title>{title}</title>
+    <meta name="description" content={description} />
     <link rel="canonical" href={new URL(path, site).href} />
-    <link rel="alternate" hreflang="en" href={new URL("/", site).href} />
-    <link rel="alternate" hreflang="fr" href={new URL("/fr/", site).href} />
-    <link rel="alternate" hreflang="x-default" href={new URL("/", site).href} />
+    <link rel="alternate" hreflang="en" href={new URL(paths.en, site).href} />
+    <link rel="alternate" hreflang="fr" href={new URL(paths.fr, site).href} />
+    <link rel="alternate" hreflang="x-default" href={new URL(paths.en, site).href} />
     <link rel="icon" type="image/svg+xml" href={favicon} />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)" />
@@ -30,8 +34,8 @@ const og = new URL(t.lang === "en" ? "/og.png" : `/og-${t.lang}.png`, site).href
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Synesis" />
     <meta property="og:locale" content={t.locale} />
-    <meta property="og:title" content={t.meta.title} />
-    <meta property="og:description" content={t.meta.description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
     <meta property="og:url" content={new URL(path, site).href} />
     <meta property="og:image" content={og} />
     <meta name="twitter:card" content="summary_large_image" />

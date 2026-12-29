@@ -44,6 +44,10 @@
 #   Linux   .AppImage / .deb / .rpm
 #   Android .apk, signed with the ANDROID_* secrets. Android cannot install an
 #           unsigned package, so the job fails rather than publish one.
+#           Once the .apk is on the release, a second build makes the .aab for
+#           Google Play, signed with the same key and kept as the run's
+#           `google-play-app-bundle` artifact, not on the release
+#           (docs/release/stores.md). A failure there only warns.
 #   iOS     .ipa, only when the App Store Connect key (APPLE_API_KEY,
 #           APPLE_API_ISSUER, APPLE_API_KEY_P8) and APPLE_TEAM_ID are all set;
 #           without them the job is skipped, not failed. Xcode then signs in
@@ -359,6 +363,9 @@ jobs:
     runs-on: ubuntu-22.04
     permissions:
       contents: write # upload to the release
+    env:
+      NDK_VERSION: 26.3.11579264
+      NO_UI_BUILD: '{"build":{"beforeBuildCommand":null}}'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -376,7 +383,10 @@ jobs:
 
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
-          packages: "platform-tools platforms;android-34 build-tools;34.0.0 ndk;26.3.11579264"
+          packages: "platform-tools platforms;android-34 build-tools;35.0.0 ndk;${{ env.NDK_VERSION }}"
+
+      - name: Say where the NDK is
+        run: echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
       # 64-bit ARM only. Every phone sold since about 2017 is arm64, Google
       # Play has required 64-bit since 2019, and each extra target is another
@@ -399,18 +409,21 @@ jobs:
           CYPRESS_INSTALL_BINARY: 0
 
       - name: Generate the Android project
-        env:
-          NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/26.3.11579264
         run: npm run tauri -- android init --ci
 
       # `android init` ships Tauri's default icon and an edge-to-edge activity; fix both.
       - name: Adjust the generated Android project (icons, window insets, keyboard)
         run: npm run android:post-init
 
+      # Built once, here, and not by each `tauri android build` below: the UI
+      # is compiled into the library, so building it again would compile and
+      # link the whole app again for the App Bundle. Both builds must get the
+      # same --config, since a change of configuration also recompiles the app.
+      - name: Build the UI
+        run: npm run build
+
       - name: Build the APK
-        env:
-          NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/26.3.11579264
-        run: npm run tauri -- android build --apk --target aarch64
+        run: npm run tauri -- android build --apk --target aarch64 --config "$NO_UI_BUILD"
 
       # Without --split-per-abi Tauri builds the "universal" flavor whatever
       # the target list, but the glob does not depend on that.
@@ -427,14 +440,16 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        # -P 16 puts uncompressed libraries on 16 KB boundaries (-p would put
+        # them back on 4 KB ones).
         # The passwords reach apksigner through the environment (env:NAME),
         # never on its command line, where any process could read them.
         run: |
           KS="$RUNNER_TEMP/release.keystore"
           trap 'rm -f "$KS"' EXIT
           echo "$ANDROID_KEYSTORE" | base64 -d > "$KS"
-          "$ANDROID_SDK_ROOT/build-tools/34.0.0/zipalign" -p 4 "$APK" "$RUNNER_TEMP/aligned.apk"
-          "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" sign --ks "$KS" \
+          "$ANDROID_SDK_ROOT/build-tools/35.0.0/zipalign" -P 16 4 "$APK" "$RUNNER_TEMP/aligned.apk"
+          "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" sign --ks "$KS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --key-pass env:ANDROID_KEY_PASSWORD --out "$APK" "$RUNNER_TEMP/aligned.apk"
 
@@ -448,18 +463,90 @@ jobs:
       - name: Refuse to publish an unsigned APK
         run: |
           APK="out/Synesis_${VERSION}_android.apk"
-          if ! "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" verify --print-certs "$APK"; then
+          if ! "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --print-certs "$APK"; then
             echo "::error::$APK carries no signature, so no device can install it." \
               "Set ANDROID_KEYSTORE, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and" \
               "ANDROID_KEY_PASSWORD, then tag again."
             exit 1
           fi
 
+      # Devices with 16 KB memory pages cannot load a library laid out for
+      # 4 KB ones, and Google Play refuses it. src-tauri/build.rs sets the
+      # linker flags; this looks at every 64-bit library that ships.
+      - name: Check the libraries for 16 KB pages
+        run: node scripts/check-page-size.mjs "out/Synesis_${VERSION}_android.apk"
+
       # gh finds a draft release by its tag; no third-party action needed.
       - name: Upload to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" out/*.apk --clobber --repo "$GITHUB_REPOSITORY"
+
+      # From here on, Google Play's App Bundle. The APK is already on the
+      # release, and `publish` needs this job to succeed, so nothing below may
+      # fail it: a Play-only problem must not keep a version from desktop and
+      # APK users. Each step runs only if the one before it worked, and the
+      # last one says when there is no bundle. Cargo should find the library
+      # already built (see "Build the UI"), leaving only Gradle's packaging.
+      - name: Build the App Bundle
+        id: aab
+        continue-on-error: true
+        timeout-minutes: 45
+        run: |
+          npm run tauri -- android build --aab --target aarch64 --config "$NO_UI_BUILD"
+          AAB=$(find src-tauri/gen/android/app/build/outputs/bundle -name '*release*.aab' | head -1)
+          [ -n "$AAB" ] || { echo "::error::No release AAB under src-tauri/gen/android/app/build/outputs/bundle"; exit 1; }
+          node scripts/check-page-size.mjs "$AAB"
+          echo "AAB=$AAB" >> "$GITHUB_ENV"
+
+      # apksigner signs APKs only; a bundle is signed as a jar. The key here
+      # becomes the upload key when the app is set up in Google Play, which
+      # then signs what phones install (docs/release/stores.md). `jarsigner
+      # -verify` also exits 0 on an unsigned file, hence the grep.
+      - name: Sign the App Bundle
+        id: aab-sign
+        if: steps.aab.outcome == 'success'
+        continue-on-error: true
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KS="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$KS"' EXIT
+          echo "$ANDROID_KEYSTORE" | base64 -d > "$KS"
+          mkdir -p play
+          jarsigner -keystore "$KS" -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -keypass:env ANDROID_KEY_PASSWORD -digestalg SHA-256 \
+            -signedjar "play/Synesis_${VERSION}_android.aab" "$AAB" "$ANDROID_KEY_ALIAS"
+          jarsigner -verify "play/Synesis_${VERSION}_android.aab" | tee "$RUNNER_TEMP/aab.log"
+          grep -q "jar verified" "$RUNNER_TEMP/aab.log" || { echo "::error::The App Bundle carries no signature, so Google Play would refuse it."; exit 1; }
+
+      # For Google Play only, uploaded there by hand (docs/release/stores.md):
+      # nobody can install an AAB, so it stays off the GitHub release.
+      - name: Keep the App Bundle as a workflow artifact
+        id: aab-keep
+        if: steps.aab-sign.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: google-play-app-bundle
+          path: play/*.aab
+          if-no-files-found: error
+          overwrite: true # a re-run of this job replaces it
+
+      # Tauri makes the version code from X.Y.Z alone, so X.Y.Z-pre and X.Y.Z
+      # share it, and Google Play takes each code only once.
+      - name: Say what to do with the App Bundle
+        env:
+          KEPT: ${{ steps.aab-keep.outcome }}
+        run: |
+          if [ "$KEPT" != "success" ]; then
+            echo "::warning::No App Bundle for Google Play: see the App Bundle steps of this job. The APK and the release are not affected."
+          elif [[ "$VERSION" == *-* ]]; then
+            echo "::warning::Do not upload this App Bundle to Google Play: $VERSION has the same version code as the final version, which Play would then refuse."
+          fi
 
   ios:
     name: iOS
@@ -557,11 +644,12 @@ jobs:
       - name: Generate the iOS project
         run: npm run tauri -- ios init --ci
 
-      # `ios init` ships Tauri's default icon, an empty entitlements file, and
+      # `ios init` ships Tauri's default icon, no privacy manifest, an empty
+      # entitlements file, and
       # may not link the system frameworks iroh needs. Put our icons in, add
       # the iCloud entitlements (ADR 0022), and check SystemConfiguration and
       # Network are linked (scripts/ios-post-init.mjs).
-      - name: Prepare the iOS project (icons, iCloud, frameworks)
+      - name: Prepare the iOS project (icons, privacy manifest, iCloud, frameworks)
         run: npm run ios:post-init
 
       # xcodebuild's export errors are terse, so the two that come from the
@@ -598,6 +686,13 @@ jobs:
         run: |
           mkdir -p out
           cp src-tauri/gen/apple/build/arm64/*.ipa "out/Synesis_${VERSION}_ios.ipa"
+          # App Store Connect reads the privacy manifest at the root of the app
+          # (src-tauri/ios/PrivacyInfo.xcprivacy, added by ios:post-init).
+          unzip -l "out/Synesis_${VERSION}_ios.ipa" > "$RUNNER_TEMP/ipa.txt"
+          grep -qE 'Payload/[^/]+\.app/PrivacyInfo\.xcprivacy$' "$RUNNER_TEMP/ipa.txt" || {
+            echo "::error::The IPA has no PrivacyInfo.xcprivacy; App Store Connect would refuse it."
+            exit 1
+          }
 
       - name: Upload to the release
         env:

@@ -1,0 +1,10 @@
+---
+// /fr/privacy/, /fr/terms/, /fr/legal/ and /fr/support/.
+import Legal from "../../components/Legal.astro";
+import { LEGAL_PAGES } from "../../i18n/legal";
+
+export const getStaticPaths = () => LEGAL_PAGES.map((id) => ({ params: { page: id }, props: { id } }));
+const { id } = Astro.props;
+---
+
+<Legal lang="fr" id={id} />
