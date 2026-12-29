@@ -788,6 +788,7 @@ export const fr: Dict = {
       openbible: "lieux bibliques, par Stephen Smith, CC BY 4.0",
       natural_earth: "terres, lacs et fleuves de la Carte, domaine public",
       mapzen: "le relief de la Carte (SRTM, GMTED2010, ETOPO1 ; domaine public)",
+      osm: "les tuiles de la Carte en ligne aux forts zooms, ODbL",
     },
     about_command: "À propos de Synesis",
     source_command: "Code source de Synesis",

@@ -1,9 +1,10 @@
 // The small maps' base layer (ADR 0018, PLAN §27.9) on Leaflet: a Place's
 // page and Set location, until #412's part 3 moves them to MapLibre. The Map
-// view draws the same bundled atlas with MapLibre (`atlasStyle.ts`). Land,
-// lakes and rivers are Natural Earth shapes filled with Skin colours; relief
-// is a grey hillshade blended over the land, drawn larger past zoom 7. No
-// street map, online or not (#418): nothing is fetched outside the app.
+// view draws the same bundled atlas with MapLibre (`atlasStyle.ts`) and never
+// the online layer. Land, lakes and rivers are Natural Earth shapes filled
+// with Skin colours; relief is a grey hillshade blended over the land; past
+// zoom 7, where the bundle runs out of detail, Set location's muted online
+// layer takes over when there is a network.
 //
 // Leaflet-specific, so not in `map.ts`: nothing here is worth a unit test that
 // a screenshot would not catch better.
@@ -19,13 +20,19 @@ function cssVar(name: string, fallback: string): string {
 /** Leaflet wants [lat, lon]; the atlas stores [lon, lat] like GeoJSON. */
 const ll = (pts: [number, number][]): L.LatLngTuple[] => pts.map(([lon, lat]) => [lat, lon]);
 
+/** The zoom past which the online layer draws over the atlas. */
+export const ONLINE_FROM = 8;
+
 export interface Atlas {
   /** Re-read the Skin's atlas colours, after a Skin or theme change. */
   restyle: () => void;
 }
 
-/** Put the atlas under `map`. */
-export function addAtlas(map: L.Map): Atlas {
+/**
+ * Put the atlas under `map`. `online` adds the close-up online layer; the
+ * mini-maps leave it out, since they never zoom in that far.
+ */
+export function addAtlas(map: L.Map, { online = true }: { online?: boolean } = {}): Atlas {
   const container = map.getContainer();
   container.classList.add("atlas");
   // Leaflet's `remove()` drops the panes but leaves `_loaded` set, so that
@@ -61,6 +68,14 @@ export function addAtlas(map: L.Map): Atlas {
     ]),
     attribution: "Mapzen Terrain Tiles · Natural Earth",
   }).addTo(map);
+
+  if (online)
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      minZoom: ONLINE_FROM,
+      maxZoom: 19,
+      className: "atlas-online",
+      attribution: "© OpenStreetMap",
+    }).addTo(map);
 
   const restyle = () => {
     for (const s of shapes) s.layer.setStyle(s.style());

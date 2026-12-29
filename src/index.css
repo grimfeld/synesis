@@ -428,10 +428,13 @@
 .map-arrow { background: none; border: none; }
 .map-arrow span { display: block; width: 0; height: 0; transform: rotate(var(--a, 0deg)); border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 7px solid var(--c, currentColor); }
 /* The small maps' atlas (ADR 0018), on Leaflet: the sea is the container, land and water are
-   Skin-filled shapes, and relief is a grey hillshade blended onto them. */
+   Skin-filled shapes, and relief is a grey hillshade blended onto them. Set location's online
+   layer past zoom 7 is muted so it reads as a closer look at the same atlas. */
 .leaflet-container.atlas { background: var(--c-atlas-water); }
 .atlas-relief { mix-blend-mode: hard-light; opacity: .55; }
 .dark .atlas-relief { mix-blend-mode: overlay; opacity: .55; }
+.atlas-online { filter: saturate(.35) sepia(.15) contrast(.95); opacity: .92; }
+.dark .atlas-online { filter: brightness(.62) saturate(.3) contrast(1.05); }
 .leaflet-bar a { background: var(--popover); color: var(--popover-foreground); border-bottom-color: var(--border); }
 .leaflet-bar a:hover { background: var(--accent); }
 

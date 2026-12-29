@@ -427,6 +427,7 @@ function AboutCard() {
             <li>OpenBible.info: {t.licence.data.openbible}</li>
             <li>Natural Earth: {t.licence.data.natural_earth}</li>
             <li>Mapzen Terrain Tiles: {t.licence.data.mapzen}</li>
+            <li>© OpenStreetMap: {t.licence.data.osm}</li>
           </ul>
         </div>
       </CardContent>
