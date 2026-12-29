@@ -1185,10 +1185,13 @@ const TYPE_FIELDS: Record<
       </div>
     </>
   ),
-  place: ({ f, set, title, setTitle, t }) => (
+  place: ({ f, set, title, setTitle, s, t }) => (
     <>
     <Field label={t.lookup_place}>
       <GazetteerPicker
+        // The page open behind the dialog: the places its Passages name come
+        // first (PLAN §40). With none open, the order is the search's own.
+        page={s.view.kind === "doc" ? s.view.id : undefined}
         onPick={(h, picked) => {
           if (!title.trim()) setTitle(picked);
           set("lat", String(h.lat));

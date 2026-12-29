@@ -230,6 +230,27 @@ describe("Map", () => {
     cy.get("[data-testid=journey-add-stop]").should("exist");
   });
 
+  it("offers first, as a Stop, the Antioch its Journey's page cites (PLAN §40)", () => {
+    // The demo Vault holds an Antioch, which hides both Bible Antiochs: name it apart for this test.
+    cy.docByTitle("Antioch").then((antioch) => {
+      cy.bridge("rename_document", { id: antioch.id, title: "Antioch (mine)" });
+      cy.bridge("create_document", { docType: "journey", title: "To Pisidia", fields: {}, body: "Paul stood up in the synagogue, Acts 13:14.\n" });
+      cy.openApp();
+      cy.openDoc("To Pisidia");
+      cy.get("[data-testid=journey-add-stop]").click();
+      cy.get("[data-testid=journey-stop-input]").type("Antioch");
+      // The Vault's own Place still comes first, then the Bible place the page cites.
+      cy.get("[data-testid=journey-stop-option]").first().should("have.attr", "data-kind", "place");
+      cy.get("[data-testid=journey-stop-option][data-kind=gazetteer]")
+        .first()
+        .within(() => {
+          cy.get("[data-testid=place-row-note]").should("have.text", "in Pisidia");
+          cy.get("[data-testid=place-row-verses]").should("contain.text", "Acts 13:14");
+        });
+      cy.bridge("rename_document", { id: antioch.id, title: "Antioch" });
+    });
+  });
+
   it("keeps the Book filter across a round-trip to a Hub", () => {
     cy.runCommand("Go to Map");
     cy.get("[data-testid=map-filter]").click();

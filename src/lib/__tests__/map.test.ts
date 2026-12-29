@@ -339,6 +339,21 @@ describe("stopChoices", () => {
     ]);
   });
 
+  it("orders the Bible places as the Journey's page cites them, after the Vault's Places (PLAN §40)", () => {
+    // The search for a Journey citing Acts 13:14 answers Antioch in Pisidia first, with that verse.
+    const cited = { ...pisidia, cited_verse: v(44, 13, 14) };
+    const sameChapter = { ...syria, cited_verse: v(44, 13, 1) };
+    const got = stopChoices("antioch", [place("p", "Antioch Road")], [cited, sameChapter], BOOKS, "en");
+    expect(got.map((c) => (c.kind === "place" ? c.doc.title : `${c.row.note}: ${c.row.verses.join(", ")}`))).toEqual([
+      "Antioch Road",
+      "in Pisidia: Actes 13:14, 14:19, 14:21",
+      "in Syria: Actes 13:1, 6:5, 11:19",
+    ]);
+    // A page citing nothing: the order the search gives, most-mentioned first.
+    const plain = stopChoices("antioch", [], [syria, pisidia], BOOKS, "en");
+    expect(plain.map((c) => (c.kind === "gazetteer" ? c.row.note : null))).toEqual(["in Syria", "in Pisidia"]);
+  });
+
   it("folds accents and case", () => {
     expect(stopChoices("CORÏNTH", places, [], BOOKS, "en").map((c) => c.kind)).toEqual(["place"]);
   });
