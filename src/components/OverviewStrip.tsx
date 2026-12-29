@@ -20,6 +20,7 @@ import {
   type Strip,
   type StripGrip,
 } from "@/lib/overviewStrip";
+import { capture } from "@/lib/usePanZoom";
 import { useT } from "@/i18n";
 
 /** The band the marks and the window sit in. */
@@ -74,11 +75,7 @@ export function OverviewStrip({
     if (e.pointerType === "mouse" && e.button !== 0) return;
     // The plot's own pan and pinch never see a press on the strip.
     e.stopPropagation();
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      /* synthetic pointer */
-    }
+    capture(e.currentTarget, e.pointerId);
     const px = pxOf(e);
     const grip = stripGrip(px, view, strip);
     const gesture = nextGesture("strip");

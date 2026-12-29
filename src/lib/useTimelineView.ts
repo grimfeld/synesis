@@ -34,6 +34,7 @@ import {
   wheelIntent,
   yearUnder,
 } from "@/lib/timelineInput";
+import { capture } from "@/lib/usePanZoom";
 
 /** ← → move this share of the years on screen. */
 const KEY_PAN = 0.1;
@@ -41,15 +42,6 @@ const KEY_PAN = 0.1;
 const KEY_SCROLL_LANES = 3;
 /** How long the wheel hint stays, unless dismissed first. */
 const WHEEL_HINT_MS = 8000;
-
-/** Capturing a pointer the browser does not know about throws; the drag works without it. */
-function capture(el: Element, id: number) {
-  try {
-    el.setPointerCapture(id);
-  } catch {
-    /* synthetic pointer, or already released */
-  }
-}
 
 export interface TimelineViewInput {
   /** The scrolling Timeline: it gets the wheel and pinch listeners and the key scroll. */
