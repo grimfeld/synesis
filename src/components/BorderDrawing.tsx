@@ -3,7 +3,6 @@
 // corner list itself is edited by the pure helpers in lib/border; the engine
 // writes the `.geojson` file. Kept out of MapView, which only draws.
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import L from "leaflet";
 import { Trash2, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type Border, type LatLon } from "@/lib/api";
@@ -11,11 +10,16 @@ import { addCorner, canClose, editableCorners } from "@/lib/border";
 import { useDeleteBorder } from "@/lib/useBorders";
 import { useStore } from "@/lib/store";
 import { cssVar, esc } from "@/lib/utils";
+import { Marker, type MlMap } from "@/lib/maplibre";
+import type { MapMouseEvent } from "maplibre-gl";
+import { onMarker } from "@/lib/mapMarkers";
+import type { ShapeOverlay } from "@/lib/mapOverlay";
 import { useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
 
 export function BorderDrawing({
   map,
+  overlay,
   host,
   ready,
   borders,
@@ -23,7 +27,9 @@ export function BorderDrawing({
   regions,
   skinTick,
 }: {
-  map: RefObject<L.Map | null>;
+  map: RefObject<MlMap | null>;
+  /** Where the outline being drawn goes: the overlay's `draft` group. */
+  overlay: RefObject<ShapeOverlay | null>;
   host: RefObject<HTMLDivElement | null>;
   /** Whether the Map exists yet: it is made after this mounts. */
   ready: boolean;
@@ -71,50 +77,44 @@ export function BorderDrawing({
     setKnown(drawing);
   }, [drawing, known, settled, borderOf]);
 
-  // The Border being drawn: its outline so far and a handle on each corner,
-  // above the pins.
-  const draftLayer = useRef<L.LayerGroup | null>(null);
+  // The Border being drawn: its outline so far, in the overlay, and a handle
+  // on each corner above the pins, dragged to move it.
+  const handles = useRef<InstanceType<typeof Marker>[]>([]);
   useEffect(() => {
     const m = map.current;
-    if (!ready || !m) return;
-    const g = L.layerGroup().addTo(m);
-    draftLayer.current = g;
-    return () => {
-      g.remove();
-      draftLayer.current = null;
+    const ov = overlay.current;
+    const clear = () => {
+      for (const h of handles.current) h.remove();
+      handles.current = [];
+      ov?.set("draft", []);
     };
-  }, [ready, map]);
-  useEffect(() => {
-    const g = draftLayer.current;
-    if (!g) return;
-    g.clearLayers();
-    if (!drawing) return;
+    clear();
+    if (!ready || !m || !ov || !drawing) return clear;
     const color = cssVar("--c-kind-region", cssVar("--c-place", "#c04f6b"));
-    if (corners.length > 1) {
-      const shape = closed
-        ? L.polygon(corners, { color, weight: 2, fillColor: color, fillOpacity: 0.18, className: "map-border-draft", interactive: false })
-        : L.polyline(corners, { color, weight: 2, dashArray: "4 4", className: "map-border-draft", interactive: false });
-      shape.addTo(g);
-      shape.getElement()?.setAttribute("data-testid", "map-border-draft");
-    }
-    corners.forEach((c, i) => {
-      const mk = L.marker(c, {
-        draggable: true,
-        keyboard: false,
-        zIndexOffset: 3000,
-        icon: L.divIcon({
-          className: `map-border-corner${i === 0 ? " is-first" : ""}`,
-          html: `<span data-testid="border-corner" style="--c:${esc(color)}"></span>`,
-          iconSize: [0, 0],
-          iconAnchor: [0, 0],
-        }),
-      }).addTo(g);
+    if (corners.length > 1)
+      ov.set("draft", [
+        {
+          rings: [corners],
+          closed,
+          attrs: closed
+            ? { class: "map-border-draft", "data-testid": "map-border-draft", stroke: color, "stroke-width": 2, fill: color, "fill-opacity": 0.18 }
+            : { class: "map-border-draft", "data-testid": "map-border-draft", stroke: color, "stroke-width": 2, "stroke-dasharray": "4 4", fill: "none" },
+        },
+      ]);
+    handles.current = corners.map((c, i) => {
+      const el = document.createElement("div");
+      el.className = `map-border-corner${i === 0 ? " is-first" : ""}`;
+      el.innerHTML = `<span data-testid="border-corner" style="--c:${esc(color)}"></span>`;
+      el.style.zIndex = "5000";
+      const mk = new Marker({ element: el, anchor: "center", draggable: true }).setLngLat([c[1], c[0]]).addTo(m);
       mk.on("dragend", () => {
-        const p = mk.getLatLng();
+        const p = mk.getLngLat();
         setCorners((cs) => cs.map((x, j) => (j === i ? [p.lat, p.lng] : x)));
       });
+      return mk;
     });
-  }, [ready, drawing, corners, closed, skinTick]);
+    return clear;
+  }, [ready, map, overlay, drawing, corners, closed, skinTick]);
 
   const saveBorder = (id: string, cs: LatLon[]) => {
     if (saving || known !== id) return;
@@ -140,13 +140,14 @@ export function BorderDrawing({
     if (!ready || !m || !el || !drawing) return;
     m.doubleClickZoom.disable();
     el.classList.add("map-drawing");
-    const onClick = (e: L.LeafletMouseEvent) => {
-      if (closed) return;
-      setCorners((cs) => addCorner(cs, [e.latlng.lat, e.latlng.lng]));
+    // A click on a corner's handle (a drag's end) places nothing.
+    const onClick = (e: MapMouseEvent) => {
+      if (closed || onMarker(e)) return;
+      setCorners((cs) => addCorner(cs, [e.lngLat.lat, e.lngLat.lng]));
     };
-    const onDouble = (e: L.LeafletMouseEvent) => {
-      if (closed) return;
-      const at: LatLon = [e.latlng.lat, e.latlng.lng];
+    const onDouble = (e: MapMouseEvent) => {
+      if (closed || onMarker(e)) return;
+      const at: LatLon = [e.lngLat.lat, e.lngLat.lng];
       setCorners((cs) => addCorner(cs, at));
       // Outside the updater, which React may run twice: one save per close.
       const done = addCorner(cornersRef.current, at);

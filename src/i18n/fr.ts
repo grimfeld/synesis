@@ -614,6 +614,8 @@ export const fr: Dict = {
   map_hint:
     "Lieux avec coordonnées. Créez un Lieu et renseignez lat / lon pour le voir ici.",
   no_places: "Aucun Lieu avec coordonnées pour l’instant.",
+  map_credits: "Relief : Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Formes : Natural Earth",
+  map_cannot_draw: "Cet appareil ne peut pas dessiner la Carte : il lui faut WebGL2.",
   map_filter_books: "Mentionné dans",
   map_filter_mentioned: "Seulement les Lieux mentionnés",
   map_filter_search: "Rechercher des Lieux",

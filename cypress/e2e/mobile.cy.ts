@@ -1,5 +1,5 @@
 // Mobile layout: the sidebar is a sheet over the page. It must close once a pick
-// changed the view, and it must stay above the map (Leaflet's panes use z-index 400+).
+// changed the view, and it must stay above the map (its pins carry z-indexes up to 6000).
 describe("Mobile sidebar", () => {
   beforeEach(() => {
     cy.viewport(390, 844);
@@ -67,15 +67,13 @@ describe("Mobile sidebar", () => {
   it("stays above the map so pages can still be switched", () => {
     openSheet();
     cy.get("[data-testid=nav-map]").click();
-    cy.get("[data-testid=map] .leaflet-pane").should("exist");
+    cy.get("[data-testid=map]").should("have.attr", "data-ready");
     cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
 
     openSheet();
-    // Leaflet tiles have pointer-events: none, so hit-testing over the sheet falls
-    // through them even when they are painted on top. The zoom control keeps
-    // pointer-events and sits at z-index 1000 under the sheet's area, so the element
-    // at its centre tells which of the two is painted above the other.
-    cy.get(".leaflet-control-zoom-in").then(($zoom) => {
+    // The zoom control takes the pointer and sits under the sheet's area, so the
+    // element at its centre tells which of the two is painted above the other.
+    cy.get("[data-testid=map] .maplibregl-ctrl-zoom-in").then(($zoom) => {
       const doc = $zoom[0].ownerDocument;
       const r = $zoom[0].getBoundingClientRect();
       const hit = doc.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
@@ -87,7 +85,7 @@ describe("Mobile sidebar", () => {
   });
 
   // The Map's own overlays (legend, border-drawing bar…) sit at z-index 1000 to
-  // beat Leaflet's controls; the Map area is isolated so they stay under the sheet.
+  // beat the map's controls and pins; the Map area is isolated so they stay under the sheet.
   // The element at the centre of the overlay's part under the sheet panel tells
   // which one is painted above. An open modal (sheet or dialog) sets
   // `pointer-events: none` on the body, which hit-testing skips whatever is
@@ -122,7 +120,7 @@ describe("Mobile sidebar", () => {
     cy.openApp();
     openSheet();
     cy.get("[data-testid=nav-map]").click();
-    cy.get("[data-testid=map] .leaflet-pane").should("exist");
+    cy.get("[data-testid=map]").should("have.attr", "data-ready");
     cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
   };
 

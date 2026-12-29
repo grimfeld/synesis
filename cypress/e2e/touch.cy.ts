@@ -2,6 +2,7 @@
 // and opens a node by tap, the Map keeps the view the reader chose, and a
 // Board pans with one finger and moves a card only after a long press.
 // Cypress only dispatches the events, so these drive pointer events directly.
+import { mapSettled } from "../support/map";
 
 type Pt = { id: number; x: number; y: number };
 
@@ -184,8 +185,8 @@ describe("Touch", () => {
 
   it("keeps the Map where the reader left it when the store changes", () => {
     goTo("map");
-    cy.get("[data-testid=map] .leaflet-pane").should("exist");
-    // Tiles do not load offline, so read the view the map itself reports.
+    cy.get("[data-testid=map]").should("have.attr", "data-ready");
+    // What the map draws is not in the page, so read the view it reports.
     const view = () =>
       cy
         .get("[data-testid=map]")
@@ -200,18 +201,19 @@ describe("Touch", () => {
     cy.get("[data-testid=map]").should(($m) =>
       expect(Number($m.attr("data-zoom"))).to.be.lessThan(6),
     );
-    // Leaflet ignores the controls while a fit is still moving the map.
-    cy.get("[data-testid=map] .leaflet-zoom-anim").should("not.exist");
+    // Wait for the fit to finish, so the zoom below starts from it.
+    mapSettled();
     cy.get("[data-testid=map]")
       .invoke("attr", "data-zoom")
       .then((fitted) => {
-        cy.get(".leaflet-control-zoom-in").click().click();
+        cy.get("[data-testid=map] .maplibregl-ctrl-zoom-in").click().click();
         cy.get("[data-testid=map]").should(($m) =>
           expect(Number($m.attr("data-zoom"))).to.be.greaterThan(
             Number(fitted),
           ),
         );
       });
+    mapSettled();
     view().then((zoomed) => {
       // Any store update re-renders the view; the map must not refit itself.
       cy.get("[data-sidebar=trigger]").first().click();

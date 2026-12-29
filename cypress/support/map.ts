@@ -1,22 +1,31 @@
 /// <reference types="cypress" />
 
-/** Leaflet takes two clicks closer than this for a double tap, wherever they land. */
-const DOUBLE_TAP_MS = 200;
+/**
+ * Wait until the Map is drawn and still: its style has loaded (`data-ready`)
+ * and no move, zoom or fit is under way (`data-moving`). Pins and corners
+ * placed or clicked while a fit is moving the map would land elsewhere.
+ */
+export function mapSettled() {
+  cy.get("[data-testid=map]").should(($m) => {
+    expect($m.attr("data-ready"), "map drawn").to.equal("true");
+    expect($m.attr("data-moving"), "map still").to.equal(undefined);
+  });
+}
+
+/** Kept apart, so two corners are never read as one double click. */
+const DOUBLE_CLICK_MS = 300;
 
 /**
  * Click the Map at each of `points`, then double-click the last one, the way
- * a Border's corners are placed. Leaflet lets a mouse click twice as fast as it
- * likes, but Cypress's clicks do not say they come from a mouse, so they are
- * kept further apart than a double tap.
+ * a Border's corners are placed.
  */
 export function placeCorners(points: [number, number][]) {
   const map = () => cy.get("[data-testid=map]");
-  // A view still being fitted to the Places would move under the corners.
-  cy.get("[data-testid=map] .leaflet-zoom-anim").should("not.exist");
+  mapSettled();
   points.slice(0, -1).forEach(([x, y], i) => {
     map().click(x, y);
     cy.get("[data-testid=border-corner]").should("have.length", i + 1);
-    cy.wait(DOUBLE_TAP_MS + 50);
+    cy.wait(DOUBLE_CLICK_MS);
   });
   map().dblclick(...points[points.length - 1]);
 }

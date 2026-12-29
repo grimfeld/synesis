@@ -355,12 +355,30 @@
 .cm-completionDetail { color: var(--muted-foreground); font-style: normal; margin-left: 8px; }
 .cm-placeholder { color: var(--muted-foreground); }
 
-/* ------------------------------------------------------------------ leaflet */
-/* Leaflet stacks its panes at z-index 400+ and its controls at 1000. Isolate the map so those
-   stay inside it and never cover the mobile sidebar sheet or the dialogs (z-50). The whole Map
-   area (MapView's wrapper, `isolate`) is isolated too, so the overlays drawn over the map at
-   z-1000 (legend, pin card, empty-Period message, border-drawing bar) stay under them as well. */
+/* ------------------------------------------------------------ maps */
+/* The Map view is MapLibre (#418); the small maps (a Place's page, Set location) are Leaflet
+   until #412's part 3. Leaflet stacks its panes at z-index 400+ and its controls at 1000, and
+   the Map's pins carry z-indexes too. Isolate each map so those stay inside it and never cover
+   the mobile sidebar sheet or the dialogs (z-50). The whole Map area (MapView's wrapper,
+   `isolate`) is isolated too, so the overlays drawn over the map at z-1000 (legend, pin card,
+   empty-Period message, border-drawing bar) stay under them as well. */
 .leaflet-container { background: var(--muted); font-family: var(--font-sans); isolation: isolate; }
+.maplibregl-map { background: var(--c-atlas-water); font-family: var(--font-sans); isolation: isolate; }
+.maplibregl-ctrl-group { background: var(--popover); box-shadow: 0 0 0 1px var(--border); }
+.maplibregl-ctrl-group button + button { border-top-color: var(--border); }
+.maplibregl-ctrl-group button:not(:disabled):hover { background-color: var(--accent); }
+.dark .maplibregl-ctrl-icon, .dark .maplibregl-ctrl-attrib-button { filter: invert(1); }
+.maplibregl-map .maplibregl-ctrl-attrib, .maplibregl-map .maplibregl-ctrl-attrib a { color: var(--muted-foreground); }
+.maplibregl-map .maplibregl-ctrl.maplibregl-ctrl-attrib, .maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact { background: color-mix(in srgb, var(--popover) 85%, transparent); }
+/* Borders, routes and the Border being drawn: one SVG over the canvas, under the pins. Only
+   the shapes that answer a click or a hover take the pointer; the rest pan the map. */
+.map-overlay { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.map-overlay path { stroke-linecap: round; stroke-linejoin: round; }
+.map-overlay .is-interactive { pointer-events: visiblePainted; cursor: pointer; }
+/* Every element on the Map is a zero-size box at its point; what it draws hangs off it. */
+.maplibregl-marker.map-place-icon, .maplibregl-marker.map-event-icon, .maplibregl-marker.map-arrow, .maplibregl-marker.map-border-corner { width: 0; height: 0; }
+.maplibregl-marker.map-place-icon:hover, .maplibregl-marker.map-place-icon:focus-visible { z-index: 6000 !important; }
+.map-border-name, .maplibregl-marker.map-arrow { pointer-events: none; }
 .leaflet-popup-content-wrapper { background: var(--popover); color: var(--popover-foreground); }
 .leaflet-popup-tip { background: var(--popover); }
 /* Places (PLAN §27.8-11): a round badge with the kind's glyph, and the name set
@@ -389,7 +407,7 @@
 .map-place-icon:focus-visible .map-pin { box-shadow: 0 0 0 2px var(--halo), 0 0 0 4px var(--ring); }
 /* Routes (PLAN §19.10): the arrowhead is a rotated triangle on the leg, so
    direction reads at a glance without hunting for the Stop numbers. */
-.map-route { pointer-events: stroke; }
+.map-overlay .map-route { pointer-events: stroke; }
 /* An Event in the Period (CONTEXT.md: Map): a small diamond in the Event colour
    beside its Place's pin, several stacked one above the other. */
 .map-event-icon { background: none; border: none; --halo: var(--c-atlas-land, var(--background)); }
@@ -403,12 +421,15 @@
 .map-border-corner { background: none; border: none; }
 .map-border-corner span { display: block; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 3px; background: var(--popover); box-shadow: 0 0 0 2px var(--c, var(--primary)), 0 1px 3px rgb(0 0 0 / .3); cursor: move; }
 .map-border-corner.is-first span { background: var(--c, var(--primary)); }
-.map-drawing.leaflet-container { cursor: crosshair; }
+.map-drawing .maplibregl-canvas-container.maplibregl-interactive { cursor: crosshair; }
+/* While a Border is drawn, a click anywhere places a corner, over a pin, a name or another
+   Border too: only the corner handles take the pointer. */
+.map-drawing .maplibregl-marker:not(.map-border-corner), .map-drawing .map-overlay .is-interactive { pointer-events: none; }
 .map-arrow { background: none; border: none; }
 .map-arrow span { display: block; width: 0; height: 0; transform: rotate(var(--a, 0deg)); border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 7px solid var(--c, currentColor); }
-/* The atlas (ADR 0018): the sea is the container, land and water are Skin-filled
-   shapes, and relief is a grey hillshade blended onto them. The online layer
-   past zoom 7 is muted so it reads as a closer look at the same atlas. */
+/* The small maps' atlas (ADR 0018), on Leaflet: the sea is the container, land and water are
+   Skin-filled shapes, and relief is a grey hillshade blended onto them. Set location's online
+   layer past zoom 7 is muted so it reads as a closer look at the same atlas. */
 .leaflet-container.atlas { background: var(--c-atlas-water); }
 .atlas-relief { mix-blend-mode: hard-light; opacity: .55; }
 .dark .atlas-relief { mix-blend-mode: overlay; opacity: .55; }

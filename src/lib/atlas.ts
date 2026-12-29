@@ -1,34 +1,16 @@
-// The Map's base layer (ADR 0018, PLAN §27.9): a bundled atlas of the Bible's
-// world instead of a street map. Land, lakes and rivers are Natural Earth
-// shapes filled with Skin colours; relief is a grey hillshade blended over the
-// land; past zoom 7, where the bundle runs out of detail, a muted online layer
-// takes over when there is a network. Built by `scripts/atlas.mjs`.
+// The small maps' base layer (ADR 0018, PLAN §27.9) on Leaflet: a Place's
+// page and Set location, until #412's part 3 moves them to MapLibre. The Map
+// view draws the same bundled atlas with MapLibre (`atlasStyle.ts`) and never
+// the online layer. Land, lakes and rivers are Natural Earth shapes filled
+// with Skin colours; relief is a grey hillshade blended over the land; past
+// zoom 7, where the bundle runs out of detail, Set location's muted online
+// layer takes over when there is a network.
 //
 // Leaflet-specific, so not in `map.ts`: nothing here is worth a unit test that
 // a screenshot would not catch better.
 import L from "leaflet";
 
-/** Where the bundled atlas is served from, beside the app. */
-const BASE = `${import.meta.env.BASE_URL ?? "/"}atlas/`;
-
-interface AtlasData {
-  bbox: { west: number; east: number; south: number; north: number };
-  minZoom: number;
-  maxZoom: number;
-  land: [number, number][][];
-  lakes: [number, number][][];
-  rivers: { rank: number; line: [number, number][] }[];
-}
-
-let data: Promise<AtlasData | null> | null = null;
-
-/** The atlas shapes, fetched once per session; null if the bundle is missing. */
-function load(): Promise<AtlasData | null> {
-  data ??= fetch(`${BASE}atlas.json`)
-    .then((r) => (r.ok ? (r.json() as Promise<AtlasData>) : null))
-    .catch(() => null);
-  return data;
-}
+import { ATLAS_BASE as BASE, loadAtlas as load } from "./atlasStyle";
 
 function cssVar(name: string, fallback: string): string {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();

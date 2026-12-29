@@ -18,6 +18,10 @@ import {
   gazetteerTitle,
   stopChoices,
   bezierLeg,
+  toScreen,
+  onScreen,
+  hiddenAt,
+  placeBoxes,
   controlPoint,
   filterPlaces,
   NO_FACTS,
@@ -480,5 +484,94 @@ describe("legendKinds", () => {
     expect(l.kinds.map((k) => k.name)).toEqual(["settlement", "site"]);
     expect(l.plain).toBe(true);
     expect(legendKinds([kindOf("oasis", cat)], cat)).toEqual({ kinds: [cat[5]], plain: false });
+  });
+});
+
+describe("toScreen at fractional zooms", () => {
+  // Web Mercator on 512-pixel tiles, as MapLibre draws it: the world is
+  // 512 · 2^zoom pixels wide at any zoom, whole or not.
+  const view = (zoom: number) => ({ center: [0, 0] as LatLon, zoom, width: 800, height: 600 });
+
+  it("puts the centre in the middle of the box", () => {
+    expect(toScreen([0, 0], view(3.25))).toEqual({ x: 400, y: 300 });
+  });
+
+  it("scales by 2^zoom between whole levels", () => {
+    // lon 90 is a quarter of the world east of the centre: 512 · 2^1.5 / 4.
+    const p = toScreen([0, 90], view(1.5));
+    expect(p.x).toBeCloseTo(400 + 362.039, 2);
+    expect(p.y).toBeCloseTo(300, 6);
+  });
+
+  it("follows Mercator north and south", () => {
+    // The top of the Mercator square, ~85.0511°, is half a world above the equator.
+    const p = toScreen([85.0511287798, 0], view(0.5));
+    expect(p.y).toBeCloseTo(300 - 362.039, 2);
+    // South is down.
+    expect(toScreen([-10, 0], view(4.7)).y).toBeGreaterThan(300);
+  });
+
+  it("is continuous: half a level apart is √2 apart", () => {
+    const at = (z: number) => toScreen([31.77, 35.23], { center: [31.7, 35.2], zoom: z, width: 400, height: 400 });
+    const d = (z: number) => Math.hypot(at(z).x - 200, at(z).y - 200);
+    expect(d(6.5) / d(6)).toBeCloseTo(Math.SQRT2, 6);
+    expect(d(7) / d(6.5)).toBeCloseTo(Math.SQRT2, 6);
+  });
+});
+
+describe("onScreen", () => {
+  const v = { center: [0, 0] as LatLon, zoom: 5, width: 400, height: 300 };
+  it("keeps what is in the box and a margin around it", () => {
+    expect(onScreen([0, 0], v)).toBe(true);
+    // lon 1.5 at zoom 5 is 512·32·1.5/360 ≈ 68 px east of the centre: in the box.
+    expect(onScreen([0, 1.5], v)).toBe(true);
+    // lon 6 is ≈ 273 px east of the centre, ≈ 73 px past the right edge.
+    expect(onScreen([0, 6], v, 0)).toBe(false);
+    expect(onScreen([0, 6], v, 100)).toBe(true);
+  });
+
+  it("drops a pin that a fractional zoom pushes out", () => {
+    // ≈ 182 px from the centre at zoom 5, ≈ 216 px at 5.25: the edge is 200 px away.
+    expect(onScreen([0, 4], { ...v, zoom: 5, width: 400 }, 0)).toBe(true);
+    expect(onScreen([0, 4], { ...v, zoom: 5.25, width: 400 }, 0)).toBe(false);
+  });
+});
+
+describe("hiddenAt: names at fractional zooms", () => {
+  // Two Places on the equator, 1.582° apart: 72 px at zoom 5, 101.8 px at 5.5.
+  // A's name runs from 15 px to 75 px east of its pin, so it reaches B's pin
+  // (11 px wide each way) while they are closer than 86 px: below zoom ≈ 5.26.
+  const places = [
+    { id: "a", title: "A", at: [0, 0] as LatLon, weight: 9, pin: true, name: { w: 60, h: 14 } },
+    { id: "b", title: "B", at: [0, 1.582] as LatLon, weight: 1, pin: true, name: { w: 60, h: 14 } },
+  ];
+  const view = (zoom: number) => ({ center: [0, 0.8] as LatLon, zoom, width: 800, height: 400 });
+
+  it("hides a name that would cover a pin, even a heavier one", () => {
+    expect([...hiddenAt(places, view(5.25))]).toEqual(["a"]);
+  });
+
+  it("shows it again a fraction of a level closer", () => {
+    expect(hiddenAt(places, view(5.3)).size).toBe(0);
+  });
+
+  it("sets a pinless name over its point and a pinned one beside it", () => {
+    const { labels, pins } = placeBoxes(
+      [
+        { id: "r", title: "Region", at: [0, 0.8], weight: 0, pin: false, name: { w: 80, h: 16 } },
+        { id: "p", title: "P", at: [0, 0.8], weight: 0, pin: true, name: { w: 20, h: 10 } },
+      ],
+      view(6.5),
+    );
+    expect(labels).toEqual([
+      expect.objectContaining({ id: "r", x: 360, y: 192, w: 80, h: 16 }),
+      expect.objectContaining({ id: "p", x: 415, y: 195, w: 20, h: 10 }),
+    ]);
+    expect(pins).toEqual([expect.objectContaining({ id: "p", x: 389, y: 189, w: 22, h: 22 })]);
+  });
+
+  it("leaves a name not measured yet out", () => {
+    const { labels } = placeBoxes([{ ...places[0], name: null }], view(5));
+    expect(labels).toEqual([]);
   });
 });
