@@ -231,7 +231,7 @@ export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side?: H
           </div>
         </PickerShell>
       )}
-      {side && form && <EventFormView form={form} onChange={setForm} onDone={() => setForm(null)} />}
+      {side && form && <EventFormView page={id} form={form} onChange={setForm} onDone={() => setForm(null)} />}
     </section>
   );
 }
@@ -294,7 +294,10 @@ export function EventFormView({
   onDone,
   create,
   prefix = "hub-event-form",
+  page,
 }: {
+  /** The page the form is on, whose Passages put the Bible places they name first. */
+  page?: string;
   form: EventForm;
   onChange: (form: EventForm) => void;
   onDone: () => void;
@@ -395,6 +398,7 @@ export function EventFormView({
           >
             <div className="grid min-w-0 gap-2">
               <PlacePicker
+                page={page}
                 exclude={new Set(form.place ? [form.place.id] : [])}
                 onPick={(d) => {
                   setPlaceOpen(false);

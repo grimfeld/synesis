@@ -989,7 +989,8 @@ fn number_field(fm: &serde_json::Map<String, Value>, key: &str) -> Option<f64> {
 /// History: 1 — bare verses resolve within the section, not the paragraph.
 /// 2 — a Date may be a guess.
 /// 3 — a front-matter key may hold spaces and non-ASCII letters (ADR 0026).
-pub const PARSER_VERSION: i64 = 3;
+/// 4 — six chapters of Matthew and Mark gain their last verse.
+pub const PARSER_VERSION: i64 = 4;
 
 impl Index {
     pub fn open(path: &Path) -> Result<Index> {
@@ -3086,6 +3087,18 @@ impl Index {
             as u32)
     }
 
+    /// Every verse this document's Passages cite, canonical order: a cited
+    /// Chapter is each of its verses.
+    pub fn cited_verses(&self, id: &str) -> Result<Vec<VerseId>> {
+        let mut st = self.conn.prepare(
+            "SELECT DISTINCT verse_id FROM mentions WHERE doc_id = ?1 ORDER BY verse_id",
+        )?;
+        let verses = st
+            .query_map([id], |r| r.get::<_, i64>(0))?
+            .map(|v| v.map(|v| VerseId(v as u32)))
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(verses)
+    }
     pub fn first_verse_of(&self, id: &str) -> Result<Option<VerseId>> {
         Ok(self
             .conn

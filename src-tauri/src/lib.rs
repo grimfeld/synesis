@@ -1282,9 +1282,15 @@ fn history(state: State<AppState>, id: String) -> CmdResult<Vec<HistoryPoint>> {
     state.with_vault_mut(|v| v.history(&id))
 }
 
+/// Bible places by name; those the Passages of `page` name first (PLAN §40).
 #[tauri::command]
-fn gazetteer(query: String, limit: Option<usize>) -> Vec<engine::gazetteer::GazetteerHit> {
-    engine::gazetteer::search(&query, limit.unwrap_or(8))
+fn gazetteer(
+    state: State<AppState>,
+    query: String,
+    limit: Option<usize>,
+    page: Option<String>,
+) -> CmdResult<Vec<engine::gazetteer::GazetteerHit>> {
+    state.with_vault(|v| api::gazetteer(v, &query, limit.unwrap_or(8), page.as_deref()))
 }
 
 /// A Composition's Board, or null when it has none yet (ADR 0009).

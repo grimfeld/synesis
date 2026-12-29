@@ -92,7 +92,7 @@ import { sourceLink } from "@/lib/docPicker";
 import { findStudyNote, openStudyNote } from "@/lib/openStudyNote";
 import { toast } from "sonner";
 import type { LiveBody } from "@/lib/liveDocument";
-import { propertyLabel, useT } from "@/i18n";
+import { propertyLabel, useLang, useT } from "@/i18n";
 import { Editor } from "@/editor/Editor";
 import { attachPictures } from "@/editor/pictures";
 import type { EditorEnv } from "@/editor/decorations";
@@ -103,6 +103,7 @@ import { partOfLink, sourcePagePartOf } from "@/lib/sourcePicker";
 import { ChipsRow, TagsRow, TitleEditor } from "@/components/DocHeader";
 import { KindPicker } from "@/components/KindPicker";
 import { EventDate, TypeDot } from "@/components/DocLink";
+import { PlaceRowText } from "@/components/PlaceRowText";
 import { SectionEntries } from "@/components/SectionEntries";
 import { groupBacklinks, viaSummary } from "@/lib/backlinks";
 import { sectionEntries, wholeExcerpt } from "@/lib/sections";
@@ -1498,6 +1499,7 @@ function JourneySection({
         </ol>
       )}
       <StopPicker
+        page={id}
         onAdd={(title) =>
           write([...places(), `[[${title}]]`])
         }
@@ -1524,9 +1526,10 @@ function JourneySection({
  * gazetteer second; picking a gazetteer entry makes the Place, coordinates and
  * all, so a twelve-Stop Journey is twelve picks rather than twelve trips to
  * the New Place dialog. It stays open after a pick, because Stops come in
- * runs, and appends: the move buttons put a Stop where it belongs.
+ * runs, and appends: the move buttons put a Stop where it belongs. `page` is
+ * the Journey's: the Bible places its Passages name come first (§40).
  */
-function StopPicker({ onAdd }: { onAdd: (title: string) => void }) {
+function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => void }) {
   const s = useStore();
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -1535,13 +1538,18 @@ function StopPicker({ onAdd }: { onAdd: (title: string) => void }) {
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const { data: hits } = useQuery<GazetteerHit[]>({
-    key: [q.trim()],
-    deps: { none: true },
+    key: [q.trim(), page],
+    // The list ships with the app: only the Journey's Passages change its order (§40).
+    deps: { ids: [page] },
     enabled: open && q.trim() !== "",
-    fetch: () => api.gazetteer(q, 8),
+    fetch: () => api.gazetteer(q, 8, page),
   });
   const places = useMemo(() => s.docs.filter((d) => d.type === "place"), [s.docs]);
-  const choices = useMemo(() => stopChoices(q, places, q.trim() ? (hits ?? []) : []), [q, places, hits]);
+  const lang = useLang();
+  const choices = useMemo(
+    () => stopChoices(q, places, q.trim() ? (hits ?? []) : [], s.books, lang),
+    [q, places, hits, s.books, lang],
+  );
   useEffect(() => setActive(0), [q]);
 
   const pick = async (c: StopChoice) => {
@@ -1605,7 +1613,7 @@ function StopPicker({ onAdd }: { onAdd: (title: string) => void }) {
             <li className="px-2 py-1.5 text-xs text-muted-foreground">{t.journey_stop_nothing}</li>
           ) : (
             choices.map((c, i) => (
-              <li key={c.kind === "place" ? c.doc.id : `${c.hit.name}|${c.hit.lat}|${c.hit.lon}`} role="option" aria-selected={i === active}>
+              <li key={c.kind === "place" ? c.doc.id : c.hit.id} role="option" aria-selected={i === active}>
                 <button
                   type="button"
                   data-testid="journey-stop-option"
@@ -1613,15 +1621,17 @@ function StopPicker({ onAdd }: { onAdd: (title: string) => void }) {
                   disabled={busy}
                   onMouseEnter={() => setActive(i)}
                   onClick={() => pick(c)}
-                  className={cn("flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm", i === active && "bg-accent")}
+                  className={cn(
+                    "flex w-full min-w-0 gap-2 rounded-md px-2 py-1.5 text-left text-sm",
+                    c.kind === "place" ? "items-center" : "items-start",
+                    i === active && "bg-accent",
+                  )}
                 >
-                  <TypeDot type="place" />
-                  <span className="min-w-0 flex-1 truncate">{c.kind === "place" ? c.doc.title : c.title}</span>
-                  {c.kind === "gazetteer" && (
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {c.hit.modern_name && c.hit.modern_name !== c.title ? `${c.hit.modern_name} · ` : ""}
-                      {t.journey_stop_new}
-                    </span>
+                  <TypeDot type="place" className={c.kind === "gazetteer" ? "mt-1.5" : undefined} />
+                  {c.kind === "place" ? (
+                    <span className="min-w-0 flex-1 truncate">{c.doc.title}</span>
+                  ) : (
+                    <PlaceRowText row={c.row} tag={t.journey_stop_new} />
                   )}
                 </button>
               </li>
@@ -2046,6 +2056,7 @@ function DatesSection({
                 </div>
                 {turning?.name === name && (
                   <EventFormView
+                    page={id}
                     form={turning.form}
                     onChange={(form) => setTurning({ name, form })}
                     onDone={() => setTurning(null)}

@@ -390,8 +390,12 @@ impl State {
                 ok(engine::skin::set_appearance(self.vault()?.root(), &ap).map_err(err)?)
             }
             "gazetteer" => {
-                let (q, limit): (String, Option<usize>) = (arg(&a, "query")?, arg(&a, "limit")?);
-                ok(engine::gazetteer::search(&q, limit.unwrap_or(8)))
+                let (q, limit, page): (String, Option<usize>, Option<String>) =
+                    (arg(&a, "query")?, arg(&a, "limit")?, arg(&a, "page")?);
+                ok(
+                    engine::api::gazetteer(self.vault()?, &q, limit.unwrap_or(8), page.as_deref())
+                        .map_err(err)?,
+                )
             }
             "versions" => ok(self
                 .vault_mut()?

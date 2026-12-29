@@ -372,7 +372,12 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
         "set_appearance" => ok(set_appearance(state, arg(&a, "appearance")?)?),
         "place_kinds" => ok(place_kinds(state)?),
         "set_place_kinds" => ok(set_place_kinds(state, arg(&a, "kinds")?)?),
-        "gazetteer" => ok(gazetteer(arg(&a, "query")?, arg(&a, "limit")?)),
+        "gazetteer" => ok(gazetteer(
+            state,
+            arg(&a, "query")?,
+            arg(&a, "limit")?,
+            arg(&a, "page")?,
+        )?),
         "versions" => ok(versions(state, arg(&a, "id")?)?),
         "save_version" => ok(save_version(state, arg(&a, "id")?, arg(&a, "label")?)?),
         "delete_version" => ok(delete_version(state, arg(&a, "id")?, arg(&a, "key")?)?),
