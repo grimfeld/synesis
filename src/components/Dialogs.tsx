@@ -353,7 +353,7 @@ function closeLookupList(e: KeyboardEvent): boolean {
 /**
  * Type a Bible place name, pick a hit from the bundled gazetteer; the pick
  * comes with the title and Aliases a Place made from it gets, in the app's
- * language (`pickedPlace`, PLAN §41).
+ * language (`pickedPlace`, PLAN §42).
  * A combobox like `DocPicker`'s: the arrows move through the rows, Enter
  * picks the one pointed at (or the only one), Escape closes the list.
  */
@@ -731,6 +731,12 @@ export function DocPicker({
     const listed = new Set([...found.matches, ...found.unavailable].map((m) => m.doc.id));
     return (extras ?? []).filter((x) => !x.doc || !listed.has(x.doc));
   }, [extras, found]);
+  // A caller's row for a document the matches list: a Place recognized as a
+  // Bible place (PLAN §42) shows that row there instead of its bare label.
+  const marks = useMemo(
+    () => new Map((extras ?? []).flatMap((x) => (x.doc && x.place ? [[x.doc, x] as const] : []))),
+    [extras],
+  );
   const queried = useRef(onQuery);
   queried.current = onQuery;
   useEffect(() => queried.current?.(q), [q]);
@@ -789,20 +795,35 @@ export function DocPicker({
             inlineList ? "min-w-0" : "absolute z-20 shadow-md",
           )}
         >
-          {found.matches.map(({ doc: d, alias }, i) => (
-            <li
-              key={d.id}
-              {...optionProps(i)}
-              data-testid="picker-option"
-              data-id={d.id}
-              className={cn(row, "hover:bg-accent", active === i && "bg-accent text-accent-foreground")}
-              onClick={() => pick(d)}
-            >
-              <TypeDot type={d.type} />
-              <span className={label}>{d.label}</span>
-              {alias && <span className={cn(label, "text-xs text-muted-foreground")}>{alias}</span>}
-            </li>
-          ))}
+          {found.matches.map(({ doc: d, alias }, i) => {
+            const mark = marks.get(d.id);
+            return (
+              <li
+                key={d.id}
+                {...optionProps(i)}
+                data-testid="picker-option"
+                data-id={d.id}
+                data-recognized={mark ? "" : undefined}
+                className={cn(
+                  row,
+                  "hover:bg-accent",
+                  mark && "items-start",
+                  active === i && "bg-accent text-accent-foreground",
+                )}
+                onClick={() => pick(d)}
+              >
+                <TypeDot type={d.type} className={mark && "mt-1.5"} />
+                {mark?.place ? (
+                  <PlaceRowText row={mark.place} tag={mark.detail} />
+                ) : (
+                  <>
+                    <span className={label}>{d.label}</span>
+                    {alias && <span className={cn(label, "text-xs text-muted-foreground")}>{alias}</span>}
+                  </>
+                )}
+              </li>
+            );
+          })}
           {found.unavailable.map(({ doc: d, reason }, j) => {
             const i = matches.length + j;
             return (
@@ -849,6 +870,7 @@ export function DocPicker({
                 key={x.key}
                 {...optionProps(i)}
                 data-testid="picker-extra"
+                data-recognized={x.doc && x.place ? "" : undefined}
                 className={cn(
                   row,
                   "hover:bg-accent",
@@ -1261,7 +1283,7 @@ const TYPE_FIELDS: Record<
 };
 
 /**
- * A picked Bible place's Aliases in the New Place dialog (PLAN §41): each
+ * A picked Bible place's Aliases in the New Place dialog (PLAN §42): each
  * editable, each removable, before the Place is made. Shown only while there
  * are any. Removing one moves the focus to the next, else the one before,
  * else the title.

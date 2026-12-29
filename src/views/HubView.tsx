@@ -81,6 +81,7 @@ import {
 import { quoteBody } from "@/lib/clippingBody";
 import { removeField, setField } from "@/lib/frontmatter";
 import { kindCatalogue, kindOf, pickedPlace, stopChoices, type KindDef, type StopChoice } from "@/lib/map";
+import { PlaceQuestion } from "@/components/PlaceQuestion";
 import { addAtlas, removeMap } from "@/lib/atlas";
 import { pinIconSvg } from "@/lib/pinIcons";
 import { useStore, usePane } from "@/lib/store";
@@ -1551,19 +1552,28 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
     [q, places, hits, s.books, lang],
   );
   useEffect(() => setActive(0), [q]);
+  // A Bible place picked while the Vault's Place of its name may be it or
+  // another one near it: asked before anything is added (PLAN §42).
+  const [asking, setAsking] = useState<Extract<StopChoice, { kind: "gazetteer" }> | null>(null);
+  useEffect(() => setAsking(null), [q]);
 
-  const pick = async (c: StopChoice) => {
+  const pick = async (c: StopChoice, answered = false) => {
     if (busy) return;
+    if (c.kind === "gazetteer" && c.ask && !answered) {
+      setAsking(c);
+      return;
+    }
     setBusy(true);
     try {
       if (c.kind === "place") onAdd(c.doc.title);
       else {
-        // The names a pick gives (PLAN §41): its title, Aliases and `bible_place`.
+        // The names a pick gives (PLAN §42): its title, Aliases and `bible_place`.
         const p = pickedPlace(c.hit, lang, places);
         const d = await s.createDoc("place", p.title, p.fields, undefined, false);
         onAdd(d.summary.title);
       }
       setQ("");
+      setAsking(null);
       input.current?.focus();
     } finally {
       setBusy(false);
@@ -1609,7 +1619,19 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
           {t.journey_stop_done}
         </Button>
       </div>
-      {q.trim() !== "" && (
+      {asking?.ask ? (
+        <PlaceQuestion
+          ask={asking.ask}
+          hit={asking.hit}
+          books={s.books}
+          onLink={() => void pick({ kind: "place", doc: asking.ask!.doc })}
+          onCreate={() => void pick(asking, true)}
+          onCancel={() => {
+            setAsking(null);
+            input.current?.focus();
+          }}
+        />
+      ) : q.trim() !== "" && (
         <ul className="grid gap-0.5 rounded-lg border bg-popover p-1 text-popover-foreground" role="listbox">
           {choices.length === 0 ? (
             <li className="px-2 py-1.5 text-xs text-muted-foreground">{t.journey_stop_nothing}</li>
@@ -1620,18 +1642,25 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
                   type="button"
                   data-testid="journey-stop-option"
                   data-kind={c.kind}
+                  data-id={c.kind === "place" ? c.doc.id : c.hit.id}
+                  data-recognized={c.kind === "place" && c.row ? "" : undefined}
                   disabled={busy}
                   onMouseEnter={() => setActive(i)}
                   onClick={() => pick(c)}
                   className={cn(
                     "flex w-full min-w-0 gap-2 rounded-md px-2 py-1.5 text-left text-sm",
-                    c.kind === "place" ? "items-center" : "items-start",
+                    c.kind === "place" && !c.row ? "items-center" : "items-start",
                     i === active && "bg-accent",
                   )}
                 >
-                  <TypeDot type="place" className={c.kind === "gazetteer" ? "mt-1.5" : undefined} />
+                  <TypeDot type="place" className={c.kind === "gazetteer" || c.row ? "mt-1.5" : undefined} />
                   {c.kind === "place" ? (
-                    <span className="min-w-0 flex-1 truncate">{c.doc.title}</span>
+                    c.row ? (
+                      // Recognized as a Bible place: the user's own, with what the list knows of it.
+                      <PlaceRowText row={c.row} tag={t.place_in_vault} />
+                    ) : (
+                      <span className="min-w-0 flex-1 truncate">{c.doc.title}</span>
+                    )
                   ) : (
                     <PlaceRowText row={c.row} tag={t.journey_stop_new} />
                   )}

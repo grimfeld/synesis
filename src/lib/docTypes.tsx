@@ -370,7 +370,7 @@ export const FRONTMATTER: Record<
     if (f.lat) out.lat = Number(f.lat);
     if (f.lon) out.lon = Number(f.lon);
     if (f.modern_name) out.modern_name = f.modern_name;
-    // From a Bible place picked in the dialog (ADR 0029, PLAN §41).
+    // From a Bible place picked in the dialog (ADR 0029, PLAN §42).
     if (f.bible_place) out.bible_place = f.bible_place;
     const aliases = [...new Set(formAliases(f.aliases).map((a) => a.trim()).filter(Boolean))];
     if (aliases.length) out.aliases = aliases;

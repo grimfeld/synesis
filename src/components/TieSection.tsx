@@ -2,14 +2,14 @@
 // cleared on its Hub, and its Characters, added and removed, each with its
 // own picker. The list editing is `src/lib/tieList.ts`, the write
 // `editFrontmatter`: typing in the page's own Pane is saved first and kept.
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type DocSummary, type DocumentPayload, type GazetteerHit } from "@/lib/api";
 import type { FrontmatterEdit } from "@/lib/editFrontmatter";
 import { splitFrontmatter } from "@/lib/frontmatter";
 import { linkWords } from "@/lib/linkText";
-import { lookupChoices, pickedPlace } from "@/lib/map";
+import { lookupChoices, pickedPlace, type StopChoice } from "@/lib/map";
 import { pickTie, pickedTies, unpickTie } from "@/lib/docTypes";
 import {
   addTie,
@@ -32,6 +32,7 @@ import { TypeDot } from "@/components/DocLink";
 import { PanelTitle } from "@/components/Field";
 import { IconButton, REMOVE_BUTTON } from "@/components/IconButton";
 import { PickerShell } from "@/components/PickerShell";
+import { PlaceQuestion } from "@/components/PlaceQuestion";
 import { Button } from "@/components/ui/button";
 
 /** What a section's picker is handed: the pages already tied, and where a pick goes. */
@@ -233,15 +234,39 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
     },
     [s, onPick],
   );
+  const create = useCallback(
+    (c: Extract<StopChoice, { kind: "gazetteer" }>) => {
+      // The names a pick gives (PLAN §42): its title, Aliases and `bible_place`.
+      const p = pickedPlace(c.hit, lang, places);
+      void make(p.title, p.fields);
+    },
+    [lang, places, make],
+  );
+  // A Bible place picked while the Vault's Place of its name may be it or
+  // another one near it: asked before anything is written (PLAN §42).
+  const [asking, setAsking] = useState<Extract<StopChoice, { kind: "gazetteer" }> | null>(null);
+  useEffect(() => setAsking(null), [q]);
+  const box = useRef<HTMLDivElement>(null);
   const extras = useMemo<PickerExtra[]>(
     () =>
       q && hits
         ? lookupChoices(q, places, hits, s.books, lang).flatMap((c): PickerExtra[] => {
             if (c.kind === "place")
-              // A Place the Vault holds that the search found by a Passage.
+              // A Place the Vault holds that the search found by ID or a
+              // Passage. One recognized as a Bible place carries its row,
+              // which also marks it among the picker's own matches.
               return exclude.has(c.doc.id)
                 ? []
-                : [{ key: c.doc.id, doc: c.doc.id, label: c.doc.label, type: "place", onPick: () => onPick(c.doc) }];
+                : [
+                    {
+                      key: c.doc.id,
+                      doc: c.doc.id,
+                      label: c.doc.label,
+                      type: "place",
+                      ...(c.row ? { place: c.row, detail: t.place_in_vault } : {}),
+                      onPick: () => onPick(c.doc),
+                    },
+                  ];
             return [
               {
                 key: c.hit.id,
@@ -249,34 +274,52 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
                 detail: t.journey_stop_new,
                 place: c.row,
                 type: "place",
-                onPick: () => {
-                  // The names a pick gives (PLAN §41): its title, Aliases and `bible_place`.
-                  const p = pickedPlace(c.hit, lang, places);
-                  void make(p.title, p.fields);
-                },
+                onPick: () => (c.ask ? setAsking(c) : create(c)),
               },
             ];
           })
         : [],
-    [q, hits, places, s.books, t, make, lang, exclude, onPick],
+    [q, hits, places, s.books, t, create, lang, exclude, onPick],
   );
+  const refocus = () => box.current?.querySelector<HTMLInputElement>("[data-testid=tie-picker-input]")?.focus();
   return (
-    <DocPicker
-      types={PLACE}
-      value=""
-      testId="tie-picker-input"
-      placeholder={t.ties_edit.search_places}
-      filter={filter}
-      aliases
-      inlineList
-      autoFocus
-      createLabel={t.ties_edit.create_place}
-      extras={extras}
-      onQuery={setQ}
-      // Only a pick writes: typing writes nothing.
-      onChange={(_, d) => d && onPick(d)}
-      onCreate={(name) => void make(name)}
-    />
+    <div ref={box} className="grid min-w-0 gap-2">
+      <DocPicker
+        types={PLACE}
+        value=""
+        testId="tie-picker-input"
+        placeholder={t.ties_edit.search_places}
+        filter={filter}
+        aliases
+        inlineList
+        autoFocus
+        createLabel={t.ties_edit.create_place}
+        extras={extras}
+        onQuery={setQ}
+        // Only a pick writes: typing writes nothing.
+        onChange={(_, d) => d && onPick(d)}
+        onCreate={(name) => void make(name)}
+      />
+      {asking?.ask && (
+        <PlaceQuestion
+          ask={asking.ask}
+          hit={asking.hit}
+          books={s.books}
+          onLink={() => {
+            setAsking(null);
+            onPick(asking.ask!.doc);
+          }}
+          onCreate={() => {
+            setAsking(null);
+            create(asking);
+          }}
+          onCancel={() => {
+            setAsking(null);
+            refocus();
+          }}
+        />
+      )}
+    </div>
   );
 }
 

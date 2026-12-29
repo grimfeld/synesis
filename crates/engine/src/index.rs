@@ -2290,6 +2290,36 @@ impl Index {
         Ok(None)
     }
 
+    /// Every Place as recognition reads it (PLAN §42): title and Aliases,
+    /// position, and its `bible_place` as text (a bare number too).
+    pub fn vault_places(&self) -> Result<Vec<crate::gazetteer::VaultPlace>> {
+        let mut st = self.conn.prepare(
+            "SELECT d.id, d.title, d.lat, d.lon, d.frontmatter, \
+             (SELECT group_concat(a.alias, char(31)) FROM aliases a WHERE a.doc_id = d.id) \
+             FROM documents d WHERE d.type = 'place'",
+        )?;
+        let rows = st.query_map([], |r| {
+            let title: String = r.get(1)?;
+            let aliases: Option<String> = r.get(5)?;
+            let lat: Option<f64> = r.get(2)?;
+            let lon: Option<f64> = r.get(3)?;
+            let fm: String = r.get(4)?;
+            Ok(crate::gazetteer::VaultPlace {
+                doc: r.get(0)?,
+                names: std::iter::once(title)
+                    .chain(
+                        aliases
+                            .iter()
+                            .flat_map(|a| a.split('\u{1f}').map(String::from)),
+                    )
+                    .collect(),
+                at: lat.zip(lon),
+                bible_place: fm_text(&fm, "bible_place"),
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn places(&self) -> Result<Vec<DocSummary>> {
         let mut st = self.conn.prepare(&format!("SELECT {SUMMARY_COLS} FROM documents d WHERE d.type = 'place' AND d.lat IS NOT NULL AND d.lon IS NOT NULL ORDER BY d.title"))?;
         let rows = st.query_map([], row_summary)?;
