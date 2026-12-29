@@ -19,6 +19,7 @@ import {
   bezierLeg,
   filterPlaces,
   hasPin,
+  legArrow,
   kindCatalogue,
   kindOf,
   labelStyle,
@@ -510,15 +511,13 @@ export function MapView() {
           attrs: { class: "map-route", "data-id": r.id, stroke: color, "stroke-width": 2.5, "stroke-opacity": 0.9, fill: "none" },
         });
         // An arrowhead near the end of the leg, for direction at a glance.
-        const a = leg[Math.floor(leg.length * 0.6)];
-        const b = leg[Math.floor(leg.length * 0.6) + 1];
-        if (a && b) {
-          const angle = (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI;
+        const arrow = legArrow(leg);
+        if (arrow) {
           arrows.push({
             key: `${r.id}:${i}`,
-            at: a,
+            at: arrow.at,
             className: "map-arrow",
-            html: `<span style="--a:${-angle}deg;--c:${esc(color)}"></span>`,
+            html: `<span data-testid="map-arrow" style="--a:${arrow.angle.toFixed(1)}deg;--c:${esc(color)}"></span>`,
           });
         }
       }
@@ -569,8 +568,10 @@ export function MapView() {
         key: `${mk.event.id}@${p.id}:${i}`,
         at: [p.lat, p.lon],
         className: "map-event-icon",
-        html: `<span class="map-event" data-testid="map-event" data-id="${esc(mk.event.id)}" data-place="${esc(p.id)}" style="--i:${i}"></span>`,
+        html: `<span class="map-event" data-testid="map-event" data-id="${esc(mk.event.id)}" data-place="${esc(p.id)}"></span>`,
+        vars: { "--i": i },
         title: mk.event.title,
+        tip: true,
         onOpen: () => openDoc.current(mk.event.id),
         z: 4000,
       });

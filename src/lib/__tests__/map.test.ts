@@ -18,6 +18,7 @@ import {
   gazetteerTitle,
   stopChoices,
   bezierLeg,
+  legArrow,
   toScreen,
   onScreen,
   hiddenAt,
@@ -183,6 +184,27 @@ describe("route geometry", () => {
     const leg = bezierLeg(A, B);
     expect(leg[0]).toEqual(A);
     expect(leg[leg.length - 1]).toEqual(B);
+  });
+
+  it("points a leg's arrow along it as drawn on screen, north up", () => {
+    // CSS degrees, clockwise from east: the screen's y grows downwards.
+    expect(legArrow([[0, 0], [0, 1], [0, 2]])!.angle).toBeCloseTo(0, 5);
+    expect(legArrow([[0, 0], [1, 0], [2, 0]])!.angle).toBeCloseTo(-90, 5);
+    expect(legArrow([[2, 0], [1, 0], [0, 0]])!.angle).toBeCloseTo(90, 5);
+    expect(Math.abs(legArrow([[0, 2], [0, 1], [0, 0]])!.angle)).toBeCloseTo(180, 5);
+  });
+
+  it("turns an arrow by Mercator's stretch, not by raw degrees", () => {
+    // At 60° north a degree of latitude is drawn twice as tall as a degree of
+    // longitude is wide, so a step of one each way rises at atan(2), not 45°.
+    const leg: LatLon[] = [[60, 10], [60.001, 10.001], [60.002, 10.002]];
+    expect(legArrow(leg)!.angle).toBeCloseTo(-63.43, 1);
+  });
+
+  it("sets the arrow on the leg, past its middle", () => {
+    const leg = bezierLeg(A, B);
+    const arrow = legArrow(leg)!;
+    expect(arrow.at).toEqual(leg[Math.floor(leg.length * 0.6)]);
   });
 
   it("cycles the palette by index, wrapping and never going negative", () => {

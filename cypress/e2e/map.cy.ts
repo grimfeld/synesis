@@ -184,6 +184,76 @@ describe("Map", () => {
       .and("contain", "6");
   });
 
+  // Read a drawn path's points back from its `d`, in the map's own pixels.
+  const pathPoints = (d: string) =>
+    [...d.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+  const centreOf = (el: Element, origin: DOMRect) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2 - origin.left, y: r.top + r.height / 2 - origin.top };
+  };
+
+  it("sets each arrow on its leg and points it along the line, between zoom levels", () => {
+    cy.runCommand("Go to Map");
+    cy.get("[data-testid=map-filter]").click();
+    cy.contains("button", "Paul's second missionary journey").click();
+    cy.closePopover();
+    mapSettled();
+    cy.get("[data-testid=map] .maplibregl-canvas").trigger("wheel", "center", { eventConstructor: "WheelEvent", deltaY: -30, deltaMode: 0, force: true });
+    cy.get("[data-testid=map]").should(($m) => {
+      const z = Number($m.attr("data-zoom"));
+      expect(Math.abs(z - Math.round(z)), "between two whole levels").to.be.greaterThan(0.001);
+    });
+    mapSettled();
+    cy.get("[data-testid=map] [data-testid=map-arrow]").should("have.length.greaterThan", 0);
+    cy.get("[data-testid=map] .map-overlay").then(($svg) => {
+      const origin = $svg[0].getBoundingClientRect();
+      // Each leg's arrow sits on its 60% point and follows the next step of the line.
+      const legs = [...$svg[0].querySelectorAll(".map-route")].map((el) => pathPoints(el.getAttribute("d") ?? ""));
+      cy.get("[data-testid=map] [data-testid=map-arrow]").each(($a) => {
+        const at = centreOf($a[0], origin);
+        const leg = legs.find((pts) => {
+          const p = pts[Math.floor(pts.length * 0.6)];
+          return p && Math.hypot(p.x - at.x, p.y - at.y) < 1.5;
+        });
+        expect(leg, `a leg through the arrow at ${at.x.toFixed(1)},${at.y.toFixed(1)}`).to.not.equal(undefined);
+        const i = Math.floor(leg!.length * 0.6);
+        const along = (Math.atan2(leg![i + 1].y - leg![i].y, leg![i + 1].x - leg![i].x) * 180) / Math.PI;
+        const turned = parseFloat(getComputedStyle($a[0]).getPropertyValue("--a"));
+        const off = Math.abs(((turned - along + 540) % 360) - 180);
+        expect(off, "the arrow follows the line").to.be.lessThan(3);
+      });
+    });
+  });
+
+  it("names a route in a tooltip that follows the pointer", () => {
+    cy.runCommand("Go to Map");
+    cy.get("[data-testid=map-filter]").click();
+    cy.contains("button", "Paul's second missionary journey").click();
+    cy.closePopover();
+    mapSettled();
+    cy.get("[data-testid=map] [data-testid=map-tip]").should("not.exist");
+    cy.get("[data-testid=map] .map-overlay").then(($svg) => {
+      const origin = $svg[0].getBoundingClientRect();
+      const pts = pathPoints($svg[0].querySelector(".map-route")!.getAttribute("d") ?? "");
+      const p = pts[Math.floor(pts.length / 2)];
+      cy.get("[data-testid=map] .map-route")
+        .first()
+        .trigger("mousemove", { clientX: origin.left + p.x, clientY: origin.top + p.y, force: true });
+      // No native tooltip doubles it.
+      cy.get("[data-testid=map] .map-route").first().find("title").should("not.exist");
+      cy.get("[data-testid=map] [data-testid=map-tip]")
+        .should("be.visible")
+        .and("have.text", "Paul's second missionary journey")
+        .then(($tip) => {
+          const r = $tip[0].getBoundingClientRect();
+          // Beside the pointer, not across the map.
+          expect(Math.hypot(r.left - (origin.left + p.x), r.top - (origin.top + p.y))).to.be.lessThan(60);
+        });
+      cy.get("[data-testid=map] .map-route").first().trigger("mouseleave", { force: true });
+      cy.get("[data-testid=map] [data-testid=map-tip]").should("not.be.visible");
+    });
+  });
+
   it("shows a Journey's Stops even when the filters exclude them", () => {
     cy.runCommand("Go to Map");
     // A search that matches no Place at all would normally empty the Map.
@@ -498,6 +568,37 @@ describe("Map", () => {
       cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).click({ force: true }),
     );
     cy.hubTitle("Solomon's temple built");
+  });
+
+  it("names an Event in a tooltip above its mark, on hover and on keyboard focus", () => {
+    cy.runCommand("Go to Map");
+    setPeriod("1100", "1000");
+    mapSettled();
+    cy.docByTitle("Solomon's temple built").then((ev) => {
+      const mark = () => cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`);
+      const icon = () => mark().parents(".map-event-icon");
+      const tip = () => icon().find("[data-testid=map-tip]");
+      // The Map's own tooltip, not the browser's, which would double it.
+      icon().should("not.have.attr", "title");
+      icon().should("have.attr", "aria-label", "Solomon's temple built");
+      tip().should("not.be.visible");
+      icon().trigger("mouseenter", { force: true });
+      tip().should("be.visible").and("have.text", "Solomon's temple built");
+      mark().then(($m) =>
+        tip().should(($t) => {
+          const m = $m[0].getBoundingClientRect();
+          const t = $t[0].getBoundingClientRect();
+          expect(t.bottom, "above the mark").to.be.at.most(m.top);
+          expect(Math.abs((t.left + t.right) / 2 - (m.left + m.right) / 2), "centred on it").to.be.lessThan(2);
+        }),
+      );
+      icon().trigger("mouseleave", { force: true });
+      tip().should("not.be.visible");
+      icon().focus();
+      tip().should("be.visible");
+      icon().blur();
+      tip().should("not.be.visible");
+    });
   });
 
   it("offers and draws only the Journeys that overlap the Period", () => {

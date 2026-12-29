@@ -19,6 +19,13 @@ export interface MarkerSpec {
   z?: number;
   /** For a focusable one: its name, read and shown on hover. */
   title?: string;
+  /**
+   * Show `title` in the Map's own tooltip (`.map-tip`, placed by the CSS of
+   * `className`) on hover and keyboard focus, rather than the browser's.
+   */
+  tip?: boolean;
+  /** CSS custom properties on the element, for its html and its tooltip. */
+  vars?: Record<string, string | number>;
   onOpen?: () => void;
   /** A Place's name, laid out so names never overlap (PLAN §27.10). */
   label?: Omit<PlacedName, "at" | "name" | "title"> & { title: string };
@@ -130,7 +137,21 @@ function element(spec: MarkerSpec): HTMLElement {
   const el = document.createElement("div");
   el.className = spec.className;
   el.innerHTML = spec.html;
-  if (spec.title) el.title = spec.title;
+  for (const [k, v] of Object.entries(spec.vars ?? {})) el.style.setProperty(k, String(v));
+  if (spec.title && spec.tip) {
+    const tip = document.createElement("span");
+    tip.className = "map-tip";
+    tip.dataset.testid = "map-tip";
+    // The element's own name already reads it out.
+    tip.setAttribute("aria-hidden", "true");
+    tip.textContent = spec.title;
+    el.appendChild(tip);
+    const show = (on: boolean) => () => el.classList.toggle("is-tipped", on);
+    el.addEventListener("mouseenter", show(true));
+    el.addEventListener("mouseleave", show(false));
+    el.addEventListener("focus", show(true));
+    el.addEventListener("blur", show(false));
+  } else if (spec.title) el.title = spec.title;
   if (spec.onOpen) {
     const open = spec.onOpen;
     el.tabIndex = 0;
