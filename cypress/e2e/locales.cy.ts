@@ -259,6 +259,28 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // "Pour zoomer, maintenez Ctrl en faisant tourner la molette…": the
+      // wheel hint wraps inside the pinned header on a 320px phone.
+      it("keeps the Timeline's wheel hint inside a narrow phone", () => {
+        cy.bridge<{ timeline_wheel_hint_seen?: boolean }>("get_settings").then((st) => {
+          const was = st.timeline_wheel_hint_seen ?? false;
+          cy.bridge("set_timeline_wheel_hint_seen", { seen: false });
+          cy.viewport(320, 640);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-timeline]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          cy.get("[data-testid=timeline] > svg").trigger("wheel", { deltaY: 100, clientX: 200, clientY: 300 });
+          cy.get("[data-testid=tl-wheel-hint]").should("be.visible").and(($h) => {
+            const r = $h[0].getBoundingClientRect();
+            expect(r.left, "hint left").to.be.gte(0);
+            expect(r.right, "hint right").to.be.lte(320);
+          });
+          expectNoOverflow();
+          cy.bridge("set_timeline_wheel_hint_seen", { seen: was });
+        });
+      });
+
       // "Lignes des Événements" beside its checkbox, in a popover on a 320px
       // phone: the label wraps rather than pushing the popover off screen.
       it("keeps the Timeline's Filter popover, Event lines included, inside a narrow phone", () => {

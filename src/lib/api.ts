@@ -770,6 +770,12 @@ export interface Settings {
    * whose Lane is hidden on this Device (PLAN §16.5).
    */
   timeline_hidden_lanes: Record<string, string[]>;
+  /**
+   * Timeline: the hint on how to zoom, shown at the first plain wheel on this
+   * Device, was seen (#382). Missing (the web test build, an older file) means
+   * not seen.
+   */
+  timeline_wheel_hint_seen?: boolean;
   /** Map: Book numbers the Places must be mentioned in (PLAN §19.13). */
   map_books: number[];
   /** Map: hide Places nothing mentions. */
@@ -1046,6 +1052,8 @@ export const api = {
     eventLines: boolean,
   ) =>
     invoke<void>("set_timeline_filters", { hiddenTypes, inView, eventLines }),
+  /** The Timeline's hint on how to zoom was seen on this Device; it never comes back. */
+  setTimelineWheelHintSeen: () => invoke<void>("set_timeline_wheel_hint_seen", { seen: true }),
   /** Replace one Vault's hidden Timeline Lanes; an empty list forgets them. */
   setTimelineHiddenLanes: (vaultId: string, ids: string[]) =>
     invoke<void>("set_timeline_hidden_lanes", { vaultId, ids }),

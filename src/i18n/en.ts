@@ -74,8 +74,16 @@ export const en = {
     "family-tree": "Family tree",
     settings: "Settings",
   },
-  timeline_hint:
-    "Events and dated Subjects along the Bible's chronology. Scroll to zoom, drag to pan, click to open.",
+  /** `mod` is the platform's zoom key: "⌘" on a Mac, "Ctrl" elsewhere. */
+  timeline_hint: (mod: string) =>
+    `Events and dated Subjects along the Bible's chronology. Scroll for the Lanes, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click to open.`,
+  /** Shown once per Device, at the first plain wheel over the Timeline. */
+  tl_wheel_hint: (mod: string) =>
+    `To zoom, hold ${mod} while you scroll, or pinch. Shift + scroll moves through the years.`,
+  tl_wheel_hint_close: "Got it",
+  /** The focused Timeline's name, with its keys. */
+  tl_plot_label:
+    "Timeline: ← → move through the years, ↑ ↓ scroll the Lanes, + − zoom, 0 fits all",
   no_timeline:
     "Nothing dated yet. Create an Event, or give a Character a born / died Date.",
   zoom_in: "Zoom in",
