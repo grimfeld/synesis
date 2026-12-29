@@ -91,12 +91,8 @@ export type StripGrip = "window" | "from" | "to" | "elsewhere";
 export function stripGrip(px: number, view: readonly [number, number], s: Strip): StripGrip {
   const { x, width } = stripWindow(view, s);
   const inside = px >= x && px <= x + width;
-  if (width < STRIP_EDGE_PX * 3) {
-    if (inside) return "window";
-    if (px >= x - STRIP_EDGE_PX && px < x) return "from";
-    if (px > x + width && px <= x + width + STRIP_EDGE_PX) return "to";
-    return "elsewhere";
-  }
+  // Too narrow for both edges and a middle: the inside moves it.
+  if (inside && width < STRIP_EDGE_PX * 3) return "window";
   if (Math.abs(px - x) <= STRIP_EDGE_PX) return "from";
   if (Math.abs(px - (x + width)) <= STRIP_EDGE_PX) return "to";
   return inside ? "window" : "elsewhere";
