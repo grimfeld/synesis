@@ -1249,6 +1249,114 @@ describe("Timeline", () => {
     });
   });
 
+  // The picked Lane's actions (spec #444, #449). David: born c. 1107 BCE, died 1037 BCE.
+  it("opens the picked Subject's Hub and zooms to its years from its Lane", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("David").then((david) => {
+      pickByName(david.id);
+      cy.get(plot).then(($svg) => {
+        const before = view($svg);
+        cy.get("[data-testid=tl-pick-zoom]").click();
+        cy.get(plot).should(($z) => {
+          const after = view($z);
+          expect(after.span, "zoomed in").to.be.lessThan(before.span);
+          // His years, born to died, with some to spare.
+          expect(after.from, "from").to.be.lessThan(-1106);
+          expect(after.to, "to").to.be.greaterThan(-1036);
+          expect(after.span, "not much more than his years").to.be.lessThan(120);
+        });
+      });
+      // The zoom leaves the pick and the button where they were.
+      cy.get(pickLane).should("have.attr", "data-lane", david.id);
+      cy.get("[data-testid=tl-pick-zoom]").should("have.focus");
+      cy.get("[data-testid=tl-pick-hub]").click();
+      cy.hubTitle("David");
+      // The pick waits on the Timeline.
+      cy.get("[data-testid=nav-timeline]").click();
+      cy.get(pickLane).should("have.attr", "data-lane", david.id);
+    });
+  });
+
+  it("hides the picked Subject's Lane as its margin button does, closes the pick, and lists it in Filter", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("David").then((david) => {
+      pickByName(david.id);
+      cy.get("[data-testid=tl-pick-hide]").should("have.attr", "aria-label", "Hide David").click();
+      cy.get(pickLane).should("not.exist");
+      cy.get(laneOf(david.id)).should("not.exist");
+      cy.get("[data-testid=tl-pick-band]").should("not.exist");
+      // The button went with the pick: the focus goes to the Timeline.
+      cy.get("[data-testid=timeline]").should("have.focus");
+      cy.get("[data-testid=tl-filter]").click();
+      cy.get(`[data-testid=tl-hidden-lane][data-id=${david.id}]`).should("exist");
+      // The same list the margin button fills: shown back from there.
+      cy.get(`[data-testid=tl-hidden-lane][data-id=${david.id}] [data-testid=tl-hidden-show]`).click();
+      cy.get(laneOf(david.id)).should("exist");
+    });
+  });
+
+  it("picks a Subject's mark or name from the keyboard, its title and Date read out", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("David").then((david) => {
+      cy.get(`${laneOf(david.id)} [data-testid=tl-mark][data-doc=${david.id}]`)
+        .first()
+        .should("have.attr", "tabindex", "0")
+        .and("have.attr", "role", "button")
+        .and("have.attr", "aria-label")
+        .and("match", /^David, .*1107 BCE/);
+      cy.get(`${laneOf(david.id)} [data-testid=tl-mark][data-doc=${david.id}]`).first().focus().type("{enter}");
+      cy.get(pickLane).should("have.attr", "data-lane", david.id);
+      // The focus goes to what Enter opened: the picked Lane, its actions next.
+      cy.get(pickLane).should("have.focus");
+      cy.get("[data-testid=timeline]").type("{esc}");
+      cy.get(pickLane).should("not.exist");
+      // The Lane's name: its title and Dates.
+      cy.get(`${laneOf(david.id)} [data-testid=tl-lane-name]`)
+        .should("have.attr", "tabindex", "0")
+        .and("have.attr", "aria-label")
+        .and("match", /^David, .*1107 BCE.*1037 BCE/);
+      cy.get(`${laneOf(david.id)} [data-testid=tl-lane-name]`).focus().type("{enter}");
+      cy.get(pickLane).should("have.attr", "data-lane", david.id).and("have.focus");
+      // Nothing was written: his Dates are as the file has them.
+      cy.bridge<unknown>("get_document", { id: david.id }).then((d) => {
+        expect(JSON.stringify(d)).to.contain("c. 1107 BCE").and.to.contain("1037 BCE");
+      });
+    });
+  });
+
+  it("lists a Cluster of identical Dates instead of zooming, and a Subject chosen there is picked", () => {
+    cy.bridge<{ summary: { id: string } }>("create_document", {
+      docType: "character",
+      title: "Cy Twin",
+      fields: { born: "1000 BCE", anointed: "1000 BCE" },
+    }).then(({ summary: doc }) => {
+      cy.openApp();
+      cy.get("[data-testid=nav-timeline]").click();
+      cy.get(plot).then(($svg) => {
+        const before = view($svg);
+        cy.get(`${laneOf(doc.id)} [data-testid=tl-cluster]`).should("have.attr", "data-count", "2").click({ force: true });
+        cy.get("[data-testid=tl-cluster-card]").should("be.visible");
+        // No zoom: none would split it.
+        cy.get(plot).should(($z) => expect(view($z).span).to.equal(before.span));
+      });
+      cy.get(`[data-testid=tl-cluster-item][data-doc=${doc.id}]`).first().click();
+      cy.get("[data-testid=tl-cluster-card]").should("not.exist");
+      cy.get(pickLane).should("have.attr", "data-lane", doc.id).and("have.focus");
+      cy.get("h1").should("contain", "Timeline");
+      // From the keyboard too: Enter on the Cluster opens the list, its first entry focused.
+      cy.get("[data-testid=timeline]").type("{esc}");
+      cy.get(`${laneOf(doc.id)} [data-testid=tl-cluster]`)
+        .should("have.attr", "tabindex", "0")
+        .focus()
+        .type("{enter}");
+      cy.get("[data-testid=tl-cluster-item]").first().should("have.focus");
+      // Escape closes the list, the focus back on the Cluster.
+      cy.focused().type("{esc}");
+      cy.get("[data-testid=tl-cluster-card]").should("not.exist");
+      cy.get(`${laneOf(doc.id)} [data-testid=tl-cluster]`).should("have.focus");
+    });
+  });
+
   it("gathers crowded Dates into a Cluster that opens and zooms apart", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]")

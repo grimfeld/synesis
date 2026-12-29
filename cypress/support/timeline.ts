@@ -14,6 +14,9 @@ export const view = ($svg: JQuery<HTMLElement>) => ({
 /** The picked Subject's Lane, pinned under the Events Lane (CONTEXT.md, Pick). */
 export const pickLane = "[data-testid=tl-head] [data-testid=tl-pick]";
 
+/** The picked Lane on a phone, in its sheet from the bottom. */
+export const pickSheet = "[data-testid=tl-pick-sheet] [data-testid=tl-pick]";
+
 /** A Subject's own Lane among the scrolling ones, by its document id. */
 export const laneOf = (id: string) => `[data-testid=tl-lane][data-lane=${id}]`;
 

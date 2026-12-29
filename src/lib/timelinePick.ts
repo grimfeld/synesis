@@ -2,7 +2,15 @@
 // picked Subject's Lane, pinned under the Events Lane, and the band and
 // dimming its years give every other Lane. The view stays dumb SVG.
 import type { DocSummary, PlaceTie } from "./api";
-import { TIMELINE_LIMITS, type Lane, type Mark, type Placed, type View } from "./timeline";
+import {
+  clampView,
+  MIN_VIEW_YEARS,
+  TIMELINE_LIMITS,
+  type Lane,
+  type Mark,
+  type Placed,
+  type View,
+} from "./timeline";
 
 /**
  * What is picked on the Timeline: a Subject now; an Event joins it as another
@@ -169,4 +177,44 @@ export function pickedLabelItems(
     }
   }
   return out;
+}
+
+/**
+ * Where Zoom to its years moves: the picked Subject's years (`laneYears`)
+ * with a tenth of them to spare on each side, and at least five years, so a
+ * lone Date is not shown as a single year. Kept inside the drawing limits.
+ */
+export function pickZoomView([lo, hi]: View): View {
+  const pad = Math.max((hi - lo) * 0.1, 5);
+  return clampView([lo - pad, hi + pad]);
+}
+
+/**
+ * What a click on a Cluster does: zoom to its own extent, which splits it,
+ * or list its members when no zoom can: its Dates are identical, or the view
+ * is already as close as it goes (`MIN_VIEW_YEARS`).
+ */
+export function clusterGesture(p: Placed, [from, to]: View): "zoom" | "list" {
+  const first = p.marks[0]?.from;
+  if (p.marks.every((m) => m.from === first)) return "list";
+  return to - from <= MIN_VIEW_YEARS + 1e-9 ? "list" : "zoom";
+}
+
+/** A mark's Date as said: which Date it is, unless it is the title itself, then when. */
+function dateSaid(m: Mark): string {
+  return m.label && m.label !== m.doc.title ? `${m.label} ${m.text}` : m.text;
+}
+
+/** What a screen reader hears on a mark: its document's title and its Date. */
+export function markName(m: Mark): string {
+  return `${m.doc.title}, ${dateSaid(m)}`;
+}
+
+/**
+ * What a screen reader hears on a Lane's name: the Subject's title and its
+ * own Dates; the Events on its Lane have their own marks.
+ */
+export function laneName(lane: Lane): string {
+  const own = lane.marks.filter((m) => m.doc.id === lane.id);
+  return [lane.title, ...own.map(dateSaid)].join(", ");
 }
