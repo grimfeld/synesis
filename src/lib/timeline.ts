@@ -353,6 +353,102 @@ function openSpan(
   };
 }
 
+/** A stretch of years on the Timeline, [from, to], in astronomical years. */
+export type View = [number, number];
+
+/**
+ * The drawing limits: 5000 BCE (astronomical -4999) to 2500 CE. No view
+ * reaches past them and nothing outside them is drawn. They limit the drawing
+ * only: the engine reads and stores any Date, and the Period still counts it.
+ */
+export const TIMELINE_LIMITS: Readonly<View> = [-4999, 2500];
+
+/** The closest zoom: one year across. */
+export const MIN_VIEW_YEARS = 1;
+
+/** A year inside the limits. */
+export function inLimits(y: number): boolean {
+  return y >= TIMELINE_LIMITS[0] && y <= TIMELINE_LIMITS[1];
+}
+
+/**
+ * The view moved inside the limits: no wider than they are, no narrower than
+ * one year (around its own centre), and slid back in when it runs past one.
+ */
+export function clampView([from, to]: readonly [number, number]): View {
+  const [lo, hi] = TIMELINE_LIMITS;
+  const span = Math.min(Math.max(to - from, MIN_VIEW_YEARS), hi - lo);
+  // A view resized to fit keeps its centre; one already the right size, its start.
+  const start = span === to - from ? from : (from + to) / 2 - span / 2;
+  const left = Math.min(Math.max(start, lo), hi - span);
+  return [left, left + span];
+}
+
+/**
+ * Zoom by `factor` (under 1 zooms in) around `year`, the view's centre when
+ * none is given: that year stays where it was across the view, unless the
+ * limits push the view back in.
+ */
+export function zoomAround(view: readonly [number, number], factor: number, year?: number): View {
+  const [from, to] = view;
+  const [lo, hi] = TIMELINE_LIMITS;
+  const at = year ?? (from + to) / 2;
+  const span = Math.min(Math.max((to - from) * factor, MIN_VIEW_YEARS), hi - lo);
+  const left = at - ((at - from) * span) / (to - from);
+  return clampView([left, left + span]);
+}
+
+/** Move the view by `years` (later when positive), its width kept, stopping at a limit. */
+export function panView([from, to]: readonly [number, number], years: number): View {
+  return clampView([from + years, to + years]);
+}
+
+/**
+ * The views to go Back to, latest last, held in memory only like the zoom.
+ * `gesture` is the id of the gesture that recorded the latest step, so the
+ * rest of that gesture adds nothing.
+ */
+export interface ViewHistory {
+  readonly past: readonly View[];
+  readonly gesture: string | null;
+}
+
+export const NO_HISTORY: ViewHistory = { past: [], gesture: null };
+
+/** How many steps Back keeps; older ones are forgotten. */
+export const HISTORY_MAX = 50;
+
+/**
+ * Record `before`, the view a move or zoom is leaving, as one step Back.
+ * One continuous gesture is one step: the caller gives every change of one
+ * gesture the same `gesture` id (a drag: one id per press; the wheel: one id
+ * per burst, renewed after a pause), and only its first change records. A
+ * change with no id (a button, a key) is always a step of its own.
+ */
+export function recordView(h: ViewHistory, before: View, gesture?: string): ViewHistory {
+  if (gesture != null && gesture === h.gesture) return h;
+  const past = [...h.past, before];
+  return { past: past.slice(-HISTORY_MAX), gesture: gesture ?? null };
+}
+
+/** Whether Back has a view to return to. */
+export function canGoBack(h: ViewHistory): boolean {
+  return h.past.length > 0;
+}
+
+/**
+ * Back: the view before the last move, and the history without it; `view`
+ * is null when there is nothing to go back to. A gesture still going on after
+ * Back records afresh.
+ */
+export function goBack(h: ViewHistory): { history: ViewHistory; view: View | null } {
+  if (h.past.length === 0) return { history: h, view: null };
+  return {
+    history: { past: h.past.slice(0, -1), gesture: null },
+    view: h.past[h.past.length - 1],
+  };
+}
+
 /** Room one axis label needs: "1513 av. n. è." at 11px, with a gap. */
 export const TICK_LABEL_PX = 90;
 
@@ -370,18 +466,92 @@ export function niceStep(span: number, plotW = Infinity): number {
   return steps[i];
 }
 
+/**
+ * The axis years for a view, round as people say them (PLAN §16): 4000 BCE,
+ * 3500 BCE … 500 CE, never "4001 BCE". A BCE year counts back from 1 BCE
+ * (astronomical 0), so a round BCE year sits at `1 - k·step`, a round CE one
+ * at `k·step`. With steps over one year "1 CE" marks the change of era, and a
+ * round year closer to it than three quarters of a step is left out so their
+ * labels do not run together. There is no year 0.
+ */
+export function yearTicks(from: number, to: number, plotW = Infinity): number[] {
+  const step = niceStep(to - from, plotW);
+  const out = new Set<number>();
+  // Round BCE years: 1 - k·step for k ≥ 1 (k = 0 would be 1 CE, added below).
+  for (let k = Math.max(1, Math.ceil((1 - Math.min(to, 0)) / step)); 1 - k * step >= from; k++)
+    out.add(1 - k * step);
+  for (let k = Math.max(1, Math.ceil(Math.max(from, 1) / step)); k * step <= to; k++)
+    out.add(k * step);
+  if (step > 1) {
+    for (const y of out) if (y > 1 && y - 1 < step * 0.75) out.delete(y);
+    if (from <= 1 && 1 <= to) out.add(1);
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
 /** The extent a set of Lanes covers, padded, with a floor so a lone point still has width. */
 export function extentOf(lanes: Lane[], fallback: [number, number] = [-2000, 100]): [number, number] {
   const ys = lanes.flatMap((l) => l.marks.flatMap((m) => [m.from, m.to ?? m.from]));
-  if (ys.length === 0) return fallback;
-  let lo = Math.min(...ys);
-  let hi = Math.max(...ys);
+  return ys.length === 0 ? fallback : padded(Math.min(...ys), Math.max(...ys));
+}
+
+/** A range of years widened to ten when narrower, then by 6% on each side. */
+function padded(lo: number, hi: number): [number, number] {
   if (hi - lo < 10) {
     lo -= 5;
     hi += 5;
   }
   const pad = (hi - lo) * 0.06;
   return [lo - pad, hi + pad];
+}
+
+/** Whether a mark has anything to draw inside the limits. */
+function drawable(m: Mark): boolean {
+  const [lo, hi] = TIMELINE_LIMITS;
+  const end = m.runsOn ? Infinity : (m.to ?? m.from);
+  return m.from <= hi && end >= lo;
+}
+
+/**
+ * The Vault extent, which the Overview strip and Fit all share: the years the
+ * readable Dates inside the limits cover, padded as `extentOf` pads, never
+ * past a limit. Build it from the Lanes before any filter, so narrowing never
+ * changes it. A Date outside the limits does not stretch it; a Span with one
+ * end outside counts up to the limit, where it is drawn to.
+ */
+export function vaultExtent(lanes: Lane[], fallback: View = [-2000, 100]): View {
+  const [lo, hi] = TIMELINE_LIMITS;
+  const clamp = (y: number) => Math.min(Math.max(y, lo), hi);
+  const ys = lanes.flatMap((l) =>
+    l.marks.filter(drawable).flatMap((m) => [clamp(m.from), clamp(m.to ?? m.from)]),
+  );
+  if (ys.length === 0) return fallback;
+  const [a, b] = padded(Math.min(...ys), Math.max(...ys));
+  return [Math.max(a, lo), Math.min(b, hi)];
+}
+
+/**
+ * The Lanes with what lies outside the limits left out: a point outside, a
+ * Span wholly outside, and a Lane left with nothing. A Span with one end
+ * outside stays as it is, so it is drawn up to the limit and its Dates are
+ * never changed.
+ */
+export function drawableLanes(lanes: Lane[]): Lane[] {
+  const out: Lane[] = [];
+  for (const l of lanes) {
+    const marks = l.marks.filter(drawable);
+    if (marks.length === l.marks.length) out.push(l);
+    else if (marks.length > 0) out.push({ ...l, marks });
+  }
+  return out;
+}
+
+/**
+ * The readable Dates outside the limits, which nothing draws: the rows as the
+ * engine gave them, in their order, for the note that counts and lists them.
+ */
+export function outsideLimits(rows: DatedProperty[]): DatedProperty[] {
+  return rows.filter((r) => r.date != null && !inLimits(yearOf(r.date)));
 }
 
 /** A point mark, or several that fell too close to draw apart (PLAN §16). */
