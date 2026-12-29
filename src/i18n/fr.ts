@@ -78,14 +78,29 @@ export const fr: Dict = {
     "family-tree": "Arbre généalogique",
     settings: "Réglages",
   },
-  timeline_hint:
-    "Événements et Sujets datés le long de la chronologie biblique. Molette pour zoomer, glisser pour déplacer, clic pour ouvrir.",
+  timeline_hint: (mod: string) =>
+    `Événements et Sujets datés le long de la chronologie biblique. Molette pour les Pistes, Maj + molette ou glisser pour parcourir les années, ${mod} + molette ou pincer pour zoomer, clic pour ouvrir.`,
+  tl_wheel_hint: (mod: string) =>
+    `Pour zoomer, maintenez ${mod} en faisant tourner la molette, ou pincez. Maj + molette parcourt les années.`,
+  tl_wheel_hint_close: "Compris",
+  tl_plot_label:
+    "Chronologie : ← → parcourent les années, ↑ ↓ font défiler les Pistes, + − zooment, 0 affiche tout",
   no_timeline:
     "Rien de daté pour l’instant. Créez un Événement ou donnez une Date de naissance / mort à un Personnage.",
   zoom_in: "Zoom avant",
   zoom_out: "Zoom arrière",
   zoom_fit: "Tout afficher",
   zoom_to_these: "Zoomer dessus",
+  tl_back: "Retour",
+  tl_back_title: "Revenir à la vue précédente",
+  tl_range_years: (n: string, count: number) => `${n} an${count > 1 ? "s" : ""}`,
+  tl_strip_label:
+    "Bande d’ensemble : faites glisser la fenêtre pour parcourir les années, ses bords pour zoomer, cliquez ailleurs pour y centrer la vue",
+  tl_outside: (n: string, count: number, from: string, to: string) =>
+    `${n} Date${count > 1 ? "s" : ""} hors de ${from} – ${to}`,
+  tl_outside_title: (from: string, to: string) =>
+    // The years end in "è.", so the sentence goes on after them.
+    `Non dessinées : la Chronologie ne va que de ${from} à ${to}, et chaque Date reste telle qu’écrite. Ouvrez sa page pour la voir ou la corriger.`,
   tl_filter: "Filtrer",
   tl_filter_types: "Types",
   tl_filter_tags: "Étiquettes",

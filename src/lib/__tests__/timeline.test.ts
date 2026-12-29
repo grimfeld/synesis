@@ -25,6 +25,20 @@ import {
   formatYear,
   NO_FILTERS,
   niceStep,
+  yearTicks,
+  TIMELINE_LIMITS,
+  MIN_VIEW_YEARS,
+  clampView,
+  zoomAround,
+  panView,
+  vaultExtent,
+  outsideLimits,
+  drawableLanes,
+  NO_HISTORY,
+  recordView,
+  goBack,
+  canGoBack,
+  HISTORY_MAX,
   TICK_LABEL_PX,
   placeMarks,
   resolveLabels,
@@ -123,6 +137,223 @@ describe("niceStep", () => {
     expect(Math.floor(5000 / step) + 1).to.be.at.most(Math.floor(250 / TICK_LABEL_PX));
     // A desktop plot keeps the five-tick step.
     expect(niceStep(5000, 1200)).to.equal(1000);
+  });
+});
+
+describe("yearTicks", () => {
+  const labels = (from: number, to: number, plotW = 1200) =>
+    yearTicks(from, to, plotW).map((y) => formatYear(y, ERAS));
+
+  it("lands on round years as people say them, on both sides of the era change", () => {
+    // 4000 BCE is astronomical -3999: a tick at -4000 would read 4001 BCE.
+    expect(labels(-4200, 700)).to.deep.equal([
+      "4000 BCE",
+      "3500 BCE",
+      "3000 BCE",
+      "2500 BCE",
+      "2000 BCE",
+      "1500 BCE",
+      "1000 BCE",
+      "500 BCE",
+      "1 CE",
+      "500 CE",
+    ]);
+  });
+
+  it("marks the era change with 1 CE and never writes a year 0", () => {
+    expect(labels(-1100, 1100)).to.include("1 CE");
+    // A step of 20: 20 BCE is the first round year before the change, 20 CE after it.
+    expect(labels(-60, 60)).to.deep.equal([
+      "60 BCE",
+      "40 BCE",
+      "20 BCE",
+      "1 CE",
+      "20 CE",
+      "40 CE",
+      "60 CE",
+    ]);
+  });
+
+  it("leaves out a round year too close to 1 CE for its label to fit", () => {
+    // Steps of two: 2 CE sits one year from 1 CE, half a step.
+    const got = labels(-9, 9);
+    expect(got).to.include("1 CE");
+    expect(got).not.to.include("2 CE");
+    expect(got).to.include("4 CE");
+  });
+
+  it("counts every year at a step of one, 1 BCE then 1 CE", () => {
+    expect(labels(-1.5, 3)).to.deep.equal(["2 BCE", "1 BCE", "1 CE", "2 CE", "3 CE"]);
+  });
+
+  it("keeps every tick inside the view", () => {
+    for (const y of yearTicks(-1234.5, 567.8, 900)) {
+      expect(y).to.be.at.least(-1234.5);
+      expect(y).to.be.at.most(567.8);
+    }
+  });
+});
+
+describe("the drawing limits", () => {
+  it("run from 5000 BCE to 2500 CE", () => {
+    const [lo, hi] = TIMELINE_LIMITS;
+    expect(formatYear(lo, ERAS)).to.equal("5000 BCE");
+    expect(formatYear(hi, ERAS)).to.equal("2500 CE");
+    expect(MIN_VIEW_YEARS).to.equal(1);
+  });
+
+  it("keep a view inside them, sliding it back rather than shrinking it", () => {
+    expect(clampView([-6000, -5000])).to.deep.equal([-4999, -3999]);
+    expect(clampView([2000, 3000])).to.deep.equal([1500, 2500]);
+    expect(clampView([-1000, 0])).to.deep.equal([-1000, 0]);
+  });
+
+  it("never let a view be wider than they are, or narrower than one year", () => {
+    expect(clampView([-20000, 20000])).to.deep.equal([-4999, 2500]);
+    const [a, b] = clampView([33.4, 33.5]);
+    expect(b - a).to.be.closeTo(1, 1e-9);
+    expect((a + b) / 2).to.be.closeTo(33.45, 1e-9);
+  });
+});
+
+describe("zoomAround", () => {
+  /** Where `year` sits across the view, 0 at its left edge and 1 at its right. */
+  const at = (v: [number, number], year: number) => (year - v[0]) / (v[1] - v[0]);
+
+  it("keeps the year it zooms around in place", () => {
+    const view: [number, number] = [-2000, 0];
+    const z = zoomAround(view, 0.5, -1500);
+    expect(z[1] - z[0]).to.be.closeTo(1000, 1e-9);
+    expect(at(z, -1500)).to.be.closeTo(at(view, -1500), 1e-9);
+  });
+
+  it("zooms around the centre when no year is given", () => {
+    expect(zoomAround([-2000, 0], 2)).to.deep.equal([-3000, 1000]);
+  });
+
+  it("stops at one year across, and at the limits", () => {
+    const close = zoomAround([30, 40], 0.0001, 33);
+    expect(close[1] - close[0]).to.be.closeTo(1, 1e-9);
+    expect(zoomAround([-2000, 0], 100, -1000)).to.deep.equal([...TIMELINE_LIMITS]);
+    // Zooming out near a limit slides the view in rather than past it.
+    const edge = zoomAround([-4999, -3999], 2, -4999);
+    expect(edge).to.deep.equal([-4999, -2999]);
+  });
+});
+
+describe("panView", () => {
+  it("moves the view by years without resizing it, and stops at a limit", () => {
+    expect(panView([-1000, 0], 250)).to.deep.equal([-750, 250]);
+    expect(panView([-1000, 0], 10000)).to.deep.equal([1500, 2500]);
+    expect(panView([-1000, 0], -10000)).to.deep.equal([-4999, -3999]);
+  });
+});
+
+describe("the view history (Back)", () => {
+  /** The Vault extent Fit all shows. */
+  const EXTENT: [number, number] = [-2100, 100];
+  /** Back all the way: each view returned to, latest first. */
+  const backs = (h: ReturnType<typeof recordView>) => {
+    const out: (readonly number[] | null)[] = [];
+    for (let b = goBack(h); b; b = goBack(b.history)) out.push(b.view);
+    return out;
+  };
+
+  it("returns to Fit all itself, which then follows the Vault extent", () => {
+    // Zoom in from Fit all, then Back: null, not a copy of the extent.
+    const h = recordView(NO_HISTORY, null, [-1500, -500], EXTENT);
+    expect(backs(h)).to.deep.equal([null]);
+  });
+
+  it("records no step between Fit all and a view showing the extent", () => {
+    let h = recordView(NO_HISTORY, null, [...EXTENT], EXTENT);
+    h = recordView(h, [...EXTENT], null, EXTENT);
+    h = recordView(h, null, null, EXTENT);
+    expect(canGoBack(h)).to.equal(false);
+  });
+
+  it("is empty to start with, and Back then gives nothing", () => {
+    expect(canGoBack(NO_HISTORY)).to.equal(false);
+    expect(goBack(NO_HISTORY)).to.equal(null);
+  });
+
+  it("goes back to the view before each move, latest first", () => {
+    let h = recordView(NO_HISTORY, [-2000, 0], [-1000, 0], EXTENT);
+    h = recordView(h, [-1000, 0], [-500, 0], EXTENT);
+    expect(canGoBack(h)).to.equal(true);
+    const one = goBack(h)!;
+    expect(one.view).to.deep.equal([-1000, 0]);
+    const two = goBack(one.history)!;
+    expect(two.view).to.deep.equal([-2000, 0]);
+    expect(canGoBack(two.history)).to.equal(false);
+  });
+
+  it("makes one continuous gesture one step", () => {
+    // A drag: the first move records where it started, the rest are the same gesture.
+    let h = recordView(NO_HISTORY, [-2000, 0], [-1990, 10], EXTENT, "drag-1");
+    h = recordView(h, [-1990, 10], [-1980, 20], EXTENT, "drag-1");
+    h = recordView(h, [-1980, 20], [-1970, 30], EXTENT, "drag-1");
+    expect(goBack(h)).to.deep.equal({ history: NO_HISTORY, view: [-2000, 0] });
+  });
+
+  it("starts a new step for another gesture, or for a move with none", () => {
+    let h = recordView(NO_HISTORY, [-2000, 0], [-1900, 100], EXTENT, "drag-1");
+    h = recordView(h, [-1900, 100], [-1500, 0], EXTENT, "wheel-2");
+    h = recordView(h, [-1500, 0], [-1400, 0], EXTENT);
+    h = recordView(h, [-1400, 0], [-1300, 0], EXTENT);
+    const views: (readonly number[] | null)[] = [];
+    while (canGoBack(h)) {
+      const b = goBack(h)!;
+      views.push(b.view);
+      h = b.history;
+    }
+    expect(views).to.deep.equal([[-1400, 0], [-1500, 0], [-1900, 100], [-2000, 0]]);
+  });
+
+  it("does not coalesce a gesture across a Back", () => {
+    let h = recordView(NO_HISTORY, [-2000, 0], [-1000, 0], EXTENT, "drag-1");
+    h = goBack(h)!.history;
+    h = recordView(h, [-1000, 0], [-900, 0], EXTENT, "drag-1");
+    expect(canGoBack(h)).to.equal(true);
+  });
+
+  it("records no step for a move that leaves the view as it was", () => {
+    // Zoom out at the limits, Zoom in at one year, a pan against a limit.
+    const all: [number, number] = [...TIMELINE_LIMITS];
+    let h = recordView(NO_HISTORY, all, zoomAround(all, 2), EXTENT);
+    const year: [number, number] = [33, 34];
+    h = recordView(h, year, zoomAround(year, 0.5), EXTENT);
+    const edge: [number, number] = [1500, 2500];
+    h = recordView(h, edge, panView(edge, 100), EXTENT, "wheel-1");
+    // Float rounding is no change either.
+    h = recordView(h, [-1000.1, 0.2], [-1000.1 + 1e-10, 0.2 - 1e-10], EXTENT);
+    expect(canGoBack(h)).to.equal(false);
+  });
+
+  it("zoom out at the limits leaves canGoBack false", () => {
+    const all: [number, number] = [...TIMELINE_LIMITS];
+    expect(canGoBack(recordView(NO_HISTORY, all, zoomAround(all, 2), EXTENT))).to.equal(false);
+  });
+
+  it("lets a gesture that starts with no change record once it moves", () => {
+    let h = recordView(NO_HISTORY, [1500, 2500], [1500, 2500], EXTENT, "drag-1");
+    h = recordView(h, [1500, 2500], [1400, 2400], EXTENT, "drag-1");
+    expect(goBack(h)!.view).to.deep.equal([1500, 2500]);
+  });
+
+  it("forgets the oldest steps past its length", () => {
+    let h = NO_HISTORY;
+    for (let i = 0; i < HISTORY_MAX + 5; i++) h = recordView(h, [i, i + 10], [i + 1, i + 11], EXTENT);
+    let n = 0;
+    let last: readonly number[] | null = null;
+    while (canGoBack(h)) {
+      const b = goBack(h)!;
+      last = b.view;
+      h = b.history;
+      n++;
+    }
+    expect(n).to.equal(HISTORY_MAX);
+    expect(last).to.deep.equal([5, 15]);
   });
 });
 
@@ -709,6 +940,114 @@ describe("extentOf", () => {
   it("falls back when there is nothing dated at all", () => {
     expect(extentOf([])).to.deep.equal([-2000, 100]);
     expect(extentOf([], [0, 10])).to.deep.equal([0, 10]);
+  });
+});
+
+describe("vaultExtent", () => {
+  const david = doc("david", "David");
+  const adam = doc("adam", "Adam");
+  const later = doc("later", "Later");
+
+  it("covers the Dates with a small margin", () => {
+    const lanes = buildLanes(
+      [dated(david, "born", -1100), dated(david, "died", -1000)],
+      [],
+      "Events",
+    );
+    const [lo, hi] = vaultExtent(lanes);
+    expect(lo).to.be.within(-1110, -1100);
+    expect(hi).to.be.within(-1000, -990);
+  });
+
+  it("gives one Date a minimum width", () => {
+    const [lo, hi] = vaultExtent(buildLanes([dated(david, "born", 33)], [], "Events"));
+    expect(hi - lo).to.be.greaterThan(9);
+    expect(lo).to.be.lessThan(33);
+    expect(hi).to.be.greaterThan(33);
+  });
+
+  it("ignores the Dates outside the limits", () => {
+    const lanes = buildLanes(
+      [
+        dated(david, "born", -1040),
+        dated(david, "died", -970),
+        dated(adam, "created", -9000),
+        dated(later, "foretold", 9999),
+      ],
+      [],
+      "Events",
+    );
+    const [lo, hi] = vaultExtent(lanes);
+    expect(lo).to.be.within(-1050, -1040);
+    expect(hi).to.be.within(-970, -960);
+  });
+
+  it("takes a Span with one end outside up to the limit, and no further", () => {
+    const lanes = buildLanes(
+      [dated(adam, "born", -6000), dated(adam, "died", -4990)],
+      [],
+      "Events",
+    );
+    const [lo, hi] = vaultExtent(lanes);
+    expect(lo).to.equal(TIMELINE_LIMITS[0]);
+    expect(hi).to.be.greaterThan(-4990);
+    expect(hi).to.be.lessThan(-4900);
+  });
+
+  it("falls back when no Date is inside the limits", () => {
+    expect(vaultExtent([])).to.deep.equal([-2000, 100]);
+    const outside = buildLanes([dated(adam, "created", -9000)], [], "Events");
+    expect(vaultExtent(outside)).to.deep.equal([-2000, 100]);
+  });
+});
+
+describe("outsideLimits", () => {
+  it("lists the readable Dates outside the limits, and changes none", () => {
+    const adam = doc("adam", "Adam");
+    const rows = [
+      dated(adam, "created", -9000),
+      dated(adam, "born", -4000),
+      dated(adam, "foretold", 3000),
+      dated(adam, "someday", null),
+    ];
+    const out = outsideLimits(rows);
+    expect(out.map((r) => r.name)).to.deep.equal(["created", "foretold"]);
+    expect(out[0]).to.equal(rows[0]);
+    expect(rows[0].date?.year).to.equal(-9000);
+  });
+});
+
+describe("drawableLanes", () => {
+  const adam = doc("adam", "Adam");
+  const david = doc("david", "David");
+
+  it("drops a point outside the limits, and a Lane left with nothing", () => {
+    const lanes = drawableLanes(
+      buildLanes(
+        [dated(adam, "created", -9000), dated(david, "born", -1040), dated(david, "far", 4000)],
+        [],
+        "Events",
+      ),
+    );
+    expect(lanes.map((l) => l.id)).to.deep.equal(["david"]);
+    expect(lanes[0].marks.map((m) => m.name)).to.deep.equal(["born"]);
+  });
+
+  it("keeps a Span with one end outside, its Dates unchanged", () => {
+    const [lane] = drawableLanes(
+      buildLanes([dated(adam, "born", -6000), dated(adam, "died", -4990)], [], "Events"),
+    );
+    expect(lane.marks).to.have.length(1);
+    expect(lane.marks[0].from).to.equal(-6000);
+    expect(lane.marks[0].to).to.equal(-4990);
+  });
+
+  it("drops a Span wholly outside", () => {
+    expect(
+      drawableLanes(
+        buildLanes([dated(adam, "born", -7000), dated(adam, "died", -6000)], [], "Events"),
+      ),
+    ).to.deep.equal([]);
   });
 });
 
