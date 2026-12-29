@@ -39,6 +39,15 @@ export function laneYears(lane: Lane): View | null {
 }
 
 /**
+ * The view that shows `years` whole, a tenth of them to spare either side
+ * and at least five years, so a single year is not one year across.
+ */
+export function pickView([lo, hi]: View): View {
+  const pad = Math.max((hi - lo) / 10, 5);
+  return [lo - pad, hi + pad];
+}
+
+/**
  * The Subject Lanes sharing no year with `years`: dimmed, never hidden. A
  * Lane's years here are all it draws, the Events on it too, so a Lane with a
  * mark inside the band is never dimmed.

@@ -1,7 +1,7 @@
 // Walks the Timeline Tutorial (docs/tutorials/timeline.en.md) step by step on
 // the demo vault, so a change to the Timeline that outdates the Tutorial fails
 // here (PLAN §25.13).
-import { dragStrip, plot, view } from "../../support/timeline";
+import { dragStrip, laneOf, pickByName, pickLane, plot, view } from "../../support/timeline";
 
 describe("Tutorial: Timeline", () => {
   // Kinds and the cull persist in settings, so start and end unfiltered, as
@@ -244,17 +244,32 @@ describe("Tutorial: Timeline", () => {
     lane("Moses").should("exist");
     cy.tutorialNext();
 
-    // 9. A mark opens its Hub, which shows its Lane in miniature.
+    // 9. A click picks a Subject; a double-click opens its Hub, whose
+    //    Open in Timeline comes back with it picked and its years on screen.
     cy.tutorialStep(8);
-    cy.get("[data-testid=tl-search]").type("Death of Jesus");
-    cy.docByTitle("Death of Jesus").then((ev) => {
-      cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).click({ force: true });
+    cy.get("[data-testid=tl-fit]").click();
+    cy.docByTitle("David").then((david) => {
+      pickByName(david.id);
+      cy.get("[data-testid=tl-pick-band]").should("exist");
+      cy.get("[data-testid=tl-lane][data-dimmed=true]").should("exist");
+      cy.get("[data-testid=tl-pick-close]").click();
+      cy.get(pickLane).should("not.exist");
+      cy.get(`${laneOf(david.id)} [data-testid=tl-lane-name]`).dblclick();
+      cy.hubTitle("David");
+      cy.get("[data-testid=hub-minitimeline]").should("be.visible");
+      cy.get("[data-testid=tl-open-full]").click();
+      cy.get("h1").should("contain", "Timeline");
+      cy.get(pickLane).should("have.attr", "data-lane", david.id);
+      cy.get("[data-testid=tl-search]").should("have.value", "");
+      // Born c. 1107 BCE, died 1037 BCE (astronomical -1106, -1036).
+      cy.get(plot).should(($svg) => {
+        const v = view($svg);
+        expect(v.from).to.be.at.most(-1106);
+        expect(v.to).to.be.at.least(-1036);
+        expect(v.span).to.be.below(200);
+      });
+      cy.get("[data-testid=tl-pick-close]").click();
     });
-    cy.hubTitle("Death of Jesus");
-    cy.get("[data-testid=hub-minitimeline]").should("be.visible");
-    cy.get("[data-testid=tl-open-full]").click();
-    cy.get("h1").should("contain", "Timeline");
-    cy.get("[data-testid=tl-search]").should("have.value", "Death of Jesus").clear();
     cy.tutorialNext();
 
     // 10. An Event naming only David shows on his Lane; the switch puts it on

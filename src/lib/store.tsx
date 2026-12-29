@@ -193,6 +193,12 @@ interface Store {
   timelinePick: TimelinePick | null;
   setTimelinePick: (p: TimelinePick | null) => void;
   /**
+   * The Subject whose years the Timeline moves to as it next draws its pick,
+   * then forgets ("Open in Timeline", PLAN §42); null when nothing is asked.
+   */
+  timelineGoTo: string | null;
+  setTimelineGoTo: (id: string | null) => void;
+  /**
    * The Period and the Tags chosen with it: one selection the Timeline and the
    * Map share, so setting it on one view shows the same thing on the other.
    * Session-only, like the Tag chips it replaced.
@@ -380,6 +386,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [periodFilter, setPeriodFilter] =
     useState<PeriodFilter>(NO_PERIOD_FILTER);
   const [timelinePick, setTimelinePick] = useState<TimelinePick | null>(null);
+  const [timelineGoTo, setTimelineGoTo] = useState<string | null>(null);
   const [mapFilters, setMapFiltersState] =
     useState<MapFilters>(NO_MAP_FILTERS);
   const [panelOpen, setPanelOpen] = useState(window.innerWidth >= 1100);
@@ -851,6 +858,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     sidebarOpen,
     timelineFilters: shownTimelineFilters,
     timelinePick,
+    timelineGoTo,
     periodFilter,
     mapFilters,
     panelOpen,
@@ -888,6 +896,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setTimelineFilters,
     markWheelHintSeen,
     setTimelinePick,
+    setTimelineGoTo,
     setPeriodFilter,
     setMapFilters,
     setPanelOpen,

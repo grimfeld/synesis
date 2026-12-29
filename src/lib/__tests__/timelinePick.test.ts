@@ -9,6 +9,7 @@ import {
   lifePlaces,
   pickedLabelItems,
   pickedLane,
+  pickView,
   stackLabels,
 } from "../timelinePick";
 
@@ -195,6 +196,17 @@ describe("laneYears", () => {
       -3000,
       TIMELINE_LIMITS[1],
     ]);
+  });
+});
+
+describe("pickView", () => {
+  it("shows a Subject's years with a tenth of them to spare either side", () => {
+    expect(pickView([-1000, -900])).toEqual([-1010, -890]);
+  });
+
+  it("gives a single year, or a short life, five years either side", () => {
+    expect(pickView([30, 30])).toEqual([25, 35]);
+    expect(pickView([30, 40])).toEqual([25, 45]);
   });
 });
 

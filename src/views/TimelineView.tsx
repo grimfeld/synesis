@@ -53,6 +53,7 @@ import {
   lifePlaces,
   pickedLabelItems,
   pickedLane,
+  pickView,
   stackLabels,
 } from "@/lib/timelinePick";
 import { useTimelineView } from "@/lib/useTimelineView";
@@ -371,6 +372,15 @@ export function TimelineView() {
     (y: number) => GUTTER + ((y - from) / (to - from)) * plotW,
     [from, to, plotW, GUTTER],
   );
+  // "Open in Timeline" asked for the picked Subject's years: moved to once
+  // its Lane is known, then forgotten (also when it has no Lane to show).
+  const goTo = s.timelineGoTo;
+  const setGoTo = s.setTimelineGoTo;
+  useEffect(() => {
+    if (!data || goTo == null) return;
+    if (picked?.id === goTo && pickYears) move(pickView(pickYears));
+    setGoTo(null);
+  }, [data, goTo, picked, pickYears, move, setGoTo]);
   // Cluster members shown on hover, or on tap where there is no hover.
   const [card, setCard] = useState<
     { p: Placed; x: number; y: number; on: Emphasis } | null
