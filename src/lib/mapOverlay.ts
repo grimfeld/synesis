@@ -17,7 +17,7 @@ export interface OverlayShape {
   closed: boolean;
   /** SVG attributes: `class`, `stroke`, `fill`, `data-testid`, … */
   attrs: Record<string, string | number>;
-  /** Shown on hover. */
+  /** Shown on hover, in a tooltip that follows the pointer. */
   title?: string;
   onClick?: () => void;
 }
@@ -50,6 +50,7 @@ export class ShapeOverlay {
   readonly svg: SVGSVGElement;
   private groups = new Map<OverlayGroup, SVGGElement>();
   private shapes = new Map<OverlayGroup, { shape: OverlayShape; el: SVGPathElement }[]>();
+  private tip: HTMLDivElement | null = null;
   private readonly onMove = () => this.redraw();
 
   constructor(private map: MlMap) {
@@ -74,13 +75,15 @@ export class ShapeOverlay {
   set(group: OverlayGroup, shapes: OverlayShape[]) {
     const g = this.groups.get(group)!;
     g.replaceChildren();
+    // A shape replaced under the pointer never sends its mouseleave.
+    this.hideTip();
     const drawn = shapes.map((shape) => {
       const el = document.createElementNS(SVG, "path");
       for (const [k, v] of Object.entries(shape.attrs)) el.setAttribute(k, String(v));
       if (shape.title) {
-        const t = document.createElementNS(SVG, "title");
-        t.textContent = shape.title;
-        el.appendChild(t);
+        const title = shape.title;
+        el.addEventListener("mousemove", (e) => this.showTip(title, e));
+        el.addEventListener("mouseleave", () => this.hideTip());
       }
       if (shape.onClick) {
         el.classList.add("is-interactive");
@@ -91,6 +94,26 @@ export class ShapeOverlay {
     });
     this.shapes.set(group, drawn);
     this.draw(drawn);
+  }
+
+  /** The Map's own tooltip beside the pointer, as Leaflet's sticky one was. */
+  private showTip(text: string, e: MouseEvent) {
+    const box = this.map.getContainer();
+    if (!this.tip) {
+      this.tip = document.createElement("div");
+      this.tip.className = "map-tip map-tip--sticky";
+      this.tip.dataset.testid = "map-tip";
+      box.appendChild(this.tip);
+    }
+    const r = box.getBoundingClientRect();
+    this.tip.textContent = text;
+    this.tip.style.left = `${e.clientX - r.left}px`;
+    this.tip.style.top = `${e.clientY - r.top}px`;
+    this.tip.hidden = false;
+  }
+
+  private hideTip() {
+    if (this.tip) this.tip.hidden = true;
   }
 
   /** Redraw every shape at the current view. */
@@ -108,5 +131,6 @@ export class ShapeOverlay {
     this.map.off("move", this.onMove);
     this.map.off("resize", this.onMove);
     this.svg.remove();
+    this.tip?.remove();
   }
 }

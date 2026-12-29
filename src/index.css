@@ -426,7 +426,15 @@
    Border too: only the corner handles take the pointer. */
 .map-drawing .maplibregl-marker:not(.map-border-corner), .map-drawing .map-overlay .is-interactive { pointer-events: none; }
 .map-arrow { background: none; border: none; }
-.map-arrow span { display: block; width: 0; height: 0; transform: rotate(var(--a, 0deg)); border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 7px solid var(--c, currentColor); }
+/* Centred on its point on the leg, so it turns about it and stays on the line at every zoom. */
+.map-arrow span { display: block; width: 0; height: 0; margin: -4px 0 0 -3.5px; transform: rotate(var(--a, 0deg)); border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 7px solid var(--c, currentColor); }
+/* The Map's own tooltip: an Event mark's name above it, on hover and keyboard focus, and a
+   route's or a Border's beside the pointer. */
+.map-tip { position: absolute; z-index: 7000; padding: 3px 6px; border-radius: 4px; background: var(--popover); color: var(--popover-foreground); box-shadow: 0 0 0 1px var(--border), 0 1px 3px rgb(0 0 0 / .25); font-size: 12px; line-height: 1.3; white-space: nowrap; pointer-events: none; }
+.map-tip[hidden] { display: none; }
+.map-tip--sticky { transform: translate(12px, -50%); }
+.map-event-icon > .map-tip { display: none; left: -11.5px; bottom: calc(20px + var(--i, 0) * 11px); transform: translateX(-50%); }
+.map-event-icon.is-tipped > .map-tip { display: block; }
 /* The small maps' atlas (ADR 0018), on Leaflet: the sea is the container, land and water are
    Skin-filled shapes, and relief is a grey hillshade blended onto them. Set location's online
    layer past zoom 7 is muted so it reads as a closer look at the same atlas. */

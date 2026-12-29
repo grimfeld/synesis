@@ -632,6 +632,22 @@ export function worldPoint([lat, lon]: LatLon, zoom: number): Point {
   };
 }
 
+/**
+ * A leg's arrowhead (PLAN §19.10): where it sits, past the middle of the leg,
+ * and which way it points, in CSS degrees clockwise from east. Measured on the
+ * projected map rather than in raw degrees, so it follows the line as drawn
+ * away from the equator too; the Map never rotates, so it holds at every zoom.
+ */
+export function legArrow(leg: LatLon[]): { at: LatLon; angle: number } | null {
+  const i = Math.floor(leg.length * 0.6);
+  const a = leg[i];
+  const b = leg[i + 1];
+  if (!a || !b) return null;
+  const p = worldPoint(a, 0);
+  const q = worldPoint(b, 0);
+  return { at: a, angle: (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI };
+}
+
 /** Where `at` is drawn in the map's box. */
 export function toScreen(at: LatLon, v: Viewport): Point {
   const p = worldPoint(at, v.zoom);
