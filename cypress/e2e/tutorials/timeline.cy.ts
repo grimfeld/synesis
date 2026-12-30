@@ -7,6 +7,7 @@ import {
   eventCard,
   eventCount,
   eventsLane,
+  fitAll,
   hideFromLane,
   laneOf,
   pickByName,
@@ -14,6 +15,7 @@ import {
   pickLane,
   plot,
   PLOT_LEFT,
+  pressEscape,
   SPOT_ANY,
   subjects,
   view,
@@ -247,6 +249,7 @@ describe("Tutorial: Timeline", () => {
     cy.get("[data-testid=period-from]").type("1100");
     cy.get("[data-testid=period-to]").type("1000");
     cy.closePopover();
+    fitAll();
     cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
     cy.docByTitle("David").then((david) =>
       cy.get(`[data-testid=tl-subject][data-subject=${david.id}]`).should("exist"),
@@ -295,6 +298,7 @@ describe("Tutorial: Timeline", () => {
     cy.get("[data-testid=period-from]").type("640");
     cy.get("[data-testid=period-to]").type("580");
     cy.closePopover();
+    fitAll();
     cy.get("[data-testid=period-text]").should("contain", "640–580 BCE");
     cy.get("[data-testid=tl-subject][data-type=character]")
       .should("have.length", 1)
@@ -344,9 +348,10 @@ describe("Tutorial: Timeline", () => {
           cy.get("[data-testid=tl-event-next]").should("be.disabled");
           cy.get("[data-testid=tl-event-previous]").should("have.focus").click();
           cy.get(eventCard).should("have.attr", "data-event", ev.id);
+          cy.get("[data-testid=tl-event-next]").should("have.focus");
         });
         // Escape closes the card; his Lane stays.
-        cy.get("[data-testid=timeline]").type("{esc}");
+        pressEscape();
         cy.get(eventCard).should("not.exist");
         cy.get(pickLane).should("have.attr", "data-lane", david.id);
       });
