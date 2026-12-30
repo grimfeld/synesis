@@ -983,6 +983,14 @@ describe("Map", () => {
     cy.get("[data-testid=period-tag-remove]").click();
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=period-tag]").should("not.exist");
+    // The Map's Tags are the same filter (spec #533): set there, it shows on the Timeline.
+    cy.runCommand("Go to Map");
+    cy.get("[data-testid=map-tags]").click();
+    cy.get("[data-testid=tl-filter-tags] [data-value=prayer]").click();
+    cy.closePopover();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=period-tag][data-id=prayer]").should("exist");
+    cy.get("[data-testid=tl-filter-clear]").click();
   });
 
   it("lists the Characters here on a Place's pin card in a Period", () => {

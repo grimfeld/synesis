@@ -589,6 +589,33 @@ describe("The Map's row and the shared Period", () => {
     cy.get("[data-testid=nav-timeline]").click();
     entries(["Bethlehem"]);
   });
+
+  it("shows a Tag set on either view on both: one Tag filter (spec #533)", () => {
+    cy.openApp();
+    cy.get("[data-testid=nav-map]").click();
+    choose("map-tags", `${tid("tl-filter-tags")} [data-value=prayer]`);
+    cy.get(`${tid("map-filter-row")} ${tid("period-tag")}`).should("have.text", "prayer");
+    cy.get("[data-testid=nav-timeline]").click();
+    entries(["prayer"]);
+    // Set on the Timeline, a second one shows on the Map too, each with its ✕.
+    cy.get(tid("tl-tags")).click();
+    cy.get(`${tid("tl-filter-tags")} [data-value]`).not("[data-value=prayer]").first().invoke("attr", "data-value").as("other", { type: "static" });
+    cy.get<string>("@other").then((other) => {
+      cy.get(`${tid("tl-filter-tags")} [data-value="${other}"]`).click();
+      closeFrom("tl-tags");
+      entries(["prayer", other]);
+      cy.get("[data-testid=nav-map]").click();
+      cy.get(`${tid("map-filter-row")} ${tid("period-tag")}`).should(($t) =>
+        expect([...$t].map((e) => e.textContent)).to.deep.equal(["prayer", other]),
+      );
+      // Taken off on the Map, gone from the Timeline.
+      cy.get(`${tid("period-tag")}[data-id=prayer] ${tid("period-tag-remove")}`).click();
+      cy.get("[data-testid=nav-timeline]").click();
+      entries([other]);
+    });
+    cy.get(tid("tl-filter-clear")).click();
+    entries([]);
+  });
 });
 
 /** The view a Period moves to: a twentieth of it on each side. 1100–1000 BCE is -1099 to -999. */

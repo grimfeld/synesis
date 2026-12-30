@@ -1,6 +1,7 @@
 // The Map's row of filters (spec #533, ticket #535): the row the Timeline got
-// in #385, shared. Period, Places, Books and Only Places something mentions
-// each open their own choices; every active filter is written out with its
+// in #385, shared. Period, Places, Tags, Books and Only Places something
+// mentions each open their own choices; Tags are the one Tag filter, the
+// Timeline's too (#536); every active filter is written out with its
 // own ✕, the search too while it narrows; Clear filters clears them all. The
 // time slider shows once Period is opened and closes while the Period stays.
 import { mapFitted } from "../support/map";
@@ -40,6 +41,14 @@ function pickBooks(n: number) {
   cy.closePopover();
 }
 
+/** Choose a shared Tag from the Tags button. */
+function pickTag(tag: string) {
+  cy.get("[data-testid=map-tags]").click();
+  cy.get(`[data-testid=tl-filter-tags] [data-value="${tag}"]`).click();
+  cy.closePopover();
+  cy.get("[data-testid=map-tags]").should("have.focus");
+}
+
 /** Choose a Place from the Places button. */
 function pickPlace(title: string) {
   cy.get("[data-testid=period-places]").click();
@@ -48,12 +57,16 @@ function pickPlace(title: string) {
   cy.closePopover();
 }
 
+/** The ids of the pins on the Map, sorted, once they are `ids`. */
+const pinIdsAre = (ids: string[]) =>
+  cy.get(pins).should(($p) => expect([...$p].map((p) => p.getAttribute("data-id")).sort()).to.deep.equal([...ids].sort()));
+
 describe("Map: the row of filters", () => {
   beforeEach(openMap);
 
   it("shows the filters' names only with nothing active, and no Filter button", () => {
     active(0);
-    for (const id of ["period", "period-places", "map-books", "map-mentioned-only"])
+    for (const id of ["period", "period-places", "map-tags", "map-books", "map-mentioned-only"])
       cy.get(row).find(`[data-testid=${id}]`).should("be.visible");
     cy.get(row).find("[data-entry]").should("not.exist");
     cy.get("[data-testid=map-filter-clear]").should("not.exist");
@@ -110,6 +123,45 @@ describe("Map: the row of filters", () => {
     cy.get("[data-testid=period]").should("have.focus");
     cy.get("[data-testid=map-filter-clear]").should("not.exist");
     cy.get<number>("@all").then((n) => cy.get(pins).should("have.length", n));
+  });
+
+  it("keeps the Places where something carrying a Tag is, each Tag an entry with its own ✕, cleared by Clear filters", () => {
+    cy.get(pins).its("length").as("all", { type: "static" });
+    // "prayer" is on no Place, but on Solomon's temple, built in Jerusalem.
+    pickTag("prayer");
+    active(1);
+    cy.get("[data-testid=period-tag]").should("have.text", "prayer");
+    cy.docByTitle("Jerusalem").then((p) => cy.get(`${pins}[data-id="${p.id}"]`).should("exist"));
+    cy.docByTitle("Corinth").then((p) => cy.get(`${pins}[data-id="${p.id}"]`).should("not.exist"));
+    cy.get<number>("@all").then((n) => cy.get(pins).should("have.length.lessThan", n));
+    // OR within: a second Tag keeps more, never fewer; the Map's own filters AND with it.
+    cy.get(pins).its("length").as("one", { type: "static" });
+    cy.get("[data-testid=map-tags]").click();
+    cy.get("[data-testid=tl-filter-tags] [data-value]").should("have.length.at.least", 2);
+    cy.get("[data-testid=tl-filter-tags] [data-value]").not("[data-value=prayer]").first().click();
+    cy.closePopover();
+    active(2);
+    cy.get<number>("@one").then((n) => cy.get(pins).should("have.length.at.least", n));
+    cy.get("[data-testid=map-search]").type("jerus");
+    active(3);
+    cy.docByTitle("Jerusalem").then((p) => pinIdsAre([p.id]));
+    // Each ✕ takes off its own Tag, the focus going to the next entry, else to Tags.
+    cy.get("[data-testid=map-active-title-remove]").click();
+    removeByKey("[data-testid=period-tag-remove]");
+    active(1);
+    cy.get("[data-testid=period-tag-remove]").should("have.focus");
+    removeByKey("[data-testid=period-tag-remove]");
+    active(0);
+    cy.get("[data-testid=map-tags]").should("have.focus");
+    cy.get<number>("@all").then((n) => cy.get(pins).should("have.length", n));
+    // Clear filters takes the Tags off too.
+    pickTag("prayer");
+    pickBook("Exodus");
+    active(2);
+    cy.get("[data-testid=map-filter-clear]").click();
+    active(0);
+    cy.get("[data-testid=period-tag]").should("not.exist");
+    cy.get("[data-testid=period]").should("have.focus");
   });
 
   it("shows the time slider once Period is opened, and closes it while the Period stays", () => {
