@@ -685,6 +685,8 @@ export interface PlaceSites {
 export type SiteEdit =
   /** `unnamed`: what to call the old main site when it was a position nobody named. */
   | { kind: "use_main"; site: SiteRef; unnamed: string }
+  /** Set location; `modern_name` null leaves the one it has. */
+  | { kind: "move"; lat: number; lon: number; modern_name: string | null }
   /** Null goes back to the list's word, or to none. */
   | { kind: "certainty"; level: CertaintyLevel | null }
   /** A site of the user's own; nothing when the Place has it already. */

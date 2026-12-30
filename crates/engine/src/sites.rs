@@ -129,6 +129,14 @@ pub enum SiteEdit {
         /// when it was a position nobody named: the page's words for it.
         unnamed: String,
     },
+    /// Move the Place to this position (Set location), whatever is there. A
+    /// position it leaves that is in no list is not kept.
+    Move {
+        lat: f64,
+        lon: f64,
+        /// `None` leaves the one it has.
+        modern_name: Option<String>,
+    },
     /// How sure the user is of the main site; `None` goes back to the list's
     /// word, or to none.
     Certainty { level: Option<CertaintyLevel> },
@@ -185,7 +193,7 @@ pub fn edit_place_sites(fm: &Map<String, Value>, edit: &SiteEdit) -> Vec<Propert
             };
             let mut out = vec![set("lat", to.lat.into()), set("lon", to.lon.into())];
             if let Some(name) = &to.name {
-                out.push(set("modern_name", name.as_str().into()));
+                out.push(set("modern_name", one_line(name).into()));
             }
             // The user's word was said of the site that is no longer the main
             // one. Any other text there says nothing the app reads: it stays.
@@ -198,6 +206,34 @@ pub fn edit_place_sites(fm: &Map<String, Value>, edit: &SiteEdit) -> Vec<Propert
                 let name = old.name.as_deref().unwrap_or(unnamed);
                 own.push(write_entry(name, old.lat, old.lon));
                 out.push(set("possible_sites", own.into()));
+            }
+            out
+        }
+        SiteEdit::Move {
+            lat,
+            lon,
+            modern_name,
+        } => {
+            if !on_earth(*lat, *lon) {
+                return vec![];
+            }
+            let mut out = vec![set("lat", (*lat).into()), set("lon", (*lon).into())];
+            let name = modern_name.as_deref().map(one_line);
+            if let Some(name) = name.filter(|n| !n.is_empty()) {
+                out.push(set("modern_name", name.into()));
+            }
+            let mut moved = fm.clone();
+            moved.extend(
+                out.iter()
+                    .filter_map(|c| Some((c.key.clone(), c.value.clone()?))),
+            );
+            let after = place_sites(&moved);
+            let stays = main
+                .zip(after.sites.first())
+                .is_some_and(|(a, b)| a.same(b));
+            // As for `UseMain`: a word said of the site it was at.
+            if p.certainty.is_some_and(|c| c.by_user) && !stays {
+                out.push(remove("site_certainty"));
             }
             out
         }
@@ -268,6 +304,24 @@ pub fn edit_place_sites(fm: &Map<String, Value>, edit: &SiteEdit) -> Vec<Propert
                 return vec![remove("possible_sites")];
             }
             vec![set("possible_sites", own.into())]
+        }
+    }
+}
+
+impl Site {
+    /// Whether two readings of one Place, before and after it moved, have this
+    /// site in common. A listed one is told by its name and score: a region's
+    /// can be at either of two positions ([`place_region`]).
+    fn same(&self, other: &Site) -> bool {
+        if self.origin != other.origin {
+            return false;
+        }
+        match self.origin {
+            SiteOrigin::List => (&self.name, self.score) == (&other.name, other.score),
+            SiteOrigin::Own => self.name == other.name && at(self, other.lat, other.lon),
+            SiteOrigin::Position => {
+                gazetteer::km((self.lat, self.lon), (other.lat, other.lon)) <= AT_SITE_KM
+            }
         }
     }
 }
@@ -411,55 +465,23 @@ pub fn place_sites(fm: &Map<String, Value>) -> PlaceSites {
         }
     }
 
-    let at = number_field(fm, "lat")
+    let position = number_field(fm, "lat")
         .zip(number_field(fm, "lon"))
         .filter(|(lat, lon)| on_earth(*lat, *lon));
-    if let Some((lat, lon)) = at {
-        let modern = text("modern_name");
-        // A region the list put in the middle of its outline (PLAN §46.5) is
-        // at the list's site for it, not at a position the user set.
-        if let Some(hit) = text("bible_place").and_then(|id| gazetteer::by_id(&id)) {
-            let region = hit.kind.as_deref() == Some("region");
-            let best = sites.first_mut().filter(|s| {
-                s.origin == SiteOrigin::List && s.name.as_ref() == Some(&hit.modern_name)
-            });
-            if let Some(best) = best
-                .filter(|_| region && gazetteer::km((lat, lon), (hit.lat, hit.lon)) <= AT_SITE_KM)
-            {
-                (best.lat, best.lon) = (hit.lat, hit.lon);
-            }
-        }
-        let nearest = sites
-            .iter()
-            .map(|s| gazetteer::km((lat, lon), (s.lat, s.lon)))
-            .enumerate()
-            .filter(|(_, km)| *km <= AT_SITE_KM)
-            .min_by(|a, b| {
-                let other = |i: usize| sites[i].name != modern;
-                a.1.total_cmp(&b.1).then(other(a.0).cmp(&other(b.0)))
-            });
-        let mut main = match nearest {
-            Some((i, _)) => sites.remove(i),
-            None => Site {
-                name: position_name(modern, &sites),
-                lat,
-                lon,
-                origin: SiteOrigin::Position,
-                main: true,
-                score: None,
-                low: false,
-            },
-        };
-        main.main = true;
+    if let Some(id) = text("bible_place") {
+        place_region(&mut sites, &id, position);
+    }
+    if let Some(position) = position {
+        let main = take_main(&mut sites, position, text("modern_name"));
         sites.insert(0, main);
     }
 
     let main = sites.first().filter(|s| s.main);
-    let by_user = text("site_certainty").and_then(|t| CertaintyLevel::read(&t));
+    let user_level = text("site_certainty").and_then(|t| CertaintyLevel::read(&t));
     let level = |level, by_user| SiteCertainty { level, by_user };
     let list_certainty = main.and_then(|m| m.score).map(CertaintyLevel::of_score);
     let certainty = main.and_then(|_| {
-        by_user
+        user_level
             .map(|c| level(c, true))
             .or(list_certainty.map(|c| level(c, false)))
     });
@@ -471,8 +493,57 @@ pub fn place_sites(fm: &Map<String, Value>) -> PlaceSites {
         certainty,
         list_certainty,
         unreadable,
-        certainty_unreadable: by_user.is_none() && !entries(fm.get("site_certainty")).is_empty(),
+        certainty_unreadable: user_level.is_none() && !entries(fm.get("site_certainty")).is_empty(),
         sites,
+    }
+}
+
+/// The list's best site for a region is in the middle of its outline, where
+/// the list puts the region (PLAN §46.5), so it comes back there after a swap.
+/// Only a Place still at the source's position, from before outlines, has the
+/// site there.
+fn place_region(sites: &mut [Site], id: &str, position: Option<(f64, f64)>) {
+    let Some(hit) = gazetteer::by_id(id).filter(|h| h.kind.as_deref() == Some("region")) else {
+        return;
+    };
+    let Some(best) = sites
+        .first_mut()
+        .filter(|s| s.origin == SiteOrigin::List && s.name.as_ref() == Some(&hit.modern_name))
+    else {
+        return;
+    };
+    let at_source = |p| gazetteer::km(p, (best.lat, best.lon)) <= AT_SITE_KM;
+    if !position.is_some_and(at_source) {
+        (best.lat, best.lon) = (hit.lat, hit.lon);
+    }
+}
+
+/// The main site, taken out of `sites`: the nearest one at `position`, of two
+/// at one point the one `modern` names, else the position itself.
+fn take_main(sites: &mut Vec<Site>, position: (f64, f64), modern: Option<String>) -> Site {
+    let nearest = sites
+        .iter()
+        .map(|s| gazetteer::km(position, (s.lat, s.lon)))
+        .enumerate()
+        .filter(|(_, km)| *km <= AT_SITE_KM)
+        .min_by(|a, b| {
+            let other = |i: usize| sites[i].name != modern;
+            a.1.total_cmp(&b.1).then(other(a.0).cmp(&other(b.0)))
+        });
+    if let Some((i, _)) = nearest {
+        return Site {
+            main: true,
+            ..sites.remove(i)
+        };
+    }
+    Site {
+        name: position_name(modern, sites),
+        lat: position.0,
+        lon: position.1,
+        origin: SiteOrigin::Position,
+        main: true,
+        score: None,
+        low: false,
     }
 }
 
@@ -562,22 +633,7 @@ mod tests {
         assert!(egypt(30.1294, 31.3075).settled);
         let moved = egypt(25.7, 32.6);
         assert_eq!(main(&moved).unwrap().origin, SiteOrigin::Position);
-        assert_eq!(moved.sites[1].lat, 30.1294);
-    }
-
-    #[test]
-    fn every_place_picked_from_the_list_starts_at_one_of_its_sites() {
-        for id in LISTED.keys() {
-            let hit = gazetteer::by_id(id).unwrap();
-            if listed(&hit.id).iter().all(|l| l.name != hit.modern_name) {
-                continue; // Its first identification is no site (Eden).
-            }
-            let p = of(&format!(
-                "bible_place: {}\nlat: {}\nlon: {}\n",
-                hit.id, hit.lat, hit.lon
-            ));
-            assert_eq!(main(&p).unwrap().origin, SiteOrigin::List, "{}", hit.name);
-        }
+        assert_eq!((moved.sites[1].lat, moved.sites[1].lon), (hit.lat, hit.lon));
     }
 
     #[test]
@@ -826,6 +882,48 @@ mod tests {
     }
 
     #[test]
+    fn every_place_of_the_list_comes_back_from_any_other_site_to_where_it_was() {
+        let mut moved_by_a_swap = vec![];
+        for id in LISTED.keys() {
+            let hit = gazetteer::by_id(id).unwrap();
+            let start = parse_frontmatter(&format!(
+                "bible_place: {id}\nlat: {}\nlon: {}\n",
+                hit.lat, hit.lon
+            ));
+            let p = place_sites(&start);
+            for other in &p.sites[1..] {
+                let to = |sites: &PlaceSites, s: &Site| {
+                    let same = |x: &&Site| (&x.name, x.score) == (&s.name, s.score);
+                    let s = sites.sites.iter().find(same).unwrap();
+                    SiteEdit::UseMain {
+                        site: SiteRef {
+                            name: s.name.clone(),
+                            lat: s.lat,
+                            lon: s.lon,
+                            main: s.main,
+                        },
+                        unnamed: String::new(),
+                    }
+                };
+                let away = edited(&start, &to(&p, other));
+                let back = edited(&away, &to(&place_sites(&away), &p.sites[0]));
+                let at = number_field(&back, "lat").zip(number_field(&back, "lon"));
+                if at != Some((hit.lat, hit.lon)) {
+                    moved_by_a_swap.push(format!("{} by {:?}", hit.name, other.name));
+                }
+            }
+        }
+        assert_eq!(moved_by_a_swap, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_name_with_a_line_break_goes_into_the_modern_name_on_one_line() {
+        let fm = format!("{EMMAUS}possible_sites: [\"Tell\\nnorth (1, 2)\"]\n");
+        let after = swap(&fm, "Tell\nnorth");
+        assert_eq!(after["modern_name"], "Tell north");
+    }
+
+    #[test]
     fn the_users_word_goes_with_the_site_it_was_said_of() {
         let fm = format!("{EMMAUS}site_certainty: likely\n");
         let p = place_sites(&swap(&fm, "Emmaus Nicopolis"));
@@ -943,6 +1041,74 @@ mod tests {
         let none = parse_frontmatter("bible_place: ae7274b\n");
         let changes = edit_place_sites(&none, &say(Some(CertaintyLevel::Likely)));
         assert_eq!(keys(&changes), Vec::<&str>::new());
+    }
+
+    // ---- Set location
+
+    fn move_to(lat: f64, lon: f64, modern_name: Option<&str>) -> SiteEdit {
+        SiteEdit::Move {
+            lat,
+            lon,
+            modern_name: modern_name.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn moving_the_place_writes_its_position_and_the_modern_name_it_is_given() {
+        let fm = parse_frontmatter(EMMAUS);
+        let changes = edit_place_sites(&fm, &move_to(31.9, 35.0, None));
+        assert_eq!(
+            serde_json::to_value(&changes).unwrap(),
+            serde_json::json!([
+                { "key": "lat", "value": 31.9 },
+                { "key": "lon", "value": 35.0 },
+            ])
+        );
+        // The position it leaves was in no list, and is not kept.
+        let after = edited(
+            &edited(&fm, &move_to(31.9, 35.0, None)),
+            &move_to(32.8811, 35.575, Some("Tell\nHum")),
+        );
+        assert_eq!(after["modern_name"], "Tell Hum");
+        assert!(!after.contains_key("possible_sites"));
+        // A Place with no position yet; nowhere on earth.
+        let none = parse_frontmatter("title: Our garden\n");
+        assert_eq!(edited(&none, &move_to(1.5, 2.5, None))["lat"], 1.5);
+        assert_eq!(edit_place_sites(&none, &move_to(91.0, 2.0, None)), []);
+    }
+
+    #[test]
+    fn moving_the_place_to_another_site_takes_the_users_word_with_it() {
+        let word_after = |yaml: &str, edit: &SiteEdit| {
+            let fm = parse_frontmatter(&format!("{yaml}site_certainty: likely\n"));
+            edited(&fm, edit).contains_key("site_certainty")
+        };
+        // Another of the list's, a position in no list, and from one such to another.
+        assert!(!word_after(EMMAUS, &move_to(31.8399, 35.1369, None)));
+        assert!(!word_after(EMMAUS, &move_to(31.9, 35.0, None)));
+        let bare = "lat: 31.9\nlon: 35.0\n";
+        assert!(!word_after(bare, &move_to(32.0, 35.0, None)));
+        // Two sites at one point: the modern name says which one it is now.
+        let twin = format!("{EMMAUS}possible_sites: Motza (31.7929, 35.1642)\n");
+        assert!(!word_after(
+            &twin,
+            &move_to(31.7929, 35.1642, Some("Motza"))
+        ));
+        // Some 80 m away, or not at all: still the same site.
+        assert!(word_after(EMMAUS, &move_to(31.7936, 35.1642, None)));
+        assert!(word_after(
+            EMMAUS,
+            &move_to(31.7929, 35.1642, Some("Qalunya"))
+        ));
+        assert!(word_after(bare, &move_to(31.9007, 35.0, None)));
+        // A region, from where the list used to put it to the middle of its outline.
+        let egypt = gazetteer::by_id("af301ca").unwrap();
+        let old = "bible_place: af301ca\nlat: 30.1294\nlon: 31.3075\n";
+        assert!(word_after(old, &move_to(egypt.lat, egypt.lon, None)));
+        // Any other text says nothing of a site: left as written.
+        let fm = parse_frontmatter(&format!("{EMMAUS}site_certainty: see Dalman\n"));
+        let after = edited(&fm, &move_to(31.9, 35.0, None));
+        assert_eq!(after["site_certainty"], "see Dalman");
     }
 
     // ---- The user's own sites

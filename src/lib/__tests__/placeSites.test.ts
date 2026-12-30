@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Frontmatter, PlaceSite, PlaceSites } from "../api";
 import { readField } from "../frontmatter";
-import { applySiteChanges, showsSection, sitesInProperties, splitSites } from "../placeSites";
+import { applyMove, applySiteChanges, showsSection, sitesInProperties, splitSites } from "../placeSites";
 
 const site = (origin: PlaceSite["origin"], rest: Partial<PlaceSite> = {}): PlaceSite => ({
   name: "Qalunya",
@@ -146,5 +146,28 @@ describe("applySiteChanges", () => {
     expect(applySiteChanges(comment, moved)).toEqual({ unreadable: "possible_sites" });
     // setField does not find a quoted key, and would write it twice.
     expect(applySiteChanges('---\n"lat": 31.9\n---\n', moved)).toEqual({ unreadable: "lat" });
+  });
+});
+
+describe("applyMove", () => {
+  const moved = [
+    { key: "lat", value: 32 },
+    { key: "site_certainty", value: null },
+  ];
+
+  it("moves the Place and takes the user's word out", () => {
+    expect(applyMove("---\nlat: 31.9\nsite_certainty: likely\n---\n", moved)).toEqual({ fm: "---\nlat: 32\n---\n" });
+  });
+
+  it("moves the Place all the same when the word has a comment, left as written and named", () => {
+    expect(applyMove("---\nlat: 31.9\nsite_certainty: likely # Dalman\n---\n", moved)).toEqual({
+      fm: "---\nlat: 32\nsite_certainty: likely # Dalman\n---\n",
+      kept: "site_certainty",
+    });
+  });
+
+  it("writes nothing when the position itself has one", () => {
+    const fm = "---\nlat: 31.9 # Dalman\nsite_certainty: likely # Dalman\n---\n";
+    expect(applyMove(fm, moved)).toEqual({ unreadable: "lat" });
   });
 });

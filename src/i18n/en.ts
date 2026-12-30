@@ -1328,7 +1328,7 @@ export const en = {
     /** The word when no section says which site it is of. */
     sure_of: (said: string) => `How sure the main site is: ${said}`,
     use_main: "Use as main site",
-    use_main_label: (name: string) => `Use ${name} as main site`,
+    use_main_label: (name: string) => `Use as main site: ${name}`,
     /** The main site's button for the user's own word; the list rates it, or nobody does. */
     change_sure: "Change how sure",
     say_sure: "Say how sure it is",

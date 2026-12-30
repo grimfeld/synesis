@@ -5,11 +5,11 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { MapPin } from "lucide-react";
 import { toast } from "sonner";
-import { api, type CertaintyLevel, type DocumentPayload, type PlaceSite, type PlaceSites, type SiteEdit, type SiteRef } from "@/lib/api";
+import { type CertaintyLevel, type DocumentPayload, type PlaceSite, type PlaceSites, type SiteEdit, type SiteRef } from "@/lib/api";
 import { formatCoordinates } from "@/lib/coordinates";
-import { applySiteChanges, showsSection } from "@/lib/placeSites";
+import { showsSection } from "@/lib/placeSites";
 import { usePlaceSitesNow } from "@/lib/usePlaceSites";
-import { useTieWrite } from "@/lib/useTieWrite";
+import { useSiteEdit } from "@/lib/useSiteEdit";
 import { propertyLabel, useLang, useT } from "@/i18n";
 import { PanelTitle } from "@/components/Field";
 import { SiteDialog } from "@/components/SiteDialog";
@@ -61,7 +61,7 @@ const siteRef = ({ name, lat, lon, main }: PlaceSite): SiteRef => ({ name, lat, 
 export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string }) {
   const t = useT();
   const { sites: p, current } = usePlaceSitesNow(doc.summary.id, fm);
-  const { busy, write } = useTieWrite();
+  const { busy, edit: editSites } = useSiteEdit();
   const [more, setMore] = useState(false);
   const [edited, setEdited] = useState(false);
   const listId = useId();
@@ -102,16 +102,7 @@ export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string })
    */
   const save = async (edit: SiteEdit, done: FocusNext, refused: FocusNext | null) => {
     if (busy) return null;
-    let unreadable = "";
-    const outcome = await write(doc.summary.id, async (live) => {
-      const next = applySiteChanges(live, await api.editPlaceSites(live, edit));
-      if ("fm" in next) return next.fm;
-      unreadable = next.unreadable;
-      return null;
-    });
-    if (outcome === "unreadable") {
-      toast.error(t.ties_edit.unreadable(propertyLabel(unreadable, t)), { id: "tie-save-failed" });
-    }
+    const outcome = await editSites(doc.summary.id, edit);
     if (outcome === "written") setEdited(true);
     setFocusNext(outcome === "written" ? done : refused);
     return outcome;

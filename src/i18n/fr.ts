@@ -1244,7 +1244,7 @@ export const fr: Dict = {
     by_user: (word: string) => `${word}, selon vous`,
     sure_of: (said: string) => `Certitude du site principal\u202f: ${said}`,
     use_main: "Utiliser comme site principal",
-    use_main_label: (name: string) => `Utiliser ${name} comme site principal`,
+    use_main_label: (name: string) => `Utiliser comme site principal\u202f: ${name}`,
     change_sure: "Changer la certitude",
     say_sure: "Indiquer la certitude",
     back_to_list: (word: string) => `Revenir à la liste\u202f: ${word}`,

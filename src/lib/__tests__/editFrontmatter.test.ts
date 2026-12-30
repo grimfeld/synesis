@@ -148,6 +148,31 @@ describe("editFrontmatter", () => {
     expect(f.files.ark).toBe("---\ntype: event\n---\nTyped while it saved.");
   });
 
+  it("keeps another Property edited during a save that then fails", async () => {
+    const f = fakeEngine({ ark: EVENT });
+    const live = createLiveDocuments(f.engine);
+    const d = live.open("ark");
+    await d.load();
+    d.join(() => {});
+    const save = f.engine.saveDocument;
+    let typed = false;
+    f.engine.saveDocument = async () => {
+      await Promise.resolve();
+      if (!typed) {
+        typed = true;
+        d.editFm(setField(d.snapshot().fm, "start", "1000 BCE"));
+      }
+      throw new Error("disk full");
+    };
+    const announce = vi.fn(async () => {});
+
+    await expect(editFrontmatter({ engine: f.engine, live, announce }, "ark", addPlace)).rejects.toThrow();
+
+    f.engine.saveDocument = save;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(f.files.ark).toBe('---\ntype: event\nplace: "[[Jerusalem]]"\nstart: 1000 BCE\n---\nThe ark comes up.');
+  });
+
   it("asks an edit the engine works out again when the front matter changed meanwhile", async () => {
     const f = fakeEngine({ ark: EVENT });
     const live = createLiveDocuments(f.engine);

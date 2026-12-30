@@ -133,7 +133,7 @@ describe("Possible sites", () => {
       return real();
     });
     site("Qalunya").find("[data-testid=site-use-main]").should("not.exist");
-    useMain("El Qubeibeh").click();
+    useMain("El Qubeibeh").should("have.attr", "aria-label", "Use as main site: El Qubeibeh").click();
     names(["El Qubeibeh", "Qalunya", "Emmaus Nicopolis"]);
     site("El Qubeibeh").should("have.attr", "data-main");
     site("El Qubeibeh").should("have.focus");
@@ -217,6 +217,40 @@ describe("Possible sites", () => {
     section().should("exist");
     sure().should("have.focus");
     file("Mamre").should("not.contain", "site_certainty");
+  });
+
+  it("Set location elsewhere takes the user's word away with the site it was said of; a comment beside it stays, and is said", () => {
+    const setLocation = (at: string) => {
+      cy.get("[data-testid=set-location-open]").click();
+      coords().clear().type(at);
+      saveSite();
+      dialog().should("not.exist");
+    };
+    openPlace("Emmaus", EMMAUS);
+    sure().click();
+    level("likely").click();
+    cy.menuClosed();
+    certainty().should("have.attr", "data-by", "user");
+    setLocation("31.9, 35");
+    names(["The position you set", "Qalunya", "Emmaus Nicopolis", "El Qubeibeh"]);
+    certainty().should("not.exist");
+    file("Emmaus")
+      .should("contain", "lat: 31.9\n")
+      .and("not.contain", "site_certainty")
+      .and("not.contain", "possible_sites");
+    cy.docByTitle("Emmaus").then((d) =>
+      cy.bridge<{ text: string }>("get_document", { id: d.id }).then(({ text }) =>
+        cy.bridge("save_document", { id: d.id, text: text.replace("lat:", "site_certainty: likely # Dalman\nlat:") }),
+      ),
+    );
+    cy.openApp();
+    cy.openDoc("Emmaus");
+    certainty().should("have.attr", "data-by", "user");
+    setLocation("32, 35");
+    cy.contains("[data-sonner-toast]", "How sure the site is").should("be.visible");
+    cy.get("[data-testid=property-lat] input").should("have.value", "32");
+    cy.get("[data-testid=property-site_certainty]").should("exist");
+    file("Emmaus").should("contain", "site_certainty: likely # Dalman").and("contain", "lat: 32\n");
   });
 
   it("a site the list does not rate says nothing until the user does, and nothing once they take it back", () => {

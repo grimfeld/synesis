@@ -49,6 +49,8 @@ function unwritten(next: EditAnswer): EditOutcome {
  * is read from the engine and written back. A failed write throws, and the
  * page's front matter is as it was: the live document would otherwise show
  * the edit, and save it later, after the user was told it failed.
+ * Except when another Property changed during that save: the page then keeps
+ * both, never to lose what the user typed.
  */
 export async function editFrontmatter(
   w: FrontmatterWriter,
