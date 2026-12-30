@@ -249,6 +249,25 @@ describe("Hiding a Bible place named in the text", () => {
       .should("deep.equal", []);
   });
 
+  it("brings the name back with Undo in the document opened since, which offers it again", () => {
+    cy.bridge("create_document", {
+      docType: "note",
+      title: "Luc à Philippes",
+      fields: {},
+      body: "Luc écrit Philippes et Bérée.\n",
+    });
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes et Thessalonique.\n");
+    hide("Philippes").click();
+    names(["Thessalonique"]);
+    // Held open while another document is opened.
+    toastWith("Philippes hidden for this Vault").trigger("mousemove");
+    cy.openDoc("Luc à Philippes");
+    cy.get(".cm-content").should("contain", "Luc écrit Philippes et Bérée.");
+    names(["Bérée"]);
+    toastWith("Philippes hidden for this Vault").find("button").contains("Undo").click();
+    names(["Philippes", "Bérée"]);
+  });
+
   it("puts the focus on the previous row when the last one is hidden", () => {
     write("Paul en Macédoine", "Paul quitta Troas pour Philippes et Thessalonique.\n");
     hide("Thessalonique").click();

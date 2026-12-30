@@ -86,6 +86,7 @@ import { FieldError, PanelTitle } from "./Field";
 import { SourcesRow } from "./CompositionSources";
 import { OutlineList } from "./Outline";
 import { outline } from "@/lib/outline";
+import { hideNamedPlace, onHiddenPlacesChanged, showNamedPlace } from "@/lib/hiddenPlaces";
 import type { EditorView } from "@codemirror/view";
 
 interface Props {
@@ -201,27 +202,36 @@ export function RightPanel({
   const linkables = useMemo(() => linkablesData ?? [], [linkablesData]);
   // Bible places the text names and the Vault does not hold (PLAN §51): the
   // same text, the same wait. Any page's title or Alias can hold a name.
+  const namedPlacesOn = writing && editorBody != null && !locked;
   const { data: namedPlacesData, refetch: refetchNamedPlaces } = useQuery<NamedPlacesAnswer>({
     key: [editorBody ?? ""],
     deps: { any: true },
-    enabled: writing && editorBody != null && !locked,
+    enabled: namedPlacesOn,
     debounce: 180,
     fetch: () => api.namedPlaces(editorBody!),
   });
   const namedPlaces = useMemo(() => namedPlacesData?.places ?? [], [namedPlacesData]);
-  // A Paired Device hid or showed a name (the hidden names are a synced
-  // settings file): ask again.
+  // A name was hidden or shown, here (from any panel: Undo can come after
+  // another document opened) or on a Paired Device (the hidden names are a
+  // synced settings file): ask again, while the group is shown.
+  const namedPlacesOnNow = useRef(namedPlacesOn);
+  namedPlacesOnNow.current = namedPlacesOn;
   useEffect(() => {
+    const again = () => {
+      if (namedPlacesOnNow.current) refetchNamedPlaces();
+    };
+    const offLocal = onHiddenPlacesChanged(again);
     let un: (() => void) | undefined;
     let gone = false;
     api
       .onConfigChanged((names) => {
-        if (names.includes("hidden-places.json")) refetchNamedPlaces();
+        if (names.includes("hidden-places.json")) again();
       })
       .then((u) => (gone ? u() : (un = u)))
       .catch(() => {});
     return () => {
       gone = true;
+      offLocal();
       un?.();
     };
   }, [refetchNamedPlaces]);
@@ -322,14 +332,8 @@ export function RightPanel({
             onReveal?.(at, at + n.matched.length);
           }}
           onLink={makeNamedPlace}
-          onHide={async (name) => {
-            await api.hideNamedPlace(name);
-            refetchNamedPlaces();
-          }}
-          onShow={async (name) => {
-            await api.showNamedPlace(name);
-            refetchNamedPlaces();
-          }}
+          onHide={hideNamedPlace}
+          onShow={showNamedPlace}
         />
       )}
       {type === "composition" && (
