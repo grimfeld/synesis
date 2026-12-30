@@ -345,6 +345,15 @@ pub fn gazetteer(
     Ok(crate::gazetteer::recognize(hits, &v.vault_places()?))
 }
 
+/// The sites of a Place whose front matter is `fm`, as its file has it, fences
+/// included ([`crate::sites`], ADR 0033). It is the open page's live front
+/// matter, not an ID: an edit not saved yet is already in the answer.
+pub fn place_sites(fm: &str) -> crate::sites::PlaceSites {
+    use crate::document::{parse_frontmatter, split_frontmatter};
+    let yaml = split_frontmatter(fm).0;
+    crate::sites::place_sites(&yaml.map(parse_frontmatter).unwrap_or_default())
+}
+
 /// What one linking edit restored, so a batch can be undone.
 #[derive(Serialize)]
 pub struct LinkedEdit {
@@ -1874,5 +1883,18 @@ mod gazetteer_tests {
         let verse = |id: &str| hits.iter().find(|h| h.id == id).unwrap().cited_verse;
         assert_eq!(verse(SYRIA), Some(VerseId::new(44, 13, 1)));
         assert_eq!(verse(PISIDIA), Some(VerseId::new(44, 13, 14)));
+    }
+}
+
+#[cfg(test)]
+mod place_sites_tests {
+    use super::*;
+
+    #[test]
+    fn a_place_s_sites_are_read_from_the_page_s_live_front_matter() {
+        let name = |fm: &str| place_sites(fm).sites.first().and_then(|s| s.name.clone());
+        let fm = "---\ntype: place\nbible_place: ae7274b\nlat: 31.7929\nlon: 35.1642\n---\n";
+        assert_eq!(name(fm).as_deref(), Some("Qalunya"));
+        assert_eq!(name(""), None);
     }
 }

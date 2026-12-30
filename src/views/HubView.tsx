@@ -66,6 +66,8 @@ import { onAllTimelinesLeftOut } from "@/lib/eventShows";
 import { HUB_TIES, tieEntry, tiesLeftOut } from "@/lib/tieList";
 import { lifePlaceDates, lifePlacesInProperties, type LifeDate } from "@/lib/ties";
 import { useNames } from "@/lib/useNames";
+import { sitesInProperties } from "@/lib/placeSites";
+import { usePlaceSites } from "@/lib/usePlaceSites";
 import { formatShortcut, shortcut } from "@/lib/keys";
 import {
   ancestorsOf,
@@ -115,6 +117,7 @@ import { EventFormView, HubEventsSection } from "@/components/HubEventsSection";
 import { CharacterPicker, PlacePicker, TieSection } from "@/components/TieSection";
 import { HubTiesSection } from "@/components/HubTiesSection";
 import { LifePlaceField } from "@/components/LifePlaceField";
+import { PossibleSites } from "@/components/PossibleSites";
 import { IconButton } from "@/components/IconButton";
 import { FieldError, PanelTitle } from "@/components/Field";
 import {
@@ -844,9 +847,18 @@ function HubProperties({
         : { leftOut: [], hinted: [] },
     [type, fm, doc.text, s.docs, names],
   );
+  // A Place's own sites and the user's word on its main one: in the Possible
+  // sites section while they can be read and it shows them.
+  const placeSites = usePlaceSites(doc.summary.id, fm, type === "place");
+  const sites = useMemo(() => sitesInProperties(doc.frontmatter, placeSites), [doc.frontmatter, placeSites]);
   const hints = useMemo(
-    () => Object.fromEntries(lifePlaces.hinted.map((k) => [k, t.ties_edit.life_place_unread])),
-    [lifePlaces, t],
+    () => ({
+      ...Object.fromEntries(lifePlaces.hinted.map((k) => [k, t.ties_edit.life_place_unread])),
+      ...Object.fromEntries(
+        sites.hinted.map((k) => [k, k === "site_certainty" ? t.sites.certainty_unread : t.sites.unread]),
+      ),
+    }),
+    [lifePlaces, sites, t],
   );
   // Exactly what the Dates section shows, and what the page's own controls
   // edit: never offered twice, never offered nowhere.
@@ -863,9 +875,10 @@ function HubProperties({
           // show them: read back in the live front matter and the saved text.
           ...tiesLeftOut(type, fm, splitFrontmatter(doc.text).fm),
           ...lifePlaces.leftOut,
+          ...sites.leftOut,
         ],
       }),
-    [type, doc.frontmatter, doc.text, s.schema.types, eventCharacters, fm, lifePlaces],
+    [type, doc.frontmatter, doc.text, s.schema.types, eventCharacters, fm, lifePlaces, sites],
   );
   // A Source inside another changes that from its breadcrumb; one that
   // stands alone has no breadcrumb, so its "Part of" is here (§28.3).
@@ -1249,7 +1262,12 @@ const HUB_SECTIONS: Record<
     ),
   },
   place: {
-    before: ({ doc }) => <BorderSection doc={doc} />,
+    before: ({ doc, fm }) => (
+      <>
+        <PossibleSites key={doc.summary.id} doc={doc} fm={fm} />
+        <BorderSection doc={doc} />
+      </>
+    ),
     after: ({ doc, fm }) => (
       <>
         <HubEventsSection doc={doc} side="place" />

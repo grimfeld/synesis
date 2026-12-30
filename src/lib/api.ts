@@ -631,6 +631,39 @@ export interface GazetteerHit {
   vault: VaultTie[];
 }
 
+/** How sure a Place's main site is (ADR 0033). */
+export type CertaintyLevel = "well_established" | "likely" | "uncertain";
+
+/** One of a Place's possible sites. */
+export interface PlaceSite {
+  /** Null for a main site at a position the user set without a name for it. */
+  name: string | null;
+  lat: number;
+  lon: number;
+  /** The bundled list's, an entry of `possible_sites`, or the Place's position, which is neither. */
+  origin: "list" | "own" | "position";
+  /** The one at the Place's position; at most one is. */
+  main: boolean;
+  /** The list's score out of 1,000 (can be below 0), or null for the user's. */
+  score: number | null;
+  /** A long shot of the list's (scored under 50), shown on request. */
+  low: boolean;
+}
+
+/** A Place's possible sites, from its front matter (crates/engine/src/sites.rs). */
+export interface PlaceSites {
+  /** The main one first, then the list's by score, then the user's own. */
+  sites: PlaceSite[];
+  /** Null where neither the list nor the user says, or no site is the main one. */
+  certainty: { level: CertaintyLevel; by_user: boolean } | null;
+  /** The main site is well established and nothing worth weighing against it is left. */
+  settled: boolean;
+  /** The entries of `possible_sites` that could not be read, as written. */
+  unreadable: string[];
+  /** `site_certainty` holds another text than its three values, and is ignored. */
+  certainty_unreadable: boolean;
+}
+
 /** How a Bible place's title in one language stands among the list's places. */
 export type NameShare = "alone" | "most_mentioned" | "other";
 
@@ -1324,6 +1357,8 @@ export const api = {
   /** Bible places by name; with `page`, those its Passages name first (PLAN §40). */
   gazetteer: (query: string, limit = 8, page: string | null = null) =>
     invoke<GazetteerHit[]>("gazetteer", { query, limit, page }),
+  /** The sites of the Place with this live front matter, fences included (ADR 0033). */
+  placeSites: (fm: string) => invoke<PlaceSites>("place_sites", { fm }),
   candidates: (id: string) => query<CandidateList>({ kind: "candidates", id }),
   getBoard: (id: string) => invoke<Board | null>("get_board", { id }),
   saveBoard: (id: string, board: Board) =>
