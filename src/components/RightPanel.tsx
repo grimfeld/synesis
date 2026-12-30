@@ -87,6 +87,7 @@ import { SourcesRow } from "./CompositionSources";
 import { OutlineList } from "./Outline";
 import { outline } from "@/lib/outline";
 import { hideNamedPlace, onHiddenPlacesChanged, showNamedPlace } from "@/lib/hiddenPlaces";
+import { getActiveEditor } from "@/editor/active";
 import type { EditorView } from "@codemirror/view";
 
 interface Props {
@@ -1535,7 +1536,8 @@ export function NamedPlaces({
   // The name Undo or Show again brings back, until the first answer after the
   // show: the focus then goes to its row, else (the text no longer names it)
   // to the group's header. An answer while the show is still on its way only
-  // moves the focus if it already offers the name.
+  // moves the focus if it already offers the name. A name another panel
+  // brought back (Undo after another document opened) is resolved already.
   const back = useRef<{ name: string; resolved: boolean } | null>(null);
   const itemsNow = useRef(items);
   itemsNow.current = items;
@@ -1557,7 +1559,7 @@ export function NamedPlaces({
     if (i < 0) {
       if (!b.resolved) return;
       back.current = null;
-      header()?.focus();
+      (header() ?? getActiveEditor())?.focus();
       return;
     }
     back.current = null;
@@ -1594,6 +1596,18 @@ export function NamedPlaces({
     if (itemsNow.current.some((n) => n.name === name)) focusBack();
     else b.resolved = true;
   };
+  // Undo from a toast that outlived the panel which hid the name: the panel
+  // on screen takes the focus to the restored row with its next answer. The
+  // panel that asked already waits for it, and does not take it twice.
+  useEffect(
+    () =>
+      onHiddenPlacesChanged((restored) => {
+        if (restored == null) return;
+        if (back.current?.name !== restored) back.current = { name: restored, resolved: true };
+        return true;
+      }),
+    [],
+  );
   const hide = async (n: NamedPlace, i: number) => {
     try {
       await onHide(n.name);

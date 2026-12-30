@@ -266,6 +266,31 @@ describe("Hiding a Bible place named in the text", () => {
     names(["Bérée"]);
     toastWith("Philippes hidden for this Vault").find("button").contains("Undo").click();
     names(["Philippes", "Bérée"]);
+    hide("Philippes").should("have.focus");
+  });
+
+  it("puts the focus on the reading mode button when Undo comes in a document read, not written", () => {
+    cy.bridge("create_document", {
+      docType: "note",
+      title: "Luc à Philippes",
+      fields: {},
+      body: "Luc écrit Philippes et Bérée.\n",
+    });
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes et Thessalonique.\n");
+    hide("Philippes").click();
+    names(["Thessalonique"]);
+    toastWith("Philippes hidden for this Vault").trigger("mousemove");
+    cy.openDoc("Luc à Philippes");
+    cy.get(".cm-content").should("contain", "Luc écrit Philippes et Bérée.");
+    cy.get("[data-testid=reading-toggle]").click();
+    group().should("not.exist");
+    // The focus left on the page, as a click on the text in reading mode leaves it.
+    cy.focused().blur();
+    toastWith("Philippes hidden for this Vault").find("button").contains("Undo").click();
+    cy.bridge<{ hidden: string[] }>("named_places", { text: "Luc écrit Philippes." })
+      .its("hidden")
+      .should("deep.equal", []);
+    cy.get("[data-testid=reading-toggle]").should("have.focus");
   });
 
   it("says so when Undo cannot show the name again, and keeps it hidden", () => {
