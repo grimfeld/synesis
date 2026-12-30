@@ -155,6 +155,7 @@ export const FEATURE_TUTORIALS = [
   "family-tree",
   "timeline",
   "map",
+  "tidy-places",
   "graph",
   "coverage",
   "palette",
@@ -204,7 +205,7 @@ export function tutorialsFor(place: TutorialPlace, deviceKind?: DeviceKind): str
       case "timeline":
         return ["timeline", "properties"];
       case "map":
-        return ["map"];
+        return ["map", "tidy-places"];
       case "graph":
         return ["graph"];
       case "family-tree":
@@ -232,7 +233,8 @@ export function tutorialsFor(place: TutorialPlace, deviceKind?: DeviceKind): str
         const base = ["hubs", "mentions", "linkables", "properties", "pictures", "panes"];
         if (SCRIPTURE.includes(place.type)) return ["passages", "hubs", "pictures"];
         if (place.type === "source") return ["library", "clippings", "study-note", ...base];
-        if (place.type === "place" || place.type === "journey") return ["map", ...base];
+        if (place.type === "place") return ["map", "tidy-places", ...base];
+        if (place.type === "journey") return ["map", ...base];
         if (place.type === "character") return ["family-tree", "timeline", ...base];
         if (place.type === "event") return ["timeline", ...base];
         return base;
