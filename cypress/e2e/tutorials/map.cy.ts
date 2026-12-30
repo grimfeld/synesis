@@ -72,18 +72,17 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map-type-atlas]").should("have.attr", "data-state", "on");
     cy.tutorialNext();
 
-    // 3. Search and the filter popover narrow the Places; Clear filters restores.
+    // 3. Search and the row of filters narrow the Places; Clear filters restores.
     cy.tutorialStep(2);
     markers().its("length").then((all) => {
       cy.get("[data-testid=map-search]").type("corin");
       markers().should("have.length", 1);
       cy.get("[data-testid=map] .map-name").should("contain", "Corinth");
-      cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "1").click();
-      cy.get("[data-testid=map-mentioned-only]").check();
-      cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "2");
+      cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "1");
+      cy.get("[data-testid=map-mentioned-only]").click();
+      cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "2");
       cy.get("[data-testid=map-filter-clear]").click();
-      cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "0");
-      cy.closePopover();
+      cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "0");
       markers().should("have.length", all);
     });
     cy.tutorialNext();
@@ -91,7 +90,7 @@ describe("Tutorial: Map & Journeys", () => {
     // 4. Colour by Book: two Books compared, Jerusalem split between them,
     //    the rest grey; the legend's ✕ drops one.
     cy.tutorialStep(3);
-    cy.get("[data-testid=map-filter]").click();
+    cy.get("[data-testid=map-color]").click();
     cy.get("[data-testid=map-color-by-book]").click();
     cy.get("[data-testid=map-color-values] button").contains("Exodus").click();
     cy.get("[data-testid=map-color-values] button").contains("1 Kings").click();
@@ -101,7 +100,7 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map-legend-uncolor]").first().click();
     cy.get("[data-testid=map-legend-color]").should("have.length", 1);
     // Back to Kind, so the steps after see pins in their kinds' colours.
-    cy.get("[data-testid=map-filter]").click();
+    cy.get("[data-testid=map-color]").click();
     cy.get("[data-testid=map-color-by-kind]").click();
     cy.closePopover();
     cy.tutorialNext();
@@ -109,14 +108,14 @@ describe("Tutorial: Map & Journeys", () => {
     // 5. A Journey chip draws its numbered route; Antioch carries both visits.
     cy.tutorialStep(4);
     cy.get("[data-testid=map] .map-route").should("not.exist");
-    cy.get("[data-testid=map-filter]").click();
+    cy.get("[data-testid=map-journeys]").click();
     cy.get("[data-testid=map-filter-journeys] button").contains("Paul's second missionary journey").click();
     cy.closePopover();
     cy.get("[data-testid=map] .map-route").should("have.length.greaterThan", 0);
     cy.get("[data-testid=map] .map-arrow").should("have.length.greaterThan", 0);
     pin("Antioch").find("[data-testid=map-stop-number]").should("contain", "1").and("contain", "6");
     // Turn it off again, so the next steps see ordinary Places only.
-    cy.get("[data-testid=map-filter]").click();
+    cy.get("[data-testid=map-journeys]").click();
     cy.get("[data-testid=map-filter-journeys] button").contains("Paul's second missionary journey").click();
     cy.closePopover();
     cy.get("[data-testid=map] .map-route").should("not.exist");

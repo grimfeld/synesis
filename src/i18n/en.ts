@@ -206,6 +206,7 @@ export const en = {
   period_slider_from: "Start of the Period",
   period_slider_to: "End of the Period",
   period_slider_middle: "Move the Period",
+  period_slider_close: "Close the slider",
   tl_mini_events: "Events",
   // The Timeline's axis labels. A Date's written era words come from the
   // engine (`date_words`), not from here.
@@ -815,6 +816,7 @@ export const en = {
   map_filter_search: "Search Places",
   map_filtered_empty: "No Place matches the filters.",
   map_filter_journeys: "Journeys",
+  map_filter_books_button: "Books",
   /** The built-in Place kinds (PLAN §27.3). */
   place_kind: {
     settlement: "Settlement",

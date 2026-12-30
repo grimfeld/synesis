@@ -684,13 +684,18 @@ describe("Locale layout", () => {
         });
       }
 
-      // The Map's Period row adds the time slider, its track between the two
-      // years it spans ("4027 av. n. è." … "96 de n. è.") on a 390px screen.
-      it("keeps the Map's Period row and slider inside the screen", () => {
+      // The Map's filter row (« Seulement les Lieux mentionnés », « Couleur
+      // selon ») and, once Period is opened, the time slider, its track between
+      // the two years it spans ("4027 av. n. è." … "96 de n. è.") on a 390px screen.
+      it("keeps the Map's filter row and slider inside the screen", () => {
         cy.openApp();
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-map]").click();
         cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.get("[data-testid=map-filter-row]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=period]").click();
+        cy.closePopover();
         cy.get("[data-testid=period-slider]").should("be.visible");
         cy.get("[data-testid=period-slider-from]").focus().type("{pageup}");
         cy.get("[data-testid=period-clear]").should("be.visible");
@@ -1827,7 +1832,7 @@ describe("Locale layout", () => {
         });
       }
 
-      // The Map's legend and filter popover (« Couleur selon », « Choisissez-en
+      // The Map's legend and Colour by popover (« Couleur selon », « Choisissez-en
       // jusqu'à cinq à comparer », « En compléter 1 depuis le répertoire »), and
       // a Place's kind picker with « Nouveau genre… » and its icon grid.
       it("keeps the Map's legend, Colour by and the kind picker inside the screen", () => {
@@ -1836,7 +1841,7 @@ describe("Locale layout", () => {
         cy.get("[data-testid=map-legend-open]").click();
         cy.get("[data-testid=map-legend]").should("be.visible");
         expectNoOverflow();
-        cy.get("[data-testid=map-filter]").click();
+        cy.get("[data-testid=map-color]").click();
         cy.get("[data-testid=map-color-by-book]").click();
         cy.get("[data-testid=map-color-values]").should("be.visible");
         expectNoOverflow();

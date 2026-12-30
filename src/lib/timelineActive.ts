@@ -11,10 +11,11 @@ import { TIMELINE_TYPES } from "./timelineFilters";
 
 export type ActiveKind = "period" | "place" | "kind" | "date" | "tag" | "title" | "hidden";
 
-export interface ActiveFilter {
+/** One entry of a filter row: the Timeline's kinds, or the Map's (`mapActive`). */
+export interface ActiveFilter<K extends string = ActiveKind> {
   /** Its own in the row, whatever the others are. */
   key: string;
-  kind: ActiveKind;
+  kind: K;
   /** What it filters by: a Place's id, a kind, a Property name, a Tag; "" for the kinds there is one of. */
   value: string;
   text: string;
@@ -62,8 +63,8 @@ export function dropFromFilters(f: Filters, e: ActiveFilter): Filters {
   }
 }
 
-/** The filter shared with the Map without this entry; the same object when it is none of its. */
-export function dropFromPeriod(pf: PeriodFilter, e: ActiveFilter): PeriodFilter {
+/** The filter shared by the Timeline and the Map without this entry; the same object when it is none of its. */
+export function dropFromPeriod(pf: PeriodFilter, e: ActiveFilter<string>): PeriodFilter {
   switch (e.kind) {
     case "period":
       return { ...pf, period: null };
@@ -80,7 +81,7 @@ export function dropFromPeriod(pf: PeriodFilter, e: ActiveFilter): PeriodFilter 
  * Where the focus goes once the entry `key` is removed: the next entry's key,
  * or null for the button the removed one belongs to.
  */
-export function focusAfter(entries: ActiveFilter[], key: string): string | null {
+export function focusAfter(entries: ActiveFilter<string>[], key: string): string | null {
   const i = entries.findIndex((e) => e.key === key);
   return entries[i + 1]?.key ?? null;
 }
