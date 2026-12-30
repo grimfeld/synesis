@@ -328,11 +328,12 @@ function ClusterCard({
 
 /**
  * The plot `target` is an empty spot of (none of a mark, a Cluster, a Lane
- * name or a button), or null: where a double-click or a hold adds an Event.
+ * name, a Subject's name, an Event's title or a button), or null: where a
+ * double-click or a hold adds an Event.
  */
 function emptySpot(target: EventTarget | null): Element | null {
   if (!(target instanceof Element)) return null;
-  if (target.closest("[data-mark], foreignObject, button")) return null;
+  if (target.closest("[data-mark], [data-nospot], foreignObject, button")) return null;
   return target.closest("svg[data-plot]");
 }
 

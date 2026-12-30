@@ -407,6 +407,32 @@ describe("Timeline rows", () => {
     });
   });
 
+  it("opens no New Event on a press and hold on a Subject's name or an Event's title", () => {
+    /** A finger held still past the hold on `el`'s middle. */
+    const hold = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      const at = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+      const ev = (type: string) =>
+        new PointerEvent(type, {
+          pointerId: 1,
+          pointerType: "touch",
+          isPrimary: true,
+          ...at,
+          button: 0,
+          buttons: type === "pointerup" ? 0 : 1,
+          bubbles: true,
+          cancelable: true,
+        });
+      el.dispatchEvent(ev("pointerdown"));
+      cy.wait(700); // past the 500 ms hold, finger still
+      cy.then(() => el.dispatchEvent(ev("pointerup")));
+    };
+    cy.get("[data-testid=tl-subject-name]").first().then(($n) => hold($n[0]));
+    cy.get("[data-testid=new-doc-form]").should("not.exist");
+    cy.get("[data-testid=tl-events-title]").first().then(($t) => hold($t[0]));
+    cy.get("[data-testid=new-doc-form]").should("not.exist");
+  });
+
   it("leaves out the rows with nothing on screen, moving none, and brings them back when off", () => {
     // Zoomed in, so much of the Vault is off screen; the rows are packed at
     // this zoom whether the cull is on or off.

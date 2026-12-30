@@ -402,6 +402,8 @@ function EventTitles({
           <g
             key={mark.key}
             data-testid="tl-events-title"
+            // It picks its Event: no empty spot to add an Event on.
+            data-nospot
             data-doc={mark.doc.id}
             className="cursor-pointer"
             onClick={(e) => {

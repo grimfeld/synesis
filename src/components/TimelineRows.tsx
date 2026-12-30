@@ -99,6 +99,8 @@ function RowSubjectMark({
       />
       <text
         data-testid="tl-subject-name"
+        // It picks its Subject: no empty spot to add an Event on.
+        data-nospot
         // The mark names the Subject to a screen reader (`laneName`) already.
         aria-hidden="true"
         x={nx}
