@@ -410,7 +410,7 @@ function EventTitles({
         return (
           <g
             key={mark.key}
-            data-testid="tl-event-title"
+            data-testid="tl-events-title"
             data-doc={mark.doc.id}
             className="cursor-pointer"
             onClick={(e) => {
@@ -434,7 +434,7 @@ function EventTitles({
               {lines.map((l, i) => (
                 <tspan
                   key={i}
-                  data-testid="tl-event-title-line"
+                  data-testid="tl-events-title-line"
                   x={g.x}
                   dy={i === 0 ? 0 : TITLE_LINE_H}
                 >

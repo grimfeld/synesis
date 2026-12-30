@@ -5,7 +5,7 @@
 // Event lines (in Filter) draws them all; that starts off and is remembered.
 import { eventCard, eventsLane, plot } from "../support/timeline";
 
-const title = `${eventsLane} [data-testid=tl-event-title]`;
+const title = `${eventsLane} [data-testid=tl-events-title]`;
 const count = `${eventsLane} [data-testid=tl-event-count]`;
 const line = "[data-testid=tl-event-line]";
 
@@ -23,18 +23,18 @@ describe("Timeline Events Lane", () => {
   it("shows each Event's title under the Events Lane, on up to three lines", () => {
     cy.get(title).should("have.length.greaterThan", 1);
     cy.get(title).each(($t) => {
-      const lines = $t.find("[data-testid=tl-event-title-line]");
+      const lines = $t.find("[data-testid=tl-events-title-line]");
       expect(lines.length, "one to three lines").to.be.within(1, 3);
       expect($t.text().trim(), "a title").not.to.equal("");
     });
     // An Event alone keeps its whole title, wrapped rather than cut.
-    cy.get(`${eventsLane} [data-testid=tl-event-titles][data-together=1] [data-testid=tl-event-title]`)
+    cy.get(`${eventsLane} [data-testid=tl-event-titles][data-together=1] [data-testid=tl-events-title]`)
       .first()
       .then(($t) => {
         const id = $t.attr("data-doc");
         // The mark says the title, then its Date.
         const said = Cypress.$(`${eventsLane} [data-testid=tl-mark][data-doc=${id}]`).attr("aria-label") ?? "";
-        const words = $t.find("[data-testid=tl-event-title-line]").map((_, l) => l.textContent).get().join(" ");
+        const words = $t.find("[data-testid=tl-events-title-line]").map((_, l) => l.textContent).get().join(" ");
         if (words.endsWith("…")) expect(said.startsWith(words.slice(0, -1).trimEnd())).to.equal(true);
         else expect(said.startsWith(`${words}, `), `${said} starts with ${words}`).to.equal(true);
       });

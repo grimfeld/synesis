@@ -47,7 +47,7 @@ describe("Tutorial: Timeline", () => {
         .and("have.attr", "data-to-certainty", "approximate"),
     );
     // Each Event's title sits under its mark on the Events Lane.
-    cy.get(`${eventsLane} [data-testid=tl-event-title]`).should("have.length.greaterThan", 0);
+    cy.get(`${eventsLane} [data-testid=tl-events-title]`).should("have.length.greaterThan", 0);
     // An Event's line crosses the rows only while it is pointed at, until
     // Event lines in Filter draws them all (off at first, spec #384).
     cy.get("[data-testid=tl-event-line]").should("not.exist");
@@ -463,7 +463,7 @@ describe("Tutorial: Timeline", () => {
       expect(ev.path).to.match(/^Events\//);
       cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).should("exist");
       // Its title under its mark.
-      cy.get(`${eventsLane} [data-testid=tl-event-title][data-doc=${ev.id}]`).should("exist");
+      cy.get(`${eventsLane} [data-testid=tl-events-title][data-doc=${ev.id}]`).should("exist");
     });
     cy.get("[data-testid=tl-search]").clear();
     cy.tutorialDone();
