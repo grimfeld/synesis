@@ -282,6 +282,8 @@ export interface WrittenFile {
 export interface MergeUndo {
   removed: WrittenFile;
   written: WrittenFile[];
+  /** The Border files deleted, with their text (ADR 0023). */
+  borders: WrittenFile[];
 }
 
 export interface MergeDone {
@@ -1287,8 +1289,9 @@ export const api = {
   undoLinkMentions: (texts: [string, string][]) =>
     invoke<void>("undo_link_mentions", { texts }),
   /** What merging the Place `other` into `keep` would change. Writes nothing. */
-  mergePreview: (keep: string, other: string) =>
-    invoke<MergePreview>("merge_preview", { keep, other }),
+  /** `choices` so far: which Border file goes depends on them. */
+  mergePreview: (keep: string, other: string, choices?: Record<string, MergeSide>) =>
+    invoke<MergePreview>("merge_preview", { keep, other, choices }),
   mergePlaces: (
     keep: string,
     other: string,

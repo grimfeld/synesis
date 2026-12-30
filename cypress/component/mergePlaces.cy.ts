@@ -94,6 +94,31 @@ describe("Merging two Places", () => {
     read(OTHER).should("contain", "kind: settlement").and("contain", "aliases: [Neapolis]");
   });
 
+  it("names the Border file that goes, following the Border chosen", () => {
+    const square =
+      '{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},' +
+      '"geometry":{"type":"Polygon","coordinates":[[[24,40],[25,40],[25,41],[24,41],[24,40]]]}}]}';
+    cy.task("file:write", { path: vaultFile("Places/neapolis.geojson"), text: square });
+    cy.task("file:write", { path: vaultFile("Places/harbour.geojson"), text: square });
+    twoPlaces({
+      kept: { kind: "region", border: "[[neapolis.geojson]]" },
+      other: { kind: "region", border: "[[harbour.geojson]]" },
+    });
+    pickOther();
+    cy.get("[data-testid=merge-file][data-change=removed]")
+      .should("have.length", 2)
+      .and("contain", "harbour.geojson");
+    cy.get("[data-testid=merge-conflict][data-name=border] [data-testid=merge-choose-other]").click();
+    cy.get("[data-testid=merge-file][data-change=removed]")
+      .should("contain", "neapolis.geojson")
+      .and("not.contain", "harbour.geojson");
+    cy.get("[data-testid=merge-confirm]").click();
+    cy.get("[data-testid=merge-dialog]").should("not.exist");
+    exists("Places/neapolis.geojson").should("equal", false);
+    exists("Places/harbour.geojson").should("equal", true);
+    read(KEPT).should("contain", "[[harbour.geojson]]");
+  });
+
   it("can be cancelled while it gathers the files", () => {
     twoPlaces();
     cy.answer("merge_preview", () => new Promise(() => {}));

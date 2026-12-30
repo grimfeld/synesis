@@ -12,6 +12,8 @@
 //! Border) adds its edits there, and the preview, the write and Undo carry
 //! them without knowing what they are.
 
+mod followers;
+
 use super::{rewrite_path_links, write_atomic, Vault};
 use crate::document::{self, DocType};
 use crate::index::{BacklinkKind, DocSummary};
@@ -90,6 +92,9 @@ pub struct MergeUndo {
     pub removed: WrittenFile,
     /// Every other file written, the kept page first.
     pub written: Vec<WrittenFile>,
+    /// The Border files deleted, with their text.
+    #[serde(default)]
+    pub borders: Vec<WrittenFile>,
 }
 
 /// A Merge written.
@@ -120,17 +125,34 @@ pub(crate) struct MergePlan {
     pub keep: DocSummary,
     pub other: DocSummary,
     pub other_text: String,
+    pub other_fm: Map<String, Value>,
     pub conflicts: Vec<MergeConflict>,
     /// Every file written, the kept page first; the removed page is not one.
     pub edits: Vec<Edit>,
+    /// The Border files no region names afterwards, deleted (ADR 0023).
+    pub borders: Vec<WrittenFile>,
 }
 
 impl Vault {
     /// What merging `other` into `keep` would change. Reads only.
     pub fn merge_preview(&self, keep: &str, other: &str) -> Result<MergePreview> {
-        let plan = self.plan_merge(keep, other, &MergeChoices::new())?;
+        self.merge_preview_with(keep, other, &MergeChoices::new())
+    }
+
+    /// The preview with the user's `choices` so far: which Border file goes
+    /// depends on the one the kept page takes.
+    pub fn merge_preview_with(
+        &self,
+        keep: &str,
+        other: &str,
+        choices: &MergeChoices,
+    ) -> Result<MergePreview> {
+        let plan = self.plan_merge(keep, other, choices)?;
         let mut files: Vec<MergeFile> = plan.edits.iter().map(|e| e.file.clone()).collect();
         files.insert(1, removed_file(&plan.other));
+        for (i, b) in plan.borders.iter().enumerate() {
+            files.insert(2 + i, b.file.clone());
+        }
         Ok(MergePreview {
             keep: plan.keep,
             other: plan.other,
@@ -167,9 +189,17 @@ impl Vault {
                 }
             }
         }
+        let dropped = match self.drop_kept_border(&plan.borders, &plan.other.path, &plan.other_fm) {
+            Ok(d) => d,
+            Err(e) => {
+                self.put_back(&written);
+                return Err(e);
+            }
+        };
         // Last, so a refusal (a Border still downloading) leaves both pages.
         // Told apart from an ordinary deletion in what syncs (#492).
         if let Err(e) = self.delete_merged(&plan.other.id) {
+            self.restore_border_files(&dropped);
             self.put_back(&written);
             return Err(e);
         }
@@ -186,6 +216,7 @@ impl Vault {
                     after: String::new(),
                 },
                 written,
+                borders: plan.borders,
             },
         })
     }
@@ -215,6 +246,7 @@ impl Vault {
                 out.skipped.push(w.file.clone());
             }
         }
+        self.undo_borders(&undo.borders, &mut out)?;
         self.refresh_borders()?;
         Ok(out)
     }
@@ -247,6 +279,8 @@ impl Vault {
             }
         }
         let (combined, conflicts) = combine(&kept, &gone, choices);
+        let combined = self.border_from_kept(combined, &kept, &gone);
+        let borders = self.borders_let_go(&combined, &kept, &gone)?;
         let old_title = gone.summary.title.clone();
         // The words a link by path shows stay the ones it showed: its own,
         // else the other page's title.
@@ -271,8 +305,12 @@ impl Vault {
         linking.sort_by_key(|d| d.title.to_lowercase());
         for d in linking {
             let view = self.read(&d.id)?;
-            let after =
-                rewrite_path_links(&view.text, &gone.summary.path, &kept.summary.path, words);
+            let stops = if d.doc_type == DocType::Journey {
+                self.collapse_stops(&view.text, keep, other)?
+            } else {
+                view.text.clone()
+            };
+            let after = rewrite_path_links(&stops, &gone.summary.path, &kept.summary.path, words);
             if after != view.text {
                 edits.push(Edit {
                     file: file_of(&d, MergeChange::Links),
@@ -284,9 +322,11 @@ impl Vault {
         Ok(MergePlan {
             keep: kept.summary,
             other: gone.summary,
+            other_fm: gone.frontmatter,
             other_text: gone.text,
             conflicts,
             edits,
+            borders,
         })
     }
 }

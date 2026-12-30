@@ -1130,10 +1130,16 @@ fn fill_kinds(state: State<AppState>, fills: Vec<KindSuggestion>) -> CmdResult<F
 }
 
 /// What merging the Place `other` into `keep` would change (ADR 0032).
-/// Reads only.
+/// Reads only. `choices` are the user's so far: which Border file goes
+/// depends on them.
 #[tauri::command]
-fn merge_preview(state: State<AppState>, keep: String, other: String) -> CmdResult<MergePreview> {
-    state.with_vault(|v| v.merge_preview(&keep, &other))
+fn merge_preview(
+    state: State<AppState>,
+    keep: String,
+    other: String,
+    choices: Option<MergeChoices>,
+) -> CmdResult<MergePreview> {
+    state.with_vault(|v| v.merge_preview_with(&keep, &other, &choices.unwrap_or_default()))
 }
 
 /// Merge the Place `other` into `keep`, as the user confirmed it.

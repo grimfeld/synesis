@@ -362,7 +362,11 @@ impl State {
             }
             "merge_preview" => {
                 let (keep, other): (String, String) = (arg(&a, "keep")?, arg(&a, "other")?);
-                ok(self.vault()?.merge_preview(&keep, &other).map_err(err)?)
+                let choices: Option<engine::vault::MergeChoices> = arg(&a, "choices")?;
+                ok(self
+                    .vault()?
+                    .merge_preview_with(&keep, &other, &choices.unwrap_or_default())
+                    .map_err(err)?)
             }
             "merge_places" => {
                 let (keep, other): (String, String) = (arg(&a, "keep")?, arg(&a, "other")?);
