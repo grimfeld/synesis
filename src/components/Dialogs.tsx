@@ -22,6 +22,7 @@ import {
 import { CalendarPicker } from "@/components/CalendarPicker";
 import { AddSource } from "@/components/CompositionSources";
 import { CharacterPicker, TieListField } from "@/components/TieSection";
+import { tieEntry } from "@/lib/tieList";
 import { cn } from "cn";
 import {
   api,
@@ -38,7 +39,7 @@ import {
 import { diffBoards, type BoardChange } from "@/lib/board";
 import { useCommands, type Command, type CommandGroup } from "@/lib/commands";
 import { formatShortcut, shortcut } from "@/lib/keys";
-import { FRONTMATTER, SPAN, titleFor } from "@/lib/docTypes";
+import { FRONTMATTER, SPAN, formAliases, titleFor } from "@/lib/docTypes";
 import { useBoxText } from "@/lib/useBoxText";
 import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
@@ -57,8 +58,9 @@ import {
   TYPE_FILTERS,
 } from "@/lib/paletteQuery";
 import { useStore } from "@/lib/store";
-import { hitName, placeRow, type PlaceRow } from "@/lib/map";
+import { pickedPlace, placeRow, type PickedPlace, type PlaceRow } from "@/lib/map";
 import { PlaceRowText } from "./PlaceRowText";
+import { IconButton, REMOVE_BUTTON } from "./IconButton";
 import { KindPicker } from "@/components/KindPicker";
 import { formatCoordinates, readCoordinates } from "@/lib/coordinates";
 import { quoteBody } from "@/lib/clippingBody";
@@ -350,7 +352,8 @@ function closeLookupList(e: KeyboardEvent): boolean {
 
 /**
  * Type a Bible place name, pick a hit from the bundled gazetteer; the pick
- * comes with the title a Place made from it gets, in the app's language.
+ * comes with the title and Aliases a Place made from it gets, in the app's
+ * language (`pickedPlace`, PLAN §43).
  * A combobox like `DocPicker`'s: the arrows move through the rows, Enter
  * picks the one pointed at (or the only one), Escape closes the list.
  */
@@ -359,7 +362,7 @@ function GazetteerPicker({
   autoFocus,
   page,
 }: {
-  onPick: (hit: GazetteerHit, title: string) => void;
+  onPick: (hit: GazetteerHit, picked: PickedPlace) => void;
   autoFocus?: boolean;
   /** The page it is opened for, whose Passages put the places they name first. */
   page?: string;
@@ -378,8 +381,9 @@ function GazetteerPicker({
     fetch: () => api.gazetteer(q, 8, page ?? null),
   });
   const hits = useMemo(() => (q ? (hitsData ?? []) : []), [q, hitsData]);
+  const places = useMemo(() => s.docs.filter((d) => d.type === "place"), [s.docs]);
   const pick = (h: GazetteerHit) => {
-    onPick(h, hitName(h, lang));
+    onPick(h, pickedPlace(h, lang, places));
     setDraft("");
     box.close();
   };
@@ -777,6 +781,12 @@ export function DocPicker({
     const listed = new Set([...found.matches, ...found.unavailable].map((m) => m.doc.id));
     return (extras ?? []).filter((x) => !x.doc || !listed.has(x.doc));
   }, [extras, found]);
+  // A caller's row for a document the matches list: a Place recognized as a
+  // Bible place (PLAN §43) shows that row there instead of its bare label.
+  const marks = useMemo(
+    () => new Map((extras ?? []).flatMap((x) => (x.doc && x.place ? [[x.doc, x] as const] : []))),
+    [extras],
+  );
   const queried = useRef(onQuery);
   queried.current = onQuery;
   useEffect(() => queried.current?.(q), [q]);
@@ -835,20 +845,35 @@ export function DocPicker({
             inlineList ? "min-w-0" : "absolute z-20 shadow-md",
           )}
         >
-          {found.matches.map(({ doc: d, alias }, i) => (
-            <li
-              key={d.id}
-              {...optionProps(i)}
-              data-testid="picker-option"
-              data-id={d.id}
-              className={cn(row, "hover:bg-accent", active === i && "bg-accent text-accent-foreground")}
-              onClick={() => pick(d)}
-            >
-              <TypeDot type={d.type} />
-              <span className={label}>{d.label}</span>
-              {alias && <span className={cn(label, "text-xs text-muted-foreground")}>{alias}</span>}
-            </li>
-          ))}
+          {found.matches.map(({ doc: d, alias }, i) => {
+            const mark = marks.get(d.id);
+            return (
+              <li
+                key={d.id}
+                {...optionProps(i)}
+                data-testid="picker-option"
+                data-id={d.id}
+                data-recognized={mark ? "" : undefined}
+                className={cn(
+                  row,
+                  "hover:bg-accent",
+                  mark && "items-start",
+                  active === i && "bg-accent text-accent-foreground",
+                )}
+                onClick={() => pick(d)}
+              >
+                <TypeDot type={d.type} className={mark && "mt-1.5"} />
+                {mark?.place ? (
+                  <PlaceRowText row={mark.place} tag={mark.detail} />
+                ) : (
+                  <>
+                    <span className={label}>{d.label}</span>
+                    {alias && <span className={cn(label, "text-xs text-muted-foreground")}>{alias}</span>}
+                  </>
+                )}
+              </li>
+            );
+          })}
           {found.unavailable.map(({ doc: d, reason }, j) => {
             const i = matches.length + j;
             return (
@@ -895,6 +920,7 @@ export function DocPicker({
                 key={x.key}
                 {...optionProps(i)}
                 data-testid="picker-extra"
+                data-recognized={x.doc && x.place ? "" : undefined}
                 className={cn(
                   row,
                   "hover:bg-accent",
@@ -1175,6 +1201,8 @@ const TYPE_FIELDS: Record<
     t: ReturnType<typeof useT>;
     /** The Note's Source picker, for the dialog's Create to confirm its panel. */
     sourceRef: RefObject<SourcePickerHandle | null>;
+    /** The title box, where the focus goes when the last Alias is removed. */
+    titleRef: RefObject<HTMLInputElement | null>;
   }) => ReactNode) | null
 > = {
   note: ({ f, set, s, t, sourceRef }) => (
@@ -1209,14 +1237,19 @@ const TYPE_FIELDS: Record<
       </Field>
     </div>
   ),
-  event: ({ f, set, t }) => (
+  event: ({ f, set, s, t }) => (
     <>
       <SpanFields f={f} set={set} type="event" />
       <Field label={t.types.place}>
         <DocPicker
           types={["place"]}
           value={f.place ?? ""}
-          onChange={(v) => set("place", v)}
+          onChange={(v, d) => {
+            set("place", v);
+            // The link to the Place picked, so an earlier one (the
+            // Timeline's Lane, #446) never outlives a change here.
+            set("place_link", d ? tieEntry(d, s.docs) : "");
+          }}
           placeholder="(optional)"
           testId="event-place"
           inlineList
@@ -1239,7 +1272,7 @@ const TYPE_FIELDS: Record<
       </div>
     </>
   ),
-  place: ({ f, set, title, setTitle, s, t }) => (
+  place: ({ f, set, title, setTitle, s, t, titleRef }) => (
     <>
     <Field label={t.lookup_place}>
       <GazetteerPicker
@@ -1247,7 +1280,12 @@ const TYPE_FIELDS: Record<
         // first (PLAN §40). With none open, the order is the search's own.
         page={s.view.kind === "doc" ? s.view.id : undefined}
         onPick={(h, picked) => {
-          if (!title.trim()) setTitle(picked);
+          // A title the user typed stays; one an earlier pick gave follows the new pick.
+          const kept = title.trim() && title !== f.picked_title ? title : null;
+          if (!kept) setTitle(picked.title);
+          set("picked_title", picked.title);
+          set("bible_place", h.id);
+          set("aliases", JSON.stringify(picked.aliases.filter((a) => a !== kept)));
           set("lat", String(h.lat));
           set("lon", String(h.lon));
           set("modern_name", h.modern_name);
@@ -1281,6 +1319,7 @@ const TYPE_FIELDS: Record<
           Source's `kind` (article, book…) must not become a Place's. */}
       <KindPicker value={f.place_kind ?? ""} onChange={(k) => set("place_kind", k ?? "")} />
     </Field>
+    <AliasFields value={f.aliases} onChange={(v) => set("aliases", v)} titleRef={titleRef} />
     </>
   ),
   // A Source's and a Clipping's fields are bound up with the URL lookup and
@@ -1297,6 +1336,66 @@ const TYPE_FIELDS: Record<
   verse: null,
   other: null,
 };
+
+/**
+ * A picked Bible place's Aliases in the New Place dialog (PLAN §43): each
+ * editable, each removable, before the Place is made. Shown only while there
+ * are any. Removing one moves the focus to the next, else the one before,
+ * else the title.
+ */
+function AliasFields({
+  value,
+  onChange,
+  titleRef,
+}: {
+  /** The form's JSON list (`formAliases`). */
+  value: string | undefined;
+  onChange: (value: string) => void;
+  titleRef: RefObject<HTMLInputElement | null>;
+}) {
+  const t = useT();
+  const aliases = formAliases(value);
+  const box = useRef<HTMLDivElement>(null);
+  const focusAt = useRef<number | null>(null);
+  useEffect(() => {
+    const at = focusAt.current;
+    if (at === null) return;
+    focusAt.current = null;
+    const inputs = box.current?.querySelectorAll<HTMLInputElement>("[data-testid=new-doc-alias]") ?? [];
+    (inputs[Math.min(at, inputs.length - 1)] ?? titleRef.current)?.focus();
+  });
+  if (!aliases.length) return null;
+  const write = (list: string[]) => onChange(JSON.stringify(list));
+  return (
+    <div ref={box} role="group" aria-labelledby="new-aliases-label" className="grid min-w-0 gap-1.5" data-testid="new-doc-aliases">
+      <span id="new-aliases-label" className="text-xs font-medium text-muted-foreground">
+        {t.aliases}
+      </span>
+      {aliases.map((a, i) => (
+        <div key={i} className="flex min-w-0 items-center gap-2">
+          <Input
+            className="min-w-0 flex-1"
+            data-testid="new-doc-alias"
+            aria-label={t.alias_n(i + 1)}
+            value={a}
+            onChange={(e) => write(aliases.map((x, j) => (j === i ? e.target.value : x)))}
+          />
+          <IconButton
+            label={t.alias_remove(a)}
+            className={REMOVE_BUTTON}
+            data-testid="new-doc-alias-remove"
+            onClick={() => {
+              focusAt.current = i;
+              write(aliases.filter((_, j) => j !== i));
+            }}
+          >
+            <X />
+          </IconButton>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function NewDocument({
   type: initial,
@@ -1626,10 +1725,10 @@ function NewDocument({
             />
           </>
         )}
-        {TYPE_FIELDS[type]?.({ f, set, title, setTitle, s, t, sourceRef })}
+        {TYPE_FIELDS[type]?.({ f, set, title, setTitle, s, t, sourceRef, titleRef })}
         {error && <div className="text-sm text-destructive">{error}</div>}
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" data-testid="new-doc-cancel" onClick={onClose}>
             {t.cancel}
           </Button>
           <Button type="submit" data-testid="submit-doc" disabled={busy}>

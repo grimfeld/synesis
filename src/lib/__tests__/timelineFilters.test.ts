@@ -10,6 +10,8 @@ import {
   timelineFilterSetter,
   withKnownLanes,
 } from "../timelineFilters";
+import { pickedLane } from "../timelinePick";
+import { pickedEventMark } from "../timelineEventPick";
 
 function harness(opts: { known?: string[] | null; failLanes?: boolean } = {}) {
   let current: Filters = NO_FILTERS;
@@ -113,58 +115,67 @@ describe("openInTimeline", () => {
     on_all_timelines: null,
   };
 
-  it("searches for the Subject's title and brings back its own Lane", () => {
-    const f: Filters = { ...NO_FILTERS, hiddenLanes: ["jeremiah", "baruch"] };
-    expect(openInTimeline(f, jeremiah)).toEqual({
-      ...f,
-      search: "Jeremiah",
-      hiddenLanes: ["baruch"],
-    });
-  });
-
-  it("brings back the Lane of the one Character an Event shows on, and lands on the Event there", () => {
-    const f: Filters = { ...NO_FILTERS, hiddenLanes: ["jeremiah", "baruch"] };
-    const opened = openInTimeline(f, discovery, one);
-    expect(opened).toEqual({
-      ...f,
-      search: "Discovery of the book of the law",
-      hiddenLanes: ["baruch"],
-    });
-    const lanes = matchedLanes(
+  const jeremiahLanes = (f: Filters) =>
+    matchedLanes(
       {
         rows: [
           { doc: jeremiah, name: "born", text: "650 BC", date: { year: -650, month: null, day: null, certainty: "exact" }, precision: "year" },
-          { doc: discovery, name: "date", text: "622 BC", date: { year: -622, month: null, day: null, certainty: "exact" }, precision: "year" },
+          { doc: baruch, name: "born", text: "640 BC", date: { year: -640, month: null, day: null, certainty: "exact" }, precision: "year" },
         ],
-        links: [{ event: "discovery", subject: "jeremiah", tie: "character" }],
-        characters: [one],
-        docs: [jeremiah, baruch, discovery],
+        links: [],
+        characters: [],
+        docs: [jeremiah, baruch],
         eventsTitle: "Events",
       },
-      opened,
+      f,
     );
-    expect(lanes.map((l) => [l.id, l.marks.map((m) => m.key)])).toEqual([
-      ["jeremiah", ["jeremiah:discovery:date"]],
-    ]);
+
+  it("picks a Subject, and leaves the filters alone, when its kind is filtered off", () => {
+    const f: Filters = { ...NO_FILTERS, hiddenTypes: ["character"] };
+    const opened = openInTimeline(jeremiah);
+    expect(opened).toEqual({ pick: { kind: "subject", id: "jeremiah" } });
+    // No Lane of its kind is drawn, yet the pick is shown: its Lane comes
+    // from the unfiltered Lanes.
+    expect(jeremiahLanes(f).map((l) => l.id)).toEqual([]);
+    expect(pickedLane(jeremiahLanes(NO_FILTERS), opened.pick!)?.id).toBe("jeremiah");
   });
 
-  it("leaves the hidden Lanes alone for an Event shown for everyone", () => {
-    const f: Filters = { ...NO_FILTERS, hiddenLanes: ["jeremiah"] };
-    const everyone = { ...one, on_all_timelines: true };
-    expect(openInTimeline(f, discovery, everyone).hiddenLanes).toEqual(["jeremiah"]);
-    // Not counted (the count could not be read): as for everyone.
-    expect(openInTimeline(f, discovery).hiddenLanes).toEqual(["jeremiah"]);
+  it("picks a Subject whose Lane is hidden, and keeps it hidden", () => {
+    const f: Filters = { ...NO_FILTERS, hiddenLanes: ["jeremiah", "baruch"], search: "Baruch" };
+    const opened = openInTimeline(jeremiah);
+    expect(opened).toEqual({ pick: { kind: "subject", id: "jeremiah" } });
+    expect("filters" in opened).toBe(false);
+    expect(jeremiahLanes(f).map((l) => l.id)).toEqual([]);
+    expect(pickedLane(jeremiahLanes(NO_FILTERS), opened.pick!)?.id).toBe("jeremiah");
   });
 
-  it("brings back every Character's Lane of an Event switched off with several", () => {
-    const f: Filters = { ...NO_FILTERS, hiddenLanes: ["jeremiah", "baruch", "ruth"] };
-    const off: EventCharacters = {
-      ...one,
-      count: 2,
-      characters: ["jeremiah", "baruch"],
-      on_all_timelines: false,
-    };
-    expect(openInTimeline(f, discovery, off).hiddenLanes).toEqual(["ruth"]);
+  it("picks an Event, and never fills in the search or changes the filters", () => {
+    const opened = openInTimeline(discovery);
+    expect(opened).toEqual({ pick: { kind: "event", id: "discovery" } });
+    expect("filters" in opened).toBe(false);
+  });
+
+  it("picks an Event its kind's filter, a hidden Lane or the search leaves out", () => {
+    const f: Filters = { ...NO_FILTERS, hiddenTypes: ["event"], hiddenLanes: ["jeremiah"], search: "Baruch" };
+    const opened = openInTimeline(discovery);
+    const input = (filters: Filters) =>
+      matchedLanes(
+        {
+          rows: [
+            { doc: jeremiah, name: "born", text: "650 BC", date: { year: -650, month: null, day: null, certainty: "exact" }, precision: "year" },
+            { doc: discovery, name: "date", text: "622 BC", date: { year: -622, month: null, day: null, certainty: "exact" }, precision: "year" },
+          ],
+          links: [{ event: "discovery", subject: "jeremiah", tie: "character" }],
+          characters: [one],
+          docs: [jeremiah, baruch, discovery],
+          eventsTitle: "Events",
+        },
+        filters,
+      );
+    // Nothing the filters draw holds it, yet the pick finds it in the
+    // unfiltered Lanes, on its one Character's Lane (ADR 0028).
+    expect(input(f).flatMap((l) => l.marks).some((m) => m.doc.id === "discovery")).toBe(false);
+    expect(pickedEventMark(input(NO_FILTERS), opened.pick.id)?.from).toBe(-622);
   });
 });
 

@@ -30,6 +30,7 @@ import {
 } from "./api";
 import { toast } from "sonner";
 import { NO_FILTERS, type Filters } from "./timeline";
+import type { TimelinePick } from "./timelinePick";
 import { inOrder, timelineFilterSetter, withKnownLanes, type FiltersUpdate } from "./timelineFilters";
 import { NO_PERIOD_FILTER, type PeriodFilter } from "./period";
 import { COLOR_BY, NO_MAP_FILTERS, type ColorBy, type CustomKind, type MapFilters } from "./map";
@@ -187,6 +188,18 @@ interface Store {
   /** The Timeline's wheel hint was seen on this Device: it never comes back. */
   markWheelHintSeen: () => void;
   /**
+   * What is picked on the Timeline (CONTEXT.md, Pick): kept here so a
+   * round-trip to a Hub keeps it, and in memory only.
+   */
+  timelinePick: TimelinePick | null;
+  setTimelinePick: (p: TimelinePick | null) => void;
+  /**
+   * The Subject whose years the Timeline moves to as it next draws its pick,
+   * then forgets ("Open in Timeline", PLAN §42); null when nothing is asked.
+   */
+  timelineGoTo: string | null;
+  setTimelineGoTo: (id: string | null) => void;
+  /**
    * The Period and the Tags chosen with it: one selection the Timeline and the
    * Map share, so setting it on one view shows the same thing on the other.
    * Session-only, like the Tag chips it replaced.
@@ -286,6 +299,7 @@ const BUILTIN_SCHEMA: PropertySchema = {
   types: {
     aliases: "list",
     ancestors: "list",
+    bible_place: "text",
     born: "date",
     born_place: "link",
     characters: "list",
@@ -376,6 +390,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     useState<Filters>(NO_FILTERS);
   const [periodFilter, setPeriodFilter] =
     useState<PeriodFilter>(NO_PERIOD_FILTER);
+  const [timelinePick, setTimelinePick] = useState<TimelinePick | null>(null);
+  const [timelineGoTo, setTimelineGoTo] = useState<string | null>(null);
   const [mapFilters, setMapFiltersState] =
     useState<MapFilters>(NO_MAP_FILTERS);
   const [panelOpen, setPanelOpen] = useState(window.innerWidth >= 1100);
@@ -853,6 +869,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     lastChange,
     sidebarOpen,
     timelineFilters: shownTimelineFilters,
+    timelinePick,
+    timelineGoTo,
     periodFilter,
     mapFilters,
     panelOpen,
@@ -889,6 +907,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSidebarOpen,
     setTimelineFilters,
     markWheelHintSeen,
+    setTimelinePick,
+    setTimelineGoTo,
     setPeriodFilter,
     setMapFilters,
     mapType,

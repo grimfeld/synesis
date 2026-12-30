@@ -2,14 +2,14 @@
 // cleared on its Hub, and its Characters, added and removed, each with its
 // own picker. The list editing is `src/lib/tieList.ts`, the write
 // `editFrontmatter`: typing in the page's own Pane is saved first and kept.
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type DocSummary, type DocumentPayload, type GazetteerHit } from "@/lib/api";
 import type { FrontmatterEdit } from "@/lib/editFrontmatter";
 import { splitFrontmatter } from "@/lib/frontmatter";
 import { linkWords } from "@/lib/linkText";
-import { lookupChoices, placeFields } from "@/lib/map";
+import { lookupChoices, pickedPlace, type BiblePlaceChoice } from "@/lib/map";
 import { pickTie, pickedTies, unpickTie } from "@/lib/docTypes";
 import {
   addTie,
@@ -32,6 +32,7 @@ import { TypeDot } from "@/components/DocLink";
 import { PanelTitle } from "@/components/Field";
 import { IconButton, REMOVE_BUTTON } from "@/components/IconButton";
 import { PickerShell } from "@/components/PickerShell";
+import { usePlaceQuestion } from "@/components/PlaceQuestion";
 import { Button } from "@/components/ui/button";
 
 /** What a section's picker is handed: the pages already tied, and where a pick goes. */
@@ -204,9 +205,13 @@ export function TieSection({
 const PLACE: DocSummary["type"][] = ["place"];
 
 /**
- * The Place picker: the Vault's Places by title or Alias, then those the
- * search found by a Passage, then the bundled Bible places the Vault does not hold (picking one makes the Place with its
- * position, as adding a Stop to a Journey does), then "Create Place “X”".
+ * The Place picker (PLAN §43): the Vault's Places by title or Alias, a
+ * recognized Bible place marked "In your Vault" with what the list knows of
+ * it; then the Places the search found by ID or a Passage; then the bundled
+ * Bible places the engine did not recognize in the Vault (picking one makes
+ * the Place, titled by `pickedPlace`, as adding a Stop to a Journey does, or
+ * first asks which place the user's of that name is when it lies near two);
+ * then "Create Place “X”".
  */
 export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
   const s = useStore();
@@ -215,8 +220,10 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
   const [q, setQ] = useState("");
   const { data: hits } = useQuery<GazetteerHit[]>({
     key: [q, page ?? null],
-    // The list ships with the app: only the page's Passages change its order.
-    deps: page ? { ids: [page] } : { none: true },
+    // The list ships with the app, but which of its places the Vault holds
+    // (PLAN §43) and the page's Passages, which order it (§40), change with
+    // any page: a Place added elsewhere is never offered as new.
+    deps: { any: true },
     enabled: q !== "",
     fetch: () => api.gazetteer(q, 8, page ?? null),
   });
@@ -233,15 +240,39 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
     },
     [s, onPick],
   );
+  const create = useCallback(
+    (c: BiblePlaceChoice) => {
+      // The names a pick gives (PLAN §43): its title, Aliases and `bible_place`.
+      const p = pickedPlace(c.hit, lang, places);
+      void make(p.title, p.fields);
+    },
+    [lang, places, make],
+  );
+  const box = useRef<HTMLDivElement>(null);
+  const refocus = () => box.current?.querySelector<HTMLInputElement>("[data-testid=tie-picker-input]")?.focus();
+  // A Bible place picked while the Vault's Place of its name may be it or
+  // another one near it: asked before anything is written (PLAN §43).
+  const { ask, question } = usePlaceQuestion(q, s.books, { refocus, onLink: onPick, onCreate: create });
   const extras = useMemo<PickerExtra[]>(
     () =>
       q && hits
         ? lookupChoices(q, places, hits, s.books, lang).flatMap((c): PickerExtra[] => {
             if (c.kind === "place")
-              // A Place the Vault holds that the search found by a Passage.
+              // A Place the Vault holds that the search found by ID or a
+              // Passage. One recognized as a Bible place carries its row,
+              // which also marks it among the picker's own matches.
               return exclude.has(c.doc.id)
                 ? []
-                : [{ key: c.doc.id, doc: c.doc.id, label: c.doc.label, type: "place", onPick: () => onPick(c.doc) }];
+                : [
+                    {
+                      key: c.doc.id,
+                      doc: c.doc.id,
+                      label: c.doc.label,
+                      type: "place",
+                      ...(c.row ? { place: c.row, detail: t.place_in_vault } : {}),
+                      onPick: () => onPick(c.doc),
+                    },
+                  ];
             return [
               {
                 key: c.hit.id,
@@ -249,30 +280,33 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
                 detail: t.journey_stop_new,
                 place: c.row,
                 type: "place",
-                onPick: () => void make(c.title, placeFields(c.hit)),
+                onPick: () => (c.ask ? ask({ ...c, ask: c.ask }) : create(c)),
               },
             ];
           })
         : [],
-    [q, hits, places, s.books, t, make, lang, exclude, onPick],
+    [q, hits, places, s.books, t, create, lang, exclude, onPick, ask],
   );
   return (
-    <DocPicker
-      types={PLACE}
-      value=""
-      testId="tie-picker-input"
-      placeholder={t.ties_edit.search_places}
-      filter={filter}
-      aliases
-      inlineList
-      autoFocus
-      createLabel={t.ties_edit.create_place}
-      extras={extras}
-      onQuery={setQ}
-      // Only a pick writes: typing writes nothing.
-      onChange={(_, d) => d && onPick(d)}
-      onCreate={(name) => void make(name)}
-    />
+    <div ref={box} className="grid min-w-0 gap-2">
+      <DocPicker
+        types={PLACE}
+        value=""
+        testId="tie-picker-input"
+        placeholder={t.ties_edit.search_places}
+        filter={filter}
+        aliases
+        inlineList
+        autoFocus
+        createLabel={t.ties_edit.create_place}
+        extras={extras}
+        onQuery={setQ}
+        // Only a pick writes: typing writes nothing.
+        onChange={(_, d) => d && onPick(d)}
+        onCreate={(name) => void make(name)}
+      />
+      {question}
+    </div>
   );
 }
 

@@ -104,7 +104,9 @@ The landing page (synesis-app.vercel.app) counts visits with Vercel Web Analytic
 ```sh
 cargo test -p engine                       # parser, index, vault, two-device sync
 cargo run -p engine --example inspect -- <vault>   # print what the engine sees in a vault
-npm run test:e2e                           # Cypress: UI end-to-end + TS unit specs (dev app must be running)
+npm run test:unit                          # TS unit tests
+npm run test:component                     # screens and components in a real browser, no app needed
+npm run test:e2e                           # whole user tasks on the real app (dev app must be running; nightly in CI)
 node scripts/ui-smoke.mjs '<steps>'        # headless UI run against the dev app (see CLAUDE.md)
 ```
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds the Map's bundled atlas (ADR 0030, PLAN §43) into public/atlas/:
+// Builds the Map's bundled atlas (ADR 0030, PLAN §44) into public/atlas/:
 //
 //   heights/{z}/{x}/{y}.png
 //       terrain heights, as lossless Terrarium pictures (256 px, RGB: a pixel

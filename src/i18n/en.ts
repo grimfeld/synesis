@@ -76,7 +76,7 @@ export const en = {
   },
   /** `mod` is the platform's zoom key: "⌘" on a Mac, "Ctrl" elsewhere. */
   timeline_hint: (mod: string) =>
-    `Events and dated Subjects along the Bible's chronology. Scroll for the Lanes, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click to open.`,
+    `Events and dated Subjects along the Bible's chronology. Scroll for the Lanes, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click a Subject or an Event to pick it, double-click to open, double-click an empty spot to add an Event there.`,
   /** Shown once per Device, at the first plain wheel over the Timeline. */
   tl_wheel_hint: (mod: string) =>
     `To zoom, hold ${mod} while you scroll, or pinch. Shift + scroll moves through the years.`,
@@ -110,6 +110,26 @@ export const en = {
   tl_filter_in_view: "Only Lanes in view",
   tl_filter_event_lines: "Event lines",
   tl_lane_hide: (name: string) => `Hide ${name}`,
+  /** The picked Subject's Lane (CONTEXT.md, Pick), pinned under the Events Lane. */
+  tl_pick_label: (name: string) => `Picked: ${name}`,
+  tl_pick_close: (name: string) => `Close ${name}`,
+  /** The picked Lane's actions (#449); Hide reads `tl_lane_hide` to a screen reader. */
+  tl_pick_hub: "Open Hub",
+  tl_pick_zoom: "Zoom to its years",
+  tl_pick_hide: "Hide",
+  /** The picked Event's card (spec #445). */
+  tl_event_label: (name: string) => `Picked Event: ${name}`,
+  tl_event_previous: "Previous",
+  tl_event_next: "Next",
+  tl_event_place: "Place",
+  tl_event_characters: "Characters",
+  tl_event_alive: "Alive then",
+  /** An age at the Event, in whole years; `about` when a Date used is not sure. */
+  tl_event_age: (n: string, about: boolean) => (about ? `about ${n}` : n),
+  tl_event_alive_none: "No Character with a Born and a Died Date was alive then.",
+  tl_event_alive_all: (n: string) => `Show all ${n}`,
+  /** A Cluster as a screen reader hears it: how many, then each member's title and Date. */
+  tl_cluster_label: (n: number, names: string) => `${n} together: ${names}`,
   tl_hidden_lanes: "Hidden Lanes",
   tl_hidden_show: "Show",
   tl_hidden_show_name: (name: string) => `Show ${name}`,
@@ -383,6 +403,7 @@ export const en = {
   property_labels: {
     aliases: "Also known as",
     ancestors: "Ancestors",
+    bible_place: "Bible place",
     border: "Border",
     born: "Born",
     born_place: "Birthplace",
@@ -1002,6 +1023,8 @@ export const en = {
   verses: "Verses",
   aliases: "Aliases",
   add_alias: "Add alias",
+  alias_n: (n: number) => `Alias ${n}`,
+  alias_remove: (name: string) => `Remove the Alias ${name}`,
   no_mentions: "Nothing mentions this yet.",
   show_on_map: "Show on map",
   set_location: "Set location",
@@ -1010,6 +1033,12 @@ export const en = {
   gazetteer_hint:
     "Places from OpenBible.info (CC BY 4.0), found by their name, another Bible spelling, their modern name or a Passage that names them (“Acts 13”). Pick one to fill the coordinates.",
   place_row_verses: (n: number) => (n === 1 ? "1 verse" : `${n} verses`),
+  /** A picker row for a Place the Vault holds that is this Bible place (PLAN §43). */
+  place_in_vault: "In your Vault",
+  /** The question when the user's Place lies near two Bible places of its name (PLAN §43). */
+  place_question_title: (title: string) => `Which place is your “${title}”?`,
+  place_question_body: "It lies within 50 km of more than one Bible place of this name. Which one is it?",
+  place_question_neither: "Neither of these",
   place_map_hint:
     "Click the map to set the location, look the place up above, or type its coordinates.",
   coordinates: "Coordinates",

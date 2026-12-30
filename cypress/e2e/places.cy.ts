@@ -1,4 +1,5 @@
 import { liveWebGL2AtMost, trackWebGL2, withoutWebGL2 } from "../support/map";
+import { freshVaultEachTest, vaultFile } from "../support/vault";
 
 // Place lookup (PLAN §14.6): bundled gazetteer in the New Place dialog and a
 // Set-location dialog on the Place hub (pick from the gazetteer or click the map).
@@ -7,12 +8,14 @@ describe("Places", () => {
   // One test switches to French; the rest assert English strings.
   afterEach(() => cy.bridge("set_language", { lang: "en" }));
 
-  it("New Place: picking a gazetteer hit fills title, coordinates and modern name", () => {
+  it("New Place: picking a gazetteer hit fills title, Alias, coordinates and modern name", () => {
     cy.runCommand("New Place");
     cy.get("[data-testid=new-doc-form]").should("contain", "Place");
     cy.get("[data-testid=gazetteer] input").type("Eph");
     cy.get("[data-testid=gazetteer-option]").contains("Ephesus").click();
     cy.get("[data-testid=new-doc-title]").should("have.value", "Ephesus");
+    // Its name in the app's other language is an Alias; its modern name never (PLAN §43).
+    cy.get("[data-testid=new-doc-alias]").should("have.length", 1).and("have.value", "Éphèse");
     cy.get("[data-testid=new-doc-form] input[placeholder='31.7683']").should(
       "have.value",
       "37.9391",
@@ -29,6 +32,14 @@ describe("Places", () => {
       "have.value",
       "Ephesus",
     );
+    // The entry's ID is in the file, and the Properties panel leaves it out (ADR 0029).
+    cy.get("[data-testid=property-bible_place]").should("not.exist");
+    cy.docByTitle("Ephesus (test)").then((d) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+        expect(text).to.match(/^bible_place: a5feb15$/m);
+        expect(text).to.contain("Éphèse");
+      });
+    });
   });
 
   it("New Place: a Bible place is picked with the keyboard, and Escape closes only the list", () => {
@@ -45,7 +56,8 @@ describe("Places", () => {
         cy.get("[data-testid=gazetteer] input").should("have.attr", "aria-activedescendant", id);
       });
     cy.get("[data-testid=gazetteer] input").type("{enter}");
-    cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch");
+    // The second, Antioch in Pisidia, is the less mentioned: it says which it is (PLAN §43).
+    cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch (of Pisidia)");
     cy.get("[data-testid=new-doc-form] input[placeholder='31.7683']").should("not.have.value", "");
     // Escape on an open list closes the list; the dialog stays.
     cy.get("[data-testid=gazetteer] input").type("Ephesus");
@@ -70,6 +82,7 @@ describe("Places", () => {
     cy.get("[data-testid=gazetteer-option] [data-testid=place-row-modern]").first().should("have.attr", "lang", "en");
     cy.get("[data-testid=gazetteer-option]").first().click();
     cy.get("[data-testid=new-doc-title]").should("have.value", "Éphèse");
+    cy.get("[data-testid=new-doc-alias]").should("have.length", 1).and("have.value", "Ephesus");
     // Two Antioches read apart by their French notes, in French.
     cy.get("[data-testid=gazetteer] input").type("Antioche");
     cy.get("[data-testid=gazetteer-option] [data-testid=place-row-note]")
@@ -123,11 +136,236 @@ describe("Places", () => {
         cy.get("[data-testid=place-row-verses]").should("have.text", "Acts 6:5, 11:19, 11:20");
         cy.get("[data-testid=place-row-count]").should("have.text", "18 verses");
       });
-    // Picking one titles the Place with the plain name.
+    // Picking the less mentioned titles the Place with what tells it apart.
     cy.get("[data-testid=gazetteer-option]")
       .filter(":has([data-testid=place-row-note]:contains('in Pisidia'))")
       .click();
-    cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch");
+    cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch (of Pisidia)");
+  });
+
+  it("New Place: both Antiochs in one Vault, the existing one not renamed (PLAN §43)", () => {
+    // The demo Vault holds Antioch in Syria as "Antioch".
+    cy.docByTitle("Antioch").then((syria) => {
+      cy.runCommand("New Place");
+      cy.get("[data-testid=gazetteer] input").type("Antioch");
+      cy.get("[data-testid=gazetteer-option]")
+        .filter(":has([data-testid=place-row-note]:contains('in Pisidia'))")
+        .click();
+      cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch (of Pisidia)");
+      // The plain name, then the French one.
+      cy.get("[data-testid=new-doc-alias]").should(($a) =>
+        expect([...$a].map((e) => (e as HTMLInputElement).value)).to.deep.equal(["Antioch", "Antioche"]),
+      );
+      // Removed before creating: the focus goes to the Alias before it.
+      cy.get("[data-testid=new-doc-alias-remove]").eq(1).click();
+      cy.get("[data-testid=new-doc-alias]").should("have.length", 1).first().should("have.focus");
+      // An Alias is edited like any field.
+      cy.get("[data-testid=new-doc-alias]").clear().type("Pisidian Antioch");
+      // The last one removed: the focus goes to the title.
+      cy.get("[data-testid=new-doc-alias-remove]").click();
+      cy.get("[data-testid=new-doc-aliases]").should("not.exist");
+      cy.get("[data-testid=new-doc-title]").should("have.focus");
+      cy.get("[data-testid=gazetteer] input").type("Antioch");
+      cy.get("[data-testid=gazetteer-option]")
+        .filter(":has([data-testid=place-row-note]:contains('in Pisidia'))")
+        .click();
+      cy.get("[data-testid=new-doc-alias]").eq(1).clear().type("Antioche de Pisidie");
+      cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
+      cy.hubTitle("Antioch (of Pisidia)");
+      cy.docByTitle("Antioch (of Pisidia)").then((pisidia) => {
+        cy.task<string>("file:read", vaultFile(pisidia.path)).then((text) => {
+          expect(text).to.match(/^bible_place: a6c704a$/m);
+          expect(text).to.contain("Antioche de Pisidie");
+        });
+      });
+      // The Antioch the Vault had keeps its title and its file.
+      cy.docByTitle("Antioch").its("path").should("equal", syria.path);
+    });
+  });
+
+  // Recognition in the pickers (PLAN §43): by bible_place ID, else by name and
+  // position. Each test on its own copy, so a Place another test made is not recognized.
+  describe("pickers recognize a Place the Vault already has", () => {
+    freshVaultEachTest();
+    beforeEach(() => cy.openApp());
+
+    const stopPicker = (q: string) => {
+      cy.openDoc("Paul's second missionary journey");
+      cy.get("[data-testid=journey-add-stop]").click();
+      cy.get("[data-testid=journey-stop-input]").type(q);
+    };
+    const stopOption = "[data-testid=journey-stop-option]";
+
+    it("Pickers: the Vault's Antioch is the user's own, and the other Antioch is still offered (PLAN §43)", () => {
+      // The demo Vault holds Antioch in Syria as "Antioch", with its ID.
+      stopPicker("Antioch");
+      cy.get(stopOption).first().should("have.attr", "data-kind", "place").and("have.attr", "data-recognized");
+      cy.get(stopOption).first().find("[data-testid=place-row-name]").should("have.text", "Antioch");
+      cy.get(stopOption).first().find("[data-testid=place-row-note]").should("have.text", "in Syria");
+      cy.get(stopOption).first().find("[data-testid=place-row-tag]").should("have.text", "In your Vault");
+      // Antioch in Pisidia is offered as new; Antioch in Syria is not offered twice.
+      cy.get(`${stopOption}[data-kind=gazetteer][data-id=a6c704a]`).should("exist");
+      cy.get(`${stopOption}[data-kind=gazetteer][data-id=ae41ab4]`).should("not.exist");
+      // The shared Place picker likewise.
+      cy.openDoc("Paul in Ephesus");
+      cy.get("[data-testid=hub-event-place-add]").click();
+      cy.get("[data-testid=tie-picker-input]").type("Antioch");
+      cy.get("[data-testid=hub-event-place-picker] [data-testid=picker-option][data-recognized]")
+        .should("have.length", 1)
+        .find("[data-testid=place-row-note]")
+        .should("have.text", "in Syria");
+      cy.get("[data-testid=hub-event-place-picker] [data-testid=picker-extra]:not([data-recognized]) [data-testid=place-row-note]").should(
+        ($n) => expect([...$n].map((e) => e.textContent)).to.include("in Pisidia").and.not.include("in Syria"),
+      );
+    });
+
+    it("Pickers: no second Ephesus in French, where the Vault's is named in English (PLAN §43)", () => {
+      cy.bridge("set_language", { lang: "fr" });
+      cy.openApp();
+      // An Event whose Place is not Ephesus, which the picker would leave out.
+      cy.openDoc("Paul in Rome");
+      cy.get("[data-testid=hub-event-place-add]").click();
+      cy.get("[data-testid=tie-picker-input]").type("Éphèse");
+      // Found by its ID: the Vault's "Ephesus", marked as the user's own.
+      cy.get("[data-testid=hub-event-place-picker] [data-testid=picker-extra][data-recognized]")
+        .should("have.length", 1)
+        .find("[data-testid=place-row-name]")
+        .should("have.text", "Ephesus");
+      cy.get("[data-testid=hub-event-place-picker]").should(($p) =>
+        expect(
+          $p.find("[data-testid=picker-extra]:not([data-recognized]) [data-testid=place-row-name]").filter((_, e) => e.textContent === "Éphèse"),
+        ).to.have.length(0),
+      );
+      cy.get("[data-testid=tie-picker-input]").type("{esc}");
+      stopPicker("Éphèse");
+      cy.get(`${stopOption}[data-recognized]`).should("have.length", 1).and("contain", "Ephesus");
+      cy.get(`${stopOption}[data-kind=gazetteer][data-id=a5feb15]`).should("not.exist");
+    });
+
+    it("Pickers: a Place of the name with no position shows beside the list's, with its verses (PLAN §43)", () => {
+      cy.bridge("create_document", { docType: "place", title: "Lystra", fields: {}, body: "Where Paul was stoned.\n" });
+      cy.docByTitle("Lystra").then((d) => {
+        cy.task<string>("file:read", vaultFile(d.path)).then((before) => {
+          cy.openApp();
+          stopPicker("Lystra");
+          cy.get(`${stopOption}[data-kind=place][data-id=${d.id}]`).should("not.have.attr", "data-recognized");
+          cy.get(`${stopOption}[data-kind=gazetteer]`)
+            .first()
+            .within(() => {
+              cy.get("[data-testid=place-row-name]").should("have.text", "Lystra");
+              // The verse the Journey's Passage (Ac 15:36–18:22) names leads, then the first ones (PLAN §40).
+              cy.get("[data-testid=place-row-verses]").should("have.text", "Acts 16:1, 14:6, 14:8");
+            });
+          // Recognition writes nothing.
+          cy.task<string>("file:read", vaultFile(d.path)).should("equal", before);
+        });
+      });
+    });
+
+    it("Pickers: a Place near both Jerichos asks which one it is, showing their verses (PLAN §43)", () => {
+      cy.bridge("create_document", { docType: "place", title: "Jericho", fields: { lat: 31.86, lon: 35.44 }, body: "" });
+      cy.docByTitle("Jericho").then((jericho) => {
+        cy.task<string>("file:read", vaultFile(jericho.path)).then((before) => {
+          cy.openApp();
+          stopPicker("Jericho");
+          // Not recognized: both Jerichos are offered, and the user's own.
+          cy.get(`${stopOption}[data-kind=place][data-id=${jericho.id}]`).should("exist");
+          cy.get(`${stopOption}[data-kind=gazetteer][data-id=aaf03fa]`).should("exist");
+          cy.get(`${stopOption}[data-kind=gazetteer][data-id=a231f80]`).click();
+          cy.get("[data-testid=place-question]").should("contain", "Jericho");
+          cy.get("[data-testid=place-question-option]").should("have.length", 2);
+          cy.get("[data-testid=place-question-option] [data-testid=place-row-verses]").should("have.length", 2);
+          cy.get("[data-testid=place-question-option]").first().should("have.focus");
+          // Typing drops the question for good: deleting the letter does not bring it back.
+          cy.get("[data-testid=journey-stop-input]").type("x");
+          cy.get("[data-testid=place-question]").should("not.exist");
+          cy.get("[data-testid=journey-stop-input]").type("{backspace}").should("have.value", "Jericho").and("have.focus");
+          cy.get(`${stopOption}[data-kind=gazetteer][data-id=a231f80]`).should("exist");
+          cy.get("[data-testid=place-question]").should("not.exist");
+          cy.get(`${stopOption}[data-kind=gazetteer][data-id=a231f80]`).click();
+          cy.get("[data-testid=place-question-option]").first().should("have.focus");
+          // Cancel: nothing added, the focus back in the search box.
+          cy.get("[data-testid=place-question-cancel]").click();
+          cy.get("[data-testid=place-question]").should("not.exist");
+          cy.get("[data-testid=journey-stop-input]").should("have.focus");
+          // Their Jericho is the one picked: the Stop links to it, no new Place.
+          cy.get("[data-testid=journey-stop]").its("length").then((n) => {
+            cy.get(`${stopOption}[data-kind=gazetteer][data-id=a231f80]`).click();
+            cy.get("[data-testid=place-question-option][data-id=a231f80]").click();
+            cy.get("[data-testid=journey-stop]").should("have.length", n + 1).last().should("have.attr", "data-status", "ok");
+            cy.get("[data-testid=journey-stop-input]").should("have.focus");
+            cy.docByTitle("Paul's second missionary journey").then((j) =>
+              cy.task<string>("file:read", vaultFile(j.path)).should("match", /"\[\[Jericho\]\]"\]/),
+            );
+            // Neither: the picked one is made as a new Place, saying which it is.
+            cy.get("[data-testid=journey-stop-input]").type("Jericho");
+            cy.get(`${stopOption}[data-kind=gazetteer][data-id=a231f80]`).click();
+            cy.get("[data-testid=place-question-neither]").click();
+            cy.get("[data-testid=journey-stop]").should("have.length", n + 2);
+            cy.docByTitle("Jericho (Tell es Sultan)").then((d) =>
+              cy.task<string>("file:read", vaultFile(d.path)).should("match", /^bible_place: a231f80$/m),
+            );
+          });
+          // The user's Jericho is untouched.
+          cy.task<string>("file:read", vaultFile(jericho.path)).should("equal", before);
+        });
+      });
+    });
+
+    it("Pickers: an Event's Place picker asks which Jericho, and links or makes it (PLAN §43)", () => {
+      cy.bridge("create_document", { docType: "place", title: "Jericho", fields: { lat: 31.86, lon: 35.44 }, body: "" });
+      cy.docByTitle("Jericho").then((jericho) => {
+        cy.task<string>("file:read", vaultFile(jericho.path)).then((before) => {
+          cy.openApp();
+          const picker = "[data-testid=hub-event-place-picker]";
+          const search = "[data-testid=tie-picker-input]";
+          const sultan = `${picker} [data-testid=picker-extra]:not([data-recognized])`;
+          const openPicker = () => {
+            cy.get("[data-testid=hub-event-place-add]").click();
+            cy.get(search).type("Jericho");
+            cy.get(sultan).filter(":contains('Tell es Sultan')").first().click();
+            cy.get("[data-testid=place-question]").should("contain", "Jericho");
+            cy.get("[data-testid=place-question-option]").should("have.length", 2).first().should("have.focus");
+          };
+          cy.openDoc("Paul in Ephesus");
+          openPicker();
+          // Escape closes the question only: the picker stays, the focus back in its search.
+          cy.focused().type("{esc}");
+          cy.get("[data-testid=place-question]").should("not.exist");
+          cy.get(picker).should("exist");
+          cy.get(search).should("have.focus").and("have.value", "Jericho");
+          // Typing drops it for good: deleting the letter does not bring it back.
+          cy.get(sultan).filter(":contains('Tell es Sultan')").first().click();
+          cy.get("[data-testid=place-question]").should("exist");
+          cy.get(search).type("x");
+          cy.get("[data-testid=place-question]").should("not.exist");
+          cy.get(search).type("{backspace}").should("have.value", "Jericho");
+          cy.get(sultan).should("exist");
+          cy.get("[data-testid=place-question]").should("not.exist");
+          cy.get(search).should("have.focus");
+          // Cancel: nothing written, the focus back in the search.
+          cy.get(sultan).filter(":contains('Tell es Sultan')").first().click();
+          cy.get("[data-testid=place-question-cancel]").click();
+          cy.get("[data-testid=place-question]").should("not.exist");
+          cy.get(search).should("have.focus");
+          // Their Jericho is the one picked: the Event's Place is their Jericho.
+          cy.get(sultan).filter(":contains('Tell es Sultan')").first().click();
+          cy.get("[data-testid=place-question-option][data-id=a231f80]").click();
+          cy.get(picker).should("not.exist");
+          cy.get("[data-testid=hub-event-place-row]").should("have.length", 1).and("have.attr", "data-id", jericho.id);
+          // Neither: the picked one is made as a new Place, saying which it is.
+          openPicker();
+          cy.get("[data-testid=place-question-neither]").click();
+          cy.get(picker).should("not.exist");
+          cy.docByTitle("Jericho (Tell es Sultan)").then((d) => {
+            cy.task<string>("file:read", vaultFile(d.path)).should("match", /^bible_place: a231f80$/m);
+            cy.get("[data-testid=hub-event-place-row]").should("have.length", 1).and("have.attr", "data-id", d.id);
+          });
+          // The user's Jericho is untouched.
+          cy.task<string>("file:read", vaultFile(jericho.path)).should("equal", before);
+        });
+      });
+    });
   });
 
   it("Set location: the Antioch the page's Passage names comes first, with that verse (PLAN §40)", () => {

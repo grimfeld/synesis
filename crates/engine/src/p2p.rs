@@ -512,6 +512,10 @@ pub struct Node {
     /// modification time stand, so a round every 30 seconds does not reread
     /// every picture in the Vault.
     hashes: Mutex<HashMap<String, KnownHash>>,
+    /// Held while a peer's snapshot is stored: in a first sync the peer
+    /// pushes a file while this Device pulls it, and two writers of one
+    /// `.part` would rename it into place half written.
+    storing: Mutex<()>,
 }
 
 /// An attachment's size, modification time and hash.
@@ -659,6 +663,7 @@ impl Node {
             attachments_dir: vault_root.join(crate::attachments::FOLDER),
             vault_root: vault_root.to_path_buf(),
             hashes: Mutex::new(HashMap::new()),
+            storing: Mutex::new(()),
         });
         tokio::spawn(Node::accept_loop(node.clone()));
         tokio::spawn(Node::dial_loop(node.clone()));
@@ -1691,6 +1696,7 @@ impl Node {
         // one: a time near `i64::MAX` would win every round and does not fit
         // in a file time everywhere.
         let mtime = config::clamp_stamp(e.mtime_ms);
+        let _one_at_a_time = self.storing.lock().unwrap_or_else(|p| p.into_inner());
         if fs::read(&path).is_ok_and(|mine| mine == bytes) {
             // Nothing new. A fast clock offers the same file every round;
             // touching it would make it look freshly arrived each time.
@@ -2926,6 +2932,43 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"abcd");
         node.shutdown().await;
     }
+
+    /// In a first sync the host pushes a snapshot while the joiner pulls it:
+    /// two tasks store the same file at once. Whoever is told it landed
+    /// finds it whole, as the merge reads it from then on, and it lands once.
+    #[tokio::test]
+    async fn a_file_stored_twice_at_once_lands_once_and_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let node = start(dir.path(), member(&id(), "Self")).await;
+        let host = id();
+        let bytes = vec![7u8; 256 * 1024];
+        for i in 0..200 {
+            let entry = Entry {
+                device: host.as_str().into(),
+                name: format!("DOC{i}.loro"),
+                size: bytes.len() as u64,
+                mtime_ms: 1_000_000,
+            };
+            let path = node.sync_dir.join(host.as_str()).join(&entry.name);
+            let together = std::sync::Barrier::new(2);
+            let store = || {
+                together.wait();
+                let landed = node.write_file(&entry, &bytes);
+                if landed {
+                    assert!(fs::read(&path).unwrap() == bytes, "file {i} is not whole");
+                }
+                landed
+            };
+            let landed = std::thread::scope(|s| {
+                let other = s.spawn(store);
+                [store(), other.join().unwrap()]
+            });
+            assert_eq!(landed.iter().filter(|l| **l).count(), 1, "file {i}");
+            assert_eq!(mtime_ms(&path), 1_000_000, "file {i} keeps the peer's time");
+        }
+        node.shutdown().await;
+    }
+
     /// A Device as the app runs one: its Vault behind the lock, its node, and
     /// the merge worker the node's arrivals are handed to.
     struct Running {
@@ -3031,11 +3074,16 @@ mod tests {
     /// "Sync now" finds nothing to send.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_first_sync_merges_in_batches_while_files_arrive() {
-        // Measured on the build machine (debug build, this test alone),
-        // three runs with the cited Verses: 8.64 s, 9.11 s, 9.76 s; median
-        // 9.11 s. The limit is three times the median.
-        const LIMIT: Duration = Duration::from_millis(27_330);
+        use crate::document::DocType;
         const DOCS: usize = 1_000;
+        // Merging the files one by one takes a batch for nearly each. In
+        // batches there are about 4, on an idle machine as on one running
+        // ten of this test at once.
+        const MOST_BATCHES: usize = 30;
+        // No limit on how long the sync takes, which is as long as the
+        // machine is busy: only on how many passes of the loop below, each
+        // reading every document on both Devices, bring it no further.
+        const MOST_IDLE_PASSES: usize = 40;
         // One Note in 20 cites a Verse of Psalm 119: the host holds its
         // Book, Chapter and Verse pages, which the joiner must not make
         // again under ids of its own before the host's arrive.
@@ -3043,7 +3091,6 @@ mod tests {
             0 => format!("Line {i}. See Psalm 119:{}.", i / 20 + 1),
             _ => format!("Line {i}."),
         };
-        let started = Instant::now();
         let dir = tempfile::tempdir().unwrap();
         let (root_a, data_a) = (dir.path().join("host"), dir.path().join("host-data"));
         let (root_b, data_b) = (dir.path().join("joiner"), dir.path().join("joiner-data"));
@@ -3054,7 +3101,7 @@ mod tests {
         for i in 0..DOCS {
             host_vault
                 .create(
-                    crate::document::DocType::Note,
+                    DocType::Note,
                     &format!("Note {i}"),
                     &serde_json::Map::new(),
                     &cited(i),
@@ -3083,10 +3130,18 @@ mod tests {
             assert!(v.read(&d.id).is_ok(), "a merged document reads back");
             seen.lock().unwrap().get_or_insert(arrived);
             let mut edit = edit.lock().unwrap();
-            if edit.is_none() {
+            if edit.is_some() {
+                return;
+            }
+            // A Note that cites a Verse: its pages may still be on their way,
+            // and saving the Note must not make them here.
+            for d in changed.iter().filter(|d| d.doc_type == DocType::Note) {
                 let text = v.read(&d.id).unwrap().text;
-                v.write(&d.id, &format!("{text}Joiner line.\n")).unwrap();
-                *edit = Some(d.id.clone());
+                if text.contains("See Psalm") {
+                    v.write(&d.id, &format!("{text}Joiner line.\n")).unwrap();
+                    *edit = Some(d.id.clone());
+                    return;
+                }
             }
         });
         let mut host =
@@ -3113,44 +3168,62 @@ mod tests {
         next_event(&mut joiner, |e| matches!(e, Event::Approved)).await;
 
         let text = |r: &Running, id: &str| r.vault.lock().unwrap().read(id).map(|d| d.text);
-        let synced = tokio::time::timeout(LIMIT.saturating_sub(started.elapsed()), async {
-            let mut host_edited = false;
-            loop {
-                let id = shared.lock().unwrap().clone();
-                if let (Some(id), false) = (&id, host_edited) {
-                    // The host edits the same document while the sync runs.
-                    let mut v = host.vault.lock().unwrap();
-                    let base = v.read(id).unwrap().text;
-                    v.write(id, &format!("{base}Host line.\n")).unwrap();
-                    host_edited = true;
-                }
-                if let (Some(id), true) = (&id, host_edited) {
-                    let both = |t: Result<String, _>| {
-                        t.is_ok_and(|t: String| {
-                            t.contains("Joiner line.") && t.contains("Host line.")
-                        })
-                    };
-                    if both(text(&host, id))
-                        && both(text(&joiner, id))
-                        && ids
-                            .iter()
-                            .all(|i| text(&joiner, i).ok() == text(&host, i).ok())
-                    {
-                        return;
-                    }
-                }
-                // What the shell does after a save.
-                host.node.notify_changed();
-                joiner.node.notify_changed();
-                tokio::time::sleep(Duration::from_millis(500)).await;
+        let mut host_edited = false;
+        // How far the sync is: files arrived, documents that read the same on
+        // both Devices, and whether both edits are on both. None of them can
+        // grow without end, so neither can the loop.
+        let mut furthest = (0, 0, false);
+        let mut idle_passes = 0;
+        loop {
+            let id = shared.lock().unwrap().clone();
+            if let (Some(id), false) = (&id, host_edited) {
+                // The host edits the same document while the sync runs.
+                let mut v = host.vault.lock().unwrap();
+                let base = v.read(id).unwrap().text;
+                v.write(id, &format!("{base}Host line.\n")).unwrap();
+                host_edited = true;
             }
-        })
-        .await;
-        assert!(
-            synced.is_ok(),
-            "the first sync took longer than {LIMIT:?}: {:?}",
-            started.elapsed()
-        );
+            let both_edits = id.as_ref().is_some_and(|id| {
+                [&host, &joiner].iter().all(|r| {
+                    text(r, id)
+                        .is_ok_and(|t| t.contains("Joiner line.") && t.contains("Host line."))
+                })
+            });
+            let differ: Vec<&String> = ids
+                .iter()
+                .filter(|i| text(&joiner, i).ok() != text(&host, i).ok())
+                .collect();
+            let arrived = joiner.arrived.load(std::sync::atomic::Ordering::SeqCst);
+            let batches = joiner.queue.batches();
+            assert!(
+                batches <= MOST_BATCHES,
+                "{batches} merge batches for {arrived} files"
+            );
+            if both_edits && differ.is_empty() {
+                break;
+            }
+            let now = (
+                furthest.0.max(arrived.min(ids.len())),
+                furthest.1.max(ids.len() - differ.len()),
+                furthest.2 || both_edits,
+            );
+            if now != furthest {
+                (furthest, idle_passes) = (now, 0);
+            } else {
+                idle_passes += 1;
+            }
+            assert!(
+                idle_passes < MOST_IDLE_PASSES,
+                "the first sync stopped: {arrived} files arrived, both edits on both: \
+                 {both_edits}, {} documents differ, the first on the host: {:?}",
+                differ.len(),
+                differ.first().map(|i| text(&host, i))
+            );
+            // What the shell does after a save.
+            host.node.notify_changed();
+            joiner.node.notify_changed();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
 
         let total = joiner.arrived.load(std::sync::atomic::Ordering::SeqCst);
         assert!(total >= DOCS, "{total} files arrived");
@@ -3163,12 +3236,10 @@ mod tests {
             "the first document was readable only once {first} of {total} files had arrived"
         );
         let batches = joiner.queue.batches();
-        assert!(batches <= 30, "{batches} merge batches");
         assert!(batches > 1, "merged in one go, not while files arrived");
 
         // Every Scripture page once, with the host's id: none made again
         // on the joiner, even once the round has ended or paused.
-        use crate::document::DocType;
         let pages = |r: &Running| {
             let mut out: Vec<(String, String)> = r
                 .vault
