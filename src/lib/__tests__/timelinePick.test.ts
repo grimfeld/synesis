@@ -422,6 +422,53 @@ describe("layoutPickedLane", () => {
     expect(out.labels.map((l) => [l.key, l.line])).to.deep.equal([["s:0", 0]]);
   });
 
+  describe("never Clusters a Span: the life bar and both its Places stay", () => {
+    const paul = doc("Paul");
+    const places = { born: doc("Tarsus", "place"), died: doc("Rome", "place") };
+    const life = (from: number, to: number) =>
+      mark(paul, from, to, { key: "Paul:born-died", label: "Paul", text: `${from} – ${to}` });
+    const events = (years: number[], name = "Event") =>
+      years.map((y, i) => {
+        const ev = doc(`${name} ${i}`, "event");
+        return mark(ev, y, null, { key: `e${i}`, label: ev.title });
+      });
+    const width = (t: string) => t.length * 5.7;
+    function check(out: ReturnType<typeof layoutPickedLane>, from: number, to: number) {
+      const bar = out.placed.find((p) => p.key === "Paul:born-died");
+      expect(bar, "the life is still a bar of its own").toBeDefined();
+      expect(bar!.marks).to.have.length(1);
+      expect(bar!.x2).to.equal(to);
+      expect(bar!.x).to.equal(from);
+      for (const p of out.placed) if (p.marks.length > 1) expect(p.marks.every((m) => m.to == null)).to.equal(true);
+      const texts = out.labels.map((l) => l.text);
+      expect(texts).to.include("Tarsus");
+      expect(texts).to.include("Rome");
+      expect(out.labels.find((l) => l.text === "Rome")!.x).to.equal(to - width("Rome"));
+    }
+
+    it("with Events crowding the start of a life: 40–110, Events at 28 to 40", () => {
+      const marks = [life(40, 110), ...events([28, 31, 34, 37, 40], "Journey")];
+      const out = layoutPickedLane(placeMarks(marks, (y) => y * 6, 1000), places, [0, 1000], width, 4);
+      check(out, 240, 660);
+    });
+
+    it("with Events in its first years: 4.5–50, Events in years 1 to 5", () => {
+      const marks = [life(4.5, 50), ...events([1, 2, 3, 4, 5])];
+      const px = (y: number) => 100 + y * 20;
+      const out = layoutPickedLane(placeMarks(marks, px, 1100), places, [100, 1100], width, 3);
+      check(out, 190, 1100);
+    });
+  });
+
+  it("gives a lone point the line a Span's label held when no other point can join it", () => {
+    const s = doc("s");
+    const marks = [mark(s, 0, 40, { key: "s:life", label: "a long life" }), mark(s, 1, null, { label: "pt" })];
+    const placed = placeMarks(marks, (y) => y * 10 + 100, 1000);
+    const out = layoutPickedLane(placed, {}, [0, 1000], (t) => t.length * 10, 1);
+    expect(out.placed.map((p) => [p.key, p.x2])).to.deep.equal([["s:life", 500], ["s:1", null]]);
+    expect(out.labels.map((l) => [l.key, l.line])).to.deep.equal([["s:1", 0]]);
+  });
+
   // A small seeded generator (mulberry32), so a failure replays.
   function rng(seed: number) {
     let a = seed >>> 0;
@@ -447,12 +494,14 @@ describe("layoutPickedLane", () => {
       const to = span ? from + 1 + Math.floor(r() * 40) : null;
       const label = "x".repeat(1 + Math.floor(r() * 18));
       const ev = r() < 0.6 ? doc(`e${i}`, "event") : owner;
-      out.push(mark(ev, from, to, { key: `m${i}`, label, type: ev.type }));
+      // The Subject's own Spans are lives, with a birth and a death Place.
+      const key = span && ev === owner ? `m${i}:born-died` : `m${i}`;
+      out.push(mark(ev, from, to, { key, label, type: ev.type }));
     }
     return out;
   }
 
-  it("labels every mark that isn't a Cluster within the line cap, merging the rest into Clusters", () => {
+  it("labels every lone point within the line cap, merging only points into Clusters; every Span stays a bar", () => {
     for (let seed = 1; seed <= 400; seed++) {
       const r = rng(seed);
       const marks = genLane(r);
@@ -460,13 +509,25 @@ describe("layoutPickedLane", () => {
       const px = (y: number) => 100 + y * scale;
       const maxLines = 1 + Math.floor(r() * 4);
       const placed = placeMarks(marks, px, PLOT[1]);
-      const places = r() < 0.5 ? { born: doc("bethlehem", "place") } : {};
+      const places = r() < 0.5 ? { born: doc("bethlehem", "place"), died: doc("jerusalem", "place") } : {};
       const out = layoutPickedLane(placed, places, PLOT, w, maxLines);
       const labelled = new Map(out.labels.map((l) => [l.key, l]));
+      // Every Span is still drawn as its own bar, where `placeMarks` put it.
+      for (const s of placed.filter((p) => p.x2 != null)) {
+        const bar = out.placed.find((p) => p.key === s.key);
+        expect(bar, `seed ${seed}: ${s.key} lost its bar`).toBeDefined();
+        expect(bar!.x2, `seed ${seed}: ${s.key}`).to.equal(s.x2);
+        expect(bar!.marks, `seed ${seed}: ${s.key}`).to.have.length(1);
+      }
+      // Only points make Clusters.
+      for (const p of out.placed)
+        if (p.marks.length > 1) {
+          expect(p.x2, `seed ${seed}: ${p.key}`).toBeNull();
+          for (const m of p.marks) expect(m.to == null && !m.runsOn, `seed ${seed}: ${p.key} holds ${m.key}`).to.equal(true);
+        }
       for (const p of out.placed) {
-        if (p.marks.length > 1) continue;
-        const seen = p.x2 != null && p.x < PLOT[0] && p.x2 >= PLOT[0] ? PLOT[0] : p.x;
-        if (seen < PLOT[0] || seen > PLOT[1]) continue;
+        if (p.marks.length > 1 || p.x2 != null) continue;
+        if (p.x < PLOT[0] || p.x > PLOT[1]) continue;
         const l = labelled.get(p.key);
         expect(l, `seed ${seed}: ${p.key} unlabelled`).toBeDefined();
         expect(l!.line, `seed ${seed}`).toBeLessThan(maxLines);
