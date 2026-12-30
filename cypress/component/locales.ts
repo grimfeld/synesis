@@ -8,6 +8,8 @@
 import { expectNoOverflow } from "../support/layout";
 import { withoutWebGL2 } from "../support/map";
 import { eventSheet, laneOf, pickSheet, unseeWheelHint } from "../support/timeline";
+import { en } from "../../src/i18n/en";
+import { fr } from "../../src/i18n/fr";
 
 const named = /^locales\.(en|fr)\.cy\.ts$/.exec(Cypress.spec.name)?.[1] as "en" | "fr" | undefined;
 if (!named) throw new Error(`no language in the spec's name: ${Cypress.spec.name}`);
@@ -1649,6 +1651,26 @@ describe("Locale layout", () => {
               expect($t[0].getBoundingClientRect().left).to.be.gte($a[0].getBoundingClientRect().right - 1);
             });
           });
+          expectNoOverflow();
+        });
+      }
+
+      // Link my Places to the Bible places list (PLAN §48) at 390px and
+      // 320px: « Relier mes Lieux à la liste des lieux bibliques » as the
+      // title, a Place near two of its name with the doubt line and both
+      // choices with their verses, and « Relier 1 Lieu » beside « Annuler ».
+      // The dialog fills the screen and wraps.
+      for (const width of [390, 320]) {
+        it(`keeps the review of Places to link inside a ${width}px phone`, () => {
+          cy.bridge("create_document", { docType: "place", title: "Hebron", fields: { lat: 31.53, lon: 35.1 } });
+          cy.bridge("create_document", { docType: "place", title: "Jericho", fields: { lat: 31.86, lon: 35.44 } });
+          cy.viewport(width, 740);
+          cy.openApp();
+          cy.runCommand((lang === "fr" ? fr : en).link_places);
+          cy.get("[data-testid=link-place]").should("have.length", 2);
+          fillsWidth("[data-slot=dialog-content]", "body");
+          cy.get("[data-testid=link-places-confirm]").should("be.visible");
+          cy.get("[data-testid=link-places-cancel]").should("be.visible");
           expectNoOverflow();
         });
       }

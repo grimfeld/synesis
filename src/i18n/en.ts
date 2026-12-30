@@ -742,6 +742,22 @@ export const en = {
   kind_label: "Label",
   kind_delete: (name: string) => `Delete ${name}`,
   fill_kinds: "Fill in Place kinds from the gazetteer",
+  link_places: "Link my Places to the Bible places list",
+  link_places_body:
+    "Each ticked Place gets the ID of its Bible place and, only where missing, its name in the other language, position, modern name and kind. Titles, text and what is already written stay as they are.",
+  link_places_loading: "Searching the Bible places list…",
+  link_places_none: "Every Place already has an ID, or has a name the Bible places list does not know.",
+  link_places_count: (n: number, ticked: number) => `${n === 1 ? "1 Place" : `${n} Places`} found, ${ticked} ticked`,
+  link_places_doubt:
+    "Several Bible places have this name, or the Place has no position: pick the one it is, if any.",
+  link_places_tick: (title: string) => `Link ${title}`,
+  link_places_confirm: (n: number) => (n === 1 ? "Link 1 Place" : `Link ${n} Places`),
+  link_places_done: (n: number) =>
+    n === 1 ? "1 Place linked to the Bible places list." : `${n} Places linked to the Bible places list.`,
+  link_places_skipped: (n: number, list: string) => `${n} skipped: ${list}.`,
+  link_places_failed: "Could not link the Places; nothing more was written.",
+  link_places_kept: (n: number, list: string) =>
+    `Undone, except ${list}, which ${n === 1 ? "has" : "have"} changed since.`,
   border: "Border",
   border_draw: "Draw Border",
   border_edit: "Edit Border",

@@ -372,15 +372,21 @@ pub fn display_title(s: &str) -> String {
 /// Set (or remove, with `None`) one scalar property in the frontmatter. Every
 /// other line and the body stay byte-for-byte untouched.
 pub fn set_frontmatter_field(text: &str, key: &str, value: Option<&str>) -> String {
+    set_frontmatter_yaml(text, key, value.map(yaml_str).as_deref())
+}
+
+/// [`set_frontmatter_field`] with the value already written as YAML (a
+/// number stays a number).
+pub fn set_frontmatter_yaml(text: &str, key: &str, value: Option<&str>) -> String {
     let (yaml, body_offset) = split_frontmatter(text);
     let Some(yaml) = yaml else {
         return match value {
-            Some(v) => with_frontmatter_fields(text, &[(key, &yaml_str(v))]),
+            Some(v) => with_frontmatter_fields(text, &[(key, v)]),
             None => text.to_string(),
         };
     };
     let re = Regex::new(&format!(r"^{}\s*:", regex::escape(key))).unwrap();
-    let rendered = value.map(|v| format!("{key}: {}", yaml_str(v)));
+    let rendered = value.map(|v| format!("{key}: {v}"));
     let mut lines: Vec<&str> = yaml.lines().collect();
     let idx = lines.iter().position(|l| re.is_match(l));
     // Continuation lines (block lists, nested maps) belong to the key above them.
@@ -701,6 +707,85 @@ pub fn with_frontmatter_fields(text: &str, fields: &[(&str, &str)]) -> String {
             out
         }
     }
+}
+
+/// Return `text` with `items` added at the end of the `key` list in its
+/// frontmatter, written the way the list already is (inline or block), or
+/// as a new inline list where it is missing, empty or null. Every entry
+/// already there, every other line and the body stay byte-for-byte as they
+/// were. `None` where the list is in a shape it cannot add to without
+/// rewriting it (a single scalar, a flow list over several lines).
+pub fn with_list_items(text: &str, key: &str, items: &[&str]) -> Option<String> {
+    let inline = format!(
+        "{key}: [{}]",
+        items
+            .iter()
+            .map(|i| yaml_str(i))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let (Some(yaml), _) = split_frontmatter(text) else {
+        let t = text.strip_prefix('\u{feff}').unwrap_or(text);
+        // An unclosed block is not one to put another above.
+        return (!t.starts_with("---"))
+            .then(|| with_frontmatter_fields(text, &[(key, &inline[key.len() + 2..])]));
+    };
+    let start = yaml.as_ptr() as usize - text.as_ptr() as usize;
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let lines: Vec<(usize, &str)> = yaml
+        .split_inclusive('\n')
+        .scan(start, |at, l| {
+            let here = *at;
+            *at += l.len();
+            Some((here, l))
+        })
+        .collect();
+    let bare = |l: &str| l.trim_end_matches(['\r', '\n']).to_string();
+    let re = Regex::new(&format!(r"^{}\s*:", regex::escape(key))).unwrap();
+    let mut out = text.to_string();
+    match lines.iter().position(|(_, l)| re.is_match(l)) {
+        None => out.insert_str(start + yaml.len(), &format!("{inline}{nl}")),
+        Some(i) => {
+            let (at, line) = lines[i];
+            let line = bare(line);
+            let colon = line.find(':').unwrap();
+            let value = line[colon + 1..].trim();
+            let block: Vec<&(usize, &str)> = lines[i + 1..]
+                .iter()
+                .take_while(|(_, l)| l.starts_with([' ', '\t']) || l.starts_with('-'))
+                .collect();
+            let empty = value.is_empty() || value == "~" || value == "null";
+            if empty && !block.is_empty() {
+                let first = bare(block[0].1);
+                let indent = &first[..first.len() - first.trim_start().len()];
+                if !first.trim_start().starts_with('-') {
+                    return None;
+                }
+                let (last_at, last) = block[block.len() - 1];
+                let added: String = items
+                    .iter()
+                    .map(|i| format!("{indent}- {}{nl}", yaml_str(i)))
+                    .collect();
+                out.insert_str(last_at + last.len(), &added);
+            } else if empty || value.split_whitespace().collect::<String>() == "[]" {
+                out.replace_range(at..at + line.len(), &inline);
+            } else if value.starts_with('[') && value.ends_with(']') {
+                let inner_end = at + line[..line.rfind(']').unwrap()].trim_end().len();
+                let added: String = items.iter().map(|i| format!(", {}", yaml_str(i))).collect();
+                out.insert_str(inner_end, &added);
+            } else {
+                return None;
+            }
+        }
+    }
+    // What was there, then what was added, or nothing at all.
+    let before = string_list(parse_frontmatter(yaml).get(key));
+    let after = string_list(parse_frontmatter(split_frontmatter(&out).0?).get(key));
+    let want: Vec<String> = before
+        .into_iter()
+        .chain(items.iter().map(|i| i.to_string()))
+        .collect();
+    (after == want).then_some(out)
 }
 
 /// Quote a string for a YAML scalar when needed.
@@ -1055,7 +1140,7 @@ mod section_tests {
 
 #[cfg(test)]
 mod doctype_tests {
-    use super::DocType;
+    use super::{with_list_items, DocType};
 
     #[test]
     fn a_writing_opens_in_the_editor_and_a_hub_does_not() {
@@ -1101,5 +1186,47 @@ mod doctype_tests {
         for t in DocType::ALL {
             assert!(!(t.is_writing() && t.is_hub()), "{t:?} is both");
         }
+    }
+
+    #[test]
+    fn list_items_are_appended_without_changing_the_entries_there() {
+        let add = |text: &str| with_list_items(text, "aliases", &["Jérusalem", "Zion: the city"]);
+        let body = "Body [[Paul]].\n";
+        // Missing: a new list, after the rest.
+        assert_eq!(
+            add(&format!("---\ntitle: J\n---\n{body}")).unwrap(),
+            format!("---\ntitle: J\naliases: [Jérusalem, \"Zion: the city\"]\n---\n{body}")
+        );
+        // Empty, as the templates write it, and null.
+        for empty in ["aliases: []", "aliases:", "aliases: ~"] {
+            assert_eq!(
+                add(&format!("---\n{empty}\nkind: town\n---\n{body}")).unwrap(),
+                format!("---\naliases: [Jérusalem, \"Zion: the city\"]\nkind: town\n---\n{body}"),
+                "{empty}"
+            );
+        }
+        // Inline: each entry stays as written.
+        assert_eq!(
+            add("---\naliases: [ 'Salem',Ariel ]\nkind: town\n---\n").unwrap(),
+            "---\naliases: [ 'Salem',Ariel, Jérusalem, \"Zion: the city\" ]\nkind: town\n---\n"
+        );
+        // Block, at its own indent, Windows line ends kept.
+        assert_eq!(
+            add("---\r\naliases:\r\n    - Salem\r\n    - \"Ariel\"\r\nkind: town\r\n---\r\n").unwrap(),
+            "---\r\naliases:\r\n    - Salem\r\n    - \"Ariel\"\r\n    - Jérusalem\r\n    - \"Zion: the city\"\r\nkind: town\r\n---\r\n"
+        );
+        assert_eq!(
+            add("---\naliases:\n- Salem\n---\n").unwrap(),
+            "---\naliases:\n- Salem\n- Jérusalem\n- \"Zion: the city\"\n---\n"
+        );
+        // A shape it cannot add to without rewriting it: nothing.
+        assert_eq!(add("---\naliases: Salem\n---\n"), None);
+        assert_eq!(add("---\naliases: [Salem, # what\n  Ariel]\n---\n"), None);
+        assert_eq!(add("---\naliases: [Salem] # hers\n---\n"), None);
+        // No frontmatter: one is made.
+        assert_eq!(
+            add(body).unwrap(),
+            format!("---\naliases: [Jérusalem, \"Zion: the city\"]\n---\n{body}")
+        );
     }
 }
