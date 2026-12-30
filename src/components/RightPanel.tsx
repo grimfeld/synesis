@@ -198,7 +198,7 @@ export function RightPanel({
     fetch: () => api.linkables(id, editorBody!),
   });
   const linkables = useMemo(() => linkablesData ?? [], [linkablesData]);
-  // Bible places the text names and the Vault does not hold (PLAN §48): the
+  // Bible places the text names and the Vault does not hold (PLAN §51): the
   // same text, the same wait. Any page's title or Alias can hold a name.
   const { data: namedPlacesData } = useQuery<NamedPlace[]>({
     key: [editorBody ?? ""],
@@ -214,7 +214,7 @@ export function RightPanel({
   bodyNow.current = editorBody;
   const { docs, createDoc, announceBoardSaved } = useStore();
   const lang = useLang();
-  // One click on a Bible place (PLAN §48): the Place as picking it from the
+  // One click on a Bible place (PLAN §51): the Place as picking it from the
   // New Place list makes it, then a link at its first occurrence, through
   // the editor like a Linkable's, so one undo takes it out. Nothing is
   // linked when the Place could not be made.
@@ -1448,11 +1448,11 @@ export function Linkables({
   );
 }
 
-/** How many Bible places named in the text show before Show more (PLAN §48). */
+/** How many Bible places named in the text show before Show more (PLAN §51). */
 const NAMED_PLACES_SHOWN = 5;
 
 /**
- * The Bible places the text names that the Vault does not hold (PLAN §48),
+ * The Bible places the text names that the Vault does not hold (PLAN §51),
  * below the Linkable names: by name, in the order written, each with a verse
  * that names it. Clicking one selects where it is written; its icon makes
  * the Place and links the word, asking first which place a shared name

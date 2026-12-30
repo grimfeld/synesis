@@ -229,7 +229,7 @@ export interface Linkable {
 
 /**
  * A Bible place name in the text being written that no page of the Vault
- * holds (PLAN §48): offered beside the Linkables, one per name.
+ * holds (PLAN §51): offered beside the Linkables, one per name.
  */
 export interface NamedPlace {
   /** The name as the list spells it ("Philippes"). */

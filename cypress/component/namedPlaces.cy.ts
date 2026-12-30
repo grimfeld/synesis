@@ -1,7 +1,7 @@
 import { expectConsoleErrors } from "../support/consoleErrors";
 import { until } from "../support/until";
 
-// Bible places named in the text (PLAN §48): below Linkable names, the
+// Bible places named in the text (PLAN §51): below Linkable names, the
 // bundled places a document names that the Vault does not hold, each with a
 // verse that names it; five, then Show more. Which names count is tested in
 // the engine (`api::named_places_tests`); the layout at phone width in
@@ -71,7 +71,7 @@ describe("Bible places named in the text", () => {
   });
 });
 
-// ---- the click: make the Place and link the word (PLAN §48)
+// ---- the click: make the Place and link the word (PLAN §51)
 
 const link = (name: string) => cy.get(`[data-testid=named-place-link][data-target='${name}']`);
 const pick = (id: string) => cy.get(`[data-testid=named-place-pick][data-id='${id}']`);

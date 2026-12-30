@@ -468,7 +468,7 @@ describe("Linkables", () => {
     });
   });
 
-  it("suggests a Bible place the Vault does not hold, makes it in one click, and one undo takes the link out (PLAN §48)", () => {
+  it("suggests a Bible place the Vault does not hold, makes it in one click, and one undo takes the link out (PLAN §51)", () => {
     const undoKey = Cypress.platform === "darwin" ? "{cmd}z" : "{ctrl}z";
     const text = (id: string) => cy.bridge<{ text: string }>("get_document", { id }).its("text");
     cy.bridge<{ summary: { id: string } }>("create_document", {

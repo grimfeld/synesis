@@ -123,7 +123,7 @@ fn run(root: &Path, data: &Path, keep: bool) {
         );
     }
     // What the side panel asks after each pause in typing: the Linkables, and
-    // the Bible places named in the text (PLAN §48), on a Note naming places.
+    // the Bible places named in the text (PLAN §51), on a Note naming places.
     for kb in [10, 50, 100] {
         let text = long_note_naming_places(kb * 1024);
         report(
