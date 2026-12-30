@@ -2,6 +2,7 @@
 // years, and which other Subjects share none of them.
 import { describe, expect, it } from "vitest";
 import type { DatedProperty, DocSummary, DocType, PlaceTie } from "../api";
+import { FRONTMATTER } from "../docTypes";
 import { buildLanes, placeMarks, TIMELINE_LIMITS, type Lane, type Mark } from "../timeline";
 import {
   clusterGesture,
@@ -14,6 +15,7 @@ import {
   lifePlaces,
   pickedLabelItems,
   pickedLane,
+  spotEventFields,
   stackLabels,
   LABEL_GAP,
 } from "../timelinePick";
@@ -541,5 +543,48 @@ describe("layoutPickedLane", () => {
           if (a !== b && a.line === b.line && a.x <= b.x)
             expect(a.x + w(a.text) + LABEL_GAP, `seed ${seed}: ${a.key} / ${b.key}`).toBeLessThanOrEqual(b.x + 1e-9);
     }
+  });
+});
+
+describe("spotEventFields", () => {
+  // What the New Event window opens with after a double-click on an empty
+  // spot (#446), read back as the front matter Create would write.
+  const written = (fields: Record<string, string>) => FRONTMATTER.event!(fields);
+
+  it("fills in only the Start Date off a picked Lane", () => {
+    expect(written(spotEventFields("c. 1500 BCE", null, []))).toEqual({ start: "c. 1500 BCE" });
+  });
+
+  it("names the picked Character", () => {
+    const paul = doc("Paul");
+    const fields = spotEventFields("33 CE", lane(paul, []), [paul]);
+    expect(written(fields)).toEqual({ start: "33 CE", characters: ["[[Paul]]"] });
+  });
+
+  it("names the picked Place", () => {
+    const ephesus = doc("Ephesus", "place");
+    const fields = spotEventFields("33 CE", lane(ephesus, []), [ephesus]);
+    expect(written(fields)).toEqual({ start: "33 CE", place: "[[Ephesus]]" });
+  });
+
+  it("links the picked Place itself when another Place shares its title", () => {
+    // Two Places called Antioch: the Lane's is the one in `places/syria/`.
+    const pisidia = { ...doc("Antioch", "place"), id: "pisidia", path: "places/pisidia/Antioch.md" };
+    const syria = { ...doc("Antioch", "place"), id: "syria", path: "places/syria/Antioch.md" };
+    const fields = spotEventFields("33 CE", lane(syria, []), [pisidia, syria]);
+    expect(fields.place).toBe("Antioch");
+    expect(written(fields)).toEqual({ start: "33 CE", place: "[[places/syria/Antioch|Antioch]]" });
+    // Another Place typed in the dialog clears the link (Dialogs.tsx): the name typed wins.
+    expect(written({ ...fields, place: "Ephesus", place_link: "" })).toEqual({
+      start: "33 CE",
+      place: "[[Ephesus]]",
+    });
+  });
+
+  it("names no other kind of Subject", () => {
+    const journey = doc("First journey", "journey");
+    expect(written(spotEventFields("33 CE", lane(journey, []), [journey]))).toEqual({
+      start: "33 CE",
+    });
   });
 });

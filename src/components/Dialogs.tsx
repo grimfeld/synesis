@@ -23,6 +23,7 @@ import {
 import { CalendarPicker } from "@/components/CalendarPicker";
 import { AddSource } from "@/components/CompositionSources";
 import { CharacterPicker, TieListField } from "@/components/TieSection";
+import { tieEntry } from "@/lib/tieList";
 import { cn } from "cn";
 import {
   api,
@@ -1187,14 +1188,19 @@ const TYPE_FIELDS: Record<
       </Field>
     </div>
   ),
-  event: ({ f, set, t }) => (
+  event: ({ f, set, s, t }) => (
     <>
       <SpanFields f={f} set={set} type="event" />
       <Field label={t.types.place}>
         <DocPicker
           types={["place"]}
           value={f.place ?? ""}
-          onChange={(v) => set("place", v)}
+          onChange={(v, d) => {
+            set("place", v);
+            // The link to the Place picked, so an earlier one (the
+            // Timeline's Lane, #446) never outlives a change here.
+            set("place_link", d ? tieEntry(d, s.docs) : "");
+          }}
           placeholder="(optional)"
           testId="event-place"
           inlineList
@@ -1673,7 +1679,7 @@ function NewDocument({
         {TYPE_FIELDS[type]?.({ f, set, title, setTitle, s, t, sourceRef, titleRef })}
         {error && <div className="text-sm text-destructive">{error}</div>}
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" data-testid="new-doc-cancel" onClick={onClose}>
             {t.cancel}
           </Button>
           <Button type="submit" data-testid="submit-doc" disabled={busy}>
