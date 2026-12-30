@@ -134,6 +134,8 @@ async function heightsOf(t: TileId, abort: AbortController): Promise<Float32Arra
   } catch (e) {
     // Aborted because the map moved on: MapLibre expects the rejection.
     if (abort.signal.aborted) throw e;
+    // Flat land rather than a hole in the map, but not unseen.
+    console.warn(`The Map's heights for tile ${t.z}/${t.x}/${t.y} could not be made; drawing it flat.`, e);
     return FLAT;
   }
 }
@@ -338,7 +340,8 @@ export function createMap(
         ?.setData(f.sea, true)
         .then(() => (removed ? undefined : seaDrawn()))
         .then(() => addRelief())
-        .catch(() => {});
+        // The map stays drawn without relief.
+        .catch((e) => console.warn("The Map's relief could not be added.", e));
     });
   });
   /** Resolves once the sea's tiles in view are in. */
