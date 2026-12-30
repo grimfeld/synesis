@@ -108,6 +108,7 @@ export const en = {
   tl_filter_props: "Dates",
   /** The filter row (PLAN §48): Display holds the two options that are not filters. */
   tl_display: "Display",
+  tl_period_use_view: "Use the years on screen",
   tl_filter_no_choices: "Nothing to choose from yet",
   tl_filter_active: "Active filters",
   /** An active filter, written out in the row: a kind turned off, the title filter, the hidden Subjects. */

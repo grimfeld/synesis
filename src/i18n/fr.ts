@@ -106,6 +106,7 @@ export const fr: Dict = {
   tl_filter_tags: "Étiquettes",
   tl_filter_props: "Dates",
   tl_display: "Affichage",
+  tl_period_use_view: "Utiliser les années à l’écran",
   tl_filter_no_choices: "Rien à choisir pour l’instant",
   tl_filter_active: "Filtres actifs",
   tl_active_kind: (kinds: string) => `${kinds} masqués`,

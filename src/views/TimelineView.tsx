@@ -115,7 +115,8 @@ import { eventTitles, linesShown } from "@/lib/timelineEventTitles";
 import { useTimelineView } from "@/lib/useTimelineView";
 import { MOD } from "@/lib/keys";
 import { hideLane } from "@/lib/timelineFilters";
-import { filterByPeriod, isFiltered, itemsOf, NO_PERIOD_FILTER, tiesOf } from "@/lib/period";
+import { filterByPeriod, isFiltered, itemsOf, NO_PERIOD_FILTER, ordered, tiesOf } from "@/lib/period";
+import { useTimelinePeriod } from "@/lib/useTimelinePeriod";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { useQuery } from "@/lib/useQuery";
 import { TimelineFilterRow } from "@/components/TimelineFilterRow";
@@ -499,16 +500,13 @@ export function TimelineView() {
     [from, to, plotW, GUTTER],
   );
   // "Open in Timeline" or the search asked for the picked Subject's years, or
-  // the picked Event's: the view Zoom to its years shows, moved to once its Lane or mark
-  // is known, then forgotten (also when there is nothing to show).
+  // the picked Event's: the view Zoom to its years shows (`useTimelinePeriod` moves to it).
   const goTo = s.timelineGoTo;
-  const setGoTo = s.setTimelineGoTo;
-  useEffect(() => {
-    if (!data || goTo == null) return;
-    if (eventMark?.doc.id === goTo) move(pickZoomView([eventMark.from, eventMark.to ?? eventMark.from]));
-    else if (picked?.id === goTo && pickYears) move(pickZoomView(pickYears));
-    setGoTo(null);
-  }, [data, goTo, picked, pickYears, eventMark, move, setGoTo]);
+  let asked = goTo != null && picked?.id === goTo ? pickYears : null;
+  if (goTo != null && eventMark?.doc.id === goTo) asked = [eventMark.from, eventMark.to ?? eventMark.from];
+  const goToView = asked && pickZoomView(asked);
+  const view: [number, number] = [from, to];
+  const period = useTimelinePeriod({ loaded: !!data, ready: allLanes.length > 0, extent, view, goToView, move, nextGesture });
   // Cluster members shown on hover, or on tap where there is no hover.
   const [card, setCard] = useState<CardState | null>(null);
   // The mark a mouse is over, for its Event line's emphasis; never remembered.
@@ -1283,7 +1281,8 @@ export function TimelineView() {
         tags={tagChips}
         dates={propChips}
         undated={perioded.undated}
-        onPick={(p) => { choose(p, true); setGoTo(p.id); }}
+        period={period}
+        onPick={(p) => { choose(p, true); s.setTimelineGoTo(p.id); }}
       />
       <div
         ref={host}
@@ -1343,8 +1342,9 @@ export function TimelineView() {
                 </div>
                 <OverviewStrip
                   extent={extent}
-                  view={[from, to]}
+                  view={view}
                   rows={rows}
+                  period={ordered(pf.period)}
                   width={svgW - 16}
                   onMove={move}
                   nextGesture={nextGesture}
@@ -1378,8 +1378,8 @@ export function TimelineView() {
                     {ticks.map((y) => {
                       const text = formatYear(y, eraLabels);
                       // With no margin, a year at the very edge would be
-                      // cut: its line stays, its label goes.
-                      if (Math.abs(x(y) - svgW / 2) + labelWidth(text) / 2 > svgW / 2) return null;
+                      // cut: its line stays, its label goes (3px for what `labelWidth` misses).
+                      if (Math.abs(x(y) - svgW / 2) + labelWidth(text) / 2 + 3 > svgW / 2) return null;
                       return (
                         <text
                           key={y}

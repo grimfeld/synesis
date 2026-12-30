@@ -267,8 +267,11 @@ describe("Locale layout", () => {
           cy.get("[data-testid=tl-search-only]").click();
           cy.get("[data-testid=tl-filter]").click();
           const sheet = "[data-testid=tl-filter-sheet]";
-          cy.get(sheet).find("[data-testid=period-from]").type("1100");
-          cy.get(sheet).find("[data-testid=period-to]").type("1000");
+          // "Utiliser les années à l’écran", under the year fields.
+          cy.get(sheet).find("[data-testid=period-use-view]").scrollIntoView().should("be.visible").click();
+          cy.get(sheet).find("[data-testid=period-from]").should("not.have.value", "").clear().type("1100");
+          cy.get(sheet).find("[data-testid=period-to]").clear().type("1000");
+          cy.get(sheet).find("[data-testid=period-to-era]").click().should("have.attr", "data-bce", "true");
           cy.get(sheet).find("[data-testid=period-places-search]").type("Josaphat");
           cy.get(sheet).find("[data-testid=period-place-option]").first().click();
           cy.get(sheet).find("[data-testid=tl-filter-dates] [data-value]").each(($d) => cy.wrap($d).click());
@@ -322,8 +325,11 @@ describe("Locale layout", () => {
           cy.closePopover();
         };
         open("period", () => {
-          cy.get("[data-testid=period-from]").type("1100");
+          cy.get("[data-testid=period-use-view]").should("be.visible");
+          // The whole Vault's years, so the view it moves to cuts no bar.
+          cy.get("[data-testid=period-from]").type("4500");
           cy.get("[data-testid=period-to]").type("1000");
+          cy.get("[data-testid=period-to-era]").click();
         });
         open("period-places", () => cy.get("[data-testid=period-place-option]").first().click());
         cy.get("[data-testid=period-place-remove]").click();
