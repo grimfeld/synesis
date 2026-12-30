@@ -2,9 +2,10 @@
 // left edge, and its placed marks: a bar for a span, a point, or a Cluster's
 // count. Under the marks, each Event's title on up to three lines; two or
 // three Events too close to separate list their titles together, more show
-// a count ("8 Events") that opens as a Cluster does (`eventTitles`, spec #384). The Subjects are drawn in packed rows instead (`TimelineRows`), and a
-// picked Subject's whole Lane by `TimelinePickedLane`, where an Event also on
-// the Events Lane is drawn small (ADR 0028). The view places the marks
+// a count ("8 Events") that opens as a Cluster does (`eventTitles`, spec
+// #384). The Subjects are drawn in packed rows instead (`TimelineRows`), and
+// a picked Subject's whole Lane by `TimelinePickedLane`, where an Event also
+// on the Events Lane is drawn small (ADR 0028). The view places the marks
 // (`placeMarks`, `resolveLabels`) and owns the hover and the Cluster card;
 // this only draws them. One mark is `LaneMark`, which the rows and the picked
 // Lane draw too.
@@ -35,7 +36,7 @@ const TITLE_LINE_H = 12;
 /** The Events Lane's height: its marks, then three lines of titles. */
 export const EVENTS_LANE_H = TITLE_Y + 2 * TITLE_LINE_H + 8;
 
-/** How faint a Lane sharing no year with the picked Subject is drawn. */
+/** How faint a Subject sharing no year with the picked one is drawn (`TimelineRows`). */
 export const DIMMED_OPACITY = 0.35;
 
 /** A mark's colour: its document type's. */
@@ -236,8 +237,6 @@ export function TimelineLane({
   clip,
   left,
   fadeId,
-  dimmed = false,
-  picked = false,
   onCluster,
   onPick,
   onEnter,
@@ -258,13 +257,9 @@ export function TimelineLane({
   left: number;
   /** A prefix for the bars' fade gradients, unique to this Lane in the view. */
   fadeId: string;
-  /** It shares no year with the picked Subject: drawn faint, never hidden. */
-  dimmed?: boolean;
-  /** It is the picked Subject's own Lane. */
-  picked?: boolean;
   /** A Cluster clicked: zoom it apart, or list it. */
   onCluster: (p: Placed, at: ClusterAt) => void;
-  /** A mark or a Subject's name clicked: pick it; `keyboard` when with Enter. */
+  /** A mark or an Event's title clicked: pick what it shows; `keyboard` when with Enter. */
   onPick: (pick: TimelinePick, keyboard?: boolean) => void;
   /** The pointer entered a mark or Cluster at (x, y). */
   onEnter: (p: Placed, on: Emphasis, x: number, y: number) => void;
@@ -276,10 +271,6 @@ export function TimelineLane({
       data-testid="tl-lane"
       data-lane={lane.id}
       data-type={lane.type}
-      data-dimmed={dimmed ? "true" : undefined}
-      data-picked={picked ? "true" : undefined}
-      opacity={dimmed ? DIMMED_OPACITY : undefined}
-      className="group/lane"
     >
       {/* Its name, small at the plot's left edge: the plot has no margin. */}
       <text
