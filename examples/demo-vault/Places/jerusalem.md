@@ -8,5 +8,6 @@ lat: 31.7767
 lon: 35.2342
 modern_name: "Jerusalem"
 destroyed: "607 BCE"
+bible_place: a15257a
 ---
 

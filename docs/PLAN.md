@@ -1565,3 +1565,43 @@ Clicking anything on the Timeline left it for a Hub, so comparing several people
 ### Out of scope
 
 Picking an Event and its card (#383 part 2); adding on an empty spot (#383 part 3). Packed rows (the next spec); the margin's hide button stays until then. Editing Dates on the Timeline, picking several Subjects at once, remembering the pick after leaving the app, opening a Hub beside the Timeline with Ctrl + click, and Stories.
+
+## 43. Picked Places: names, ID and recognition (spec #454, part 1 of #393)
+
+Picking a Bible place made a page that the app then forgot came from the list: a Vault with "Éphèse" was offered "Ephesus" as a new Place, and once it held an Antioch the pickers never offered the other one, while nothing on the page said which Antioch it was. ADR 0029. A picked Place now gets a clear title, an Alias in the other language and the ID of its entry, and the pickers recognize a Place the Vault already has. The New Place dialog's "You already have this Place" notice, the missing-page dialog and links to shared titles are part 2 of #393; giving the ID to Places made before is #394.
+
+### The names a pick gives
+
+1. **One place makes them.** `pickedPlace(hit, lang, places)` (`src/lib/map.ts`) gives the title, the Aliases and the front matter of a Place made from a Bible place. The New Place dialog's lookup, a Journey's Stop picker and the shared Place picker (an Event's Place, a Character's Places, Born / Died) all create through it. **Set location** gives a page only its position and modern name, as before.
+2. **Title in the app's language.** The French name in French, else the English one without its number (`hitName`), whatever language the search was typed in. Its name in the other language is an Alias: Ephesus picked in French is "Éphèse" with the Alias "Ephesus", and in English the reverse. When both names are the same, no Alias is added. A modern name is never an Alias (§40 "Search").
+3. **Shared names.** The engine marks each place that shares its plain name with another, in each language on its own (`share_en`, `share_fr` on a hit: `alone`, `most_mentioned` or `other`), once, when the list is loaded (`share_titles`). A place merged into another (§40.3) does not count. The most-mentioned takes the plain title; each other says which it is, "Antioch (of Pisidia)", "Antioche (de Pisidie)", and gets the plain name as an Alias before the other language's: "Antioch", "Antioche".
+4. **What tells it apart** is its note when that is a short label in the app's language, else its modern name when that differs from the name, else nothing (the plain title). In English a label is a note starting "in " or "of ", and "in Pisidia" reads "of Pisidia" after a name; in French only the French note is one. A note that is a sentence of commentary ("Babylonia may refer to the Kassites") never reaches a title, and a French title never gets an English note. The two Jerichos have no note, so the less-mentioned is "Jericho (Tell el Alayiq)".
+5. **A taken title is never moved.** When a Place of the Vault already has the plain title, the most-mentioned says which it is too, and the existing page keeps its title and its file.
+6. **Changed before and after.** In the New Place dialog the pick fills the title (a title the user typed stays; one an earlier pick gave follows the new pick) and lists the Aliases under it, each editable and removable (`new-doc-alias`, `new-doc-alias-remove`; the focus goes to the next Alias, else the one before, else the title). After creating, they are the Hub's title and **Aliases** like any others.
+
+### The ID
+
+1. **`bible_place`** is a built-in text Property of a Place, holding the ID of its entry in the list (`bible_place: a5feb15`): plain YAML, English in every language (ADR 0003). Every picker that creates a Place writes it (`placeFields`). It is ignored on other types, and when no entry has that ID; a merged entry's ID leads to the place it is merged into (`gazetteer::by_id`).
+2. **Read, not copied.** What the list knows (verses, names, notes) is read through the ID; nothing more is written to the file.
+3. **Hidden in the panel.** The Properties panel leaves it out on a Place (`panelShows`, `src/lib/propertyName.ts`); Obsidian shows it as an ordinary property, and so does the panel on any other type.
+4. **The demo Vault's** Places from the list carry it (Antioch is Antioch in Syria); `demo_vault_bible_places.rs` checks each leads to its title and position.
+
+### Recognition
+
+The lookup (`api::gazetteer`) says which Vault Place each Bible place is: `gazetteer::recognize(hits, &v.vault_places())` gives each hit a `vault` list of ties `{doc, tie, near}`. Nothing is written; no file changes.
+
+1. **By ID first.** A Place whose `bible_place` leads to an entry is that entry (`same`), whatever its title or position now: renamed or moved, it is still recognized.
+2. **Else by name.** Its title and each Alias are compared, accents and case aside, with each entry's English name (its number dropped) and French name.
+3. **Then by position.** Exactly one entry of that name within 50 km (`SAME_PLACE_KM`, great-circle distance) is `same`. Two or more within 50 km are each `unsure`, and `near` lists them, most-mentioned first. None within 50 km, or no position, ties every entry of that name as `name` only. 50 km is about the half degree the kind lookup uses (§27.13); of the 98 names shared by places at different spots, 25 have two within 50 km, hence a question rather than the nearest.
+4. **A region whose name only one entry has** is `same` with or without a position.
+5. **An ID no entry has** is ignored, and the name rule applies.
+
+### What the pickers show
+
+In a Journey's Stop picker and the shared Place picker:
+
+1. **Recognized (`same`).** The Place is listed as the user's own, under its own title, with the list's note, modern name and verses and the tag "In your Vault". The list's row for that entry is not offered. Having Antioch in Syria no longer hides Antioch in Pisidia, which is still offered as a new Place. Rows carry `data-recognized` (`journey-stop-option`, `picker-option`, `picker-extra`).
+2. **Name only (`name`).** The Place is listed as it is, and the list's row beside it as "New Place", with its verses, so the user sees both and picks.
+3. **Near two (`unsure`).** Picking such a list row opens a question in the picker instead of the list (`PlaceQuestion`, `src/components/PlaceQuestion.tsx`): "Which place is your “Jericho”?", saying it lies within 50 km of more than one Bible place of that name. Each candidate is a button with its row and verses, then "Neither of these" and Cancel. The candidate the user picked links to their Place; another candidate, or Neither, makes the picked Bible place as a new Place, titled by `pickedPlace`. Cancel or Escape closes the question and puts the focus back in the search; when it opens, the focus is on the first candidate. The answer is not stored, and the app never guesses.
+4. **The New Place dialog's lookup** lists the list's places as before; its notice for a Place the Vault holds is part 2 of #393.
+5. **Rows wrap** at phone width and in French, the question included (`locales.cy.ts`).

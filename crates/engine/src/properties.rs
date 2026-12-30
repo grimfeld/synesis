@@ -63,6 +63,9 @@ pub const BUILTIN: &[(&str, PropertyType)] = &[
     // Kinship (ADR 0027): the Characters this one descends from, the
     // generations between unknown. Stored on the descendant only.
     ("ancestors", PropertyType::List),
+    // A Place's entry in the Bible places list, by its ID (ADR 0029). Ignored
+    // on other types and when no entry has it; the Properties panel leaves it out.
+    ("bible_place", PropertyType::Text),
     // A region Place's Border: the `.geojson` file beside it (ADR 0023).
     ("border", PropertyType::Link),
     ("born", PropertyType::Date),
@@ -199,6 +202,13 @@ mod tests {
         assert_eq!(s.type_of("born_place"), PropertyType::Link);
         assert_eq!(s.type_of("died_place"), PropertyType::Link);
         assert_eq!(s.type_of("whatever"), PropertyType::Text);
+    }
+
+    #[test]
+    fn a_picked_place_names_its_bible_place_in_a_built_in_text_property() {
+        // ADR 0029: `bible_place: ephesus`, plain text in every language.
+        let s = PropertySchema::builtin();
+        assert_eq!(s.types.get("bible_place"), Some(&PropertyType::Text));
     }
 
     #[test]

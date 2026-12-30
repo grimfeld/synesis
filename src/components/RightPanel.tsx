@@ -34,7 +34,7 @@ import {
   type BacklinkGroup,
 } from "@/lib/backlinks";
 import { removeField, setField } from "@/lib/frontmatter";
-import { checkNewProperty, nameProblem, nameTyped } from "@/lib/propertyName";
+import { checkNewProperty, nameProblem, nameTyped, panelShows } from "@/lib/propertyName";
 import { inputTypeFor, isNumberText } from "@/lib/propertyValue";
 import { resolve } from "@/lib/findOccurrence";
 import { CRUMB, sectionEntries, wholeExcerpt } from "@/lib/sections";
@@ -370,10 +370,9 @@ export function Properties({
   const entries = useMemo(
     () =>
       Object.entries(doc.frontmatter).filter(
-        ([k]) =>
-          k !== "id" && k !== "title" && k !== "tags" && !hidden.has(k),
+        ([k]) => panelShows(doc.summary.type, k) && !hidden.has(k),
       ),
-    [doc.frontmatter, hidden],
+    [doc.frontmatter, doc.summary.type, hidden],
   );
   const set = (k: string, v: string) => onFmChange(setField(fm, k, v));
   const isScripture =
