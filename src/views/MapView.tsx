@@ -23,6 +23,7 @@ import {
   FIRST_VIEW,
   keepMapView,
   readMapView,
+  viewAfterFilter,
   viewOf,
   placeView,
   hasPin,
@@ -54,7 +55,7 @@ import { yearOf } from "@/lib/timeline";
 import { canDrawMap, createMap, LngLatBounds, mapWords, placeHeight, type AtlasMap, type MapWords, type MlMap } from "@/lib/maplibre";
 import { cardContents, heightLine, pinCard } from "@/lib/mapCard";
 import { MarkerLayer, onMarker, type MarkerSpec } from "@/lib/mapMarkers";
-import { ShapeOverlay, type OverlayShape } from "@/lib/mapOverlay";
+import { ShapeOverlay, viewportOf, type OverlayShape } from "@/lib/mapOverlay";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { cssVar, esc } from "@/lib/utils";
@@ -317,17 +318,10 @@ export function MapView() {
     () => filterPlaces(inPeriod.places, mf, facts),
     [inPeriod.places, mf, facts],
   );
-  // What the view fits to: the Places the Map's own filters keep, whatever the
-  // Period. Dragging the slider then never moves the map under the reader.
-  const fitTo = useMemo(
-    () =>
-      filterPlaces(places, mf, facts)
-        .filter((p) => p.lat != null && p.lon != null)
-        .map((p) => [p.lat!, p.lon!] as LatLon),
-    [places, mf, facts],
-  );
-  // What the Map's own filters keep, as one value: the view moves when it changes.
-  const filterKey = JSON.stringify([mf.tags, mf.search, mf.books, mf.mentionedOnly, mf.journeys]);
+  // What the Map's own filters and the Period keep, as one value: the view may
+  // move when it changes (`viewAfterFilter`), never while the slider is held.
+  const filterKey = JSON.stringify([mf.tags, mf.search, mf.books, mf.mentionedOnly, mf.journeys, pf]);
+  const [sliding, setSliding] = useState(false);
 
   // The Journeys being drawn, in the order their chips were offered, so a
   // Journey keeps its colour as others are switched on and off. A Journey
@@ -366,6 +360,12 @@ export function MapView() {
     const p = places.find((x) => x.id === revealed);
     return p ? [...byFilters, p] : byFilters;
   }, [byFilters, revealed, places]);
+  // What a change of filter may move the view to: the pins its filters show, a
+  // drawn route's Stops among them (not a Place Show on map went to).
+  const matches = useMemo(
+    () => byFilters.filter((p) => p.lat != null && p.lon != null).map((p) => [p.lat!, p.lon!] as LatLon),
+    [byFilters],
+  );
 
   // Stops belong to a route, so they wear its colour rather than the Place one.
   const routeColorOf = useMemo(() => {
@@ -541,12 +541,13 @@ export function MapView() {
     const halo = cssVar("--c-atlas-land", cssVar("--background", "#ffffff"));
 
     // Move first, so the pins are culled against the view they are seen in.
-    // The Map opens where it was left; a change of its own filters moves it to
-    // what they keep. Stops of a drawn route count too, as they always have.
+    // The Map opens where it was left; a change of filter moves it only when
+    // none of what they keep is on screen, and the slider's drag counts as one
+    // change, once it is let go.
     if (fittedFor.current === null) fittedFor.current = filterKey;
-    else if (fittedFor.current !== filterKey) {
+    else if (!sliding && fittedFor.current !== filterKey) {
       fittedFor.current = filterKey;
-      const box = viewOf([...fitTo, ...routes.flatMap((r) => r.points.map((pt) => pt.at))]);
+      const box = viewAfterFilter(matches, viewportOf(m));
       if (box) m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 400 });
     }
 
@@ -639,7 +640,7 @@ export function MapView() {
       });
     }
     ms.set([...arrows, ...events]);
-  }, [ready, shown, marks, fitTo, filterKey, routes, routeColorOf, numbersOf, skinTick, kindById, mf.colorBy, mf.colored, facts]);
+  }, [ready, shown, marks, matches, filterKey, sliding, routes, routeColorOf, numbersOf, skinTick, kindById, mf.colorBy, mf.colored, facts]);
 
   // ---- Borders (ADR 0023) ---------------------------------------------------
   // Drawn under the pins, in the region's own colour, for every region the
@@ -933,7 +934,7 @@ export function MapView() {
         </div>
       </ViewHeader>
       <PeriodBar undated={inPeriod.undated}>
-        {extent && <PeriodSlider extent={extent} />}
+        {extent && <PeriodSlider extent={extent} onHold={setSliding} />}
       </PeriodBar>
       {/* Isolated: the overlays' z-[1000] (above the map's controls and pins) stacks only
           within the Map, so the mobile sheet and the dialogs (z-50) cover them. */}

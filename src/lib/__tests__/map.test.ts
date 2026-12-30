@@ -37,6 +37,7 @@ import {
   restoreMapView,
   viewOf,
   placeView,
+  viewAfterFilter,
   hiddenAt,
   placeBoxes,
   controlPoint,
@@ -1256,6 +1257,24 @@ describe("placeView: where Show on map goes for one Place", () => {
   it("is null for a Place with neither a position nor a Border: the view stays", () => {
     expect(placeView({ at: null, border: null, region: false })).toBeNull();
     expect(placeView({ at: null, border: [], region: true })).toBeNull();
+  });
+});
+
+describe("viewAfterFilter: when a filter moves the view", () => {
+  // Centred on the equator at zoom 5 in a 400×300 box: about ±4.4° of longitude.
+  const v = { center: [0, 0] as LatLon, zoom: 5, width: 400, height: 300 };
+
+  it("stays when a match is on screen, even with others far away", () => {
+    expect(viewAfterFilter([[0, 1], [30, 40]], v)).toBeNull();
+  });
+
+  it("moves to every match when none is on screen", () => {
+    // lon 6 is ≈ 73 px past the right edge: off screen, though within the pins' drawing margin.
+    expect(viewAfterFilter([[0, 6], [2, 8]], v)).toEqual(viewOf([[0, 6], [2, 8]]));
+  });
+
+  it("stays when nothing matches, so the view is not lost", () => {
+    expect(viewAfterFilter([], v)).toBeNull();
   });
 });
 
