@@ -13,7 +13,7 @@ describe("Add Date", () => {
   /** The selector of a document in its row, with the Timeline searched for it. */
   const timelineLane = (title: string) => {
     cy.runCommand("Timeline");
-    cy.get("[data-testid=tl-search]").clear().type(title);
+    cy.showOnlyMatches(title);
     return cy.docByTitle(title).then((d) => `[data-testid=tl-subject][data-subject=${d.id}]`);
   };
 

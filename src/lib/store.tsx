@@ -32,7 +32,7 @@ import { toast } from "sonner";
 import { NO_FILTERS, type Filters } from "./timeline";
 import type { TimelinePick } from "./timelinePick";
 import { inOrder, timelineFilterSetter, withKnownLanes, type FiltersUpdate } from "./timelineFilters";
-import { NO_PERIOD_FILTER, type PeriodFilter } from "./period";
+import { NO_PERIOD_FILTER, type Period, type PeriodFilter } from "./period";
 import { COLOR_BY, NO_MAP_FILTERS, type ColorBy, type CustomKind, type MapFilters } from "./map";
 import { mapTypeOf, type MapType } from "./atlasStyle";
 import { RELOAD_EVERYTHING } from "./query";
@@ -221,6 +221,13 @@ interface Store {
    */
   periodFilter: PeriodFilter;
   setPeriodFilter: (f: PeriodFilter) => void;
+  /**
+   * The Period the Timeline has last shown, so one set on the Map moves its
+   * view once, as it next opens (`useTimelinePeriod`); forgotten as the
+   * Period is cleared. In memory only.
+   */
+  timelinePeriodShown: Period | null;
+  setTimelinePeriodShown: (p: Period | null) => void;
   mapFilters: MapFilters;
   setMapFilters: (f: MapFilters) => void;
   /** How the Map is drawn on this Device (ADR 0030): Atlas or Topographic. */
@@ -407,8 +414,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth >= 900);
   const [timelineFilters, setTimelineFiltersState] =
     useState<Filters>(NO_FILTERS);
-  const [periodFilter, setPeriodFilter] =
+  const [periodFilter, setPeriodFilterState] =
     useState<PeriodFilter>(NO_PERIOD_FILTER);
+  const [timelinePeriodShown, setTimelinePeriodShown] = useState<Period | null>(null);
+  const setPeriodFilter = useCallback((f: PeriodFilter) => {
+    setPeriodFilterState(f);
+    if (!f.period) setTimelinePeriodShown(null);
+  }, []);
   const [timelinePick, setTimelinePick] = useState<TimelinePick | null>(null);
   const [timelineGoTo, setTimelineGoTo] = useState<string | null>(null);
   const [mapFilters, setMapFiltersState] =
@@ -906,6 +918,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     timelinePick,
     timelineGoTo,
     periodFilter,
+    timelinePeriodShown,
+    setTimelinePeriodShown,
     mapFilters,
     panelOpen,
     sourceMode,
