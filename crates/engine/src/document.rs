@@ -414,11 +414,15 @@ fn block_end(i: usize, lines: &[&str]) -> usize {
 }
 
 /// How deep in brackets a flow value is, read line by line; brackets in
-/// quoted strings do not count.
+/// quoted strings do not count. As YAML reads it, a quote opens a quoted item
+/// only at the start of an item (after `[`, `{`, a comma or a map's `: `,
+/// spaces and line breaks allowed); anywhere else, as in `[Jacob's Well]`, an
+/// apostrophe or a quote mark is an ordinary character.
 #[derive(Default)]
 struct Brackets {
     depth: usize,
     quote: Option<char>,
+    item_start: bool,
 }
 
 impl Brackets {
@@ -427,6 +431,7 @@ impl Brackets {
         let mut after_space = true;
         while let Some(c) = chars.next() {
             let space_before = std::mem::replace(&mut after_space, c.is_whitespace());
+            let item_start = std::mem::replace(&mut self.item_start, false);
             match (self.quote, c) {
                 (Some('"'), '\\') => {
                     chars.next();
@@ -440,9 +445,17 @@ impl Brackets {
                     }
                 }
                 (Some(_), _) => {}
-                (None, '"' | '\'') => self.quote = Some(c),
-                (None, '[' | '{') => self.depth += 1,
+                (None, '"' | '\'') if item_start => self.quote = Some(c),
+                (None, '[' | '{') => {
+                    self.depth += 1;
+                    self.item_start = true;
+                }
                 (None, ']' | '}') => self.depth = self.depth.saturating_sub(1),
+                (None, ',') => self.item_start = true,
+                (None, ':') if chars.peek().is_none_or(|n| n.is_whitespace()) => {
+                    self.item_start = true
+                }
+                (None, c) if c.is_whitespace() => self.item_start = item_start,
                 // A comment, which `#` only opens after a space.
                 (None, '#') if space_before => break,
                 _ => {}
@@ -911,6 +924,113 @@ mod tests {
         assert_eq!(
             frontmatter_lines(open, "aliases").as_deref(),
             Some("aliases: [Troy,")
+        );
+    }
+
+    /// Every shared Property edit (set, replace, remove) of the key on top,
+    /// and the lines of every other key as they were.
+    fn assert_edits_keep_the_other_keys(top: &str) {
+        let below = "tags: [Terre d'Israel]\nkind: well";
+        let text = format!("---\nid: X\n{top}\n{below}\n---\nBody\n");
+        assert_eq!(
+            frontmatter_lines(&text, "aliases").as_deref(),
+            Some(top),
+            "{top}"
+        );
+        assert_eq!(
+            set_frontmatter_field(&text, "aliases", None),
+            format!("---\nid: X\n{below}\n---\nBody\n"),
+            "remove {top}"
+        );
+        assert_eq!(
+            set_frontmatter_field(&text, "aliases", Some("Sychar")),
+            format!("---\nid: X\naliases: Sychar\n{below}\n---\nBody\n"),
+            "set {top}"
+        );
+        assert_eq!(
+            set_frontmatter_lines(&text, "aliases", Some("aliases:\n  - Sychar")),
+            format!("---\nid: X\naliases:\n  - Sychar\n{below}\n---\nBody\n"),
+            "replace {top}"
+        );
+        assert_eq!(
+            frontmatter_lines(&text, "tags").as_deref(),
+            Some("tags: [Terre d'Israel]")
+        );
+    }
+
+    #[test]
+    fn an_apostrophe_inside_a_plain_name_is_an_ordinary_character() {
+        for top in [
+            "aliases: [Jacob's Well]",
+            "aliases: [\"Jacob's Well\", Sychar]",
+            "aliases: ['It''s', b]",
+            "aliases: [\"a, b\", \"c]d\"]",
+            "aliases: [ 'a]' ,  \"b, c\" , Jacob's]",
+            "aliases: {name: 'a}', other: Jacob's}",
+            "aliases: [Jacob's Well,\n  \"c]d\",\n  'It''s'\n]",
+            "aliases: [Jacob's\n  Well, Sychar]",
+        ] {
+            assert_edits_keep_the_other_keys(top);
+        }
+    }
+
+    /// A tiny seeded generator, so the property test needs no dependency.
+    struct Seeded(u64);
+    impl Seeded {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn pick<'a>(&mut self, of: &[&'a str]) -> &'a str {
+            of[(self.next() % of.len() as u64) as usize]
+        }
+    }
+
+    #[test]
+    fn editing_one_key_never_changes_the_lines_of_another() {
+        let items = [
+            "Troy",
+            "Jacob's Well",
+            "d'Israel",
+            "\"a, b\"",
+            "\"c]d\"",
+            "'It''s'",
+            "'x, ]'",
+            "\"q \\\" ]\"",
+            "\"Jacob's\"",
+            "a#b",
+            "it's: here",
+        ];
+        let seps = [", ", ",", " , ", ",\n  ", ",\n"];
+        let mut rng = Seeded(0x5eed_485);
+        let mut checked = 0;
+        for _ in 0..300 {
+            let mut flow = String::from("[");
+            let n = rng.next() % 4;
+            for k in 0..n {
+                if k > 0 {
+                    flow.push_str(rng.pick(&seps));
+                }
+                flow.push_str(rng.pick(&items));
+            }
+            flow.push_str(rng.pick(&["]", "\n]", "\n  ]"]));
+            let top = format!("aliases: {flow}");
+            // Only lists YAML reads as a list of the key's own.
+            let yaml = format!("{top}\ntags: [Terre d'Israel]\nkind: well\n");
+            let Ok(serde_yaml::Value::Mapping(m)) = serde_yaml::from_str(&yaml) else {
+                continue;
+            };
+            if m.len() != 3 {
+                continue;
+            }
+            assert_edits_keep_the_other_keys(&top);
+            checked += 1;
+        }
+        assert!(
+            checked > 100,
+            "only {checked} generated lists were YAML lists"
         );
     }
 
