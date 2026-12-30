@@ -1540,8 +1540,10 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
   const input = useRef<HTMLInputElement>(null);
   const { data: hits } = useQuery<GazetteerHit[]>({
     key: [q.trim(), page],
-    // The list ships with the app: only the Journey's Passages change its order (§40).
-    deps: { ids: [page] },
+    // The list ships with the app, but which of its places the Vault holds
+    // (PLAN §42) and the Journey's Passages, which order it (§40), change
+    // with any page: a Place added elsewhere is never offered as new.
+    deps: { any: true },
     enabled: open && q.trim() !== "",
     fetch: () => api.gazetteer(q, 8, page),
   });

@@ -220,8 +220,10 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
   const [q, setQ] = useState("");
   const { data: hits } = useQuery<GazetteerHit[]>({
     key: [q, page ?? null],
-    // The list ships with the app: only the page's Passages change its order.
-    deps: page ? { ids: [page] } : { none: true },
+    // The list ships with the app, but which of its places the Vault holds
+    // (PLAN §42) and the page's Passages, which order it (§40), change with
+    // any page: a Place added elsewhere is never offered as new.
+    deps: { any: true },
     enabled: q !== "",
     fetch: () => api.gazetteer(q, 8, page ?? null),
   });
