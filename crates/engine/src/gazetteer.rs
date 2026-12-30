@@ -369,6 +369,12 @@ pub fn by_id(id: &str) -> Option<GazetteerHit> {
     place_of(id).map(|i| PLACES[i].hit.clone())
 }
 
+/// Every verse naming the place this ID leads to, merged rows' included,
+/// canonical order; none for an ID no entry has.
+pub fn verses_of(id: &str) -> &'static [VerseId] {
+    place_of(id).map_or(&[], |i| &PLACES[i].verses)
+}
+
 /// The index in [`PLACES`] of the place this ID leads to.
 fn place_of(id: &str) -> Option<usize> {
     BY_ID.get(id).copied()
