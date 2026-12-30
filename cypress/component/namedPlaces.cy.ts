@@ -295,7 +295,7 @@ describe("Bringing back a hidden Bible place", () => {
     hiddenLine().click();
     hiddenLine().should("have.attr", "aria-expanded", "true");
     hiddenNames(["Philippes", "Thessalonique", "Bérée"]);
-    show("Bérée").should("contain", "Show again").and("have.attr", "aria-label", "Show Bérée again");
+    show("Bérée").should("contain", "Show again").and("have.attr", "aria-label", "Show again: Bérée");
     hiddenLine().click();
     cy.get("[data-testid=named-place-hidden]").should("not.exist");
     hiddenLine().should("have.focus");

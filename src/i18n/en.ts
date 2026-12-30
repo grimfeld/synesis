@@ -258,7 +258,7 @@ export const en = {
   named_place_show_failed: (name: string, error: string) => `Could not show ${name} again: ${error}`,
   named_places_hidden: (n: string) => `Hidden names (${n})`,
   named_place_show_again: "Show again",
-  named_place_show: (name: string) => `Show ${name} again`,
+  named_place_show: (name: string) => `Show again: ${name}`,
   ambiguous_pick: "More than one page goes by this name. Pick one:",
   ambiguous_titles: "Ambiguous titles",
   /** Places that look like the same one, in the list of shared titles (spec #486). */
