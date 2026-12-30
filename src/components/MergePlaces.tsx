@@ -112,7 +112,8 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
       await flushPending();
       done = await api.mergePlaces(preview.keep.id, preview.other.id, choices);
     } catch (e) {
-      // Both pages are as they were: the engine put back what it had written.
+      // The engine put back what it had written; a file it could not bring
+      // back is named in the error.
       setFailed(t.merge.failed(String(e)));
       refocus.current = true;
       setBusy(false);

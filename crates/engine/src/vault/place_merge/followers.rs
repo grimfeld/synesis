@@ -135,14 +135,23 @@ impl Vault {
         out: &mut MergeUndone,
     ) -> Result<()> {
         for b in borders {
-            if crate::cloud::occupied(&self.abs(&b.file.path)?) {
-                out.skipped.push(b.file.clone());
-            } else {
-                self.restore_border(b)?;
+            if self.bring_back_border(b)? {
                 out.restored.push(b.file.clone());
+            } else {
+                out.skipped.push(b.file.clone());
             }
         }
         Ok(())
+    }
+
+    /// A deleted Border file written back, its tombstone dropped. `false`,
+    /// and nothing written, when its path holds a file again.
+    pub(super) fn bring_back_border(&mut self, b: &WrittenFile) -> Result<bool> {
+        if crate::cloud::occupied(&self.abs(&b.file.path)?) {
+            return Ok(false);
+        }
+        self.restore_border(b)?;
+        Ok(true)
     }
 }
 

@@ -189,22 +189,23 @@ impl Vault {
                 }
             }
         }
-        let dropped = match self.drop_kept_border(&plan.borders, &plan.other.path, &plan.other_fm) {
-            Ok(d) => d,
-            Err(e) => {
-                self.put_back(&written);
-                return Err(e);
-            }
-        };
+        if let Err(e) = self.drop_kept_border(&plan.borders, &plan.other.path, &plan.other_fm) {
+            self.put_back(&written);
+            return Err(e);
+        }
         // Last, so a refusal (a Border still downloading) leaves both pages.
         // Told apart from an ordinary deletion in what syncs (#492).
         if let Err(e) = self.delete_merged(&plan.other.id) {
             // The deletion can fail after the page's file and its Border are
-            // gone (the Board, the sync record, the index): both come back.
-            self.bring_back_other(&plan);
-            self.restore_border_files(&dropped);
+            // gone (the Board, the sync record, the index): both come back,
+            // and the error names any file that could not.
+            let lost = self.bring_back_other(&plan);
             self.put_back(&written);
-            return Err(e);
+            return Err(if lost.is_empty() {
+                e
+            } else {
+                Error::Invalid(format!("{e}. Not brought back: {}", lost.join("; ")))
+            });
         }
         let kept = self
             .index
@@ -230,15 +231,11 @@ impl Vault {
     pub fn undo_merge(&mut self, undo: &MergeUndo) -> Result<MergeUndone> {
         let mut out = MergeUndone::default();
         let removed = &undo.removed;
-        let abs = self.abs(&removed.file.path)?;
-        if self.index.get(&removed.file.id)?.is_some() || crate::cloud::occupied(&abs) {
-            out.skipped.push(removed.file.clone());
-        } else {
-            // Written back with its id, so it is the same document again,
-            // with its history (and, synced, no longer deleted).
-            write_atomic(&abs, &removed.before)?;
+        if self.index.get(&removed.file.id)?.is_none() && self.bring_back_page(removed)? {
             self.index_file_as(&removed.file.path, true)?;
             out.restored.push(removed.file.clone());
+        } else {
+            out.skipped.push(removed.file.clone());
         }
         for w in &undo.written {
             let now = self.read(&w.file.id).ok();
@@ -254,23 +251,42 @@ impl Vault {
         Ok(out)
     }
 
-    /// The other page and the Border files it let go written back where a
-    /// failed deletion already removed them, with its id, as Undo does.
-    fn bring_back_other(&mut self, plan: &MergePlan) {
-        let path = &plan.other.path;
-        if let Ok(abs) = self.abs(path) {
-            if !crate::cloud::occupied(&abs) && write_atomic(&abs, &plan.other_text).is_ok() {
-                let _ = self.index_file_as(path, true);
+    /// The other page and the Border files the Merge let go written back
+    /// where a failed deletion already removed them, as Undo does. What could
+    /// not be, each with why.
+    fn bring_back_other(&mut self, plan: &MergePlan) -> Vec<String> {
+        let page = WrittenFile {
+            file: removed_file(&plan.other),
+            before: plan.other_text.clone(),
+            after: String::new(),
+        };
+        let mut lost = Vec::new();
+        match self.bring_back_page(&page) {
+            // On disk again; a scan indexes it if this cannot.
+            Ok(true) => {
+                let _ = self.index_file_as(&page.file.path, true);
             }
+            Ok(false) => {}
+            Err(e) => lost.push(format!("{} ({e})", page.file.path)),
         }
         for b in &plan.borders {
-            if self
-                .abs(&b.file.path)
-                .is_ok_and(|abs| !crate::cloud::occupied(&abs))
-            {
-                self.restore_border_files(std::slice::from_ref(b));
+            if let Err(e) = self.bring_back_border(b) {
+                lost.push(format!("{} ({e})", b.file.path));
             }
         }
+        lost
+    }
+
+    /// The removed page written back with its id, so it is the same document
+    /// again, with its history (and, synced, no longer deleted), once indexed
+    /// with it. `false`, and nothing written, when its path holds a file.
+    fn bring_back_page(&mut self, page: &WrittenFile) -> Result<bool> {
+        let abs = self.abs(&page.file.path)?;
+        if crate::cloud::occupied(&abs) {
+            return Ok(false);
+        }
+        write_atomic(&abs, &page.before)?;
+        Ok(true)
     }
 
     /// Back to the text each file had, after a Merge failed part way.
@@ -1006,9 +1022,11 @@ mod tests {
             other.id
         ))
         .unwrap();
-        assert!(v
+        let err = v
             .merge_places(&keep.id, &other.id, &MergeChoices::new())
-            .is_err());
+            .unwrap_err()
+            .to_string();
+        assert!(!err.contains("Not brought back"), "{err}");
         assert_eq!(files(&dir), before);
         assert_eq!(v.read(&other.id).unwrap().summary.path, other.path);
         assert_eq!(v.resolve("Alexandria Troas").unwrap().unwrap().id, other.id);
