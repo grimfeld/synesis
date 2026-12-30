@@ -3219,6 +3219,10 @@ impl Vault {
     pub fn cited_verses(&self, id: &str) -> Result<Vec<VerseId>> {
         self.index.cited_verses(id)
     }
+    /// Which of these verses a document cites (spec #502).
+    pub fn cited_among(&self, verses: &[VerseId]) -> Result<std::collections::HashSet<VerseId>> {
+        self.index.cited_among(verses)
+    }
     pub fn verse_coverage(&self, book: u8, chapter: u16) -> Result<Vec<(u16, u32)>> {
         self.index.verse_coverage(book, chapter)
     }

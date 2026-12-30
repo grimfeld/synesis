@@ -1,4 +1,4 @@
-// The parts of a Place's card on the Map after its height (PLAN §45.3):
+// The parts of a Place's card on the Map after its height (PLAN §48.3):
 // the first lines of its page, the Events there, the Characters tied to it,
 // how many documents mention it and in which Books, and the Journeys that stop
 // there. Only what the Vault records (`cardContents` in lib/mapCard); a part

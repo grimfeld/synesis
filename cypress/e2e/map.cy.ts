@@ -248,7 +248,7 @@ describe("Map", () => {
     cy.get("[data-testid=border-toolbar]").should("not.exist");
   });
 
-  // A click opens the Place's card (PLAN §45, cypress/component/map.cy.ts);
+  // A click opens the Place's card (PLAN §48, cypress/component/map.cy.ts);
   // a double-click, or the card's Open Hub, opens the Hub.
   it("opens a Place's Hub on a double-click on its marker, or from its card", () => {
     cy.runCommand("Go to Map");

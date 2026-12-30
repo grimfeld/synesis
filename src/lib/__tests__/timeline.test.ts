@@ -1345,10 +1345,10 @@ describe("emphasizedLines", () => {
 });
 
 describe("activeCount", () => {
-  it("draws Event lines by default and does not count turning them off", () => {
-    expect(NO_FILTERS.eventLines).toBe(true);
-    expect(activeCount({ ...NO_FILTERS, eventLines: false })).toBe(0);
-    expect(activeCount({ ...NO_FILTERS, eventLines: false, search: "Paul" })).toBe(1);
+  it("draws only the pointed-at Event's line by default and does not count drawing them all", () => {
+    expect(NO_FILTERS.eventLines).toBe(false);
+    expect(activeCount({ ...NO_FILTERS, eventLines: true })).toBe(0);
+    expect(activeCount({ ...NO_FILTERS, eventLines: true, search: "Paul" })).toBe(1);
   });
 
   it("counts some hidden Lanes as one filter, however many there are", () => {

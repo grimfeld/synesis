@@ -144,7 +144,7 @@ export function MapView() {
   drawingRef.current = !!s.borderDraw;
   // Fit once per set of Places; after that the view is the reader's to keep.
   const fitted = useRef("");
-  // A Place's card (PLAN §45, CONTEXT.md: Map): a click on its pin or its
+  // A Place's card (PLAN §48, CONTEXT.md: Map): a click on its pin or its
   // region's name opens it, with or without a Period; a double-click, or its
   // Open Hub, opens the Hub. `focus` when it was opened from the keyboard;
   // `event` when an Event's mark opened it (#438): that Event is highlighted.
@@ -688,7 +688,7 @@ export function MapView() {
     regionNames.current?.set(names);
   }, [ready, borders, shown, places, inPeriod.regions, drawing, regionNamesAt, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
 
-  // ---- The card (PLAN §45) --------------------------------------------------
+  // ---- The card (PLAN §48) --------------------------------------------------
   const periodSet = !!ordered(pf.period);
   // Where it points: its pin, or its region's name. Nothing once the Place
   // is deleted, loses its position or is filtered away: the card then goes.

@@ -1,4 +1,4 @@
-// A Place's card on the Map (PLAN §45, CONTEXT.md: Map): a click on a pin, or
+// A Place's card on the Map (PLAN §48, CONTEXT.md: Map): a click on a pin, or
 // on a region's name, opens it without leaving the Map. What it holds is
 // worked out here, from what the Vault records and from the bundled heights;
 // `MapPinCard` draws it, and the Map decides where.

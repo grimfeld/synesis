@@ -633,6 +633,19 @@ export interface GazetteerHit {
   vault: VaultTie[];
 }
 
+/** The verses of one Book that name a Place, canonical order (spec #502). They are not Mentions. */
+export interface BookVerses {
+  book: number;
+  verses: PlaceVerse[];
+}
+
+export interface PlaceVerse {
+  chapter: number;
+  verse: number;
+  /** A document of the Vault cites it, as Coverage counts it. */
+  cited: boolean;
+}
+
 /** How sure a Place's main site is (ADR 0033). */
 export type CertaintyLevel = "well_established" | "likely" | "uncertain";
 
@@ -875,8 +888,11 @@ export interface Settings {
   check_updates: boolean;
   timeline_hidden_types: DocType[];
   timeline_in_view: boolean;
-  /** Timeline: draw a faint line through every Lane at each Event shown. */
-  timeline_event_lines: boolean;
+  /**
+   * Timeline: draw every Event's line, not only the one pointed at or picked
+   * (spec #384). Missing means off; the older `timeline_event_lines` is not read.
+   */
+  timeline_all_event_lines?: boolean;
   /**
    * Timeline: for each Vault id (ADR 0014), the document ids of the Subjects
    * whose Lane is hidden on this Device (PLAN §16.5).
@@ -888,6 +904,11 @@ export interface Settings {
    * not seen.
    */
   timeline_wheel_hint_seen?: boolean;
+  /**
+   * Timeline: the kinds whose section is folded to its title on this Device
+   * (spec #384). Missing (the web test build, an older file) means none.
+   */
+  timeline_folded_sections?: DocType[];
   /** Map: Book numbers the Places must be mentioned in (PLAN §19.13). */
   map_books: number[];
   /** Map: hide Places nothing mentions. */
@@ -1172,6 +1193,9 @@ export const api = {
     invoke<void>("set_timeline_filters", { hiddenTypes, inView, eventLines }),
   /** The Timeline's hint on how to zoom was seen on this Device; it never comes back. */
   setTimelineWheelHintSeen: () => invoke<void>("set_timeline_wheel_hint_seen", { seen: true }),
+  /** The Timeline sections folded on this Device, by kind: the whole list. */
+  setTimelineFoldedSections: (kinds: DocType[]) =>
+    invoke<void>("set_timeline_folded_sections", { kinds }),
   /** Replace one Vault's hidden Timeline Lanes; an empty list forgets them. */
   setTimelineHiddenLanes: (vaultId: string, ids: string[]) =>
     invoke<void>("set_timeline_hidden_lanes", { vaultId, ids }),
@@ -1390,6 +1414,8 @@ export const api = {
   /** Bible places by name; with `page`, those its Passages name first (PLAN §40). */
   gazetteer: (query: string, limit = 8, page: string | null = null) =>
     invoke<GazetteerHit[]>("gazetteer", { query, limit, page }),
+  /** The verses naming the Place with this `bible_place` ID, by Book in Bible order. */
+  placeVerses: (id: string) => invoke<BookVerses[]>("place_verses", { id }),
   /** The sites of the Place with this live front matter, fences included (ADR 0033). */
   placeSites: (fm: string) => invoke<PlaceSites>("place_sites", { fm }),
   /** What an edit of its sites changes in that front matter. Writes nothing. */

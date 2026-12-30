@@ -56,8 +56,9 @@ declare global {
        */
       stubSkinGallery(opts?: { fail?: boolean }): Chainable<void>;
       /**
-       * Start the Timeline unfiltered: the kinds, the cull and Event lines are
-       * Device settings, and the open Vault's hidden Lanes are kept per Vault.
+       * Start the Timeline unfiltered: the kinds, the cull, Event lines and the
+       * folded sections are Device settings, and the open Vault's hidden Lanes
+       * are kept per Vault.
        */
       resetTimelineFilters(): Chainable<void>;
       /** Find a document summary by title in the engine. */
@@ -85,6 +86,7 @@ const AROUND_A_SPEC = new Set([
   "set_map_filters",
   "set_map_type",
   "set_timeline_filters",
+  "set_timeline_folded_sections",
   "open_vault",
   "close_vault",
   "forget_vault",
@@ -123,7 +125,8 @@ Cypress.Commands.add("query", (q) =>
 );
 
 Cypress.Commands.add("resetTimelineFilters", () => {
-  cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true });
+  cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: false });
+  cy.bridge("set_timeline_folded_sections", { kinds: [] });
   cy.bridge<{ meta: { id: string } }>("vault_info").then((info) =>
     cy.bridge("set_timeline_hidden_lanes", { vaultId: info.meta.id, ids: [] }),
   );
