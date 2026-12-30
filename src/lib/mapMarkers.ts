@@ -31,7 +31,7 @@ export interface MarkerSpec {
   vars?: Record<string, string | number>;
   onOpen?: () => void;
   /** A Place's name, laid out so names never overlap (PLAN §27.10). */
-  label?: Omit<PlacedName, "at" | "name" | "title"> & { title: string };
+  label?: Omit<PlacedName, "at" | "name">;
 }
 
 interface Drawn {
