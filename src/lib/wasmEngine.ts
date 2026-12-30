@@ -4,12 +4,9 @@ import { ConsoleStdout, Directory, File, OpenFile, PreopenDirectory, WASI } from
 
 /** When a file was last written, in ms: the shim keeps no times, and says 0 for all. */
 const written = new WeakMap<File, number>();
-let last = 0;
-const stamp = (file: File) => {
-  // Later than every write before it, whichever file that was: a save makes a new one.
-  last = Math.max(Date.now(), last + 1);
-  written.set(file, last);
-};
+// The time as it is, never moved on to tell two writes apart: the index alone writes
+// thousands of times, and would date everything after it in the future.
+const stamp = (file: File) => written.set(file, Date.now());
 
 // The app compares a file's time to know it changed, and sorts Home by it.
 const stat = File.prototype.stat;

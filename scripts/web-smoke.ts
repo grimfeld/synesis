@@ -41,8 +41,9 @@ assert.ok(read.text.includes(body), `the Note reads back as ${JSON.stringify(rea
 assert.ok(list().some((d) => d.id === made.summary.id), "the new Note is not listed");
 
 // The page compares a file's time to know it changed: the shim alone dates every file 1970.
-assert.ok(Math.abs(Date.now() - made.summary.mtime) < 60_000, `the new Note is dated ${new Date(made.summary.mtime).toISOString()}`);
+assert.ok(Math.abs(Date.now() - made.summary.mtime) < 5_000, `the new Note is dated ${new Date(made.summary.mtime).toISOString()}`);
 const before = read.summary.mtime;
+await new Promise((r) => setTimeout(r, 5));
 invoke("save_document", { id: made.summary.id, text: `${read.text}\nSaved again.\n` });
 const saved = invoke<{ summary: Summary; text: string }>("get_document", { id: made.summary.id });
 assert.ok(saved.text.includes("Saved again."), `the saved Note reads back as ${JSON.stringify(saved.text)}`);
