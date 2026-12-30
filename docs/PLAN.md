@@ -1710,3 +1710,47 @@ A region had no area until its user drew or imported a Border, so it contained n
 ### Out of scope
 
 Borders for a given date, the kingdoms of Israel and Judah (the source does not outline them), outlines from OpenStreetMap (ODbL), adding rough Borders to many regions at once, and how the Map shows that a Border is rough (#417).
+
+## 47. Possible sites and the verses that name a Place (specs #501 and #502, parts 1 and 2 of #396)
+
+A Place's page gave one exact position, even when nobody is sure of it: the list pinned Emmaus at one site although its source names several and rates the first at about a third of full confidence, and there was nowhere to record another site a book argues for. Decision record: ADR 0033. Vocabulary in [CONTEXT.md](../CONTEXT.md): **Possible site**.
+
+### Possible sites
+
+#### The sites
+
+1. **One main site, any number of others.** The main site is the Place's position, in `lat`, `lon` and `modern_name` as before; Journeys, regions and the pin use it alone. No file is migrated.
+2. **The list's sites** are in `crates/engine/data/gazetteer-sites.tsv`, written by `scripts/gazetteer.mjs` from the same OpenBible data as the list of Bible places: name, position and OpenBible's confidence out of 1,000. An entry that is not a site ("unknown location", for Eden) is left out. They are read through `bible_place` (§43 "The ID"), a merged entry's ID included, and never copied into the file.
+3. **The user's own** are in `possible_sites`, a built-in list Property of readable text: `possible_sites: ["Deir el Azar (31.809, 35.1038)"]`. A Place without an ID can have them too.
+4. **Which one is main.** The site within 100 m of the Place's position, the nearest first (positions are written to four decimals); of two at one point, the one `modern_name` names. When there is none, the position itself is the main site and stays so: it goes by `modern_name`, or by "The position you set" when it has no modern name or that name is a listed site's, somewhere else. The list's best site for a region is in the middle of its outline (§46), so a region moved to another site and back is there again. A region a Vault still has where the list used to put it is at that site too; moved away and back, it comes back in the middle.
+5. **One model.** `sites::place_sites` (`crates/engine/src/sites.rs`) works all this out from the front matter alone, so the Map rework can use it for every Place at once. The page asks for it with its live front matter (`place_sites`, `src/lib/usePlaceSites.ts`).
+
+#### How sure the main site is
+
+1. **In words, from the main site's own score:** Well established (700 and up; Capernaum), Likely (500 to 699; Cana), Uncertain (under 500; Mount Sinai, Emmaus). The page says whose word it is: "Uncertain, says the list of Bible places".
+2. **The user overrules it** with **Change how sure**, written as `site_certainty`: `well established`, `likely` or `uncertain`, in English in every language (ADR 0003). **Back to the list** removes the Property, and so does choosing what the list says already.
+3. **Nothing is guessed.** A main site the list does not rate (one of the user's own, or a bare position) has no word until the user says one.
+4. **Settled** means well established, by the list or the user, with no other site of the list scored 50 or more and none of the user's own.
+5. **Not in the Place pickers**, which do not say how sure a site is.
+
+#### On the page
+
+1. **The section** (`src/components/PossibleSites.tsx`) shows when the Place is not settled: the main site first, marked, then the list's by score, then the user's own, marked "Yours". The list's sites scored under 50 are behind **Show more possible sites**, except the main one, which always shows: Emmaus has three sites at first and Mount Sinai five.
+2. **A settled Place** has no section, only **Add a possible site**, and **Show more possible sites** when the list has low-scored ones. The user's own word on the main site is still shown there, with its button, or a word that settles the Place could never be taken back.
+3. **Use as main site** writes `lat`, `lon` and `modern_name` in one save, so the regions the Place lies in and its Journeys follow. The old main site stays listed; a position that was nowhere else is added to `possible_sites`, under its modern name or as "The position you set" in the app's language. The user's `site_certainty` is removed: it was said of the other site. **Set location** to another site, or to a position that is none, removes it too, and moves the Place even when a comment beside the word keeps it from being removed: it then stays, and a message says so. A move within the same site keeps the word. The position Set location leaves is not added to `possible_sites`.
+4. **Add a possible site** opens Set location's lookup, map and coordinates with a name field (`src/components/SiteDialog.tsx`). A lookup fills the name with the place's modern name, never over one the user typed. A new position has four decimals, as Set location's has; an edit that leaves the position alone keeps its digits. A site already there is not added twice. The dialog stays open, with what was typed, when the save fails.
+5. **Edit and Remove** are on the user's own sites only. Editing the one that is main moves the Place, and keeps the user's word on it; it has no Remove while it is main.
+
+#### The file
+
+1. **Nothing of the user's is lost.** An entry the app cannot read is kept as written by every edit. Where writing a Property anew would lose a comment or an odd form, nothing is written and a message names the Property.
+2. **In Properties.** `possible_sites` and `site_certainty` are left out of the panel while the page shows them; unreadable, they are there as written, with a hint (`sitesInProperties`, `src/lib/placeSites.ts`). An unknown `site_certainty` is ignored.
+3. **The engine decides, the page writes.** `edit_place_sites(fm, edit)` answers which Properties an edit changes; the page applies them to its live document in one save, and a failed save shows a message and leaves the page as it was.
+
+#### The demo Vault
+
+Emmaus is there at Qalunya, with Deir el Azar as a site of the user's own; the Tutorial *Map & Journeys* teaches the section on it.
+
+#### Out of scope
+
+How the Map draws possible sites or an uncertain main site (the Map rework); more than one main site; Dates or Sources on a site, whose arguments go in the Place's own text.

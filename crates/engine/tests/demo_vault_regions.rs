@@ -41,7 +41,10 @@ fn judah_takes_in_the_places_inside_its_border() {
         .map(|m| title(&m.place))
         .collect();
     inside.sort();
-    assert_eq!(inside, ["Anathoth", "Bethlehem", "Gethsemane", "Jerusalem"]);
+    assert_eq!(
+        inside,
+        ["Anathoth", "Bethlehem", "Emmaus", "Gethsemane", "Jerusalem"]
+    );
     // Egypt and Patmos are regions without a Border: they contain nothing.
     assert!(members.iter().all(|m| title(&m.region) == "Judah"));
 }

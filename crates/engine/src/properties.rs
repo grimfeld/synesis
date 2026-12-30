@@ -98,6 +98,12 @@ pub const BUILTIN: &[(&str, PropertyType)] = &[
     ("parent", PropertyType::Link),
     ("place", PropertyType::Link),
     ("places", PropertyType::List),
+    // A Place's possible sites of the user's own (ADR 0033), each written
+    // `Har Karkom (30.28, 34.73)`; the list's are never copied here.
+    ("possible_sites", PropertyType::List),
+    // How sure the user is of its main site, where they overrule the list:
+    // `well established`, `likely` or `uncertain`, in every language.
+    ("site_certainty", PropertyType::Text),
     ("source", PropertyType::Link),
     // The Sources a Composition is drawing on (spec #205): wiki links whose
     // reading trails widen its Candidates.
@@ -209,6 +215,14 @@ mod tests {
         // ADR 0029: `bible_place: ephesus`, plain text in every language.
         let s = PropertySchema::builtin();
         assert_eq!(s.types.get("bible_place"), Some(&PropertyType::Text));
+    }
+
+    #[test]
+    fn the_users_sites_and_their_word_on_the_main_one_are_built_in() {
+        // ADR 0033: a list of `Har Karkom (30.28, 34.73)`, and one of three words.
+        let s = PropertySchema::builtin();
+        assert_eq!(s.types.get("possible_sites"), Some(&PropertyType::List));
+        assert_eq!(s.types.get("site_certainty"), Some(&PropertyType::Text));
     }
 
     #[test]
