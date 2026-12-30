@@ -2,7 +2,7 @@ import { expectConsoleErrors } from "../support/consoleErrors";
 import { openIntroduction, pathLink, twoIntroductions, type Introductions } from "../support/sameTitled";
 import { until } from "../support/until";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
-import { liveWebGL2AtMost, trackWebGL2 } from "../support/map";
+import { liveWebGL2AtMost, mapSettled, trackWebGL2 } from "../support/map";
 
 describe("Hub pages", () => {
   // Two "Introduction" chapters, in "Cy Book A" and "Cy Book B": made once,
@@ -192,8 +192,16 @@ describe("Hub pages", () => {
     cy.bridge("set_map_type", { mapType: "atlas" });
     cy.hubTitle("Ephesus");
     cy.get("[data-testid=hub-properties] input[value*=Selçuk]").should("exist");
+    // Show on map: the Map at Ephesus, its card open.
     cy.get("[data-testid=hub-map]").click();
     cy.get("h1").should("contain", "Map");
+    mapSettled();
+    cy.get("[data-testid=map]").should(($m) => {
+      const [lat, lon] = $m.attr("data-center")!.split(",").map(Number);
+      expect(lat, "Ephesus's latitude").to.be.closeTo(37.94, 0.05);
+      expect(lon, "Ephesus's longitude").to.be.closeTo(27.34, 0.05);
+    });
+    cy.docByTitle("Ephesus").then((p) => cy.get("[data-testid=map-pin-card]").should("have.attr", "data-id", p.id));
   });
 
   // A browser keeps only a few WebGL contexts: a small map that kept its own

@@ -63,6 +63,7 @@ export function TieSection({
   testId,
   words,
   picker,
+  action,
 }: {
   doc: DocumentPayload;
   /** The page's live front matter: what is written to. */
@@ -78,6 +79,8 @@ export function TieSection({
     wrongType: string;
   };
   picker: (p: TiePickerProps) => ReactNode;
+  /** Beside the picker's button: a way on from the pages tied (an Event's Show on map). */
+  action?: (tied: DocSummary[]) => ReactNode;
 }) {
   const t = useT();
   const s = useStore();
@@ -176,28 +179,31 @@ export function TieSection({
           <span className="min-w-0 break-words">{t.ties_edit.unreadable(propertyLabel(tie.key, t))}</span>
         </p>
       )}
-      <PickerShell
-        label={label}
-        testId={`${testId}-picker`}
-        open={open}
-        onOpenChange={setOpen}
-        disabled={!readable || busy}
-        trigger={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid={`${testId}-add`}
-            disabled={!readable || busy}
-            className="h-auto min-h-7 max-w-full text-left whitespace-normal"
-          >
-            <Plus />
-            {label}
-          </Button>
-        }
-      >
-        <div className="grid min-w-0 gap-2">{picker({ exclude, onPick: pick, page: doc.summary.id })}</div>
-      </PickerShell>
+      <div className="flex min-w-0 flex-wrap items-start gap-2">
+        <PickerShell
+          label={label}
+          testId={`${testId}-picker`}
+          open={open}
+          onOpenChange={setOpen}
+          disabled={!readable || busy}
+          trigger={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid={`${testId}-add`}
+              disabled={!readable || busy}
+              className="h-auto min-h-7 max-w-full text-left whitespace-normal"
+            >
+              <Plus />
+              {label}
+            </Button>
+          }
+        >
+          <div className="grid min-w-0 gap-2">{picker({ exclude, onPick: pick, page: doc.summary.id })}</div>
+        </PickerShell>
+        {action?.(tied.map((r) => r.doc!))}
+      </div>
     </section>
   );
 }
