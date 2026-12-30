@@ -232,6 +232,21 @@ describe("cardContents", () => {
     expect(c.journeys).toEqual([second]);
   });
 
+  it("in a Period, ties a Character by no Event outside it, and keeps the life ties", () => {
+    const period = { events: new Set([fall.id]), characters: new Set([jesus.id]) };
+    expect(cardContents({ ...base, period }).characters[0].ways).toEqual([{ kind: "died", date: "33 CE", at: null }]);
+  });
+
+  it("in a Period, keeps the Event tie of a Character tied there no other way", () => {
+    // Tied through an Event the shared Tags leave off the list: still say how.
+    const c = cardContents({
+      ...base,
+      ties: [tie(jesus, jerusalem, "event", { event: pentecost })],
+      period: { events: new Set([fall.id]), characters: new Set([jesus.id]) },
+    });
+    expect(c.characters[0].ways).toEqual([{ kind: "event", event: pentecost, at: null }]);
+  });
+
   it("on a region's card, takes in the Places inside its Border, saying where", () => {
     const c = cardContents({
       ...base,

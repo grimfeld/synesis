@@ -223,7 +223,7 @@ export function cardContents(i: CardContentsInput): CardContents {
   const characters = [...people.values()]
     .map((c) => ({
       doc: c.doc,
-      ways: [...c.ways].sort(
+      ways: inPeriodWays(c.ways, i.period?.events).sort(
         (a, b) =>
           WAY_ORDER[a.kind] - WAY_ORDER[b.kind] ||
           (a.kind === "event" && b.kind === "event" ? byDate(a.event, b.event) : 0),
@@ -233,6 +233,16 @@ export function cardContents(i: CardContentsInput): CardContents {
 
   const journeys = i.journeys.filter((j) => j.stops.some((s) => s.doc && here.has(s.doc.id))).map((j) => j.doc);
   return { events, characters, mentions: i.fact?.mentions ?? 0, books: i.fact?.books ?? [], journeys };
+}
+
+/**
+ * In a Period, without the ties by an Event it leaves out; the life ties stay.
+ * A Character tied no other way (their Event lacks a chosen Tag) keeps them, so
+ * the card still says how.
+ */
+function inPeriodWays(ways: TieWay[], events: Set<string> | undefined): TieWay[] {
+  const kept = ways.filter((w) => w.kind !== "event" || !events || events.has(w.event.id));
+  return kept.length > 0 ? kept : [...ways];
 }
 
 function sameWay(a: TieWay, b: TieWay): boolean {
