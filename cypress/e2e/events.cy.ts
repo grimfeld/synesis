@@ -148,17 +148,17 @@ describe("Events and Dates", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.docByTitle("Abraham").then((abraham) => {
       hideFromLane(abraham.id);
-      cy.get("[data-testid=tl-filter]").click();
+      cy.get("[data-testid=tl-kinds]").click();
       cy.get("[data-testid=tl-filter-kinds] [data-value=character]").click();
       cy.closePopover();
       cy.get("[data-testid=tl-subject][data-type=character]").should("not.exist");
-      cy.get("[data-testid=tl-filter]").invoke("attr", "data-active").then((active) => {
+      cy.get("[data-testid=tl-filter-row]").invoke("attr", "data-active").then((active) => {
         cy.openDoc("Abraham");
         cy.get("[data-testid=tl-open-full]").click();
         cy.get("h1").should("contain", "Timeline");
         cy.get(pickLane).should("have.attr", "data-lane", abraham.id);
         // The filters are as they were.
-        cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", active);
+        cy.get("[data-testid=tl-filter-row]").should("have.attr", "data-active", active);
         cy.get("[data-testid=tl-subject][data-type=character]").should("not.exist");
         // Born 2018 BCE, died 1843 BCE (astronomical -2017, -1842): all on screen, and close.
         cy.get(plot).should(($svg) => {
@@ -174,12 +174,12 @@ describe("Events and Dates", () => {
   it("Open in Timeline picks the Event and moves to it, though a filter leaves it out", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.showOnlyMatches("Zilpah");
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-kinds]").click();
     cy.get("[data-testid=tl-filter-kinds] [data-value=event]").click();
     cy.closePopover();
     cy.docByTitle("The Exodus").then((ev) => {
       cy.get(`[data-testid=tl-mark][data-doc=${ev.id}]`).should("not.exist");
-      cy.get("[data-testid=tl-filter]").invoke("attr", "data-active").then((active) => {
+      cy.get("[data-testid=tl-filter-row]").invoke("attr", "data-active").then((active) => {
         cy.openDoc("The Exodus");
         cy.get("[data-testid=tl-open-full]").click();
         cy.get("h1").should("contain", "Timeline");
@@ -187,7 +187,7 @@ describe("Events and Dates", () => {
         cy.get(eventCard).should("have.attr", "data-event", ev.id);
         cy.get("[data-testid=tl-event-title]").should("have.text", "The Exodus");
         cy.get("[data-testid=tl-pick-moment]").should("exist");
-        cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", active);
+        cy.get("[data-testid=tl-filter-row]").should("have.attr", "data-active", active);
         // 1513 BCE (astronomical -1512), on screen and close.
         cy.get(plot).should(($svg) => {
           const v = view($svg);

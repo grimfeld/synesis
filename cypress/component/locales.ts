@@ -238,22 +238,103 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
-      // The Period row carries the Period as text ("1100–1000 av. n. è."),
-      // "1 non daté non affiché" and "Effacer la Période" side by side on a
-      // 390px screen; its popover sets a year field beside an era button.
-      it("keeps the Timeline's Period row inside the screen", () => {
+      // The filter row on a phone (PLAN §48): its two buttons, then every
+      // active filter on one line that scrolls sideways ("Événements masqués",
+      // "Seulement les résultats pour « … »", "1 non daté non affiché"); the
+      // sheet with every filter; and the search's list over the Timeline.
+      for (const width of [390, 320]) {
+        it(`keeps the Timeline's filter row, its sheet and its search inside a ${width}px phone`, () => {
+          const long = `Vallée de ${"Josaphat ".repeat(6)}`.trim();
+          cy.bridge("create_document", { docType: "place", title: long, fields: {} });
+          cy.bridge("create_document", { docType: "character", title: "Jael", fields: {} });
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-timeline]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          expectNoOverflow();
+          cy.get("[data-testid=tl-search-open]").click();
+          for (const typed of ["David", "David zzz"]) {
+            cy.get("[data-testid=tl-search]").clear().type(typed);
+            cy.get("[data-testid=tl-search-list]").should("contain", typed).and(($l) => {
+              const r = $l[0].getBoundingClientRect();
+              expect(r.left, "list left").to.be.gte(0);
+              expect(r.right, "list right").to.be.lte(width);
+            });
+            expectNoOverflow();
+          }
+          cy.get("[data-testid=tl-search]").clear().type("a");
+          cy.get("[data-testid=tl-search-only]").click();
+          cy.get("[data-testid=tl-filter]").click();
+          const sheet = "[data-testid=tl-filter-sheet]";
+          cy.get(sheet).find("[data-testid=period-from]").type("1100");
+          cy.get(sheet).find("[data-testid=period-to]").type("1000");
+          cy.get(sheet).find("[data-testid=period-places-search]").type("Josaphat");
+          cy.get(sheet).find("[data-testid=period-place-option]").first().click();
+          cy.get(sheet).find("[data-testid=tl-filter-dates] [data-value]").each(($d) => cy.wrap($d).click());
+          for (const kind of ["event", "place", "concept"]) cy.get(sheet).find(`[data-value=${kind}]`).click();
+          expectNoOverflow();
+          cy.get(sheet).find("[data-testid=tl-filter-clear]").scrollIntoView().should("be.visible");
+          cy.get(sheet).should(($s) => {
+            const r = $s[0].getBoundingClientRect();
+            expect(r.right, "sheet right").to.be.lte(width);
+            for (const el of $s[0].querySelectorAll("button, input, label, p")) {
+              const b = el.getBoundingClientRect();
+              expect(b.right, `${el.textContent} inside the sheet`).to.be.lte(r.right);
+            }
+          });
+          cy.get("body").type("{esc}");
+          cy.get(sheet).should("not.exist");
+          cy.get("[data-testid=tl-active-line]").should(($l) => {
+            const line = $l[0].getBoundingClientRect();
+            expect(line.right, "line right").to.be.lte(width);
+            expect($l[0].scrollWidth, "scrolls sideways").to.be.greaterThan($l[0].clientWidth);
+            const entries = [...$l[0].querySelectorAll("[data-entry]")].map((e) => e.getBoundingClientRect());
+            expect(entries.length, "entries").to.be.greaterThan(6);
+            expect(new Set(entries.map((r) => r.top)).size, "one line").to.equal(1);
+            // The longest is cut, so its own ✕ is never scrolled apart from its start.
+            for (const r of entries) expect(r.width, "entry inside the line").to.be.lte(line.width);
+          });
+          expectNoOverflow();
+        });
+      }
+
+      // On a computer, at the narrowest its row can be: every button wraps
+      // with the entries, and each popover stays inside the window.
+      it("keeps the Timeline's filter row and each of its popovers inside a narrow window", () => {
         cy.bridge("create_document", { docType: "character", title: "Jael", fields: {} });
+        cy.viewport(540, 800);
         cy.openApp();
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-timeline]").click();
         cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
-        cy.get("[data-testid=period]").click();
-        cy.get("[data-testid=period-from]").type("1100");
-        cy.get("[data-testid=period-to]").type("1000");
-        expectNoOverflow();
-        cy.get("body").type("{esc}");
+        cy.showOnlyMatches("a");
+        const open = (button: string, choose: () => void) => {
+          cy.get(`[data-testid=${button}]`).click();
+          cy.get("[data-slot=popover-content]").should("be.visible");
+          choose();
+          cy.get("[data-slot=popover-content]").should(($p) => {
+            const r = $p[0].getBoundingClientRect();
+            expect(r.left, `${button} left`).to.be.gte(0);
+            expect(r.right, `${button} right`).to.be.lte(540);
+          });
+          expectNoOverflow();
+          cy.closePopover();
+        };
+        open("period", () => {
+          cy.get("[data-testid=period-from]").type("1100");
+          cy.get("[data-testid=period-to]").type("1000");
+        });
+        open("period-places", () => cy.get("[data-testid=period-place-option]").first().click());
+        cy.get("[data-testid=period-place-remove]").click();
         cy.get("[data-testid=period-undated]").should("be.visible");
-        cy.get("[data-testid=period-clear]").should("be.visible");
+        open("tl-kinds", () => {
+          for (const kind of ["event", "place", "concept"]) cy.get(`[data-value=${kind}]`).click();
+        });
+        open("tl-dates", () => cy.get("[data-testid=tl-filter-dates] [data-value]").each(($d) => cy.wrap($d).click()));
+        open("tl-tags", () => cy.get("[data-testid=tl-filter-tags] [data-value]").first().click());
+        open("tl-display", () => cy.get("[data-testid=tl-event-lines-toggle]").should("be.visible"));
+        cy.get("[data-testid=tl-filter-clear]").should("be.visible");
         expectNoOverflow();
       });
 
@@ -329,23 +410,6 @@ describe("Locale layout", () => {
           expectNoOverflow();
         });
       }
-
-      // "Lignes des Événements" beside its checkbox, in a popover on a 320px
-      // phone: the label wraps rather than pushing the popover off screen.
-      it("keeps the Timeline's Filter popover, Event lines included, inside a narrow phone", () => {
-        cy.viewport(320, 640);
-        cy.get("[data-sidebar=trigger]").first().click();
-        cy.get("[data-testid=nav-timeline]").click();
-        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
-        cy.get("[data-testid=tl-filter]").click();
-        cy.get("[data-testid=tl-event-lines-toggle]").should("be.visible");
-        expectNoOverflow();
-        cy.get("[data-slot=popover-content]").should(($p) => {
-          const r = $p[0].getBoundingClientRect();
-          expect(r.left, "popover left").to.be.gte(0);
-          expect(r.right, "popover right").to.be.lte(320);
-        });
-      });
 
       // The search's list (PLAN §48): "Aucune Date que la Chronologie puisse
       // montrer…" and "N'afficher que les résultats pour…" wrap inside it.
@@ -499,10 +563,10 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
-      // A hidden Subject with a long title in the Filter popover's Hidden
+      // A hidden Subject with a long title in the hidden entry's list of
       // Lanes, beside "Personnage" and "Afficher" on a 320px phone: the title
       // takes the ellipsis, the row stays inside the popover.
-      it("keeps the Filter popover's Hidden Lanes inside a narrow phone", () => {
+      it("keeps the filter row's list of hidden Lanes inside a narrow phone", () => {
         const title = "Nebuchadnezzar the Second, King of Babylon and Conqueror of Jerusalem";
         cy.bridge("create_document", { docType: "character", title, fields: { born: "c. 630 BCE" } });
         cy.openApp();
@@ -516,7 +580,7 @@ describe("Locale layout", () => {
           cy.get(`${pickSheet} [data-testid=tl-pick-hide]`).click();
           cy.get(laneOf(d.id)).should("not.exist");
         });
-        cy.get("[data-testid=tl-filter]").click();
+        cy.get("[data-testid=tl-active-hidden-open]").click();
         cy.get("[data-testid=tl-hidden-lanes]").scrollIntoView().should("be.visible");
         cy.get("[data-testid=tl-hidden-show]").should("be.visible");
         expectNoOverflow();

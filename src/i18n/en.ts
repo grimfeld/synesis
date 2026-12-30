@@ -106,6 +106,16 @@ export const en = {
   tl_filter_types: "Kinds",
   tl_filter_tags: "Tags",
   tl_filter_props: "Dates",
+  /** The filter row (PLAN §48): Display holds the two options that are not filters. */
+  tl_display: "Display",
+  tl_filter_no_choices: "Nothing to choose from yet",
+  tl_filter_active: "Active filters",
+  /** An active filter, written out in the row: a kind turned off, the title filter, the hidden Subjects. */
+  tl_active_kind: (kinds: string) => `${kinds} hidden`,
+  tl_active_title: (q: string) => `Only matches for “${q}”`,
+  tl_active_hidden: (n: number) => `${n} hidden`,
+  tl_search_open: "Open search",
+  tl_search_close: "Close search",
   /** The Timeline's search (PLAN §48): it goes to a match and hides nothing. */
   tl_search: "Search",
   tl_search_label: "Search Subjects and Events",
@@ -121,7 +131,7 @@ export const en = {
   tl_search_undrawn: "No Date the Timeline can show: opens its Hub",
   /** A Subject with no Date of its own, on the Timeline by its Events. */
   tl_search_by_events: "Shown by its Events",
-  tl_filter_in_view: "Only rows in view",
+  tl_filter_in_view: "Only what's on screen",
   /** A Timeline section folded to its title: its kind and how many Subjects it holds. */
   tl_section_folded: (kind: string, n: string) => `${kind} · ${n}`,
   tl_section_fold: (kind: string) => `Fold ${kind}`,

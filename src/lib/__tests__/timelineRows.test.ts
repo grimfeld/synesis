@@ -480,7 +480,7 @@ describe("rowStops and stepStop (Tab order)", () => {
   });
 });
 
-describe("row numbers with Only rows in view (property)", () => {
+describe("row numbers with Only what's on screen (property)", () => {
   /** A small seeded generator (mulberry32), so a failure replays. */
   const rng = (seed: number) => () => {
     seed = (seed + 0x6d2b79f5) | 0;

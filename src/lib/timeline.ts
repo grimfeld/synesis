@@ -963,7 +963,7 @@ export function hiddenMatches(unhidden: Lane[], hiddenLanes: string[]): string[]
 }
 
 /**
- * The hidden Subjects as documents, sorted by title, for the Filter popover's
+ * The hidden Subjects as documents, sorted by title, for the filter row's
  * Hidden Lanes list. An id with no document (a deleted Subject) is skipped.
  */
 export function hiddenLaneList(hiddenLanes: string[], docs: DocSummary[]): DocSummary[] {
