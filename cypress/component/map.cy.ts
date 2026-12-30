@@ -3,7 +3,7 @@
 // How it opens and closes, what it says, where it stands on a desktop and a
 // phone, and the keyboard's way to it. The card's other parts (#437) and an
 // Event mark's (#438) have cases of their own.
-import { mapFitted, mapSettled } from "../support/map";
+import { mapFitted, mapSettled, mapSettledAt } from "../support/map";
 
 const card = () => cy.get("[data-testid=map-pin-card]");
 /** A Place's pin, the round badge itself: the name may be hidden where Places crowd. */
@@ -567,7 +567,8 @@ describe("Map: an Event's mark", () => {
 describe("Map: the view it opens on", () => {
   beforeEach(() => cy.openApp());
 
-  const mapIn = (pane: number) => cy.get(`[data-testid=pane][data-pane=${pane}] [data-testid=map]`);
+  const mapAt = (pane: number) => `[data-testid=pane][data-pane=${pane}] [data-testid=map]`;
+  const mapIn = (pane: number) => cy.get(mapAt(pane));
   /** The view a Map shows, as `zoom@centre`. */
   const viewOf = (m: Cypress.Chainable<JQuery<HTMLElement>>) =>
     m.then(($m) => `${$m.attr("data-zoom")}@${$m.attr("data-center")}`);
@@ -640,8 +641,8 @@ describe("Map: the view it opens on", () => {
     zoomIn(() => mapIn(0));
     viewOf(mapIn(0)).then((first) => {
       cy.runCommand("Open in other Pane");
-      mapIn(1).should("have.attr", "data-ready", "true");
-      mapSettled();
+      mapSettledAt(mapAt(1));
+      mapSettledAt(mapAt(0));
       viewOf(mapIn(1)).should("equal", first);
       zoomIn(() => mapIn(1));
       viewOf(mapIn(1)).should("not.equal", first);
@@ -650,8 +651,8 @@ describe("Map: the view it opens on", () => {
       viewOf(mapIn(1)).then((second) => {
         // The second Pane's view is the last one left: both Panes reopen on it.
         cy.reload();
-        mapIn(0).should("have.attr", "data-ready", "true");
-        mapIn(1).should("have.attr", "data-ready", "true");
+        mapSettledAt(mapAt(0));
+        mapSettledAt(mapAt(1));
         viewOf(mapIn(0)).should("equal", second);
         viewOf(mapIn(1)).should("equal", second);
       });

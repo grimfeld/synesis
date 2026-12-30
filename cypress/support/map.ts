@@ -10,20 +10,26 @@
 const SOFTWARE_DRAW_MS = 30000;
 
 /**
- * Wait until the Map is drawn and still: its shapes are in and its relief
- * started (`data-relief`), every tile is drawn (`data-ready`), and no move,
- * zoom or fit is under way (`data-moving`). Pins and corners placed or clicked
- * while a fit is moving the map would land elsewhere. Only the drawing gets
- * longer than usual: a map whose shapes never arrive fails as fast as ever.
+ * Wait until the Map at `selector` is drawn and still: its shapes are in and
+ * its relief started (`data-relief`), every tile is drawn (`data-ready`), and
+ * no move, zoom or fit is under way (`data-moving`). Pins and corners placed or
+ * clicked while a fit is moving the map would land elsewhere. Only the drawing
+ * gets longer than usual: a map whose shapes never arrive fails as fast as
+ * ever. It reads the first match only, so with two Panes name the one meant.
  */
-export function mapSettled() {
-  cy.get("[data-testid=map]").should("have.attr", "data-relief", "true");
-  cy.get("[data-testid=map]", { timeout: SOFTWARE_DRAW_MS }).should(($m) => {
+export function mapSettledAt(selector: string) {
+  cy.get(selector).should("have.attr", "data-relief", "true");
+  cy.get(selector, { timeout: SOFTWARE_DRAW_MS }).should(($m) => {
     expect($m.attr("data-ready"), "map drawn").to.equal("true");
   });
-  cy.get("[data-testid=map]").should(($m) => {
+  cy.get(selector).should(($m) => {
     expect($m.attr("data-moving"), "map still").to.equal(undefined);
   });
+}
+
+/** Wait until the Map is drawn and still (`mapSettledAt`). */
+export function mapSettled() {
+  mapSettledAt("[data-testid=map]");
 }
 
 /**
