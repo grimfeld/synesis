@@ -26,6 +26,7 @@ import {
   zoomAround,
 } from "@/lib/timeline";
 import {
+  dragStarted,
   keyGesture as keyGestureId,
   timelineKey,
   wheelBurst,
@@ -84,7 +85,15 @@ export function useTimelineView({
   const keyGesture = useRef<string | null>(null);
   // The hint on how to zoom, at the first plain wheel on this Device.
   const [wheelHint, setWheelHint] = useState(false);
-  const drag = useRef<{ x: number; from: number; to: number; gesture: string } | null>(null);
+  // The press that may become a drag; `started` once it has (`dragStarted`).
+  const drag = useRef<{
+    x: number;
+    y: number;
+    from: number;
+    to: number;
+    gesture: string;
+    started: boolean;
+  } | null>(null);
   // Live touch points, so a second finger turns the drag into a pinch.
   const touches = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ dist: number; from: number; to: number; gesture: string } | null>(
@@ -216,19 +225,40 @@ export function useTimelineView({
     const [a, b] = [...touches.current.values()];
     return { dist: Math.hypot(a.x - b.x, a.y - b.y), mid: (a.x + b.x) / 2 };
   };
+  // The pointer is captured only once a press has become a drag
+  // (`dragStarted`): captured at once, the click would go to the plot and not
+  // to the mark or Lane name under it.
+  const startDrag = (plot: SVGSVGElement, id: number) => {
+    if (!drag.current) return;
+    drag.current.started = true;
+    capture(plot, id);
+  };
   const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    capture(e.currentTarget, e.pointerId);
     if (touches.current.size === 2) {
       drag.current = null;
       pinch.current = { dist: spread().dist, from, to, gesture: nextGesture("pinch") };
+      for (const id of touches.current.keys()) capture(e.currentTarget, id);
     } else {
       pinch.current = null;
-      drag.current = { x: e.clientX, from, to, gesture: nextGesture("drag") };
+      drag.current = {
+        x: e.clientX,
+        y: e.clientY,
+        from,
+        to,
+        gesture: nextGesture("drag"),
+        started: false,
+      };
     }
   };
   const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    // A mouse released outside the plot before its drag began sent no
+    // pointerup here: it is no longer pressed.
+    if (e.pointerType === "mouse" && e.buttons === 0 && touches.current.has(e.pointerId)) {
+      onPointerUp(e);
+      return;
+    }
     if (touches.current.has(e.pointerId))
       touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const p = pinch.current;
@@ -242,15 +272,28 @@ export function useTimelineView({
     }
     const d = drag.current;
     if (!d) return;
+    if (!d.started) {
+      if (!dragStarted(d, { x: e.clientX, y: e.clientY })) return;
+      startDrag(e.currentTarget, e.pointerId);
+    }
     const years = ((e.clientX - d.x) / plotW) * (d.to - d.from);
     if (years !== 0) move(panView([d.from, d.to], -years), d.gesture);
+  };
+  // A quick drag from near the edge can leave the plot before its first move
+  // inside it: it is a drag, so keep following it.
+  const onPointerLeave = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (e.buttons !== 0 && touches.current.has(e.pointerId) && drag.current?.started === false)
+      startDrag(e.currentTarget, e.pointerId);
   };
   const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
     touches.current.delete(e.pointerId);
     pinch.current = null;
-    // The finger still down keeps panning from where it now is.
+    // The finger still down keeps panning from where it now is: it was
+    // captured by the pinch, so it is a drag already.
     const [rest] = [...touches.current.values()];
-    drag.current = rest ? { x: rest.x, from, to, gesture: nextGesture("drag") } : null;
+    drag.current = rest
+      ? { ...rest, from, to, gesture: nextGesture("drag"), started: true }
+      : null;
   };
 
   return {
@@ -269,6 +312,7 @@ export function useTimelineView({
       onPointerMove,
       onPointerUp,
       onPointerCancel: onPointerUp,
+      onPointerLeave,
     },
     wheelHint,
     closeWheelHint: () => setWheelHint(false),
