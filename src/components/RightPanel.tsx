@@ -592,7 +592,7 @@ function PropertyRow({
             name,
             // A site's position has a comma of its own (ADR 0033).
             name === "possible_sites"
-              ? splitSites(val)
+              ? splitSites(val, Array.isArray(value) ? value.map(fmString) : [])
               : val
                   .split(",")
                   .map((x) => x.trim())

@@ -26,7 +26,16 @@ const rewritable = (fm: string, key: string) => wholeField(fm, key) && readTies(
 export function applySiteChanges(fm: string, changes: PropertyChange[]): { fm: string } | { unreadable: string } {
   const unreadable = changes.find((c) => !rewritable(fm, c.key));
   if (unreadable) return { unreadable: unreadable.key };
-  return { fm: changes.reduce((f, c) => setField(f, c.key, c.value, { block: isBlockList(f, c.key) }), fm) };
+  return { fm: changes.reduce((f, c) => setField(f, c.key, asWritten(fm, c), { block: isBlockList(f, c.key) }), fm) };
+}
+
+/** A list's new value, an entry that is a bare number (`3.10`, to the engine 3.1) kept as the file has it. */
+function asWritten(fm: string, { key, value }: PropertyChange): PropertyChange["value"] {
+  if (!Array.isArray(value)) return value;
+  const ties = readTies(fm, key);
+  const before = ties.readable ? ties.entries : [];
+  const number = (x: string) => (x.trim() ? Number(x) : NaN);
+  return value.map((v) => (before.includes(v) ? v : (before.find((b) => number(b) === number(v)) ?? v)));
 }
 
 /**
@@ -59,10 +68,20 @@ export function sitesInProperties(
   };
 }
 
-/** The entries of `possible_sites` typed on one line: a position's own comma, in brackets, parts nothing. */
-export function splitSites(text: string): string[] {
-  return text
-    .split(/,(?![^()]*\))/)
-    .map((x) => x.trim())
-    .filter(Boolean);
+/**
+ * The entries of `possible_sites` typed on one line: a position's own comma,
+ * in brackets, parts nothing, nor does one in the name of an entry that was
+ * there `before` and was not touched.
+ */
+export function splitSites(text: string, before: string[] = []): string[] {
+  const whole = before.map((b) => b.trim()).filter((b) => b.includes(","));
+  const out: string[] = [];
+  let rest = text;
+  while ((rest = rest.replace(/^[\s,]+/, ""))) {
+    const kept = whole.find((b) => rest.startsWith(b) && /^\s*(,|$)/.test(rest.slice(b.length)));
+    const end = kept ? kept.length : rest.search(/,(?![^()]*\))|$/);
+    out.push(rest.slice(0, end).trim());
+    rest = rest.slice(end);
+  }
+  return out;
 }

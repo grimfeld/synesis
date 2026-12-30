@@ -669,9 +669,18 @@ export interface PlaceSites {
 /** A change the user makes to a Place's sites (`SiteEdit` in crates/engine/src/sites.rs). */
 export type SiteEdit =
   /** `unnamed`: what to call the old main site when it was a position nobody named. */
-  | { kind: "use_main"; site: Pick<PlaceSite, "name" | "lat" | "lon">; unnamed: string }
+  | { kind: "use_main"; site: SiteRef; unnamed: string }
   /** Null goes back to the list's word, or to none. */
-  | { kind: "certainty"; level: CertaintyLevel | null };
+  | { kind: "certainty"; level: CertaintyLevel | null }
+  /** A site of the user's own; nothing when the Place has it already. */
+  | { kind: "add"; name: string; lat: number; lon: number }
+  /** The Place goes with it when it is the main one. */
+  | { kind: "update"; site: SiteRef; name: string; lat: number; lon: number }
+  /** Never the main one. */
+  | { kind: "remove"; site: SiteRef };
+
+/** Which site an edit is about, as `api.placeSites` gave it. */
+export type SiteRef = Pick<PlaceSite, "name" | "lat" | "lon" | "main">;
 
 /** One Property an edit writes, or removes (null). */
 export interface PropertyChange {
