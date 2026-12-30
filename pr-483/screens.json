@@ -1,0 +1,22 @@
+[
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-483/01.png",
+    "caption": "Demo Vault, light: packed rows in sections, names on bars, Event titles"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-483/02.png",
+    "caption": "Demo Vault, dark"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-483/03.png",
+    "caption": "Demo Vault at 390px: no names' margin, the plot uses the full width"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-483/04.png",
+    "caption": "Demo Vault plus 300 generated dated Subjects, light"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-483/05.png",
+    "caption": "Demo Vault plus 300 generated dated Subjects, dark"
+  }
+]
