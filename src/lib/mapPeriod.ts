@@ -11,8 +11,9 @@
 //   are routes, not Places, so the shared Tags and Places leave them be;
 // - Events in the Period, as marks at their Place, and how many undated
 //   Events the Period left out;
-// - the Characters at each Place in the Period, for its pin card; a
-//   region's card lists those at the Places inside it as well.
+// - the Characters at each Place in the Period, and the Events the Period
+//   keeps, for a Place's card; a region's card lists those at the Places
+//   inside it as well.
 //
 // The Map's own Tag chips (MapFilters) narrow its Places further, after this.
 import type {
@@ -47,6 +48,13 @@ export interface MapInPeriod {
   journeys: Journey[];
   /** Empty when no Period is set: the Map marks Events only in a Period. */
   events: EventMark[];
+  /** Every Event the filter keeps, wherever it is: what a Place's card lists in a Period. */
+  eventsIn: Set<string>;
+  /**
+   * Every Event whose own Dates lie in the Period, whatever the shared Tags and
+   * Places: a Place's card says a Character's tie by one of them.
+   */
+  eventsInYears: Set<string>;
   /** Undated Events the Period left out. */
   undated: number;
   /** The Characters at each Place in the Period, by Place id; a region's include those inside it. */
@@ -99,6 +107,8 @@ export function mapInPeriod(input: MapInPeriodInput): MapInPeriod {
     regions: o.regions.filter((r) => kept.has(r.id)),
     journeys: journeysIn(o.journeys, items, o.period),
     events: o.period ? eventMarks(o.events, o.eventLinks, kept, places) : [],
+    eventsIn: new Set(o.events.filter((e) => kept.has(e.id)).map((e) => e.id)),
+    eventsInYears: inYears(items, "event", o.period),
     undated: undatedItems.filter((it) => it.doc.type === "event").length,
     charactersAt: charactersAt(items, filter, ties, o.regionMembers),
   };
@@ -136,14 +146,19 @@ function mapItems(o: Required<MapInPeriodInput>): PeriodItem[] {
   );
 }
 
-/** The Journeys in the Period: they answer to the Period alone. */
-function journeysIn(journeys: Journey[], items: PeriodItem[], period: Period | null): Journey[] {
-  const kept = new Set(
+/** The ids of the items of `type` the Period alone keeps, Tags and Places aside. */
+function inYears(items: PeriodItem[], type: "journey" | "event", period: Period | null): Set<string> {
+  return new Set(
     filterByPeriod(
-      items.filter((it) => it.doc.type === "journey"),
+      items.filter((it) => it.doc.type === type),
       { period, tags: [], places: [] },
     ).visible.map((it) => it.doc.id),
   );
+}
+
+/** The Journeys in the Period: they answer to the Period alone. */
+function journeysIn(journeys: Journey[], items: PeriodItem[], period: Period | null): Journey[] {
+  const kept = inYears(items, "journey", period);
   return journeys.filter((j) => kept.has(j.doc.id));
 }
 

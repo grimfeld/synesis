@@ -1,4 +1,4 @@
-// The row under the Timeline's header (PLAN §48): the search, then a button
+// The row under the Timeline's header (PLAN §51): the search, then a button
 // for each filter opening its choices (`TimelineFilters`), and Display for the
 // two options that are not filters. What is on is written out after them
 // (`activeFilters`), each entry with its own ✕, then what the Period left out

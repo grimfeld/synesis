@@ -346,6 +346,19 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
             arg(&a, "mentions")?,
         )?),
         "undo_link_mentions" => ok(undo_link_mentions(state, arg(&a, "texts")?)?),
+        "merge_preview" => ok(merge_preview(
+            state,
+            arg(&a, "keep")?,
+            arg(&a, "other")?,
+            arg(&a, "choices")?,
+        )?),
+        "merge_places" => ok(merge_places(
+            state,
+            arg(&a, "keep")?,
+            arg(&a, "other")?,
+            arg(&a, "choices")?,
+        )?),
+        "undo_merge" => ok(undo_merge(state, arg(&a, "undo")?)?),
         "fill_kinds" => ok(fill_kinds(state, arg(&a, "fills")?)?),
         "save_border" => ok(save_border(state, arg(&a, "id")?, arg(&a, "corners")?)?),
         "import_border" => ok(import_border(

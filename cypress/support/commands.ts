@@ -63,7 +63,7 @@ declare global {
       resetTimelineFilters(): Chainable<void>;
       /**
        * Narrow the Timeline to the titles holding `text`, as a user does: type
-       * it in the search, then "Show only matches for '…'" (PLAN §48).
+       * it in the search, then "Show only matches for '…'" (PLAN §51).
        */
       showOnlyMatches(text: string): Chainable<void>;
       /** Undo `showOnlyMatches`: Clear filters, so the Timeline's other filters go too. */

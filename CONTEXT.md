@@ -266,12 +266,16 @@ The full-screen view a Composition is given from: its text, its Board, or both s
 _Avoid_: Presentation mode, presenter view, slideshow, teleprompter
 
 **Map**:
-The view that plots every Place with coordinates, and draws Journeys as routes through their Stops. Narrows to the Places worth seeing by Tag, title, the Book they are mentioned in, and whether anything mentions them at all. Each pin's shape shows its Place's kind, except a region, which is an area rather than a point and is shown by its Border, or by its name alone when it has none. Narrows to a Period as well, which the Timeline shares. A pin's colour answers a question the reader picks — kind (the default), Tag or Book — except that a Stop on a Journey being drawn wears the route's colour. Is drawn as one of two map types, Atlas or Topographic, the reader's choice on each Device.
+The view that plots every Place with coordinates, and draws Journeys as routes through their Stops. Narrows to the Places worth seeing by Tag, title, the Book they are mentioned in, and whether anything mentions them at all. Each pin's shape shows its Place's kind, except a region, which is an area rather than a point and is shown by its Border, or by its name alone when it has none. Narrows to a Period as well, which the Timeline shares. A pin's colour answers a question the reader picks — kind (the default), Tag or Book — except that a Stop on a Journey being drawn wears the route's colour. Is drawn as one of two map types, Atlas or Topographic, the reader's choice on each Device. A click on a pin, or on a region's name, opens a card about its Place over the Map; its Hub is a second step. So does a click on an Event's mark in a Period, with that Event highlighted on the card.
 _Avoid_: Atlas, Globe, Geography view
 
 **Border**:
 The drawn outline of a region Place: the land it covered. A region's Border does not change over time; when the land changes hands it becomes another Place with its own Span and Border, as the Kingdom of Judah and the Roman province of Judea are two Places. A Place lies inside a region when it lies within that region's Border. A Border may start as a rough one that comes with the app, which says about where the region was and not where its edge ran; editing it makes it the user's own.
 _Avoid_: Shape, polygon, outline, territory
+
+**Merge**:
+Making one Place of two that are the same place: the kept page takes the other's text, Tags and names, and what linked to the other links to it. Always started by the user, and shown before it is written.
+_Avoid_: Combine, deduplicate; a sync merge (that joins edits of one document)
 
 **Pane**:
 One of the side-by-side places a document is open in within a window, so two documents can be read or written together. Each Pane goes back and forward on its own; the side panel, the Command Palette and Back follow the Pane last used.

@@ -1,5 +1,5 @@
 // The view of a Period and the Period of a view (`src/lib/timelinePeriod.ts`,
-// PLAN §48). Years are astronomical: 1100 BCE is -1099.
+// PLAN §51). Years are astronomical: 1100 BCE is -1099.
 import { describe, expect, it } from "vitest";
 import { writtenRange } from "../overviewStrip";
 import { formatPeriod } from "../period";

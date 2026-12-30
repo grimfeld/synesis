@@ -1,4 +1,4 @@
-// The Timeline's search and filters (PLAN §48, spec #385). Search goes to a
+// The Timeline's search and filters (PLAN §51, spec #385). Search goes to a
 // Subject or an Event and hides nothing; only "Show only matches for '…'"
 // narrows the Timeline by title.
 import { astronomical, eventCard, eventsLane, hideFromLane, laneOf, pickLane, pickSheet, plot, subjects, view } from "../support/timeline";

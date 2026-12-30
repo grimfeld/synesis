@@ -1,7 +1,7 @@
 //! Conflict-free sync over any folder (ADR 0001).
 //!
 //! Every document is a Loro CRDT holding the full file text and a small
-//! metadata map (path, deleted). Each device publishes a snapshot of every
+//! metadata map (path, deleted, merged, plain). Each device publishes a snapshot of every
 //! document it has changed into `<vault>/.bible-study/sync/<device>/<id>.loro`
 //! and never writes into another device's folder, so the cloud provider that
 //! syncs the vault never sees a conflict. Importing another device's snapshot
@@ -557,6 +557,35 @@ fn map_string(doc: &LoroDoc, key: &str) -> Option<String> {
     }
 }
 
+/// The meta key a Merge leaves beside `deleted`: the digest of the text the
+/// removed page had then. Older app versions never read it.
+const MERGED: &str = "merged";
+
+/// The meta key an ordinary deletion leaves beside `deleted`, so it still wins
+/// where it meets the mark of a Merge made at the same time on another Device
+/// (it cannot clear a mark it has not seen). Older app versions neither write
+/// nor read it.
+const PLAIN: &str = "plain";
+
+fn text_digest(text: &str) -> String {
+    hex::encode(Sha256::digest(text.as_bytes()))
+}
+
+/// Whether the document is gone. An ordinary deletion is one whatever else
+/// reaches the document. A page only a Merge removed comes back once its
+/// text is no longer the one the Merge removed: another Device's edit, made
+/// before it saw the Merge, has reached it. Worked out the same on every
+/// Device from the merged state, so nothing needs writing for it.
+fn is_deleted(doc: &LoroDoc) -> bool {
+    map_bool(doc, "deleted")
+        && match map_string(doc, MERGED) {
+            Some(digest) if !map_bool(doc, PLAIN) => {
+                digest == text_digest(&doc.get_text("body").to_string())
+            }
+            _ => true,
+        }
+}
+
 fn map_bool(doc: &LoroDoc, key: &str) -> bool {
     matches!(
         doc.get_map("meta").get(key),
@@ -913,6 +942,13 @@ impl Sync {
                 .map_err(|e| crate::Error::Invalid(e.to_string()))?;
             changed = true;
         }
+        for mark in [MERGED, PLAIN] {
+            if meta.get(mark).is_some() {
+                meta.delete(mark)
+                    .map_err(|e| crate::Error::Invalid(e.to_string()))?;
+                changed = true;
+            }
+        }
         if changed || self.to_retry(id) {
             self.persist(id, true)?;
         }
@@ -1207,14 +1243,47 @@ impl Sync {
         Ok(out)
     }
 
+    /// An ordinary deletion: it wins over an edit another Device made
+    /// meanwhile, and over a Merge that removed the page meanwhile. Of a page
+    /// a Merge removed and an edit brought back too.
     pub fn record_delete(&mut self, id: &str) -> Result<()> {
         let doc = self.doc(id);
-        if map_bool(doc, "deleted") {
+        let meta = doc.get_map("meta");
+        // Gone by a Merge alone is not enough: an edit could undo that.
+        if is_deleted(doc) && (map_bool(doc, PLAIN) || meta.get(MERGED).is_none()) {
             return Ok(());
         }
-        doc.get_map("meta")
-            .insert("deleted", true)
+        meta.insert("deleted", true)
             .map_err(|e| crate::Error::Invalid(e.to_string()))?;
+        meta.insert(PLAIN, true)
+            .map_err(|e| crate::Error::Invalid(e.to_string()))?;
+        if meta.get(MERGED).is_some() {
+            meta.delete(MERGED)
+                .map_err(|e| crate::Error::Invalid(e.to_string()))?;
+        }
+        self.persist(id, true)
+    }
+
+    /// A page a Merge removed (ADR 0032): deleted, unless another Device's
+    /// edit made meanwhile reaches it, which brings the page back. Recorded
+    /// as an ordinary deletion plus the text it removed (`MERGED`), so a
+    /// Device that does not know the mark takes it for a deletion.
+    pub fn record_merged(&mut self, id: &str) -> Result<()> {
+        let doc = self.doc(id);
+        if is_deleted(doc) {
+            return Ok(());
+        }
+        let digest = text_digest(&doc.get_text("body").to_string());
+        let meta = doc.get_map("meta");
+        meta.insert("deleted", true)
+            .map_err(|e| crate::Error::Invalid(e.to_string()))?;
+        meta.insert(MERGED, digest)
+            .map_err(|e| crate::Error::Invalid(e.to_string()))?;
+        // Left over from a deletion taken back meanwhile.
+        if meta.get(PLAIN).is_some() {
+            meta.delete(PLAIN)
+                .map_err(|e| crate::Error::Invalid(e.to_string()))?;
+        }
         self.persist(id, true)
     }
 
@@ -1730,7 +1799,7 @@ impl DocState {
         DocState {
             text: doc.get_text("body").to_string(),
             path: map_string(doc, "path"),
-            deleted: map_bool(doc, "deleted"),
+            deleted: is_deleted(doc),
         }
     }
 }
@@ -1755,5 +1824,64 @@ mod device_name_tests {
             "DESKTOP-42"
         );
         assert_eq!(device_name(None, None, "linux"), "Linux PC");
+    }
+}
+
+#[cfg(test)]
+mod merged_tests {
+    use super::{is_deleted, map_bool, Sync};
+    use loro::UpdateOptions;
+
+    const ID: &str = "01MB38RHHH9Y39V75DH2HAM16Y";
+
+    /// #492: what an older app version reads of a page a Merge removed is a
+    /// deletion: `deleted` is set as an ordinary deletion sets it, and the
+    /// mark beside it is a key it never reads.
+    #[test]
+    fn a_merged_away_page_reads_as_deleted_to_an_older_device() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("vault");
+        std::fs::create_dir_all(&root).unwrap();
+        let mut sync =
+            Sync::open(&root, &tmp.path().join("dev"), &tmp.path().join("local")).unwrap();
+        sync.record_local(ID, "Base line.\n", "Places/troas.md")
+            .unwrap();
+        sync.record_merged(ID).unwrap();
+        let doc = sync.doc(ID);
+        assert!(
+            map_bool(doc, "deleted"),
+            "an older Device would keep the page"
+        );
+        assert!(is_deleted(doc));
+
+        // Another Device's edit reaching it brings it back for this version,
+        // and leaves the older version's reading a deletion.
+        let edited = doc.fork();
+        edited
+            .get_text("body")
+            .update("Base line.\nEdited.\n", UpdateOptions::default())
+            .unwrap();
+        assert!(map_bool(&edited, "deleted"));
+        assert!(!is_deleted(&edited));
+    }
+
+    /// A snapshot an older version wrote for a deletion has no mark: it stays
+    /// a deletion whatever edit reaches it.
+    #[test]
+    fn a_deletion_without_the_mark_stays_a_deletion() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("vault");
+        std::fs::create_dir_all(&root).unwrap();
+        let mut sync =
+            Sync::open(&root, &tmp.path().join("dev"), &tmp.path().join("local")).unwrap();
+        sync.record_local(ID, "Base line.\n", "Notes/doomed.md")
+            .unwrap();
+        sync.record_delete(ID).unwrap();
+        let edited = sync.doc(ID).fork();
+        edited
+            .get_text("body")
+            .update("Base line.\nEdited.\n", UpdateOptions::default())
+            .unwrap();
+        assert!(is_deleted(&edited));
     }
 }

@@ -244,6 +244,84 @@ export interface LinkResult {
   skipped: string[];
 }
 
+/** Which page's value a Property takes in a Merge (ADR 0032). */
+export type MergeSide = "kept" | "other";
+
+/** What a Merge does to one file: the kept page, the removed one, or links. */
+export type MergeChange = "kept" | "removed" | "links";
+
+export interface MergeFile {
+  id: string;
+  path: string;
+  title: string;
+  change: MergeChange;
+}
+
+/** A Property both pages set differently; `location` stands for lat and lon. */
+export interface MergeConflict {
+  name: string;
+  kept: string;
+  other: string;
+}
+
+export interface MergePreview {
+  keep: DocSummary;
+  other: DocSummary;
+  conflicts: MergeConflict[];
+  /** Every file that changes, the kept page first, then the removed one. Empty when refused. */
+  files: MergeFile[];
+  /** Why the Merge cannot be done as the pages are written; nothing is merged then. */
+  refused: MergeRefusal | null;
+}
+
+/**
+ * A Property a Merge cannot write so that it reads back (a list it cannot add
+ * to, a value naming an anchor): the user corrects it by hand. `property` is
+ * the Property's name as written in the file, or `location` for lat and lon.
+ */
+export interface MergeRefusal {
+  id: string;
+  title: string;
+  property: string;
+}
+
+export interface WrittenFile {
+  file: MergeFile;
+  before: string;
+  after: string;
+}
+
+/** What Undo needs, held by the message that offers it. */
+export interface MergeUndo {
+  removed: WrittenFile;
+  written: WrittenFile[];
+  /** The Boards whose cards followed the kept page; a file's id is its Composition's. */
+  boards: WrittenFile[];
+  /** The Border files deleted, with their text (ADR 0023). */
+  borders: WrittenFile[];
+}
+
+export interface MergeDone {
+  kept: DocSummary;
+  undo: MergeUndo;
+}
+
+/**
+ * What came of a Merge: `partly` when it failed and the files in `left` could
+ * not be put back as they were. Any other failure rejects: nothing was merged.
+ */
+export type MergeOutcome =
+  | ({ kind: "merged" } & MergeDone)
+  | { kind: "partly"; error: string; left: MergeFile[] };
+
+export interface MergeUndone {
+  restored: MergeFile[];
+  /** Files changed since the Merge, left alone. */
+  skipped: MergeFile[];
+  /** Files that could not be written back. */
+  failed: MergeFile[];
+}
+
 export interface VerseCount {
   verse: number;
   count: number;
@@ -1321,6 +1399,16 @@ export const api = {
     }),
   undoLinkMentions: (texts: [string, string][]) =>
     invoke<void>("undo_link_mentions", { texts }),
+  /** What merging the Place `other` into `keep` would change. Writes nothing. */
+  /** `choices` so far: which Border file goes depends on them. */
+  mergePreview: (keep: string, other: string, choices?: Record<string, MergeSide>) =>
+    invoke<MergePreview>("merge_preview", { keep, other, choices }),
+  mergePlaces: (
+    keep: string,
+    other: string,
+    choices: Record<string, MergeSide>,
+  ) => invoke<MergeOutcome>("merge_places", { keep, other, choices }),
+  undoMerge: (undo: MergeUndo) => invoke<MergeUndone>("undo_merge", { undo }),
   verseMentions: (book: number, chapter?: number, verse?: number) =>
     query<Backlink[]>({
       kind: "verseMentions",

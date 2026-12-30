@@ -1,5 +1,5 @@
 // What moves the Timeline's view besides the reader's own gestures (PLAN
-// §48): somewhere asked for ("Open in Timeline", the search), and the shared
+// §51): somewhere asked for ("Open in Timeline", the search), and the shared
 // Period, once a year of it is entered here, or as the Timeline opens when it
 // was set on the Map meanwhile. A Period changed beside an open Timeline (the
 // Map's slider in the other Pane) moves nothing until it next opens.

@@ -238,7 +238,7 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
-      // The filter row on a phone (PLAN §48): its two buttons, then every
+      // The filter row on a phone (PLAN §51): its two buttons, then every
       // active filter on one line that scrolls sideways ("Événements masqués",
       // "Seulement les résultats pour « … »", "1 non daté non affiché"); the
       // sheet with every filter; and the search's list over the Timeline.
@@ -417,7 +417,7 @@ describe("Locale layout", () => {
         });
       }
 
-      // The search's list (PLAN §48): "Aucune Date que la Chronologie puisse
+      // The search's list (PLAN §51): "Aucune Date que la Chronologie puisse
       // montrer…" and "N'afficher que les résultats pour…" wrap inside it.
       it("keeps the Timeline search's list inside the screen, every line inside it", () => {
         const title = `Cy Search ${"Nebuchadnezzar".repeat(3)}`;
@@ -724,6 +724,33 @@ describe("Locale layout", () => {
         cy.get("[data-testid=map-pin-card]").should("be.visible");
         expectNoOverflow();
       });
+
+      // A Place's card on the Map (PLAN §48) is a sheet on a phone: the kind,
+      // the Dates (« Détruit »), the height (« environ 740 m au-dessus du
+      // niveau de la mer ») and « Ouvrir la page », at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the Map's card of a Place inside a ${width}px phone`, () => {
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          cy.docByTitle("Jerusalem").then((p) =>
+            cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"] .map-pin`).click({ force: true }),
+          );
+          cy.get("[data-testid=map-pin-card]").should("have.attr", "data-layout", "sheet");
+          cy.get("[data-testid=map-pin-card-height]").should("be.visible");
+          cy.get("[data-testid=map-pin-card-open]").should("be.visible");
+          expectNoOverflow();
+          // Its parts in full (#437): the Events, the Characters with how
+          // they are tied (« Décès ici · 14 Nisan 33 CE »), the mentions.
+          cy.get("[data-testid=map-pin-card-more][data-part=events]").click();
+          cy.get("[data-testid=map-pin-card-event]").should("have.length", 7);
+          cy.get("[data-testid=map-pin-card-tie]").should("have.length.greaterThan", 0);
+          cy.get("[data-testid=map-pin-card-mention-count]").should("exist");
+          expectNoOverflow();
+        });
+      }
 
       // The Skin editor packs colour rows, sliders and font pickers with
       // long French labels ("Bordures des champs", "Taille d'écriture").
@@ -1681,6 +1708,37 @@ describe("Locale layout", () => {
         cy.get("[data-testid=border-hint]").should("be.visible");
         expectNoOverflow();
         cy.get("[data-testid=border-cancel]").click();
+      });
+
+      // The Merge dialog (ADR 0032): « Fusionner avec un autre Lieu », the
+      // page to keep with two long titles, a value both pages set, and a long
+      // list of files with « Ses liens suivent la page conservée ».
+      it("keeps the Merge dialog inside the screen", () => {
+        const long = "The harbour of Neapolis where Paul landed from Samothrace";
+        cy.bridge("create_document", {
+          docType: "place",
+          title: long,
+          fields: { kind: "settlement", modern_name: "Kavala on the coast of Macedonia", lat: 40.94, lon: 24.41 },
+          body: "",
+        });
+        for (let i = 1; i <= 8; i++)
+          cy.bridge("create_document", {
+            docType: "note",
+            title: `The voyage from Troas to Neapolis and Philippi, part ${i}`,
+            fields: {},
+            body: `By [[Places/${long.toLowerCase()}]].`,
+          });
+        cy.openApp();
+        cy.openDoc("Ephesus", { exact: true });
+        cy.get("[data-testid=merge-place]").click();
+        cy.get("[data-testid=merge-other]").type("harbour of Neapolis");
+        cy.contains("[data-testid=picker-option]", long).click();
+        cy.get("[data-testid=merge-file]").should("have.length", 10);
+        cy.get("[data-testid=merge-conflict]").should("be.visible");
+        cy.get("[data-testid=merge-other-site]").should("exist");
+        cy.get("[data-testid=merge-confirm]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=merge-cancel]").click();
       });
 
       // The rough Border that comes with the app (PLAN §46): three buttons in

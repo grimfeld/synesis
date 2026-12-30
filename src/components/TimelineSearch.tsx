@@ -1,4 +1,4 @@
-// The Timeline's search (PLAN §48): it goes to a Subject or an Event and hides
+// The Timeline's search (PLAN §51): it goes to a Subject or an Event and hides
 // nothing. Its list is every match by title (`searchTimeline`), each with its
 // kind, its Dates as written, and whether the Timeline leaves it out; choosing
 // one picks it, or opens its Hub when nothing can be drawn. Last, "Show only

@@ -1,4 +1,4 @@
-// The Period and the Timeline's view (PLAN §48): the years on screen for a
+// The Period and the Timeline's view (PLAN §51): the years on screen for a
 // Period, and the Period for the years on screen.
 import { ordered, type Period } from "./period";
 import { clampView, TIMELINE_LIMITS, type View } from "./timeline";
