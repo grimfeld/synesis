@@ -2210,6 +2210,8 @@ function CreateLink({
   // A Bible place picked for a new Place: its position, ID and names (PLAN §43).
   const [picked, setPicked] = useState<{ hit: GazetteerHit; place: PickedPlace } | null>(null);
   const afterClose = useRef<(() => void) | null>(null);
+  // The lookup and its pick, for the focus once a pick is removed.
+  const lookupRef = useRef<HTMLDivElement>(null);
   const openPlace = (doc: DocSummary) => {
     afterClose.current = () => focusOpenedTitle(doc.title);
     s.openDoc(doc.id);
@@ -2242,7 +2244,7 @@ function CreateLink({
         <TypePicker value={type} onChange={setType} />
         {type === "place" && (
           // Not a <label>: the notice above the box has a button of its own.
-          <div className="grid min-w-0 gap-1.5">
+          <div ref={lookupRef} className="grid min-w-0 gap-1.5">
             <span aria-hidden className="text-xs font-medium text-muted-foreground">{t.lookup_place}</span>
             <GazetteerPicker
               // The link's name, searched as the dialog offers the list; the Vault may have it.
@@ -2257,6 +2259,18 @@ function CreateLink({
               <div data-testid="create-link-place" className="flex min-w-0 items-start gap-2 rounded-md border px-2 py-1.5 text-sm">
                 <TypeDot type="place" className="mt-1.5" />
                 <PlaceRowText row={placeRow(picked.hit, s.books, lang)} />
+                {/* A wrong pick is undone here; the focus goes back to the lookup. */}
+                <IconButton
+                  label={t.place_pick_remove(placeRow(picked.hit, s.books, lang).name)}
+                  className={REMOVE_BUTTON}
+                  data-testid="create-link-place-remove"
+                  onClick={() => {
+                    setPicked(null);
+                    lookupRef.current?.querySelector<HTMLInputElement>("[data-testid=gazetteer] input")?.focus();
+                  }}
+                >
+                  <X />
+                </IconButton>
               </div>
             )}
           </div>

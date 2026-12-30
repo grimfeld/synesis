@@ -957,6 +957,7 @@ export const fr: Dict = {
   place_known: (title: string) => `Vous avez déjà ce Lieu\u202f: ${title}`,
   place_known_one: (title: string) => `Vous avez déjà l’un des lieux de ce nom\u202f: ${title}`,
   place_known_open: "L’ouvrir",
+  place_pick_remove: (name: string) => `Retirer le choix\u202f: ${name}`,
   place_in_vault: "Dans votre coffre",
   place_question_title: (title: string) => `Quel lieu est votre «\u202f${title}\u202f»\u202f?`,
   place_question_body: "Il se trouve à moins de 50 km de plusieurs lieux bibliques de ce nom. Lequel est-ce\u202f?",

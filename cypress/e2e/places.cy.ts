@@ -535,6 +535,20 @@ describe("Places", () => {
       );
     });
 
+    it("Missing page: a wrong pick is removed, the focus back in the lookup (PLAN §43)", () => {
+      missing("Lystra");
+      cy.get("[data-testid=gazetteer-option]").contains("Lystra").click();
+      cy.get("[data-testid=create-link-place-remove]").should("have.attr", "aria-label", "Remove the pick: Lystra").click();
+      cy.get("[data-testid=create-link-place]").should("not.exist");
+      cy.get(lookup).should("have.focus");
+      // Nothing picked: a plain Place, as before.
+      cy.get("[data-testid=create-link-create]").click();
+      cy.hubTitle("Lystra");
+      cy.docByTitle("Lystra").then((d) =>
+        cy.task<string>("file:read", vaultFile(d.path)).should("not.contain", "bible_place"),
+      );
+    });
+
     it("Missing page: a name the Vault has says so, and opens that Place (PLAN §43)", () => {
       missing("Éphèse");
       cy.get("[data-testid=create-link] [data-testid=place-known-place]").should("contain", "You already have this Place: Ephesus");

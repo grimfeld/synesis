@@ -1027,6 +1027,8 @@ export const en = {
   /** The same when Bible places share the name: the Vault has one of them. */
   place_known_one: (title: string) => `You already have one of the places of this name: ${title}`,
   place_known_open: "Open it",
+  /** The missing-page dialog's × beside the Bible place picked: undo the pick. */
+  place_pick_remove: (name: string) => `Remove the pick: ${name}`,
   place_in_vault: "In your Vault",
   /** The question when the user's Place lies near two Bible places of its name (PLAN §43). */
   place_question_title: (title: string) => `Which place is your “${title}”?`,
