@@ -1,0 +1,52 @@
+[
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-467/01.png",
+    "caption": "Open the Timeline and click David's bar. His Lane opens pinned under the Events Lane, with all his Dates, the Events naming him and his birth and death Places, labels on several lines. A light band marks his years through every Lane, and Subjects that share none of them are dimmed. Nothing is hidden."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-467/02.png",
+    "caption": "Scroll the Lanes. David's picked Lane stays in place under the Events Lane."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-467/03.png",
+    "caption": "Press Zoom to its years on the picked Lane. The view moves to David's years."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-467/04.png",
+    "caption": "Press Hide on the picked Lane. David's Lane is hidden, the pick closes and Filter lists David under Hidden Lanes. Show him again from Filter."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-467/05.png",
+    "caption": "Pick David again and press Escape. The pick closes."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-467/06.png",
+    "caption": "Double-click a Subject's name, then go back and double-click an Event. Each opens its Hub."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-467/07.png",
+    "caption": "Click a Cluster (a ringed number). The view zooms in until its marks separate. Give two Subjects the same year (for example a Born of 1000 BCE on each) and click their Cluster: its list opens instead, and choosing a Subject there picks it."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-467/08.png",
+    "caption": "Press Tab until a Subject's mark is reached and press Enter. It is picked, and a screen reader reads its title and Date."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-467/09.png",
+    "caption": "On David's Hub, turn Characters off in the Timeline's Filter first, then press Open in Timeline on the Hub's small Timeline. The Timeline shows David picked at his years; the search is empty and the filters are as they were."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-467/10.png",
+    "caption": "Narrow the window to phone width and pick a Subject. Its Lane opens in a sheet at the bottom, at most half the screen, with the Timeline usable above (in French too, its labels wrap inside the sheet)."
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-467/demo.gif",
+    "caption": "Try it steps 1–10 in one run",
+    "kind": "gif"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-467/demo.mp4",
+    "caption": "Try it steps 1–10 in one run",
+    "kind": "video"
+  }
+]
