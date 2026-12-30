@@ -840,13 +840,14 @@ describe("Locale layout", () => {
           cy.get("[data-sidebar=trigger]").first().click();
           cy.get("[data-testid=nav-map]").click();
           cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
-          cy.get("[data-testid=period-places]").click();
-          cy.get("[data-testid=period-places-search]").type("Jerusalem");
+          cy.get("[data-testid=map-filter]").click();
+          const sheet = "[data-testid=map-filter-sheet]";
+          cy.get(sheet).find("[data-testid=period-places-search]").type("Jerusalem");
           cy.docByTitle("Jerusalem").then((p) =>
-            cy.get(`[data-testid=period-place-option][data-id="${p.id}"]`).click(),
+            cy.get(sheet).find(`[data-testid=period-place-option][data-id="${p.id}"]`).click(),
           );
           cy.get("body").type("{esc}");
-          cy.get("[data-testid=period-places-search]").should("not.exist");
+          cy.get(sheet).should("not.exist");
           cy.openDoc("Rome");
           cy.get("[data-testid=hub-map]").scrollIntoView().click();
           cy.get("[data-testid=map-pin-card]").should("have.attr", "data-layout", "sheet");
