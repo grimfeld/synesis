@@ -74,6 +74,25 @@ describe("Timeline Events Lane", () => {
     });
   });
 
+  it("moves the keyboard focus to the Timeline when moving the years takes the focused count away", () => {
+    cy.get("[data-testid=tl-zoom-out]").click();
+    // Half the widest view: crowded enough for a count, with room to move.
+    cy.get("[data-testid=tl-zoom-in]").click();
+    cy.get(count).first().then(($c) => {
+      const el = $c[0];
+      cy.wrap(Cypress.$(el)).focus().should("have.focus");
+      // On through the years until that count is drawn no more.
+      const onUntilGone = (left: number): void => {
+        if (!el.isConnected) return;
+        expect(left, "the count gone at last").to.be.greaterThan(0);
+        cy.wrap(Cypress.$(el)).should("have.focus").type("{rightarrow}");
+        cy.then(() => onUntilGone(left - 1));
+      };
+      onUntilGone(80);
+      cy.get("[data-testid=timeline]").should("have.focus");
+    });
+  });
+
   it("draws an Event's line only while it is pointed at or picked, all with Event lines on, and remembers it", () => {
     cy.get(line).should("not.exist");
     // An Event with a mark of its own and a title.

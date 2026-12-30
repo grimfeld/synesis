@@ -748,6 +748,16 @@ export function TimelineView() {
     setFocusedId(null);
     refocusIfLost({ preventScroll: true });
   });
+  // Anything else in the Timeline holding the focus and gone as the years
+  // moved (a section title its section left out, an Event count drawn
+  // again for other Events): the focus goes to the Timeline too.
+  const focusedEl = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const el = focusedEl.current;
+    if (!el || el === document.activeElement) return;
+    focusedEl.current = null;
+    if (!el.isConnected) refocusIfLost({ preventScroll: true });
+  });
   /** Close the pick; the focus goes back to the Timeline it belongs to. */
   const closePick = () => {
     setPick(null);
@@ -1209,6 +1219,13 @@ export function TimelineView() {
         role="region"
         aria-label={t.tl_plot_label}
         onKeyDown={onKeyDown}
+        // What in it holds the focus, for when it goes (`focusedEl`). Off
+        // only when the focus went to something else: one removed with the
+        // focus leaves it on nothing.
+        onFocus={(e) => (focusedEl.current = e.target === e.currentTarget ? null : e.target)}
+        onBlur={(e) => {
+          if (e.relatedTarget) focusedEl.current = null;
+        }}
         // A row scrolled to as it takes the focus (a Subject's mark, a
         // section's title) lands below the pinned header, not under it.
         style={{ scrollPaddingTop: allLanes.length ? headPx || headH : undefined }}

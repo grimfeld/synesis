@@ -360,6 +360,23 @@ describe("Timeline rows", () => {
     });
   });
 
+  it("moves the keyboard focus to the Timeline when moving the years leaves the focused section title's section out", () => {
+    cy.get("[data-testid=tl-zoom-in]").click().click();
+    cy.get("[data-testid=tl-section-title]").last().then(($b) => {
+      const el = $b[0];
+      cy.wrap(Cypress.$(el)).focus().should("have.focus");
+      // On through the years until nothing of its section is on screen.
+      const onUntilGone = (left: number): void => {
+        if (!el.isConnected) return;
+        expect(left, "its section left out at last").to.be.greaterThan(0);
+        cy.wrap(Cypress.$(el)).should("have.focus").type("{rightarrow}");
+        cy.then(() => onUntilGone(left - 1));
+      };
+      onUntilGone(80);
+      cy.get("[data-testid=timeline]").should("have.focus");
+    });
+  });
+
   it("leaves out the rows with nothing on screen, moving none, and brings them back when off", () => {
     // Zoomed in, so much of the Vault is off screen; the rows are packed at
     // this zoom whether the cull is on or off.
