@@ -521,7 +521,19 @@ pub(crate) fn rewrite_path_links<'t>(
     if !old_path.contains('/') {
         return std::borrow::Cow::Borrowed(text);
     }
-    let old_bare = regex::escape(old_path.trim_end_matches(".md"));
+    rewrite_links_named(text, old_path, new_path, words)
+}
+
+/// Point every link written as `name` (a path or a file name, with or
+/// without `.md`, an anchor and `|words`) at `new_path`, as
+/// [`rewrite_path_links`] does.
+pub(crate) fn rewrite_links_named<'t>(
+    text: &'t str,
+    name: &str,
+    new_path: &str,
+    words: impl Fn(Option<&str>) -> Option<String>,
+) -> std::borrow::Cow<'t, str> {
+    let old_bare = regex::escape(name.trim_end_matches(".md"));
     let path_re = Regex::new(&format!(
         r"(?i)\[\[\s*{old_bare}(?P<ext>\.md)?\s*(?P<anchor>#[^\]\|]*)?(?:\|(?P<words>[^\]]*))?\]\]"
     ))

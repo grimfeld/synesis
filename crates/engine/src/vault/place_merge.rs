@@ -14,7 +14,7 @@
 
 mod followers;
 
-use super::{rewrite_path_links, write_atomic, Vault};
+use super::{rewrite_links_named, rewrite_path_links, write_atomic, Vault};
 use crate::document::{self, DocType};
 use crate::index::{BacklinkKind, DocSummary};
 use crate::{Error, Result};
@@ -307,8 +307,27 @@ impl Vault {
         // The words a link by path shows stay the ones it showed: its own,
         // else the other page's title.
         let words = |w: Option<&str>| Some(w.map_or_else(|| old_title.clone(), str::to_string));
-        let combined = rewrite_path_links(&combined, &gone.summary.path, &kept.summary.path, words)
-            .into_owned();
+        // Obsidian links a page whose title is not its file name by the file
+        // name too (`[[troas 2]]`): those links lose their page, so they
+        // follow the kept one as well, unless the name opens another page.
+        // A file name that is also a title or Alias of the page opens the
+        // kept page through its new Aliases.
+        let stem = file_stem(&gone.summary.path);
+        let by_name = !document::string_list(gone.frontmatter.get("aliases"))
+            .into_iter()
+            .chain(document::string_list(gone.frontmatter.get("alias")))
+            .chain(std::iter::once(gone.summary.title.clone()))
+            .any(|n| n.trim().to_lowercase() == stem.to_lowercase())
+            && self.index.resolve(&stem)?.is_some_and(|d| d.id == other);
+        let follow = |text: &str| -> String {
+            let text = rewrite_path_links(text, &gone.summary.path, &kept.summary.path, words);
+            if by_name {
+                rewrite_links_named(&text, &stem, &kept.summary.path, words).into_owned()
+            } else {
+                text.into_owned()
+            }
+        };
+        let combined = follow(&combined);
         let mut edits = vec![Edit {
             file: file_of(&kept.summary, MergeChange::Kept),
             before: kept.text.clone(),
@@ -327,12 +346,11 @@ impl Vault {
         linking.sort_by_key(|d| d.title.to_lowercase());
         for d in linking {
             let view = self.read(&d.id)?;
-            let after =
-                rewrite_path_links(&view.text, &gone.summary.path, &kept.summary.path, words);
+            let after = follow(&view.text);
             if after != view.text {
                 edits.push(Edit {
                     file: file_of(&d, MergeChange::Links),
-                    after: after.into_owned(),
+                    after,
                     before: view.text,
                 });
             }
@@ -356,6 +374,12 @@ fn file_of(d: &DocSummary, change: MergeChange) -> MergeFile {
         title: d.title.clone(),
         change,
     }
+}
+
+/// A document's file name without its folder and `.md`.
+fn file_stem(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.strip_suffix(".md").unwrap_or(name).to_string()
 }
 
 fn removed_file(d: &DocSummary) -> MergeFile {
@@ -932,6 +956,34 @@ mod tests {
             v.places_naming_border("Places/far.geojson").unwrap(),
             [other.id.clone()]
         );
+    }
+
+    #[test]
+    fn links_by_the_removed_pages_file_name_follow_the_kept_page() {
+        let (dir, mut v) = vault();
+        let keep = place(&mut v, "Troas", serde_json::json!({}), "A port.\n");
+        let other = place(&mut v, "Troas", serde_json::json!({}), "The other.\n");
+        assert_eq!(other.path, "Places/troas 2.md");
+        let voyage = note(
+            &mut v,
+            "Voyage",
+            "To [[troas 2]], [[Troas 2.md#Harbour|the harbour]] and [[Troas]].",
+        );
+        let preview = v.merge_preview(&keep.id, &other.id).unwrap();
+        assert!(preview
+            .files
+            .iter()
+            .any(|f| f.path == voyage.path && f.change == MergeChange::Links));
+        v.merge_places(&keep.id, &other.id, &MergeChoices::new())
+            .unwrap();
+        assert!(
+            text(&dir, &voyage).contains(
+                "To [[Places/troas|Troas]], [[Places/troas.md#Harbour|the harbour]] and [[Troas]]."
+            ),
+            "got {}",
+            text(&dir, &voyage)
+        );
+        assert!(v.resolve("troas 2").unwrap().is_none());
     }
 
     #[test]
