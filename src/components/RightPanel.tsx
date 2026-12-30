@@ -15,6 +15,8 @@ import {
   type DocType,
   type HistoryPoint,
   type Linkable,
+  type NamedPlace,
+  type GazetteerHit,
   type PropertyType,
   type Version,
   type TrailEntry,
@@ -46,7 +48,8 @@ import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { placeOnBoard } from "@/lib/activeBoard";
 import { IconButton } from "@/components/IconButton";
-import { propertyLabel, useFormat, useT } from "@/i18n";
+import { propertyLabel, useFormat, useLang, useT } from "@/i18n";
+import { pickedPlace, placeRow } from "@/lib/map";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -195,12 +198,50 @@ export function RightPanel({
     fetch: () => api.linkables(id, editorBody!),
   });
   const linkables = useMemo(() => linkablesData ?? [], [linkablesData]);
+  // Bible places the text names and the Vault does not hold (PLAN §51): the
+  // same text, the same wait. Any page's title or Alias can hold a name.
+  const { data: namedPlacesData } = useQuery<NamedPlace[]>({
+    key: [editorBody ?? ""],
+    deps: { any: true },
+    enabled: writing && editorBody != null && !locked,
+    debounce: 180,
+    fetch: () => api.namedPlaces(editorBody!),
+  });
+  const namedPlaces = useMemo(() => namedPlacesData ?? [], [namedPlacesData]);
+  // The text as it is when a Place made from one of them is linked: the
+  // Place is written first, and the user may type meanwhile.
+  const bodyNow = useRef(editorBody);
+  bodyNow.current = editorBody;
+  const { docs, createDoc, announceBoardSaved } = useStore();
+  const lang = useLang();
+  // One click on a Bible place (PLAN §51): the Place as picking it from the
+  // New Place list makes it, then a link at its first occurrence, through
+  // the editor like a Linkable's, so one undo takes it out. Nothing is
+  // linked when the Place could not be made.
+  const makeNamedPlace = async (n: NamedPlace, hit: GazetteerHit): Promise<boolean> => {
+    const places = docs.filter((d) => d.type === "place");
+    const p = pickedPlace(hit, lang, places);
+    let made: DocSummary;
+    try {
+      made = (await createDoc("place", p.title, p.fields, undefined, false)).summary;
+    } catch (e) {
+      toast.error(String(e));
+      return false;
+    }
+    const body = bodyNow.current;
+    if (body == null || !onBodyChange) return true;
+    // A page already titled so makes the title ambiguous: linked by its path.
+    const twins = docs.filter((d) => d.id !== made.id && d.title.toLowerCase() === made.title.toLowerCase());
+    const next = linkInBody(body, { ...n, ambiguous: twins.length ? [made, ...twins] : [] }, made);
+    if (!next) toast(t.link_moved);
+    else onBodyChange(next.body);
+    return true;
+  };
 
   // The Candidates panel's way onto the Board (PLAN §17.10). The card goes
   // through the Board when it is on screen beside the talk; otherwise the
   // Board is written here and announced, so the Candidate moves to "On the
   // Board" without the Board ever being opened.
-  const { announceBoardSaved } = useStore();
   const placeCandidate = (c: Candidate) => {
     placeOnBoard(id, c.doc, api)
       .then((wrote) => {
@@ -254,6 +295,17 @@ export function RightPanel({
           }}
         />
       )}
+      {writing && editorBody != null && onBodyChange && !locked && (
+        <NamedPlaces
+          items={namedPlaces}
+          onReveal={(n) => {
+            const at = resolve(editorBody, n);
+            if (at == null) return void toast(t.link_moved);
+            onReveal?.(at, at + n.matched.length);
+          }}
+          onLink={makeNamedPlace}
+        />
+      )}
       {type === "composition" && (
         <Candidates
           sources={
@@ -296,12 +348,15 @@ export function RightPanel({
 export function Section({
   title,
   count,
+  countTestId,
   hint,
   children,
   defaultOpen = true,
 }: {
   title: string;
   count?: number;
+  /** For a test to read the count by. */
+  countTestId?: string;
   hint?: string;
   children: ReactNode;
   defaultOpen?: boolean;
@@ -312,7 +367,7 @@ export function Section({
         <ChevronRight className="size-3.5 transition-transform group-data-[state=open]:rotate-90" />
         <span className="flex-1 text-left">{title}</span>
         {count != null && (
-          <span className="font-normal tabular-nums">{count}</span>
+          <span className="font-normal tabular-nums" data-testid={countTestId}>{count}</span>
         )}
       </CollapsibleTrigger>
       <CollapsibleContent className="px-3 pb-3">
@@ -1387,6 +1442,198 @@ export function Linkables({
               </li>
             ))}
           </ul>
+        )}
+      </Section>
+    </div>
+  );
+}
+
+/** How many Bible places named in the text show before Show more (PLAN §51). */
+const NAMED_PLACES_SHOWN = 5;
+
+/**
+ * The Bible places the text names that the Vault does not hold (PLAN §51),
+ * below the Linkable names: by name, in the order written, each with a verse
+ * that names it. Clicking one selects where it is written; its icon makes
+ * the Place and links the word, asking first which place a shared name
+ * means, the places the text's Passages cite first.
+ */
+export function NamedPlaces({
+  items,
+  onReveal,
+  onLink,
+}: {
+  items: NamedPlace[];
+  onReveal: (n: NamedPlace) => void;
+  /** Make the Place `hit` and link `n`; false when nothing was made. */
+  onLink: (n: NamedPlace, hit: GazetteerHit) => Promise<boolean>;
+}) {
+  const t = useT();
+  const lang = useLang();
+  const { books } = useStore();
+  const [more, setMore] = useState(false);
+  const listId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const shown = more ? items : items.slice(0, NAMED_PLACES_SHOWN);
+  const links = () => [...(root.current?.querySelectorAll<HTMLElement>("[data-testid=named-place-link]") ?? [])];
+  // The Bible places being made or made, by place, so a second click (or a
+  // second name of the same place) does not make a second Place: held until
+  // the Vault's answer no longer offers the place.
+  const making = useRef(new Set<string>());
+  // The row made a Place, until the Vault's answer takes it out: the focus
+  // then goes to the row that takes its place, else the last one left, else
+  // the Linkable names it sits under, which stay (CLAUDE.md, Keyboard focus).
+  const gone = useRef<{ name: string; i: number } | null>(null);
+  const itemsNow = useRef(items);
+  itemsNow.current = items;
+  const focusAfterGone = () => {
+    const g = gone.current;
+    if (!g || itemsNow.current.some((n) => n.name === g.name)) return;
+    gone.current = null;
+    const all = links();
+    (all[g.i] ?? all.at(-1) ?? root.current?.previousElementSibling?.querySelector<HTMLElement>("button"))?.focus();
+  };
+  useEffect(() => {
+    const offered = new Set(items.flatMap((n) => n.places.map((p) => p.id)));
+    for (const id of making.current) if (!offered.has(id)) making.current.delete(id);
+    focusAfterGone();
+  }, [items]);
+  // The place a row's menu picked: made once the menu has handed the focus
+  // back to its trigger, so the focus moves on from there, not from the menu.
+  const picked = useRef<{ n: NamedPlace; i: number; hit: GazetteerHit } | null>(null);
+  const link = async (n: NamedPlace, i: number, hit: GazetteerHit) => {
+    if (making.current.has(hit.id)) return;
+    making.current.add(hit.id);
+    let made = false;
+    try {
+      made = await onLink(n, hit);
+    } finally {
+      if (!made) making.current.delete(hit.id);
+    }
+    if (!made) return;
+    gone.current = { name: n.name, i };
+    // The answer may have come while the Place was being made.
+    focusAfterGone();
+  };
+  // Kept mounted while nothing is left to suggest, so the focus can still
+  // move on when one Place takes the last rows with it.
+  if (items.length === 0) return <div ref={root} />;
+  return (
+    <div data-testid="named-places" ref={root}>
+      <Section title={t.named_places} count={items.length} countTestId="named-places-count" hint={t.named_places_hint}>
+        <ul id={listId} className="space-y-0.5">
+          {shown.map((n, i) => {
+            const verse = n.places[0] && placeRow(n.places[0], books, lang).verses[0];
+            return (
+              <li key={n.name} data-testid="named-place" className="flex items-start gap-1">
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
+                  onClick={() => onReveal(n)}
+                >
+                  <div className="flex items-center gap-2 text-sm">
+                    <TypeDot type="place" />
+                    <span className="min-w-0 flex-1 font-medium break-words" data-testid="named-place-name">
+                      {n.name}
+                    </span>
+                    {n.count > 1 && (
+                      <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                        {t.linkable_count(n.count)}
+                      </span>
+                    )}
+                  </div>
+                  {verse && (
+                    <div className="mt-0.5 pl-4 text-xs break-words text-muted-foreground" data-testid="named-place-verse">
+                      {verse}
+                    </div>
+                  )}
+                </button>
+                {n.places.length > 1 ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      {/* Marked, as a shared Linkable is: a click asks first. */}
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        className="mt-1 shrink-0 text-amber-600 hover:text-link"
+                        aria-label={`${t.named_place_make(n.name)} (${t.named_place_pick})`}
+                        title={t.named_place_pick}
+                        data-testid="named-place-link"
+                        data-target={n.name}
+                        data-shared=""
+                      >
+                        <Link2 />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="end"
+                      className="max-w-[min(20rem,calc(100vw-2rem))]"
+                      onCloseAutoFocus={(e) => {
+                        const p = picked.current;
+                        picked.current = null;
+                        if (!p) return;
+                        e.preventDefault();
+                        links()[p.i]?.focus();
+                        void link(p.n, p.i, p.hit);
+                      }}
+                    >
+                      <DropdownMenuLabel className="whitespace-normal">{t.named_place_pick}</DropdownMenuLabel>
+                      {n.places.map((hit) => {
+                        const row = placeRow(hit, books, lang);
+                        const what = [row.note, row.verses[0]].filter(Boolean).join(" · ");
+                        return (
+                          <DropdownMenuItem
+                            key={hit.id}
+                            data-testid="named-place-pick"
+                            data-id={hit.id}
+                            className="flex min-w-0 items-start gap-2"
+                            onSelect={() => {
+                              picked.current = { n, i, hit };
+                            }}
+                          >
+                            <TypeDot type="place" className="mt-1.5" />
+                            <span className="grid min-w-0 flex-1">
+                              <span className="break-words">{row.name}</span>
+                              {what && <span className="text-xs break-words text-muted-foreground">{what}</span>}
+                            </span>
+                          </DropdownMenuItem>
+                        );
+                      })}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : (
+                  n.places[0] && (
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      className="mt-1 shrink-0 text-muted-foreground hover:text-link"
+                      aria-label={t.named_place_make(n.name)}
+                      title={t.named_place_make(n.name)}
+                      data-testid="named-place-link"
+                      data-target={n.name}
+                      onClick={() => void link(n, i, n.places[0])}
+                    >
+                      <Link2 />
+                    </Button>
+                  )
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {items.length > NAMED_PLACES_SHOWN && (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="mt-1 h-auto min-h-6 max-w-full text-left whitespace-normal text-muted-foreground"
+            data-testid="named-places-more"
+            aria-expanded={more}
+            aria-controls={listId}
+            onClick={() => setMore(!more)}
+          >
+            {more ? t.named_places_fewer : t.named_places_more(items.length - NAMED_PLACES_SHOWN)}
+          </Button>
         )}
       </Section>
     </div>

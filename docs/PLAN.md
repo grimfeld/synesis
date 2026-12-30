@@ -1895,3 +1895,36 @@ The Tutorial *Tidying Places* (`tidy-places`, en and fr) is listed on the Map an
 #### Out of scope
 
 Merging Places (§49), finding duplicates (the last part of #394), and linking without the user asking.
+
+## 51. Bible places named in the text (spec #514, part 1 of #395)
+
+**Linkable names** listed only names the Vault already has: in "Paul quitta Troas pour Philippes", with only Troas in the Vault, Philippes went unnoticed, and adding it meant leaving the text, finding the place and coming back to link it. Below the user's own names, the side panel now lists the Bible places the document names that the Vault does not hold, and one click makes the Place and links the word. Hiding a suggested name is the second part of #395. Vocabulary in [CONTEXT.md](../CONTEXT.md): **Linkable**, which such a place is not, since there is no page to link yet.
+
+### The group
+
+1. **Bible places** (`NamedPlaces`, `src/components/RightPanel.tsx`) comes right after **Linkable names**, wherever that shows while writing: in Notes, Clippings and Compositions, not in Reading mode, not on a locked document. With nothing to suggest it is not shown. Nothing is marked in the text itself.
+2. **One row per name as written**, in the order first written, each with a verse that names the place (a cited one when there is one); "Philippi" and "Philippes" are two rows. The group starts open with the first five, then **Show more**; its title gives the total. Clicking a name selects where it is written, as in **Linkable names**. Rows wrap at phone width.
+3. **The names looked for** are each place's English title without its number, its French title and its other Bible spellings from the list of Bible places (§40), in both languages whatever the app's language. A name only counts written with a capital.
+4. **The text that counts is a Linkable's** (ADR 0011): a whole word, a French elision before it allowed ("d'Éphèse"), never inside a Passage, a link or a heading.
+5. **Not what the Vault holds.** A name that is the title or an Alias of any page is not listed, and neither is a place a Vault Place already is (by `bible_place` or recognition, §43), under any of its names.
+6. **One query while writing** (`named_places`, `api::named_places` over `gazetteer::named_in`), on the Passages the editor's text already has, at most 50 rows; `perfbench.rs` times it on long Notes, so typing stays as smooth as before.
+
+### The doubtful names
+
+1. **Decided when the list is built, not while writing.** `scripts/gazetteer.mjs` writes `crates/engine/data/gazetteer-doubtful.tsv`, one line per spelling with why: an ordinary word in English or French (a lowercase entry of the en_US or fr Hunspell dictionary), the name of a person in the Bible (ACAI's people), or 3 letters or fewer. The mark belongs to the spelling: "Dan" is doubtful for every place called Dan. "On", "Pont", "Midi", "Dan", "Juda" and "Abel" are among them.
+2. **Listed only with their verse.** A doubtful name is listed only for the places one of whose verses the document cites, or whose Chapter it cites, among the Passages already detected. "On" shows in a Note citing Genesis 41:45, or Genesis 41, and not in one that cites nothing or Genesis 40.
+
+### The click
+
+1. **One click makes the Place** as picking it from the New Place list does (`pickedPlace`, §43): its title in the app's language, the other language's name an Alias, its position, modern name, kind and `bible_place`. It then links the first capitalised occurrence where it stands, `[[Philippi|Philippes]]` with the app in English, `[[Philippes]]` in French: the sentence reads the same, and one undo in the editor takes the link out (the Place stays). In a Clipping the link goes around the word and the quoted words stay as they are, as with **Linkable names**.
+2. **A shared name asks which one.** The link icon of a name several Bible places share opens "More than one Bible place has this name. Pick one:", each place with its note and first verse, the places in the cited verses first. Nothing is made until one is picked.
+3. **Then the row leaves the list,** once the new Place is indexed. The focus goes to the row that takes its place, else the one before, else, when the group empties, the **Linkable names** header.
+4. **A failing create** shows an error toast; the text is unchanged and the focus stays on the row's button.
+
+### The Tutorial
+
+*Linkables & Unlinked mentions* teaches it on Tarsus in "The brothers at Antioch".
+
+### Out of scope
+
+Hiding a suggested name (the second part of #395), any mark in the text, suggesting places across the whole Vault at once, suggesting people or other Subjects the Vault does not hold, and making a Place without a click.
