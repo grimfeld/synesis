@@ -17,11 +17,17 @@ function degrees(part: string, axis: "NS" | "EW"): number | null {
   return sign === "-" || hemisphere === "S" || hemisphere === "W" ? -n : n;
 }
 
-/** The two halves: parted by a semicolon, a lone comma, or else a space. */
+/**
+ * The two halves: parted by a semicolon, else by a space (with or without a
+ * comma before it), else by a comma that cannot be a decimal mark: one beside
+ * something other than a digit, or in text that already has decimal points.
+ * So `31,5 35` is (31.5, 35), and `31,77`, half typed, is one number.
+ */
 function halves(text: string): string[] {
   if (text.includes(";")) return text.split(";");
-  if (text.split(",").length === 2) return text.split(",");
-  return text.split(/,\s+|\s+/);
+  if (/\s/.test(text)) return text.split(/,\s+|\s+/);
+  if (text.includes(".")) return text.split(",");
+  return text.split(/(?<!\d),|,(?!\d)/);
 }
 
 /**
