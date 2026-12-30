@@ -95,6 +95,20 @@ export function canDrawMap(): boolean {
   }
 }
 
+/** The names MapLibre gives the map and its controls, in the app's language. */
+export interface MapWords {
+  /** The map itself, as a screen reader names it. */
+  map: string;
+  /** A marker with no name of its own. */
+  marker: string;
+  zoomIn: string;
+  zoomOut: string;
+  /** The ⓘ button that folds and unfolds the credits. */
+  toggleCredits: string;
+  /** The data sources, credited on the map. */
+  credits: string;
+}
+
 export interface AtlasMap {
   map: MlMap;
   /** Re-read the Skin's atlas colours, after a Skin or theme change. */
@@ -111,7 +125,8 @@ export interface AtlasMap {
  * The caller owns it: `map.remove()` when its page closes frees its graphics
  * memory, since a browser keeps only a few WebGL contexts alive.
  */
-export function createMap(container: HTMLElement, opts: Pick<MapOptions, "center" | "zoom"> & { credits: string }): AtlasMap {
+export function createMap(container: HTMLElement, opts: Pick<MapOptions, "center" | "zoom"> & { words: MapWords }): AtlasMap {
+  const w = opts.words;
   setUpOnce();
   const map = new maplibregl.Map({
     container,
@@ -126,7 +141,14 @@ export function createMap(container: HTMLElement, opts: Pick<MapOptions, "center
     pitchWithRotate: false,
     touchPitch: false,
     maxPitch: 0,
-    attributionControl: { compact: true, customAttribution: opts.credits },
+    attributionControl: { compact: true, customAttribution: w.credits },
+    locale: {
+      "Map.Title": w.map,
+      "Marker.Title": w.marker,
+      "NavigationControl.ZoomIn": w.zoomIn,
+      "NavigationControl.ZoomOut": w.zoomOut,
+      "AttributionControl.ToggleAttribution": w.toggleCredits,
+    },
   });
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();

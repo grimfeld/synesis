@@ -45,7 +45,7 @@ import { isFiltered, NO_PERIOD_FILTER, ordered } from "@/lib/period";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { sliderExtent } from "@/lib/periodSlider";
 import { yearOf } from "@/lib/timeline";
-import { canDrawMap, createMap, LngLatBounds, type AtlasMap, type MlMap } from "@/lib/maplibre";
+import { canDrawMap, createMap, LngLatBounds, type AtlasMap, type MapWords, type MlMap } from "@/lib/maplibre";
 import { MarkerLayer, onMarker, type MarkerSpec } from "@/lib/mapMarkers";
 import { ShapeOverlay, viewportOf, type OverlayShape } from "@/lib/mapOverlay";
 import { useQuery } from "@/lib/useQuery";
@@ -125,8 +125,16 @@ export function MapView() {
   // No WebGL2: the map cannot be drawn (#424 lists the Places instead).
   const [cannotDraw, setCannotDraw] = useState(false);
   const atlas = useRef<AtlasMap | null>(null);
-  // The data sources, credited on the map in the app's language.
-  const credits = useRef(t.map_credits);
+  // MapLibre's names for the map and its controls, and the data sources
+  // credited on it, in the app's language when the map is made.
+  const words = useRef<MapWords>({
+    map: t.views.map,
+    marker: t.map_marker,
+    zoomIn: t.zoom_in,
+    zoomOut: t.zoom_out,
+    toggleCredits: t.map_credits_toggle,
+    credits: t.map_credits,
+  });
   // Opening a Place must not re-run the marker effect: the store object changes
   // on every update, and a re-run would refit the view under the reader.
   const openDoc = useRef(s.openDoc);
@@ -388,7 +396,7 @@ export function MapView() {
       // MapLibre would fall back to WebGL1, which the Map is not built or
       // tested on: without WebGL2 it lists the Places instead (#424).
       if (!canDrawMap()) throw new Error("no WebGL2");
-      made = createMap(el, { center: [35.2, 31.8], zoom: 5, credits: credits.current });
+      made = createMap(el, { center: [35.2, 31.8], zoom: 5, words: words.current });
     } catch (e) {
       // No WebGL2 here: say so on the page rather than leave it blank (#424).
       console.warn("The Map cannot be drawn:", e);

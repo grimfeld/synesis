@@ -85,6 +85,24 @@ describe("Map", () => {
     cy.get("[data-testid=map] .maplibregl-ctrl-attrib").should("contain", "Natural Earth").and("contain", "Mapzen");
   });
 
+  describe("in French", () => {
+    beforeEach(() => {
+      cy.bridge("set_language", { lang: "fr" });
+      cy.openApp();
+    });
+    afterEach(() => cy.bridge("set_language", { lang: "en" }));
+
+    // MapLibre's own names for the map and its controls follow the app's language.
+    it("names the map and its controls in the app's language", () => {
+      cy.get("[data-testid=nav-map]").click();
+      mapSettled();
+      cy.get("[data-testid=map] .maplibregl-canvas").should("have.attr", "aria-label", "Carte");
+      cy.get("[data-testid=map] .maplibregl-ctrl-zoom-in").should("have.attr", "aria-label", "Zoom avant");
+      cy.get("[data-testid=map] .maplibregl-ctrl-zoom-out").should("have.attr", "aria-label", "Zoom arrière");
+      cy.get("[data-testid=map] .maplibregl-ctrl-attrib-button").should("have.attr", "aria-label", "Afficher ou masquer les crédits");
+    });
+  });
+
   // A theme switch while the map is still loading its relief must not be lost:
   // the land takes the new side's colour once it is drawn.
   it("takes the theme's atlas colours when switched while the map loads", () => {

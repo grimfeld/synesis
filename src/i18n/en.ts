@@ -683,6 +683,9 @@ export const en = {
     "Places with coordinates. Create a Place and set lat / lon to see it here.",
   no_places: "No Places with coordinates yet.",
   map_credits: "Relief: Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Shapes: Natural Earth",
+  // MapLibre's own names: the ⓘ button that folds the credits, and a marker that has none of its own.
+  map_credits_toggle: "Show or hide the credits",
+  map_marker: "Map marker",
   // Where the map cannot be drawn (#424): a title, why, and the lists below it.
   map_cannot_draw: "The Map cannot be drawn here",
   map_cannot_draw_why:
