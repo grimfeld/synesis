@@ -1,7 +1,18 @@
 // Walks the Timeline Tutorial (docs/tutorials/timeline.en.md) step by step on
 // the demo vault, so a change to the Timeline that outdates the Tutorial fails
 // here (PLAN §25.13).
-import { dragStrip, laneOf, pickByName, pickLane, plot, view } from "../../support/timeline";
+import {
+  axisSpot,
+  dragStrip,
+  eventCount,
+  laneOf,
+  pickByName,
+  pickLane,
+  plot,
+  SPOT_APPROX,
+  SPOT_EXACT,
+  view,
+} from "../../support/timeline";
 
 describe("Tutorial: Timeline", () => {
   // Kinds and the cull persist in settings, so start and end unfiltered, as
@@ -316,8 +327,40 @@ describe("Tutorial: Timeline", () => {
     });
     cy.tutorialNext();
 
-    // 11. Do it once: a new Event with a Start Date lands on the Events Lane.
+    // 11. A double-click on an empty spot opens a new Event with the Start Date
+    //     there; on David's picked Lane, David is its Character. Cancel writes nothing.
     cy.tutorialStep(10);
+    const startIs = () =>
+      cy
+        .get("[data-testid=new-start]")
+        .invoke("val")
+        .should((v) => expect(String(v)).to.satisfy((t: string) => SPOT_APPROX.test(t) || SPOT_EXACT.test(t)));
+    eventCount().then((before) => {
+      cy.get("[data-testid=tl-head-plot]").then(($h) => {
+        const at = axisSpot($h, 150, 0.3);
+        cy.get("[data-testid=tl-head-plot]").dblclick(at.x, at.y, { force: true });
+      });
+      startIs();
+      cy.get("[data-testid=new-doc-cancel]").click();
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+      cy.docByTitle("David").then((david) => {
+        pickByName(david.id);
+        cy.get("[data-testid=tl-pick-plot]").then(($p) => {
+          const r = $p[0].getBoundingClientRect();
+          cy.get("[data-testid=tl-pick-plot]").dblclick(150 + (r.width - 174) * 0.3, r.height - 3, { force: true });
+        });
+        startIs();
+        cy.get(`[data-testid=new-characters-row][data-id=${david.id}]`).should("exist");
+        cy.get("[data-testid=new-doc-cancel]").click();
+        cy.get("[data-testid=new-doc-form]").should("not.exist");
+        cy.get("[data-testid=tl-pick-close]").click();
+      });
+      eventCount().should("equal", before);
+    });
+    cy.tutorialNext();
+
+    // 12. Do it once: a new Event with a Start Date lands on the Events Lane.
+    cy.tutorialStep(11);
     cy.tutorialCommand("create.event");
     cy.get("[data-testid=new-doc-form]").should("contain", "Event");
     cy.get("[data-testid=new-doc-form] input").first().type("Paul shipwrecked on Malta");

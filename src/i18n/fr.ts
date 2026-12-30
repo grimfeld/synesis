@@ -79,7 +79,7 @@ export const fr: Dict = {
     settings: "Réglages",
   },
   timeline_hint: (mod: string) =>
-    `Événements et Sujets datés le long de la chronologie biblique. Molette pour les Pistes, Maj + molette ou glisser pour parcourir les années, ${mod} + molette ou pincer pour zoomer, clic sur un Sujet pour le choisir, double-clic pour ouvrir.`,
+    `Événements et Sujets datés le long de la chronologie biblique. Molette pour les Pistes, Maj + molette ou glisser pour parcourir les années, ${mod} + molette ou pincer pour zoomer, clic sur un Sujet pour le choisir, double-clic pour ouvrir, double-clic sur un espace vide pour y ajouter un Événement.`,
   tl_wheel_hint: (mod: string) =>
     `Pour zoomer, maintenez ${mod} en faisant tourner la molette, ou pincez. Maj + molette parcourt les années.`,
   tl_wheel_hint_close: "Compris",
