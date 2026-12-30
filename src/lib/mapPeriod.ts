@@ -199,7 +199,9 @@ export function mapTagChoices(
     if (!seen.has(fold(tag))) seen.set(fold(tag), tag);
   };
   for (const tags of placeTags.values()) tags.forEach(add);
-  const tied = new Set(tiesOf(placeTies, eventLinks).map((t) => t.doc));
+  // An Event naming only Characters is tied to no Place: its Tags keep nothing.
+  const atPlaces = eventLinks.filter((l) => l.tie === "place");
+  const tied = new Set(tiesOf(placeTies, atPlaces).map((t) => t.doc));
   for (const dt of docTags) if (tied.has(dt.doc)) add(dt.tag);
   return [...seen.values()].sort((a, b) => a.localeCompare(b));
 }

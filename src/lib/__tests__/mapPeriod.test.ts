@@ -321,7 +321,7 @@ describe("mapTagChoices", () => {
   const ties = [
     { character: peter, place: jerusalem, kind: "event", event: pentecost, date: null, start: null, end: null },
   ] as PlaceTie[];
-  const links: EventLink[] = [{ event: fall.id, subject: jerusalem.id }] as EventLink[];
+  const links: EventLink[] = [{ event: fall.id, subject: jerusalem.id, tie: "place" }];
 
   it("offers a Place's own Tags and those of what is tied to a Place, once each, sorted", () => {
     const placeTags = new Map([["ephesus", ["Coast", "apostle"]]]);
@@ -344,6 +344,12 @@ describe("mapTagChoices", () => {
     ] as PlaceTie[];
     const docTags = [{ doc: "moses", tag: "prophet" }];
     expect(mapTagChoices(new Map(), docTags, lifelong, links)).toEqual(["prophet"]);
+  });
+
+  it("never offers the Tag of an Event that names Characters and no Place", () => {
+    const withCharacters: EventLink[] = [...links, { event: "council", subject: "peter", tie: "character" }];
+    const docTags = [{ doc: "council", tag: "council" }];
+    expect(mapTagChoices(new Map(), docTags, ties, withCharacters)).toEqual([]);
   });
 
   it("offers nothing when nothing carries a Tag", () => {
