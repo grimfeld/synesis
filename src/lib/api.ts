@@ -262,6 +262,84 @@ export interface LinkResult {
   skipped: string[];
 }
 
+/** Which page's value a Property takes in a Merge (ADR 0032). */
+export type MergeSide = "kept" | "other";
+
+/** What a Merge does to one file: the kept page, the removed one, or links. */
+export type MergeChange = "kept" | "removed" | "links";
+
+export interface MergeFile {
+  id: string;
+  path: string;
+  title: string;
+  change: MergeChange;
+}
+
+/** A Property both pages set differently; `location` stands for lat and lon. */
+export interface MergeConflict {
+  name: string;
+  kept: string;
+  other: string;
+}
+
+export interface MergePreview {
+  keep: DocSummary;
+  other: DocSummary;
+  conflicts: MergeConflict[];
+  /** Every file that changes, the kept page first, then the removed one. Empty when refused. */
+  files: MergeFile[];
+  /** Why the Merge cannot be done as the pages are written; nothing is merged then. */
+  refused: MergeRefusal | null;
+}
+
+/**
+ * A Property a Merge cannot write so that it reads back (a list it cannot add
+ * to, a value naming an anchor): the user corrects it by hand. `property` is
+ * the Property's name as written in the file, or `location` for lat and lon.
+ */
+export interface MergeRefusal {
+  id: string;
+  title: string;
+  property: string;
+}
+
+export interface WrittenFile {
+  file: MergeFile;
+  before: string;
+  after: string;
+}
+
+/** What Undo needs, held by the message that offers it. */
+export interface MergeUndo {
+  removed: WrittenFile;
+  written: WrittenFile[];
+  /** The Boards whose cards followed the kept page; a file's id is its Composition's. */
+  boards: WrittenFile[];
+  /** The Border files deleted, with their text (ADR 0023). */
+  borders: WrittenFile[];
+}
+
+export interface MergeDone {
+  kept: DocSummary;
+  undo: MergeUndo;
+}
+
+/**
+ * What came of a Merge: `partly` when it failed and the files in `left` could
+ * not be put back as they were. Any other failure rejects: nothing was merged.
+ */
+export type MergeOutcome =
+  | ({ kind: "merged" } & MergeDone)
+  | { kind: "partly"; error: string; left: MergeFile[] };
+
+export interface MergeUndone {
+  restored: MergeFile[];
+  /** Files changed since the Merge, left alone. */
+  skipped: MergeFile[];
+  /** Files that could not be written back. */
+  failed: MergeFile[];
+}
+
 export interface VerseCount {
   verse: number;
   count: number;
@@ -906,8 +984,11 @@ export interface Settings {
   check_updates: boolean;
   timeline_hidden_types: DocType[];
   timeline_in_view: boolean;
-  /** Timeline: draw a faint line through every Lane at each Event shown. */
-  timeline_event_lines: boolean;
+  /**
+   * Timeline: draw every Event's line, not only the one pointed at or picked
+   * (spec #384). Missing means off; the older `timeline_event_lines` is not read.
+   */
+  timeline_all_event_lines?: boolean;
   /**
    * Timeline: for each Vault id (ADR 0014), the document ids of the Subjects
    * whose Lane is hidden on this Device (PLAN §16.5).
@@ -919,6 +1000,11 @@ export interface Settings {
    * not seen.
    */
   timeline_wheel_hint_seen?: boolean;
+  /**
+   * Timeline: the kinds whose section is folded to its title on this Device
+   * (spec #384). Missing (the web test build, an older file) means none.
+   */
+  timeline_folded_sections?: DocType[];
   /** Map: Book numbers the Places must be mentioned in (PLAN §19.13). */
   map_books: number[];
   /** Map: hide Places nothing mentions. */
@@ -1203,6 +1289,9 @@ export const api = {
     invoke<void>("set_timeline_filters", { hiddenTypes, inView, eventLines }),
   /** The Timeline's hint on how to zoom was seen on this Device; it never comes back. */
   setTimelineWheelHintSeen: () => invoke<void>("set_timeline_wheel_hint_seen", { seen: true }),
+  /** The Timeline sections folded on this Device, by kind: the whole list. */
+  setTimelineFoldedSections: (kinds: DocType[]) =>
+    invoke<void>("set_timeline_folded_sections", { kinds }),
   /** Replace one Vault's hidden Timeline Lanes; an empty list forgets them. */
   setTimelineHiddenLanes: (vaultId: string, ids: string[]) =>
     invoke<void>("set_timeline_hidden_lanes", { vaultId, ids }),
@@ -1330,6 +1419,16 @@ export const api = {
     }),
   undoLinkMentions: (texts: [string, string][]) =>
     invoke<void>("undo_link_mentions", { texts }),
+  /** What merging the Place `other` into `keep` would change. Writes nothing. */
+  /** `choices` so far: which Border file goes depends on them. */
+  mergePreview: (keep: string, other: string, choices?: Record<string, MergeSide>) =>
+    invoke<MergePreview>("merge_preview", { keep, other, choices }),
+  mergePlaces: (
+    keep: string,
+    other: string,
+    choices: Record<string, MergeSide>,
+  ) => invoke<MergeOutcome>("merge_places", { keep, other, choices }),
+  undoMerge: (undo: MergeUndo) => invoke<MergeUndone>("undo_merge", { undo }),
   verseMentions: (book: number, chapter?: number, verse?: number) =>
     query<Backlink[]>({
       kind: "verseMentions",

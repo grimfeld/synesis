@@ -26,6 +26,12 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
+mod place_merge;
+pub use place_merge::{
+    MergeChange, MergeChoices, MergeConflict, MergeDone, MergeFile, MergeOutcome, MergePreview,
+    MergeSide, MergeUndo, MergeUndone, WrittenFile,
+};
+
 pub const HIDDEN_DIR: &str = ".bible-study";
 
 /// Whether a vault-relative path names a document `scan` would index: a
@@ -498,7 +504,92 @@ fn sibling_named(dir: &Path, name: &str) -> Option<String> {
         .find(|n| n.to_lowercase() == want)
 }
 
+/// Point every link to the document at `old_path` by its path
+/// (`[[Places/troas]]`, `[[Places/troas.md#Harbour|the port]]`) at `new_path`
+/// instead, keeping the `.md` and the anchor as written. `words` gives the
+/// words after the `|` from the ones written there, `None` for none.
+///
+/// The one rewrite of path links: renaming and merging two Places (ADR 0032)
+/// both go through it. A document at the Vault root has no path link: there
+/// `[[Name]]` is a plain link, and nothing is rewritten.
+pub(crate) fn rewrite_path_links<'t>(
+    text: &'t str,
+    old_path: &str,
+    new_path: &str,
+    words: impl Fn(Option<&str>) -> Option<String>,
+) -> std::borrow::Cow<'t, str> {
+    if !old_path.contains('/') {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    rewrite_links_named(text, old_path, new_path, words)
+}
+
+/// Point every link written as `name` (a path or a file name, with or
+/// without `.md`, an anchor and `|words`) at `new_path`, as
+/// [`rewrite_path_links`] does.
+pub(crate) fn rewrite_links_named<'t>(
+    text: &'t str,
+    name: &str,
+    new_path: &str,
+    words: impl Fn(Option<&str>) -> Option<String>,
+) -> std::borrow::Cow<'t, str> {
+    let old_bare = regex::escape(name.trim_end_matches(".md"));
+    let path_re = Regex::new(&format!(
+        r"(?i)\[\[\s*{old_bare}(?P<ext>\.md)?\s*(?P<anchor>#[^\]\|]*)?(?:\|(?P<words>[^\]]*))?\]\]"
+    ))
+    .unwrap();
+    let new_bare = new_path.trim_end_matches(".md");
+    path_re.replace_all(text, |c: &regex::Captures| {
+        format!(
+            "[[{new_bare}{}{}{}]]",
+            c.name("ext").map_or("", |m| m.as_str()),
+            c.name("anchor").map_or("", |m| m.as_str()),
+            words(c.name("words").map(|w| w.as_str()))
+                .map(|w| format!("|{w}"))
+                .unwrap_or_default()
+        )
+    })
+}
+
+/// Writes a test has refused, as a full disk would: asked with each path
+/// [`write_atomic`] is about to write.
+#[cfg(test)]
+pub(crate) mod refused_writes {
+    use std::cell::RefCell;
+    use std::path::Path;
+
+    type Refuses = Box<dyn FnMut(&Path) -> bool>;
+    thread_local! {
+        static REFUSES: RefCell<Option<Refuses>> = const { RefCell::new(None) };
+    }
+
+    /// Writes are refused until this is dropped.
+    pub(crate) struct Refusing;
+
+    impl Drop for Refusing {
+        fn drop(&mut self) {
+            REFUSES.with(|r| *r.borrow_mut() = None);
+        }
+    }
+
+    /// Refuse, on this thread, every write `refuses` answers `true` for.
+    #[must_use]
+    pub(crate) fn when(refuses: impl FnMut(&Path) -> bool + 'static) -> Refusing {
+        REFUSES.with(|r| *r.borrow_mut() = Some(Box::new(refuses)));
+        Refusing
+    }
+
+    pub(super) fn check(path: &Path) -> std::io::Result<()> {
+        match REFUSES.with(|r| r.borrow_mut().as_mut().is_some_and(|f| f(path))) {
+            true => Err(std::io::Error::other("the disk is full")),
+            false => Ok(()),
+        }
+    }
+}
+
 fn write_atomic(path: &Path, text: &str) -> Result<()> {
+    #[cfg(test)]
+    refused_writes::check(path)?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -2694,31 +2785,19 @@ impl Vault {
             r"(?i)\[\[\s*{old}\s*(?P<rest>(?:#[^\]\|]*)?(?:\|[^\]]*)?)\]\]"
         ))
         .unwrap();
-        let old_bare = regex::escape(summary.path.trim_end_matches(".md"));
-        let path_re = Regex::new(&format!(
-            r"(?i)\[\[\s*{old_bare}(?P<ext>\.md)?\s*(?P<anchor>#[^\]\|]*)?(?:\|(?P<words>[^\]]*))?\]\]"
-        ))
-        .unwrap();
-        let new_bare = new_rel.trim_end_matches(".md");
         let final_title = self
             .index
             .get(id)?
             .map(|d| d.title)
             .unwrap_or_else(|| new_title.clone());
-        let to_path = |c: &regex::Captures| {
-            let words = c.name("words").map(|w| {
-                if w.as_str().trim() == summary.title {
-                    format!("|{final_title}")
+        let words = |w: Option<&str>| {
+            w.map(|w| {
+                if w.trim() == summary.title {
+                    final_title.clone()
                 } else {
-                    format!("|{}", w.as_str())
+                    w.to_string()
                 }
-            });
-            format!(
-                "[[{new_bare}{}{}{}]]",
-                c.name("ext").map_or("", |m| m.as_str()),
-                c.name("anchor").map_or("", |m| m.as_str()),
-                words.unwrap_or_default()
-            )
+            })
         };
         for bl in backlinks {
             if bl.kind == index::BacklinkKind::Mention || bl.kind == index::BacklinkKind::Tag {
@@ -2727,11 +2806,7 @@ impl Vault {
             let p = self.abs(&bl.doc.path)?;
             let text = fs::read_to_string(&p)?;
             // A file at the Vault root has no path link: `[[Name]]` is plain.
-            let updated = if summary.path.contains('/') {
-                path_re.replace_all(&text, to_path)
-            } else {
-                std::borrow::Cow::Borrowed(text.as_str())
-            };
+            let updated = rewrite_path_links(&text, &summary.path, &new_rel, words);
             let updated = if plain_is_ours {
                 re.replace_all(&updated, |c: &regex::Captures| {
                     format!("[[{final_title}{}]]", &c["rest"])
@@ -3002,6 +3077,17 @@ impl Vault {
     }
 
     pub fn delete(&mut self, id: &str) -> Result<()> {
+        self.remove(id, false)
+    }
+
+    /// Delete a page a Merge removed: told apart from an ordinary deletion
+    /// in what syncs, so another Device's edit made meanwhile brings it back
+    /// (ADR 0032).
+    pub(crate) fn delete_merged(&mut self, id: &str) -> Result<()> {
+        self.remove(id, true)
+    }
+
+    fn remove(&mut self, id: &str, merged: bool) -> Result<()> {
         let summary = self
             .index
             .get(id)?
@@ -3031,12 +3117,20 @@ impl Vault {
         // The Board belongs to the Composition, so it goes too. Nodes on
         // *other* Boards that pointed here are left alone and render as
         // missing: never silently remove what the user placed (PLAN §17.13).
-        let board = self.abs(&canvas::board_path(&summary.path))?;
-        if board.exists() {
-            fs::remove_file(board)?;
+        // A `.canvas` beside any other document is the user's own.
+        if summary.doc_type == DocType::Composition {
+            let board = self.abs(&canvas::board_path(&summary.path))?;
+            if board.exists() {
+                fs::remove_file(board)?;
+            }
         }
         if let Some(sync) = self.sync.as_mut() {
-            or_unsaved(&summary.path, sync.record_delete(id))?;
+            let recorded = if merged {
+                sync.record_merged(id)
+            } else {
+                sync.record_delete(id)
+            };
+            or_unsaved(&summary.path, recorded)?;
         }
         self.index.remove_id(id)?;
         self.refresh_borders()?;

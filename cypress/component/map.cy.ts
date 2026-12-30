@@ -1,0 +1,560 @@
+// A Place's card on the Map (PLAN §48): a click on a pin, or on a region's
+// name, opens it over the Map; a double-click or Open Hub goes to the Hub.
+// How it opens and closes, what it says, where it stands on a desktop and a
+// phone, and the keyboard's way to it. The card's other parts (#437) and an
+// Event mark's (#438) have cases of their own.
+import { mapFitted, mapSettled } from "../support/map";
+
+const card = () => cy.get("[data-testid=map-pin-card]");
+/** A Place's pin, the round badge itself: the name may be hidden where Places crowd. */
+const pin = (title: string) => cy.contains("[data-testid=map] [data-testid=map-pin]", title).find(".map-pin");
+/** The element the keyboard reaches: the marker that holds the pin. */
+const marker = (title: string) => cy.contains("[data-testid=map] .maplibregl-marker", title);
+
+function openMap() {
+  cy.runCommand("Go to Map");
+  mapFitted();
+}
+
+/** Click the Map on empty land: a spot of bare canvas far from every pin and name. */
+function clickEmptyLand() {
+  cy.get("[data-testid=map] .maplibregl-canvas").then(($c) => {
+    const canvas = $c[0];
+    const doc = canvas.ownerDocument;
+    const box = canvas.getBoundingClientRect();
+    const marks = [...doc.querySelectorAll("[data-testid=map] .maplibregl-marker")].map((m) => m.getBoundingClientRect());
+    const far = (x: number, y: number) =>
+      marks.every((r) => x < r.left - 60 || x > r.right + 60 || y < r.top - 60 || y > r.bottom + 60);
+    for (let y = box.top + 40; y < box.bottom - 40; y += 20)
+      for (let x = box.left + 40; x < box.right - 40; x += 20)
+        if (doc.elementFromPoint(x, y) === canvas && far(x, y)) return void cy.wrap(canvas).click(x - box.left, y - box.top);
+    throw new Error("no empty land on the Map");
+  });
+}
+
+/** Tell the app a document changed outside it, as the watcher does. */
+function announce(change: { changed?: unknown[]; removed?: string[] }) {
+  cy.engineEvent("vault:changed", { changed: change.changed ?? [], removed: change.removed ?? [] });
+}
+
+/** The Map's Vault with Edom, a region with no coordinates and a Border of `ring`. */
+function withEdom(ring: [number, number][]) {
+  cy.restartEngine({
+    "Places/edom.md": '---\ntype: place\ntitle: "Edom"\nkind: region\nborder: "[[edom.geojson]]"\n---\nSouth of the Dead Sea.\n',
+    "Places/edom.geojson": JSON.stringify({
+      type: "FeatureCollection",
+      features: [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } }],
+    }),
+  });
+  cy.openApp();
+}
+
+describe("Map: a Place's card", () => {
+  beforeEach(() => cy.openApp());
+
+  it("opens on a click with the Place's name, kind, Dates, height and Open Hub", () => {
+    openMap();
+    // A neighbour's pin may overlap at the fitted zoom, hence `force`.
+    pin("Jerusalem").click({ force: true });
+    cy.docByTitle("Jerusalem").then((p) => card().should("have.attr", "data-id", p.id));
+    card().find("[data-testid=map-pin-card-title]").should("have.text", "Jerusalem");
+    card().find("[data-testid=map-pin-card-kind]").should("have.text", "Settlement");
+    // Jerusalem's `destroyed`, as written.
+    card().find("[data-testid=map-pin-card-date]").should("contain", "607 BCE");
+    // Read from the bundled heights: Jerusalem stands about 750 m up.
+    card()
+      .find("[data-testid=map-pin-card-height]")
+      .invoke("text")
+      .should("match", /^about 7[0-9]0 m above sea level$/);
+    // Still on the Map.
+    cy.get("[data-testid=map]").should("exist");
+    card().find("[data-testid=map-pin-card-open]").should("contain", "Open Hub").click();
+    cy.hubTitle("Jerusalem");
+  });
+
+  it("opens a region's card from its name, with no height", () => {
+    openMap();
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Egypt").find(".map-name").click({ force: true });
+    cy.docByTitle("Egypt").then((p) => card().should("have.attr", "data-id", p.id));
+    card().find("[data-testid=map-pin-card-kind]").should("have.text", "Region");
+    card().find("[data-testid=map-pin-card-open]").should("exist");
+    card().find("[data-testid=map-pin-card-height]").should("not.exist");
+  });
+
+  it("opens a region's card from the name of a region with a Border and no pin", () => {
+    // Edom: a region with no coordinates, shown by its Border and its name.
+    withEdom([[35.2, 30.9], [35.8, 30.9], [35.8, 30.2], [35.2, 30.2], [35.2, 30.9]]);
+    openMap();
+    cy.contains("[data-testid=map] [data-testid=map-border-label]", "Edom").find(".map-name").click({ force: true });
+    cy.docByTitle("Edom").then((p) => card().should("have.attr", "data-id", p.id));
+    card().find("[data-testid=map-pin-card-title]").should("have.text", "Edom");
+    card().find("[data-testid=map-pin-card-height]").should("not.exist");
+  });
+
+  it("opens a region's card from a click inside its Border, and keeps it open", () => {
+    // Drawn over the sea, wide enough to click beside its name.
+    withEdom([[24, 34.5], [31, 34.5], [31, 32], [24, 32], [24, 34.5]]);
+    openMap();
+    cy.docByTitle("Edom").then((p) => {
+      cy.get(`[data-testid=map] [data-testid=map-border][data-id="${p.id}"]`).then(($path) => {
+        const path = $path[0];
+        const doc = path.ownerDocument;
+        const box = path.getBoundingClientRect();
+        const marks = [...doc.querySelectorAll("[data-testid=map] .map-name, [data-testid=map] .map-pin")].map((m) =>
+          m.getBoundingClientRect(),
+        );
+        const clear = (x: number, y: number) =>
+          marks.every((r) => x < r.left - 10 || x > r.right + 10 || y < r.top - 10 || y > r.bottom + 10);
+        for (let y = box.top + 5; y < box.bottom; y += 10)
+          for (let x = box.left + 5; x < box.right; x += 10)
+            if (clear(x, y) && doc.elementFromPoint(x, y) === path) return void cy.wrap(path).click(x - box.left, y - box.top);
+        throw new Error("nowhere to click inside Edom's Border");
+      });
+      card().should("have.attr", "data-id", p.id);
+      // The map's own click, which closes a card on empty land, leaves this one.
+      cy.wait(500);
+      card().should("have.attr", "data-id", p.id);
+    });
+  });
+
+  it("opens the Hub on a double-click", () => {
+    openMap();
+    pin("Corinth").dblclick({ force: true });
+    cy.hubTitle("Corinth");
+    cy.get("[data-testid=hub-header]").should("contain", "Place");
+  });
+
+  it("opens with a Period set too, and lists the Characters there then", () => {
+    openMap();
+    cy.get("[data-testid=period]").click();
+    cy.get("[data-testid=period-from]").type("1100");
+    cy.get("[data-testid=period-to]").type("1000");
+    cy.closePopover();
+    pin("Jerusalem").click({ force: true });
+    card().find("[data-testid=map-pin-card-title]").should("have.text", "Jerusalem");
+    cy.docByTitle("David").then((david) =>
+      card().find(`[data-testid=map-pin-card-character][data-id="${david.id}"]`).should("exist"),
+    );
+  });
+
+  it("closes with ✕, the focus back on the pin", () => {
+    openMap();
+    pin("Jerusalem").click({ force: true });
+    card().find("[data-testid=map-pin-card-close]").click();
+    card().should("not.exist");
+    marker("Jerusalem").should("have.focus");
+  });
+
+  it("closes with Escape, the focus back on the pin", () => {
+    openMap();
+    pin("Jerusalem").click({ force: true });
+    card().find("[data-testid=map-pin-card-open]").focus().type("{esc}");
+    card().should("not.exist");
+    marker("Jerusalem").should("have.focus");
+  });
+
+  it("closes on a click on empty land, and another pin's click moves it there", () => {
+    openMap();
+    pin("Jerusalem").click({ force: true });
+    card().should("exist");
+    pin("Rome").click({ force: true });
+    cy.docByTitle("Rome").then((p) => card().should("have.attr", "data-id", p.id));
+    clickEmptyLand();
+    card().should("not.exist");
+  });
+
+  it("stays open, beside its pin, while the Map is zoomed and moved", () => {
+    openMap();
+    pin("Jerusalem").click({ force: true });
+    card().should("exist");
+    cy.get("[data-testid=map] .maplibregl-ctrl-zoom-in").click();
+    mapSettled();
+    cy.get("[data-testid=map] .maplibregl-canvas").focus().trigger("keydown", { key: "ArrowLeft", keyCode: 37, eventConstructor: "KeyboardEvent" });
+    mapSettled();
+    card().should("exist");
+    // It went with its pin: the pin lies within the card's width, below or above it.
+    pin("Jerusalem").then(($p) => {
+      const p = $p[0].getBoundingClientRect();
+      card().should(($c) => {
+        const c = $c[0].getBoundingClientRect();
+        const x = (p.left + p.right) / 2;
+        expect(x, "the pin within the card's width").to.be.within(c.left, c.right);
+        expect(p.bottom <= c.top + 1 || p.top >= c.bottom - 1, "the card clear of the pin").to.equal(true);
+      });
+    });
+  });
+
+  it("closes when its Place is deleted", () => {
+    openMap();
+    pin("Corinth").click({ force: true });
+    card().should("exist");
+    cy.docByTitle("Corinth").then((p) => {
+      cy.bridge("delete_document", { id: p.id });
+      announce({ removed: [p.id] });
+    });
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Corinth").should("not.exist");
+    card().should("not.exist");
+  });
+
+  it("closes when its Place loses its position", () => {
+    openMap();
+    pin("Corinth").click({ force: true });
+    card().should("exist");
+    cy.docByTitle("Corinth").then((p) =>
+      cy.bridge<{ text: string }>("get_document", { id: p.id }).then(({ text }) => {
+        cy.bridge("save_document", { id: p.id, text: text.replace(/^lat:.*\n/m, "").replace(/^lon:.*\n/m, "") });
+        cy.bridge<{ summary: unknown }>("get_document", { id: p.id }).then(({ summary }) => announce({ changed: [summary] }));
+      }),
+    );
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Corinth").should("not.exist");
+    card().should("not.exist");
+  });
+
+  it("opens no card while a Border is being drawn", () => {
+    cy.openDoc("Egypt");
+    cy.hubTitle("Egypt");
+    cy.get("[data-testid=hub-border-draw]").click();
+    cy.get("[data-testid=border-toolbar]").should("be.visible");
+    mapSettled();
+    pin("Corinth").click({ force: true });
+    pin("Corinth").dblclick({ force: true });
+    card().should("not.exist");
+    cy.get("[data-testid=border-toolbar]").should("be.visible");
+  });
+
+  it("is reached with the keyboard: Enter on a pin opens it with the focus in it, Escape closes it", () => {
+    openMap();
+    marker("Corinth").focus().type("{enter}");
+    cy.docByTitle("Corinth").then((p) => card().should("have.attr", "data-id", p.id));
+    // The card itself holds the focus, so Tab goes on to Open Hub inside it.
+    cy.focused().should("have.attr", "data-testid", "map-pin-card");
+    cy.get("[data-testid=map-pin-card-open]").focus().should("have.focus");
+    cy.focused().type("{esc}");
+    card().should("not.exist");
+    marker("Corinth").should("have.focus");
+  });
+
+  it("on a phone, Open Hub is not covered by the map type and legend", () => {
+    cy.viewport(390, 700);
+    cy.openApp();
+    cy.get("[data-sidebar=trigger]").first().click();
+    cy.get("[data-testid=nav-map]").click();
+    cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+    mapFitted();
+    pin("Jerusalem").click({ force: true });
+    card().should("have.attr", "data-layout", "sheet");
+    mapSettled();
+    // The button ends the sheet's content. No `force` and no scrolling by the
+    // click: it must reach the button where a finger finds it.
+    card().find("[data-testid=map-pin-card-events]").should("exist");
+    card().scrollTo("bottom");
+    card().find("[data-testid=map-pin-card-open]").click("top", { scrollBehavior: false });
+    cy.hubTitle("Jerusalem");
+  });
+
+  it("rings a region's name when the keyboard focuses it", () => {
+    openMap();
+    marker("Egypt").focus().should("have.focus").find(".map-name").should("not.have.css", "outline-style", "none");
+  });
+
+  for (const width of [390, 320]) {
+    it(`is a sheet from the bottom on a ${width}px phone, at most half the screen, its pin above it`, () => {
+      cy.viewport(width, 700);
+      cy.openApp();
+      cy.get("[data-sidebar=trigger]").first().click();
+      cy.get("[data-testid=nav-map]").click();
+      cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+      mapFitted();
+      // Jerusalem lies low on the fitted Map: the sheet would cover it.
+      pin("Jerusalem").click({ force: true });
+      card().should("have.attr", "data-layout", "sheet");
+      mapSettled();
+      cy.get("[data-testid=map]").then(($m) => {
+        const m = $m[0].getBoundingClientRect();
+        card().should(($c) => {
+          const c = $c[0].getBoundingClientRect();
+          expect(c.bottom, "on the bottom edge").to.be.closeTo(m.bottom, 1);
+          expect(c.left, "the whole width").to.be.closeTo(m.left, 1);
+          expect(c.right).to.be.closeTo(m.right, 1);
+          expect(c.height, "at most half the screen").to.be.at.most($c[0].ownerDocument.defaultView!.innerHeight / 2);
+        });
+        pin("Jerusalem").should(($p) => {
+          const p = $p[0].getBoundingClientRect();
+          const c = $p[0].ownerDocument.querySelector("[data-testid=map-pin-card]")!.getBoundingClientRect();
+          expect(p.bottom, "above the sheet").to.be.lessThan(c.top);
+          expect(p.top, "on the Map").to.be.greaterThan(m.top);
+        });
+      });
+      // The map type and legend behind the sheet are out of the tab order too.
+      cy.get("[data-testid=map-type]").should("not.be.visible");
+      card().find("[data-testid=map-pin-card-close]").click();
+      card().should("not.exist");
+      cy.get("[data-testid=map-type]").should("be.visible");
+    });
+  }
+
+  it("turns into a sheet with no position of its own when the window narrows, and stands beside its pin again once it widens", () => {
+    openMap();
+    pin("Jerusalem").click({ force: true });
+    card().should("have.attr", "data-layout", "card");
+    card().should(($c) => expect($c[0].style.left, "placed beside its pin").not.to.equal(""));
+    cy.viewport(390, 700);
+    card().should("have.attr", "data-layout", "sheet");
+    card().should(($c) => {
+      const s = $c[0].style;
+      expect([s.left, s.top, s.maxHeight], "no inline place nor height").to.deep.equal(["", "", ""]);
+    });
+    cy.viewport(1400, 900);
+    card().should("have.attr", "data-layout", "card");
+    pin("Jerusalem").should(($p) => {
+      const p = $p[0].getBoundingClientRect();
+      const box = $p[0].ownerDocument.querySelector<HTMLElement>("[data-testid=map-pin-card]")!;
+      const c = box.getBoundingClientRect();
+      expect(box.style.left, "placed again").not.to.equal("");
+      // Above or below its pin, centred on it where the Map leaves room, as `cardPlace` puts it.
+      expect(c.bottom <= p.top || c.top >= p.bottom, "beside its pin, never over it").to.equal(true);
+      expect(Math.min(Math.abs(c.bottom - p.top), Math.abs(c.top - p.bottom)), "next to it").to.be.lessThan(60);
+    });
+  });
+});
+
+// What the card holds (#437): only what the Vault records, each part left out
+// when it has nothing in it; a long part shows a few and "Show more"; every
+// Event, Character and Journey named opens its page.
+describe("Map: what a Place's card holds", () => {
+  beforeEach(() => cy.openApp());
+
+  const part = (name: string) => card().find(`[data-testid=map-pin-card-${name}]`);
+  const titlesOf = (sel: string) =>
+    card()
+      .find(sel)
+      .then(($rows) => [...$rows].map((r) => r.querySelector("button")!.textContent));
+
+  it("lists Jerusalem's Events in date order, a few and Show more, and the card scrolls", () => {
+    openMap();
+    pin("Jerusalem").click({ force: true });
+    // Its page has no prose: no first lines.
+    card().find("[data-testid=map-pin-card-excerpt]").should("not.exist");
+    titlesOf("[data-testid=map-pin-card-event]").should("deep.equal", [
+      "David king over all Israel",
+      "Solomon's temple built",
+      "Destruction of Jerusalem by Babylon",
+      "Return from exile",
+      "Death of Jesus",
+    ]);
+    part("events").find("[data-testid=map-pin-card-event-when]").first().should("have.text", "1070 BCE");
+    part("events").find("[data-testid=map-pin-card-event-when]").eq(1).should("have.text", "1034 BCE – 1027 BCE");
+    // Every button is at least 24px tall, a finger's or a pointer's target.
+    part("events").find("button").each(($b) => expect($b[0].getBoundingClientRect().height).to.be.at.least(24));
+    part("events").find("[data-testid=map-pin-card-more]").should("have.text", "Show 2 more").click();
+    part("events").find("[data-testid=map-pin-card-more]").should("not.exist");
+    titlesOf("[data-testid=map-pin-card-event]").should("have.length", 7);
+    // The focus on the first Event it showed, never on <body>.
+    card().find("[data-testid=map-pin-card-event]").eq(5).find("button").should("have.focus").and("have.text", "Pentecost 33");
+    // Longer than the Map leaves it: it scrolls.
+    card().should(($c) => expect($c[0].scrollHeight).to.be.greaterThan($c[0].clientHeight));
+  });
+
+  it("lists every Character tied to it with how and when, without a Period", () => {
+    openMap();
+    pin("Jerusalem").click({ force: true });
+    const ways = (title: string) =>
+      cy.docByTitle(title).then((c) => card().find(`[data-testid=map-pin-card-character][data-id="${c.id}"] [data-testid=map-pin-card-tie]`));
+    ways("Isaiah").should("have.length", 1).and("have.attr", "data-kind", "lived").and("have.text", "Lived here");
+    ways("Jesus").first().should("have.attr", "data-kind", "died").and("have.text", "Died here · 14 Nisan 33 CE");
+    cy.docByTitle("Death of Jesus").then((e) =>
+      ways("Jesus").find(`[data-testid=map-pin-card-tie-event][data-id="${e.id}"]`).should("have.text", "Death of Jesus"),
+    );
+    // Brought there by an Event alone.
+    ways("Solomon").should("have.attr", "data-kind", "event");
+  });
+
+  it("limits the Events and Characters to the Period's years", () => {
+    openMap();
+    cy.get("[data-testid=period]").click();
+    cy.get("[data-testid=period-from]").type("1100");
+    cy.get("[data-testid=period-to]").type("1000");
+    cy.closePopover();
+    pin("Jerusalem").click({ force: true });
+    titlesOf("[data-testid=map-pin-card-event]").should("deep.equal", ["David king over all Israel", "Solomon's temple built"]);
+    titlesOf("[data-testid=map-pin-card-character]").should("deep.equal", ["David", "Solomon"]);
+  });
+
+  it("counts the documents that mention it, names their Books and the Journeys that stop there", () => {
+    openMap();
+    pin("Jerusalem").click({ force: true });
+    card().find("[data-testid=map-pin-card-mention-count]").invoke("text").should("match", /^Mentioned in \d+ documents$/);
+    card().find("[data-testid=map-pin-card-book]").should("have.length.greaterThan", 0);
+    titlesOf("[data-testid=map-pin-card-journey]").should("deep.equal", ["Paul's second missionary journey", "The Exodus route"]);
+  });
+
+  it("shows the first lines of the page, and leaves out the parts with nothing in them", () => {
+    openMap();
+    // A region, so its name opens it.
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Patmos").find(".map-name").click({ force: true });
+    card().find("[data-testid=map-pin-card-title]").should("have.text", "Patmos");
+    card().find("[data-testid=map-pin-card-excerpt]").should("contain", "Island of John's exile");
+    // No Journey stops there.
+    card().find("[data-testid=map-pin-card-journeys]").should("not.exist");
+  });
+
+  it("never shows the previous Place's first lines on the next card", () => {
+    openMap();
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Patmos").find(".map-name").click({ force: true });
+    card().find("[data-testid=map-pin-card-excerpt]").should("contain", "Island of John's exile");
+    // Everything put into the page from now on, however briefly.
+    const added: string[] = [];
+    cy.document().then((doc) =>
+      new doc.defaultView!.MutationObserver((records) => {
+        for (const r of records) for (const n of r.addedNodes) added.push(n.textContent ?? "");
+      }).observe(doc.body, { childList: true, subtree: true }),
+    );
+    pin("Jerusalem").click({ force: true });
+    cy.docByTitle("Jerusalem").then((p) => card().should("have.attr", "data-id", p.id));
+    part("events").should("exist");
+    cy.wrap(added).should((texts) => expect(texts.join(" ")).not.to.contain("Island of John's exile"));
+  });
+
+  it("on a region's card, takes in the Places inside its Border", () => {
+    openMap();
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Judah").find(".map-name").click({ force: true });
+    card().find("[data-testid=map-pin-card-title]").should("have.text", "Judah");
+    // Isaiah names Jerusalem, inside Judah's Border.
+    cy.docByTitle("Isaiah").then((c) =>
+      card().find(`[data-testid=map-pin-card-character][data-id="${c.id}"] [data-testid=map-pin-card-tie]`).should("have.text", "Lived in Jerusalem"),
+    );
+    part("events").find("[data-testid=map-pin-card-event]").should("have.length.greaterThan", 0);
+  });
+
+  it("opens the page of an Event, a Character and a Journey named on it", () => {
+    for (const [sel, title] of [
+      ["map-pin-card-event", "Return from exile"],
+      ["map-pin-card-character", "Isaiah"],
+      ["map-pin-card-journey", "The Exodus route"],
+    ]) {
+      openMap();
+      pin("Jerusalem").click({ force: true });
+      card().find(`[data-testid=${sel}] button`).contains(title).click();
+      card().should("not.exist");
+      cy.hubTitle(title);
+    }
+  });
+});
+
+// An Event's mark (#438): in a Period, a click opens its Place's card with
+// the Event highlighted and in view; a double-click, or the Event on the card,
+// opens its page.
+describe("Map: an Event's mark", () => {
+  beforeEach(() => cy.openApp());
+
+  /** Set the Period from `from` BCE to `to`, BCE unless `toCe`. */
+  function setPeriod(from: string, to: string, toCe = false) {
+    cy.get("[data-testid=period]").click();
+    cy.get("[data-testid=period-from]").type(from);
+    cy.get("[data-testid=period-to]").type(to);
+    if (toCe) cy.get("[data-testid=period-to-era]").click().should("have.attr", "data-bce", "false");
+    cy.closePopover();
+    // The popover hands the focus back to its button on a later timer: wait
+    // for it, else it can land after a mark's card took the focus.
+    cy.get("[data-testid=period]").should("have.focus");
+  }
+  const mark = (title: string) =>
+    cy.docByTitle(title).then((ev) => cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`));
+  const row = (title: string) =>
+    cy.docByTitle(title).then((ev) => card().find(`[data-testid=map-pin-card-event][data-id="${ev.id}"]`));
+  /** The row lies wholly inside the card's visible box. */
+  const inView = ($row: JQuery<HTMLElement>) => {
+    const r = $row[0].getBoundingClientRect();
+    const c = $row[0].closest("[data-testid=map-pin-card]")!.getBoundingClientRect();
+    expect(r.top, "below the card's top").to.be.at.least(c.top - 1);
+    expect(r.bottom, "above the card's bottom").to.be.at.most(c.bottom + 1);
+  };
+
+  it("opens its Place's card on a click, the Event highlighted, and stays on the Map", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    mark("Solomon's temple built").click({ force: true });
+    cy.docByTitle("Jerusalem").then((p) => card().should("have.attr", "data-id", p.id));
+    row("Solomon's temple built").should("have.attr", "data-highlighted", "true").and(inView);
+    row("David king over all Israel").should("not.have.attr", "data-highlighted");
+    row("Solomon's temple built").find("button").should("have.attr", "aria-current", "true");
+    row("David king over all Israel").find("button").should("not.have.attr", "aria-current");
+    cy.get("[data-testid=map]").should("exist");
+  });
+
+  it("shows an Event behind Show more, scrolled into view", () => {
+    cy.viewport(1000, 500);
+    cy.openApp();
+    openMap();
+    // 1100 BCE to 40 CE: all seven of Jerusalem's Events but the last.
+    setPeriod("1100", "40", true);
+    mark("Pentecost 33").click({ force: true });
+    row("Pentecost 33").should("have.attr", "data-highlighted", "true").and(inView);
+    card().find("[data-testid=map-pin-card-events] [data-testid=map-pin-card-more]").should("not.exist");
+    // The card scrolled itself, not the Map.
+    card().should(($c) => expect($c[0].scrollTop).to.be.greaterThan(0));
+  });
+
+  it("moves the highlight to another Event's mark at the same Place", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    mark("Solomon's temple built").click({ force: true });
+    mark("David king over all Israel").click({ force: true });
+    row("David king over all Israel").should("have.attr", "data-highlighted", "true");
+    row("Solomon's temple built").should("not.have.attr", "data-highlighted");
+  });
+
+  it("opens the Event's page on a double-click", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    mark("Solomon's temple built").dblclick({ force: true });
+    card().should("not.exist");
+    cy.hubTitle("Solomon's temple built");
+  });
+
+  it("leaves the whole stack of marks clear above its pin: a double-click on the higher one opens its page", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    mark("Solomon's temple built").click({ force: true });
+    cy.docByTitle("Jerusalem").then((p) => card().should("have.attr", "data-id", p.id));
+    mapSettled();
+    cy.docByTitle("Solomon's temple built").then((temple) =>
+      cy.docByTitle("David king over all Israel").then((david) => {
+        cy.get(`[data-testid=map] [data-testid=map-event][data-place]`).then(($marks) => {
+          const at = [temple.id, david.id].map((id) => $marks.toArray().find((m) => m.dataset.id === id)!);
+          // The higher of Jerusalem's two marks, the second in its stack.
+          const [higher] = at.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+          const title = higher.dataset.id === temple.id ? temple.title : david.title;
+          pin("Jerusalem").should(($p) => {
+            const c = $p[0].ownerDocument.querySelector("[data-testid=map-pin-card]")!.getBoundingClientRect();
+            expect(c.bottom, "the card stands above its pin").to.be.at.most($p[0].getBoundingClientRect().top);
+          });
+          // No `force`: the mark must be the element under the pointer.
+          cy.wrap(higher).dblclick();
+          card().should("not.exist");
+          cy.hubTitle(title);
+        });
+      }),
+    );
+  });
+
+  it("opens the Event's page from its highlighted row", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    mark("Solomon's temple built").click({ force: true });
+    row("Solomon's temple built").find("button").click();
+    card().should("not.exist");
+    cy.hubTitle("Solomon's temple built");
+  });
+
+  it("is reached with the keyboard: Enter opens the card with the focus in it, Escape goes back to the mark", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    mark("Solomon's temple built").parents(".maplibregl-marker").focus().type("{enter}");
+    row("Solomon's temple built").should("have.attr", "data-highlighted", "true");
+    cy.focused().should("have.attr", "data-testid", "map-pin-card");
+    cy.focused().type("{esc}");
+    card().should("not.exist");
+    mark("Solomon's temple built").parents(".maplibregl-marker").should("have.focus");
+  });
+});

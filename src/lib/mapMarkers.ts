@@ -29,7 +29,13 @@ export interface MarkerSpec {
   tip?: boolean;
   /** CSS custom properties on the element, for its html and its tooltip. */
   vars?: Record<string, string | number>;
-  onOpen?: () => void;
+  /** A click, Enter or Space: `by` says which, so a card opened by keyboard can take the focus. */
+  onOpen?: (by: "pointer" | "keyboard") => void;
+  /**
+   * A double-click, after the two clicks have opened it: a Place's pin opens
+   * its Hub (PLAN §48). It never reaches the map, which would zoom.
+   */
+  onDouble?: () => void;
   /** A Place's name, laid out so names never overlap (PLAN §27.10). */
   label?: Omit<PlacedName, "at" | "name">;
 }
@@ -177,11 +183,21 @@ export function markerElement(spec: MarkerSpec): HTMLElement {
     el.setAttribute("aria-label", spec.title ?? "");
     el.addEventListener("click", (e) => {
       e.stopPropagation();
-      open();
+      open("pointer");
     });
     el.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") open();
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      e.stopPropagation();
+      open("keyboard");
     });
+    const double = spec.onDouble;
+    if (double)
+      el.addEventListener("dblclick", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        double();
+      });
   }
   return el;
 }

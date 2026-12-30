@@ -139,8 +139,8 @@ describe("Touch", () => {
       cy.get("[data-testid=tl-head-plot]").then(($h) => {
         const el = $h[0];
         const r = el.getBoundingClientRect();
-        // The phone's narrower gutter of Lane names.
-        const at = axisSpot($h, 84);
+        // The plot has no margin of names, on a phone too.
+        const at = axisSpot($h);
         pointer(el, "pointerdown", { id: 1, x: r.left + at.x, y: r.top + at.y });
         cy.wait(700); // past the 500 ms hold, finger still
         cy.then(() => pointer(el, "pointerup", { id: 1, x: r.left + at.x, y: r.top + at.y }));
@@ -162,7 +162,7 @@ describe("Touch", () => {
     cy.get("[data-testid=tl-head-plot]").then(($h) => {
       const el = $h[0];
       const r = el.getBoundingClientRect();
-      const at = axisSpot($h, 84);
+      const at = axisSpot($h);
       const x = r.left + at.x;
       const y = r.top + at.y;
       // A swipe that then stays still is a move, never an Event.
@@ -213,7 +213,7 @@ describe("Touch", () => {
       cy.get("[data-testid=tl-head-plot]").then(($h) => {
         const el = $h[0];
         const r = el.getBoundingClientRect();
-        const at = axisSpot($h, 84);
+        const at = axisSpot($h);
         const x = r.left + at.x;
         const y = r.top + at.y;
         // A pinch held still is a pinch, never a hold.

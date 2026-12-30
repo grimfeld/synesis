@@ -35,7 +35,8 @@ describe("Tutorial: Map & Journeys", () => {
     cy.openTutorial("map");
 
     // 1. Every Place with coordinates is a pin shaped by its kind; a region is
-    //    a name alone; the legend lists the kinds; a click opens the Hub.
+    //    a name alone; the legend lists the kinds; a click opens a pin's
+    //    card, and Open Hub or a double-click opens the Hub.
     cy.tutorialStep(0);
     cy.tutorialCommand("nav.map");
     cy.query<{ title: string }[]>({ kind: "places" }).then((places) => {
@@ -46,6 +47,13 @@ describe("Tutorial: Map & Journeys", () => {
     pin("Egypt").should("have.class", "no-pin");
     cy.get("[data-testid=map-legend-kind]").should("contain", "Mountain");
     pin("Corinth").find(".map-pin").click({ force: true });
+    cy.docByTitle("Corinth").then((p) => cy.get("[data-testid=map-pin-card]").should("have.attr", "data-id", p.id));
+    cy.get("[data-testid=map-pin-card-height]").should("contain", "above sea level");
+    cy.get("[data-testid=map-pin-card-open]").click();
+    cy.hubTitle("Corinth");
+    cy.tutorialCommand("nav.map");
+    cy.get("[data-testid=map]").should("exist");
+    pin("Corinth").find(".map-pin").dblclick({ force: true });
     cy.hubTitle("Corinth");
     cy.tutorialCommand("nav.map");
     cy.get("[data-testid=map]").should("exist");
@@ -123,9 +131,12 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=period-to]").type("1000");
     cy.closePopover();
     cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
-    cy.docByTitle("Solomon's temple built").then((ev) =>
-      cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).should("exist"),
-    );
+    // A diamond's click opens its Place's card, that Event highlighted.
+    cy.docByTitle("Solomon's temple built").then((ev) => {
+      cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).click({ force: true });
+      cy.get(`[data-testid=map-pin-card-event][data-id="${ev.id}"]`).should("have.attr", "data-highlighted", "true");
+    });
+    cy.get("[data-testid=map-pin-card-close]").click();
     // A pin's card lists the Characters there in the Period.
     cy.contains("[data-testid=map-pin]", "Jerusalem").find(".map-pin").click({ force: true });
     cy.docByTitle("David").then((david) =>
@@ -444,8 +455,38 @@ describe("Tutorial: Map & Journeys", () => {
     );
     cy.tutorialNext();
 
-    // 15. Do it once: a Journey through a Place the gazetteer makes, kind and all.
+    // 15. Two pages of one place made one (ADR 0032, PLAN §49): the files
+    //     are named first, Troas is kept, and Undo brings both pages back.
     cy.tutorialStep(14);
+    cy.tutorialCommand("create.place");
+    cy.get("[data-testid=new-doc-title]").type("Alexandria Troas");
+    cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
+    cy.hubTitle("Alexandria Troas");
+    cy.docByTitle("Alexandria Troas").then((other) => {
+      cy.tutorialCommand("place.merge");
+      cy.get("[data-testid=merge-other]").should("have.focus").type("Troas");
+      cy.contains("[data-testid=picker-option]", "Troas").click();
+      cy.get("[data-testid=merge-keep-other]").should("contain", "Keep Troas").click();
+      cy.get("[data-testid=merge-file][data-change=kept]").should("contain", "Troas");
+      cy.get("[data-testid=merge-file][data-change=removed]").should("contain", "Alexandria Troas");
+      cy.task<boolean>("file:exists", vaultFile(other.path)).should("equal", true);
+      cy.get("[data-testid=merge-confirm]").click();
+      cy.get("[data-testid=merge-dialog]").should("not.exist");
+      cy.hubTitle("Troas");
+      cy.get("[data-testid=chips-aliases] [data-testid=chip]").should("contain", "Alexandria Troas");
+      cy.task<boolean>("file:exists", vaultFile(other.path)).should("equal", false);
+      cy.docByTitle("Troas").then((troas) =>
+        cy.task<string>("file:read", vaultFile(troas.path)).should("match", /^bible_place: a91c509$/m),
+      );
+      cy.get("[data-sonner-toast]").contains("button", "Undo").click();
+      cy.get("[data-sonner-toast]").should("contain", "Undone.");
+      cy.task<boolean>("file:exists", vaultFile(other.path)).should("equal", true);
+      cy.get("[data-testid=chips-aliases] [data-testid=chip]").should("not.exist");
+    });
+    cy.tutorialNext();
+
+    // 16. Do it once: a Journey through a Place the gazetteer makes, kind and all.
+    cy.tutorialStep(15);
     cy.tutorialCommand("create.journey");
     cy.get("[data-testid=new-doc-title]").type("Paul's first journey");
     cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
