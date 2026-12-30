@@ -485,7 +485,7 @@ pub fn invoke(cmd: &str, args: &str) -> Result<String, String> {
         .map(|v| v.to_string())
 }
 
-// ---- the ABI `webengine.ts` calls ---------------------------------------------
+// ---- the ABI `wasmEngine.ts` calls ---------------------------------------------
 //
 // Strings cross as (pointer, length) pairs in this module's memory. The page
 // allocates the command and its arguments with `web_alloc`; `web_invoke`

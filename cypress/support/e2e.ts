@@ -1,9 +1,13 @@
 /// <reference types="cypress" />
 import "./commands";
+import { failOnConsoleErrors, hideScrollbars, needWebGL2, onlyChosenCases } from "./page";
 import { openFreshVault } from "./vault";
 
 // No `keystrokeDelay` here: a pause is a timer per key, and Chromium at times
 // slows timers to one a second, which leaves a test typing until it times out.
+
+onlyChosenCases();
+needWebGL2();
 
 // Each spec gets a fresh copy of the demo vault opened through the engine's
 // dev bridge; the vault that was open before the spec is reopened afterwards.
@@ -14,14 +18,7 @@ const NO_MAP_FILTERS: MapFilters = { books: [], mentionedOnly: false, colorBy: "
 let originalMap: MapFilters = NO_MAP_FILTERS;
 
 before(() => {
-  // A phone draws its scrollbars over the page. Here they would take 10 px of
-  // its width on some systems, and a view that fits a phone would not fit.
-  cy.then(() =>
-    Cypress.automation("remote:debugger:protocol", {
-      command: "Emulation.setScrollbarsHidden",
-      params: { hidden: true },
-    }),
-  );
+  hideScrollbars();
   cy.bridge<{ vault_path: string | null; lang: string; map_books?: number[]; map_mentioned_only?: boolean; map_color_by?: string }>(
     "get_settings",
   ).then((s) => {
@@ -70,12 +67,4 @@ after(() => {
   cy.task("vault:remove", Cypress.expose("vault"));
 });
 
-// The app forwards console errors to the terminal; fail fast on any of them.
-Cypress.on("window:before:load", (win) => {
-  cy.stub(win.console, "error").callsFake((...args: unknown[]) => {
-    const text = args.map(String).join(" ");
-    // Set location's Leaflet tile fetches are blocked offline; not an app error.
-    if (/tile\.openstreetmap\.org|Failed to load resource/.test(text)) return;
-    throw new Error("console.error: " + text);
-  });
-});
+failOnConsoleErrors();

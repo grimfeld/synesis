@@ -13,5 +13,5 @@
     "baseUrl": "..",
     "paths": { "@/*": ["src/*"] }
   },
-  "include": ["**/*.ts", "../cypress.config.ts", "../cypress.support-check.config.ts"]
+  "include": ["**/*.ts", "../cypress.config.ts", "../cypress.support-check.config.ts", "../cypress.component.config.ts"]
 }
