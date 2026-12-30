@@ -1,7 +1,8 @@
 // Builds the bundled list of Bible places, crates/engine/data/gazetteer.tsv
 // (PLAN §14.6, §27.12, §40), from OpenBible.info's Bible Geocoding Data, and
 // their French names, crates/engine/data/gazetteer-fr.tsv, from ACAI by
-// Mission Mutual. The output is committed, so no build needs the network; a
+// Mission Mutual; and every site OpenBible proposes for each place, with its
+// score, crates/engine/data/gazetteer-sites.tsv. The output is committed, so no build needs the network; a
 // rerun on the same sources gives the same bytes.
 //
 //   node scripts/gazetteer.mjs                    fetch both sources and rewrite
@@ -19,15 +20,15 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { OPENBIBLE_COMMIT } from "./openbible.mjs";
 
-/** OpenBible is read at this commit, so a rerun reads the same places. Move it to take OpenBible's changes. */
-const OPENBIBLE_COMMIT = "7eb18a5ee62f27b9b93bd6689ea272d76dd23b8f";
 const SOURCE = `https://raw.githubusercontent.com/openbibleinfo/Bible-Geocoding-Data/${OPENBIBLE_COMMIT}/data/ancient.jsonl`;
 /** ACAI is read at this commit, so a rerun reads the same records. Move it to take ACAI's changes. */
 const ACAI_COMMIT = "d63ac077f8dcfaebc53ec26c483b85928341ea6c";
 const ACAI_SOURCE = `https://codeload.github.com/BibleAquifer/ACAI/tar.gz/${ACAI_COMMIT}`;
 const DATA = join(dirname(fileURLToPath(import.meta.url)), "../crates/engine/data");
 const TSV = join(DATA, "gazetteer.tsv");
+const SITES_TSV = join(DATA, "gazetteer-sites.tsv");
 const FR_TSV = join(DATA, "gazetteer-fr.tsv");
 const FR_CORRECTIONS = join(DATA, "gazetteer-fr-corrections.tsv");
 
@@ -228,18 +229,36 @@ function namesOf(own, modern, counts, extra) {
   return names;
 }
 
-function placeOf(d) {
-  const [modernId, best] = Object.entries(d.modern_associations).sort((a, b) => b[1].score - a[1].score)[0];
-  let lonlat;
+/**
+ * The modern sites proposed for a place, the highest score first: OpenBible's
+ * confidence in each, out of 1,000 (below 0: more votes against than for). An
+ * identification that is no site ("unknown location", another Bible place)
+ * has no modern ID, so it is not among them.
+ */
+function sitesOf(d) {
+  const positions = new Map();
   for (const i of d.identifications)
-    for (const r of i.resolutions ?? []) if (r.modern_basis_id === modernId && r.lonlat && !lonlat) lonlat = r.lonlat;
-  if (!lonlat) throw new Error(`${d.friendly_id}: no position for ${modernId}`);
-  const [lon, lat] = lonlat.split(",").map(Number);
+    for (const r of i.resolutions ?? [])
+      if (r.modern_basis_id && r.lonlat && !positions.has(r.modern_basis_id)) positions.set(r.modern_basis_id, r.lonlat);
+  return Object.entries(d.modern_associations)
+    .sort((a, b) => b[1].score - a[1].score)
+    .map(([id, { name, score }]) => {
+      const [lon, lat] = (positions.get(id) ?? "").split(",").map((n) => Number(n).toFixed(4));
+      return { id, name: clean("site name", name), lat, lon, score, placed: positions.has(id) };
+    });
+}
+
+function placeOf(d) {
+  const sites = sitesOf(d);
+  const [best] = sites;
+  if (!best.placed) throw new Error(`${d.friendly_id}: no position for ${best.id}`);
   return {
     id: clean("id", d.id),
     name: clean("name", d.friendly_id),
-    lat: lat.toFixed(4),
-    lon: lon.toFixed(4),
+    lat: best.lat,
+    lon: best.lon,
+    // A site with no position cannot be on a map or be made the main one.
+    sites: sites.filter((s) => s.placed),
     modern: clean("modern name", best.name),
     kind: (d.types ?? []).map((t) => KIND_OF_TYPE[t]).find(Boolean) ?? "",
     slug: clean("slug", d.url_slug),
@@ -290,6 +309,9 @@ for (const p of places) {
 for (const h of BY_HAND)
   out.push([h.id, h.name, h.lat.toFixed(4), h.lon.toFixed(4), "", "region", "", "", h.names.join("|"), "", ""].join("\t"));
 writeFileSync(TSV, out.join("\n") + "\n");
+const sites = places.flatMap((p) => p.sites.map((s) => [p.id, s.name, s.lat, s.lon, s.score].join("\t")));
+writeFileSync(SITES_TSV, ["# id\tname\tlat\tlon\tscore", ...sites].join("\n") + "\n");
+console.log(`gazetteer-sites.tsv: ${sites.length} possible sites`);
 const merged = places.filter((p) => p.sameAs).length;
 console.log(
   `gazetteer.tsv: ${places.length} source rows (${merged} merged into another), ${BY_HAND.length} by hand, ` +

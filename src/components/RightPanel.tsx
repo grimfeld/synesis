@@ -34,6 +34,7 @@ import {
   type BacklinkGroup,
 } from "@/lib/backlinks";
 import { removeField, setField } from "@/lib/frontmatter";
+import { splitSites } from "@/lib/placeSites";
 import { checkNewProperty, nameProblem, nameTyped, panelShows } from "@/lib/propertyName";
 import { inputTypeFor, isNumberText } from "@/lib/propertyValue";
 import { resolve } from "@/lib/findOccurrence";
@@ -589,10 +590,13 @@ function PropertyRow({
           setField(
             fm,
             name,
-            val
-              .split(",")
-              .map((x) => x.trim())
-              .filter(Boolean),
+            // A site's position has a comma of its own (ADR 0033).
+            name === "possible_sites"
+              ? splitSites(val, Array.isArray(value) ? value.map(fmString) : [])
+              : val
+                  .split(",")
+                  .map((x) => x.trim())
+                  .filter(Boolean),
           ),
         );
         break;
@@ -1274,86 +1278,118 @@ export function Linkables({
   onReveal: (l: Linkable) => void;
 }) {
   const t = useT();
+  const root = useRef<HTMLDivElement>(null);
+  // The row whose menu linked a page: its menu's trigger goes with the row,
+  // so the focus moves on to the next row's link, else the previous one's,
+  // else the section's header (CLAUDE.md, Keyboard focus).
+  const picked = useRef<number | null>(null);
+  const focusAfterPick = (e: Event) => {
+    const i = picked.current;
+    picked.current = null;
+    if (i == null) return;
+    e.preventDefault();
+    const links = root.current?.querySelectorAll<HTMLElement>("[data-testid=linkable-link]") ?? [];
+    const next = links[i + 1] ?? links[i - 1] ?? root.current?.querySelector<HTMLElement>("button");
+    next?.focus();
+  };
   return (
-    <Section title={t.linkables} count={items.length} hint={t.linkables_hint}>
-      <div data-testid="linkables" />
-      {items.length === 0 ? (
-        <div className="text-xs text-muted-foreground">{t.no_linkables}</div>
-      ) : (
-        <ul className="space-y-0.5">
-          {items.map((l) => (
-            <li key={l.doc.id} className="flex items-start gap-1">
-              <button
-                type="button"
-                className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
-                onClick={() => onReveal(l)}
-              >
-                <div className="flex items-center gap-2 text-sm">
-                  <TypeDot type={l.doc.type} />
-                  <span className="min-w-0 flex-1 truncate font-medium">
-                    {l.doc.label}
-                  </span>
-                  {l.count > 1 && (
-                    <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
-                      {t.linkable_count(l.count)}
-                    </span>
-                  )}
-                </div>
-                {l.matched !== l.doc.title && (
-                  <div className="mt-0.5 truncate pl-4 text-xs text-muted-foreground">
-                    “{l.matched}”
-                  </div>
-                )}
-              </button>
-              {/* An ambiguous title is never resolved on the user's behalf. */}
-              {l.ambiguous.length > 1 ? (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    {/* Marked, because a click here opens a menu rather than
-                        linking: without the mark it reads as a button that
-                        did nothing. */}
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      className="mt-1 shrink-0 text-amber-600 hover:text-link"
-                      aria-label={`${t.link_mention}: ${l.doc.label} (${t.ambiguous_pick})`}
-                      data-testid="linkable-link"
-                      data-target={l.doc.label}
-                      title={t.ambiguous_pick}
-                    >
-                      <Link2 />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuLabel>{t.ambiguous_pick}</DropdownMenuLabel>
-                    {l.ambiguous.map((d) => (
-                      <DropdownMenuItem
-                        key={d.id}
-                        onSelect={() => onLink(l, d)}
-                      >
-                        {d.path}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              ) : (
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="mt-1 shrink-0 text-muted-foreground hover:text-link"
-                  aria-label={`${t.link_mention}: ${l.doc.label}`}
-                  data-testid="linkable-link"
-                  data-target={l.doc.label}
-                  onClick={() => onLink(l, l.doc)}
+    <div ref={root}>
+      <Section title={t.linkables} count={items.length} hint={t.linkables_hint}>
+        <div data-testid="linkables" />
+        {items.length === 0 ? (
+          <div className="text-xs text-muted-foreground">{t.no_linkables}</div>
+        ) : (
+          <ul className="space-y-0.5">
+            {items.map((l, i) => (
+              <li key={l.doc.id} className="flex items-start gap-1">
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
+                  onClick={() => onReveal(l)}
                 >
-                  <Link2 />
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </Section>
+                  <div className="flex items-center gap-2 text-sm">
+                    <TypeDot type={l.doc.type} />
+                    {/* A name several pages share is named as written: which
+                        page it means is the user's pick, not one shown here. */}
+                    <span className="min-w-0 flex-1 truncate font-medium">
+                      {l.ambiguous.length > 1 ? l.matched : l.doc.label}
+                    </span>
+                    {l.count > 1 && (
+                      <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                        {t.linkable_count(l.count)}
+                      </span>
+                    )}
+                  </div>
+                  {l.ambiguous.length <= 1 && l.matched !== l.doc.title && (
+                    <div className="mt-0.5 truncate pl-4 text-xs text-muted-foreground">
+                      “{l.matched}”
+                    </div>
+                  )}
+                </button>
+                {/* An ambiguous title is never resolved on the user's behalf. */}
+                {l.ambiguous.length > 1 ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      {/* Marked, because a click here opens a menu rather than
+                          linking: without the mark it reads as a button that
+                          did nothing. */}
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        className="mt-1 shrink-0 text-amber-600 hover:text-link"
+                        aria-label={`${t.link_mention}: ${l.matched} (${t.ambiguous_pick})`}
+                        data-testid="linkable-link"
+                        data-target={l.matched}
+                        data-shared=""
+                        title={t.ambiguous_pick}
+                      >
+                        <Link2 />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    {/* Each page by its title and its path, which is what
+                        tells two of one name apart; the words written stay
+                        as they are whichever is picked. */}
+                    <DropdownMenuContent align="end" className="max-w-[min(20rem,calc(100vw-2rem))]" onCloseAutoFocus={focusAfterPick}>
+                      <DropdownMenuLabel className="whitespace-normal">{t.ambiguous_pick}</DropdownMenuLabel>
+                      {l.ambiguous.map((d) => (
+                        <DropdownMenuItem
+                          key={d.id}
+                          data-testid="linkable-pick"
+                          data-id={d.id}
+                          className="flex min-w-0 items-start gap-2"
+                          onSelect={() => {
+                            picked.current = i;
+                            onLink(l, d);
+                          }}
+                        >
+                          <TypeDot type={d.type} className="mt-1.5" />
+                          <span className="grid min-w-0 flex-1">
+                            <span className="break-words">{d.label}</span>
+                            <span className="text-xs break-all text-muted-foreground">{d.path}</span>
+                          </span>
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="mt-1 shrink-0 text-muted-foreground hover:text-link"
+                    aria-label={`${t.link_mention}: ${l.doc.label}`}
+                    data-testid="linkable-link"
+                    data-target={l.doc.label}
+                    onClick={() => onLink(l, l.doc)}
+                  >
+                    <Link2 />
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+    </div>
   );
 }
 

@@ -6,7 +6,7 @@
 // here (everything is a Place) and its viewport cull is meaningless (the map is
 // a viewport; panning already culls), so the four are Tags, title search, the
 // Book a Place is mentioned in, and whether anything mentions it at all.
-import { unpackVerse, type BookMeta, type DocSummary, type Frontmatter, type GazetteerHit, type Lang } from "./api";
+import { unpackVerse, type BookMeta, type DocSummary, type Frontmatter, type GazetteerHit, type Lang, type NameEntry } from "./api";
 import { fold } from "./names";
 
 /** What the Map's four filters currently restrict to (PLAN §19.5). */
@@ -355,6 +355,8 @@ export interface PickedPlace {
   title: string;
   /** The plain name when the title says which it is, then its name in the other language; never a modern name. */
   aliases: string[];
+  /** Its plain name and its name in the other language, whatever the title: what it is called in a text. */
+  names: string[];
   /** `placeFields`, with the Aliases when there are any. */
   fields: Frontmatter;
 }
@@ -388,8 +390,39 @@ export function pickedPlace(hit: GazetteerHit, lang: Lang, places: DocSummary[])
   const taken = places.some((p) => fold(p.title) === fold(plain));
   const which = share === "other" || (share === "most_mentioned" && taken) ? qualifier(hit, lang, plain) : null;
   const title = which ? `${plain} (${which})` : plain;
-  const aliases = [...new Set([plain, other])].filter((n) => n !== title);
-  return { title, aliases, fields: { ...placeFields(hit), ...(aliases.length ? { aliases } : {}) } };
+  const names = [...new Set([plain, other])];
+  const aliases = names.filter((n) => n !== title);
+  return { title, aliases, names, fields: { ...placeFields(hit), ...(aliases.length ? { aliases } : {}) } };
+}
+
+/**
+ * The Aliases a Bible place picked for a page titled `title` gets (the New
+ * Place dialog, and a missing page made a Place, PLAN §43): the pick's names, its plain one and
+ * the other language's, other than `title`, case aside (accents count). A title that says which place it
+ * is ("Antioch (of Pisidia)") is not among them: no text names it so, and
+ * its plain name already is one.
+ */
+export function aliasesUnder(picked: PickedPlace, title: string): string[] {
+  // The pick's own title: its Aliases as they are, a French spelling in another case too.
+  if (title === picked.title) return picked.aliases;
+  const kept = title.toLowerCase();
+  return picked.names.filter((n) => n.toLowerCase() !== kept);
+}
+
+/**
+ * The New Place form a Bible place picked fills, with `aliases` as its
+ * Aliases: the fields `FRONTMATTER.place` turns into `placeFields`. No kind in
+ * the list sets none, so a kind already chosen stays.
+ */
+export function pickedPlaceForm(hit: GazetteerHit, aliases: string[]): Record<string, string> {
+  return {
+    bible_place: hit.id,
+    aliases: JSON.stringify(aliases),
+    lat: String(hit.lat),
+    lon: String(hit.lon),
+    modern_name: hit.modern_name,
+    ...(hit.kind ? { place_kind: hit.kind } : {}),
+  };
 }
 
 /**
@@ -494,6 +527,43 @@ export function lookupChoices(
 ): StopChoice[] {
   const { own, held, found } = choiceRuns(query, places, hits, books, lang);
   return [...own.filter((c) => c.row), ...held, ...found];
+}
+
+/** What the New Place dialog's notice says of a typed name (PLAN §43). */
+export interface KnownPlaces {
+  /** The Vault's Places known by that name, those titled or Aliased so first. */
+  docs: DocSummary[];
+  /** Whether Bible places share the name, so the Vault has one of them. */
+  shared: boolean;
+}
+
+/** A name as typed, for comparing whole names: accents, case and spacing aside. */
+const nameKey = (s: string) => fold(s).trim().replace(/\s+/g, " ");
+
+/** Every name a Bible place is known by: its title in each language, other Bible spellings, its modern name. */
+function hitNames(hit: GazetteerHit): string[] {
+  return [gazetteerTitle(hit.name), hit.name_fr ?? "", hit.modern_name, ...hit.names].filter(Boolean);
+}
+
+/**
+ * The Vault's Places that `name` is a whole name of (PLAN §43): a Place's
+ * title or Alias (`names`), or any name of a Bible place the engine
+ * recognized as one of them in `hits` (its other language, its modern name,
+ * another Bible spelling). A Place that only shares the name with the Bible
+ * place is not one; a name the typed one only starts is not either. Several
+ * Bible places of the name make it `shared`.
+ */
+export function knownPlaces(name: string, places: DocSummary[], names: NameEntry[], hits: GazetteerHit[]): KnownPlaces {
+  const k = nameKey(name);
+  if (!k) return { docs: [], shared: false };
+  const byId = new Map(places.map((p) => [p.id, p]));
+  const ids = new Set<string>();
+  for (const p of places) if (nameKey(p.title) === k) ids.add(p.id);
+  for (const e of names) if (e.type === "place" && nameKey(e.name) === k) ids.add(e.id);
+  const named = hits.filter((h) => hitNames(h).some((n) => nameKey(n) === k));
+  for (const h of named) for (const t of h.vault) if (t.tie === "same") ids.add(t.doc);
+  const docs = [...ids].flatMap((id) => byId.get(id) ?? []);
+  return { docs, shared: new Set(named.map((h) => h.id)).size > 1 };
 }
 
 // ---------------------------------------------------------------------------

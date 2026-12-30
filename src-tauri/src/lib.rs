@@ -1108,6 +1108,16 @@ fn import_border(
     r
 }
 
+/// Give a region the rough Border that comes with the app (PLAN §46).
+#[tauri::command]
+fn use_rough_border(state: State<AppState>, id: String) -> CmdResult<DocumentPayload> {
+    let r = state.with_vault_mut(|v| api::use_rough_border(v, &id));
+    if r.is_ok() {
+        pairing::after_write(&state);
+    }
+    r
+}
+
 /// Remove a region's Border: its file and its `border` Property.
 #[tauri::command]
 fn delete_border(state: State<AppState>, id: String) -> CmdResult<DocumentPayload> {
@@ -1301,6 +1311,21 @@ fn gazetteer(
     page: Option<String>,
 ) -> CmdResult<Vec<engine::gazetteer::GazetteerHit>> {
     state.with_vault(|v| api::gazetteer(v, &query, limit.unwrap_or(8), page.as_deref()))
+}
+
+/// The sites of the Place with this front matter (ADR 0033).
+#[tauri::command]
+fn place_sites(fm: String) -> engine::sites::PlaceSites {
+    api::place_sites(&fm)
+}
+
+/// The Property changes an edit of its sites makes in this front matter (ADR 0033).
+#[tauri::command]
+fn edit_place_sites(
+    fm: String,
+    edit: engine::sites::SiteEdit,
+) -> Vec<engine::sites::PropertyChange> {
+    api::edit_place_sites(&fm, &edit)
 }
 
 /// A Composition's Board, or null when it has none yet (ADR 0009).
@@ -1781,6 +1806,8 @@ pub fn run() {
             place_kinds,
             set_place_kinds,
             gazetteer,
+            place_sites,
+            edit_place_sites,
             versions,
             save_version,
             delete_version,
@@ -1790,6 +1817,7 @@ pub fn run() {
             save_board,
             save_border,
             import_border,
+            use_rough_border,
             delete_border,
             board_at,
             export_board,

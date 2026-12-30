@@ -10,6 +10,7 @@ const border = (polygons: Border["polygons"]): Border => ({
   status: "ok",
   error: null,
   polygons,
+  rough: false,
 });
 
 describe("editableCorners", () => {

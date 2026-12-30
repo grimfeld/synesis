@@ -45,9 +45,40 @@ describe("Tutorial: Linkables & Unlinked mentions", () => {
       .and("contain", "first called Christians");
     cy.tutorialNext();
 
-    // 4. Do it once: a new Note naming two Subjects; one linked from the
-    // panel, the other from the Subject's page.
+    // 4. A name two pages answer to: after picking Antioch in Pisidia, whose
+    // Alias is Antioch, the link icon asks which page; the pick is a path
+    // link to that very page, the words unchanged (PLAN §43).
     cy.tutorialStep(3);
+    cy.tutorialCommand("create.place");
+    cy.get("[data-testid=gazetteer] input").type("Antioch");
+    cy.get("[data-testid=gazetteer-option][data-id=a6c704a]").click();
+    cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch (of Pisidia)");
+    cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
+    cy.hubTitle("Antioch (of Pisidia)");
+    cy.openDoc("The brothers at Antioch");
+    cy.docByTitle("The brothers at Antioch").then((note) => {
+      cy.bridge<{ text: string }>("get_document", { id: note.id }).then((before) => {
+        cy.get("[data-testid=linkable-link][data-target='Antioch'][data-shared]", { timeout: 10000 }).click();
+        cy.get("[data-testid=linkable-pick]").should("have.length", 2);
+        cy.docByTitle("Antioch (of Pisidia)").then((pisidia) =>
+          cy.get(`[data-testid=linkable-pick][data-id='${pisidia.id}']`).should("contain", pisidia.path.replace(/\.md$/, "")),
+        );
+        cy.docByTitle("Antioch").then((syria) => {
+          cy.get(`[data-testid=linkable-pick][data-id='${syria.id}']`).should("contain", "Antioch").click();
+          saved();
+          cy.bridge<{ text: string }>("get_document", { id: note.id }).then((after) => {
+            const link = `[[${syria.path.replace(/\.md$/, "")}|Antioch]]`;
+            expect(after.text).to.contain(link);
+            expect(after.text.replace(link, "Antioch")).to.equal(before.text);
+          });
+        });
+      });
+    });
+    cy.tutorialNext();
+
+    // 5. Do it once: a new Note naming two Subjects; one linked from the
+    // panel, the other from the Subject's page.
+    cy.tutorialStep(4);
     cy.tutorialCommand("create.note");
     cy.get("[data-testid=new-doc-title]").type("Linkable practice");
     cy.get("[data-testid=submit-doc]").click();

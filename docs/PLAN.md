@@ -1282,7 +1282,7 @@ The Timeline knew *when* but not *where*, the Map *where* but not *when* (§19.6
 - A `region` link on a Place as a second way of saying "inside": two answers to "is Bethlehem in Judah?" would drift apart.
 - Per-Stop dates on Journeys.
 - Characters as marks of their own on the Map: the pin card lists them instead, so the Map does not fill with people.
-- A bundled dataset of historical borders.
+- A bundled dataset of historical borders. *Still declined (§46):* the rough Borders that come with the app say about where a region was, not where its Border ran in a given year, and one enters the Vault only when the user asks.
 
 ### Open
 
@@ -1608,7 +1608,7 @@ Packed rows (the next spec); the margin's hide button stays until then. Editing 
 
 ## 43. Picked Places: names, ID and recognition (spec #454, part 1 of #393)
 
-Picking a Bible place made a page that the app then forgot came from the list: a Vault with "Éphèse" was offered "Ephesus" as a new Place, and once it held an Antioch the pickers never offered the other one, while nothing on the page said which Antioch it was. ADR 0029. A picked Place now gets a clear title, an Alias in the other language and the ID of its entry, and the pickers recognize a Place the Vault already has. The New Place dialog's "You already have this Place" notice, the missing-page dialog and links to shared titles are part 2 of #393; giving the ID to Places made before is #394.
+Picking a Bible place made a page that the app then forgot came from the list: a Vault with "Éphèse" was offered "Ephesus" as a new Place, and once it held an Antioch the pickers never offered the other one, while nothing on the page said which Antioch it was. ADR 0029. A picked Place now gets a clear title, an Alias in the other language and the ID of its entry, and the pickers recognize a Place the Vault already has. The New Place dialog then says when the Vault already has the Place being typed, the dialog that creates a missing page offers the list, and the links the app writes to a shared title point at that very page (spec #455, part 2 of #393); giving the ID to Places made before is #394.
 
 ### The names a pick gives
 
@@ -1632,7 +1632,7 @@ The lookup (`api::gazetteer`) says which Vault Place each Bible place is: `gazet
 
 1. **By ID first.** A Place whose `bible_place` leads to an entry is that entry (`same`), whatever its title or position now: renamed or moved, it is still recognized.
 2. **Else by name.** Its title and each Alias are compared, accents and case aside, with each entry's English name (its number dropped) and French name.
-3. **Then by position.** Exactly one entry of that name within 50 km (`SAME_PLACE_KM`, great-circle distance) is `same`. Two or more within 50 km are each `unsure`, and `near` lists them, most-mentioned first. None within 50 km, or no position, ties every entry of that name as `name` only. 50 km is about the half degree the kind lookup uses (§27.13); of the 98 names shared by places at different spots, 25 have two within 50 km, hence a question rather than the nearest.
+3. **Then by position.** Exactly one entry of that name within 50 km (`SAME_PLACE_KM`, great-circle distance) is `same`. Two or more within 50 km are each `unsure`, and `near` lists them, most-mentioned first. None within 50 km, or no position, ties every entry of that name as `name` only. 50 km is about the half degree the kind lookup uses (§27.13); of the 98 names shared by places at different spots, 25 have two within 50 km, hence a question rather than the nearest. The distance is from the source's position; only when no entry of the name is within 50 km of that is it from the middle of a region's outline, where the list now puts it (§46.5).
 4. **A region whose name only one entry has** is `same` with or without a position.
 5. **An ID no entry has** is ignored, and the name rule applies.
 
@@ -1643,8 +1643,35 @@ In a Journey's Stop picker and the shared Place picker:
 1. **Recognized (`same`).** The Place is listed as the user's own, under its own title, with the list's note, modern name and verses and the tag "In your Vault". The list's row for that entry is not offered. Having Antioch in Syria no longer hides Antioch in Pisidia, which is still offered as a new Place. Rows carry `data-recognized` (`journey-stop-option`, `picker-option`, `picker-extra`).
 2. **Name only (`name`).** The Place is listed as it is, and the list's row beside it as "New Place", with its verses, so the user sees both and picks.
 3. **Near two (`unsure`).** Picking such a list row opens a question in the picker instead of the list (`PlaceQuestion`, `src/components/PlaceQuestion.tsx`): "Which place is your “Jericho”?", saying it lies within 50 km of more than one Bible place of that name. Each candidate is a button with its row and verses, then "Neither of these" and Cancel. The candidate the user picked links to their Place; another candidate, or Neither, makes the picked Bible place as a new Place, titled by `pickedPlace`. Cancel or Escape closes the question and puts the focus back in the search; when it opens, the focus is on the first candidate. The answer is not stored, and the app never guesses.
-4. **The New Place dialog's lookup** lists the list's places as before; its notice for a Place the Vault holds is part 2 of #393.
+4. **The New Place dialog's lookup** lists every place of the list, each pickable, and marks with "In your Vault" (`data-recognized`) a row the engine tied `same` to a Vault Place; its notice says so before a second one is made (below).
 5. **Rows wrap** at phone width and in French, the question included (`locales.cy.ts`).
+
+### "You already have this Place"
+
+A second "Antioch" or Ephesus was made without a word. Now the New Place dialog says so first (`KnownPlaceNotice`, `src/components/KnownPlaceNotice.tsx`), above the lookup so the open list never covers it.
+
+1. **Which names.** `knownPlaces(name, places, names, hits)` (`src/lib/map.ts`) gives the Vault's Places the typed name is a whole name of, accents, case and spacing aside: a Place's title or Alias, or any name of a Bible place the engine tied `same` to one of them (its other language, its modern name, another Bible spelling). "Éphèse", "Ephesus" and "Alexandria Troas" name the demo's Ephesus and Troas; "Eph" names nothing. A Place that only shares the name with a Bible place, without being it, is not named. The lookup's text is checked, else the title while the lookup is empty, so a pick that fills the title still shows it.
+2. **What it says.** "You already have this Place: Ephesus", with **Open it**, which closes the dialog, opens the Place and puts the focus on its title (`focusOpenedTitle`). When Bible places share the typed name, it says "You already have one of the places of this name: Antioch", and the list's other rows stay pickable, each saying which it is and showing its verses.
+3. **Never a refusal.** **Create** still works: a second Place of the name is the user's to make. The app does not decide that two pages are the same place.
+4. **Only where something is created.** The notice is in the New Place dialog and the missing-page dialog; **Set location**, which only gives a page its position, has none.
+5. **Wraps** at phone width and in French (`places.cy.ts`).
+
+### A missing page made a Place
+
+A Place made from a link to a missing page got no lookup, so it had no position.
+
+1. **The list, searched by the link's name.** The dialog that creates a missing page (`CreateLink`, `src/components/Dialogs.tsx`, opened from **Unresolved links** in the sidebar, a hover card or following the link) shows the Bible places lookup when the type is Place, holding the link's name and focused, so the matching places are listed at once. The notice above it says when the Vault already has a Place by that name, with **Open it**.
+2. **A pick gives position and ID.** `pickedPlaceForm` (`src/lib/map.ts`), which the New Place dialog's pick uses too, fills `bible_place`, `lat`, `lon`, `modern_name` and the kind, and the pick's names other than the title become Aliases (`aliasesUnder`): its plain name and its name in the other language, never a title that says which place it is. `[[Lystre]]` picking Lystra makes "Lystre" with the Alias "Lystra".
+3. **The title stays the link's**, whatever the pick would title it, so the link resolves to the new page and no file is rewritten: `[[Pisidian Antioch]]` picking Antioch in Pisidia makes "Pisidian Antioch" with the ID `a6c704a`.
+4. **No pick** makes a plain Place, as before; other types are unchanged. A pick is undone with the × on its row, the focus back in the lookup.
+
+### Links to a shared title
+
+Once two pages share a title or an Alias, a link the app wrote as `[[Antioch]]` went to whichever page that opens (the shortest path), not the one meant.
+
+1. **Path links.** A Stop, a tie on a Hub or the New Event dialog's Place (`tieEntry`, `src/lib/tieList.ts`) to a Place whose title another page shares is written as a path link to that very page, `[[<path without .md>|<title>]]`, as a Source is (`sourceLink`); a title no other page has stays `[[Antioch]]`. A Place just made from the list counts, though the index may not hold it yet.
+2. **Linkable names asks.** When a written name is the title or an Alias of more than one page (`Index::linkables`, `docs_named` in `crates/engine/src/index.rs`), its row is named by the words written, and its link icon opens a choice: "More than one page goes by this name. Pick one:", each page with its type, title and path. The pick writes `[[<path>|<the written words>]]`, so the words in the text stay the same. Nothing is written until one is picked, and the focus then moves to the next row's link, else the previous one's, else the section's header.
+3. **A plain link opens as before**: the shortest path, as Obsidian does. Only the links the app writes change.
 
 ## 44. Map rework: base map and map types (spec #419, part 2 of #412)
 
@@ -1693,3 +1720,63 @@ A pin said little: a click left the Map for the Hub, or, in a Period, listed a f
 ### Out of scope
 
 Remembering the view, Show on map (#413's part 2). Clusters (#413's part 3). Following a Journey Stop by Stop (#415). Distances and New Place from an empty spot (#416). Other possible sites (#417). Writing a height into any file.
+
+## 46. Rough Borders (spec #397, part 6 of 6 on creating and identifying Places)
+
+A region had no area until its user drew or imported a Border, so it contained no Place, and until then it was one point: Egypt near Cairo, Judea on Jerusalem. The app now holds a rough outline of the regions OpenBible.info outlines, and offers it as a starting Border. Vocabulary in [CONTEXT.md](../CONTEXT.md): **Border**, which may start as a rough one.
+
+### Decided
+
+1. **Offered, never added.** A region's page, and the Command list from it, offer **Use a rough Border** when the app has an outline for it and it has no Border. Nothing else adds one: a Border also decides which Places a region contains, and so what the Period and Places filters show.
+2. **The outlines** are OpenBible.info's own drawings (CC BY 4.0). Each comes in up to nine bands of confidence, from loose (10%) to strict (90%); the third loosest (30%) is used. The middle one leaves Thebes out of Egypt and Asshur out of Assyria. An outline with fewer than three bands is left out. The 30% band of Judea leaves out Hebron, which the user can change by editing it. `scripts/rough-borders.mjs` builds them into `crates/engine/data`, so it works offline.
+3. **Which region gets which outline.** The one OpenBible identifies it with where the list of Bible places puts it, so two names of one region (Syria and Aram, Shinar and Babylonia) share an outline. A place that is only somewhere inside an outlined region (Uz, in Edom) has none. Entries the list merges into one (Judea 1 and 2, §40) share the outline of either. A Vault's region is matched by its `bible_place` ID, else as the pickers recognize it (§43); a name that could mean several places is not guessed at.
+4. **An ordinary Border.** Using one writes a `.geojson` file beside the Place, as Import Border does. The file says it is a rough one in a top-level member, `"rough": "OpenBible.info"`, kept as `updated` is (ADR 0023), so the credit travels with it. Drawing or editing in the app writes the file without it; Import Border still copies a file whole, so a rough Border's file imported again is still a rough one. While it is there the page says the Border is approximate and credits OpenBible.info. The Place's position does not change. If the file cannot be written, the Place is left as it was and the rough Border is still offered.
+5. **Where a picked region sits.** A region picked from the list is placed in the middle of its outline when it has one: the middle of its area, or where the outline bends around that, the middle of the widest stretch inside it at that latitude (`rough_border::middle`). Egypt moves from near Cairo about 200 km south; Judea, whose outline is centred near Jerusalem, only about 4 km west of it. A region without an outline, and every Place that is not a region, keeps the source's position, and `gazetteer.tsv` still holds the source's for all. Places already in a Vault do not move, and are still recognized at the position the list used to give (§43, Recognition 3), with the kind it gave them (§27.13); one placed in the middle, within 0.05 degree, is also given its region's kind.
+
+### Out of scope
+
+Borders for a given date, the kingdoms of Israel and Judah (the source does not outline them), outlines from OpenStreetMap (ODbL), adding rough Borders to many regions at once, and how the Map shows that a Border is rough (#417).
+
+## 47. Possible sites and the verses that name a Place (specs #501 and #502, parts 1 and 2 of #396)
+
+A Place's page gave one exact position, even when nobody is sure of it: the list pinned Emmaus at one site although its source names several and rates the first at about a third of full confidence, and there was nowhere to record another site a book argues for. Decision record: ADR 0033. Vocabulary in [CONTEXT.md](../CONTEXT.md): **Possible site**.
+
+### Possible sites
+
+#### The sites
+
+1. **One main site, any number of others.** The main site is the Place's position, in `lat`, `lon` and `modern_name` as before; Journeys, regions and the pin use it alone. No file is migrated.
+2. **The list's sites** are in `crates/engine/data/gazetteer-sites.tsv`, written by `scripts/gazetteer.mjs` from the same OpenBible data as the list of Bible places: name, position and OpenBible's confidence out of 1,000. An entry that is not a site ("unknown location", for Eden) is left out. They are read through `bible_place` (§43 "The ID"), a merged entry's ID included, and never copied into the file.
+3. **The user's own** are in `possible_sites`, a built-in list Property of readable text: `possible_sites: ["Deir el Azar (31.809, 35.1038)"]`. A Place without an ID can have them too.
+4. **Which one is main.** The site within 100 m of the Place's position, the nearest first (positions are written to four decimals); of two at one point, the one `modern_name` names. When there is none, the position itself is the main site and stays so: it goes by `modern_name`, or by "The position you set" when it has no modern name or that name is a listed site's, somewhere else. The list's best site for a region is in the middle of its outline (§46), so a region moved to another site and back is there again. A region a Vault still has where the list used to put it is at that site too; moved away and back, it comes back in the middle.
+5. **One model.** `sites::place_sites` (`crates/engine/src/sites.rs`) works all this out from the front matter alone, so the Map rework can use it for every Place at once. The page asks for it with its live front matter (`place_sites`, `src/lib/usePlaceSites.ts`).
+
+#### How sure the main site is
+
+1. **In words, from the main site's own score:** Well established (700 and up; Capernaum), Likely (500 to 699; Cana), Uncertain (under 500; Mount Sinai, Emmaus). The page says whose word it is: "Uncertain, says the list of Bible places".
+2. **The user overrules it** with **Change how sure**, written as `site_certainty`: `well established`, `likely` or `uncertain`, in English in every language (ADR 0003). **Back to the list** removes the Property, and so does choosing what the list says already.
+3. **Nothing is guessed.** A main site the list does not rate (one of the user's own, or a bare position) has no word until the user says one.
+4. **Settled** means well established, by the list or the user, with no other site of the list scored 50 or more and none of the user's own.
+5. **Not in the Place pickers**, which do not say how sure a site is.
+
+#### On the page
+
+1. **The section** (`src/components/PossibleSites.tsx`) shows when the Place is not settled: the main site first, marked, then the list's by score, then the user's own, marked "Yours". The list's sites scored under 50 are behind **Show more possible sites**, except the main one, which always shows: Emmaus has three sites at first and Mount Sinai five.
+2. **A settled Place** has no section, only **Add a possible site**, and **Show more possible sites** when the list has low-scored ones. The user's own word on the main site is still shown there, with its button, or a word that settles the Place could never be taken back.
+3. **Use as main site** writes `lat`, `lon` and `modern_name` in one save, so the regions the Place lies in and its Journeys follow. The old main site stays listed; a position that was nowhere else is added to `possible_sites`, under its modern name or as "The position you set" in the app's language. The user's `site_certainty` is removed: it was said of the other site. **Set location** to another site, or to a position that is none, removes it too, and moves the Place even when a comment beside the word keeps it from being removed: it then stays, and a message says so. A move within the same site keeps the word. The position Set location leaves is not added to `possible_sites`.
+4. **Add a possible site** opens Set location's lookup, map and coordinates with a name field (`src/components/SiteDialog.tsx`). A lookup fills the name with the place's modern name, never over one the user typed. A new position has four decimals, as Set location's has; an edit that leaves the position alone keeps its digits. A site already there is not added twice. The dialog stays open, with what was typed, when the save fails.
+5. **Edit and Remove** are on the user's own sites only. Editing the one that is main moves the Place, and keeps the user's word on it; it has no Remove while it is main.
+
+#### The file
+
+1. **Nothing of the user's is lost.** An entry the app cannot read is kept as written by every edit. Where writing a Property anew would lose a comment or an odd form, nothing is written and a message names the Property.
+2. **In Properties.** `possible_sites` and `site_certainty` are left out of the panel while the page shows them; unreadable, they are there as written, with a hint (`sitesInProperties`, `src/lib/placeSites.ts`). An unknown `site_certainty` is ignored.
+3. **The engine decides, the page writes.** `edit_place_sites(fm, edit)` answers which Properties an edit changes; the page applies them to its live document in one save, and a failed save shows a message and leaves the page as it was.
+
+#### The demo Vault
+
+Emmaus is there at Qalunya, with Deir el Azar as a site of the user's own; the Tutorial *Map & Journeys* teaches the section on it.
+
+#### Out of scope
+
+How the Map draws possible sites or an uncertain main site (the Map rework); more than one main site; Dates or Sources on a site, whose arguments go in the Place's own text.

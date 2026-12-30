@@ -159,6 +159,8 @@ pub enum Query {
     Borders,
     /// Every Place inside a region's Border, computed at index time (ADR 0023).
     Regions,
+    /// The ids of the regions a rough Border is offered for (PLAN §46).
+    RoughBorders,
 }
 
 fn unlinked_limit() -> usize {
@@ -214,6 +216,7 @@ pub enum Answer {
     KindSuggestions(Vec<crate::vault::KindSuggestion>),
     Borders(Vec<crate::border::Border>),
     Regions(Vec<RegionMember>),
+    Ids(Vec<String>),
 }
 
 /// How many Mentions one Verse has.

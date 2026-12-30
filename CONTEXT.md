@@ -119,6 +119,10 @@ _Avoid_: Link suggestion, autolink, loose name
 A geographical location in the Bible's world, with a position on the map. May carry a Span as `start` and `end` — when it existed — so a city, a kingdom or a province sits on the Timeline and on the Map only within the Periods it existed in. A region may also have a Border. Has a kind — what sort of place it is — which the Map draws as the shape of its pin. Five kinds come with the app: settlement, mountain, water, region and site; the user may add their own. A kind nobody has defined is still a Place, drawn with the plain pin. Created manually by the user.
 _Avoid_: Location
 
+**Possible site**:
+Somewhere a Place may have been, when its position is unsure or disputed. A Place has one main site, which gives its position, and any number of others; some come with the app and the user may add their own.
+_Avoid_: Candidate (a document a Composition might use), alternative location
+
 **Bible place**:
 An entry in the list of places that comes with the app: its names, the verses that name it and where it may have been. Not a Subject and not in the Vault until the user picks it, which makes a Place that remembers its entry.
 _Avoid_: Gazetteer entry, location
@@ -266,7 +270,7 @@ The view that plots every Place with coordinates, and draws Journeys as routes t
 _Avoid_: Atlas, Globe, Geography view
 
 **Border**:
-The drawn outline of a region Place: the land it covered. A region's Border does not change over time; when the land changes hands it becomes another Place with its own Span and Border, as the Kingdom of Judah and the Roman province of Judea are two Places. A Place lies inside a region when it lies within that region's Border.
+The drawn outline of a region Place: the land it covered. A region's Border does not change over time; when the land changes hands it becomes another Place with its own Span and Border, as the Kingdom of Judah and the Roman province of Judea are two Places. A Place lies inside a region when it lies within that region's Border. A Border may start as a rough one that comes with the app, which says about where the region was and not where its edge ran; editing it makes it the user's own.
 _Avoid_: Shape, polygon, outline, territory
 
 **Pane**:

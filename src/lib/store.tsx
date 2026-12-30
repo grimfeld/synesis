@@ -322,6 +322,8 @@ const BUILTIN_SCHEMA: PropertySchema = {
     parent: "link",
     place: "link",
     places: "list",
+    possible_sites: "list",
+    site_certainty: "text",
     source: "link",
     spouses: "list",
     start: "date",

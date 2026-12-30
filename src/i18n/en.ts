@@ -208,7 +208,7 @@ export const en = {
     "Subjects and Sources this document names without linking. Linking one inserts a link and leaves the words as they are.",
   no_linkables: "No unlinked names in this document.",
   linkable_count: (n: number) => `${n}×`,
-  ambiguous_pick: "Two documents share this name — pick one:",
+  ambiguous_pick: "More than one page goes by this name. Pick one:",
   ambiguous_titles: "Ambiguous titles",
   via: "via",
   inferred: "inferred",
@@ -447,6 +447,8 @@ export const en = {
     parent: "Part of",
     place: "Place",
     places: "Places",
+    possible_sites: "Other possible sites",
+    site_certainty: "How sure the site is",
     source: "Source",
     sources: "Sources",
     spouses: "Spouses",
@@ -781,6 +783,11 @@ export const en = {
   border_import: "Import Border",
   border_imported: "Border imported.",
   border_import_failed: (error: string) => `Border not imported. ${error}`,
+  border_rough: "Use a rough Border",
+  border_rough_used: "Rough Border added.",
+  border_rough_failed: (error: string) => `Border not added. ${error}`,
+  border_rough_about:
+    "This Border is approximate: it says about where the region was, not where its edge ran. It comes from OpenBible.info. Edit it to make it your own.",
   border_delete_title: "Delete this Border?",
   border_delete_body:
     "This file is removed from the Vault, and the region is shown on the Map by its name alone.",
@@ -907,7 +914,7 @@ export const en = {
     third_party_error: "The notices could not be loaded.",
     data_title: "Bundled data",
     data: {
-      openbible: "Bible places, by Stephen Smith, CC BY 4.0",
+      openbible: "Bible places and the rough Borders of regions, by Stephen Smith, CC BY 4.0",
       acai: "French names of Bible places, by Mission Mutual, CC BY-SA 4.0",
       natural_earth: "the Map's other coasts, lakes and rivers, public domain",
       mapzen: "the Map's terrain heights, from which it draws relief, contours and the shores of the Sea of Galilee, the Dead Sea and the coast of Israel (SRTM, GMTED2010, ETOPO1; public domain)",
@@ -1051,6 +1058,13 @@ export const en = {
   gazetteer_hint:
     "Places from OpenBible.info (CC BY 4.0), found by their name, another Bible spelling, their modern name or a Passage that names them (“Acts 13”). Pick one to fill the coordinates.",
   place_row_verses: (n: number) => (n === 1 ? "1 verse" : `${n} verses`),
+  /** The New Place dialog's notice: the Vault already has a Place of the name typed (PLAN §43). */
+  place_known: (title: string) => `You already have this Place: ${title}`,
+  /** The same when Bible places share the name: the Vault has one of them. */
+  place_known_one: (title: string) => `You already have one of the places of this name: ${title}`,
+  place_known_open: "Open it",
+  /** The missing-page dialog's × beside the Bible place picked: undo the pick. */
+  place_pick_remove: (name: string) => `Remove the pick: ${name}`,
   /** A picker row for a Place the Vault holds that is this Bible place (PLAN §43). */
   place_in_vault: "In your Vault",
   /** The question when the user's Place lies near two Bible places of its name (PLAN §43). */
@@ -1317,6 +1331,48 @@ export const en = {
     } as Record<string, string>,
     route_n: (n: string) => `Route ${n}`,
     cover_n: (n: string) => `Cover ${n}`,
+  },
+  /** A Place's possible sites, on its page (ADR 0033). */
+  sites: {
+    title: "Possible sites",
+    main: "Main site",
+    own: "Yours",
+    /** A main site at a position the user set, which has no name of its own. */
+    position: "The position you set",
+    levels: { well_established: "Well established", likely: "Likely", uncertain: "Uncertain" },
+    /** The word is the list's or the user's own, and says whose it is. */
+    by_list: (word: string) => `${word}, says the list of Bible places`,
+    by_user: (word: string) => `${word}, in your judgement`,
+    /** The word when no section says which site it is of. */
+    sure_of: (said: string) => `How sure the main site is: ${said}`,
+    use_main: "Use as main site",
+    use_main_label: (name: string) => `Use as main site: ${name}`,
+    /** The main site's button for the user's own word; the list rates it, or nobody does. */
+    change_sure: "Change how sure",
+    say_sure: "Say how sure it is",
+    /** The way back from the user's word: to the list's, or to none. */
+    back_to_list: (word: string) => `Back to the list: ${word}`,
+    back_to_none: "Remove my judgement",
+    add: "Add a possible site",
+    edit: "Edit",
+    edit_label: (name: string) => `Edit ${name}`,
+    edit_title: "Edit a possible site",
+    remove: "Remove",
+    remove_label: (name: string) => `Remove ${name}`,
+    /** The dialog's name field, and what it says when it is empty. */
+    name: "Name of the site",
+    name_expected: "Give the site a name.",
+    save_add: "Add this site",
+    save_edit: "Save this site",
+    /** Added again: nothing is written. */
+    already: "Nothing was added: this site is already one of this Place's sites.",
+    /** Edited here while another device or app took it out of the file. */
+    gone: "Nothing was saved: this site is no longer in the file. You can add it as a new one.",
+    show_more: "Show more possible sites",
+    show_fewer: "Show fewer",
+    /** Under `possible_sites` / `site_certainty` in Properties: why it is there. */
+    unread: "An entry could not be read as a site. Write each as Har Karkom (30.28, 34.73).",
+    certainty_unread: "Ignored. Write well established, likely or uncertain.",
   },
   close_vault: "Close this vault",
   vaults: "Vaults on this device",

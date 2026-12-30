@@ -345,6 +345,30 @@ pub fn gazetteer(
     Ok(crate::gazetteer::recognize(hits, &v.vault_places()?))
 }
 
+/// The sites of a Place whose front matter is `fm`, as its file has it, fences
+/// included ([`crate::sites`], ADR 0033). It is the open page's live front
+/// matter, not an ID: an edit not saved yet is already in the answer.
+pub fn place_sites(fm: &str) -> crate::sites::PlaceSites {
+    crate::sites::place_sites(&fields(fm))
+}
+
+/// What `edit` changes in the Properties of a Place with this front matter
+/// (as [`place_sites`] takes it). It writes nothing: the page applies the
+/// changes to its live document, in one save.
+pub fn edit_place_sites(
+    fm: &str,
+    edit: &crate::sites::SiteEdit,
+) -> Vec<crate::sites::PropertyChange> {
+    crate::sites::edit_place_sites(&fields(fm), edit)
+}
+
+/// The Properties of a front matter with its fences.
+fn fields(fm: &str) -> serde_json::Map<String, Value> {
+    use crate::document::{parse_frontmatter, split_frontmatter};
+    let yaml = split_frontmatter(fm).0;
+    yaml.map(parse_frontmatter).unwrap_or_default()
+}
+
 /// What one linking edit restored, so a batch can be undone.
 #[derive(Serialize)]
 pub struct LinkedEdit {
@@ -531,6 +555,33 @@ pub fn import_border(
         )));
     }
     put_border(v, id, |root, rel| crate::border::import(root, rel, text))
+}
+
+/// Give a region the rough Border the app has for it (PLAN §46): the outline
+/// becomes a Border file like any other, which says it is a rough one. Only
+/// for a region that names no Border, so nothing is ever written over. When
+/// the file cannot be written, `border` is taken off again: the region is
+/// left as it was, and the rough Border can still be asked for.
+pub fn use_rough_border(v: &mut Vault, id: &str) -> crate::Result<DocumentPayload> {
+    let (view, current) = region_place(v, id)?;
+    let title = &view.summary.title;
+    if current.is_some() {
+        return Err(crate::Error::Invalid(format!(
+            "{title} already has a Border"
+        )));
+    }
+    let place = v.vault_places()?.into_iter().find(|p| p.doc == id);
+    let outline = place
+        .and_then(|p| crate::rough_border::outline_for(&p))
+        .ok_or_else(|| crate::Error::Invalid(format!("no rough Border for {title}")))?;
+    let used = put_border(v, id, |root, rel| {
+        crate::border::write_rough(root, rel, outline)
+    });
+    if used.is_err() {
+        // The failure told is the first one, whatever becomes of this.
+        let _ = v.write(id, &view.text);
+    }
+    used
 }
 
 /// Name a Place's Border file in `border`, then write it with `write`. The
@@ -1483,6 +1534,52 @@ mod border_tests {
     }
 
     #[test]
+    fn a_place_moved_to_another_of_its_sites_takes_its_journeys_and_regions_along() {
+        use crate::sites::{SiteEdit, SiteRef};
+        let (dir, mut v) = with_places();
+        save_border(&mut v, "judah", &SQUARE).unwrap();
+        let emmaus = "---\nid: emmaus\ntype: place\nbible_place: ae7274b\nlat: 31.7929\nlon: 35.1642\nmodern_name: Qalunya\n---\nThe road.\n";
+        fs::write(dir.path().join("Places/Emmaus.md"), emmaus).unwrap();
+        fs::create_dir_all(dir.path().join("Journeys")).unwrap();
+        fs::write(
+            dir.path().join("Journeys/Walk.md"),
+            "---\nid: walk\ntype: journey\nplaces: [\"[[Emmaus]]\"]\n---\n",
+        )
+        .unwrap();
+        v.scan().unwrap();
+        let stop = |v: &Vault| match v.query(Query::Journeys).unwrap() {
+            Answer::Journeys(j) => {
+                let d = j[0].stops[0].doc.clone().unwrap();
+                (d.lat.unwrap(), d.lon.unwrap())
+            }
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(stop(&v), (31.7929, 35.1642));
+        assert!(members(&v, "judah").contains(&"emmaus".to_string()));
+
+        // Emmaus Nicopolis is west of the Border.
+        let edit = SiteEdit::UseMain {
+            site: SiteRef {
+                name: Some("Emmaus Nicopolis".into()),
+                lat: 31.8393,
+                lon: 34.9895,
+                main: false,
+            },
+            unnamed: String::new(),
+        };
+        let moved = edit_place_sites(emmaus, &edit)
+            .iter()
+            .fold(emmaus.to_string(), |text, c| {
+                let value = c.value.as_ref().map(|v| v.to_string());
+                crate::document::set_frontmatter_field(&text, &c.key, value.as_deref())
+            });
+        fs::write(dir.path().join("Places/Emmaus.md"), moved).unwrap();
+        v.index_file("Places/Emmaus.md").unwrap();
+        assert_eq!(stop(&v), (31.8393, 34.9895));
+        assert!(!members(&v, "judah").contains(&"emmaus".to_string()));
+    }
+
+    #[test]
     fn a_region_without_a_border_contains_nothing() {
         let (_dir, v) = with_places();
         assert!(members(&v, "judah").is_empty());
@@ -1762,6 +1859,134 @@ mod border_tests {
         assert!(save_border(&mut v, "town", &CORNERS).is_ok());
     }
 
+    // ---- Rough Borders (PLAN §46).
+
+    /// `vault`, plus Egypt (a region with an outline) and Places in and out of it.
+    fn vault_with_egypt() -> (tempfile::TempDir, Vault) {
+        let (dir, mut v) = vault();
+        for (id, title, fm) in [
+            (
+                "egypt",
+                "Egypt",
+                "kind: region\nbible_place: af301ca\nlat: 30.1294\nlon: 31.3075",
+            ),
+            (
+                "memphis",
+                "Memphis",
+                "kind: settlement\nlat: 29.8446\nlon: 31.2508",
+            ),
+            (
+                "jerusalem",
+                "Jerusalem",
+                "kind: settlement\nlat: 31.7767\nlon: 35.2342",
+            ),
+        ] {
+            fs::write(
+                dir.path().join(format!("Places/{title}.md")),
+                format!("---\nid: {id}\ntype: place\n{fm}\n---\nMy words.\n"),
+            )
+            .unwrap();
+        }
+        v.scan().unwrap();
+        (dir, v)
+    }
+
+    fn egypt_file(dir: &tempfile::TempDir) -> Value {
+        let text = fs::read_to_string(dir.path().join("Places/Egypt.geojson")).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    fn offered(v: &Vault) -> Vec<String> {
+        match v.query(Query::RoughBorders).unwrap() {
+            Answer::Ids(ids) => ids,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn using_a_rough_border_writes_the_outline_as_an_ordinary_border() {
+        let (dir, mut v) = vault_with_egypt();
+        let path = dir.path().join("Places/Egypt.md");
+        let before = fs::read_to_string(&path).unwrap();
+        let doc = use_rough_border(&mut v, "egypt").unwrap();
+        assert_eq!(doc.frontmatter["border"], "[[Egypt.geojson]]");
+        // Apart from `border`, the Place's text and position are as they were.
+        let after = fs::read_to_string(&path).unwrap();
+        assert_eq!(after.replace("border: \"[[Egypt.geojson]]\"\n", ""), before);
+        // An area like any other, that says it is a rough one and of when it is.
+        let file = egypt_file(&dir);
+        assert_eq!(file["rough"], "OpenBible.info");
+        assert!(file["updated"].as_i64().unwrap() > 0);
+        let b = &borders(&v)[0];
+        assert_eq!((b.status, b.rough), (BorderStatus::Ok, true));
+        assert_eq!(
+            b.polygons,
+            vec![vec![crate::rough_border::outline("af301ca")
+                .unwrap()
+                .to_vec()]]
+        );
+        assert_eq!(members(&v, "egypt"), ["memphis"]);
+    }
+
+    #[test]
+    fn a_rough_border_drawn_over_is_the_user_s_own() {
+        let (dir, mut v) = vault_with_egypt();
+        use_rough_border(&mut v, "egypt").unwrap();
+        save_border(&mut v, "egypt", &CORNERS).unwrap();
+        assert!(egypt_file(&dir).get("rough").is_none());
+        assert!(!borders(&v)[0].rough);
+        // Another tool's `rough` of its own is not our credit.
+        import_border(
+            &mut v,
+            "egypt",
+            "x.geojson",
+            &ISLANDS.replacen('{', "{\"rough\":true,", 1),
+        )
+        .unwrap();
+        assert!(!borders(&v)[0].rough);
+    }
+
+    #[test]
+    fn a_rough_border_is_offered_for_a_region_with_an_outline_and_no_border() {
+        let (_dir, mut v) = vault_with_egypt();
+        // Judah is a region without an outline; Memphis is no region.
+        assert_eq!(offered(&v), ["egypt"]);
+        use_rough_border(&mut v, "egypt").unwrap();
+        assert!(offered(&v).is_empty());
+        delete_border(&mut v, "egypt").unwrap();
+        assert_eq!(offered(&v), ["egypt"]);
+    }
+
+    #[test]
+    fn a_rough_border_is_refused_where_it_is_not_offered() {
+        let (dir, mut v) = vault_with_egypt();
+        for id in ["judah", "memphis"] {
+            assert!(use_rough_border(&mut v, id).is_err(), "{id}");
+            assert!(v.read(id).unwrap().frontmatter.get("border").is_none());
+        }
+        // Never written over a Border the region has.
+        save_border(&mut v, "egypt", &CORNERS).unwrap();
+        let drawn = egypt_file(&dir);
+        assert!(use_rough_border(&mut v, "egypt").is_err());
+        assert_eq!(egypt_file(&dir), drawn);
+    }
+
+    #[test]
+    fn a_rough_border_that_cannot_be_written_leaves_the_place_as_it_was() {
+        let (dir, mut v) = vault_with_egypt();
+        let path = dir.path().join("Places/Egypt.md");
+        let before = fs::read_to_string(&path).unwrap();
+        // A folder where the file is prepared: the write fails.
+        let blocked = dir.path().join("Places/Egypt.geojson.part");
+        fs::create_dir(&blocked).unwrap();
+        assert!(use_rough_border(&mut v, "egypt").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+        // Still offered, and it works once the disk does.
+        assert_eq!(offered(&v), ["egypt"]);
+        fs::remove_dir(&blocked).unwrap();
+        use_rough_border(&mut v, "egypt").unwrap();
+    }
+
     #[test]
     fn border_is_a_built_in_link() {
         assert_eq!(
@@ -1874,5 +2099,18 @@ mod gazetteer_tests {
         let verse = |id: &str| hits.iter().find(|h| h.id == id).unwrap().cited_verse;
         assert_eq!(verse(SYRIA), Some(VerseId::new(44, 13, 1)));
         assert_eq!(verse(PISIDIA), Some(VerseId::new(44, 13, 14)));
+    }
+}
+
+#[cfg(test)]
+mod place_sites_tests {
+    use super::*;
+
+    #[test]
+    fn a_place_s_sites_are_read_from_the_page_s_live_front_matter() {
+        let name = |fm: &str| place_sites(fm).sites.first().and_then(|s| s.name.clone());
+        let fm = "---\ntype: place\nbible_place: ae7274b\nlat: 31.7929\nlon: 35.1642\n---\n";
+        assert_eq!(name(fm).as_deref(), Some("Qalunya"));
+        assert_eq!(name(""), None);
     }
 }

@@ -63,9 +63,11 @@ import { useBoxText } from "@/lib/useBoxText";
 import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
 import { onAllTimelinesLeftOut } from "@/lib/eventShows";
-import { HUB_TIES, tiesLeftOut } from "@/lib/tieList";
+import { HUB_TIES, tieEntry, tiesLeftOut } from "@/lib/tieList";
 import { lifePlaceDates, lifePlacesInProperties, type LifeDate } from "@/lib/ties";
 import { useNames } from "@/lib/useNames";
+import { sitesInProperties } from "@/lib/placeSites";
+import { usePlaceSites } from "@/lib/usePlaceSites";
 import { formatShortcut, shortcut } from "@/lib/keys";
 import {
   ancestorsOf,
@@ -79,6 +81,7 @@ import {
 } from "@/lib/library";
 import { quoteBody } from "@/lib/clippingBody";
 import { removeField, setField } from "@/lib/frontmatter";
+import { useSiteEdit } from "@/lib/useSiteEdit";
 import { kindCatalogue, kindOf, pickedPlace, stopChoices, type KindDef, type StopChoice } from "@/lib/map";
 import { SmallMapCannotDraw, placePinHtml, useSmallMap } from "@/components/SmallMap";
 import { usePlaceQuestion } from "@/components/PlaceQuestion";
@@ -87,6 +90,8 @@ import { useStore, usePane } from "@/lib/store";
 import { deliverLatest } from "@/lib/latest";
 import { editableCorners, isRegion } from "@/lib/border";
 import { useBorders, useDeleteBorder, useDrawBorder, useImportBorder } from "@/lib/useBorders";
+import { useRoughBorderIds } from "@/lib/roughBorders";
+import { RoughBorderButton } from "@/components/RoughBorderButton";
 import { useDocument } from "@/lib/useDocument";
 import { sourceLink } from "@/lib/docPicker";
 import { findStudyNote, openStudyNote } from "@/lib/openStudyNote";
@@ -115,6 +120,7 @@ import { EventFormView, HubEventsSection } from "@/components/HubEventsSection";
 import { CharacterPicker, PlacePicker, TieSection } from "@/components/TieSection";
 import { HubTiesSection } from "@/components/HubTiesSection";
 import { LifePlaceField } from "@/components/LifePlaceField";
+import { PossibleSites } from "@/components/PossibleSites";
 import { IconButton } from "@/components/IconButton";
 import { FieldError, PanelTitle } from "@/components/Field";
 import {
@@ -163,6 +169,7 @@ export function HubView({ id }: { id: string }) {
   const s = useStore();
   const t = useT();
   const d = useDocument(id);
+  const { edit: editSites } = useSiteEdit();
   const [hover, setHover] = useState<HoverState | null>(null);
   // Above both the Dates and the Properties sections: either may name a Date.
   const added = useAddedDates(id, d.doc?.frontmatter);
@@ -463,13 +470,8 @@ export function HubView({ id }: { id: string }) {
               s.setDialog({
                 kind: "set-location",
                 id,
-                onPick: (lat, lon, modernName) => {
-                  let next = setField(d.fm, "lat", lat);
-                  next = setField(next, "lon", lon);
-                  if (modernName)
-                    next = setField(next, "modern_name", modernName);
-                  d.onFmChange(next);
-                },
+                onPick: (lat, lon, modern_name) =>
+                  void editSites(id, { kind: "move", lat, lon, modern_name }),
               })
             }
           >
@@ -844,9 +846,18 @@ function HubProperties({
         : { leftOut: [], hinted: [] },
     [type, fm, doc.text, s.docs, names],
   );
+  // A Place's own sites and the user's word on its main one: in the Possible
+  // sites section while they can be read and it shows them.
+  const placeSites = usePlaceSites(doc.summary.id, fm, type === "place");
+  const sites = useMemo(() => sitesInProperties(doc.frontmatter, fm, placeSites), [doc.frontmatter, fm, placeSites]);
   const hints = useMemo(
-    () => Object.fromEntries(lifePlaces.hinted.map((k) => [k, t.ties_edit.life_place_unread])),
-    [lifePlaces, t],
+    () => ({
+      ...Object.fromEntries(lifePlaces.hinted.map((k) => [k, t.ties_edit.life_place_unread])),
+      ...Object.fromEntries(
+        sites.hinted.map((k) => [k, k === "site_certainty" ? t.sites.certainty_unread : t.sites.unread]),
+      ),
+    }),
+    [lifePlaces, sites, t],
   );
   // Exactly what the Dates section shows, and what the page's own controls
   // edit: never offered twice, never offered nowhere.
@@ -863,9 +874,10 @@ function HubProperties({
           // show them: read back in the live front matter and the saved text.
           ...tiesLeftOut(type, fm, splitFrontmatter(doc.text).fm),
           ...lifePlaces.leftOut,
+          ...sites.leftOut,
         ],
       }),
-    [type, doc.frontmatter, doc.text, s.schema.types, eventCharacters, fm, lifePlaces],
+    [type, doc.frontmatter, doc.text, s.schema.types, eventCharacters, fm, lifePlaces, sites],
   );
   // A Source inside another changes that from its breadcrumb; one that
   // stands alone has no breadcrumb, so its "Part of" is here (§28.3).
@@ -1249,7 +1261,12 @@ const HUB_SECTIONS: Record<
     ),
   },
   place: {
-    before: ({ doc }) => <BorderSection doc={doc} />,
+    before: ({ doc, fm }) => (
+      <>
+        <PossibleSites key={doc.summary.id} doc={doc} fm={fm} />
+        <BorderSection doc={doc} />
+      </>
+    ),
     after: ({ doc, fm }) => (
       <>
         <HubEventsSection doc={doc} side="place" />
@@ -1478,9 +1495,8 @@ function JourneySection({
       )}
       <StopPicker
         page={id}
-        onAdd={(title) =>
-          write([...places(), `[[${title}]]`])
-        }
+        // A path link to that very page when its title is shared (PLAN §43).
+        onAdd={(place) => write([...places(), tieEntry(place, s.docs)])}
       />
       <Button
         size="sm"
@@ -1507,7 +1523,7 @@ function JourneySection({
  * runs, and appends: the move buttons put a Stop where it belongs. `page` is
  * the Journey's: the Bible places its Passages name come first (§40).
  */
-function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => void }) {
+function StopPicker({ page, onAdd }: { page: string; onAdd: (place: DocSummary) => void }) {
   const s = useStore();
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -1537,12 +1553,12 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
     if (busy) return;
     setBusy(true);
     try {
-      if (c.kind === "place") onAdd(c.doc.title);
+      if (c.kind === "place") onAdd(c.doc);
       else {
         // The names a pick gives (PLAN §43): its title, Aliases and `bible_place`.
         const p = pickedPlace(c.hit, lang, places);
         const d = await s.createDoc("place", p.title, p.fields, undefined, false);
-        onAdd(d.summary.title);
+        onAdd(d.summary);
       }
       setQ("");
       input.current?.focus();
@@ -1736,6 +1752,8 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
   const confirmDelete = useDeleteBorder();
   const importBorder = useImportBorder();
   const drawBorder = useDrawBorder();
+  const roughBorderIds = useRoughBorderIds();
+  const drawButton = useRef<HTMLButtonElement>(null);
   const id = doc.summary.id;
   const border = borders.find((b) => b.doc === id);
   const region = isRegion({ type: doc.summary.type, kind: doc.frontmatter.kind });
@@ -1775,6 +1793,11 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
           {t.border_none}
         </p>
       )}
+      {border?.rough && (
+        <p data-testid="border-rough" className="min-w-0 break-words text-xs text-muted-foreground">
+          {t.border_rough_about}
+        </p>
+      )}
       {border?.status === "ok" && !editableCorners(border) && (
         <p className="text-xs text-muted-foreground">{t.border_pieces}</p>
       )}
@@ -1783,6 +1806,7 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
         {region && (
           <>
             <Button
+              ref={drawButton}
               size="sm"
               variant="outline"
               className="h-auto min-h-8"
@@ -1802,6 +1826,7 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
               <Upload />
               {t.border_import}
             </Button>
+            {roughBorderIds.has(id) && <RoughBorderButton key={id} id={id} next={drawButton} />}
           </>
         )}
         {border && (

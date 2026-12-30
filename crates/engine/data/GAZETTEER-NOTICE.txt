@@ -1,12 +1,12 @@
-gazetteer.tsv is derived from the OpenBible.info Bible Geocoding Data
+gazetteer.tsv and gazetteer-sites.tsv are derived from the OpenBible.info Bible Geocoding Data
 (https://github.com/openbibleinfo/Bible-Geocoding-Data), by Stephen Smith,
 licensed under Creative Commons Attribution 4.0 International
 (https://creativecommons.org/licenses/by/4.0/).
 
-It is rebuilt by scripts/gazetteer.mjs from the source's data/ancient.jsonl
-at commit 7eb18a5ee62f27b9b93bd6689ea272d76dd23b8f (OPENBIBLE_COMMIT in the
-script).
-For each ancient place the highest-scoring modern identification was kept:
+They are rebuilt by scripts/gazetteer.mjs from the source's data/ancient.jsonl
+at commit 7eb18a5ee62f27b9b93bd6689ea272d76dd23b8f (OPENBIBLE_COMMIT in
+scripts/openbible.mjs).
+In gazetteer.tsv, for each ancient place the highest-scoring modern identification was kept:
 its coordinates and modern name. Columns: OpenBible ID, name, latitude,
 longitude, modern name, kind (OpenBible's place type mapped onto the app's
 five Place kinds; blank where no kind fits), same_as (the ID of an earlier
@@ -21,3 +21,11 @@ Changes: places without a modern identification are left out; "Lake of
 Gennesaret" and "Lake Gennesaret" are added as names of the Sea of Galilee;
 the regions Israel and Judah (IDs synesis-israel, synesis-judah) are added
 by hand, without verses.
+
+gazetteer-sites.tsv holds every modern identification of those places, the
+highest score first. Columns: OpenBible ID of the ancient place, modern name,
+latitude, longitude, and score, OpenBible's confidence out of 1,000 (below 0
+when more votes are against it than for it).
+
+Changes: identifications that are not a modern site ("unknown location",
+another ancient place) are left out.

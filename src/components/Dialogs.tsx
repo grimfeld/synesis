@@ -22,7 +22,6 @@ import {
 import { CalendarPicker } from "@/components/CalendarPicker";
 import { AddSource } from "@/components/CompositionSources";
 import { CharacterPicker, TieListField } from "@/components/TieSection";
-import { tieEntry } from "@/lib/tieList";
 import { cn } from "cn";
 import {
   api,
@@ -39,7 +38,7 @@ import {
 import { diffBoards, type BoardChange } from "@/lib/board";
 import { useCommands, type Command, type CommandGroup } from "@/lib/commands";
 import { formatShortcut, shortcut } from "@/lib/keys";
-import { FRONTMATTER, SPAN, formAliases, titleFor } from "@/lib/docTypes";
+import { FRONTMATTER, SPAN, eventPlaceFields, formAliases, titleFor, withPlaceLink } from "@/lib/docTypes";
 import { useBoxText } from "@/lib/useBoxText";
 import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
@@ -58,7 +57,18 @@ import {
   TYPE_FILTERS,
 } from "@/lib/paletteQuery";
 import { useStore } from "@/lib/store";
-import { pickedPlace, placeRow, type PickedPlace, type PlaceRow } from "@/lib/map";
+import {
+  aliasesUnder,
+  knownPlaces,
+  pickedPlace,
+  pickedPlaceForm,
+  placeRow,
+  type LatLon,
+  type PickedPlace,
+  type PlaceRow,
+} from "@/lib/map";
+import { useNames } from "@/lib/useNames";
+import { focusOpenedTitle, KnownPlaceNotice } from "./KnownPlaceNotice";
 import { PlaceRowText } from "./PlaceRowText";
 import { IconButton, REMOVE_BUTTON } from "./IconButton";
 import { KindPicker } from "@/components/KindPicker";
@@ -357,31 +367,54 @@ function closeLookupList(e: KeyboardEvent): boolean {
  * A combobox like `DocPicker`'s: the arrows move through the rows, Enter
  * picks the one pointed at (or the only one), Escape closes the list.
  */
-function GazetteerPicker({
+export function GazetteerPicker({
   onPick,
   autoFocus,
   page,
+  name,
+  onOpen,
+  initial,
+  inlineList,
 }: {
   onPick: (hit: GazetteerHit, picked: PickedPlace) => void;
   autoFocus?: boolean;
+  /** What the box holds as it opens, already searched: a missing page's link name. */
+  initial?: string;
   /** The page it is opened for, whose Passages put the places they name first. */
   page?: string;
+  /** The title the Place would get, checked against the Vault while nothing is searched. */
+  name?: string;
+  /**
+   * Open one of the Vault's Places the notice names (`KnownPlaceNotice`);
+   * without it there is no notice (Set location, on a Place that exists).
+   */
+  onOpen?: (doc: DocSummary) => void;
+  /** The list in the flow, as `DocPicker`'s: in a dialog that scrolls, which would cut it off. */
+  inlineList?: boolean;
 }) {
   const t = useT();
   const lang = useLang();
   const s = useStore();
-  const box = useCombobox("");
+  const vaultNames = useNames();
+  const box = useCombobox(initial ?? "");
   const { q, setDraft } = box;
-  // The gazetteer is a table shipped with the app, not something the vault
-  // holds: only a change to the page's Passages changes what it answers.
+  // The name the notice checks: the one searched, else the title (PLAN §43).
+  const asked = q || (onOpen ? (name?.trim() ?? "") : "");
+  // Which of these the Vault holds is part of the answer, so any change asks again.
   const { data: hitsData } = useQuery<GazetteerHit[]>({
-    key: [q, page ?? null],
-    deps: page ? { ids: [page] } : { none: true },
-    enabled: q !== "",
-    fetch: () => api.gazetteer(q, 8, page ?? null),
+    key: [asked, page ?? null],
+    deps: { any: true },
+    enabled: asked !== "",
+    fetch: () => api.gazetteer(asked, 8, page ?? null),
   });
-  const hits = useMemo(() => (q ? (hitsData ?? []) : []), [q, hitsData]);
+  const answered = useMemo(() => (asked ? (hitsData ?? []) : []), [asked, hitsData]);
+  const hits = useMemo(() => (q ? answered : []), [q, answered]);
   const places = useMemo(() => s.docs.filter((d) => d.type === "place"), [s.docs]);
+  const known = useMemo(
+    () => knownPlaces(asked, places, vaultNames.entries, answered),
+    [asked, places, vaultNames, answered],
+  );
+  const recognized = (h: GazetteerHit) => h.vault.some((v) => v.tie === "same");
   const pick = (h: GazetteerHit) => {
     onPick(h, pickedPlace(h, lang, places));
     setDraft("");
@@ -401,6 +434,8 @@ function GazetteerPicker({
   });
   return (
     <div className="relative" data-testid="gazetteer">
+      {/* Above the box, so the open list never covers it. */}
+      {onOpen && <KnownPlaceNotice known={known} onOpen={onOpen} />}
       <Input
         {...inputProps}
         {...{ [LOOKUP]: "" }}
@@ -411,13 +446,18 @@ function GazetteerPicker({
       {open && (
         <ul
           {...listProps}
-          className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
+          className={cn(
+            "mt-1 max-h-56 w-full overflow-auto rounded-lg border bg-popover p-1 text-popover-foreground",
+            inlineList ? "min-w-0" : "absolute z-20 shadow-md",
+          )}
         >
           {hits.map((h, i) => (
             <li
               key={h.id}
               {...optionProps(i)}
               data-testid="gazetteer-option"
+              data-id={h.id}
+              data-recognized={recognized(h) || undefined}
               className={cn(
                 "flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent",
                 box.active === i && "bg-accent text-accent-foreground",
@@ -425,7 +465,8 @@ function GazetteerPicker({
               onClick={() => pick(h)}
             >
               <TypeDot type="place" className="mt-1.5" />
-              <PlaceRowText row={placeRow(h, s.books, lang)} />
+              {/* A Bible place the Vault holds says so, and can still be picked for a second one. */}
+              <PlaceRowText row={placeRow(h, s.books, lang)} tag={recognized(h) ? t.place_in_vault : undefined} />
             </li>
           ))}
         </ul>
@@ -450,18 +491,78 @@ function SetLocation({
   onPick: (lat: number, lon: number, modernName: string | null) => void;
   onClose: () => void;
 }) {
-  const s = useStore();
+  const t = useT();
+  const doc = useStore().docsById.get(id);
+  const at: LatLon | null = doc?.lat != null && doc?.lon != null ? [doc.lat, doc.lon] : null;
+  return (
+    <PositionDialog
+      title={t.set_location}
+      page={id}
+      start={at ?? NO_POSITION}
+      zoom={at ? 7 : 5}
+      use={t.use_location}
+      onUse={(lat, lon, modernName) => {
+        onPick(lat, lon, modernName);
+        onClose();
+      }}
+      onClose={onClose}
+    />
+  );
+}
+
+/** Where a map with no position to show opens. */
+export const NO_POSITION: LatLon = [31.8, 35.2];
+
+/**
+ * Pick a position on a map, from the gazetteer or typed in the coordinates
+ * field: Set location, and a Place's possible site (`SiteDialog`), whose name
+ * is `children`. It stays open on `onUse`: the caller closes it.
+ */
+export function PositionDialog({
+  title,
+  page,
+  start,
+  near,
+  zoom,
+  use,
+  busy,
+  children,
+  onLookup,
+  valid,
+  onUse,
+  onClose,
+  onCloseAutoFocus,
+}: {
+  title: string;
+  /** The page it is opened for (`GazetteerPicker`). */
+  page: string;
+  /** The position it opens with; `null` for none, to be picked: no pin, an empty field. */
+  start: LatLon | null;
+  /** Where the map opens when there is no `start`. */
+  near?: LatLon;
+  zoom: number;
+  /** The label of the button that uses the position. */
+  use: string;
+  /** What `onUse` started is not over: the button waits. */
+  busy?: boolean;
+  /** More fields, under the lookup. */
+  children?: ReactNode;
+  onLookup?: (hit: GazetteerHit, picked: PickedPlace) => void;
+  /** Whether those fields hold what they need; it says so in them, and takes the focus, when not. */
+  valid?: () => boolean;
+  /** The position to four decimals. */
+  onUse: (lat: number, lon: number, modernName: string | null) => void;
+  onClose: () => void;
+  onCloseAutoFocus?: (e: Event) => void;
+}) {
   const t = useT();
   const lang = useLang();
-  const doc = s.docsById.get(id);
-  const [pos, setPos] = useState<[number, number]>(
-    doc?.lat != null && doc?.lon != null ? [doc.lat, doc.lon] : [31.8, 35.2],
-  );
+  const [pos, setPos] = useState<LatLon | null>(start);
   const [modern, setModern] = useState<string | null>(null);
   // The coordinates field: what the user typed, and what is wrong with it once
   // they leave it, press Enter or try to use it. A wrong value keeps its text.
   const [text, setText] = useState(() =>
-    formatCoordinates(pos[0], pos[1], lang),
+    pos ? formatCoordinates(pos[0], pos[1], lang) : "",
   );
   const [wrong, setWrong] = useState<"format" | "range" | null>(null);
   const field = useRef<HTMLInputElement | null>(null);
@@ -480,15 +581,15 @@ function SetLocation({
   };
   // The Map's base map in the chosen map type (#431); a click picks a position.
   const small = useSmallMap({
-    center: pos,
-    zoom: doc?.lat != null ? 7 : 5,
-    pinHtml: placePinHtml(null, null),
+    center: pos ?? near ?? NO_POSITION,
+    zoom,
+    pinHtml: pos ? placePinHtml(null, null) : "",
     pinTestId: "set-location-pin",
     onClick: (lat, lon) => picked(lat, lon, null),
   });
   const { map, pin } = small;
   useEffect(() => {
-    pin.current?.setLngLat([pos[1], pos[0]]);
+    if (pos) pin.current?.setLngLat([pos[1], pos[0]]);
   }, [pos, pin]);
   /** Typed or pasted: a position moves the pin and the map; anything else changes nothing. */
   const onTyped = (value: string) => {
@@ -515,41 +616,45 @@ function SetLocation({
     const before = kept.current;
     setPos(before.pos);
     setModern(before.modern);
-    map.current?.map.jumpTo({ center: [before.pos[1], before.pos[0]] });
+    if (before.pos) map.current?.map.jumpTo({ center: [before.pos[1], before.pos[0]] });
     return false;
   };
   const save = () => {
-    if (!check()) {
-      field.current?.focus();
+    if (busy) return;
+    const others = valid?.() ?? true;
+    if (!check() || !pos) {
+      if (others) field.current?.focus();
       return;
     }
-    onPick(Number(pos[0].toFixed(4)), Number(pos[1].toFixed(4)), modern);
-    onClose();
+    if (others) onUse(Number(pos[0].toFixed(4)), Number(pos[1].toFixed(4)), modern);
   };
   const errorId = `${fieldId}-error`;
   return (
     <Shell
-      title={t.set_location}
+      title={title}
       description={small.cannotDraw ? t.place_map_hint_no_map : t.place_map_hint}
       wide
       // With the map, the field and its message it is taller than a small phone.
       className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
       onClose={onClose}
+      onCloseAutoFocus={onCloseAutoFocus}
     >
       <div
         data-testid="set-location"
         // Where the pin is, also where the map cannot draw it.
-        data-position={`${pos[0]}, ${pos[1]}`}
+        data-position={pos ? `${pos[0]}, ${pos[1]}` : ""}
         className="grid gap-3"
       >
         <GazetteerPicker
           autoFocus
-          page={id}
-          onPick={(h) => {
+          page={page}
+          onPick={(h, place) => {
             picked(h.lat, h.lon, h.modern_name);
+            onLookup?.(h, place);
             map.current?.map.flyTo({ center: [h.lon, h.lat], zoom: 7 });
           }}
         />
+        {children}
         {small.cannotDraw ? (
           // The lookup above and the coordinates below still set the position.
           <SmallMapCannotDraw
@@ -581,7 +686,8 @@ function SetLocation({
               aria-invalid={wrong ? true : undefined}
               aria-describedby={wrong ? errorId : undefined}
               onChange={(e) => onTyped(e.target.value)}
-              onBlur={check}
+              // Passed by before a position is picked: nothing is wrong yet.
+              onBlur={() => (text.trim() || kept.current.pos ? check() : setPos(null))}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
@@ -601,8 +707,8 @@ function SetLocation({
         <Button type="button" variant="outline" onClick={onClose}>
           {t.cancel}
         </Button>
-        <Button type="button" data-testid="set-location-use" onClick={save}>
-          {t.use_location}
+        <Button type="button" data-testid="set-location-use" aria-disabled={busy} onClick={save}>
+          {use}
         </Button>
       </DialogFooter>
     </Shell>
@@ -623,6 +729,7 @@ export function Shell({
   wide,
   className,
   focusOnOpen,
+  onCloseAutoFocus,
   onClose,
   children,
 }: {
@@ -632,6 +739,8 @@ export function Shell({
   className?: string;
   /** What takes the focus as it opens, rather than the first control. */
   focusOnOpen?: RefObject<HTMLElement | null>;
+  /** As it closes; `preventDefault()` keeps the focus from going back where it was. */
+  onCloseAutoFocus?: (e: Event) => void;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -644,6 +753,7 @@ export function Shell({
           e.preventDefault();
           focusOnOpen.current.focus();
         }}
+        onCloseAutoFocus={onCloseAutoFocus}
         // A capture box's autocomplete popup has Escape first: the first
         // Escape closes only the popup, the next one the dialog (spec #206).
         onEscapeKeyDown={(e) => {
@@ -1222,6 +1332,8 @@ const TYPE_FIELDS: Record<
     sourceRef: RefObject<SourcePickerHandle | null>;
     /** The title box, where the focus goes when the last Alias is removed. */
     titleRef: RefObject<HTMLInputElement | null>;
+    /** Close the dialog and open one of the Vault's Places instead (PLAN §43). */
+    openPlace: (doc: DocSummary) => void;
   }) => ReactNode) | null
 > = {
   note: ({ f, set, s, t, sourceRef }) => (
@@ -1256,18 +1368,20 @@ const TYPE_FIELDS: Record<
       </Field>
     </div>
   ),
-  event: ({ f, set, s, t }) => (
+  event: ({ f, set, t }) => (
     <>
       <SpanFields f={f} set={set} type="event" />
       <Field label={t.types.place}>
+        {/* The page picked is kept, and linked at Create as `tieEntry` links
+            it: a path link when another Place shares its title (spec #455). */}
         <DocPicker
           types={["place"]}
           value={f.place ?? ""}
-          onChange={(v, d) => {
-            set("place", v);
-            // The link to the Place picked, so an earlier one (the
-            // Timeline's Lane, #446) never outlives a change here.
-            set("place_link", d ? tieEntry(d, s.docs) : "");
+          onChange={(_, doc) => {
+            for (const [k, v] of Object.entries(eventPlaceFields(doc))) set(k, v);
+            // A change here drops an earlier link (the Timeline's Lane, #446):
+            // the Place picked is linked at Create (`withPlaceLink`).
+            set("place_link", "");
           }}
           placeholder="(optional)"
           testId="event-place"
@@ -1291,10 +1405,15 @@ const TYPE_FIELDS: Record<
       </div>
     </>
   ),
-  place: ({ f, set, title, setTitle, s, t, titleRef }) => (
+  place: ({ f, set, title, setTitle, s, t, titleRef, openPlace }) => (
     <>
-    <Field label={t.lookup_place}>
+    {/* Not a <label>: the notice above the box has a button of its own. The box is named by its aria-label. */}
+    <div className="grid min-w-0 gap-1.5">
+      <span aria-hidden className="text-xs font-medium text-muted-foreground">{t.lookup_place}</span>
       <GazetteerPicker
+        // The title typed or picked is checked too: the Vault may have it.
+        name={title}
+        onOpen={openPlace}
         // The page open behind the dialog: the places its Passages name come
         // first (PLAN §40). With none open, the order is the search's own.
         page={s.view.kind === "doc" ? s.view.id : undefined}
@@ -1303,15 +1422,11 @@ const TYPE_FIELDS: Record<
           const kept = title.trim() && title !== f.picked_title ? title : null;
           if (!kept) setTitle(picked.title);
           set("picked_title", picked.title);
-          set("bible_place", h.id);
-          set("aliases", JSON.stringify(picked.aliases.filter((a) => a !== kept)));
-          set("lat", String(h.lat));
-          set("lon", String(h.lon));
-          set("modern_name", h.modern_name);
-          if (h.kind) set("place_kind", h.kind);
+          const form = pickedPlaceForm(h, aliasesUnder(picked, kept ?? picked.title));
+          for (const [k, v] of Object.entries(form)) set(k, v);
         }}
       />
-    </Field>
+    </div>
     <div className="grid grid-cols-2 gap-3">
       <Field label={t.lat}>
         <Input
@@ -1466,6 +1581,13 @@ function NewDocument({
     clipping: clippingRef,
   };
   const clippingLabel = useId();
+  // Set when the dialog closes on a page it opened: the focus goes there, not back.
+  const afterClose = useRef<(() => void) | null>(null);
+  const openPlace = (doc: DocSummary) => {
+    afterClose.current = () => focusOpenedTitle(doc.title);
+    s.openDoc(doc.id);
+    onClose();
+  };
 
   const fetchMeta = async () => {
     if (!f.url) return;
@@ -1531,7 +1653,7 @@ function NewDocument({
         // (src/lib/docTypes.tsx), tested without a dialog or a vault.
         // A Note names the Source picked by the link that opens it, also
         // when its title is shared (`sourceLink`, a path link then).
-        // A Source's Part of is linked the same way.
+        // A Source's Part of is linked the same way, and an Event's Place.
         let form = f;
         if (type === "note") {
           const picked = pickedSource(f.source_id);
@@ -1539,6 +1661,8 @@ function NewDocument({
         } else if (type === "source") {
           const parent = pickedSource(f.parent_id);
           if (parent) form = { ...f, parent_link: sourceLink(parent, docs) };
+        } else if (type === "event") {
+          form = withPlaceLink(f, docs);
         }
         Object.assign(fields, FRONTMATTER[type]?.(form) ?? {});
       }
@@ -1628,6 +1752,12 @@ function NewDocument({
       title={`${t.new} · ${t.types[type]}`}
       focusOnOpen={titleRef}
       onClose={onClose}
+      onCloseAutoFocus={(e) => {
+        const land = afterClose.current;
+        if (!land) return;
+        e.preventDefault();
+        land();
+      }}
       wide={type === "clipping"}
       // A Source picker's create panel, with a Clipping's date and Cover, can
       // make the form taller than the screen: it scrolls, its Create reachable.
@@ -1744,7 +1874,7 @@ function NewDocument({
             />
           </>
         )}
-        {TYPE_FIELDS[type]?.({ f, set, title, setTitle, s, t, sourceRef, titleRef })}
+        {TYPE_FIELDS[type]?.({ f, set, title, setTitle, s, t, sourceRef, titleRef, openPlace })}
         {error && <div className="text-sm text-destructive">{error}</div>}
         <DialogFooter>
           <Button type="button" variant="outline" data-testid="new-doc-cancel" onClick={onClose}>
@@ -2218,25 +2348,89 @@ function CreateLink({
 }) {
   const s = useStore();
   const t = useT();
+  const lang = useLang();
   const [type, setType] = useState<DocType>("concept");
+  // The title the link resolves to: whatever is picked, the page gets this one.
   const title = target.replace(/-/g, " ");
+  // A Bible place picked for a new Place: its position, ID and names (PLAN §43).
+  const [picked, setPicked] = useState<{ hit: GazetteerHit; place: PickedPlace } | null>(null);
+  const pickedRow = picked && placeRow(picked.hit, s.books, lang);
+  const afterClose = useRef<(() => void) | null>(null);
+  // The lookup and its pick, for the focus once a pick is removed.
+  const lookupRef = useRef<HTMLDivElement>(null);
+  const openPlace = (doc: DocSummary) => {
+    afterClose.current = () => focusOpenedTitle(doc.title);
+    s.openDoc(doc.id);
+    onClose();
+  };
+  const create = async () => {
+    // The title stays the link's, so the pick's own names become Aliases.
+    const fields =
+      type === "place" && picked
+        ? FRONTMATTER.place?.(pickedPlaceForm(picked.hit, aliasesUnder(picked.place, title)))
+        : undefined;
+    await s.createDoc(type, title, fields);
+    onClose();
+  };
   return (
-    <Shell title={`${t.create_page} · ${title}`} onClose={onClose}>
-      <div data-testid="create-link" />
-      <TypePicker value={type} onChange={setType} />
-      <DialogFooter>
-        <Button variant="outline" onClick={onClose}>
-          {t.cancel}
-        </Button>
-        <Button
-          onClick={async () => {
-            await s.createDoc(type, title);
-            onClose();
-          }}
-        >
-          {t.create}
-        </Button>
-      </DialogFooter>
+    <Shell
+      title={`${t.create_page} · ${title}`}
+      onClose={onClose}
+      onCloseAutoFocus={(e) => {
+        const land = afterClose.current;
+        if (!land) return;
+        e.preventDefault();
+        land();
+      }}
+      // The lookup, its notice and its pick can make the dialog taller than a
+      // short screen: it scrolls, its Create reachable.
+      className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+    >
+      <div data-testid="create-link" className="grid min-w-0 gap-4">
+        <TypePicker value={type} onChange={setType} />
+        {type === "place" && (
+          // Not a <label>: the notice above the box has a button of its own.
+          <div ref={lookupRef} className="grid min-w-0 gap-1.5">
+            <span aria-hidden className="text-xs font-medium text-muted-foreground">{t.lookup_place}</span>
+            <GazetteerPicker
+              // The link's name, searched as the dialog offers the list; the Vault may have it.
+              initial={title}
+              name={title}
+              autoFocus
+              inlineList
+              onOpen={openPlace}
+              page={s.view.kind === "doc" ? s.view.id : undefined}
+              onPick={(hit, place) => setPicked({ hit, place })}
+            />
+            {pickedRow && (
+              <div data-testid="create-link-place" className="flex min-w-0 items-start gap-2 rounded-md border px-2 py-1.5 text-sm">
+                <TypeDot type="place" className="mt-1.5" />
+                <PlaceRowText row={pickedRow} />
+                {/* A wrong pick is undone here; the focus goes back to the lookup. */}
+                <IconButton
+                  label={t.place_pick_remove(pickedRow.name)}
+                  className={REMOVE_BUTTON}
+                  data-testid="create-link-place-remove"
+                  onClick={() => {
+                    setPicked(null);
+                    lookupRef.current?.querySelector<HTMLInputElement>("[data-testid=gazetteer] input")?.focus();
+                  }}
+                >
+                  <X />
+                </IconButton>
+              </div>
+            )}
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button data-testid="create-link-create" onClick={create}>
+            {t.create}
+          </Button>
+        </DialogFooter>
+      </div>
     </Shell>
   );
 }
