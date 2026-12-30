@@ -954,7 +954,7 @@ mod tests {
         assert_eq!(v.resolve("Alexandria Troas").unwrap().unwrap().id, other.id);
         assert_eq!(
             v.places_naming_border("Places/far.geojson").unwrap(),
-            [other.id.clone()]
+            [other.id]
         );
     }
 
