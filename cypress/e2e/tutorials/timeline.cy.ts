@@ -14,6 +14,7 @@ import {
   pickLane,
   plot,
   PLOT_LEFT,
+  pressEscape,
   SPOT_ANY,
   subjects,
   view,
@@ -344,9 +345,10 @@ describe("Tutorial: Timeline", () => {
           cy.get("[data-testid=tl-event-next]").should("be.disabled");
           cy.get("[data-testid=tl-event-previous]").should("have.focus").click();
           cy.get(eventCard).should("have.attr", "data-event", ev.id);
+          cy.get("[data-testid=tl-event-next]").should("have.focus");
         });
         // Escape closes the card; his Lane stays.
-        cy.get("[data-testid=timeline]").type("{esc}");
+        pressEscape();
         cy.get(eventCard).should("not.exist");
         cy.get(pickLane).should("have.attr", "data-lane", david.id);
       });
