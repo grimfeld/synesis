@@ -305,6 +305,30 @@ describe("Map", () => {
     });
   });
 
+  // MapLibre names a marker "Map marker" and makes it a button unless it has
+  // its own role and name: pins and Event marks are named buttons, arrows are
+  // hidden from assistive tech.
+  it("gives every marker its own role, never MapLibre's unnamed button", () => {
+    cy.runCommand("Go to Map");
+    cy.get("[data-testid=map-filter]").click();
+    cy.contains("button", "Paul's second missionary journey").click();
+    cy.closePopover();
+    mapSettled();
+    cy.get("[data-testid=map] .maplibregl-marker.map-arrow")
+      .should("have.length.greaterThan", 0)
+      .each(($a) => {
+        expect($a.attr("aria-hidden")).to.equal("true");
+        expect($a.attr("role")).to.equal("presentation");
+      });
+    cy.contains("[data-testid=map] .maplibregl-marker", "Corinth")
+      .should("have.attr", "role", "button")
+      .and("have.attr", "aria-label", "Corinth");
+    cy.get("[data-testid=map] .maplibregl-marker").each(($m) => {
+      if ($m.attr("aria-hidden") === "true") return;
+      expect($m.attr("aria-label"), $m[0].className).to.not.equal("Map marker").and.not.equal("");
+    });
+  });
+
   it("shows a Journey's Stops even when the filters exclude them", () => {
     cy.runCommand("Go to Map");
     // A search that matches no Place at all would normally empty the Map.

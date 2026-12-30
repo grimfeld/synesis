@@ -107,6 +107,9 @@ export function BorderDrawing({
       el.className = `map-border-corner${i === 0 ? " is-first" : ""}`;
       el.innerHTML = `<span data-testid="border-corner" style="--c:${esc(color)}"></span>`;
       el.style.zIndex = "5000";
+      // Named before MapLibre adds it, which would make it an English "Map marker" button.
+      el.setAttribute("role", "img");
+      el.setAttribute("aria-label", t.border_corner(i + 1));
       const mk = new Marker({ element: el, anchor: "center", draggable: true }).setLngLat([c[1], c[0]]).addTo(m);
       mk.on("dragend", () => {
         const p = mk.getLngLat();
@@ -115,7 +118,7 @@ export function BorderDrawing({
       return mk;
     });
     return clear;
-  }, [ready, map, overlay, drawing, corners, closed, skinTick]);
+  }, [ready, map, overlay, drawing, corners, closed, skinTick, t]);
 
   const saveBorder = (id: string, cs: LatLon[]) => {
     if (saving || known !== id) return;

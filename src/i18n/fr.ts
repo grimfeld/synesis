@@ -666,6 +666,7 @@ export const fr: Dict = {
   border_delete: "Supprimer la frontière",
   border_save: "Enregistrer la frontière",
   border_undo: "Annuler le dernier coin",
+  border_corner: (n: number) => `Coin ${n} de la frontière`,
   border_hint:
     "Cliquez pour placer les coins, faites glisser un coin pour le déplacer, double-cliquez pour fermer.",
   border_pick: "Région",

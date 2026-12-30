@@ -722,6 +722,8 @@ export const en = {
   border_delete: "Delete Border",
   border_save: "Save Border",
   border_undo: "Undo last corner",
+  // A corner's handle on the Map, as a screen reader names it.
+  border_corner: (n: number) => `Border corner ${n}`,
   border_hint:
     "Click to place corners, drag a corner to move it, double-click to close.",
   border_pick: "Region",

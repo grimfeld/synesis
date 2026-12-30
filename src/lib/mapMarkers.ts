@@ -17,7 +17,10 @@ export interface MarkerSpec {
   html: string;
   /** Stacking: the higher, the more on top. */
   z?: number;
-  /** For a focusable one: its name, read and shown on hover. */
+  /**
+   * Its name, read out: a button's with `onOpen` (and shown on hover), an
+   * image's without. With no title the element is hidden from assistive tech.
+   */
   title?: string;
   /**
    * Show `title` in the Map's own tooltip (`.map-tip`, placed by the CSS of
@@ -73,7 +76,7 @@ export class MarkerLayer {
   /** Replace every element with these. */
   set(specs: MarkerSpec[]) {
     for (const d of this.drawn) d.marker?.remove();
-    this.drawn = specs.map((spec) => ({ spec, el: element(spec), marker: null }));
+    this.drawn = specs.map((spec) => ({ spec, el: markerElement(spec), marker: null }));
     this.cull();
     this.relabel();
   }
@@ -133,7 +136,7 @@ export class MarkerLayer {
   }
 }
 
-function element(spec: MarkerSpec): HTMLElement {
+export function markerElement(spec: MarkerSpec): HTMLElement {
   const el = document.createElement("div");
   el.className = spec.className;
   el.innerHTML = spec.html;
@@ -151,8 +154,20 @@ function element(spec: MarkerSpec): HTMLElement {
     el.addEventListener("mouseleave", show(false));
     el.addEventListener("focus", show(true));
     el.addEventListener("blur", show(false));
-  } else if (spec.title) el.title = spec.title;
-  if (spec.onOpen) {
+  } else if (spec.title && spec.onOpen) el.title = spec.title;
+  // A role and name of its own, set before MapLibre adds it: a marker without
+  // them becomes an English "Map marker" button that does nothing.
+  if (!spec.onOpen) {
+    // A name that opens nothing (a region's) is read as its name; a mark
+    // with none (a route's arrow) is decoration.
+    if (spec.title) {
+      el.setAttribute("role", "img");
+      el.setAttribute("aria-label", spec.title);
+    } else {
+      el.setAttribute("role", "presentation");
+      el.setAttribute("aria-hidden", "true");
+    }
+  } else {
     const open = spec.onOpen;
     el.tabIndex = 0;
     el.setAttribute("role", "button");

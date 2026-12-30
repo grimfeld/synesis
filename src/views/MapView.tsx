@@ -646,6 +646,8 @@ export function MapView() {
           key: b.doc,
           at: [(Math.min(...lats) + Math.max(...lats)) / 2, (Math.min(...lons) + Math.max(...lons)) / 2],
           className: "map-place-icon map-border-name",
+          // Read as the region's name, not as a button (it opens nothing).
+          title,
           html: `<div class="map-place map-place--region no-pin" data-testid="map-border-label" style="--pin:${esc(color)}"><span class="map-name">${esc(title)}</span></div>`,
         });
       }
