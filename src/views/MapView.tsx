@@ -61,7 +61,7 @@ import { ShapeOverlay, viewportOf, type OverlayShape } from "@/lib/mapOverlay";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { cssVar, esc } from "@/lib/utils";
-import { useLang, useT } from "@/i18n";
+import { useFormat, useLang, useT } from "@/i18n";
 import type { Dict } from "@/i18n/en";
 import { ViewHeader } from "@/components/ViewHeader";
 import { MapFilters } from "@/components/MapFilters";
@@ -130,8 +130,8 @@ function placeHtml(o: {
 }
 
 /** A Cluster's name: its lead with the count of the others, "Jerusalem +3". */
-function clusterName(t: Dict, lang: string, g: Cluster): string {
-  return t.map_cluster_name(g.members[0].title, (g.members.length - 1).toLocaleString(lang));
+function clusterName(t: Dict, num: (n: number) => string, g: Cluster): string {
+  return t.map_cluster_name(g.members[0].title, num(g.members.length - 1));
 }
 
 /** MapLibre's zoom 8 shows what a 256 px tile map's 9 does: its tiles are 512 px. */
@@ -149,6 +149,8 @@ export function MapView() {
   const s = useStore();
   const t = useT();
   const lang = useLang();
+  // Follows `lang`: an effect that formats with it lists `lang` among its dependencies.
+  const fmt = useFormat();
   const kindName = useKindName();
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
@@ -695,7 +697,7 @@ export function MapView() {
         // The colours of its Places, up to three then "+"; muted ones add none.
         const paint = clusterPaint(grp.members.map((x) => paintOf(x.id)));
         const colors = paint.tokens.map((tk) => cssVar(tk, placeColor));
-        const name = clusterName(t, lang, grp);
+        const name = clusterName(t, fmt.number, grp);
         const ids = grp.members.map((x) => x.id);
         placed.push({
           key: grp.key,
@@ -759,7 +761,7 @@ export function MapView() {
           `<span class="map-event map-event--cluster" data-testid="map-cluster-events" data-id="${esc(grp.members[0].id)}" ` +
           `data-ids="${esc(grp.members.map((x) => x.id).join(" "))}" data-count="${held.length}"></span>`,
         vars: { "--i": 0 },
-        title: t.map_cluster_events_label(held.length, clusterName(t, lang, grp)),
+        title: t.map_cluster_events_label(held.length, fmt.number(held.length), clusterName(t, fmt.number, grp)),
         tip: true,
         onOpen: (by) => openClusterEvents.current(grp, by),
         z: 4000,
@@ -1222,7 +1224,7 @@ export function MapView() {
             key={`${listOf.id}:${listOf.events ? "events" : "places"}`}
             map={map.current}
             at={listed.at}
-            title={listOf.events ? t.map_cluster_events_list(clusterName(t, lang, listed)) : t.map_cluster_list(listed.members[0].title)}
+            title={listOf.events ? t.map_cluster_events_list(clusterName(t, fmt.number, listed)) : t.map_cluster_list(listed.members[0].title)}
             events={!!listOf.events}
             items={
               listOf.events

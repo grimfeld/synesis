@@ -188,7 +188,7 @@ export const fr: Dict = {
   map_cluster_label: (name: string, names: string) => `${name} : ${names}`,
   map_cluster_list: (lead: string) => `Lieux réunis avec ${lead}`,
   map_cluster_close: "Fermer la liste",
-  map_cluster_events_label: (count: number, name: string) => `${count === 1 ? "1 Événement" : `${count} Événements`} à ${name}`,
+  map_cluster_events_label: (count: number, n: string, name: string) => `${count === 1 ? `${n} Événement` : `${n} Événements`} à ${name}`,
   map_cluster_events_list: (name: string) => `Événements à ${name}`,
   map_card_height: (metres: string, side: "above" | "below") =>
     side === "above" ? `environ ${metres} m au-dessus du niveau de la mer` : `environ ${metres} m au-dessous du niveau de la mer`,

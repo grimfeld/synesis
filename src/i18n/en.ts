@@ -207,8 +207,8 @@ export const en = {
   /** The list a Cluster opens at the closest zoom, where its pins still overlap. */
   map_cluster_list: (lead: string) => `Places together with ${lead}`,
   map_cluster_close: "Close the list",
-  /** A Cluster's one Event mark, in a Period: how many Events its Places have, `name` the Cluster's ("Jerusalem +3"). */
-  map_cluster_events_label: (count: number, name: string) => `${count === 1 ? "1 Event" : `${count} Events`} at ${name}`,
+  /** A Cluster's one Event mark, in a Period: how many Events its Places have (`n` formatted), `name` the Cluster's ("Jerusalem +3"). */
+  map_cluster_events_label: (count: number, n: string, name: string) => `${count === 1 ? `${n} Event` : `${n} Events`} at ${name}`,
   /** The list that mark opens: each Event with its Place. */
   map_cluster_events_list: (name: string) => `Events at ${name}`,
   /** The height read from the bundled terrain, `metres` already formatted; "about" as the data is approximate. */
