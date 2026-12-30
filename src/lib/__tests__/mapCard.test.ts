@@ -5,7 +5,7 @@ import type { DatedProperty, DocSummary, DocType, EventLink, Journey, PlaceTie }
 import { en } from "@/i18n/en";
 import { fr } from "@/i18n/fr";
 import { kindCatalogue, kindOf } from "../map";
-import { cardContents, cardPlace, heightLine, pinCard, tieLine, type CardContentsInput } from "../mapCard";
+import { cardContents, cardPlace, heightLine, pinCard, scrollToShow, tieLine, type CardContentsInput } from "../mapCard";
 
 function place(id: string, at: [number, number] | null = [31.77, 35.23]): DocSummary {
   return {
@@ -276,5 +276,24 @@ describe("tieLine", () => {
     expect(tieLine({ kind: "lived", at: null }, w)).toBe("A vécu ici");
     expect(tieLine({ kind: "born", date: "2 BCE", at: bethlehem }, w)).toBe("Naissance à Bethlehem · 2 BCE");
     expect(tieLine({ kind: "died", date: null, at: null }, w)).toBe("Décès ici");
+  });
+});
+
+// An Event mark's click opens its Place's card scrolled to that Event (#438):
+// the card's own scroll, never the Map's or the page's.
+describe("scrollToShow", () => {
+  const view = { top: 100, height: 200 };
+  it("keeps the scroll when the row is in view", () => {
+    expect(scrollToShow(view, { top: 150, height: 30 })).toBe(100);
+    expect(scrollToShow(view, { top: 100, height: 200 })).toBe(100);
+  });
+  it("scrolls down just far enough to show a row below", () => {
+    expect(scrollToShow(view, { top: 320, height: 30 })).toBe(150);
+  });
+  it("scrolls up to a row above", () => {
+    expect(scrollToShow(view, { top: 40, height: 30 })).toBe(40);
+  });
+  it("shows the top of a row taller than the view", () => {
+    expect(scrollToShow(view, { top: 400, height: 500 })).toBe(400);
   });
 });

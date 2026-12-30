@@ -344,3 +344,90 @@ describe("Map: what a Place's card holds", () => {
     }
   });
 });
+
+// An Event's mark (#438): in a Period, a click opens its Place's card with
+// the Event highlighted and in view; a double-click, or the Event on the card,
+// opens its page.
+describe("Map: an Event's mark", () => {
+  beforeEach(() => cy.openApp());
+
+  /** Set the Period from `from` BCE to `to`, BCE unless `toCe`. */
+  function setPeriod(from: string, to: string, toCe = false) {
+    cy.get("[data-testid=period]").click();
+    cy.get("[data-testid=period-from]").type(from);
+    cy.get("[data-testid=period-to]").type(to);
+    if (toCe) cy.get("[data-testid=period-to-era]").click().should("have.attr", "data-bce", "false");
+    cy.closePopover();
+  }
+  const mark = (title: string) =>
+    cy.docByTitle(title).then((ev) => cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`));
+  const row = (title: string) =>
+    cy.docByTitle(title).then((ev) => card().find(`[data-testid=map-pin-card-event][data-id="${ev.id}"]`));
+  /** The row lies wholly inside the card's visible box. */
+  const inView = ($row: JQuery<HTMLElement>) => {
+    const r = $row[0].getBoundingClientRect();
+    const c = $row[0].closest("[data-testid=map-pin-card]")!.getBoundingClientRect();
+    expect(r.top, "below the card's top").to.be.at.least(c.top - 1);
+    expect(r.bottom, "above the card's bottom").to.be.at.most(c.bottom + 1);
+  };
+
+  it("opens its Place's card on a click, the Event highlighted, and stays on the Map", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    mark("Solomon's temple built").click({ force: true });
+    cy.docByTitle("Jerusalem").then((p) => card().should("have.attr", "data-id", p.id));
+    row("Solomon's temple built").should("have.attr", "data-highlighted", "true").and(inView);
+    row("David king over all Israel").should("not.have.attr", "data-highlighted");
+    cy.get("[data-testid=map]").should("exist");
+  });
+
+  it("shows an Event behind Show more, scrolled into view", () => {
+    cy.viewport(1000, 500);
+    cy.openApp();
+    openMap();
+    // 1100 BCE to 40 CE: all seven of Jerusalem's Events but the last.
+    setPeriod("1100", "40", true);
+    mark("Pentecost 33").click({ force: true });
+    row("Pentecost 33").should("have.attr", "data-highlighted", "true").and(inView);
+    card().find("[data-testid=map-pin-card-events] [data-testid=map-pin-card-more]").should("not.exist");
+    // The card scrolled itself, not the Map.
+    card().should(($c) => expect($c[0].scrollTop).to.be.greaterThan(0));
+  });
+
+  it("moves the highlight to another Event's mark at the same Place", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    mark("Solomon's temple built").click({ force: true });
+    mark("David king over all Israel").click({ force: true });
+    row("David king over all Israel").should("have.attr", "data-highlighted", "true");
+    row("Solomon's temple built").should("not.have.attr", "data-highlighted");
+  });
+
+  it("opens the Event's page on a double-click", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    mark("Solomon's temple built").dblclick({ force: true });
+    card().should("not.exist");
+    cy.hubTitle("Solomon's temple built");
+  });
+
+  it("opens the Event's page from its highlighted row", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    mark("Solomon's temple built").click({ force: true });
+    row("Solomon's temple built").find("button").click();
+    card().should("not.exist");
+    cy.hubTitle("Solomon's temple built");
+  });
+
+  it("is reached with the keyboard: Enter opens the card with the focus in it, Escape goes back to the mark", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    mark("Solomon's temple built").parents(".maplibregl-marker").focus().type("{enter}");
+    row("Solomon's temple built").should("have.attr", "data-highlighted", "true");
+    cy.focused().should("have.attr", "data-testid", "map-pin-card");
+    cy.focused().type("{esc}");
+    card().should("not.exist");
+    mark("Solomon's temple built").parents(".maplibregl-marker").should("have.focus");
+  });
+});

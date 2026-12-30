@@ -830,10 +830,15 @@ describe("Map", () => {
     cy.docByTitle("The Exodus").then((ev) =>
       cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).should("not.exist"),
     );
-    // A mark opens its Event.
-    cy.docByTitle("Solomon's temple built").then((ev) =>
-      cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).click({ force: true }),
-    );
+    // A mark's click opens its Place's card, the Event highlighted there (#438);
+    // a double-click opens the Event.
+    cy.docByTitle("Solomon's temple built").then((ev) => {
+      const mark = () => cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`);
+      mark().click({ force: true });
+      cy.docByTitle("Jerusalem").then((p) => cy.get("[data-testid=map-pin-card]").should("have.attr", "data-id", p.id));
+      cy.get(`[data-testid=map-pin-card-event][data-id="${ev.id}"]`).should("have.attr", "data-highlighted", "true");
+      mark().dblclick({ force: true });
+    });
     cy.hubTitle("Solomon's temple built");
   });
 

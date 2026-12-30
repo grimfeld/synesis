@@ -130,9 +130,12 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=period-to]").type("1000");
     cy.closePopover();
     cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
-    cy.docByTitle("Solomon's temple built").then((ev) =>
-      cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).should("exist"),
-    );
+    // A diamond's click opens its Place's card, that Event highlighted.
+    cy.docByTitle("Solomon's temple built").then((ev) => {
+      cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).click({ force: true });
+      cy.get(`[data-testid=map-pin-card-event][data-id="${ev.id}"]`).should("have.attr", "data-highlighted", "true");
+    });
+    cy.get("[data-testid=map-pin-card-close]").click();
     // A pin's card lists the Characters there in the Period.
     cy.contains("[data-testid=map-pin]", "Jerusalem").find(".map-pin").click({ force: true });
     cy.docByTitle("David").then((david) =>

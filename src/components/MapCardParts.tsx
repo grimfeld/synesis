@@ -3,10 +3,11 @@
 // how many documents mention it and in which Books, and the Journeys that stop
 // there. Only what the Vault records (`cardContents` in lib/mapCard); a part
 // with nothing in it is left out. A long part shows a few and "Show more".
-// Every Event, Character and Journey named opens its page.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+// Every Event, Character and Journey named opens its page. An Event's mark
+// opens the card with that Event highlighted and scrolled into view (#438).
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { CardContents } from "@/lib/mapCard";
-import { tieLine } from "@/lib/mapCard";
+import { scrollToShow, tieLine } from "@/lib/mapCard";
 import { useFormat, useT } from "@/i18n";
 
 /** How many rows a part shows before "Show more". */
@@ -17,16 +18,21 @@ export interface MapCardPartsProps {
   /** The first lines of the Place's page; empty or null when it has none, undefined while read. */
   excerpt: string | null | undefined;
   bookName: (n: number) => string;
+  /** The Event whose mark opened the card: highlighted and shown, behind Show more too. */
+  highlight?: string;
   /** Open a page named on the card. */
   onOpen: (id: string) => void;
 }
 
 const NAME = "min-w-0 break-words rounded px-1 py-0.5 text-left hover:bg-accent focus-visible:outline-2";
 
-export function MapCardParts({ contents, excerpt, bookName, onOpen }: MapCardPartsProps) {
+export function MapCardParts({ contents, excerpt, bookName, highlight, onOpen }: MapCardPartsProps) {
   const t = useT();
   const fmt = useFormat();
   const { events, characters, mentions, books, journeys } = contents;
+  const lit = highlight ? events.findIndex((e) => e.doc.id === highlight) : -1;
+  const litRow = useRef<HTMLLIElement>(null);
+  useShown(litRow, lit < 0 ? null : highlight!);
   return (
     <>
       {excerpt && (
@@ -37,10 +43,18 @@ export function MapCardParts({ contents, excerpt, bookName, onOpen }: MapCardPar
       <Part
         part="events"
         title={t.map_card_events}
-        rows={events.map((e) => ({
+        open={lit >= CARD_FEW}
+        rows={events.map((e, i) => ({
           key: e.doc.id,
           node: (
-            <li key={e.doc.id} data-testid="map-pin-card-event" data-id={e.doc.id} className="flex min-w-0 flex-col">
+            <li
+              key={e.doc.id}
+              ref={i === lit ? litRow : undefined}
+              data-testid="map-pin-card-event"
+              data-id={e.doc.id}
+              data-highlighted={i === lit ? "true" : undefined}
+              className={"flex min-w-0 flex-col rounded" + (i === lit ? " bg-accent ring-1 ring-primary/40" : "")}
+            >
               <button type="button" className={NAME} onClick={() => onOpen(e.doc.id)}>
                 {e.doc.label}
               </button>
@@ -133,9 +147,21 @@ export function MapCardParts({ contents, excerpt, bookName, onOpen }: MapCardPar
  * Once shown, the button goes, and the focus moves to the first row it
  * revealed (its first button, else the list), never to `<body>`.
  */
-function Part({ part, title, rows }: { part: string; title: string; rows: { key: string; node: ReactNode }[] }) {
+function Part({
+  part,
+  title,
+  rows,
+  open = false,
+}: {
+  part: string;
+  title: string;
+  rows: { key: string; node: ReactNode }[];
+  /** Show every row, as Show more would: a row past the first few must be seen. */
+  open?: boolean;
+}) {
   const t = useT();
-  const [all, setAll] = useState(false);
+  const [shown, setAll] = useState(false);
+  const all = shown || open;
   const list = useRef<HTMLUListElement>(null);
   const revealed = useRef(false);
   useEffect(() => {
@@ -169,4 +195,41 @@ function Part({ part, title, rows }: { part: string; title: string; rows: { key:
       )}
     </section>
   );
+}
+
+/**
+ * Keep `row` in view in the card that scrolls it, from when `key` (the
+ * highlighted Event) changes: now, and again as the card is placed and fills
+ * in above it (Dates, height, first lines), until the reader scrolls or
+ * touches the card themselves. Only the card scrolls, never the Map or the page.
+ */
+function useShown(row: RefObject<HTMLElement | null>, key: string | null) {
+  useEffect(() => {
+    const el = row.current;
+    const box = el?.closest<HTMLElement>("[data-testid=map-pin-card]");
+    if (!key || !el || !box) return;
+    const show = () => {
+      const r = el.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      const top = r.top - b.top - box.clientTop + box.scrollTop;
+      box.scrollTop = scrollToShow({ top: box.scrollTop, height: box.clientHeight }, { top, height: r.height });
+    };
+    show();
+    // The card grows until it reaches its room, then its content does.
+    const ro = new ResizeObserver(show);
+    ro.observe(box);
+    for (const c of box.children) ro.observe(c);
+    const mo = new MutationObserver(show);
+    mo.observe(box, { childList: true, subtree: true, characterData: true });
+    const stop = () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+    const by = ["wheel", "pointerdown", "touchstart", "keydown"] as const;
+    for (const e of by) box.addEventListener(e, stop, { once: true, passive: true });
+    return () => {
+      stop();
+      for (const e of by) box.removeEventListener(e, stop);
+    };
+  }, [row, key]);
 }
