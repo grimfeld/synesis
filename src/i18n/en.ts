@@ -755,6 +755,11 @@ export const en = {
   link_places_done: (n: number) =>
     n === 1 ? "1 Place linked to the Bible places list." : `${n} Places linked to the Bible places list.`,
   link_places_skipped: (n: number, list: string) => `${n} skipped: ${list}.`,
+  bible_places_list: "Bible places list",
+  place_link_none: "This Place has no ID from the Bible places list, so it gets none of what the list knows.",
+  link_place: "Link to the Bible places list",
+  link_places_mention: "Places made before may have no ID either:",
+  link_places_mention_close: "Got it",
   link_places_failed: "Could not link the Places; nothing more was written.",
   link_places_kept: (n: number, list: string) =>
     `Undone, except ${list}, which ${n === 1 ? "has" : "have"} changed since.`,

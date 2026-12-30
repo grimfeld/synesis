@@ -1675,6 +1675,19 @@ describe("Locale layout", () => {
         });
       }
 
+      // A Place's page without an ID: « Relier à la liste des lieux bibliques »
+      // and, the first time, the mention of the Command with its long title
+      // beside « Compris ». Both wrap.
+      it("keeps a Place's link to the Bible places list and its mention inside a 320px phone", () => {
+        cy.bridge("create_document", { docType: "place", title: "Hebron", fields: { lat: 31.53, lon: 35.1 } });
+        cy.viewport(320, 740);
+        cy.openApp();
+        cy.openDoc("Hebron");
+        cy.get("[data-testid=hub-link-place]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=place-links-mention]").should("be.visible");
+        expectNoOverflow();
+      });
+
       // Tutorials are the longest text in the app, in a 390px bottom sheet:
       // the folder-sync ones nest a provider's instructions two levels deep,
       // and French runs half again as long. Settings lists them all for this

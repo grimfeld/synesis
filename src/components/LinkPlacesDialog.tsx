@@ -4,6 +4,7 @@ import { useLang, useT } from "@/i18n";
 import { api, type Lang, type PlaceLink } from "@/lib/api";
 import { chosenPicks, initialPicks, pickChoice, tickPlace, type Picks } from "@/lib/linkPlaces";
 import { placeRow } from "@/lib/map";
+import { focusPane } from "@/lib/focusPane";
 import { useStore } from "@/lib/store";
 import { PlaceRowText } from "@/components/PlaceRowText";
 import { Button } from "@/components/ui/button";
@@ -40,7 +41,8 @@ export function LinkPlacesDialog({ ids, onClose }: { ids?: string[]; onClose: ()
   const [links, setLinks] = useState<PlaceLink[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picks, setPicks] = useState<Picks>({});
-  // Where the focus goes back to: what opened the review, when it is still there.
+  // Where the focus goes back to: what opened the review, when it is still
+  // there, else the Pane in use.
   const opener = useRef<Element | null>(typeof document === "undefined" ? null : document.activeElement);
   const only = ids?.join("\u001f") ?? null;
   useEffect(() => {
@@ -132,10 +134,10 @@ export function LinkPlacesDialog({ ids, onClose }: { ids?: string[]; onClose: ()
       onClose={onClose}
       onCloseAutoFocus={(e) => {
         const back = opener.current;
-        if (back instanceof HTMLElement && back.isConnected && back !== document.body) {
-          e.preventDefault();
-          back.focus();
-        }
+        e.preventDefault();
+        if (back instanceof HTMLElement && back.isConnected && back !== document.body) back.focus();
+        // Opened from the Command list, whose box is gone: the Pane in use.
+        else focusPane();
       }}
       className={
         "max-h-[calc(100dvh-2rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none"

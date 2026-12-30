@@ -694,6 +694,11 @@ export const fr: Dict = {
   link_places_done: (n: number) =>
     n === 1 ? "1 Lieu relié à la liste des lieux bibliques." : `${n} Lieux reliés à la liste des lieux bibliques.`,
   link_places_skipped: (n: number, list: string) => `${n} ${n > 1 ? "laissés" : "laissé"} de côté\u202f: ${list}.`,
+  bible_places_list: "Liste des lieux bibliques",
+  place_link_none: "Ce Lieu n'a pas d'identifiant de la liste des lieux bibliques : il ne reçoit rien de ce qu'elle sait.",
+  link_place: "Relier à la liste des lieux bibliques",
+  link_places_mention: "D'autres Lieux créés avant n'en ont peut-être pas non plus :",
+  link_places_mention_close: "Compris",
   link_places_failed: "Impossible de relier les Lieux\u202f; rien de plus n’a été écrit.",
   link_places_kept: (n: number, list: string) =>
     `Annulé, sauf ${list}, ${n > 1 ? "modifiés" : "modifié"} depuis.`,

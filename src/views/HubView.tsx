@@ -120,6 +120,7 @@ import { EventFormView, HubEventsSection } from "@/components/HubEventsSection";
 import { CharacterPicker, PlacePicker, TieSection } from "@/components/TieSection";
 import { HubTiesSection } from "@/components/HubTiesSection";
 import { LifePlaceField } from "@/components/LifePlaceField";
+import { PlaceLinkSection } from "@/components/PlaceLinkSection";
 import { PossibleSites } from "@/components/PossibleSites";
 import { IconButton } from "@/components/IconButton";
 import { FieldError, PanelTitle } from "@/components/Field";
@@ -1263,6 +1264,7 @@ const HUB_SECTIONS: Record<
   place: {
     before: ({ doc, fm }) => (
       <>
+        <PlaceLinkSection doc={doc} />
         <PossibleSites key={doc.summary.id} doc={doc} fm={fm} />
         <BorderSection doc={doc} />
       </>

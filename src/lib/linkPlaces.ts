@@ -28,3 +28,30 @@ export function chosenPicks(links: PlaceLink[], picks: Picks): PlacePick[] {
     return id ? [{ id: l.id, bible_place: id }] : [];
   });
 }
+
+// The app mentions the linking Command at most once per Vault on a Device,
+// and never starts it by itself. Kept beside the Pane layout (`panes.ts`):
+// UI state, never Vault content.
+const mentionKey = (vault: string) => `synesis.place-links-mentioned:${vault}`;
+
+/**
+ * Whether the linking Command was mentioned in this Vault on this Device. A
+ * Device that cannot remember reads as seen: a mention it could not record
+ * would come back on every page.
+ */
+export function mentionSeen(vault: string, storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): boolean {
+  try {
+    return !storage || storage.getItem(mentionKey(vault)) === "1";
+  } catch {
+    return true;
+  }
+}
+
+/** Record that the linking Command was mentioned in this Vault on this Device. */
+export function markMentionSeen(vault: string, storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage): void {
+  try {
+    storage?.setItem(mentionKey(vault), "1");
+  } catch {
+    // Private mode or a full disk: then it reads as seen anyway.
+  }
+}
