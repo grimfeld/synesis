@@ -1,6 +1,7 @@
 // Map filtering (PLAN §19.5): four axes, AND across them, OR within each.
 import { describe, expect, it } from "vitest";
 import type { DocSummary, GazetteerHit, NameEntry } from "../api";
+import { FRONTMATTER } from "../docTypes";
 import {
   activeCount,
   hasPin,
@@ -20,7 +21,9 @@ import {
   knownPlaces,
   lookupChoices,
   pickedPlace,
+  pickedPlaceForm,
   placeFields,
+  aliasesUnder,
   placeRow,
   stopChoices,
   stopEntry,
@@ -948,6 +951,66 @@ describe("pickedPlace (the names a picked Bible place gets, PLAN §43)", () => {
     expect(placeFields(pisidia)).toMatchObject({ bible_place: "a6c704a", lat: 1, lon: 2 });
     // No Alias, no `aliases:` line.
     expect(pickedPlace(hit("Corinth"), "en", []).fields).not.toHaveProperty("aliases");
+  });
+});
+
+describe("a picked Bible place under a title it keeps (PLAN §43)", () => {
+  const hit = (name: string, more: Partial<GazetteerHit> = {}): GazetteerHit => ({
+    id: `id-${name}`,
+    name,
+    lat: 1,
+    lon: 2,
+    modern_name: "",
+    name_fr: null,
+    verses: 3,
+    first_verses: [],
+    names: [],
+    note: null,
+    note_fr: null,
+    kind: null,
+    cited_verse: null,
+    share_en: "alone",
+    share_fr: "alone",
+    vault: [],
+    ...more,
+  });
+  const lystra = hit("Lystra", { id: "a-lys", name_fr: "Lystre", modern_name: "Hatunsaray", kind: "settlement" });
+  const pisidia = hit("Antioch 2", {
+    id: "a6c704a",
+    name_fr: "Antioche",
+    note: "in Pisidia",
+    note_fr: "de Pisidie",
+    share_en: "other",
+    share_fr: "other",
+  });
+
+  it("keeps the pick's own name as an Alias when the link names it otherwise", () => {
+    // `[[Lystre]]`, Lystra picked: the page is "Lystre", and "Lystra" must not be lost.
+    expect(aliasesUnder(pickedPlace(lystra, "en", []), "Lystre")).toEqual(["Lystra"]);
+    expect(aliasesUnder(pickedPlace(lystra, "fr", []), "Lystra (Lycaonia)")).toEqual(["Lystre", "Lystra"]);
+  });
+
+  it("drops the title kept, and never makes a qualified title an Alias", () => {
+    expect(aliasesUnder(pickedPlace(lystra, "en", []), "Lystra")).toEqual(["Lystre"]);
+    // "Antioch (of Pisidia)" is not a name the text uses; its plain name already is an Alias.
+    expect(aliasesUnder(pickedPlace(pisidia, "en", []), "Pisidian Antioch")).toEqual(["Antioch", "Antioche"]);
+    expect(aliasesUnder(pickedPlace(pisidia, "en", []), "Antioch")).toEqual(["Antioche"]);
+  });
+
+  it("fills the New Place form as the pick's own front matter reads", () => {
+    const yalvac = { ...pisidia, modern_name: "Yalvaç", kind: "settlement" };
+    const picked = pickedPlace(yalvac, "en", []);
+    expect(FRONTMATTER.place!(pickedPlaceForm(yalvac, picked.aliases))).toEqual(picked.fields);
+    expect(pickedPlaceForm(lystra, ["Lystra"])).toEqual({
+      bible_place: "a-lys",
+      aliases: JSON.stringify(["Lystra"]),
+      lat: "1",
+      lon: "2",
+      modern_name: "Hatunsaray",
+      place_kind: "settlement",
+    });
+    // No kind in the list: none is set, so one already chosen stays.
+    expect(pickedPlaceForm(pisidia, [])).not.toHaveProperty("place_kind");
   });
 });
 

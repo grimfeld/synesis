@@ -58,7 +58,15 @@ import {
   TYPE_FILTERS,
 } from "@/lib/paletteQuery";
 import { useStore } from "@/lib/store";
-import { knownPlaces, pickedPlace, placeRow, type PickedPlace, type PlaceRow } from "@/lib/map";
+import {
+  aliasesUnder,
+  knownPlaces,
+  pickedPlace,
+  pickedPlaceForm,
+  placeRow,
+  type PickedPlace,
+  type PlaceRow,
+} from "@/lib/map";
 import { useNames } from "@/lib/useNames";
 import { focusOpenedTitle, KnownPlaceNotice } from "./KnownPlaceNotice";
 import { PlaceRowText } from "./PlaceRowText";
@@ -1271,12 +1279,8 @@ const TYPE_FIELDS: Record<
           const kept = title.trim() && title !== f.picked_title ? title : null;
           if (!kept) setTitle(picked.title);
           set("picked_title", picked.title);
-          set("bible_place", h.id);
-          set("aliases", JSON.stringify(picked.aliases.filter((a) => a !== kept)));
-          set("lat", String(h.lat));
-          set("lon", String(h.lon));
-          set("modern_name", h.modern_name);
-          if (h.kind) set("place_kind", h.kind);
+          const form = pickedPlaceForm(h, picked.aliases.filter((a) => a !== kept));
+          for (const [k, v] of Object.entries(form)) set(k, v);
         }}
       />
     </div>
@@ -2212,7 +2216,11 @@ function CreateLink({
     onClose();
   };
   const create = async () => {
-    const fields = type === "place" && picked ? FRONTMATTER.place?.(placeForm(picked.hit, picked.place, title)) : undefined;
+    // The title stays the link's, so the pick's own names become Aliases.
+    const fields =
+      type === "place" && picked
+        ? FRONTMATTER.place?.(pickedPlaceForm(picked.hit, aliasesUnder(picked.place, title)))
+        : undefined;
     await s.createDoc(type, title, fields);
     onClose();
   };
@@ -2261,21 +2269,6 @@ function CreateLink({
       </div>
     </Shell>
   );
-}
-
-/**
- * The New Place form a Bible place picked for a page titled `title` fills:
- * the title is kept, so the picked names other than it become Aliases.
- */
-function placeForm(hit: GazetteerHit, picked: PickedPlace, title: string): Record<string, string> {
-  return {
-    bible_place: hit.id,
-    aliases: JSON.stringify(picked.aliases.filter((a) => a !== title)),
-    lat: String(hit.lat),
-    lon: String(hit.lon),
-    modern_name: hit.modern_name,
-    ...(hit.kind ? { place_kind: hit.kind } : {}),
-  };
 }
 
 /**

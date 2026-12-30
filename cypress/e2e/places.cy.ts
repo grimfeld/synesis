@@ -520,6 +520,19 @@ describe("Places", () => {
       );
     });
 
+    it("Missing page: a pick under its other-language name keeps the pick's own name as an Alias (PLAN §43)", () => {
+      missing("Lystre");
+      cy.get("[data-testid=gazetteer-option]").contains("Lystra").click();
+      cy.get("[data-testid=create-link-create]").click();
+      cy.hubTitle("Lystre");
+      cy.docByTitle("Lystre").then((d) =>
+        cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+          // A list of one, inline or a block: "Lystra", the name the pick is known by.
+          expect(text).to.match(/^aliases:(\s*-\s*|\s*\[\s*)"?Lystra"?\s*\]?$/m);
+        }),
+      );
+    });
+
     it("Missing page: a name the Vault has says so, and opens that Place (PLAN §43)", () => {
       missing("Éphèse");
       cy.get("[data-testid=create-link] [data-testid=place-known-place]").should("contain", "You already have this Place: Ephesus");

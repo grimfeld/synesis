@@ -1621,7 +1621,7 @@ A second "Antioch" or Ephesus was made without a word. Now the New Place dialog 
 A Place made from a link to a missing page got no lookup, so it had no position.
 
 1. **The list, searched by the link's name.** The dialog that creates a missing page (`CreateLink`, `src/components/Dialogs.tsx`, opened from **Unresolved links** in the sidebar, a hover card or following the link) shows the Bible places lookup when the type is Place, holding the link's name and focused, so the matching places are listed at once. The notice above it says when the Vault already has a Place by that name, with **Open it**.
-2. **A pick gives position and ID.** `placeForm(hit, picked, title)` fills `bible_place`, `lat`, `lon`, `modern_name` and the kind as the New Place dialog does, and the picked names other than the title become Aliases.
+2. **A pick gives position and ID.** `pickedPlaceForm` (`src/lib/map.ts`), which the New Place dialog's pick uses too, fills `bible_place`, `lat`, `lon`, `modern_name` and the kind, and the pick's names other than the title become Aliases (`aliasesUnder`): its plain name and its name in the other language, never a title that says which place it is. `[[Lystre]]` picking Lystra makes "Lystre" with the Alias "Lystra".
 3. **The title stays the link's**, whatever the pick would title it, so the link resolves to the new page and no file is rewritten: `[[Pisidian Antioch]]` picking Antioch in Pisidia makes "Pisidian Antioch" with the ID `a6c704a`.
 4. **No pick** makes a plain Place, as before; other types are unchanged.
 

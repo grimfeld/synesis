@@ -366,6 +366,8 @@ export interface PickedPlace {
   title: string;
   /** The plain name when the title says which it is, then its name in the other language; never a modern name. */
   aliases: string[];
+  /** Its plain name and its name in the other language, whatever the title: what it is called in a text. */
+  names: string[];
   /** `placeFields`, with the Aliases when there are any. */
   fields: Frontmatter;
 }
@@ -399,8 +401,36 @@ export function pickedPlace(hit: GazetteerHit, lang: Lang, places: DocSummary[])
   const taken = places.some((p) => fold(p.title) === fold(plain));
   const which = share === "other" || (share === "most_mentioned" && taken) ? qualifier(hit, lang, plain) : null;
   const title = which ? `${plain} (${which})` : plain;
-  const aliases = [...new Set([plain, other])].filter((n) => n !== title);
-  return { title, aliases, fields: { ...placeFields(hit), ...(aliases.length ? { aliases } : {}) } };
+  const names = [...new Set([plain, other])];
+  const aliases = names.filter((n) => n !== title);
+  return { title, aliases, names, fields: { ...placeFields(hit), ...(aliases.length ? { aliases } : {}) } };
+}
+
+/**
+ * The Aliases a Bible place picked for a page that keeps `title` gets (a
+ * missing page made a Place, PLAN §43): the pick's names, its plain one and
+ * the other language's, other than `title`. A title that says which place it
+ * is ("Antioch (of Pisidia)") is not among them: no text names it so, and
+ * its plain name already is one.
+ */
+export function aliasesUnder(picked: PickedPlace, title: string): string[] {
+  return picked.names.filter((n) => n !== title);
+}
+
+/**
+ * The New Place form a Bible place picked fills, with `aliases` as its
+ * Aliases: the fields `FRONTMATTER.place` turns into `placeFields`. No kind in
+ * the list sets none, so a kind already chosen stays.
+ */
+export function pickedPlaceForm(hit: GazetteerHit, aliases: string[]): Record<string, string> {
+  return {
+    bible_place: hit.id,
+    aliases: JSON.stringify(aliases),
+    lat: String(hit.lat),
+    lon: String(hit.lon),
+    modern_name: hit.modern_name,
+    ...(hit.kind ? { place_kind: hit.kind } : {}),
+  };
 }
 
 /**
