@@ -4,6 +4,7 @@
 import { Eye, Filter, X } from "lucide-react";
 import type { DocSummary, DocType } from "@/lib/api";
 import { activeCount, clearFilters, type Filters } from "@/lib/timeline";
+import { TIMELINE_TYPES } from "@/lib/timelineFilters";
 import { propertyLabel, useT } from "@/i18n";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -15,17 +16,6 @@ import {
 } from "@/components/ui/popover";
 import { TypeDot } from "@/components/DocLink";
 import { Chips } from "@/components/FilterChips";
-
-/** The Subject types that can carry a Date, and so can own a Lane. */
-export const TIMELINE_TYPES: DocType[] = [
-  "event",
-  "character",
-  "place",
-  "concept",
-  // A Journey's `start` / `end` make it a dated Subject, so it owns a Lane and
-  // draws as a span like any other (PLAN §19.12).
-  "journey",
-];
 
 
 export function TimelineFilters({

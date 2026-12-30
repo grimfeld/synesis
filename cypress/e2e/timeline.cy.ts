@@ -75,7 +75,7 @@ describe("Timeline", () => {
       expect(clustered).to.be.greaterThan(0);
     });
     // Narrowing to Paul leaves few enough Events that none of them Cluster.
-    cy.get("[data-testid=tl-search]").type("Paul");
+    cy.showOnlyMatches("Paul");
     cy.docByTitle("Paul in Ephesus").then((ev) => {
       // The Event sits on the Events lane, and in the Lanes of the Characters
       // it names once one is picked: a row shows only its Subject's bar.
@@ -95,7 +95,7 @@ describe("Timeline", () => {
       });
     });
     // Approximate Dates are drawn faded, once nothing Clusters over them.
-    cy.get("[data-testid=tl-search]").clear().type("anointed");
+    cy.showOnlyMatches("anointed");
     // This Event names David alone, so it sits on his Lane, not the Events
     // Lane; the search brings David's row, placed at it.
     cy.docByTitle("David anointed king").then((ev) => {
@@ -109,13 +109,13 @@ describe("Timeline", () => {
       });
       cy.get(`[data-testid=tl-lane][data-lane=events] [data-doc=${ev.id}]`).should("not.exist");
     });
-    cy.get("[data-testid=tl-search]").clear();
+    cy.clearTimelineFilters();
   });
 
   it("fades each uncertain end of a bar on its own, here and in the Hub", () => {
     // Job: born "2000? BCE" (a guess), died "c. 1800 BCE" (approximate).
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=tl-search]").type("Job");
+    cy.showOnlyMatches("Job");
     cy.docByTitle("Job").then((job) => {
       cy.get(`[data-testid=tl-subject][data-subject=${job.id}] [data-testid=tl-mark][data-doc=${job.id}]`)
         .should("have.attr", "data-from-certainty", "guess")
@@ -130,7 +130,7 @@ describe("Timeline", () => {
       cy.get(`[data-testid=tl-subject][data-subject=${job.id}] [data-testid=tl-mark][data-doc=${job.id}] title`)
         .should("contain", "2000? BCE");
     });
-    cy.get("[data-testid=tl-search]").clear();
+    cy.clearTimelineFilters();
     // David: born "c. 1107 BCE", died "1037 BCE". Only the start is unsure.
     cy.docByTitle("David").then((david) => {
       cy.get(`[data-testid=tl-subject][data-subject=${david.id}] [data-testid=tl-mark][data-doc=${david.id}][data-from-certainty]`)
@@ -176,7 +176,7 @@ describe("Timeline", () => {
       });
     });
     // Narrow first: at fit zoom this Event sits inside a Cluster.
-    cy.get("[data-testid=tl-search]").type("Death of Jesus");
+    cy.showOnlyMatches("Death of Jesus");
     cy.docByTitle("Death of Jesus").then((ev) => {
       cy.get(
         `[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`,
@@ -409,13 +409,13 @@ describe("Timeline", () => {
       });
       // Filters never change the strip's years or its marks.
       cy.get("[data-testid=tl-strip-mark]").its("length").then((marks) => {
-        cy.get("[data-testid=tl-search]").type("Paul");
+        cy.showOnlyMatches("Paul");
         cy.get("[data-testid=tl-strip]").should(($s) => {
           expect(Number($s.attr("data-from"))).to.equal(all.from);
           expect(Number($s.attr("data-to"))).to.equal(all.to);
         });
         cy.get("[data-testid=tl-strip-mark]").should("have.length", marks);
-        cy.get("[data-testid=tl-search]").clear();
+        cy.clearTimelineFilters();
       });
     });
   });
@@ -529,12 +529,12 @@ describe("Timeline", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get(subjects()).its("length").as("all", { type: "static" });
     // Title search narrows to the Subjects that match, badge counts the restriction.
-    cy.get("[data-testid=tl-search]").type("Paul");
+    cy.showOnlyMatches("Paul");
     cy.get("[data-testid=tl-subject][data-type=character]")
       .should("have.length", 1)
       .and("contain", "Paul");
     cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1");
-    cy.get("[data-testid=tl-search]").clear();
+    cy.clearTimelineFilters();
     cy.get("@all").then((all) => {
       cy.get(subjects()).should("have.length", Number(all));
     });
@@ -573,16 +573,15 @@ describe("Timeline", () => {
             `[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}], [data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]`,
           ).should("exist");
           cy.get(`[data-testid=tl-subject][data-subject=${timothy.id}]`).should("exist");
-          // Narrowed to the Event's own title, nothing Clusters it away.
-          cy.get("[data-testid=tl-search]").type("Ephesus");
-          cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).should("exist");
-          cy.get("[data-testid=tl-search]").clear();
           // Timeline -> Hub -> back keeps the Lane hidden (store state).
           cy.get(`[data-testid=tl-subject][data-subject=${timothy.id}] [data-testid=tl-subject-name]`).dblclick();
           cy.hubTitle("Timothy");
           cy.get("[data-testid=nav-timeline]").click();
           cy.get(subjects()).should("exist");
           cy.get(`[data-testid=tl-subject][data-subject=${paul.id}]`).should("not.exist");
+          // Narrowed to the Event's own title, nothing Clusters it away.
+          cy.showOnlyMatches("Ephesus");
+          cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).should("exist");
         });
       });
     });
@@ -726,12 +725,12 @@ describe("Timeline", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.docByTitle("Zilpah").then((zilpah) => {
       hideFromLane(zilpah.id);
-      cy.get("[data-testid=tl-search]").type("Zilpah");
+      cy.showOnlyMatches("Zilpah");
       cy.get("[data-testid=tl-empty]").should("contain", "1 matching Lane is hidden.");
       cy.get("[data-testid=tl-empty-clear]").should("be.visible");
       cy.get("[data-testid=tl-empty-show-hidden]").click();
       cy.get(`[data-testid=tl-subject][data-subject=${zilpah.id}]`).should("exist");
-      cy.get("[data-testid=tl-search]").should("have.value", "Zilpah");
+      cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1");
     });
   });
 
@@ -743,7 +742,6 @@ describe("Timeline", () => {
       cy.openDoc("Abraham");
       cy.get("[data-testid=tl-open-full]").click();
       cy.get(pickLane).should("have.attr", "data-lane", abraham.id);
-      cy.get("[data-testid=tl-search]").should("have.value", "");
       cy.get(`[data-testid=tl-subject][data-subject=${abraham.id}]`).should("not.exist");
       cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1");
     });
@@ -770,7 +768,7 @@ describe("Timeline", () => {
 
   it("shows a one-Character Event matching the search on its Character's Lane, though the Character does not match", () => {
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=tl-search]").type("conversion");
+    cy.showOnlyMatches("conversion");
     onLaneOf("Paul", "Paul's conversion").should("have.length", 1);
     ownDatesGone("Paul");
     cy.docByTitle("Paul's conversion").then((ev) =>
@@ -808,14 +806,14 @@ describe("Timeline", () => {
     cy.closePopover();
     cy.get("[data-testid=tl-subject][data-type=character]").should("not.exist");
     // Its own match brings no Lane back: Damascus has none either.
-    cy.get("[data-testid=tl-search]").type("conversion");
+    cy.showOnlyMatches("conversion");
     cy.get("[data-testid=tl-lane], [data-testid=tl-subject]").should("not.exist");
     cy.get("[data-testid=tl-empty]").should("be.visible");
   });
 
   it("hides the Events shown only on a Lane hidden by hand, offers the Lane back when one matches, and brings them back with it", () => {
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=tl-search]").type("conversion");
+    cy.showOnlyMatches("conversion");
     cy.docByTitle("Paul").then((paul) => {
       hideFromLane(paul.id);
       // The Event's own match does not bring back a Lane hidden by hand.
@@ -837,7 +835,6 @@ describe("Timeline", () => {
           cy.get("[data-testid=hub-minitimeline] [data-testid=tl-open-full]").click();
           cy.get(eventCard).should("have.attr", "data-event", ev.id);
           // A pick, not a filter: no search, Paul's Lane still hidden.
-          cy.get("[data-testid=tl-search]").should("have.value", "");
           cy.get(`[data-testid=tl-subject][data-subject=${paul.id}]`).should("not.exist");
           cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", active);
         });
@@ -847,7 +844,11 @@ describe("Timeline", () => {
 
   it("says so when the filters match nothing, and clears them from there", () => {
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=tl-search]").type("nothing matches this");
+    // The Characters' kind off, and only a Character's title: nothing is left.
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-filter-kinds] [data-value=character]").click();
+    cy.closePopover();
+    cy.showOnlyMatches("Zilpah");
     cy.get("[data-testid=tl-empty]")
       .should("be.visible")
       .and("not.contain", "Nothing dated yet");
@@ -949,11 +950,11 @@ describe("Timeline", () => {
     lane("Moses").should("not.exist");
     // It names David alone, so it is on his Lane, there inside a Cluster until
     // a search leaves it by itself.
-    cy.get("[data-testid=tl-search]").type("anointed");
+    cy.showOnlyMatches("anointed");
     cy.docByTitle("David anointed king").then((ev) =>
       lane("David").find(`[data-doc=${ev.id}]`).should("exist"),
     );
-    cy.get("[data-testid=tl-search]").clear();
+    cy.clearTimelineFilters();
     eventMark("Solomon's temple built").should("not.exist");
     // Several Places are any of them: Paul is in Ephesus during his stay.
     pickPlace("Ephesus");
@@ -1090,7 +1091,7 @@ describe("Timeline", () => {
         ).to.not.equal(0);
       });
     // A search narrows the lines with the marks; an approximate Date is dashed.
-    cy.get("[data-testid=tl-search]").type(title);
+    cy.showOnlyMatches(title);
     cy.docByTitle(title).then((ev) => {
       cy.get("[data-testid=tl-event-line]")
         .should("have.length", 1)
@@ -1104,7 +1105,7 @@ describe("Timeline", () => {
       cy.hubTitle(title);
     });
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=tl-search]").clear();
+    cy.clearTimelineFilters();
     cy.get("[data-testid=tl-event-line]").should("have.length.greaterThan", 1);
     // Hiding the Events kind removes every line.
     cy.get("[data-testid=tl-filter]").click();
@@ -1125,7 +1126,7 @@ describe("Timeline", () => {
     cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0");
     cy.get("[data-testid=tl-filter-clear]").should("not.exist");
     // Clear leaves it as it is.
-    cy.get("[data-testid=tl-search]").type("Paul");
+    cy.showOnlyMatches("Paul");
     cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1").click();
     cy.get("[data-testid=tl-filter-clear]").click();
     cy.get("[data-testid=tl-event-lines-toggle]").should("be.checked");
@@ -1285,7 +1286,7 @@ describe("Timeline", () => {
       cy.hubTitle("David");
     });
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=tl-search]").type("Ephesus");
+    cy.showOnlyMatches("Ephesus");
     cy.docByTitle("Paul in Ephesus").then((ev) => {
       cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).dblclick({
         force: true,
@@ -1461,7 +1462,7 @@ describe("Timeline", () => {
   // pointer; no New Event opens.
   it("picks an Event on the first click of a double-click on its mark, opens its Hub, and adds nothing", () => {
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=tl-search]").type("Ephesus");
+    cy.showOnlyMatches("Ephesus");
     eventCount().then((before) => {
       cy.docByTitle("Paul in Ephesus").then((ev) => {
         cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).then(($m) => {
@@ -1694,7 +1695,7 @@ describe("Timeline", () => {
    */
   const clickEvent = (title: string, lane = "events") =>
     cy.docByTitle(title).then((ev) => {
-      cy.get("[data-testid=tl-search]").type(title);
+      cy.showOnlyMatches(title);
       if (lane === "events")
         cy.get(`${eventsLane} [data-testid=tl-mark][data-doc=${ev.id}]`).click({ force: true });
       else {
@@ -1747,7 +1748,7 @@ describe("Timeline", () => {
                   .should("have.length", 3)
                   .each(($m) => expect($m.attr("data-doc")).to.equal(ev.id));
                 // A pick is no filter: the search is as it was.
-                cy.get("[data-testid=tl-search]").should("have.value", euphrates);
+                cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1");
                 // Open Hub opens it; the pick waits on the Timeline.
                 cy.get("[data-testid=tl-event-hub]").click();
                 cy.hubTitle(euphrates);
@@ -1774,7 +1775,7 @@ describe("Timeline", () => {
         .and("have.text", "Moses (about 120)");
     });
     cy.get("[data-testid=tl-event-close]").click();
-    cy.get("[data-testid=tl-search]").clear();
+    cy.clearTimelineFilters();
     // 537 BCE: Jeremiah died c. 580 BCE, and no one else with both Dates lived then.
     clickEvent("Return from exile");
     cy.get("[data-testid=tl-event-places]").should("contain", "Jerusalem");
@@ -1792,7 +1793,7 @@ describe("Timeline", () => {
     cy.get(eventCard).should("not.exist");
     cy.get("[data-testid=tl-pick-moment]").should("not.exist");
     cy.get("[data-testid=timeline]").should("have.focus");
-    cy.get("[data-testid=tl-search]").clear();
+    cy.clearTimelineFilters();
     cy.docByTitle("Abraham").then((abraham) =>
       cy.docByTitle(euphrates).then((ev) => {
         pickByName(abraham.id);
@@ -1825,7 +1826,7 @@ describe("Timeline", () => {
 
   it("picks an Event from the keyboard, its title and Date read out", () => {
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=tl-search]").type("Return from exile");
+    cy.showOnlyMatches("Return from exile");
     cy.docByTitle("Return from exile").then((ev) => {
       cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`)
         .should("have.attr", "tabindex", "0")
@@ -1875,7 +1876,7 @@ describe("Timeline", () => {
     cy.docByTitle("Cy Step 1").then((one) =>
       cy.docByTitle("Cy Step 2").then((two) =>
         cy.docByTitle("Cy Step 3").then((three) => {
-          cy.get("[data-testid=tl-search]").type("Cy Step");
+          cy.showOnlyMatches("Cy Step");
           cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${three.id}]`).click({
             force: true,
           });
@@ -1896,7 +1897,7 @@ describe("Timeline", () => {
             expect(v.to).to.be.above(-899);
           });
           // A pick is no filter: the search is as it was.
-          cy.get("[data-testid=tl-search]").should("have.value", "Cy Step");
+          cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1");
           cy.get("[data-testid=tl-event-next]").click();
           cy.get(eventCard).should("have.attr", "data-event", two.id);
           cy.get("[data-testid=tl-event-next]").click();

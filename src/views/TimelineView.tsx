@@ -45,7 +45,6 @@ import {
   Maximize2,
   Plus,
   Scan,
-  Search,
   Undo2,
   ZoomIn,
   ZoomOut,
@@ -121,8 +120,8 @@ import { filterByPeriod, isFiltered, itemsOf, NO_PERIOD_FILTER, tiesOf } from "@
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { useQuery } from "@/lib/useQuery";
 import { TimelineFilters } from "@/components/TimelineFilters";
+import { TimelineSearch } from "@/components/TimelineSearch";
 import { PeriodBar } from "@/components/PeriodBar";
-import { Input } from "@/components/ui/input";
 import { useStore } from "@/lib/store";
 import { propertyLabel, useFormat, useLang, useT } from "@/i18n";
 import { OverviewStrip } from "@/components/OverviewStrip";
@@ -502,8 +501,8 @@ export function TimelineView() {
     (y: number) => GUTTER + ((y - from) / (to - from)) * plotW,
     [from, to, plotW, GUTTER],
   );
-  // "Open in Timeline" asked for the picked Subject's years, or the picked
-  // Event's: the view Zoom to its years shows, moved to once its Lane or mark
+  // "Open in Timeline" or the search asked for the picked Subject's years, or
+  // the picked Event's: the view Zoom to its years shows, moved to once its Lane or mark
   // is known, then forgotten (also when there is nothing to show).
   const goTo = s.timelineGoTo;
   const setGoTo = s.setTimelineGoTo;
@@ -1230,16 +1229,15 @@ export function TimelineView() {
           {nothing ? t.no_timeline : t.timeline_hint(MOD)}
         </span>
         <div className="ml-auto flex items-center gap-1">
-          <div className="relative hidden lg:block">
-            <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              data-testid="tl-search"
-              value={f.search}
-              onChange={(e) =>
-                s.setTimelineFilters({ ...f, search: e.currentTarget.value })
-              }
-              placeholder={t.tl_filter_search}
-              className="h-8 w-40 pl-7 text-xs"
+          <div className="hidden lg:block">
+            <TimelineSearch
+              rows={rows}
+              lanes={allLanes}
+              matched={matched}
+              hiddenLanes={f.hiddenLanes}
+              loaded={!!data}
+              onPick={(p) => { choose(p, true); setGoTo(p.id); }}
+              onShowOnly={(search) => s.setTimelineFilters({ ...f, search })}
             />
           </div>
           <TimelineFilters

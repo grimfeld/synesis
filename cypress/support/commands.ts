@@ -61,6 +61,13 @@ declare global {
        * are kept per Vault.
        */
       resetTimelineFilters(): Chainable<void>;
+      /**
+       * Narrow the Timeline to the titles holding `text`, as a user does: type
+       * it in the search, then "Show only matches for '…'" (PLAN §48).
+       */
+      showOnlyMatches(text: string): Chainable<void>;
+      /** Undo `showOnlyMatches`: Clear filters, so the Timeline's other filters go too. */
+      clearTimelineFilters(): Chainable<void>;
       /** Find a document summary by title in the engine. */
       docByTitle<T = { id: string; path: string; title: string; type: string }>(title: string): Chainable<T>;
       /** Wait until the document with this title is the file at `path`: a move is written a moment after the click or drop. */
@@ -197,6 +204,18 @@ Cypress.Commands.add("menuClosed", () => {
 Cypress.Commands.add("closePopover", () => {
   cy.get("body").type("{esc}");
   cy.get("[data-slot=popover-content]").should("not.exist");
+});
+
+Cypress.Commands.add("showOnlyMatches", (text) => {
+  cy.get("[data-testid=tl-search]").clear().type(text);
+  cy.get("[data-testid=tl-search-only]").click();
+  cy.get("[data-testid=tl-search]").should("have.value", "");
+});
+
+Cypress.Commands.add("clearTimelineFilters", () => {
+  cy.get("[data-testid=tl-filter]").click();
+  cy.get("[data-testid=tl-filter-clear]").click();
+  cy.closePopover();
 });
 
 Cypress.Commands.add("hubTitle", (title) => {

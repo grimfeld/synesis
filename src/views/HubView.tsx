@@ -92,6 +92,7 @@ import { editableCorners, isRegion } from "@/lib/border";
 import { useBorders, useDeleteBorder, useDrawBorder, useImportBorder } from "@/lib/useBorders";
 import { useRoughBorderIds } from "@/lib/roughBorders";
 import { RoughBorderButton } from "@/components/RoughBorderButton";
+import { takeHubFocus } from "@/lib/hubFocus";
 import { useDocument } from "@/lib/useDocument";
 import { sourceLink } from "@/lib/docPicker";
 import { findStudyNote, openStudyNote } from "@/lib/openStudyNote";
@@ -170,6 +171,7 @@ export function HubView({ id }: { id: string }) {
   const s = useStore();
   const t = useT();
   const d = useDocument(id);
+  const page = useCallback((el: HTMLDivElement | null) => takeHubFocus(id, el), [id]);
   const { edit: editSites } = useSiteEdit();
   const [hover, setHover] = useState<HoverState | null>(null);
   // Above both the Dates and the Properties sections: either may name a Date.
@@ -489,7 +491,7 @@ export function HubView({ id }: { id: string }) {
           </IconButton>
         )}
       </header>
-      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
+      <div ref={page} data-testid="hub-page" className="thin-scroll min-h-0 flex-1 overflow-y-auto outline-none">
         <div className="mx-auto w-full max-w-[860px] px-8 pt-8 pb-24">
           <HubHeader
             doc={doc}
