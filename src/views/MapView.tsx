@@ -70,6 +70,7 @@ import { MapTypeChoice } from "@/components/MapTypeChoice";
 import { MapCannotDraw } from "@/components/MapCannotDraw";
 import { MapPinCard } from "@/components/MapPinCard";
 import { MapClusterList } from "@/components/MapClusterList";
+import { useKindName } from "@/components/KindPicker";
 import { MapCardParts } from "@/components/MapCardParts";
 import { PeriodBar } from "@/components/PeriodBar";
 import { PeriodSlider } from "@/components/PeriodSlider";
@@ -148,6 +149,7 @@ export function MapView() {
   const s = useStore();
   const t = useT();
   const lang = useLang();
+  const kindName = useKindName();
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
   // Places' pins, then Event marks and route arrows above them: page
@@ -1213,7 +1215,7 @@ export function MapView() {
                   }))
                 : listed.members.map((x) => {
                     const kind = kindById.get(x.id) ?? null;
-                    return { id: x.id, title: x.title, sub: kind ? (kind.label ?? t.place_kind[kind.name] ?? kind.name) : null };
+                    return { id: x.id, title: x.title, sub: kind ? kindName(kind) : null };
                   })
             }
             sheet={narrow}
