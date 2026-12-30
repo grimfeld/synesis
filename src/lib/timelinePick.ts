@@ -82,10 +82,11 @@ export const LABEL_GAP = 8;
 
 /**
  * Give each label the first line, from the top, where it overlaps no label
- * already there, in the order they start across the plot; a label that fits
- * no line under `maxLines` is left out (its mark keeps its tooltip), and so is
- * one hanging from outside `plot`. A label that would run past an edge of
- * `plot` slides in to it instead.
+ * already there, in the order they start across the plot, a mark's label
+ * before any Place's; a label that fits no line under `maxLines` is left out,
+ * and so is one hanging from outside `plot`. The picked Lane never leaves a
+ * mark's label out: it merges that mark into a Cluster (`layoutPickedLane`).
+ * A label that would run past an edge of `plot` slides in to it instead.
  */
 export function stackLabels(
   items: LabelItem[],
@@ -100,17 +101,21 @@ export function stackLabels(
     const x = Math.max(left, Math.min(start, right - w));
     return { it, x, end: x + w };
   });
-  boxes.sort((a, b) => a.x - b.x);
-  // Where each line's last label ends.
-  const ends: number[] = [];
+  // Marks' labels first, then the Places', each in the order they start.
+  boxes.sort((a, b) => Number(a.it.place != null) - Number(b.it.place != null) || a.x - b.x);
+  // What each line already holds.
+  const lines: { x: number; end: number }[][] = [];
   const out: StackedLabel[] = [];
+  const clear = (line: { x: number; end: number }[], b: { x: number; end: number }) =>
+    line.every((o) => b.x >= o.end + LABEL_GAP || b.end + LABEL_GAP <= o.x);
   for (const b of boxes) {
-    let line = ends.findIndex((e) => b.x >= e + LABEL_GAP);
+    let line = lines.findIndex((l) => clear(l, b));
     if (line < 0) {
-      if (ends.length >= maxLines) continue;
-      line = ends.length;
+      if (lines.length >= maxLines) continue;
+      line = lines.length;
+      lines.push([]);
     }
-    ends[line] = b.end;
+    lines[line].push(b);
     out.push({ ...b.it, x: b.x, line });
   }
   return out;
@@ -152,7 +157,7 @@ export function pickedLabelItems(
   const out: LabelItem[] = [];
   for (const p of placed) {
     const cluster = p.marks.length > 1;
-    const seen = p.x2 != null && p.x < plot[0] && p.x2 >= plot[0] ? plot[0] : p.x;
+    const seen = labelX(p, plot);
     if (!cluster) out.push({ key: p.key, x: seen, text: p.marks[0].label });
     for (const m of p.marks) {
       const which = lifeDate(m);
@@ -208,4 +213,76 @@ export function markName(m: Mark): string {
 export function laneName(lane: Lane): string {
   const own = lane.marks.filter((m) => m.doc.id === lane.id);
   return [lane.title, ...own.map(dateSaid)].join(", ");
+}
+
+/** The picked Lane laid out: its marks, Clusters merged in, and their labels on lines. */
+export interface PickedLayout {
+  placed: Placed[];
+  labels: StackedLabel[];
+}
+
+/** Where a placed mark's label hangs: its x, or where a Span begun before `plot` comes into view. */
+function labelX(p: Placed, plot: [number, number]): number {
+  return p.x2 != null && p.x < plot[0] && p.x2 >= plot[0] ? plot[0] : p.x;
+}
+
+/**
+ * Lay out the picked Lane: many Events take more lines, up to `maxLines`,
+ * then Clusters (spec #444). Its labels are stacked (`stackLabels`); a mark
+ * in view whose label fits no line merges into a Cluster with the nearest
+ * mark, and the labels are stacked again, until every mark that isn't a
+ * Cluster has its label.
+ */
+export function layoutPickedLane(
+  placed: Placed[],
+  places: LifePlaces,
+  plot: [number, number],
+  widthOf: (text: string) => number,
+  maxLines: number,
+): PickedLayout {
+  const inPlot = (p: Placed) => {
+    const x = labelX(p, plot);
+    return x >= plot[0] && x <= plot[1];
+  };
+  // The plot x each Placed spans, so a Cluster sits at the middle of its members.
+  const extent = new Map<Placed, [number, number]>(
+    placed.map((p) => [p, [labelX(p, plot), labelX(p, plot)]]),
+  );
+  let cur = placed;
+  for (;;) {
+    const labels = stackLabels(pickedLabelItems(cur, places, plot), widthOf, plot, maxLines);
+    const has = new Set(labels.map((l) => l.key));
+    const lost = cur
+      .filter((p) => p.marks.length === 1 && inPlot(p) && !has.has(p.key))
+      .sort((a, b) => labelX(a, plot) - labelX(b, plot))[0];
+    if (!lost) return { placed: cur, labels };
+    const at = labelX(lost, plot);
+    const near = cur
+      .filter((p) => p !== lost && inPlot(p))
+      .sort((a, b) => Math.abs(labelX(a, plot) - at) - Math.abs(labelX(b, plot) - at))[0];
+    // Alone in view, a mark always has the first line: only a cap under one line ends here.
+    if (!near) return { placed: cur, labels };
+    const [lo1, hi1] = extent.get(lost) as [number, number];
+    const [lo2, hi2] = extent.get(near) as [number, number];
+    const marks = [...lost.marks, ...near.marks].sort((a, b) => a.from - b.from);
+    const merged: Placed = {
+      key: `cluster:${marks[0].key}`,
+      marks,
+      x: (Math.min(lo1, lo2) + Math.max(hi1, hi2)) / 2,
+      x2: null,
+      label: String(marks.length),
+    };
+    extent.set(merged, [Math.min(lo1, lo2), Math.max(hi1, hi2)]);
+    const rest = cur.filter((p) => p !== lost && p !== near);
+    const bars = rest.filter((p) => p.x2 != null);
+    // A point rides above a bar it sits over, as `placeMarks` has it.
+    cur = [...rest, merged].map((p) => {
+      if (p.x2 != null) return p;
+      const overSpan = bars.some((b) => p.x >= b.x - 2 && p.x <= (b.x2 as number) + 2);
+      if (Boolean(p.overSpan) === overSpan) return p;
+      const q = { ...p, overSpan };
+      extent.set(q, extent.get(p) as [number, number]);
+      return q;
+    });
+  }
 }

@@ -8,12 +8,14 @@ import {
   dimmedLanes,
   laneName,
   laneYears,
+  layoutPickedLane,
   markName,
   pickZoomView,
   lifePlaces,
   pickedLabelItems,
   pickedLane,
   stackLabels,
+  LABEL_GAP,
 } from "../timelinePick";
 
 function doc(id: string, type: DocType = "character"): DocSummary {
@@ -104,18 +106,21 @@ describe("stackLabels", () => {
     });
   });
 
-  it("drops what fits no line under the cap", () => {
+  it("gives the marks' labels their lines before the Places', and leaves out a Place's that fits none", () => {
     const out = stackLabels(
       [
-        { key: "a", x: 0, text: "aaaa" },
-        { key: "b", x: 5, text: "bbbb" },
-        { key: "c", x: 10, text: "cccc" },
+        { key: "place", x: 0, text: "pppp", place: "p" },
+        { key: "a", x: 5, text: "aaaa" },
+        { key: "b", x: 10, text: "bbbb" },
       ],
       w,
       PLOT,
       2,
     );
-    expect(out.map((l) => l.key)).to.deep.equal(["a", "b"]);
+    expect(out.map((l) => [l.key, l.line])).to.deep.equal([
+      ["a", 0],
+      ["b", 1],
+    ]);
   });
 
   it("lays labels out by where they start, not by the order given", () => {
@@ -401,5 +406,79 @@ describe("laneName", () => {
     const peter = doc("Peter");
     const l = lane(peter, [mark(doc("Pentecost", "event"), 30, null, { label: "Pentecost" })]);
     expect(laneName(l)).to.equal("Peter");
+  });
+});
+
+describe("layoutPickedLane", () => {
+  it("merges a mark whose label fits no line under the cap into a Cluster", () => {
+    const s = doc("s");
+    const marks = [mark(s, 0, null, { label: "aaaa" }), mark(s, 1, null, { label: "bbbb" }), mark(s, 2, null, { label: "cccc" })];
+    // Twenty pixels a year: the marks stand apart, but their labels overlap.
+    const placed = placeMarks(marks, (y) => y * 20 + 100, 1000);
+    expect(placed).to.have.length(3);
+    const out = layoutPickedLane(placed, {}, [0, 1000], (t) => t.length * 10, 2);
+    expect(out.placed.map((p) => p.marks.map((m) => m.label))).to.deep.equal([["aaaa"], ["bbbb", "cccc"]]);
+    expect(out.placed[1]).to.include({ key: "cluster:s:1", x: 130, x2: null, label: "2" });
+    expect(out.labels.map((l) => [l.key, l.line])).to.deep.equal([["s:0", 0]]);
+  });
+
+  // A small seeded generator (mulberry32), so a failure replays.
+  function rng(seed: number) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const w = (s: string) => s.length * 6;
+  const PLOT: [number, number] = [100, 700];
+
+  /** A picked Lane of `n` marks, points and Spans, some outside the plot. */
+  function genLane(r: () => number): Mark[] {
+    const owner = doc("subject");
+    const n = 1 + Math.floor(r() * 40);
+    const out: Mark[] = [];
+    for (let i = 0; i < n; i++) {
+      const from = Math.floor(r() * 140) - 20;
+      const span = r() < 0.25;
+      const to = span ? from + 1 + Math.floor(r() * 40) : null;
+      const label = "x".repeat(1 + Math.floor(r() * 18));
+      const ev = r() < 0.6 ? doc(`e${i}`, "event") : owner;
+      out.push(mark(ev, from, to, { key: `m${i}`, label, type: ev.type }));
+    }
+    return out;
+  }
+
+  it("labels every mark that isn't a Cluster within the line cap, merging the rest into Clusters", () => {
+    for (let seed = 1; seed <= 400; seed++) {
+      const r = rng(seed);
+      const marks = genLane(r);
+      const scale = 2 + r() * 10;
+      const px = (y: number) => 100 + y * scale;
+      const maxLines = 1 + Math.floor(r() * 4);
+      const placed = placeMarks(marks, px, PLOT[1]);
+      const places = r() < 0.5 ? { born: doc("bethlehem", "place") } : {};
+      const out = layoutPickedLane(placed, places, PLOT, w, maxLines);
+      const labelled = new Map(out.labels.map((l) => [l.key, l]));
+      for (const p of out.placed) {
+        if (p.marks.length > 1) continue;
+        const seen = p.x2 != null && p.x < PLOT[0] && p.x2 >= PLOT[0] ? PLOT[0] : p.x;
+        if (seen < PLOT[0] || seen > PLOT[1]) continue;
+        const l = labelled.get(p.key);
+        expect(l, `seed ${seed}: ${p.key} unlabelled`).toBeDefined();
+        expect(l!.line, `seed ${seed}`).toBeLessThan(maxLines);
+      }
+      // Nothing is lost: every mark is still drawn, alone or in a Cluster.
+      const keys = out.placed.flatMap((p) => p.marks.map((m) => m.key)).sort();
+      expect(keys, `seed ${seed}`).to.deep.equal(marks.map((m) => m.key).sort());
+      // And no two labels on a line overlap.
+      for (const a of out.labels)
+        for (const b of out.labels)
+          if (a !== b && a.line === b.line && a.x <= b.x)
+            expect(a.x + w(a.text) + LABEL_GAP, `seed ${seed}: ${a.key} / ${b.key}`).toBeLessThanOrEqual(b.x + 1e-9);
+    }
   });
 });

@@ -65,11 +65,10 @@ import {
   dimmedLanes,
   laneYears,
   pickZoomView,
+  layoutPickedLane,
   lifePlaces,
   markName,
-  pickedLabelItems,
   pickedLane,
-  stackLabels,
 } from "@/lib/timelinePick";
 import { useTimelineView } from "@/lib/useTimelineView";
 import { MOD } from "@/lib/keys";
@@ -478,18 +477,18 @@ export function TimelineView() {
   // Placed once per render: the Events Lane's marks are also where its lines go.
   const placed = lanes.map((lane) => placedFor(lane));
   const dimmed = pickYears ? dimmedLanes(lanes, pickYears) : null;
-  const pickPlaced = picked ? placeMarks(picked.marks, x, GUTTER + plotW) : [];
-  const pickLabels = picked
-    ? stackLabels(
-        pickedLabelItems(pickPlaced, lifePlaces(data?.placeTies ?? [], picked.id), [
-          GUTTER,
-          GUTTER + plotW,
-        ]),
-        labelWidth,
+  // Many Events take more lines, up to the cap, then Clusters (`layoutPickedLane`).
+  const pickLayout = picked
+    ? layoutPickedLane(
+        placeMarks(picked.marks, x, GUTTER + plotW),
+        lifePlaces(data?.placeTies ?? [], picked.id),
         [GUTTER, GUTTER + plotW],
+        labelWidth,
         PICK_MAX_LINES,
       )
-    : [];
+    : null;
+  const pickPlaced = pickLayout?.placed ?? [];
+  const pickLabels = pickLayout?.labels ?? [];
   const eventsAt = lanes.findIndex((l) => l.id === "events");
   const lines =
     f.eventLines && eventsAt >= 0

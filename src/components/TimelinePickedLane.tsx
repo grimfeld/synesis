@@ -2,8 +2,8 @@
 // the Events Lane in the Timeline's sticky header: a bar naming it, with room
 // for its actions and its close button, over every Date it has, every Event
 // naming it and a Character's birth and death Places, with the labels stacked
-// on as many lines as they need, up to `PICK_MAX_LINES`. The view builds and
-// places it (`pickedLane`, `pickedLabelItems`, `stackLabels`); this draws it.
+// on as many lines as they need, up to `PICK_MAX_LINES`, then Clusters. The view
+// builds and places it (`pickedLane`, `layoutPickedLane`); this draws it.
 import type { ReactNode, Ref } from "react";
 import { X } from "lucide-react";
 import type { Emphasis, Lane, Placed } from "@/lib/timeline";
@@ -13,7 +13,7 @@ import { TypeDot } from "@/components/DocLink";
 import { LANE_H, LaneMark, type ClusterAt } from "@/components/TimelineLane";
 import { Button } from "@/components/ui/button";
 
-/** How many lines the picked Lane's labels may take before they are left out. */
+/** How many lines the picked Lane's labels may take before its marks merge into Clusters. */
 export const PICK_MAX_LINES = 4;
 /** One label line's height, in pixels. */
 export const PICK_LINE_H = 14;
