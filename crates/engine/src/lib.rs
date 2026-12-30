@@ -14,6 +14,7 @@ pub mod device_id;
 pub mod document;
 pub mod excerpt;
 pub mod gazetteer;
+pub mod hidden_places;
 pub mod index;
 pub mod kinship;
 pub mod merge_queue;

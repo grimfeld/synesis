@@ -1407,7 +1407,7 @@ describe("Locale layout", () => {
 
       it("keeps the Bible places named in a Note inside the panel", () => {
         // PLAN §51: a row's name and verse wrap, and so does Show more, and
-        // the places a shared name asks between.
+        // the places a shared name asks between; its ✕ is never pushed out.
         cy.bridge("create_document", {
           docType: "note",
           title: "Paul en Macédoine",
@@ -1420,6 +1420,8 @@ describe("Locale layout", () => {
         cy.get("[data-testid=named-place]").should("have.length", 5);
         cy.get("[data-testid=named-places-more]").click();
         cy.get("[data-testid=named-place]").should("have.length", 7);
+        // Spec #515: every row's ✕ stays on screen at phone width.
+        cy.get("[data-testid=named-place-hide]").should("have.length", 7).each(($b) => cy.wrap($b).should("be.visible"));
         expectNoOverflow();
         cy.get("[data-testid=named-place-link][data-target='Aphek']").click();
         cy.get("[data-testid=named-place-pick]").should("have.length", 5);

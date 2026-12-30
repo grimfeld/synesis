@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, ExternalLink, LayoutDashboard, Link2, Trash2 } from "lucide-react";
+import { ChevronRight, ExternalLink, LayoutDashboard, Link2, Trash2, X } from "lucide-react";
 import { cn } from "cn";
 import {
   api,
@@ -16,6 +16,7 @@ import {
   type HistoryPoint,
   type Linkable,
   type NamedPlace,
+  type NamedPlaces as NamedPlacesAnswer,
   type GazetteerHit,
   type PropertyType,
   type Version,
@@ -200,14 +201,30 @@ export function RightPanel({
   const linkables = useMemo(() => linkablesData ?? [], [linkablesData]);
   // Bible places the text names and the Vault does not hold (PLAN §51): the
   // same text, the same wait. Any page's title or Alias can hold a name.
-  const { data: namedPlacesData } = useQuery<NamedPlace[]>({
+  const { data: namedPlacesData, refetch: refetchNamedPlaces } = useQuery<NamedPlacesAnswer>({
     key: [editorBody ?? ""],
     deps: { any: true },
     enabled: writing && editorBody != null && !locked,
     debounce: 180,
     fetch: () => api.namedPlaces(editorBody!),
   });
-  const namedPlaces = useMemo(() => namedPlacesData ?? [], [namedPlacesData]);
+  const namedPlaces = useMemo(() => namedPlacesData?.places ?? [], [namedPlacesData]);
+  // A Paired Device hid or showed a name (the hidden names are a synced
+  // settings file): ask again.
+  useEffect(() => {
+    let un: (() => void) | undefined;
+    let gone = false;
+    api
+      .onConfigChanged((names) => {
+        if (names.includes("hidden-places.json")) refetchNamedPlaces();
+      })
+      .then((u) => (gone ? u() : (un = u)))
+      .catch(() => {});
+    return () => {
+      gone = true;
+      un?.();
+    };
+  }, [refetchNamedPlaces]);
   // The text as it is when a Place made from one of them is linked: the
   // Place is written first, and the user may type meanwhile.
   const bodyNow = useRef(editorBody);
@@ -304,6 +321,14 @@ export function RightPanel({
             onReveal?.(at, at + n.matched.length);
           }}
           onLink={makeNamedPlace}
+          onHide={async (name) => {
+            await api.hideNamedPlace(name);
+            refetchNamedPlaces();
+          }}
+          onShow={async (name) => {
+            await api.showNamedPlace(name);
+            refetchNamedPlaces();
+          }}
         />
       )}
       {type === "composition" && (
@@ -1456,17 +1481,24 @@ const NAMED_PLACES_SHOWN = 5;
  * below the Linkable names: by name, in the order written, each with a verse
  * that names it. Clicking one selects where it is written; its icon makes
  * the Place and links the word, asking first which place a shared name
- * means, the places the text's Passages cite first.
+ * means, the places the text's Passages cite first. Its ✕ hides the name for
+ * the whole Vault, with Undo (spec #515).
  */
 export function NamedPlaces({
   items,
   onReveal,
   onLink,
+  onHide,
+  onShow,
 }: {
   items: NamedPlace[];
   onReveal: (n: NamedPlace) => void;
   /** Make the Place `hit` and link `n`; false when nothing was made. */
   onLink: (n: NamedPlace, hit: GazetteerHit) => Promise<boolean>;
+  /** Hide the name for the whole Vault; rejects when it could not be. */
+  onHide: (name: string) => Promise<void>;
+  /** Offer a hidden name again (Undo); rejects when it could not be. */
+  onShow: (name: string) => Promise<void>;
 }) {
   const t = useT();
   const lang = useLang();
@@ -1483,21 +1515,70 @@ export function NamedPlaces({
   // The row made a Place, until the Vault's answer takes it out: the focus
   // then goes to the row that takes its place, else the last one left, else
   // the Linkable names it sits under, which stay (CLAUDE.md, Keyboard focus).
-  const gone = useRef<{ name: string; i: number } | null>(null);
+  // A row hidden goes the same way, the focus on the ✕ of the row that takes
+  // its place, else the last ✕ left, else the group's header while it stays.
+  const gone = useRef<{ name: string; i: number; via: "link" | "hide" } | null>(null);
+  // The name Undo brought back, until the Vault's answer offers it again: the
+  // focus then goes to its row.
+  const back = useRef<string | null>(null);
   const itemsNow = useRef(items);
   itemsNow.current = items;
   const focusAfterGone = () => {
     const g = gone.current;
     if (!g || itemsNow.current.some((n) => n.name === g.name)) return;
     gone.current = null;
-    const all = links();
-    (all[g.i] ?? all.at(-1) ?? root.current?.previousElementSibling?.querySelector<HTMLElement>("button"))?.focus();
+    const all = g.via === "link" ? links() : hides();
+    (
+      all[g.i] ??
+      all.at(-1) ??
+      root.current?.querySelector<HTMLElement>("button") ??
+      root.current?.previousElementSibling?.querySelector<HTMLElement>("button")
+    )?.focus();
+  };
+  const focusBack = () => {
+    const name = back.current;
+    if (name == null || !itemsNow.current.some((n) => n.name === name)) return;
+    back.current = null;
+    const i = itemsNow.current.findIndex((n) => n.name === name);
+    if (i >= NAMED_PLACES_SHOWN) setMore(true);
+    // After the render that shows it.
+    requestAnimationFrame(() => hides().find((b) => b.dataset.target === name)?.focus());
   };
   useEffect(() => {
     const offered = new Set(items.flatMap((n) => n.places.map((p) => p.id)));
     for (const id of making.current) if (!offered.has(id)) making.current.delete(id);
     focusAfterGone();
+    focusBack();
   }, [items]);
+  const hides = () => [...(root.current?.querySelectorAll<HTMLElement>("[data-testid=named-place-hide]") ?? [])];
+  const hide = async (n: NamedPlace, i: number) => {
+    try {
+      await onHide(n.name);
+    } catch (e) {
+      toast.error(t.named_place_hide_failed(n.name, String(e)));
+      return;
+    }
+    gone.current = { name: n.name, i, via: "hide" };
+    focusAfterGone();
+    toast(t.named_place_hidden(n.name), {
+      action: {
+        label: t.undo,
+        onClick: () => {
+          // Sonner hands the focus back to where it was before the toast
+          // once the focus leaves it, which would undo the move to the
+          // restored row: let it do so now, before the row is back.
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          back.current = n.name;
+          onShow(n.name)
+            .then(focusBack)
+            .catch((e) => {
+              back.current = null;
+              toast.error(t.named_place_show_failed(n.name, String(e)));
+            });
+        },
+      },
+    });
+  };
   // The place a row's menu picked: made once the menu has handed the focus
   // back to its trigger, so the focus moves on from there, not from the menu.
   const picked = useRef<{ n: NamedPlace; i: number; hit: GazetteerHit } | null>(null);
@@ -1511,7 +1592,7 @@ export function NamedPlaces({
       if (!made) making.current.delete(hit.id);
     }
     if (!made) return;
-    gone.current = { name: n.name, i };
+    gone.current = { name: n.name, i, via: "link" };
     // The answer may have come while the Place was being made.
     focusAfterGone();
   };
@@ -1617,6 +1698,18 @@ export function NamedPlaces({
                     </Button>
                   )
                 )}
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="mt-1 shrink-0 text-muted-foreground hover:text-foreground"
+                  aria-label={t.named_place_hide(n.name)}
+                  title={t.named_place_hide(n.name)}
+                  data-testid="named-place-hide"
+                  data-target={n.name}
+                  onClick={() => void hide(n, i)}
+                >
+                  <X />
+                </Button>
               </li>
             );
           })}

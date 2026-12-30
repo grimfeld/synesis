@@ -1079,11 +1079,25 @@ fn linkables(state: State<AppState>, id: String, text: String) -> CmdResult<Vec<
 /// Bible places the text being written names that the Vault does not hold
 /// (`api::named_places`).
 #[tauri::command]
-fn named_places(
-    state: State<AppState>,
-    text: String,
-) -> CmdResult<Vec<engine::gazetteer::NamedPlace>> {
+fn named_places(state: State<AppState>, text: String) -> CmdResult<api::NamedPlaces> {
     state.with_vault(|v| api::named_places(v, &text))
+}
+
+/// Hide a Bible place from every document's suggestions, on every Device
+/// (`api::hide_named_place`).
+#[tauri::command]
+fn hide_named_place(state: State<AppState>, name: String) -> CmdResult<()> {
+    state.with_vault(|v| api::hide_named_place(v, &name))?;
+    pairing::notify(&state);
+    Ok(())
+}
+
+/// Offer a hidden Bible place again (`api::show_named_place`).
+#[tauri::command]
+fn show_named_place(state: State<AppState>, name: String) -> CmdResult<()> {
+    state.with_vault(|v| api::show_named_place(v, &name))?;
+    pairing::notify(&state);
+    Ok(())
 }
 
 /// Link some Unlinked mentions of `target_id`.
@@ -1887,6 +1901,8 @@ pub fn run() {
             names,
             linkables,
             named_places,
+            hide_named_place,
+            show_named_place,
             link_mentions,
             undo_link_mentions,
             merge_preview,

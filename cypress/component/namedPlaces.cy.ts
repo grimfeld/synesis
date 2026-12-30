@@ -210,3 +210,64 @@ describe("Making a Bible place named in the text", () => {
     file("Paul en Macédoine").should("contain", "Paul quitta Troas pour Philippes.").and("not.contain", "[[");
   });
 });
+
+// ---- ✕: hide a name for the whole Vault, with Undo (spec #515)
+
+const hide = (name: string) => cy.get(`[data-testid=named-place-hide][data-target='${name}']`);
+const toastWith = (text: string) => cy.contains("[data-sonner-toast]", text);
+
+describe("Hiding a Bible place named in the text", () => {
+  it("hides the name in this and every other document of the Vault, the focus on the next row", () => {
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes et Thessalonique.\n");
+    names(["Philippes", "Thessalonique"]);
+    hide("Philippes").should("have.attr", "aria-label", "Hide Philippes in this Vault").click();
+    names(["Thessalonique"]);
+    hide("Thessalonique").should("have.focus");
+    toastWith("Philippes hidden for this Vault").should("be.visible");
+    // Counted for the line that brings it back, not offered.
+    cy.bridge<{ places: unknown[]; hidden: string[] }>("named_places", { text: "Luc écrit Philippes." }).should(
+      (r) => {
+        expect(r.places).to.have.length(0);
+        expect(r.hidden).to.deep.equal(["Philippes"]);
+      },
+    );
+    write("Luc à Philippes", "Luc écrit Philippes et Bérée.\n");
+    names(["Bérée"]);
+  });
+
+  it("brings the name back with Undo, the focus on its row", () => {
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes et Thessalonique.\n");
+    hide("Philippes").click();
+    names(["Thessalonique"]);
+    toastWith("Philippes hidden for this Vault").find("button").contains("Undo").click();
+    names(["Philippes", "Thessalonique"]);
+    hide("Philippes").should("have.focus");
+    cy.bridge<{ hidden: string[] }>("named_places", { text: "Luc écrit Philippes." })
+      .its("hidden")
+      .should("deep.equal", []);
+  });
+
+  it("puts the focus on the previous row when the last one is hidden", () => {
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes et Thessalonique.\n");
+    hide("Thessalonique").click();
+    names(["Philippes"]);
+    hide("Philippes").should("have.focus");
+  });
+
+  it("puts the focus on the Linkable names when the only row is hidden", () => {
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes.\n");
+    hide("Philippes").click();
+    group().should("not.exist");
+    cy.get("[data-testid=linkables]").parent().prev().should("have.focus");
+  });
+
+  it("says so when the name cannot be hidden, and keeps the row", () => {
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes.\n");
+    expectConsoleErrors("disk full");
+    cy.answer("hide_named_place", () => Promise.reject("disk full"));
+    hide("Philippes").click();
+    toastWith("disk full").should("be.visible");
+    names(["Philippes"]);
+    hide("Philippes").should("have.focus");
+  });
+});

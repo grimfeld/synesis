@@ -329,12 +329,12 @@ pub fn linkables(v: &Vault, id: &str, text: &str) -> crate::Result<Vec<Linkable>
 /// offered under another of its names either ("Philippi" when the Vault
 /// holds "Philippes"). Offsets are UTF-16, against `text`, as for
 /// [`linkables`].
-pub fn named_places(v: &Vault, text: &str) -> crate::Result<Vec<crate::gazetteer::NamedPlace>> {
+pub fn named_places(v: &Vault, text: &str) -> crate::Result<NamedPlaces> {
     use crate::gazetteer;
     let detected = parser::detect(text);
     let mut out = gazetteer::named_in(text, &detected);
     if out.is_empty() {
-        return Ok(out);
+        return Ok(NamedPlaces::default());
     }
     let held = v.held_names(&out.iter().map(|n| n.name.as_str()).collect::<Vec<_>>())?;
     out.retain(|n| !held.contains(&crate::index::norm(&n.name)));
@@ -349,12 +349,49 @@ pub fn named_places(v: &Vault, text: &str) -> crate::Result<Vec<crate::gazetteer
         }
         out.retain(|n| !n.places.is_empty());
     }
+    let mut hidden = vec![];
+    if !out.is_empty() {
+        let hide = crate::hidden_places::folded(v.root());
+        if !hide.is_empty() {
+            let (gone, kept) = out
+                .into_iter()
+                .partition::<Vec<_>, _>(|n| hide.contains(&crate::unlinked::fold(&n.name)));
+            hidden = gone.into_iter().map(|n| n.name).collect();
+            out = kept;
+        }
+    }
     out.truncate(crate::query::NAMED_PLACE_LIMIT);
     for n in &mut out {
         n.start = parser::byte_to_utf16(text, n.start);
         n.end = parser::byte_to_utf16(text, n.end);
     }
-    Ok(out)
+    Ok(NamedPlaces {
+        places: out,
+        hidden,
+    })
+}
+
+/// What [`named_places`] answers for one text.
+#[derive(Debug, Default, Serialize)]
+pub struct NamedPlaces {
+    /// The names offered, at most [`crate::query::NAMED_PLACE_LIMIT`].
+    pub places: Vec<crate::gazetteer::NamedPlace>,
+    /// The names the text would offer but the user hid for the Vault
+    /// ([`crate::hidden_places`]), as the gazetteer spells them, in the order
+    /// first written. A name the Vault holds is never among them.
+    pub hidden: Vec<String>,
+}
+
+/// Hide the Bible place `name` from every document's suggestions, for the
+/// whole Vault and every Paired Device ([`crate::hidden_places`]).
+pub fn hide_named_place(v: &Vault, name: &str) -> crate::Result<()> {
+    crate::hidden_places::hide(v.root(), name)
+}
+
+/// Offer the Bible place `name` again where the text names it; Undo of
+/// [`hide_named_place`].
+pub fn show_named_place(v: &Vault, name: &str) -> crate::Result<()> {
+    crate::hidden_places::show(v.root(), name)
 }
 
 /// Bible places by name for a picker on `page` (PLAN §40): those its
@@ -2187,16 +2224,58 @@ mod named_places_tests {
     fn names(v: &Vault, text: &str) -> Vec<String> {
         named_places(v, text)
             .unwrap()
+            .places
             .into_iter()
             .map(|n| n.matched)
             .collect()
     }
 
     #[test]
+    fn a_hidden_name_is_left_out_of_every_document_and_counted() {
+        let (d, v) = vault(&[TROAS]);
+        hide_named_place(&v, "Philippes").unwrap();
+        hide_named_place(&v, "Corinthe").unwrap();
+        let found = named_places(&v, "Corinthe, Éphèse, Philippes et Corinthe.").unwrap();
+        let shown: Vec<&str> = found.places.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(shown, ["Éphèse"]);
+        assert_eq!(
+            found.hidden,
+            ["Corinthe", "Philippes"],
+            "in the order written"
+        );
+        // Another document of the Vault, another spelling of the same name.
+        let other = named_places(&v, "Paul left Troas for PHILIPPES.").unwrap();
+        assert!(other.places.is_empty());
+        assert_eq!(other.hidden, ["Philippes"]);
+        // Kept in the Vault's settings folder, as the gazetteer spells it.
+        let text = fs::read_to_string(d.path().join(".bible-study/hidden-places.json")).unwrap();
+        assert!(
+            text.contains("Philippes") && text.contains("Corinthe"),
+            "{text}"
+        );
+        show_named_place(&v, "philippes").unwrap();
+        let back = named_places(&v, "Éphèse, Philippes et Corinthe.").unwrap();
+        assert_eq!(
+            names(&v, "Éphèse, Philippes et Corinthe."),
+            ["Éphèse", "Philippes"]
+        );
+        assert_eq!(back.hidden, ["Corinthe"]);
+    }
+
+    #[test]
+    fn a_held_name_is_not_counted_as_hidden() {
+        let (_d, v) = vault(&[TROAS]);
+        hide_named_place(&v, "Troas").unwrap();
+        let found = named_places(&v, "Paul left Troas.").unwrap();
+        assert!(found.places.is_empty());
+        assert!(found.hidden.is_empty(), "{:?}", found.hidden);
+    }
+
+    #[test]
     fn a_bible_place_the_vault_does_not_hold_is_offered_with_a_verse() {
         let (_d, v) = vault(&[TROAS]);
         let text = "Paul quitta Troas pour Philippes.";
-        let found = named_places(&v, text).unwrap();
+        let found = named_places(&v, text).unwrap().places;
         assert_eq!(found.len(), 1, "{found:?}");
         let p = &found[0];
         assert_eq!(p.matched, "Philippes");
@@ -2218,7 +2297,9 @@ mod named_places_tests {
         let (_d, v) = vault(&[TROAS]);
         assert!(names(&v, "de troas à philippes").is_empty());
         // The capital one counts, wherever it is.
-        let found = named_places(&v, "philippes, puis Philippes, puis Philippes.").unwrap();
+        let found = named_places(&v, "philippes, puis Philippes, puis Philippes.")
+            .unwrap()
+            .places;
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].start, found[0].count), (16, 2));
     }
@@ -2277,7 +2358,9 @@ bible_place: a49e1d0
     #[test]
     fn names_come_in_the_order_first_written_once_each() {
         let (_d, v) = vault(&[TROAS]);
-        let found = named_places(&v, "Éphèse, Philippes, Éphèse et Corinthe.").unwrap();
+        let found = named_places(&v, "Éphèse, Philippes, Éphèse et Corinthe.")
+            .unwrap()
+            .places;
         let rows: Vec<(&str, u32)> = found
             .iter()
             .map(|n| (n.matched.as_str(), n.count))
@@ -2299,13 +2382,17 @@ bible_place: a49e1d0
     fn a_doubtful_name_is_offered_when_the_chapter_naming_its_place_is_cited() {
         let (_d, v) = vault(&[TROAS]);
         assert_eq!(names(&v, "The priest of On (Genesis 41)."), ["On"]);
-        let found = named_places(&v, "The priest of On (Genesis 41).").unwrap();
+        let found = named_places(&v, "The priest of On (Genesis 41).")
+            .unwrap()
+            .places;
         assert_eq!(
             found[0].places[0].cited_verse,
             Some(crate::scripture::VerseId::new(1, 41, 45))
         );
         // So does another verse of that Chapter: Genesis 41:1 does not name On.
-        let found = named_places(&v, "The priest of On (Genesis 41:1).").unwrap();
+        let found = named_places(&v, "The priest of On (Genesis 41:1).")
+            .unwrap()
+            .places;
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(
             found[0].places[0].cited_verse,
@@ -2332,7 +2419,7 @@ bible_place: a49e1d0
         const PISIDIA: &str = "a6c704a";
         let (_d, v) = vault(&[TROAS]);
         let ids = |text: &str| -> Vec<String> {
-            let found = named_places(&v, text).unwrap();
+            let found = named_places(&v, text).unwrap().places;
             let n = found.iter().find(|n| n.name == "Antioch").unwrap();
             n.places.iter().map(|h| h.id.clone()).collect()
         };
@@ -2341,7 +2428,9 @@ bible_place: a49e1d0
         assert_eq!(plain[0], SYRIA, "the most-mentioned first");
         let cited = ids("They came to Antioch (Acts 13:14).");
         assert_eq!(cited[0], PISIDIA);
-        let found = named_places(&v, "They came to Antioch (Acts 13:14).").unwrap();
+        let found = named_places(&v, "They came to Antioch (Acts 13:14).")
+            .unwrap()
+            .places;
         assert_eq!(
             found[0].places[0].cited_verse,
             Some(crate::scripture::VerseId::new(44, 13, 14))

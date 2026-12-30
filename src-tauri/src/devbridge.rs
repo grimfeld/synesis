@@ -341,6 +341,8 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
         "names" => ok(names(state)?),
         "linkables" => ok(linkables(state, arg(&a, "id")?, arg(&a, "text")?)?),
         "named_places" => ok(named_places(state, arg(&a, "text")?)?),
+        "hide_named_place" => ok(hide_named_place(state, arg(&a, "name")?)?),
+        "show_named_place" => ok(show_named_place(state, arg(&a, "name")?)?),
         "link_mentions" => ok(link_mentions(
             state,
             arg(&a, "targetId")?,
