@@ -448,9 +448,44 @@ fn new_names(have: &[String], wanted: impl Iterator<Item = String>) -> Vec<Strin
     out
 }
 
+/// How a list Property is written, decided in one place: a key with no value
+/// followed only by `- ` lines is a block list, a bracket list on the key's
+/// own line is a flow list, and anything else (a bracket list over several
+/// lines, a single value, an entry over several lines) is read for its
+/// values and written back as one flow list.
+enum ListShape {
+    Missing,
+    /// The key's lines and the prefix of its last entry (`  - `).
+    Block(String, String),
+    /// What is between the brackets.
+    Flow(String),
+    Other,
+}
+
+fn list_shape(text: &str, key: &str) -> ListShape {
+    let Some(raw) = document::frontmatter_lines(text, key) else {
+        return ListShape::Missing;
+    };
+    let mut lines = raw.lines();
+    let head = lines.next().unwrap_or_default();
+    let value = head.split_once(':').map_or("", |(_, v)| v).trim();
+    let rest: Vec<&str> = lines.collect();
+    if rest.is_empty() {
+        return match value.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+            Some(inner) => ListShape::Flow(inner.trim().to_string()),
+            None => ListShape::Other,
+        };
+    }
+    if value.is_empty() && rest.iter().all(|l| l.trim_start().starts_with("- ")) {
+        let last = rest[rest.len() - 1];
+        let i = last.find("- ").unwrap_or(0);
+        return ListShape::Block(raw.clone(), last[..i + 2].to_string());
+    }
+    ListShape::Other
+}
+
 /// `text` with `items` added to the list Property `key`, written the way the
-/// list already is: a block list grows by lines, a flow list inside its
-/// brackets, and a missing key becomes a flow list.
+/// list already is (see [`ListShape`]); a missing key becomes a flow list.
 fn add_to_list(text: &str, key: &str, items: &[String]) -> String {
     if items.is_empty() {
         return text.to_string();
@@ -462,35 +497,28 @@ fn add_to_list(text: &str, key: &str, items: &[String]) -> String {
             .collect::<Vec<_>>()
             .join(", ")
     };
-    let rendered = match document::frontmatter_lines(text, key) {
-        None => format!("{key}: [{}]", flow(items)),
-        Some(lines) if lines.contains('\n') => {
-            let last = lines.lines().last().unwrap_or_default();
-            let prefix = match last.find("- ") {
-                Some(i) if last.trim_start().starts_with("- ") => last[..i + 2].to_string(),
-                _ => "  - ".to_string(),
-            };
-            let mut out = lines.clone();
+    let rendered = match list_shape(text, key) {
+        ListShape::Missing => format!("{key}: [{}]", flow(items)),
+        ListShape::Block(lines, prefix) => {
+            let mut out = lines;
             for i in items {
                 out.push_str(&format!("\n{prefix}{}", document::yaml_str(i)));
             }
             out
         }
-        Some(line) => {
-            let value = line.split_once(':').map_or("", |(_, v)| v).trim();
-            if let Some(inner) = value.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
-                let sep = if inner.trim().is_empty() { "" } else { ", " };
-                format!("{key}: [{}{sep}{}]", inner.trim(), flow(items))
-            } else {
-                let fm = document::split_frontmatter(text)
-                    .0
-                    .map(document::parse_frontmatter)
-                    .unwrap_or_default();
-                let mut all = document::string_list(fm.get(key));
-                all.retain(|s| !s.is_empty());
-                all.extend(items.iter().cloned());
-                format!("{key}: [{}]", flow(&all))
-            }
+        ListShape::Flow(inner) => {
+            let sep = if inner.is_empty() { "" } else { ", " };
+            format!("{key}: [{inner}{sep}{}]", flow(items))
+        }
+        ListShape::Other => {
+            let fm = document::split_frontmatter(text)
+                .0
+                .map(document::parse_frontmatter)
+                .unwrap_or_default();
+            let mut all = document::string_list(fm.get(key));
+            all.retain(|s| !s.is_empty());
+            all.extend(items.iter().cloned());
+            format!("{key}: [{}]", flow(&all))
         }
     };
     document::set_frontmatter_lines(text, key, Some(&rendered))
@@ -740,6 +768,32 @@ mod tests {
         assert!(
             kept.contains("aliases:\n  - Troy's port\n  - Alexandria Troas\n---\nA port.\n"),
             "got {kept}"
+        );
+    }
+
+    #[test]
+    fn a_bracket_list_of_aliases_over_several_lines_becomes_one_flow_list() {
+        let (dir, mut v) = vault();
+        fs::create_dir_all(dir.path().join("Places")).unwrap();
+        fs::write(
+            dir.path().join("Places/troas.md"),
+            "---\ntype: place\naliases: [Troy,\n  Troad]\nkind: city\n---\nA port.\n",
+        )
+        .unwrap();
+        let keep = v.index_file("Places/troas.md").unwrap().unwrap();
+        let other = place(&mut v, "Alexandria Troas", serde_json::json!({}), "");
+        v.merge_places(&keep.id, &other.id, &MergeChoices::new())
+            .unwrap();
+        let kept = text(&dir, &keep);
+        assert!(
+            kept.contains("aliases: [Troy, Troad, Alexandria Troas]\nkind: city\n"),
+            "got {kept}"
+        );
+        let fm = v.read(&keep.id).unwrap().frontmatter;
+        assert_eq!(fm["kind"], "city");
+        assert_eq!(
+            fm["aliases"],
+            serde_json::json!(["Troy", "Troad", "Alexandria Troas"])
         );
     }
 
