@@ -44,3 +44,8 @@ hostname = "0.4"
 
 [dev-dependencies]
 tempfile = "3"
+
+# `examples/perfbench.rs` times a command that is not a `Query` under a
+# `perf_…` cfg, which `scripts/perf-compare.mjs` sets for a tree that has it.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(perf_named_places)"] }

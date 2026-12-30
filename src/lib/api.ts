@@ -227,6 +227,24 @@ export interface Linkable {
   ambiguous: DocSummary[];
 }
 
+/**
+ * A Bible place name in the text being written that no page of the Vault
+ * holds (PLAN §51): offered beside the Linkables, one per name.
+ */
+export interface NamedPlace {
+  /** The name as the list spells it ("Philippes"). */
+  name: string;
+  /** UTF-16 offsets of its first occurrence written with a capital, as for a Linkable. */
+  start: number;
+  end: number;
+  /** That occurrence as written. */
+  matched: string;
+  /** How many times it is written with a capital. */
+  count: number;
+  /** The Bible places of that name, those the text's Passages cite first, each with the verse that ranked it. */
+  places: GazetteerHit[];
+}
+
 export interface AmbiguousTitle {
   title: string;
   docs: DocSummary[];
@@ -1436,6 +1454,8 @@ export const api = {
     query<UnlinkedMentions>({ kind: "unlinkedMentions", id }),
   linkables: (id: string, text: string) =>
     invoke<Linkable[]>("linkables", { id, text }),
+  namedPlaces: (text: string) =>
+    invoke<NamedPlace[]>("named_places", { text }),
   ambiguousTitles: () => query<AmbiguousTitle[]>({ kind: "ambiguousTitles" }),
   linkMentions: (
     targetId: string,

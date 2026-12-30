@@ -245,6 +245,13 @@ export const en = {
     "Subjects and Sources this document names without linking. Linking one inserts a link and leaves the words as they are.",
   no_linkables: "No unlinked names in this document.",
   linkable_count: (n: number) => `${n}×`,
+  /** Bible places the document names that the Vault does not hold (PLAN §51). */
+  named_places: "Bible places",
+  named_places_hint: "Bible places this document names that your Vault does not hold yet.",
+  named_places_more: (n: number) => `Show ${n} more`,
+  named_places_fewer: "Show fewer",
+  named_place_make: (name: string) => `Make the Place ${name} and link it`,
+  named_place_pick: "More than one Bible place has this name. Pick one:",
   ambiguous_pick: "More than one page goes by this name. Pick one:",
   ambiguous_titles: "Ambiguous titles",
   /** Places that look like the same one, in the list of shared titles (spec #486). */
