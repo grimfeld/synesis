@@ -365,9 +365,12 @@ export function GazetteerPicker({
   page,
   name,
   onOpen,
+  initial,
 }: {
   onPick: (hit: GazetteerHit, picked: PickedPlace) => void;
   autoFocus?: boolean;
+  /** What the box holds as it opens, already searched: a missing page's link name. */
+  initial?: string;
   /** The page it is opened for, whose Passages put the places they name first. */
   page?: string;
   /** The title the Place would get, checked against the Vault while nothing is searched. */
@@ -382,7 +385,7 @@ export function GazetteerPicker({
   const lang = useLang();
   const s = useStore();
   const vaultNames = useNames();
-  const box = useCombobox("");
+  const box = useCombobox(initial ?? "");
   const { q, setDraft } = box;
   // The name the notice checks: the one searched, else the title (PLAN §42).
   const asked = q || (onOpen ? (name?.trim() ?? "") : "");
@@ -2192,27 +2195,83 @@ function CreateLink({
 }) {
   const s = useStore();
   const t = useT();
+  const lang = useLang();
   const [type, setType] = useState<DocType>("concept");
+  // The title the link resolves to: whatever is picked, the page gets this one.
   const title = target.replace(/-/g, " ");
+  // A Bible place picked for a new Place: its position, ID and names (PLAN §42).
+  const [picked, setPicked] = useState<{ hit: GazetteerHit; place: PickedPlace } | null>(null);
+  const afterClose = useRef<(() => void) | null>(null);
+  const openPlace = (doc: DocSummary) => {
+    afterClose.current = () => focusOpenedTitle(doc.title);
+    s.openDoc(doc.id);
+    onClose();
+  };
+  const create = async () => {
+    const fields = type === "place" && picked ? FRONTMATTER.place?.(placeForm(picked.hit, picked.place, title)) : undefined;
+    await s.createDoc(type, title, fields);
+    onClose();
+  };
   return (
-    <Shell title={`${t.create_page} · ${title}`} onClose={onClose}>
-      <div data-testid="create-link" />
-      <TypePicker value={type} onChange={setType} />
-      <DialogFooter>
-        <Button variant="outline" onClick={onClose}>
-          {t.cancel}
-        </Button>
-        <Button
-          onClick={async () => {
-            await s.createDoc(type, title);
-            onClose();
-          }}
-        >
-          {t.create}
-        </Button>
-      </DialogFooter>
+    <Shell
+      title={`${t.create_page} · ${title}`}
+      onClose={onClose}
+      onCloseAutoFocus={(e) => {
+        const land = afterClose.current;
+        if (!land) return;
+        e.preventDefault();
+        land();
+      }}
+    >
+      <div data-testid="create-link" className="grid min-w-0 gap-4">
+        <TypePicker value={type} onChange={setType} />
+        {type === "place" && (
+          // Not a <label>: the notice above the box has a button of its own.
+          <div className="grid min-w-0 gap-1.5">
+            <span aria-hidden className="text-xs font-medium text-muted-foreground">{t.lookup_place}</span>
+            <GazetteerPicker
+              // The link's name, searched as the dialog offers the list; the Vault may have it.
+              initial={title}
+              name={title}
+              autoFocus
+              onOpen={openPlace}
+              page={s.view.kind === "doc" ? s.view.id : undefined}
+              onPick={(hit, place) => setPicked({ hit, place })}
+            />
+            {picked && (
+              <div data-testid="create-link-place" className="flex min-w-0 items-start gap-2 rounded-md border px-2 py-1.5 text-sm">
+                <TypeDot type="place" className="mt-1.5" />
+                <PlaceRowText row={placeRow(picked.hit, s.books, lang)} />
+              </div>
+            )}
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button data-testid="create-link-create" onClick={create}>
+            {t.create}
+          </Button>
+        </DialogFooter>
+      </div>
     </Shell>
   );
+}
+
+/**
+ * The New Place form a Bible place picked for a page titled `title` fills:
+ * the title is kept, so the picked names other than it become Aliases.
+ */
+function placeForm(hit: GazetteerHit, picked: PickedPlace, title: string): Record<string, string> {
+  return {
+    bible_place: hit.id,
+    aliases: JSON.stringify(picked.aliases.filter((a) => a !== title)),
+    lat: String(hit.lat),
+    lon: String(hit.lon),
+    modern_name: hit.modern_name,
+    ...(hit.kind ? { place_kind: hit.kind } : {}),
+  };
 }
 
 /**
