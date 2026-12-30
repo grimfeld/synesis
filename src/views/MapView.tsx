@@ -17,6 +17,7 @@ import { useFillKinds } from "@/lib/fillKinds";
 import {
   activeCount,
   bezierLeg,
+  extentOf,
   filterPlaces,
   hasPin,
   legArrow,
@@ -478,16 +479,15 @@ export function MapView() {
     // Stops of a drawn route count too, as they always have.
     const fit = [...fitTo, ...routes.flatMap((r) => r.points.map((pt) => pt.at))];
     const key = fit.map(([a, b]) => `${a},${b}`).join(";");
-    if (fit.length && fitted.current !== key) {
+    const box = extentOf(fit);
+    if (box && fitted.current !== key) {
       const first = fitted.current === "";
       fitted.current = key;
-      const lats = fit.map((p) => p[0]);
-      const lons = fit.map((p) => p[1]);
-      const [s0, n0, w0, e0] = [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)];
+      const { south, north, west, east } = box;
       // 30% more on every side, so no pin sits on the edge.
-      const dy = (n0 - s0) * 0.3;
-      const dx = (e0 - w0) * 0.3;
-      const bounds = new LngLatBounds([w0 - dx, s0 - dy], [e0 + dx, n0 + dy]);
+      const dy = (north - south) * 0.3;
+      const dx = (east - west) * 0.3;
+      const bounds = new LngLatBounds([west - dx, south - dy], [east + dx, north + dy]);
       // MapLibre's zoom 8 shows what Leaflet's 9 did: its tiles are 512 px.
       m.fitBounds(bounds, { maxZoom: 8, duration: first ? 0 : 400 });
     }
@@ -634,14 +634,12 @@ export function MapView() {
           "fill-rule": "evenodd",
         },
       });
-      if (!located.has(b.doc)) {
-        // Its name at the middle of its extent.
-        const pts = rings.flat();
-        const lats = pts.map((p) => p[0]);
-        const lons = pts.map((p) => p[1]);
+      // Its name at the middle of its extent.
+      const box = located.has(b.doc) ? null : extentOf(rings.flat());
+      if (box) {
         names.push({
           key: b.doc,
-          at: [(Math.min(...lats) + Math.max(...lats)) / 2, (Math.min(...lons) + Math.max(...lons)) / 2],
+          at: [(box.south + box.north) / 2, (box.west + box.east) / 2],
           className: "map-place-icon map-border-name",
           // Read as the region's name, not as a button (it opens nothing).
           title,

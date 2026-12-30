@@ -768,6 +768,32 @@ export function onScreen(at: LatLon, v: Viewport, margin = 64): boolean {
   return p.x >= -margin && p.x <= v.width + margin && p.y >= -margin && p.y <= v.height + margin;
 }
 
+/** The box a set of points spans, in degrees. */
+export interface Extent {
+  south: number;
+  north: number;
+  west: number;
+  east: number;
+}
+
+/**
+ * The extent of `points`, or null when there are none. One pass, without
+ * spreading them into `Math.min`, which an imported Border of hundreds of
+ * thousands of corners would run out of stack on.
+ */
+export function extentOf(points: LatLon[]): Extent | null {
+  if (!points.length) return null;
+  let [south, west] = points[0];
+  let [north, east] = points[0];
+  for (const [lat, lon] of points) {
+    if (lat < south) south = lat;
+    else if (lat > north) north = lat;
+    if (lon < west) west = lon;
+    else if (lon > east) east = lon;
+  }
+  return { south, north, west, east };
+}
+
 /** A pin's diameter in CSS pixels (PLAN §27.8), as `.map-pin` draws it. */
 export const PIN_SIZE = 22;
 /** How far a name starts east of its pin's centre, as `.map-name` sets it. */

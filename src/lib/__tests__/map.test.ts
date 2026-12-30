@@ -24,6 +24,7 @@ import {
   legArrow,
   toScreen,
   onScreen,
+  extentOf,
   hiddenAt,
   placeBoxes,
   controlPoint,
@@ -814,5 +815,20 @@ describe("hiddenAt: names at fractional zooms", () => {
   it("leaves a name not measured yet out", () => {
     const { labels } = placeBoxes([{ ...places[0], name: null }], view(5));
     expect(labels).toEqual([]);
+  });
+});
+
+describe("extentOf", () => {
+  it("is null for no points", () => {
+    expect(extentOf([])).toBeNull();
+  });
+
+  it("spans every point, south to north and west to east", () => {
+    expect(extentOf([[31.8, 35.2], [41.9, 12.5], [32.5, 44.4]])).toEqual({ south: 31.8, north: 41.9, west: 12.5, east: 44.4 });
+  });
+
+  it("takes a Border of any size without running out of stack", () => {
+    const ring: LatLon[] = Array.from({ length: 300_000 }, (_, i) => [30 + (i % 1000) / 100, 30 + (i % 777) / 100]);
+    expect(extentOf(ring)).toEqual({ south: 30, north: 39.99, west: 30, east: 37.76 });
   });
 });
