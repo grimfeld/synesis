@@ -245,7 +245,7 @@ describe("Tutorial: Timeline", () => {
     cy.tutorialNext();
 
     // 9. A click picks a Subject, and on his Lane an Event, whose card says
-    //    who was alive then; a double-click opens its Hub, whose Open in
+    //    who was alive then and steps to his other Events; a double-click opens its Hub, whose Open in
     //    Timeline comes back with it picked and its years on screen.
     cy.tutorialStep(8);
     cy.get("[data-testid=tl-fit]").click();
@@ -271,6 +271,17 @@ describe("Tutorial: Timeline", () => {
           .should("have.attr", "data-age", "30")
           .and("have.attr", "data-about", "true");
         cy.get("[data-testid=tl-pick-moment]").should("exist");
+        // Next goes on to his other Event, David king over all Israel, 1070
+        // BCE, his Lane still open; it is his last, and Previous comes back.
+        cy.docByTitle("David king over all Israel").then((king) => {
+          cy.get("[data-testid=tl-event-previous]").should("be.disabled");
+          cy.get("[data-testid=tl-event-next]").click();
+          cy.get(eventCard).should("have.attr", "data-event", king.id);
+          cy.get(pickLane).should("have.attr", "data-lane", david.id);
+          cy.get("[data-testid=tl-event-next]").should("be.disabled");
+          cy.get("[data-testid=tl-event-previous]").should("have.focus").click();
+          cy.get(eventCard).should("have.attr", "data-event", ev.id);
+        });
         // Escape closes the card; his Lane stays.
         cy.get("[data-testid=timeline]").type("{esc}");
         cy.get(eventCard).should("not.exist");

@@ -28,6 +28,8 @@ import {
 } from "react";
 import {
   CalendarRange,
+  ChevronLeft,
+  ChevronRight,
   EyeOff,
   FileText,
   Maximize2,
@@ -62,6 +64,7 @@ import {
   type EventLine,
   type Lane,
   type LaneInput,
+  type Mark,
   type Placed,
 } from "@/lib/timeline";
 import { writtenRange } from "@/lib/overviewStrip";
@@ -80,9 +83,11 @@ import {
   aliveAt,
   closeEventPick,
   eventDetails,
+  eventNeighbours,
   eventStart,
   pickEvent,
   pickedEventMark,
+  viewOnEvent,
 } from "@/lib/timelineEventPick";
 import { useTimelineView } from "@/lib/useTimelineView";
 import { MOD } from "@/lib/keys";
@@ -446,16 +451,17 @@ export function TimelineView() {
     (y: number) => GUTTER + ((y - from) / (to - from)) * plotW,
     [from, to, plotW, GUTTER],
   );
-  // "Open in Timeline" asked for the picked Subject's years: the view Zoom to
-  // its years shows, moved to once its Lane is known, then forgotten (also
-  // when it has no Lane to show).
+  // "Open in Timeline" asked for the picked Subject's years, or the picked
+  // Event's: the view Zoom to its years shows, moved to once its Lane or mark
+  // is known, then forgotten (also when there is nothing to show).
   const goTo = s.timelineGoTo;
   const setGoTo = s.setTimelineGoTo;
   useEffect(() => {
     if (!data || goTo == null) return;
-    if (picked?.id === goTo && pickYears) move(pickZoomView(pickYears));
+    if (eventMark?.doc.id === goTo) move(pickZoomView([eventMark.from, eventMark.to ?? eventMark.from]));
+    else if (picked?.id === goTo && pickYears) move(pickZoomView(pickYears));
     setGoTo(null);
-  }, [data, goTo, picked, pickYears, move, setGoTo]);
+  }, [data, goTo, picked, pickYears, eventMark, move, setGoTo]);
   // Cluster members shown on hover, or on tap where there is no hover.
   const [card, setCard] = useState<CardState | null>(null);
   // The mark a mouse is over, for its Event line's emphasis; never remembered.
@@ -627,6 +633,34 @@ export function TimelineView() {
     focusPick.current = false;
     el.focus({ preventScroll: true });
   }, [pick, picked, eventMark]);
+  // Previous and Next on the Event's card: through the open Subject's Lane's
+  // Events, else the Events Lane as filtered (whatever is in view).
+  const steps = useMemo(() => {
+    if (!eventMark) return null;
+    const through =
+      pick?.kind === "event" && pick.subject != null && picked
+        ? picked.marks
+        : (matched.find((l) => l.doc == null)?.marks ?? []);
+    return eventNeighbours(through, eventMark);
+  }, [eventMark, pick, picked, matched]);
+  // The card is new for each Event: the focus goes on to the same button on
+  // it, or the other one at an end, where this one is disabled.
+  const stepFocus = useRef<"previous" | "next" | null>(null);
+  const step = (m: Mark, dir: "previous" | "next") => {
+    stepFocus.current = dir;
+    setPick(pickEvent(pick, m.doc.id, picked));
+    move(viewOnEvent(m, [from, to]));
+  };
+  useEffect(() => {
+    const dir = stepFocus.current;
+    const card = cardEl.current;
+    if (!dir || !card || card.dataset.event !== (pick?.kind === "event" ? pick.id : null)) return;
+    stepFocus.current = null;
+    const other = dir === "next" ? "previous" : "next";
+    const enabled = (d: string) =>
+      card.querySelector<HTMLButtonElement>(`[data-testid="tl-event-${d}"]:not(:disabled)`);
+    (enabled(dir) ?? enabled(other) ?? card).focus({ preventScroll: true });
+  }, [pick, eventMark]);
   /** Hide the picked Lane, as its margin button does, and close the pick. */
   const hidePick = () => {
     if (!picked) return;
@@ -796,16 +830,42 @@ export function TimelineView() {
       sectionRef={cardEl}
       onClose={closeEvent}
       actions={
-        <Button
-          size="sm"
-          variant="ghost"
-          data-testid="tl-event-hub"
-          className="h-auto min-w-0 text-xs"
-          onClick={() => s.openDoc(eventMark.doc.id)}
-        >
-          <FileText />
-          {t.tl_pick_hub}
-        </Button>
+        <>
+          <Button
+            size="sm"
+            variant="ghost"
+            data-testid="tl-event-hub"
+            className="h-auto min-w-0 text-xs"
+            onClick={() => s.openDoc(eventMark.doc.id)}
+          >
+            <FileText />
+            {t.tl_pick_hub}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            data-testid="tl-event-previous"
+            className="h-auto min-w-0 text-xs"
+            disabled={!steps?.previous}
+            title={steps?.previous?.doc.title}
+            onClick={() => steps?.previous && step(steps.previous, "previous")}
+          >
+            <ChevronLeft />
+            {t.tl_event_previous}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            data-testid="tl-event-next"
+            className="h-auto min-w-0 text-xs"
+            disabled={!steps?.next}
+            title={steps?.next?.doc.title}
+            onClick={() => steps?.next && step(steps.next, "next")}
+          >
+            {t.tl_event_next}
+            <ChevronRight />
+          </Button>
+        </>
       }
     />
   );

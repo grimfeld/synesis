@@ -3,7 +3,7 @@
 // own Dates above and the Events naming it below, so the widget stays short.
 import { useCallback, useMemo, useState } from "react";
 import { CalendarRange } from "lucide-react";
-import { api, type DatedProperty, type DocSummary } from "@/lib/api";
+import type { DatedProperty, DocSummary } from "@/lib/api";
 import { openInTimeline } from "@/lib/timelineFilters";
 import {
   buildLanes,
@@ -94,24 +94,12 @@ export function MiniTimeline({
           variant="ghost"
           data-testid="tl-open-full"
           className="ml-auto h-6 px-2 text-xs text-muted-foreground"
-          onClick={async () => {
-            // A Subject is picked, the filters left alone, and the view
-            // moves to its years (`openInTimeline`, PLAN §42). An Event gets
-            // a soft scope instead: shown only on its Characters' Lanes, it
-            // needs their count, read now; unread, it is opened as one shown
-            // for everyone.
-            const characters =
-              doc.type === "event"
-                ? await api
-                    .eventCharacters()
-                    .then((all) => all.find((e) => e.event === doc.id))
-                    .catch(() => undefined)
-                : undefined;
-            const opened = openInTimeline(doc, characters);
-            if (opened.pick) {
-              s.setTimelinePick(opened.pick);
-              s.setTimelineGoTo(opened.pick.id);
-            } else s.setTimelineFilters(opened.filters);
+          onClick={() => {
+            // The Subject or Event is picked, the filters and the search
+            // left alone, and the view moves to it (`openInTimeline`, PLAN §42).
+            const { pick } = openInTimeline(doc);
+            s.setTimelinePick(pick);
+            s.setTimelineGoTo(pick.id);
             s.navigate({ kind: "timeline" });
           }}
         >

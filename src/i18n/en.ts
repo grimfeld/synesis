@@ -119,6 +119,8 @@ export const en = {
   tl_pick_hide: "Hide",
   /** The picked Event's card (spec #445). */
   tl_event_label: (name: string) => `Picked Event: ${name}`,
+  tl_event_previous: "Previous",
+  tl_event_next: "Next",
   tl_event_place: "Place",
   tl_event_characters: "Characters",
   tl_event_alive: "Alive then",

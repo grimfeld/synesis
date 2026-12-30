@@ -115,6 +115,8 @@ export const fr: Dict = {
   tl_pick_zoom: "Zoomer sur ses années",
   tl_pick_hide: "Masquer",
   tl_event_label: (name: string) => `Événement choisi : ${name}`,
+  tl_event_previous: "Précédent",
+  tl_event_next: "Suivant",
   tl_event_place: "Lieu",
   tl_event_characters: "Personnages",
   tl_event_alive: "En vie alors",
