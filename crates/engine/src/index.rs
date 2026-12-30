@@ -3254,11 +3254,14 @@ impl Index {
         let names: Vec<&str> = targets.iter().map(|(n, _)| n.as_str()).collect();
         let matcher = unlinked::Matcher::new(&names);
         let mut by_doc: HashMap<String, Linkable> = HashMap::new();
+        // The name each row's first occurrence matched, title or Alias.
+        let mut matched_name: HashMap<String, String> = HashMap::new();
         let mut order: Vec<String> = Vec::new();
         for occ in matcher.find(body) {
-            let (_, doc) = &targets[occ.name_index];
+            let (name, doc) = &targets[occ.name_index];
             let e = by_doc.entry(doc.id.clone()).or_insert_with(|| {
                 order.push(doc.id.clone());
+                matched_name.insert(doc.id.clone(), name.clone());
                 Linkable {
                     doc: doc.clone(),
                     count: 0,
@@ -3288,16 +3291,36 @@ impl Index {
             .collect();
         out.sort_by_key(|a| a.start);
         out.truncate(limit);
-        // Only now, for the few rows that survive, ask whether the title is
+        // Only now, for the few rows that survive, ask whether the name is
         // shared: the app must never pick between two documents of the same
-        // name on the user's behalf.
+        // name on the user's behalf. Shared is the written name carried by
+        // another page as its title or an Alias (two Antiochs picked from the
+        // Bible places both answer to "Antioch", PLAN §42), or the target's
+        // own title carried by another page, which a `[[Title]]` could reach.
         for l in &mut out {
-            let same = self.docs_titled(&l.doc.title)?;
+            let name = matched_name.get(&l.doc.id).unwrap_or(&l.doc.title);
+            let mut same = self.docs_named(name)?;
+            for d in self.docs_titled(&l.doc.title)? {
+                if !same.iter().any(|x| x.id == d.id) {
+                    same.push(d);
+                }
+            }
             if same.len() > 1 {
+                same.sort_by(|a, b| a.path.cmp(&b.path));
                 l.ambiguous = same;
             }
         }
         Ok(out)
+    }
+
+    /// Every document whose title or one of whose Aliases is `name`, by path.
+    fn docs_named(&self, name: &str) -> Result<Vec<DocSummary>> {
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {SUMMARY_COLS} FROM documents d WHERE d.title_norm = ?1 \
+             OR d.id IN (SELECT a.doc_id FROM aliases a WHERE a.norm = ?1) ORDER BY d.path"
+        ))?;
+        let rows = st.query_map([norm(name)], row_summary)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Every name that may be offered as a Linkable, paired with its document.
@@ -5600,6 +5623,57 @@ tags: [judgment]
         let amb = idx.ambiguous_titles().unwrap();
         assert_eq!(amb.len(), 1);
         assert_eq!(amb[0].docs.len(), 2);
+    }
+
+    #[test]
+    fn a_shared_alias_asks_which_page_rather_than_guessing() {
+        // Two Places picked from the Bible places, each titled to say which it
+        // is and both carrying the plain name as an Alias (PLAN §42): the
+        // written "Antioch" names either, so the user picks.
+        let idx = idx_with(&[
+            (
+                "syria",
+                "Places/Antioch (of Syria).md",
+                "---\ntype: place\ntitle: Antioch (of Syria)\naliases: [Antioch]\n---\n",
+            ),
+            (
+                "pisidia",
+                "Places/Antioch (of Pisidia).md",
+                "---\ntype: place\ntitle: Antioch (of Pisidia)\naliases: [Antioch]\n---\n",
+            ),
+            ("n", "Notes/A.md", ""),
+        ]);
+        let l = idx.linkables("n", "Went to Antioch then.", 50).unwrap();
+        assert_eq!(l.len(), 1, "one row for the written name");
+        assert_eq!(l[0].matched, "Antioch");
+        let ids: Vec<_> = l[0].ambiguous.iter().map(|d| d.id.as_str()).collect();
+        assert_eq!(ids, vec!["pisidia", "syria"], "both pages, by path");
+    }
+
+    #[test]
+    fn a_title_another_page_has_as_an_alias_asks_which_page() {
+        // The Vault's own "Antioch", and a second one titled to say which it
+        // is with "Antioch" as its Alias: the written name may mean either.
+        let idx = idx_with(&[
+            ("p1", "Places/Antioch.md", "---\ntype: place\n---\n"),
+            (
+                "p2",
+                "Places/Antioch (of Pisidia).md",
+                "---\ntype: place\ntitle: Antioch (of Pisidia)\naliases: [Antioch]\n---\n",
+            ),
+            ("n", "Notes/A.md", ""),
+        ]);
+        let l = idx.linkables("n", "Went to Antioch then.", 50).unwrap();
+        assert_eq!(l.len(), 1);
+        let ids: Vec<_> = l[0].ambiguous.iter().map(|d| d.id.as_str()).collect();
+        assert_eq!(ids, vec!["p2", "p1"]);
+        // The longer name written in full is that page alone, asked nothing.
+        let l = idx
+            .linkables("n", "Went to Antioch (of Pisidia) then.", 50)
+            .unwrap();
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].doc.id, "p2");
+        assert!(l[0].ambiguous.is_empty());
     }
 
     #[test]

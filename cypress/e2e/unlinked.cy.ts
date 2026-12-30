@@ -405,6 +405,42 @@ describe("Linkables", () => {
     });
   });
 
+  it("asks which Antioch before linking a name two Places answer to", () => {
+    // A second Antioch, titled to say which it is with the plain name as its
+    // Alias, as a Place picked from the Bible places is (PLAN §42). The
+    // written "Antioch" now names either page, so the app asks rather than
+    // links whichever `[[Antioch]]` would open.
+    cy.bridge<{ summary: { id: string; path: string } }>("create_document", {
+      docType: "place",
+      title: "Antioch (of Pisidia)",
+      fields: { aliases: ["Antioch"] },
+      body: "",
+    }).then(({ summary: pisidia }) => {
+      cy.docByTitle("The brothers at Antioch").then((note) => {
+        cy.bridge<{ text: string }>("get_document", { id: note.id }).then((before) => {
+          cy.openDoc("The brothers at Antioch");
+          cy.get("[data-testid=linkable-link][data-target='Antioch']", { timeout: 10000 })
+            .should("have.attr", "data-shared")
+            .then(() => cy.get("[data-testid=linkable-link][data-target='Antioch']").click());
+          // Both pages are offered, nothing is written until one is picked.
+          cy.get("[data-testid=linkable-pick]").should("have.length", 2);
+          cy.get(`[data-testid=linkable-pick][data-id='${pisidia.id}']`).click();
+          // The menu went with its row: the focus moves on to the next row's link.
+          cy.get("[data-testid=linkable-link][data-target='Paul']").should("have.focus");
+          cy.get("[data-testid=save-status]", { timeout: 10000 }).should("have.attr", "data-status", "saved");
+          cy.bridge<{ text: string }>("get_document", { id: note.id }).then((after) => {
+            const link = `[[${pisidia.path.replace(/\.md$/, "")}|Antioch]]`;
+            // A path link to that very page, the words of the text unchanged.
+            expect(after.text).to.contain(`${link} is where the disciples`);
+            expect(after.text.replace(link, "Antioch")).to.equal(before.text);
+          });
+          cy.bridge("save_document", { id: note.id, text: before.text });
+          cy.bridge("delete_document", { id: pisidia.id });
+        });
+      });
+    });
+  });
+
   it("inserts a link that leaves the prose as it was", () => {
     cy.docByTitle("The brothers at Antioch").then((note) => {
       cy.bridge<{ text: string }>("get_document", { id: note.id }).then(
