@@ -258,6 +258,36 @@ describe("Timeline rows", () => {
     );
   });
 
+  it("keeps each Subject's element in place in the page when a zoom repacks the rows, so it can slide", () => {
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-in-view]").uncheck();
+    cy.get("body").type("{esc}");
+    /** Each section's Subjects in page order, and their tops. */
+    const order = () =>
+      cy.get("[data-testid=tl-subject]").then(($s) => ({
+        ids: [...$s].map((el) => el.getAttribute("data-subject")!),
+        tops: [...$s].map((el) => el.getAttribute("data-top")),
+      }));
+    order().then((before) => {
+      cy.get("[data-testid=tl-zoom-in]").click().click();
+      cy.get("[data-testid=tl-subject]").should(($s) => {
+        const ids = [...$s].map((el) => el.getAttribute("data-subject")!);
+        const tops = [...$s].map((el) => el.getAttribute("data-top"));
+        const moved = ids.filter((id, i) => {
+          const was = before.ids.indexOf(id);
+          return was >= 0 && before.tops[was] !== tops[i];
+        });
+        expect(moved.length, "a Subject changed rows").to.be.greaterThan(0);
+        // Those drawn before and after are in the same order: none was moved
+        // in the page, which would skip its slide.
+        const kept = new Set(ids);
+        expect(ids.filter((id) => before.ids.includes(id)), "page order").to.deep.equal(
+          before.ids.filter((id) => kept.has(id)),
+        );
+      });
+    });
+  });
+
   it("draws only the rows in the scrolled viewport, keeps the focused Subject's, and scrolls a picked one into view", () => {
     // A short window, so the rows run on far below it.
     cy.viewport(1400, 420);

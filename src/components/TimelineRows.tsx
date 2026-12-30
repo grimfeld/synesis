@@ -117,6 +117,20 @@ function RowSubjectMark({
   );
 }
 
+type LaidRow = RowsLayout<RowSubject>["sections"][number]["rows"][number];
+
+/**
+ * A section's Subjects, each with its row, in an order no packing changes:
+ * by where its bar starts, then by id. Drawn in the rows' order instead, a
+ * repack would move their elements in the page, and a moved element jumps
+ * to its new row rather than sliding there.
+ */
+function bySpot(rows: LaidRow[]): { it: RowSubject; r: LaidRow }[] {
+  return rows
+    .flatMap((r) => r.items.map((it) => ({ it, r })))
+    .sort((a, b) => a.it.bar.from - b.it.bar.from || (a.it.id < b.it.id ? -1 : a.it.id > b.it.id ? 1 : 0));
+}
+
 export function TimelineRows({
   layout,
   x,
@@ -246,8 +260,9 @@ export function TimelineRows({
             </div>
           </foreignObject>
           {/* Each row: what shares it, drawn or off screen. Its Subjects are
-              drawn after the rows, by id, so one keeps its element when a
-              repack moves it to another row. */}
+              drawn after the rows, in an order no packing changes (`bySpot`),
+              so a repack moves none of them in the page and each slides to
+              its new row. */}
           {s.rows.map((r) => (
             <g
               key={r.index}
@@ -257,30 +272,28 @@ export function TimelineRows({
             />
           ))}
           <g clipPath={`url(#${clip})`}>
-            {s.rows.flatMap((r) =>
-              r.items.map((it) => {
-                const at = place(it);
-                return (
-                  at && (
-                    <RowSubjectMark
-                      key={it.id}
-                      it={it}
-                      {...at}
-                      top={r.top}
-                      fadeId={`${fadeId}-${n++}`}
-                      row={r.index}
-                      sliding={sliding}
-                      dimmed={dimmed?.has(it.id) ?? false}
-                      picked={pickedId === it.id}
-                      onCluster={onCluster}
-                      onPick={onPick}
-                      onEnter={onEnter}
-                      onLeave={onLeave}
-                    />
-                  )
-                );
-              }),
-            )}
+            {bySpot(s.rows).map(({ it, r }) => {
+              const at = place(it);
+              return (
+                at && (
+                  <RowSubjectMark
+                    key={it.id}
+                    it={it}
+                    {...at}
+                    top={r.top}
+                    fadeId={`${fadeId}-${n++}`}
+                    row={r.index}
+                    sliding={sliding}
+                    dimmed={dimmed?.has(it.id) ?? false}
+                    picked={pickedId === it.id}
+                    onCluster={onCluster}
+                    onPick={onPick}
+                    onEnter={onEnter}
+                    onLeave={onLeave}
+                  />
+                )
+              );
+            })}
           </g>
         </g>
       ))}
