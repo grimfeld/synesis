@@ -1330,6 +1330,21 @@ export const en = {
     /** The way back from the user's word: to the list's, or to none. */
     back_to_list: (word: string) => `Back to the list: ${word}`,
     back_to_none: "Remove my judgement",
+    add: "Add a possible site",
+    edit: "Edit",
+    edit_label: (name: string) => `Edit ${name}`,
+    edit_title: "Edit a possible site",
+    remove: "Remove",
+    remove_label: (name: string) => `Remove ${name}`,
+    /** The dialog's name field, and what it says when it is empty. */
+    name: "Name of the site",
+    name_expected: "Give the site a name.",
+    save_add: "Add this site",
+    save_edit: "Save this site",
+    /** Added again: nothing is written. */
+    already: "Nothing was added: this site is already one of this Place's sites.",
+    /** Edited here while another device or app took it out of the file. */
+    gone: "Nothing was saved: this site is no longer in the file. You can add it as a new one.",
     show_more: "Show more possible sites",
     show_fewer: "Show fewer",
     /** Under `possible_sites` / `site_certainty` in Properties: why it is there. */

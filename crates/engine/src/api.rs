@@ -1536,6 +1536,7 @@ mod border_tests {
                 name: Some("Emmaus Nicopolis".into()),
                 lat: 31.8393,
                 lon: 34.9895,
+                main: false,
             },
             unnamed: String::new(),
         };

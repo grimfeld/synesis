@@ -132,6 +132,18 @@ pub enum SiteEdit {
     /// How sure the user is of the main site; `None` goes back to the list's
     /// word, or to none.
     Certainty { level: Option<CertaintyLevel> },
+    /// Add a site of the user's own.
+    Add { name: String, lat: f64, lon: f64 },
+    /// Rename or move one of the user's own sites; the Place goes with it when
+    /// it is the main one.
+    Update {
+        site: SiteRef,
+        name: String,
+        lat: f64,
+        lon: f64,
+    },
+    /// Take one of the user's own sites out, which is not the main one.
+    Remove { site: SiteRef },
 }
 
 /// Which site an edit is about: the one [`place_sites`] gave with this name
@@ -141,6 +153,9 @@ pub struct SiteRef {
     pub name: Option<String>,
     pub lat: f64,
     pub lon: f64,
+    /// Whether it is the main one: an entry written twice is two sites.
+    #[serde(default)]
+    pub main: bool,
 }
 
 /// One Property an edit writes, or removes (`None`).
@@ -198,13 +213,91 @@ pub fn edit_place_sites(fm: &Map<String, Value>, edit: &SiteEdit) -> Vec<Propert
                 None => vec![],
             }
         }
+        SiteEdit::Add { name, lat, lon } => {
+            let name = one_line(name);
+            let there = |s: &Site| {
+                s.origin != SiteOrigin::Position
+                    && s.name.as_deref() == Some(&name)
+                    && at(s, *lat, *lon)
+            };
+            if name.is_empty() || !on_earth(*lat, *lon) || p.sites.iter().any(there) {
+                return vec![];
+            }
+            let mut own = entries(fm.get("possible_sites"));
+            own.push(write_entry(&name, *lat, *lon));
+            vec![set("possible_sites", own.into())]
+        }
+        SiteEdit::Update {
+            site,
+            name,
+            lat,
+            lon,
+        } => {
+            let name = one_line(name);
+            let mut own = entries(fm.get("possible_sites"));
+            let Some((i, old)) = own_entry(&p, &own, site) else {
+                return vec![];
+            };
+            let renamed = old.name.as_deref() != Some(&name);
+            let moved = !at(old, *lat, *lon);
+            if name.is_empty() || !on_earth(*lat, *lon) || !(renamed || moved) {
+                return vec![];
+            }
+            own[i] = write_entry(&name, *lat, *lon);
+            let mut out = vec![set("possible_sites", own.into())];
+            if old.main {
+                if moved {
+                    out.push(set("lat", (*lat).into()));
+                    out.push(set("lon", (*lon).into()));
+                }
+                if fm.get("modern_name").and_then(scalar_text).as_ref() != Some(&name) {
+                    out.push(set("modern_name", name.into()));
+                }
+            }
+            out
+        }
+        SiteEdit::Remove { site } => {
+            let mut own = entries(fm.get("possible_sites"));
+            match own_entry(&p, &own, site) {
+                Some((i, old)) if !old.main => {
+                    own.remove(i);
+                }
+                _ => return vec![],
+            }
+            if own.is_empty() {
+                return vec![remove("possible_sites")];
+            }
+            vec![set("possible_sites", own.into())]
+        }
     }
 }
 
 impl SiteRef {
     fn is(&self, s: &Site) -> bool {
-        self.name == s.name && (self.lat, self.lon) == (s.lat, s.lon)
+        self.name == s.name && self.main == s.main && at(s, self.lat, self.lon)
     }
+}
+
+/// Whether the site is at this position, but for what a float loses on its
+/// way to the page and back.
+fn at(s: &Site, lat: f64, lon: f64) -> bool {
+    (s.lat - lat).abs() < 1e-9 && (s.lon - lon).abs() < 1e-9
+}
+
+/// The user's own site an edit is about, and where it stands in `entries`. Of
+/// one written twice, the main one is the first ([`place_sites`]).
+fn own_entry<'a>(p: &'a PlaceSites, entries: &[String], r: &SiteRef) -> Option<(usize, &'a Site)> {
+    let is_own = |s: &&Site| s.origin == SiteOrigin::Own && r.is(s);
+    let site = p.sites.iter().find(is_own)?;
+    let named = |e: &String| {
+        read_entry(e).is_some_and(|(name, lat, lon)| Some(name) == site.name && at(site, lat, lon))
+    };
+    let i = if site.main {
+        entries.iter().position(named)
+    } else {
+        entries.iter().rposition(named)
+    };
+    Some((i?, site))
 }
 
 /// One line of the data: a site the list proposes for a place.
@@ -270,8 +363,11 @@ fn read_entry(s: &str) -> Option<(String, f64, f64)> {
 
 /// The entry [`read_entry`] reads back, on one line.
 fn write_entry(name: &str, lat: f64, lon: f64) -> String {
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    format!("{name} ({lat}, {lon})")
+    format!("{} ({lat}, {lon})", one_line(name))
+}
+
+fn one_line(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn on_earth(lat: f64, lon: f64) -> bool {
@@ -635,6 +731,7 @@ mod tests {
             name: s.name.clone(),
             lat: s.lat,
             lon: s.lon,
+            main: s.main,
         }
     }
 
@@ -763,6 +860,7 @@ mod tests {
                 name: Some("Latrun".into()),
                 lat: 31.838,
                 lon: 34.98,
+                main: false,
             },
             unnamed: String::new(),
         };
@@ -801,5 +899,168 @@ mod tests {
         let none = parse_frontmatter("bible_place: ae7274b\n");
         let changes = edit_place_sites(&none, &say(Some(CertaintyLevel::Likely)));
         assert_eq!(keys(&changes), Vec::<&str>::new());
+    }
+
+    // ---- The user's own sites
+
+    fn add(name: &str, lat: f64, lon: f64) -> SiteEdit {
+        SiteEdit::Add {
+            name: name.into(),
+            lat,
+            lon,
+        }
+    }
+
+    #[test]
+    fn an_added_site_is_written_as_text_and_read_back_whatever_its_name_holds() {
+        let fm = parse_frontmatter("title: Our garden\n");
+        let after = edited(&fm, &add("Har  Karkom ", 30.28, 34.73));
+        assert_eq!(
+            after["possible_sites"],
+            serde_json::json!(["Har Karkom (30.28, 34.73)"])
+        );
+        let names = [
+            "Tell (north), by the road",
+            "X (1, 2)",
+            ")(",
+            "a, b",
+            "#1: \"y\"",
+        ];
+        let all = names
+            .iter()
+            .fold(after, |fm, n| edited(&fm, &add(n, -1.5, 2.0)));
+        assert_eq!(first(&place_sites(&all))[1..], names);
+        // No name, or nowhere on earth: nothing to write.
+        assert_eq!(edit_place_sites(&fm, &add(" ", 1.0, 2.0)), []);
+        assert_eq!(edit_place_sites(&fm, &add("X", 91.0, 2.0)), []);
+    }
+
+    #[test]
+    fn adding_keeps_every_entry_and_a_site_already_there_is_not_written_twice() {
+        let fm = parse_frontmatter(&format!(
+            "{EMMAUS}possible_sites:\n  - Motza\n  - Latrun (31.838,34.98)\n"
+        ));
+        assert_eq!(
+            edited(&fm, &add("Har Karkom", 30.28, 34.73))["possible_sites"],
+            serde_json::json!([
+                "Motza",
+                "Latrun (31.838,34.98)",
+                "Har Karkom (30.28, 34.73)"
+            ])
+        );
+        assert_eq!(edit_place_sites(&fm, &add("Latrun", 31.838, 34.98)), []);
+        // One of the list's.
+        assert_eq!(edit_place_sites(&fm, &add("Qalunya", 31.7929, 35.1642)), []);
+    }
+
+    fn update(site: SiteRef, name: &str, lat: f64, lon: f64) -> SiteEdit {
+        SiteEdit::Update {
+            site,
+            name: name.into(),
+            lat,
+            lon,
+        }
+    }
+
+    const OWN: &str =
+        "possible_sites:\n  - Motza\n  - Latrun (31.838, 34.98)\n  - Abu (31.8, 35.1)\n";
+
+    #[test]
+    fn an_own_site_is_edited_where_it_stands_and_no_other_entry_changes() {
+        let yaml = format!("{EMMAUS}{OWN}");
+        let fm = parse_frontmatter(&yaml);
+        let latrun = site(&of(&yaml), "Latrun");
+        let changes = edit_place_sites(&fm, &update(latrun.clone(), "Latrun, abbey", 31.84, 34.98));
+        assert_eq!(keys(&changes), ["possible_sites"]);
+        assert_eq!(
+            changes[0].value,
+            Some(serde_json::json!([
+                "Motza",
+                "Latrun, abbey (31.84, 34.98)",
+                "Abu (31.8, 35.1)"
+            ]))
+        );
+        // As it was, or one of the list's: nothing.
+        assert_eq!(
+            edit_place_sites(&fm, &update(latrun, "Latrun", 31.838, 34.98)),
+            []
+        );
+        let listed = site(&of(&yaml), "El Qubeibeh");
+        assert_eq!(edit_place_sites(&fm, &update(listed, "Mine", 1.0, 2.0)), []);
+    }
+
+    #[test]
+    fn editing_the_main_site_moves_the_place_and_keeps_the_users_word_on_it() {
+        let yaml =
+            format!("lat: 31.838\nlon: 34.98\nmodern_name: Latrun\nsite_certainty: likely\n{OWN}");
+        let fm = parse_frontmatter(&yaml);
+        let latrun = site(&of(&yaml), "Latrun");
+        assert!(latrun.main);
+        let after = edited(&fm, &update(latrun.clone(), "Latrun abbey", 32.0, 35.0));
+        let p = place_sites(&after);
+        let m = main(&p).unwrap();
+        assert_eq!((m.name.as_deref(), m.lat), (Some("Latrun abbey"), 32.0));
+        assert_eq!(m.origin, SiteOrigin::Own);
+        assert_eq!(after["modern_name"], "Latrun abbey");
+        assert!(p.certainty.unwrap().by_user);
+        // A new name alone leaves the position as it is written.
+        let changes = edit_place_sites(&fm, &update(latrun, "Abbey", 31.838, 34.98));
+        assert_eq!(keys(&changes), ["possible_sites", "modern_name"]);
+    }
+
+    #[test]
+    fn removing_takes_one_entry_out_never_the_main_site_or_the_lists() {
+        let remove = |fm: &Map<String, Value>, name: &str| {
+            let site = site(&place_sites(fm), name);
+            edit_place_sites(fm, &SiteEdit::Remove { site })
+        };
+        let fm = parse_frontmatter(&format!("{EMMAUS}{OWN}"));
+        assert_eq!(
+            remove(&fm, "Latrun")[0].value,
+            Some(serde_json::json!(["Motza", "Abu (31.8, 35.1)"]))
+        );
+        assert_eq!(remove(&fm, "El Qubeibeh"), []);
+        // The last one takes the Property with it.
+        let one = parse_frontmatter("possible_sites: Latrun (31.838, 34.98)\n");
+        let changes = remove(&one, "Latrun");
+        assert_eq!(
+            (keys(&changes), &changes[0].value),
+            (vec!["possible_sites"], &None)
+        );
+        let main = parse_frontmatter(&format!("lat: 31.838\nlon: 34.98\n{OWN}"));
+        assert_eq!(remove(&main, "Latrun"), []);
+    }
+
+    #[test]
+    fn of_an_entry_written_twice_only_the_one_asked_for_changes() {
+        let fm = parse_frontmatter(
+            "lat: 1\nlon: 2\nmodern_name: A\npossible_sites:\n  - A (1, 2)\n  - A (1.0, 2)\n",
+        );
+        let p = place_sites(&fm);
+        let refs: Vec<SiteRef> = (p.sites.iter())
+            .map(|s| SiteRef {
+                name: s.name.clone(),
+                lat: s.lat,
+                lon: s.lon,
+                main: s.main,
+            })
+            .collect();
+        assert_eq!(
+            refs.iter().map(|r| r.main).collect::<Vec<_>>(),
+            [true, false]
+        );
+        let twin = edit_place_sites(&fm, &update(refs[1].clone(), "B", 3.0, 4.0));
+        assert_eq!(keys(&twin), ["possible_sites"]);
+        assert_eq!(
+            twin[0].value,
+            Some(serde_json::json!(["A (1, 2)", "B (3, 4)"]))
+        );
+        let gone = SiteEdit::Remove {
+            site: refs[1].clone(),
+        };
+        assert_eq!(
+            edit_place_sites(&fm, &gone)[0].value,
+            Some(serde_json::json!(["A (1, 2)"]))
+        );
     }
 }

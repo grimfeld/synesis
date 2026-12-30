@@ -1,6 +1,7 @@
 // Where a Place's possible sites show (ADR 0033): the section, or Properties.
 import { describe, expect, it } from "vitest";
 import type { Frontmatter, PlaceSite, PlaceSites } from "../api";
+import { readField } from "../frontmatter";
 import { applySiteChanges, showsSection, sitesInProperties, splitSites } from "../placeSites";
 
 const site = (origin: PlaceSite["origin"], rest: Partial<PlaceSite> = {}): PlaceSite => ({
@@ -97,9 +98,34 @@ describe("splitSites", () => {
     ]);
     expect(splitSites(" , ")).toEqual([]);
   });
+
+  it("keeps an entry already there whole, whatever commas its name holds", () => {
+    const before = ["Tell, by the road (1, 2)", "Motza", "Motza, old (3, 4)"];
+    expect(splitSites(before.join(", "), before)).toEqual(before);
+    expect(splitSites(`${before[0]}, Motza (5, 6), new, ${before[2]}`, before)).toEqual([
+      before[0],
+      "Motza (5, 6)",
+      "new",
+      before[2],
+    ]);
+  });
 });
 
 describe("applySiteChanges", () => {
+  it("writes a name with commas, brackets or quotes so that it reads back, in either form of list", () => {
+    const value = ['Tell (north), "the old" (1, 2)', "X (1, 2) (3, 4)"];
+    for (const fm of ["---\nlat: 1\n---\n", "---\npossible_sites:\n  - Motza\n---\n"]) {
+      const next = applySiteChanges(fm, [{ key: "possible_sites", value }]);
+      expect("fm" in next && readField(next.fm, "possible_sites")).toEqual(value);
+    }
+  });
+
+  it("keeps an entry that is a bare number as it is written", () => {
+    const fm = "---\npossible_sites: [3.10, Motza]\n---\n";
+    const next = applySiteChanges(fm, [{ key: "possible_sites", value: ["3.1", "Motza", "X (1, 2)"] }]);
+    expect(next).toEqual({ fm: '---\npossible_sites: ["3.10", Motza, "X (1, 2)"]\n---\n' });
+  });
+
   const moved = [
     { key: "lat", value: 31.8399 },
     { key: "modern_name", value: "El Qubeibeh" },
