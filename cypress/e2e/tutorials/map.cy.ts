@@ -430,6 +430,8 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=site-certainty-likely]").click();
     cy.menuClosed();
     cy.get("[data-testid=site-certainty]").should("have.attr", "data-by", "user").and("contain", "Likely");
+    // Saved first: a second choice made while the first is being written is not taken.
+    emmausFile("Emmaus likely", (text) => /^site_certainty: likely$/m.test(text));
     cy.get("[data-testid=site-certainty-edit]").click();
     cy.get("[data-testid=site-certainty-back]").should("contain", "Back to the list").click();
     cy.menuClosed();
@@ -471,6 +473,11 @@ describe("Tutorial: Map & Journeys", () => {
       cy.get("[data-testid=merge-file][data-change=removed]").should("contain", "Alexandria Troas");
       cy.task<boolean>("file:exists", vaultFile(other.path)).should("equal", true);
       cy.get("[data-testid=merge-confirm]").click();
+      // Pointed at, the message stays while the files are read: it leaves
+      // after 4 seconds, and a slow machine takes longer than that.
+      const messages = "[data-sonner-toaster]";
+      cy.get("[data-sonner-toast]").contains("button", "Undo").should("exist");
+      cy.get(messages).trigger("mousemove", { force: true });
       cy.get("[data-testid=merge-dialog]").should("not.exist");
       cy.hubTitle("Troas");
       cy.get("[data-testid=chips-aliases] [data-testid=chip]").should("contain", "Alexandria Troas");
@@ -480,6 +487,7 @@ describe("Tutorial: Map & Journeys", () => {
       );
       cy.get("[data-sonner-toast]").contains("button", "Undo").click();
       cy.get("[data-sonner-toast]").should("contain", "Undone.");
+      cy.get(messages).trigger("mouseout", { force: true });
       cy.task<boolean>("file:exists", vaultFile(other.path)).should("equal", true);
       cy.get("[data-testid=chips-aliases] [data-testid=chip]").should("not.exist");
     });
