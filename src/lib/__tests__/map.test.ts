@@ -36,6 +36,7 @@ import {
   readMapView,
   restoreMapView,
   viewOf,
+  viewAfterFilter,
   hiddenAt,
   placeBoxes,
   controlPoint,
@@ -1219,6 +1220,24 @@ describe("viewOf: the view for a set of Places", () => {
     expect((v.west + v.east) / 2).toBeCloseTo(35.23);
     expect(v.north - v.south).toBeGreaterThan(0);
     expect(v.east - v.west).toBeGreaterThan(0);
+  });
+});
+
+describe("viewAfterFilter: when a filter moves the view", () => {
+  // Centred on the equator at zoom 5 in a 400×300 box: about ±4.4° of longitude.
+  const v = { center: [0, 0] as LatLon, zoom: 5, width: 400, height: 300 };
+
+  it("stays when a match is on screen, even with others far away", () => {
+    expect(viewAfterFilter([[0, 1], [30, 40]], v)).toBeNull();
+  });
+
+  it("moves to every match when none is on screen", () => {
+    // lon 6 is ≈ 73 px past the right edge: off screen, though within the pins' drawing margin.
+    expect(viewAfterFilter([[0, 6], [2, 8]], v)).toEqual(viewOf([[0, 6], [2, 8]]));
+  });
+
+  it("stays when nothing matches, so the view is not lost", () => {
+    expect(viewAfterFilter([], v)).toBeNull();
   });
 });
 

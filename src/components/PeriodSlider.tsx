@@ -16,7 +16,11 @@ import {
 } from "@/lib/periodSlider";
 import { useT } from "@/i18n";
 
-export function PeriodSlider({ extent }: { extent: Extent }) {
+/**
+ * `onHold` hears when a handle is taken and let go, so the Map can wait for
+ * the end of a drag before it moves (PLAN §45).
+ */
+export function PeriodSlider({ extent, onHold }: { extent: Extent; onHold?: (held: boolean) => void }) {
   const s = useStore();
   const t = useT();
   const pf = s.periodFilter;
@@ -38,6 +42,7 @@ export function PeriodSlider({ extent }: { extent: Extent }) {
     e.currentTarget.setPointerCapture?.(e.pointerId);
     e.currentTarget.focus();
     held.current = { handle, x: e.clientX, start: period };
+    onHold?.(true);
   };
   const move = (e: PointerEvent<HTMLElement>) => {
     const h = held.current;
@@ -46,7 +51,9 @@ export function PeriodSlider({ extent }: { extent: Extent }) {
     set(dragPeriod(h.start, h.handle, ((e.clientX - h.x) / w) * span, extent));
   };
   const up = () => {
+    if (!held.current) return;
     held.current = null;
+    onHold?.(false);
   };
   const key = (handle: Handle) => (e: KeyboardEvent<HTMLElement>) => {
     const big = Math.max(1, Math.round(span / 10));

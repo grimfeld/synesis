@@ -653,3 +653,89 @@ describe("Map: the view it opens on", () => {
     });
   });
 });
+
+describe("Map: when a filter moves the view", () => {
+  beforeEach(() => cy.openApp());
+
+  /** The view the Map shows, as `zoom@centre`. */
+  const view = () => cy.get("[data-testid=map]").then(($m) => `${$m.attr("data-zoom")}@${$m.attr("data-center")}`);
+  const centre = ($m: JQuery<HTMLElement>) => $m.attr("data-center")!.split(",").map(Number);
+
+  it("leaves the view alone while a match is on screen", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    view().then((before) => {
+      cy.get("[data-testid=map-search]").type("Jerusalem");
+      cy.contains("[data-testid=map] [data-testid=map-pin]", "Bethlehem").should("not.exist");
+      cy.contains("[data-testid=map] [data-testid=map-pin]", "Jerusalem").should("exist");
+      mapSettled();
+      view().should("equal", before);
+    });
+  });
+
+  it("moves to the matches when none is on screen", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    cy.get("[data-testid=map-search]").type("Rome");
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("exist");
+    mapSettled();
+    cy.get("[data-testid=map]").should(($m) => {
+      const [lat, lon] = centre($m);
+      expect(lat, "on Rome").to.be.closeTo(41.89, 0.5);
+      expect(lon, "on Rome").to.be.closeTo(12.49, 0.5);
+    });
+  });
+
+  it("stays where it is when nothing matches, and says so", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    view().then((before) => {
+      // No title holds a "q", so no keystroke on the way matches anything.
+      cy.get("[data-testid=map-search]").type("qq nowhere");
+      cy.get("[data-testid=map-empty]").should("be.visible");
+      mapSettled();
+      view().should("equal", before);
+    });
+  });
+
+  it("stays still while the time slider is dragged, and moves once it is let go", () => {
+    // Two Places of their own: one by Jerusalem, long before the other, near Rome.
+    cy.restartEngine({
+      "Places/zed south.md": '---\ntype: place\ntitle: "Zed South"\nkind: settlement\nlat: 31.75\nlon: 35.2\nstart: "3000 BCE"\nend: "2900 BCE"\n---\n',
+      "Places/zed north.md": '---\ntype: place\ntitle: "Zed North"\nkind: settlement\nlat: 41.9\nlon: 12.5\nstart: "60 BCE"\nend: "96 CE"\n---\n',
+    });
+    cy.openApp();
+    cy.runCommand("Go to Map");
+    mapSettled();
+    cy.get("[data-testid=map-search]").type("Zed");
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Zed South").should("exist");
+    mapSettled();
+    view().then((before) => {
+      cy.get("[data-testid=period-slider]").then(($track) => {
+        const track = $track.find("[data-testid=period-slider-middle]").parent()[0].getBoundingClientRect();
+        cy.get("[data-testid=period-slider-from]").then(($h) => {
+          const r = $h[0].getBoundingClientRect();
+          const x = r.left + r.width / 2;
+          const y = r.top + r.height / 2;
+          const to = (f: number) => x + track.width * f;
+          cy.wrap($h)
+            .trigger("pointerdown", { clientX: x, clientY: y, pointerId: 1, button: 0, force: true })
+            .trigger("pointermove", { clientX: to(0.5), clientY: y, pointerId: 1, force: true })
+            .trigger("pointermove", { clientX: to(0.98), clientY: y, pointerId: 1, force: true });
+          // Held: Zed South has gone from the Period, Zed North is off screen, and the Map has not moved.
+          cy.contains("[data-testid=map] [data-testid=map-pin]", "Zed South").should("not.exist");
+          cy.get("[data-testid=map]").should("not.have.attr", "data-moving");
+          view().should("equal", before);
+          cy.wrap($h).trigger("pointerup", { clientX: to(0.98), clientY: y, pointerId: 1, force: true });
+        });
+      });
+    });
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Zed North").should("exist");
+    mapSettled();
+    cy.get("[data-testid=map]").should(($m) => {
+      const [lat, lon] = centre($m);
+      expect(lat, "on Zed North").to.be.closeTo(41.9, 0.5);
+      expect(lon, "on Zed North").to.be.closeTo(12.5, 0.5);
+    });
+  });
+});

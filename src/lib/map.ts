@@ -1003,6 +1003,17 @@ export function viewOf(points: LatLon[]): Extent | null {
   return { south, north, west, east };
 }
 
+/**
+ * Where a change of filter takes the view (PLAN §45): nowhere while one of
+ * `matches` is in the box (no margin: a pin just past the edge is not seen),
+ * nowhere when nothing matches (the view is kept and the empty message
+ * says why), else to the view of every match.
+ */
+export function viewAfterFilter(matches: LatLon[], v: Viewport): Extent | null {
+  if (matches.some((at) => onScreen(at, v, 0))) return null;
+  return viewOf(matches);
+}
+
 /** The Map's first view in a Vault: Israel and the Jordan valley, Dan to Eilat. */
 export const FIRST_VIEW: Extent = { south: 29.4, north: 33.4, west: 34.2, east: 36.1 };
 
