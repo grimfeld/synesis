@@ -4,8 +4,8 @@ import base from "./cypress.config";
 
 // `npm run test:cypress-support`: load the support files in the installed
 // Cypress, on the real config and one small spec, without the app. CI runs it
-// so a Cypress upgrade that breaks them fails there (#132); running the suite
-// itself in CI is #115. The dev bridge is stood in for by a server that knows
+// so a Cypress upgrade that breaks them fails there (#132); the suite
+// itself runs nightly. The dev bridge is stood in for by a server that knows
 // the few commands the support hooks send around a spec.
 export default defineConfig({
   e2e: {

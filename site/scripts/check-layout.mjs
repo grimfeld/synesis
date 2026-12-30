@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Load the built site (site/dist) in each language and theme, at phone and
 // desktop width, and fail on anything laid out wider than the page or than
-// the box that clips it: the rule cypress/e2e/locales.cy.ts holds the app to,
+// the box that clips it: the rule cypress/component/locales.ts holds the app to,
 // since French runs 30-60% longer than English.
 //
 //   npm run build && npm run check                 check

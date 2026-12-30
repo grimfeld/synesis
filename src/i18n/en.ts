@@ -76,7 +76,7 @@ export const en = {
   },
   /** `mod` is the platform's zoom key: "⌘" on a Mac, "Ctrl" elsewhere. */
   timeline_hint: (mod: string) =>
-    `Events and dated Subjects along the Bible's chronology. Scroll for the Lanes, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click a Subject to pick it, double-click to open.`,
+    `Events and dated Subjects along the Bible's chronology. Scroll for the Lanes, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click a Subject or an Event to pick it, double-click to open, double-click an empty spot to add an Event there.`,
   /** Shown once per Device, at the first plain wheel over the Timeline. */
   tl_wheel_hint: (mod: string) =>
     `To zoom, hold ${mod} while you scroll, or pinch. Shift + scroll moves through the years.`,
@@ -117,6 +117,17 @@ export const en = {
   tl_pick_hub: "Open Hub",
   tl_pick_zoom: "Zoom to its years",
   tl_pick_hide: "Hide",
+  /** The picked Event's card (spec #445). */
+  tl_event_label: (name: string) => `Picked Event: ${name}`,
+  tl_event_previous: "Previous",
+  tl_event_next: "Next",
+  tl_event_place: "Place",
+  tl_event_characters: "Characters",
+  tl_event_alive: "Alive then",
+  /** An age at the Event, in whole years; `about` when a Date used is not sure. */
+  tl_event_age: (n: string, about: boolean) => (about ? `about ${n}` : n),
+  tl_event_alive_none: "No Character with a Born and a Died Date was alive then.",
+  tl_event_alive_all: (n: string) => `Show all ${n}`,
   /** A Cluster as a screen reader hears it: how many, then each member's title and Date. */
   tl_cluster_label: (n: number, names: string) => `${n} together: ${names}`,
   tl_hidden_lanes: "Hidden Lanes",
@@ -692,7 +703,7 @@ export const en = {
   map_hint:
     "Places with coordinates. Create a Place and set lat / lon to see it here.",
   no_places: "No Places with coordinates yet.",
-  map_credits: "Relief: Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Shapes: Natural Earth",
+  map_credits: "Heights: Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Shapes: Natural Earth",
   // MapLibre's own names: the ⓘ button that folds the credits, and a marker that has none of its own.
   map_credits_toggle: "Show or hide the credits",
   map_marker: "Map marker",
@@ -776,6 +787,8 @@ export const en = {
   map_legend_hide: "Hide legend",
   map_legend_kinds: "Kinds",
   map_legend_colour: "Colour",
+  map_type: "Map type",
+  map_type_opts: { atlas: "Atlas", topographic: "Topographic" } as Record<string, string>,
   journey_stops: "Stops",
   journey_stops_hint:
     "The Places this Journey passes through, in order of travel.",
@@ -878,9 +891,9 @@ export const en = {
     data: {
       openbible: "Bible places, by Stephen Smith, CC BY 4.0",
       acai: "French names of Bible places, by Mission Mutual, CC BY-SA 4.0",
-      natural_earth: "land, lakes and rivers of the Map, public domain",
-      mapzen: "the Map's relief (SRTM, GMTED2010, ETOPO1; public domain)",
-      osm: "the online Map tiles when zoomed in, ODbL",
+      natural_earth: "the Map's other coasts, lakes and rivers, public domain",
+      mapzen: "the Map's terrain heights, from which it draws relief, contours and the shores of the Sea of Galilee, the Dead Sea and the coast of Israel (SRTM, GMTED2010, ETOPO1; public domain)",
+      osm: "the online tiles of Set location's small map when zoomed in, ODbL",
     },
     about_command: "About Synesis",
     source_command: "Synesis source code",

@@ -93,7 +93,7 @@ pub fn confined(root: &Path, abs: &Path) -> bool {
 }
 
 /// WASI is the web test build, whose in-memory filesystem
-/// (`src/lib/webengine.ts`) has no links and answers `readlink` with "not
+/// (`src/lib/wasmEngine.ts`) has no links and answers `readlink` with "not
 /// supported", so `canonicalize` always fails there and would refuse the whole
 /// Vault (#129). The choice is made at compile time, so no other target can
 /// fall back to this.

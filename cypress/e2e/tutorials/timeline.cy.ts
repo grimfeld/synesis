@@ -1,7 +1,19 @@
 // Walks the Timeline Tutorial (docs/tutorials/timeline.en.md) step by step on
 // the demo vault, so a change to the Timeline that outdates the Tutorial fails
 // here (PLAN §25.13).
-import { dragStrip, laneOf, pickByName, pickLane, plot, view } from "../../support/timeline";
+import {
+  axisSpot,
+  dragStrip,
+  eventCard,
+  eventCount,
+  laneOf,
+  pickByName,
+  pickClusteredEvent,
+  pickLane,
+  plot,
+  SPOT_ANY,
+  view,
+} from "../../support/timeline";
 
 describe("Tutorial: Timeline", () => {
   // Kinds and the cull persist in settings, so start and end unfiltered, as
@@ -244,8 +256,9 @@ describe("Tutorial: Timeline", () => {
     lane("Moses").should("exist");
     cy.tutorialNext();
 
-    // 9. A click picks a Subject; a double-click opens its Hub, whose
-    //    Open in Timeline comes back with it picked and its years on screen.
+    // 9. A click picks a Subject, and on his Lane an Event, whose card says
+    //    who was alive then and steps to his other Events; a double-click opens its Hub, whose Open in
+    //    Timeline comes back with it picked and its years on screen.
     cy.tutorialStep(8);
     cy.get("[data-testid=tl-fit]").click();
     cy.docByTitle("David").then((david) => {
@@ -260,6 +273,32 @@ describe("Tutorial: Timeline", () => {
         expect(v.from).to.be.at.most(-1106);
         expect(v.to).to.be.at.least(-1036);
         expect(v.span).to.be.below(200);
+      });
+      // David anointed king, c. 1077 BCE, on his Lane: he was about thirty.
+      // It shares that year with his Anointed Date, so it is chosen from
+      // their Cluster's list.
+      cy.docByTitle("David anointed king").then((ev) => {
+        pickClusteredEvent(ev.id);
+        cy.get("[data-testid=tl-event-places]").should("contain", "Bethlehem");
+        cy.get(`[data-testid=tl-event-alive-item][data-doc=${david.id}]`)
+          .should("have.attr", "data-age", "30")
+          .and("have.attr", "data-about", "true");
+        cy.get("[data-testid=tl-pick-moment]").should("exist");
+        // Next goes on to his other Event, David king over all Israel, 1070
+        // BCE, his Lane still open; it is his last, and Previous comes back.
+        cy.docByTitle("David king over all Israel").then((king) => {
+          cy.get("[data-testid=tl-event-previous]").should("be.disabled");
+          cy.get("[data-testid=tl-event-next]").click();
+          cy.get(eventCard).should("have.attr", "data-event", king.id);
+          cy.get(pickLane).should("have.attr", "data-lane", david.id);
+          cy.get("[data-testid=tl-event-next]").should("be.disabled");
+          cy.get("[data-testid=tl-event-previous]").should("have.focus").click();
+          cy.get(eventCard).should("have.attr", "data-event", ev.id);
+        });
+        // Escape closes the card; his Lane stays.
+        cy.get("[data-testid=timeline]").type("{esc}");
+        cy.get(eventCard).should("not.exist");
+        cy.get(pickLane).should("have.attr", "data-lane", david.id);
       });
       // Hide hides his Lane and closes the pick; Filter lists it.
       cy.get("[data-testid=tl-pick-hide]").click();
@@ -316,8 +355,41 @@ describe("Tutorial: Timeline", () => {
     });
     cy.tutorialNext();
 
-    // 11. Do it once: a new Event with a Start Date lands on the Events Lane.
+    // 11. A double-click on an empty spot opens a new Event with the Start Date
+    //     there; on David's picked Lane, David is its Character. Cancel writes nothing.
     cy.tutorialStep(10);
+    const startIs = () =>
+      cy
+        .get("[data-testid=new-start]")
+        .invoke("val")
+        .should((v) => expect(String(v)).to.satisfy(SPOT_ANY));
+    eventCount().then((before) => {
+      cy.get("[data-testid=tl-head-plot]").then(($h) => {
+        const at = axisSpot($h, 150, 0.3);
+        cy.get("[data-testid=tl-head-plot]").dblclick(at.x, at.y, { force: true });
+      });
+      startIs();
+      cy.get("[data-testid=new-doc-cancel]").click();
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+      cy.docByTitle("David").then((david) => {
+        pickByName(david.id);
+        cy.get("[data-testid=tl-pick-plot]").then(($p) => {
+          // Below the picked Lane's marks, at the axis spot's x.
+          const { x } = axisSpot($p, 150, 0.3);
+          cy.get("[data-testid=tl-pick-plot]").dblclick(x, $p[0].getBoundingClientRect().height - 3, { force: true });
+        });
+        startIs();
+        cy.get(`[data-testid=new-characters-row][data-id=${david.id}]`).should("exist");
+        cy.get("[data-testid=new-doc-cancel]").click();
+        cy.get("[data-testid=new-doc-form]").should("not.exist");
+        cy.get("[data-testid=tl-pick-close]").click();
+      });
+      eventCount().should("equal", before);
+    });
+    cy.tutorialNext();
+
+    // 12. Do it once: a new Event with a Start Date lands on the Events Lane.
+    cy.tutorialStep(11);
     cy.tutorialCommand("create.event");
     cy.get("[data-testid=new-doc-form]").should("contain", "Event");
     cy.get("[data-testid=new-doc-form] input").first().type("Paul shipwrecked on Malta");

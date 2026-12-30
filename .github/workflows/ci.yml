@@ -53,7 +53,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm run test:unit
-      # The suite itself does not run here (#115): this only loads its support
+      # The suite itself runs nightly (nightly-e2e.yml): this only loads its support
       # files in the installed Cypress, so an upgrade that breaks them fails.
       - run: npm run test:cypress-support
       - run: npm run build

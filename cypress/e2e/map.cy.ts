@@ -2,6 +2,7 @@
 // plots, and a marker opens its Hub. Tiles are unreliable offline, so the view
 // is asserted through the `data-zoom` / `data-center` hooks MapView exposes.
 import { mapFitted, mapSettled, withoutWebGL2 } from "../support/map";
+import { until } from "../support/until";
 import { vaultFile } from "../support/vault";
 
 describe("Map", () => {
@@ -16,6 +17,8 @@ describe("Map", () => {
   after(() => cy.bridge("set_map_filters", saved));
   beforeEach(() => {
     cy.bridge("set_map_filters", { books: [], mentionedOnly: false, colorBy: "kind" });
+    // The map type is a Device setting too; the support hooks put the user's back.
+    cy.bridge("set_map_type", { mapType: "atlas" });
     cy.openApp();
   });
 
@@ -62,27 +65,111 @@ describe("Map", () => {
       });
   });
 
-  it("asks nothing of the network, up to the closest zoom", () => {
-    const outside: string[] = [];
-    cy.intercept({ url: /^https?:\/\/(?!localhost|127\.0\.0\.1)/ }, (req) => {
-      outside.push(req.url);
-      req.destroy();
+  for (const type of ["atlas", "topographic"] as const)
+    it(`asks nothing of the network, up to the closest zoom, in ${type}`, () => {
+      cy.bridge("set_map_type", { mapType: type });
+      cy.openApp();
+      const outside: string[] = [];
+      cy.intercept({ url: /^https?:\/\/(?!localhost|127\.0\.0\.1)/ }, (req) => {
+        outside.push(req.url);
+        req.destroy();
+      });
+      cy.runCommand("Go to Map");
+      mapSettled();
+      cy.get("[data-testid=map]").should("have.attr", "data-map-type", type);
+      // The buttons zoom a whole level each; the closest is 15.
+      for (let i = 0; i < 14; i++) {
+        cy.get("[data-testid=map] .maplibregl-ctrl-zoom-in").click({ force: true });
+        mapSettled();
+      }
+      cy.get("[data-testid=map]").should("have.attr", "data-zoom", "15");
+      mapSettled();
+      cy.wrap(outside).should("deep.equal", []);
     });
-    cy.runCommand("Go to Map");
-    mapSettled();
-    // The buttons zoom a whole level each; the closest is 15.
-    for (let i = 0; i < 14; i++) {
+
+  // ADR 0030: Atlas, the default, or Topographic, chosen beside the legend.
+  describe("map types", () => {
+    /** Zoom in from the fitted view until the contours (zoom 5 and closer) can show. */
+    const closeEnoughForContours = () => {
+      mapFitted();
       cy.get("[data-testid=map] .maplibregl-ctrl-zoom-in").click({ force: true });
       mapSettled();
-    }
-    cy.get("[data-testid=map]").should("have.attr", "data-zoom", "15");
-    mapSettled();
-    cy.wrap(outside).should("deep.equal", []);
+      cy.get("[data-testid=map] .maplibregl-ctrl-zoom-in").click({ force: true });
+      mapSettled();
+    };
+
+    it("starts on Atlas, with relief and no contours", () => {
+      cy.runCommand("Go to Map");
+      closeEnoughForContours();
+      cy.get("[data-testid=map]").should("have.attr", "data-map-type", "atlas").and("have.attr", "data-relief", "true");
+      cy.get("[data-testid=map-type-atlas]").should("have.attr", "data-state", "on");
+      cy.get("[data-testid=map-type-topographic]").should("have.attr", "data-state", "off");
+      cy.get("[data-testid=map]").should("not.have.attr", "data-contours");
+    });
+
+    it("draws Topographic's contours at once when chosen, and puts Atlas back as it was", () => {
+      cy.runCommand("Go to Map");
+      closeEnoughForContours();
+      cy.get("[data-testid=map]").should("have.attr", "data-relief", "true");
+      cy.get("[data-testid=map]")
+        .invoke("attr", "data-center")
+        .then((center) => {
+          cy.get("[data-testid=map-type-topographic]").click();
+          // No reload: the same map, at the same place, in the other type.
+          cy.get("[data-testid=map]").should("have.attr", "data-map-type", "topographic");
+          cy.get("[data-testid=map]").should("have.attr", "data-center", center);
+          cy.get("[data-testid=map-type-topographic]").should("have.attr", "data-state", "on").and("have.focus");
+          // The contours are made on the Device from the bundled heights.
+          cy.get("[data-testid=map]", { timeout: 30000 }).should("have.attr", "data-contours", "true");
+          cy.get("[data-testid=map-type-atlas]").click();
+          cy.get("[data-testid=map]").should("have.attr", "data-map-type", "atlas").and("not.have.attr", "data-contours");
+          cy.get("[data-testid=map-type-atlas]").should("have.focus");
+          cy.get("[data-testid=map]").should("have.attr", "data-center", center);
+        });
+    });
+
+    it("remembers the map type on this Device", () => {
+      cy.runCommand("Go to Map");
+      mapSettled();
+      cy.get("[data-testid=map-type-topographic]").click();
+      until(
+        "the map type kept as a Device setting",
+        () => cy.bridge<{ map_type?: string }>("get_settings"),
+        (st) => st.map_type === "topographic",
+      );
+      cy.openApp();
+      cy.runCommand("Go to Map");
+      mapSettled();
+      cy.get("[data-testid=map]").should("have.attr", "data-map-type", "topographic");
+      cy.get("[data-testid=map-type-topographic]").should("have.attr", "data-state", "on");
+      closeEnoughForContours();
+      cy.get("[data-testid=map]", { timeout: 30000 }).should("have.attr", "data-contours", "true");
+    });
+
+    it("keeps the choice when nothing is on the map to explain", () => {
+      cy.runCommand("Go to Map");
+      mapSettled();
+      cy.get("[data-testid=map-search]").type("no such place at all");
+      cy.get("[data-testid=map-legend]").should("not.exist");
+      cy.get("[data-testid=map-legend-open]").should("not.exist");
+      cy.get("[data-testid=map-type]").should("be.visible");
+    });
   });
 
-  it("credits the Map's data sources on it", () => {
+  it("credits the Map's data sources on it, in both map types", () => {
     cy.runCommand("Go to Map");
-    cy.get("[data-testid=map] .maplibregl-ctrl-attrib").should("contain", "Natural Earth").and("contain", "Mapzen");
+    const credited = () =>
+      cy
+        .get("[data-testid=map] .maplibregl-ctrl-attrib")
+        .should("contain", "Natural Earth")
+        .and("contain", "Mapzen Terrain Tiles")
+        .and("contain", "SRTM, GMTED2010, ETOPO1")
+        .and("contain", "Heights")
+        .and("not.contain", "OpenStreetMap");
+    credited();
+    cy.get("[data-testid=map-type-topographic]").click();
+    cy.get("[data-testid=map]").should("have.attr", "data-map-type", "topographic");
+    credited();
   });
 
   describe("in French", () => {

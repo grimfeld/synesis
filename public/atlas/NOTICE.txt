@@ -1,12 +1,16 @@
-The Map's bundled atlas (ADR 0018), built by scripts/atlas.mjs.
+The Map's bundled atlas (ADR 0030), built by scripts/atlas.mjs.
+
+heights/ — terrain heights from Mapzen's Terrain Tiles on AWS Open Data
+(registry.opendata.aws/terrain-tiles), stored as lossless Terrarium PNGs:
+rounded to 1 m (to 0.25 m in the close-up zooms 8 to 11 around Israel and the
+Jordan valley), with the sea floor set flat at 0. Terrain Tiles combine, for
+this region: SRTM (NASA, public domain), GMTED2010 (USGS, public domain) and
+ETOPO1 (NOAA, public domain: Amante, C. and B. W. Eakins, 2009. ETOPO1 1
+Arc-Minute Global Relief Model. NOAA Technical Memorandum NESDIS NGDC-24).
+Attribution as the Terrain Tiles project asks: "Mapzen Terrain Tiles".
 
 atlas.json — land, lakes and rivers from Natural Earth (naturalearthdata.com),
 public domain, via github.com/nvkelso/natural-earth-vector; clipped to the
-Bible's world and simplified.
-
-relief/ — hillshade computed from Mapzen's Terrain Tiles on AWS Open Data
-(registry.opendata.aws/terrain-tiles). Terrain Tiles combine, for this region:
-SRTM (NASA, public domain), GMTED2010 (USGS, public domain) and ETOPO1
-(NOAA, public domain: Amante, C. and B. W. Eakins, 2009. ETOPO1 1 Arc-Minute
-Global Relief Model. NOAA Technical Memorandum NESDIS NGDC-24). Attribution
-as the Terrain Tiles project asks: "Mapzen Terrain Tiles".
+Bible's world and simplified. Natural Earth's reservoirs are left out. The
+shores of the Sea of Galilee and of the Dead Sea's northern basin, and the
+coast of Israel, are drawn from the heights above.

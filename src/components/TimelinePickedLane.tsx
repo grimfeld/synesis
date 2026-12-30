@@ -7,7 +7,7 @@
 import type { ReactNode, Ref } from "react";
 import { X } from "lucide-react";
 import type { Emphasis, Lane, Placed } from "@/lib/timeline";
-import type { StackedLabel } from "@/lib/timelinePick";
+import type { StackedLabel, TimelinePick } from "@/lib/timelinePick";
 import { useT } from "@/i18n";
 import { TypeDot } from "@/components/DocLink";
 import { LANE_H, LaneMark, type ClusterAt } from "@/components/TimelineLane";
@@ -68,7 +68,7 @@ export function TimelinePickedLane({
   sectionRef?: Ref<HTMLElement>;
   onClose: () => void;
   onCluster: (p: Placed, at: ClusterAt) => void;
-  onPick: (id: string, keyboard?: boolean) => void;
+  onPick: (pick: TimelinePick, keyboard?: boolean) => void;
   onEnter: (p: Placed, on: Emphasis, x: number, y: number) => void;
   onLeave: () => void;
 }) {
@@ -117,6 +117,7 @@ export function TimelinePickedLane({
       </div>
       <svg
         data-testid="tl-pick-plot"
+        data-plot="pick"
         width={width}
         height={h}
         className="block touch-pan-y cursor-grab select-none active:cursor-grabbing"

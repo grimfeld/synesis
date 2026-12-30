@@ -2,15 +2,15 @@
 // page and Set location, until #412's part 3 moves them to MapLibre. The Map
 // view draws the same bundled atlas with MapLibre (`atlasStyle.ts`) and never
 // the online layer. Land, lakes and rivers are Natural Earth shapes filled
-// with Skin colours; relief is a grey hillshade blended over the land; past
-// zoom 7, where the bundle runs out of detail, Set location's muted online
-// layer takes over when there is a network.
+// with Skin colours, without relief (the bundled heights are drawn by the
+// Map view's MapLibre map only, ADR 0030); past zoom 7 Set location's muted
+// online layer takes over when there is a network.
 //
 // Leaflet-specific, so not in `map.ts`: nothing here is worth a unit test that
 // a screenshot would not catch better.
 import L from "leaflet";
 
-import { ATLAS_BASE, loadAtlas } from "./atlasStyle";
+import { loadAtlas } from "./atlasStyle";
 
 function cssVar(name: string, fallback: string): string {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -39,8 +39,8 @@ export function addAtlas(map: L.Map, { online = true }: { online?: boolean } = {
   // flag cannot tell a removed map; its `unload` event can.
   let removed = false;
   map.once("unload", () => (removed = true));
-  // Panes below Leaflet's own tile pane (200): land, then relief blended onto
-  // it, then water drawn over both so lakes and rivers stay crisp.
+  // Panes below Leaflet's own tile pane (200): land, then water drawn over it
+  // so lakes and rivers stay crisp.
   const pane = (name: string, z: number) => {
     const p = map.getPane(name) ?? map.createPane(name);
     p.style.zIndex = String(z);
@@ -48,26 +48,13 @@ export function addAtlas(map: L.Map, { online = true }: { online?: boolean } = {
     return name;
   };
   const landPane = pane("atlas-land", 150);
-  const reliefPane = pane("atlas-relief", 160);
   const waterPane = pane("atlas-water", 170);
-  map.getPane(reliefPane)!.classList.add("atlas-relief");
 
   const landRenderer = L.canvas({ pane: landPane, padding: 0.5 });
   const waterRenderer = L.canvas({ pane: waterPane, padding: 0.5 });
   const shapes: { layer: L.Path; style: () => L.PathOptions }[] = [];
 
-  L.tileLayer(`${ATLAS_BASE}relief/{z}/{x}/{y}.png`, {
-    pane: reliefPane,
-    minNativeZoom: 3,
-    maxNativeZoom: 7,
-    minZoom: 0,
-    maxZoom: 19,
-    bounds: L.latLngBounds([
-      [10, 5],
-      [48, 62],
-    ]),
-    attribution: "Mapzen Terrain Tiles · Natural Earth",
-  }).addTo(map);
+  map.attributionControl?.addAttribution("Natural Earth · Mapzen Terrain Tiles");
 
   if (online)
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -99,9 +86,7 @@ export function addAtlas(map: L.Map, { online = true }: { online?: boolean } = {
       weight: 0.6,
       opacity: 1,
     });
-    // The sea as a shape, not just the container's background: the relief
-    // blends only with what is drawn inside Leaflet's map pane, and over an
-    // empty sea its neutral grey would show as grey.
+    // The sea as a shape, under the land, not just the container's background.
     const sea = () => ({ fillColor: cssVar("--c-atlas-water", "#c9dbe1"), fillOpacity: 1, stroke: false });
     const seaLayer = L.rectangle(
       [
@@ -115,8 +100,9 @@ export function addAtlas(map: L.Map, { online = true }: { online?: boolean } = {
       const layer = L.polygon(ll(ring), { ...land(), renderer: landRenderer, interactive: false, smoothFactor: 1.5 }).addTo(map);
       shapes.push({ layer, style: land });
     }
-    for (const ring of a.lakes) {
-      const layer = L.polygon(ll(ring), { ...lake(), renderer: waterRenderer, interactive: false }).addTo(map);
+    // A lake's shore, and the islands in it as holes.
+    for (const rings of a.lakes) {
+      const layer = L.polygon(rings.map(ll), { ...lake(), renderer: waterRenderer, interactive: false }).addTo(map);
       shapes.push({ layer, style: lake });
     }
     for (const r of a.rivers) {

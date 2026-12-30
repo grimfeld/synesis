@@ -1245,6 +1245,9 @@ const TYPE_FIELDS: Record<
           value={f.place ?? ""}
           onChange={(_, doc) => {
             for (const [k, v] of Object.entries(eventPlaceFields(doc))) set(k, v);
+            // A change here drops an earlier link (the Timeline's Lane, #446):
+            // the Place picked is linked at Create (`withPlaceLink`).
+            set("place_link", "");
           }}
           placeholder="(optional)"
           testId="event-place"
@@ -1740,7 +1743,7 @@ function NewDocument({
         {TYPE_FIELDS[type]?.({ f, set, title, setTitle, s, t, sourceRef, titleRef, openPlace })}
         {error && <div className="text-sm text-destructive">{error}</div>}
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" data-testid="new-doc-cancel" onClick={onClose}>
             {t.cancel}
           </Button>
           <Button type="submit" data-testid="submit-doc" disabled={busy}>

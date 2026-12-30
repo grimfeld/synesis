@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR 0030
 ---
 
 # The Map's base layer is a bundled atlas, with online detail only up close

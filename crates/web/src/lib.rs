@@ -52,6 +52,7 @@ fn default_settings() -> Map<String, Value> {
         "map_books": [],
         "map_mentioned_only": false,
         "map_color_by": null,
+        "map_type": "atlas",
         "appearance_mode": "system",
         "text_scale": 1.0,
     });
@@ -168,6 +169,11 @@ impl State {
                     "map_color_by",
                     a.get("colorBy").cloned().unwrap_or(Value::Null),
                 );
+                ok(())
+            }
+            "set_map_type" => {
+                let map_type: api::MapType = arg(&a, "mapType")?;
+                self.set("map_type", ok(map_type)?);
                 ok(())
             }
             "set_sync_method" => {
@@ -485,7 +491,7 @@ pub fn invoke(cmd: &str, args: &str) -> Result<String, String> {
         .map(|v| v.to_string())
 }
 
-// ---- the ABI `webengine.ts` calls ---------------------------------------------
+// ---- the ABI `wasmEngine.ts` calls ---------------------------------------------
 //
 // Strings cross as (pointer, length) pairs in this module's memory. The page
 // allocates the command and its arguments with `web_alloc`; `web_invoke`
@@ -584,5 +590,22 @@ mod tests {
             .unwrap();
         let st = s.dispatch("get_settings", Value::Null).unwrap();
         assert_eq!(st["timeline_wheel_hint_seen"], json!(true));
+    }
+
+    #[test]
+    fn the_map_type_starts_as_atlas_and_keeps_the_choice() {
+        let mut s = state();
+        let st = s.dispatch("get_settings", Value::Null).unwrap();
+        assert_eq!(st["map_type"], json!("atlas"));
+        s.dispatch("set_map_type", json!({ "mapType": "topographic" }))
+            .unwrap();
+        let st = s.dispatch("get_settings", Value::Null).unwrap();
+        assert_eq!(st["map_type"], json!("topographic"));
+        // A type the app does not know is refused and changes nothing.
+        assert!(s
+            .dispatch("set_map_type", json!({ "mapType": "street" }))
+            .is_err());
+        let st = s.dispatch("get_settings", Value::Null).unwrap();
+        assert_eq!(st["map_type"], json!("topographic"));
     }
 }

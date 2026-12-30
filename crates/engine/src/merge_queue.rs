@@ -271,9 +271,11 @@ impl MergeQueue {
                     continue;
                 }
                 let Some(v) = vault(&mut held) else { continue };
-                if let Ok(created) = v.materialise_pending() {
-                    changed(&mut held, created);
-                }
+                let created = v.materialise_pending().unwrap_or_else(|e| {
+                    eprintln!("could not create a Scripture page: {}", e.error);
+                    e.changed
+                });
+                changed(&mut held, created);
             }
         }
     }

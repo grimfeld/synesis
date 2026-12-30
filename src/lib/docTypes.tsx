@@ -398,8 +398,9 @@ export const FRONTMATTER: Record<
   },
   event: (f) => {
     const out: Frontmatter = spanOf("event", f);
-    // `place_link` is the link made for the Place picked (`withPlaceLink`:
-    // a path link when its title is shared); a bare title is linked by name.
+    // `place_link` is the link to the Place picked (`withPlaceLink` at Create,
+    // or the Timeline's Lane, `spotEventFields`: a path link when its title is
+    // shared); a bare title is linked by name.
     if (f.place_link) out.place = f.place_link;
     else if (f.place) out.place = `[[${f.place}]]`;
     // Always a list, even of one: the shape an Event's `characters` keeps.
