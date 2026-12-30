@@ -118,7 +118,7 @@ describe("Mobile sidebar", () => {
     });
   };
 
-  const mapWithLegend = (state: "open" | "closed") => {
+  const mapWithPanel = (state: "open" | "closed") => {
     cy.window().then((w) => w.localStorage.setItem("synesis.mapLegend", state));
     cy.openApp();
     openSheet();
@@ -127,8 +127,8 @@ describe("Mobile sidebar", () => {
     cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
   };
 
-  it("covers the open Map legend", () => {
-    mapWithLegend("open");
+  it("covers the open Map panel and its legend", () => {
+    mapWithPanel("open");
     cy.get("[data-testid=map-legend]").should("be.visible");
     openSheet();
     expectUnderSheet("[data-testid=map-legend]");
@@ -137,11 +137,11 @@ describe("Mobile sidebar", () => {
     cy.get("[data-testid=map]").should("not.exist");
   });
 
-  it("covers the collapsed Map legend", () => {
-    mapWithLegend("closed");
-    cy.get("[data-testid=map-legend-open]").should("be.visible");
+  it("covers the closed Map panel's button", () => {
+    mapWithPanel("closed");
+    cy.get("[data-testid=map-panel-open]").should("be.visible");
     openSheet();
-    expectUnderSheet("[data-testid=map-legend-open]");
+    expectUnderSheet("[data-testid=map-panel-open]");
     cy.get("[data-testid=nav-home]").click();
     cy.get("h1").should("contain", "Home");
     cy.get("[data-testid=map]").should("not.exist");
@@ -191,7 +191,7 @@ describe("Mobile sidebar", () => {
   });
 
   it("lets a dialog over the Map cover its legend", () => {
-    mapWithLegend("open");
+    mapWithPanel("open");
     cy.get("[data-testid=map-legend]").should("be.visible");
     cy.get("[data-testid=map-new-place]").click();
     cy.get("[data-testid=new-doc-form]").should("be.visible");

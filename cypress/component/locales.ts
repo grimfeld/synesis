@@ -1832,21 +1832,22 @@ describe("Locale layout", () => {
         });
       }
 
-      // The Map's legend and Colour by popover (« Couleur selon », « Choisissez-en
-      // jusqu'à cinq à comparer », « En compléter 1 depuis le répertoire »), and
-      // a Place's kind picker with « Nouveau genre… » and its icon grid.
-      it("keeps the Map's legend, Colour by and the kind picker inside the screen", () => {
+      // The Map's panel with its legend and Colour by (« Affichage », « Couleur
+      // selon », « Choisissez-en jusqu'à cinq à comparer », « En compléter 1
+      // depuis le répertoire »), and a Place's kind picker with « Nouveau
+      // genre… » and its icon grid.
+      it("keeps the Map's panel, its legend and Colour by, and the kind picker inside the screen", () => {
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-map]").click();
-        cy.get("[data-testid=map-legend-open]").click();
+        cy.get("[data-testid=map-panel-open]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=map-panel-open]").click();
         cy.get("[data-testid=map-legend]").should("be.visible");
         expectNoOverflow();
-        cy.get("[data-testid=map-color]").click();
         cy.get("[data-testid=map-color-by-book]").click();
         cy.get("[data-testid=map-color-values]").should("be.visible");
         expectNoOverflow();
         cy.get("[data-testid=map-color-by-kind]").click();
-        cy.get("body").type("{esc}");
         cy.openDoc("Mount Sinai");
         cy.get("[data-testid=kind-picker]").click();
         cy.get("[data-testid=kind-new]").click();
@@ -1854,22 +1855,22 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
-      // The map type choice (« Atlas », « Topographique ») sits over the Map
-      // above the open legend, at 390px and 320px: both inside the screen
-      // and the map, neither clipped.
+      // The Map's panel (« Affichage »): the map type choice (« Atlas »,
+      // « Topographique »), Colour by and the legend, at 390px and 320px: all
+      // inside the screen and the map, none clipped.
       for (const width of [390, 320]) {
-        it(`keeps the map type choice and the legend inside a ${width}px phone`, () => {
+        it(`keeps the Map's panel, its map type choice and legend inside a ${width}px phone`, () => {
           cy.viewport(width, 700);
           cy.openApp();
           cy.get("[data-sidebar=trigger]").first().click();
           cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-testid=map-panel-open]").click();
           cy.get("[data-testid=map-type]").should("be.visible");
-          cy.get("[data-testid=map-legend-open]").click();
           cy.get("[data-testid=map-legend]").should("be.visible");
           cy.get("[data-testid=map-type-topographic]").click().should("have.attr", "data-state", "on");
           cy.get("[data-testid=map]").then(($m) => {
             const box = $m[0].getBoundingClientRect();
-            for (const id of ["map-type", "map-type-atlas", "map-type-topographic", "map-legend"])
+            for (const id of ["map-panel", "map-type", "map-type-atlas", "map-type-topographic", "map-color-by", "map-legend"])
               cy.get(`[data-testid=${id}]`).should(($e) => {
                 const r = $e[0].getBoundingClientRect();
                 expect(r.left, `${id} left`).to.be.gte(box.left);

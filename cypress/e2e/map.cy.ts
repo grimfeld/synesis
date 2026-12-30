@@ -151,8 +151,7 @@ describe("Map", () => {
       mapSettled();
       cy.get("[data-testid=map-search]").type("no such place at all");
       cy.get("[data-testid=map-legend]").should("not.exist");
-      cy.get("[data-testid=map-legend-open]").should("not.exist");
-      cy.get("[data-testid=map-type]").should("be.visible");
+      cy.get("[data-testid=map-panel] [data-testid=map-type]").should("be.visible");
     });
   });
 
@@ -220,7 +219,8 @@ describe("Map", () => {
     cy.get("[data-testid=map-cannot-draw]").should("be.visible");
     cy.get("[data-testid=map-cannot-draw-why]").should("contain", "WebGL2");
     cy.get("[data-testid=map] .maplibregl-canvas").should("not.exist");
-    cy.get("[data-testid=map-legend-open]").should("not.exist");
+    cy.get("[data-testid=map-panel]").should("not.exist");
+    cy.get("[data-testid=map-panel-open]").should("not.exist");
     cy.query<{ id: string }[]>({ kind: "places" }).then((places) => {
       cy.get("[data-testid=map-cannot-draw-place]").should("have.length", places.length);
     });
@@ -642,11 +642,9 @@ describe("Map", () => {
 
   it("colours chosen Books, splits a Place in both, and mutes the rest", () => {
     cy.runCommand("Go to Map");
-    cy.get("[data-testid=map-color]").click();
-    cy.get("[data-testid=map-color-by-book]").click();
+    cy.get("[data-testid=map-panel] [data-testid=map-color-by-book]").click();
     cy.get("[data-testid=map-color-values] button").contains("Exodus").click();
     cy.get("[data-testid=map-color-values] button").contains("1 Kings").click();
-    cy.closePopover();
     // Colour hides nothing, so it is no entry of the row.
     cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "0");
     cy.contains("[data-testid=map-pin]", "Jerusalem")
@@ -664,9 +662,7 @@ describe("Map", () => {
 
   it("keeps a Stop in its route's colour whatever the rule", () => {
     cy.runCommand("Go to Map");
-    cy.get("[data-testid=map-color]").click();
-    cy.get("[data-testid=map-color-by-none]").click();
-    cy.closePopover();
+    cy.get("[data-testid=map-panel] [data-testid=map-color-by-none]").click();
     cy.get("[data-testid=map-journeys]").click();
     cy.get("[data-testid=map-filter-journeys] button").contains("Paul's second missionary journey").click();
     cy.closePopover();
@@ -675,19 +671,17 @@ describe("Map", () => {
     cy.get("[data-testid=map-legend-journey]").should("contain", "Paul's second missionary journey");
   });
 
-  it("remembers Colour by across a round-trip, and the legend's state per Device", () => {
+  it("remembers Colour by across a round-trip, and the panel's state per Device", () => {
     cy.runCommand("Go to Map");
-    cy.get("[data-testid=map-color]").click();
-    cy.get("[data-testid=map-color-by-tag]").click();
-    cy.closePopover();
-    cy.get("[data-testid=map-legend-close]").click();
-    cy.get("[data-testid=map-legend]").should("not.exist");
+    cy.get("[data-testid=map-panel] [data-testid=map-color-by-tag]").click();
+    cy.get("[data-testid=map-panel-close]").click();
+    cy.get("[data-testid=map-panel]").should("not.exist");
+    cy.get("[data-testid=map-panel-open]").should("have.focus");
     cy.openDoc("Corinth");
     cy.hubTitle("Corinth");
     cy.runCommand("Go to Map");
-    cy.get("[data-testid=map-legend-open]").click();
+    cy.get("[data-testid=map-panel-open]").click();
     cy.get("[data-testid=map-legend]").should("contain", "Tag");
-    cy.get("[data-testid=map-color]").click();
     cy.get("[data-testid=map-color-by-tag]").should("have.attr", "data-state", "on");
     cy.get("[data-testid=map-color-by-kind]").click();
   });

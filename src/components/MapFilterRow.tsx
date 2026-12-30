@@ -1,17 +1,17 @@
 // The row under the Map's header (spec #533): the Timeline's row (`FilterRow`,
 // PLAN §53), shared. A button for each filter opening its choices (Period,
 // Places, Tags, Books), Only Places something mentions turned on and off, then the
-// Journeys drawn and Colour by, which hide nothing. What is on is written out
+// Journeys drawn, which hide nothing. What is on is written out
 // after them (`mapActiveFilters`), each entry with its own ✕, the search in
 // the header too while it narrows; then what the Period left out and Clear
 // filters. Opening Period shows the time slider on a line of its own, which
 // closes while the Period stays.
 //
 // Places, Tags and the Period are the filter the Timeline shares: set on
-// either view, they show on both. Until the panel (#537) Colour by has a
-// button here.
+// either view, they show on both. Colour by is in the Map's panel
+// (`MapPanel`), with the map type and the legend.
 import { useState, type ReactNode, type RefObject } from "react";
-import { BookOpen, CalendarClock, ListFilter, MapPin, MessageSquareQuote, Palette, Route, Tag, X } from "lucide-react";
+import { BookOpen, CalendarClock, ListFilter, MapPin, MessageSquareQuote, Route, Tag, X } from "lucide-react";
 import type { MapFilters } from "@/lib/map";
 import { dropFromMapFilters, mapActiveFilters, type MapActiveFilter, type MapActiveKind } from "@/lib/mapActive";
 import { dropFromPeriod } from "@/lib/timelineActive";
@@ -33,7 +33,6 @@ import {
 } from "@/components/FilterRow";
 import { Chips } from "@/components/FilterChips";
 import { TagsFilter } from "@/components/TimelineFilters";
-import { MapColorBy } from "@/components/MapColorBy";
 import { PeriodButton, PeriodYears, PlacesButton } from "@/components/PeriodFilter";
 import { PeriodSlider } from "@/components/PeriodSlider";
 import { Button } from "@/components/ui/button";
@@ -51,7 +50,6 @@ const ENTRY: Record<MapActiveKind, EntryLook> = {
 export function MapFilterRow({
   root,
   tagChoices,
-  tags,
   books,
   bookName,
   journeys,
@@ -62,8 +60,7 @@ export function MapFilterRow({
   root: RefObject<HTMLElement | null>;
   /** The shared Tags that can keep a Place (`mapTagChoices`), to choose from. */
   tagChoices: string[];
-  /** The Tags and Books some Place carries or is mentioned in, for Colour by and Books. */
-  tags: string[];
+  /** The Books some Place is mentioned in, to choose from. */
   books: number[];
   bookName: (n: number) => string;
   /** The Journeys the Period keeps, offered to draw (§19.3). */
@@ -143,9 +140,6 @@ export function MapFilterRow({
             />
           </FilterButton>
         )}
-        <FilterButton testid="map-color" icon={<Palette />} label={t.map_color_by}>
-          <MapColorBy filters={mf} onChange={set} tags={tags} books={books} bookName={bookName} />
-        </FilterButton>
         <FilterEntries entries={entries} look={ENTRY} onRemove={remove} />
         <UndatedNote shown={entries.some((e) => e.kind === "period")} undated={undated} />
         {entries.length > 0 && (
