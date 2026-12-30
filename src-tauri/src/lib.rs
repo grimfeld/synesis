@@ -1352,6 +1352,15 @@ fn gazetteer(
     state.with_vault(|v| api::gazetteer(v, &query, limit.unwrap_or(8), page.as_deref()))
 }
 
+/// The verses that name the Place with this `bible_place` ID, by Book (spec #502).
+#[tauri::command]
+fn place_verses(
+    state: State<AppState>,
+    id: String,
+) -> CmdResult<Vec<engine::place_verses::BookVerses>> {
+    state.with_vault(|v| api::place_verses(v, &id))
+}
+
 /// The sites of the Place with this front matter (ADR 0033).
 #[tauri::command]
 fn place_sites(fm: String) -> engine::sites::PlaceSites {
@@ -1848,6 +1857,7 @@ pub fn run() {
             place_kinds,
             set_place_kinds,
             gazetteer,
+            place_verses,
             place_sites,
             edit_place_sites,
             versions,

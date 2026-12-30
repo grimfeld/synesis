@@ -393,6 +393,7 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
             arg(&a, "limit")?,
             arg(&a, "page")?,
         )?),
+        "place_verses" => ok(place_verses(state, arg(&a, "id")?)?),
         "place_sites" => ok(place_sites(arg(&a, "fm")?)),
         "edit_place_sites" => ok(edit_place_sites(arg(&a, "fm")?, arg(&a, "edit")?)),
         "versions" => ok(versions(state, arg(&a, "id")?)?),

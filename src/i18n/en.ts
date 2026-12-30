@@ -1385,6 +1385,15 @@ export const en = {
     unread: "An entry could not be read as a site. Write each as Har Karkom (30.28, 34.73).",
     certainty_unread: "Ignored. Write well established, likely or uncertain.",
   },
+  /** The verses that name a Place, on its page. They are not Mentions. */
+  place_verses: {
+    title: "Named in the Bible",
+    count: (n: number, shown: string) => (n === 1 ? "1 verse" : `${shown} verses`),
+    translations: "These verses follow English translations, so another Bible may name this place in slightly different ones.",
+    /** What the check mark on a verse means, and what a screen reader says after that verse. */
+    legend: "Cited in one of your documents",
+    cited: (verse: string) => `${verse}, cited in one of your documents`,
+  },
   close_vault: "Close this vault",
   vaults: "Vaults on this device",
   vault_name: "Vault name",

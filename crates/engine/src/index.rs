@@ -3153,6 +3153,19 @@ impl Index {
             .collect::<rusqlite::Result<_>>()?;
         Ok(verses)
     }
+    /// Which of these verses a document cites, as Coverage counts them
+    /// ([`Self::verse_coverage`]), in one read.
+    pub fn cited_among(&self, verses: &[VerseId]) -> Result<HashSet<VerseId>> {
+        let ids = serde_json::to_string(&verses.iter().map(|v| v.0).collect::<Vec<_>>())?;
+        let mut st = self.conn.prepare(
+            "SELECT DISTINCT verse_id FROM mentions WHERE verse_id IN (SELECT value FROM json_each(?1))",
+        )?;
+        let cited = st
+            .query_map([ids], |r| r.get::<_, i64>(0))?
+            .map(|v| v.map(|v| VerseId(v as u32)))
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(cited)
+    }
     pub fn first_verse_of(&self, id: &str) -> Result<Option<VerseId>> {
         Ok(self
             .conn
