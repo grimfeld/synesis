@@ -24,7 +24,7 @@ export interface MapCardPartsProps {
   onOpen: (id: string) => void;
 }
 
-const NAME = "min-w-0 break-words rounded px-1 py-0.5 text-left hover:bg-accent focus-visible:outline-2";
+const NAME = "min-h-6 min-w-0 break-words rounded px-1 py-0.5 text-left hover:bg-accent focus-visible:outline-2";
 
 export function MapCardParts({ contents, excerpt, bookName, highlight, onOpen }: MapCardPartsProps) {
   const t = useT();
@@ -184,7 +184,7 @@ function Part({
           type="button"
           data-testid="map-pin-card-more"
           data-part={part}
-          className="min-w-0 self-start break-words rounded px-1 py-0.5 text-left text-primary hover:bg-accent focus-visible:outline-2"
+          className="min-h-6 min-w-0 self-start break-words rounded px-1 py-0.5 text-left text-primary hover:bg-accent focus-visible:outline-2"
           onClick={() => {
             revealed.current = true;
             setAll(true);

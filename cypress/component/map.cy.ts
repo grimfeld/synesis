@@ -315,6 +315,8 @@ describe("Map: what a Place's card holds", () => {
     ]);
     part("events").find("[data-testid=map-pin-card-event-when]").first().should("have.text", "1070 BCE");
     part("events").find("[data-testid=map-pin-card-event-when]").eq(1).should("have.text", "1034 BCE – 1027 BCE");
+    // Every button is at least 24px tall, a finger's or a pointer's target.
+    part("events").find("button").each(($b) => expect($b[0].getBoundingClientRect().height).to.be.at.least(24));
     part("events").find("[data-testid=map-pin-card-more]").should("have.text", "Show 2 more").click();
     part("events").find("[data-testid=map-pin-card-more]").should("not.exist");
     titlesOf("[data-testid=map-pin-card-event]").should("have.length", 7);
