@@ -33,6 +33,7 @@ import {
   type MapType,
 } from "./atlasStyle";
 import { decodeHeights, encodeHeights } from "./heights";
+import { recentCache } from "./recentCache";
 import {
   TILE_SIZE,
   blendInside,
@@ -69,33 +70,22 @@ function canvas2d(w: number, h: number) {
   return c.getContext("2d", { willReadFrequently: true });
 }
 
-/** Decoded bundled tiles, the latest few: two sources and their neighbours read the same ones. */
-const decoded = new Map<string, Promise<Float32Array | null>>();
-const DECODED_KEPT = 96;
+/**
+ * A bundled height tile's heights, or null where it is missing or unreadable.
+ * The latest few decoded are kept: two sources and their neighbours read the
+ * same ones.
+ */
+const bundledTile = recentCache(96, async (key) => {
+  const r = await fetch(`${ATLAS_BASE}heights/${key}.png`);
+  if (!r.ok) return null;
+  const img = await createImageBitmap(await r.blob(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+  const ctx = canvas2d(img.width, img.height);
+  if (!ctx || img.width !== TILE_SIZE || img.height !== TILE_SIZE) return null;
+  ctx.drawImage(img, 0, 0);
+  return decodeHeights(ctx.getImageData(0, 0, img.width, img.height).data);
+});
 
-/** A bundled height tile's heights, or null where it is missing or unreadable. */
-function bundledHeights(t: TileId): Promise<Float32Array | null> {
-  const key = `${t.z}/${t.x}/${t.y}`;
-  let got = decoded.get(key);
-  if (got) {
-    // Most recently used goes last.
-    decoded.delete(key);
-    decoded.set(key, got);
-    return got;
-  }
-  got = (async () => {
-    const r = await fetch(`${ATLAS_BASE}heights/${key}.png`);
-    if (!r.ok) return null;
-    const img = await createImageBitmap(await r.blob(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
-    const ctx = canvas2d(img.width, img.height);
-    if (!ctx || img.width !== TILE_SIZE || img.height !== TILE_SIZE) return null;
-    ctx.drawImage(img, 0, 0);
-    return decodeHeights(ctx.getImageData(0, 0, img.width, img.height).data);
-  })().catch(() => null);
-  decoded.set(key, got);
-  while (decoded.size > DECODED_KEPT) decoded.delete(decoded.keys().next().value!);
-  return got;
-}
+const bundledHeights = (t: TileId) => bundledTile(`${t.z}/${t.x}/${t.y}`);
 
 /** A tile of heights as a picture MapLibre reads, in Terrarium. */
 function heightsPicture(h: Float32Array): Promise<ImageBitmap> {
