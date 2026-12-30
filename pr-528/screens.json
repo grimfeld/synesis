@@ -1,0 +1,30 @@
+[
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-528/01.png",
+    "caption": "Search lists matches with their kind and Dates; nothing behind it is hidden"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-528/02.png",
+    "caption": "David chosen from the search: his Lane pinned, the view on his years, the filters unchanged"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-528/03.png",
+    "caption": "Setting a Period: the view moves to it, each filter written out"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-528/04.png",
+    "caption": "The same with the popover closed: Clear filters at the end, the strip grey outside the Period"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-528/05.png",
+    "caption": "A Period in dark mode"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-528/06.png",
+    "caption": "Phone, 390px: every filter in the sheet"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-528/07.png",
+    "caption": "Phone, 390px: search button, Filter button and the active filters on one line"
+  }
+]
