@@ -381,6 +381,12 @@ pub fn by_id(id: &str) -> Option<GazetteerHit> {
     place_of(id).map(|i| PLACES[i].hit.clone())
 }
 
+/// Every verse naming the place this ID leads to, merged rows' included,
+/// canonical order; none for an ID no entry has.
+pub fn verses_of(id: &str) -> &'static [VerseId] {
+    place_of(id).map_or(&[], |i| &PLACES[i].verses)
+}
+
 /// The ID of the place this ID leads to, then those of the rows merged into
 /// it; empty for an ID the list does not have.
 pub fn row_ids(id: &str) -> &'static [&'static str] {
@@ -498,7 +504,7 @@ pub fn entry_of(p: &VaultPlace) -> Option<&'static str> {
     }
 }
 
-/// What linking a Place without an ID offers (PLAN §48): the Bible places it
+/// What linking a Place without an ID offers (PLAN §50): the Bible places it
 /// may be, by the rule [`recognize`] follows, and whether the review ticks
 /// the one it is. Ticked only when that one is the same by name and
 /// position; a shared name with no single place nearby, or no position,

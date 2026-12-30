@@ -16,7 +16,7 @@ export function hasBibleId(doc: DocumentPayload): boolean {
 
 /**
  * A Place's page without an ID offers Link to the Bible places list for that
- * Place alone (PLAN §48), the same review as the Command for every Place
+ * Place alone (PLAN §50), the same review as the Command for every Place
  * (`LinkPlacesDialog`). The first such page in a Vault on this Device also
  * mentions that Command, once: it is marked seen as it shows. Nothing here
  * starts the linking by itself.

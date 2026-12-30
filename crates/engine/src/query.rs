@@ -155,7 +155,7 @@ pub enum Query {
     /// Places without a kind the gazetteer can name (PLAN §27.13).
     KindSuggestions,
     /// Places without a `bible_place` and the Bible places each may be
-    /// (PLAN §48), or only those in `ids`.
+    /// (PLAN §50), or only those in `ids`.
     PlaceLinks { ids: Option<Vec<String>> },
     /// Every region Border the Vault holds, read from its `.geojson` file
     /// (ADR 0023), with a warning for any that cannot be drawn.

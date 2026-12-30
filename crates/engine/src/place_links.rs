@@ -1,4 +1,4 @@
-//! Linking the Vault's Places to the Bible places list (PLAN §48): the
+//! Linking the Vault's Places to the Bible places list (PLAN §50): the
 //! matches for every Place without an ID, for the user to review; the write
 //! that adds only what each one is missing; and its Undo.
 

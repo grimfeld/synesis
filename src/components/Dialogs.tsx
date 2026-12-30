@@ -126,6 +126,7 @@ import { PairingPanel } from "./Pairing";
 import { EventDate, TypeDot } from "./DocLink";
 import { DatePicker } from "./DatePicker";
 import { LinkPlacesDialog } from "./LinkPlacesDialog";
+import { MergePlaces } from "./MergePlaces";
 
 export function Dialogs() {
   const s = useStore();
@@ -162,6 +163,8 @@ export function Dialogs() {
       return <AddSource id={d.id} onClose={close} />;
     case "delete":
       return <ConfirmDelete id={d.id} onClose={close} />;
+    case "merge-places":
+      return <MergePlaces id={d.id} onClose={close} />;
     case "confirm":
       return (
         <ConfirmBatch
@@ -734,6 +737,7 @@ export function Shell({
   focusOnOpen,
   onCloseAutoFocus,
   onClose,
+  showCloseButton = true,
   children,
 }: {
   title: string;
@@ -745,12 +749,15 @@ export function Shell({
   /** As it closes; `preventDefault()` keeps the focus from going back where it was. */
   onCloseAutoFocus?: (e: Event) => void;
   onClose: () => void;
+  /** The × in the corner; hidden while the dialog cannot close. */
+  showCloseButton?: boolean;
   children: ReactNode;
 }) {
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent
         className={cn(wide && "sm:max-w-2xl", className)}
+        showCloseButton={showCloseButton}
         onOpenAutoFocus={(e) => {
           if (!focusOnOpen?.current) return;
           e.preventDefault();

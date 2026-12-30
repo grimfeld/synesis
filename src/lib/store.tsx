@@ -113,8 +113,10 @@ export type Dialog =
       onPick: (lat: number, lon: number, modernName: string | null) => void;
     }
   | { kind: "delete"; id: string }
-  /** Link my Places to the Bible places list (PLAN §48): every Place without an ID, or only `ids`. */
+  /** Link my Places to the Bible places list (PLAN §50): every Place without an ID, or only `ids`. */
   | { kind: "link-places"; ids?: string[] }
+  /** Merge the Place `id` with another (ADR 0032). */
+  | { kind: "merge-places"; id: string }
   /** A multi-document write the user should see the extent of before it runs. */
   | {
       kind: "confirm";
@@ -146,7 +148,7 @@ interface Store {
   tags: TagCount[];
   /** Property schema of the open vault (built-ins until a vault is open). */
   schema: PropertySchema;
-  announceChanged: (ids: string[]) => Promise<void>;
+  announceChanged: (ids: string[], boards?: string[]) => Promise<void>;
   /** The Vault's custom Place kinds (PLAN §27.4); the built-ins ship in `map.ts`. */
   placeKinds: CustomKind[];
   setPlaceKinds: (kinds: CustomKind[]) => Promise<void>;
@@ -189,6 +191,8 @@ interface Store {
   setTimelineFilters: (f: FiltersUpdate) => void;
   /** The Timeline's wheel hint was seen on this Device: it never comes back. */
   markWheelHintSeen: () => void;
+  /** Fold the Timeline's section of this kind to its title, or unfold it; kept on the Device. */
+  foldTimelineSection: (kind: DocType, folded: boolean) => void;
   /**
    * What is picked on the Timeline (CONTEXT.md, Pick): kept here so a
    * round-trip to a Hub keeps it, and in memory only.
@@ -376,6 +380,8 @@ function readSourceMode(): boolean {
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings | null>(null);
+  const settingsNow = useRef<Settings | null>(null);
+  settingsNow.current = settings;
   const [info, setInfo] = useState<VaultInfo | null>(null);
   const [docs, setDocs] = useState<DocSummary[]>([]);
   const [books, setBooks] = useState<BookMeta[]>([]);
@@ -661,11 +667,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
    * ran itself (filling in Place kinds, PLAN §27.13). The engine's own event
    * does not reach the dev bridge or the web build, where events are stubbed.
    */
-  const announceChanged = useCallback(async (ids: string[]) => {
+  const announceChanged = useCallback(async (ids: string[], boards?: string[]) => {
     const fresh = await api.listDocuments();
     setDocs(fresh);
     const byId = new Map(fresh.map((d) => [d.id, d]));
-    setLastChange({ changed: ids.map((id) => byId.get(id)).filter((d): d is DocSummary => !!d), removed: [] });
+    setLastChange({ changed: ids.map((id) => byId.get(id)).filter((d): d is DocSummary => !!d), removed: [], boards });
     setChangeTick((n) => n + 1);
   }, []);
 
@@ -708,7 +714,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ...rawTimelineFilters.current,
       hiddenTypes: settings.timeline_hidden_types ?? [],
       inView: settings.timeline_in_view ?? true,
-      eventLines: settings.timeline_event_lines ?? true,
+      // Not the older `timeline_event_lines`: it could not tell a choice
+      // from its default, so everyone starts with the lines off (spec #384).
+      eventLines: settings.timeline_all_event_lines ?? false,
     };
     setTimelineFiltersState(rawTimelineFilters.current);
     // The Map splits the same way (PLAN §19.13): Books and mentioned-ness are
@@ -756,6 +764,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // Here at once, so the hint does not come back on the next wheel turn.
     setSettings((st) => st && { ...st, timeline_wheel_hint_seen: true });
     api.setTimelineWheelHintSeen().catch((e) => console.warn(e));
+  }, []);
+
+  // The folded sections as last set, read by the setter rather than a
+  // render's settings, so two quick folds both stick.
+  const foldedSections = useRef<DocType[] | null>(null);
+  const foldTimelineSection = useCallback((kind: DocType, folded: boolean) => {
+    const was = foldedSections.current ?? settingsNow.current?.timeline_folded_sections ?? [];
+    const kinds = was.filter((k) => k !== kind);
+    if (folded) kinds.push(kind);
+    foldedSections.current = kinds;
+    // Shown at once; each save sends the whole list.
+    setSettings((st) => st && { ...st, timeline_folded_sections: kinds });
+    api.setTimelineFoldedSections(kinds).catch((e) => console.warn(e));
   }, []);
 
   // The hidden Lanes belong to one Vault: each time another opens, they come
@@ -911,6 +932,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSidebarOpen,
     setTimelineFilters,
     markWheelHintSeen,
+    foldTimelineSection,
     setTimelinePick,
     setTimelineGoTo,
     setPeriodFilter,

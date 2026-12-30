@@ -1,6 +1,6 @@
 // Walks the Tidying Places Tutorial (docs/tutorials/tidy-places.en.md) step by
 // step on the demo vault, so a change to linking Places to the Bible places
-// list (PLAN §48) that outdates the Tutorial fails here (PLAN §25.13). Every
+// list (PLAN §50) that outdates the Tutorial fails here (PLAN §25.13). Every
 // demo Place has an ID, so the walk makes the two it links, as the steps say.
 import { vaultFile } from "../../support/vault";
 

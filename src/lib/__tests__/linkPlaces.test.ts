@@ -1,4 +1,4 @@
-// The review's picks for "Link my Places to the Bible places list" (PLAN §48).
+// The review's picks for "Link my Places to the Bible places list" (PLAN §50).
 import { describe, expect, it } from "vitest";
 import type { GazetteerHit, PlaceLink } from "../api";
 import { chosenPicks, initialPicks, markMentionSeen, mentionSeen, pickChoice, tickPlace } from "../linkPlaces";

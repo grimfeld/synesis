@@ -1,4 +1,4 @@
-// "Link my Places to the Bible places list" (PLAN §48): the review dialog,
+// "Link my Places to the Bible places list" (PLAN §50): the review dialog,
 // what confirming writes and says, Undo, and the dialog's states (nothing to
 // link, searching, a Place given an ID meanwhile, hundreds of matches). Which
 // Bible place a Place matches, and what a write adds, is tested in the engine

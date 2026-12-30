@@ -15,7 +15,7 @@ import { Shell } from "./Dialogs";
 const listOf = (lang: Lang, titles: string[]) => new Intl.ListFormat(lang, { type: "conjunction" }).format(titles);
 
 /**
- * Link my Places to the Bible places list (PLAN §48): every Place without an
+ * Link my Places to the Bible places list (PLAN §50): every Place without an
  * ID that the list has a match for (or only `ids`), shown before anything is
  * written. A Place whose name fits and whose position is close is ticked;
  * a shared name or no position shows the choices with their verses, nothing

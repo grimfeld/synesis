@@ -1367,6 +1367,30 @@ impl Index {
             .optional()?)
     }
 
+    /// Whether a link written `name` would open a page other than `keep` once
+    /// `gone` is deleted and `keep` has the name as an Alias: [`Self::resolve`]
+    /// looks for a title before an Alias, and an Alias two pages share opens
+    /// either.
+    pub fn opens_elsewhere(&self, name: &str, keep: &str, gone: &str) -> Result<bool> {
+        let n = norm(last_segment(name));
+        let titled: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM documents WHERE title_norm = ?1 AND id <> ?2 ORDER BY length(path) LIMIT 1",
+                [n.as_str(), gone],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(id) = titled {
+            return Ok(id != keep);
+        }
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM aliases WHERE norm = ?1 AND doc_id NOT IN (?2, ?3))",
+            [n.as_str(), keep, gone],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn aliases_of(&self, id: &str) -> Result<Vec<String>> {
         let mut st = self
             .conn
@@ -3128,6 +3152,19 @@ impl Index {
             .map(|v| v.map(|v| VerseId(v as u32)))
             .collect::<rusqlite::Result<_>>()?;
         Ok(verses)
+    }
+    /// Which of these verses a document cites, as Coverage counts them
+    /// ([`Self::verse_coverage`]), in one read.
+    pub fn cited_among(&self, verses: &[VerseId]) -> Result<HashSet<VerseId>> {
+        let ids = serde_json::to_string(&verses.iter().map(|v| v.0).collect::<Vec<_>>())?;
+        let mut st = self.conn.prepare(
+            "SELECT DISTINCT verse_id FROM mentions WHERE verse_id IN (SELECT value FROM json_each(?1))",
+        )?;
+        let cited = st
+            .query_map([ids], |r| r.get::<_, i64>(0))?
+            .map(|v| v.map(|v| VerseId(v as u32)))
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(cited)
     }
     pub fn first_verse_of(&self, id: &str) -> Result<Option<VerseId>> {
         Ok(self

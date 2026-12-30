@@ -2,6 +2,7 @@
 // new names declared with a type the first time they are used.
 import type { PropertyType } from "../../src/lib/api";
 import { storedText } from "../support/drag";
+import { pickLane } from "../support/timeline";
 import { vaultFile } from "../support/vault";
 
 // "Add Date" in a Hub's Dates area: the kind's Span pair, its missing half, or
@@ -9,11 +10,11 @@ import { vaultFile } from "../support/vault";
 describe("Add Date", () => {
   beforeEach(() => cy.openApp());
 
-  /** The selector of a document's own Lane, with the Timeline searched for it. */
+  /** The selector of a document in its row, with the Timeline searched for it. */
   const timelineLane = (title: string) => {
     cy.runCommand("Timeline");
     cy.get("[data-testid=tl-search]").clear().type(title);
-    return cy.docByTitle(title).then((d) => `[data-testid=tl-lane][data-lane=${d.id}]`);
+    return cy.docByTitle(title).then((d) => `[data-testid=tl-subject][data-subject=${d.id}]`);
   };
 
   it("adds a lifespan on a Character and draws it on the Timeline", () => {
@@ -280,12 +281,14 @@ describe("Add Date", () => {
         expect(text).to.contain("entrée à Jérusalem: c. 600 BCE\n");
       });
     });
-    // The marks on the Hub's mini Timeline and on the Character's Lane read the same.
+    // The marks on the Hub's mini Timeline and on the Character's Lane, picked
+    // from its row, read the same.
     cy.get("[data-testid=hub-minitimeline] [data-lane=own] title").should(($t) =>
       expect($t.text()).to.contain("Anointed king · "),
     );
     timelineLane("Jehoash").then((lane) => {
-      cy.get(`${lane} [data-testid=tl-mark] title`).should(($t) => {
+      cy.get(`${lane} [data-testid=tl-subject-name]`).click();
+      cy.get(`${pickLane} [data-testid=tl-pick-mark] title`).should(($t) => {
         expect($t.text()).to.contain("Anointed king · ");
         expect($t.text()).to.contain("Entrée à Jérusalem · ");
         expect($t.text()).to.contain("(anointed king)");

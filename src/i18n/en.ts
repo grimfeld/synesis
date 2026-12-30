@@ -76,14 +76,14 @@ export const en = {
   },
   /** `mod` is the platform's zoom key: "⌘" on a Mac, "Ctrl" elsewhere. */
   timeline_hint: (mod: string) =>
-    `Events and dated Subjects along the Bible's chronology. Scroll for the Lanes, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click a Subject or an Event to pick it, double-click to open, double-click an empty spot to add an Event there.`,
+    `Events and dated Subjects along the Bible's chronology. Scroll for the rows, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click a Subject or an Event to pick it, double-click to open, double-click an empty spot to add an Event there.`,
   /** Shown once per Device, at the first plain wheel over the Timeline. */
   tl_wheel_hint: (mod: string) =>
     `To zoom, hold ${mod} while you scroll, or pinch. Shift + scroll moves through the years.`,
   tl_wheel_hint_close: "Got it",
   /** The focused Timeline's name, with its keys. */
   tl_plot_label:
-    "Timeline: ← → move through the years, ↑ ↓ scroll the Lanes, + − zoom, 0 fits all",
+    "Timeline: ← → move through the years, ↑ ↓ scroll the rows, + − zoom, 0 fits all",
   no_timeline:
     "Nothing dated yet. Create an Event, or give a Character a born / died Date.",
   zoom_in: "Zoom in",
@@ -107,7 +107,15 @@ export const en = {
   tl_filter_tags: "Tags",
   tl_filter_props: "Dates",
   tl_filter_search: "Search Lanes",
-  tl_filter_in_view: "Only Lanes in view",
+  tl_filter_in_view: "Only rows in view",
+  /** A Timeline section folded to its title: its kind and how many Subjects it holds. */
+  tl_section_folded: (kind: string, n: string) => `${kind} · ${n}`,
+  tl_section_fold: (kind: string) => `Fold ${kind}`,
+  tl_section_unfold: (kind: string) => `Unfold ${kind}`,
+  /** More Events too close together to list their titles, under the Events Lane (spec #384). */
+  tl_event_count: (n: string) => `${n} Events`,
+  /** What a screen reader hears on that count: the count as shown, then the Events. */
+  tl_event_count_label: (count: string, names: string) => `${count}: ${names}`,
   tl_filter_event_lines: "Event lines",
   tl_lane_hide: (name: string) => `Hide ${name}`,
   /** The picked Subject's Lane (CONTEXT.md, Pick), pinned under the Events Lane. */
@@ -149,8 +157,26 @@ export const en = {
   period_places_search: "Find a Place",
   period_places_none: "No Place matches",
   period_remove: (name: string) => `Remove ${name}`,
-  map_characters_here: "Characters here",
-  map_characters_none: "No Character here in this Period",
+  /** A Place's card on the Map (PLAN §48): a click on its pin opens it. */
+  map_card_events: "Events",
+  map_card_characters: "Characters",
+  map_card_journeys: "Journeys",
+  map_card_books: "Books",
+  /** `n` is `count` formatted in the app's language. */
+  map_card_mentions: (count: number, n: string) => (count === 1 ? "Mentioned in 1 document" : `Mentioned in ${n} documents`),
+  map_card_more: (n: string) => `Show ${n} more`,
+  map_card_tie: {
+    lived: (at: string | null) => (at ? `Lived in ${at}` : "Lived here"),
+    born: (date: string | null, at: string | null) => (at ? `Born in ${at}` : "Born here") + (date ? ` · ${date}` : ""),
+    died: (date: string | null, at: string | null) => (at ? `Died in ${at}` : "Died here") + (date ? ` · ${date}` : ""),
+    /** After an Event's name on a region's card: the Place inside it. */
+    in: (at: string) => `in ${at}`,
+  },
+  map_card_open_hub: "Open Hub",
+  map_card_close: (name: string) => `Close ${name}`,
+  /** The height read from the bundled terrain, `metres` already formatted; "about" as the data is approximate. */
+  map_card_height: (metres: string, side: "above" | "below") =>
+    side === "above" ? `about ${metres} m above sea level` : `about ${metres} m below sea level`,
   period_slider: "Period slider",
   period_slider_from: "Start of the Period",
   period_slider_to: "End of the Period",
@@ -182,6 +208,35 @@ export const en = {
     `Linked ${n} document${n === 1 ? "" : "s"}.`,
   linked_skipped: (n: number) =>
     `${n} skipped: changed on disk since it was indexed.`,
+  /** Merging two Places into one (ADR 0032). */
+  merge: {
+    action: "Merge with another Place…",
+    title: "Merge with another Place",
+    intro:
+      "One page is kept. It takes the other's text after its own, its names as Aliases, its Tags and the Properties it lacks. The other page is deleted.",
+    other: "The other Place",
+    search: "Search your Places",
+    keep: "Page to keep",
+    keep_this: (title: string) => `Keep ${title}`,
+    values: "Both pages set these differently. Choose the value to keep:",
+    location: "Location",
+    files: (n: number) => (n === 1 ? "1 file will change" : `${n} files will change`),
+    change_kept: "Takes the other page's text and names",
+    change_removed: "Deleted",
+    change_links: "Its links follow the kept page",
+    loading: "Gathering the files that will change…",
+    confirm: "Merge",
+    done: (other: string, kept: string) => `Merged ${other} into ${kept}.`,
+    failed: (e: string) => `Nothing was merged: ${e}`,
+    partly: (files: string[], e: string) =>
+      `The merge failed, and these files could not be put back as they were: ${files.join(", ")}. Check them before you merge again. ${e}`,
+    refused: (page: string, property: string) =>
+      `These pages cannot be merged as they are written: the Merge cannot rewrite the Property “${property}” of ${page} so that it reads back. Correct it by hand in that page's frontmatter, then try again.`,
+    undone_skipped: (names: string[]) =>
+      `Undone, except what changed since the merge: ${names.join(", ")}.`,
+    undone_failed: (names: string[]) => `These files could not be put back: ${names.join(", ")}.`,
+    other_site: "The position not chosen stays on the page as a possible site.",
+  },
   undo: "Undo",
   undone: "Undone.",
   unlinked_more: (n: number) => `Showing the first 200 of ${n}.`,
@@ -1376,6 +1431,15 @@ export const en = {
     /** Under `possible_sites` / `site_certainty` in Properties: why it is there. */
     unread: "An entry could not be read as a site. Write each as Har Karkom (30.28, 34.73).",
     certainty_unread: "Ignored. Write well established, likely or uncertain.",
+  },
+  /** The verses that name a Place, on its page. They are not Mentions. */
+  place_verses: {
+    title: "Named in the Bible",
+    count: (n: number, shown: string) => (n === 1 ? "1 verse" : `${shown} verses`),
+    translations: "These verses follow English translations, so another Bible may name this place in slightly different ones.",
+    /** What the check mark on a verse means, and what a screen reader says after that verse. */
+    legend: "Cited in one of your documents",
+    cited: (verse: string) => `${verse}, cited in one of your documents`,
   },
   close_vault: "Close this vault",
   vaults: "Vaults on this device",

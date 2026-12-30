@@ -87,7 +87,7 @@ describe("Responsive layout", () => {
 
       it("sets the Timeline's years apart on a phone", () => {
         nav("timeline");
-        // A 320px phone leaves a 200px plot: room for one or two years, not five.
+        // A 320px phone leaves a plot under 300px wide: room for a few years, not five.
         cy.get("[data-testid=tl-year]").should("have.length.greaterThan", 0);
         cy.get("[data-testid=tl-year]").then(($t) => {
           const boxes = [...$t].map((el) => el.getBoundingClientRect()).sort((a, b) => a.left - b.left);

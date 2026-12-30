@@ -1,4 +1,4 @@
-// "Link my Places to the Bible places list" (PLAN §48): what the review has
+// "Link my Places to the Bible places list" (PLAN §50): what the review has
 // picked for each Place. The engine finds the matches and writes; this only
 // keeps the user's answers between the two.
 import type { PlaceLink, PlacePick } from "./api";

@@ -1,10 +1,10 @@
 /// <reference types="cypress" />
 // What the Timeline specs share (timeline.cy.ts, tutorials/timeline.cy.ts).
 
-/** The scrolling Lanes' SVG, which carries the years on screen. */
+/** The scrolling rows' SVG, which carries the years on screen. */
 export const plot = "[data-testid=timeline] > svg";
 
-/** The years on screen, read off the scrolling Lanes' SVG. */
+/** The years on screen, read off the scrolling rows' SVG. */
 export const view = ($svg: JQuery<HTMLElement>) => ({
   from: Number($svg.attr("data-from")),
   to: Number($svg.attr("data-to")),
@@ -23,13 +23,32 @@ export const eventCard = "[data-testid=tl-head] [data-testid=tl-event-card]";
 /** The picked Event's card on a phone, in the sheet from the bottom. */
 export const eventSheet = "[data-testid=tl-pick-sheet] [data-testid=tl-event-card]";
 
-/** A Subject's own Lane among the scrolling ones, by its document id. */
-export const laneOf = (id: string) => `[data-testid=tl-lane][data-lane=${id}]`;
+/** The Events Lane, pinned at the top. */
+export const eventsLane = "[data-testid=tl-lane][data-lane=events]";
 
-/** Pick a Subject by a click on its Lane's name, and wait for its pinned Lane. */
+/** A Subject in its packed row (spec #384), by its document id: its mark and its name. */
+export const laneOf = (id: string) => `[data-testid=tl-subject][data-subject=${id}]`;
+
+/** Every Subject in the rows, or those of one kind. */
+export const subjects = (type?: string) =>
+  type ? `[data-testid=tl-subject][data-type=${type}]` : "[data-testid=tl-subject]";
+
+/** Pick a Subject by a click on its name in its row, and wait for its pinned Lane. */
 export const pickByName = (id: string) => {
-  cy.get(`${laneOf(id)} [data-testid=tl-lane-name]`).click();
+  cy.get(`${laneOf(id)} [data-testid=tl-subject-name]`).click();
   return cy.get(pickLane).should("have.attr", "data-lane", id);
+};
+
+/**
+ * Hide a Subject as a user does: pick it by its name, then Hide in its Lane
+ * (spec #384: the rows have no hide button). `lane` is where the picked Lane
+ * opens: `pickSheet` on a phone. The Subject's row mark is gone after.
+ */
+export const hideFromLane = (id: string, lane = pickLane) => {
+  cy.get(`${laneOf(id)} [data-testid=tl-subject-name]`).click({ force: true });
+  cy.get(lane).should("have.attr", "data-lane", id);
+  cy.get(`${lane} [data-testid=tl-pick-hide]`).click();
+  return cy.get(laneOf(id)).should("not.exist");
 };
 
 /**
@@ -95,12 +114,15 @@ export const astronomical = (text: string) => {
   return m![2] === "BCE" ? 1 - n : n;
 };
 
+/** The plot's left edge: it has no margin of names, at any width. */
+export const PLOT_LEFT = 8;
+
 /**
  * A point on the year axis, an empty spot of the pinned header's plot, at
- * `share` of the way across the plot (past the `gutter` of Lane names), in
- * the plot's own pixels.
+ * `share` of the way across the plot (past its `gutter`), in the plot's own
+ * pixels.
  */
-export const axisSpot = ($svg: JQuery<HTMLElement>, gutter: number, share = 0.5) => {
+export const axisSpot = ($svg: JQuery<HTMLElement>, gutter: number = PLOT_LEFT, share = 0.5) => {
   const w = $svg[0].getBoundingClientRect().width;
   return { x: gutter + (w - gutter - 24) * share, y: 6 };
 };

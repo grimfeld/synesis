@@ -248,13 +248,20 @@ describe("Map", () => {
     cy.get("[data-testid=border-toolbar]").should("not.exist");
   });
 
-  it("opens a Place's Hub when its marker is clicked", () => {
+  // A click opens the Place's card (PLAN §48, cypress/component/map.cy.ts);
+  // a double-click, or the card's Open Hub, opens the Hub.
+  it("opens a Place's Hub on a double-click on its marker, or from its card", () => {
     cy.runCommand("Go to Map");
     // The pin, not the name: a name may be hidden where Places crowd (§27.10),
     // and a neighbour's pin may overlap at the fitted zoom, hence `force`.
-    cy.contains("[data-testid=map-pin]", "Corinth").find(".map-pin").click({ force: true });
+    cy.contains("[data-testid=map-pin]", "Corinth").find(".map-pin").dblclick({ force: true });
     cy.hubTitle("Corinth");
     cy.get("[data-testid=hub-header]").should("contain", "Place");
+    cy.runCommand("Go to Map");
+    cy.contains("[data-testid=map-pin]", "Corinth").find(".map-pin").click({ force: true });
+    cy.get("[data-testid=map-pin-card]").should("be.visible");
+    cy.get("[data-testid=map-pin-card-open]").click();
+    cy.hubTitle("Corinth");
   });
 
   // Arrow keys on a focused pin pan the map: once the pin is off screen it
@@ -823,10 +830,15 @@ describe("Map", () => {
     cy.docByTitle("The Exodus").then((ev) =>
       cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).should("not.exist"),
     );
-    // A mark opens its Event.
-    cy.docByTitle("Solomon's temple built").then((ev) =>
-      cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).click({ force: true }),
-    );
+    // A mark's click opens its Place's card, the Event highlighted there (#438);
+    // a double-click opens the Event.
+    cy.docByTitle("Solomon's temple built").then((ev) => {
+      const mark = () => cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`);
+      mark().click({ force: true });
+      cy.docByTitle("Jerusalem").then((p) => cy.get("[data-testid=map-pin-card]").should("have.attr", "data-id", p.id));
+      cy.get(`[data-testid=map-pin-card-event][data-id="${ev.id}"]`).should("have.attr", "data-highlighted", "true");
+      mark().dblclick({ force: true });
+    });
     cy.hubTitle("Solomon's temple built");
   });
 
@@ -983,7 +995,7 @@ describe("Map", () => {
     );
     cy.get("[data-testid=map-pin-card-close]").click();
     cy.get("[data-testid=map-pin-card]").should("not.exist");
-    // The card's title opens the Place, a Character's name opens the Character.
+    // A Character's name opens the Character.
     cy.contains("[data-testid=map-pin]", "Jerusalem").find(".map-pin").click({ force: true });
     cy.get("[data-testid=map-pin-card-character]").contains("David").click();
     cy.hubTitle("David");
@@ -1008,8 +1020,8 @@ describe("Map", () => {
     cy.closePopover();
     cy.contains("[data-testid=map-pin]", "Bethlehem").find(".map-pin").click({ force: true });
     cy.get("[data-testid=map-pin-card]").should("exist");
-    cy.get("[data-testid=map-pin-card-character]").should("not.exist");
-    cy.get("[data-testid=map-pin-card-none]").should("exist");
+    // A part with nothing in it is left out (#437).
+    cy.get("[data-testid=map-pin-card-characters]").should("not.exist");
     cy.get("[data-testid=map-pin-card-close]").click();
     cy.get("[data-testid=period-clear]").click();
   });

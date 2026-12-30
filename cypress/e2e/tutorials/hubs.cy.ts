@@ -13,7 +13,7 @@ describe("Tutorial: Hubs & Backlinks", () => {
     cy.hubTitle("Paul");
     cy.openTutorial("hubs");
 
-    // 1. Open a Hub by name with Search.
+    // 1. Open a Hub by name with Search, or from a pin on the Map.
     cy.tutorialStep(0);
     cy.tutorialCommand("nav.search");
     cy.get("[data-testid=palette] input[cmdk-input]").type("Antioch");
@@ -22,6 +22,14 @@ describe("Tutorial: Hubs & Backlinks", () => {
     cy.hubTitle("Antioch");
     cy.get("[data-testid=hub-header]").should("contain", "Place");
     cy.get("[data-testid=hub-map]").should("exist");
+    // Or from the Map: a double-click on a pin, or Open Hub on its card.
+    cy.tutorialCommand("nav.map");
+    cy.contains("[data-testid=map-pin]", "Corinth").find(".map-pin").dblclick({ force: true });
+    cy.hubTitle("Corinth");
+    cy.tutorialCommand("nav.map");
+    cy.contains("[data-testid=map-pin]", "Antioch").find(".map-pin").click({ force: true });
+    cy.get("[data-testid=map-pin-card-open]").click();
+    cy.hubTitle("Antioch");
     cy.tutorialNext();
 
     // 2. Backlinks: one row per document, its Mentions behind the arrow.
@@ -145,8 +153,22 @@ describe("Tutorial: Hubs & Backlinks", () => {
     );
     cy.tutorialNext();
 
-    // 7. Do it once: write an About on a Hub whose About is empty.
+    // 7. The verses that name a Place: Jerusalem's Books closed with their
+    // counts, Acts opened, the verse the Vault cites marked, and its page.
     cy.tutorialStep(6);
+    cy.openDoc("Jerusalem");
+    cy.hubTitle("Jerusalem");
+    cy.get("[data-testid=place-verses]").should("contain", "Named in the Bible").and("contain", "955 verses");
+    cy.get("[data-testid=place-verse]").should("not.exist");
+    cy.contains("[data-testid=place-verses-book]", "Acts").click().should("have.attr", "aria-expanded", "true");
+    cy.get("[data-testid=place-verses-legend]").should("contain", "Cited in one of your documents");
+    cy.get('[data-testid=place-verse][data-verse="44:1.4"]').should("not.have.attr", "data-cited");
+    cy.get('[data-testid=place-verse][data-verse="44:16.4"]').should("have.attr", "data-cited", "true").click();
+    cy.hubTitle("Acts 16:4");
+    cy.tutorialNext();
+
+    // 8. Do it once: write an About on a Hub whose About is empty.
+    cy.tutorialStep(7);
     cy.openDoc("Timothy");
     cy.hubTitle("Timothy");
     cy.get("[data-testid=hub-about] button").contains("Add a note about Timothy").click();

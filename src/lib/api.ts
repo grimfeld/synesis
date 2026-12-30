@@ -244,6 +244,84 @@ export interface LinkResult {
   skipped: string[];
 }
 
+/** Which page's value a Property takes in a Merge (ADR 0032). */
+export type MergeSide = "kept" | "other";
+
+/** What a Merge does to one file: the kept page, the removed one, or links. */
+export type MergeChange = "kept" | "removed" | "links";
+
+export interface MergeFile {
+  id: string;
+  path: string;
+  title: string;
+  change: MergeChange;
+}
+
+/** A Property both pages set differently; `location` stands for lat and lon. */
+export interface MergeConflict {
+  name: string;
+  kept: string;
+  other: string;
+}
+
+export interface MergePreview {
+  keep: DocSummary;
+  other: DocSummary;
+  conflicts: MergeConflict[];
+  /** Every file that changes, the kept page first, then the removed one. Empty when refused. */
+  files: MergeFile[];
+  /** Why the Merge cannot be done as the pages are written; nothing is merged then. */
+  refused: MergeRefusal | null;
+}
+
+/**
+ * A Property a Merge cannot write so that it reads back (a list it cannot add
+ * to, a value naming an anchor): the user corrects it by hand. `property` is
+ * the Property's name as written in the file, or `location` for lat and lon.
+ */
+export interface MergeRefusal {
+  id: string;
+  title: string;
+  property: string;
+}
+
+export interface WrittenFile {
+  file: MergeFile;
+  before: string;
+  after: string;
+}
+
+/** What Undo needs, held by the message that offers it. */
+export interface MergeUndo {
+  removed: WrittenFile;
+  written: WrittenFile[];
+  /** The Boards whose cards followed the kept page; a file's id is its Composition's. */
+  boards: WrittenFile[];
+  /** The Border files deleted, with their text (ADR 0023). */
+  borders: WrittenFile[];
+}
+
+export interface MergeDone {
+  kept: DocSummary;
+  undo: MergeUndo;
+}
+
+/**
+ * What came of a Merge: `partly` when it failed and the files in `left` could
+ * not be put back as they were. Any other failure rejects: nothing was merged.
+ */
+export type MergeOutcome =
+  | ({ kind: "merged" } & MergeDone)
+  | { kind: "partly"; error: string; left: MergeFile[] };
+
+export interface MergeUndone {
+  restored: MergeFile[];
+  /** Files changed since the Merge, left alone. */
+  skipped: MergeFile[];
+  /** Files that could not be written back. */
+  failed: MergeFile[];
+}
+
 export interface VerseCount {
   verse: number;
   count: number;
@@ -576,7 +654,7 @@ export interface FillResult {
   skipped: string[];
 }
 
-/** A Place without an ID and the Bible places it may be (PLAN §48). */
+/** A Place without an ID and the Bible places it may be (PLAN §50). */
 export interface PlaceLink {
   id: string;
   title: string;
@@ -672,6 +750,19 @@ export interface GazetteerHit {
   share_fr: NameShare;
   /** The Vault's Places tied to it (PLAN §43): by `bible_place` ID, else by name and position. */
   vault: VaultTie[];
+}
+
+/** The verses of one Book that name a Place, canonical order (spec #502). They are not Mentions. */
+export interface BookVerses {
+  book: number;
+  verses: PlaceVerse[];
+}
+
+export interface PlaceVerse {
+  chapter: number;
+  verse: number;
+  /** A document of the Vault cites it, as Coverage counts it. */
+  cited: boolean;
 }
 
 /** How sure a Place's main site is (ADR 0033). */
@@ -916,8 +1007,11 @@ export interface Settings {
   check_updates: boolean;
   timeline_hidden_types: DocType[];
   timeline_in_view: boolean;
-  /** Timeline: draw a faint line through every Lane at each Event shown. */
-  timeline_event_lines: boolean;
+  /**
+   * Timeline: draw every Event's line, not only the one pointed at or picked
+   * (spec #384). Missing means off; the older `timeline_event_lines` is not read.
+   */
+  timeline_all_event_lines?: boolean;
   /**
    * Timeline: for each Vault id (ADR 0014), the document ids of the Subjects
    * whose Lane is hidden on this Device (PLAN §16.5).
@@ -929,6 +1023,11 @@ export interface Settings {
    * not seen.
    */
   timeline_wheel_hint_seen?: boolean;
+  /**
+   * Timeline: the kinds whose section is folded to its title on this Device
+   * (spec #384). Missing (the web test build, an older file) means none.
+   */
+  timeline_folded_sections?: DocType[];
   /** Map: Book numbers the Places must be mentioned in (PLAN §19.13). */
   map_books: number[];
   /** Map: hide Places nothing mentions. */
@@ -1214,6 +1313,9 @@ export const api = {
     invoke<void>("set_timeline_filters", { hiddenTypes, inView, eventLines }),
   /** The Timeline's hint on how to zoom was seen on this Device; it never comes back. */
   setTimelineWheelHintSeen: () => invoke<void>("set_timeline_wheel_hint_seen", { seen: true }),
+  /** The Timeline sections folded on this Device, by kind: the whole list. */
+  setTimelineFoldedSections: (kinds: DocType[]) =>
+    invoke<void>("set_timeline_folded_sections", { kinds }),
   /** Replace one Vault's hidden Timeline Lanes; an empty list forgets them. */
   setTimelineHiddenLanes: (vaultId: string, ids: string[]) =>
     invoke<void>("set_timeline_hidden_lanes", { vaultId, ids }),
@@ -1339,6 +1441,16 @@ export const api = {
     }),
   undoLinkMentions: (texts: [string, string][]) =>
     invoke<void>("undo_link_mentions", { texts }),
+  /** What merging the Place `other` into `keep` would change. Writes nothing. */
+  /** `choices` so far: which Border file goes depends on them. */
+  mergePreview: (keep: string, other: string, choices?: Record<string, MergeSide>) =>
+    invoke<MergePreview>("merge_preview", { keep, other, choices }),
+  mergePlaces: (
+    keep: string,
+    other: string,
+    choices: Record<string, MergeSide>,
+  ) => invoke<MergeOutcome>("merge_places", { keep, other, choices }),
+  undoMerge: (undo: MergeUndo) => invoke<MergeUndone>("undo_merge", { undo }),
   verseMentions: (book: number, chapter?: number, verse?: number) =>
     query<Backlink[]>({
       kind: "verseMentions",
@@ -1394,7 +1506,7 @@ export const api = {
   kindSuggestions: () => query<KindSuggestion[]>({ kind: "kindSuggestions" }),
   /** Write the kinds the user confirmed; only ever adds a missing one. */
   fillKinds: (fills: KindSuggestion[]) => invoke<FillResult>("fill_kinds", { fills }),
-  /** Places without an ID and the Bible places each may be, or only `ids` (PLAN §48). Read-only. */
+  /** Places without an ID and the Bible places each may be, or only `ids` (PLAN §50). Read-only. */
   placeLinks: (ids: string[] | null = null) => query<PlaceLink[]>({ kind: "placeLinks", ids }),
   /** Link the picks the user confirmed: the ID, and only what each Place is missing. */
   linkPlaces: (picks: PlacePick[]) => invoke<PlaceLinkResult>("link_places", { picks }),
@@ -1438,6 +1550,8 @@ export const api = {
   /** Bible places by name; with `page`, those its Passages name first (PLAN §40). */
   gazetteer: (query: string, limit = 8, page: string | null = null) =>
     invoke<GazetteerHit[]>("gazetteer", { query, limit, page }),
+  /** The verses naming the Place with this `bible_place` ID, by Book in Bible order. */
+  placeVerses: (id: string) => invoke<BookVerses[]>("place_verses", { id }),
   /** The sites of the Place with this live front matter, fences included (ADR 0033). */
   placeSites: (fm: string) => invoke<PlaceSites>("place_sites", { fm }),
   /** What an edit of its sites changes in that front matter. Writes nothing. */
