@@ -3846,6 +3846,42 @@ fn the_watchers_echo_of_a_merged_document_keeps_the_hosts_page_ids() {
     assert_eq!(john_pages(&b), want, "each page once, with the host's id");
 }
 
+/// The user edits a Note that just arrived, and cites one more Verse in it,
+/// while the host's pages are still on their way: the save must not create
+/// the pages either. Those the host does not have come when the round ends.
+#[test]
+fn a_save_during_a_round_keeps_the_hosts_page_ids() {
+    let (tmp, a, mut b, note, pages) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let dev = a.device_id().unwrap().to_string();
+
+    let arrived = deliver(&ra, &rb, &dev, &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let text = b.read(&note).unwrap().text;
+    b.write(&note, &format!("{text}And John 3:17.\n")).unwrap();
+    assert_eq!(john_pages(&b), [None, None, None], "created by the save");
+
+    let arrived: Vec<_> = pages.iter().map(|p| deliver(&ra, &rb, &dev, p)).collect();
+    b.merge_arrived(&arrived).unwrap();
+    let created: Vec<_> = b
+        .materialise_pending()
+        .unwrap()
+        .into_iter()
+        .map(|d| d.title)
+        .collect();
+    assert_eq!(created, ["John 3.17"], "only the page the host lacks");
+    let want: Vec<_> = pages.iter().cloned().map(Some).collect();
+    assert_eq!(john_pages(&b), want, "each page once, with the host's id");
+
+    // The round is over: a save creates the pages it cites at once again.
+    let text = b.read(&note).unwrap().text;
+    b.write(&note, &format!("{text}And John 3:18.\n")).unwrap();
+    assert!(b
+        .get_by_path("Scripture/John/John 3/John 3.18.md")
+        .unwrap()
+        .is_some());
+}
+
 /// The iCloud arrival check and the rescan command reindex the folder and
 /// leave merging to the merge queue, in its short steps: a scan that merged
 /// would hold the Vault for every snapshot that arrived at once.

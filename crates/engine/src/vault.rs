@@ -163,10 +163,11 @@ pub struct Vault {
     lang: Lang,
     sync: Option<Sync>,
     schema: PropertySchema,
-    /// Scripture pages cited by documents a merge wrote, not created yet:
-    /// the other Device's own page may still be on its way. Created when the
-    /// round ends or pauses ([`Vault::materialise_pending`]), or at the next
-    /// opening; kept in [`PENDING_PAGES_FILE`] meanwhile.
+    /// Scripture pages cited by documents a merge wrote, or saved while such
+    /// pages wait, not created yet: the other Device's own page may still be
+    /// on its way. Created when the round ends or pauses
+    /// ([`Vault::materialise_pending`]), or at the next opening; kept in
+    /// [`PENDING_PAGES_FILE`] meanwhile.
     pending_pages: std::collections::BTreeSet<Page>,
     pending_dirty: bool,
     /// A merge is writing documents: the pages they cite wait.
@@ -1663,7 +1664,11 @@ impl Vault {
         let date_names = self.schema.date_names();
         self.index
             .upsert(&id, rel, mtime, &text, &parsed, &date_names)?;
-        let done = self.index_rest(&id, rel, &parsed, self.merging || merged_echo);
+        // While pages wait for a round's end, those this file cites wait with
+        // them, the user's own save included: the other Device's may be on
+        // their way too.
+        let pages_wait = self.merging || merged_echo || self.has_pending_pages();
+        let done = self.index_rest(&id, rel, &parsed, pages_wait);
         if !saved || done.is_err() {
             self.index.mark_stale(rel, mtime)?;
         }
