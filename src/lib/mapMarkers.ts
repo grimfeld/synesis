@@ -109,8 +109,9 @@ export class MarkerLayer {
 
   /**
    * Replace every element with these. The focus held by one of them moves to
-   * its heir (`heirOf`), so a zoom that groups or splits pins never drops it
-   * on the page.
+   * its heir (`heirOf`), drawn even off screen (it stays until it lets the
+   * focus go), else to the Map, so a zoom that groups or splits pins never
+   * drops it on the page.
    */
   set(specs: MarkerSpec[]) {
     const focused = this.drawn.find((d) => d.marker && d.el.contains(document.activeElement));
@@ -121,7 +122,18 @@ export class MarkerLayer {
     if (!focused) return;
     const heir = heirOf(focused.spec, specs);
     const to = heir && this.drawn.find((d) => d.spec === heir);
-    if (to?.marker) to.el.focus({ preventScroll: true });
+    if (to) {
+      this.add(to);
+      to.el.focus({ preventScroll: true });
+    } else this.map.getCanvas().focus({ preventScroll: true });
+  }
+
+  /** Put it on the Map, if it is not already. */
+  private add(d: Drawn) {
+    if (d.marker) return;
+    d.marker = new Marker({ element: d.el, anchor: "center" }).setLngLat([d.spec.at[1], d.spec.at[0]]).addTo(this.map);
+    // MapLibre sets its own classes; the stacking is ours.
+    if (d.spec.z != null) d.el.style.zIndex = String(d.spec.z);
   }
 
   /** Add what came on screen, remove what left it, unless it holds the focus. */
@@ -129,11 +141,8 @@ export class MarkerLayer {
     const v = viewportOf(this.map);
     for (const d of this.drawn) {
       const show = onScreen(d.spec.at, v);
-      if (show && !d.marker) {
-        d.marker = new Marker({ element: d.el, anchor: "center" }).setLngLat([d.spec.at[1], d.spec.at[0]]).addTo(this.map);
-        // MapLibre sets its own classes; the stacking is ours.
-        if (d.spec.z != null) d.el.style.zIndex = String(d.spec.z);
-      } else if (!show && d.marker && !d.el.contains(document.activeElement)) {
+      if (show) this.add(d);
+      else if (d.marker && !d.el.contains(document.activeElement)) {
         // One that holds the focus stays, off screen, until it lets it go
         // (arrow keys on a pin pan the map): the focus never falls to the page.
         d.marker.remove();
