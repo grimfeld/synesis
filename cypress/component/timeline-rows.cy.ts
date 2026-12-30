@@ -55,6 +55,8 @@ describe("Timeline rows", () => {
         "named",
       ).not.to.equal("");
       expect($s.find("[data-testid=tl-mark]"), "one mark").to.have.length(1);
+      // A screen reader hears the mark, which names it; not the name twice.
+      expect($s.find("[data-testid=tl-subject-name]").attr("aria-hidden"), "name hidden from screen readers").to.equal("true");
     });
     // Some row is shared, and no two Subjects in a row overlap, bars or names.
     cy.get("[data-testid=tl-section]").then(($sections) => {

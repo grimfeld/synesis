@@ -99,6 +99,8 @@ function RowSubjectMark({
       />
       <text
         data-testid="tl-subject-name"
+        // The mark names the Subject to a screen reader (`laneName`) already.
+        aria-hidden="true"
         x={nx}
         y={NAME_Y}
         className={`cursor-pointer fill-foreground text-[11px] hover:underline${picked ? " font-semibold" : ""}`}
