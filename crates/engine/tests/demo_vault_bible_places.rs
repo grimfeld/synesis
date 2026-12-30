@@ -2,7 +2,8 @@
 //! (`bible_place`, ADR 0029): each ID leads to the place of that name, at
 //! the Place's position when it has one. Only read, never opened as a Vault.
 
-use engine::gazetteer;
+use engine::border::{contains, LatLon};
+use engine::{gazetteer, rough_border};
 use std::fs;
 use std::path::Path;
 
@@ -36,8 +37,16 @@ fn every_demo_place_from_the_list_names_its_entry() {
         assert_eq!(plain, title, "{id}");
         if let (Some(lat), Some(lon)) = (field(&text, "lat"), field(&text, "lon")) {
             let (lat, lon): (f64, f64) = (lat.parse().unwrap(), lon.parse().unwrap());
-            // Within the half degree the kind lookup uses (PLAN §27.13).
-            assert!((hit.lat - lat).hypot(hit.lon - lon) < 0.5, "{title}");
+            // Within the half degree the kind lookup uses (PLAN §27.13), or for
+            // a region, which the list puts in the middle of its outline
+            // (§46.5), anywhere inside that.
+            let near = (hit.lat - lat).hypot(hit.lon - lon) < 0.5;
+            let inside = |ring: &[LatLon]| contains(&[vec![ring.to_vec()]], lat, lon);
+            let region = hit.kind.as_deref() == Some("region");
+            assert!(
+                near || region && rough_border::outline(id).is_some_and(inside),
+                "{title}"
+            );
         }
     }
     assert_eq!(named, 16);

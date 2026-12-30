@@ -1108,6 +1108,16 @@ fn import_border(
     r
 }
 
+/// Give a region the rough Border that comes with the app (PLAN §46).
+#[tauri::command]
+fn use_rough_border(state: State<AppState>, id: String) -> CmdResult<DocumentPayload> {
+    let r = state.with_vault_mut(|v| api::use_rough_border(v, &id));
+    if r.is_ok() {
+        pairing::after_write(&state);
+    }
+    r
+}
+
 /// Remove a region's Border: its file and its `border` Property.
 #[tauri::command]
 fn delete_border(state: State<AppState>, id: String) -> CmdResult<DocumentPayload> {
@@ -1790,6 +1800,7 @@ pub fn run() {
             save_board,
             save_border,
             import_border,
+            use_rough_border,
             delete_border,
             board_at,
             export_board,
