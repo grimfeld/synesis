@@ -133,7 +133,7 @@ describe("Possible sites", () => {
       return real();
     });
     site("Qalunya").find("[data-testid=site-use-main]").should("not.exist");
-    useMain("El Qubeibeh").click();
+    useMain("El Qubeibeh").should("have.attr", "aria-label", "Use as main site: El Qubeibeh").click();
     names(["El Qubeibeh", "Qalunya", "Emmaus Nicopolis"]);
     site("El Qubeibeh").should("have.attr", "data-main");
     site("El Qubeibeh").should("have.focus");
