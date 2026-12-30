@@ -324,6 +324,10 @@ pub fn linkables(v: &Vault, id: &str, text: &str) -> crate::Result<Vec<Linkable>
 /// Passages name come first ([`crate::gazetteer::search_cited`]). With no
 /// page, or one citing no Scripture, by name, then mentions. A query that is
 /// a Passage ("Acts 13") then lists the places it names, in verse order.
+///
+/// Each hit says which of the Vault's Places it is, or may be
+/// ([`crate::gazetteer::recognize`], PLAN §43), so the pickers never offer
+/// a Place the Vault holds as new. Nothing is written.
 pub fn gazetteer(
     v: &Vault,
     query: &str,
@@ -334,7 +338,11 @@ pub fn gazetteer(
         Some(id) => v.cited_verses(id)?,
         None => vec![],
     };
-    Ok(crate::gazetteer::search_cited(query, limit, &cited))
+    let hits = crate::gazetteer::search_cited(query, limit, &cited);
+    if hits.is_empty() {
+        return Ok(hits);
+    }
+    Ok(crate::gazetteer::recognize(hits, &v.vault_places()?))
 }
 
 /// What one linking edit restored, so a batch can be undone.
@@ -1712,6 +1720,7 @@ mod border_tests {
 #[cfg(test)]
 mod gazetteer_tests {
     use super::*;
+    use crate::gazetteer::Tie;
     use crate::scripture::VerseId;
     use std::fs;
 
@@ -1754,6 +1763,52 @@ mod gazetteer_tests {
         // No Scripture on the page, or no page: by name, then mentions.
         assert_eq!(hits(Some("none")), crate::gazetteer::search("Antioch", 8));
         assert_eq!(hits(None), crate::gazetteer::search("Antioch", 8));
+    }
+
+    /// The Vault's Places tied to the hit `id`, as (doc, tie).
+    fn ties_of(hits: &[crate::gazetteer::GazetteerHit], id: &str) -> Vec<(String, Tie)> {
+        let hit = hits.iter().find(|h| h.id == id).unwrap();
+        hit.vault.iter().map(|t| (t.doc.clone(), t.tie)).collect()
+    }
+
+    #[test]
+    fn the_lookup_says_which_bible_places_the_vault_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("Places")).unwrap();
+        let place = |file: &str, fm: &str| {
+            fs::write(
+                dir.path().join(format!("Places/{file}.md")),
+                format!("---\n{fm}\n---\n"),
+            )
+            .unwrap()
+        };
+        // Antioch in Syria, renamed and moved, still carries its ID.
+        place(
+            "Home church",
+            "id: syria\ntype: place\nbible_place: ae41ab4\nlat: 1\nlon: 1",
+        );
+        // Ephesus in French, no ID, at Ephesus.
+        place("Éphèse", "id: eph\ntype: place\nlat: 37.94\nlon: 27.34");
+        // The ID as a number is still read; no entry has it, so ignored.
+        place("Lystra", "id: lys\ntype: place\nbible_place: 12");
+        let data = dir.path().join(".data");
+        let v = Vault::open(dir.path().join("."), &data, Lang::En).unwrap();
+        let hits = gazetteer(&v, "Antioch", 8, None).unwrap();
+        assert_eq!(ties_of(&hits, SYRIA), [("syria".into(), Tie::Same)]);
+        assert_eq!(ties_of(&hits, PISIDIA), []);
+        let hits = gazetteer(&v, "Ephesus", 8, None).unwrap();
+        assert_eq!(ties_of(&hits, "a5feb15"), [("eph".into(), Tie::Same)]);
+        let hits = gazetteer(&v, "Lystra", 8, None).unwrap();
+        assert_eq!(
+            ties_of(&hits, &hits[0].id.clone()),
+            [("lys".into(), Tie::Name)]
+        );
+        // Nothing in the file changed.
+        let text = fs::read_to_string(dir.path().join("Places/Éphèse.md")).unwrap();
+        assert_eq!(
+            text,
+            "---\nid: eph\ntype: place\nlat: 37.94\nlon: 27.34\n---\n"
+        );
     }
 
     #[test]
