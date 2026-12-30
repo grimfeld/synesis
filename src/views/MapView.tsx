@@ -4,6 +4,7 @@ import {
   api,
   type DatedProperty,
   type DocSummary,
+  type DocTag,
   type EventLink,
   type Journey,
   type KindSuggestion,
@@ -39,7 +40,7 @@ import {
   type RoutePoint,
 } from "@/lib/map";
 import { pinIconSvg } from "@/lib/pinIcons";
-import { mapInPeriod, type EventMark } from "@/lib/mapPeriod";
+import { mapInPeriod, mapTagChoices, type EventMark } from "@/lib/mapPeriod";
 import { isFiltered, ordered } from "@/lib/period";
 import { useClearMapFilters } from "@/lib/useClearMapFilters";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
@@ -197,25 +198,28 @@ export function MapView() {
   });
   // The Period (CONTEXT.md) needs every Date, which Place each Event names,
   // and who is in which Place, so it can keep what overlaps it, mark Events at
-  // their Place, and say who is there.
+  // their Place, and say who is there; with the Tags of what is dated, the
+  // shared Tags offer those of what is tied to a Place.
   const { data: datedData } = useQuery<{
     rows: DatedProperty[];
     links: EventLink[];
     ties: PlaceTie[];
     members: RegionMember[];
+    docTags: DocTag[];
   }>({
     key: [],
     deps: { any: true },
     fetch: async () => {
       // `members`: the Places inside each region's Border, so a chosen region
       // takes them in (ADR 0023).
-      const [rows, links, ties, members] = await Promise.all([
+      const [rows, links, ties, members, docTags] = await Promise.all([
         api.timeline(),
         api.eventLinks(),
         api.placeTies(),
         api.regions(),
+        api.timelineTags(),
       ]);
-      return { rows, links, ties, members };
+      return { rows, links, ties, members, docTags };
     },
   });
   // Places the gazetteer could give a kind (PLAN §27.13), for the legend's offer.
@@ -355,6 +359,10 @@ export function MapView() {
   }, [routes]);
 
   const tagChips = useMemo(() => placeTags(places, facts), [places, facts]);
+  const tagChoices = useMemo(
+    () => mapTagChoices(facts.tags, datedData?.docTags ?? [], datedData?.ties ?? [], datedData?.links ?? []),
+    [facts, datedData],
+  );
   const bookChips = useMemo(() => placeBooks(places, facts), [places, facts]);
   const journeyChips = useMemo(
     () => inPeriod.journeys.map((j) => ({ id: j.doc.id, title: j.doc.title })),
@@ -830,7 +838,7 @@ export function MapView() {
       </ViewHeader>
       <MapFilterRow
         root={view}
-        tags={tagChips}
+        tagChoices={tagChoices}
         books={bookChips}
         journeys={journeyChips}
         bookName={bookName}

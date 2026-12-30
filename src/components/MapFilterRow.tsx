@@ -1,15 +1,15 @@
 // The row under the Map's header (spec #533): the Timeline's row (`FilterRow`,
 // PLAN §53), shared. A button for each filter opening its choices (Period,
-// Places, Books), Only Places something mentions turned on and off, then the
+// Places, Tags, Books), Only Places something mentions turned on and off, then the
 // Journeys drawn, which hide nothing. What is on is written out
 // after them (`mapActiveFilters`), each entry with its own ✕, the search in
 // the header too while it narrows; then what the Period left out and Clear
 // filters. Opening Period shows the time slider on a line of its own, which
 // closes while the Period stays.
 //
-// Until there is one Tag filter (#536) the Map's own Tags have a button here,
-// and the shared Tags set on the Timeline are entries. Colour by is in the
-// Map's panel (`MapPanel`), with the map type and the legend.
+// Places, Tags and the Period are the filter the Timeline shares: set on
+// either view, they show on both. Colour by is in the Map's panel
+// (`MapPanel`), with the map type and the legend.
 import { useState, type ReactNode, type RefObject } from "react";
 import { BookOpen, CalendarClock, ListFilter, MapPin, MessageSquareQuote, Route, Tag, X } from "lucide-react";
 import type { MapFilters } from "@/lib/map";
@@ -32,6 +32,7 @@ import {
   type EntryLook,
 } from "@/components/FilterRow";
 import { Chips } from "@/components/FilterChips";
+import { TagsFilter } from "@/components/TimelineFilters";
 import { PeriodButton, PeriodYears, PlacesButton } from "@/components/PeriodFilter";
 import { PeriodSlider } from "@/components/PeriodSlider";
 import { Button } from "@/components/ui/button";
@@ -40,9 +41,7 @@ import { Button } from "@/components/ui/button";
 const ENTRY: Record<MapActiveKind, EntryLook> = {
   period: { testid: "map-active-period", icon: <CalendarClock />, button: "period" },
   place: { testid: "period-place", icon: <MapPin />, button: "period-places" },
-  // Set on the Timeline; the Map has no button for them yet (#536).
   tag: { testid: "period-tag", icon: <Tag />, button: "map-tags" },
-  maptag: { testid: "map-active-tag", icon: <Tag />, button: "map-tags" },
   book: { testid: "map-active-book", icon: <BookOpen />, button: "map-books" },
   mentioned: { testid: "map-active-mentioned", icon: <MessageSquareQuote />, button: "map-mentioned-only" },
   title: { testid: "map-active-title", icon: <ListFilter />, button: "map-search" },
@@ -50,7 +49,7 @@ const ENTRY: Record<MapActiveKind, EntryLook> = {
 
 export function MapFilterRow({
   root,
-  tags,
+  tagChoices,
   books,
   bookName,
   journeys,
@@ -59,8 +58,9 @@ export function MapFilterRow({
 }: {
   /** The Map's pane, header included: where the focus is looked for (the search is in the header). */
   root: RefObject<HTMLElement | null>;
-  /** The Tags and Books some Place carries or is mentioned in, to choose from. */
-  tags: string[];
+  /** The shared Tags that can keep a Place (`mapTagChoices`), to choose from. */
+  tagChoices: string[];
+  /** The Books some Place is mentioned in, to choose from. */
   books: number[];
   bookName: (n: number) => string;
   /** The Journeys the Period keeps, offered to draw (§19.3). */
@@ -105,17 +105,9 @@ export function MapFilterRow({
           <PeriodYears fields={fields} />
         </PeriodButton>
         <PlacesButton />
-        {tags.length > 0 && (
-          <FilterButton testid="map-tags" icon={<Tag />} label={t.tl_filter_tags}>
-            <Chips
-              testid="map-filter-tags"
-              label={t.tl_filter_tags}
-              values={tags}
-              selected={mf.tags}
-              onChange={(v) => set({ ...mf, tags: v })}
-            />
-          </FilterButton>
-        )}
+        <FilterButton testid="map-tags" icon={<Tag />} label={t.tl_filter_tags}>
+          <TagsFilter choices={tagChoices} />
+        </FilterButton>
         {books.length > 0 && (
           <FilterButton testid="map-books" icon={<BookOpen />} label={t.map_filter_books_button}>
             <Chips
