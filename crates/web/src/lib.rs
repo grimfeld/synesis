@@ -365,6 +365,14 @@ impl State {
                 let fills: Vec<engine::vault::KindSuggestion> = arg(&a, "fills")?;
                 ok(self.vault_mut()?.fill_kinds(&fills))
             }
+            "link_places" => {
+                let picks: Vec<engine::place_links::PlacePick> = arg(&a, "picks")?;
+                ok(self.vault_mut()?.link_places(&picks))
+            }
+            "undo_link_places" => {
+                let linked: Vec<engine::place_links::LinkedPlace> = arg(&a, "linked")?;
+                ok(self.vault_mut()?.undo_link_places(&linked))
+            }
             "undo_link_mentions" => {
                 let texts: Vec<(String, String)> = arg(&a, "texts")?;
                 ok(self.vault_mut()?.restore_texts(&texts).map_err(err)?)

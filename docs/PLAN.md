@@ -858,7 +858,8 @@ it explains.
     editor, Board), Reading mode (editor) and the Delivery view (Composition
     editor, Board) followed with §22 and §23, on 2026-10-13: Reading mode after
     Source mode, Split after Boards, the Delivery view after Versions. Pictures
-    (editor, Hub) followed with ADR 0019, after Properties & Dates.
+    (editor, Hub) followed with ADR 0019, after Properties & Dates. Tidying
+    Places (Map, Place Hub) followed with §50, after Map & Journeys.
 11. **Progress**: per Device, keyed by Tutorial id (not language): the step
     reached and whether it was finished. Kept in the webview's local storage,
     like Source mode, not in the engine's settings: it is a convenience of the
@@ -1857,3 +1858,40 @@ Engine: `place_merge.rs` and `place_merge/followers.rs` (links, names another pa
 ### Not here
 
 The "likely duplicate" listing ADR 0032 names for a page that comes back: there is no such list yet (another part of #394), so the page is simply back.
+
+## 50. Linking existing Places and merging duplicates: linking (spec #484, part of #394)
+
+Places made before the list of Bible places and its IDs were tied together (§43 "The ID", ADR 0029), or made by typing a title alone, have no `bible_place`, so they get none of what the list knows: the position, the kind, the modern name, the other language's name, the Possible sites (§47). One action links them, after the user has seen every match. Merging duplicates is §49; finding them, the last part of #394, is still to come.
+
+### Linking existing Places
+
+#### What is offered
+
+1. **A Command, *Link my Places to the Bible places list*** (`map.link_places`, in the Command list's create group). It opens a review of every Place without an ID whose title or Aliases, in English or French, the list knows, sorted by title. Nothing is written before the user confirms.
+2. **On a Place's page without an ID** (absent, null or empty `bible_place`, as the engine reads it) whose name the list has a match for (the review for that Place finds it), a section *Bible places list* says it has none and offers **Link to the Bible places list**: the same review, for that Place alone (`src/components/PlaceLinkSection.tsx`).
+3. **Never by itself, mentioned once.** Nothing opens the review unasked. The first Place page without an ID that a Vault shows on a Device mentions the Command, with a button that opens it and **Got it**; it is marked seen as it shows (local storage, `synesis.place-links-mentioned:<vault>`), so it never comes back in that Vault on that Device.
+
+#### Which Bible place, and what is ticked
+
+1. **The rule recognition follows** (§43): the Bible places of the Place's name, each with its verses, the most-mentioned first (`gazetteer::link_choices`).
+2. **Ticked** only when the Place has a position and one Bible place of its name is the same place by position, within `SAME_PLACE_KM` (50 km) of where the source puts it or of its outline's middle. A region, which recognition takes as the same by its name alone when no other place has it, is ticked only by the same rule. A name the list gives several places with no single one nearby, a Place with no position, or one far from its only namesake, ticks nothing: the choices are shown, and the user picks one or none. Picking a choice ticks the Place; unticking leaves it as it is.
+3. **The review's states.** While it searches it says so and can still be cancelled; with nothing to link it says so and offers no confirm; hundreds of matches scroll, the count ("3 Places found, 1 ticked") and the buttons staying in view; at phone width it fills the screen and wraps.
+
+#### What confirming writes
+
+1. **Only what is missing.** Each confirmed Place gets `bible_place`, and only where absent, null or empty: `lat` and `lon` (both, and only when both are missing), `modern_name`, `kind`, and in `aliases` each of the place's plain English and French names that is not already its title or an Alias (case aside; accents count). Titles, the text and every value already written never change (ADR 0003). An `aliases` list in a form the app cannot append to without rewriting it (a single name, a list over several lines; the shapes Merge would write again, `document::append_to_list`) is left alone; the rest is still written, and the result names that Place as linked without its Aliases (`no_alias`).
+2. **Re-read at the write.** Each file is read again as it is written (`Vault::link_places`, `crates/engine/src/place_links.rs`): one that is no longer a Place, now has a `bible_place`, names an ID the list does not have, or cannot be written is skipped. What was written for the others is kept.
+3. **The result** says how many Places were linked and how many were skipped ("None skipped." when none), naming the skipped ones and any Place linked without its Aliases, and offers **Undo**, as **Link all** does (ADR 0011). Undo lasts as long as its message; the review before is the main safeguard.
+4. **Undo** writes each file back only when it is still exactly what the link wrote; a file changed since is kept, and the message names it (`Vault::undo_link_places`).
+
+#### Where it lives
+
+Engine: `Query::PlaceLinks { ids }` for the review (every Place, or only `ids`), the commands `link_places { picks }` and `undo_link_places { linked }` in the Tauri shell, the dev bridge and the web test build. UI: `src/components/LinkPlacesDialog.tsx`, the pick state in `src/lib/linkPlaces.ts`, the dialog `{ kind: "link-places", ids? }` in the store.
+
+#### Tutorial and tests
+
+The Tutorial *Tidying Places* (`tidy-places`, en and fr) is listed on the Map and on a Place's page after *Map & Journeys*; it makes Shiloh and Hebron without an ID in the demo Vault, links Shiloh from its page, reviews Hebron with the Command, links it and undoes it. *Map & Journeys* points to the Command where it says how a Place without an ID is known. Engine: matching and its doubts, only-missing writes, Undo, and Undo after a file changed (`place_links.rs`). Unit: the pick state and the once-per-Vault mention (`linkPlaces.test.ts`). Cypress: the review, its states and focus, the Place page and the mention (`cypress/component/link-places.cy.ts`), both at phone width in French (`locales.ts`), the review with Undo start to end (`cypress/e2e/places.cy.ts`), and the walk (`cypress/e2e/tutorials/tidy-places.cy.ts`).
+
+#### Out of scope
+
+Merging Places (§49), finding duplicates (the last part of #394), and linking without the user asking.

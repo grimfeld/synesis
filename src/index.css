@@ -322,6 +322,8 @@
    otherwise the Skin's size and spacing (PLAN §24.4). */
 .cm-editor { height: auto; font-size: var(--editor-size, calc(0.96875rem * var(--prose-scale))); line-height: var(--prose-line-height); background: transparent; }
 .cm-editor.cm-focused { outline: none; }
+/* A view's scroller holding the focus only because what had it went (`src/lib/focusPane.ts`). */
+[data-pane-focus]:focus { outline: none; }
 .cm-line { padding: 0; }
 .cm-gutters { display: none; }
 .cm-activeLine { background: transparent; }

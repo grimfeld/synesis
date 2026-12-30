@@ -8,6 +8,8 @@
 import { expectNoOverflow } from "../support/layout";
 import { withoutWebGL2 } from "../support/map";
 import { eventSheet, eventsLane, laneOf, pickSheet, subjects, unseeWheelHint } from "../support/timeline";
+import { en } from "../../src/i18n/en";
+import { fr } from "../../src/i18n/fr";
 
 const named = /^locales\.(en|fr)\.cy\.ts$/.exec(Cypress.spec.name)?.[1] as "en" | "fr" | undefined;
 if (!named) throw new Error(`no language in the spec's name: ${Cypress.spec.name}`);
@@ -1750,6 +1752,39 @@ describe("Locale layout", () => {
           expectNoOverflow();
         });
       }
+
+      // Link my Places to the Bible places list (PLAN §50) at 390px and
+      // 320px: « Relier mes Lieux à la liste des lieux bibliques » as the
+      // title, a Place near two of its name with the doubt line and both
+      // choices with their verses, and « Relier 1 Lieu » beside « Annuler ».
+      // The dialog fills the screen and wraps.
+      for (const width of [390, 320]) {
+        it(`keeps the review of Places to link inside a ${width}px phone`, () => {
+          cy.bridge("create_document", { docType: "place", title: "Hebron", fields: { lat: 31.53, lon: 35.1 } });
+          cy.bridge("create_document", { docType: "place", title: "Jericho", fields: { lat: 31.86, lon: 35.44 } });
+          cy.viewport(width, 740);
+          cy.openApp();
+          cy.runCommand((lang === "fr" ? fr : en).link_places);
+          cy.get("[data-testid=link-place]").should("have.length", 2);
+          fillsWidth("[data-slot=dialog-content]", "body");
+          cy.get("[data-testid=link-places-confirm]").should("be.visible");
+          cy.get("[data-testid=link-places-cancel]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
+      // A Place's page without an ID: « Relier à la liste des lieux bibliques »
+      // and, the first time, the mention of the Command with its long title
+      // beside « Compris ». Both wrap.
+      it("keeps a Place's link to the Bible places list and its mention inside a 320px phone", () => {
+        cy.bridge("create_document", { docType: "place", title: "Hebron", fields: { lat: 31.53, lon: 35.1 } });
+        cy.viewport(320, 740);
+        cy.openApp();
+        cy.openDoc("Hebron");
+        cy.get("[data-testid=hub-link-place]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=place-links-mention]").should("be.visible");
+        expectNoOverflow();
+      });
 
       // Tutorials are the longest text in the app, in a 390px bottom sheet:
       // the folder-sync ones nest a provider's instructions two levels deep,

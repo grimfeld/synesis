@@ -728,6 +728,31 @@ export const fr: Dict = {
   kind_label: "Libellé",
   kind_delete: (name: string) => `Supprimer ${name}`,
   fill_kinds: "Compléter les genres des Lieux depuis le répertoire",
+  link_places: "Relier mes Lieux à la liste des lieux bibliques",
+  link_places_body:
+    "Chaque Lieu coché reçoit l’identifiant de son lieu biblique et, seulement là où ils manquent, son nom dans l’autre langue, sa position, son nom moderne et son genre. Les titres, le texte et ce qui est déjà écrit restent tels quels.",
+  link_places_loading: "Recherche dans la liste des lieux bibliques…",
+  link_places_none: "Tous les Lieux ont déjà un identifiant, ou portent un nom que la liste des lieux bibliques ne connaît pas.",
+  link_places_count: (n: number, ticked: number) =>
+    `${n === 1 ? "1 Lieu trouvé" : `${n} Lieux trouvés`}, ${ticked} ${ticked > 1 ? "cochés" : "coché"}`,
+  link_places_doubt:
+    "Plusieurs lieux bibliques portent ce nom, ou la position du Lieu manque ou en est loin\u202f: choisissez celui que c’est, s’il y en a un.",
+  link_places_tick: (title: string) => `Relier ${title}`,
+  link_places_confirm: (n: number) => (n === 1 ? "Relier 1 Lieu" : `Relier ${n} Lieux`),
+  link_places_done: (n: number) =>
+    n === 1 ? "1 Lieu relié à la liste des lieux bibliques." : `${n} Lieux reliés à la liste des lieux bibliques.`,
+  link_places_skipped: (n: number, list: string) => `${n} ${n > 1 ? "laissés" : "laissé"} de côté\u202f: ${list}.`,
+  link_places_none_skipped: "Aucun laissé de côté.",
+  link_places_no_alias: (n: number, list: string) =>
+    `Aucun Alias ajouté à ${list}\u202f: ${n > 1 ? "leurs listes sont écrites" : "sa liste est écrite"} d’une façon qu’il faudrait réécrire pour y ajouter.`,
+  bible_places_list: "Liste des lieux bibliques",
+  place_link_none: "Ce Lieu n’a pas d’identifiant de la liste des lieux bibliques\u202f: il ne reçoit rien de ce qu’elle sait.",
+  link_place: "Relier à la liste des lieux bibliques",
+  link_places_mention: "D’autres Lieux créés avant n’en ont peut-être pas non plus\u202f:",
+  link_places_mention_close: "Compris",
+  link_places_failed: "Impossible de relier les Lieux\u202f; rien de plus n’a été écrit.",
+  link_places_kept: (n: number, list: string) =>
+    `Annulé, sauf ${list}, ${n > 1 ? "modifiés" : "modifié"} depuis.`,
   border: "Frontière",
   border_draw: "Tracer la frontière",
   border_edit: "Modifier la frontière",

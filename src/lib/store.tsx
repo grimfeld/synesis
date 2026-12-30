@@ -113,6 +113,8 @@ export type Dialog =
       onPick: (lat: number, lon: number, modernName: string | null) => void;
     }
   | { kind: "delete"; id: string }
+  /** Link my Places to the Bible places list (PLAN §50): every Place without an ID, or only `ids`. */
+  | { kind: "link-places"; ids?: string[] }
   /** Merge the Place `id` with another (ADR 0032). */
   | { kind: "merge-places"; id: string }
   /** A multi-document write the user should see the extent of before it runs. */

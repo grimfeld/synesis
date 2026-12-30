@@ -733,7 +733,7 @@ fn combine(
         refused.get_or_insert(refuse(other, &key));
     }
     for key in ["aliases", "alias", "tags", "tag"] {
-        if !is_names(other.frontmatter.get(key)) {
+        if !document::is_names(other.frontmatter.get(key)) {
             refused.get_or_insert(refuse(other, key));
         }
     }
@@ -742,7 +742,7 @@ fn combine(
     have.push(kept.summary.title.clone());
     let wanted = std::iter::once(other.summary.title.clone())
         .chain(names(&other.frontmatter, &["aliases", "alias"]));
-    match add_to_list(&text, "aliases", &new_names(&have, wanted)) {
+    match document::add_to_list(&text, "aliases", &document::new_names(&have, wanted)) {
         Some(t) => text = t,
         None => {
             refused.get_or_insert(refuse(kept, "aliases"));
@@ -751,7 +751,7 @@ fn combine(
 
     let have = names(&kept.frontmatter, &["tags", "tag"]);
     let wanted = names(&other.frontmatter, &["tags", "tag"]).into_iter();
-    match add_to_list(&text, "tags", &new_names(&have, wanted)) {
+    match document::add_to_list(&text, "tags", &document::new_names(&have, wanted)) {
         Some(t) => text = t,
         None => {
             refused.get_or_insert(refuse(kept, "tags"));
@@ -854,7 +854,7 @@ fn combine(
             title,
         ));
     }
-    match add_to_list(&text, "possible_sites", &own) {
+    match document::add_to_list(&text, "possible_sites", &own) {
         Some(t) => text = t,
         None => {
             refused.get_or_insert(refuse(kept, "possible_sites"));
@@ -873,111 +873,6 @@ fn combine(
         };
     }
     (text, conflicts, refused)
-}
-
-/// The names in `wanted` that `have` does not hold yet, compared without
-/// case, each once.
-fn new_names(have: &[String], wanted: impl Iterator<Item = String>) -> Vec<String> {
-    let mut seen: Vec<String> = have.iter().map(|h| h.to_lowercase()).collect();
-    let mut out = Vec::new();
-    for w in wanted {
-        if !seen.contains(&w.to_lowercase()) {
-            seen.push(w.to_lowercase());
-            out.push(w);
-        }
-    }
-    out
-}
-
-/// How a list Property is written, decided in one place: a key with no value
-/// followed only by `- ` lines is a block list, a bracket list on the key's
-/// own line is a flow list, and anything else (a bracket list over several
-/// lines, a single value, an entry over several lines) is read for its
-/// values and written back as one flow list.
-enum ListShape {
-    Missing,
-    /// The key's lines and the prefix of its last entry (`  - `).
-    Block(String, String),
-    /// What is between the brackets.
-    Flow(String),
-    Other,
-}
-
-fn list_shape(text: &str, key: &str) -> ListShape {
-    let Some(raw) = document::frontmatter_lines(text, key) else {
-        return ListShape::Missing;
-    };
-    let mut lines = raw.lines();
-    let head = lines.next().unwrap_or_default();
-    let value = head.split_once(':').map_or("", |(_, v)| v).trim();
-    let rest: Vec<&str> = lines.collect();
-    if rest.is_empty() {
-        return match value.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
-            Some(inner) => ListShape::Flow(inner.trim().to_string()),
-            None => ListShape::Other,
-        };
-    }
-    if value.is_empty() && rest.iter().all(|l| l.trim_start().starts_with("- ")) {
-        let last = rest[rest.len() - 1];
-        let i = last.find("- ").unwrap_or(0);
-        return ListShape::Block(raw.clone(), last[..i + 2].to_string());
-    }
-    ListShape::Other
-}
-
-/// `text` with `items` added to the list Property `key`, written the way the
-/// list already is (see [`ListShape`]); a missing key becomes a flow list.
-/// Properties that read before still read after, the same but for the
-/// added names: else the list is written again as one flow list, and if even
-/// that does not read, `None`: the Merge is refused.
-fn add_to_list(text: &str, key: &str, items: &[String]) -> Option<String> {
-    if items.is_empty() {
-        return Some(text.to_string());
-    }
-    let fm = frontmatter;
-    let before = fm(text);
-    let mut all = document::string_list(before.get(key));
-    all.retain(|s| !s.is_empty());
-    all.extend(items.iter().cloned());
-    let reads = |t: &str| {
-        let mut after = fm(t);
-        let list = after.remove(key);
-        let mut rest = before.clone();
-        rest.remove(key);
-        after == rest && document::string_list(list.as_ref()) == all
-    };
-    if let Some(as_written) = edit_list(text, key, items).filter(|t| reads(t)) {
-        return Some(as_written);
-    }
-    // Written again, a comment or an entry not read as a name would go.
-    let lines = document::frontmatter_lines(text, key).unwrap_or_default();
-    if !is_names(before.get(key)) || has_comment(&lines) {
-        return None;
-    }
-    let flow = format!("{key}: [{}]", flow_items(&all));
-    Some(document::set_frontmatter_lines(text, key, Some(&flow))).filter(|t| reads(t))
-}
-
-/// Whether every entry of a list Property reads as a name
-/// ([`document::string_list`] leaves out any other), a missing one included.
-/// A decimal does not: written again, `1.10` would be `1.1`.
-fn is_names(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null | Value::String(_)) => true,
-        Some(Value::Array(a)) => a.iter().all(|x| match x {
-            Value::Number(n) => n.is_i64(),
-            x => matches!(x, Value::Null | Value::String(_)),
-        }),
-        Some(_) => false,
-    }
-}
-
-/// Whether a Property's lines may hold a YAML comment. A `#` inside quotes
-/// after a space counts too: that only refuses more.
-fn has_comment(lines: &str) -> bool {
-    lines
-        .lines()
-        .any(|l| l.starts_with('#') || l.contains(" #") || l.contains("\t#"))
 }
 
 /// The first Property of a page whose frontmatter does not read as YAML at
@@ -1007,36 +902,6 @@ fn unread_property(text: &str) -> Option<String> {
         upto.push_str(line);
     }
     Some(last.unwrap_or_else(|| "type".to_string()))
-}
-
-/// Names as the inside of a flow list.
-fn flow_items(items: &[String]) -> String {
-    items
-        .iter()
-        .map(|i| document::yaml_str(i))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-/// [`add_to_list`]'s edit keeping the shape the list has, `None` for a list
-/// written again as one flow list ([`ListShape::Other`]).
-fn edit_list(text: &str, key: &str, items: &[String]) -> Option<String> {
-    let rendered = match list_shape(text, key) {
-        ListShape::Missing => format!("{key}: [{}]", flow_items(items)),
-        ListShape::Block(lines, prefix) => {
-            let mut out = lines;
-            for i in items {
-                out.push_str(&format!("\n{prefix}{}", document::yaml_str(i)));
-            }
-            out
-        }
-        ListShape::Flow(inner) => {
-            let sep = if inner.is_empty() { "" } else { ", " };
-            format!("{key}: [{inner}{sep}{}]", flow_items(items))
-        }
-        ListShape::Other => return None,
-    };
-    Some(document::set_frontmatter_lines(text, key, Some(&rendered)))
 }
 
 fn is_empty(v: &Value) -> bool {
