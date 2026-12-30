@@ -24,4 +24,5 @@ The Map shows every Place in your Vault that has coordinates, on an atlas of the
 - **Colour by**, the Books filter and **Only Places something mentions** are remembered; the search, Tags, the values you compare and Journeys last until you close the app.
 - Which Places lie inside a region is decided by its Border alone, and worked out again whenever the Border or a Place's coordinates change. A Place on the line counts as inside; a region with no Border contains nothing.
 - A Border is a `.geojson` file kept beside its Place and named in its **Border** Property, so Obsidian and map tools open it as it is. Pairing and iCloud carry it to your other devices. If the file cannot be drawn, the Place's Hub says why.
-- The atlas comes with the app and works offline, down to the scale of a region. Closer in, a street map from OpenStreetMap takes over when you are online; your pins and routes never need a connection.
+- The atlas comes with the app and works offline at every zoom, from the whole region down to a town; it zooms smoothly, by trackpad, wheel, pinch, the + and − buttons or the keyboard. Its sources are credited on the Map.
+- The Map needs WebGL2. Where it cannot be drawn, its page says so and lists your Places and Journeys instead, each opening its Hub.
