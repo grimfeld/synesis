@@ -819,83 +819,162 @@ pub fn with_frontmatter_fields(text: &str, fields: &[(&str, &str)]) -> String {
     }
 }
 
-/// Return `text` with `items` added at the end of the `key` list in its
-/// frontmatter, written the way the list already is (inline or block), or
-/// as a new inline list where it is missing, empty or null. Every entry
-/// already there, every other line and the body stay byte-for-byte as they
-/// were. `None` where the list is in a shape it cannot add to without
-/// rewriting it (a single scalar, a flow list over several lines).
-pub fn with_list_items(text: &str, key: &str, items: &[&str]) -> Option<String> {
-    let inline = format!(
-        "{key}: [{}]",
-        items
-            .iter()
-            .map(|i| yaml_str(i))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    let (Some(yaml), _) = split_frontmatter(text) else {
-        let t = text.strip_prefix('\u{feff}').unwrap_or(text);
-        // An unclosed block is not one to put another above.
-        return (!t.starts_with("---"))
-            .then(|| with_frontmatter_fields(text, &[(key, &inline[key.len() + 2..])]));
-    };
-    let start = yaml.as_ptr() as usize - text.as_ptr() as usize;
-    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let lines: Vec<(usize, &str)> = yaml
-        .split_inclusive('\n')
-        .scan(start, |at, l| {
-            let here = *at;
-            *at += l.len();
-            Some((here, l))
-        })
-        .collect();
-    let bare = |l: &str| l.trim_end_matches(['\r', '\n']).to_string();
-    let re = Regex::new(&format!(r"^{}\s*:", regex::escape(key))).unwrap();
-    let mut out = text.to_string();
-    match lines.iter().position(|(_, l)| re.is_match(l)) {
-        None => out.insert_str(start + yaml.len(), &format!("{inline}{nl}")),
-        Some(i) => {
-            let (at, line) = lines[i];
-            let line = bare(line);
-            let colon = line.find(':').unwrap();
-            let value = line[colon + 1..].trim();
-            let block: Vec<&(usize, &str)> = lines[i + 1..]
-                .iter()
-                .take_while(|(_, l)| l.starts_with([' ', '\t']) || l.starts_with('-'))
-                .collect();
-            let empty = value.is_empty() || value == "~" || value == "null";
-            if empty && !block.is_empty() {
-                let first = bare(block[0].1);
-                let indent = &first[..first.len() - first.trim_start().len()];
-                if !first.trim_start().starts_with('-') {
-                    return None;
-                }
-                let (last_at, last) = block[block.len() - 1];
-                let added: String = items
-                    .iter()
-                    .map(|i| format!("{indent}- {}{nl}", yaml_str(i)))
-                    .collect();
-                out.insert_str(last_at + last.len(), &added);
-            } else if empty || value.split_whitespace().collect::<String>() == "[]" {
-                out.replace_range(at..at + line.len(), &inline);
-            } else if value.starts_with('[') && value.ends_with(']') {
-                let inner_end = at + line[..line.rfind(']').unwrap()].trim_end().len();
-                let added: String = items.iter().map(|i| format!(", {}", yaml_str(i))).collect();
-                out.insert_str(inner_end, &added);
-            } else {
-                return None;
-            }
+/// The names in `wanted` that `have` does not hold yet, compared without
+/// case (accents count), each once.
+pub(crate) fn new_names(have: &[String], wanted: impl Iterator<Item = String>) -> Vec<String> {
+    let mut seen: Vec<String> = have.iter().map(|h| h.to_lowercase()).collect();
+    let mut out = Vec::new();
+    for w in wanted {
+        if !seen.contains(&w.to_lowercase()) {
+            seen.push(w.to_lowercase());
+            out.push(w);
         }
     }
-    // What was there, then what was added, or nothing at all.
-    let before = string_list(parse_frontmatter(yaml).get(key));
-    let after = string_list(parse_frontmatter(split_frontmatter(&out).0?).get(key));
-    let want: Vec<String> = before
-        .into_iter()
-        .chain(items.iter().map(|i| i.to_string()))
-        .collect();
-    (after == want).then_some(out)
+    out
+}
+
+/// How a list Property is written, decided in one place: a key with no value
+/// followed only by `- ` lines is a block list, a bracket list on the key's
+/// own line is a flow list, a key with no value (or `~`, `null`) and nothing
+/// under it is empty, and anything else (a bracket list over several lines,
+/// a single value, an entry over several lines) is a shape an item cannot
+/// be added to without writing the list again.
+enum ListShape {
+    Missing,
+    Empty,
+    /// The key's lines and the prefix of its last entry (`  - `).
+    Block(String, String),
+    /// What is between the brackets.
+    Flow(String),
+    Other,
+}
+
+fn list_shape(text: &str, key: &str) -> ListShape {
+    let Some(raw) = frontmatter_lines(text, key) else {
+        return ListShape::Missing;
+    };
+    let mut lines = raw.lines();
+    let head = lines.next().unwrap_or_default();
+    let value = head.split_once(':').map_or("", |(_, v)| v).trim();
+    let rest: Vec<&str> = lines.collect();
+    if rest.is_empty() {
+        if matches!(value, "" | "~" | "null") {
+            return ListShape::Empty;
+        }
+        return match value.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+            Some(inner) => ListShape::Flow(inner.trim().to_string()),
+            None => ListShape::Other,
+        };
+    }
+    if value.is_empty() && rest.iter().all(|l| l.trim_start().starts_with("- ")) {
+        let last = rest[rest.len() - 1];
+        let i = last.find("- ").unwrap_or(0);
+        return ListShape::Block(raw.clone(), last[..i + 2].to_string());
+    }
+    ListShape::Other
+}
+
+/// The Properties a text's frontmatter reads as.
+fn frontmatter_of(text: &str) -> Map<String, Value> {
+    split_frontmatter(text)
+        .0
+        .map(parse_frontmatter)
+        .unwrap_or_default()
+}
+
+/// `text` with `items` added to the list Property `key`, written the way the
+/// list already is (see [`ListShape`]); a missing or empty key becomes a
+/// flow list. Every entry already there and every other line stay as they
+/// were, and every other Property reads the same. `None` for a shape it
+/// cannot add to without writing the list again ([`ListShape::Other`]), or
+/// an edit that would not read back as the list and the added names.
+pub(crate) fn append_to_list(text: &str, key: &str, items: &[String]) -> Option<String> {
+    if items.is_empty() {
+        return Some(text.to_string());
+    }
+    let rendered = match list_shape(text, key) {
+        ListShape::Missing | ListShape::Empty => format!("{key}: [{}]", flow_items(items)),
+        ListShape::Block(lines, prefix) => {
+            let mut out = lines;
+            for i in items {
+                out.push_str(&format!("\n{prefix}{}", yaml_str(i)));
+            }
+            out
+        }
+        ListShape::Flow(inner) => {
+            let sep = if inner.is_empty() { "" } else { ", " };
+            format!("{key}: [{inner}{sep}{}]", flow_items(items))
+        }
+        ListShape::Other => return None,
+    };
+    Some(set_frontmatter_lines(text, key, Some(&rendered)))
+        .filter(|t| list_reads(text, t, key, items))
+}
+
+/// Whether `after` reads as `before` with `items` added to the list `key`,
+/// every other Property the same.
+fn list_reads(before: &str, after: &str, key: &str, items: &[String]) -> bool {
+    let before = frontmatter_of(before);
+    let mut all = string_list(before.get(key));
+    all.retain(|s| !s.is_empty());
+    all.extend(items.iter().cloned());
+    let mut after = frontmatter_of(after);
+    let list = after.remove(key);
+    let mut rest = before;
+    rest.remove(key);
+    after == rest && string_list(list.as_ref()) == all
+}
+
+/// [`append_to_list`], else, for a list it cannot add to as written, the
+/// list written again as one flow list, when that reads back the same but
+/// for the added names and loses nothing (a comment, an entry not read as a
+/// name). `None` when even that does not.
+pub(crate) fn add_to_list(text: &str, key: &str, items: &[String]) -> Option<String> {
+    if let Some(as_written) = append_to_list(text, key, items) {
+        return Some(as_written);
+    }
+    // Written again, a comment or an entry not read as a name would go.
+    let before = frontmatter_of(text);
+    let lines = frontmatter_lines(text, key).unwrap_or_default();
+    if !is_names(before.get(key)) || has_comment(&lines) {
+        return None;
+    }
+    let mut all = string_list(before.get(key));
+    all.retain(|s| !s.is_empty());
+    all.extend(items.iter().cloned());
+    let flow = format!("{key}: [{}]", flow_items(&all));
+    Some(set_frontmatter_lines(text, key, Some(&flow))).filter(|t| list_reads(text, t, key, items))
+}
+
+/// Whether every entry of a list Property reads as a name
+/// ([`string_list`] leaves out any other), a missing one included.
+/// A decimal does not: written again, `1.10` would be `1.1`.
+pub(crate) fn is_names(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null | Value::String(_)) => true,
+        Some(Value::Array(a)) => a.iter().all(|x| match x {
+            Value::Number(n) => n.is_i64(),
+            x => matches!(x, Value::Null | Value::String(_)),
+        }),
+        Some(_) => false,
+    }
+}
+
+/// Whether a Property's lines may hold a YAML comment. A `#` inside quotes
+/// after a space counts too: that only refuses more.
+fn has_comment(lines: &str) -> bool {
+    lines
+        .lines()
+        .any(|l| l.starts_with('#') || l.contains(" #") || l.contains("\t#"))
+}
+
+/// Names as the inside of a flow list.
+fn flow_items(items: &[String]) -> String {
+    items
+        .iter()
+        .map(|i| yaml_str(i))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Quote a string for a YAML scalar when needed.
@@ -1394,7 +1473,7 @@ mod section_tests {
 
 #[cfg(test)]
 mod doctype_tests {
-    use super::{with_list_items, DocType};
+    use super::{add_to_list, append_to_list, DocType};
 
     #[test]
     fn a_writing_opens_in_the_editor_and_a_hub_does_not() {
@@ -1444,7 +1523,8 @@ mod doctype_tests {
 
     #[test]
     fn list_items_are_appended_without_changing_the_entries_there() {
-        let add = |text: &str| with_list_items(text, "aliases", &["Jérusalem", "Zion: the city"]);
+        let items = ["Jérusalem".to_string(), "Zion: the city".to_string()];
+        let add = |text: &str| append_to_list(text, "aliases", &items);
         let body = "Body [[Paul]].\n";
         // Missing: a new list, after the rest.
         assert_eq!(
@@ -1452,7 +1532,7 @@ mod doctype_tests {
             format!("---\ntitle: J\naliases: [Jérusalem, \"Zion: the city\"]\n---\n{body}")
         );
         // Empty, as the templates write it, and null.
-        for empty in ["aliases: []", "aliases:", "aliases: ~"] {
+        for empty in ["aliases: []", "aliases:", "aliases: ~", "aliases: null"] {
             assert_eq!(
                 add(&format!("---\n{empty}\nkind: town\n---\n{body}")).unwrap(),
                 format!("---\naliases: [Jérusalem, \"Zion: the city\"]\nkind: town\n---\n{body}"),
@@ -1462,7 +1542,7 @@ mod doctype_tests {
         // Inline: each entry stays as written.
         assert_eq!(
             add("---\naliases: [ 'Salem',Ariel ]\nkind: town\n---\n").unwrap(),
-            "---\naliases: [ 'Salem',Ariel, Jérusalem, \"Zion: the city\" ]\nkind: town\n---\n"
+            "---\naliases: ['Salem',Ariel, Jérusalem, \"Zion: the city\"]\nkind: town\n---\n"
         );
         // Block, at its own indent, Windows line ends kept.
         assert_eq!(
@@ -1476,7 +1556,19 @@ mod doctype_tests {
         // A shape it cannot add to without rewriting it: nothing.
         assert_eq!(add("---\naliases: Salem\n---\n"), None);
         assert_eq!(add("---\naliases: [Salem, # what\n  Ariel]\n---\n"), None);
+        assert_eq!(add("---\naliases: [Salem,\n  Ariel]\n---\n"), None);
         assert_eq!(add("---\naliases: [Salem] # hers\n---\n"), None);
+        // Which Merge writes again as one flow list, unless a comment would go.
+        let merge = |text: &str| add_to_list(text, "aliases", &items);
+        assert_eq!(
+            merge("---\naliases: Salem\n---\n").unwrap(),
+            "---\naliases: [Salem, Jérusalem, \"Zion: the city\"]\n---\n"
+        );
+        assert_eq!(
+            merge("---\naliases: [Salem,\n  Ariel]\n---\n").unwrap(),
+            "---\naliases: [Salem, Ariel, Jérusalem, \"Zion: the city\"]\n---\n"
+        );
+        assert_eq!(merge("---\naliases: [Salem] # hers\n---\n"), None);
         // No frontmatter: one is made.
         assert_eq!(
             add(body).unwrap(),

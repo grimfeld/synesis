@@ -54,6 +54,10 @@ pub struct NamedPlace {
 pub struct PlaceLinkResult {
     pub linked: Vec<LinkedPlace>,
     pub skipped: Vec<NamedPlace>,
+    /// Linked Places whose Aliases it did not add: their list is written in
+    /// a shape (a single name, a list over several lines) it cannot add to
+    /// without rewriting what the user wrote.
+    pub no_alias: Vec<NamedPlace>,
 }
 
 /// What Undo put back, and the Places it left alone because they changed
@@ -100,7 +104,15 @@ impl Vault {
         let mut result = PlaceLinkResult::default();
         for pick in picks {
             match self.link_place(pick) {
-                Some(done) => result.linked.push(done),
+                Some((done, alias_added)) => {
+                    if !alias_added {
+                        result.no_alias.push(NamedPlace {
+                            id: done.id.clone(),
+                            title: done.title.clone(),
+                        });
+                    }
+                    result.linked.push(done);
+                }
                 None => result.skipped.push(NamedPlace {
                     id: pick.id.clone(),
                     title: self
@@ -115,8 +127,8 @@ impl Vault {
     }
 
     /// One pick, re-read from disk and checked again: `None` when it is not
-    /// written.
-    fn link_place(&mut self, pick: &PlacePick) -> Option<LinkedPlace> {
+    /// written; else what was written, and whether its Aliases were added.
+    fn link_place(&mut self, pick: &PlacePick) -> Option<(LinkedPlace, bool)> {
         let hit = crate::gazetteer::by_id(&pick.bible_place)?;
         let view = self.read(&pick.id).ok()?;
         let fm = &view.frontmatter;
@@ -142,33 +154,32 @@ impl Vault {
         }
         // Its names in both languages that the Place is not called by yet,
         // case aside (accents count), as a new Place's Aliases are (PLAN §43).
-        let fold = |n: &str| n.trim().to_lowercase();
-        let mut known: Vec<String> = std::iter::once(view.summary.title.clone())
-            .chain(names_in(fm, "aliases"))
-            .chain(names_in(fm, "alias"))
-            .map(|n| fold(&n))
-            .collect();
-        let mut names = Vec::new();
+        let mut have = document::string_list(fm.get("aliases"));
+        have.extend(document::string_list(fm.get("alias")));
+        have.push(view.summary.title.clone());
         let plain = crate::gazetteer::plain_name(&hit.name);
-        for name in std::iter::once(plain).chain(hit.name_fr.as_deref()) {
-            if !known.contains(&fold(name)) {
-                known.push(fold(name));
-                names.push(name);
-            }
-        }
-        if !names.is_empty() {
-            // A list it cannot add to without rewriting is left as it is.
-            if let Some(next) = document::with_list_items(&text, "aliases", &names) {
+        let wanted = std::iter::once(plain)
+            .chain(hit.name_fr.as_deref())
+            .map(String::from);
+        let names = document::new_names(&have, wanted);
+        // A list it cannot add to without rewriting is left as it is, and said.
+        let alias_added = match document::append_to_list(&text, "aliases", &names) {
+            Some(next) => {
                 text = next;
+                true
             }
-        }
+            None => false,
+        };
         self.write(&pick.id, &text).ok()?;
-        Some(LinkedPlace {
-            id: view.summary.id,
-            title: view.summary.title,
-            before: view.text,
-            after: text,
-        })
+        Some((
+            LinkedPlace {
+                id: view.summary.id,
+                title: view.summary.title,
+                before: view.text,
+                after: text,
+            },
+            alias_added,
+        ))
     }
 
     /// Undo a link: put back each Place's text from before it, unless the
@@ -196,18 +207,6 @@ fn missing(fm: &Map<String, Value>, key: &str) -> bool {
         None | Some(Value::Null) => true,
         Some(Value::String(s)) => s.trim().is_empty(),
         Some(_) => false,
-    }
-}
-
-/// The names a list (or single name) Property holds.
-fn names_in(fm: &Map<String, Value>, key: &str) -> Vec<String> {
-    match fm.get(key) {
-        Some(Value::String(s)) => vec![s.clone()],
-        Some(Value::Array(a)) => a
-            .iter()
-            .filter_map(|x| x.as_str().map(String::from))
-            .collect(),
-        _ => vec![],
     }
 }
 
@@ -302,6 +301,12 @@ mod tests {
         place(d, "sinai.md", sinai);
         place(d, "jericho.md", "---\ntype: place\ntitle: Jericho\n---\n");
         place(d, "corinth.md", "---\ntype: place\ntitle: Corinth\n---\n");
+        // Half a position: neither half is written.
+        place(
+            d,
+            "bethel.md",
+            "---\ntype: place\ntitle: Bethel\nlat: 31.93\n---\n",
+        );
         // Its French name differs only by an accent: still an Alias, as a
         // new Place's would be.
         place(
@@ -335,6 +340,7 @@ mod tests {
             // An ID the list does not have.
             pick(&c, "nowhere"),
             pick(&id(&v, "Hebron"), "a85151a"),
+            pick(&id(&v, "Bethel"), "a64f355"),
         ]);
         assert_eq!(
             r.skipped
@@ -343,8 +349,13 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Jericho", "Corinth"]
         );
-        assert_eq!(r.linked.len(), 3);
+        assert_eq!(r.linked.len(), 4);
+        assert!(r.no_alias.is_empty());
         assert!(read("hebron.md").contains("aliases: [HEBRON, Hébron]\n"));
+        let bethel = read("bethel.md");
+        assert!(bethel.contains("bible_place: a64f355\n"));
+        assert!(bethel.contains("lat: 31.93\n"));
+        assert!(!bethel.contains("lon:"), "{bethel}");
         // The empty kind filled where it was; the rest kept as written.
         assert_eq!(
             read("antioch.md"),
@@ -379,7 +390,7 @@ mod tests {
         let edited = read("antioch.md").replace("Where Paul spoke.", "Where Paul preached.");
         v.write(&a, &edited).unwrap();
         let u = v.undo_link_places(&linked);
-        assert_eq!(u.restored.len(), 2);
+        assert_eq!(u.restored.len(), 3);
         assert!(u.restored.contains(&s));
         assert_eq!(
             u.kept,
@@ -390,5 +401,89 @@ mod tests {
         );
         assert_eq!(read("sinai.md"), sinai);
         assert_eq!(read("antioch.md"), edited);
+    }
+
+    #[test]
+    fn a_region_is_ticked_only_when_its_position_is_close() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        // Achaia is a region only one Bible place is called.
+        place(
+            d,
+            "achaia.md",
+            "---\ntype: place\ntitle: Achaia\nlat: 38.5\nlon: 22.4\n---\n",
+        );
+        // Abilene too, but this one is put in Jerusalem, far from it.
+        place(
+            d,
+            "abilene.md",
+            "---\ntype: place\ntitle: Abilene\nlat: 31.77\nlon: 35.23\n---\n",
+        );
+        let v = open(d);
+        let links = v.place_links(None).unwrap();
+        let got: Vec<(&str, Vec<&str>, Option<&str>)> = links
+            .iter()
+            .map(|l| (l.title.as_str(), choices(l), l.ticked.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Abilene", vec!["a498faa"], None),
+                ("Achaia", vec!["aef4242"], Some("aef4242")),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_alias_list_it_cannot_add_to_without_rewriting_is_kept_and_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        // A single name, and a list over several lines.
+        let hebron = "---\ntype: place\ntitle: Hebron\naliases: Mamre\n---\n";
+        let antioch = "---\ntype: place\ntitle: Antioch\naliases: [Antiochia,\n  Yalvaç]\n---\n";
+        // A single name that is already its other name: nothing to add.
+        let sinai = "---\ntype: place\ntitle: Mount Sinai\naliases: Mont Sinaï\n---\n";
+        place(d, "hebron.md", hebron);
+        place(d, "antioch.md", antioch);
+        place(d, "sinai.md", sinai);
+        let mut v = open(d);
+        let id = |v: &Vault, t: &str| v.resolve(t).unwrap().unwrap().id;
+        let (h, a, s) = (id(&v, "Hebron"), id(&v, "Antioch"), id(&v, "Mount Sinai"));
+        let read = |f: &str| fs::read_to_string(d.join("Places").join(f)).unwrap();
+        let pick = |id: &str, bp: &str| PlacePick {
+            id: id.into(),
+            bible_place: bp.into(),
+        };
+        let r = v.link_places(&[
+            pick(&h, "a85151a"),
+            pick(&a, "a6c704a"),
+            pick(&s, "abfba2a"),
+        ]);
+        assert_eq!(r.linked.len(), 3);
+        assert!(r.skipped.is_empty());
+        assert_eq!(
+            r.no_alias,
+            [
+                NamedPlace {
+                    id: h.clone(),
+                    title: "Hebron".into()
+                },
+                NamedPlace {
+                    id: a.clone(),
+                    title: "Antioch".into()
+                },
+            ]
+        );
+        // Linked, the Aliases as the user wrote them.
+        let hebron_now = read("hebron.md");
+        assert!(hebron_now.contains("bible_place: a85151a\n"));
+        assert!(hebron_now.contains("aliases: Mamre\n"), "{hebron_now}");
+        let antioch_now = read("antioch.md");
+        assert!(antioch_now.contains("bible_place: a6c704a\n"));
+        assert!(
+            antioch_now.contains("aliases: [Antiochia,\n  Yalvaç]\n"),
+            "{antioch_now}"
+        );
+        assert!(read("sinai.md").contains("aliases: Mont Sinaï\n"));
     }
 }
