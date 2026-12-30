@@ -32,6 +32,18 @@ export const pickByName = (id: string) => {
   return cy.get(pickLane).should("have.attr", "data-lane", id);
 };
 
+/**
+ * Pick an Event on the picked Subject's Lane where it shares its moment with
+ * one of the Subject's own Dates (Abraham's crossing of the Euphrates, David's
+ * anointing): the two are one Cluster there, so open it and choose the Event
+ * in its list, as a user would (PLAN §16.7).
+ */
+export const pickClusteredEvent = (id: string) => {
+  cy.get(`${pickLane} [data-testid=tl-pick-cluster][data-docs~="${id}"]`).click({ force: true });
+  cy.get(`[data-testid=tl-cluster-item][data-doc=${id}]`).click();
+  return cy.get(eventCard).should("have.attr", "data-event", id);
+};
+
 /** The Overview strip's window, in page pixels. */
 export const stripWindow = () =>
   cy.get("[data-testid=tl-strip-window]").then(($w) => $w[0].getBoundingClientRect());

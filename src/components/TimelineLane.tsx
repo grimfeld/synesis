@@ -142,6 +142,8 @@ export function LaneMark({
       data-testid={cluster ? ids.cluster : ids.mark}
       data-doc={cluster ? undefined : m.doc.id}
       data-count={cluster ? p.marks.length : undefined}
+      // A Cluster's members, so a test can find the one an Event is in.
+      data-docs={cluster ? p.marks.map((x) => x.doc.id).join(" ") : undefined}
       // Its first member, which keeps the focus when a zoom splits a Cluster.
       data-mark={m.key}
       {...(cluster ? {} : certaintyAttrs(m, p.x2 != null))}

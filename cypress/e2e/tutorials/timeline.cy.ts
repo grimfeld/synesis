@@ -8,6 +8,7 @@ import {
   eventCount,
   laneOf,
   pickByName,
+  pickClusteredEvent,
   pickLane,
   plot,
   SPOT_ANY,
@@ -274,9 +275,10 @@ describe("Tutorial: Timeline", () => {
         expect(v.span).to.be.below(200);
       });
       // David anointed king, c. 1077 BCE, on his Lane: he was about thirty.
+      // It shares that year with his Anointed Date, so it is chosen from
+      // their Cluster's list.
       cy.docByTitle("David anointed king").then((ev) => {
-        cy.get(`${pickLane} [data-testid=tl-pick-mark][data-doc=${ev.id}]`).click({ force: true });
-        cy.get(eventCard).should("have.attr", "data-event", ev.id);
+        pickClusteredEvent(ev.id);
         cy.get("[data-testid=tl-event-places]").should("contain", "Bethlehem");
         cy.get(`[data-testid=tl-event-alive-item][data-doc=${david.id}]`)
           .should("have.attr", "data-age", "30")

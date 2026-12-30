@@ -6,6 +6,7 @@ import {
   eventCount,
   laneOf,
   pickByName,
+  pickClusteredEvent,
   pickLane,
   plot,
   restoreWheelHint,
@@ -1755,10 +1756,10 @@ describe("Timeline", () => {
     cy.docByTitle("Abraham").then((abraham) =>
       cy.docByTitle(euphrates).then((ev) => {
         pickByName(abraham.id);
-        // Zoomed to his years, the Event is a mark of its own on his Lane.
+        // On his Lane it shares its year with his Crossed Euphrates Date:
+        // chosen from their Cluster's list.
         cy.get("[data-testid=tl-pick-zoom]").click();
-        cy.get(`${pickLane} [data-testid=tl-pick-mark][data-doc=${ev.id}]`).click({ force: true });
-        cy.get(eventCard).should("have.attr", "data-event", ev.id);
+        pickClusteredEvent(ev.id);
         // His Lane stays open above the card, his years still banded; the
         // moment runs through it too.
         cy.get(pickLane).should("have.attr", "data-lane", abraham.id);
@@ -1771,8 +1772,11 @@ describe("Timeline", () => {
         cy.get("[data-testid=timeline]").type("{esc}");
         cy.get(pickLane).should("not.exist");
         cy.get("[data-testid=timeline]").should("have.focus");
-        // An Event not on the picked Lane closes that Lane.
+        // An Event not on the picked Lane closes that Lane. It is a thousand
+        // years past his: Fit all brings it back on screen first.
         pickByName(abraham.id);
+        cy.get("[data-testid=tl-fit]").click();
+        cy.get(pickLane).should("have.attr", "data-lane", abraham.id);
         clickEvent("Return from exile");
         cy.get(pickLane).should("not.exist");
       }),
@@ -1880,8 +1884,7 @@ describe("Timeline", () => {
         cy.docByTitle("Cy Abraham Event").then((later) => {
           pickByName(abraham.id);
           cy.get("[data-testid=tl-pick-zoom]").click();
-          cy.get(`${pickLane} [data-testid=tl-pick-mark][data-doc=${ev.id}]`).click({ force: true });
-          cy.get(eventCard).should("have.attr", "data-event", ev.id);
+          pickClusteredEvent(ev.id);
           cy.get("[data-testid=tl-event-previous]").should("be.disabled");
           cy.get("[data-testid=tl-event-next]").click();
           // Over Cy Between, to his next Event; his Lane stays open.
