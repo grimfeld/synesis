@@ -989,7 +989,8 @@ fn number_field(fm: &serde_json::Map<String, Value>, key: &str) -> Option<f64> {
 /// History: 1 — bare verses resolve within the section, not the paragraph.
 /// 2 — a Date may be a guess.
 /// 3 — a front-matter key may hold spaces and non-ASCII letters (ADR 0026).
-pub const PARSER_VERSION: i64 = 3;
+/// 4 — six chapters of Matthew and Mark gain their last verse.
+pub const PARSER_VERSION: i64 = 4;
 
 impl Index {
     pub fn open(path: &Path) -> Result<Index> {

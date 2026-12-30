@@ -20,6 +20,7 @@ import {
   type GraphNode,
 } from "@/lib/api";
 import { useStore } from "@/lib/store";
+import { capture } from "@/lib/usePanZoom";
 import { deliverLatest } from "@/lib/latest";
 import { useT } from "@/i18n";
 import { TypeDot } from "@/components/DocLink";
@@ -35,15 +36,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-
-/** Capturing a pointer the browser does not know about throws; the drag works without it. */
-function capture(el: Element, id: number) {
-  try {
-    el.setPointerCapture(id);
-  } catch {
-    /* synthetic pointer, or already released */
-  }
-}
 
 /** Same nodes, same edges, same labels — a redraw, not a new layout. */
 function sameGraph(a: Graph, b: Graph) {

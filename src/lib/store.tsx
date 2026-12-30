@@ -183,6 +183,8 @@ interface Store {
   timelineFilters: Filters;
   /** A new set, or a change to the latest one (several in a burst all stick). */
   setTimelineFilters: (f: FiltersUpdate) => void;
+  /** The Timeline's wheel hint was seen on this Device: it never comes back. */
+  markWheelHintSeen: () => void;
   /**
    * The Period and the Tags chosen with it: one selection the Timeline and the
    * Map share, so setting it on one view shows the same thing on the other.
@@ -727,6 +729,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const markWheelHintSeen = useCallback(() => {
+    // Here at once, so the hint does not come back on the next wheel turn.
+    setSettings((st) => st && { ...st, timeline_wheel_hint_seen: true });
+    api.setTimelineWheelHintSeen().catch((e) => console.warn(e));
+  }, []);
+
   // The hidden Lanes belong to one Vault: each time another opens, they come
   // from its entry in the settings (read fresh by openVault/attachVault).
   const lanesSeededFor = useRef<string | null>(null);
@@ -870,6 +878,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSyncMethod,
     setSidebarOpen,
     setTimelineFilters,
+    markWheelHintSeen,
     setPeriodFilter,
     setMapFilters,
     setPanelOpen,
