@@ -32,8 +32,12 @@ const dialog = () => cy.get("[data-testid=set-location]");
 const file = (title: string) =>
   cy.docByTitle(title).then((d) => cy.bridge<{ text: string }>("get_document", { id: d.id }).its("text"));
 
-/** A new Place with these Properties, its page open. */
+/** A new Place with these Properties, its page open. It stands in for the demo Vault's own of that title (Emmaus). */
 function openPlace(title: string, fields: Record<string, unknown>) {
+  cy.query<{ id: string; title: string }[]>({ kind: "list", docType: "place" }).then((places) => {
+    const own = places.find((p) => p.title === title);
+    if (own) cy.bridge("delete_document", { id: own.id });
+  });
   cy.bridge("create_document", { docType: "place", title, fields });
   cy.openApp();
   cy.openDoc(title);
