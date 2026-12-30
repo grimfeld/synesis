@@ -47,7 +47,6 @@ fn default_settings() -> Map<String, Value> {
         "check_updates": false,
         "timeline_hidden_types": [],
         "timeline_in_view": true,
-        "timeline_event_lines": true,
         "timeline_hidden_lanes": {},
         "map_books": [],
         "map_mentioned_only": false,
@@ -141,7 +140,7 @@ impl State {
             "set_timeline_filters" => {
                 self.set("timeline_hidden_types", arg(&a, "hiddenTypes")?);
                 self.set("timeline_in_view", arg(&a, "inView")?);
-                self.set("timeline_event_lines", arg(&a, "eventLines")?);
+                self.set("timeline_all_event_lines", arg(&a, "eventLines")?);
                 ok(())
             }
             "set_timeline_hidden_lanes" => {
@@ -160,6 +159,12 @@ impl State {
             "set_timeline_wheel_hint_seen" => {
                 let seen: bool = arg(&a, "seen")?;
                 self.set("timeline_wheel_hint_seen", json!(seen));
+                ok(())
+            }
+            // The folded Timeline sections, by kind (spec #384); missing = none.
+            "set_timeline_folded_sections" => {
+                let kinds: Vec<String> = arg(&a, "kinds")?;
+                self.set("timeline_folded_sections", json!(kinds));
                 ok(())
             }
             "set_map_filters" => {
@@ -604,6 +609,37 @@ mod tests {
             .unwrap();
         let st = s.dispatch("get_settings", Value::Null).unwrap();
         assert_eq!(st["timeline_wheel_hint_seen"], json!(true));
+    }
+
+    #[test]
+    fn no_section_starts_folded_and_the_folded_ones_stay_for_the_session() {
+        let mut s = state();
+        // Missing means none folded, as in an older settings file.
+        let st = s.dispatch("get_settings", Value::Null).unwrap();
+        assert_eq!(st.get("timeline_folded_sections"), None);
+        s.dispatch(
+            "set_timeline_folded_sections",
+            json!({ "kinds": ["place", "concept"] }),
+        )
+        .unwrap();
+        let st = s.dispatch("get_settings", Value::Null).unwrap();
+        assert_eq!(st["timeline_folded_sections"], json!(["place", "concept"]));
+    }
+
+    #[test]
+    fn event_lines_start_off_and_stay_on_once_turned_on() {
+        let mut s = state();
+        // Missing means off, as in a settings file from before spec #384.
+        let st = s.dispatch("get_settings", Value::Null).unwrap();
+        assert_eq!(st.get("timeline_all_event_lines"), None);
+        assert_eq!(st.get("timeline_event_lines"), None);
+        s.dispatch(
+            "set_timeline_filters",
+            json!({ "hiddenTypes": [], "inView": true, "eventLines": true }),
+        )
+        .unwrap();
+        let st = s.dispatch("get_settings", Value::Null).unwrap();
+        assert_eq!(st["timeline_all_event_lines"], json!(true));
     }
 
     #[test]

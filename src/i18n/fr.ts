@@ -79,12 +79,12 @@ export const fr: Dict = {
     settings: "Réglages",
   },
   timeline_hint: (mod: string) =>
-    `Événements et Sujets datés le long de la chronologie biblique. Molette pour les Pistes, Maj + molette ou glisser pour parcourir les années, ${mod} + molette ou pincer pour zoomer, clic sur un Sujet ou un Événement pour le choisir, double-clic pour ouvrir, double-clic sur un espace vide pour y ajouter un Événement.`,
+    `Événements et Sujets datés le long de la chronologie biblique. Molette pour les lignes, Maj + molette ou glisser pour parcourir les années, ${mod} + molette ou pincer pour zoomer, clic sur un Sujet ou un Événement pour le choisir, double-clic pour ouvrir, double-clic sur un espace vide pour y ajouter un Événement.`,
   tl_wheel_hint: (mod: string) =>
     `Pour zoomer, maintenez ${mod} en faisant tourner la molette, ou pincez. Maj + molette parcourt les années.`,
   tl_wheel_hint_close: "Compris",
   tl_plot_label:
-    "Chronologie : ← → parcourent les années, ↑ ↓ font défiler les Pistes, + − zooment, 0 affiche tout",
+    "Chronologie : ← → parcourent les années, ↑ ↓ font défiler les lignes, + − zooment, 0 affiche tout",
   no_timeline:
     "Rien de daté pour l’instant. Créez un Événement ou donnez une Date de naissance / mort à un Personnage.",
   zoom_in: "Zoom avant",
@@ -106,7 +106,12 @@ export const fr: Dict = {
   tl_filter_tags: "Étiquettes",
   tl_filter_props: "Dates",
   tl_filter_search: "Rechercher des Pistes",
-  tl_filter_in_view: "Seulement les Pistes visibles",
+  tl_filter_in_view: "Seulement les lignes visibles",
+  tl_section_folded: (kind: string, n: string) => `${kind} · ${n}`,
+  tl_section_fold: (kind: string) => `Replier ${kind}`,
+  tl_section_unfold: (kind: string) => `Déplier ${kind}`,
+  tl_event_count: (n: string) => `${n} Événements`,
+  tl_event_count_label: (count: string, names: string) => `${count} : ${names}`,
   tl_filter_event_lines: "Lignes des Événements",
   tl_lane_hide: (name: string) => `Masquer ${name}`,
   tl_pick_label: (name: string) => `Choisi : ${name}`,

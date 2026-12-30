@@ -1,32 +1,42 @@
-// One Lane of the Timeline (PLAN §14): its name in the gutter, with the
-// button that hides it, and its placed marks in the plot: a bar for a span, a
-// point, or a Cluster's count. An Event echoed on a Subject's Lane is drawn
-// small (ADR 0028). The view places the marks (`placeMarks`, `resolveLabels`)
-// and owns the hover and the Cluster card; this only draws them. One mark is
-// `LaneMark`, which the picked Lane draws too (`TimelinePickedLane`).
+// The Events Lane of the Timeline (PLAN §14): its name, small at the plot's
+// left edge, and its placed marks: a bar for a span, a point, or a Cluster's
+// count. Under the marks, each Event's title on up to three lines; two or
+// three Events too close to separate list their titles together, more show
+// a count ("8 Events") that opens as a Cluster does (`eventTitles`, spec
+// #384). The Subjects are drawn in packed rows instead (`TimelineRows`), and
+// a picked Subject's whole Lane by `TimelinePickedLane`, where an Event also
+// on the Events Lane is drawn small (ADR 0028). The view places the marks
+// (`placeMarks`, `resolveLabels`) and owns the hover and the Cluster card;
+// this only draws them. One mark is `LaneMark`, which the rows and the picked
+// Lane draw too.
 //
-// A click on a Subject's mark or name picks it (CONTEXT.md, Pick), and a
-// click on an Event picks that Event (spec #445). A double-click
-// opens the Hub of what its first click picked, which the view remembers
-// (the picked Lane opening moves what is under the pointer); the view stops
-// that second click before it reaches anything here, and only that one, so
-// a quick second hide or Cluster zoom still works. A Subject's marks and
-// name, a Cluster and an Event on the Events Lane are reached with Tab too,
-// Enter doing what a click does, and a screen reader hears the title and
-// Date (`markName`, `laneName`). No gesture here changes a Date.
+// A click on a Subject's mark picks it (CONTEXT.md, Pick), and a click on an
+// Event picks that Event (spec #445). A double-click opens the Hub of what
+// its first click picked, which the view remembers (the picked Lane opening
+// moves what is under the pointer); the view stops that second click before
+// it reaches anything here, and only that one, so a quick Cluster zoom still
+// works. Marks and Clusters are reached with Tab too, Enter doing what a
+// click does, and a screen reader hears the title and Date (`markName`). No
+// gesture here changes a Date.
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
-import { EyeOff } from "lucide-react";
 import { markTitle, runsOnAttr, type Emphasis, type Lane, type Mark, type Placed } from "@/lib/timeline";
-import { hideLane } from "@/lib/timelineFilters";
-import { laneName, markName, type TimelinePick } from "@/lib/timelinePick";
-import { useStore } from "@/lib/store";
+import { TITLE_W, type TitleGroup } from "@/lib/timelineEventTitles";
+import { markName, type TimelinePick } from "@/lib/timelinePick";
 import { useT } from "@/i18n";
 import { certaintyAttrs, pointLook, spanFill } from "@/components/CertaintyShapes";
 
 /** A Lane's height, in pixels. */
 export const LANE_H = 34;
 
-/** How faint a Lane sharing no year with the picked Subject is drawn. */
+/** Where the Events Lane's marks sit, from its top. */
+export const EVENTS_MARK_Y = 17;
+/** The first title line's baseline under the marks, and each line's height. */
+const TITLE_Y = 36;
+const TITLE_LINE_H = 12;
+/** The Events Lane's height: its marks, then three lines of titles. */
+export const EVENTS_LANE_H = TITLE_Y + 2 * TITLE_LINE_H + 8;
+
+/** How faint a Subject sharing no year with the picked one is drawn (`TimelineRows`). */
 export const DIMMED_OPACITY = 0.35;
 
 /** A mark's colour: its document type's. */
@@ -56,16 +66,16 @@ const activates = (e: ReactKeyboardEvent) => e.key === "Enter" || e.key === " ";
 
 /**
  * One placed mark: a bar for a span, a point, or a Cluster's count, centred
- * on `mid`. Its inline label is drawn after it unless `inlineLabel` is off
- * (the picked Lane stacks its labels below instead).
+ * on `mid`. Its label is drawn by whoever places it (the Events Lane's titles,
+ * the picked Lane's lines, a Subject's name on its row).
  */
 export function LaneMark({
   p,
   laneId,
   mid,
   fadeId,
-  inlineLabel = true,
   ids = LANE_IDS,
+  name,
   onCluster,
   onPick,
   onEnter,
@@ -77,8 +87,9 @@ export function LaneMark({
   mid: number;
   /** This mark's own fade gradient id. */
   fadeId: string;
-  inlineLabel?: boolean;
   ids?: MarkTestIds;
+  /** What a screen reader hears, when not the mark's own title and Date (`markName`). */
+  name?: string;
   onCluster: (p: Placed, at: ClusterAt) => void;
   /** A mark clicked: pick its Subject or Event; `keyboard` when with Enter. */
   onPick: (pick: TimelinePick, keyboard?: boolean) => void;
@@ -152,7 +163,7 @@ export function LaneMark({
       tabIndex={onLane ? undefined : 0}
       role="button"
       aria-label={
-        cluster ? t.tl_cluster_label(p.marks.length, p.marks.map(markName).join("; ")) : markName(m)
+        cluster ? t.tl_cluster_label(p.marks.length, p.marks.map(markName).join("; ")) : (name ?? markName(m))
       }
       // The focus ring is drawn (`ring` below): an outline on an SVG group
       // is not painted everywhere.
@@ -202,15 +213,6 @@ export function LaneMark({
         />
       )}
       {ring}
-      {inlineLabel && p.label != null && !cluster && !onLane && (
-        <text
-          x={(p.x2 ?? p.x) + 8}
-          y={mid + 4}
-          className="pointer-events-none fill-foreground text-[11px]"
-        >
-          {p.label}
-        </text>
-      )}
     </g>
   );
 }
@@ -218,12 +220,12 @@ export function LaneMark({
 export function TimelineLane({
   lane,
   placed,
+  titles,
+  countLabel,
   top,
   clip,
-  gutter,
+  left,
   fadeId,
-  dimmed = false,
-  picked = false,
   onCluster,
   onPick,
   onEnter,
@@ -232,82 +234,42 @@ export function TimelineLane({
   lane: Lane;
   /** The Lane's marks, placed in plot space. */
   placed: Placed[];
+  /** The titles under the marks (`eventTitles`). */
+  titles: TitleGroup[];
+  /** "8 Events": what a block of too many Events to list says. */
+  countLabel: (n: number) => string;
   /** Where the row starts in its SVG. */
   top: number;
   /** The plot clip of the SVG it is drawn in. */
   clip: string;
-  gutter: number;
+  /** The plot's left edge in its SVG. */
+  left: number;
   /** A prefix for the bars' fade gradients, unique to this Lane in the view. */
   fadeId: string;
-  /** It shares no year with the picked Subject: drawn faint, never hidden. */
-  dimmed?: boolean;
-  /** It is the picked Subject's own Lane. */
-  picked?: boolean;
   /** A Cluster clicked: zoom it apart, or list it. */
   onCluster: (p: Placed, at: ClusterAt) => void;
-  /** A mark or a Subject's name clicked: pick it; `keyboard` when with Enter. */
+  /** A mark or an Event's title clicked: pick what it shows; `keyboard` when with Enter. */
   onPick: (pick: TimelinePick, keyboard?: boolean) => void;
   /** The pointer entered a mark or Cluster at (x, y). */
   onEnter: (p: Placed, on: Emphasis, x: number, y: number) => void;
   onLeave: () => void;
 }) {
-  const s = useStore();
-  const t = useT();
-  const mid = top + LANE_H / 2;
+  const mid = top + EVENTS_MARK_Y;
   return (
     <g
       data-testid="tl-lane"
       data-lane={lane.id}
       data-type={lane.type}
-      data-dimmed={dimmed ? "true" : undefined}
-      data-picked={picked ? "true" : undefined}
-      opacity={dimmed ? DIMMED_OPACITY : undefined}
-      className="group/lane"
     >
-      {/* HTML in the gutter, so the name truncates to whatever
-          the hide button leaves it, in any language. */}
-      <foreignObject x={0} y={top} width={gutter} height={LANE_H}>
-        <div className="flex h-full min-w-0 items-center justify-end gap-0.5 pr-2">
-          {lane.doc && (
-            <button
-              type="button"
-              data-testid="tl-lane-hide"
-              aria-label={t.tl_lane_hide(lane.title)}
-              title={t.tl_lane_hide(lane.title)}
-              className="flex h-8 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-fine:opacity-0 pointer-fine:group-hover/lane:opacity-100 pointer-fine:focus-visible:opacity-100"
-              // The plot pans on a press anywhere in the SVG; not here.
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                // An update, not `f`: a burst of hides all sticks.
-                s.setTimelineFilters(hideLane(lane.id));
-              }}
-            >
-              <EyeOff className="size-3.5" />
-            </button>
-          )}
-          <span
-            data-testid="tl-lane-name"
-            {...(lane.doc
-              ? { tabIndex: 0, role: "button", "aria-label": laneName(lane) }
-              : {})}
-            className={
-              lane.doc
-                ? `min-w-0 cursor-pointer truncate rounded-sm text-xs text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring${picked ? " font-semibold" : ""}`
-                : "min-w-0 truncate text-[11px] font-semibold uppercase text-muted-foreground"
-            }
-            onClick={() => lane.doc && onPick({ kind: "subject", id: lane.doc.id })}
-            onKeyDown={(e) => {
-              if (!lane.doc || !activates(e)) return;
-              e.preventDefault();
-              e.stopPropagation();
-              onPick({ kind: "subject", id: lane.doc.id }, true);
-            }}
-          >
-            {lane.title}
-          </span>
-        </div>
-      </foreignObject>
+      {/* Its name, small at the plot's left edge: the plot has no margin. */}
+      <text
+        data-testid="tl-lane-name"
+        x={left + 2}
+        y={top + 9}
+        className="pointer-events-none fill-muted-foreground text-[9px] font-semibold uppercase tracking-wide"
+      >
+        {lane.title}
+      </text>
       <g clipPath={`url(#${clip})`}>
         {placed.map((p, j) => (
           <LaneMark
@@ -322,7 +284,148 @@ export function TimelineLane({
             onLeave={onLeave}
           />
         ))}
+        {titles.map((g) => (
+          <EventTitles
+            key={g.key}
+            g={g}
+            laneId={lane.id}
+            top={top}
+            countLabel={countLabel}
+            onCluster={onCluster}
+            onPick={onPick}
+            onEnter={onEnter}
+            onLeave={onLeave}
+          />
+        ))}
       </g>
+    </g>
+  );
+}
+
+/**
+ * One title block under the Events Lane's marks: one Event's title on up to
+ * three lines, two or three listed one line each, or the count of more. A
+ * title picks its Event and points at it as its mark does; the marks carry
+ * the names a screen reader hears, so the titles are not read twice. The
+ * count is reached with Tab and opens as a Cluster does.
+ */
+function EventTitles({
+  g,
+  laneId,
+  top,
+  countLabel,
+  onCluster,
+  onPick,
+  onEnter,
+  onLeave,
+}: {
+  g: TitleGroup;
+  laneId: string;
+  top: number;
+  countLabel: (n: number) => string;
+  onCluster: (p: Placed, at: ClusterAt) => void;
+  onPick: (pick: TimelinePick, keyboard?: boolean) => void;
+  onEnter: (p: Placed, on: Emphasis, x: number, y: number) => void;
+  onLeave: () => void;
+}) {
+  const t = useT();
+  const y0 = top + TITLE_Y;
+  if (g.count != null) {
+    // The block as one Cluster of its Events.
+    const p: Placed = { key: g.key, marks: g.marks, x: g.x, x2: null, label: null };
+    const on = (pointer: string): Emphasis => ({ lane: laneId, pointer, marks: g.marks });
+    const open = (el: Element, x: number, y: number, pointer: string, keyboard: boolean) =>
+      onCluster(p, { x, y, el, keyboard, on: on(pointer) });
+    return (
+      <g
+        data-testid="tl-event-count"
+        data-count={g.count}
+        data-docs={g.marks.map((m) => m.doc.id).join(" ")}
+        data-mark={g.marks[0].key}
+        tabIndex={0}
+        role="button"
+        // What it shows first, then its Events.
+        aria-label={t.tl_event_count_label(countLabel(g.count), g.marks.map(markName).join("; "))}
+        className="group/mark cursor-pointer outline-none"
+        onClick={(e) => {
+          e.stopPropagation();
+          open(e.currentTarget, e.clientX, e.clientY, "mouse", false);
+        }}
+        onKeyDown={(e) => {
+          if (!activates(e)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const r = e.currentTarget.getBoundingClientRect();
+          open(e.currentTarget, r.left + r.width / 2, r.bottom, "keyboard", true);
+        }}
+        onPointerEnter={(e) => onEnter(p, on(e.pointerType), e.clientX, e.clientY)}
+        onPointerLeave={onLeave}
+      >
+        {/* The room it takes, so a pointer anywhere on it finds it. */}
+        <rect x={g.x - 2} y={y0 - 11} width={TITLE_W} height={TITLE_LINE_H + 4} fill="transparent" />
+        <rect
+          data-testid="tl-focus-ring"
+          x={g.x - 4}
+          y={y0 - 13}
+          width={TITLE_W + 4}
+          height={TITLE_LINE_H + 8}
+          rx={4}
+          strokeWidth={2}
+          className="pointer-events-none hidden fill-none stroke-ring group-focus-visible/mark:inline"
+        />
+        <text x={g.x} y={y0} className="fill-foreground text-[11px] font-semibold tabular-nums">
+          {countLabel(g.count)}
+        </text>
+      </g>
+    );
+  }
+  let line = 0;
+  return (
+    <g data-testid="tl-event-titles" data-together={g.titles.length} aria-hidden="true">
+      {g.titles.map(({ mark, lines }) => {
+        const first = line;
+        line += lines.length;
+        const p: Placed = { key: mark.key, marks: [mark], x: g.x, x2: null, label: null };
+        return (
+          <g
+            key={mark.key}
+            data-testid="tl-events-title"
+            // It picks its Event: no empty spot to add an Event on.
+            data-nospot
+            data-doc={mark.doc.id}
+            className="cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              onPick({ kind: "event", id: mark.doc.id });
+            }}
+            onPointerEnter={(e) =>
+              onEnter(p, { lane: laneId, pointer: e.pointerType, marks: [mark] }, e.clientX, e.clientY)
+            }
+            onPointerLeave={onLeave}
+          >
+            <title>{mark.doc.title}</title>
+            <rect
+              x={g.x - 2}
+              y={y0 - 10 + first * TITLE_LINE_H}
+              width={TITLE_W}
+              height={lines.length * TITLE_LINE_H}
+              fill="transparent"
+            />
+            <text x={g.x} y={y0 + first * TITLE_LINE_H} className="fill-foreground text-[10px]">
+              {lines.map((l, i) => (
+                <tspan
+                  key={i}
+                  data-testid="tl-events-title-line"
+                  x={g.x}
+                  dy={i === 0 ? 0 : TITLE_LINE_H}
+                >
+                  {l}
+                </tspan>
+              ))}
+            </text>
+          </g>
+        );
+      })}
     </g>
   );
 }

@@ -70,9 +70,12 @@ pub struct Settings {
     /// Timeline: draw only the Lanes the current zoom covers.
     #[serde(default = "default_true")]
     pub timeline_in_view: bool,
-    /// Timeline: draw a faint line through every Lane at each Event shown.
-    #[serde(default = "default_true")]
-    pub timeline_event_lines: bool,
+    /// Timeline: draw every Event's line through the rows, not only the one
+    /// pointed at or picked (spec #384). Off until chosen; it replaces
+    /// `timeline_event_lines`, which could not tell a choice from its default
+    /// (on) and is no longer read.
+    #[serde(default)]
+    pub timeline_all_event_lines: bool,
     /// Timeline: the Subjects whose Lane is hidden, by document id, for each
     /// Vault id (PLAN §16.5). Ids, so a renamed Subject stays hidden.
     #[serde(default)]
@@ -81,6 +84,10 @@ pub struct Settings {
     /// this Device, was seen. Missing means not seen.
     #[serde(default)]
     pub timeline_wheel_hint_seen: bool,
+    /// Timeline: the kinds whose section is folded to its title (spec #384).
+    /// Missing means none folded.
+    #[serde(default)]
+    pub timeline_folded_sections: Vec<String>,
     /// Map: Book numbers a Place must be mentioned in (PLAN §19.13).
     #[serde(default)]
     pub map_books: Vec<u8>,
@@ -305,7 +312,7 @@ fn set_timeline_filters(
         let mut st = state.settings.lock().map_err(err)?;
         st.timeline_hidden_types = hidden_types;
         st.timeline_in_view = in_view;
-        st.timeline_event_lines = event_lines;
+        st.timeline_all_event_lines = event_lines;
     }
     state.save_settings()
 }
@@ -332,6 +339,14 @@ fn set_timeline_hidden_lanes(
 #[tauri::command]
 fn set_timeline_wheel_hint_seen(state: State<AppState>, seen: bool) -> CmdResult<()> {
     state.settings.lock().map_err(err)?.timeline_wheel_hint_seen = seen;
+    state.save_settings()
+}
+
+/// The Timeline's folded sections on this Device (spec #384), by kind: the
+/// whole list, replaced at each fold or unfold.
+#[tauri::command]
+fn set_timeline_folded_sections(state: State<AppState>, kinds: Vec<String>) -> CmdResult<()> {
+    state.settings.lock().map_err(err)?.timeline_folded_sections = kinds;
     state.save_settings()
 }
 
@@ -1750,6 +1765,7 @@ pub fn run() {
             set_timeline_filters,
             set_timeline_hidden_lanes,
             set_timeline_wheel_hint_seen,
+            set_timeline_folded_sections,
             set_sync_method,
             pairing::pairing_status,
             pairing::pairing_invite,
@@ -1913,12 +1929,18 @@ mod tests {
     }
 
     #[test]
-    fn a_settings_file_from_before_event_lines_loads_with_them_on() {
-        let old =
-            r#"{"vault_path":null,"timeline_hidden_types":["place"],"timeline_in_view":false}"#;
+    fn event_lines_start_off_even_when_the_old_setting_was_saved_on() {
+        // The old value cannot tell a choice from the default, so it is not read.
+        let old = r#"{"vault_path":null,"timeline_hidden_types":["place"],"timeline_in_view":false,"timeline_event_lines":true}"#;
         let st: Settings = serde_json::from_str(old).unwrap();
-        assert!(st.timeline_event_lines);
+        assert!(!st.timeline_all_event_lines);
         assert_eq!(st.timeline_hidden_types, vec!["place".to_string()]);
+        let saved = serde_json::to_string(&st).unwrap();
+        assert!(!saved.contains("\"timeline_event_lines\""));
+        let mut on = st.clone();
+        on.timeline_all_event_lines = true;
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
+        assert!(back.timeline_all_event_lines);
     }
 
     #[test]
@@ -1930,6 +1952,21 @@ mod tests {
         seen.timeline_wheel_hint_seen = true;
         let back: Settings = serde_json::from_str(&serde_json::to_string(&seen).unwrap()).unwrap();
         assert!(back.timeline_wheel_hint_seen);
+    }
+
+    #[test]
+    fn a_settings_file_from_before_folded_sections_loads_with_none_folded() {
+        let old = r#"{"vault_path":null,"timeline_in_view":false}"#;
+        let st: Settings = serde_json::from_str(old).unwrap();
+        assert!(st.timeline_folded_sections.is_empty());
+        let mut folded = st.clone();
+        folded.timeline_folded_sections = vec!["place".into(), "concept".into()];
+        let back: Settings =
+            serde_json::from_str(&serde_json::to_string(&folded).unwrap()).unwrap();
+        assert_eq!(
+            back.timeline_folded_sections,
+            vec!["place".to_string(), "concept".to_string()]
+        );
     }
 
     #[test]

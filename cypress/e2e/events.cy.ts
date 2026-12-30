@@ -2,7 +2,7 @@
 import { expectConsoleErrors } from "../support/consoleErrors";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
 import { until } from "../support/until";
-import { eventCard, laneOf, pickLane, plot, view } from "../support/timeline";
+import { eventCard, hideFromLane, pickLane, plot, view } from "../support/timeline";
 
 describe("Events and Dates", () => {
   beforeEach(() => cy.openApp());
@@ -147,12 +147,11 @@ describe("Events and Dates", () => {
   it("Open in Timeline picks the Subject and moves to its years, with its kind off and its Lane hidden", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.docByTitle("Abraham").then((abraham) => {
-      cy.get(`${laneOf(abraham.id)} [data-testid=tl-lane-hide]`).click({ force: true });
-      cy.get(laneOf(abraham.id)).should("not.exist");
+      hideFromLane(abraham.id);
       cy.get("[data-testid=tl-filter]").click();
       cy.get("[data-testid=tl-filter-kinds] [data-value=character]").click();
       cy.closePopover();
-      cy.get("[data-testid=tl-lane][data-type=character]").should("not.exist");
+      cy.get("[data-testid=tl-subject][data-type=character]").should("not.exist");
       cy.get("[data-testid=tl-filter]").invoke("attr", "data-active").then((active) => {
         cy.openDoc("Abraham");
         cy.get("[data-testid=tl-open-full]").click();
@@ -161,7 +160,7 @@ describe("Events and Dates", () => {
         // The search is not filled in, and the filters are as they were.
         cy.get("[data-testid=tl-search]").should("have.value", "");
         cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", active);
-        cy.get("[data-testid=tl-lane][data-type=character]").should("not.exist");
+        cy.get("[data-testid=tl-subject][data-type=character]").should("not.exist");
         // Born 2018 BCE, died 1843 BCE (astronomical -2017, -1842): all on screen, and close.
         cy.get(plot).should(($svg) => {
           const v = view($svg);
