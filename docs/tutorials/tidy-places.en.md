@@ -18,7 +18,7 @@ A Place picked from the list of Bible places that comes with the app knows which
 - A Place given an ID while the review was open, or whose file cannot be written, is skipped and named; what was written for the others is kept.
 - **Undo** lasts as long as its message. It puts back every file as it was, except one you changed since the link, which is kept and named.
 - Linking never starts by itself. A Place's Hub without an ID mentions the Command once per Vault on this Device.
-- Two Places are listed as a pair when they have the same ID, or when their names and position fit the same Bible place, as a tick in the review does. Two pages of one name with no position, or of a name several Bible places share, are not listed. Three pages of one place are listed as three pairs.
+- Two Places are listed as a pair when they have the same ID, or when their names and position fit the same Bible place, as a tick in the review does. A region pairs by its name alone, when no other Bible place has it. Two pages of another name with no position, or of a name several Bible places share, are not listed. Three pages of one place are listed as three pairs.
 - **Merge** in the list does what [Merge with another Place…](command:place.merge) does on a Place's Hub, as the Tutorial *Map & Journeys* shows: every file that changes is named first, and **Undo** follows.
 - A page merged away on one Device while another Device was editing it comes back with that edit. It is then listed as a pair with the page it was merged into, so you can merge it again.
-- **Not the same** is kept in the Vault's settings folder, so it reaches your other Devices with Pairing. Nothing in your pages is written.
+- **Not the same** is kept in the Vault's settings folder, so it reaches your other Devices with Pairing. Nothing in your pages is written. A pair marked on two Devices before they synced can come back: mark it again.
