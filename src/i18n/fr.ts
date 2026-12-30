@@ -110,7 +110,6 @@ export const fr: Dict = {
   tl_section_folded: (kind: string, n: string) => `${kind} · ${n}`,
   tl_section_fold: (kind: string) => `Replier ${kind}`,
   tl_section_unfold: (kind: string) => `Déplier ${kind}`,
-  /** Plus d'Événements trop proches pour lister leurs titres, sous la ligne des Événements (spec #384). */
   tl_event_count: (n: string) => `${n} Événements`,
   tl_filter_event_lines: "Lignes des Événements",
   tl_lane_hide: (name: string) => `Masquer ${name}`,
