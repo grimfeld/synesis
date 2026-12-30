@@ -725,13 +725,17 @@ export function MapView() {
   }, [card, datedData, s.docsById, rows, journeys, rawFacts, periodSet, inPeriod]);
   // The first lines of its page, as a Board card shows them (`boardExcerpts`).
   const cardPath = card ? (placesById.current.get(card.id) ?? s.docsById.get(card.id))?.path : undefined;
-  const { data: excerptData, status: excerptStatus } = useQuery<string>({
+  // Kept with its path, so another Place's card never shows these lines.
+  const { data: excerptData } = useQuery<{ path: string; text: string }>({
     key: [cardPath, card?.id],
     deps: card ? { ids: [card.id] } : { none: true },
     enabled: !!cardPath,
-    fetch: async () => (await api.boardExcerpts([{ path: cardPath!, subpath: null }]))[cardPath!]?.text ?? "",
+    fetch: async () => {
+      const path = cardPath!;
+      return { path, text: (await api.boardExcerpts([{ path, subpath: null }]))[path]?.text ?? "" };
+    },
   });
-  const excerpt = !cardPath ? null : excerptStatus === "loading" ? undefined : excerptData;
+  const excerpt = !cardPath ? null : excerptData?.path === cardPath ? excerptData.text : undefined;
   // The height, read from the bundled terrain once the card is open.
   const [heightRead, setHeightRead] = useState<{ key: string; h: number | null } | null>(null);
   const heightKey = card?.height && cardAt ? `${card.id}@${cardAt.join(",")}` : null;

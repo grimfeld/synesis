@@ -367,6 +367,23 @@ describe("Map: what a Place's card holds", () => {
     card().find("[data-testid=map-pin-card-journeys]").should("not.exist");
   });
 
+  it("never shows the previous Place's first lines on the next card", () => {
+    openMap();
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Patmos").find(".map-name").click({ force: true });
+    card().find("[data-testid=map-pin-card-excerpt]").should("contain", "Island of John's exile");
+    // Everything put into the page from now on, however briefly.
+    const added: string[] = [];
+    cy.document().then((doc) =>
+      new doc.defaultView!.MutationObserver((records) => {
+        for (const r of records) for (const n of r.addedNodes) added.push(n.textContent ?? "");
+      }).observe(doc.body, { childList: true, subtree: true }),
+    );
+    pin("Jerusalem").click({ force: true });
+    cy.docByTitle("Jerusalem").then((p) => card().should("have.attr", "data-id", p.id));
+    part("events").should("exist");
+    cy.wrap(added).should((texts) => expect(texts.join(" ")).not.to.contain("Island of John's exile"));
+  });
+
   it("on a region's card, takes in the Places inside its Border", () => {
     openMap();
     cy.contains("[data-testid=map] [data-testid=map-pin]", "Judah").find(".map-name").click({ force: true });
