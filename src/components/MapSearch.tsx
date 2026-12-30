@@ -3,7 +3,8 @@
 // an Alias holds the text (`searchPlaces`), each with its kind and whether the
 // Map leaves it out; choosing one goes to it and opens its card, or opens its
 // Hub when it has nowhere on the Map. Last, "Show only matches for '…'" sets
-// the title filter (`MapFilters.search`).
+// the title filter (`MapFilters.search`). On a computer the box is in the
+// Map's header; on a phone the row's search button opens it (`MapFilterRow`).
 import { useCallback } from "react";
 import { namesApi, type NameEntry } from "@/lib/api";
 import type { KindDef } from "@/lib/map";
@@ -14,15 +15,8 @@ import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
 import { SearchList, type SearchOption } from "@/components/SearchList";
 
-export function MapSearch({
-  kindById,
-  drawn,
-  bordered,
-  loaded,
-  wide = false,
-  onGo,
-  onShowOnly,
-}: {
+/** What the search needs from the Map, wherever its box is. */
+export type MapSearchProps = {
   /** Each Place's kind as the Map draws it. */
   kindById: Map<string, KindDef | null>;
   /** The Places the Map draws now, by pin or by their Border's name. */
@@ -37,7 +31,9 @@ export function MapSearch({
   onGo: (id: string) => void;
   /** Set the title filter. */
   onShowOnly: (text: string) => void;
-}) {
+};
+
+export function MapSearch({ kindById, drawn, bordered, loaded, wide = false, onGo, onShowOnly }: MapSearchProps) {
   const s = useStore();
   const t = useT();
   // Every name a Place has, its Aliases included.

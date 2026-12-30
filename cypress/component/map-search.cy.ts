@@ -2,7 +2,9 @@
 // (#385), shared. Typing lists the matching Places by title and Alias, each
 // with its kind; choosing one goes to it and opens its card. Nothing is
 // hidden and the filters do not change; a match filtered off, or with no
-// position, says so.
+// position, says so. Last in the list, "Show only matches for '…'" narrows
+// the Map by title, an active filter with its own ✕ (ticket #540). On a
+// phone the row starts with a search button that opens the box.
 import { mapFitted, mapSettled } from "../support/map";
 
 const search = "[data-testid=map-search]";
@@ -11,6 +13,8 @@ const option = "[data-testid=map-search-option]";
 const optionOf = (id: string) => `${option}[data-doc="${id}"]`;
 const pins = "[data-testid=map] [data-testid=map-pin]";
 const card = () => cy.get("[data-testid=map-pin-card]");
+const only = "[data-testid=map-search-only]";
+const titleEntry = "[data-testid=map-active-title]";
 const active = (n: number) => cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", String(n));
 
 function openMap() {
@@ -144,5 +148,107 @@ describe("Map search", () => {
       .should("have.attr", "title", title)
       .and(($t) => expect($t[0].scrollWidth, "cut").to.be.greaterThan($t[0].clientWidth));
     cy.get(list).should(($l) => expect($l[0].scrollWidth, "no sideways scroll").to.be.lte($l[0].clientWidth));
+  });
+});
+
+/** Remove an entry from the keyboard: the focus on its ✕, then a real Space. */
+function removeByKey(selector: string) {
+  cy.get(selector).first().focus().should("have.focus");
+  cy.press(Cypress.Keyboard.Keys.SPACE);
+}
+
+/** The titles of the pins on the Map, once they all hold `text` (folded). */
+const pinsAllHold = (text: string) =>
+  cy.get(pins).should(($p) => {
+    expect($p.length, "some pins").to.be.greaterThan(0);
+    for (const p of $p) expect(p.textContent!.toLowerCase(), "a pin's name").to.contain(text);
+  });
+
+describe("Map search: Show only matches", () => {
+  beforeEach(() => cy.openApp());
+
+  it("ends the list, narrows the Map by title as an active filter, and its ✕ undoes it, the focus in the box", () => {
+    openMap();
+    cy.get(pins).its("length").as("all", { type: "static" });
+    cy.get(search).type("ph");
+    cy.get(`${list} li`).last().should("have.attr", "data-testid", "map-search-only").and("contain", "Show only matches for “ph”");
+    cy.get(only).click();
+    cy.get(search).should("have.value", "").and("have.focus");
+    cy.get(list).should("not.exist");
+    active(1);
+    cy.get(titleEntry).should("contain", "Only matches for “ph”");
+    pinsAllHold("ph");
+    cy.get<number>("@all").then((n) => cy.get(pins).its("length").should("be.lessThan", n));
+    removeByKey("[data-testid=map-active-title-remove]");
+    active(0);
+    cy.get(search).should("have.focus");
+    cy.get<number>("@all").then((n) => cy.get(pins).should("have.length", n));
+  });
+
+  it("is chosen from the keyboard, past the last match, and Clear filters undoes it", () => {
+    openMap();
+    cy.get(pins).its("length").as("all", { type: "static" });
+    cy.get(search).type("jerus{downarrow}{downarrow}");
+    cy.get(only).should("have.attr", "aria-selected", "true");
+    cy.get(search).type("{enter}");
+    active(1);
+    pinsAllHold("jerus");
+    cy.get("[data-testid=map-filter-clear]").click();
+    active(0);
+    cy.get(titleEntry).should("not.exist");
+    cy.get("[data-testid=map-filter-row] [data-testid=period]").should("have.focus");
+    cy.get<number>("@all").then((n) => cy.get(pins).should("have.length", n));
+  });
+});
+
+// On a phone the header has no room for the box: the row starts with a search
+// button, as on the Timeline (#385), which opens the box over the row.
+describe("Map search on a phone", () => {
+  const open = "[data-testid=map-search-open]";
+  const close = "[data-testid=map-search-close]";
+  beforeEach(() => {
+    cy.viewport(390, 760);
+    cy.openApp();
+    cy.get("[data-sidebar=trigger]").first().click();
+    cy.get("[data-testid=nav-map]").click();
+    cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+    mapFitted();
+  });
+
+  it("starts the row with a search button that opens the box, and gives the focus back as it closes", () => {
+    cy.get(search).should("not.exist");
+    cy.get("[data-testid=map-filter-row] button").first().should("have.attr", "data-testid", "map-search-open");
+    cy.get(open).click();
+    cy.get(search).should("have.focus").type("corinth");
+    cy.get(list).should("be.visible").and(($l) => expect($l[0].getBoundingClientRect().right).to.be.lte(390));
+    // Escape is the list's, the box's text's, then the box's own.
+    cy.get(search).type("{esc}");
+    cy.get(list).should("not.exist");
+    cy.get(search).type("{esc}").should("have.value", "");
+    cy.get(search).type("{esc}");
+    cy.get(search).should("not.exist");
+    cy.get(open).should("have.focus").click();
+    cy.get(close).click();
+    cy.get(open).should("have.focus").click();
+    cy.docByTitle("Corinth").then((p) => {
+      cy.get(search).type("corinth");
+      cy.get(optionOf(p.id)).click();
+      card().should("have.attr", "data-id", p.id);
+      cy.get(search).should("not.exist");
+    });
+  });
+
+  it("narrows by title from the search, the entry's ✕ giving the focus to the search button", () => {
+    cy.get(open).click();
+    cy.get(search).type("ph");
+    cy.get(only).click();
+    cy.get(search).should("not.exist");
+    cy.get(open).should("have.focus");
+    active(1);
+    cy.get(`[data-testid=map-active-line] ${titleEntry}`).should("contain", "Only matches for “ph”");
+    pinsAllHold("ph");
+    removeByKey("[data-testid=map-active-title-remove]");
+    active(0);
+    cy.get(open).should("have.focus");
   });
 });

@@ -246,8 +246,9 @@ describe("Map: the row of filters", () => {
   });
 });
 
-// On a phone (ticket #538), as on the Timeline (#385): the row is a Filter button opening a
-// sheet with every filter, and the active filters on one line that scrolls sideways.
+// On a phone (ticket #538), as on the Timeline (#385): the row is a search button (#540,
+// tested in map-search.cy.ts) and a Filter button opening a sheet with every filter, and
+// the active filters on one line that scrolls sideways.
 describe("Map: the row of filters on a phone", () => {
   const sheet = "[data-testid=map-filter-sheet]";
   const line = "[data-testid=map-active-line]";
@@ -266,9 +267,10 @@ describe("Map: the row of filters on a phone", () => {
     mapFitted();
   });
 
-  it("is one Filter button, and no line, with nothing active", () => {
+  it("is a search button and a Filter button, and no line, with nothing active", () => {
     active(0);
-    cy.get(`${row} button`).should("have.length", 1);
+    cy.get(`${row} button`).should("have.length", 2);
+    cy.get("[data-testid=map-search-open]").should("be.visible");
     cy.get("[data-testid=map-filter]").should("contain", "Filter").and("be.visible");
     cy.get(line).should("not.exist");
     for (const id of ["period", "period-places", "map-tags", "map-books", "map-mentioned-only"])
