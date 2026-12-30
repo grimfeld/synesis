@@ -49,6 +49,57 @@ pub fn outline_for(p: &VaultPlace) -> Option<&'static [LatLon]> {
     outline(gazetteer::entry_of(p)?)
 }
 
+/// Where a region picked from the list sits (PLAN §46.5): the middle of its
+/// outline, given its row IDs, its own then the merged ones. Takes the IDs
+/// because the list asks while it is being built, when [`outline`] cannot
+/// look them up. To four decimals, as the list writes positions.
+pub(crate) fn middle(rows: &[&str]) -> Option<LatLon> {
+    let ring = rows.iter().find_map(|row| OUTLINES.get(row))?;
+    Some(middle_of(ring).map(|d| (d * 1e4).round() / 1e4))
+}
+
+/// The middle of a closed ring's area or, where the ring bends around it,
+/// the middle of the widest stretch inside the ring at that latitude. Planar,
+/// in degrees, as [`crate::border::contains`] is.
+fn middle_of(ring: &[LatLon]) -> LatLon {
+    // Measured from the first corner, which keeps the products small.
+    let [lat0, lon0] = ring[0];
+    let (mut area, mut lat, mut lon) = (0.0, 0.0, 0.0);
+    for side in ring.windows(2) {
+        let [a, b] = [side[0], side[1]].map(|[y, x]| [y - lat0, x - lon0]);
+        let cross = a[0] * b[1] - b[0] * a[1];
+        area += cross;
+        lat += (a[0] + b[0]) * cross;
+        lon += (a[1] + b[1]) * cross;
+    }
+    if area == 0.0 {
+        return ring[0];
+    }
+    let (lat, lon) = (lat0 + lat / (3.0 * area), lon0 + lon / (3.0 * area));
+    let mut edges: Vec<f64> = ring
+        .windows(2)
+        .filter(|side| (side[0][0] > lat) != (side[1][0] > lat))
+        .map(|side| {
+            let ([y1, x1], [y2, x2]) = (side[0], side[1]);
+            x1 + (x2 - x1) * (lat - y1) / (y2 - y1)
+        })
+        .collect();
+    edges.sort_by(f64::total_cmp);
+    // Inside the ring from every other edge to the next.
+    let stretches = || {
+        edges
+            .as_chunks()
+            .0
+            .iter()
+            .map(|[west, east]| (*west, *east))
+    };
+    if stretches().any(|(west, east)| (west..=east).contains(&lon)) {
+        return [lat, lon];
+    }
+    let widest = stretches().max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)));
+    widest.map_or(ring[0], |(west, east)| [lat, (west + east) / 2.0])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,5 +195,36 @@ mod tests {
         }
         assert_eq!(outline_for(&place("Moab", Some((0.0, 0.0)), None)), None);
         assert_eq!(outline_for(&place("Atlantis", None, None)), None);
+    }
+
+    #[test]
+    fn the_middle_of_an_outline_is_inside_it_even_when_it_bends() {
+        // The middle of the area, not of the corners: they crowd on one side.
+        let square = [
+            [30.0, 34.0],
+            [30.0, 35.0],
+            [30.0, 35.5],
+            [30.0, 36.0],
+            [32.0, 36.0],
+            [32.0, 34.0],
+            [30.0, 34.0],
+        ];
+        assert_eq!(middle_of(&square), [31.0, 35.0]);
+        // A horseshoe open to the north: the middle of its area is in the gap.
+        let horseshoe = [
+            [30.0, 30.0],
+            [30.0, 40.0],
+            [40.0, 40.0],
+            [40.0, 38.0],
+            [31.0, 38.0],
+            [31.0, 31.0],
+            [40.0, 31.0],
+            [40.0, 30.0],
+            [30.0, 30.0],
+        ];
+        let [lat, lon] = middle_of(&horseshoe);
+        assert!(contains(&[vec![horseshoe.to_vec()]], lat, lon));
+        // In the wider arm, halfway across it.
+        assert_eq!(lon, 39.0);
     }
 }
