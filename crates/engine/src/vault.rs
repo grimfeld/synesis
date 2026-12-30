@@ -3145,7 +3145,7 @@ impl Vault {
     pub fn coverage(&self) -> Result<Vec<CoverageCell>> {
         self.index.coverage()
     }
-    /// Every Place as recognition reads it (PLAN §42).
+    /// Every Place as recognition reads it (PLAN §43).
     pub fn vault_places(&self) -> Result<Vec<crate::gazetteer::VaultPlace>> {
         self.index.vault_places()
     }

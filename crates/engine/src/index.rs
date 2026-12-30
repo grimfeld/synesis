@@ -2291,7 +2291,7 @@ impl Index {
         Ok(None)
     }
 
-    /// Every Place as recognition reads it (PLAN §42): title and Aliases,
+    /// Every Place as recognition reads it (PLAN §43): title and Aliases,
     /// position, and its `bible_place` as text (a bare number too).
     pub fn vault_places(&self) -> Result<Vec<crate::gazetteer::VaultPlace>> {
         let mut st = self.conn.prepare(

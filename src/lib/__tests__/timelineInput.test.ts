@@ -2,6 +2,7 @@
 // Vitest: `npm run test:unit`.
 import { describe, expect, it } from "vitest";
 import {
+  dragStarted,
   keyGesture,
   timelineKey,
   wheelBurst,
@@ -201,5 +202,19 @@ describe("yearUnder", () => {
   it("gives none over the gutter, so a zoom there keeps the view's centre", () => {
     expect(yearUnder(149, [-1000, 200], plot)).toBeUndefined();
     expect(yearUnder(0, [-1000, 200], plot)).toBeUndefined();
+  });
+});
+
+describe("dragStarted", () => {
+  const press = { x: 100, y: 50 };
+  it("leaves a press that barely moves a click", () => {
+    expect(dragStarted(press, press)).toBe(false);
+    expect(dragStarted(press, { x: 102, y: 52 })).toBe(false);
+  });
+  it("is a drag once the pointer has left the click slop, any way", () => {
+    expect(dragStarted(press, { x: 104, y: 50 })).toBe(true);
+    expect(dragStarted(press, { x: 96, y: 50 })).toBe(true);
+    expect(dragStarted(press, { x: 100, y: 55 })).toBe(true);
+    expect(dragStarted(press, { x: 103, y: 53 })).toBe(true);
   });
 });

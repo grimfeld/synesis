@@ -270,7 +270,7 @@ describe("Tutorial: Map & Journeys", () => {
     cy.tutorialNext();
 
     // 10. A picked Bible place says which it is, with Aliases, and carries its
-    //     ID; the Stop picker then offers both Antiochs as the user's own (PLAN §42).
+    //     ID; the Stop picker then offers both Antiochs as the user's own (PLAN §43).
     cy.tutorialStep(9);
     cy.tutorialCommand("create.place");
     cy.get("[data-testid=gazetteer] input").type("Antioch");

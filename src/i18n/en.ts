@@ -76,7 +76,7 @@ export const en = {
   },
   /** `mod` is the platform's zoom key: "⌘" on a Mac, "Ctrl" elsewhere. */
   timeline_hint: (mod: string) =>
-    `Events and dated Subjects along the Bible's chronology. Scroll for the Lanes, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click to open.`,
+    `Events and dated Subjects along the Bible's chronology. Scroll for the Lanes, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click a Subject to pick it, double-click to open.`,
   /** Shown once per Device, at the first plain wheel over the Timeline. */
   tl_wheel_hint: (mod: string) =>
     `To zoom, hold ${mod} while you scroll, or pinch. Shift + scroll moves through the years.`,
@@ -110,6 +110,15 @@ export const en = {
   tl_filter_in_view: "Only Lanes in view",
   tl_filter_event_lines: "Event lines",
   tl_lane_hide: (name: string) => `Hide ${name}`,
+  /** The picked Subject's Lane (CONTEXT.md, Pick), pinned under the Events Lane. */
+  tl_pick_label: (name: string) => `Picked: ${name}`,
+  tl_pick_close: (name: string) => `Close ${name}`,
+  /** The picked Lane's actions (#449); Hide reads `tl_lane_hide` to a screen reader. */
+  tl_pick_hub: "Open Hub",
+  tl_pick_zoom: "Zoom to its years",
+  tl_pick_hide: "Hide",
+  /** A Cluster as a screen reader hears it: how many, then each member's title and Date. */
+  tl_cluster_label: (n: number, names: string) => `${n} together: ${names}`,
   tl_hidden_lanes: "Hidden Lanes",
   tl_hidden_show: "Show",
   tl_hidden_show_name: (name: string) => `Show ${name}`,
@@ -683,6 +692,15 @@ export const en = {
   map_hint:
     "Places with coordinates. Create a Place and set lat / lon to see it here.",
   no_places: "No Places with coordinates yet.",
+  map_credits: "Relief: Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Shapes: Natural Earth",
+  // MapLibre's own names: the ⓘ button that folds the credits, and a marker that has none of its own.
+  map_credits_toggle: "Show or hide the credits",
+  map_marker: "Map marker",
+  // Where the map cannot be drawn (#424): a title, why, and the lists below it.
+  map_cannot_draw: "The Map cannot be drawn here",
+  map_cannot_draw_why:
+    "Drawing the Map needs WebGL2, which this device does not offer (on a Mac it came with Safari 15). Your Places and Journeys are listed below instead: each opens its page.",
+  map_cannot_draw_none: "None yet.",
   map_filter_books: "Mentioned in",
   map_filter_mentioned: "Only Places something mentions",
   map_filter_search: "Search Places",
@@ -717,6 +735,8 @@ export const en = {
   border_delete: "Delete Border",
   border_save: "Save Border",
   border_undo: "Undo last corner",
+  // A corner's handle on the Map, as a screen reader names it.
+  border_corner: (n: number) => `Border corner ${n}`,
   border_hint:
     "Click to place corners, drag a corner to move it, double-click to close.",
   border_pick: "Region",
@@ -1001,9 +1021,9 @@ export const en = {
   gazetteer_hint:
     "Places from OpenBible.info (CC BY 4.0), found by their name, another Bible spelling, their modern name or a Passage that names them (“Acts 13”). Pick one to fill the coordinates.",
   place_row_verses: (n: number) => (n === 1 ? "1 verse" : `${n} verses`),
-  /** A picker row for a Place the Vault holds that is this Bible place (PLAN §42). */
+  /** A picker row for a Place the Vault holds that is this Bible place (PLAN §43). */
   place_in_vault: "In your Vault",
-  /** The question when the user's Place lies near two Bible places of its name (PLAN §42). */
+  /** The question when the user's Place lies near two Bible places of its name (PLAN §43). */
   place_question_title: (title: string) => `Which place is your “${title}”?`,
   place_question_body: "It lies within 50 km of more than one Bible place of this name. Which one is it?",
   place_question_neither: "Neither of these",

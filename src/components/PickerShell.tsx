@@ -33,7 +33,7 @@ export const TOUCH_TARGET_INPUT = "h-10 md:h-8";
 export const TOUCH_TARGET_TRIGGER = "data-[size=default]:h-10 md:data-[size=default]:h-8";
 
 /**
- * Escape inside a picker's which-place question (`PlaceQuestion`, PLAN §42)
+ * Escape inside a picker's which-place question (`PlaceQuestion`, PLAN §43)
  * closes only the question, which puts the focus back in the search: the
  * layer listens on the document before the question's own handler runs, so it
  * is told to stay open here.

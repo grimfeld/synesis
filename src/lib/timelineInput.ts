@@ -3,6 +3,7 @@
 // or a sideways delta moves through the years, Ctrl/⌘ + wheel (also what a
 // trackpad pinch sends) zooms. Pure, so the view only applies the answer.
 import { typingInField } from "@/lib/keys";
+import { CLICK_SLOP } from "@/lib/usePanZoom";
 
 /** The fields of a WheelEvent this reads. */
 export interface WheelInput {
@@ -159,4 +160,16 @@ export function yearUnder(
 ): number | undefined {
   if (px < plot.gutter) return undefined;
   return from + ((px - plot.gutter) / plot.width) * (to - from);
+}
+
+/**
+ * Whether a press has become a drag: the pointer at `now` has left the click
+ * slop around `press`. Only then may the plot capture the pointer, since a
+ * captured pointer's click goes to the plot, not the mark or name under it.
+ */
+export function dragStarted(
+  press: { x: number; y: number },
+  now: { x: number; y: number },
+): boolean {
+  return Math.hypot(now.x - press.x, now.y - press.y) >= CLICK_SLOP;
 }
