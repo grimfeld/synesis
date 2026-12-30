@@ -631,6 +631,19 @@ export interface GazetteerHit {
   vault: VaultTie[];
 }
 
+/** The verses of one Book that name a Place, canonical order (spec #502). They are not Mentions. */
+export interface BookVerses {
+  book: number;
+  verses: PlaceVerse[];
+}
+
+export interface PlaceVerse {
+  chapter: number;
+  verse: number;
+  /** A document of the Vault cites it, as Coverage counts it. */
+  cited: boolean;
+}
+
 /** How sure a Place's main site is (ADR 0033). */
 export type CertaintyLevel = "well_established" | "likely" | "uncertain";
 
@@ -1381,6 +1394,8 @@ export const api = {
   /** Bible places by name; with `page`, those its Passages name first (PLAN §40). */
   gazetteer: (query: string, limit = 8, page: string | null = null) =>
     invoke<GazetteerHit[]>("gazetteer", { query, limit, page }),
+  /** The verses naming the Place with this `bible_place` ID, by Book in Bible order. */
+  placeVerses: (id: string) => invoke<BookVerses[]>("place_verses", { id }),
   /** The sites of the Place with this live front matter, fences included (ADR 0033). */
   placeSites: (fm: string) => invoke<PlaceSites>("place_sites", { fm }),
   /** What an edit of its sites changes in that front matter. Writes nothing. */

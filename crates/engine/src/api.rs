@@ -345,6 +345,12 @@ pub fn gazetteer(
     Ok(crate::gazetteer::recognize(hits, &v.vault_places()?))
 }
 
+/// The verses that name the Place with this `bible_place` ID, by Book, each
+/// with whether a document cites it ([`crate::place_verses`], spec #502).
+pub fn place_verses(v: &Vault, id: &str) -> crate::Result<Vec<crate::place_verses::BookVerses>> {
+    crate::place_verses::place_verses(v, id)
+}
+
 /// The sites of a Place whose front matter is `fm`, as its file has it, fences
 /// included ([`crate::sites`], ADR 0033). It is the open page's live front
 /// matter, not an ID: an edit not saved yet is already in the answer.
