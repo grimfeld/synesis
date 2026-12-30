@@ -666,6 +666,36 @@ describe("Map: a Cluster's colours and Events", () => {
     list().should("not.exist");
     clusterMark().parents(".maplibregl-marker").should("have.focus");
   });
+
+  it("opens a neighbouring Cluster's Event list with a card open, though the card's Place then rejoins it and leads it", () => {
+    // Zion, at Jerusalem's very spot, with an Event of its own in the Period.
+    cy.restartEngine({
+      "Places/zion.md": '---\ntype: place\ntitle: "Zion"\nkind: site\nlat: 31.7767\nlon: 35.2342\n---\n',
+      "Events/ark to zion.md": '---\ntype: event\ntitle: "Ark brought to Zion"\nstart: "1003 BCE"\nplace: "[[Zion]]"\n---\n',
+    });
+    cy.openApp();
+    openMap();
+    setPeriod("1100", "1000");
+    // Jerusalem's card, from its Cluster's Event list: the Map stays where it is.
+    clusterMark().click({ force: true });
+    cy.docByTitle("Solomon's temple built").then((ev) => cy.get(`[data-testid=map-cluster-event][data-id="${ev.id}"]`).click());
+    cy.docByTitle("Jerusalem").then((jer) =>
+      cy.docByTitle("Zion").then((zion) => {
+        card().should("have.attr", "data-id", jer.id);
+        mapSettled();
+        // Out of the Cluster with its card open, Jerusalem no longer leads the one Zion is in.
+        cy.get(`[data-testid=map] [data-testid=map-cluster-events][data-ids~="${zion.id}"]`)
+          .should("not.have.attr", "data-id", jer.id)
+          .parents(".maplibregl-marker")
+          .focus()
+          .type("{enter}");
+        card().should("not.exist");
+        list().should("be.visible");
+        cy.focused().should("have.attr", "data-testid", "map-cluster-event");
+        cy.docByTitle("Ark brought to Zion").then((ark) => cy.get(`[data-testid=map-cluster-event][data-id="${ark.id}"]`).should("exist"));
+      }),
+    );
+  });
 });
 
 describe("Map: the view it opens on", () => {
@@ -1141,6 +1171,28 @@ describe("Map: Clusters", () => {
     cy.get("[data-testid=map-cluster-list]").should("be.visible");
     clickEmptyLand();
     cy.get("[data-testid=map-cluster-list]").should("not.exist");
+  });
+
+  it("opens a neighbouring Cluster's list with a card open, though the card's Place then rejoins it and leads it", () => {
+    const zion = (n: string) => `---\ntype: place\ntitle: "${n}"\nkind: site\nlat: 31.7767\nlon: 35.2342\n---\n`;
+    cy.restartEngine({ "Places/zion.md": zion("Zion"), "Places/zion 2.md": zion("Zion 2") });
+    cy.openApp();
+    openMap();
+    // Down to the three on Jerusalem's spot; Jerusalem's card from their list.
+    openClusterList("Zion");
+    cy.docByTitle("Jerusalem").then((jer) =>
+      cy.docByTitle("Zion").then((z) => {
+        cy.get(`[data-testid=map-cluster-item][data-id="${jer.id}"]`).click();
+        card().should("have.attr", "data-id", jer.id);
+        mapSettled();
+        // Zion now leads the two left; Enter lists them, the card closes and Jerusalem rejoins, leading.
+        clusterOf("Zion").should("have.attr", "data-id", z.id).closest(".maplibregl-marker").focus().type("{enter}");
+        card().should("not.exist");
+        cy.get("[data-testid=map-cluster-list]").should("be.visible");
+        cy.get("[data-testid=map-cluster-item]").should("have.length", 3);
+        cy.focused().should("have.attr", "data-testid", "map-cluster-item");
+      }),
+    );
   });
 
   it("is reached with the keyboard: Enter zooms, the focus on the Place leading it", () => {

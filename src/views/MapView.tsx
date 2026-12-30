@@ -203,10 +203,12 @@ export function MapView() {
     }
     setCardOf({ id, focus: by === "keyboard", event });
   };
-  // A Cluster's list (PLAN §48), by the Cluster's key: opened where its pins
-  // still overlap at the closest zoom, or, with `events`, by its one Event
-  // mark in a Period. `focus` when opened from the keyboard.
-  const [listOf, setListOf] = useState<{ key: string; focus: boolean; events?: boolean } | null>(null);
+  // A Cluster's list (PLAN §48), by a Place in it, the lead clicked: its key
+  // would change as the card's Place rejoins it, closing the card that
+  // opening the list closes. Opened where no zoom up to the closest parts its
+  // pins, or, with `events`, by its one Event mark in a Period. `focus` when
+  // opened from the keyboard.
+  const [listOf, setListOf] = useState<{ id: string; focus: boolean; events?: boolean } | null>(null);
   // The zoom the Map rests at: Clusters are laid out for it (`clustersAt`).
   const [zoom, setZoom] = useState(0);
   const openPage = useRef<(id: string) => void>(() => {});
@@ -607,14 +609,14 @@ export function MapView() {
       return;
     }
     setCardOf(null);
-    setListOf({ key: g.key, focus: by === "keyboard" });
+    setListOf({ id: g.members[0].id, focus: by === "keyboard" });
   };
   /** A Cluster's Event mark clicked or entered: list the Events of its Places. */
   const openClusterEvents = useRef<(g: Cluster, by: "pointer" | "keyboard") => void>(() => {});
   openClusterEvents.current = (g, by) => {
     if (drawingRef.current) return;
     setCardOf(null);
-    setListOf({ key: g.key, focus: by === "keyboard", events: true });
+    setListOf({ id: g.members[0].id, focus: by === "keyboard", events: true });
   };
 
   useEffect(() => {
@@ -1016,7 +1018,7 @@ export function MapView() {
   // The Cluster it lists, as grouped now: a zoom that parts it, or a filter
   // that empties it, closes the list.
   // Its Event mark's list goes too once none of its Places has an Event in the Period.
-  const grouped = listOf ? groups.find((g) => g.key === listOf.key && g.members.length > 1) : undefined;
+  const grouped = listOf ? groups.find((g) => g.members.length > 1 && g.members.some((m) => m.id === listOf.id)) : undefined;
   const listedEvents = useMemo(
     () => (grouped && listOf?.events ? clusterEvents(grouped.members, marks) : []),
     [grouped, listOf?.events, marks],
@@ -1194,7 +1196,7 @@ export function MapView() {
         )}
         {ready && map.current && listed && listOf && (
           <MapClusterList
-            key={`${listed.key}:${listOf.events ? "events" : "places"}`}
+            key={`${listOf.id}:${listOf.events ? "events" : "places"}`}
             map={map.current}
             at={listed.at}
             title={listOf.events ? t.map_cluster_events_list(clusterName(t, lang, listed)) : t.map_cluster_list(listed.members[0].title)}
