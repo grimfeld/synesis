@@ -1,4 +1,4 @@
-// The Map's base layer on MapLibre (ADR 0030, PLAN §43): the bundled atlas,
+// The Map's base layer on MapLibre (ADR 0030, PLAN §44): the bundled atlas,
 // drawn as a MapLibre style. Land, lakes and rivers are the shapes of
 // `public/atlas/atlas.json` (Natural Earth's, with shores drawn from the
 // heights), filled with the Skin's Map atlas colours. Over the land, under the

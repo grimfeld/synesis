@@ -2,12 +2,17 @@
 // button that cannot shrink pushes its container past the screen and the app clips
 // the overflow (Card is overflow-hidden). Every view must stay inside its box in
 // every language, at phone width as well as on a desktop window.
+//
+// The cases of both languages: locales.en.cy.ts and locales.fr.cy.ts each run
+// this file in their own, so the two go side by side.
 import { expectNoOverflow } from "../support/layout";
 import { withoutWebGL2 } from "../support/map";
-import { restoreWheelHint, unseeWheelHint } from "../support/timeline";
-import { freshVaultEachTest, vaultFile } from "../support/vault";
+import { eventSheet, laneOf, pickSheet, unseeWheelHint } from "../support/timeline";
 
-const LANGS = ["en", "fr"] as const;
+const named = /^locales\.(en|fr)\.cy\.ts$/.exec(Cypress.spec.name)?.[1] as "en" | "fr" | undefined;
+if (!named) throw new Error(`no language in the spec's name: ${Cypress.spec.name}`);
+/** The one language of the spec running this file. */
+const LANGS = [named];
 
 /** `inner` spans the width of `outer`, give or take its padding. */
 const fillsWidth = (inner: string, outer: string) =>
@@ -58,19 +63,6 @@ function jaelWithALifespan() {
 }
 
 describe("Locale layout", () => {
-  // The languages run the same tests, which make the same documents.
-  freshVaultEachTest();
-  // Every other spec asserts English strings, so never leave the app in French.
-  afterEach(() => {
-    cy.bridge("set_language", { lang: "en" });
-    // A Lane hidden here is remembered for this Vault: hide none in the next test.
-    cy.resetTimelineFilters();
-    // The wheel hint is a per-Device setting: put the Device's own value back.
-    restoreWheelHint();
-    // So is the map type: back to Atlas, which the spec started on.
-    cy.bridge("set_map_type", { mapType: "atlas" });
-  });
-
   for (const lang of LANGS) {
     describe(lang, () => {
       beforeEach(() => {
@@ -274,6 +266,8 @@ describe("Locale layout", () => {
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-timeline]").click();
         cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        // The Timeline takes no wheel before its Lanes are there.
+        cy.get("[data-testid=tl-lane]").should("have.length.greaterThan", 1);
         // On the Timeline itself, where the listener is: the Lanes run past
         // the bottom of a 640px screen, so their centre is out of sight.
         cy.get("[data-testid=timeline]").trigger("wheel", { deltaY: 100, clientX: 200, clientY: 300 });
@@ -372,6 +366,93 @@ describe("Locale layout", () => {
             });
             cy.get("[data-testid=tl-lane-name]").should("be.visible");
           });
+        expectNoOverflow();
+      });
+
+      // The picked Lane on a phone (spec #444): a sheet from the bottom, at
+      // most half the screen, the Timeline usable above it, and "Zoomer sur
+      // ses années" beside "Ouvrir la page" and "Masquer" wrapping inside it.
+      it("opens the picked Lane in a bottom sheet on a phone, its actions inside it", () => {
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.docByTitle("David").then((david) => {
+          cy.get(`${laneOf(david.id)} [data-testid=tl-lane-name]`).click();
+          cy.get(pickSheet).should("have.attr", "data-lane", david.id);
+        });
+        cy.get("[data-testid=tl-pick-hide]").should("be.visible");
+        cy.get("[data-testid=tl-pick-zoom]").should("be.visible");
+        cy.get("[data-testid=tl-pick-hub]").should("be.visible");
+        cy.get("[data-testid=tl-pick-sheet]").should(($s) => {
+          const r = $s[0].getBoundingClientRect();
+          const win = $s[0].ownerDocument.defaultView!;
+          expect(r.height, "sheet height").to.be.lte(win.innerHeight / 2);
+          expect(r.bottom, "sheet bottom").to.be.lte(win.innerHeight);
+          expect(r.left, "sheet left").to.be.gte(0);
+          expect(r.right, "sheet right").to.be.lte(win.innerWidth);
+        });
+        // The Timeline stays above it, with room to use.
+        cy.get("[data-testid=timeline]").should(($t) => {
+          const t = $t[0].getBoundingClientRect();
+          const s = $t[0].ownerDocument.querySelector("[data-testid=tl-pick-sheet]")!.getBoundingClientRect();
+          expect(t.bottom, "Timeline above the sheet").to.be.lte(s.top + 1);
+          expect(t.height, "Timeline height").to.be.greaterThan(150);
+        });
+        cy.get("[data-testid=tl-pick-actions] button").each(($b) => {
+          const b = $b[0].getBoundingClientRect();
+          const box = $b[0].closest("[data-testid=tl-pick-sheet]")!.getBoundingClientRect();
+          expect(b.right, "action inside the sheet").to.be.lte(box.right);
+          expect(b.left, "action inside the sheet").to.be.gte(box.left);
+          expect($b[0].scrollWidth, "label inside its button").to.be.lte($b[0].clientWidth + 1);
+        });
+        expectNoOverflow();
+      });
+
+      // The picked Event's card on a phone (spec #445): in the bottom sheet,
+      // a long title wrapping, "En vie alors" and "environ 100 ans" beside a
+      // long name, "Ouvrir la page" inside it.
+      it("opens the picked Event's card in a bottom sheet on a phone, its rows wrapping inside it", () => {
+        const title = "The long assembly of the elders at the gate of the city before the flood";
+        const name = "Methuselah the Elder, Son of Enoch and Grandfather of Noah";
+        cy.bridge("create_document", { docType: "character", title: name, fields: { born: "4600 BCE", died: "4400 BCE" } });
+        cy.bridge("create_document", { docType: "event", title, fields: { start: "4500 BCE" } });
+        cy.openApp();
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.docByTitle(title).then((ev) => {
+          // Alone on the Events Lane, centuries before any other Date.
+          cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).click({
+            force: true,
+          });
+          cy.get(eventSheet).should("have.attr", "data-event", ev.id);
+        });
+        cy.get("[data-testid=tl-event-alive-item]").should("have.length", 1).and("have.attr", "data-age", "100");
+        cy.get("[data-testid=tl-event-hub]").should("be.visible");
+        cy.get("[data-testid=tl-pick-sheet]").should(($s) => {
+          const r = $s[0].getBoundingClientRect();
+          const win = $s[0].ownerDocument.defaultView!;
+          expect(r.height, "sheet height").to.be.lte(win.innerHeight / 2);
+          expect(r.bottom, "sheet bottom").to.be.lte(win.innerHeight);
+          expect(r.left, "sheet left").to.be.gte(0);
+          expect(r.right, "sheet right").to.be.lte(win.innerWidth);
+        });
+        cy.get("[data-testid=timeline]").should(($t) => {
+          const t = $t[0].getBoundingClientRect();
+          const s = $t[0].ownerDocument.querySelector("[data-testid=tl-pick-sheet]")!.getBoundingClientRect();
+          expect(t.bottom, "Timeline above the sheet").to.be.lte(s.top + 1);
+          expect(t.height, "Timeline height").to.be.greaterThan(150);
+        });
+        // The title and the rows wrap rather than run past the sheet.
+        cy.get("[data-testid=tl-event-title], [data-testid=tl-event-alive], [data-testid=tl-event-actions] button").each(
+          ($el) => {
+            const r = $el[0].getBoundingClientRect();
+            const box = $el[0].closest("[data-testid=tl-pick-sheet]")!.getBoundingClientRect();
+            expect(r.right, "inside the sheet").to.be.lte(box.right);
+            expect(r.left, "inside the sheet").to.be.gte(box.left);
+            expect($el[0].scrollWidth, "text inside its box").to.be.lte($el[0].clientWidth + 1);
+          },
+        );
         expectNoOverflow();
       });
 
@@ -476,7 +557,6 @@ describe("Locale layout", () => {
         cy.get("[data-testid=appearance-advanced-toggle]").click();
         cy.get("[data-testid='appearance-token-line.input']").should("be.visible");
         expectNoOverflow();
-        cy.screenshot(`appearance-${lang}-phone`, { capture: "fullPage" });
         cy.get("[data-testid=appearance-delete]").click();
         cy.get("[data-testid=appearance-delete-confirm]").click();
       });
@@ -509,14 +589,14 @@ describe("Locale layout", () => {
       // label is long in French and it is the only place it is seen.
       it("keeps the evict-device dialog inside the screen", () => {
         // Shaped like a ULID (no I, L, O or U), or the engine does not read it as a Device.
-        const dir = vaultFile(".bible-study/sync/01N0CANESGH0STDEV1CE000000");
-        cy.task("file:write", {
-          path: `${dir}/device.json`,
-          text: JSON.stringify({ name: "Ancien téléphone", platform: "android" }),
+        cy.restartEngine({
+          ".bible-study/sync/01N0CANESGH0STDEV1CE000000/device.json": JSON.stringify({
+            name: "Ancien téléphone",
+            platform: "android",
+          }),
         });
-        cy.bridge("open_vault", { path: Cypress.expose("vault") });
-        cy.visit("/");
-        cy.get("[data-testid=home-recent]", { timeout: 15000 }).should("exist");
+        cy.bridge("set_language", { lang });
+        cy.openApp();
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-settings]").click();
         cy.get("[data-testid=device-evict]").first().click();
@@ -527,8 +607,10 @@ describe("Locale layout", () => {
       it("keeps the Pairing panel inside its card once a code is shown", () => {
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-settings]").click();
+        // As long as a real one (`Invite::encode`); showing a real one is pairing.cy.ts's.
+        cy.answer("pairing_invite", () => ({ code: `synesis:${"a7k2m9x4".repeat(16)}`, expires_in_ms: 600_000 }));
         cy.get("[data-testid=pairing-show]").click();
-        cy.get("[data-testid=pairing-qr]", { timeout: 10000 }).should("be.visible");
+        cy.get("[data-testid=pairing-qr]").should("be.visible");
         expectNoOverflow();
       });
 
@@ -1031,6 +1113,8 @@ describe("Locale layout", () => {
           cy.get("[data-testid=new-characters-picker]").should("have.attr", "data-shell", "sheet");
           cy.get("[data-testid=tie-picker-input]").type(name);
           cy.get("[data-testid=new-characters-picker] [data-testid=picker-option]").first().click();
+          // Opened again while it still closes, the Sheet is left under its own overlay.
+          cy.get("[data-testid=new-characters-picker]").should("not.exist");
         }
         cy.get("[data-testid=new-characters-row]").should("have.length", 2);
         cy.get("[data-testid=new-characters-remove]").each(($x) => {
@@ -1125,11 +1209,11 @@ describe("Locale layout", () => {
         cy.get("[data-testid=family-tree-counts]").should("be.visible");
         cy.get("[data-testid=family-tree-fit]").should("be.visible");
         expectNoOverflow();
-        cy.intercept("POST", "**/invoke/query", (req) => {
-          if (req.body?.query?.kind === "kinship")
-            req.reply({ body: { kind: "kinship", value: { edges: [], warnings: [], relations: [] } } });
-          else req.continue();
-        });
+        cy.answer("query", (args, real) =>
+          (args.query as { kind: string }).kind === "kinship"
+            ? { kind: "kinship", value: { edges: [], warnings: [], relations: [] } }
+            : real(),
+        );
         cy.openApp();
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-family-tree]").click();
@@ -1383,6 +1467,31 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // Recognition in the pickers (PLAN §43): the user's own Antioch with the
+      // list's note, verses and « Dans votre coffre », and the question
+      // « Quel lieu est votre “Jericho” ? » with both Jerichos and its buttons.
+      it("keeps the recognized rows and the which-place question inside the screen", () => {
+        cy.bridge("create_document", { docType: "place", title: "Jericho", fields: { lat: 31.86, lon: 35.44 }, body: "" });
+        cy.openApp();
+        cy.openDoc("Paul's second missionary journey");
+        cy.get("[data-testid=journey-add-stop]").click();
+        cy.get("[data-testid=journey-stop-input]").type("antioch");
+        cy.get("[data-testid=journey-stop-option][data-recognized] [data-testid=place-row-tag]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=journey-stop-input]").clear().type("jericho");
+        cy.get("[data-testid=journey-stop-option][data-kind=gazetteer]").first().click();
+        cy.get("[data-testid=place-question-option]").should("have.length", 2).first().should("be.visible");
+        cy.get("[data-testid=place-question-neither]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=place-question-cancel]").click();
+        // The shared Place picker marks the Vault's Antioch the same way.
+        cy.openDoc("Paul in Rome");
+        cy.get("[data-testid=hub-event-place-add]").click();
+        cy.get("[data-testid=tie-picker-input]").type("antioch");
+        cy.get("[data-testid=picker-option][data-recognized] [data-testid=place-row-tag]").should("be.visible");
+        expectNoOverflow();
+      });
+
       // A region's Border section on its Hub (« Pas encore de frontière… »,
       // « Tracer la frontière ») and the Map's drawing bar with its region
       // picker, hint and « Enregistrer la frontière ».
@@ -1482,11 +1591,6 @@ describe("Locale layout", () => {
 // The Vault must be closed for the wizard to show, and closed before the app
 // opens: a page still reading from it would report that none is open.
 describe("Locale layout: the wizard", () => {
-  afterEach(() => {
-    cy.bridge("open_vault", { path: Cypress.expose("vault") });
-    cy.bridge("set_language", { lang: "en" });
-  });
-
   for (const lang of LANGS) {
     // Three cards, each a title beside a badge with a sentence under it, and
     // the French bodies run half again as long: "Un dossier qu'une autre app
@@ -1495,7 +1599,7 @@ describe("Locale layout: the wizard", () => {
       cy.bridge("set_language", { lang });
       cy.viewport(390, 844);
       cy.bridge("close_vault");
-      cy.visit("/");
+      cy.loadApp();
       cy.get("[data-testid=wizard-step-1]", { timeout: 15000 }).should("exist");
       expectNoOverflow();
       cy.get("[data-testid=wizard-next]").click();
@@ -1511,8 +1615,6 @@ describe("Locale layout: the wizard", () => {
 // The Source capture box is the editor (spec #206, #225): in either mode it
 // takes its card's width on a phone, and a long line wraps inside it.
 describe("Locale layout: the Source capture box", () => {
-  afterEach(() => cy.bridge("set_language", { lang: "en" }));
-
   for (const lang of LANGS) {
     it(`keeps the Source capture box inside its card on a phone (${lang})`, () => {
       cy.bridge("set_language", { lang });
@@ -1544,7 +1646,7 @@ describe("Locale layout: the Source capture box", () => {
 describe("Locale layout: the Source picker", () => {
   const book = "The Endurance of the Faithful in Every Trial of This Present Wicked System";
   const chapter = "How the Faithful Kept Their Integrity Under Long and Severe Persecution";
-  before(() => {
+  beforeEach(() => {
     cy.bridge("create_document", { docType: "source", title: book, fields: { kind: "book" }, body: "" });
     cy.bridge("create_document", {
       docType: "source",
@@ -1553,8 +1655,6 @@ describe("Locale layout: the Source picker", () => {
       body: "",
     });
   });
-  afterEach(() => cy.bridge("set_language", { lang: "en" }));
-
   for (const lang of LANGS) {
     it(`keeps the Source picker's list and create panel inside a new Clipping on a phone (${lang})`, () => {
       cy.bridge("set_language", { lang });
@@ -1618,7 +1718,7 @@ describe("Locale layout: Part of on a Source's page", () => {
   const book = "The Patient Endurance of Those Who Keep Waiting on Jehovah Through Many Trials";
   const chapter = "Why Faithful Servants Kept Waiting Even When the Promise Seemed Far Away";
   const other = "Another Long Book About Keeping Integrity Under Every Kind of Pressure and Trial";
-  before(() => {
+  beforeEach(() => {
     cy.bridge("create_document", { docType: "source", title: book, fields: { kind: "book" }, body: "" });
     cy.bridge("create_document", { docType: "source", title: other, fields: { kind: "book" }, body: "" });
     cy.bridge("create_document", {
@@ -1628,8 +1728,6 @@ describe("Locale layout: Part of on a Source's page", () => {
       body: "",
     });
   });
-  afterEach(() => cy.bridge("set_language", { lang: "en" }));
-
   for (const lang of LANGS) {
     it(`keeps the Part of picker's list and create panel inside its popover on a phone (${lang})`, () => {
       cy.bridge("set_language", { lang });
@@ -1680,7 +1778,7 @@ describe("Locale layout: Add Source", () => {
   const book = "The Endurance of the Faithful Through Every Trial of a Long and Difficult Life";
   const chapter = "How the Faithful Held to Their Integrity Under Severe and Prolonged Persecution";
   const command = { en: "Add Source", fr: "Ajouter une Source" } as const;
-  before(() => {
+  beforeEach(() => {
     cy.bridge("create_document", { docType: "source", title: book, fields: { kind: "book" }, body: "" });
     cy.bridge("create_document", {
       docType: "source",
@@ -1689,8 +1787,6 @@ describe("Locale layout: Add Source", () => {
       body: "",
     });
   });
-  afterEach(() => cy.bridge("set_language", { lang: "en" }));
-
   for (const lang of LANGS) {
     it(`keeps Add Source's list, create panel and Done inside the dialog on a phone (${lang})`, () => {
       cy.bridge("set_language", { lang });

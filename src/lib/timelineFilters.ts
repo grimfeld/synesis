@@ -2,8 +2,9 @@
 // in-view mode and Event lines are this Device's; the hidden Lanes are this
 // Device's for one Vault (they name documents). The Tag, Property and search
 // filters live for the session only.
-import type { DocSummary, EventCharacters } from "./api";
-import { showsForEveryone, type Filters } from "./timeline";
+import type { DocSummary } from "./api";
+import type { Filters } from "./timeline";
+import type { TimelinePick } from "./timelinePick";
 
 /** A new set of filters, or a change to apply to the latest ones. */
 export type FiltersUpdate = Filters | ((f: Filters) => Filters);
@@ -15,26 +16,18 @@ export function hideLane(id: string): (f: Filters) => Filters {
 }
 
 /**
- * The filters "Open in Timeline" leaves on a Hub (PLAN §16.10): a soft scope,
- * the document's title in the search box, so "who else was alive then?" stays
- * answerable. Its Lane comes back first if it was hidden, so the search finds
- * it. An Event shown only on its Characters' Lanes (ADR 0028, `characters` its
- * count) sits on no Lane of its own: their Lanes come back instead, so the
- * search lands on it there.
+ * What "Open in Timeline" on a Hub does (PLAN §42): its Subject or Event is
+ * picked (CONTEXT.md, Pick) and the filters stay as they were, the search
+ * too. The pick is drawn from the unfiltered Lanes, so it shows whatever the
+ * filters leave out, and the view moves to it (`timelineGoTo`).
  */
-export function openInTimeline(
-  f: Filters,
-  doc: Pick<DocSummary, "id" | "title">,
-  characters?: EventCharacters,
-): Filters {
-  const back = new Set([doc.id]);
-  if (characters && !showsForEveryone(characters))
-    for (const id of characters.characters) back.add(id);
-  return {
-    ...f,
-    search: doc.title,
-    hiddenLanes: f.hiddenLanes.filter((id) => !back.has(id)),
-  };
+export function openInTimeline(doc: Pick<DocSummary, "id" | "type">): TimelineOpening {
+  return { pick: doc.type === "event" ? { kind: "event", id: doc.id } : { kind: "subject", id: doc.id } };
+}
+
+/** What is picked: never a filter. */
+export interface TimelineOpening {
+  pick: TimelinePick;
 }
 
 /**

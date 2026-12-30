@@ -2,12 +2,14 @@
 // Vitest: `npm run test:unit`.
 import { describe, expect, it } from "vitest";
 import {
+  dragStarted,
   keyGesture,
   timelineKey,
   wheelBurst,
   WHEEL_GESTURE_MS,
   wheelHintDue,
   wheelIntent,
+  spotDate,
   yearUnder,
 } from "../timelineInput";
 
@@ -201,5 +203,106 @@ describe("yearUnder", () => {
   it("gives none over the gutter, so a zoom there keeps the view's centre", () => {
     expect(yearUnder(149, [-1000, 200], plot)).toBeUndefined();
     expect(yearUnder(0, [-1000, 200], plot)).toBeUndefined();
+  });
+});
+
+describe("spotDate", () => {
+  const plot = { gutter: 150, width: 600 };
+  /** The pixel over astronomical `year` in `view`. */
+  const at = (year: number, [from, to]: [number, number]) =>
+    plot.gutter + ((year - from) / (to - from)) * plot.width;
+
+  it("gives the exact year clicked when single years are wide enough to aim at", () => {
+    // 30 px a year: the year whose width holds the pointer.
+    expect(spotDate(at(33.5, [32, 52]), [32, 52], plot)).toEqual({
+      era_year: 33,
+      bce: false,
+      certainty: "exact",
+    });
+    expect(spotDate(at(33.02, [32, 52]), [32, 52], plot)?.era_year).toBe(33);
+  });
+
+  it("counts BCE years as people say them: there is no year 0", () => {
+    // Astronomical 0 is 1 BCE, -1 is 2 BCE.
+    expect(spotDate(at(0.5, [-10, 10]), [-10, 10], plot)).toEqual({
+      era_year: 1,
+      bce: true,
+      certainty: "exact",
+    });
+    expect(spotDate(at(-0.5, [-10, 10]), [-10, 10], plot)).toEqual({
+      era_year: 2,
+      bce: true,
+      certainty: "exact",
+    });
+    expect(spotDate(at(1.5, [-10, 10]), [-10, 10], plot)).toEqual({
+      era_year: 1,
+      bce: false,
+      certainty: "exact",
+    });
+  });
+
+  it("gives a rounded approximate year when single years are too close to aim at", () => {
+    // 0.6 px a year: rounded to 25 years. Astronomical -1490.2 is 1492 BCE.
+    expect(spotDate(at(-1490.2, [-2000, -1000]), [-2000, -1000], plot)).toEqual({
+      era_year: 1500,
+      bce: true,
+      certainty: "approximate",
+    });
+    // 3 px a year: rounded to 5 years.
+    expect(spotDate(at(1013.4, [1000, 1200]), [1000, 1200], plot)).toEqual({
+      era_year: 1015,
+      bce: false,
+      certainty: "approximate",
+    });
+  });
+
+  it("rounds to a coarser step the further it is zoomed out", () => {
+    // 6000 years on 600 px: 0.1 px a year, rounded to 100 years.
+    const all: [number, number] = [-4000, 2000];
+    expect(spotDate(at(-1012.5, all), all, plot)).toEqual({
+      era_year: 1000,
+      bce: true,
+      certainty: "approximate",
+    });
+    // 6 px a year, just short of aiming at one: rounded to 5 years.
+    expect(spotDate(at(-1012.5, [-1050, -950]), [-1050, -950], plot)?.era_year).toBe(1015);
+    // 8 px a year: the exact year.
+    expect(spotDate(at(-1012.5, [-1050, -975]), [-1050, -975], plot)).toEqual({
+      era_year: 1014,
+      bce: true,
+      certainty: "exact",
+    });
+  });
+
+  it("never rounds to a year 0: it keeps the side of the era clicked", () => {
+    const view: [number, number] = [-500, 500];
+    expect(spotDate(at(3.5, view), view, plot)).toEqual({
+      era_year: 1,
+      bce: false,
+      certainty: "approximate",
+    });
+    expect(spotDate(at(-4.5, view), view, plot)).toEqual({
+      era_year: 1,
+      bce: true,
+      certainty: "approximate",
+    });
+  });
+
+  it("gives none over the gutter", () => {
+    expect(spotDate(100, [32, 52], plot)).toBeUndefined();
+  });
+});
+
+describe("dragStarted", () => {
+  const press = { x: 100, y: 50 };
+  it("leaves a press that barely moves a click", () => {
+    expect(dragStarted(press, press)).toBe(false);
+    expect(dragStarted(press, { x: 102, y: 52 })).toBe(false);
+  });
+  it("is a drag once the pointer has left the click slop, any way", () => {
+    expect(dragStarted(press, { x: 104, y: 50 })).toBe(true);
+    expect(dragStarted(press, { x: 96, y: 50 })).toBe(true);
+    expect(dragStarted(press, { x: 100, y: 55 })).toBe(true);
+    expect(dragStarted(press, { x: 103, y: 53 })).toBe(true);
   });
 });

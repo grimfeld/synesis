@@ -3,6 +3,8 @@
 // or a sideways delta moves through the years, Ctrl/⌘ + wheel (also what a
 // trackpad pinch sends) zooms. Pure, so the view only applies the answer.
 import { typingInField } from "@/lib/keys";
+import type { DatePick } from "@/lib/api";
+import { CLICK_SLOP } from "@/lib/usePanZoom";
 
 /** The fields of a WheelEvent this reads. */
 export interface WheelInput {
@@ -159,4 +161,54 @@ export function yearUnder(
 ): number | undefined {
   if (px < plot.gutter) return undefined;
   return from + ((px - plot.gutter) / plot.width) * (to - from);
+}
+
+/** How long a finger held still on the plot takes to add an Event there (#446). */
+export const HOLD_MS = 500;
+
+/**
+ * How wide one year must be drawn, in pixels, to be aimed at: closer than
+ * this, an empty spot gives a rounded approximate year (`spotDate`).
+ */
+export const AIM_PX = 8;
+/** The rounded steps an approximate year is said in, finest first. */
+const SPOT_STEPS = [5, 10, 25, 50, 100, 250, 500, 1000];
+
+/**
+ * The Date an empty spot stands for, at `px` pixels from the Timeline's left
+ * edge, in `view` (#446): the year clicked, as people say it (there is no
+ * year 0), when single years are at least `AIM_PX` wide; otherwise that year
+ * rounded to the finest step `AIM_PX` can tell apart, and approximate. Never
+ * rounded across the change of era: c. 1 BCE or c. 1 CE instead of a year 0.
+ * Over the gutter there is none. The engine writes it out (`write_date`).
+ */
+export function spotDate(
+  px: number,
+  view: readonly [number, number],
+  plot: PlotBox,
+): DatePick | undefined {
+  const y = yearUnder(px, view, plot);
+  if (y === undefined) return undefined;
+  // Astronomical year Y is drawn from Y to Y + 1 (`yearOf`); 0 is 1 BCE.
+  const astro = Math.floor(y);
+  const bce = astro <= 0;
+  const said = bce ? 1 - astro : astro;
+  const pxPerYear = plot.width / (view[1] - view[0]);
+  if (pxPerYear >= AIM_PX) return { era_year: said, bce, certainty: "exact" };
+  const step =
+    SPOT_STEPS.find((s) => s * pxPerYear >= AIM_PX) ?? SPOT_STEPS[SPOT_STEPS.length - 1];
+  const rounded = Math.round(said / step) * step;
+  return { era_year: Math.max(rounded, 1), bce, certainty: "approximate" };
+}
+
+/**
+ * Whether a press has become a drag: the pointer at `now` has left the click
+ * slop around `press`. Only then may the plot capture the pointer, since a
+ * captured pointer's click goes to the plot, not the mark or name under it.
+ */
+export function dragStarted(
+  press: { x: number; y: number },
+  now: { x: number; y: number },
+): boolean {
+  return Math.hypot(now.x - press.x, now.y - press.y) >= CLICK_SLOP;
 }

@@ -11,6 +11,39 @@ export const view = ($svg: JQuery<HTMLElement>) => ({
   span: Number($svg.attr("data-to")) - Number($svg.attr("data-from")),
 });
 
+/** The picked Subject's Lane, pinned under the Events Lane (CONTEXT.md, Pick). */
+export const pickLane = "[data-testid=tl-head] [data-testid=tl-pick]";
+
+/** The picked Lane on a phone, in its sheet from the bottom. */
+export const pickSheet = "[data-testid=tl-pick-sheet] [data-testid=tl-pick]";
+
+/** The picked Event's card, under the Events Lane (spec #445). */
+export const eventCard = "[data-testid=tl-head] [data-testid=tl-event-card]";
+
+/** The picked Event's card on a phone, in the sheet from the bottom. */
+export const eventSheet = "[data-testid=tl-pick-sheet] [data-testid=tl-event-card]";
+
+/** A Subject's own Lane among the scrolling ones, by its document id. */
+export const laneOf = (id: string) => `[data-testid=tl-lane][data-lane=${id}]`;
+
+/** Pick a Subject by a click on its Lane's name, and wait for its pinned Lane. */
+export const pickByName = (id: string) => {
+  cy.get(`${laneOf(id)} [data-testid=tl-lane-name]`).click();
+  return cy.get(pickLane).should("have.attr", "data-lane", id);
+};
+
+/**
+ * Pick an Event on the picked Subject's Lane where it shares its moment with
+ * one of the Subject's own Dates (Abraham's crossing of the Euphrates, David's
+ * anointing): the two are one Cluster there, so open it and choose the Event
+ * in its list, as a user would (PLAN §16.7).
+ */
+export const pickClusteredEvent = (id: string) => {
+  cy.get(`${pickLane} [data-testid=tl-pick-cluster][data-docs~="${id}"]`).click({ force: true });
+  cy.get(`[data-testid=tl-cluster-item][data-doc=${id}]`).click();
+  return cy.get(eventCard).should("have.attr", "data-event", id);
+};
+
 /** The Overview strip's window, in page pixels. */
 export const stripWindow = () =>
   cy.get("[data-testid=tl-strip-window]").then(($w) => $w[0].getBoundingClientRect());
@@ -47,3 +80,31 @@ export function restoreWheelHint() {
   cy.bridge("set_timeline_wheel_hint_seen", { seen: hintWas });
   hintWas = undefined;
 }
+
+/** A Start Date a spot gives: the exact year ("33 CE") or a rounded one ("c. 1500 BCE"). */
+export const SPOT_EXACT = /^\d+ (BCE|CE)$/;
+export const SPOT_APPROX = /^c\. \d+ (BCE|CE)$/;
+/** Either Start Date a spot gives, whichever the zoom allows. */
+export const SPOT_ANY = (text: string) => SPOT_EXACT.test(text) || SPOT_APPROX.test(text);
+
+/** The astronomical year an English year text names ("2 BCE" is -1): there is no year 0. */
+export const astronomical = (text: string) => {
+  const m = /(\d+) (BCE|CE)$/.exec(text);
+  expect(m, `a year in "${text}"`).to.exist;
+  const n = Number(m![1]);
+  return m![2] === "BCE" ? 1 - n : n;
+};
+
+/**
+ * A point on the year axis, an empty spot of the pinned header's plot, at
+ * `share` of the way across the plot (past the `gutter` of Lane names), in
+ * the plot's own pixels.
+ */
+export const axisSpot = ($svg: JQuery<HTMLElement>, gutter: number, share = 0.5) => {
+  const w = $svg[0].getBoundingClientRect().width;
+  return { x: gutter + (w - gutter - 24) * share, y: 6 };
+};
+
+/** How many Events the Vault holds. */
+export const eventCount = () =>
+  cy.query<unknown[]>({ kind: "list", docType: "event" }).then((l) => l.length);

@@ -163,14 +163,18 @@ pub struct Vault {
     lang: Lang,
     sync: Option<Sync>,
     schema: PropertySchema,
-    /// Scripture pages cited by documents a merge wrote, not created yet:
-    /// the other Device's own page may still be on its way. Created when the
-    /// round ends or pauses ([`Vault::materialise_pending`]), or at the next
-    /// opening; kept in [`PENDING_PAGES_FILE`] meanwhile.
+    /// Scripture pages cited by documents a merge wrote, or saved while a
+    /// round is open, not created yet: the other Device's own page may still be
+    /// on its way. Created when the round ends or pauses
+    /// ([`Vault::materialise_pending`]), or at the next opening; kept in
+    /// [`PENDING_PAGES_FILE`] meanwhile.
     pending_pages: std::collections::BTreeSet<Page>,
     pending_dirty: bool,
     /// A merge is writing documents: the pages they cite wait.
     merging: bool,
+    /// A merge wrote a document since the round last ended or paused: more
+    /// may be on its way, so the pages a save cites wait too.
+    round_open: bool,
 }
 
 /// A Scripture page: Book, Chapter (none for a Book), Verse (none for a
@@ -562,6 +566,7 @@ impl Vault {
             pending_pages: Default::default(),
             pending_dirty: false,
             merging: false,
+            round_open: false,
         };
         // A round cut short left these: created now, after the merges
         // opening makes, so a page that arrived meanwhile is not doubled.
@@ -570,7 +575,9 @@ impl Vault {
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
         v.catch_up()?;
-        v.materialise_pending()?;
+        if let Err(e) = v.materialise_pending() {
+            eprintln!("could not create a Scripture page: {}", e.error);
+        }
         Ok(v)
     }
 
@@ -807,7 +814,8 @@ impl Vault {
         match self.materialise_pending() {
             Ok(created) => changed.extend(created),
             Err(e) => {
-                first_err.get_or_insert(e);
+                changed.extend(e.changed);
+                first_err.get_or_insert(e.error);
             }
         }
         match first_err {
@@ -994,6 +1002,7 @@ impl Vault {
         // The pages the document cites wait for the round's end.
         self.merging = true;
         let (landed, err) = self.land_all_files(changes);
+        self.round_open |= !landed.is_empty();
         first_err = first_err.or(err);
         if seam(self, Interrupt::AfterWriting, id, landed.len()).is_break() {
             self.merging = false;
@@ -1549,7 +1558,8 @@ impl Vault {
     }
 
     /// Parse one file into the index, assigning an id if it has none and
-    /// materialising any Scripture pages it mentions.
+    /// materialising any Scripture pages it mentions, or leaving them to the
+    /// round's end while one is open.
     pub fn index_file(&mut self, rel: &str) -> Result<Option<DocSummary>> {
         let d = self.index_file_as(rel, false)?;
         if d.as_ref().is_some_and(|d| d.doc_type == DocType::Place) {
@@ -1663,7 +1673,15 @@ impl Vault {
         let date_names = self.schema.date_names();
         self.index
             .upsert(&id, rel, mtime, &text, &parsed, &date_names)?;
-        let done = self.index_rest(&id, rel, &parsed, self.merging || merged_echo);
+        // While a round is open, the pages the user's own save cites wait as
+        // the merge's do: the other Device's may be on their way.
+        let pages_wait = self.merging || merged_echo || self.round_open;
+        let mut done = self.index_rest(&id, rel, &parsed, pages_wait);
+        // The user's own writes record what waits here; the other callers
+        // once, after the files they index.
+        if own_write {
+            done = done.and_then(|()| self.save_pending_pages());
+        }
         if !saved || done.is_err() {
             self.index.mark_stale(rel, mtime)?;
         }
@@ -1764,23 +1782,42 @@ impl Vault {
         self.create_pages(wanted)
     }
 
-    /// Create the Scripture pages documents written by merges cite, those
-    /// no page has arrived for meanwhile: when the round ends or pauses, so
-    /// the other Device's own page arrives first and each page exists once.
-    /// Returns the pages created.
-    pub fn materialise_pending(&mut self) -> Result<Vec<DocSummary>> {
-        let wanted = std::mem::take(&mut self.pending_pages);
-        let created = self.create_pages(wanted.iter().copied());
-        if created.is_err() {
-            self.pending_pages.extend(wanted);
+    /// Create the Scripture pages that wait, cited by documents a merge
+    /// wrote or saved while the round was open, those no page has arrived for
+    /// meanwhile: when the round ends or pauses, so the other Device's own
+    /// page arrives first and each page exists once. One that cannot be
+    /// created is tried again the next time, and holds back no other.
+    /// Returns the pages created, with the first error too when one failed.
+    pub fn materialise_pending(&mut self) -> std::result::Result<Vec<DocSummary>, PartlyApplied> {
+        self.round_open = false;
+        let mut changed = Vec::new();
+        let mut first_err = None;
+        for page in std::mem::take(&mut self.pending_pages) {
+            match self.create_pages([page]) {
+                Ok(created) => changed.extend(created),
+                Err(e) => {
+                    self.pending_pages.insert(page);
+                    first_err.get_or_insert(e);
+                }
+            }
         }
-        let created = created?;
         let file = self.local_dir.join(PENDING_PAGES_FILE);
-        if file.exists() {
-            fs::remove_file(file)?;
+        let recorded = if self.pending_pages.is_empty() && file.exists() {
+            fs::remove_file(file).map_err(Error::from)
+        } else {
+            self.pending_dirty = !self.pending_pages.is_empty();
+            self.save_pending_pages()
+        };
+        match recorded {
+            Ok(()) => self.pending_dirty = false,
+            Err(e) => {
+                first_err.get_or_insert(e);
+            }
         }
-        self.pending_dirty = false;
-        Ok(created)
+        match first_err {
+            Some(error) => Err(PartlyApplied { changed, error }),
+            None => Ok(changed),
+        }
     }
 
     /// Record the pages waiting for the round's end, when they changed.
@@ -2828,6 +2865,10 @@ impl Vault {
                 keep(self.read_board(&id).map(|_| ()));
             }
         }
+        // A merge records what waits once per step.
+        if !self.merging {
+            keep(self.save_pending_pages());
+        }
         (out, first_err)
     }
 
@@ -3144,6 +3185,10 @@ impl Vault {
     }
     pub fn coverage(&self) -> Result<Vec<CoverageCell>> {
         self.index.coverage()
+    }
+    /// Every Place as recognition reads it (PLAN §43).
+    pub fn vault_places(&self) -> Result<Vec<crate::gazetteer::VaultPlace>> {
+        self.index.vault_places()
     }
     /// Every verse the document's Passages cite (PLAN §40).
     pub fn cited_verses(&self, id: &str) -> Result<Vec<VerseId>> {
