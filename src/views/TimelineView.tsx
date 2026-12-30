@@ -564,6 +564,11 @@ export function TimelineView() {
     return () => ro.disconnect();
   }, [hasHead]);
   const plotClass = "block touch-pan-y cursor-grab select-none active:cursor-grabbing";
+  /** The focus left on nothing (`<body>`) goes back to the Timeline. */
+  const refocusIfLost = (options?: FocusOptions) => {
+    const el = document.activeElement;
+    if (!el || el === document.body) host.current?.focus(options);
+  };
   /** Close the pick; the focus goes back to the Timeline it belongs to. */
   const closePick = () => {
     setPick(null);
@@ -575,8 +580,7 @@ export function TimelineView() {
   useEffect(() => {
     if (picked || !hadFocus.current) return;
     hadFocus.current = false;
-    const el = document.activeElement;
-    if (!el || el === document.body) host.current?.focus();
+    refocusIfLost();
   }, [picked]);
   // A pick from the keyboard, or from a Cluster's list (which goes as it
   // picks): the focus goes to the picked Lane, its actions next.
@@ -771,8 +775,7 @@ export function TimelineView() {
   useEffect(() => {
     if (s.dialog || !addOpen.current) return;
     addOpen.current = false;
-    const el = document.activeElement;
-    if (!el || el === document.body) host.current?.focus({ preventScroll: true });
+    refocusIfLost({ preventScroll: true });
   }, [s.dialog]);
 
   return (

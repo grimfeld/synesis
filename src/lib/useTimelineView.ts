@@ -114,16 +114,11 @@ export function useTimelineView({
   const hold = useRef<number | null>(null);
   const holdHandler = useRef(onHold);
   holdHandler.current = onHold;
-  const cancelHold = () => {
+  const cancelHold = useCallback(() => {
     if (hold.current != null) window.clearTimeout(hold.current);
     hold.current = null;
-  };
-  useEffect(
-    () => () => {
-      if (hold.current != null) window.clearTimeout(hold.current);
-    },
-    [],
-  );
+  }, []);
+  useEffect(() => cancelHold, [cancelHold]);
 
   const [from, to] = range ?? extent;
   /** Show `next`, kept inside the limits, and record the view it leaves for Back. */
@@ -253,7 +248,9 @@ export function useTimelineView({
   // The pointer is captured only once a press has become a drag
   // (`dragStarted`): captured at once, the click would go to the plot and not
   // to the mark or Lane name under it.
+  // A drag is no hold.
   const startDrag = (plot: SVGSVGElement, id: number) => {
+    cancelHold();
     if (!drag.current) return;
     drag.current.started = true;
     capture(plot, id);
@@ -309,7 +306,6 @@ export function useTimelineView({
     if (!d) return;
     if (!d.started) {
       if (!dragStarted(d, { x: e.clientX, y: e.clientY })) return;
-      cancelHold();
       startDrag(e.currentTarget, e.pointerId);
     }
     const years = ((e.clientX - d.x) / plotW) * (d.to - d.from);
@@ -319,7 +315,6 @@ export function useTimelineView({
   // inside it: it is a drag, so keep following it.
   const onPointerLeave = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.buttons !== 0 && touches.current.has(e.pointerId) && drag.current?.started === false) {
-      cancelHold();
       startDrag(e.currentTarget, e.pointerId);
     }
   };
