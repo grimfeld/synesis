@@ -1,8 +1,10 @@
 //! The demo vault's Places from the Bible places list name their entry
 //! (`bible_place`, ADR 0029): each ID leads to the place of that name, at
-//! the Place's position when it has one. Only read, never opened as a Vault.
+//! the Place's position when it has one. Emmaus is the one whose site is
+//! disputed (PLAN §47). Only read, never opened as a Vault.
 
 use engine::gazetteer;
+use engine::sites::{CertaintyLevel, SiteOrigin};
 use std::fs;
 use std::path::Path;
 
@@ -40,5 +42,35 @@ fn every_demo_place_from_the_list_names_its_entry() {
             assert!((hit.lat - lat).hypot(hit.lon - lon) < 0.5, "{title}");
         }
     }
-    assert_eq!(named, 16);
+    assert_eq!(named, 17);
+}
+
+#[test]
+fn emmaus_has_possible_sites_and_one_of_the_users_own() {
+    let emmaus =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo-vault/Places/emmaus.md");
+    let text = fs::read_to_string(emmaus).unwrap();
+    let end = text[4..].find("\n---").unwrap() + 4 + "\n---".len();
+    let p = engine::api::place_sites(&text[..end]);
+    let shown: Vec<_> = p
+        .sites
+        .iter()
+        .filter(|s| !s.low)
+        .map(|s| (s.name.as_deref().unwrap(), s.main, s.origin))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("Qalunya", true, SiteOrigin::List),
+            ("Emmaus Nicopolis", false, SiteOrigin::List),
+            ("El Qubeibeh", false, SiteOrigin::List),
+            ("Deir el Azar", false, SiteOrigin::Own),
+        ]
+    );
+    let said = p.certainty.unwrap();
+    assert_eq!(
+        (said.level, said.by_user),
+        (CertaintyLevel::Uncertain, false)
+    );
+    assert!(!p.settled && p.unreadable.is_empty());
 }
