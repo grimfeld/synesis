@@ -245,6 +245,14 @@ export interface NamedPlace {
   places: GazetteerHit[];
 }
 
+/** What `named_places` answers for one text. */
+export interface NamedPlaces {
+  /** The names offered, in the order first written. */
+  places: NamedPlace[];
+  /** The names it would offer but that are hidden for the Vault, as the list spells them, in the order first written. */
+  hidden: string[];
+}
+
 export interface AmbiguousTitle {
   title: string;
   docs: DocSummary[];
@@ -1455,7 +1463,11 @@ export const api = {
   linkables: (id: string, text: string) =>
     invoke<Linkable[]>("linkables", { id, text }),
   namedPlaces: (text: string) =>
-    invoke<NamedPlace[]>("named_places", { text }),
+    invoke<NamedPlaces>("named_places", { text }),
+  /** Hide a Bible place's name from every document's suggestions, for the whole Vault. */
+  hideNamedPlace: (name: string) => invoke<void>("hide_named_place", { name }),
+  /** Offer a hidden Bible place's name again. */
+  showNamedPlace: (name: string) => invoke<void>("show_named_place", { name }),
   ambiguousTitles: () => query<AmbiguousTitle[]>({ kind: "ambiguousTitles" }),
   linkMentions: (
     targetId: string,

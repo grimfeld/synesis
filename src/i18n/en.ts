@@ -278,6 +278,13 @@ export const en = {
   named_places_fewer: "Show fewer",
   named_place_make: (name: string) => `Make the Place ${name} and link it`,
   named_place_pick: "More than one Bible place has this name. Pick one:",
+  named_place_hide: (name: string) => `Hide ${name} in this Vault`,
+  named_place_hidden: (name: string) => `${name} hidden for this Vault`,
+  named_place_hide_failed: (name: string, error: string) => `Could not hide ${name}: ${error}`,
+  named_place_show_failed: (name: string, error: string) => `Could not show ${name} again: ${error}`,
+  named_places_hidden: (n: string) => `Hidden names (${n})`,
+  named_place_show_again: "Show again",
+  named_place_show: (name: string) => `Show again: ${name}`,
   ambiguous_pick: "More than one page goes by this name. Pick one:",
   ambiguous_titles: "Ambiguous titles",
   /** Places that look like the same one, in the list of shared titles (spec #486). */

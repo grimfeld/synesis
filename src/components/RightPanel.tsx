@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, ExternalLink, LayoutDashboard, Link2, Trash2 } from "lucide-react";
+import { ChevronRight, ExternalLink, LayoutDashboard, Link2, Trash2, X } from "lucide-react";
 import { cn } from "cn";
 import {
   api,
@@ -16,6 +16,7 @@ import {
   type HistoryPoint,
   type Linkable,
   type NamedPlace,
+  type NamedPlaces as NamedPlacesAnswer,
   type GazetteerHit,
   type PropertyType,
   type Version,
@@ -85,6 +86,8 @@ import { FieldError, PanelTitle } from "./Field";
 import { SourcesRow } from "./CompositionSources";
 import { OutlineList } from "./Outline";
 import { outline } from "@/lib/outline";
+import { hideNamedPlace, onHiddenPlacesChanged, showNamedPlace } from "@/lib/hiddenPlaces";
+import { getActiveEditor } from "@/editor/active";
 import type { EditorView } from "@codemirror/view";
 
 interface Props {
@@ -200,14 +203,39 @@ export function RightPanel({
   const linkables = useMemo(() => linkablesData ?? [], [linkablesData]);
   // Bible places the text names and the Vault does not hold (PLAN §51): the
   // same text, the same wait. Any page's title or Alias can hold a name.
-  const { data: namedPlacesData } = useQuery<NamedPlace[]>({
+  const namedPlacesOn = writing && editorBody != null && !locked;
+  const { data: namedPlacesData, refetch: refetchNamedPlaces } = useQuery<NamedPlacesAnswer>({
     key: [editorBody ?? ""],
     deps: { any: true },
-    enabled: writing && editorBody != null && !locked,
+    enabled: namedPlacesOn,
     debounce: 180,
     fetch: () => api.namedPlaces(editorBody!),
   });
-  const namedPlaces = useMemo(() => namedPlacesData ?? [], [namedPlacesData]);
+  const namedPlaces = useMemo(() => namedPlacesData?.places ?? [], [namedPlacesData]);
+  // A name was hidden or shown, here (from any panel: Undo can come after
+  // another document opened) or on a Paired Device (the hidden names are a
+  // synced settings file): ask again, while the group is shown.
+  const namedPlacesOnNow = useRef(namedPlacesOn);
+  namedPlacesOnNow.current = namedPlacesOn;
+  useEffect(() => {
+    const again = () => {
+      if (namedPlacesOnNow.current) refetchNamedPlaces();
+    };
+    const offLocal = onHiddenPlacesChanged(again);
+    let un: (() => void) | undefined;
+    let gone = false;
+    api
+      .onConfigChanged((names) => {
+        if (names.includes("hidden-places.json")) again();
+      })
+      .then((u) => (gone ? u() : (un = u)))
+      .catch(() => {});
+    return () => {
+      gone = true;
+      offLocal();
+      un?.();
+    };
+  }, [refetchNamedPlaces]);
   // The text as it is when a Place made from one of them is linked: the
   // Place is written first, and the user may type meanwhile.
   const bodyNow = useRef(editorBody);
@@ -298,12 +326,15 @@ export function RightPanel({
       {writing && editorBody != null && onBodyChange && !locked && (
         <NamedPlaces
           items={namedPlaces}
+          hidden={namedPlacesData?.hidden ?? []}
           onReveal={(n) => {
             const at = resolve(editorBody, n);
             if (at == null) return void toast(t.link_moved);
             onReveal?.(at, at + n.matched.length);
           }}
           onLink={makeNamedPlace}
+          onHide={hideNamedPlace}
+          onShow={showNamedPlace}
         />
       )}
       {type === "composition" && (
@@ -1456,26 +1487,42 @@ const NAMED_PLACES_SHOWN = 5;
  * below the Linkable names: by name, in the order written, each with a verse
  * that names it. Clicking one selects where it is written; its icon makes
  * the Place and links the word, asking first which place a shared name
- * means, the places the text's Passages cite first.
+ * means, the places the text's Passages cite first. Its ✕ hides the name for
+ * the whole Vault, with Undo; a line at the bottom, "Hidden names (n)", lists
+ * the document's hidden names, each with Show again (spec #515).
  */
 export function NamedPlaces({
   items,
+  hidden = [],
   onReveal,
   onLink,
+  onHide,
+  onShow,
 }: {
   items: NamedPlace[];
+  /** The names this text would offer that are hidden for the Vault. */
+  hidden?: string[];
   onReveal: (n: NamedPlace) => void;
   /** Make the Place `hit` and link `n`; false when nothing was made. */
   onLink: (n: NamedPlace, hit: GazetteerHit) => Promise<boolean>;
+  /** Hide the name for the whole Vault; rejects when it could not be. */
+  onHide: (name: string) => Promise<void>;
+  /** Offer a hidden name again (Undo, Show again); rejects when it could not be. */
+  onShow: (name: string) => Promise<void>;
 }) {
   const t = useT();
   const lang = useLang();
   const { books } = useStore();
+  const fmt = useFormat();
   const [more, setMore] = useState(false);
+  const [hiddenOpen, setHiddenOpen] = useState(false);
   const listId = useId();
+  const hiddenId = useId();
   const root = useRef<HTMLDivElement>(null);
   const shown = more ? items : items.slice(0, NAMED_PLACES_SHOWN);
-  const links = () => [...(root.current?.querySelectorAll<HTMLElement>("[data-testid=named-place-link]") ?? [])];
+  const rowButtons = (kind: "link" | "hide") => [
+    ...(root.current?.querySelectorAll<HTMLElement>(`[data-testid=named-place-${kind}]`) ?? []),
+  ];
   // The Bible places being made or made, by place, so a second click (or a
   // second name of the same place) does not make a second Place: held until
   // the Vault's answer no longer offers the place.
@@ -1483,21 +1530,106 @@ export function NamedPlaces({
   // The row made a Place, until the Vault's answer takes it out: the focus
   // then goes to the row that takes its place, else the last one left, else
   // the Linkable names it sits under, which stay (CLAUDE.md, Keyboard focus).
-  const gone = useRef<{ name: string; i: number } | null>(null);
+  // A row hidden goes the same way, the focus on the ✕ of the row that takes
+  // its place, else the last ✕ left, else the group's header while it stays.
+  const gone = useRef<{ name: string; i: number; via: "link" | "hide" } | null>(null);
+  // The name Undo or Show again brings back, until the first answer after the
+  // show: the focus then goes to its row, else (the text no longer names it)
+  // to the group's header. An answer while the show is still on its way only
+  // moves the focus if it already offers the name. A name another panel
+  // brought back (Undo after another document opened) is resolved already.
+  const back = useRef<{ name: string; resolved: boolean } | null>(null);
   const itemsNow = useRef(items);
   itemsNow.current = items;
   const focusAfterGone = () => {
     const g = gone.current;
     if (!g || itemsNow.current.some((n) => n.name === g.name)) return;
     gone.current = null;
-    const all = links();
-    (all[g.i] ?? all.at(-1) ?? root.current?.previousElementSibling?.querySelector<HTMLElement>("button"))?.focus();
+    const all = rowButtons(g.via);
+    (all[g.i] ?? all.at(-1) ?? header())?.focus();
+  };
+  // The group's header, else the Linkable names' while the group is gone.
+  const header = () =>
+    root.current?.querySelector<HTMLElement>("button") ??
+    root.current?.previousElementSibling?.querySelector<HTMLElement>("button");
+  const focusBack = () => {
+    const b = back.current;
+    if (b == null) return;
+    const i = itemsNow.current.findIndex((n) => n.name === b.name);
+    if (i < 0) {
+      if (!b.resolved) return;
+      back.current = null;
+      (header() ?? getActiveEditor())?.focus();
+      return;
+    }
+    back.current = null;
+    if (i >= NAMED_PLACES_SHOWN) setMore(true);
+    // After the render that shows it.
+    requestAnimationFrame(() => rowButtons("hide").find((h) => h.dataset.target === b.name)?.focus());
   };
   useEffect(() => {
     const offered = new Set(items.flatMap((n) => n.places.map((p) => p.id)));
     for (const id of making.current) if (!offered.has(id)) making.current.delete(id);
     focusAfterGone();
+    focusBack();
   }, [items]);
+  // The list closes with its last name, so the next one hidden starts closed.
+  useEffect(() => {
+    if (hidden.length === 0) setHiddenOpen(false);
+  }, [hidden.length]);
+  // Show again, and Undo: the focus goes to the restored row once the Vault's
+  // answer offers it (see `back`); on failure the name stays hidden, the focus
+  // where it was.
+  const showAgain = async (name: string) => {
+    const b = { name, resolved: false };
+    back.current = b;
+    try {
+      await onShow(name);
+    } catch (e) {
+      if (back.current === b) back.current = null;
+      toast.error(t.named_place_show_failed(name, String(e)));
+      return;
+    }
+    if (back.current !== b) return;
+    // The answer after the show is on its way; one that already offers the
+    // name moves the focus now.
+    if (itemsNow.current.some((n) => n.name === name)) focusBack();
+    else b.resolved = true;
+  };
+  // Undo from a toast that outlived the panel which hid the name: the panel
+  // on screen takes the focus to the restored row with its next answer. The
+  // panel that asked already waits for it, and does not take it twice.
+  useEffect(
+    () =>
+      onHiddenPlacesChanged((restored) => {
+        if (restored == null) return;
+        if (back.current?.name !== restored) back.current = { name: restored, resolved: true };
+        return true;
+      }),
+    [],
+  );
+  const hide = async (n: NamedPlace, i: number) => {
+    try {
+      await onHide(n.name);
+    } catch (e) {
+      toast.error(t.named_place_hide_failed(n.name, String(e)));
+      return;
+    }
+    gone.current = { name: n.name, i, via: "hide" };
+    focusAfterGone();
+    toast(t.named_place_hidden(n.name), {
+      action: {
+        label: t.undo,
+        onClick: () => {
+          // Sonner hands the focus back to where it was before the toast
+          // once the focus leaves it, which would undo the move to the
+          // restored row: let it do so now, before the row is back.
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          void showAgain(n.name);
+        },
+      },
+    });
+  };
   // The place a row's menu picked: made once the menu has handed the focus
   // back to its trigger, so the focus moves on from there, not from the menu.
   const picked = useRef<{ n: NamedPlace; i: number; hit: GazetteerHit } | null>(null);
@@ -1511,16 +1643,21 @@ export function NamedPlaces({
       if (!made) making.current.delete(hit.id);
     }
     if (!made) return;
-    gone.current = { name: n.name, i };
+    gone.current = { name: n.name, i, via: "link" };
     // The answer may have come while the Place was being made.
     focusAfterGone();
   };
   // Kept mounted while nothing is left to suggest, so the focus can still
   // move on when one Place takes the last rows with it.
-  if (items.length === 0) return <div ref={root} />;
+  if (items.length === 0 && hidden.length === 0) return <div ref={root} />;
   return (
     <div data-testid="named-places" ref={root}>
-      <Section title={t.named_places} count={items.length} countTestId="named-places-count" hint={t.named_places_hint}>
+      <Section
+        title={t.named_places}
+        count={items.length > 0 ? items.length : undefined}
+        countTestId="named-places-count"
+        hint={items.length > 0 ? t.named_places_hint : undefined}
+      >
         <ul id={listId} className="space-y-0.5">
           {shown.map((n, i) => {
             const verse = n.places[0] && placeRow(n.places[0], books, lang).verses[0];
@@ -1573,7 +1710,7 @@ export function NamedPlaces({
                         picked.current = null;
                         if (!p) return;
                         e.preventDefault();
-                        links()[p.i]?.focus();
+                        rowButtons("link")[p.i]?.focus();
                         void link(p.n, p.i, p.hit);
                       }}
                     >
@@ -1617,6 +1754,18 @@ export function NamedPlaces({
                     </Button>
                   )
                 )}
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="mt-1 shrink-0 text-muted-foreground hover:text-foreground"
+                  aria-label={t.named_place_hide(n.name)}
+                  title={t.named_place_hide(n.name)}
+                  data-testid="named-place-hide"
+                  data-target={n.name}
+                  onClick={() => void hide(n, i)}
+                >
+                  <X />
+                </Button>
               </li>
             );
           })}
@@ -1634,6 +1783,48 @@ export function NamedPlaces({
           >
             {more ? t.named_places_fewer : t.named_places_more(items.length - NAMED_PLACES_SHOWN)}
           </Button>
+        )}
+        {hidden.length > 0 && (
+          <div className="mt-1 border-t pt-1">
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              className="h-auto min-h-6 max-w-full text-left whitespace-normal text-muted-foreground"
+              data-testid="named-places-hidden-toggle"
+              aria-expanded={hiddenOpen}
+              aria-controls={hiddenId}
+              onClick={() => setHiddenOpen(!hiddenOpen)}
+            >
+              {t.named_places_hidden(fmt.number(hidden.length))}
+            </Button>
+            {hiddenOpen && (
+              <ul id={hiddenId} className="mt-0.5 space-y-0.5" data-testid="named-places-hidden">
+                {hidden.map((name) => (
+                  <li key={name} data-testid="named-place-hidden" className="flex items-start gap-1 pl-2">
+                    <span
+                      className="min-w-0 flex-1 py-1 text-sm break-words text-muted-foreground"
+                      data-testid="named-place-hidden-name"
+                    >
+                      {name}
+                    </span>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      className="h-auto min-h-6 max-w-[60%] shrink-0 text-left whitespace-normal"
+                      aria-label={t.named_place_show(name)}
+                      data-testid="named-place-show"
+                      data-target={name}
+                      onClick={() => void showAgain(name)}
+                    >
+                      {t.named_place_show_again}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
       </Section>
     </div>
