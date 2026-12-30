@@ -37,6 +37,18 @@ function announce(change: { changed?: unknown[]; removed?: string[] }) {
   cy.engineEvent("vault:changed", { changed: change.changed ?? [], removed: change.removed ?? [] });
 }
 
+/** The Map's Vault with Edom, a region with no coordinates and a Border of `ring`. */
+function withEdom(ring: [number, number][]) {
+  cy.restartEngine({
+    "Places/edom.md": '---\ntype: place\ntitle: "Edom"\nkind: region\nborder: "[[edom.geojson]]"\n---\nSouth of the Dead Sea.\n',
+    "Places/edom.geojson": JSON.stringify({
+      type: "FeatureCollection",
+      features: [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } }],
+    }),
+  });
+  cy.openApp();
+}
+
 describe("Map: a Place's card", () => {
   beforeEach(() => cy.openApp());
 
@@ -71,25 +83,38 @@ describe("Map: a Place's card", () => {
 
   it("opens a region's card from the name of a region with a Border and no pin", () => {
     // Edom: a region with no coordinates, shown by its Border and its name.
-    cy.restartEngine({
-      "Places/edom.md": '---\ntype: place\ntitle: "Edom"\nkind: region\nborder: "[[edom.geojson]]"\n---\nSouth of the Dead Sea.\n',
-      "Places/edom.geojson": JSON.stringify({
-        type: "FeatureCollection",
-        features: [
-          {
-            type: "Feature",
-            properties: {},
-            geometry: { type: "Polygon", coordinates: [[[35.2, 30.9], [35.8, 30.9], [35.8, 30.2], [35.2, 30.2], [35.2, 30.9]]] },
-          },
-        ],
-      }),
-    });
-    cy.openApp();
+    withEdom([[35.2, 30.9], [35.8, 30.9], [35.8, 30.2], [35.2, 30.2], [35.2, 30.9]]);
     openMap();
     cy.contains("[data-testid=map] [data-testid=map-border-label]", "Edom").find(".map-name").click({ force: true });
     cy.docByTitle("Edom").then((p) => card().should("have.attr", "data-id", p.id));
     card().find("[data-testid=map-pin-card-title]").should("have.text", "Edom");
     card().find("[data-testid=map-pin-card-height]").should("not.exist");
+  });
+
+  it("opens a region's card from a click inside its Border, and keeps it open", () => {
+    // Drawn over the sea, wide enough to click beside its name.
+    withEdom([[24, 34.5], [31, 34.5], [31, 32], [24, 32], [24, 34.5]]);
+    openMap();
+    cy.docByTitle("Edom").then((p) => {
+      cy.get(`[data-testid=map] [data-testid=map-border][data-id="${p.id}"]`).then(($path) => {
+        const path = $path[0];
+        const doc = path.ownerDocument;
+        const box = path.getBoundingClientRect();
+        const marks = [...doc.querySelectorAll("[data-testid=map] .map-name, [data-testid=map] .map-pin")].map((m) =>
+          m.getBoundingClientRect(),
+        );
+        const clear = (x: number, y: number) =>
+          marks.every((r) => x < r.left - 10 || x > r.right + 10 || y < r.top - 10 || y > r.bottom + 10);
+        for (let y = box.top + 5; y < box.bottom; y += 10)
+          for (let x = box.left + 5; x < box.right; x += 10)
+            if (clear(x, y) && doc.elementFromPoint(x, y) === path) return void cy.wrap(path).click(x - box.left, y - box.top);
+        throw new Error("nowhere to click inside Edom's Border");
+      });
+      card().should("have.attr", "data-id", p.id);
+      // The map's own click, which closes a card on empty land, leaves this one.
+      cy.wait(500);
+      card().should("have.attr", "data-id", p.id);
+    });
   });
 
   it("opens the Hub on a double-click", () => {
