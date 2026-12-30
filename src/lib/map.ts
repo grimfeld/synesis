@@ -6,7 +6,7 @@
 // here (everything is a Place) and its viewport cull is meaningless (the map is
 // a viewport; panning already culls), so the four are Tags, title search, the
 // Book a Place is mentioned in, and whether anything mentions it at all.
-import { unpackVerse, type BookMeta, type DocSummary, type Frontmatter, type GazetteerHit, type Lang } from "./api";
+import { unpackVerse, type BookMeta, type DocSummary, type Frontmatter, type GazetteerHit, type Lang, type NameEntry } from "./api";
 import { fold } from "./names";
 import { tieEntry } from "./tieList";
 
@@ -505,6 +505,43 @@ export function lookupChoices(
 ): StopChoice[] {
   const { own, held, found } = choiceRuns(query, places, hits, books, lang);
   return [...own.filter((c) => c.row), ...held, ...found];
+}
+
+/** What the New Place dialog's notice says of a typed name (PLAN §42). */
+export interface KnownPlaces {
+  /** The Vault's Places known by that name, those titled or Aliased so first. */
+  docs: DocSummary[];
+  /** Whether Bible places share the name, so the Vault has one of them. */
+  shared: boolean;
+}
+
+/** A name as typed, for comparing whole names: accents, case and spacing aside. */
+const nameKey = (s: string) => fold(s).trim().replace(/\s+/g, " ");
+
+/** Every name a Bible place is known by: its title in each language, other Bible spellings, its modern name. */
+function hitNames(hit: GazetteerHit): string[] {
+  return [gazetteerTitle(hit.name), hit.name_fr ?? "", hit.modern_name, ...hit.names].filter(Boolean);
+}
+
+/**
+ * The Vault's Places that `name` is a whole name of (PLAN §42): a Place's
+ * title or Alias (`names`), or any name of a Bible place the engine
+ * recognized as one of them in `hits` (its other language, its modern name,
+ * another Bible spelling). A Place that only shares the name with the Bible
+ * place is not one; a name the typed one only starts is not either. Several
+ * Bible places of the name make it `shared`.
+ */
+export function knownPlaces(name: string, places: DocSummary[], names: NameEntry[], hits: GazetteerHit[]): KnownPlaces {
+  const k = nameKey(name);
+  if (!k) return { docs: [], shared: false };
+  const byId = new Map(places.map((p) => [p.id, p]));
+  const ids = new Set<string>();
+  for (const p of places) if (nameKey(p.title) === k) ids.add(p.id);
+  for (const e of names) if (e.type === "place" && nameKey(e.name) === k) ids.add(e.id);
+  const named = hits.filter((h) => hitNames(h).some((n) => nameKey(n) === k));
+  for (const h of named) for (const t of h.vault) if (t.tie === "same") ids.add(t.doc);
+  const docs = [...ids].flatMap((id) => byId.get(id) ?? []);
+  return { docs, shared: new Set(named.map((h) => h.id)).size > 1 };
 }
 
 // ---------------------------------------------------------------------------

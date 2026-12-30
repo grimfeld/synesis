@@ -1002,6 +1002,11 @@ export const en = {
     "Places from OpenBible.info (CC BY 4.0), found by their name, another Bible spelling, their modern name or a Passage that names them (“Acts 13”). Pick one to fill the coordinates.",
   place_row_verses: (n: number) => (n === 1 ? "1 verse" : `${n} verses`),
   /** A picker row for a Place the Vault holds that is this Bible place (PLAN §42). */
+  /** The New Place dialog's notice: the Vault already has a Place of the name typed (PLAN §42). */
+  place_known: (title: string) => `You already have this Place: ${title}`,
+  /** The same when Bible places share the name: the Vault has one of them. */
+  place_known_one: (title: string) => `You already have one of the places of this name: ${title}`,
+  place_known_open: "Open it",
   place_in_vault: "In your Vault",
   /** The question when the user's Place lies near two Bible places of its name (PLAN §42). */
   place_question_title: (title: string) => `Which place is your “${title}”?`,
