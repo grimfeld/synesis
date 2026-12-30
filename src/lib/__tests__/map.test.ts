@@ -857,10 +857,30 @@ describe("pickedPlace (the names a picked Bible place gets, PLAN §42)", () => {
     expect(names(ephesus, "en", [place("e", "Ephesus")]).title).toBe("Ephesus");
   });
 
-  it("says which a place is in French by the English note when there is no French one", () => {
+  it("never gives a French title an English note: the modern name, else the plain title", () => {
     const other = hit("Aphek 2", { note: "in Asher", share_fr: "other", share_en: "other" });
-    expect(names(other, "fr").title).toBe("Aphek (in Asher)");
+    expect(names(other, "fr").title).toBe("Aphek");
     expect(names(other, "en").title).toBe("Aphek (of Asher)");
+    const afeq = hit("Aphek 3", { note: "in Asher", modern_name: "Tel Afeq", share_fr: "other", share_en: "other" });
+    expect(names(afeq, "fr").title).toBe("Aphek (Tel Afeq)");
+  });
+
+  it("never puts a sentence note in a title, only a short 'in' or 'of' label", () => {
+    const cush = hit("Cush 2", {
+      note: "Babylonia may refer to the Kassites",
+      modern_name: "Babylonia",
+      share_en: "other",
+      share_fr: "other",
+    });
+    expect(names(cush, "en").title).toBe("Cush (Babylonia)");
+    expect(names(cush, "fr").title).toBe("Cush (Babylonia)");
+    const south = hit("South 2", {
+      note: "the context is a reference to the queen of Sheba who visited Solomon",
+      share_en: "other",
+    });
+    expect(names(south, "en").title).toBe("South");
+    const ofX = hit("Bethlehem 2", { note: "of Zebulun", share_en: "other" });
+    expect(names(ofX, "en").title).toBe("Bethlehem (of Zebulun)");
   });
 
   it("says which a place is by its modern name when the list gives no note", () => {

@@ -356,14 +356,16 @@ export interface PickedPlace {
 }
 
 /**
- * What tells a Bible place apart in a title, in `lang`: its note there, else
- * the other language's, else its modern name. An English note "in Pisidia"
- * reads "of Pisidia" after a name, as "Antioch of Pisidia" does.
+ * What tells a Bible place apart in a title, in `lang` (PLAN §42): its note
+ * when that is a short label in the title's language, else its modern name
+ * when it differs from the plain name, else nothing. In English a label is a
+ * note starting "in " or "of ", and "in Pisidia" reads "of Pisidia" after a
+ * name, as "Antioch of Pisidia" does; a sentence of commentary never reaches
+ * a title. In French only the French note is one, never the English.
  */
 function qualifier(hit: GazetteerHit, lang: Lang, plain: string): string | null {
   if (lang === "fr" && hit.note_fr) return hit.note_fr;
-  if (hit.note) return lang === "en" ? hit.note.replace(/^in /, "of ") : hit.note;
-  if (hit.note_fr) return hit.note_fr;
+  if (lang === "en" && hit.note && /^(in|of) /.test(hit.note)) return hit.note.replace(/^in /, "of ");
   return hit.modern_name && fold(hit.modern_name) !== fold(plain) ? hit.modern_name : null;
 }
 
