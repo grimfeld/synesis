@@ -9,7 +9,6 @@ import { clearMapFilters, dropFromMapFilters, mapActiveFilters } from "../mapAct
 import { dropFromPeriod, focusAfter } from "../timelineActive";
 
 const filters: MapFilters = {
-  tags: ["coast"],
   search: " corin ",
   books: [2, 44],
   mentionedOnly: true,
@@ -34,7 +33,7 @@ const texts = (f: MapFilters, p: PeriodFilter, t = en) => mapActiveFilters(f, p,
 describe("mapActiveFilters", () => {
   it("is empty with nothing active, whatever the Journeys drawn and the colours", () => {
     expect(mapActiveFilters(NO_MAP_FILTERS, NO_PERIOD_FILTER, title, bookName, en)).toEqual([]);
-    const drawn = { ...NO_MAP_FILTERS, journeys: ["paul-2"], colorBy: "tag" as const, colored: ["coast"], search: "  " };
+    const drawn = { ...NO_MAP_FILTERS, journeys: ["paul-2"], colorBy: "tag" as const, colored: ["44"], search: "  " };
     expect(mapActiveFilters(drawn, NO_PERIOD_FILTER, title, bookName, en)).toEqual([]);
   });
 
@@ -44,7 +43,6 @@ describe("mapActiveFilters", () => {
       "Bethlehem",
       "gone",
       "prophet",
-      "coast",
       "Exodus",
       "Acts",
       "Only Places something mentions",
@@ -58,7 +56,6 @@ describe("mapActiveFilters", () => {
       "Bethlehem",
       "gone",
       "prophet",
-      "coast",
       "Exodus",
       "Acts",
       fr.map_filter_mentioned,
@@ -66,9 +63,18 @@ describe("mapActiveFilters", () => {
     ]);
   });
 
-  it("gives each entry a key of its own, a shared Tag and the Map's own of one name too", () => {
-    const keys = mapActiveFilters({ ...filters, tags: ["prophet"] }, period, title, bookName, en).map((e) => e.key);
+  it("gives each entry a key of its own", () => {
+    const keys = mapActiveFilters(filters, period, title, bookName, en).map((e) => e.key);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("writes each shared Tag out as an entry of its own, the Map having no Tags of its own", () => {
+    const entries = mapActiveFilters(NO_MAP_FILTERS, { ...NO_PERIOD_FILTER, tags: ["prophet", "king"] }, title, bookName, en);
+    expect(entries.map((e) => [e.kind, e.text])).toEqual([
+      ["tag", "prophet"],
+      ["tag", "king"],
+    ]);
+    expect(NO_MAP_FILTERS).not.toHaveProperty("tags");
   });
 });
 
@@ -87,9 +93,9 @@ describe("removing an entry from the Map's row", () => {
     expect([f.journeys, f.colorBy, f.colored]).toEqual([["paul-2"], "book", ["44"]]);
     expect(dropFromPeriod(period, entry("Acts"))).toBe(period);
     expect(dropFromMapFilters(filters, entry("Bethlehem"))).toBe(filters);
-    // The shared Tag is the Period's; the Map's own of that name is not.
+    // The Tag is the shared filter's: the Map's own filters keep theirs.
     expect(dropFromMapFilters(filters, entry("prophet"))).toBe(filters);
-    expect(dropFromPeriod(period, entry("coast"))).toBe(period);
+    expect(dropFromPeriod(period, entry("prophet")).tags).toEqual([]);
   });
 
   it("moves the focus to the next entry, else to the button", () => {

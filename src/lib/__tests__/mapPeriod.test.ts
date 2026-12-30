@@ -2,7 +2,8 @@
 // module, Journeys that overlap it, and Events in it as marks at their Place.
 import { describe, expect, it } from "vitest";
 import type { DatedProperty, DocSummary, DocType, EventLink, Journey, PlaceTie } from "../api";
-import { mapInPeriod } from "../mapPeriod";
+import { NO_MAP_FILTERS, filterPlaces, type PlaceFacts } from "../map";
+import { mapInPeriod, mapTagChoices } from "../mapPeriod";
 
 function doc(id: string, type: DocType): DocSummary {
   return {
@@ -174,6 +175,30 @@ describe("mapInPeriod with the shared Tags and Places", () => {
     expect(kept(["apostle"], { from: 40, to: 60 })).toEqual(["ephesus"]);
   });
 
+  it("keeps a Place where someone carrying the Tag is tied at any time, without a Period", () => {
+    const kept = (tags: string[]) => ids(mapInPeriod({ ...shared, tags, period: null }).places);
+    // Peter is in Jerusalem only at Pentecost (33 CE); with no Period that counts.
+    expect(kept(["apostle"])).toEqual(["ephesus", "jerusalem"]);
+    expect(kept(["nobody"])).toEqual([]);
+  });
+
+  it("ORs within the Tags, and ANDs them with the Places and the Map's own filters", () => {
+    const kept = (o: { tags: string[]; chosenPlaces?: string[]; books?: number[] }, period: { from: number; to: number } | null) => {
+      const r = mapInPeriod({ ...shared, tags: o.tags, chosenPlaces: o.chosenPlaces, period });
+      const facts: PlaceFacts = { tags: new Map(), books: new Map([["ephesus", [44]], ["jerusalem", [24]]]), mentions: new Map() };
+      return ids(filterPlaces(r.places, { ...NO_MAP_FILTERS, books: o.books ?? [] }, facts));
+    };
+    // David (king) is in Jerusalem in 1050–1040 BCE, Peter (apostle) not yet:
+    // Jerusalem stays for the one, Ephesus (no Span) for carrying the other.
+    expect(kept({ tags: ["king"] }, { from: 30, to: 60 })).toEqual([]);
+    expect(kept({ tags: ["king", "apostle"] }, { from: bce(1050), to: bce(1040) })).toEqual(["ephesus", "jerusalem"]);
+    expect(kept({ tags: ["king", "nobody"] }, { from: bce(1050), to: bce(1040) })).toEqual(["jerusalem"]);
+    expect(kept({ tags: ["apostle"], chosenPlaces: [ephesus.id] }, null)).toEqual(["ephesus"]);
+    expect(kept({ tags: ["king"], chosenPlaces: [ephesus.id] }, null)).toEqual([]);
+    expect(kept({ tags: ["apostle"], books: [44] }, null)).toEqual(["ephesus"]);
+    expect(kept({ tags: ["king"], books: [44] }, null)).toEqual([]);
+  });
+
   it("draws only the chosen Places, any of them, and their Event marks", () => {
     const r = mapInPeriod({ ...shared, chosenPlaces: [ephesus.id, babylon.id], period: { from: 30, to: 60 } });
     // Babylon is chosen but lies outside the Period.
@@ -286,5 +311,31 @@ describe("mapInPeriod with a birth or a death Place", () => {
     const ties = [life(bethlehem, "born", "in Herod's days", null)];
     expect(card(ties, bethlehem.id, null)).toEqual(["jesus"]);
     expect(card(ties, bethlehem.id, { from: bce(5), to: 40 })).toEqual([]);
+  });
+});
+
+// The Tags the Map's Tag filter offers: only those that can keep a Place, so
+// a choice never matches nothing without a Period (the §16.12 rule).
+describe("mapTagChoices", () => {
+  const peter = doc("peter", "character");
+  const ties = [
+    { character: peter, place: jerusalem, kind: "event", event: pentecost, date: null, start: null, end: null },
+  ] as PlaceTie[];
+  const links: EventLink[] = [{ event: fall.id, subject: jerusalem.id }] as EventLink[];
+
+  it("offers a Place's own Tags and those of what is tied to a Place, once each, sorted", () => {
+    const placeTags = new Map([["ephesus", ["Coast", "apostle"]]]);
+    const docTags = [
+      { doc: "peter", tag: "apostle" },
+      { doc: "fall-of-jerusalem", tag: "exile" },
+      { doc: "fall-of-jerusalem", tag: "coast" },
+      // Tied to nothing: no Place could be kept by it.
+      { doc: "david", tag: "king" },
+    ];
+    expect(mapTagChoices(placeTags, docTags, ties, links)).toEqual(["apostle", "Coast", "exile"]);
+  });
+
+  it("offers nothing when nothing carries a Tag", () => {
+    expect(mapTagChoices(new Map(), [], ties, links)).toEqual([]);
   });
 });
