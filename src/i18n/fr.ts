@@ -185,8 +185,7 @@ export const fr: Dict = {
   map_card_hidden: "Masqué par un filtre, affiché tant que cette fiche est ouverte",
   map_card_close: (name: string) => `Fermer ${name}`,
   map_cluster_name: (lead: string, n: string) => `${lead} +${n}`,
-  map_cluster_label: (lead: string, count: number, names: string) =>
-    `${lead} et ${count === 1 ? "1 autre Lieu" : `${count} autres Lieux`} : ${names}`,
+  map_cluster_label: (name: string, names: string) => `${name} : ${names}`,
   map_cluster_list: (lead: string) => `Lieux réunis avec ${lead}`,
   map_cluster_close: "Fermer la liste",
   map_cluster_events_label: (count: number, name: string) => `${count === 1 ? "1 Événement" : `${count} Événements`} à ${name}`,

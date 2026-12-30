@@ -202,9 +202,8 @@ export const en = {
   map_card_close: (name: string) => `Close ${name}`,
   /** A Cluster on the Map (PLAN §48): its lead's name and how many others; `n` formatted. */
   map_cluster_name: (lead: string, n: string) => `${lead} +${n}`,
-  /** What a Cluster is read out as: its lead, then every Place it stands for. */
-  map_cluster_label: (lead: string, count: number, names: string) =>
-    `${lead} and ${count === 1 ? "1 other Place" : `${count} other Places`}: ${names}`,
+  /** What a Cluster is read out as: what it shows ("Jerusalem +3"), then every Place it stands for. */
+  map_cluster_label: (name: string, names: string) => `${name}: ${names}`,
   /** The list a Cluster opens at the closest zoom, where its pins still overlap. */
   map_cluster_list: (lead: string) => `Places together with ${lead}`,
   map_cluster_close: "Close the list",

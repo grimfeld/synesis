@@ -696,14 +696,13 @@ export function MapView() {
         const paint = clusterPaint(grp.members.map((x) => paintOf(x.id)));
         const colors = paint.tokens.map((tk) => cssVar(tk, placeColor));
         const name = clusterName(t, lang, grp);
-        const others = grp.members.length - 1;
         const ids = grp.members.map((x) => x.id);
         placed.push({
           key: grp.key,
           at: grp.at,
           className: "map-place-icon",
           html: placeHtml({ id: p.id, title: p.title, kind, colors, paint, stops: undefined, stopColor: undefined, cluster: { ids, name } }),
-          title: t.map_cluster_label(lead.title, others, grp.members.map((x) => x.title).join(", ")),
+          title: t.map_cluster_label(name, grp.members.map((x) => x.title).join(", ")),
           onOpen: (by) => openCluster.current(grp, by),
           z: paint.muted ? 0 : 1000 + Math.min(weight, 1000),
           label: { id: grp.key, title: name, weight, pin: true },

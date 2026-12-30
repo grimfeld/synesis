@@ -1101,7 +1101,8 @@ describe("Map: Clusters", () => {
         expect($c.find(".map-name").text()).to.equal(`Jerusalem +${n - 1}`);
         // Read out with every Place it stands for.
         const label = $c.closest(".maplibregl-marker").attr("aria-label")!;
-        expect(label).to.match(/^Jerusalem and \d+ other Places: Jerusalem, /);
+        // It starts with what it shows, so speaking what is seen reaches it.
+        expect(label.startsWith(`Jerusalem +${n - 1}: Jerusalem, `), label).to.equal(true);
         expect(label).to.contain("Gethsemane");
       }),
     );
