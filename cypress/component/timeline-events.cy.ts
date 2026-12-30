@@ -126,13 +126,13 @@ describe("Timeline Events Lane", () => {
         cy.get(line).should("not.exist");
       });
     // Event lines draws them all, and stays on across a restart.
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-display]").click();
     cy.get("[data-testid=tl-event-lines-toggle]").should("not.be.checked").check();
     cy.get(line).should("have.length.greaterThan", 1);
     cy.openApp();
     cy.get("[data-testid=nav-timeline]").click();
     cy.get(line).should("have.length.greaterThan", 1);
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-display]").click();
     cy.get("[data-testid=tl-event-lines-toggle]").should("be.checked").uncheck();
     cy.get(line).should("not.exist");
   });

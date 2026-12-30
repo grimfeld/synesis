@@ -183,7 +183,7 @@ function inYears(it: PackItem, from: number, to: number): boolean {
 }
 
 /**
- * "Only rows in view": the rows with a Subject in the years on screen, and
+ * "Only what's on screen": the rows with a Subject in the years on screen, and
  * the sections left with any. A row stays whole or goes, with its number,
  * so nothing moves to another row while the view moves.
  */

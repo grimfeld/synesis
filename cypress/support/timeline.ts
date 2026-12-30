@@ -63,6 +63,20 @@ export const pickClusteredEvent = (id: string) => {
   return cy.get(eventCard).should("have.attr", "data-event", id);
 };
 
+/**
+ * Press Escape where the focus is, as a user does. Not `.type("{esc}")` on the
+ * Timeline: that clicks its middle first, which can pick the Subject drawn
+ * there (spec #384), and Escape then closes that pick.
+ */
+export const pressEscape = () => cy.press(Cypress.Keyboard.Keys.ESC);
+
+/**
+ * Fit all, after a Period moved the view to its years (PLAN §53): with "Only
+ * what's on screen" on, whoever is still missing is left out by the filters,
+ * not by the years shown.
+ */
+export const fitAll = () => cy.get("[data-testid=tl-fit]").click();
+
 /** The Overview strip's window, in page pixels. */
 export const stripWindow = () =>
   cy.get("[data-testid=tl-strip-window]").then(($w) => $w[0].getBoundingClientRect());

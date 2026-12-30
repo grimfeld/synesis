@@ -1,7 +1,7 @@
 // The Map's time slider (CONTEXT.md: Period): a track over the years the
 // Vault's Dates cover, the Period's ends as two handles and the stretch
 // between them as a third, so the window can be widened or moved. It writes
-// the same shared Period the Timeline's PeriodBar does; the rules of dragging
+// the same shared Period the Timeline's filter row does; the rules of dragging
 // are in lib/periodSlider.
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { useStore } from "@/lib/store";
