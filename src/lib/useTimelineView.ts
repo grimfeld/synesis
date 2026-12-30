@@ -6,6 +6,9 @@
 // the drawing limits (`TIMELINE_LIMITS`). Each move is recorded for Back
 // (`recordView`), one step per gesture. A finger held still for `HOLD_MS` is
 // handed to the view (`onHold`), which adds an Event on an empty spot (#446).
+// While a wheel or pinch zoom goes on, the zoom the rows are packed at
+// (`packYpp`) holds; it follows once the zoom has ended (spec #384), and
+// moving through the years never changes it.
 // The view only draws what this gives.
 import {
   useCallback,
@@ -35,9 +38,11 @@ import {
   wheelBurst,
   type WheelBurst,
   wheelHintDue,
+  WHEEL_GESTURE_MS,
   wheelIntent,
   yearUnder,
 } from "@/lib/timelineInput";
+import { yearsPerPx } from "@/lib/timelineRows";
 import { capture } from "@/lib/usePanZoom";
 
 /** ← → move this share of the years on screen. */
@@ -54,7 +59,7 @@ export interface TimelineViewInput {
   extent: View;
   /** Whether there is anything to move through; with no Lanes, input does nothing. */
   enabled: boolean;
-  /** The gutter of Lane names, left of the plot, and the plot's width, in pixels. */
+  /** The room left of the plot (the plot has no margin of names), and the plot's width, in pixels. */
   gutter: number;
   plotW: number;
   /** One Lane's height, for ↑ ↓. */
@@ -121,6 +126,30 @@ export function useTimelineView({
   useEffect(() => cancelHold, [cancelHold]);
 
   const [from, to] = range ?? extent;
+  // The packing's zoom, held while a wheel burst or a pinch zooms: null when
+  // no zoom goes on, and the rows follow the view.
+  const [held, setHeld] = useState<number | null>(null);
+  const live = yearsPerPx([from, to], plotW);
+  const settle = useRef<number | null>(null);
+  const clearSettle = useCallback(() => {
+    if (settle.current != null) window.clearTimeout(settle.current);
+    settle.current = null;
+  }, []);
+  useEffect(() => clearSettle, [clearSettle]);
+  /**
+   * A zoom gesture begins or goes on: hold the rows where they are. A wheel
+   * burst's pending settle is dropped, so a pinch begun within it is not cut
+   * short; the wheel sets its own again.
+   */
+  const holdRows = () => {
+    clearSettle();
+    setHeld((h) => h ?? live);
+  };
+  /** The zoom gesture ended: pack the rows at the zoom it reached. */
+  const releaseRows = useCallback(() => {
+    clearSettle();
+    setHeld(null);
+  }, [clearSettle]);
   /** Show `next`, kept inside the limits, and record the view it leaves for Back. */
   const move = useCallback(
     (next: View | null, gesture?: string) => {
@@ -175,6 +204,9 @@ export function useTimelineView({
       return;
     }
     const px = e.clientX - el.getBoundingClientRect().left;
+    // A wheel zoom ends when its burst does (`WHEEL_GESTURE_MS`).
+    holdRows();
+    settle.current = window.setTimeout(releaseRows, WHEEL_GESTURE_MS);
     zoom(intent.factor, yearUnder(px, [from, to], plotBox), id);
   };
   // A trackpad pinch in Safari's engine (the macOS and iOS app) is a
@@ -191,10 +223,12 @@ export function useTimelineView({
     if (!el || !enabled || touches.current.size > 0) return;
     if (e.type === "gesturestart") {
       trackpadPinch.current = { from, to, gesture: nextGesture("pinch") };
+      holdRows();
       return;
     }
     if (e.type === "gestureend") {
       trackpadPinch.current = null;
+      releaseRows();
       return;
     }
     const p = trackpadPinch.current;
@@ -262,6 +296,7 @@ export function useTimelineView({
     if (touches.current.size === 2) {
       drag.current = null;
       pinch.current = { dist: spread().dist, from, to, gesture: nextGesture("pinch") };
+      holdRows();
       for (const id of touches.current.keys()) capture(e.currentTarget, id);
     } else {
       pinch.current = null;
@@ -321,6 +356,7 @@ export function useTimelineView({
   const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
     cancelHold();
     touches.current.delete(e.pointerId);
+    if (pinch.current) releaseRows();
     pinch.current = null;
     // The finger still down keeps panning from where it now is: it was
     // captured by the pinch, so it is a drag already.
@@ -334,6 +370,13 @@ export function useTimelineView({
     /** The years on screen. */
     from,
     to,
+    /**
+     * The zoom the rows are packed at, in years per pixel: the view's, but
+     * held while a wheel or pinch zoom goes on, so rows repack only once it ends.
+     */
+    packYpp: held ?? live,
+    /** A zoom gesture outside this hook (an Overview strip edge) begins (true) or ends (false). */
+    zoomGesture: (zooming: boolean) => (zooming ? holdRows() : releaseRows()),
     move,
     zoom,
     back,

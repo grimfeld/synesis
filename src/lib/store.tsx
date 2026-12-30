@@ -189,6 +189,8 @@ interface Store {
   setTimelineFilters: (f: FiltersUpdate) => void;
   /** The Timeline's wheel hint was seen on this Device: it never comes back. */
   markWheelHintSeen: () => void;
+  /** Fold the Timeline's section of this kind to its title, or unfold it; kept on the Device. */
+  foldTimelineSection: (kind: DocType, folded: boolean) => void;
   /**
    * What is picked on the Timeline (CONTEXT.md, Pick): kept here so a
    * round-trip to a Hub keeps it, and in memory only.
@@ -376,6 +378,8 @@ function readSourceMode(): boolean {
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings | null>(null);
+  const settingsNow = useRef<Settings | null>(null);
+  settingsNow.current = settings;
   const [info, setInfo] = useState<VaultInfo | null>(null);
   const [docs, setDocs] = useState<DocSummary[]>([]);
   const [books, setBooks] = useState<BookMeta[]>([]);
@@ -708,7 +712,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ...rawTimelineFilters.current,
       hiddenTypes: settings.timeline_hidden_types ?? [],
       inView: settings.timeline_in_view ?? true,
-      eventLines: settings.timeline_event_lines ?? true,
+      // Not the older `timeline_event_lines`: it could not tell a choice
+      // from its default, so everyone starts with the lines off (spec #384).
+      eventLines: settings.timeline_all_event_lines ?? false,
     };
     setTimelineFiltersState(rawTimelineFilters.current);
     // The Map splits the same way (PLAN §19.13): Books and mentioned-ness are
@@ -756,6 +762,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // Here at once, so the hint does not come back on the next wheel turn.
     setSettings((st) => st && { ...st, timeline_wheel_hint_seen: true });
     api.setTimelineWheelHintSeen().catch((e) => console.warn(e));
+  }, []);
+
+  // The folded sections as last set, read by the setter rather than a
+  // render's settings, so two quick folds both stick.
+  const foldedSections = useRef<DocType[] | null>(null);
+  const foldTimelineSection = useCallback((kind: DocType, folded: boolean) => {
+    const was = foldedSections.current ?? settingsNow.current?.timeline_folded_sections ?? [];
+    const kinds = was.filter((k) => k !== kind);
+    if (folded) kinds.push(kind);
+    foldedSections.current = kinds;
+    // Shown at once; each save sends the whole list.
+    setSettings((st) => st && { ...st, timeline_folded_sections: kinds });
+    api.setTimelineFoldedSections(kinds).catch((e) => console.warn(e));
   }, []);
 
   // The hidden Lanes belong to one Vault: each time another opens, they come
@@ -911,6 +930,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSidebarOpen,
     setTimelineFilters,
     markWheelHintSeen,
+    foldTimelineSection,
     setTimelinePick,
     setTimelineGoTo,
     setPeriodFilter,

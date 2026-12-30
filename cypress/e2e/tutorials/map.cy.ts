@@ -444,7 +444,7 @@ describe("Tutorial: Map & Journeys", () => {
     );
     cy.tutorialNext();
 
-    // 15. Two pages of one place made one (ADR 0032, PLAN §45): the files
+    // 15. Two pages of one place made one (ADR 0032, PLAN §48): the files
     //     are named first, Troas is kept, and Undo brings both pages back.
     cy.tutorialStep(14);
     cy.tutorialCommand("create.place");

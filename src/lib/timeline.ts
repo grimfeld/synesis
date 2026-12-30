@@ -831,7 +831,10 @@ export interface Filters {
   props: string[];
   search: string;
   inView: boolean;
-  /** Draw a faint line through every Lane at each Event shown: a display option, not a restriction. */
+  /**
+   * Draw every Event's faint line through the rows, not only the one pointed
+   * at or picked (spec #384): a display option, not a restriction. Off by default.
+   */
   eventLines: boolean;
   /**
    * Subjects whose Lane the user hid by hand, as document ids (the front-matter
@@ -845,7 +848,7 @@ export const NO_FILTERS: Filters = {
   props: [],
   search: "",
   inView: true,
-  eventLines: true,
+  eventLines: false,
   hiddenLanes: [],
 };
 
