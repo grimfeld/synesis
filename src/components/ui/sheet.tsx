@@ -45,6 +45,10 @@ function SheetOverlay({
   )
 }
 
+function inToaster(target: EventTarget | null) {
+  return target instanceof Element && target.closest("[data-sonner-toaster]") !== null
+}
+
 function SheetContent({
   className,
   children,
@@ -66,6 +70,12 @@ function SheetContent({
           className
         )}
         {...props}
+        // A toast lies outside the Sheet but acts on what it shows (Undo),
+        // so a tap on one leaves the Sheet open.
+        onInteractOutside={(e) => {
+          if (inToaster(e.target)) e.preventDefault()
+          else props.onInteractOutside?.(e)
+        }}
       >
         {children}
         {showCloseButton && (

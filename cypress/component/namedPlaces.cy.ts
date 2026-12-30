@@ -249,6 +249,19 @@ describe("Hiding a Bible place named in the text", () => {
       .should("deep.equal", []);
   });
 
+  it("brings the name back with Undo on a phone, the side panel staying open under the toast", () => {
+    cy.viewport(390, 844);
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes et Thessalonique.\n");
+    cy.get("[data-testid=toggle-panel]").click();
+    hide("Philippes").click();
+    names(["Thessalonique"]);
+    toastWith("Philippes hidden for this Vault").find("button").contains("Undo").click();
+    names(["Philippes", "Thessalonique"]);
+    hide("Philippes").should("have.focus");
+    // Open, not merely on screen while it closes.
+    cy.get("[data-testid=right-panel]").closest("[data-state]").should("have.attr", "data-state", "open");
+  });
+
   it("brings the name back with Undo in the document opened since, which offers it again", () => {
     cy.bridge("create_document", {
       docType: "note",
