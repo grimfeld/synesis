@@ -65,6 +65,22 @@ impl Matcher {
     /// excluded by never being passed in. Offsets are relative to `body`, so a
     /// caller working in whole-file offsets adds its own `body_offset`.
     pub fn find(&self, body: &str) -> Vec<Occurrence> {
+        let out = self.find_outside_passages(body);
+        // Parsing Passages costs more than everything above, so it runs only
+        // when there is a hit left to drop.
+        if out.is_empty() {
+            return out;
+        }
+        drop_passages(out, &passage_spans(body))
+    }
+
+    /// [`Self::find`] for a caller that has already detected `body`'s
+    /// Passages, and needs them for more than this, so they are not parsed twice.
+    pub fn find_beside(&self, body: &str, detected: &[parser::Detected]) -> Vec<Occurrence> {
+        drop_passages(self.find_outside_passages(body), &parser::spans(detected))
+    }
+
+    fn find_outside_passages(&self, body: &str) -> Vec<Occurrence> {
         let mut skip = zones(body);
         skip.extend(heading_spans(body, &skip));
         let links = link_spans(body);
@@ -96,14 +112,13 @@ impl Matcher {
                 matched: body[start..end].to_string(),
             });
         }
-        // Parsing Passages costs more than everything above, so it runs only
-        // when there is a hit left to drop.
-        if !out.is_empty() {
-            let passages = passage_spans(body);
-            out.retain(|o| !in_zone(&passages, o.start, o.end));
-        }
         out
     }
+}
+
+fn drop_passages(mut found: Vec<Occurrence>, passages: &[(usize, usize)]) -> Vec<Occurrence> {
+    found.retain(|o| !in_zone(passages, o.start, o.end));
+    found
 }
 
 /// Byte ranges of every Passage the parser detects, explicit or inferred.
@@ -137,7 +152,7 @@ fn heading_spans(body: &str, zones: &[(usize, usize)]) -> Vec<(usize, usize)> {
 /// must stay aligned. Almost every character lowercases to the same byte
 /// length; the handful that do not (the dotted capital I, chiefly) are left as
 /// they are rather than shifting every offset after them.
-fn fold(s: &str) -> String {
+pub(crate) fn fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         let mut it = c.to_lowercase();

@@ -42,6 +42,9 @@ pub const CANDIDATE_LIMIT: usize = 50;
 pub const UNLINKED_LIMIT: usize = 200;
 /// How many Linkables are offered for the document being written (ADR 0011).
 pub const LINKABLE_LIMIT: usize = 50;
+/// How many Bible places the document being written names are offered
+/// beside its Linkables (PLAN §48).
+pub const NAMED_PLACE_LIMIT: usize = 50;
 
 /// A question for the index.
 ///

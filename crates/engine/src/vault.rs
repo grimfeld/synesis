@@ -3330,6 +3330,11 @@ impl Vault {
     pub fn linkables(&self, id: &str, body: &str) -> Result<Vec<Linkable>> {
         self.index.linkables(id, body, crate::query::LINKABLE_LIMIT)
     }
+    /// Which of `names` a page of the Vault carries as its title or an
+    /// Alias, each as [`crate::index::norm`] writes it.
+    pub fn held_names(&self, names: &[&str]) -> Result<std::collections::HashSet<String>> {
+        self.index.held_names(names)
+    }
     pub fn graph(&self, level: GraphLevel) -> Result<Graph> {
         self.index.graph(level, self.lang)
     }

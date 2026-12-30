@@ -3326,6 +3326,21 @@ impl Index {
         Ok(out)
     }
 
+    /// Which of `names` some page carries as its title or an Alias, as
+    /// [`norm`] writes them, in one read.
+    pub fn held_names(&self, names: &[&str]) -> Result<HashSet<String>> {
+        let norms: Vec<String> = names.iter().map(|n| norm(n)).collect();
+        let json = serde_json::to_string(&norms)?;
+        let mut st = self.conn.prepare(
+            "SELECT value FROM json_each(?1) WHERE value IN (SELECT title_norm FROM documents) \
+             OR value IN (SELECT norm FROM aliases)",
+        )?;
+        let held = st
+            .query_map([json], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(held)
+    }
+
     /// Every document whose title or one of whose Aliases is `name`, by path.
     fn docs_named(&self, name: &str) -> Result<Vec<DocSummary>> {
         let mut st = self.conn.prepare(&format!(

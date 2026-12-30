@@ -334,6 +334,10 @@ impl State {
                 let (id, text): (String, String) = (arg(&a, "id")?, arg(&a, "text")?);
                 ok(api::linkables(self.vault()?, &id, &text).map_err(err)?)
             }
+            "named_places" => {
+                let text: String = arg(&a, "text")?;
+                ok(api::named_places(self.vault()?, &text).map_err(err)?)
+            }
             "link_mentions" => {
                 let target: String = arg(&a, "targetId")?;
                 let mentions: Vec<api::MentionRef> = arg(&a, "mentions")?;

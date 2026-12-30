@@ -8,10 +8,12 @@
 //! `perfbench run <vault> <data> [--keep]`: print `name<TAB>median ms` lines.
 //! Without `--keep` the data folder is wiped first and `open_cold` is timed.
 //!
-//! Only `Vault::open`, `scan`, `apply_remote`, `query` and
+//! Only `Vault::open`, `scan`, `apply_remote`, `query`, `linkables` and
 //! `api::detect_passages` are used, and
 //! queries are read from JSON, so this file builds at older commits too: a
-//! query an older engine does not know prints `n/a`.
+//! query an older engine does not know prints `n/a`. A command that is not a
+//! `Query` is timed under a `perf_…` cfg, which `scripts/perf-compare.mjs`
+//! sets for a tree that has it, and prints `n/a` without.
 use engine::query::Query;
 use engine::scripture::Lang;
 use engine::Vault;
@@ -120,6 +122,18 @@ fn run(root: &Path, data: &Path, keep: bool) {
             })),
         );
     }
+    // What the side panel asks after each pause in typing: the Linkables, and
+    // the Bible places named in the text (PLAN §48), on a Note naming places.
+    for kb in [10, 50, 100] {
+        let text = long_note_naming_places(kb * 1024);
+        report(
+            &format!("linkables_{kb}k"),
+            Some(median_ms(10, || {
+                drop(v.linkables("none", &text).expect("linkables"))
+            })),
+        );
+        report(&format!("named_places_{kb}k"), named_places_ms(&v, &text));
+    }
     report(
         "merge_1000_snapshots",
         Some(merge_snapshots(&data.with_extension("merge"), 1000)),
@@ -182,6 +196,47 @@ fn long_note(bytes: usize) -> String {
         );
     }
     text
+}
+
+/// [`long_note`], with Bible places named in every paragraph, in English and
+/// French, one of them a Place of the generated Vault would not hold.
+fn long_note_naming_places(bytes: usize) -> String {
+    const NAMES: [&str; 8] = [
+        "Philippi",
+        "Thessalonique",
+        "Berea",
+        "Athènes",
+        "Corinth",
+        "Éphèse",
+        "Troas",
+        "Lystra",
+    ];
+    let mut text = String::new();
+    let mut i = 0;
+    while text.len() < bytes {
+        i += 1;
+        let _ = write!(
+            text,
+            "Paul went from {} to {} (Acts 16:{}), and d'{} on.\n\n",
+            NAMES[i % 8],
+            NAMES[(i + 3) % 8],
+            1 + i % 40,
+            NAMES[(i + 5) % 8],
+        );
+    }
+    text
+}
+
+#[cfg(perf_named_places)]
+fn named_places_ms(v: &Vault, text: &str) -> Option<f64> {
+    Some(median_ms(10, || {
+        drop(engine::api::named_places(v, text).expect("named_places"))
+    }))
+}
+
+#[cfg(not(perf_named_places))]
+fn named_places_ms(_: &Vault, _: &str) -> Option<f64> {
+    None
 }
 
 // ---- the Vault ------------------------------------------------------------
