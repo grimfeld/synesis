@@ -17,6 +17,12 @@ export const pickLane = "[data-testid=tl-head] [data-testid=tl-pick]";
 /** The picked Lane on a phone, in its sheet from the bottom. */
 export const pickSheet = "[data-testid=tl-pick-sheet] [data-testid=tl-pick]";
 
+/** The picked Event's card, under the Events Lane (spec #445). */
+export const eventCard = "[data-testid=tl-head] [data-testid=tl-event-card]";
+
+/** The picked Event's card on a phone, in the sheet from the bottom. */
+export const eventSheet = "[data-testid=tl-pick-sheet] [data-testid=tl-event-card]";
+
 /** A Subject's own Lane among the scrolling ones, by its document id. */
 export const laneOf = (id: string) => `[data-testid=tl-lane][data-lane=${id}]`;
 

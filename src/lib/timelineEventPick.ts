@@ -1,0 +1,131 @@
+// Picking an Event on the Timeline (CONTEXT.md, Pick; spec #445): the pure
+// maths behind its card. Who was alive at its moment, their ages then, and
+// how an Event pick sits beside a picked Subject's Lane. Shows what the user
+// recorded and concludes nothing: an age is Dates subtracted, "about" when
+// the Dates cannot settle it.
+import type { BibleDate, DatedProperty, DocSummary, EventLink } from "./api";
+import { yearOf, type Lane, type Mark } from "./timeline";
+import type { TimelinePick } from "./timelinePick";
+
+/** An age in whole years, and whether the Dates leave it uncertain. */
+export interface Age {
+  age: number;
+  /** Either Date is approximate or a guess, or they cannot tell the birthday. */
+  about: boolean;
+}
+
+/**
+ * Which of two Dates comes first, as far as both tell: by year, then by
+ * month and day where both have them. 0 when they cannot be told apart.
+ */
+function order(a: BibleDate, b: BibleDate): { cmp: number; settled: boolean } {
+  if (a.year !== b.year) return { cmp: Math.sign(a.year - b.year), settled: true };
+  if (a.month == null || b.month == null) return { cmp: 0, settled: false };
+  if (a.month !== b.month) return { cmp: Math.sign(a.month - b.month), settled: true };
+  if (a.day == null || b.day == null) return { cmp: 0, settled: false };
+  return { cmp: Math.sign(a.day - b.day), settled: true };
+}
+
+/**
+ * `born`'s age at `at`, in whole years. The years are astronomical (1 BCE is
+ * 0), so the era change needs no correction. A year less until the birthday
+ * comes round; "about" when either Date is approximate or a guess, or the
+ * Dates cannot tell whether the birthday has come (one known only to the
+ * year, or the same month with a day missing).
+ */
+export function ageAt(born: BibleDate, at: BibleDate): Age {
+  const sure = born.certainty === "exact" && at.certainty === "exact";
+  const day = order({ ...at, year: 0 }, { ...born, year: 0 });
+  const age = at.year - born.year - (day.settled && day.cmp < 0 ? 1 : 0);
+  return { age, about: !sure || !day.settled };
+}
+
+/** A Character alive at an Event's moment, with their age then. */
+export interface AliveThen extends Age {
+  doc: DocSummary;
+  born: BibleDate;
+  died: BibleDate;
+}
+
+/**
+ * The Characters alive at `at`: those whose birth-to-death Span holds it,
+ * whatever the certainty of either Date (ADR 0025), its ends included when
+ * the Dates cannot tell them apart from it. A Character with one Date, or
+ * one that does not read, is not counted: there is no Span to hold it.
+ * Eldest first, each with their age at `at` (`ageAt`).
+ */
+export function aliveAt(rows: DatedProperty[], at: BibleDate): AliveThen[] {
+  const lives = new Map<string, { doc: DocSummary; born?: BibleDate; died?: BibleDate }>();
+  for (const r of rows) {
+    if (r.doc.type !== "character" || !r.date || (r.name !== "born" && r.name !== "died")) continue;
+    const life = lives.get(r.doc.id) ?? { doc: r.doc };
+    life[r.name] = r.date;
+    lives.set(r.doc.id, life);
+  }
+  const out: AliveThen[] = [];
+  for (const { doc, born, died } of lives.values()) {
+    if (!born || !died) continue;
+    if (order(born, at).cmp > 0 || order(at, died).cmp > 0) continue;
+    out.push({ doc, born, died, ...ageAt(born, at) });
+  }
+  return out.sort((a, b) => yearOf(a.born) - yearOf(b.born) || a.doc.title.localeCompare(b.doc.title));
+}
+
+/**
+ * The Date an Event's moment is: its `start`, else its first Date that
+ * reads. Null when none reads. Ages and who was alive are taken at it.
+ */
+export function eventStart(rows: DatedProperty[], id: string): BibleDate | null {
+  const own = rows.filter((r) => r.doc.id === id && r.date);
+  return (own.find((r) => r.name === "start") ?? own[0])?.date ?? null;
+}
+
+/** What an Event's card lists besides its Date: the Places and Characters it names. */
+export interface EventDetails {
+  places: DocSummary[];
+  characters: DocSummary[];
+}
+
+/** The Places and Characters `id` names (`api.eventLinks`), in their order, those with a page. */
+export function eventDetails(id: string, links: EventLink[], docs: DocSummary[]): EventDetails {
+  const byId = new Map(docs.map((d) => [d.id, d]));
+  const out: EventDetails = { places: [], characters: [] };
+  for (const l of links) {
+    const d = l.event === id ? byId.get(l.subject) : undefined;
+    if (d) (l.tie === "place" ? out.places : out.characters).push(d);
+  }
+  return out;
+}
+
+/**
+ * The picked Event's mark: on the Events Lane, else on a Subject's Lane (an
+ * Event naming one Character sits on that Lane only, ADR 0028). Null when
+ * it has none, its document deleted or its Dates removed: the pick closes.
+ */
+export function pickedEventMark(lanes: Lane[], id: string): Mark | null {
+  let found: Mark | null = null;
+  for (const l of lanes)
+    for (const m of l.marks)
+      if (m.type === "event" && m.doc.id === id) {
+        if (l.doc == null) return m;
+        found ??= m;
+      }
+  return found;
+}
+
+/**
+ * Pick the Event `id`. A picked Subject's Lane (`lane`) stays open when the
+ * Event is on it, so stepping can keep to that Subject's Events (#452);
+ * otherwise it closes.
+ */
+export function pickEvent(pick: TimelinePick | null, id: string, lane: Lane | null): TimelinePick {
+  const subject = pick?.kind === "subject" ? pick.id : pick?.subject;
+  const onLane = subject != null && lane?.id === subject && lane.marks.some((m) => m.doc.id === id);
+  return onLane ? { kind: "event", id, subject } : { kind: "event", id };
+}
+
+/** Close an Event's card: back to the Subject whose Lane was open, else nothing. */
+export function closeEventPick(pick: TimelinePick): TimelinePick | null {
+  if (pick.kind === "subject") return null;
+  return pick.subject != null ? { kind: "subject", id: pick.subject } : null;
+}

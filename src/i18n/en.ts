@@ -76,7 +76,7 @@ export const en = {
   },
   /** `mod` is the platform's zoom key: "⌘" on a Mac, "Ctrl" elsewhere. */
   timeline_hint: (mod: string) =>
-    `Events and dated Subjects along the Bible's chronology. Scroll for the Lanes, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click a Subject to pick it, double-click to open.`,
+    `Events and dated Subjects along the Bible's chronology. Scroll for the Lanes, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click a Subject or an Event to pick it, double-click to open.`,
   /** Shown once per Device, at the first plain wheel over the Timeline. */
   tl_wheel_hint: (mod: string) =>
     `To zoom, hold ${mod} while you scroll, or pinch. Shift + scroll moves through the years.`,
@@ -117,6 +117,15 @@ export const en = {
   tl_pick_hub: "Open Hub",
   tl_pick_zoom: "Zoom to its years",
   tl_pick_hide: "Hide",
+  /** The picked Event's card (spec #445). */
+  tl_event_label: (name: string) => `Picked Event: ${name}`,
+  tl_event_place: "Place",
+  tl_event_characters: "Characters",
+  tl_event_alive: "Alive then",
+  /** An age at the Event, in whole years; `about` when a Date used is not sure. */
+  tl_event_age: (n: string, about: boolean) => (about ? `about ${n}` : n),
+  tl_event_alive_none: "No Character with a Born and a Died Date was alive then.",
+  tl_event_alive_all: (n: string) => `Show all ${n}`,
   /** A Cluster as a screen reader hears it: how many, then each member's title and Date. */
   tl_cluster_label: (n: number, names: string) => `${n} together: ${names}`,
   tl_hidden_lanes: "Hidden Lanes",

@@ -1,5 +1,6 @@
 import {
   dragStrip,
+  eventCard,
   laneOf,
   pickByName,
   pickLane,
@@ -128,7 +129,7 @@ describe("Timeline", () => {
       .and("have.attr", "data-to-certainty", "approximate");
   });
 
-  it("zooms with the buttons and Ctrl + wheel, fits back, and opens a mark", () => {
+  it("zooms with the buttons and Ctrl + wheel, fits back, and picks a mark", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=timeline] > svg").then(($svg) => {
       const span =
@@ -165,6 +166,9 @@ describe("Timeline", () => {
       cy.get(
         `[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`,
       ).click({ force: true });
+      // A click picks the Event; its card's Open Hub opens it.
+      cy.get(eventCard).should("have.attr", "data-event", ev.id);
+      cy.get("[data-testid=tl-event-hub]").click();
     });
     cy.get("[data-testid=hub-header]").should("contain", "Event");
     cy.hubTitle("Death of Jesus");
@@ -1053,10 +1057,10 @@ describe("Timeline", () => {
         .and("have.attr", "data-doc", ev.id)
         .and("have.attr", "data-certainty", "approximate")
         .and("have.attr", "stroke-dasharray");
-      // Clicking the mark still opens its Hub.
+      // A double-click on the mark opens its Hub.
       cy.get(
         `[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`,
-      ).click({ force: true });
+      ).dblclick({ force: true });
       cy.hubTitle(title);
     });
     cy.get("[data-testid=nav-timeline]").click();
@@ -1113,12 +1117,12 @@ describe("Timeline", () => {
         cy.get("@mark").trigger("pointerover", { force: true, pointerType: "touch" });
         cy.get("[data-testid=tl-event-line][data-active]").should("not.exist");
         cy.get("@mark").trigger("pointerout", { force: true, pointerType: "touch" });
-        // Clicking still opens the Hub.
+        // Clicking picks the Event.
         cy.get("@mark").click({ force: true });
-        cy.get("[data-testid=hub-header]").should("exist");
+        cy.get(eventCard).should("have.attr", "data-event", id);
+        cy.get("[data-testid=tl-event-close]").click();
       });
     // A Cluster lights every member's line while its card is open.
-    cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]")
       .first()
       .as("cluster")
@@ -1440,13 +1444,21 @@ describe("Timeline", () => {
       .first()
       .as("cluster");
     cy.get("@cluster").should("have.attr", "data-count");
-    // Hovering lists the members; each one opens its own Hub.
+    // Hovering lists the members; choosing an Event there picks it.
     cy.get("@cluster").trigger("pointerover", { force: true });
     cy.get("[data-testid=tl-cluster-card]").should("be.visible");
-    cy.get("[data-testid=tl-cluster-card] button").first().click();
-    cy.get("[data-testid=hub-header]").should("exist");
+    cy.get("[data-testid=tl-cluster-item]")
+      .first()
+      .invoke("attr", "data-doc")
+      .then((id) => {
+        cy.get("[data-testid=tl-cluster-item]").first().click();
+        cy.get("[data-testid=tl-cluster-card]").should("not.exist");
+        cy.get(eventCard).should("have.attr", "data-event", id).and("have.focus");
+        cy.get("h1").should("contain", "Timeline");
+        cy.get("[data-testid=timeline]").type("{esc}");
+        cy.get(eventCard).should("not.exist");
+      });
     // Clicking a Cluster zooms to its own extent, which splits it.
-    cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=timeline] > svg").then(($svg) => {
       const span = Number($svg.attr("data-to")) - Number($svg.attr("data-from"));
       cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]")
@@ -1458,5 +1470,192 @@ describe("Timeline", () => {
         ).to.be.lessThan(span);
       });
     });
+  });
+
+  // Picking an Event (CONTEXT.md, Pick; spec #445). In the demo Vault,
+  // Abraham crosses the Euphrates c. 1943 BCE, an Event naming him alone, so
+  // it sits on his Lane (ADR 0028). Terah (2148 – 1943 BCE), Abraham
+  // (2018 – 1843 BCE), Sarah (2008 – 1881 BCE) and Job (2000? – c. 1800 BCE)
+  // were alive then; Hagar has a birth Date alone and is not counted.
+  const euphrates = "Abraham crosses the Euphrates";
+  /** Narrow to `title`, so its mark is drawn alone, and click it on `lane`'s row. */
+  const clickEvent = (title: string, lane = "events") =>
+    cy.docByTitle(title).then((ev) => {
+      cy.get("[data-testid=tl-search]").type(title);
+      cy.get(`[data-testid=tl-lane][data-lane=${lane}] [data-testid=tl-mark][data-doc=${ev.id}]`).click({
+        force: true,
+      });
+      return cy.get(eventCard).should("have.attr", "data-event", ev.id).then(() => ev);
+    });
+
+  it("picks an Event with a click: its card with its Date, Characters and who was alive then, its moment through every Lane", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("Abraham").then((abraham) =>
+      cy.docByTitle("Terah").then((terah) =>
+        cy.docByTitle("Sarah").then((sarah) =>
+          cy.docByTitle("Job").then((job) =>
+            cy.docByTitle("Hagar").then((hagar) =>
+              clickEvent(euphrates, abraham.id).then((ev) => {
+                // No Hub opens.
+                cy.get("h1").should("contain", "Timeline");
+                cy.get(eventCard).should("have.attr", "aria-label", `Picked Event: ${euphrates}`);
+                cy.get("[data-testid=tl-event-title]").should("have.text", euphrates);
+                cy.get("[data-testid=tl-event-date]").should("have.text", "c. 1943 BCE");
+                cy.get("[data-testid=tl-event-characters]").should("contain", "Abraham");
+                // It names no Place: that row is left out.
+                cy.get("[data-testid=tl-event-places]").should("not.exist");
+                // Who was alive, eldest first, though the search leaves their Lanes out;
+                // every Date used is year-only or approximate, so every age is about.
+                cy.get("[data-testid=tl-event-alive-item]").then(($items) => {
+                  expect([...$items].map((el) => el.getAttribute("data-doc"))).to.deep.equal([
+                    terah.id,
+                    abraham.id,
+                    sarah.id,
+                    job.id,
+                  ]);
+                  expect([...$items].map((el) => el.getAttribute("data-age"))).to.deep.equal([
+                    "205",
+                    "75",
+                    "65",
+                    "57",
+                  ]);
+                });
+                cy.get(`[data-testid=tl-event-alive-item][data-doc=${abraham.id}]`)
+                  .should("have.attr", "data-about", "true")
+                  .and("have.text", "Abraham (about 75)");
+                cy.get(`[data-testid=tl-event-alive-item][data-doc=${hagar.id}]`).should("not.exist");
+                cy.get("[data-testid=tl-event-alive-all]").should("not.exist");
+                // Its moment, through the header and the Lanes below.
+                cy.get("[data-testid=tl-pick-moment]")
+                  .should("have.length", 2)
+                  .each(($m) => expect($m.attr("data-doc")).to.equal(ev.id));
+                // A pick is no filter: the search is as it was.
+                cy.get("[data-testid=tl-search]").should("have.value", euphrates);
+                // Open Hub opens it; the pick waits on the Timeline.
+                cy.get("[data-testid=tl-event-hub]").click();
+                cy.hubTitle(euphrates);
+                cy.get("[data-testid=nav-timeline]").click();
+                cy.get(eventCard).should("have.attr", "data-event", ev.id);
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+  });
+
+  it("leaves out an Event's empty rows, and says so when no one was alive then", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    // Moses died the year of the Entry, 1473 BCE: a year-only Date holds it.
+    cy.docByTitle("Moses").then((moses) => {
+      clickEvent("Entry into the Promised Land");
+      cy.get("[data-testid=tl-event-places]").should("not.exist");
+      cy.get("[data-testid=tl-event-characters]").should("not.exist");
+      cy.get("[data-testid=tl-event-alive-item]")
+        .should("have.length", 1)
+        .and("have.attr", "data-doc", moses.id)
+        .and("have.text", "Moses (about 120)");
+    });
+    cy.get("[data-testid=tl-event-close]").click();
+    cy.get("[data-testid=tl-search]").clear();
+    // 537 BCE: Jeremiah died c. 580 BCE, and no one else with both Dates lived then.
+    clickEvent("Return from exile");
+    cy.get("[data-testid=tl-event-places]").should("contain", "Jerusalem");
+    cy.get("[data-testid=tl-event-characters]").should("not.exist");
+    cy.get("[data-testid=tl-event-alive-item]").should("not.exist");
+    cy.get("[data-testid=tl-event-alive-none]").should("be.visible");
+  });
+
+  it("closes the Event's card with its close button or Escape; picked on a Subject's Lane, that Lane stays", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    clickEvent("Return from exile");
+    cy.get("[data-testid=tl-event-close]")
+      .should("have.attr", "aria-label", "Close Return from exile")
+      .click();
+    cy.get(eventCard).should("not.exist");
+    cy.get("[data-testid=tl-pick-moment]").should("not.exist");
+    cy.get("[data-testid=timeline]").should("have.focus");
+    cy.get("[data-testid=tl-search]").clear();
+    cy.docByTitle("Abraham").then((abraham) =>
+      cy.docByTitle(euphrates).then((ev) => {
+        pickByName(abraham.id);
+        // Zoomed to his years, the Event is a mark of its own on his Lane.
+        cy.get("[data-testid=tl-pick-zoom]").click();
+        cy.get(`${pickLane} [data-testid=tl-pick-mark][data-doc=${ev.id}]`).click({ force: true });
+        cy.get(eventCard).should("have.attr", "data-event", ev.id);
+        // His Lane stays open above the card, his years still banded; the
+        // moment runs through it too.
+        cy.get(pickLane).should("have.attr", "data-lane", abraham.id);
+        cy.get("[data-testid=tl-pick-band]").should("exist");
+        cy.get("[data-testid=tl-pick-moment]").should("have.length", 3);
+        // Escape closes the card first, the focus on his Lane; then his Lane.
+        cy.get("[data-testid=timeline]").type("{esc}");
+        cy.get(eventCard).should("not.exist");
+        cy.get(pickLane).should("have.attr", "data-lane", abraham.id).and("have.focus");
+        cy.get("[data-testid=timeline]").type("{esc}");
+        cy.get(pickLane).should("not.exist");
+        cy.get("[data-testid=timeline]").should("have.focus");
+        // An Event not on the picked Lane closes that Lane.
+        pickByName(abraham.id);
+        clickEvent("Return from exile");
+        cy.get(pickLane).should("not.exist");
+      }),
+    );
+  });
+
+  it("picks an Event from the keyboard, its title and Date read out", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-search]").type("Return from exile");
+    cy.docByTitle("Return from exile").then((ev) => {
+      cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`)
+        .should("have.attr", "tabindex", "0")
+        .and("have.attr", "role", "button")
+        .and("have.attr", "aria-label", "Return from exile, 537 BCE")
+        .focus()
+        .type("{enter}");
+      // The focus goes to what Enter opened: the card, its actions next.
+      cy.get(eventCard).should("have.attr", "data-event", ev.id).and("have.focus");
+      cy.get("[data-testid=timeline]").type("{esc}");
+      cy.get(eventCard).should("not.exist");
+      cy.get("[data-testid=timeline]").should("have.focus");
+    });
+  });
+
+  it("cuts a long list of who was alive, and shows it all on request", () => {
+    // Eleven alive in 850 BCE: these ten, and Elisha (c. 950 – c. 845 BCE).
+    for (let i = 1; i <= 10; i++)
+      cy.bridge("create_document", {
+        docType: "character",
+        title: `Cy Alive ${String(i).padStart(2, "0")}`,
+        fields: { born: "900 BCE", died: "800 BCE" },
+      });
+    cy.bridge("create_document", { docType: "event", title: "Cy Moment", fields: { start: "850 BCE" } });
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    clickEvent("Cy Moment");
+    cy.get("[data-testid=tl-event-alive-item]").should("have.length", 8);
+    cy.get("[data-testid=tl-event-alive-all]").should("have.text", "Show all 11").click();
+    cy.get("[data-testid=tl-event-alive-item]").should("have.length", 11);
+    cy.get("[data-testid=tl-event-alive-all]").should("not.exist");
+    // The button went as it showed them: the focus is on the first it showed.
+    cy.get("[data-testid=tl-event-alive-item]").eq(8).should("have.focus");
+    // Elisha first, the eldest; born and died the same years, the rest come in title order, at fifty.
+    cy.get("[data-testid=tl-event-alive-item]")
+      .eq(8)
+      .should("have.text", "Cy Alive 08 (about 50)");
+  });
+
+  it("closes the Event's card when the Event is deleted", () => {
+    cy.bridge("create_document", { docType: "event", title: "Cy Picked Event", fields: { start: "1000 BCE" } });
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    clickEvent("Cy Picked Event");
+    cy.get("[data-testid=tl-event-hub]").click();
+    cy.hubTitle("Cy Picked Event");
+    cy.get("button[aria-label=Delete]").click();
+    cy.get("[data-testid=confirm-delete]").click();
+    cy.get("h1").should("contain", "Timeline");
+    cy.get(eventCard).should("not.exist");
+    cy.get("[data-testid=tl-pick-moment]").should("not.exist");
   });
 });

@@ -12,8 +12,12 @@
 // (CONTEXT.md, Pick): its whole Lane is pinned under the Events Lane
 // (`TimelinePickedLane`), a band marks its years through every Lane and the
 // Subjects sharing none are dimmed; a double-click opens a Hub. The picked
-// Lane has Open Hub, Zoom to its years and Hide; on a phone it opens in a
-// sheet from the bottom, the Timeline usable above it.
+// Lane has Open Hub, Zoom to its years and Hide. A click on an Event picks it
+// (spec #445): its card (`TimelineEventCard`) shows its Date, Places and
+// Characters and who was alive then, and its moment is marked through every
+// Lane; picked from a picked Subject's Lane, that Lane stays open above it.
+// On a phone the pick opens in a sheet from the bottom, the Timeline usable
+// above it.
 import {
   useCallback,
   useEffect,
@@ -70,7 +74,16 @@ import {
   lifePlaces,
   markName,
   pickedLane,
+  type TimelinePick,
 } from "@/lib/timelinePick";
+import {
+  aliveAt,
+  closeEventPick,
+  eventDetails,
+  eventStart,
+  pickEvent,
+  pickedEventMark,
+} from "@/lib/timelineEventPick";
 import { useTimelineView } from "@/lib/useTimelineView";
 import { MOD } from "@/lib/keys";
 import { hideLane } from "@/lib/timelineFilters";
@@ -87,6 +100,7 @@ import { OutsideDates } from "@/components/OutsideDates";
 import { ViewHeader } from "@/components/ViewHeader";
 import { LANE_H, TimelineLane, type ClusterAt } from "@/components/TimelineLane";
 import { PICK_MAX_LINES, TimelinePickedLane } from "@/components/TimelinePickedLane";
+import { TimelineEventCard } from "@/components/TimelineEventCard";
 import { Button } from "@/components/ui/button";
 import { TypeDot } from "@/components/DocLink";
 import { spanFill, useFadeIds } from "@/components/CertaintyShapes";
@@ -197,9 +211,8 @@ type CardState = { p: Placed; x: number; y: number; on: Emphasis; el?: Element; 
 
 /**
  * The members of a Cluster, listed where the pointer met it (PLAN §16.7): a
- * Subject chosen there is picked, an Event opens its Hub (#383 part 2 picks
- * it). Opened with Enter, its first entry takes the focus, and Escape gives
- * it back to the Cluster.
+ * Subject or an Event chosen there is picked. Opened with Enter, its first
+ * entry takes the focus, and Escape gives it back to the Cluster.
  */
 function ClusterCard({
   state,
@@ -209,11 +222,10 @@ function ClusterCard({
 }: {
   state: CardState;
   onZoom: () => void;
-  onPick: (id: string) => void;
+  onPick: (pick: TimelinePick) => void;
   /** `escaped` when Escape closed it, so the focus goes back to the Cluster. */
   onClose: (escaped?: boolean) => void;
 }) {
-  const s = useStore();
   const t = useT();
   const left = Math.max(8, Math.min(state.x - 100, window.innerWidth - 232));
   const top = Math.min(state.y + 10, window.innerHeight - 200);
@@ -247,8 +259,7 @@ function ClusterCard({
               className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => {
                 onClose();
-                if (m.type === "event") s.openDoc(m.doc.id);
-                else onPick(m.doc.id);
+                onPick({ kind: m.type === "event" ? "event" : "subject", id: m.doc.id });
               }}
             >
               <TypeDot type={m.type} />
@@ -378,10 +389,30 @@ export function TimelineView() {
   const setPick = s.setTimelinePick;
   const picked = useMemo(() => (pick ? pickedLane(allLanes, pick) : null), [allLanes, pick]);
   const pickYears = useMemo(() => (picked ? laneYears(picked) : null), [picked]);
-  // Deleted, or its Dates removed: the pick closes (once the Lanes have loaded).
+  // The picked Event: its mark, and what its card lists, from every Date
+  // whatever the filters.
+  const eventMark = useMemo(
+    () => (pick?.kind === "event" ? pickedEventMark(allLanes, pick.id) : null),
+    [allLanes, pick],
+  );
+  const eventCard = useMemo(() => {
+    if (!eventMark) return null;
+    const id = eventMark.doc.id;
+    const start = eventStart(rows, id);
+    return {
+      details: eventDetails(id, links, s.docs),
+      alive: start ? aliveAt(rows, start) : [],
+    };
+  }, [eventMark, rows, links, s.docs]);
+  // Deleted, or its Dates removed: the pick closes (once the Lanes have
+  // loaded). An Event's goes back to the Subject's Lane it was picked on.
   useEffect(() => {
-    if (data && pick && !picked) setPick(null);
-  }, [data, pick, picked, setPick]);
+    if (!data || !pick) return;
+    if (pick.kind === "event") {
+      if (!eventMark) setPick(closeEventPick(pick));
+      else if (pick.subject != null && !picked) setPick({ kind: "event", id: pick.id });
+    } else if (!picked) setPick(null);
+  }, [data, pick, picked, eventMark, setPick]);
   // The Vault extent ignores the filters, so narrowing them does not move the
   // view; Fit all shows it.
   const extent = useMemo(() => vaultExtent(allLanes), [allLanes]);
@@ -553,32 +584,49 @@ export function TimelineView() {
     setPick(null);
     host.current?.focus();
   };
+  /**
+   * Close the Event's card: back to the Subject's Lane it was picked on, the
+   * focus on that Lane, else to nothing, the focus on the Timeline.
+   */
+  const closeEvent = () => {
+    if (!pick) return;
+    const back = closeEventPick(pick);
+    setPick(back);
+    if (back) pickEl.current?.focus({ preventScroll: true });
+    else host.current?.focus();
+  };
   // The pick closed by itself (its document deleted) while the focus was in
-  // its Lane: the focus goes to the Timeline rather than to nowhere.
+  // it: the focus goes to the Timeline rather than to nowhere.
   const hadFocus = useRef(false);
+  const shown = picked != null || eventMark != null;
   useEffect(() => {
-    if (picked || !hadFocus.current) return;
+    if (shown || !hadFocus.current) return;
     hadFocus.current = false;
     const el = document.activeElement;
     if (!el || el === document.body) host.current?.focus();
-  }, [picked]);
+  }, [shown]);
   // A pick from the keyboard, or from a Cluster's list (which goes as it
-  // picks): the focus goes to the picked Lane, its actions next.
+  // picks): the focus goes to what it opened, the picked Lane or the Event's
+  // card, its actions next.
   const pickEl = useRef<HTMLElement>(null);
+  const cardEl = useRef<HTMLElement>(null);
   const focusPick = useRef(false);
-  // The Subject a click just picked with the mouse: a double-click opens its
-  // Hub, though the picked Lane opening moved what is under the pointer.
+  // What a click just picked with the mouse: a double-click opens its Hub,
+  // though the pick opening moved what is under the pointer.
   const clicked = useRef<string | null>(null);
-  const pickPlace = (id: string, focus = false) => {
+  /** Pick a Subject, or an Event (keeping the Subject's Lane open when it is on it). */
+  const choose = (p: TimelinePick, focus = false) => {
     focusPick.current = focus;
-    if (!focus) clicked.current = id;
-    setPick({ kind: "subject", id });
+    if (!focus) clicked.current = p.id;
+    setPick(p.kind === "event" ? pickEvent(pick, p.id, picked) : p);
   };
   useEffect(() => {
-    if (!picked || !focusPick.current) return;
+    if (!focusPick.current) return;
+    const el = pick?.kind === "event" ? (eventMark ? cardEl.current : null) : picked ? pickEl.current : null;
+    if (!el) return;
     focusPick.current = false;
-    pickEl.current?.focus({ preventScroll: true });
-  }, [picked]);
+    el.focus({ preventScroll: true });
+  }, [pick, picked, eventMark]);
   /** Hide the picked Lane, as its margin button does, and close the pick. */
   const hidePick = () => {
     if (!picked) return;
@@ -602,6 +650,28 @@ export function TimelineView() {
         height={Math.max(y2 - y1, 0)}
         fill={`var(--c-${picked.type === "other" ? "note" : picked.type})`}
         fillOpacity={0.08}
+        className="pointer-events-none"
+      />
+    );
+  };
+  /**
+   * The picked Event's moment, from `y1` down to `y2`: a line at its Date, a
+   * band over its Span.
+   */
+  const moment = (y1: number, y2: number) => {
+    if (!eventMark) return null;
+    const x1 = x(eventMark.from);
+    const span = eventMark.to != null;
+    return (
+      <rect
+        data-testid="tl-pick-moment"
+        data-doc={eventMark.doc.id}
+        x={span ? x1 : x1 - 1}
+        y={y1}
+        width={span ? Math.max(x(eventMark.to as number) - x1, 2) : 2}
+        height={Math.max(y2 - y1, 0)}
+        fill="var(--c-event)"
+        fillOpacity={span ? 0.12 : 0.6}
         className="pointer-events-none"
       />
     );
@@ -637,7 +707,7 @@ export function TimelineView() {
       dimmed={dimmed?.has(lane.id) ?? false}
       picked={picked?.id === lane.id}
       onCluster={openCluster}
-      onPick={pickPlace}
+      onPick={choose}
       onEnter={enterMark}
       onLeave={() => setHover(null)}
     />
@@ -678,41 +748,73 @@ export function TimelineView() {
     </>
   );
   const pickedEl = picked && (
+    <TimelinePickedLane
+      lane={picked}
+      placed={pickPlaced}
+      labels={pickLabels}
+      width={svgW}
+      clip="tl-plot-pick"
+      gutter={GUTTER}
+      plotW={plotW}
+      fadeId={`${fadeIds}-pick`}
+      plotProps={plotHandlers}
+      actions={pickActions}
+      sectionRef={pickEl}
+      onClose={closePick}
+      onCluster={openCluster}
+      onPick={choose}
+      onEnter={enterMark}
+      onLeave={() => setHover(null)}
+      background={(h) => (
+        <>
+          {tickLines(0, h)}
+          <g clipPath="url(#tl-plot-pick)">
+            {band(0, h)}
+            {moment(0, h)}
+          </g>
+          {lines.length > 0 && (
+            <EventLinesLayer
+              lines={lines}
+              top={0}
+              bottom={h}
+              active={active}
+              clip="tl-plot-pick"
+              below
+            />
+          )}
+        </>
+      )}
+    />
+  );
+  const eventEl = eventMark && eventCard && (
+    <TimelineEventCard
+      // A new Event, a new card: its alive list cut again.
+      key={eventMark.doc.id}
+      mark={eventMark}
+      details={eventCard.details}
+      alive={eventCard.alive}
+      sectionRef={cardEl}
+      onClose={closeEvent}
+      actions={
+        <Button
+          size="sm"
+          variant="ghost"
+          data-testid="tl-event-hub"
+          className="h-auto min-w-0 text-xs"
+          onClick={() => s.openDoc(eventMark.doc.id)}
+        >
+          <FileText />
+          {t.tl_pick_hub}
+        </Button>
+      }
+    />
+  );
+  // The pick, under the Events Lane: the picked Subject's Lane, then the
+  // picked Event's card.
+  const pickEls = shown && (
     <div onFocus={() => (hadFocus.current = true)}>
-      <TimelinePickedLane
-        lane={picked}
-        placed={pickPlaced}
-        labels={pickLabels}
-        width={svgW}
-        clip="tl-plot-pick"
-        gutter={GUTTER}
-        plotW={plotW}
-        fadeId={`${fadeIds}-pick`}
-        plotProps={plotHandlers}
-        actions={pickActions}
-        sectionRef={pickEl}
-        onClose={closePick}
-        onCluster={openCluster}
-        onPick={pickPlace}
-        onEnter={enterMark}
-        onLeave={() => setHover(null)}
-        background={(h) => (
-          <>
-            {tickLines(0, h)}
-            <g clipPath="url(#tl-plot-pick)">{band(0, h)}</g>
-            {lines.length > 0 && (
-              <EventLinesLayer
-                lines={lines}
-                top={0}
-                bottom={h}
-                active={active}
-                clip="tl-plot-pick"
-                below
-              />
-            )}
-          </>
-        )}
-      />
+      {pickedEl}
+      {eventEl}
     </div>
   );
   const eraLabels = { bce: t.bce, ce: t.ce };
@@ -734,11 +836,13 @@ export function TimelineView() {
       }}
       // Escape closes the pick, from anywhere in the view (not from a
       // popover's portal, which handles its own Escape).
+      // The Event's card goes first, then the Subject's Lane.
       onKeyDown={(e) => {
-        if (e.key !== "Escape" || !picked || e.defaultPrevented) return;
+        if (e.key !== "Escape" || !shown || e.defaultPrevented) return;
         if (!e.currentTarget.contains(e.target as Node)) return;
         e.preventDefault();
-        closePick();
+        if (eventMark) closeEvent();
+        else closePick();
       }}
     >
       <ViewHeader
@@ -932,10 +1036,13 @@ export function TimelineView() {
                       clip="tl-plot"
                     />
                   )}
-                  <g clipPath="url(#tl-plot)">{band(AXIS_H - 8, headH)}</g>
+                  <g clipPath="url(#tl-plot)">
+                    {band(AXIS_H - 8, headH)}
+                    {moment(AXIS_H - 8, headH)}
+                  </g>
                   {pinned === 1 && laneRow(lanes[0], 0, AXIS_H, "tl-plot")}
                 </svg>
-                {!sheet && pickedEl}
+                {!sheet && pickEls}
                 {/* Always mounted, so a screen reader announces the hint
                     when it appears in the live region. */}
                 <div
@@ -990,7 +1097,10 @@ export function TimelineView() {
                   />
                 ) : null,
               )}
-              <g clipPath="url(#tl-plot-below)">{band(0, bodyH)}</g>
+              <g clipPath="url(#tl-plot-below)">
+                {band(0, bodyH)}
+                {moment(0, bodyH)}
+              </g>
               {lines.length > 0 && lanes.length > pinned && (
                 <EventLinesLayer
                   lines={lines}
@@ -1056,22 +1166,22 @@ export function TimelineView() {
           </div>
         )}
       </div>
-      {/* The picked Lane on a phone: a sheet from the bottom, at most half
-          the screen, the Timeline above it still scrolling, moving and
-          zooming. Not modal: nothing is covered. */}
-      {sheet && pickedEl && (
+      {/* The pick on a phone: a sheet from the bottom, at most half the
+          screen, the Timeline above it still scrolling, moving and zooming.
+          Not modal: nothing is covered. */}
+      {sheet && pickEls && (
         <div
           data-testid="tl-pick-sheet"
           className="thin-scroll max-h-[50dvh] shrink-0 overflow-auto rounded-t-xl border-t bg-background shadow-[0_-4px_12px_rgb(0_0_0/0.08)]"
         >
-          {pickedEl}
+          {pickEls}
         </div>
       )}
       {card && (
         <ClusterCard
           state={card}
           onZoom={() => zoomToCluster(card.p)}
-          onPick={(id) => pickPlace(id, true)}
+          onPick={(p) => choose(p, true)}
           onClose={(escaped) => {
             // The card goes with the focus in it: back to the Cluster it came
             // from after Escape, else to the Timeline (a pick then moves it on).
