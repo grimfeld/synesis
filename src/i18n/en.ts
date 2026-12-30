@@ -108,6 +108,10 @@ export const en = {
   tl_filter_props: "Dates",
   tl_filter_search: "Search Lanes",
   tl_filter_in_view: "Only rows in view",
+  /** A Timeline section folded to its title: its kind and how many Subjects it holds. */
+  tl_section_folded: (kind: string, n: string) => `${kind} · ${n}`,
+  tl_section_fold: (kind: string) => `Fold ${kind}`,
+  tl_section_unfold: (kind: string) => `Unfold ${kind}`,
   tl_filter_event_lines: "Event lines",
   tl_lane_hide: (name: string) => `Hide ${name}`,
   /** The picked Subject's Lane (CONTEXT.md, Pick), pinned under the Events Lane. */

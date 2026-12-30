@@ -18,11 +18,19 @@ const rowsShown = () =>
     .get("[data-testid=tl-row]")
     .then(($rows) => [...$rows].map((r) => r.getAttribute("data-subjects")).sort());
 
+/** One section, by kind, and its title. */
+const section = (kind: string) => `[data-testid=tl-section][data-kind=${kind}]`;
+const titleOf = (kind: string) => `${section(kind)} [data-testid=tl-section-title]`;
+
 describe("Timeline rows", () => {
   beforeEach(() => {
     cy.openApp();
     cy.get("[data-testid=nav-timeline]").click();
     cy.get(subjects()).should("have.length.greaterThan", 1);
+  });
+  // The folded sections are a Device setting, which outlives a test.
+  afterEach(() => {
+    cy.bridge("set_timeline_folded_sections", { kinds: [] });
   });
 
   it("draws the Subjects in packed rows, in titled sections by kind, every one named", () => {
@@ -146,5 +154,65 @@ describe("Timeline rows", () => {
       cy.get("[data-testid=tl-hidden-show-all]").click();
       cy.get(laneOf(david.id)).should("exist");
     });
+  });
+
+  it("folds a section to its title with its count from the title's button, keeps the focus there, and remembers it", () => {
+    cy.get(`${section("character")} [data-testid=tl-row]`).then(($rows) => {
+      // Every Character the filters leave, in rows on screen or not.
+      const count = [...$rows]
+        .map((r) => r.getAttribute("data-subjects")!.split(" ").length)
+        .reduce((a, b) => a + b, 0);
+      cy.get(titleOf("character"))
+        .should("match", "button")
+        .and("have.attr", "aria-expanded", "true")
+        .click();
+      cy.get(titleOf("character"))
+        .should("have.text", `Characters · ${count}`)
+        .and("have.attr", "aria-expanded", "false")
+        .and("have.focus");
+      cy.get(`${section("character")} [data-testid=tl-row]`).should("not.exist");
+      cy.get(`${section("character")} [data-testid=tl-subject]`).should("not.exist");
+      // The other sections stay open.
+      cy.get("[data-testid=tl-row]").should("have.length.greaterThan", 0);
+      cy.bridge<{ timeline_folded_sections?: string[] }>("get_settings")
+        .its("timeline_folded_sections")
+        .should("deep.equal", ["character"]);
+      // Still folded after a reload.
+      cy.reload();
+      cy.get("[data-testid=nav-timeline]").click();
+      cy.get(titleOf("character")).should("have.text", `Characters · ${count}`);
+      cy.get(`${section("character")} [data-testid=tl-row]`).should("not.exist");
+      // And open again from the same button, the focus still on it.
+      cy.get(titleOf("character")).click();
+      cy.get(titleOf("character"))
+        .should("have.text", "Characters")
+        .and("have.attr", "aria-expanded", "true")
+        .and("have.focus");
+      cy.get(`${section("character")} [data-testid=tl-row]`).should("have.length", $rows.length);
+      cy.bridge<{ timeline_folded_sections?: string[] }>("get_settings")
+        .its("timeline_folded_sections")
+        .should("deep.equal", []);
+    });
+  });
+
+  it("shows every section's title with all of them folded, and no empty message", () => {
+    // Without the Events Lane, the folded titles are all there is.
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-filter-kinds] [data-value=event]").click();
+    cy.get("body").type("{esc}");
+    cy.get("[data-testid=tl-lane][data-lane=events]").should("not.exist");
+    cy.get("[data-testid=tl-section]").then(($s) => {
+      const kinds = [...$s].map((s) => s.getAttribute("data-kind")!);
+      for (const k of kinds) cy.get(titleOf(k)).click();
+      cy.get("[data-testid=tl-row]").should("not.exist");
+      cy.get("[data-testid=tl-section-title]").should("have.length", kinds.length);
+      for (const k of kinds) cy.get(titleOf(k)).should("contain.text", " · ").and("be.visible");
+      cy.get("[data-testid=tl-empty]").should("not.exist");
+    });
+    // The Events back, as the next test expects them.
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-filter-kinds] [data-value=event]").click();
+    cy.get("body").type("{esc}");
+    cy.get("[data-testid=tl-lane][data-lane=events]").should("exist");
   });
 });

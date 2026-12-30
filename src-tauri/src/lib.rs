@@ -81,6 +81,10 @@ pub struct Settings {
     /// this Device, was seen. Missing means not seen.
     #[serde(default)]
     pub timeline_wheel_hint_seen: bool,
+    /// Timeline: the kinds whose section is folded to its title (spec #384).
+    /// Missing means none folded.
+    #[serde(default)]
+    pub timeline_folded_sections: Vec<String>,
     /// Map: Book numbers a Place must be mentioned in (PLAN §19.13).
     #[serde(default)]
     pub map_books: Vec<u8>,
@@ -332,6 +336,14 @@ fn set_timeline_hidden_lanes(
 #[tauri::command]
 fn set_timeline_wheel_hint_seen(state: State<AppState>, seen: bool) -> CmdResult<()> {
     state.settings.lock().map_err(err)?.timeline_wheel_hint_seen = seen;
+    state.save_settings()
+}
+
+/// The Timeline's folded sections on this Device (spec #384), by kind: the
+/// whole list, replaced at each fold or unfold.
+#[tauri::command]
+fn set_timeline_folded_sections(state: State<AppState>, kinds: Vec<String>) -> CmdResult<()> {
+    state.settings.lock().map_err(err)?.timeline_folded_sections = kinds;
     state.save_settings()
 }
 
@@ -1716,6 +1728,7 @@ pub fn run() {
             set_timeline_filters,
             set_timeline_hidden_lanes,
             set_timeline_wheel_hint_seen,
+            set_timeline_folded_sections,
             set_sync_method,
             pairing::pairing_status,
             pairing::pairing_invite,
@@ -1892,6 +1905,21 @@ mod tests {
         seen.timeline_wheel_hint_seen = true;
         let back: Settings = serde_json::from_str(&serde_json::to_string(&seen).unwrap()).unwrap();
         assert!(back.timeline_wheel_hint_seen);
+    }
+
+    #[test]
+    fn a_settings_file_from_before_folded_sections_loads_with_none_folded() {
+        let old = r#"{"vault_path":null,"timeline_in_view":false}"#;
+        let st: Settings = serde_json::from_str(old).unwrap();
+        assert!(st.timeline_folded_sections.is_empty());
+        let mut folded = st.clone();
+        folded.timeline_folded_sections = vec!["place".into(), "concept".into()];
+        let back: Settings =
+            serde_json::from_str(&serde_json::to_string(&folded).unwrap()).unwrap();
+        assert_eq!(
+            back.timeline_folded_sections,
+            vec!["place".to_string(), "concept".to_string()]
+        );
     }
 
     #[test]

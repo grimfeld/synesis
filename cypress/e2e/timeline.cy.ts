@@ -693,6 +693,35 @@ describe("Timeline", () => {
     });
   });
 
+  it("folds a section to its title and count, and remembers it across a reload", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    const section = "[data-testid=tl-section][data-kind=place]";
+    const title = `${section} [data-testid=tl-section-title]`;
+    cy.get(`${section} [data-testid=tl-row]`).should("have.length.greaterThan", 0);
+    cy.get(title).should("have.text", "Places").click();
+    cy.get(title)
+      .should("have.attr", "aria-expanded", "false")
+      .and("have.focus")
+      .invoke("text")
+      .should("match", /^Places · \d+$/);
+    cy.get(`${section} [data-testid=tl-row]`).should("not.exist");
+    // The other sections keep their rows.
+    cy.get("[data-testid=tl-section][data-kind=character] [data-testid=tl-row]").should("exist");
+    until(
+      "the folded section saved",
+      () => cy.bridge<{ timeline_folded_sections?: string[] }>("get_settings"),
+      (s) => s.timeline_folded_sections?.includes("place") === true,
+    );
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get(subjects("character")).should("exist");
+    cy.get(title).should("have.attr", "aria-expanded", "false");
+    cy.get(`${section} [data-testid=tl-row]`).should("not.exist");
+    cy.get(title).click();
+    cy.get(title).should("have.text", "Places").and("have.focus");
+    cy.get(`${section} [data-testid=tl-row]`).should("have.length.greaterThan", 0);
+  });
+
   it("says when the search matches only hidden Lanes, and shows them from there", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.docByTitle("Zilpah").then((zilpah) => {

@@ -20,6 +20,7 @@ let originalMapType = "atlas";
 type TimelineFilters = { hiddenTypes: string[]; inView: boolean; eventLines: boolean };
 const NO_TIMELINE_FILTERS: TimelineFilters = { hiddenTypes: [], inView: true, eventLines: true };
 let originalTimeline: TimelineFilters = NO_TIMELINE_FILTERS;
+let originalFolded: string[] = [];
 
 before(() => {
   hideScrollbars();
@@ -33,6 +34,7 @@ before(() => {
     timeline_hidden_types?: string[];
     timeline_in_view?: boolean;
     timeline_event_lines?: boolean;
+    timeline_folded_sections?: string[];
   }>("get_settings").then((s) => {
     original = s.vault_path;
     originalLang = s.lang;
@@ -43,6 +45,7 @@ before(() => {
       inView: s.timeline_in_view ?? true,
       eventLines: s.timeline_event_lines ?? true,
     };
+    originalFolded = s.timeline_folded_sections ?? [];
   });
   // The Map's filters are Device settings, kept outside the vault: a Book
   // filter left set (by the reader, or a spec that stopped halfway) shows a
@@ -53,6 +56,8 @@ before(() => {
   // The Timeline's kinds, in-view mode and Event lines are Device settings too:
   // a kind one spec turned off (Events, say) would take its Lanes from the next.
   cy.bridge("set_timeline_filters", NO_TIMELINE_FILTERS);
+  // And its folded sections (spec #384): a folded section has no rows to find.
+  cy.bridge("set_timeline_folded_sections", { kinds: [] });
   // Specs assert English strings; the app may have been left in another language.
   cy.bridge("set_language", { lang: "en" });
   openFreshVault();
@@ -71,6 +76,7 @@ after(() => {
   cy.bridge("set_map_filters", originalMap);
   cy.bridge("set_map_type", { mapType: originalMapType });
   cy.bridge("set_timeline_filters", originalTimeline);
+  cy.bridge("set_timeline_folded_sections", { kinds: originalFolded });
   // Let go of the copy first: its index cannot be removed while it is open.
   // `vault:testVaults` (cypress.config.ts) tells a copy `vault:seed` made from
   // a real Vault that merely has a similar name.
