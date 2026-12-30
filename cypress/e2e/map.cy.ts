@@ -945,7 +945,7 @@ describe("Map", () => {
     // "prayer" is on no Place, but on Solomon's temple, built in Jerusalem
     // in 1034 BCE, and on the Exodus, which set out from Egypt.
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-tags]").click();
     cy.get("[data-slot=popover-content]").contains("button", "prayer").click();
     cy.closePopover();
     cy.runCommand("Go to Map");

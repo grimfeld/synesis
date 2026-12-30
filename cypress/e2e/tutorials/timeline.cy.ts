@@ -61,7 +61,7 @@ describe("Tutorial: Timeline", () => {
         cy.get("@mark").trigger("pointerout", { force: true, pointerType: "mouse" });
         cy.get("[data-testid=tl-event-line]").should("not.exist");
       });
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-display]").click();
     cy.get("[data-testid=tl-event-lines-toggle]").should("not.be.checked").check();
     cy.get("[data-testid=tl-event-line]").should("have.length.greaterThan", 1);
     cy.get("[data-testid=tl-event-lines-toggle]").uncheck();
@@ -216,12 +216,13 @@ describe("Tutorial: Timeline", () => {
     cy.get(subjects()).its("length").then((all) => {
       cy.showOnlyMatches("Paul");
       cy.get("[data-testid=tl-subject][data-type=character]").should("have.length", 1).and("contain", "Paul");
-      cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1").click();
+      cy.get("[data-testid=tl-filter-row]").should("have.attr", "data-active", "1");
+      cy.get("[data-testid=tl-display]").click();
       cy.get("[data-testid=tl-in-view]").should("be.checked");
-      cy.get("[data-testid=tl-filter-clear]").click();
+      cy.closePopover();
+      cy.clearTimelineFilters();
       cy.get(subjects()).should("have.length", all);
     });
-    cy.closePopover();
     cy.tutorialNext();
 
     // 6. Hide a Subject from its Lane, and bring it back from Filter.
@@ -232,7 +233,7 @@ describe("Tutorial: Timeline", () => {
       cy.docByTitle("Paul's conversion").then((ev) =>
         cy.get(`[data-testid=tl-mark][data-doc=${ev.id}]`).should("not.exist"),
       );
-      cy.get("[data-testid=tl-filter]").click();
+      cy.get("[data-testid=tl-active-hidden-open]").click();
       cy.get(`[data-testid=tl-hidden-lane][data-id=${paul.id}] [data-testid=tl-hidden-show]`).click();
       cy.get(`[data-testid=tl-subject][data-subject=${paul.id}]`).should("exist");
       cy.get("[data-testid=tl-hidden-lanes]").should("not.exist");
@@ -287,7 +288,7 @@ describe("Tutorial: Timeline", () => {
     lane("David").should("exist");
     lane("Jeremiah").should("exist");
     lane("Moses").should("not.exist");
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-tags]").click();
     cy.get("[data-slot=popover-content]").contains("button", "prophet").click();
     cy.closePopover();
     cy.get("[data-testid=period]").click();
@@ -353,7 +354,7 @@ describe("Tutorial: Timeline", () => {
       cy.get("[data-testid=tl-pick-hide]").click();
       cy.get(pickLane).should("not.exist");
       cy.get(laneOf(david.id)).should("not.exist");
-      cy.get("[data-testid=tl-filter]").click();
+      cy.get("[data-testid=tl-active-hidden-open]").click();
       cy.get(`[data-testid=tl-hidden-lane][data-id=${david.id}] [data-testid=tl-hidden-show]`).click();
       cy.closePopover();
       cy.get("[data-testid=tl-fit]").click();

@@ -213,9 +213,7 @@ Cypress.Commands.add("showOnlyMatches", (text) => {
 });
 
 Cypress.Commands.add("clearTimelineFilters", () => {
-  cy.get("[data-testid=tl-filter]").click();
   cy.get("[data-testid=tl-filter-clear]").click();
-  cy.closePopover();
 });
 
 Cypress.Commands.add("hubTitle", (title) => {

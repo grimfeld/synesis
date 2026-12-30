@@ -1,7 +1,7 @@
 // The Timeline's search and filters (PLAN §48, spec #385). Search goes to a
 // Subject or an Event and hides nothing; only "Show only matches for '…'"
 // narrows the Timeline by title.
-import { eventCard, eventsLane, hideFromLane, laneOf, pickLane, plot, subjects, view } from "../support/timeline";
+import { eventCard, eventsLane, hideFromLane, laneOf, pickLane, pickSheet, plot, subjects, view } from "../support/timeline";
 
 const search = "[data-testid=tl-search]";
 const option = "[data-testid=tl-search-option]";
@@ -19,8 +19,8 @@ describe("Timeline search", () => {
   // The kinds are a Device setting, which outlives a test.
   afterEach(() => cy.resetTimelineFilters());
 
-  /** The filters in force, as the Filter button counts them. */
-  const active = (n: number) => cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", String(n));
+  /** How many filters are in force: the entries written out in the row. */
+  const active = (n: number) => cy.get("[data-testid=tl-filter-row]").should("have.attr", "data-active", String(n));
 
   it("lists the matching Subjects and Events with their kind and Dates, best first, and hides nothing", () => {
     cy.get(subjects()).then(($s) => {
@@ -108,7 +108,7 @@ describe("Timeline search", () => {
     cy.docByTitle("Abraham").then((abraham) => {
       cy.docByTitle("The Exodus").then((exodus) => {
         hideFromLane(abraham.id);
-        cy.get("[data-testid=tl-filter]").click();
+        cy.get("[data-testid=tl-kinds]").click();
         cy.get("[data-testid=tl-filter-kinds] [data-value=event]").click();
         cy.closePopover();
         cy.get(eventsLane).should("not.exist");
@@ -183,5 +183,366 @@ describe("Timeline search", () => {
     cy.get(option).should("have.length", 50);
     cy.get("[data-testid=tl-search-more]").should("contain", "3 more matches");
     cy.get(only).should("exist");
+  });
+});
+
+const tid = (id: string) => `[data-testid=${id}]`;
+const row = tid("tl-filter-row");
+const chip = "[data-entry]";
+/** The entries written out in the row, in order. */
+const entries = (texts: string[]) =>
+  cy.get(row).should(($r) => {
+    expect([...$r[0].querySelectorAll(chip)].map((c) => c.textContent)).to.deep.equal(texts);
+    expect($r.attr("data-active")).to.equal(String(texts.length));
+  });
+/** Close a popover, and wait for the focus it hands back to its button a moment after. */
+const closeFrom = (button: string) => {
+  cy.closePopover();
+  cy.get(tid(button)).should("have.focus");
+};
+/** Open a filter, choose in it, and close it. */
+const choose = (button: string, option: string) => {
+  cy.get(tid(button)).click();
+  cy.get(option).click();
+  closeFrom(button);
+};
+const choosePlace = (title: string) =>
+  cy.docByTitle(title).then((p) => choose("period-places", `${tid("period-place-option")}[data-id="${p.id}"]`));
+const setPeriod = (from: string, to: string) => {
+  cy.get(tid("period")).click();
+  cy.get(tid("period-from")).type(from);
+  cy.get(tid("period-to")).type(to);
+  closeFrom("period");
+};
+/**
+ * Remove an entry from the keyboard: the focus on its ✕, then a real Space (`cy.press` sends an
+ * Enter without the character a button needs).
+ */
+const removeByKey = (selector: string) => {
+  cy.get(selector).focus().should("have.focus");
+  cy.press(Cypress.Keyboard.Keys.SPACE);
+};
+
+describe("Timeline filter row", () => {
+  const open = () => {
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get(subjects()).should("have.length.greaterThan", 1);
+  };
+  beforeEach(open);
+  afterEach(() => cy.resetTimelineFilters());
+
+  it("shows the filters' names only, with nothing active", () => {
+    entries([]);
+    cy.get(`${row} button`).then(($b) =>
+      expect([...$b].map((b) => b.textContent)).to.deep.equal(["Period", "Places", "Kinds", "Dates", "Tags", "Display"]),
+    );
+    cy.get(search).should("be.visible");
+    cy.get(tid("tl-filter-clear")).should("not.exist");
+  });
+
+  it("writes out every active filter with its own ✕, which takes off that one alone", () => {
+    cy.get(subjects()).then(($all) => {
+      setPeriod("1100", "1000");
+      choosePlace("Bethlehem");
+      choose("tl-kinds", "[data-value=place]");
+      choose("tl-dates", "[data-value=born]");
+      choose("tl-tags", "[data-value=prayer]");
+      cy.showOnlyMatches("david");
+      entries(["1100–1000 BCE", "Bethlehem", "Places hidden", "Born", "prayer", "Only matches for “david”"]);
+      // The buttons keep their plain names.
+      cy.get(tid("period")).should("have.text", "Period");
+      cy.get(tid("period-clear")).click();
+      entries(["Bethlehem", "Places hidden", "Born", "prayer", "Only matches for “david”"]);
+      cy.get(tid("tl-active-title-remove")).click();
+      entries(["Bethlehem", "Places hidden", "Born", "prayer"]);
+      cy.get(tid("tl-active-kind-remove")).click();
+      entries(["Bethlehem", "Born", "prayer"]);
+      cy.get(tid("tl-active-date-remove")).click();
+      cy.get(tid("period-place-remove")).click();
+      entries(["prayer"]);
+      cy.get(tid("period-tag-remove")).click();
+      entries([]);
+      cy.get(subjects()).should("have.length", $all.length);
+    });
+  });
+
+  it("clears every filter at once, the hidden Subjects included, and neither option of Display", () => {
+    cy.docByTitle("Paul").then((paul) => {
+      hideFromLane(paul.id);
+      setPeriod("1100", "1000");
+      choosePlace("Bethlehem");
+      choose("tl-kinds", "[data-value=place]");
+      choose("tl-dates", "[data-value=born]");
+      choose("tl-tags", "[data-value=prayer]");
+      cy.showOnlyMatches("david");
+      cy.get(tid("tl-display")).click();
+      cy.contains("label", "Only what's on screen").find(tid("tl-in-view")).should("be.checked").uncheck();
+      cy.get(tid("tl-event-lines-toggle")).check();
+      cy.closePopover();
+      // Counted: the seven filters, not the two options.
+      cy.get(row).should("have.attr", "data-active", "7");
+      cy.get(tid("tl-filter-clear")).click();
+      entries([]);
+      cy.get(tid("tl-filter-clear")).should("not.exist");
+      // It went with the focus: on the row's first button.
+      cy.get(tid("period")).should("have.focus");
+      cy.get(laneOf(paul.id)).should("exist");
+      cy.get(tid("tl-display")).click();
+      cy.get(tid("tl-in-view")).should("not.be.checked");
+      cy.get(tid("tl-event-lines-toggle")).should("be.checked");
+    });
+  });
+
+  it("holds the hidden Subjects in one entry: its list shows one or all of them back, its ✕ all", () => {
+    cy.docByTitle("Paul").then((paul) =>
+      cy.docByTitle("Timothy").then((timothy) => {
+        for (const d of [paul, timothy]) hideFromLane(d.id);
+        entries(["2 hidden"]);
+        cy.get(tid("tl-active-hidden-open")).click();
+        cy.get(tid("tl-hidden-lane")).should("have.length", 2);
+        // The one shown leaves the list: the focus goes to the next one's Show.
+        cy.get(`${tid("tl-hidden-lane")}[data-id=${paul.id}] button`).click();
+        cy.get(laneOf(paul.id)).should("exist");
+        cy.get(`${tid("tl-hidden-lane")}[data-id=${timothy.id}] button`).should("have.focus");
+        entries(["1 hidden"]);
+        // The last one, and the entry with it.
+        cy.focused().click();
+        entries([]);
+        cy.get("[data-slot=popover-content]").should("not.exist");
+        cy.get(laneOf(timothy.id)).should("exist");
+        cy.get(tid("tl-kinds")).should("have.focus");
+        for (const d of [paul, timothy]) hideFromLane(d.id);
+        cy.get(tid("tl-active-hidden-open")).click();
+        cy.get(tid("tl-hidden-show-all")).click();
+        entries([]);
+        cy.get(tid("tl-kinds")).should("have.focus");
+        for (const d of [paul, timothy]) hideFromLane(d.id);
+        cy.get(tid("tl-active-hidden-remove")).should("have.attr", "aria-label", "Show all").click();
+        entries([]);
+        cy.get(laneOf(paul.id)).should("exist");
+      }),
+    );
+  });
+
+  it("moves the focus to the next entry as one is removed from the keyboard, else to its button", () => {
+    choosePlace("Bethlehem");
+    choosePlace("Jerusalem");
+    choose("tl-dates", "[data-value=born]");
+    removeByKey(`${tid("period-place")}:first ${tid("period-place-remove")}`);
+    entries(["Jerusalem", "Born"]);
+    cy.get(`${tid("period-place")} ${tid("period-place-remove")}`).should("have.focus");
+    cy.press(Cypress.Keyboard.Keys.SPACE);
+    cy.get(tid("tl-active-date-remove")).should("have.focus");
+    cy.press(Cypress.Keyboard.Keys.SPACE);
+    entries([]);
+    cy.get(tid("tl-dates")).should("have.focus");
+    choosePlace("Bethlehem");
+    removeByKey(tid("period-place-remove"));
+    cy.get(tid("period-places")).should("have.focus");
+    setPeriod("1100", "1000");
+    removeByKey(tid("period-clear"));
+    cy.get(tid("period")).should("have.focus");
+    choose("tl-kinds", "[data-value=place]");
+    removeByKey(tid("tl-active-kind-remove"));
+    cy.get(tid("tl-kinds")).should("have.focus");
+    choose("tl-tags", "[data-value=prayer]");
+    removeByKey(tid("period-tag-remove"));
+    cy.get(tid("tl-tags")).should("have.focus");
+    cy.showOnlyMatches("david");
+    removeByKey(tid("tl-active-title-remove"));
+    cy.get(search).should("have.focus");
+  });
+
+  it("counts the undated only while a Period is set", () => {
+    cy.bridge("create_document", { docType: "character", title: "Jael", fields: {} });
+    open();
+    cy.get(tid("period-undated")).should("not.exist");
+    choose("tl-kinds", "[data-value=place]");
+    cy.get(tid("period-undated")).should("not.exist");
+    setPeriod("1100", "1000");
+    cy.get(tid("period-undated")).should("have.text", "1 undated not shown");
+    // A hidden kind is not left out by the Period.
+    choose("tl-kinds", "[data-value=character]");
+    cy.get(tid("period-undated")).should("not.exist");
+  });
+
+  it("wraps many entries onto more lines, and cuts a long name with the whole of it in the tooltip", () => {
+    const long = `Valley of ${"Jehoshaphat ".repeat(6)}`.trim();
+    cy.bridge("create_document", { docType: "place", title: long, fields: {} });
+    cy.viewport(1000, 800);
+    open();
+    choosePlace(long);
+    choosePlace("Bethlehem");
+    choosePlace("Jerusalem");
+    choosePlace("Corinth");
+    cy.contains(tid("period-place"), "Valley").find(`[title="${long}"]`).should(($n) => {
+      expect($n[0].scrollWidth, "cut").to.be.greaterThan($n[0].clientWidth);
+    });
+    cy.get(row).should(($r) => {
+      const tops = [...$r[0].querySelectorAll(chip)].map((c) => c.getBoundingClientRect().top);
+      expect(Math.max(...tops), "more than one line").to.be.greaterThan($r[0].getBoundingClientRect().top + 30);
+      expect($r[0].scrollWidth).to.be.lte($r[0].clientWidth);
+    });
+  });
+
+  it("says so when there is nothing to choose from", () => {
+    cy.query<{ id: string; type: string }[]>({ kind: "list", docType: null }).then((docs) => {
+      for (const d of docs) cy.bridge("delete_document", { id: d.id });
+    });
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get(tid("tl-empty")).should("exist");
+    for (const button of ["tl-dates", "tl-tags"]) {
+      cy.get(tid(button)).click();
+      cy.get(tid("tl-filter-no-choices")).should("contain", "Nothing to choose from yet");
+      cy.closePopover();
+    }
+  });
+
+  it("offers Clear filters, and Show for hidden matches, when nothing matches", () => {
+    cy.docByTitle("Zilpah").then((zilpah) => {
+      hideFromLane(zilpah.id);
+      choose("tl-kinds", "[data-value=event]");
+      cy.showOnlyMatches("Zilpah");
+      cy.get(tid("tl-empty")).should("contain", "1 matching Lane is hidden.");
+      cy.get(tid("tl-empty-show-hidden")).click();
+      entries(["Events hidden", "Only matches for “Zilpah”"]);
+      choose("tl-kinds", "[data-value=character]");
+      cy.get(tid("tl-empty")).should("contain", "No Lane matches the filters");
+      cy.get(tid("tl-empty-clear")).click();
+      entries([]);
+      cy.get(tid("tl-empty")).should("not.exist");
+    });
+  });
+});
+
+describe("Timeline filter row on a phone", () => {
+  const line = tid("tl-active-line");
+  const open = () => {
+    cy.viewport(390, 760);
+    cy.openApp();
+    cy.get("[data-sidebar=trigger]").first().click();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+    cy.get(subjects()).should("have.length.greaterThan", 1);
+  };
+  beforeEach(open);
+  afterEach(() => cy.resetTimelineFilters());
+
+  it("is a search button and a Filter button, and no line, with nothing active", () => {
+    cy.get(`${row} button`).should("have.length", 2);
+    cy.get(line).should("not.exist");
+    cy.get(search).should("not.exist");
+    cy.get(tid("tl-filter")).should("contain", "Filter");
+  });
+
+  it("opens the search over the row, and gives the focus back as it closes", () => {
+    cy.docByTitle("David").then((david) => {
+      cy.get(tid("tl-search-open")).click();
+      cy.get(search).should("have.focus").type("david");
+      cy.get(list).should("be.visible").then(($l) => {
+        const r = $l[0].getBoundingClientRect();
+        // Whole, over the Timeline, not cut by the row.
+        const at = $l[0].ownerDocument.elementFromPoint(r.left + r.width / 2, r.bottom - 6);
+        expect($l[0].contains(at), "the list's foot on top").to.equal(true);
+        expect(r.right).to.be.lte(390);
+      });
+      // Escape is the list's, the box's text's, then the box's own.
+      cy.get(search).type("{esc}");
+      cy.get(list).should("not.exist");
+      cy.get(search).type("{esc}").should("have.value", "");
+      cy.get(search).type("{esc}");
+      cy.get(search).should("not.exist");
+      cy.get(tid("tl-search-open")).should("have.focus").click();
+      cy.get(tid("tl-search-close")).click();
+      cy.get(tid("tl-search-open")).should("have.focus").click();
+      cy.get(search).type("david");
+      cy.get(optionOf(david.id)).click();
+      cy.get(pickSheet).should("have.attr", "data-lane", david.id).and("have.focus");
+      cy.get(search).should("not.exist");
+      // The box's Escape leaves the pick open.
+      cy.get(tid("tl-search-open")).click();
+      cy.get(search).type("{esc}");
+      cy.get(pickSheet).should("exist");
+    });
+  });
+
+  it("narrows by title from the search, the entry's ✕ giving the focus to the search button", () => {
+    cy.get(tid("tl-search-open")).click();
+    cy.get(search).type("david");
+    cy.get(only).click();
+    entries(["Only matches for “david”"]);
+    cy.get(tid("tl-search-open")).should("have.focus");
+    removeByKey(tid("tl-active-title-remove"));
+    cy.get(line).should("not.exist");
+    cy.get(tid("tl-search-open")).should("have.focus");
+  });
+
+  it("holds every filter and Display in the sheet, with Clear filters", () => {
+    cy.docByTitle("Paul").then((paul) => {
+      hideFromLane(paul.id, pickSheet);
+      cy.get(tid("tl-filter")).click();
+      cy.get(tid("tl-filter-sheet")).should("have.focus").within(() => {
+        cy.get(tid("period-from")).type("1100");
+        cy.get(tid("period-to")).type("1000");
+        cy.get(tid("period-places-search")).type("Bethlehem");
+        cy.get(tid("period-place-option")).first().click();
+        cy.get(`${tid("tl-filter-kinds")} [data-value=place]`).click();
+        cy.get(`${tid("tl-filter-dates")} [data-value=born]`).click();
+        cy.get(`${tid("tl-filter-tags")} [data-value=prayer]`).click();
+        cy.get(tid("tl-event-lines-toggle")).check();
+        cy.get(tid("tl-in-view")).should("be.checked");
+      });
+      cy.get(tid("tl-hidden-show")).click();
+      cy.get(tid("tl-filter-sheet")).should("have.focus");
+      cy.get("body").type("{esc}");
+      cy.get(tid("tl-filter-sheet")).should("not.exist");
+      cy.get(tid("tl-filter")).should("have.focus");
+      entries(["1100–1000 BCE", "Bethlehem", "Places hidden", "Born", "prayer"]);
+      cy.get(tid("tl-filter")).click();
+      cy.get(tid("tl-filter-clear")).click();
+      cy.get(tid("tl-filter-clear")).should("not.exist");
+      cy.get(tid("tl-filter-sheet")).should("have.focus");
+      cy.get(tid("tl-event-lines-toggle")).should("be.checked");
+      cy.get("body").type("{esc}");
+      cy.get(line).should("not.exist");
+    });
+  });
+
+  it("scrolls the entries sideways on one line, a removed one giving the focus to the next, else to Filter", () => {
+    cy.get(tid("tl-filter")).click();
+    for (const kind of ["event", "place", "concept", "journey"]) cy.get(`${tid("tl-filter-kinds")} [data-value=${kind}]`).click();
+    cy.get("body").type("{esc}");
+    cy.get(tid("tl-filter-sheet")).should("not.exist");
+    entries(["Events hidden", "Places hidden", "Concepts hidden", "Journeys hidden"]);
+    cy.get(line).should(($l) => {
+      expect($l[0].scrollWidth).to.be.greaterThan($l[0].clientWidth);
+      expect(new Set([...$l[0].querySelectorAll(chip)].map((c) => c.getBoundingClientRect().top)).size).to.equal(1);
+    });
+    removeByKey(`[data-entry="kind:event"] [data-remove]`);
+    cy.get(`[data-entry="kind:place"] [data-remove]`).should("have.focus");
+    removeByKey(`[data-entry="kind:journey"] [data-remove]`);
+    cy.get(tid("tl-filter")).should("have.focus");
+    entries(["Places hidden", "Concepts hidden"]);
+  });
+});
+
+describe("The Map's Period row", () => {
+  it("is as before: the Period on its button, a chip for each Place, Clear Period at the end", () => {
+    cy.openApp();
+    cy.get("[data-testid=nav-map]").click();
+    cy.get(tid("period-text")).should("have.text", "Period");
+    cy.get(tid("tl-filter-row")).should("not.exist");
+    setPeriod("1100", "1000");
+    cy.get(`${tid("period")} ${tid("period-text")}`).should("have.text", "1100–1000 BCE");
+    cy.get(tid("period")).should("have.attr", "data-active", "true");
+    choosePlace("Bethlehem");
+    cy.get(`${tid("period-bar")} ${tid("period-place")}`).should("have.text", "Bethlehem");
+    cy.get(tid("period-clear")).should("have.text", "Clear Period").click();
+    cy.get(tid("period-text")).should("have.text", "Period");
+    // The same Places on the Timeline.
+    cy.get("[data-testid=nav-timeline]").click();
+    entries(["Bethlehem"]);
   });
 });

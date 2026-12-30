@@ -25,6 +25,7 @@ export function TimelineSearch({
   matched,
   hiddenLanes,
   loaded,
+  wide = false,
   onPick,
   onShowOnly,
 }: {
@@ -37,6 +38,8 @@ export function TimelineSearch({
   hiddenLanes: string[];
   /** The Dates are read: until then no match can say what it has. */
   loaded: boolean;
+  /** The box takes the row's width (a phone's row). */
+  wide?: boolean;
   /** Pick this and move to its years, the focus on what it opens. */
   onPick: (pick: TimelinePick) => void;
   /** Set the title filter. */
@@ -96,7 +99,7 @@ export function TimelineSearch({
   const row = "flex min-w-0 cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs";
 
   return (
-    <div className="relative min-w-0">
+    <div className={cn("relative min-w-0", wide && "flex-1")}>
       <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
       <Input
         {...inputProps}
@@ -104,7 +107,7 @@ export function TimelineSearch({
         aria-label={t.tl_search_label}
         placeholder={t.tl_search}
         autoComplete="off"
-        className="h-8 w-40 pl-7 text-xs"
+        className={cn("h-8 pl-7 text-xs", wide ? "w-full" : "w-40")}
       />
       {/* Always mounted, so a screen reader announces what appears in it. */}
       <span role="status" className="sr-only">

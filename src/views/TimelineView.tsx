@@ -15,7 +15,7 @@
 // (`TimelinePickedLane`), a band marks its years through every row and the
 // Subjects sharing none are dimmed; a double-click opens a Hub. The picked
 // Lane has Open Hub, Zoom to its years and Hide; a hidden Subject is listed
-// in Filter, with Show and Show all. A click on an Event picks it
+// in the filter row, with Show and Show all. A click on an Event picks it
 // (spec #445): its card (`TimelineEventCard`) shows its Date, Places and
 // Characters and who was alive then, and its moment is marked through every
 // Lane; picked from a picked Subject's Lane, that Lane stays open above it.
@@ -60,7 +60,6 @@ import {
   outsideLimits,
   vaultExtent,
   yearTicks,
-  hiddenLaneList,
   hiddenMatches,
   clearFilters,
   leastCertain,
@@ -119,9 +118,7 @@ import { hideLane } from "@/lib/timelineFilters";
 import { filterByPeriod, isFiltered, itemsOf, NO_PERIOD_FILTER, tiesOf } from "@/lib/period";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { useQuery } from "@/lib/useQuery";
-import { TimelineFilters } from "@/components/TimelineFilters";
-import { TimelineSearch } from "@/components/TimelineSearch";
-import { PeriodBar } from "@/components/PeriodBar";
+import { TimelineFilterRow } from "@/components/TimelineFilterRow";
 import { useStore } from "@/lib/store";
 import { propertyLabel, useFormat, useLang, useT } from "@/i18n";
 import { OverviewStrip } from "@/components/OverviewStrip";
@@ -631,7 +628,7 @@ export function TimelineView() {
     () => rowsWindow(layout, scrolled.at, scrolled.margin, keep),
     [layout, scrolled, keep],
   );
-  // A Subject picked whose row is out of sight (from the Filter, a Hub's
+  // A Subject picked whose row is out of sight (from the search, a Hub's
   // Open in Timeline, a Cluster's list): its row is scrolled into view,
   // below the pinned header as the pick has grown it. A pick made before its
   // row is there (the Timeline opened from a Hub, still loading) waits for
@@ -754,10 +751,6 @@ export function TimelineView() {
     const unhidden = matchedLanes(input(perioded.rows), { ...f, hiddenLanes: [] });
     return hiddenMatches(f.inView ? cullToView(unhidden, from, to) : unhidden, f.hiddenLanes);
   }, [nothing, f, perioded.rows, input, from, to]);
-  const hiddenDocs = useMemo(
-    () => hiddenLaneList(f.hiddenLanes, s.docs),
-    [f.hiddenLanes, s.docs],
-  );
   // Placed once per render: the Events Lane's marks are also where its lines go.
   const placed = eventsLane ? placedFor(eventsLane) : [];
   const dimmed = useMemo(
@@ -831,7 +824,7 @@ export function TimelineView() {
     const el = document.activeElement;
     if (!el || el === document.body) host.current?.focus(options);
   };
-  // The focused Subject's mark gone with its row (Only rows in view left it
+  // The focused Subject's mark gone with its row (Only what's on screen left it
   // out as the years moved, a filter matched it no more): the focus goes to
   // the Timeline, never to nowhere.
   useLayoutEffect(() => {
@@ -926,7 +919,7 @@ export function TimelineView() {
       card.querySelector<HTMLButtonElement>(`[data-testid="tl-event-${d}"]:not(:disabled)`);
     (enabled(dir) ?? enabled(other) ?? card).focus({ preventScroll: true });
   }, [pick, eventMark]);
-  /** Hide the picked Subject, and close the pick; Filter lists it, with Show. */
+  /** Hide the picked Subject, and close the pick; the filter row lists it, with Show. */
   const hidePick = () => {
     if (!picked) return;
     // An update, not `f`: a burst of hides all sticks.
@@ -1219,7 +1212,7 @@ export function TimelineView() {
         title={t.views.timeline}
         icon={<CalendarRange />}
         tutorials={{ kind: "timeline" }}
-        // Tighter below 360px, so seven buttons and the Tutorials' "?" stay
+        // Tighter below 360px, so six buttons and the Tutorials' "?" stay
         // on one row on a 320px phone.
         className="max-[359px]:gap-1 max-[359px]:px-2"
       >
@@ -1229,27 +1222,6 @@ export function TimelineView() {
           {nothing ? t.no_timeline : t.timeline_hint(MOD)}
         </span>
         <div className="ml-auto flex items-center gap-1">
-          <div className="hidden lg:block">
-            <TimelineSearch
-              rows={rows}
-              lanes={allLanes}
-              matched={matched}
-              hiddenLanes={f.hiddenLanes}
-              loaded={!!data}
-              onPick={(p) => { choose(p, true); setGoTo(p.id); }}
-              onShowOnly={(search) => s.setTimelineFilters({ ...f, search })}
-            />
-          </div>
-          <TimelineFilters
-            filters={f}
-            onChange={s.setTimelineFilters}
-            selectedTags={pf.tags}
-            onTags={(tags) => s.setPeriodFilter({ ...pf, tags })}
-            tagChoices={tagChips}
-            props={propChips}
-            typeLabel={(ty) => t.types_plural[ty] ?? ty}
-            hidden={hiddenDocs}
-          />
           {/* Icon-only, so the row still fits a 320px phone in French. */}
           <Button
             size="icon-sm"
@@ -1302,7 +1274,17 @@ export function TimelineView() {
           </Button>
         </div>
       </ViewHeader>
-      <PeriodBar undated={perioded.undated} />
+      <TimelineFilterRow
+        phone={sheet}
+        rows={rows}
+        lanes={allLanes}
+        matched={matched}
+        loaded={!!data}
+        tags={tagChips}
+        dates={propChips}
+        undated={perioded.undated}
+        onPick={(p) => { choose(p, true); setGoTo(p.id); }}
+      />
       <div
         ref={host}
         data-testid="timeline"
