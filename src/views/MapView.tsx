@@ -154,7 +154,7 @@ export function MapView() {
   const openCard = useRef<(id: string, by: "pointer" | "keyboard", event?: string) => void>(() => {});
   openCard.current = (id, by, event) => {
     if (drawingRef.current) return;
-    // Its card already open: Enter takes the focus to it, a click keeps it;
+    // Its card already open: Enter or Space takes the focus to it, a click keeps it;
     // another of its Events' marks moves the highlight there.
     if (cardOf?.id === id) {
       if (event && event !== cardOf.event) setCardOf({ ...cardOf, event });

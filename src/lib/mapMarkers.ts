@@ -29,7 +29,7 @@ export interface MarkerSpec {
   tip?: boolean;
   /** CSS custom properties on the element, for its html and its tooltip. */
   vars?: Record<string, string | number>;
-  /** A click or Enter: `by` says which, so a card opened by keyboard can take the focus. */
+  /** A click, Enter or Space: `by` says which, so a card opened by keyboard can take the focus. */
   onOpen?: (by: "pointer" | "keyboard") => void;
   /**
    * A double-click, after the two clicks have opened it: a Place's pin opens
