@@ -289,6 +289,11 @@ describe("Tutorial: Map & Journeys", () => {
     cy.tutorialStep(10);
     cy.tutorialCommand("create.place");
     cy.get("[data-testid=gazetteer] input").type("Antioch");
+    // The Vault has one of the places of this name; the others stay pickable.
+    cy.get("[data-testid=place-known] [data-testid=place-known-place]")
+      .should("have.length", 1)
+      .and("contain", "You already have one of the places of this name: Antioch");
+    cy.get("[data-testid=gazetteer-option][data-id=ae41ab4][data-recognized]").should("exist");
     cy.get("[data-testid=gazetteer-option]")
       .filter(":has([data-testid=place-row-note]:contains('in Pisidia'))")
       .click();
@@ -321,8 +326,49 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=journey-stop-close]").click();
     cy.tutorialNext();
 
-    // 12. Do it once: a Journey through a Place the gazetteer makes, kind and all.
+    // 12. The New Place dialog says the Vault has Ephesus, by its French name,
+    //     and opens it; a second one could still be created (PLAN §43).
     cy.tutorialStep(11);
+    cy.tutorialCommand("create.place");
+    cy.get("[data-testid=gazetteer] input").type("Éphèse");
+    cy.get("[data-testid=place-known] [data-testid=place-known-place]")
+      .should("have.length", 1)
+      .and("contain", "You already have this Place: Ephesus");
+    cy.get("[data-testid=new-doc-form]").contains("button", "Create").should("be.enabled");
+    cy.get("[data-testid=place-known-open]").click();
+    cy.get("[data-testid=new-doc-form]").should("not.exist");
+    cy.hubTitle("Ephesus");
+    cy.get("[data-testid=hub-header] [data-testid=doc-title]").should("have.focus");
+    cy.tutorialNext();
+
+    // 13. A link to a missing page: the dialog that creates it offers the
+    //     Bible places list for a Place, searched by the link's name; the page
+    //     keeps the link's title, so the link resolves to it (PLAN §43).
+    cy.tutorialStep(12);
+    cy.bridge("create_document", { docType: "note", title: "On the road to Lystra", fields: {}, body: "Paul came to [[Lystra]].\n" });
+    cy.get("[data-testid=group-unresolved]").click();
+    cy.get("[data-testid=unresolved-item]").contains("Lystra").click();
+    cy.get("[data-testid=create-link]").should("exist");
+    cy.get("[data-testid=new-doc-type-place]").click();
+    cy.get("[data-testid=create-link] [data-testid=gazetteer] input").should("have.value", "Lystra");
+    cy.get("[data-testid=gazetteer-option]").contains("[data-testid=place-row-name]", /^Lystra$/).click();
+    cy.get("[data-testid=create-link-place]").should("contain", "Lystra");
+    cy.get("[data-testid=create-link-create]").click();
+    cy.get("[data-testid=create-link]").should("not.exist");
+    cy.hubTitle("Lystra");
+    cy.get("[data-testid=backlinks]").should("contain", "On the road to Lystra");
+    cy.docByTitle("Lystra").then((d) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+        expect(text).to.match(/^bible_place: \w+$/m);
+        expect(text).to.match(/^lat: /m);
+      });
+    });
+    cy.runCommand("Go to Map");
+    cy.get("[data-testid=map] .map-name").should("contain", "Lystra");
+    cy.tutorialNext();
+
+    // 14. Do it once: a Journey through a Place the gazetteer makes, kind and all.
+    cy.tutorialStep(13);
     cy.tutorialCommand("create.journey");
     cy.get("[data-testid=new-doc-title]").type("Paul's first journey");
     cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();

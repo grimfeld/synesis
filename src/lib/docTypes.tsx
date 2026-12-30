@@ -15,6 +15,7 @@
 // across three descriptors would move complexity rather than concentrate it.
 import type { ReactNode } from "react";
 import type {
+  DocSummary,
   DocType,
   DocumentPayload,
   EventCharacters,
@@ -22,6 +23,7 @@ import type {
   PropertyType,
 } from "@/lib/api";
 import type { SaveStatus } from "@/lib/liveDocument";
+import { tieEntry } from "@/lib/tieList";
 
 /** Everything a Hub section might need, whatever the type turns out to be. */
 export interface SectionProps {
@@ -337,6 +339,23 @@ export function unpickTie(value: string | undefined, id: string): string {
 }
 
 /**
+ * The New Event dialog's Place fields for the Place picked, or none when the
+ * pick is cleared: its title and its id.
+ */
+export function eventPlaceFields(doc: DocSummary | undefined): Record<string, string> {
+  return { place: doc?.title ?? "", place_id: doc?.id ?? "" };
+}
+
+/**
+ * The New Event form at Create, its Place picked linked against `docs` as they
+ * are then (`tieEntry`, a path link when another page shares its title).
+ */
+export function withPlaceLink(f: Record<string, string>, docs: DocSummary[]): Record<string, string> {
+  const place = docs.find((d) => d.id === f.place_id);
+  return place ? { ...f, place_link: tieEntry(place, docs) } : f;
+}
+
+/**
  * Turn a filled-in New dialog into frontmatter, per type.
  *
  * Pure, and kept out of the dialog's submit handler so it can be read and
@@ -379,8 +398,9 @@ export const FRONTMATTER: Record<
   },
   event: (f) => {
     const out: Frontmatter = spanOf("event", f);
-    // `place_link` is the link to the Place picked (`tieEntry`: a path link
-    // when its title is shared); a bare title is linked by name.
+    // `place_link` is the link to the Place picked (`withPlaceLink` at Create,
+    // or the Timeline's Lane, `spotEventFields`: a path link when its title is
+    // shared); a bare title is linked by name.
     if (f.place_link) out.place = f.place_link;
     else if (f.place) out.place = `[[${f.place}]]`;
     // Always a list, even of one: the shape an Event's `characters` keeps.

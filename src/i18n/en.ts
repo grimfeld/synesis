@@ -190,7 +190,7 @@ export const en = {
     "Subjects and Sources this document names without linking. Linking one inserts a link and leaves the words as they are.",
   no_linkables: "No unlinked names in this document.",
   linkable_count: (n: number) => `${n}×`,
-  ambiguous_pick: "Two documents share this name — pick one:",
+  ambiguous_pick: "More than one page goes by this name. Pick one:",
   ambiguous_titles: "Ambiguous titles",
   via: "via",
   inferred: "inferred",
@@ -1033,6 +1033,13 @@ export const en = {
   gazetteer_hint:
     "Places from OpenBible.info (CC BY 4.0), found by their name, another Bible spelling, their modern name or a Passage that names them (“Acts 13”). Pick one to fill the coordinates.",
   place_row_verses: (n: number) => (n === 1 ? "1 verse" : `${n} verses`),
+  /** The New Place dialog's notice: the Vault already has a Place of the name typed (PLAN §43). */
+  place_known: (title: string) => `You already have this Place: ${title}`,
+  /** The same when Bible places share the name: the Vault has one of them. */
+  place_known_one: (title: string) => `You already have one of the places of this name: ${title}`,
+  place_known_open: "Open it",
+  /** The missing-page dialog's × beside the Bible place picked: undo the pick. */
+  place_pick_remove: (name: string) => `Remove the pick: ${name}`,
   /** A picker row for a Place the Vault holds that is this Bible place (PLAN §43). */
   place_in_vault: "In your Vault",
   /** The question when the user's Place lies near two Bible places of its name (PLAN §43). */

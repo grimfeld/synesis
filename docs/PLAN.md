@@ -1606,7 +1606,7 @@ Packed rows (the next spec); the margin's hide button stays until then. Editing 
 
 ## 43. Picked Places: names, ID and recognition (spec #454, part 1 of #393)
 
-Picking a Bible place made a page that the app then forgot came from the list: a Vault with "Éphèse" was offered "Ephesus" as a new Place, and once it held an Antioch the pickers never offered the other one, while nothing on the page said which Antioch it was. ADR 0029. A picked Place now gets a clear title, an Alias in the other language and the ID of its entry, and the pickers recognize a Place the Vault already has. The New Place dialog's "You already have this Place" notice, the missing-page dialog and links to shared titles are part 2 of #393; giving the ID to Places made before is #394.
+Picking a Bible place made a page that the app then forgot came from the list: a Vault with "Éphèse" was offered "Ephesus" as a new Place, and once it held an Antioch the pickers never offered the other one, while nothing on the page said which Antioch it was. ADR 0029. A picked Place now gets a clear title, an Alias in the other language and the ID of its entry, and the pickers recognize a Place the Vault already has. The New Place dialog then says when the Vault already has the Place being typed, the dialog that creates a missing page offers the list, and the links the app writes to a shared title point at that very page (spec #455, part 2 of #393); giving the ID to Places made before is #394.
 
 ### The names a pick gives
 
@@ -1641,8 +1641,35 @@ In a Journey's Stop picker and the shared Place picker:
 1. **Recognized (`same`).** The Place is listed as the user's own, under its own title, with the list's note, modern name and verses and the tag "In your Vault". The list's row for that entry is not offered. Having Antioch in Syria no longer hides Antioch in Pisidia, which is still offered as a new Place. Rows carry `data-recognized` (`journey-stop-option`, `picker-option`, `picker-extra`).
 2. **Name only (`name`).** The Place is listed as it is, and the list's row beside it as "New Place", with its verses, so the user sees both and picks.
 3. **Near two (`unsure`).** Picking such a list row opens a question in the picker instead of the list (`PlaceQuestion`, `src/components/PlaceQuestion.tsx`): "Which place is your “Jericho”?", saying it lies within 50 km of more than one Bible place of that name. Each candidate is a button with its row and verses, then "Neither of these" and Cancel. The candidate the user picked links to their Place; another candidate, or Neither, makes the picked Bible place as a new Place, titled by `pickedPlace`. Cancel or Escape closes the question and puts the focus back in the search; when it opens, the focus is on the first candidate. The answer is not stored, and the app never guesses.
-4. **The New Place dialog's lookup** lists the list's places as before; its notice for a Place the Vault holds is part 2 of #393.
+4. **The New Place dialog's lookup** lists every place of the list, each pickable, and marks with "In your Vault" (`data-recognized`) a row the engine tied `same` to a Vault Place; its notice says so before a second one is made (below).
 5. **Rows wrap** at phone width and in French, the question included (`locales.cy.ts`).
+
+### "You already have this Place"
+
+A second "Antioch" or Ephesus was made without a word. Now the New Place dialog says so first (`KnownPlaceNotice`, `src/components/KnownPlaceNotice.tsx`), above the lookup so the open list never covers it.
+
+1. **Which names.** `knownPlaces(name, places, names, hits)` (`src/lib/map.ts`) gives the Vault's Places the typed name is a whole name of, accents, case and spacing aside: a Place's title or Alias, or any name of a Bible place the engine tied `same` to one of them (its other language, its modern name, another Bible spelling). "Éphèse", "Ephesus" and "Alexandria Troas" name the demo's Ephesus and Troas; "Eph" names nothing. A Place that only shares the name with a Bible place, without being it, is not named. The lookup's text is checked, else the title while the lookup is empty, so a pick that fills the title still shows it.
+2. **What it says.** "You already have this Place: Ephesus", with **Open it**, which closes the dialog, opens the Place and puts the focus on its title (`focusOpenedTitle`). When Bible places share the typed name, it says "You already have one of the places of this name: Antioch", and the list's other rows stay pickable, each saying which it is and showing its verses.
+3. **Never a refusal.** **Create** still works: a second Place of the name is the user's to make. The app does not decide that two pages are the same place.
+4. **Only where something is created.** The notice is in the New Place dialog and the missing-page dialog; **Set location**, which only gives a page its position, has none.
+5. **Wraps** at phone width and in French (`places.cy.ts`).
+
+### A missing page made a Place
+
+A Place made from a link to a missing page got no lookup, so it had no position.
+
+1. **The list, searched by the link's name.** The dialog that creates a missing page (`CreateLink`, `src/components/Dialogs.tsx`, opened from **Unresolved links** in the sidebar, a hover card or following the link) shows the Bible places lookup when the type is Place, holding the link's name and focused, so the matching places are listed at once. The notice above it says when the Vault already has a Place by that name, with **Open it**.
+2. **A pick gives position and ID.** `pickedPlaceForm` (`src/lib/map.ts`), which the New Place dialog's pick uses too, fills `bible_place`, `lat`, `lon`, `modern_name` and the kind, and the pick's names other than the title become Aliases (`aliasesUnder`): its plain name and its name in the other language, never a title that says which place it is. `[[Lystre]]` picking Lystra makes "Lystre" with the Alias "Lystra".
+3. **The title stays the link's**, whatever the pick would title it, so the link resolves to the new page and no file is rewritten: `[[Pisidian Antioch]]` picking Antioch in Pisidia makes "Pisidian Antioch" with the ID `a6c704a`.
+4. **No pick** makes a plain Place, as before; other types are unchanged. A pick is undone with the × on its row, the focus back in the lookup.
+
+### Links to a shared title
+
+Once two pages share a title or an Alias, a link the app wrote as `[[Antioch]]` went to whichever page that opens (the shortest path), not the one meant.
+
+1. **Path links.** A Stop, a tie on a Hub or the New Event dialog's Place (`tieEntry`, `src/lib/tieList.ts`) to a Place whose title another page shares is written as a path link to that very page, `[[<path without .md>|<title>]]`, as a Source is (`sourceLink`); a title no other page has stays `[[Antioch]]`. A Place just made from the list counts, though the index may not hold it yet.
+2. **Linkable names asks.** When a written name is the title or an Alias of more than one page (`Index::linkables`, `docs_named` in `crates/engine/src/index.rs`), its row is named by the words written, and its link icon opens a choice: "More than one page goes by this name. Pick one:", each page with its type, title and path. The pick writes `[[<path>|<the written words>]]`, so the words in the text stay the same. Nothing is written until one is picked, and the focus then moves to the next row's link, else the previous one's, else the section's header.
+3. **A plain link opens as before**: the shortest path, as Obsidian does. Only the links the app writes change.
 
 ## 44. Map rework: base map and map types (spec #419, part 2 of #412)
 

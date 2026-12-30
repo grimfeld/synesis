@@ -42,6 +42,21 @@ describe("Places", () => {
     });
   });
 
+  it("New Place: a pick under a title typed by hand keeps the pick's own name as an Alias (PLAN §43)", () => {
+    cy.runCommand("New Place");
+    cy.get("[data-testid=new-doc-title]").type("Lystre");
+    cy.get("[data-testid=gazetteer] input").type("Lystra");
+    cy.get("[data-testid=gazetteer-option]").contains("Lystra").click();
+    cy.get("[data-testid=new-doc-title]").should("have.value", "Lystre");
+    cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
+    cy.hubTitle("Lystre");
+    cy.docByTitle("Lystre").then((d) =>
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+        expect(text).to.match(/^aliases:(\s*-\s*|\s*\[\s*)"?Lystra"?\s*\]?$/m);
+      }),
+    );
+  });
+
   it("New Place: a Bible place is picked with the keyboard, and Escape closes only the list", () => {
     cy.runCommand("New Place");
     cy.get("[data-testid=gazetteer] input").type("Antioch");
@@ -363,6 +378,225 @@ describe("Places", () => {
           });
           // The user's Jericho is untouched.
           cy.task<string>("file:read", vaultFile(jericho.path)).should("equal", before);
+        });
+      });
+    });
+  });
+
+  // The New Place dialog's notice (PLAN §43): each on its own copy, so a Place another test made is not known.
+  describe("the New Place dialog says when the Vault has the Place", () => {
+    freshVaultEachTest();
+    beforeEach(() => cy.openApp());
+
+    const lookup = "[data-testid=gazetteer] input";
+    const notice = "[data-testid=place-known]";
+
+    it("New Place: every name known for a Place says the Vault has it, and opens it (PLAN §43)", () => {
+      // An Alias of a Place the list does not know.
+      cy.bridge("create_document", { docType: "place", title: "Grandma's house", fields: { aliases: ["Nana's"] }, body: "" });
+      cy.openApp();
+      cy.runCommand("New Place");
+      // The live region is exposed while empty, so its message is announced when it comes.
+      cy.get(notice).should("have.attr", "role", "status").and("not.have.css", "display", "none");
+      // Its title, the other language, a modern name, another Bible spelling, an Alias.
+      for (const [typed, title] of [
+        ["Ephesus", "Ephesus"],
+        ["Éphèse", "Ephesus"],
+        ["Alexandria Troas", "Troas"],
+        ["Bethlehem Ephrathah", "Bethlehem"],
+        ["nana's", "Grandma's house"],
+      ]) {
+        cy.get(lookup).clear().type(typed);
+        cy.get(`${notice} [data-testid=place-known-place]`).should("have.length", 1).and("have.text", `You already have this Place: ${title}Open it`);
+      }
+      // A name the typed one only starts says nothing.
+      cy.get(lookup).clear().type("Eph");
+      cy.get("[data-testid=gazetteer-option]").should("exist");
+      cy.get(`${notice} [data-testid=place-known-place]`).should("not.exist");
+      // The title typed is checked too, while nothing is searched.
+      cy.get(lookup).clear();
+      cy.get("[data-testid=new-doc-title]").type("Corinth");
+      cy.get(`${notice} [data-testid=place-known-place]`).should("contain", "Corinth");
+      // Its button opens the Place, the focus on its title.
+      cy.get("[data-testid=new-doc-title]").clear().type("Ephesus");
+      cy.get("[data-testid=place-known-open]").click();
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+      cy.hubTitle("Ephesus");
+      cy.get("[data-testid=hub-header] [data-testid=doc-title]").should("have.focus");
+    });
+
+    it("New Place: a second Ephesus can still be created, the list's row saying the Vault has it (PLAN §43)", () => {
+      cy.runCommand("New Place");
+      cy.get(lookup).type("Ephesus");
+      cy.get("[data-testid=gazetteer-option][data-id=a5feb15][data-recognized]")
+        .find("[data-testid=place-row-tag]")
+        .should("have.text", "In your Vault");
+      cy.get("[data-testid=gazetteer-option][data-id=a5feb15]").click();
+      // Picked, the title is checked: still the notice.
+      cy.get("[data-testid=new-doc-title]").should("have.value", "Ephesus");
+      cy.get(`${notice} [data-testid=place-known-place]`).should("contain", "Ephesus");
+      cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+      cy.query<{ title: string; type: string }[]>({ kind: "list", docType: null }).then((docs) =>
+        expect(docs.filter((d) => d.type === "place" && d.title === "Ephesus")).to.have.length(2),
+      );
+    });
+
+    it("New Place: Bible places sharing the name, the notice says the Vault has one, the others stay pickable (PLAN §43)", () => {
+      cy.runCommand("New Place");
+      cy.get(lookup).type("Antioch");
+      cy.get(`${notice} [data-testid=place-known-place]`)
+        .should("have.length", 1)
+        .and("contain", "You already have one of the places of this name: Antioch");
+      // The Vault's is marked; Antioch in Pisidia says which it is, shows its verses, and is picked.
+      cy.get("[data-testid=gazetteer-option][data-id=ae41ab4][data-recognized]").should("exist");
+      cy.get("[data-testid=gazetteer-option][data-id=a6c704a]:not([data-recognized])")
+        .within(() => {
+          cy.get("[data-testid=place-row-note]").should("have.text", "in Pisidia");
+          cy.get("[data-testid=place-row-verses]").should("have.text", "Acts 13:14, 14:19, 14:21");
+        })
+        .click();
+      cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch (of Pisidia)");
+      // Its own title is not the Vault's.
+      cy.get(`${notice} [data-testid=place-known-place]`).should("not.exist");
+    });
+
+    it("New Place in French at phone width: the notice wraps inside the dialog (PLAN §43)", () => {
+      cy.bridge("set_language", { lang: "fr" });
+      cy.viewport(360, 740);
+      cy.openApp();
+      cy.palette(">place");
+      cy.get("[data-testid=palette] [cmdk-item][data-value='create.place']").first().click();
+      cy.get(lookup).type("Antioche");
+      cy.get(`${notice} [data-testid=place-known-place]`).should("contain", "Vous avez déjà l’un des lieux de ce nom");
+      cy.get("[data-testid=new-doc-form]").then(($form) => {
+        const box = $form[0].getBoundingClientRect();
+        cy.get(`${notice}, ${notice} *`).each(($el) => {
+          const r = $el[0].getBoundingClientRect();
+          expect(r.right, $el.attr("data-testid") ?? $el[0].tagName).to.be.at.most(box.right + 1);
+        });
+      });
+      // Its button opens the Place and the focus lands on its title.
+      cy.get("[data-testid=place-known-open]").click();
+      cy.hubTitle("Antioch");
+      cy.get("[data-testid=hub-header] [data-testid=doc-title]").should("have.focus");
+    });
+  });
+
+  describe("a Place made from a link to a missing page", () => {
+    freshVaultEachTest();
+    beforeEach(() => cy.openApp());
+
+    const lookup = "[data-testid=create-link] [data-testid=gazetteer] input";
+    const missing = (target: string) => {
+      cy.bridge("create_document", { docType: "note", title: "On the road", fields: {}, body: `Paul came to [[${target}]].\n` });
+      cy.openApp();
+      cy.get("[data-testid=group-unresolved]").click();
+      cy.get("[data-testid=unresolved-item]").contains(target).click();
+      cy.get("[data-testid=create-link]").should("exist");
+      cy.get("[data-testid=new-doc-type-place]").click();
+    };
+
+    it("Missing page: the Bible places list gives the Place its position and ID, and the link resolves to it (PLAN §43)", () => {
+      missing("Lystra");
+      // The list is offered for the link's own name.
+      cy.get(lookup).should("have.value", "Lystra").and("have.focus");
+      cy.get("[data-testid=gazetteer-option]").contains("Lystra").click();
+      cy.get("[data-testid=create-link-place]").should("contain", "Lystra");
+      cy.get("[data-testid=create-link-create]").click();
+      cy.get("[data-testid=create-link]").should("not.exist");
+      cy.hubTitle("Lystra");
+      cy.get("[data-testid=hub-map]").should("exist");
+      // The link the Note has always had now resolves to the new page.
+      cy.get("[data-testid=backlinks]").should("contain", "On the road");
+      cy.docByTitle("Lystra").then((d) => {
+        expect(d.type).to.equal("place");
+        cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+          expect(text).to.match(/^bible_place: \w+$/m);
+          expect(text).to.match(/^lat: /m);
+          expect(text).to.match(/^lon: /m);
+        });
+      });
+      // The Note is not rewritten.
+      cy.docByTitle("On the road").then((d) =>
+        cy.task<string>("file:read", vaultFile(d.path)).should("contain", "Paul came to [[Lystra]]."),
+      );
+    });
+
+    it("Missing page: a pick under another name keeps the link's title, the Bible names becoming Aliases (PLAN §43)", () => {
+      missing("Pisidian Antioch");
+      cy.get(lookup).clear().type("Antioch");
+      cy.get("[data-testid=gazetteer-option][data-id=a6c704a]").click();
+      cy.get("[data-testid=create-link-create]").click();
+      cy.hubTitle("Pisidian Antioch");
+      cy.get("[data-testid=backlinks]").should("contain", "On the road");
+      cy.docByTitle("Pisidian Antioch").then((d) =>
+        cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+          expect(text).to.match(/^bible_place: a6c704a$/m);
+          expect(text).to.contain("Antioch");
+        }),
+      );
+    });
+
+    it("Missing page: a pick under its other-language name keeps the pick's own name as an Alias (PLAN §43)", () => {
+      missing("Lystre");
+      cy.get("[data-testid=gazetteer-option]").contains("Lystra").click();
+      cy.get("[data-testid=create-link-create]").click();
+      cy.hubTitle("Lystre");
+      cy.docByTitle("Lystre").then((d) =>
+        cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+          // A list of one, inline or a block: "Lystra", the name the pick is known by.
+          expect(text).to.match(/^aliases:(\s*-\s*|\s*\[\s*)"?Lystra"?\s*\]?$/m);
+        }),
+      );
+    });
+
+    it("Missing page: the dialog grows to hold the Bible places list, none of it cut off (PLAN §43)", () => {
+      missing("Lystra");
+      cy.get(lookup).clear().type("Acts 13");
+      cy.get("[data-testid=gazetteer-option]").should("have.length", 8);
+      // The list is in the dialog's flow: its box ends inside the dialog's.
+      cy.get("[data-testid=create-link] [role=listbox]").should(($list) => {
+        const dialog = $list[0].closest("[role=dialog]")!.getBoundingClientRect();
+        expect($list[0].getBoundingClientRect().bottom).to.be.at.most(dialog.bottom);
+      });
+    });
+
+    it("Missing page: a wrong pick is removed, the focus back in the lookup (PLAN §43)", () => {
+      missing("Lystra");
+      cy.get("[data-testid=gazetteer-option]").contains("Lystra").click();
+      cy.get("[data-testid=create-link-place-remove]").should("have.attr", "aria-label", "Remove the pick: Lystra").click();
+      cy.get("[data-testid=create-link-place]").should("not.exist");
+      cy.get(lookup).should("have.focus");
+      // Nothing picked: a plain Place, as before.
+      cy.get("[data-testid=create-link-create]").click();
+      cy.hubTitle("Lystra");
+      cy.docByTitle("Lystra").then((d) =>
+        cy.task<string>("file:read", vaultFile(d.path)).should("not.contain", "bible_place"),
+      );
+    });
+
+    it("Missing page: a name the Vault has says so, and opens that Place (PLAN §43)", () => {
+      missing("Éphèse");
+      cy.get("[data-testid=create-link] [data-testid=place-known-place]").should("contain", "You already have this Place: Ephesus");
+      cy.get("[data-testid=place-known-open]").click();
+      cy.get("[data-testid=create-link]").should("not.exist");
+      cy.hubTitle("Ephesus");
+      cy.get("[data-testid=hub-header] [data-testid=doc-title]").should("have.focus");
+    });
+
+    it("Missing page in French at phone width: the list and the notice stay inside the dialog (PLAN §43)", () => {
+      cy.bridge("set_language", { lang: "fr" });
+      // Opened from the sidebar's list, which a phone hides; the dialog is then laid out at phone width.
+      missing("Antioche");
+      cy.viewport(360, 740);
+      cy.get("[data-testid=create-link] [data-testid=place-known-place]").should("exist");
+      // Measured against the dialog, the box that clips it: its footer reaches the dialog's edges by design.
+      cy.get("[role=dialog]").then(($box) => {
+        const box = $box[0].getBoundingClientRect();
+        cy.get("[data-testid=create-link] *").each(($el) => {
+          const r = $el[0].getBoundingClientRect();
+          expect(r.right, $el.attr("data-testid") ?? $el[0].tagName).to.be.at.most(box.right + 1);
         });
       });
     });
