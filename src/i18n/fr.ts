@@ -827,7 +827,6 @@ export const fr: Dict = {
       acai: "noms français des lieux bibliques, par Mission Mutual, CC BY-SA 4.0",
       natural_earth: "les autres côtes, lacs et fleuves de la Carte, domaine public",
       mapzen: "les altitudes de la Carte, d'où elle tire le relief, les courbes de niveau et les rives du lac de Tibériade, de la mer Morte et de la côte d'Israël (SRTM, GMTED2010, ETOPO1 ; domaine public)",
-      osm: "les tuiles en ligne de la petite carte de « Définir la position » aux forts zooms, ODbL",
     },
     about_command: "À propos de Synesis",
     source_command: "Code source de Synesis",
@@ -974,7 +973,18 @@ export const fr: Dict = {
   place_question_body: "Il se trouve à moins de 50 km de plusieurs lieux bibliques de ce nom. Lequel est-ce\u202f?",
   place_question_neither: "Aucun de ceux-ci",
   place_map_hint:
-    "Cliquez sur la carte pour définir la position, ou cherchez le lieu ci-dessus.",
+    "Cliquez sur la carte pour définir la position, cherchez le lieu ci-dessus ou tapez ses coordonnées.",
+  place_map_hint_no_map:
+    "Cherchez le lieu ci-dessus ou tapez ses coordonnées.",
+  coordinates: "Coordonnées",
+  coordinates_expected:
+    "Tapez une latitude et une longitude, par exemple 31,7794 ; 35,2397.",
+  coordinates_range:
+    "La latitude va de -90 à 90 et la longitude de -180 à 180.",
+  small_map_cannot_draw:
+    "Cette carte ne peut pas être dessinée ici : il faut WebGL2, que cet appareil n’offre pas (sur un Mac, il est arrivé avec Safari 15).",
+  set_location_cannot_draw:
+    "La carte ne peut pas être dessinée ici : il faut WebGL2, que cet appareil n’offre pas. Cherchez le lieu ci-dessus ou tapez ses coordonnées ci-dessous.",
   show_on_map: "Voir sur la carte",
   from_source: (n: string) => `de ${n}`,
   wizard: {

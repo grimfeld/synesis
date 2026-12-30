@@ -193,6 +193,8 @@ describe("Tutorial: Map & Journeys", () => {
         cy.get("[data-testid=place-row-count]").should("have.text", "6 verses");
       });
     cy.get("[data-testid=gazetteer-option]").contains("[data-testid=place-row-name]", /^Troas$/).click();
+    // The Coordinates field shows what the lookup picked; one could type them there too.
+    cy.get("[data-testid=set-location-coords]").should("have.value", "39.7519, 26.1586");
     cy.contains("button", "Use this location").click();
     cy.get("[data-testid=set-location]").should("not.exist");
     cy.get("[data-testid=property-lat] input").should("have.value", "39.7519");

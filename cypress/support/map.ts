@@ -139,3 +139,35 @@ export function withoutWebGL2() {
     });
   });
 }
+
+/**
+ * Keep count of the WebGL2 contexts the page loaded now makes, so a test can
+ * ask how many are still alive (`liveWebGL2`): a map that frees its graphics
+ * memory when it closes loses its context. Call it after `cy.openApp()`.
+ */
+export function trackWebGL2() {
+  cy.window().then((win) => {
+    const made: WebGL2RenderingContext[] = [];
+    (win as unknown as { __webgl2: WebGL2RenderingContext[] }).__webgl2 = made;
+    const proto = win.HTMLCanvasElement.prototype;
+    const getContext = proto.getContext;
+    cy.stub(proto, "getContext").callsFake(function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+      const ctx = getContext.call(this, kind, ...(rest as []));
+      if (kind === "webgl2" && ctx && !made.includes(ctx as WebGL2RenderingContext)) made.push(ctx as WebGL2RenderingContext);
+      return ctx;
+    });
+  });
+}
+
+/**
+ * Wait until at most `n` of the WebGL2 contexts made since `trackWebGL2` are
+ * still alive: the maps on screen. A browser keeps only a few, and drops the
+ * oldest past that, so a map left holding one would leave a later one blank.
+ */
+export function liveWebGL2AtMost(n: number) {
+  cy.window().should((win) => {
+    const made = (win as unknown as { __webgl2?: WebGL2RenderingContext[] }).__webgl2 ?? [];
+    expect(made.length, "WebGL2 contexts made").to.be.greaterThan(0);
+    expect(made.filter((gl) => !gl.isContextLost()).length, "WebGL2 contexts alive").to.be.at.most(n);
+  });
+}

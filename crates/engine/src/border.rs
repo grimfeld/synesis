@@ -43,7 +43,7 @@ pub fn not_a_border(target: &str) -> String {
     format!("`border` names {target}, which is not a .{EXT} file in the Vault")
 }
 
-/// One position as Leaflet takes it: latitude first.
+/// One position, latitude first.
 pub type LatLon = [f64; 2];
 
 /// A polygon: its outer ring, then any holes. Rings are closed (the last

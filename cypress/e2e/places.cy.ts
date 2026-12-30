@@ -1,3 +1,4 @@
+import { liveWebGL2AtMost, trackWebGL2 } from "../support/map";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
 
 // Place lookup (PLAN §14.6): bundled gazetteer in the New Place dialog and a
@@ -623,7 +624,7 @@ describe("Places", () => {
     verses(0).should("contain.text", "Acts 13:14");
     antiochs().then((n) => expect([...n].map((e) => e.textContent)).to.deep.equal(["in Pisidia", "in Syria"]));
     // Nothing is chosen for the user.
-    cy.get("[data-testid=set-location-pos]").should("not.contain", "38.3061");
+    cy.get("[data-testid=set-location-coords]").should("not.have.value", "38.3061, 31.1892");
     cy.contains("[role=dialog] button", "Cancel").click();
     cy.get("[data-testid=set-location]").should("not.exist");
 
@@ -666,25 +667,44 @@ describe("Places", () => {
     cy.get("[data-testid=gazetteer-option]")
       .contains("[data-testid=place-row-name]", /^Jerusalem$/)
       .click();
-    cy.get("[data-testid=set-location-pos]").should(
-      "contain",
+    // The field shows the position the lookup picked.
+    cy.get("[data-testid=set-location-coords]").should(
+      "have.value",
       "31.7767, 35.2342",
     );
     cy.contains("button", "Use this location").click();
     cy.get("[data-testid=set-location]").should("not.exist");
     cy.get("[data-testid=property-lat] input").should("have.value", "31.7767");
     cy.get("[data-testid=property-lon] input").should("have.value", "35.2342");
-    // Clicking the map moves the marker; the position changes.
+    // Clicking the map moves the marker; the position changes. The map is
+    // the Map's base map in the chosen map type.
     cy.get("button[aria-label='Set location']").click();
+    cy.get("[data-testid=set-location-map]")
+      .should("have.attr", "data-map-type", "atlas")
+      .and("have.attr", "data-ready", "true");
+    cy.get("[data-testid=set-location-pin]").should("exist");
     cy.get("[data-testid=set-location-map]").click(80, 60);
-    cy.get("[data-testid=set-location-pos]").should(
-      "not.contain",
-      "31.7767, 35.2342",
-    );
+    // ...and the field shows where.
+    cy.get("[data-testid=set-location-coords]")
+      .should("not.have.value", "31.7767, 35.2342")
+      .invoke("val")
+      .should("match", /^-?\d+\.\d{4}, -?\d+\.\d{4}$/);
     cy.contains("button", "Use this location").click();
     cy.get("[data-testid=property-lat] input").should(
       "not.have.value",
       "31.7767",
     );
+  });
+
+  it("Set location: opening and closing it many times never leaves its map blank", () => {
+    cy.openDoc("Corinth");
+    trackWebGL2();
+    for (let i = 0; i < 20; i++) {
+      cy.get("[data-testid=set-location-open]").click();
+      cy.get("[data-testid=set-location-map]").should("have.attr", "data-ready", "true");
+      cy.get("[role=dialog]").contains("button", "Cancel").click();
+      cy.get("[data-testid=set-location]").should("not.exist");
+    }
+    liveWebGL2AtMost(1);
   });
 });
