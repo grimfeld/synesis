@@ -3,7 +3,17 @@
 // How it opens and closes, what it says, where it stands on a desktop and a
 // phone, and the keyboard's way to it. The card's other parts (#437) and an
 // Event mark's (#438) have cases of their own.
-import { clusterHolding, clusterSelector, drawnSelector, mapFitted, mapSettled, mapSettledAt, revealPin, showAll } from "../support/map";
+import {
+  clusterHolding,
+  clusterSelector,
+  drawnSelector,
+  mapFitted,
+  mapSettled,
+  mapSettledAt,
+  openClusterList,
+  revealPin,
+  showAll,
+} from "../support/map";
 
 const card = () => cy.get("[data-testid=map-pin-card]");
 /**
@@ -1044,6 +1054,12 @@ describe("Map: Clusters", () => {
     cy.restartEngine({ "Places/zion.md": '---\ntype: place\ntitle: "Zion"\nkind: site\nlat: 31.7767\nlon: 35.2342\n---\nThe city of David.\n' });
     cy.openApp();
   };
+  /** Two Places of the test's own on one spot in the desert, nothing near: no zoom parts them, so a click lists them at once. */
+  const withTwins = () => {
+    const twin = (n: string) => `---\ntype: place\ntitle: "Twin ${n}"\nkind: site\nlat: 29.0\nlon: 40.5\n---\n`;
+    cy.restartEngine({ "Places/twin a.md": twin("A"), "Places/twin b.md": twin("B") });
+    cy.openApp();
+  };
 
   it("draws pins that would overlap as one, named after the most-mentioned with the count of the others", () => {
     openMap();
@@ -1089,33 +1105,39 @@ describe("Map: Clusters", () => {
     clusterOf("Gethsemane").should("not.have.attr", "data-id", "");
   });
 
-  it("lists its Places where they still overlap at the closest zoom; one chosen opens its card, out of the Cluster", () => {
+  it("zooms first while some of its pins can part, then lists the ones on one spot; one chosen opens its card, out of the Cluster", () => {
     withZion();
     openMap();
-    zoomOf().then((before) => {
-      clusterOf("Zion").find(".map-pin").click({ force: true });
-      cy.get("[data-testid=map-cluster-list]").should("be.visible");
-      // No zoom could part them: the view stays.
-      zoomOf().should("equal", before);
-    });
-    cy.get("[data-testid=map-cluster-item]").first().should("contain", "Jerusalem");
-    cy.docByTitle("Zion").then((zion) => {
-      cy.get(`[data-testid=map-cluster-item][data-id="${zion.id}"]`).should("contain", "Site").click();
-      cy.get("[data-testid=map-cluster-list]").should("not.exist");
-      card().should("have.attr", "data-id", zion.id).and("have.focus");
-      // The open card's Place stands alone, its card beside it.
-      cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${zion.id}"]`).should("exist");
-      cy.get("[data-testid=map]").should(($m) => expect(clusterHolding($m, zion.id)).to.equal(undefined));
-    });
+    cy.docByTitle("Jerusalem").then((jer) =>
+      cy.docByTitle("Zion").then((zion) => {
+        clusterOf("Zion").should(($c) => expect(Number($c.attr("data-count")), "Zion among Jerusalem's neighbours").to.be.greaterThan(2));
+        zoomOf().then((before) => {
+          clusterOf("Zion").find(".map-pin").click({ force: true });
+          // Its neighbours can part, Zion on Jerusalem cannot: the Map zooms, no list.
+          cy.get("[data-testid=map]").should(($m) => expect(Number($m.attr("data-zoom"))).to.be.greaterThan(before));
+          cy.get("[data-testid=map-cluster-list]").should("not.exist");
+        });
+        // Again while some still can, until only the two no zoom parts are left, and listed.
+        openClusterList("Zion");
+        clusterOf("Zion").should(($c) => expect($c.attr("data-ids")!.split(" ").sort()).to.deep.equal([jer.id, zion.id].sort()));
+        cy.get("[data-testid=map-cluster-item]").should("have.length", 2).first().should("contain", "Jerusalem");
+        cy.get(`[data-testid=map-cluster-item][data-id="${zion.id}"]`).should("contain", "Site").click();
+        cy.get("[data-testid=map-cluster-list]").should("not.exist");
+        card().should("have.attr", "data-id", zion.id).and("have.focus");
+        // The open card's Place stands alone, its card beside it.
+        cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${zion.id}"]`).should("exist");
+        cy.get("[data-testid=map]").should(($m) => expect(clusterHolding($m, zion.id)).to.equal(undefined));
+      }),
+    );
   });
 
   it("closes its list with ✕ and on empty land", () => {
-    withZion();
+    withTwins();
     openMap();
-    clusterOf("Zion").find(".map-pin").click({ force: true });
+    openClusterList("Twin A");
     cy.get("[data-testid=map-cluster-list-close]").click();
     cy.get("[data-testid=map-cluster-list]").should("not.exist");
-    clusterOf("Zion").find(".map-pin").click({ force: true });
+    openClusterList("Twin A");
     cy.get("[data-testid=map-cluster-list]").should("be.visible");
     clickEmptyLand();
     cy.get("[data-testid=map-cluster-list]").should("not.exist");
@@ -1136,13 +1158,18 @@ describe("Map: Clusters", () => {
   });
 
   it("opens its list from the keyboard, the focus on its first Place; Escape goes back to the Cluster", () => {
-    withZion();
+    withTwins();
     openMap();
-    clusterOf("Zion").closest(".maplibregl-marker").focus().type("{enter}");
+    zoomOf().then((before) => {
+      clusterOf("Twin A").closest(".maplibregl-marker").focus().type("{enter}");
+      // No zoom could part them: the view stays.
+      cy.get("[data-testid=map-cluster-list]").should("be.visible");
+      zoomOf().should("equal", before);
+    });
     cy.get("[data-testid=map-cluster-item]").first().should("have.focus");
     cy.focused().type("{esc}");
     cy.get("[data-testid=map-cluster-list]").should("not.exist");
-    cy.focused().find("[data-testid=map-cluster]").should("exist");
+    cy.docByTitle("Twin A").then((p) => cy.focused().find(clusterSelector(p.id)).should("exist"));
   });
 
   it("is a sheet from the bottom on a phone, and its list scrolls", () => {
@@ -1158,7 +1185,7 @@ describe("Map: Clusters", () => {
     cy.openApp();
     cy.runCommand("Go to Map");
     mapSettled();
-    clusterOf("Zion 3").find(".map-pin").click({ force: true });
+    openClusterList("Zion 3");
     cy.get("[data-testid=map-cluster-list]")
       .should("have.attr", "data-layout", "sheet")
       .and(($l) => expect($l[0].scrollHeight, "taller than its box").to.be.greaterThan($l[0].clientHeight));

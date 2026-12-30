@@ -6,7 +6,7 @@
 // The cases of both languages: locales.en.cy.ts and locales.fr.cy.ts each run
 // this file in their own, so the two go side by side.
 import { expectNoOverflow } from "../support/layout";
-import { clusterSelector, mapSettled, revealPin, withoutWebGL2 } from "../support/map";
+import { mapSettled, openClusterList, revealPin, withoutWebGL2 } from "../support/map";
 import { eventSheet, eventsLane, laneOf, pickSheet, subjects, unseeWheelHint } from "../support/timeline";
 import { en } from "../../src/i18n/en";
 import { fr } from "../../src/i18n/fr";
@@ -799,9 +799,7 @@ describe("Locale layout", () => {
           cy.get("[data-testid=nav-map]").click();
           cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
           mapSettled();
-          cy.docByTitle("Zion, the stronghold of David on the south-eastern hill").then((p) =>
-            cy.get(`[data-testid=map] ${clusterSelector(p.id)} .map-pin`).click({ force: true }),
-          );
+          openClusterList("Zion, the stronghold of David on the south-eastern hill");
           cy.get("[data-testid=map-cluster-list]").should("have.attr", "data-layout", "sheet");
           cy.get("[data-testid=map-cluster-item]").should("have.length.greaterThan", 1);
           expectNoOverflow();

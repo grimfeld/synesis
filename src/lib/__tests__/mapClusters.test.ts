@@ -1,8 +1,9 @@
 // Clusters on the Map (PLAN §48, CONTEXT.md: Cluster): pins that would
 // overlap at a zoom are drawn as one, named after the most-mentioned Place.
 import { describe, expect, it } from "vitest";
-import { clusterEvents, clusterPaint, clustersAt, separateZoom, type ClusterPin } from "../mapClusters";
-import type { PinPaint } from "../map";
+import { clusterEvents, clusterPaint, clustersAt, clusterZoom, type ClusterPin } from "../mapClusters";
+import type { LatLon, PinPaint } from "../map";
+import { rng } from "./randomText";
 
 // Around Jerusalem, as the demo Vault places them.
 const jerusalem: ClusterPin = { id: "jer", title: "Jerusalem", at: [31.7767, 35.2342], weight: 12 };
@@ -68,19 +69,65 @@ describe("clustersAt: the pins that join at a zoom", () => {
   });
 });
 
-describe("separateZoom: where a click on a Cluster zooms", () => {
+describe("clusterZoom: where a click on a Cluster zooms", () => {
   it("is the zoom at which every one of them stands apart", () => {
-    const z = separateZoom([jerusalem, gethsemane, anathoth], 15);
+    const z = clusterZoom([jerusalem, gethsemane, anathoth], 5, 15);
     expect(z).not.toBeNull();
     expect(ids(clustersAt([jerusalem, gethsemane, anathoth], z!))).toEqual([["jer"], ["geth"], ["ana"]]);
     expect(ids(clustersAt([jerusalem, gethsemane, anathoth], z! - 0.2))).not.toEqual([["jer"], ["geth"], ["ana"]]);
   });
 
-  it("is null when they still overlap at the closest zoom: the Cluster lists them", () => {
+  it("is null when no zoom up to the closest parts them: the Cluster lists them", () => {
     const twin = { ...gethsemane, id: "twin", at: jerusalem.at };
-    expect(separateZoom([jerusalem, twin], 15)).toBeNull();
+    expect(clusterZoom([jerusalem, twin], 5, 15)).toBeNull();
     // 10 m apart: still 1 px at 15.
-    expect(separateZoom([jerusalem, { ...twin, at: [31.7768, 35.2342] }], 15)).toBeNull();
+    expect(clusterZoom([jerusalem, { ...twin, at: [31.7768, 35.2342] }], 5, 15)).toBeNull();
+  });
+
+  it("still zooms when two of them share a spot: Zion on Jerusalem, with Gethsemane beside", () => {
+    const zion = { ...gethsemane, id: "zion", title: "Zion", weight: 1, at: jerusalem.at };
+    const z = clusterZoom([jerusalem, zion, gethsemane], 5, 15);
+    expect(z).not.toBeNull();
+    expect(ids(clustersAt([jerusalem, zion, gethsemane], z!))).toEqual([["jer", "zion"], ["geth"]]);
+  });
+
+  it("lists them at the closest zoom", () => {
+    expect(clusterZoom([jerusalem, gethsemane], 15, 15)).toBeNull();
+  });
+
+  // Property (review F1): from any zoom below the closest, a click on any
+  // Cluster either zooms to where it splits, no further than the closest, or,
+  // when no zoom up to the closest splits it, lists it.
+  it("zooms to where the Cluster splits, or lists it when no zoom up to the closest would", () => {
+    const MAX = 15;
+    for (let seed = 1; seed <= 300; seed++) {
+      const r = rng(seed);
+      // Pins around Jerusalem, some on one spot, some metres apart, some kilometres.
+      const spots: LatLon[] = [];
+      const pins: ClusterPin[] = Array.from({ length: 2 + Math.floor(r() * 10) }, (_, i) => {
+        const reuse = spots.length > 0 && r() < 0.3;
+        const scale = [0, 1e-5, 1e-4, 1e-3, 1e-2, 0.1][Math.floor(r() * 6)];
+        const at: LatLon = reuse
+          ? spots[Math.floor(r() * spots.length)]
+          : [31.77 + (r() - 0.5) * scale, 35.23 + (r() - 0.5) * scale];
+        spots.push(at);
+        return { id: `p${i}`, title: `P${i}`, at, weight: Math.floor(r() * 4) };
+      });
+      const from = r() < 0.1 ? MAX : 3 + r() * (MAX - 3);
+      for (const g of clustersAt(pins, from)) {
+        if (g.members.length < 2) continue;
+        const z = clusterZoom(g.members, from, MAX);
+        const why = `seed ${seed}, from ${from}, ${JSON.stringify(g.members)}`;
+        if (z == null) {
+          // Listed: already at the closest zoom, or no zoom up to it splits them.
+          if (from < MAX) for (let k = 0; k <= 10; k++) expect(clustersAt(g.members, from + ((MAX - from) * k) / 10).length, why).toBe(1);
+        } else {
+          expect(z, why).toBeGreaterThan(from);
+          expect(z, why).toBeLessThanOrEqual(MAX);
+          expect(clustersAt(g.members, z).length, why).toBeGreaterThan(1);
+        }
+      }
+    }
   });
 });
 

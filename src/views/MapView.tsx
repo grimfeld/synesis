@@ -48,7 +48,7 @@ import {
   type RoutePoint,
 } from "@/lib/map";
 import { pinIconSvg } from "@/lib/pinIcons";
-import { clusterEvents, clusterPaint, clustersAt, separateZoom, type Cluster, type ClusterPin } from "@/lib/mapClusters";
+import { clusterEvents, clusterPaint, clustersAt, clusterZoom, type Cluster, type ClusterPin } from "@/lib/mapClusters";
 import { mapInPeriod, type EventMark } from "@/lib/mapPeriod";
 import { isFiltered, NO_PERIOD_FILTER, ordered } from "@/lib/period";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
@@ -591,16 +591,17 @@ export function MapView() {
   }, [clusterPins, zoom]);
 
   /**
-   * A Cluster clicked or entered: zoom until its pins stand apart, or, when
-   * they still overlap at the closest zoom, list them (`separateZoom`).
+   * A Cluster clicked or entered: zoom until its pins that can part stand
+   * apart, on all of them; when no zoom up to the closest splits it, or the
+   * Map is there already, list them (`clusterZoom`).
    */
   const openCluster = useRef<(g: Cluster, by: "pointer" | "keyboard") => void>(() => {});
   openCluster.current = (g, by) => {
     const m = map.current;
     if (!m || drawingRef.current) return;
-    const z = separateZoom(g.members, MAX_ZOOM);
+    const z = clusterZoom(g.members, zoom, MAX_ZOOM);
     const box = extentOf(g.members.map((x) => x.at));
-    if (z != null && box && z > m.getZoom() + 0.01) {
+    if (z != null && box) {
       setListOf(null);
       m.fitBounds(lngLatBounds(box), { maxZoom: z, padding: 48, duration: 400 });
       return;

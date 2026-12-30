@@ -241,6 +241,36 @@ export function revealPin(title: string, selector = "[data-testid=map]") {
   });
 }
 
+/**
+ * Open the list of the Cluster holding the Place `title`, as a reader would:
+ * click it, which zooms while some of its pins can still part, and again until
+ * it lists the ones no zoom parts (PLAN §48). Fails when it never lists them.
+ */
+export function openClusterList(title: string, selector = "[data-testid=map]") {
+  cy.docByTitle(title).then((p) => {
+    const step = (left: number) => {
+      mapSettledAt(selector);
+      cy.get(selector).then(($m) => {
+        const c = clusterHolding($m, p.id);
+        if (!c) throw new Error(`${title} is in no Cluster`);
+        const before = $m.attr("data-zoom");
+        cy.wrap(c).find(".map-pin").click({ force: true });
+        // Listed, or zooming in: the zoom has begun, or ended already.
+        cy.get(selector).should(($n) => {
+          const listed = $n[0].parentElement!.querySelector("[data-testid=map-cluster-list]");
+          expect(!!listed || $n.attr("data-zoom") !== before, "listed or zoomed in").to.equal(true);
+        });
+        cy.get(selector).then(($n) => {
+          if ($n[0].parentElement!.querySelector("[data-testid=map-cluster-list]")) return;
+          if (left === 0) throw new Error(`${title}'s Cluster never lists its Places`);
+          step(left - 1);
+        });
+      });
+    };
+    step(6);
+  });
+}
+
 /** A selector for the Place `id` as the Map draws it: its own pin, or the Cluster holding it. */
 export function drawnSelector(id: string, selector = "[data-testid=map]"): string {
   return `${selector} [data-testid=map-pin][data-id="${id}"], ${selector} ${clusterSelector(id)}`;

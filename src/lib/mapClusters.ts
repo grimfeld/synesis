@@ -86,19 +86,29 @@ export function clustersAt(pins: ClusterPin[], zoom: number): Cluster[] {
 }
 
 /**
- * Where a click on a Cluster zooms: the zoom at which no two of its pins
- * overlap, or null when some still would at `maxZoom`, the closest the Map
- * goes, and the Cluster lists them instead.
+ * Where a click on a Cluster laid out at `from` zooms: where no two of its
+ * pins that can part still overlap, no closer than `maxZoom`, the closest the
+ * Map goes. Null when the Map is there already, or when no zoom up to it
+ * splits the Cluster (its Places all on one spot, or metres apart): it lists
+ * them instead. Pins on one spot (Zion on Jerusalem) never part, so they keep
+ * the others from neither the zoom nor the list: at the zoom, the Cluster that
+ * is left lists them.
  */
-export function separateZoom(pins: ClusterPin[], maxZoom: number): number | null {
+export function clusterZoom(pins: ClusterPin[], from: number, maxZoom: number): number | null {
+  if (from >= maxZoom || pins.length < 2) return null;
+  // Taken most-mentioned first, every pin joins its lead's Cluster while the
+  // lead overlaps them all: the Cluster splits once the farthest stands clear,
+  // and stays split closer in, since the world scales evenly.
+  if (clustersAt(pins, maxZoom).length < 2) return null;
   const at = pins.map((p) => worldPoint(p.at, 0));
   let closest = Infinity;
   for (let i = 0; i < at.length; i++)
-    for (let j = i + 1; j < at.length; j++) closest = Math.min(closest, distance(at[i], at[j]));
-  if (!Number.isFinite(closest) || closest === 0) return null;
-  // A little past the zoom where the closest two touch, so they stand clear.
-  const zoom = Math.log2(CLUSTER_PX / closest) + 0.05;
-  return zoom <= maxZoom ? zoom : null;
+    for (let j = i + 1; j < at.length; j++) {
+      const d = distance(at[i], at[j]);
+      if (d > 0 && d < closest) closest = d;
+    }
+  // A little past the zoom where the closest two that can part touch, so they stand clear.
+  return Math.min(maxZoom, Math.log2(CLUSTER_PX / closest) + 0.05);
 }
 
 /**
