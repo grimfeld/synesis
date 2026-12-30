@@ -315,6 +315,7 @@ export function RightPanel({
       {writing && editorBody != null && onBodyChange && !locked && (
         <NamedPlaces
           items={namedPlaces}
+          hidden={namedPlacesData?.hidden ?? []}
           onReveal={(n) => {
             const at = resolve(editorBody, n);
             if (at == null) return void toast(t.link_moved);
@@ -1482,29 +1483,36 @@ const NAMED_PLACES_SHOWN = 5;
  * that names it. Clicking one selects where it is written; its icon makes
  * the Place and links the word, asking first which place a shared name
  * means, the places the text's Passages cite first. Its ✕ hides the name for
- * the whole Vault, with Undo (spec #515).
+ * the whole Vault, with Undo; a line at the bottom, "Hidden names (n)", lists
+ * the document's hidden names, each with Show again (spec #515).
  */
 export function NamedPlaces({
   items,
+  hidden = [],
   onReveal,
   onLink,
   onHide,
   onShow,
 }: {
   items: NamedPlace[];
+  /** The names this text would offer that are hidden for the Vault. */
+  hidden?: string[];
   onReveal: (n: NamedPlace) => void;
   /** Make the Place `hit` and link `n`; false when nothing was made. */
   onLink: (n: NamedPlace, hit: GazetteerHit) => Promise<boolean>;
   /** Hide the name for the whole Vault; rejects when it could not be. */
   onHide: (name: string) => Promise<void>;
-  /** Offer a hidden name again (Undo); rejects when it could not be. */
+  /** Offer a hidden name again (Undo, Show again); rejects when it could not be. */
   onShow: (name: string) => Promise<void>;
 }) {
   const t = useT();
   const lang = useLang();
   const { books } = useStore();
+  const fmt = useFormat();
   const [more, setMore] = useState(false);
+  const [hiddenOpen, setHiddenOpen] = useState(false);
   const listId = useId();
+  const hiddenId = useId();
   const root = useRef<HTMLDivElement>(null);
   const shown = more ? items : items.slice(0, NAMED_PLACES_SHOWN);
   const links = () => [...(root.current?.querySelectorAll<HTMLElement>("[data-testid=named-place-link]") ?? [])];
@@ -1550,6 +1558,24 @@ export function NamedPlaces({
     focusAfterGone();
     focusBack();
   }, [items]);
+  // The list closes with its last name, so the next one hidden starts closed.
+  useEffect(() => {
+    if (hidden.length === 0) setHiddenOpen(false);
+  }, [hidden.length]);
+  // Show again: the focus goes to the restored row once the Vault's answer
+  // offers it (as Undo's does); on failure the name stays in the list, the
+  // focus on its button.
+  const showAgain = async (name: string) => {
+    back.current = name;
+    try {
+      await onShow(name);
+    } catch (e) {
+      back.current = null;
+      toast.error(t.named_place_show_failed(name, String(e)));
+      return;
+    }
+    focusBack();
+  };
   const hides = () => [...(root.current?.querySelectorAll<HTMLElement>("[data-testid=named-place-hide]") ?? [])];
   const hide = async (n: NamedPlace, i: number) => {
     try {
@@ -1598,10 +1624,15 @@ export function NamedPlaces({
   };
   // Kept mounted while nothing is left to suggest, so the focus can still
   // move on when one Place takes the last rows with it.
-  if (items.length === 0) return <div ref={root} />;
+  if (items.length === 0 && hidden.length === 0) return <div ref={root} />;
   return (
     <div data-testid="named-places" ref={root}>
-      <Section title={t.named_places} count={items.length} countTestId="named-places-count" hint={t.named_places_hint}>
+      <Section
+        title={t.named_places}
+        count={items.length > 0 ? items.length : undefined}
+        countTestId="named-places-count"
+        hint={items.length > 0 ? t.named_places_hint : undefined}
+      >
         <ul id={listId} className="space-y-0.5">
           {shown.map((n, i) => {
             const verse = n.places[0] && placeRow(n.places[0], books, lang).verses[0];
@@ -1727,6 +1758,48 @@ export function NamedPlaces({
           >
             {more ? t.named_places_fewer : t.named_places_more(items.length - NAMED_PLACES_SHOWN)}
           </Button>
+        )}
+        {hidden.length > 0 && (
+          <div className="mt-1 border-t pt-1">
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              className="h-auto min-h-6 max-w-full text-left whitespace-normal text-muted-foreground"
+              data-testid="named-places-hidden-toggle"
+              aria-expanded={hiddenOpen}
+              aria-controls={hiddenId}
+              onClick={() => setHiddenOpen(!hiddenOpen)}
+            >
+              {t.named_places_hidden(fmt.number(hidden.length))}
+            </Button>
+            {hiddenOpen && (
+              <ul id={hiddenId} className="mt-0.5 space-y-0.5" data-testid="named-places-hidden">
+                {hidden.map((name) => (
+                  <li key={name} data-testid="named-place-hidden" className="flex items-start gap-1 pl-2">
+                    <span
+                      className="min-w-0 flex-1 py-1 text-sm break-words text-muted-foreground"
+                      data-testid="named-place-hidden-name"
+                    >
+                      {name}
+                    </span>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      className="h-auto min-h-6 max-w-[60%] shrink-0 text-left whitespace-normal"
+                      aria-label={t.named_place_show(name)}
+                      data-testid="named-place-show"
+                      data-target={name}
+                      onClick={() => void showAgain(name)}
+                    >
+                      {t.named_place_show_again}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
       </Section>
     </div>
