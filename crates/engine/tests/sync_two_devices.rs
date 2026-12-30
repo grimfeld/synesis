@@ -2567,6 +2567,32 @@ fn a_plain_deletion_still_wins_over_an_edit_made_meanwhile() {
     }
 }
 
+/// #485: a plain deletion made at the same time as a Merge of the same page
+/// wins, as any does: over an edit the deleting Device had made and not
+/// shared yet, and over one a third Device makes meanwhile.
+#[test]
+fn a_plain_deletion_made_at_the_same_time_as_a_merge_still_wins() {
+    for (merges, deletes, editor) in [(1, 2, 2), (2, 1, 1), (1, 2, 0), (2, 1, 0)] {
+        let mut t = Three::new();
+        let (keep, other) = two_places(&mut t, 0);
+        t.share();
+        t.append(editor, &other.id, "Edited.");
+        t.vaults[merges]
+            .merge_places(&keep.id, &other.id, &Default::default())
+            .unwrap();
+        t.vaults[deletes].delete(&other.id).unwrap();
+        converge(&mut t);
+        for i in 0..3 {
+            assert!(
+                t.vaults[i].get(&other.id).unwrap().is_none()
+                    && !t.root(i).join(&other.path).exists(),
+                "merged on {merges}, deleted on {deletes}, edited on {editor}: \
+                 the page came back on Device {i}"
+            );
+        }
+    }
+}
+
 /// A change that cannot land (a file where its Folder should go) waits, and
 /// the others that came with it land whatever their order.
 #[test]

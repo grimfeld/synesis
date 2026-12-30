@@ -1,7 +1,7 @@
 //! Conflict-free sync over any folder (ADR 0001).
 //!
 //! Every document is a Loro CRDT holding the full file text and a small
-//! metadata map (path, deleted, merged). Each device publishes a snapshot of every
+//! metadata map (path, deleted, merged, plain). Each device publishes a snapshot of every
 //! document it has changed into `<vault>/.bible-study/sync/<device>/<id>.loro`
 //! and never writes into another device's folder, so the cloud provider that
 //! syncs the vault never sees a conflict. Importing another device's snapshot
@@ -561,19 +561,28 @@ fn map_string(doc: &LoroDoc, key: &str) -> Option<String> {
 /// removed page had then. Older app versions never read it.
 const MERGED: &str = "merged";
 
+/// The meta key an ordinary deletion leaves beside `deleted`, so it still wins
+/// where it meets the mark of a Merge made at the same time on another Device
+/// (it cannot clear a mark it has not seen). Older app versions neither write
+/// nor read it.
+const PLAIN: &str = "plain";
+
 fn text_digest(text: &str) -> String {
     hex::encode(Sha256::digest(text.as_bytes()))
 }
 
-/// Whether the document is gone. A page a Merge removed comes back once its
+/// Whether the document is gone. An ordinary deletion is one whatever else
+/// reaches the document. A page only a Merge removed comes back once its
 /// text is no longer the one the Merge removed: another Device's edit, made
 /// before it saw the Merge, has reached it. Worked out the same on every
 /// Device from the merged state, so nothing needs writing for it.
 fn is_deleted(doc: &LoroDoc) -> bool {
     map_bool(doc, "deleted")
         && match map_string(doc, MERGED) {
-            Some(digest) => digest == text_digest(&doc.get_text("body").to_string()),
-            None => true,
+            Some(digest) if !map_bool(doc, PLAIN) => {
+                digest == text_digest(&doc.get_text("body").to_string())
+            }
+            _ => true,
         }
 }
 
@@ -933,10 +942,12 @@ impl Sync {
                 .map_err(|e| crate::Error::Invalid(e.to_string()))?;
             changed = true;
         }
-        if meta.get(MERGED).is_some() {
-            meta.delete(MERGED)
-                .map_err(|e| crate::Error::Invalid(e.to_string()))?;
-            changed = true;
+        for mark in [MERGED, PLAIN] {
+            if meta.get(mark).is_some() {
+                meta.delete(mark)
+                    .map_err(|e| crate::Error::Invalid(e.to_string()))?;
+                changed = true;
+            }
         }
         if changed || self.to_retry(id) {
             self.persist(id, true)?;
@@ -1233,14 +1244,18 @@ impl Sync {
     }
 
     /// An ordinary deletion: it wins over an edit another Device made
-    /// meanwhile. Of a page a Merge removed and an edit brought back too.
+    /// meanwhile, and over a Merge that removed the page meanwhile. Of a page
+    /// a Merge removed and an edit brought back too.
     pub fn record_delete(&mut self, id: &str) -> Result<()> {
         let doc = self.doc(id);
-        if is_deleted(doc) {
+        let meta = doc.get_map("meta");
+        // Gone by a Merge alone is not enough: an edit could undo that.
+        if is_deleted(doc) && (map_bool(doc, PLAIN) || meta.get(MERGED).is_none()) {
             return Ok(());
         }
-        let meta = doc.get_map("meta");
         meta.insert("deleted", true)
+            .map_err(|e| crate::Error::Invalid(e.to_string()))?;
+        meta.insert(PLAIN, true)
             .map_err(|e| crate::Error::Invalid(e.to_string()))?;
         if meta.get(MERGED).is_some() {
             meta.delete(MERGED)
@@ -1264,6 +1279,11 @@ impl Sync {
             .map_err(|e| crate::Error::Invalid(e.to_string()))?;
         meta.insert(MERGED, digest)
             .map_err(|e| crate::Error::Invalid(e.to_string()))?;
+        // Left over from a deletion taken back meanwhile.
+        if meta.get(PLAIN).is_some() {
+            meta.delete(PLAIN)
+                .map_err(|e| crate::Error::Invalid(e.to_string()))?;
+        }
         self.persist(id, true)
     }
 
