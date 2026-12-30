@@ -1224,6 +1224,22 @@ describe("Map: Clusters", () => {
     cy.docByTitle("Twin A").then((p) => cy.focused().find(clusterSelector(p.id)).should("exist"));
   });
 
+  it("closing its list on its own, with the focus in it, gives the focus to the mark now holding its lead", () => {
+    withTwins();
+    openMap();
+    clusterOf("Twin A").closest(".maplibregl-marker").focus().type("{enter}");
+    cy.get("[data-testid=map-cluster-item]").first().should("have.focus");
+    // Twin B goes: Twin A stands alone, and the list goes with its Cluster.
+    cy.docByTitle("Twin B").then((b) => {
+      cy.bridge("delete_document", { id: b.id });
+      announce({ removed: [b.id] });
+    });
+    cy.get("[data-testid=map-cluster-list]").should("not.exist");
+    cy.docByTitle("Twin A").then((a) =>
+      cy.focused().should("have.class", "maplibregl-marker").find(`[data-testid=map-pin][data-id="${a.id}"]`).should("exist"),
+    );
+  });
+
   it("is a sheet from the bottom on a phone, and its list scrolls", () => {
     cy.viewport(390, 700);
     cy.restartEngine(

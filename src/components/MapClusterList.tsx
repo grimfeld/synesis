@@ -41,9 +41,11 @@ export interface MapClusterListProps {
   focus: boolean;
   onChoose: (item: ClusterListItem) => void;
   onClose: () => void;
+  /** It goes with the focus still in it: the Map moves the focus on (Keyboard focus, CLAUDE.md). */
+  onGoneWithFocus?: () => void;
 }
 
-export function MapClusterList({ map, at, title, events = false, items, sheet, focus, onChoose, onClose }: MapClusterListProps) {
+export function MapClusterList({ map, at, title, events = false, items, sheet, focus, onChoose, onClose, onGoneWithFocus }: MapClusterListProps) {
   const t = useT();
   const el = useRef<HTMLDivElement>(null);
   useCardPlacement(el, { map, at, sheet });
@@ -53,6 +55,15 @@ export function MapClusterList({ map, at, title, events = false, items, sheet, f
   useLayoutEffect(() => {
     if (focusAtOpen.current) el.current?.querySelector<HTMLElement>(`[data-testid=${row}]`)?.focus({ preventScroll: true });
   }, [row]);
+  // Run as it unmounts, before its box leaves the page: the focus is still in it then.
+  const gone = useRef(onGoneWithFocus);
+  gone.current = onGoneWithFocus;
+  useLayoutEffect(() => {
+    const box = el.current;
+    return () => {
+      if (box?.contains(document.activeElement)) gone.current?.();
+    };
+  }, []);
 
   return (
     <div

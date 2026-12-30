@@ -1029,6 +1029,26 @@ export function MapView() {
   useEffect(() => {
     if (listOf && !listed) setListOf(null);
   }, [listOf, listed]);
+  // Whether the list is still meant to be open as it goes: then it closed on its own.
+  const listOfNow = useRef(listOf);
+  listOfNow.current = listOf;
+  /**
+   * The list gone on its own (a zoom parted its Cluster, a filter emptied it)
+   * with the focus in it: the focus goes to the mark that held its lead, which
+   * the redraw then hands to the mark now holding it (`heirOf`), else to the Map.
+   */
+  const listGone = () => {
+    const was = listOfNow.current;
+    const box = pane.current;
+    if (!was || !box) return;
+    const id = CSS.escape(was.id);
+    const mark = box.querySelector<HTMLElement>(
+      was.events
+        ? `[data-testid=map-cluster-events][data-ids~="${id}"]`
+        : `[data-testid=map-cluster][data-ids~="${id}"], [data-testid=map-pin][data-id="${id}"]`,
+    );
+    (mark?.closest<HTMLElement>(".maplibregl-marker") ?? map.current?.getCanvas())?.focus({ preventScroll: true });
+  };
   /**
    * Close the list; from inside it, the focus goes back to its Cluster, or
    * to the Event mark that opened it (Keyboard focus, CLAUDE.md).
@@ -1224,6 +1244,7 @@ export function MapView() {
             // Event opens its Place's card, the Event highlighted, as its own mark does.
             onChoose={(it) => openCard.current(it.place ?? it.id, "keyboard", it.place ? it.id : undefined)}
             onClose={closeList}
+            onGoneWithFocus={listGone}
           />
         )}
         {/* The map type, and the legend under it, over the map's bottom-left corner;
