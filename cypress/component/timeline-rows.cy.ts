@@ -450,3 +450,32 @@ describe("Timeline rows", () => {
     cy.get("[data-testid=tl-lane][data-lane=events]").should("exist");
   });
 });
+
+// Opened straight from a Hub, the Timeline not yet loaded: the pick comes
+// before the rows do.
+describe("Timeline rows, opened from a Hub", () => {
+  beforeEach(() => {
+    // A short window, so the Journeys run on below it.
+    cy.viewport(1400, 420);
+    cy.openApp();
+  });
+
+  it("scrolls a Subject picked from its Hub's Open in Timeline into view, below the pinned header", () => {
+    cy.docByTitle("The Exodus route").then((journey) => {
+      cy.openDoc("The Exodus route");
+      cy.get("[data-testid=tl-open-full]").click();
+      cy.get(laneOf(journey.id)).should("have.attr", "data-picked", "true");
+      // Its row is below the fold, so the Timeline scrolled down to it.
+      cy.get("[data-testid=timeline]").its("0.scrollTop").should("be.greaterThan", 0);
+      cy.get("[data-testid=timeline]").then(($t) => {
+        cy.get("[data-testid=tl-head]").then(($head) => {
+          cy.get(`${laneOf(journey.id)} [data-testid=tl-mark]`).should(($m) => {
+            const r = $m[0].getBoundingClientRect();
+            expect(r.top, "below the pinned header").to.be.gte($head[0].getBoundingClientRect().bottom - 1);
+            expect(r.bottom, "above the window's bottom").to.be.lte($t[0].getBoundingClientRect().bottom + 1);
+          });
+        });
+      });
+    });
+  });
+});

@@ -625,22 +625,29 @@ export function TimelineView() {
   );
   // A Subject picked whose row is out of sight (from the Filter, a Hub's
   // Open in Timeline, a Cluster's list): its row is scrolled into view,
-  // below the pinned header as the pick has grown it.
+  // below the pinned header as the pick has grown it. A pick made before its
+  // row is there (the Timeline opened from a Hub, still loading) waits for
+  // it; once scrolled to, scrolling away from it is the reader's.
+  const scrollTo = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    scrollTo.current = pickedSubject;
+  }, [pickedSubject]);
   useLayoutEffect(() => {
     const el = host.current;
     const body = bodyEl.current;
-    if (!pickedSubject || !el || !body) return;
+    const id = scrollTo.current;
+    if (!id || !el || !body) return;
     const row = layout.sections
       .flatMap((sec) => sec.rows)
-      .find((r) => r.items.some((it) => it.id === pickedSubject));
+      .find((r) => r.items.some((it) => it.id === id));
     if (!row) return;
+    scrollTo.current = null;
     const bodyTop = body.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
     const head = headEl.current?.offsetHeight ?? 0;
     const top = bodyTop + row.top;
     if (top < el.scrollTop + head) el.scrollTop = top - head;
     else if (top + ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW_H - el.clientHeight;
-    // Only when the pick changes: scrolling away from it afterwards is the reader's.
-  }, [pickedSubject]);
+  }, [pickedSubject, layout]);
   const eventsLane = useMemo(() => {
     const ev = matched.find((l) => l.id === "events");
     return ev && (!f.inView || cullToView([ev], from, to).length > 0) ? ev : null;
