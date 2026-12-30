@@ -380,6 +380,8 @@ describe("Places", () => {
       cy.bridge("create_document", { docType: "place", title: "Grandma's house", fields: { aliases: ["Nana's"] }, body: "" });
       cy.openApp();
       cy.runCommand("New Place");
+      // The live region is exposed while empty, so its message is announced when it comes.
+      cy.get(notice).should("have.attr", "role", "status").and("not.have.css", "display", "none");
       // Its title, the other language, a modern name, another Bible spelling, an Alias.
       for (const [typed, title] of [
         ["Ephesus", "Ephesus"],

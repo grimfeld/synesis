@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 export function KnownPlaceNotice({ known, onOpen }: { known: KnownPlaces; onOpen: (doc: DocSummary) => void }) {
   const t = useT();
   return (
-    <div role="status" data-testid="place-known" className="min-w-0 empty:hidden">
+    <div role="status" data-testid="place-known" className="min-w-0">
       {known.docs.length > 0 && (
         <div className="mb-2 grid min-w-0 gap-1.5 rounded-md border bg-muted/40 p-2 text-sm">
           {known.docs.map((d) => (
