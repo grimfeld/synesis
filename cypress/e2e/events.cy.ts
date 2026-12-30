@@ -157,8 +157,7 @@ describe("Events and Dates", () => {
         cy.get("[data-testid=tl-open-full]").click();
         cy.get("h1").should("contain", "Timeline");
         cy.get(pickLane).should("have.attr", "data-lane", abraham.id);
-        // The search is not filled in, and the filters are as they were.
-        cy.get("[data-testid=tl-search]").should("have.value", "");
+        // The filters are as they were.
         cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", active);
         cy.get("[data-testid=tl-subject][data-type=character]").should("not.exist");
         // Born 2018 BCE, died 1843 BCE (astronomical -2017, -1842): all on screen, and close.
@@ -174,7 +173,7 @@ describe("Events and Dates", () => {
 
   it("Open in Timeline picks the Event and moves to it, though a filter leaves it out", () => {
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=tl-search]").type("Ruth");
+    cy.showOnlyMatches("Zilpah");
     cy.get("[data-testid=tl-filter]").click();
     cy.get("[data-testid=tl-filter-kinds] [data-value=event]").click();
     cy.closePopover();
@@ -184,11 +183,10 @@ describe("Events and Dates", () => {
         cy.openDoc("The Exodus");
         cy.get("[data-testid=tl-open-full]").click();
         cy.get("h1").should("contain", "Timeline");
-        // Picked: its card and its moment, no Hub, the filters and the search as they were.
+        // Picked: its card and its moment, no Hub, the filters as they were, the title one too.
         cy.get(eventCard).should("have.attr", "data-event", ev.id);
         cy.get("[data-testid=tl-event-title]").should("have.text", "The Exodus");
         cy.get("[data-testid=tl-pick-moment]").should("exist");
-        cy.get("[data-testid=tl-search]").should("have.value", "Ruth");
         cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", active);
         // 1513 BCE (astronomical -1512), on screen and close.
         cy.get(plot).should(($svg) => {

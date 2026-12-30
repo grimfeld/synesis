@@ -1811,7 +1811,7 @@ Narrowing the Timeline was spread over a search box, a Filter button showing onl
 
 ### Decided
 
-1. **Search goes somewhere and hides nothing.** It lists the matching Subjects (Topical) and Events among the documents already loaded, by title, with the title filter's own rule (`fold`), so the list and "Show only matches" always agree. Each shows its kind and its Dates as written. Choosing one picks it (§42) and moves to its years (`timelineGoTo`), one step **Back** undoes. The filters do not change.
+1. **Search goes somewhere and hides nothing.** It lists the matching Subjects (Topical) and Events among the documents already loaded, by title, with the title filter's own rule (`fold`), so the list and "Show only matches" always agree. Each shows its kind and its Dates as written. Choosing one picks it (§42) and moves to its years (`timelineGoTo`), one step **Back** undoes. The filters do not change. The list shows the first fifty matches and says how many more there are.
 2. **A match left out of the Timeline is still listed**, saying it is filtered off or hidden; choosing it shows it, since a pick comes from the unfiltered Lanes. One with nothing the Timeline can draw says so and opens its Hub.
 3. **"Show only matches for '…'"**, last in the list, is the old search: it sets the title filter (`Filters.search`), one-Character Events included (§38), and shows as an active filter.
 4. **One row of filters** under the header: the search, then Period, Places, Kinds, Dates and Tags, each opening its choices, and Display, with "Only what's on screen" and Event lines, which are not filters: never counted, never cleared. It replaces the Filter button and, on the Timeline, the Period row; the Map keeps its Period row.

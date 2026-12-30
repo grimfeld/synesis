@@ -290,6 +290,11 @@ function marksFor(
   return out;
 }
 
+/** A document's Dates as written, from its own rows: a Span as one, then its other Dates. */
+export function writtenDates(doc: DocSummary, dates: DatedProperty[]): string[] {
+  return marksFor(doc, dates, (name) => name).map((m) => m.text);
+}
+
 /** Every `SPAN_PAIRS` pair with both halves read; their names go into `used`. */
 function closedSpans(
   doc: DocSummary,
@@ -875,6 +880,16 @@ export function clearFilters(f: Filters): Filters {
 }
 
 /**
+ * The title filter's rule, accents and case folded: whether a title holds
+ * `search`. The Timeline's search lists by it too (`searchTimeline`), so its
+ * list and "Show only matches" agree. An empty search holds every title.
+ */
+export function titleMatcher(search: string): (title: string) => boolean {
+  const needle = fold(search.trim());
+  return (title) => !needle || fold(title).includes(needle);
+}
+
+/**
  * Narrow the rows a Lane is built from. Property names filter *before* spans are
  * paired, so asking for `born` alone leaves a point rather than a `born`/`died`
  * bar (PLAN §16.2).
@@ -883,7 +898,7 @@ export function filterRows(rows: DatedProperty[], f: Filters): DatedProperty[] {
   const hidden = new Set(f.hiddenTypes);
   const hiddenLanes = new Set(f.hiddenLanes);
   const wanted = new Set(f.props.map(fold));
-  const needle = fold(f.search.trim());
+  const titled = titleMatcher(f.search);
   return rows.filter((r) => {
     if (hidden.has(r.doc.type)) return false;
     // A hidden Subject's Lane goes; the Events naming it stay on the Events
@@ -891,8 +906,7 @@ export function filterRows(rows: DatedProperty[], f: Filters): DatedProperty[] {
     // One shown only on its Characters' Lanes goes with theirs (`laneRule`).
     if (r.doc.type !== "event" && hiddenLanes.has(r.doc.id)) return false;
     if (wanted.size > 0 && !wanted.has(fold(r.name))) return false;
-    if (needle && !fold(r.doc.title).includes(needle)) return false;
-    return true;
+    return titled(r.doc.title);
   });
 }
 

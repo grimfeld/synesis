@@ -347,6 +347,26 @@ describe("Locale layout", () => {
         });
       });
 
+      // The search's list (PLAN §48): "Aucune Date que la Chronologie puisse
+      // montrer…" and "N'afficher que les résultats pour…" wrap inside it.
+      it("keeps the Timeline search's list inside the screen, every line inside it", () => {
+        const title = `Cy Search ${"Nebuchadnezzar".repeat(3)}`;
+        cy.bridge("create_document", { docType: "character", title, fields: {} });
+        cy.viewport(1024, 768);
+        cy.openApp();
+        cy.get("[data-testid=nav-timeline]").click();
+        for (const typed of [title, `${title} zzz`]) {
+          cy.get("[data-testid=tl-search]").clear().type(typed);
+          cy.get("[data-testid=tl-search-list]").should("be.visible").and("contain", typed);
+          cy.get("[data-testid=tl-search-list]").should(($l) => {
+            const r = $l[0].getBoundingClientRect();
+            expect(r.right, "list right").to.be.lte(1024);
+            for (const el of $l[0].querySelectorAll("*")) expect(el.getBoundingClientRect().right, el.textContent ?? "").to.be.lte(r.right + 1);
+          });
+          expectNoOverflow();
+        }
+      });
+
       // No margin of names on a phone (spec #384): the plot takes the full
       // width, the section titles ("Personnages", "Concepts") and every
       // Subject's name inside it, at 390px and 320px.

@@ -175,7 +175,7 @@ describe("Tutorial: Properties & Dates", () => {
     cy.get("[data-testid=date-died]").should("have.attr", "data-valid", "true");
     cy.tutorialCommand("nav.timeline");
     cy.get("h1").should("contain", "Timeline");
-    cy.get("[data-testid=tl-search]").type("Caleb");
+    cy.showOnlyMatches("Caleb");
     cy.docByTitle("Caleb").then((d) => {
       // In the Characters rows, the Span drawn as a bar carrying its name.
       const caleb = `[data-testid=tl-section][data-kind=character] [data-testid=tl-subject][data-subject=${d.id}]`;
@@ -183,7 +183,7 @@ describe("Tutorial: Properties & Dates", () => {
       cy.get(`${caleb} [data-testid=tl-subject-name]`).should("contain", "Caleb");
       cy.get(`${caleb} [data-testid=tl-mark][data-doc=${d.id}] rect`).should("exist");
     });
-    cy.get("[data-testid=tl-search]").clear();
+    cy.clearTimelineFilters();
     cy.tutorialDone();
   });
 });

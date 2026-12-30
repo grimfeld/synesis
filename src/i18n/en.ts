@@ -106,7 +106,21 @@ export const en = {
   tl_filter_types: "Kinds",
   tl_filter_tags: "Tags",
   tl_filter_props: "Dates",
-  tl_filter_search: "Search Lanes",
+  /** The Timeline's search (PLAN §48): it goes to a match and hides nothing. */
+  tl_search: "Search",
+  tl_search_label: "Search Subjects and Events",
+  tl_search_none: (q: string) => `No Subject or Event matches “${q}”`,
+  /** The last option: the title filter, set on purpose. */
+  tl_search_only: (q: string) => `Show only matches for “${q}”`,
+  /** The matches past those listed. */
+  tl_search_more: (n: string, count: number) =>
+    `${n} more match${count === 1 ? "" : "es"}: type more of the title`,
+  /** A match the filters leave out; choosing it shows it all the same. */
+  tl_search_filtered: "Filtered off",
+  tl_search_hidden: "Hidden",
+  tl_search_undrawn: "No Date the Timeline can show: opens its Hub",
+  /** A Subject with no Date of its own, on the Timeline by its Events. */
+  tl_search_by_events: "Shown by its Events",
   tl_filter_in_view: "Only rows in view",
   /** A Timeline section folded to its title: its kind and how many Subjects it holds. */
   tl_section_folded: (kind: string, n: string) => `${kind} · ${n}`,
