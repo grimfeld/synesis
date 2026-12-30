@@ -594,6 +594,48 @@ describe("Timeline rows", () => {
     });
   });
 
+  it("shows the keyboard focus on the pinned name of a Subject whose mark is left of the plot", () => {
+    // A single Date and a long name: moving on, its point leaves the plot
+    // well before its name does.
+    const title = "Cy a long name kept in sight";
+    cy.bridge("create_document", { docType: "character", title, fields: { born: "1000 BCE" } });
+    cy.docByTitle(title).then(({ id }) => {
+      cy.openApp();
+      cy.get("[data-testid=nav-timeline]").click();
+      cy.get("[data-testid=tl-filter]").click();
+      cy.get("[data-testid=tl-in-view]").uncheck();
+      cy.get("body").type("{esc}");
+      const mark = `${laneOf(id)} [data-testid=tl-mark]`;
+      const ring = `${laneOf(id)} [data-testid=tl-name-focus-ring]`;
+      const plotLeft = () => Cypress.$(plot).last()[0].getBoundingClientRect().left + PLOT_LEFT;
+      cy.get(mark).focus();
+      // Its mark in sight, the ring around it is enough.
+      cy.get(ring).should("not.exist");
+      // Zoomed in, so there are years to move on to.
+      cy.focused().type("++");
+      const onPast = (left: number): void => {
+        if (Cypress.$(mark)[0].getBoundingClientRect().right <= plotLeft()) return;
+        expect(left, "its mark left of the plot at last").to.be.greaterThan(0);
+        cy.focused().type("{rightarrow}");
+        cy.then(() => onPast(left - 1));
+      };
+      cy.then(() => onPast(60));
+      cy.get(mark).should("have.focus");
+      cy.get(`${laneOf(id)} [data-testid=tl-subject-name]`).should("not.have.text", "");
+      cy.get(ring).should(($r) => {
+        expect(getComputedStyle($r[0]).display, "the name shows the focus").not.to.equal("none");
+        const r = $r[0].getBoundingClientRect();
+        const n = $r.siblings("[data-testid=tl-subject-name]")[0].getBoundingClientRect();
+        expect(r.left, "inside the plot").to.be.gte(plotLeft() - 1);
+        expect(r.left, "around the name").to.be.lte(n.left);
+        expect(r.right, "around the name").to.be.gte(n.left + 10);
+      });
+      // Only while it holds the focus.
+      cy.get("[data-testid=timeline]").focus();
+      cy.get(ring).should("have.css", "display", "none");
+    });
+  });
+
   it("hides a Subject from its picked Lane, and Filter lists it with Show and Show all", () => {
     cy.docByTitle("David").then((david) => {
       pickByName(david.id);
@@ -703,6 +745,74 @@ describe("Timeline rows, opened from a Hub", () => {
           });
         });
       });
+    });
+  });
+});
+
+// Scrollbars that take room, as on Windows and Linux: the suite hides them.
+describe("Timeline rows, with classic scrollbars", () => {
+  const scrollbars = (hidden: boolean) =>
+    cy.then(() =>
+      Cypress.automation("remote:debugger:protocol", {
+        command: "Emulation.setScrollbarsHidden",
+        params: { hidden },
+      }),
+    );
+  beforeEach(() => {
+    scrollbars(false);
+    cy.viewport(1400, 420);
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get(subjects()).should("have.length.greaterThan", 1);
+  });
+  afterEach(() => {
+    scrollbars(true);
+  });
+
+  it("packs no row again when moving through the years leaves too few rows to scroll", () => {
+    cy.get("[data-testid=tl-zoom-in]").click().click();
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-in-view]").should("be.checked");
+    cy.get("body").type("{esc}");
+    const box = () => Cypress.$("[data-testid=timeline]")[0];
+    const overflows = () => box().scrollHeight > box().clientHeight;
+    /** The row each Subject was first seen in, and the plot's width then. */
+    const rowOf = new Map<string, string>();
+    let width = 0;
+    const checkRows = () => {
+      expect(box().clientWidth, "the plot's room").to.equal(width);
+      Cypress.$("[data-testid=tl-row]").each((_, r) => {
+        const row = `${r.closest("[data-testid=tl-section]")!.getAttribute("data-kind")} ${r.getAttribute("data-row")}`;
+        for (const id of r.getAttribute("data-subjects")!.split(" ")) {
+          if (!rowOf.has(id)) rowOf.set(id, row);
+          expect(rowOf.get(id), `the row of ${id}`).to.equal(row);
+        }
+      });
+    };
+    cy.get("[data-testid=timeline]").should(($t) => {
+      expect($t[0].scrollHeight, "rows to scroll").to.be.greaterThan($t[0].clientHeight);
+      expect($t[0].offsetWidth, "a scrollbar that takes room").to.be.greaterThan($t[0].clientWidth);
+      width = $t[0].clientWidth;
+    });
+    cy.then(checkRows);
+    cy.get("[data-testid=timeline]").focus();
+    const onUntilShort = (left: number): void => {
+      if (!overflows()) return;
+      expect(left, "too few rows to scroll at last").to.be.greaterThan(0);
+      cy.focused().type("{rightarrow}");
+      cy.then(checkRows);
+      cy.then(() => onUntilShort(left - 1));
+    };
+    cy.then(() => onUntilShort(80));
+    // A repack would come with the resize, just after.
+    cy.wait(300);
+    cy.then(checkRows);
+    // And back, the rows scrolling again.
+    cy.focused().type("{leftarrow}{leftarrow}{leftarrow}");
+    cy.wait(300);
+    cy.then(() => {
+      expect(overflows(), "rows to scroll again").to.equal(true);
+      checkRows();
     });
   });
 });

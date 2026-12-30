@@ -1323,7 +1323,10 @@ export function TimelineView() {
         // A row scrolled to as it takes the focus (a Subject's mark, a
         // section's title) lands below the pinned header, not under it.
         style={{ scrollPaddingTop: allLanes.length ? headPx || headH : undefined }}
-        className="thin-scroll relative min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        // The vertical scrollbar always has its room, or one that comes or
+        // goes as the years move would change the plot's width and so pack
+        // the rows again. Not `scrollbar-gutter`: macOS 15.0's WebKit lacks it.
+        className="thin-scroll relative min-h-0 flex-1 overflow-x-auto overflow-y-scroll outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         {allLanes.length === 0 ? (
           <div className="flex flex-col items-start gap-2 p-8">

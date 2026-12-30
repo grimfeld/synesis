@@ -32,6 +32,8 @@ export const SECTION_H = 24;
 /** Where a name's baseline sits in its row, and its bar's middle. */
 const NAME_Y = 12;
 const BAR_MID = 22;
+/** The least room the focus ring around a name takes, when no letter of it fits. */
+const NAME_RING_MIN_PX = 8;
 /** How long a Subject takes to slide to its new row after a repack (`duration-200`). */
 export const SLIDE_MS = 200;
 
@@ -41,6 +43,7 @@ function RowSubjectMark({
   p,
   nx,
   name,
+  ringW,
   top,
   fadeId,
   row,
@@ -58,6 +61,11 @@ function RowSubjectMark({
   /** Where its name starts, and the name as it fits there. */
   nx: number;
   name: string;
+  /**
+   * The width of the focus ring its name shows, when kept in sight at the
+   * left edge: its mark, and the ring around it, may be left of the plot.
+   */
+  ringW: number | null;
   top: number;
   fadeId: string;
   row: number;
@@ -82,7 +90,7 @@ function RowSubjectMark({
       opacity={dimmed ? DIMMED_OPACITY : undefined}
       // Drawn at the row's top by a transform, so a repack can slide it there.
       style={{ transform: `translateY(${top}px)` }}
-      className={sliding ? "motion-safe:transition-transform motion-safe:duration-200" : undefined}
+      className={`group/subject${sliding ? " motion-safe:transition-transform motion-safe:duration-200" : ""}`}
     >
       <LaneMark
         p={p}
@@ -114,6 +122,18 @@ function RowSubjectMark({
         <title>{it.lane.title}</title>
         {name}
       </text>
+      {ringW != null && (
+        <rect
+          data-testid="tl-name-focus-ring"
+          x={nx - 1}
+          y={1}
+          width={ringW}
+          height={15}
+          rx={3}
+          strokeWidth={2}
+          className="pointer-events-none hidden fill-none stroke-ring group-has-[:focus-visible]/subject:inline"
+        />
+      )}
     </g>
   );
 }
@@ -234,7 +254,9 @@ export function TimelineRows({
     const { p, start, end, reaches } = placeSubject(it, x, plot, ypp);
     if (!reaches && !keep.has(it.id)) return null;
     const { x: nx, room } = nameX(start, end, left + 2);
-    return { p, nx, name: nameAtRight(it.name, nx, Math.min(nx + room, right), widthOf) };
+    const name = nameAtRight(it.name, nx, Math.min(nx + room, right), widthOf);
+    const ringW = reaches && nx > start ? Math.max(widthOf(name), NAME_RING_MIN_PX) + 4 : null;
+    return { p, nx, name, ringW };
   };
   return (
     <>
