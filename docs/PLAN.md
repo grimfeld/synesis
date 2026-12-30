@@ -1896,13 +1896,13 @@ The Tutorial *Tidying Places* (`tidy-places`, en and fr) is listed on the Map an
 
 Merging Places (§49), finding duplicates (the last part of #394), and linking without the user asking.
 
-## 51. Bible places named in the text (spec #514, part 1 of #395)
+## 51. Bible places named in the text (specs #514 and #515, #395)
 
-**Linkable names** listed only names the Vault already has: in "Paul quitta Troas pour Philippes", with only Troas in the Vault, Philippes went unnoticed, and adding it meant leaving the text, finding the place and coming back to link it. Below the user's own names, the side panel now lists the Bible places the document names that the Vault does not hold, and one click makes the Place and links the word. Hiding a suggested name is the second part of #395. Vocabulary in [CONTEXT.md](../CONTEXT.md): **Linkable**, which such a place is not, since there is no page to link yet.
+**Linkable names** listed only names the Vault already has: in "Paul quitta Troas pour Philippes", with only Troas in the Vault, Philippes went unnoticed, and adding it meant leaving the text, finding the place and coming back to link it. Below the user's own names, the side panel now lists the Bible places the document names that the Vault does not hold, and one click makes the Place and links the word, and ✕ hides a name the user never wants offered (spec #515). Vocabulary in [CONTEXT.md](../CONTEXT.md): **Linkable**, which such a place is not, since there is no page to link yet.
 
 ### The group
 
-1. **Bible places** (`NamedPlaces`, `src/components/RightPanel.tsx`) comes right after **Linkable names**, wherever that shows while writing: in Notes, Clippings and Compositions, not in Reading mode, not on a locked document. With nothing to suggest it is not shown. Nothing is marked in the text itself.
+1. **Bible places** (`NamedPlaces`, `src/components/RightPanel.tsx`) comes right after **Linkable names**, wherever that shows while writing: in Notes, Clippings and Compositions, not in Reading mode, not on a locked document. With nothing to suggest and nothing hidden it is not shown; when every suggestion is hidden, it shows only its header and the **Hidden names** line (below). Nothing is marked in the text itself.
 2. **One row per name as written**, in the order first written, each with a verse that names the place (a cited one when there is one); "Philippi" and "Philippes" are two rows. The group starts open with the first five, then **Show more**; its title gives the total. Clicking a name selects where it is written, as in **Linkable names**. Rows wrap at phone width.
 3. **The names looked for** are each place's English title without its number, its French title and its other Bible spellings from the list of Bible places (§40), in both languages whatever the app's language. A name only counts written with a capital.
 4. **The text that counts is a Linkable's** (ADR 0011): a whole word, a French elision before it allowed ("d'Éphèse"), never inside a Passage, a link or a heading.
@@ -1921,10 +1921,18 @@ Merging Places (§49), finding duplicates (the last part of #394), and linking w
 3. **Then the row leaves the list,** once the new Place is indexed. The focus goes to the row that takes its place, else the one before, else, when the group empties, the **Linkable names** header.
 4. **A failing create** shows an error toast; the text is unchanged and the focus stays on the row's button.
 
+### Hiding a name (spec #515)
+
+1. **✕ hides a name for the whole Vault,** on every Device: it goes from this and every other document, wherever it is written, until shown again. The toast that follows offers **Undo**. The names are kept in `.bible-study/hidden-places.json` (`hidden_places.rs`, `{"names": [...]}`), compared folded (`unlinked::fold`), a settings file Pairing syncs (§30); the documents never change.
+2. **Counted, not offered.** `named_places` answers `{places, hidden}`: `hidden` holds the names this text would offer that are hidden, in the order first written, after the held and Vault-place filters, so a name the Vault holds is never counted.
+3. **"Hidden names (n)"** at the bottom of the group opens or closes the document's hidden names, each with **Show again**, which offers the name again for the whole Vault. The line goes with the last name.
+4. **The focus.** After ✕ it goes to the next row's ✕, else the last one, else the group's header (the group stays for its **Hidden names** line). After **Undo** or **Show again** it goes to the restored row's ✕, opening **Show more** when the row is beyond the first five.
+5. **Failing.** A failing ✕ shows an error toast and keeps the row; a failing **Undo** or **Show again** shows an error toast and the name stays hidden, in the list.
+
 ### The Tutorial
 
-*Linkables & Unlinked mentions* teaches it on Tarsus in "The brothers at Antioch".
+*Linkables & Unlinked mentions* teaches it on Tarsus in "The brothers at Antioch", and hiding and bringing back a name on Antioch's neighbours.
 
 ### Out of scope
 
-Hiding a suggested name (the second part of #395), any mark in the text, suggesting places across the whole Vault at once, suggesting people or other Subjects the Vault does not hold, and making a Place without a click.
+Hiding the user's own Linkable names, any mark in the text, suggesting places across the whole Vault at once, suggesting people or other Subjects the Vault does not hold, and making a Place without a click.

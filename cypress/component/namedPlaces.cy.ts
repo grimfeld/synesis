@@ -215,6 +215,7 @@ describe("Making a Bible place named in the text", () => {
 
 const hide = (name: string) => cy.get(`[data-testid=named-place-hide][data-target='${name}']`);
 const toastWith = (text: string) => cy.contains("[data-sonner-toast]", text);
+const hiddenLine = () => cy.get("[data-testid=named-places-hidden-toggle]");
 
 describe("Hiding a Bible place named in the text", () => {
   it("hides the name in this and every other document of the Vault, the focus on the next row", () => {
@@ -224,6 +225,7 @@ describe("Hiding a Bible place named in the text", () => {
     names(["Thessalonique"]);
     hide("Thessalonique").should("have.focus");
     toastWith("Philippes hidden for this Vault").should("be.visible");
+    hiddenLine().should("have.text", "Hidden names (1)");
     // Counted for the line that brings it back, not offered.
     cy.bridge<{ places: unknown[]; hidden: string[] }>("named_places", { text: "Luc écrit Philippes." }).should(
       (r) => {
@@ -254,11 +256,12 @@ describe("Hiding a Bible place named in the text", () => {
     hide("Philippes").should("have.focus");
   });
 
-  it("puts the focus on the Linkable names when the only row is hidden", () => {
+  it("puts the focus on the group's header when the only row is hidden, the group showing just the line", () => {
     write("Paul en Macédoine", "Paul quitta Troas pour Philippes.\n");
     hide("Philippes").click();
-    group().should("not.exist");
-    cy.get("[data-testid=linkables]").parent().prev().should("have.focus");
+    rows().should("not.exist");
+    hiddenLine().should("contain", "Hidden names (1)");
+    group().find("button").first().should("have.focus");
   });
 
   it("says so when the name cannot be hidden, and keeps the row", () => {
@@ -269,5 +272,79 @@ describe("Hiding a Bible place named in the text", () => {
     toastWith("disk full").should("be.visible");
     names(["Philippes"]);
     hide("Philippes").should("have.focus");
+  });
+});
+
+// ---- "Hidden names (n)": bring a hidden name back (spec #515)
+
+const show = (name: string) => cy.get(`[data-testid=named-place-show][data-target='${name}']`);
+const hiddenNames = (expected: string[]) =>
+  cy
+    .get("[data-testid=named-place-hidden-name]")
+    .should(($n) => expect([...$n].map((n) => n.textContent)).to.deep.equal(expected));
+/** Hide `names` for the Vault, as ✕ does, before the app opens. */
+const hidden = (...names: string[]) => names.forEach((name) => cy.bridge("hide_named_place", { name }));
+
+describe("Bringing back a hidden Bible place", () => {
+  it("counts the document's hidden names in a line at the bottom that opens and closes their list", () => {
+    hidden("Philippes", "Thessalonique", "Bérée");
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes, Thessalonique, Bérée et Athènes.\n");
+    names(["Athènes"]);
+    hiddenLine().should("have.text", "Hidden names (3)").and("have.attr", "aria-expanded", "false");
+    cy.get("[data-testid=named-place-hidden]").should("not.exist");
+    hiddenLine().click();
+    hiddenLine().should("have.attr", "aria-expanded", "true");
+    hiddenNames(["Philippes", "Thessalonique", "Bérée"]);
+    show("Bérée").should("contain", "Show again").and("have.attr", "aria-label", "Show Bérée again");
+    hiddenLine().click();
+    cy.get("[data-testid=named-place-hidden]").should("not.exist");
+    hiddenLine().should("have.focus");
+  });
+
+  it("puts a name back in the group with Show again, the focus on its row", () => {
+    hidden("Philippes", "Thessalonique");
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes, Thessalonique et Athènes.\n");
+    hiddenLine().click();
+    show("Thessalonique").click();
+    names(["Thessalonique", "Athènes"]);
+    hide("Thessalonique").should("have.focus");
+    hiddenLine().should("have.text", "Hidden names (1)");
+    hiddenNames(["Philippes"]);
+    cy.bridge<{ hidden: string[] }>("named_places", { text: "Thessalonique." }).its("hidden").should("deep.equal", []);
+  });
+
+  it("takes the line away with the last hidden name, the focus still on the restored row", () => {
+    hidden("Philippes");
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes et Athènes.\n");
+    hiddenLine().click();
+    show("Philippes").click();
+    names(["Philippes", "Athènes"]);
+    hiddenLine().should("not.exist");
+    hide("Philippes").should("have.focus");
+  });
+
+  it("shows just the line when every suggestion is hidden, and brings a name back from it", () => {
+    hidden("Philippes", "Thessalonique");
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes et Thessalonique.\n");
+    group().should("contain", "Bible places");
+    rows().should("not.exist");
+    group().find("[data-testid=named-places-count]").should("not.exist");
+    hiddenLine().should("have.text", "Hidden names (2)").click();
+    show("Philippes").click();
+    names(["Philippes"]);
+    hide("Philippes").should("have.focus");
+  });
+
+  it("says so when the name cannot be shown again, and keeps it in the list", () => {
+    hidden("Philippes");
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes et Athènes.\n");
+    expectConsoleErrors("disk full");
+    cy.answer("show_named_place", () => Promise.reject("disk full"));
+    hiddenLine().click();
+    show("Philippes").click();
+    toastWith("Could not show Philippes again: disk full").should("be.visible");
+    names(["Athènes"]);
+    hiddenNames(["Philippes"]);
+    show("Philippes").should("have.focus");
   });
 });
