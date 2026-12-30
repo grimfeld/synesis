@@ -179,6 +179,40 @@ describe("Timeline rows", () => {
     });
   });
 
+  it("keeps the rows held when a pinch starts within a wheel zoom's burst, until the pinch ends", () => {
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-in-view]").uncheck();
+    cy.get("body").type("{esc}");
+    rowsShown().then((before) => {
+      cy.get("[data-testid=timeline]").then(($t) => {
+        const el = $t[0];
+        const r = el.getBoundingClientRect();
+        for (let i = 0; i < 3; i++)
+          el.dispatchEvent(
+            new WheelEvent("wheel", {
+              ctrlKey: true,
+              deltaY: -120,
+              clientX: r.left + r.width / 2,
+              clientY: r.top + 120,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        // A trackpad pinch (Safari's gesture events) begins before the burst settles.
+        el.dispatchEvent(new Event("gesturestart", { bubbles: true, cancelable: true }));
+      });
+      // Well past the wheel's settle time: the pinch still goes on, so no repack.
+      cy.wait(600);
+      rowsShown().should("deep.equal", before);
+      cy.get("[data-testid=timeline]").then(($t) =>
+        $t[0].dispatchEvent(new Event("gestureend", { bubbles: true, cancelable: true })),
+      );
+      cy.get("[data-testid=tl-row]").should(($rows) =>
+        expect([...$rows].map((r) => r.getAttribute("data-subjects")).sort()).not.to.deep.equal(before),
+      );
+    });
+  });
+
   it("slides a Subject to its new row once a zoom ends, and moves it at once under reduced motion", () => {
     const tops = () =>
       cy.get("[data-testid=tl-subject]").then(($s) =>

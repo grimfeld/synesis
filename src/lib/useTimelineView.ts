@@ -136,8 +136,15 @@ export function useTimelineView({
     settle.current = null;
   }, []);
   useEffect(() => clearSettle, [clearSettle]);
-  /** A zoom gesture begins or goes on: hold the rows where they are. */
-  const holdRows = () => setHeld((h) => h ?? live);
+  /**
+   * A zoom gesture begins or goes on: hold the rows where they are. A wheel
+   * burst's pending settle is dropped, so a pinch begun within it is not cut
+   * short; the wheel sets its own again.
+   */
+  const holdRows = () => {
+    clearSettle();
+    setHeld((h) => h ?? live);
+  };
   /** The zoom gesture ended: pack the rows at the zoom it reached. */
   const releaseRows = useCallback(() => {
     clearSettle();
@@ -199,7 +206,6 @@ export function useTimelineView({
     const px = e.clientX - el.getBoundingClientRect().left;
     // A wheel zoom ends when its burst does (`WHEEL_GESTURE_MS`).
     holdRows();
-    clearSettle();
     settle.current = window.setTimeout(releaseRows, WHEEL_GESTURE_MS);
     zoom(intent.factor, yearUnder(px, [from, to], plotBox), id);
   };
