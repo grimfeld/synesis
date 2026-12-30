@@ -191,6 +191,18 @@ describe("Timeline search", () => {
     cy.get("[data-testid=period]").should("have.focus");
   });
 
+  it("keeps the list open, and the focus in the box, on a press on its line of more matches", () => {
+    for (let i = 1; i <= 53; i++)
+      cy.bridge("create_document", { docType: "concept", title: `Cy Many ${String(i).padStart(2, "0")}`, fields: {} });
+    open();
+    cy.get(search).type("cy many");
+    cy.get("[data-testid=tl-search-more]").scrollIntoView().then(($more) => realClick($more[0]));
+    // Longer than the 150 ms a box that lost the focus waits before closing.
+    cy.wait(400);
+    cy.get(list).should("be.visible");
+    cy.get(search).should("have.focus");
+  });
+
   it("lists the first fifty of many matches, and says how many more there are", () => {
     for (let i = 1; i <= 53; i++)
       cy.bridge("create_document", { docType: "concept", title: `Cy Many ${String(i).padStart(2, "0")}`, fields: {} });

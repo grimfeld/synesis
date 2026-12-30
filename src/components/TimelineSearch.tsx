@@ -14,7 +14,7 @@ import type { TimelinePick } from "@/lib/timelinePick";
 import { matchFacts, MATCHES_SHOWN, searchTimeline, timelineFacts, type MatchFacts } from "@/lib/timelineSearch";
 import { focusHubOnOpen } from "@/lib/hubFocus";
 import { useStore } from "@/lib/store";
-import { useCombobox } from "@/lib/useCombobox";
+import { hold, useCombobox } from "@/lib/useCombobox";
 import { useFormat, useT } from "@/i18n";
 import { TypeDot } from "@/components/DocLink";
 import { Input } from "@/components/ui/input";
@@ -127,8 +127,9 @@ export function TimelineSearch({
               {none}
             </p>
           ) : (
-            // Never a Tab stop, though it scrolls: the arrows go through it.
-            <ul {...listProps} tabIndex={-1} aria-label={t.tl_search_label} className="thin-scroll max-h-80 scroll-pb-14 overflow-auto px-1 pt-1">
+            // Never a Tab stop, though it scrolls: the arrows go through it. A press
+            // anywhere on it, its scrollbar included, leaves the focus in the box.
+            <ul {...listProps} tabIndex={-1} onMouseDown={hold} aria-label={t.tl_search_label} className="thin-scroll max-h-80 scroll-pb-14 overflow-auto px-1 pt-1">
               {shown.map((d, i) => (
                 <Match
                   key={d.id}
