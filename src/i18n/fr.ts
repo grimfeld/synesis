@@ -700,6 +700,11 @@ export const fr: Dict = {
   border_import: "Importer une frontière",
   border_imported: "Frontière importée.",
   border_import_failed: (error: string) => `Frontière non importée. ${error}`,
+  border_rough: "Utiliser une frontière approximative",
+  border_rough_used: "Frontière approximative ajoutée.",
+  border_rough_failed: (error: string) => `Frontière non ajoutée. ${error}`,
+  border_rough_about:
+    "Cette frontière est approximative : elle dit à peu près où se trouvait la région, pas où passait sa limite. Elle vient d’OpenBible.info. Modifiez-la pour en faire la vôtre.",
   border_delete_title: "Supprimer cette frontière ?",
   border_delete_body:
     "Ce fichier est retiré du coffre, et la région n’est plus montrée sur la Carte que par son nom.",
@@ -823,7 +828,7 @@ export const fr: Dict = {
     licence_text: "Texte de la licence",
     data_title: "Données incluses",
     data: {
-      openbible: "lieux bibliques, par Stephen Smith, CC BY 4.0",
+      openbible: "lieux bibliques et frontières approximatives des régions, par Stephen Smith, CC BY 4.0",
       acai: "noms français des lieux bibliques, par Mission Mutual, CC BY-SA 4.0",
       natural_earth: "les autres côtes, lacs et fleuves de la Carte, domaine public",
       mapzen: "les altitudes de la Carte, d'où elle tire le relief, les courbes de niveau et les rives du lac de Tibériade, de la mer Morte et de la côte d'Israël (SRTM, GMTED2010, ETOPO1 ; domaine public)",
