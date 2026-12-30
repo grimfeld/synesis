@@ -222,6 +222,7 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
             arg(&a, "mentionedOnly")?,
             arg(&a, "colorBy")?,
         )?),
+        "set_map_type" => ok(set_map_type(state, arg(&a, "mapType")?)?),
         "set_sync_method" => ok(set_sync_method(state, arg(&a, "method")?)?),
         "leave_vault" => ok(leave_vault(
             app.clone(),

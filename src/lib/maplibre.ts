@@ -2,27 +2,35 @@
 // is one of the app's own files (`worker-src 'self'` in the desktop and web
 // content policies, never a blob), and the `heights://` protocol that serves
 // the relief's heights at every zoom from the bundled tiles (`heightTiles.ts`).
-// `createMap` makes a Map view's map on the bundled atlas.
+// `createMap` makes a Map view's map on the bundled atlas. Topographic's
+// contours are made on the Device by maplibre-contour from those same heights,
+// through its own protocol: no request leaves the app.
 //
 // Only the Map view uses it; the small maps stay on Leaflet until #412's part 3.
 import maplibregl from "maplibre-gl/dist/maplibre-gl-csp.js";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-csp-worker.js?url";
+import mlcontour from "maplibre-contour";
 import type { GeoJSONSource, Map as MlMap, MapOptions } from "maplibre-gl";
 import {
   ATLAS_BASE,
-  ATLAS_LOOK,
   ATLAS_SOURCES,
+  CONTOUR_LAYER,
+  CONTOUR_STEPS,
   HEIGHTS_PROTOCOL,
+  LOOKS,
   RELIEF_BEFORE,
   atlasColors,
   atlasFeatures,
   atlasPaint,
   atlasStyle,
+  contourLayers,
+  contourPaint,
+  contourSource,
   loadAtlas,
   reliefLayers,
   reliefPaint,
   reliefSources,
-  type MapLook,
+  type MapType,
 } from "./atlasStyle";
 import { decodeHeights, encodeHeights } from "./heights";
 import {
@@ -34,6 +42,7 @@ import {
   hasTile,
   neededTiles,
   planTile,
+  smoothForContours,
   type HeightIndex,
   type TileId,
 } from "./heightTiles";
@@ -108,27 +117,21 @@ async function tileHeights(index: HeightIndex, t: TileId, src: TileId): Promise<
 }
 
 /**
- * `heights://z/x/y` → that tile's heights (`planTile`): the bundled tile
- * itself, or the nearest coarser one enlarged; a closer area eased into the
- * coarser heights around it; flat land past the bundle or where a tile is
- * missing, never an error; faded out near the widest heights' limit.
+ * Tile `t`'s heights (`planTile`): the bundled tile itself (`"bundled"`, so a
+ * caller can hand it over as it is), or the nearest coarser one enlarged; a
+ * closer area eased into the coarser heights around it; flat land past the
+ * bundle or where a tile is missing, never an error; faded out near the
+ * widest heights' limit.
  */
-async function loadHeights(params: { url: string }, abort: AbortController) {
-  const [z, x, y] = params.url.slice(`${HEIGHTS_PROTOCOL}://`.length).split("/").map(Number);
-  const t = { z, x, y };
+async function heightsOf(t: TileId, abort: AbortController): Promise<Float32Array | "bundled"> {
   try {
     const a = await loadAtlas();
     const steps = a ? planTile(a.heights, t) : [];
-    if (!a || !steps.length) return { data: await heightsPicture(FLAT) };
+    if (!a || !steps.length) return FLAT;
     const { west, south, east, north } = a.bbox;
     const limit: [number, number, number, number] = [west, south, east, north];
     const [first] = steps;
-    if (steps.length === 1 && first.src.z === z && !fades(t, limit)) {
-      // The bundled tile as it is: MapLibre decodes it.
-      const r = await fetch(`${ATLAS_BASE}heights/${z}/${x}/${y}.png`, { signal: abort.signal });
-      if (r.ok) return { data: await r.arrayBuffer() };
-      return { data: await heightsPicture(FLAT) };
-    }
+    if (steps.length === 1 && first.src.z === t.z && !fades(t, limit)) return "bundled";
     const layers = await Promise.all(steps.map((s) => tileHeights(a.heights, t, s.src)));
     if (abort.signal.aborted) throw new DOMException("aborted", "AbortError");
     let h: Float32Array = new Float32Array(FLAT.length);
@@ -137,13 +140,74 @@ async function loadHeights(params: { url: string }, abort: AbortController) {
       else h = layers[i];
     });
     fadeAtLimit(h, t, limit);
-    return { data: await heightsPicture(h) };
+    return h;
   } catch (e) {
     // Aborted because the map moved on: MapLibre expects the rejection.
     if (abort.signal.aborted) throw e;
-    return { data: await heightsPicture(FLAT) };
+    return FLAT;
   }
 }
+
+/** `heights://z/x/y` → that tile's heights (`heightsOf`), as a Terrarium picture. */
+async function loadHeights(params: { url: string }, abort: AbortController) {
+  const [z, x, y] = params.url.slice(`${HEIGHTS_PROTOCOL}://`.length).split("/").map(Number);
+  const h = await heightsOf({ z, x, y }, abort);
+  if (h !== "bundled") return { data: await heightsPicture(h) };
+  try {
+    // The bundled tile as it is: MapLibre decodes it.
+    const r = await fetch(`${ATLAS_BASE}heights/${z}/${x}/${y}.png`, { signal: abort.signal });
+    if (r.ok) return { data: await r.arrayBuffer() };
+  } catch (e) {
+    if (abort.signal.aborted) throw e;
+  }
+  return { data: await heightsPicture(FLAT) };
+}
+
+/**
+ * The heights maplibre-contour reads: closer than this it enlarges them itself.
+ * Past zoom 11 the bundle has nothing finer anyway.
+ */
+const CONTOUR_DEM_MAX_ZOOM = 11;
+
+/**
+ * Topographic's contours, made by maplibre-contour on the main thread (its
+ * worker would be a blob, which the app's content policy refuses) from the
+ * same heights as the relief, smoothed (`smoothForContours`) and handed over
+ * decoded rather than as pictures.
+ */
+const contours = new mlcontour.DemSource({
+  url: `${HEIGHTS_PROTOCOL}://{z}/{x}/{y}`,
+  id: "contours",
+  encoding: "terrarium",
+  maxzoom: CONTOUR_DEM_MAX_ZOOM,
+  worker: false,
+});
+contours.manager = new mlcontour.LocalDemManager({
+  demUrlPattern: `${HEIGHTS_PROTOCOL}://{z}/{x}/{y}`,
+  cacheSize: 100,
+  encoding: "terrarium",
+  maxzoom: CONTOUR_DEM_MAX_ZOOM,
+  timeoutMs: 30_000,
+  getTile: async (url, abort) => {
+    const [z, x, y] = url.slice(`${HEIGHTS_PROTOCOL}://`.length).split("/").map(Number);
+    const t = { z, x, y };
+    let h = await heightsOf(t, abort);
+    if (h === "bundled") h = (await bundledHeights(t)) ?? FLAT;
+    // Smoothed, so the lines bend gently enough to carry their labels.
+    return { data: new Blob([smoothForContours(h).buffer as ArrayBuffer]) };
+  },
+  decodeImage: async (blob) => ({ width: TILE_SIZE, height: TILE_SIZE, data: new Float32Array(await blob.arrayBuffer()) }),
+});
+
+/** Where the contour tiles are read, with their steps by zoom. */
+const CONTOUR_URL = contours.contourProtocolUrl({
+  thresholds: CONTOUR_STEPS,
+  contourLayer: CONTOUR_LAYER,
+  elevationKey: "ele",
+  levelKey: "level",
+  extent: 4096,
+  buffer: 1,
+});
 
 let setUp = false;
 function setUpOnce() {
@@ -151,6 +215,7 @@ function setUpOnce() {
   setUp = true;
   maplibregl.setWorkerUrl(new URL(workerUrl, document.baseURI).href);
   maplibregl.addProtocol(HEIGHTS_PROTOCOL, loadHeights);
+  maplibregl.addProtocol(contours.contourProtocolId, contours.contourProtocolV4);
 }
 
 /**
@@ -186,13 +251,16 @@ export interface AtlasMap {
   map: MlMap;
   /** Re-read the Skin's atlas colours, after a Skin or theme change. */
   restyle: () => void;
+  /** Draw the map as another map type, at once: the view stays where it is. */
+  setType: (type: MapType) => void;
 }
 
 /**
  * A Map view's map on the bundled atlas: smooth zoom by every input, no
  * rotation or tilt, zoom buttons, and the data sources credited. Land and sea
  * draw first; the shapes fill in when `atlas.json` arrives, and the relief,
- * in `look`, once the sea is drawn over them. Pins, being markers, wait for
+ * in the look of `type` (Atlas when not given), once the sea is drawn over
+ * them; Topographic's contours with it. Pins, being markers, wait for
  * neither. Call `canDrawMap`
  * first: without WebGL2, MapLibre falls back to
  * WebGL1, which the Map is neither built nor tested on.
@@ -202,10 +270,12 @@ export interface AtlasMap {
  */
 export function createMap(
   container: HTMLElement,
-  opts: Pick<MapOptions, "center" | "zoom"> & { words: MapWords; look?: MapLook },
+  opts: Pick<MapOptions, "center" | "zoom"> & { words: MapWords; type?: MapType },
 ): AtlasMap {
   const w = opts.words;
-  const look = opts.look ?? ATLAS_LOOK;
+  let type: MapType = opts.type ?? "atlas";
+  const look = () => LOOKS[type];
+  container.dataset.mapType = type;
   setUpOnce();
   const map = new maplibregl.Map({
     container,
@@ -242,7 +312,8 @@ export function createMap(
   const paintColors = () => {
     const c = atlasColors();
     // The relief's layers arrive after the style: paint those that are in.
-    for (const [layer, paint] of Object.entries({ ...atlasPaint(c), ...reliefPaint(look, c) }))
+    const paints = { ...atlasPaint(c), ...reliefPaint(look(), c), ...(look().contours ? contourPaint(look(), c) : {}) };
+    for (const [layer, paint] of Object.entries(paints))
       if (map.getLayer(layer)) for (const [prop, value] of Object.entries(paint)) map.setPaintProperty(layer, prop, value);
     // The land colour the map paints now, for tests: what it draws is not in the page.
     container.dataset.land = String(map.getPaintProperty("atlas-land", "fill-color"));
@@ -293,8 +364,47 @@ export function createMap(
   const addRelief = () => {
     if (removed || map.getLayer("atlas-tint")) return;
     for (const [id, source] of Object.entries(reliefSources())) map.addSource(id, source);
-    for (const layer of reliefLayers(look, atlasColors())) map.addLayer(layer, RELIEF_BEFORE);
+    for (const layer of reliefLayers(look(), atlasColors())) map.addLayer(layer, RELIEF_BEFORE);
     container.dataset.relief = "true";
+    showContours();
   };
-  return { map, restyle };
+  /**
+   * Topographic's contours, under the sea like the relief, so no line or label
+   * is drawn over water. Added the first time they are wanted, hidden in Atlas:
+   * a hidden layer reads no tiles.
+   */
+  // Whether contour tiles have come in, for tests: what the map draws is not in the page.
+  let contoursIn = false;
+  const markContours = () => {
+    if (contoursIn && look().contours) container.dataset.contours = "true";
+    else delete container.dataset.contours;
+  };
+  const showContours = () => {
+    if (removed || !map.getLayer("atlas-tint")) return;
+    const want = look().contours;
+    if (want && !map.getSource("atlas-contours")) {
+      map.addSource("atlas-contours", contourSource(CONTOUR_URL));
+      for (const layer of contourLayers(look(), atlasColors())) map.addLayer(layer, RELIEF_BEFORE);
+      const arrived = () => {
+        if (removed) return map.off("sourcedata", arrived);
+        if (map.isSourceLoaded("atlas-contours") && map.querySourceFeatures("atlas-contours", { sourceLayer: CONTOUR_LAYER }).length) {
+          contoursIn = true;
+          markContours();
+          map.off("sourcedata", arrived);
+        }
+      };
+      map.on("sourcedata", arrived);
+    }
+    for (const id of ["atlas-contour-lines", "atlas-contour-labels"])
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", want ? "visible" : "none");
+    markContours();
+  };
+  const setType = (next: MapType) => {
+    if (removed || next === type) return;
+    type = next;
+    container.dataset.mapType = type;
+    restyle();
+    showContours();
+  };
+  return { map, restyle, setType };
 }

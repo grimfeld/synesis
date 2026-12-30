@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AtlasData } from "../atlasStyle";
-import { blendInside, enlarge, fadeAtLimit, fades, planTile, type TileId } from "../heightTiles";
+import { blendInside, enlarge, fadeAtLimit, fades, planTile, smoothForContours, type TileId } from "../heightTiles";
 
 const index = (JSON.parse(readFileSync(resolve(__dirname, "../../../public/atlas/atlas.json"), "utf8")) as AtlasData).heights;
 
@@ -123,5 +123,35 @@ describe("blendInside", () => {
     expect(row[0]).toBeGreaterThan(400);
     for (let i = 1; i < 256; i++) expect(row[i]).toBeLessThanOrEqual(row[i - 1] + 1e-3);
     for (let i = 1; i < 256; i++) expect(row[i - 1] - row[i]).toBeLessThan(5);
+  });
+});
+
+describe("smoothForContours", () => {
+  const size = 16;
+  const grid = (f: (i: number, j: number) => number) => {
+    const h = new Float32Array(size * size);
+    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) h[j * size + i] = f(i, j);
+    return h;
+  };
+
+  it("leaves an even slope as it is, edges included, so contours meet across tiles", () => {
+    const slope = grid((i, j) => 100 + 7 * i - 3 * j);
+    const out = smoothForContours(slope, size);
+    for (let k = 0; k < out.length; k++) expect(out[k]).toBeCloseTo(slope[k], 3);
+  });
+
+  it("takes the roughness out of the ground, so contour lines bend gently enough to be labelled", () => {
+    // A ridge of single-pixel spikes on flat land.
+    const rough = grid((i, j) => ((i + j) % 2 ? 60 : 0));
+    const out = smoothForContours(rough, size);
+    const mid = out[8 * size + 8];
+    expect(mid).toBeGreaterThan(20);
+    expect(mid).toBeLessThan(40);
+    expect(Math.abs(out[8 * size + 9] - mid)).toBeLessThan(10);
+  });
+
+  it("keeps the flat sea flat", () => {
+    const flat = new Float32Array(size * size);
+    expect([...smoothForContours(flat, size)].every((v) => v === 0)).toBe(true);
   });
 });

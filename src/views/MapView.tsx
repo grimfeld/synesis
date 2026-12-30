@@ -55,6 +55,7 @@ import { useT } from "@/i18n";
 import { ViewHeader } from "@/components/ViewHeader";
 import { MapFilters } from "@/components/MapFilters";
 import { MapLegend } from "@/components/MapLegend";
+import { MapTypeChoice } from "@/components/MapTypeChoice";
 import { MapCannotDraw } from "@/components/MapCannotDraw";
 import { PeriodBar } from "@/components/PeriodBar";
 import { PeriodSlider } from "@/components/PeriodSlider";
@@ -388,6 +389,13 @@ export function MapView() {
     return { kinds, plain, other };
   }, [shown, kindById, catalogue, mf.colorBy, mf.colored, routeColorOf, facts]);
 
+  // The map type: the map is made in it, and redrawn at once when it changes.
+  const mapTypeNow = useRef(s.mapType);
+  mapTypeNow.current = s.mapType;
+  useEffect(() => {
+    if (ready) atlas.current?.setType(s.mapType);
+  }, [ready, s.mapType]);
+
   useEffect(() => {
     const el = host.current;
     if (!el || map.current) return;
@@ -396,7 +404,7 @@ export function MapView() {
       // MapLibre would fall back to WebGL1, which the Map is not built or
       // tested on: without WebGL2 it lists the Places instead (#424).
       if (!canDrawMap()) throw new Error("no WebGL2");
-      made = createMap(el, { center: [35.2, 31.8], zoom: 5, words: words.current });
+      made = createMap(el, { center: [35.2, 31.8], zoom: 5, words: words.current, type: mapTypeNow.current });
     } catch (e) {
       // No WebGL2 here: say so on the page rather than leave it blank (#424).
       console.warn("The Map cannot be drawn:", e);
@@ -786,23 +794,29 @@ export function MapView() {
               </div>
             );
           })()}
-        {!cannotDraw && shown.length > 0 && (
-          <MapLegend
-            kinds={legend.kinds}
-            plain={legend.plain}
-            other={legend.other}
-            colorBy={mf.colorBy}
-            colored={mf.colored.map((v) => ({
-              value: v,
-              name: mf.colorBy === "book" ? bookName(Number(v)) : v,
-            }))}
-            onUncolor={(v) =>
-              s.setMapFilters({ ...mf, colored: mf.colored.filter((x) => x !== v) })
-            }
-            journeys={routes.map((r) => ({ id: r.id, title: r.title, token: r.color }))}
-            fillable={fillableData?.length ?? 0}
-            onFill={() => fillKinds().catch(console.error)}
-          />
+        {/* The map type, and the legend under it, over the map's bottom-left corner. */}
+        {!cannotDraw && (
+          <div className="pointer-events-none absolute bottom-7 left-3 z-[1000] flex max-h-[calc(100%-2.5rem)] max-w-[calc(100%-1.5rem)] flex-col items-start gap-2">
+            <MapTypeChoice value={s.mapType} onChange={s.setMapType} />
+            {shown.length > 0 && (
+              <MapLegend
+                kinds={legend.kinds}
+                plain={legend.plain}
+                other={legend.other}
+                colorBy={mf.colorBy}
+                colored={mf.colored.map((v) => ({
+                  value: v,
+                  name: mf.colorBy === "book" ? bookName(Number(v)) : v,
+                }))}
+                onUncolor={(v) =>
+                  s.setMapFilters({ ...mf, colored: mf.colored.filter((x) => x !== v) })
+                }
+                journeys={routes.map((r) => ({ id: r.id, title: r.title, token: r.color }))}
+                fillable={fillableData?.length ?? 0}
+                onFill={() => fillKinds().catch(console.error)}
+              />
+            )}
+          </div>
         )}
         {!cannotDraw && places.length > 0 && shown.length === 0 && (
           <div className="pointer-events-none absolute inset-x-0 top-1/3 z-[1000] flex flex-col items-center gap-3 px-8 text-center">

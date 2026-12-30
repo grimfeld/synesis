@@ -12,6 +12,7 @@ let originalLang = "en";
 type MapFilters = { books: number[]; mentionedOnly: boolean; colorBy: string };
 const NO_MAP_FILTERS: MapFilters = { books: [], mentionedOnly: false, colorBy: "kind" };
 let originalMap: MapFilters = NO_MAP_FILTERS;
+let originalMapType = "atlas";
 
 before(() => {
   // A phone draws its scrollbars over the page. Here they would take 10 px of
@@ -22,17 +23,25 @@ before(() => {
       params: { hidden: true },
     }),
   );
-  cy.bridge<{ vault_path: string | null; lang: string; map_books?: number[]; map_mentioned_only?: boolean; map_color_by?: string }>(
-    "get_settings",
-  ).then((s) => {
+  cy.bridge<{
+    vault_path: string | null;
+    lang: string;
+    map_books?: number[];
+    map_mentioned_only?: boolean;
+    map_color_by?: string;
+    map_type?: string;
+  }>("get_settings").then((s) => {
     original = s.vault_path;
     originalLang = s.lang;
     originalMap = { books: s.map_books ?? [], mentionedOnly: s.map_mentioned_only ?? false, colorBy: s.map_color_by ?? "kind" };
+    originalMapType = s.map_type ?? "atlas";
   });
   // The Map's filters are Device settings, kept outside the vault: a Book
   // filter left set (by the reader, or a spec that stopped halfway) shows a
   // few of the demo Places and fails every spec that counts pins.
   cy.bridge("set_map_filters", NO_MAP_FILTERS);
+  // The map type too (ADR 0030): every spec starts on Atlas, the default.
+  cy.bridge("set_map_type", { mapType: "atlas" });
   // Specs assert English strings; the app may have been left in another language.
   cy.bridge("set_language", { lang: "en" });
   openFreshVault();
@@ -49,6 +58,7 @@ after(() => {
   cy.location("href").should("equal", "about:blank");
   cy.bridge("set_language", { lang: originalLang });
   cy.bridge("set_map_filters", originalMap);
+  cy.bridge("set_map_type", { mapType: originalMapType });
   // Let go of the copy first: its index cannot be removed while it is open.
   // `vault:testVaults` (cypress.config.ts) tells a copy `vault:seed` made from
   // a real Vault that merely has a similar name.

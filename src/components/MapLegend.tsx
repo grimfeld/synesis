@@ -1,6 +1,7 @@
 // The Map's legend (PLAN §27.14): the kinds on screen, what colour means right
-// now, and the Journeys drawn. A card over the map's bottom-left corner, open
-// on desktop and a chip on a phone; each Device remembers which it prefers.
+// now, and the Journeys drawn. A card over the map's bottom-left corner, under
+// the map type choice (MapView places both), open on desktop and a chip on a
+// phone; each Device remembers which it prefers.
 import { useState } from "react";
 import { ListTree, X } from "lucide-react";
 import { colorToken, type ColorBy, type KindDef } from "@/lib/map";
@@ -90,7 +91,7 @@ export function MapLegend({
         size="sm"
         variant="outline"
         data-testid="map-legend-open"
-        className="absolute bottom-7 left-3 z-[1000] min-h-8 h-auto bg-popover/95 shadow-md"
+        className="pointer-events-auto min-h-8 h-auto bg-popover/95 shadow-md"
         onClick={() => setOpen(true)}
       >
         <ListTree />
@@ -102,7 +103,7 @@ export function MapLegend({
     <section
       data-testid="map-legend"
       aria-label={t.map_legend}
-      className="absolute bottom-7 left-3 z-[1000] flex max-h-[calc(100%-2.5rem)] w-56 max-w-[calc(100%-1.5rem)] flex-col gap-2 overflow-y-auto rounded-xl border bg-popover/95 p-3 text-popover-foreground shadow-md backdrop-blur-sm"
+      className="pointer-events-auto flex min-h-0 w-56 max-w-full flex-col gap-2 overflow-y-auto rounded-xl border bg-popover/95 p-3 text-popover-foreground shadow-md backdrop-blur-sm"
     >
       <div className="flex min-w-0 items-center justify-between gap-2">
         <h2 className="min-w-0 text-xs font-semibold">{t.map_legend}</h2>

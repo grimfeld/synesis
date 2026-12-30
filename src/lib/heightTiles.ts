@@ -246,3 +246,31 @@ export function blendInside(heights: Float32Array, fine: Float32Array, t: TileId
     }
   }
 }
+
+/**
+ * Heights smoothed for Topographic's contours, not for the relief: three
+ * passes of a 3-pixel average across and down, close to a Gaussian of 1.4
+ * pixels. Lines traced on the raw heights zigzag from pixel to pixel, and
+ * MapLibre places no label on a line that turns that sharply. Past the edge
+ * the ground is taken to go on at the same slope, so an even slope is left
+ * exactly as it is and the contours of two tiles still meet.
+ */
+export function smoothForContours(heights: Float32Array, size = TILE_SIZE, passes = 3): Float32Array {
+  let a = heights.slice();
+  let b = new Float32Array(a.length);
+  const line = new Float32Array(size);
+  for (let pass = 0; pass < passes; pass++)
+    for (const across of [true, false]) {
+      for (let r = 0; r < size; r++) {
+        const at = (k: number) => (across ? r * size + k : k * size + r);
+        for (let k = 0; k < size; k++) line[k] = a[at(k)];
+        for (let k = 0; k < size; k++) {
+          const before = k > 0 ? line[k - 1] : 2 * line[0] - line[1];
+          const after = k < size - 1 ? line[k + 1] : 2 * line[size - 1] - line[size - 2];
+          b[at(k)] = (before + line[k] + after) / 3;
+        }
+      }
+      [a, b] = [b, a];
+    }
+  return a;
+}

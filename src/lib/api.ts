@@ -802,6 +802,11 @@ export interface Settings {
   map_mentioned_only: boolean;
   /** Map: what a pin's colour answers; null until chosen, read as "kind" (PLAN §27.5). */
   map_color_by: string | null;
+  /**
+   * Map: how it is drawn, "atlas" or "topographic" (ADR 0030). Missing in an
+   * older settings file; read through `mapTypeOf`, which makes that Atlas.
+   */
+  map_type?: string;
   /** This Device's side of the Vault's Skin (PLAN §24.5). */
   appearance_mode: AppearanceMode;
   /** This Device's Text scale, 1 = the Skin's own sizes. */
@@ -1272,6 +1277,8 @@ export const api = {
   deleteBorder: (id: string) => invoke<DocumentPayload>("delete_border", { id }),
   setMapFilters: (books: number[], mentionedOnly: boolean, colorBy: string) =>
     invoke<void>("set_map_filters", { books, mentionedOnly, colorBy }),
+  /** The Map's map type on this Device: "atlas" or "topographic". */
+  setMapType: (mapType: string) => invoke<void>("set_map_type", { mapType }),
   /** The Vault's custom Place kinds (PLAN §27.4). */
   placeKinds: () => invoke<CustomKind[]>("place_kinds"),
   setPlaceKinds: (kinds: CustomKind[]) => invoke<void>("set_place_kinds", { kinds }),

@@ -708,6 +708,8 @@ export const fr: Dict = {
   map_legend_hide: "Masquer la légende",
   map_legend_kinds: "Genres",
   map_legend_colour: "Couleur",
+  map_type: "Type de carte",
+  map_type_opts: { atlas: "Atlas", topographic: "Topographique" },
   journey_stops: "Étapes",
   journey_stops_hint:
     "Les Lieux que ce Voyage traverse, dans l’ordre du trajet.",
