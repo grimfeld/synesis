@@ -12,9 +12,7 @@ use crate::index::DocSummary;
 use crate::vault::{Vault, HIDDEN_DIR};
 use crate::Result;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 
 pub const FILE: &str = "not-same-places.json";
@@ -47,16 +45,7 @@ fn ordered(a: &str, b: &str) -> (String, String) {
 /// The pairs marked Not the same. A missing, unreadable or deleted file is
 /// none, not an error.
 pub fn not_same(root: &Path) -> Vec<(String, String)> {
-    let Ok(text) = fs::read_to_string(root.join(HIDDEN_DIR).join(FILE)) else {
-        return vec![];
-    };
-    let Ok(value) = serde_json::from_str::<Value>(&text) else {
-        return vec![];
-    };
-    if config::is_tombstone(&value) {
-        return vec![];
-    }
-    serde_json::from_value::<File>(value)
+    config::read_as::<File>(&root.join(HIDDEN_DIR), FILE)
         .map(|f| f.pairs.iter().map(|(a, b)| ordered(a, b)).collect())
         .unwrap_or_default()
 }
@@ -119,6 +108,7 @@ impl Vault {
 mod tests {
     use super::*;
     use crate::Lang;
+    use std::fs;
 
     fn place(dir: &Path, name: &str, text: &str) {
         fs::create_dir_all(dir.join("Places")).unwrap();
