@@ -2,7 +2,7 @@
 // which site is the main one, and how sure that one is, in words. The user
 // swaps the main site, has their own word on it and keeps sites of their own
 // here.
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { type CertaintyLevel, type DocumentPayload, type PlaceSite, type PlaceSites, type SiteEdit, type SiteRef } from "@/lib/api";
@@ -41,6 +41,11 @@ type FocusNext = { on: "row" | "use" | "remove"; site: string } | { on: "sure" |
 const siteKey = (s: Pick<PlaceSite, "name" | "lat" | "lon">) => `${s.name ?? ""}@${s.lat},${s.lon}`;
 const siteRef = ({ name, lat, lon, main }: PlaceSite): SiteRef => ({ name, lat, lon, main });
 
+/** A click that moves the rows: a double click's second one would land on the row that came under it. */
+const once = (act: () => void) => (e: MouseEvent) => {
+  if (e.detail < 2) act();
+};
+
 /**
  * The section is there when the Place is not settled (`showsSection`). The
  * list's long shots are behind Show more, which a settled Place has alone,
@@ -61,25 +66,30 @@ const siteRef = ({ name, lat, lon, main }: PlaceSite): SiteRef => ({ name, lat, 
 export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string }) {
   const t = useT();
   const { sites: p, current } = usePlaceSitesNow(doc.summary.id, fm);
-  const { busy, edit: editSites } = useSiteEdit();
+  const { edit: editSites } = useSiteEdit();
   const [more, setMore] = useState(false);
   const [edited, setEdited] = useState(false);
   const listId = useId();
   const root = useRef<HTMLDivElement>(null);
   const [focusNext, setFocusNext] = useState<FocusNext | null>(null);
+  // How many edits were asked for here: only the last one moves the focus.
+  const asked = useRef(0);
   // The dialog, open to add a site or to edit one, and the button that opened it.
   const [dialog, setDialog] = useState<{ site: PlaceSite | null } | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  // The dialog whose site is being saved.
+  const [saving, setSaving] = useState<typeof dialog>(null);
 
   // The row or button that held the focus goes when its site becomes the main
   // one, and when the section closes: moved once the page shows the outcome.
   useEffect(() => {
     const next = focusNext;
-    if (!next || busy || !current) return;
+    if (!next || !current) return;
     setFocusNext(null);
     const active = document.activeElement;
-    // The user went on to something else meanwhile.
-    if (active && active !== document.body && !root.current?.contains(active) && !active.closest("[role=menu]")) return;
+    // The user went on to something else meanwhile; a menu that is closing is not.
+    const here = root.current?.contains(active) || active?.closest("[role=menu][data-state=closed]");
+    if (active && active !== document.body && !here) return;
     const find = (sel: string) => root.current?.querySelector<HTMLElement>(sel);
     const add = find("[data-testid=site-add]");
     if (next.on === "add") return add?.focus();
@@ -87,7 +97,7 @@ export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string })
     const button = { use: "site-use-main", remove: "site-remove", row: null, sure: null }[next.on];
     const target = button ? row?.querySelector<HTMLElement>(`[data-testid=${button}]`) : row;
     (target ?? find("[data-testid=site-certainty-edit]") ?? add)?.focus();
-  }, [focusNext, busy, current]);
+  }, [focusNext, current]);
 
   if (!p) return null;
   const hidden = p.sites.some((s) => s.low && !s.main);
@@ -97,14 +107,16 @@ export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string })
   const rows = shownSites(p, more);
 
   /**
-   * Write what `edit` changes, in one save, and answer what became of it; the
-   * focus then goes to `done`, or `refused` (`null`: it stays in the dialog).
+   * Write what `edit` changes, in one save, after those asked for before it,
+   * and answer what became of it; the focus then goes to `done`, or `refused`
+   * (`null`: it stays in the dialog), unless another edit was asked for since.
    */
   const save = async (edit: SiteEdit, done: FocusNext, refused: FocusNext | null) => {
-    if (busy) return null;
+    const turn = ++asked.current;
+    setFocusNext(null);
     const outcome = await editSites(doc.summary.id, edit);
     if (outcome === "written") setEdited(true);
-    setFocusNext(outcome === "written" ? done : refused);
+    if (turn === asked.current) setFocusNext(outcome === "written" ? done : refused);
     return outcome;
   };
   const useAsMain = (s: PlaceSite) =>
@@ -131,7 +143,9 @@ export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string })
     const edit: SiteEdit = from
       ? { kind: "update", site: siteRef(from), name, lat, lon }
       : { kind: "add", name, lat, lon };
+    setSaving(dialog);
     const outcome = await save(edit, there, null);
+    setSaving((s) => (s === dialog ? null : s));
     if (outcome === "unchanged") {
       if (from && siteKey(from) !== there.site) {
         toast.error(t.sites.gone);
@@ -143,8 +157,12 @@ export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string })
       }
       setFocusNext(there);
     } else if (outcome !== "written") return;
-    opener.current = null;
-    setDialog(null);
+    // Not one opened since this one was cancelled.
+    setDialog((d) => {
+      if (d !== dialog) return d;
+      opener.current = null;
+      return null;
+    });
   };
   const certainty = (
     <Certainty
@@ -174,8 +192,7 @@ export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string })
                       className={WRAPS}
                       data-testid="site-use-main"
                       aria-label={t.sites.use_main_label(s.name ?? t.sites.position)}
-                      aria-disabled={busy}
-                      onClick={() => useAsMain(s)}
+                      onClick={once(() => useAsMain(s))}
                     >
                       {t.sites.use_main}
                     </Button>
@@ -201,8 +218,7 @@ export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string })
                       className={WRAPS}
                       data-testid="site-remove"
                       aria-label={t.sites.remove_label(s.name ?? "")}
-                      aria-disabled={busy}
-                      onClick={() => removeSite(s)}
+                      onClick={once(() => removeSite(s))}
                     >
                       {t.sites.remove}
                     </Button>
@@ -245,7 +261,7 @@ export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string })
           page={doc.summary.id}
           site={dialog.site}
           near={main ? [main.lat, main.lon] : null}
-          busy={busy}
+          busy={saving === dialog}
           onSave={(name, lat, lon) => void saveSite(dialog.site, name, lat, lon)}
           onClose={() => setDialog(null)}
           onCloseAutoFocus={(e) => {
