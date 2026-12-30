@@ -4,7 +4,7 @@ import type { KnownPlaces } from "@/lib/map";
 import { Button } from "@/components/ui/button";
 
 /**
- * "You already have this Place: Éphèse" (PLAN §42): the Places of the Vault
+ * "You already have this Place: Éphèse" (PLAN §43): the Places of the Vault
  * known by the name typed (`knownPlaces`), each with a button that opens it.
  * When Bible places share the name it says the Vault has one of them. It
  * only informs: creating a second Place still works.

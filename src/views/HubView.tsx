@@ -1501,7 +1501,7 @@ function JourneySection({
       )}
       <StopPicker
         page={id}
-        // A path link to that very page when its title is shared (PLAN §42).
+        // A path link to that very page when its title is shared (PLAN §43).
         onAdd={(place) => write([...places(), stopEntry(place, s.docs)])}
       />
       <Button
@@ -1540,7 +1540,7 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (place: DocSummary) 
   const { data: hits } = useQuery<GazetteerHit[]>({
     key: [q.trim(), page],
     // The list ships with the app, but which of its places the Vault holds
-    // (PLAN §42) and the Journey's Passages, which order it (§40), change
+    // (PLAN §43) and the Journey's Passages, which order it (§40), change
     // with any page: a Place added elsewhere is never offered as new.
     deps: { any: true },
     enabled: open && q.trim() !== "",
@@ -1561,7 +1561,7 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (place: DocSummary) 
     try {
       if (c.kind === "place") onAdd(c.doc);
       else {
-        // The names a pick gives (PLAN §42): its title, Aliases and `bible_place`.
+        // The names a pick gives (PLAN §43): its title, Aliases and `bible_place`.
         const p = pickedPlace(c.hit, lang, places);
         const d = await s.createDoc("place", p.title, p.fields, undefined, false);
         onAdd(d.summary);
@@ -1573,7 +1573,7 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (place: DocSummary) 
     }
   };
   // A Bible place picked while the Vault's Place of its name may be it or
-  // another one near it: asked before anything is added (PLAN §42).
+  // another one near it: asked before anything is added (PLAN §43).
   const { ask, question } = usePlaceQuestion(q, s.books, {
     refocus: () => input.current?.focus(),
     onLink: (doc) => void add({ kind: "place", doc }),

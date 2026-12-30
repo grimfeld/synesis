@@ -326,7 +326,7 @@ pub fn linkables(v: &Vault, id: &str, text: &str) -> crate::Result<Vec<Linkable>
 /// a Passage ("Acts 13") then lists the places it names, in verse order.
 ///
 /// Each hit says which of the Vault's Places it is, or may be
-/// ([`crate::gazetteer::recognize`], PLAN §42), so the pickers never offer
+/// ([`crate::gazetteer::recognize`], PLAN §43), so the pickers never offer
 /// a Place the Vault holds as new. Nothing is written.
 pub fn gazetteer(
     v: &Vault,

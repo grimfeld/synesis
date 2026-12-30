@@ -1,22 +1,141 @@
 /// <reference types="cypress" />
 
-/** Leaflet takes two clicks closer than this for a double tap, wherever they land. */
-const DOUBLE_TAP_MS = 200;
+/**
+ * Wait until the Map is drawn and still: its style has loaded (`data-ready`)
+ * and no move, zoom or fit is under way (`data-moving`). Pins and corners
+ * placed or clicked while a fit is moving the map would land elsewhere.
+ */
+export function mapSettled() {
+  cy.get("[data-testid=map]").should(($m) => {
+    expect($m.attr("data-ready"), "map drawn").to.equal("true");
+    expect($m.attr("data-moving"), "map still").to.equal(undefined);
+  });
+}
+
+/** Where the Map opens, before it fits its Places (MapView). */
+export const OPENING_VIEW = { zoom: 5, center: "31.800,35.200" };
+
+/**
+ * Wait until the Map has fitted the demo vault's Places and come to rest:
+ * their spread, Rome to Babylon, pulls the view back and away from where the
+ * Map opens, so a fit that never ran fails here.
+ */
+export function mapFitted() {
+  mapSettled();
+  cy.get("[data-testid=map]").should(($m) => {
+    expect($m.attr("data-center"), "centre moved from the opening view").to.not.equal(OPENING_VIEW.center);
+    expect(Number($m.attr("data-zoom")), "zoomed out from the opening view").to.be.lessThan(OPENING_VIEW.zoom);
+  });
+}
+
+/** Kept apart, so two corners are never read as one double click. */
+const DOUBLE_CLICK_MS = 300;
 
 /**
  * Click the Map at each of `points`, then double-click the last one, the way
- * a Border's corners are placed. Leaflet lets a mouse click twice as fast as it
- * likes, but Cypress's clicks do not say they come from a mouse, so they are
- * kept further apart than a double tap.
+ * a Border's corners are placed.
  */
 export function placeCorners(points: [number, number][]) {
   const map = () => cy.get("[data-testid=map]");
-  // A view still being fitted to the Places would move under the corners.
-  cy.get("[data-testid=map] .leaflet-zoom-anim").should("not.exist");
+  mapSettled();
   points.slice(0, -1).forEach(([x, y], i) => {
     map().click(x, y);
     cy.get("[data-testid=border-corner]").should("have.length", i + 1);
-    cy.wait(DOUBLE_TAP_MS + 50);
+    cy.wait(DOUBLE_CLICK_MS);
   });
   map().dblclick(...points[points.length - 1]);
+}
+
+/**
+ * A finger tap at (x,y) in the page, on whatever is there: what a phone sends,
+ * short of the click it may add.
+ */
+function fingerTap(doc: Document, x: number, y: number, id: number) {
+  const el = doc.elementFromPoint(x, y);
+  if (!el) throw new Error(`nothing to tap at ${x},${y}`);
+  for (const type of ["pointerdown", "pointerup"])
+    el.dispatchEvent(
+      new PointerEvent(type, {
+        pointerId: id,
+        pointerType: "touch",
+        isPrimary: true,
+        clientX: x,
+        clientY: y,
+        button: 0,
+        buttons: type === "pointerup" ? 0 : 1,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+}
+
+/**
+ * Tap the Map with a finger at each of `points` (relative to the Map's top
+ * left), then tap the last one twice, the way a Border's corners are placed
+ * on a phone. With `close: false`, the corners are only placed.
+ */
+export function tapCorners(points: [number, number][], { close = true } = {}) {
+  mapSettled();
+  const canvas = () => cy.get("[data-testid=map] .maplibregl-canvas");
+  let id = 1;
+  const tapAt = (doc: Document, r: DOMRect, [x, y]: [number, number]) => fingerTap(doc, r.left + x, r.top + y, id++);
+  const placed = close ? points.slice(0, -1) : points;
+  placed.forEach((p, i) => {
+    canvas().then(($c) => tapAt($c[0].ownerDocument, $c[0].getBoundingClientRect(), p));
+    cy.get("[data-testid=border-corner]").should("have.length", i + 1);
+    // Kept apart, so two corners are never read as one double tap.
+    cy.wait(DOUBLE_CLICK_MS + 150);
+  });
+  if (!close) return;
+  // The last corner, tapped twice at once; the second tap lands a few pixels
+  // off, as a finger does.
+  const [x, y] = points[points.length - 1];
+  canvas().then(($c) => {
+    const doc = $c[0].ownerDocument;
+    const r = $c[0].getBoundingClientRect();
+    tapAt(doc, r, [x, y]);
+    tapAt(doc, r, [x + 4, y - 3]);
+  });
+}
+
+/** Drag a Border's corner with one finger by (dx,dy), in touch events, as the map library reads a finger. */
+export function touchDragCorner(index: number, dx: number, dy: number) {
+  cy.get("[data-testid=border-corner]")
+    .eq(index)
+    .then(($s) => {
+      const el = $s[0];
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      const y = r.top + r.height / 2;
+      const touch = (cx: number, cy2: number) => new Touch({ identifier: 7, target: el, clientX: cx, clientY: cy2 });
+      const send = (type: string, t: Touch, down: boolean) =>
+        el.dispatchEvent(
+          new TouchEvent(type, {
+            touches: down ? [t] : [],
+            targetTouches: down ? [t] : [],
+            changedTouches: [t],
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      send("touchstart", touch(x, y), true);
+      for (let i = 1; i <= 8; i++) send("touchmove", touch(x + (dx * i) / 8, y + (dy * i) / 8), true);
+      send("touchend", touch(x + dx, y + dy), false);
+    });
+}
+
+/**
+ * Take WebGL2 away from the page loaded now, as on a device without it
+ * (#424): every canvas answers `null` for a `webgl2` context, so the Map
+ * cannot be drawn and shows its page of Places and Journeys instead. Call it
+ * after `cy.openApp()` and before opening the Map; the next visit undoes it.
+ */
+export function withoutWebGL2() {
+  cy.window().then((win) => {
+    const proto = win.HTMLCanvasElement.prototype;
+    const getContext = proto.getContext;
+    cy.stub(proto, "getContext").callsFake(function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+      return kind === "webgl2" ? null : getContext.call(this, kind, ...(rest as []));
+    });
+  });
 }

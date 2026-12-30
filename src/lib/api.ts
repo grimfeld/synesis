@@ -622,12 +622,12 @@ export interface GazetteerHit {
   cited_verse: number | null;
   /**
    * Whether other Bible places have its English title, and if so whether it
-   * is the most-mentioned of them, which takes the plain title (PLAN §42).
+   * is the most-mentioned of them, which takes the plain title (PLAN §43).
    */
   share_en: NameShare;
   /** The same for its French title (its English one where it has no French name). */
   share_fr: NameShare;
-  /** The Vault's Places tied to it (PLAN §42): by `bible_place` ID, else by name and position. */
+  /** The Vault's Places tied to it (PLAN §43): by `bible_place` ID, else by name and position. */
   vault: VaultTie[];
 }
 
@@ -635,7 +635,7 @@ export interface GazetteerHit {
 export type NameShare = "alone" | "most_mentioned" | "other";
 
 /**
- * How one of the Vault's Places stands to a Bible place (PLAN §42): it is
+ * How one of the Vault's Places stands to a Bible place (PLAN §43): it is
  * that place (`same`: by its ID, or its name within 50 km); it only has the
  * name (`name`: elsewhere, or no position); or it lies within 50 km of this
  * and another of that name (`unsure`: the two Jerichos), and the app asks.

@@ -64,7 +64,7 @@ Files are named in English. UI is localised (English and French in alpha, built 
 - **Rust engine:** vault watcher, markdown + Passage parser, SQLite index (search, backlinks, graph, coverage), CRDT (Loro or Automerge), sync transports, external-edit reconciliation on launch.
 - **React + TypeScript + Tailwind + Vite** UI with an in-memory mirror of the index; never touches files directly.
 - **CodeMirror 6** live-preview editor.
-- **Leaflet or MapLibre** map view.
+- **Leaflet or MapLibre** map view. *Decided (issue #418):* MapLibre GL JS for the Map view, for continuous zoom; Leaflet for the small maps until #412's part 3.
 - Engine API vocabulary: get document, replace body, links to, search, subscribe to changes.
 
 ## 7. Alpha scope
@@ -167,7 +167,7 @@ Outcome of a third session after the user tried the app. New vocabulary in [CONT
 2. **Dates** are human text (`c. 1513 BCE`, `14 Nisan 33 CE`), parsed by the engine into astronomical year + precision + certainty: exact, approximate ("c.") or a guess ("2000? BCE") (ADR 0005, ADR 0025). Unparseable Date stays off the Timeline; the Hub shows a warning.
 3. **Typed Properties**, one type per name vault-wide, in `.bible-study/properties.json` (ADR 0006). Types: text, number, date, calendar, link, list, checkbox. Built-in names pre-declared. The right panel and Hub header render a widget per type; "add property" asks for a type when the name is new. The Place dialog's `lat` / `lon` become number Properties.
 4. **Dated Subjects**: any Character or Place with at least one Date Property is dated. Open-ended: `born`, `died`, `anointed`, `reign_start`, whatever the user declares as `date`.
-5. **Timeline view**: lanes by Subject. Events lane on top (point or bar per Event); one lane per dated Subject, ordered by earliest Date. `born` + `died` (or `start` + `end`) draw a bar; every other Date Property is a mark labelled by its name (humanized when it has no built-in label: `reign_start` reads "Reign start"). An Event is also drawn on the lane of each Character and Place it names in its `characters` / `place` Properties (body mentions do not count). Since §38, an Event naming exactly one Character is drawn only on that Character's Lane and its Place's, not on the Events Lane. An approximate or guessed end fades; see ADR 0025. Ctrl / ⌘ + wheel or a pinch zooms from millennia to a single year; Shift + wheel, a sideways swipe or a drag moves through the years, and the plain wheel scrolls the Lanes (§41); labels hide at coarse zoom. Click opens the Hub. Sidebar view next to Coverage, Graph, Map.
+5. **Timeline view**: lanes by Subject. Events lane on top (point or bar per Event); one lane per dated Subject, ordered by earliest Date. `born` + `died` (or `start` + `end`) draw a bar; every other Date Property is a mark labelled by its name (humanized when it has no built-in label: `reign_start` reads "Reign start"). An Event is also drawn on the lane of each Character and Place it names in its `characters` / `place` Properties (body mentions do not count). Since §38, an Event naming exactly one Character is drawn only on that Character's Lane and its Place's, not on the Events Lane. An approximate or guessed end fades; see ADR 0025. Ctrl / ⌘ + wheel or a pinch zooms from millennia to a single year; Shift + wheel, a sideways swipe or a drag moves through the years, and the plain wheel scrolls the Lanes (§41); labels hide at coarse zoom. Click opens the Hub. *Superseded (§42, spec #444):* a click on a Subject picks it, a double-click opens the Hub; a click on an Event still opens its Hub until #383 part 2. Sidebar view next to Coverage, Graph, Map.
 6. **Place lookup**: the OpenBible.info geocoding dataset (CC BY 4.0, ~1,300 names) bundled in the engine; since §40 found by other names too, and each row shows what tells it apart and the verses that name it. The New Place dialog suggests as you type; picking fills title, `lat`, `lon`, `modern_name`. The Place Hub mini-map gets "Set location" (click on map) as the override. No online geocoder: modern names are useless for ancient sites.
 7. **Candidates**: a document the Composition already Mentions (inline `[[..]]`, Embed `![[..]]`, or a Tag naming it) is not a Candidate. The panel shows **Candidates** (unused) and a collapsed **Used in this Composition** list with the same shared Tags / Passages. Home's candidate count counts unused only. Notes that merely share a Tag with the Composition stay Candidates. A Composition may also draw on Sources, whose reading trail joins its Candidates (§34).
 8. **Versions**: "Save version" labels the current frontier of the Composition's Loro document; stored in the document so it syncs (ADR 0007). Panel section lists Versions newest first, each openable read-only with a diff against current and a Restore (new edit). "Browse history" underneath scrubs unnamed history by time. "Duplicate as new Composition" is a separate Command for adapting a talk to a new occasion.
@@ -257,7 +257,7 @@ The Timeline works but crowds on both axes: one Lane per dated Subject means end
 7. **Clusters**: points within 14px (mark diameter plus a gap) merge into one mark carrying a count; spans never Cluster, since a bar's width is the thing it shows. Click zooms to the Cluster's extent, hover lists the members, and on touch a tap opens that list with a "Zoom to these" button. The list is not optional: two Characters born "c. 1513 BCE" never separate under zoom, so a zoom-only Cluster would be a trap.
 8. **Hub mini-timeline** on any Subject with at least one parsed Date — Character, Place, Concept and Event alike. One rule the user can learn, matching how the Timeline already picks Lanes without special-casing Character. Notes and Sources stay out (§14 Declined: their dates are today's calendar).
 9. **Mini content is the Subject's own Dates plus the Events naming it** — what `DatesSection` already fetches, and the same Lane the Timeline builds. Two Lanes: own Dates above, Events below; an Event's own Hub collapses to one. Static: no zoom or pan, because a wheel-zoom inside a scrolling Hub hijacks the page. Extent is the content plus 6% padding, reusing the main view's degenerate-range padding. Labels off except the span bar. The existing Dates and Events text lists stay — they carry the unparseable Dates no timeline can show.
-10. **"Open in Timeline"** on the mini's header sets the range to the Subject's extent and prefills search with its title. A soft scope, so "who else was alive then?" stays answerable; a hard one-document filter would show a single Lane and be useless.
+10. **"Open in Timeline"** on the mini's header sets the range to the Subject's extent and prefills search with its title. A soft scope, so "who else was alive then?" stays answerable; a hard one-document filter would show a single Lane and be useless. *Superseded for a Subject (§42, spec #444):* it picks the Subject and moves to its years, and leaves the search and every filter as they were. An Event's Hub still prefills the search until #383 part 2.
 11. **Filtering stays client-side.** `timeline()` keeps returning every parsed Date and all five filters run in JS: one person's Vault is ~1500 rows at worst, and a round-trip per search keystroke would be slower than filtering in memory.
 12. **One new engine command, `timeline_tags()`** -> `(doc_id, tag)[]` over dated documents, mirroring `event_links()`. `DocSummary` is left alone; adding `tags` there would grow every query in the app to serve one feature. The Tag chips offer only Tags present on dated documents, so a chip can never match nothing.
 13. **`src/lib/timeline.ts`** takes the shared core — `buildLanes`, `yearOf`, `formatYear`, scale projection, collision skipping, Clustering — leaving `TimelineView` and `MiniTimeline` as thin SVG shells. That logic needs no engine, so it is Vitest territory (`npm run test:unit`), tested once rather than through two views.
@@ -275,7 +275,7 @@ Each step ships with tests and demo-vault content that exercises it.
 
 ### Amendment: hidden Lanes (spec #240, 2026-11)
 
-14. **A Subject's Lane can be hidden by hand**: a hide button in its gutter (never on the Events Lane), and a **Hidden Lanes** section in the Filter popover with a Show per Subject and a **Show all**. Hiding drops the Subject's own Lane only; Events naming it stay on the Events Lane and on other Lanes. Since §38, an Event shown only on its Characters' Lanes goes with a hidden Character Lane, staying on its Place's Lane if that shows. Some Lanes hidden counts as one filter in the badge, and **Clear** brings them back. "Open in Timeline" un-hides the Subject it opens.
+14. **A Subject's Lane can be hidden by hand**: a hide button in its gutter (never on the Events Lane), and a **Hidden Lanes** section in the Filter popover with a Show per Subject and a **Show all**. Hiding drops the Subject's own Lane only; Events naming it stay on the Events Lane and on other Lanes. Since §38, an Event shown only on its Characters' Lanes goes with a hidden Character Lane, staying on its Place's Lane if that shows. Some Lanes hidden counts as one filter in the badge, and **Clear** brings them back. "Open in Timeline" un-hides the Subject it opens. *Superseded (§42, spec #444):* it picks the Subject instead and keeps its Lane hidden; the pick shows it. An Event's Hub still brings back the Lanes of the Characters it shows on.
 15. **Hidden Lanes persist on this Device, per Vault**: `timeline_hidden_lanes` in the app settings maps a Vault id (ADR 0014, not the path) to document ids, set with its own command `set_timeline_hidden_lanes` because it belongs to one Vault, unlike the kinds. Ids survive a rename, so the §16.5 reason for keeping Tag chips session-only does not apply, and the badge and the Hidden Lanes list always show what is hidden. An id with no document is ignored when shown and dropped at the next save; forgetting a Vault drops its list. Not in the Vault: hiding a Lane is a personal viewing choice.
 16. **The inverse of the declined pin list**: a hide list costs nothing to maintain, because you only touch the Lanes you do not want, while a pin list has to name every Lane you do.
 
@@ -1049,6 +1049,12 @@ meaning and the Map an atlas look. Vocabulary in [CONTEXT.md](../CONTEXT.md)
 9. **Base layer: a bundled Natural Earth shaded-relief atlas**, zooms 3–8 over
    the eastern Mediterranean to Mesopotamia, toned from Skin tokens; beyond
    zoom 8 a muted online layer fades in when there is a network. ADR 0018.
+   *Superseded for the Map view (2026-12-29, issue #418):* the Map is drawn
+   with MapLibre GL JS instead of Leaflet, zooms continuously, and shows the
+   bundled atlas offline at every zoom up to 15, the relief drawn larger past
+   its zoom 7; the online layer is gone from it. The small maps (a Place's
+   page, Set location) keep Leaflet, and Set location its online close-up,
+   until #412's part 3.
 10. **Atlas labels**: no boxes; text with a halo in the land colour, typeset
     by kind: settlements and sites regular, water italic in the water colour,
     mountains small italic, regions spaced capitals, larger and fainter.
@@ -1155,6 +1161,9 @@ from the decisions above:
 
 - Which online layer serves the close-up detail from zoom 8, and on what
   terms: it is still OpenStreetMap's standard tiles, as before this session.
+  *Settled for the Map view (2026-12-29, issue #418):* it has no online
+  layer; only Set location keeps OpenStreetMap's tiles past zoom 7, until
+  #412's part 3.
 
 ## 28. Sources: a kind picker, Properties out of the header, a Shelved sidebar (grilling session, 2026-10-17)
 
@@ -1536,7 +1545,28 @@ On the Timeline it was easy to get lost: scrolling down took the years and the E
 
 Remembering the view after the app is closed. The landing page's Timeline screenshots are out of date until they are retaken with the desktop app.
 
-## 42. Picked Places: names, ID and recognition (spec #454, part 1 of #393)
+## 42. Timeline rework: picking a Subject or an Event (spec #444, part 1 of 3 of #383)
+
+Clicking anything on the Timeline left it for a Hub, so comparing several people meant going back and forth. "Open in Timeline" only filled in the search: it hid everyone else, did not move to the Subject's years, and showed no Lane at all when that kind was filtered off. This part picks a Subject; picking an Event (#383 part 2) and adding on an empty spot (part 3) follow in their own PRs, and the layout stays one Lane per Subject. New vocabulary in [CONTEXT.md](../CONTEXT.md): **Pick**. The app shows what the user recorded and never concludes for them: a pick puts one Subject's Dates beside everyone else's, nothing more.
+
+### Decided
+
+1. **A click picks a Subject.** A click on a Subject's bar, mark or Lane name picks it; a double-click on a Subject or an Event opens its Hub. A click on an Event still opens its Hub until #383 part 2. Removing the single-click Hub is the owner's choice (#383); double-click and **Open Hub** replace it. No gesture on the Timeline changes a Date.
+2. **The pick is a view of one thing, not a filter.** It lives in the store (`timelinePick`, `{ kind: "subject", id }`; part 2 adds the Event kind), in memory only: a round-trip to a Hub keeps it, a reload drops it. It never writes to the filters, the search or the hidden Lanes.
+3. **The picked Lane.** The Subject's whole Lane is pinned under the Events Lane, in the block that stays while the Lanes scroll (`TimelinePickedLane`). It is built from the unfiltered Lanes (`pickedLane` in `src/lib/timelinePick.ts`), so it shows when its kind is filtered off, its Lane hidden or a filter excludes it. It holds all its Dates and every Event naming it, each labelled, on up to four lines (`PICK_MAX_LINES`): the Spans' labels take their lines first, then the points', then the Places'. A point whose label fits none of them merges into a Cluster with the nearest point, until every point left alone has its label (`layoutPickedLane`); Spans are never Clustered, so a Span whose label fits no line keeps its bar unlabelled (a point with no other point to join takes the line from it), and a Place's label that fits no line is left out; a Character's birth and death Places (#355) sit beside those Dates (`lifePlaces`). A Subject with nothing else shows its bar alone.
+4. **Its years through every Lane.** A light band marks the Subject's years, its own first Date to its last (`laneYears`), across the header and every Lane. Subjects whose marks share no year with them are dimmed (`dimmedLanes`); nothing is hidden or moved, and the Events Lane is never dimmed.
+5. **On the picked Lane:** **Open Hub**, **Zoom to its years**, **Hide** and close. Hide hides the Subject's Lane exactly as the margin button does and closes the pick; hidden Lanes are still listed in Filter. Escape closes the pick too, and the focus goes back to the Timeline. A pick whose document is deleted or whose Dates are removed closes by itself.
+6. **Clusters.** A click on a Cluster still zooms until it separates; when its Dates are identical it opens the list, and choosing a Subject there picks it.
+7. **Keyboard and screen readers.** A Subject's marks and names can be reached with Tab; Enter picks and moves the focus to the picked Lane, and a screen reader hears the title and the Date (`markName`, `laneName`).
+8. **On a phone** (narrower than 520 pixels) the picked Lane opens in a sheet from the bottom (`tl-pick-sheet`), at most half the screen, with the Timeline usable above; English and French labels wrap inside it.
+9. **"Open in Timeline" on a Subject's Hub picks it** and moves the view to its years, as **Zoom to its years** does (`pickZoomView`), as one step **Back** undoes. It no longer fills in the search or un-hides the Lane, and the filters stay as they were (`openInTimeline` in `src/lib/timelineFilters.ts`; the store's `timelineGoTo` asks the Timeline to move once its Lanes are known). An Event's Hub keeps the soft scope of §16.10 until #383 part 2.
+10. **The header hint** now reads "click a Subject to pick it, double-click to open".
+
+### Out of scope
+
+Picking an Event and its card (#383 part 2); adding on an empty spot (#383 part 3). Packed rows (the next spec); the margin's hide button stays until then. Editing Dates on the Timeline, picking several Subjects at once, remembering the pick after leaving the app, opening a Hub beside the Timeline with Ctrl + click, and Stories.
+
+## 43. Picked Places: names, ID and recognition (spec #454, part 1 of #393)
 
 Picking a Bible place made a page that the app then forgot came from the list: a Vault with "Éphèse" was offered "Ephesus" as a new Place, and once it held an Antioch the pickers never offered the other one, while nothing on the page said which Antioch it was. ADR 0029. A picked Place now gets a clear title, an Alias in the other language and the ID of its entry, and the pickers recognize a Place the Vault already has. The New Place dialog then says when the Vault already has the Place being typed, the dialog that creates a missing page offers the list, and the links the app writes to a shared title point at that very page (spec #455, part 2 of #393); giving the ID to Places made before is #394.
 

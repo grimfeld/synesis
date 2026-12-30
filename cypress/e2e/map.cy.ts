@@ -1,6 +1,7 @@
 // The Map view (PLAN §19): today's baseline — every Place with coordinates
 // plots, and a marker opens its Hub. Tiles are unreliable offline, so the view
 // is asserted through the `data-zoom` / `data-center` hooks MapView exposes.
+import { mapFitted, mapSettled, withoutWebGL2 } from "../support/map";
 import { vaultFile } from "../support/vault";
 
 describe("Map", () => {
@@ -38,13 +39,126 @@ describe("Map", () => {
 
   it("fits the view to the Places rather than staying at the default", () => {
     cy.runCommand("Go to Map");
-    // The initial center is Jerusalem-ish at zoom 6; fitting the demo vault's
-    // spread (Rome to Babylon) has to pull back from it.
+    // The Map opens on Jerusalem at zoom 5; fitting the demo vault's spread
+    // (Rome to Babylon) has to move the view and pull back from it.
+    mapFitted();
+  });
+
+  // MapLibre (#418): the wheel, a trackpad and a pinch zoom by any amount,
+  // so the Map can rest between two whole levels.
+  it("rests between two whole zoom levels", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
     cy.get("[data-testid=map]")
-      .should("have.attr", "data-zoom")
-      .and((z) => {
-        expect(Number(z)).to.be.lessThan(6);
+      .invoke("attr", "data-zoom")
+      .then((before) => {
+        cy.get("[data-testid=map] .maplibregl-canvas").trigger("wheel", "center", { eventConstructor: "WheelEvent", deltaY: -30, deltaMode: 0, force: true });
+        cy.get("[data-testid=map]").should(($m) => {
+          const z = Number($m.attr("data-zoom"));
+          expect(z, "zoomed in").to.be.greaterThan(Number(before));
+          expect(z - Number(before), "by less than a level").to.be.lessThan(1);
+          expect(Math.abs(z - Math.round(z)), "between two whole levels").to.be.greaterThan(0.001);
+        });
       });
+  });
+
+  it("asks nothing of the network, up to the closest zoom", () => {
+    const outside: string[] = [];
+    cy.intercept({ url: /^https?:\/\/(?!localhost|127\.0\.0\.1)/ }, (req) => {
+      outside.push(req.url);
+      req.destroy();
+    });
+    cy.runCommand("Go to Map");
+    mapSettled();
+    // The buttons zoom a whole level each; the closest is 15.
+    for (let i = 0; i < 14; i++) {
+      cy.get("[data-testid=map] .maplibregl-ctrl-zoom-in").click({ force: true });
+      mapSettled();
+    }
+    cy.get("[data-testid=map]").should("have.attr", "data-zoom", "15");
+    mapSettled();
+    cy.wrap(outside).should("deep.equal", []);
+  });
+
+  it("credits the Map's data sources on it", () => {
+    cy.runCommand("Go to Map");
+    cy.get("[data-testid=map] .maplibregl-ctrl-attrib").should("contain", "Natural Earth").and("contain", "Mapzen");
+  });
+
+  describe("in French", () => {
+    beforeEach(() => {
+      cy.bridge("set_language", { lang: "fr" });
+      cy.openApp();
+    });
+    afterEach(() => cy.bridge("set_language", { lang: "en" }));
+
+    // MapLibre's own names for the map and its controls follow the app's language.
+    it("names the map and its controls in the app's language", () => {
+      cy.get("[data-testid=nav-map]").click();
+      mapSettled();
+      cy.get("[data-testid=map] .maplibregl-canvas").should("have.attr", "aria-label", "Carte");
+      cy.get("[data-testid=map] .maplibregl-ctrl-zoom-in").should("have.attr", "aria-label", "Zoom avant");
+      cy.get("[data-testid=map] .maplibregl-ctrl-zoom-out").should("have.attr", "aria-label", "Zoom arrière");
+      cy.get("[data-testid=map] .maplibregl-ctrl-attrib-button").should("have.attr", "aria-label", "Afficher ou masquer les crédits");
+    });
+  });
+
+  // A theme switch while the map is still loading its relief must not be lost:
+  // the land takes the new side's colour once it is drawn.
+  it("takes the theme's atlas colours when switched while the map loads", () => {
+    cy.runCommand("Go to Map");
+    cy.get("[data-testid=map] .maplibregl-canvas").should("exist");
+    let expected = "";
+    cy.window().then((win) => {
+      const root = win.document.documentElement;
+      // What applySkin does for a light/dark switch: the side's class, then the event.
+      root.classList.toggle("dark");
+      win.dispatchEvent(new win.CustomEvent("skin:applied"));
+      // The new land colour, resolved the way the map resolves it.
+      const ctx = win.document.createElement("canvas").getContext("2d")!;
+      ctx.fillStyle = win.getComputedStyle(root).getPropertyValue("--c-atlas-land").trim();
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      expected = `rgba(${r}, ${g}, ${b}, ${Math.round((a / 255) * 1000) / 1000})`;
+    });
+    mapSettled();
+    cy.get("[data-testid=map]").should(($m) => expect($m.attr("data-land"), "the land's colour").to.equal(expected));
+  });
+
+  // #424: without WebGL2 the Map says why it cannot be drawn and lists the
+  // Places and Journeys instead, each opening its Hub.
+  it("lists the Places and Journeys when the map cannot be drawn", () => {
+    withoutWebGL2();
+    cy.runCommand("Go to Map");
+    cy.get("[data-testid=map-cannot-draw]").should("be.visible");
+    cy.get("[data-testid=map-cannot-draw-why]").should("contain", "WebGL2");
+    cy.get("[data-testid=map] .maplibregl-canvas").should("not.exist");
+    cy.get("[data-testid=map-legend-open]").should("not.exist");
+    cy.query<{ id: string }[]>({ kind: "places" }).then((places) => {
+      cy.get("[data-testid=map-cannot-draw-place]").should("have.length", places.length);
+    });
+    cy.query<{ doc: { id: string } }[]>({ kind: "journeys" }).then((journeys) => {
+      expect(journeys.length, "Journeys in the demo vault").to.be.greaterThan(0);
+      cy.get("[data-testid=map-cannot-draw-journey]").should("have.length", journeys.length);
+    });
+    cy.contains("[data-testid=map-cannot-draw-place]", "Corinth").click();
+    cy.hubTitle("Corinth");
+    cy.get("[data-testid=hub-header]").should("contain", "Place");
+  });
+
+  it("opens a Journey's Hub from the page shown when the map cannot be drawn", () => {
+    withoutWebGL2();
+    cy.runCommand("Go to Map");
+    cy.contains("[data-testid=map-cannot-draw-journey]", "The Exodus route").click();
+    cy.hubTitle("The Exodus route");
+    cy.get("[data-testid=hub-header]").should("contain", "Journey");
+  });
+
+  it("offers no Border drawing when the map cannot be drawn", () => {
+    withoutWebGL2();
+    cy.runCommand("Draw Border");
+    cy.get("[data-testid=map-cannot-draw]").should("be.visible");
+    cy.get("[data-testid=border-toolbar]").should("not.exist");
   });
 
   it("opens a Place's Hub when its marker is clicked", () => {
@@ -54,6 +168,28 @@ describe("Map", () => {
     cy.contains("[data-testid=map-pin]", "Corinth").find(".map-pin").click({ force: true });
     cy.hubTitle("Corinth");
     cy.get("[data-testid=hub-header]").should("contain", "Place");
+  });
+
+  // Arrow keys on a focused pin pan the map: once the pin is off screen it
+  // stays drawn while it has the focus, so the focus never falls to the page.
+  it("keeps the focus on a pin panned off screen by keyboard", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    const rome = () => cy.contains("[data-testid=map] .maplibregl-marker", "Rome");
+    rome().focus();
+    for (let i = 0; i < 10; i++) {
+      cy.focused().trigger("keydown", { key: "ArrowRight", keyCode: 39, eventConstructor: "KeyboardEvent", force: true });
+      mapSettled();
+    }
+    cy.get("[data-testid=map]").then(($m) => {
+      const box = $m[0].getBoundingClientRect();
+      rome()
+        .should("have.focus")
+        .and(($r) => expect($r[0].getBoundingClientRect().right, "panned off the left edge").to.be.lessThan(box.left - 64));
+    });
+    // Once it lets the focus go, it is no longer drawn off screen.
+    cy.get("[data-testid=map] .maplibregl-canvas").focus();
+    cy.contains("[data-testid=map] .maplibregl-marker", "Rome").should("not.exist");
   });
 
   it("offers New Place from the header", () => {
@@ -142,6 +278,106 @@ describe("Map", () => {
       .and("contain", "6");
   });
 
+  // Read a drawn path's points back from its `d`, through its group's
+  // transform (mapOverlay), in the map's own pixels.
+  const pathPoints = (el: Element) => {
+    const ctm = (el as SVGGraphicsElement).getCTM()!;
+    return [...(el.getAttribute("d") ?? "").matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map((m) => {
+      const p = new DOMPoint(Number(m[1]), Number(m[2])).matrixTransform(ctm);
+      return { x: p.x, y: p.y };
+    });
+  };
+  const centreOf = (el: Element, origin: DOMRect) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2 - origin.left, y: r.top + r.height / 2 - origin.top };
+  };
+
+  it("sets each arrow on its leg and points it along the line, between zoom levels", () => {
+    cy.runCommand("Go to Map");
+    cy.get("[data-testid=map-filter]").click();
+    cy.contains("button", "Paul's second missionary journey").click();
+    cy.closePopover();
+    mapSettled();
+    cy.get("[data-testid=map] .maplibregl-canvas").trigger("wheel", "center", { eventConstructor: "WheelEvent", deltaY: -30, deltaMode: 0, force: true });
+    cy.get("[data-testid=map]").should(($m) => {
+      const z = Number($m.attr("data-zoom"));
+      expect(Math.abs(z - Math.round(z)), "between two whole levels").to.be.greaterThan(0.001);
+    });
+    mapSettled();
+    cy.get("[data-testid=map] [data-testid=map-arrow]").should("have.length.greaterThan", 0);
+    cy.get("[data-testid=map] .map-overlay").then(($svg) => {
+      const origin = $svg[0].getBoundingClientRect();
+      // Each leg's arrow sits on its 60% point and follows the next step of the line.
+      const legs = [...$svg[0].querySelectorAll(".map-route")].map((el) => pathPoints(el));
+      cy.get("[data-testid=map] [data-testid=map-arrow]").each(($a) => {
+        const at = centreOf($a[0], origin);
+        const leg = legs.find((pts) => {
+          const p = pts[Math.floor(pts.length * 0.6)];
+          return p && Math.hypot(p.x - at.x, p.y - at.y) < 1.5;
+        });
+        expect(leg, `a leg through the arrow at ${at.x.toFixed(1)},${at.y.toFixed(1)}`).to.not.equal(undefined);
+        const i = Math.floor(leg!.length * 0.6);
+        const along = (Math.atan2(leg![i + 1].y - leg![i].y, leg![i + 1].x - leg![i].x) * 180) / Math.PI;
+        const turned = parseFloat(getComputedStyle($a[0]).getPropertyValue("--a"));
+        const off = Math.abs(((turned - along + 540) % 360) - 180);
+        expect(off, "the arrow follows the line").to.be.lessThan(3);
+      });
+    });
+  });
+
+  it("names a route in a tooltip that follows the pointer", () => {
+    cy.runCommand("Go to Map");
+    cy.get("[data-testid=map-filter]").click();
+    cy.contains("button", "Paul's second missionary journey").click();
+    cy.closePopover();
+    mapSettled();
+    cy.get("[data-testid=map] [data-testid=map-tip]").should("not.exist");
+    cy.get("[data-testid=map] .map-overlay").then(($svg) => {
+      const origin = $svg[0].getBoundingClientRect();
+      const pts = pathPoints($svg[0].querySelector(".map-route")!);
+      const p = pts[Math.floor(pts.length / 2)];
+      cy.get("[data-testid=map] .map-route")
+        .first()
+        .trigger("mousemove", { clientX: origin.left + p.x, clientY: origin.top + p.y, force: true });
+      // No native tooltip doubles it.
+      cy.get("[data-testid=map] .map-route").first().find("title").should("not.exist");
+      cy.get("[data-testid=map] [data-testid=map-tip]")
+        .should("be.visible")
+        .and("have.text", "Paul's second missionary journey")
+        .then(($tip) => {
+          const r = $tip[0].getBoundingClientRect();
+          // Beside the pointer, not across the map.
+          expect(Math.hypot(r.left - (origin.left + p.x), r.top - (origin.top + p.y))).to.be.lessThan(60);
+        });
+      cy.get("[data-testid=map] .map-route").first().trigger("mouseleave", { force: true });
+      cy.get("[data-testid=map] [data-testid=map-tip]").should("not.be.visible");
+    });
+  });
+
+  // MapLibre names a marker "Map marker" and makes it a button unless it has
+  // its own role and name: pins and Event marks are named buttons, arrows are
+  // hidden from assistive tech.
+  it("gives every marker its own role, never MapLibre's unnamed button", () => {
+    cy.runCommand("Go to Map");
+    cy.get("[data-testid=map-filter]").click();
+    cy.contains("button", "Paul's second missionary journey").click();
+    cy.closePopover();
+    mapSettled();
+    cy.get("[data-testid=map] .maplibregl-marker.map-arrow")
+      .should("have.length.greaterThan", 0)
+      .each(($a) => {
+        expect($a.attr("aria-hidden")).to.equal("true");
+        expect($a.attr("role")).to.equal("presentation");
+      });
+    cy.contains("[data-testid=map] .maplibregl-marker", "Corinth")
+      .should("have.attr", "role", "button")
+      .and("have.attr", "aria-label", "Corinth");
+    cy.get("[data-testid=map] .maplibregl-marker").each(($m) => {
+      if ($m.attr("aria-hidden") === "true") return;
+      expect($m.attr("aria-label"), $m[0].className).to.not.equal("Map marker").and.not.equal("");
+    });
+  });
+
   it("shows a Journey's Stops even when the filters exclude them", () => {
     cy.runCommand("Go to Map");
     // A search that matches no Place at all would normally empty the Map.
@@ -221,12 +457,12 @@ describe("Map", () => {
       cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).to.match(/lat: 4\d\./);
         expect(text).to.match(/lon: 2\d\./);
-        // Its entry in the list, and its French name as an Alias (PLAN §42).
+        // Its entry in the list, and its French name as an Alias (PLAN §43).
         expect(text).to.match(/^bible_place: a49e1d0$/m);
         expect(text).to.contain("Philippes");
       });
     });
-    // A Place the Vault now holds is offered as itself, marked, not created twice (PLAN §42).
+    // A Place the Vault now holds is offered as itself, marked, not created twice (PLAN §43).
     cy.get("[data-testid=journey-stop-input]").type("philippi");
     cy.get("[data-testid=journey-stop-option]").first().should("have.attr", "data-kind", "place").and("have.attr", "data-recognized");
     cy.get("[data-testid=journey-stop-option]").first().find("[data-testid=place-row-tag]").should("have.text", "In your Vault");
@@ -246,7 +482,7 @@ describe("Map", () => {
       .and("have.attr", "data-recognized");
     // `have.attr` yields the attribute's value, so the row is found again.
     cy.get("[data-testid=journey-stop-option]").first().find("[data-testid=place-row-name]").should("have.text", "Antioch");
-    // Recognized as Antioch in Syria (PLAN §42): the other places Acts 13 names are
+    // Recognized as Antioch in Syria (PLAN §43): the other places Acts 13 names are
     // offered as new, Antioch in Syria not a second time. (Antioch in Pisidia,
     // Acts 13:14, falls outside the eight first hits for "Acts 13".)
     cy.get("[data-testid=journey-stop-option][data-kind=gazetteer]").should("exist");
@@ -254,7 +490,7 @@ describe("Map", () => {
   });
 
   it("offers first, as a Stop, the Antioch its Journey's page cites (PLAN §40)", () => {
-    // The demo Vault holds Antioch in Syria as "Antioch"; it no longer hides the other one (PLAN §42).
+    // The demo Vault holds Antioch in Syria as "Antioch"; it no longer hides the other one (PLAN §43).
     cy.bridge("create_document", { docType: "journey", title: "To Pisidia", fields: {}, body: "Paul stood up in the synagogue, Acts 13:14.\n" });
     cy.openApp();
     cy.openDoc("To Pisidia");
@@ -505,6 +741,37 @@ describe("Map", () => {
       cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).click({ force: true }),
     );
     cy.hubTitle("Solomon's temple built");
+  });
+
+  it("names an Event in a tooltip above its mark, on hover and on keyboard focus", () => {
+    cy.runCommand("Go to Map");
+    setPeriod("1100", "1000");
+    mapSettled();
+    cy.docByTitle("Solomon's temple built").then((ev) => {
+      const mark = () => cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`);
+      const icon = () => mark().parents(".map-event-icon");
+      const tip = () => icon().find("[data-testid=map-tip]");
+      // The Map's own tooltip, not the browser's, which would double it.
+      icon().should("not.have.attr", "title");
+      icon().should("have.attr", "aria-label", "Solomon's temple built");
+      tip().should("not.be.visible");
+      icon().trigger("mouseenter", { force: true });
+      tip().should("be.visible").and("have.text", "Solomon's temple built");
+      mark().then(($m) =>
+        tip().should(($t) => {
+          const m = $m[0].getBoundingClientRect();
+          const t = $t[0].getBoundingClientRect();
+          expect(t.bottom, "above the mark").to.be.at.most(m.top);
+          expect(Math.abs((t.left + t.right) / 2 - (m.left + m.right) / 2), "centred on it").to.be.lessThan(2);
+        }),
+      );
+      icon().trigger("mouseleave", { force: true });
+      tip().should("not.be.visible");
+      icon().focus();
+      tip().should("be.visible");
+      icon().blur();
+      tip().should("not.be.visible");
+    });
   });
 
   it("offers and draws only the Journeys that overlap the Period", () => {

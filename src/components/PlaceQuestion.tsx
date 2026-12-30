@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 export type AskedChoice = BiblePlaceChoice & { ask: Question };
 
 /**
- * The which-place question of a Place picker searching `q` (PLAN §42), the
+ * The which-place question of a Place picker searching `q` (PLAN §43), the
  * same in the Stop picker and the shared Place picker. `ask(choice)` opens it
  * for a pick; it belongs to the search it was asked from, so a changed `q`
  * drops it for good (deleting the letter typed does not bring it back).
@@ -65,7 +65,7 @@ export function usePlaceQuestion(
 }
 
 /**
- * "Which place is your Jericho?" (PLAN §42), asked in a Place picker before a
+ * "Which place is your Jericho?" (PLAN §43), asked in a Place picker before a
  * pick of `hit`, when the Vault's Place of that name lies within 50 km of two
  * or more Bible places of it. The app does not guess: each candidate is shown
  * with its verses and the user says which one their Place is. Answering the

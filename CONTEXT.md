@@ -241,6 +241,10 @@ _Avoid_: Minimap, scrollbar, slider (the Map's Period slider sets the Period; th
 Marks that fall too close together to draw apart, shown as one mark carrying how many it stands for. Zooming or opening it reveals the members. Spans are never Clustered.
 _Avoid_: Group, bundle, stack
 
+**Pick**:
+Choosing one Subject or Event on the Timeline to look at it in place: a Subject's whole Lane, or an Event with who was alive then. A pick hides nothing and changes no filter.
+_Avoid_: Selection, focus, filter
+
 **Candidate**:
 A document that shares a Tag or a Passage with a Composition, or that cites a Source the Composition is drawing on (or one of its parts), and is not yet Mentioned by it: material the writer might still pull in. Once the Composition Mentions it (inline, as an Embed, or as a Tag) it stops being a Candidate and counts as used. Placing it on the Composition's Board does not: the Board is where nothing is committed yet, so a Candidate there is marked as on the Board and stays a Candidate.
 _Avoid_: Suggestion, related, recommendation

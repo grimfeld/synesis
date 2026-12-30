@@ -13,7 +13,7 @@ describe("Places", () => {
     cy.get("[data-testid=gazetteer] input").type("Eph");
     cy.get("[data-testid=gazetteer-option]").contains("Ephesus").click();
     cy.get("[data-testid=new-doc-title]").should("have.value", "Ephesus");
-    // Its name in the app's other language is an Alias; its modern name never (PLAN §42).
+    // Its name in the app's other language is an Alias; its modern name never (PLAN §43).
     cy.get("[data-testid=new-doc-alias]").should("have.length", 1).and("have.value", "Éphèse");
     cy.get("[data-testid=new-doc-form] input[placeholder='31.7683']").should(
       "have.value",
@@ -55,7 +55,7 @@ describe("Places", () => {
         cy.get("[data-testid=gazetteer] input").should("have.attr", "aria-activedescendant", id);
       });
     cy.get("[data-testid=gazetteer] input").type("{enter}");
-    // The second, Antioch in Pisidia, is the less mentioned: it says which it is (PLAN §42).
+    // The second, Antioch in Pisidia, is the less mentioned: it says which it is (PLAN §43).
     cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch (of Pisidia)");
     cy.get("[data-testid=new-doc-form] input[placeholder='31.7683']").should("not.have.value", "");
     // Escape on an open list closes the list; the dialog stays.
@@ -142,7 +142,7 @@ describe("Places", () => {
     cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch (of Pisidia)");
   });
 
-  it("New Place: both Antiochs in one Vault, the existing one not renamed (PLAN §42)", () => {
+  it("New Place: both Antiochs in one Vault, the existing one not renamed (PLAN §43)", () => {
     // The demo Vault holds Antioch in Syria as "Antioch".
     cy.docByTitle("Antioch").then((syria) => {
       cy.runCommand("New Place");
@@ -182,7 +182,7 @@ describe("Places", () => {
     });
   });
 
-  // Recognition in the pickers (PLAN §42): by bible_place ID, else by name and
+  // Recognition in the pickers (PLAN §43): by bible_place ID, else by name and
   // position. Each test on its own copy, so a Place another test made is not recognized.
   describe("pickers recognize a Place the Vault already has", () => {
     freshVaultEachTest();
@@ -195,7 +195,7 @@ describe("Places", () => {
     };
     const stopOption = "[data-testid=journey-stop-option]";
 
-    it("Pickers: the Vault's Antioch is the user's own, and the other Antioch is still offered (PLAN §42)", () => {
+    it("Pickers: the Vault's Antioch is the user's own, and the other Antioch is still offered (PLAN §43)", () => {
       // The demo Vault holds Antioch in Syria as "Antioch", with its ID.
       stopPicker("Antioch");
       cy.get(stopOption).first().should("have.attr", "data-kind", "place").and("have.attr", "data-recognized");
@@ -218,7 +218,7 @@ describe("Places", () => {
       );
     });
 
-    it("Pickers: no second Ephesus in French, where the Vault's is named in English (PLAN §42)", () => {
+    it("Pickers: no second Ephesus in French, where the Vault's is named in English (PLAN §43)", () => {
       cy.bridge("set_language", { lang: "fr" });
       cy.openApp();
       // An Event whose Place is not Ephesus, which the picker would leave out.
@@ -241,7 +241,7 @@ describe("Places", () => {
       cy.get(`${stopOption}[data-kind=gazetteer][data-id=a5feb15]`).should("not.exist");
     });
 
-    it("Pickers: a Place of the name with no position shows beside the list's, with its verses (PLAN §42)", () => {
+    it("Pickers: a Place of the name with no position shows beside the list's, with its verses (PLAN §43)", () => {
       cy.bridge("create_document", { docType: "place", title: "Lystra", fields: {}, body: "Where Paul was stoned.\n" });
       cy.docByTitle("Lystra").then((d) => {
         cy.task<string>("file:read", vaultFile(d.path)).then((before) => {
@@ -261,7 +261,7 @@ describe("Places", () => {
       });
     });
 
-    it("Pickers: a Place near both Jerichos asks which one it is, showing their verses (PLAN §42)", () => {
+    it("Pickers: a Place near both Jerichos asks which one it is, showing their verses (PLAN §43)", () => {
       cy.bridge("create_document", { docType: "place", title: "Jericho", fields: { lat: 31.86, lon: 35.44 }, body: "" });
       cy.docByTitle("Jericho").then((jericho) => {
         cy.task<string>("file:read", vaultFile(jericho.path)).then((before) => {
@@ -311,7 +311,7 @@ describe("Places", () => {
       });
     });
 
-    it("Pickers: an Event's Place picker asks which Jericho, and links or makes it (PLAN §42)", () => {
+    it("Pickers: an Event's Place picker asks which Jericho, and links or makes it (PLAN §43)", () => {
       cy.bridge("create_document", { docType: "place", title: "Jericho", fields: { lat: 31.86, lon: 35.44 }, body: "" });
       cy.docByTitle("Jericho").then((jericho) => {
         cy.task<string>("file:read", vaultFile(jericho.path)).then((before) => {
@@ -367,7 +367,7 @@ describe("Places", () => {
     });
   });
 
-  // The New Place dialog's notice (PLAN §42): each on its own copy, so a Place another test made is not known.
+  // The New Place dialog's notice (PLAN §43): each on its own copy, so a Place another test made is not known.
   describe("the New Place dialog says when the Vault has the Place", () => {
     freshVaultEachTest();
     beforeEach(() => cy.openApp());
@@ -375,7 +375,7 @@ describe("Places", () => {
     const lookup = "[data-testid=gazetteer] input";
     const notice = "[data-testid=place-known]";
 
-    it("New Place: every name known for a Place says the Vault has it, and opens it (PLAN §42)", () => {
+    it("New Place: every name known for a Place says the Vault has it, and opens it (PLAN §43)", () => {
       // An Alias of a Place the list does not know.
       cy.bridge("create_document", { docType: "place", title: "Grandma's house", fields: { aliases: ["Nana's"] }, body: "" });
       cy.openApp();
@@ -407,7 +407,7 @@ describe("Places", () => {
       cy.get("[data-testid=hub-header] [data-testid=doc-title]").should("have.focus");
     });
 
-    it("New Place: a second Ephesus can still be created, the list's row saying the Vault has it (PLAN §42)", () => {
+    it("New Place: a second Ephesus can still be created, the list's row saying the Vault has it (PLAN §43)", () => {
       cy.runCommand("New Place");
       cy.get(lookup).type("Ephesus");
       cy.get("[data-testid=gazetteer-option][data-id=a5feb15][data-recognized]")
@@ -424,7 +424,7 @@ describe("Places", () => {
       );
     });
 
-    it("New Place: Bible places sharing the name, the notice says the Vault has one, the others stay pickable (PLAN §42)", () => {
+    it("New Place: Bible places sharing the name, the notice says the Vault has one, the others stay pickable (PLAN §43)", () => {
       cy.runCommand("New Place");
       cy.get(lookup).type("Antioch");
       cy.get(`${notice} [data-testid=place-known-place]`)
@@ -443,7 +443,7 @@ describe("Places", () => {
       cy.get(`${notice} [data-testid=place-known-place]`).should("not.exist");
     });
 
-    it("New Place in French at phone width: the notice wraps inside the dialog (PLAN §42)", () => {
+    it("New Place in French at phone width: the notice wraps inside the dialog (PLAN §43)", () => {
       cy.bridge("set_language", { lang: "fr" });
       cy.viewport(360, 740);
       cy.openApp();
@@ -479,7 +479,7 @@ describe("Places", () => {
       cy.get("[data-testid=new-doc-type-place]").click();
     };
 
-    it("Missing page: the Bible places list gives the Place its position and ID, and the link resolves to it (PLAN §42)", () => {
+    it("Missing page: the Bible places list gives the Place its position and ID, and the link resolves to it (PLAN §43)", () => {
       missing("Lystra");
       // The list is offered for the link's own name.
       cy.get(lookup).should("have.value", "Lystra").and("have.focus");
@@ -505,7 +505,7 @@ describe("Places", () => {
       );
     });
 
-    it("Missing page: a pick under another name keeps the link's title, the Bible names becoming Aliases (PLAN §42)", () => {
+    it("Missing page: a pick under another name keeps the link's title, the Bible names becoming Aliases (PLAN §43)", () => {
       missing("Pisidian Antioch");
       cy.get(lookup).clear().type("Antioch");
       cy.get("[data-testid=gazetteer-option][data-id=a6c704a]").click();
@@ -520,7 +520,7 @@ describe("Places", () => {
       );
     });
 
-    it("Missing page: a name the Vault has says so, and opens that Place (PLAN §42)", () => {
+    it("Missing page: a name the Vault has says so, and opens that Place (PLAN §43)", () => {
       missing("Éphèse");
       cy.get("[data-testid=create-link] [data-testid=place-known-place]").should("contain", "You already have this Place: Ephesus");
       cy.get("[data-testid=place-known-open]").click();
@@ -529,7 +529,7 @@ describe("Places", () => {
       cy.get("[data-testid=hub-header] [data-testid=doc-title]").should("have.focus");
     });
 
-    it("Missing page in French at phone width: the list and the notice stay inside the dialog (PLAN §42)", () => {
+    it("Missing page in French at phone width: the list and the notice stay inside the dialog (PLAN §43)", () => {
       cy.bridge("set_language", { lang: "fr" });
       // Opened from the sidebar's list, which a phone hides; the dialog is then laid out at phone width.
       missing("Antioche");

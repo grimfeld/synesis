@@ -205,7 +205,7 @@ export function TieSection({
 const PLACE: DocSummary["type"][] = ["place"];
 
 /**
- * The Place picker (PLAN §42): the Vault's Places by title or Alias, a
+ * The Place picker (PLAN §43): the Vault's Places by title or Alias, a
  * recognized Bible place marked "In your Vault" with what the list knows of
  * it; then the Places the search found by ID or a Passage; then the bundled
  * Bible places the engine did not recognize in the Vault (picking one makes
@@ -221,7 +221,7 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
   const { data: hits } = useQuery<GazetteerHit[]>({
     key: [q, page ?? null],
     // The list ships with the app, but which of its places the Vault holds
-    // (PLAN §42) and the page's Passages, which order it (§40), change with
+    // (PLAN §43) and the page's Passages, which order it (§40), change with
     // any page: a Place added elsewhere is never offered as new.
     deps: { any: true },
     enabled: q !== "",
@@ -242,7 +242,7 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
   );
   const create = useCallback(
     (c: BiblePlaceChoice) => {
-      // The names a pick gives (PLAN §42): its title, Aliases and `bible_place`.
+      // The names a pick gives (PLAN §43): its title, Aliases and `bible_place`.
       const p = pickedPlace(c.hit, lang, places);
       void make(p.title, p.fields);
     },
@@ -251,7 +251,7 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
   const box = useRef<HTMLDivElement>(null);
   const refocus = () => box.current?.querySelector<HTMLInputElement>("[data-testid=tie-picker-input]")?.focus();
   // A Bible place picked while the Vault's Place of its name may be it or
-  // another one near it: asked before anything is written (PLAN §42).
+  // another one near it: asked before anything is written (PLAN §43).
   const { ask, question } = usePlaceQuestion(q, s.books, { refocus, onLink: onPick, onCreate: create });
   const extras = useMemo<PickerExtra[]>(
     () =>

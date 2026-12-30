@@ -1,6 +1,6 @@
 // Map filtering (PLAN §19): the pure predicate behind the Map view's four
 // filter axes, kept here so it is tested once (`test:unit`) and the view stays
-// a dumb Leaflet shell — the `src/lib/timeline.ts` (§16.13) precedent.
+// a dumb map shell — the `src/lib/timeline.ts` (§16.13) precedent.
 //
 // The axes are AND across, OR within (§19.5). The Timeline's type axis is dead
 // here (everything is a Place) and its viewport cull is meaningless (the map is
@@ -151,7 +151,7 @@ export function routeToken(i: number): string {
   return ROUTE_TOKENS[((i % ROUTE_TOKENS.length) + ROUTE_TOKENS.length) % ROUTE_TOKENS.length];
 }
 
-/** A point on the map, in [lat, lon] as Leaflet takes them. */
+/** A point on the map, in [lat, lon]. */
 export type LatLon = [number, number];
 
 /**
@@ -180,7 +180,7 @@ export function controlPoint(a: LatLon, b: LatLon): LatLon {
   return [mid[0] - dlon * BULGE, mid[1] + dlat * BULGE];
 }
 
-/** Sample a quadratic Bézier, so Leaflet can draw the curve as a polyline. */
+/** Sample a quadratic Bézier, so the curve can be drawn as a polyline. */
 export function bezierLeg(a: LatLon, b: LatLon, steps = 24): LatLon[] {
   const c = controlPoint(a, b);
   const out: LatLon[] = [];
@@ -313,7 +313,7 @@ export function placeRow(hit: GazetteerHit, books: BookNames, lang: Lang): Place
 /**
  * The link a Stop picked for `place` is written as in the Journey's
  * `places`: `[[Title]]`, or a path link to that very page when another of
- * `docs` shares its title, as every tie is (`tieEntry`, PLAN §42). A Place
+ * `docs` shares its title, as every tie is (`tieEntry`, PLAN §43). A Place
  * just made from the Bible places counts though `docs` does not hold it yet.
  */
 export function stopEntry(place: DocSummary, docs: DocSummary[]): string {
@@ -324,7 +324,7 @@ export function stopEntry(place: DocSummary, docs: DocSummary[]): string {
  * A choice in the Stop picker: a Place the Vault holds, or one to create from
  * a Bible place. A Place the engine recognized as a Bible place carries that
  * place's row under its own title, so the picker marks it as the user's own
- * with what the list knows of it (PLAN §42). A Bible place the Vault may
+ * with what the list knows of it (PLAN §43). A Bible place the Vault may
  * already hold, near another of its name, carries the question to ask first.
  */
 export type StopChoice = HeldChoice | BiblePlaceChoice;
@@ -336,7 +336,7 @@ export type HeldChoice = { kind: "place"; doc: DocSummary; row?: PlaceRow };
 export type BiblePlaceChoice = { kind: "gazetteer"; hit: GazetteerHit; title: string; row: PlaceRow; ask?: PlaceQuestion };
 
 /**
- * "Which one is your Jericho?" (PLAN §42): the Vault's Place lies within 50 km
+ * "Which one is your Jericho?" (PLAN §43): the Vault's Place lies within 50 km
  * of two or more Bible places of its name, so the app asks rather than guess.
  */
 export interface PlaceQuestion {
@@ -360,7 +360,7 @@ export function placeFields(hit: GazetteerHit): Frontmatter {
   };
 }
 
-/** The names a Place picked from the Bible places gets (PLAN §42). */
+/** The names a Place picked from the Bible places gets (PLAN §43). */
 export interface PickedPlace {
   /** In the app's language; "Antioch (of Pisidia)" where the name is shared and the plain one is not its own. */
   title: string;
@@ -371,7 +371,7 @@ export interface PickedPlace {
 }
 
 /**
- * What tells a Bible place apart in a title, in `lang` (PLAN §42): its note
+ * What tells a Bible place apart in a title, in `lang` (PLAN §43): its note
  * when that is a short label in the title's language, else its modern name
  * when it differs from the plain name, else nothing. In English a label is a
  * note starting "in " or "of ", and "in Pisidia" reads "of Pisidia" after a
@@ -408,7 +408,7 @@ export function pickedPlace(hit: GazetteerHit, lang: Lang, places: DocSummary[])
  * best match first; the Places the Vault holds that the search found by
  * something else (by ID or a Passage: "Acts 13" names Cyprus), in the
  * search's order; then the Bible places the engine did not recognize in the
- * Vault (PLAN §42). A Place it recognized carries the Bible place's row; one
+ * Vault (PLAN §43). A Place it recognized carries the Bible place's row; one
  * that only shares the name is listed beside the list's row, which asks
  * first when the Place lies near two of that name.
  */
@@ -507,7 +507,7 @@ export function lookupChoices(
   return [...own.filter((c) => c.row), ...held, ...found];
 }
 
-/** What the New Place dialog's notice says of a typed name (PLAN §42). */
+/** What the New Place dialog's notice says of a typed name (PLAN §43). */
 export interface KnownPlaces {
   /** The Vault's Places known by that name, those titled or Aliased so first. */
   docs: DocSummary[];
@@ -524,7 +524,7 @@ function hitNames(hit: GazetteerHit): string[] {
 }
 
 /**
- * The Vault's Places that `name` is a whole name of (PLAN §42): a Place's
+ * The Vault's Places that `name` is a whole name of (PLAN §43): a Place's
  * title or Alias (`names`), or any name of a Bible place the engine
  * recognized as one of them in `hits` (its other language, its modern name,
  * another Bible spelling). A Place that only shares the name with the Bible
@@ -860,4 +860,146 @@ export function legendKinds(
     kinds: catalogue.filter((k) => names.has(k.name)),
     plain: kindsOnScreen.some((k) => k === null),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Projection (MapLibre's Web Mercator, any zoom, whole or not)
+// ---------------------------------------------------------------------------
+
+/** MapLibre's tile size: the world is `TILE_SIZE · 2^zoom` pixels wide. */
+export const TILE_SIZE = 512;
+
+/** A point on screen, in CSS pixels from the top left of the map's box. */
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/**
+ * What the map shows: its centre, its zoom (fractional, since the Map rests
+ * between whole levels) and its box. North is up; the Map never rotates.
+ */
+export interface Viewport {
+  center: LatLon;
+  zoom: number;
+  width: number;
+  height: number;
+}
+
+/** Mercator stops short of the poles, like MapLibre. */
+const MAX_LAT = 85.0511287798;
+
+/** Where `at` falls on the whole world drawn at `zoom`, in pixels. */
+export function worldPoint([lat, lon]: LatLon, zoom: number): Point {
+  const size = TILE_SIZE * 2 ** zoom;
+  const phi = (Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * Math.PI) / 180;
+  return {
+    x: ((lon + 180) / 360) * size,
+    y: (0.5 - Math.log(Math.tan(Math.PI / 4 + phi / 2)) / (2 * Math.PI)) * size,
+  };
+}
+
+/**
+ * A leg's arrowhead (PLAN §19.10): where it sits, past the middle of the leg,
+ * and which way it points, in CSS degrees clockwise from east. Measured on the
+ * projected map rather than in raw degrees, so it follows the line as drawn
+ * away from the equator too; the Map never rotates, so it holds at every zoom.
+ */
+export function legArrow(leg: LatLon[]): { at: LatLon; angle: number } | null {
+  const i = Math.floor(leg.length * 0.6);
+  const a = leg[i];
+  const b = leg[i + 1];
+  if (!a || !b) return null;
+  const p = worldPoint(a, 0);
+  const q = worldPoint(b, 0);
+  return { at: a, angle: (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI };
+}
+
+/** Where `at` is drawn in the map's box. */
+export function toScreen(at: LatLon, v: Viewport): Point {
+  const p = worldPoint(at, v.zoom);
+  const c = worldPoint(v.center, v.zoom);
+  return { x: p.x - c.x + v.width / 2, y: p.y - c.y + v.height / 2 };
+}
+
+/**
+ * Whether a pin at `at` is worth drawing: in the box, or within `margin`
+ * pixels of it, so a pin is already there when a small pan brings it in.
+ * Pins off screen are not drawn (#418: 1,300 drawn pins drop a pan to 23
+ * frames a second).
+ */
+export function onScreen(at: LatLon, v: Viewport, margin = 64): boolean {
+  const p = toScreen(at, v);
+  return p.x >= -margin && p.x <= v.width + margin && p.y >= -margin && p.y <= v.height + margin;
+}
+
+/** The box a set of points spans, in degrees. */
+export interface Extent {
+  south: number;
+  north: number;
+  west: number;
+  east: number;
+}
+
+/**
+ * The extent of `points`, or null when there are none. One pass, without
+ * spreading them into `Math.min`, which an imported Border of hundreds of
+ * thousands of corners would run out of stack on.
+ */
+export function extentOf(points: LatLon[]): Extent | null {
+  if (!points.length) return null;
+  let [south, west] = points[0];
+  let [north, east] = points[0];
+  for (const [lat, lon] of points) {
+    if (lat < south) south = lat;
+    else if (lat > north) north = lat;
+    if (lon < west) west = lon;
+    else if (lon > east) east = lon;
+  }
+  return { south, north, west, east };
+}
+
+/** A pin's diameter in CSS pixels (PLAN §27.8), as `.map-pin` draws it. */
+export const PIN_SIZE = 22;
+/** How far a name starts east of its pin's centre, as `.map-name` sets it. */
+export const NAME_OFFSET = 15;
+
+/** A drawn Place, for laying out names: where it is, and its name's measured size. */
+export interface PlacedName {
+  id: string;
+  title: string;
+  at: LatLon;
+  weight: number;
+  pinned?: boolean;
+  /** Whether a pin is drawn: a region shows its name alone (§27.11). */
+  pin: boolean;
+  /** The name's size in pixels, which no zoom changes; null until measured. */
+  name: { w: number; h: number } | null;
+}
+
+/**
+ * The boxes of names and pins at a view, from the projection rather than the
+ * page, so names can be laid out at any zoom, mid-gesture included. A name
+ * sits beside its pin, vertically centred; a pinless one is centred on its
+ * point, as the styles in `index.css` place them.
+ */
+export function placeBoxes(places: PlacedName[], v: Viewport): { labels: LabelBox[]; pins: PinBox[] } {
+  const labels: LabelBox[] = [];
+  const pins: PinBox[] = [];
+  const half = PIN_SIZE / 2;
+  for (const p of places) {
+    const { x, y } = toScreen(p.at, v);
+    const rank = { id: p.id, title: p.title, weight: p.weight, pinned: p.pinned };
+    if (p.pin) pins.push({ ...rank, x: x - half, y: y - half, w: PIN_SIZE, h: PIN_SIZE });
+    if (!p.name) continue;
+    const { w, h } = p.name;
+    labels.push({ ...rank, x: p.pin ? x + NAME_OFFSET : x - w / 2, y: y - h / 2, w, h });
+  }
+  return { labels, pins };
+}
+
+/** The names to hide at a view (PLAN §27.10): `hiddenLabels` on `placeBoxes`. */
+export function hiddenAt(places: PlacedName[], v: Viewport): Set<string> {
+  const { labels, pins } = placeBoxes(places, v);
+  return hiddenLabels(labels, pins);
 }

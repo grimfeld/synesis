@@ -2291,7 +2291,7 @@ impl Index {
         Ok(None)
     }
 
-    /// Every Place as recognition reads it (PLAN §42): title and Aliases,
+    /// Every Place as recognition reads it (PLAN §43): title and Aliases,
     /// position, and its `bible_place` as text (a bare number too).
     pub fn vault_places(&self) -> Result<Vec<crate::gazetteer::VaultPlace>> {
         let mut st = self.conn.prepare(
@@ -3295,7 +3295,7 @@ impl Index {
         // shared: the app must never pick between two documents of the same
         // name on the user's behalf. Shared is the written name carried by
         // another page as its title or an Alias (two Antiochs picked from the
-        // Bible places both answer to "Antioch", PLAN §42), or the target's
+        // Bible places both answer to "Antioch", PLAN §43), or the target's
         // own title carried by another page, which a `[[Title]]` could reach.
         for l in &mut out {
             let name = matched_name.get(&l.doc.id).unwrap_or(&l.doc.title);
@@ -5628,7 +5628,7 @@ tags: [judgment]
     #[test]
     fn a_shared_alias_asks_which_page_rather_than_guessing() {
         // Two Places picked from the Bible places, each titled to say which it
-        // is and both carrying the plain name as an Alias (PLAN §42): the
+        // is and both carrying the plain name as an Alias (PLAN §43): the
         // written "Antioch" names either, so the user picks.
         let idx = idx_with(&[
             (

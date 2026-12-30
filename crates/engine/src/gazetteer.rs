@@ -59,7 +59,7 @@ pub struct GazetteerHit {
     pub cited_verse: Option<VerseId>,
     /// Whether other places have its English title ("Antioch"), and if so
     /// whether it is the most-mentioned of them, which takes the plain title
-    /// when picked (PLAN §42).
+    /// when picked (PLAN §43).
     pub share_en: NameShare,
     /// The same for its French title ("Antioche"; its English one where it
     /// has no French name).
@@ -70,7 +70,7 @@ pub struct GazetteerHit {
     pub vault: Vec<VaultTie>,
 }
 
-/// A Vault Place as recognition reads it (PLAN §42).
+/// A Vault Place as recognition reads it (PLAN §43).
 #[derive(Debug, Clone, PartialEq)]
 pub struct VaultPlace {
     /// The Place's document ID.
@@ -83,7 +83,7 @@ pub struct VaultPlace {
     pub bible_place: Option<String>,
 }
 
-/// How a Vault Place stands to a Bible place (PLAN §42).
+/// How a Vault Place stands to a Bible place (PLAN §43).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VaultTie {
     /// The Place's document ID.
@@ -110,7 +110,7 @@ pub enum Tie {
     Unsure,
 }
 
-/// The same name this near is the same place (PLAN §42): about the half
+/// The same name this near is the same place (PLAN §43): about the half
 /// degree [`kind_for`] uses.
 pub const SAME_PLACE_KM: f64 = 50.0;
 
@@ -839,7 +839,7 @@ mod tests {
     #[test]
     fn among_places_sharing_a_title_the_most_mentioned_is_first() {
         // Antioch in Syria is named in 18 verses, Antioch in Pisidia in 4:
-        // the first takes the plain title in both languages (PLAN §42).
+        // the first takes the plain title in both languages (PLAN §43).
         let syria = by_id(SYRIA).unwrap();
         let pisidia = by_id(PISIDIA).unwrap();
         assert_eq!(
@@ -1270,7 +1270,7 @@ mod tests {
         assert!(search("zzzzqqq", 5).is_empty());
     }
 
-    // ---- recognizing what the Vault holds (PLAN §42)
+    // ---- recognizing what the Vault holds (PLAN §43)
 
     const EPHESUS: &str = "a5feb15";
     const JERICHO_1: &str = "a231f80";

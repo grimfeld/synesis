@@ -407,7 +407,7 @@ describe("Linkables", () => {
 
   it("asks which Antioch before linking a name two Places answer to", () => {
     // A second Antioch, titled to say which it is with the plain name as its
-    // Alias, as a Place picked from the Bible places is (PLAN §42). The
+    // Alias, as a Place picked from the Bible places is (PLAN §43). The
     // written "Antioch" now names either page, so the app asks rather than
     // links whichever `[[Antioch]]` would open.
     cy.bridge<{ summary: { id: string; path: string } }>("create_document", {

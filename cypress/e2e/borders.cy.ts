@@ -2,7 +2,7 @@
 // to close, and the region is drawn filled; the Border is a `.geojson` file
 // beside the Place, named in its `border` Property. Egypt is the demo vault's
 // region with coordinates and no Border (Judah has one already).
-import { placeCorners } from "../support/map";
+import { mapSettled, placeCorners } from "../support/map";
 import { vaultFile } from "../support/vault";
 
 describe("Borders", () => {
@@ -94,6 +94,46 @@ describe("Borders", () => {
       cy.task<boolean>("file:exists", file).should("equal", false);
       cy.task<string>("file:read", vaultFile(egypt.path)).should("not.match", /^border:/m);
     });
+  });
+
+  // A drag by mouse moves the corner and adds none, though the button comes
+  // up over the map and a click follows there.
+  it("moves a corner of an open outline by mouse without adding one", () => {
+    cy.runCommand("Draw Border");
+    cy.docByTitle("Egypt").then((egypt) => cy.get("[data-testid=border-region]").select(egypt.id));
+    mapSettled();
+    cy.get("[data-testid=map]").click(200, 150);
+    cy.get("[data-testid=border-corner]").should("have.length", 1);
+    cy.wait(300);
+    cy.get("[data-testid=map]").click(320, 150);
+    cy.get("[data-testid=border-corner]").should("have.length", 2);
+    // Each handle is named, not MapLibre's English "Map marker" button.
+    cy.get("[data-testid=map] .map-border-corner").each(($c, i) => {
+      expect($c.attr("role")).to.equal("img");
+      expect($c.attr("aria-label")).to.equal(`Border corner ${i + 1}`);
+    });
+    const centre = ($el: JQuery<HTMLElement>) => {
+      const r = $el[0].getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    };
+    const mouse = { eventConstructor: "MouseEvent", button: 0, force: true };
+    cy.get("[data-testid=border-corner]")
+      .first()
+      .then(($h) => {
+        const from = centre($h);
+        const to = { clientX: from.x - 50, clientY: from.y + 70 };
+        cy.wrap($h).parent().trigger("mousedown", mouse).trigger("mousemove", { ...mouse, ...to });
+        // The handle lets the pointer through while it is dragged: the button
+        // comes up over the map, and the click lands there.
+        cy.get("[data-testid=map] .maplibregl-canvas").trigger("mouseup", { ...mouse, ...to }).trigger("click", { ...mouse, ...to });
+        cy.get("[data-testid=border-corner]").should("have.length", 2);
+        cy.get("[data-testid=border-corner]")
+          .first()
+          .should(($moved) => {
+            const at = centre($moved);
+            expect(Math.hypot(at.x - to.clientX, at.y - to.clientY), "the corner is where it was dropped").to.be.lessThan(2);
+          });
+      });
   });
 
   it("saves nothing over a Border that has not loaded, and edits it once it has", () => {

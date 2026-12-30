@@ -47,7 +47,7 @@ describe("Tutorial: Linkables & Unlinked mentions", () => {
 
     // 4. A name two pages answer to: after picking Antioch in Pisidia, whose
     // Alias is Antioch, the link icon asks which page; the pick is a path
-    // link to that very page, the words unchanged (PLAN §42).
+    // link to that very page, the words unchanged (PLAN §43).
     cy.tutorialStep(3);
     cy.tutorialCommand("create.place");
     cy.get("[data-testid=gazetteer] input").type("Antioch");

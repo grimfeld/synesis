@@ -270,7 +270,7 @@ describe("Tutorial: Map & Journeys", () => {
     cy.tutorialNext();
 
     // 10. A picked Bible place says which it is, with Aliases, and carries its
-    //     ID; the Stop picker then offers both Antiochs as the user's own (PLAN §42).
+    //     ID; the Stop picker then offers both Antiochs as the user's own (PLAN §43).
     cy.tutorialStep(9);
     cy.tutorialCommand("create.place");
     cy.get("[data-testid=gazetteer] input").type("Antioch");
@@ -312,7 +312,7 @@ describe("Tutorial: Map & Journeys", () => {
     cy.tutorialNext();
 
     // 11. The New Place dialog says the Vault has Ephesus, by its French name,
-    //     and opens it; a second one could still be created (PLAN §42).
+    //     and opens it; a second one could still be created (PLAN §43).
     cy.tutorialStep(10);
     cy.tutorialCommand("create.place");
     cy.get("[data-testid=gazetteer] input").type("Éphèse");
@@ -328,7 +328,7 @@ describe("Tutorial: Map & Journeys", () => {
 
     // 12. A link to a missing page: the dialog that creates it offers the
     //     Bible places list for a Place, searched by the link's name; the page
-    //     keeps the link's title, so the link resolves to it (PLAN §42).
+    //     keeps the link's title, so the link resolves to it (PLAN §43).
     cy.tutorialStep(11);
     cy.bridge("create_document", { docType: "note", title: "On the road to Lystra", fields: {}, body: "Paul came to [[Lystra]].\n" });
     cy.get("[data-testid=group-unresolved]").click();

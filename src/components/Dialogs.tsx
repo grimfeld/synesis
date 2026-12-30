@@ -355,7 +355,7 @@ function closeLookupList(e: KeyboardEvent): boolean {
 /**
  * Type a Bible place name, pick a hit from the bundled gazetteer; the pick
  * comes with the title and Aliases a Place made from it gets, in the app's
- * language (`pickedPlace`, PLAN §42).
+ * language (`pickedPlace`, PLAN §43).
  * A combobox like `DocPicker`'s: the arrows move through the rows, Enter
  * picks the one pointed at (or the only one), Escape closes the list.
  */
@@ -387,7 +387,7 @@ export function GazetteerPicker({
   const vaultNames = useNames();
   const box = useCombobox(initial ?? "");
   const { q, setDraft } = box;
-  // The name the notice checks: the one searched, else the title (PLAN §42).
+  // The name the notice checks: the one searched, else the title (PLAN §43).
   const asked = q || (onOpen ? (name?.trim() ?? "") : "");
   // Which of these the Vault holds is part of the answer, so any change asks again.
   const { data: hitsData } = useQuery<GazetteerHit[]>({
@@ -763,7 +763,7 @@ export function DocPicker({
     return (extras ?? []).filter((x) => !x.doc || !listed.has(x.doc));
   }, [extras, found]);
   // A caller's row for a document the matches list: a Place recognized as a
-  // Bible place (PLAN §42) shows that row there instead of its bare label.
+  // Bible place (PLAN §43) shows that row there instead of its bare label.
   const marks = useMemo(
     () => new Map((extras ?? []).flatMap((x) => (x.doc && x.place ? [[x.doc, x] as const] : []))),
     [extras],
@@ -1184,7 +1184,7 @@ const TYPE_FIELDS: Record<
     sourceRef: RefObject<SourcePickerHandle | null>;
     /** The title box, where the focus goes when the last Alias is removed. */
     titleRef: RefObject<HTMLInputElement | null>;
-    /** Close the dialog and open one of the Vault's Places instead (PLAN §42). */
+    /** Close the dialog and open one of the Vault's Places instead (PLAN §43). */
     openPlace: (doc: DocSummary) => void;
   }) => ReactNode) | null
 > = {
@@ -1321,7 +1321,7 @@ const TYPE_FIELDS: Record<
 };
 
 /**
- * A picked Bible place's Aliases in the New Place dialog (PLAN §42): each
+ * A picked Bible place's Aliases in the New Place dialog (PLAN §43): each
  * editable, each removable, before the Place is made. Shown only while there
  * are any. Removing one moves the focus to the next, else the one before,
  * else the title.
@@ -2199,7 +2199,7 @@ function CreateLink({
   const [type, setType] = useState<DocType>("concept");
   // The title the link resolves to: whatever is picked, the page gets this one.
   const title = target.replace(/-/g, " ");
-  // A Bible place picked for a new Place: its position, ID and names (PLAN §42).
+  // A Bible place picked for a new Place: its position, ID and names (PLAN §43).
   const [picked, setPicked] = useState<{ hit: GazetteerHit; place: PickedPlace } | null>(null);
   const afterClose = useRef<(() => void) | null>(null);
   const openPlace = (doc: DocSummary) => {
