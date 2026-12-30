@@ -811,7 +811,6 @@ export const fr: Dict = {
       acai: "noms français des lieux bibliques, par Mission Mutual, CC BY-SA 4.0",
       natural_earth: "les autres côtes, lacs et fleuves de la Carte, domaine public",
       mapzen: "les altitudes de la Carte, d'où elle tire le relief, les courbes de niveau et les rives du lac de Tibériade, de la mer Morte et de la côte d'Israël (SRTM, GMTED2010, ETOPO1 ; domaine public)",
-      osm: "les tuiles en ligne de la petite carte de « Définir la position » aux forts zooms, ODbL",
     },
     about_command: "À propos de Synesis",
     source_command: "Code source de Synesis",

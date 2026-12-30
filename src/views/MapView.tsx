@@ -506,7 +506,7 @@ export function MapView() {
       const dy = (north - south) * 0.3;
       const dx = (east - west) * 0.3;
       const bounds = new LngLatBounds([west - dx, south - dy], [east + dx, north + dy]);
-      // MapLibre's zoom 8 shows what Leaflet's 9 did: its tiles are 512 px.
+      // MapLibre's zoom 8 shows what a 256 px tile map's 9 does: its tiles are 512 px.
       m.fitBounds(bounds, { maxZoom: 8, duration: first ? 0 : 400 });
     }
 

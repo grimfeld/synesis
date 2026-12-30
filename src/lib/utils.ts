@@ -1,6 +1,6 @@
 export { cn } from "cn"
 
-/** Text made safe to place inside HTML a Leaflet marker or tooltip renders. */
+/** Text made safe to place inside the HTML of a map marker or tooltip. */
 export function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }

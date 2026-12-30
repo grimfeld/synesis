@@ -2,7 +2,7 @@
 // kinds' five, and the set a custom kind picks from. One family, one line
 // weight, tintable — the reason custom kinds cannot bring emoji or SVG.
 //
-// Leaflet draws markers from HTML strings, so each icon is also rendered once
+// The maps draw markers from HTML strings, so each icon is also rendered once
 // to static SVG markup and cached.
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -122,7 +122,7 @@ export function pinIcon(name: string | null | undefined): LucideIcon {
 
 const svgCache = new Map<string, string>();
 
-/** An icon as SVG markup, for Leaflet's HTML markers. White on the coloured disc. */
+/** An icon as SVG markup, for the maps' HTML markers. White on the coloured disc. */
 export function pinIconSvg(name: string | null | undefined, size: number): string {
   const key = `${name ?? ""}|${size}`;
   let svg = svgCache.get(key);

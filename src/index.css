@@ -356,13 +356,11 @@
 .cm-placeholder { color: var(--muted-foreground); }
 
 /* ------------------------------------------------------------ maps */
-/* The Map view is MapLibre (#418); the small maps (a Place's page, Set location) are Leaflet
-   until #412's part 3. Leaflet stacks its panes at z-index 400+ and its controls at 1000, and
-   the Map's pins carry z-indexes too. Isolate each map so those stay inside it and never cover
+/* Every map is MapLibre (#418, #431): the Map view, a Place's small map and Set location's.
+   The Map's pins carry z-indexes. Isolate each map so those stay inside it and never cover
    the mobile sidebar sheet or the dialogs (z-50). The whole Map area (MapView's wrapper,
    `isolate`) is isolated too, so the overlays drawn over the map at z-1000 (legend, pin card,
    empty-Period message, border-drawing bar) stay under them as well. */
-.leaflet-container { background: var(--muted); font-family: var(--font-sans); isolation: isolate; }
 .maplibregl-map { background: var(--c-atlas-water); font-family: var(--font-sans); isolation: isolate; }
 .maplibregl-ctrl-group { background: var(--popover); box-shadow: 0 0 0 1px var(--border); }
 .maplibregl-ctrl-group button + button { border-top-color: var(--border); }
@@ -380,8 +378,6 @@
 .maplibregl-marker.map-place-icon, .maplibregl-marker.map-event-icon, .maplibregl-marker.map-arrow, .maplibregl-marker.map-border-corner { width: 0; height: 0; }
 .maplibregl-marker.map-place-icon:hover, .maplibregl-marker.map-place-icon:focus-visible { z-index: 6000 !important; }
 .map-border-name, .maplibregl-marker.map-arrow { pointer-events: none; }
-.leaflet-popup-content-wrapper { background: var(--popover); color: var(--popover-foreground); }
-.leaflet-popup-tip { background: var(--popover); }
 /* Places (PLAN §27.8-11): a round badge with the kind's glyph, and the name set
    in the atlas style of its kind, haloed in the land colour instead of boxed. */
 .map-place-icon { background: none; border: none; --halo: var(--c-atlas-land, var(--background)); }
@@ -436,14 +432,6 @@
 .map-tip--sticky { transform: translate(12px, -50%); }
 .map-event-icon > .map-tip { display: none; left: -11.5px; bottom: calc(20px + var(--i, 0) * 11px); transform: translateX(-50%); }
 .map-event-icon.is-tipped > .map-tip { display: block; }
-/* The small maps' atlas (ADR 0018), on Leaflet: the sea is the container, land and water are
-   Skin-filled shapes. Set location's online
-   layer past zoom 7 is muted so it reads as a closer look at the same atlas. */
-.leaflet-container.atlas { background: var(--c-atlas-water); }
-.atlas-online { filter: saturate(.35) sepia(.15) contrast(.95); opacity: .92; }
-.dark .atlas-online { filter: brightness(.62) saturate(.3) contrast(1.05); }
-.leaflet-bar a { background: var(--popover); color: var(--popover-foreground); border-bottom-color: var(--border); }
-.leaflet-bar a:hover { background: var(--accent); }
 
 /* ------------------------------------------------------------ live preview */
 .cm-md-heading-line { padding-top: .35em; }
