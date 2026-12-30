@@ -146,19 +146,22 @@ export function MapView() {
   const fitted = useRef("");
   // A Place's card (PLAN §45, CONTEXT.md: Map): a click on its pin or its
   // region's name opens it, with or without a Period; a double-click, or its
-  // Open Hub, opens the Hub. `focus` when it was opened from the keyboard.
-  const [cardOf, setCardOf] = useState<{ id: string; focus: boolean } | null>(null);
+  // Open Hub, opens the Hub. `focus` when it was opened from the keyboard;
+  // `event` when an Event's mark opened it (#438): that Event is highlighted.
+  const [cardOf, setCardOf] = useState<{ id: string; focus: boolean; event?: string } | null>(null);
   // The Map's box, the card included: where the focus is looked for.
   const pane = useRef<HTMLDivElement>(null);
-  const openPin = useRef<(id: string, by: "pointer" | "keyboard") => void>(() => {});
-  openPin.current = (id, by) => {
+  const openPin = useRef<(id: string, by: "pointer" | "keyboard", event?: string) => void>(() => {});
+  openPin.current = (id, by, event) => {
     if (drawingRef.current) return;
-    // Its card already open: Enter takes the focus to it, a click keeps it.
+    // Its card already open: Enter takes the focus to it, a click keeps it;
+    // another of its Events' marks moves the highlight there.
     if (cardOf?.id === id) {
+      if (event && event !== cardOf.event) setCardOf({ ...cardOf, event });
       if (by === "keyboard") pane.current?.querySelector<HTMLElement>("[data-testid=map-pin-card]")?.focus();
       return;
     }
-    setCardOf({ id, focus: by === "keyboard" });
+    setCardOf({ id, focus: by === "keyboard", event });
   };
   const openHub = useRef<(id: string) => void>(() => {});
   openHub.current = (id) => {
@@ -591,7 +594,9 @@ export function MapView() {
         vars: { "--i": i },
         title: mk.event.title,
         tip: true,
-        onOpen: () => openDoc.current(mk.event.id),
+        // Its Place's card, the Event highlighted (#438); its page on a double-click.
+        onOpen: (by) => openPin.current(p.id, by, mk.event.id),
+        onDouble: () => openHub.current(mk.event.id),
         z: 4000,
       });
     }
@@ -757,14 +762,21 @@ export function MapView() {
   const closeCard = useCallback(
     (focus: "pin" | "kept") => {
       const id = cardOf?.id;
+      const event = cardOf?.event;
       const box = pane.current;
       const held = !!box && box.contains(document.activeElement);
       const inCard = !!document.activeElement?.closest("[data-testid=map-pin-card]");
       setCardOf(null);
       if (!id || !box || !(inCard || (focus === "pin" && held))) return;
-      const from = [...box.querySelectorAll<HTMLElement>("[data-testid=map-pin], [data-testid=map-border-label]")]
-        .find((el) => el.dataset.id === id)
-        ?.closest<HTMLElement>(".maplibregl-marker");
+      // Opened from an Event's mark, back on that mark while it is drawn.
+      const marks = [...box.querySelectorAll<HTMLElement>("[data-testid=map-event]")];
+      const fromMark = event ? marks.find((el) => el.dataset.id === event && el.dataset.place === id) : undefined;
+      const from = (
+        fromMark ??
+        [...box.querySelectorAll<HTMLElement>("[data-testid=map-pin], [data-testid=map-border-label]")].find(
+          (el) => el.dataset.id === id,
+        )
+      )?.closest<HTMLElement>(".maplibregl-marker");
       if (focus === "pin" && from) from.focus({ preventScroll: true });
       else map.current?.getCanvas().focus({ preventScroll: true });
     },
@@ -862,6 +874,7 @@ export function MapView() {
                 contents={contents}
                 excerpt={excerpt}
                 bookName={bookName}
+                highlight={cardOf?.event}
                 onOpen={(id) => {
                   setCardOf(null);
                   s.openDoc(id);

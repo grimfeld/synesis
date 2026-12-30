@@ -1684,10 +1684,11 @@ A pin said little: a click left the Map for the Hub, or, in a Period, listed a f
 6. **On a phone** (the Map narrower than 520 px, as the Timeline's pick): a sheet from the bottom, at most half the screen, not modal; when it would cover its pin, the Map moves the pin into the middle of what the sheet leaves free.
 7. **Keyboard.** A pin and a region's name are buttons in the tab order; Enter opens the card with the focus on it, so Tab goes on into it; Escape closes it, back on the pin.
 8. **Loading.** The card opens at once with the name; the Dates and the height fill in as they arrive.
+9. **An Event's mark** (#438). In a Period, a click on an Event's mark beside a pin opens that Place's card with the Event highlighted (`data-highlighted`, the `highlight` of `MapCardParts`) and scrolled into view in the card alone (`scrollToShow` in `src/lib/mapCard.ts`), its part expanded when the Event is behind **Show more**; another Event's mark at the same Place moves the highlight. A double-click on the mark, or a click on the Event on the card, opens the Event's page. Enter on a mark opens the card with the focus on it, and Escape takes the focus back to the mark. This replaces the click that opened the Event's page (§30.7).
 
 ### Replaces
 
-§19.6's note, §27.11 and §30.7, where a click opened the Hub (each is marked where it stands). Tests and Tutorials that clicked to open the Hub (Cypress `map`, `hubs`, the Map Tutorial and its walk, en and fr) double-click or press **Open Hub**.
+§19.6's note, §27.11 and §30.7, where a click opened the Hub (each is marked where it stands). Tests and Tutorials that clicked to open the Hub (Cypress `map`, `hubs`, the Map Tutorial and its walk, en and fr) double-click or press **Open Hub**. An Event's mark opened its page on a click; it now opens its Place's card (item 9).
 
 ### Out of scope
 

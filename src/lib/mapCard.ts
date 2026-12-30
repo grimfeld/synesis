@@ -103,6 +103,18 @@ export function cardPlace(
   };
 }
 
+/**
+ * The card's scroll that shows a row (#438, an Event mark's click): `view` is
+ * the card's scroll offset and visible height, `row` the row's offset and
+ * height in the card's content. Unchanged when the row is in view; else just
+ * far enough, and a row taller than the view shows its top.
+ */
+export function scrollToShow(view: { top: number; height: number }, row: { top: number; height: number }): number {
+  if (row.top < view.top || row.height > view.height) return row.top;
+  if (row.top + row.height > view.top + view.height) return row.top + row.height - view.height;
+  return view.top;
+}
+
 // ---- What the card holds (ticket #437) -------------------------------------
 
 /**
