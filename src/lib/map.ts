@@ -991,16 +991,33 @@ const VIEW_MIN_SPAN = 0.2;
  * their extent with 30% more on every side, at least `VIEW_MIN_SPAN` across,
  * or null when there are none and the view should stay where it is.
  */
-export function viewOf(points: LatLon[]): Extent | null {
+export function viewOf(points: LatLon[], minSpan = VIEW_MIN_SPAN): Extent | null {
   const box = extentOf(points);
   if (!box) return null;
   const pad = (lo: number, hi: number): [number, number] => {
-    const d = Math.max((hi - lo) * VIEW_MARGIN, (VIEW_MIN_SPAN - (hi - lo)) / 2, 0);
+    const d = Math.max((hi - lo) * VIEW_MARGIN, (minSpan - (hi - lo)) / 2, 0);
     return [lo - d, hi + d];
   };
   const [south, north] = pad(box.south, box.north);
   const [west, east] = pad(box.west, box.east);
   return { south, north, west, east };
+}
+
+/** What Show on map shows around one Place, in degrees: its neighbours, a day's walk or two away. */
+const PLACE_VIEW_SPAN = 1;
+/** Around a region with no Border, which is wider than a Place: its name and what lies about it. */
+const REGION_VIEW_SPAN = 4;
+
+/**
+ * Where Show on map goes for one Place (#441): a region's Border fitted as
+ * Show all fits it; a region with no Border, a wide view around its name; any
+ * other Place, a view close enough to see what is around it. Null when the
+ * Place has neither a position nor a Border, and the view stays.
+ */
+export function placeView(o: { at: LatLon | null; border: LatLon[] | null; region: boolean }): Extent | null {
+  if (o.border?.length) return viewOf(o.border);
+  if (!o.at) return null;
+  return viewOf([o.at], o.region ? REGION_VIEW_SPAN : PLACE_VIEW_SPAN);
 }
 
 /**

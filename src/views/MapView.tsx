@@ -12,6 +12,7 @@ import {
   type RegionMember,
 } from "@/lib/api";
 import { useBorders, useRegionIds } from "@/lib/useBorders";
+import { isRegion } from "@/lib/border";
 import { BorderDrawing } from "@/components/BorderDrawing";
 import { useFillKinds } from "@/lib/fillKinds";
 import {
@@ -24,6 +25,7 @@ import {
   readMapView,
   viewAfterFilter,
   viewOf,
+  placeView,
   hasPin,
   legArrow,
   kindCatalogue,
@@ -166,6 +168,10 @@ export function MapView() {
   // Open Hub, opens the Hub. `focus` when it was opened from the keyboard;
   // `event` when an Event's mark opened it (#438): that Event is highlighted.
   const [cardOf, setCardOf] = useState<{ id: string; focus: boolean; event?: string } | null>(null);
+  // The Place Show on map went to (#441): drawn while its card is open, even
+  // where a filter or the Period would hide it. The filters stay as they are.
+  const [reveal, setReveal] = useState<string | null>(null);
+  const revealed = reveal !== null && cardOf?.id === reveal ? reveal : null;
   // The Map's box, the card included: where the focus is looked for.
   const pane = useRef<HTMLDivElement>(null);
   const openCard = useRef<(id: string, by: "pointer" | "keyboard", event?: string) => void>(() => {});
@@ -338,7 +344,7 @@ export function MapView() {
   // A Journey that is on shows every Stop it can draw, whatever the other
   // filters say (PLAN §19.7): the filters ask "which Places am I browsing?",
   // a route chip asks "draw me this".
-  const shown = useMemo(() => {
+  const byFilters = useMemo(() => {
     const byId = new Map(filteredPlaces.map((p) => [p.id, p]));
     for (const r of routes)
       for (const pt of r.points) {
@@ -348,11 +354,17 @@ export function MapView() {
       }
     return [...byId.values()];
   }, [filteredPlaces, routes, places]);
-  // What a change of filter may move the view to: the pins shown, a drawn
-  // route's Stops among them.
+  // What is drawn: that, and the Place Show on map went to while its card is open.
+  const shown = useMemo(() => {
+    if (!revealed || byFilters.some((p) => p.id === revealed)) return byFilters;
+    const p = places.find((x) => x.id === revealed);
+    return p ? [...byFilters, p] : byFilters;
+  }, [byFilters, revealed, places]);
+  // What a change of filter may move the view to: the pins its filters show, a
+  // drawn route's Stops among them (not a Place Show on map went to).
   const matches = useMemo(
-    () => shown.filter((p) => p.lat != null && p.lon != null).map((p) => [p.lat!, p.lon!] as LatLon),
-    [shown],
+    () => byFilters.filter((p) => p.lat != null && p.lon != null).map((p) => [p.lat!, p.lon!] as LatLon),
+    [byFilters],
   );
 
   // Stops belong to a route, so they wear its colour rather than the Place one.
@@ -648,7 +660,7 @@ export function MapView() {
   // its name with it (CONTEXT.md: Border).
   const regionNamesAt = useMemo(() => {
     const located = new Set(places.map((p) => p.id));
-    const unpinnedIn = new Set(inPeriod.regions.map((r) => r.id));
+    const unpinnedIn = new Set([...inPeriod.regions.map((r) => r.id), ...(revealed ? [revealed] : [])]);
     const at = new Map<string, LatLon>();
     for (const b of borders) {
       if (b.status !== "ok" || b.doc === drawing || located.has(b.doc) || !unpinnedIn.has(b.doc)) continue;
@@ -656,7 +668,7 @@ export function MapView() {
       if (box) at.set(b.doc, [(box.south + box.north) / 2, (box.west + box.east) / 2]);
     }
     return at;
-  }, [borders, places, inPeriod.regions, drawing]);
+  }, [borders, places, inPeriod.regions, drawing, revealed]);
 
   // Show all: every pin drawn, and the Border of every region drawn without one.
   const showAllAt = useMemo(() => {
@@ -680,7 +692,7 @@ export function MapView() {
     const placeColor = cssVar("--c-place", "#c04f6b");
     const shownIds = new Set(shown.map((p) => p.id));
     const located = new Set(places.map((p) => p.id));
-    const unpinnedIn = new Set(inPeriod.regions.map((r) => r.id));
+    const unpinnedIn = new Set([...inPeriod.regions.map((r) => r.id), ...(revealed ? [revealed] : [])]);
     const shapes: OverlayShape[] = [];
     const names: MarkerSpec[] = [];
     for (const b of borders) {
@@ -728,7 +740,7 @@ export function MapView() {
     }
     ov.set("borders", shapes);
     regionNames.current?.set(names);
-  }, [ready, borders, shown, places, inPeriod.regions, drawing, regionNamesAt, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
+  }, [ready, borders, shown, places, inPeriod.regions, revealed, drawing, regionNamesAt, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
 
   // ---- The card (PLAN §45) --------------------------------------------------
   const periodSet = !!ordered(pf.period);
@@ -837,6 +849,53 @@ export function MapView() {
   useEffect(() => {
     if (s.borderDraw) setCardOf(null);
   }, [s.borderDraw]);
+  // Its card closed, or another opened, the Place Show on map went to is filtered as any other.
+  useEffect(() => {
+    if (reveal !== null && cardOf?.id !== reveal) setReveal(null);
+  }, [reveal, cardOf]);
+  // Whether the filters would hide the Place whose card is open: the card says so.
+  const hiddenByFilter = useMemo(() => {
+    if (!revealed) return false;
+    if (places.some((p) => p.id === revealed)) return !byFilters.some((p) => p.id === revealed);
+    return !inPeriod.regions.some((r) => r.id === revealed);
+  }, [revealed, places, byFilters, inPeriod.regions]);
+
+  // ---- Show on map (#441) ---------------------------------------------------
+  // The Pane's view says what to go to: a Place (its card opened, a region's
+  // Border fitted) or a Journey's whole route, turned on by the page that sent
+  // it. Once there, the request is dropped from the view, so a re-render or
+  // Back and Forward never go there again; the view left is kept as any other.
+  const show = s.view.kind === "map" ? s.view.show : undefined;
+  const replaceView = s.replaceView;
+  const docsById = useRef(s.docsById);
+  docsById.current = s.docsById;
+  const loaded = !!placesData && !!journeysData && !!factsData && bordersSettled;
+  useEffect(() => {
+    const m = map.current;
+    if (!show || !ready || !m || !loaded) return;
+    let box: Extent | null = null;
+    if ("journey" in show) {
+      const j = journeys.find((x) => x.doc.id === show.journey);
+      box = j ? viewOf(routePoints(j.stops).map((pt) => pt.at)) : null;
+    } else {
+      const id = show.place;
+      const doc = placesById.current.get(id) ?? docsById.current.get(id);
+      const border = borders.find((b) => b.doc === id && b.status === "ok");
+      box = placeView({
+        at: doc && doc.lat != null && doc.lon != null ? [doc.lat, doc.lon] : null,
+        border: border ? border.polygons.flat().flat() : null,
+        region: isRegion({ type: "place", kind: rawFacts.find((f) => f.doc === id)?.kind }),
+      });
+      // Its card, unless a Border is being drawn: then the Map only goes there.
+      if (box && !drawingRef.current) {
+        setReveal(id);
+        setCardOf({ id, focus: false });
+      }
+    }
+    // At once: the Map has just opened, and a phone's sheet then sees where its pin stands.
+    if (box) m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 0 });
+    replaceView({ kind: "map" });
+  }, [show, ready, loaded, journeys, borders, rawFacts, replaceView]);
 
   return (
     <div className="flex h-full flex-col">
@@ -927,6 +986,7 @@ export function MapView() {
             marks={marks.filter((m) => m.place === card.id).length}
             sheet={narrow}
             focus={cardOf?.focus ?? false}
+            hidden={hiddenByFilter}
             onClose={() => closeCard("pin")}
             onOpenHub={() => openPage.current(card.id)}
           >
