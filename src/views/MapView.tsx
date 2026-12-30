@@ -45,7 +45,7 @@ import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { sliderExtent } from "@/lib/periodSlider";
 import { yearOf } from "@/lib/timeline";
 import { canDrawMap, createMap, LngLatBounds, mapWords, placeHeight, type AtlasMap, type MapWords, type MlMap } from "@/lib/maplibre";
-import { heightLine, pinCard } from "@/lib/mapCard";
+import { cardContents, heightLine, pinCard } from "@/lib/mapCard";
 import { MarkerLayer, onMarker, type MarkerSpec } from "@/lib/mapMarkers";
 import { ShapeOverlay, type OverlayShape } from "@/lib/mapOverlay";
 import { useQuery } from "@/lib/useQuery";
@@ -58,6 +58,7 @@ import { MapLegend } from "@/components/MapLegend";
 import { MapTypeChoice } from "@/components/MapTypeChoice";
 import { MapCannotDraw } from "@/components/MapCannotDraw";
 import { MapPinCard } from "@/components/MapPinCard";
+import { MapCardParts } from "@/components/MapCardParts";
 import { PeriodBar } from "@/components/PeriodBar";
 import { PeriodSlider } from "@/components/PeriodSlider";
 import { Button } from "@/components/ui/button";
@@ -696,6 +697,36 @@ export function MapView() {
     const doc = cardOf && (placesById.current.get(cardOf.id) ?? s.docsById.get(cardOf.id));
     return doc ? pinCard({ doc, kind: kindById.get(doc.id) ?? null, rows: rows ?? [] }) : null;
   }, [cardOf, s.docsById, kindById, rows]);
+  // What it lists (#437): from what the Map has loaded already; in a Period,
+  // only the Events and Characters the Period keeps, as the Map does.
+  const contents = useMemo(() => {
+    if (!card) return null;
+    return cardContents({
+      id: card.id,
+      members: datedData?.members ?? [],
+      ties: datedData?.ties ?? [],
+      links: datedData?.links ?? [],
+      docs: s.docsById,
+      rows: rows ?? [],
+      journeys,
+      fact: rawFacts.find((f) => f.doc === card.id),
+      period: periodSet
+        ? {
+            events: inPeriod.eventsIn,
+            characters: new Set((inPeriod.charactersAt.get(card.id) ?? []).map((c) => c.id)),
+          }
+        : null,
+    });
+  }, [card, datedData, s.docsById, rows, journeys, rawFacts, periodSet, inPeriod]);
+  // The first lines of its page, as a Board card shows them (`boardExcerpts`).
+  const cardPath = card ? (placesById.current.get(card.id) ?? s.docsById.get(card.id))?.path : undefined;
+  const { data: excerptData, status: excerptStatus } = useQuery<string>({
+    key: [cardPath, card?.id],
+    deps: card ? { ids: [card.id] } : { none: true },
+    enabled: !!cardPath,
+    fetch: async () => (await api.boardExcerpts([{ path: cardPath!, subpath: null }]))[cardPath!]?.text ?? "",
+  });
+  const excerpt = !cardPath ? null : excerptStatus === "loading" ? undefined : excerptData;
   // The height, read from the bundled terrain once the card is open.
   const [heightRead, setHeightRead] = useState<{ key: string; h: number | null } | null>(null);
   const heightKey = card?.height && cardAt ? `${card.id}@${cardAt.join(",")}` : null;
@@ -826,9 +857,11 @@ export function MapView() {
             onClose={() => closeCard("pin")}
             onOpenHub={() => openHub.current(card.id)}
           >
-            {periodSet && (
-              <CharactersHere
-                here={inPeriod.charactersAt.get(card.id) ?? []}
+            {contents && (
+              <MapCardParts
+                contents={contents}
+                excerpt={excerpt}
+                bookName={bookName}
                 onOpen={(id) => {
                   setCardOf(null);
                   s.openDoc(id);
@@ -889,37 +922,6 @@ export function MapView() {
           </div>
         )}
       </div>
-    </div>
-  );
-}
-
-/** In a Period, the Characters tied to the card's Place in those years. */
-function CharactersHere({ here, onOpen }: { here: DocSummary[]; onOpen: (id: string) => void }) {
-  const t = useT();
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <p className="min-w-0 font-medium text-muted-foreground">{t.map_characters_here}</p>
-      {here.length === 0 ? (
-        <p data-testid="map-pin-card-none" className="min-w-0 text-muted-foreground">
-          {t.map_characters_none}
-        </p>
-      ) : (
-        <ul className="flex min-w-0 flex-col">
-          {here.map((c) => (
-            <li key={c.id} className="min-w-0">
-              <button
-                type="button"
-                data-testid="map-pin-card-character"
-                data-id={c.id}
-                className="w-full min-w-0 truncate rounded px-1 py-0.5 text-left hover:bg-accent"
-                onClick={() => onOpen(c.id)}
-              >
-                {c.title}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }

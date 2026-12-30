@@ -103,6 +103,12 @@ describe("mapInPeriod", () => {
     expect(nt.events).toEqual([{ event: pentecost, place: jerusalem.id }]);
   });
 
+  it("says which Events the Period keeps, wherever they are, for a Place's card", () => {
+    expect([...mapInPeriod({ ...input, period: { from: bce(600), to: bce(580) } }).eventsIn]).toEqual([fall.id]);
+    // Without a Period, every Event, dated or not.
+    expect([...mapInPeriod({ ...input, period: null }).eventsIn].sort()).toEqual(ids([fall, pentecost, riot]));
+  });
+
   it("keeps a region with no coordinates only in the Periods its Span overlaps", () => {
     // Its Border is drawn without a pin, so the Period alone decides.
     const judah = { ...doc("judah", "place"), lat: null, lon: null };

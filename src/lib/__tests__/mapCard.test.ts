@@ -1,9 +1,11 @@
 // A Place's card on the Map (PLAN §45): what it says about the Place, read
 // from what the Vault records and from the bundled heights.
 import { describe, expect, it } from "vitest";
-import type { DatedProperty, DocSummary } from "../api";
+import type { DatedProperty, DocSummary, DocType, EventLink, Journey, PlaceTie } from "../api";
+import { en } from "@/i18n/en";
+import { fr } from "@/i18n/fr";
 import { kindCatalogue, kindOf } from "../map";
-import { cardPlace, heightLine, pinCard } from "../mapCard";
+import { cardContents, cardPlace, heightLine, pinCard, tieLine, type CardContentsInput } from "../mapCard";
 
 function place(id: string, at: [number, number] | null = [31.77, 35.23]): DocSummary {
   return {
@@ -92,11 +94,26 @@ describe("cardPlace", () => {
   const size = { w: 288, h: 160 };
 
   it("stands below a pin in the top half, centred on it", () => {
-    expect(cardPlace({ x: 500, y: 100 }, box, size)).toEqual({ left: 356, top: 116 });
+    expect(cardPlace({ x: 500, y: 100 }, box, size)).toMatchObject({ left: 356, top: 116 });
   });
 
   it("stands above a pin in the bottom half", () => {
-    expect(cardPlace({ x: 500, y: 400 }, box, size)).toEqual({ left: 356, top: 224 });
+    expect(cardPlace({ x: 500, y: 400 }, box, size)).toMatchObject({ left: 356, top: 224 });
+  });
+
+  it("is never taller than the room on its pin's side, so a long card never covers its pin", () => {
+    const tall = { w: 288, h: 900 };
+    // Below a pin at 100: 600 - 116 - 8.
+    expect(cardPlace({ x: 500, y: 100 }, box, tall)).toMatchObject({ top: 116, maxHeight: 476 });
+    // Above a pin at 400: 400 - 16 - 8, from the Map's top margin.
+    expect(cardPlace({ x: 500, y: 400 }, box, tall)).toMatchObject({ top: 8, maxHeight: 376 });
+    // A short card is left its own height.
+    expect(cardPlace({ x: 500, y: 100 }, box, size).maxHeight).toBe(476);
+  });
+
+  it("has the whole Map's height, less its margins, once its pin has left the Map", () => {
+    expect(cardPlace({ x: 500, y: -300 }, box, size).maxHeight).toBe(584);
+    expect(cardPlace({ x: 500, y: 2000 }, box, size).maxHeight).toBe(584);
   });
 
   it("stays inside the Map near its edges, and when its pin has left it", () => {
@@ -104,5 +121,160 @@ describe("cardPlace", () => {
     expect(cardPlace({ x: 990, y: 100 }, box, size).left).toBe(1000 - 288 - 8);
     expect(cardPlace({ x: 500, y: -300 }, box, size).top).toBe(8);
     expect(cardPlace({ x: 500, y: 2000 }, box, size).top).toBe(600 - 160 - 8);
+  });
+});
+
+// What the card holds (spec #433, ticket #437): only what the Vault records,
+// each part left out when it has nothing in it.
+function page(id: string, type: DocType, title = id): DocSummary {
+  return { ...place(id, null), path: `${id}.md`, title, label: title, type };
+}
+
+function when(d: DocSummary, name: string, year: number, text = String(year)): DatedProperty {
+  return { doc: d, name, text, date: { year, month: null, day: null, certainty: "exact" }, precision: "year" };
+}
+
+function tie(character: DocSummary, at: DocSummary, kind: PlaceTie["kind"], extra: Partial<PlaceTie> = {}): PlaceTie {
+  return { character, place: at, kind, event: null, date: null, start: null, end: null, ...extra };
+}
+
+describe("cardContents", () => {
+  const jerusalem = place("jerusalem");
+  const bethlehem = place("bethlehem");
+  const corinth = place("corinth");
+  const judah = place("judah");
+  const david = page("david", "character", "David");
+  const jesus = page("jesus", "character", "Jesus");
+  const paul = page("paul", "character", "Paul");
+  const temple = { ...page("temple", "event", "Solomon's temple built"), start: "1034 BCE" };
+  const fall = { ...page("fall", "event", "Destruction of Jerusalem"), start: "607 BCE" };
+  const pentecost = { ...page("pentecost", "event", "Pentecost 33"), start: "33 CE" };
+  const census = page("census", "event", "A census"); // undated
+  const birth = { ...page("birth", "event", "Birth of Jesus"), start: "2 BCE" };
+  const exodus = page("exodus", "journey", "The Exodus route");
+  const second = page("second", "journey", "Paul's second journey");
+  const stop = (d: DocSummary | null) => ({ target: d?.title ?? "Nowhere", doc: d, status: "ok" }) as Journey["stops"][number];
+
+  const base: CardContentsInput = {
+    id: jerusalem.id,
+    ties: [
+      tie(david, jerusalem, "places"),
+      tie(david, bethlehem, "born", { date: "c. 1107 BCE" }),
+      tie(jesus, bethlehem, "born", { date: "2 BCE" }),
+      tie(jesus, jerusalem, "died", { date: "33 CE" }),
+      tie(jesus, jerusalem, "event", { event: pentecost }),
+      tie(paul, corinth, "places"),
+    ],
+    links: [
+      { event: pentecost.id, subject: jerusalem.id, tie: "place" },
+      { event: fall.id, subject: jerusalem.id, tie: "place" },
+      { event: census.id, subject: jerusalem.id, tie: "place" },
+      { event: temple.id, subject: jerusalem.id, tie: "place" },
+      { event: birth.id, subject: bethlehem.id, tie: "place" },
+      { event: pentecost.id, subject: jesus.id, tie: "character" },
+    ] as EventLink[],
+    docs: new Map([temple, fall, pentecost, census, birth, jerusalem, bethlehem, corinth, judah].map((d) => [d.id, d])),
+    rows: [when(temple, "start", -1033), when(fall, "start", -606), when(pentecost, "start", 33), when(birth, "start", -1)],
+    journeys: [
+      { doc: exodus, stops: [stop(corinth), stop(null)] },
+      { doc: second, stops: [stop(corinth), stop(jerusalem), stop(jerusalem)] },
+    ],
+    fact: { doc: jerusalem.id, kind: "settlement", tags: [], books: [10, 40], mentions: 12 },
+  };
+  const titles = (xs: { doc: DocSummary }[]) => xs.map((x) => x.doc.title);
+
+  it("lists the Events there in date order, the undated last, each with its Dates as written", () => {
+    const c = cardContents(base);
+    expect(titles(c.events)).toEqual(["Solomon's temple built", "Destruction of Jerusalem", "Pentecost 33", "A census"]);
+    expect(c.events[0]).toMatchObject({ when: "1034 BCE", at: null });
+    expect(c.events[3].when).toBeNull();
+    // An Event's start and end together.
+    const reign = { ...page("reign", "event", "Reign"), start: "1037 BCE", end: "998 BCE" };
+    const r = cardContents({ ...base, docs: new Map([[reign.id, reign]]), links: [{ event: reign.id, subject: jerusalem.id, tie: "place" }] });
+    expect(r.events[0].when).toBe("1037 BCE – 998 BCE");
+  });
+
+  it("lists every Character tied to the Place, by name, with each way the tie holds", () => {
+    const c = cardContents(base);
+    expect(titles(c.characters)).toEqual(["David", "Jesus"]);
+    expect(c.characters[0].ways).toEqual([{ kind: "lived", at: null }]);
+    expect(c.characters[1].ways).toEqual([
+      { kind: "died", date: "33 CE", at: null },
+      { kind: "event", event: pentecost, at: null },
+    ]);
+  });
+
+  it("counts the documents that mention the Place, and its Books", () => {
+    const c = cardContents(base);
+    expect(c.mentions).toBe(12);
+    expect(c.books).toEqual([10, 40]);
+  });
+
+  it("lists the Journeys that stop there, once each", () => {
+    expect(cardContents(base).journeys).toEqual([second]);
+  });
+
+  it("holds nothing for a Place the Vault says nothing about", () => {
+    const c = cardContents({ ...base, id: "nowhere", fact: undefined });
+    expect(c).toEqual({ events: [], characters: [], mentions: 0, books: [], journeys: [] });
+  });
+
+  it("in a Period, keeps only the Events and Characters the Period keeps", () => {
+    const c = cardContents({ ...base, period: { events: new Set([fall.id]), characters: new Set([jesus.id]) } });
+    expect(titles(c.events)).toEqual(["Destruction of Jerusalem"]);
+    expect(titles(c.characters)).toEqual(["Jesus"]);
+    // The rest is not a matter of years.
+    expect(c.mentions).toBe(12);
+    expect(c.journeys).toEqual([second]);
+  });
+
+  it("on a region's card, takes in the Places inside its Border, saying where", () => {
+    const c = cardContents({
+      ...base,
+      id: judah.id,
+      members: [
+        { place: jerusalem.id, region: judah.id },
+        { place: bethlehem.id, region: judah.id },
+        { place: corinth.id, region: "achaia" },
+      ],
+      ties: [...base.ties, tie(paul, judah, "places")],
+      fact: { doc: judah.id, kind: "region", tags: [], books: [], mentions: 3 },
+    });
+    expect(titles(c.events)).toEqual(["Solomon's temple built", "Destruction of Jerusalem", "Birth of Jesus", "Pentecost 33", "A census"]);
+    expect(c.events.find((e) => e.doc.id === birth.id)?.at).toEqual(bethlehem);
+    expect(titles(c.characters)).toEqual(["David", "Jesus", "Paul"]);
+    expect(c.characters[0].ways).toEqual([
+      { kind: "lived", at: jerusalem },
+      { kind: "born", date: "c. 1107 BCE", at: bethlehem },
+    ]);
+    // Paul names Judah itself, not Corinth, which lies in another region.
+    expect(c.characters[2].ways).toEqual([{ kind: "lived", at: null }]);
+    expect(c.journeys).toEqual([second]);
+    expect(c.mentions).toBe(3);
+  });
+});
+
+describe("tieLine", () => {
+  const bethlehem = place("bethlehem");
+  it("says how a Character is tied to the card's Place, and when", () => {
+    const w = en.map_card_tie;
+    expect(tieLine({ kind: "lived", at: null }, w)).toBe("Lived here");
+    expect(tieLine({ kind: "born", date: "c. 1107 BCE", at: null }, w)).toBe("Born here · c. 1107 BCE");
+    expect(tieLine({ kind: "died", date: "33 CE", at: null }, w)).toBe("Died here · 33 CE");
+    expect(tieLine({ kind: "born", date: null, at: null }, w)).toBe("Born here");
+  });
+
+  it("names the Place inside a region's Border the tie is at", () => {
+    const w = en.map_card_tie;
+    expect(tieLine({ kind: "lived", at: bethlehem }, w)).toBe("Lived in Bethlehem");
+    expect(tieLine({ kind: "born", date: "2 BCE", at: bethlehem }, w)).toBe("Born in Bethlehem · 2 BCE");
+    expect(tieLine({ kind: "died", date: null, at: bethlehem }, w)).toBe("Died in Bethlehem");
+  });
+
+  it("says it in French too", () => {
+    const w = fr.map_card_tie;
+    expect(tieLine({ kind: "lived", at: null }, w)).toBe("A vécu ici");
+    expect(tieLine({ kind: "born", date: "2 BCE", at: bethlehem }, w)).toBe("Naissance à Bethlehem · 2 BCE");
+    expect(tieLine({ kind: "died", date: null, at: null }, w)).toBe("Décès ici");
   });
 });

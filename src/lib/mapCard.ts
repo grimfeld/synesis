@@ -7,7 +7,7 @@
 // never more: the height is read from the terrain bundled with the app
 // (`readHeight`), never written anywhere, and says "about" since the data is
 // approximate.
-import type { DatedProperty, DocSummary } from "./api";
+import type { DatedProperty, DocSummary, EventLink, Journey, PlaceFact, PlaceTie, RegionMember } from "./api";
 import type { KindDef } from "./map";
 
 /** A height as the card says it: whole metres, above or below the sea. */
@@ -80,13 +80,179 @@ export const CARD_MARGIN = 8;
  * Where a card of `size` stands on a Map of `box` (left and top, in pixels),
  * for its pin at `pin`: centred on it, below it in the Map's top half and
  * above it in the bottom half, so it never covers the pin, and always inside
- * the Map, even once the Map has moved the pin away.
+ * the Map, even once the Map has moved the pin away. `maxHeight` is the room
+ * on the pin's side: a long card (Jerusalem's) scrolls rather than cover it.
  */
-export function cardPlace(pin: { x: number; y: number }, box: Size, size: Size): { left: number; top: number } {
+export function cardPlace(
+  pin: { x: number; y: number },
+  box: Size,
+  size: Size,
+): { left: number; top: number; maxHeight: number } {
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
-  const top = pin.y < box.h / 2 ? pin.y + CARD_GAP : pin.y - CARD_GAP - size.h;
+  const below = pin.y < box.h / 2;
+  const room = below
+    ? box.h - CARD_MARGIN - Math.max(pin.y + CARD_GAP, CARD_MARGIN)
+    : Math.min(pin.y - CARD_GAP, box.h - CARD_MARGIN) - CARD_MARGIN;
+  const maxHeight = Math.max(0, room);
+  const h = Math.min(size.h, maxHeight);
+  const top = below ? pin.y + CARD_GAP : pin.y - CARD_GAP - h;
   return {
     left: clamp(pin.x - size.w / 2, CARD_MARGIN, box.w - size.w - CARD_MARGIN),
-    top: clamp(top, CARD_MARGIN, box.h - size.h - CARD_MARGIN),
+    top: clamp(top, CARD_MARGIN, box.h - h - CARD_MARGIN),
+    maxHeight,
   };
+}
+
+// ---- What the card holds (ticket #437) -------------------------------------
+
+/**
+ * One way a Character is tied to the card's Place, as the Vault records it:
+ * named in their own `places` (lived there), born or died there with the
+ * Date as written, or an Event naming both. `at` is the Place inside a
+ * region's Border the tie is at, null when it is the card's own Place.
+ */
+export type TieWay =
+  | { kind: "lived"; at: DocSummary | null }
+  | { kind: "born" | "died"; date: string | null; at: DocSummary | null }
+  | { kind: "event"; event: DocSummary; at: DocSummary | null };
+
+/** A Character on the card, with every way they are tied to it. */
+export interface CardCharacter {
+  doc: DocSummary;
+  ways: TieWay[];
+}
+
+/** An Event at the Place, its Dates as written (`start – end`), and where inside a region. */
+export interface CardEvent {
+  doc: DocSummary;
+  when: string | null;
+  at: DocSummary | null;
+}
+
+/** The card's parts after the height; an empty one is left out. */
+export interface CardContents {
+  /** In date order, the undated last. */
+  events: CardEvent[];
+  /** By name. */
+  characters: CardCharacter[];
+  /** How many documents link to the Place (`PlaceFact.mentions`). */
+  mentions: number;
+  /** The Books those documents are in, by number. */
+  books: number[];
+  /** The Journeys with a Stop there, once each, in the order given. */
+  journeys: DocSummary[];
+}
+
+export interface CardContentsInput {
+  /** The card's Place. */
+  id: string;
+  /** The Places inside each region's Border; those inside this one are taken in. */
+  members?: RegionMember[];
+  ties: PlaceTie[];
+  links: EventLink[];
+  /** Every document by id: the Events, and the Places inside a region. */
+  docs: Map<string, DocSummary>;
+  /** The Timeline's Date rows: an Event's `start` (else `end`) orders it. */
+  rows: DatedProperty[];
+  journeys: Journey[];
+  fact?: PlaceFact;
+  /** With a Period set: the Events and Characters it keeps (`mapInPeriod`). */
+  period?: { events: Set<string>; characters: Set<string> } | null;
+}
+
+const WAY_ORDER: Record<TieWay["kind"], number> = { lived: 0, born: 1, died: 2, event: 3 };
+
+/** What the card of the Place `id` lists, from what the Vault records. */
+export function cardContents(i: CardContentsInput): CardContents {
+  const here = new Set([i.id, ...(i.members ?? []).filter((m) => m.region === i.id).map((m) => m.place)]);
+  const atOf = (p: DocSummary) => (p.id === i.id ? null : p);
+  const sortKey = eventKeys(i.rows);
+  const byDate = (a: DocSummary, b: DocSummary) => {
+    const ka = sortKey.get(a.id);
+    const kb = sortKey.get(b.id);
+    if (ka != null && kb != null && ka !== kb) return ka - kb;
+    if (ka == null !== (kb == null)) return ka == null ? 1 : -1;
+    return a.title.localeCompare(b.title);
+  };
+
+  // Events naming the Place, or one inside it: the card's own first.
+  const found = new Map<string, CardEvent>();
+  for (const l of i.links) {
+    const doc = i.docs.get(l.event);
+    if (l.tie !== "place" || doc?.type !== "event" || !here.has(l.subject)) continue;
+    if (i.period && !i.period.events.has(doc.id)) continue;
+    const inside = l.subject === i.id ? null : i.docs.get(l.subject);
+    if (inside === undefined) continue;
+    const at = inside;
+    const had = found.get(doc.id);
+    if (!had || (had.at && !at)) found.set(doc.id, { doc, when: eventWhen(doc), at });
+  }
+  const events = [...found.values()].sort((a, b) => byDate(a.doc, b.doc));
+
+  // Characters, merged across their ties.
+  const people = new Map<string, CardCharacter>();
+  for (const t of i.ties) {
+    if (!here.has(t.place.id)) continue;
+    if (i.period && !i.period.characters.has(t.character.id)) continue;
+    let row = people.get(t.character.id);
+    if (!row) people.set(t.character.id, (row = { doc: t.character, ways: [] }));
+    const at = atOf(t.place);
+    const way: TieWay | null =
+      t.kind === "places"
+        ? { kind: "lived", at }
+        : t.kind === "born" || t.kind === "died"
+          ? { kind: t.kind, date: t.date, at }
+          : t.event
+            ? { kind: "event", event: t.event, at }
+            : null;
+    if (way && !row.ways.some((w) => sameWay(w, way))) row.ways.push(way);
+  }
+  const characters = [...people.values()]
+    .map((c) => ({
+      doc: c.doc,
+      ways: [...c.ways].sort(
+        (a, b) =>
+          WAY_ORDER[a.kind] - WAY_ORDER[b.kind] ||
+          (a.kind === "event" && b.kind === "event" ? byDate(a.event, b.event) : 0),
+      ),
+    }))
+    .sort((a, b) => a.doc.title.localeCompare(b.doc.title));
+
+  const journeys = i.journeys.filter((j) => j.stops.some((s) => s.doc && here.has(s.doc.id))).map((j) => j.doc);
+  return { events, characters, mentions: i.fact?.mentions ?? 0, books: i.fact?.books ?? [], journeys };
+}
+
+function sameWay(a: TieWay, b: TieWay): boolean {
+  if (a.kind !== b.kind || a.at?.id !== b.at?.id) return false;
+  if (a.kind === "event" && b.kind === "event") return a.event.id === b.event.id;
+  return true;
+}
+
+/** Each Event's place in date order: its `start`, else its `end`. */
+function eventKeys(rows: DatedProperty[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const name of ["end", "start"])
+    for (const r of rows)
+      if (r.doc.type === "event" && r.name === name && r.date)
+        out.set(r.doc.id, r.date.year * 10000 + (r.date.month ?? 0) * 100 + (r.date.day ?? 0));
+  return out;
+}
+
+/** An Event's Dates as written: "1037 BCE – 998 BCE", one of them, or none. */
+function eventWhen(e: DocSummary): string | null {
+  if (e.start && e.end) return `${e.start} – ${e.end}`;
+  return e.start || e.end || null;
+}
+
+/** How the card words a tie (`map_card_tie` in the UI strings). */
+export interface TieWords {
+  lived: (at: string | null) => string;
+  born: (date: string | null, at: string | null) => string;
+  died: (date: string | null, at: string | null) => string;
+}
+
+/** A tie that is not an Event, as the card says it: "Born in Bethlehem · 2 BCE". */
+export function tieLine(way: Exclude<TieWay, { kind: "event" }>, w: TieWords): string {
+  const at = way.at?.title ?? null;
+  return way.kind === "lived" ? w.lived(at) : w[way.kind](way.date, at);
 }

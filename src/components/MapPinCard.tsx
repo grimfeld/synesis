@@ -6,8 +6,7 @@
 //
 // The Map owns it: which Place, closing it (✕, Escape, empty land), and the
 // focus once it closes. What it says comes from `lib/mapCard`; `children`
-// are the parts after the height (the Characters there in a Period), which
-// #437 extends.
+// are the parts after the height (`MapCardParts`).
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { FileText, X } from "lucide-react";
 import type { MlMap } from "@/lib/maplibre";
@@ -45,9 +44,12 @@ export function MapPinCard({ map, at, card, height, sheet, focus, onClose, onOpe
     const place = () => {
       const p = map.project([lon, lat]);
       const c = map.getContainer();
-      const { left, top } = cardPlace(p, { w: c.clientWidth, h: c.clientHeight }, { w: box.offsetWidth, h: box.offsetHeight });
+      // Its own height, unclamped: what it would take, were there room.
+      const h = box.scrollHeight + (box.offsetHeight - box.clientHeight);
+      const { left, top, maxHeight } = cardPlace(p, { w: c.clientWidth, h: c.clientHeight }, { w: box.offsetWidth, h });
       box.style.left = `${left}px`;
       box.style.top = `${top}px`;
+      box.style.maxHeight = `${maxHeight}px`;
     };
     place();
     // Again as it fills in and grows.
