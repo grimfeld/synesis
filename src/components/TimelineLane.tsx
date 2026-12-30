@@ -8,11 +8,12 @@
 // A click on a Subject's mark or name picks it (CONTEXT.md, Pick); a click on
 // an Event still opens its Hub (#383 part 2 changes that). A double-click
 // opens the Hub of what its first click picked, which the view remembers
-// (the picked Lane opening moves what is under the pointer), so its second
-// click (`detail` 2) does nothing here. A Subject's marks and name, a Cluster and an Event
-// on the Events Lane are reached with Tab too, Enter doing what a click does,
-// and a screen reader hears the title and Date (`markName`, `laneName`). No
-// gesture here changes a Date.
+// (the picked Lane opening moves what is under the pointer); the view stops
+// that second click before it reaches anything here, and only that one, so
+// a quick second hide or Cluster zoom still works. A Subject's marks and
+// name, a Cluster and an Event on the Events Lane are reached with Tab too,
+// Enter doing what a click does, and a screen reader hears the title and
+// Date (`markName`, `laneName`). No gesture here changes a Date.
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 import { EyeOff } from "lucide-react";
 import { markTitle, runsOnAttr, type Emphasis, type Lane, type Mark, type Placed } from "@/lib/timeline";
@@ -105,7 +106,6 @@ export function LaneMark({
   };
   const click = (e: ReactMouseEvent) => {
     e.stopPropagation();
-    if (e.detail > 1) return;
     act(e.currentTarget, e.clientX, e.clientY, "mouse", false);
   };
   const key = (e: ReactKeyboardEvent<SVGGElement>) => {
@@ -279,8 +279,6 @@ export function TimelineLane({
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
-                // The second click of a double-click begun elsewhere.
-                if (e.detail > 1) return;
                 // An update, not `f`: a burst of hides all sticks.
                 s.setTimelineFilters(hideLane(lane.id));
               }}
@@ -298,8 +296,7 @@ export function TimelineLane({
                 ? `min-w-0 cursor-pointer truncate rounded-sm text-xs text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring${picked ? " font-semibold" : ""}`
                 : "min-w-0 truncate text-[11px] font-semibold uppercase text-muted-foreground"
             }
-            // The second click of a double-click: the view opens the Hub.
-            onClick={(e) => lane.doc && e.detail <= 1 && onPick(lane.doc.id)}
+            onClick={() => lane.doc && onPick(lane.doc.id)}
             onKeyDown={(e) => {
               if (!lane.doc || !activates(e)) return;
               e.preventDefault();

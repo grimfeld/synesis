@@ -570,6 +570,25 @@ describe("Timeline", () => {
     });
   });
 
+  // A quick double hide: the second button's click arrives as a double-click's
+  // second click. Nothing was picked, so it hides too.
+  it("hides the next Lane on a quick second click of its hide button", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("Timothy").then((timothy) => {
+      cy.docByTitle("Paul").then((paul) => {
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+        cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}] [data-testid=tl-lane-hide]`).trigger("click", {
+          detail: 2,
+          force: true,
+        });
+        cy.get(`[data-testid=tl-lane][data-lane=${timothy.id}]`).should("not.exist");
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+        cy.get(pickLane).should("not.exist");
+      });
+    });
+  });
+
   it("lists hidden Lanes in Filter, sorted, and shows one or all of them back", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0").click();
