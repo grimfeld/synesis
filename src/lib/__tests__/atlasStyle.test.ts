@@ -7,24 +7,24 @@ const grey = (...vs: number[]) => new Uint8ClampedArray(vs.flatMap((v) => [v, v,
 
 describe("reliefPixels", () => {
   it("leaves flat ground clear", () => {
-    expect([...reliefPixels(grey(128), 1)]).toEqual([0, 0, 0, 0]);
+    expect([...reliefPixels(grey(128))]).toEqual([0, 0, 0, 0]);
   });
 
   it("darkens with black, as hard light does below the middle grey", () => {
     // Hard light of grey g over b, for g < ½, is 2g·b: black at alpha 1 − 2g.
-    expect([...reliefPixels(grey(0), 1)]).toEqual([0, 0, 0, 255]);
-    expect([...reliefPixels(grey(64), 1)]).toEqual([0, 0, 0, 128]);
+    expect([...reliefPixels(grey(0))]).toEqual([0, 0, 0, 255]);
+    expect([...reliefPixels(grey(64))]).toEqual([0, 0, 0, 128]);
   });
 
   it("lightens with white above it", () => {
-    expect([...reliefPixels(grey(255), 1)]).toEqual([255, 255, 255, 255]);
+    expect([...reliefPixels(grey(255))]).toEqual([255, 255, 255, 255]);
   });
 
-  it("scales by the relief's opacity, pixel by pixel", () => {
-    expect([...reliefPixels(grey(0, 128, 255), 0.5)]).toEqual([0, 0, 0, 128, 0, 0, 0, 0, 255, 255, 255, 128]);
+  it("turns each pixel on its own", () => {
+    expect([...reliefPixels(grey(0, 128, 255))]).toEqual([0, 0, 0, 255, 0, 0, 0, 0, 255, 255, 255, 255]);
   });
 
   it("keeps a transparent pixel transparent", () => {
-    expect([...reliefPixels(new Uint8ClampedArray([0, 0, 0, 0]), 1)]).toEqual([0, 0, 0, 0]);
+    expect([...reliefPixels(new Uint8ClampedArray([0, 0, 0, 0]))]).toEqual([0, 0, 0, 0]);
   });
 });

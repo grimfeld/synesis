@@ -47,13 +47,13 @@ export const RELIEF_PROTOCOL = "relief";
  * into black and white of varying alpha. Over any colour b, black at alpha
  * 1 − 2g gives 2g·b, and white at alpha 2g − 1 gives 1 − 2(1 − g)(1 − b):
  * exactly the hard-light blend the Leaflet atlas used, which MapLibre cannot
- * do itself. `opacity` scales the alpha; RGBA in, RGBA out.
+ * do itself. RGBA in, RGBA out; the layer's opacity (RELIEF_OPACITY) softens it.
  */
-export function reliefPixels(rgba: Uint8ClampedArray, opacity: number): Uint8ClampedArray {
+export function reliefPixels(rgba: Uint8ClampedArray): Uint8ClampedArray {
   const out = new Uint8ClampedArray(rgba.length);
   for (let i = 0; i < rgba.length; i += 4) {
     const v = rgba[i];
-    const a = (rgba[i + 3] / 255) * opacity;
+    const a = rgba[i + 3] / 255;
     if (v < 128) {
       out[i + 3] = Math.round(((128 - v) / 128) * 255 * a);
     } else if (v > 128) {
@@ -159,7 +159,7 @@ export function atlasStyle(c: AtlasColors): StyleSpecification {
       type: "raster",
       source: "atlas-relief",
       // Past the bundle's zoom 7 it is drawn larger, so soften it a little.
-      paint: { "raster-fade-duration": 150, "raster-resampling": "linear" },
+      paint: { "raster-opacity": RELIEF_OPACITY, "raster-fade-duration": 150, "raster-resampling": "linear" },
     },
     {
       id: "atlas-coast",

@@ -11,7 +11,6 @@ import type { GeoJSONSource, Map as MlMap, MapOptions } from "maplibre-gl";
 import {
   ATLAS_BASE,
   ATLAS_SOURCES,
-  RELIEF_OPACITY,
   RELIEF_PROTOCOL,
   atlasColors,
   atlasFeatures,
@@ -64,7 +63,7 @@ async function loadRelief(params: { url: string }, abort: AbortController) {
     if (!ctx) return { data: await blankTile() };
     ctx.drawImage(grey, 0, 0);
     const px = ctx.getImageData(0, 0, grey.width, grey.height);
-    const shade = new ImageData(new Uint8ClampedArray(reliefPixels(px.data, 1)), grey.width, grey.height);
+    const shade = new ImageData(new Uint8ClampedArray(reliefPixels(px.data)), grey.width, grey.height);
     return { data: await createImageBitmap(shade) };
   } catch (e) {
     // Aborted because the map moved on: MapLibre expects the rejection.
@@ -141,7 +140,6 @@ export function createMap(container: HTMLElement, opts: Pick<MapOptions, "center
   const paintColors = () => {
     for (const [layer, paint] of Object.entries(atlasPaint(atlasColors())))
       for (const [prop, value] of Object.entries(paint)) map.setPaintProperty(layer, prop, value);
-    map.setPaintProperty("atlas-relief", "raster-opacity", RELIEF_OPACITY);
     // The land colour the map paints now, for tests: what it draws is not in the page.
     container.dataset.land = String(map.getPaintProperty("atlas-land", "fill-color"));
   };
