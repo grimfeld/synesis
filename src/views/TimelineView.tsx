@@ -1086,8 +1086,8 @@ export function TimelineView() {
     <div
       className="flex h-full flex-col"
       // A double-click opens the Hub of what its first click picked, whatever
-      // is under the pointer now (another Lane's mark, name or hide button),
-      // so its second click does nothing; any other first click forgets it.
+      // is under the pointer now (another Subject's mark or name), so its
+      // second click does nothing; any other first click forgets it.
       onClickCapture={(e) => {
         if (e.detail <= 1) {
           clicked.current = null;
@@ -1209,8 +1209,8 @@ export function TimelineView() {
         role="region"
         aria-label={t.tl_plot_label}
         onKeyDown={onKeyDown}
-        // A Lane scrolled to (a focused hide button) lands below the pinned
-        // header, not under it.
+        // A row scrolled to as it takes the focus (a Subject's mark, a
+        // section's title) lands below the pinned header, not under it.
         style={{ scrollPaddingTop: allLanes.length ? headPx || headH : undefined }}
         className="thin-scroll relative min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >

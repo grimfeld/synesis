@@ -59,7 +59,7 @@ export interface TimelineViewInput {
   extent: View;
   /** Whether there is anything to move through; with no Lanes, input does nothing. */
   enabled: boolean;
-  /** The gutter of Lane names, left of the plot, and the plot's width, in pixels. */
+  /** The room left of the plot (the plot has no margin of names), and the plot's width, in pixels. */
   gutter: number;
   plotW: number;
   /** One Lane's height, for ↑ ↓. */
