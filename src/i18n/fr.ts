@@ -172,7 +172,7 @@ export const fr: Dict = {
     "Sujets et Sources que ce document nomme sans les lier. Lier insère un lien et laisse les mots tels quels.",
   no_linkables: "Aucun nom non lié dans ce document.",
   linkable_count: (n: number) => `${n}×`,
-  ambiguous_pick: "Deux documents portent ce nom — choisissez :",
+  ambiguous_pick: "Plusieurs pages portent ce nom. Choisissez :",
   ambiguous_titles: "Titres ambigus",
   via: "via",
   inferred: "déduit",

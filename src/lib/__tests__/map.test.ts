@@ -22,6 +22,7 @@ import {
   placeFields,
   placeRow,
   stopChoices,
+  stopEntry,
   bezierLeg,
   controlPoint,
   filterPlaces,
@@ -449,6 +450,26 @@ describe("stopChoices", () => {
   it("lists a held Place once when its title matches too", () => {
     const got = stopChoices("cyp", [place("cy", "Cyprus")], [hit("Cyprus", 35, 33, same("cy"))], BOOKS, "en");
     expect(got.map((c) => (c.kind === "place" ? c.doc.id : c.title))).toEqual(["cy"]);
+  });
+});
+
+describe("stopEntry (the link a picked Stop is written as)", () => {
+  const antioch = place("a", "Antioch");
+  const corinth = place("c", "Corinth");
+
+  it("links a Place by its title when no other page has it", () => {
+    expect(stopEntry(antioch, [antioch, corinth])).toBe("[[Antioch]]");
+  });
+
+  it("links that very page by its path when another page shares the title", () => {
+    const other = { ...place("a2", "Antioch"), path: "Places/Pisidia/Antioch.md" };
+    expect(stopEntry(other, [antioch, other, corinth])).toBe("[[Places/Pisidia/Antioch|Antioch]]");
+    expect(stopEntry(antioch, [antioch, other, corinth])).toBe("[[Places/Antioch|Antioch]]");
+  });
+
+  it("counts a Place just made from the Bible places, not yet in the list", () => {
+    const fresh = { ...place("a2", "Antioch"), path: "Places/Antioch 2.md" };
+    expect(stopEntry(fresh, [antioch, corinth])).toBe("[[Places/Antioch 2|Antioch]]");
   });
 });
 
