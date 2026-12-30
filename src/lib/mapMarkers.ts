@@ -71,6 +71,8 @@ export class MarkerLayer {
   };
 
   constructor(private map: MlMap) {
+    // A focused element kept off screen goes once it lets the focus go.
+    map.getCanvasContainer().addEventListener("focusout", this.onMove);
     map.on("move", this.onMove);
     map.on("zoom", this.onZoom);
     map.on("moveend", this.onEnd);
@@ -85,7 +87,7 @@ export class MarkerLayer {
     this.relabel();
   }
 
-  /** Add what came on screen, remove what left it. */
+  /** Add what came on screen, remove what left it, unless it holds the focus. */
   cull() {
     const v = viewportOf(this.map);
     for (const d of this.drawn) {
@@ -94,7 +96,9 @@ export class MarkerLayer {
         d.marker = new Marker({ element: d.el, anchor: "center" }).setLngLat([d.spec.at[1], d.spec.at[0]]).addTo(this.map);
         // MapLibre sets its own classes; the stacking is ours.
         if (d.spec.z != null) d.el.style.zIndex = String(d.spec.z);
-      } else if (!show && d.marker) {
+      } else if (!show && d.marker && !d.el.contains(document.activeElement)) {
+        // One that holds the focus stays, off screen, until it lets it go
+        // (arrow keys on a pin pan the map): the focus never falls to the page.
         d.marker.remove();
         d.marker = null;
       }
@@ -125,6 +129,7 @@ export class MarkerLayer {
   destroy() {
     cancelAnimationFrame(this.frame);
     window.clearTimeout(this.zoomTimer);
+    this.map.getCanvasContainer().removeEventListener("focusout", this.onMove);
     this.map.off("move", this.onMove);
     this.map.off("zoom", this.onZoom);
     this.map.off("moveend", this.onEnd);

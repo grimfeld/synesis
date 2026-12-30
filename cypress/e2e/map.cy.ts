@@ -149,6 +149,28 @@ describe("Map", () => {
     cy.get("[data-testid=hub-header]").should("contain", "Place");
   });
 
+  // Arrow keys on a focused pin pan the map: once the pin is off screen it
+  // stays drawn while it has the focus, so the focus never falls to the page.
+  it("keeps the focus on a pin panned off screen by keyboard", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    const rome = () => cy.contains("[data-testid=map] .maplibregl-marker", "Rome");
+    rome().focus();
+    for (let i = 0; i < 10; i++) {
+      cy.focused().trigger("keydown", { key: "ArrowRight", keyCode: 39, eventConstructor: "KeyboardEvent", force: true });
+      mapSettled();
+    }
+    cy.get("[data-testid=map]").then(($m) => {
+      const box = $m[0].getBoundingClientRect();
+      rome()
+        .should("have.focus")
+        .and(($r) => expect($r[0].getBoundingClientRect().right, "panned off the left edge").to.be.lessThan(box.left - 64));
+    });
+    // Once it lets the focus go, it is no longer drawn off screen.
+    cy.get("[data-testid=map] .maplibregl-canvas").focus();
+    cy.contains("[data-testid=map] .maplibregl-marker", "Rome").should("not.exist");
+  });
+
   it("offers New Place from the header", () => {
     cy.runCommand("Go to Map");
     cy.get("[data-testid=map]").should("exist");
