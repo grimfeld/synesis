@@ -1568,6 +1568,19 @@ describe("Locale layout", () => {
         cy.get("[data-testid=border-cancel]").click();
       });
 
+      // The rough Border that comes with the app (PLAN §46): three buttons in
+      // a row (« Utiliser une frontière approximative »), then the words that
+      // say it is approximate and credit its source.
+      it("keeps a region's rough Border inside the screen", () => {
+        cy.openDoc("Egypt");
+        cy.get("[data-testid=hub-border-rough]").scrollIntoView().should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=hub-border-rough]").click();
+        cy.get("[data-testid=border-rough]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=hub-border-draw]").should("have.focus");
+        expectNoOverflow();
+      });
+
       // A Place's possible sites with every one shown, the user's own
       // included: « Utiliser comme site principal » beside « Modifier » and
       // « Retirer », « Incertain, selon la liste des lieux bibliques » and

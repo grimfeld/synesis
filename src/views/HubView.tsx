@@ -89,6 +89,8 @@ import { useStore, usePane } from "@/lib/store";
 import { deliverLatest } from "@/lib/latest";
 import { editableCorners, isRegion } from "@/lib/border";
 import { useBorders, useDeleteBorder, useDrawBorder, useImportBorder } from "@/lib/useBorders";
+import { useRoughBorderIds } from "@/lib/roughBorders";
+import { RoughBorderButton } from "@/components/RoughBorderButton";
 import { useDocument } from "@/lib/useDocument";
 import { sourceLink } from "@/lib/docPicker";
 import { findStudyNote, openStudyNote } from "@/lib/openStudyNote";
@@ -1753,6 +1755,8 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
   const confirmDelete = useDeleteBorder();
   const importBorder = useImportBorder();
   const drawBorder = useDrawBorder();
+  const roughBorderIds = useRoughBorderIds();
+  const drawButton = useRef<HTMLButtonElement>(null);
   const id = doc.summary.id;
   const border = borders.find((b) => b.doc === id);
   const region = isRegion({ type: doc.summary.type, kind: doc.frontmatter.kind });
@@ -1792,6 +1796,11 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
           {t.border_none}
         </p>
       )}
+      {border?.rough && (
+        <p data-testid="border-rough" className="min-w-0 break-words text-xs text-muted-foreground">
+          {t.border_rough_about}
+        </p>
+      )}
       {border?.status === "ok" && !editableCorners(border) && (
         <p className="text-xs text-muted-foreground">{t.border_pieces}</p>
       )}
@@ -1800,6 +1809,7 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
         {region && (
           <>
             <Button
+              ref={drawButton}
               size="sm"
               variant="outline"
               className="h-auto min-h-8"
@@ -1819,6 +1829,7 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
               <Upload />
               {t.border_import}
             </Button>
+            {roughBorderIds.has(id) && <RoughBorderButton key={id} id={id} next={drawButton} />}
           </>
         )}
         {border && (

@@ -765,6 +765,11 @@ export const en = {
   border_import: "Import Border",
   border_imported: "Border imported.",
   border_import_failed: (error: string) => `Border not imported. ${error}`,
+  border_rough: "Use a rough Border",
+  border_rough_used: "Rough Border added.",
+  border_rough_failed: (error: string) => `Border not added. ${error}`,
+  border_rough_about:
+    "This Border is approximate: it says about where the region was, not where its edge ran. It comes from OpenBible.info. Edit it to make it your own.",
   border_delete_title: "Delete this Border?",
   border_delete_body:
     "This file is removed from the Vault, and the region is shown on the Map by its name alone.",
@@ -891,7 +896,7 @@ export const en = {
     third_party_error: "The notices could not be loaded.",
     data_title: "Bundled data",
     data: {
-      openbible: "Bible places, by Stephen Smith, CC BY 4.0",
+      openbible: "Bible places and the rough Borders of regions, by Stephen Smith, CC BY 4.0",
       acai: "French names of Bible places, by Mission Mutual, CC BY-SA 4.0",
       natural_earth: "the Map's other coasts, lakes and rivers, public domain",
       mapzen: "the Map's terrain heights, from which it draws relief, contours and the shores of the Sea of Galilee, the Dead Sea and the coast of Israel (SRTM, GMTED2010, ETOPO1; public domain)",

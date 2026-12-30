@@ -416,6 +416,19 @@ pub fn place_sites(fm: &Map<String, Value>) -> PlaceSites {
         .filter(|(lat, lon)| on_earth(*lat, *lon));
     if let Some((lat, lon)) = at {
         let modern = text("modern_name");
+        // A region the list put in the middle of its outline (PLAN §46.5) is
+        // at the list's site for it, not at a position the user set.
+        if let Some(hit) = text("bible_place").and_then(|id| gazetteer::by_id(&id)) {
+            let region = hit.kind.as_deref() == Some("region");
+            let best = sites.first_mut().filter(|s| {
+                s.origin == SiteOrigin::List && s.name.as_ref() == Some(&hit.modern_name)
+            });
+            if let Some(best) = best
+                .filter(|_| region && gazetteer::km((lat, lon), (hit.lat, hit.lon)) <= AT_SITE_KM)
+            {
+                (best.lat, best.lon) = (hit.lat, hit.lon);
+            }
+        }
         let nearest = sites
             .iter()
             .map(|s| gazetteer::km((lat, lon), (s.lat, s.lon)))
@@ -534,6 +547,37 @@ mod tests {
                 "Jebel Serbal"
             ]
         );
+    }
+
+    #[test]
+    fn a_region_picked_from_the_list_is_at_the_lists_site() {
+        // Egypt sits in the middle of its outline, 200 km from Ain Shams.
+        let hit = gazetteer::by_id("af301ca").unwrap();
+        let egypt = |lat, lon| of(&format!("bible_place: af301ca\nlat: {lat}\nlon: {lon}\n"));
+        let p = egypt(hit.lat, hit.lon);
+        assert!(p.settled && p.sites.len() == 1, "{p:?}");
+        let m = main(&p).unwrap();
+        assert_eq!((m.lat, m.lon, m.score), (hit.lat, hit.lon, Some(1000)));
+        // One a Vault has where the list used to put it, and one the user moved.
+        assert!(egypt(30.1294, 31.3075).settled);
+        let moved = egypt(25.7, 32.6);
+        assert_eq!(main(&moved).unwrap().origin, SiteOrigin::Position);
+        assert_eq!(moved.sites[1].lat, 30.1294);
+    }
+
+    #[test]
+    fn every_place_picked_from_the_list_starts_at_one_of_its_sites() {
+        for id in LISTED.keys() {
+            let hit = gazetteer::by_id(id).unwrap();
+            if listed(&hit.id).iter().all(|l| l.name != hit.modern_name) {
+                continue; // Its first identification is no site (Eden).
+            }
+            let p = of(&format!(
+                "bible_place: {}\nlat: {}\nlon: {}\n",
+                hit.id, hit.lat, hit.lon
+            ));
+            assert_eq!(main(&p).unwrap().origin, SiteOrigin::List, "{}", hit.name);
+        }
     }
 
     #[test]
