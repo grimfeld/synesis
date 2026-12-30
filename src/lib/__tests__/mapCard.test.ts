@@ -16,6 +16,7 @@ import {
   tieLine,
   type CardContentsInput,
 } from "../mapCard";
+import { hubTies } from "../ties";
 
 function place(id: string, at: [number, number] | null = [31.77, 35.23]): DocSummary {
   return {
@@ -310,6 +311,38 @@ describe("cardContents", () => {
     expect(c.characters[2].ways).toEqual([{ kind: "lived", at: null }]);
     expect(c.journeys).toEqual([second]);
     expect(c.mentions).toBe(3);
+  });
+
+  // One merge of a Character's ties (`hubTies`): the card lists what the
+  // Place's Hub lists, in the same order, and only the Period takes any out.
+  it("ties each Character by the same ways, in the same order, as the Place's Hub", () => {
+    const ties = [
+      tie(jesus, jerusalem, "event", { event: pentecost }),
+      tie(jesus, jerusalem, "died", { date: "33 CE" }),
+      tie(jesus, jerusalem, "places"),
+      tie(jesus, jerusalem, "places"),
+      tie(jesus, jerusalem, "event", { event: fall }),
+      tie(jesus, jerusalem, "event", { event: pentecost }),
+    ];
+    const [hub] = hubTies(ties, jerusalem.id);
+    const [row] = cardContents({ ...base, ties }).characters;
+    expect(row.ways).toEqual(hub.ways);
+    expect(row.ways).toEqual([
+      { kind: "lived", at: null },
+      { kind: "died", date: "33 CE", at: null },
+      { kind: "event", event: pentecost, at: null },
+      { kind: "event", event: fall, at: null },
+    ]);
+  });
+
+  it("keeps a second birth or death the Hub keeps", () => {
+    // Two `born` Dates, as written: the Hub lists both, and so does the card.
+    const ties = [tie(jesus, jerusalem, "born", { date: "2 BCE" }), tie(jesus, jerusalem, "born", { date: "2 BCE" })];
+    expect(hubTies(ties, jerusalem.id)[0].life).toHaveLength(2);
+    expect(cardContents({ ...base, ties }).characters[0].ways).toEqual([
+      { kind: "born", date: "2 BCE", at: null },
+      { kind: "born", date: "2 BCE", at: null },
+    ]);
   });
 });
 

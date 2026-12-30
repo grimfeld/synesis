@@ -10,6 +10,7 @@
 import type { DatedProperty, DocSummary, EventLink, Journey, PlaceFact, PlaceTie, RegionMember } from "./api";
 import { eventDateText } from "./events";
 import type { KindDef } from "./map";
+import { hubTies, type TieWay } from "./ties";
 
 /** A height as the card says it: whole metres, above or below the sea. */
 export interface HeightLine {
@@ -128,16 +129,8 @@ export function scrollToShow(view: { top: number; height: number }, row: { top: 
 
 // ---- What the card holds (ticket #437) -------------------------------------
 
-/**
- * One way a Character is tied to the card's Place, as the Vault records it:
- * named in their own `places` (lived there), born or died there with the
- * Date as written, or an Event naming both. `at` is the Place inside a
- * region's Border the tie is at, null when it is the card's own Place.
- */
-export type TieWay =
-  | { kind: "lived"; at: DocSummary | null }
-  | { kind: "born" | "died"; date: string | null; at: DocSummary | null }
-  | { kind: "event"; event: DocSummary; at: DocSummary | null };
+/** One way a Character is tied to the card's Place (`hubTies`' `ways`). */
+export type { TieWay };
 
 /** A Character on the card, with every way they are tied to it. */
 export interface CardCharacter {
@@ -186,12 +179,9 @@ export interface CardContentsInput {
   period?: { events: Set<string>; inYears: Set<string>; characters: Set<string> } | null;
 }
 
-const WAY_ORDER: Record<TieWay["kind"], number> = { lived: 0, born: 1, died: 2, event: 3 };
-
 /** What the card of the Place `id` lists, from what the Vault records. */
 export function cardContents(i: CardContentsInput): CardContents {
   const here = new Set([i.id, ...(i.members ?? []).filter((m) => m.region === i.id).map((m) => m.place)]);
-  const atOf = (p: DocSummary) => (p.id === i.id ? null : p);
   const sortKey = eventKeys(i.rows);
   const byDate = (a: DocSummary, b: DocSummary) => {
     const ka = sortKey.get(a.id);
@@ -215,33 +205,11 @@ export function cardContents(i: CardContentsInput): CardContents {
   }
   const events = [...found.values()].sort((a, b) => byDate(a.doc, b.doc));
 
-  // Characters, merged across their ties.
-  const people = new Map<string, CardCharacter>();
-  for (const t of i.ties) {
-    if (!here.has(t.place.id)) continue;
-    if (i.period && !i.period.characters.has(t.character.id)) continue;
-    let row = people.get(t.character.id);
-    if (!row) people.set(t.character.id, (row = { doc: t.character, ways: [] }));
-    const at = atOf(t.place);
-    const way: TieWay | null =
-      t.kind === "places"
-        ? { kind: "lived", at }
-        : t.kind === "born" || t.kind === "died"
-          ? { kind: t.kind, date: t.date, at }
-          : t.event
-            ? { kind: "event", event: t.event, at }
-            : null;
-    if (way && !row.ways.some((w) => sameWay(w, way))) row.ways.push(way);
-  }
-  const characters = [...people.values()]
-    .map((c) => ({
-      doc: c.doc,
-      ways: inPeriodWays(c.ways, i.period?.inYears).sort(
-        (a, b) =>
-          WAY_ORDER[a.kind] - WAY_ORDER[b.kind] ||
-          (a.kind === "event" && b.kind === "event" ? byDate(a.event, b.event) : 0),
-      ),
-    }))
+  // Characters, their ties merged as the Place's Hub merges them (`hubTies`),
+  // those inside a region's Border taken in; the Period alone takes any out.
+  const characters = hubTies(i.ties, i.id, here)
+    .filter((r) => !i.period || i.period.characters.has(r.other.id))
+    .map((r) => ({ doc: r.other, ways: inPeriodWays(r.ways, i.period?.inYears) }))
     .sort((a, b) => a.doc.title.localeCompare(b.doc.title));
 
   const journeys = i.journeys.filter((j) => j.stops.some((s) => s.doc && here.has(s.doc.id))).map((j) => j.doc);
@@ -255,12 +223,6 @@ export function cardContents(i: CardContentsInput): CardContents {
  */
 function inPeriodWays(ways: TieWay[], inYears: Set<string> | undefined): TieWay[] {
   return ways.filter((w) => w.kind !== "event" || !inYears || inYears.has(w.event.id));
-}
-
-function sameWay(a: TieWay, b: TieWay): boolean {
-  if (a.kind !== b.kind || a.at?.id !== b.at?.id) return false;
-  if (a.kind === "event" && b.kind === "event") return a.event.id === b.event.id;
-  return true;
 }
 
 /** Each Event's place in date order: its `start`, else its `end`. */
