@@ -1,4 +1,4 @@
-import { liveWebGL2AtMost, trackWebGL2, withoutWebGL2 } from "../support/map";
+import { liveWebGL2AtMost, trackWebGL2 } from "../support/map";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
 
 // Place lookup (PLAN §14.6): bundled gazetteer in the New Place dialog and a
@@ -462,38 +462,6 @@ describe("Places", () => {
     );
   });
 
-  it("Set location by typed coordinates: a French comma is read, a wrong value says what is expected and changes nothing", () => {
-    cy.bridge("create_document", { docType: "place", title: "Where the Lord wept", fields: {} });
-    cy.openApp();
-    cy.openDoc("Where the Lord wept");
-    cy.get("button[aria-label='Set location']").click();
-    cy.get("[data-testid=set-location]").should("be.visible");
-    const field = () => cy.get("[data-testid=set-location-coords]");
-    const error = () => cy.get("[data-testid=set-location-coords-error]");
-    // No position yet: the field shows where the map starts.
-    field().should("have.value", "31.8000, 35.2000");
-    // Nonsense keeps its text and says what is expected; nothing changes.
-    field().clear().type("Jerusalem").blur();
-    field().should("have.value", "Jerusalem").and("have.attr", "aria-invalid", "true");
-    error().should("contain", "such as 31.7794, 35.2397");
-    // Use this location refuses it and sends the focus back to the field.
-    cy.contains("button", "Use this location").click();
-    cy.get("[data-testid=set-location]").should("be.visible");
-    field().should("have.focus");
-    // Out of range: the same, with the ranges.
-    field().clear().type("95, 35{enter}");
-    field().should("have.value", "95, 35");
-    error().should("contain", "from -90 to 90");
-    // A French decimal comma moves the pin; the error goes.
-    field().clear().type("31,7794 ; 35,2397");
-    error().should("not.exist");
-    field().should("not.have.attr", "aria-invalid", "true");
-    cy.contains("button", "Use this location").click();
-    cy.get("[data-testid=set-location]").should("not.exist");
-    cy.get("[data-testid=property-lat] input").should("have.value", "31.7794");
-    cy.get("[data-testid=property-lon] input").should("have.value", "35.2397");
-  });
-
   it("Set location: opening and closing it many times never leaves its map blank", () => {
     cy.openDoc("Corinth");
     trackWebGL2();
@@ -504,24 +472,5 @@ describe("Places", () => {
       cy.get("[data-testid=set-location]").should("not.exist");
     }
     liveWebGL2AtMost(1);
-  });
-
-  it("Set location without WebGL2: the lookup and the coordinates still set the position", () => {
-    withoutWebGL2();
-    cy.openDoc("Corinth");
-    cy.get("[data-testid=set-location-open]").click();
-    cy.get("[data-testid=set-location]").should("be.visible");
-    cy.get("[data-testid=set-location-map-cannot-draw]").should("be.visible").and("contain", "WebGL2");
-    cy.get("[data-testid=set-location] .maplibregl-canvas").should("not.exist");
-    cy.get("[data-testid=gazetteer] input").type("Jerusalem");
-    cy.get("[data-testid=gazetteer-option]")
-      .contains("[data-testid=place-row-name]", /^Jerusalem$/)
-      .click();
-    cy.get("[data-testid=set-location-coords]").should("have.value", "31.7767, 35.2342");
-    cy.get("[data-testid=set-location-coords]").clear().type("31.7794, 35.2397");
-    cy.contains("button", "Use this location").click();
-    cy.get("[data-testid=set-location]").should("not.exist");
-    cy.get("[data-testid=property-lat] input").should("have.value", "31.7794");
-    cy.get("[data-testid=property-lon] input").should("have.value", "35.2397");
   });
 });

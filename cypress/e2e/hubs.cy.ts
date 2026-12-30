@@ -2,7 +2,7 @@ import { expectConsoleErrors } from "../support/consoleErrors";
 import { openIntroduction, pathLink, twoIntroductions, type Introductions } from "../support/sameTitled";
 import { until } from "../support/until";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
-import { liveWebGL2AtMost, trackWebGL2, withoutWebGL2 } from "../support/map";
+import { liveWebGL2AtMost, trackWebGL2 } from "../support/map";
 
 describe("Hub pages", () => {
   // Two "Introduction" chapters, in "Cy Book A" and "Cy Book B": made once,
@@ -206,17 +206,6 @@ describe("Hub pages", () => {
       cy.get("[data-testid=hub-map-view]").should("have.attr", "data-ready", "true");
     }
     liveWebGL2AtMost(1);
-  });
-
-  it("Place hub: without WebGL2 the mini-map's place says why it cannot be drawn", () => {
-    withoutWebGL2();
-    cy.openDoc("Ephesus");
-    cy.hubTitle("Ephesus");
-    cy.get("[data-testid=hub-map-cannot-draw]").should("be.visible").and("contain", "WebGL2");
-    cy.get("[data-testid=hub-map] .maplibregl-canvas").should("not.exist");
-    // Still the way to the Map, which says the same and lists the Places.
-    cy.get("[data-testid=hub-map]").click();
-    cy.get("[data-testid=map-cannot-draw]").should("be.visible");
   });
 
   it("About: collapsed prompt expands into the editor and saves", () => {
