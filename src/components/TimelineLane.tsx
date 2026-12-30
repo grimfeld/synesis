@@ -1,6 +1,8 @@
 // The Events Lane of the Timeline (PLAN §14): its name, small at the plot's
 // left edge, and its placed marks: a bar for a span, a point, or a Cluster's
-// count. The Subjects are drawn in packed rows instead (`TimelineRows`), and a
+// count. Under the marks, each Event's title on up to three lines; two or
+// three Events too close to separate list their titles together, more show
+// a count ("8 Events") that opens as a Cluster does (`eventTitles`, spec #384). The Subjects are drawn in packed rows instead (`TimelineRows`), and a
 // picked Subject's whole Lane by `TimelinePickedLane`, where an Event also on
 // the Events Lane is drawn small (ADR 0028). The view places the marks
 // (`placeMarks`, `resolveLabels`) and owns the hover and the Cluster card;
@@ -17,12 +19,21 @@
 // gesture here changes a Date.
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 import { markTitle, runsOnAttr, type Emphasis, type Lane, type Mark, type Placed } from "@/lib/timeline";
+import { TITLE_W, type TitleGroup } from "@/lib/timelineEventTitles";
 import { markName, type TimelinePick } from "@/lib/timelinePick";
 import { useT } from "@/i18n";
 import { certaintyAttrs, pointLook, spanFill } from "@/components/CertaintyShapes";
 
 /** A Lane's height, in pixels. */
 export const LANE_H = 34;
+
+/** Where the Events Lane's marks sit, from its top. */
+export const EVENTS_MARK_Y = 17;
+/** The first title line's baseline under the marks, and each line's height. */
+const TITLE_Y = 36;
+const TITLE_LINE_H = 12;
+/** The Events Lane's height: its marks, then three lines of titles. */
+export const EVENTS_LANE_H = TITLE_Y + 2 * TITLE_LINE_H + 8;
 
 /** How faint a Lane sharing no year with the picked Subject is drawn. */
 export const DIMMED_OPACITY = 0.35;
@@ -219,6 +230,8 @@ export function LaneMark({
 export function TimelineLane({
   lane,
   placed,
+  titles,
+  countLabel,
   top,
   clip,
   left,
@@ -233,6 +246,10 @@ export function TimelineLane({
   lane: Lane;
   /** The Lane's marks, placed in plot space. */
   placed: Placed[];
+  /** The titles under the marks (`eventTitles`). */
+  titles: TitleGroup[];
+  /** "8 Events": what a block of too many Events to list says. */
+  countLabel: (n: number) => string;
   /** Where the row starts in its SVG. */
   top: number;
   /** The plot clip of the SVG it is drawn in. */
@@ -253,7 +270,7 @@ export function TimelineLane({
   onEnter: (p: Placed, on: Emphasis, x: number, y: number) => void;
   onLeave: () => void;
 }) {
-  const mid = top + LANE_H / 2;
+  const mid = top + EVENTS_MARK_Y;
   return (
     <g
       data-testid="tl-lane"
@@ -281,6 +298,21 @@ export function TimelineLane({
             laneId={lane.id}
             mid={mid}
             fadeId={`${fadeId}-${j}`}
+            // The titles are drawn under the marks instead.
+            inlineLabel={false}
+            onCluster={onCluster}
+            onPick={onPick}
+            onEnter={onEnter}
+            onLeave={onLeave}
+          />
+        ))}
+        {titles.map((g) => (
+          <EventTitles
+            key={g.key}
+            g={g}
+            laneId={lane.id}
+            top={top}
+            countLabel={countLabel}
             onCluster={onCluster}
             onPick={onPick}
             onEnter={onEnter}
@@ -288,6 +320,131 @@ export function TimelineLane({
           />
         ))}
       </g>
+    </g>
+  );
+}
+
+/**
+ * One title block under the Events Lane's marks: one Event's title on up to
+ * three lines, two or three listed one line each, or the count of more. A
+ * title picks its Event and points at it as its mark does; the marks carry
+ * the names a screen reader hears, so the titles are not read twice. The
+ * count is reached with Tab and opens as a Cluster does.
+ */
+function EventTitles({
+  g,
+  laneId,
+  top,
+  countLabel,
+  onCluster,
+  onPick,
+  onEnter,
+  onLeave,
+}: {
+  g: TitleGroup;
+  laneId: string;
+  top: number;
+  countLabel: (n: number) => string;
+  onCluster: (p: Placed, at: ClusterAt) => void;
+  onPick: (pick: TimelinePick, keyboard?: boolean) => void;
+  onEnter: (p: Placed, on: Emphasis, x: number, y: number) => void;
+  onLeave: () => void;
+}) {
+  const t = useT();
+  const y0 = top + TITLE_Y;
+  if (g.count != null) {
+    // The block as one Cluster of its Events.
+    const p: Placed = { key: g.key, marks: g.marks, x: g.x, x2: null, label: null };
+    const on = (pointer: string): Emphasis => ({ lane: laneId, pointer, marks: g.marks });
+    const open = (el: Element, x: number, y: number, pointer: string, keyboard: boolean) =>
+      onCluster(p, { x, y, el, keyboard, on: on(pointer) });
+    return (
+      <g
+        data-testid="tl-event-count"
+        data-count={g.count}
+        data-docs={g.marks.map((m) => m.doc.id).join(" ")}
+        data-mark={g.marks[0].key}
+        tabIndex={0}
+        role="button"
+        aria-label={t.tl_cluster_label(g.count, g.marks.map(markName).join("; "))}
+        className="group/mark cursor-pointer outline-none"
+        onClick={(e) => {
+          e.stopPropagation();
+          open(e.currentTarget, e.clientX, e.clientY, "mouse", false);
+        }}
+        onKeyDown={(e) => {
+          if (!activates(e)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const r = e.currentTarget.getBoundingClientRect();
+          open(e.currentTarget, r.left + r.width / 2, r.bottom, "keyboard", true);
+        }}
+        onPointerEnter={(e) => onEnter(p, on(e.pointerType), e.clientX, e.clientY)}
+        onPointerLeave={onLeave}
+      >
+        {/* The room it takes, so a pointer anywhere on it finds it. */}
+        <rect x={g.x - 2} y={y0 - 11} width={TITLE_W} height={TITLE_LINE_H + 4} fill="transparent" />
+        <rect
+          data-testid="tl-focus-ring"
+          x={g.x - 4}
+          y={y0 - 13}
+          width={TITLE_W + 4}
+          height={TITLE_LINE_H + 8}
+          rx={4}
+          strokeWidth={2}
+          className="pointer-events-none hidden fill-none stroke-ring group-focus-visible/mark:inline"
+        />
+        <text x={g.x} y={y0} className="fill-foreground text-[11px] font-semibold tabular-nums">
+          {countLabel(g.count)}
+        </text>
+      </g>
+    );
+  }
+  let line = 0;
+  return (
+    <g data-testid="tl-event-titles" data-together={g.titles.length} aria-hidden="true">
+      {g.titles.map(({ mark, lines }) => {
+        const first = line;
+        line += lines.length;
+        const p: Placed = { key: mark.key, marks: [mark], x: g.x, x2: null, label: null };
+        return (
+          <g
+            key={mark.key}
+            data-testid="tl-event-title"
+            data-doc={mark.doc.id}
+            className="cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              onPick({ kind: "event", id: mark.doc.id });
+            }}
+            onPointerEnter={(e) =>
+              onEnter(p, { lane: laneId, pointer: e.pointerType, marks: [mark] }, e.clientX, e.clientY)
+            }
+            onPointerLeave={onLeave}
+          >
+            <title>{mark.doc.title}</title>
+            <rect
+              x={g.x - 2}
+              y={y0 - 10 + first * TITLE_LINE_H}
+              width={TITLE_W}
+              height={lines.length * TITLE_LINE_H}
+              fill="transparent"
+            />
+            <text x={g.x} y={y0 + first * TITLE_LINE_H} className="fill-foreground text-[10px]">
+              {lines.map((l, i) => (
+                <tspan
+                  key={i}
+                  data-testid="tl-event-title-line"
+                  x={g.x}
+                  dy={i === 0 ? 0 : TITLE_LINE_H}
+                >
+                  {l}
+                </tspan>
+              ))}
+            </text>
+          </g>
+        );
+      })}
     </g>
   );
 }

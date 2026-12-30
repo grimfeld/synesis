@@ -125,7 +125,7 @@ Cypress.Commands.add("query", (q) =>
 );
 
 Cypress.Commands.add("resetTimelineFilters", () => {
-  cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true });
+  cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: false });
   cy.bridge("set_timeline_folded_sections", { kinds: [] });
   cy.bridge<{ meta: { id: string } }>("vault_info").then((info) =>
     cy.bridge("set_timeline_hidden_lanes", { vaultId: info.meta.id, ids: [] }),
