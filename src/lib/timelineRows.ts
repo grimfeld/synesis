@@ -227,18 +227,20 @@ export function foldSections<T extends PackItem>(
 }
 
 /**
- * Where a Subject's name starts, in plot x: at its bar's start, or at the
- * plot's `left` edge when the bar starts before it, so the name stays in
- * sight, but never past `end - nameW`, the end of the Subject's own room
- * (`footprintPx`), where a row-mate may follow.
+ * Where a Subject's name starts, in plot x, and the room it has there: at its
+ * bar's start, or at the plot's `left` edge when the bar starts before it, so
+ * the name stays in sight. The room runs to `end`, the end of the Subject's
+ * own room (`footprintPx`), where a row-mate may follow; a name longer than
+ * that is shortened to it, or dropped when not even a letter fits
+ * (`nameAtRight`, given `x + room`).
  */
 export function nameX(
   start: number,
   end: number,
-  nameW: number,
   left: number,
-): number {
-  return Math.max(start, Math.min(Math.max(start, left), end - nameW));
+): { x: number; room: number } {
+  const x = Math.max(start, left);
+  return { x, room: end - x };
 }
 
 /** The longest a name is drawn in a row, in pixels; the tooltip and the Lane have it in full. */

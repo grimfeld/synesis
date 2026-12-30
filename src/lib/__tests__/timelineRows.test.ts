@@ -233,13 +233,19 @@ describe("rowsInView", () => {
 describe("nameX", () => {
   it("starts a name at its bar's start, or at the plot's left edge when the bar starts before it", () => {
     // A bar 100–400 with an 80px name, the plot from 8.
-    expect(nameX(100, 400, 80, 8)).to.equal(100);
-    expect(nameX(-300, 400, 80, 8)).to.equal(8);
+    expect(nameX(100, 400, 8)).to.deep.equal({ x: 100, room: 300 });
+    expect(nameX(-300, 400, 8)).to.deep.equal({ x: 8, room: 392 });
   });
 
-  it("keeps the name inside the Subject's own room near its end, never over a neighbour", () => {
-    // The bar ends at 50: the name stops sliding where it would run past it.
-    expect(nameX(-300, 50, 80, 8)).to.equal(-30);
+  it("keeps the name at the edge near its end, shortened to the room left before a neighbour, or dropped", () => {
+    // The bar ends at 50: 42px left from the edge, the name never starts off the plot.
+    const w = (s: string) => s.length * 6;
+    const at = nameX(-300, 50, 8);
+    expect(at).to.deep.equal({ x: 8, room: 42 });
+    expect(nameAtRight("Jehoshaphat", at.x, at.x + at.room, w)).to.equal("Jehosh…");
+    // 4px left: not even a letter fits, so no name.
+    const gone = nameX(-300, 12, 8);
+    expect(nameAtRight("Jehoshaphat", gone.x, gone.x + gone.room, w)).to.equal("");
   });
 });
 

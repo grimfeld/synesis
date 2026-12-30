@@ -1,10 +1,11 @@
 // The dated Subjects of the Timeline in packed rows (spec #384, ADR 0031):
 // sections by kind, each with its title, over rows several Subjects share.
 // Each Subject shows one mark (`subjectBar`), its name above it from its
-// start, kept in sight at the plot's left edge (`nameX`). The view packs and
-// lays them out (`packRows`, `rowsLayout`); this only draws them. A click on a
-// Subject's mark or name picks it, Enter on its mark too; its other Dates and
-// its Events are drawn in its Lane once picked (`TimelinePickedLane`).
+// start, kept in sight at the plot's left edge (`nameX`), shortened to the
+// room it has there. The view packs and lays them out (`packRows`,
+// `rowsLayout`); this only draws them. A click on a Subject's mark or name
+// picks it, Enter on its mark too; its other Dates and its Events are drawn in
+// its Lane once picked (`TimelinePickedLane`).
 import { useEffect, useState } from "react";
 import type { Emphasis, Placed } from "@/lib/timeline";
 import { placeMarks } from "@/lib/timeline";
@@ -183,8 +184,8 @@ export function TimelineRows({
   }, [sliding, packed]);
   const [left, right] = plot;
   /**
-   * One Subject placed: its mark, and its name in sight at the left edge and
-   * cut at the right one. Null when nothing of it reaches the plot: a row
+   * One Subject placed: its mark, and its name in sight at the left edge, cut
+   * to its own room and at the plot's right edge. Null when nothing of it reaches the plot: a row
    * stays whole, only what is off screen is not drawn.
    */
   const place = (it: RowSubject) => {
@@ -192,8 +193,8 @@ export function TimelineRows({
     const start = p.x2 == null ? p.x - POINT_R_PX : p.x;
     const end = start + footprintPx(it, ypp);
     if (end < left || start > right) return null;
-    const nx = nameX(start, end, it.nameW, left + 2);
-    return { p, nx, name: nameAtRight(it.name, nx, right, widthOf) };
+    const { x: nx, room } = nameX(start, end, left + 2);
+    return { p, nx, name: nameAtRight(it.name, nx, Math.min(nx + room, right), widthOf) };
   };
   return (
     <>
