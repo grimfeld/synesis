@@ -65,6 +65,19 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
       .catch((e) => asked.current === key && setFailed(String(e)));
   }, [keep, gone]);
 
+  // Which Border file goes depends on the choices: the files listed follow
+  // them. The preview shown stays until the new one answers.
+  useEffect(() => {
+    if (!keep || !gone || Object.keys(choices).length === 0) return;
+    const key = `${keep}\u0000${gone}\u0000${JSON.stringify(choices)}`;
+    asked.current = key;
+    api
+      .mergePreview(keep, gone, choices)
+      .then((p) => asked.current === key && setPreview(p))
+      .catch((e) => asked.current === key && setFailed(String(e)));
+    // Only a new choice asks again; a new pair resets the choices above.
+  }, [choices]);
+
   const close = useCallback(() => {
     // A Cancel while the preview loads drops the answer.
     asked.current = "";
