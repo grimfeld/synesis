@@ -9,9 +9,11 @@ import {
   aliveAt,
   closeEventPick,
   eventDetails,
+  eventNeighbours,
   eventStart,
   pickEvent,
   pickedEventMark,
+  viewOnEvent,
 } from "../timelineEventPick";
 
 function doc(id: string, type: DocType = "character"): DocSummary {
@@ -236,5 +238,99 @@ describe("the Event pick", () => {
     expect(pickedLane(lanes, pick)).toBeNull();
     expect(closeEventPick(pick)).toBeNull();
     expect(pickEvent(null, "battle", null)).toEqual({ kind: "event", id: "battle" });
+  });
+});
+
+describe("Previous and Next", () => {
+  const ev = (id: string, title = id) => ({ ...doc(id, "event"), title, label: title });
+  const census = ev("census", "Census");
+  const birth = ev("birth", "Birth of Jesus");
+  const magi = ev("magi", "Visit of the Magi");
+  const flight = ev("flight", "Flight to Egypt");
+  const herod = ev("herod", "Death of Herod");
+  // Three Events on one Date, and one before and one after it.
+  const events = (only?: string[]) =>
+    buildLanes(
+      [
+        row(census, "start", date(-7)),
+        row(birth, "start", date(-5)),
+        row(magi, "start", date(-5)),
+        row(flight, "start", date(-5)),
+        row(herod, "start", date(-3)),
+      ].filter((r) => !only || only.includes(r.doc.id)),
+      [],
+      "Events",
+    ).find((l) => l.id === "events")!.marks;
+  const all = events();
+  const at = (id: string) => all.find((m) => m.doc.id === id)!;
+  const ids = (n: ReturnType<typeof eventNeighbours>) => [n.previous?.doc.id ?? null, n.next?.doc.id ?? null];
+
+  it("steps by Date, Events on the same Date in the order of their titles", () => {
+    expect(ids(eventNeighbours(all, at("census")))).toEqual([null, "birth"]);
+    expect(ids(eventNeighbours(all, at("birth")))).toEqual(["census", "flight"]);
+    expect(ids(eventNeighbours(all, at("flight")))).toEqual(["birth", "magi"]);
+    expect(ids(eventNeighbours(all, at("magi")))).toEqual(["flight", "herod"]);
+    expect(ids(eventNeighbours(all, at("herod")))).toEqual(["magi", null]);
+  });
+
+  it("keeps that order whatever order the marks come in", () => {
+    const shuffled = [all[4], all[2], all[0], all[3], all[1]];
+    expect(ids(eventNeighbours(shuffled, at("flight")))).toEqual(["birth", "magi"]);
+  });
+
+  it("tells two Events with one title and one Date apart by their ids", () => {
+    const a = { ...at("magi"), doc: { ...magi, id: "magi-a" } };
+    const b = { ...at("magi"), doc: { ...magi, id: "magi-b" } };
+    expect(ids(eventNeighbours([b, a], a))).toEqual([null, "magi-b"]);
+    expect(ids(eventNeighbours([b, a], b))).toEqual(["magi-a", null]);
+  });
+
+  it("has nothing either side of the only Event", () => {
+    const one = events(["census"]);
+    expect(ids(eventNeighbours(one, one[0]))).toEqual([null, null]);
+  });
+
+  it("finds the neighbours of an Event the list leaves out, where it would sit", () => {
+    // Filtered off the Events Lane, the picked Event still steps to those around its Date.
+    const shown = events(["census", "birth", "herod"]);
+    expect(ids(eventNeighbours(shown, at("magi")))).toEqual(["birth", "herod"]);
+  });
+
+  it("goes through each Event once, though it has several marks on the list", () => {
+    const twice = [...all, { ...at("birth"), key: "birth:other" }];
+    expect(ids(eventNeighbours(twice, at("census")))).toEqual([null, "birth"]);
+    expect(ids(eventNeighbours(twice, at("flight")))).toEqual(["birth", "magi"]);
+  });
+
+  it("skips what is not an Event, on a Subject's Lane", () => {
+    const jesus = doc("jesus");
+    const lane = buildLanes(
+      [row(jesus, "born", date(-5)), row(birth, "start", date(-5)), row(herod, "start", date(-3))],
+      [
+        { event: "birth", subject: "jesus", tie: "character" },
+        { event: "herod", subject: "jesus", tie: "character" },
+      ],
+      "Events",
+    ).find((l) => l.id === "jesus")!.marks;
+    const herodMark = lane.find((m) => m.doc.id === "herod")!;
+    expect(ids(eventNeighbours(lane, herodMark))).toEqual(["birth", null]);
+  });
+});
+
+describe("viewOnEvent", () => {
+  const mark = (from: number, to: number | null = null) => ({ from, to });
+
+  it("centres the view on an Event's Date and keeps its width", () => {
+    expect(viewOnEvent(mark(-5), [-100, 0])).toEqual([-55, 45]);
+  });
+
+  it("centres a Span shorter than the view on its middle", () => {
+    expect(viewOnEvent(mark(-20, 0), [-100, 0])).toEqual([-60, 40]);
+  });
+
+  it("widens the view to a Span longer than it, with room either side", () => {
+    const [from, to] = viewOnEvent(mark(-40, 40), [0, 10]);
+    expect(from).toBeLessThan(-40);
+    expect(to).toBeGreaterThan(40);
   });
 });

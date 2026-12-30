@@ -793,18 +793,23 @@ describe("Timeline", () => {
     });
   });
 
-  it("lands on a one-Character Event when its Hub opens it in the Timeline, bringing back its Character's Lane", () => {
+  it("picks a one-Character Event when its Hub opens it in the Timeline, and keeps its Character's Lane hidden", () => {
     cy.get("[data-testid=nav-timeline]").click();
-    cy.docByTitle("Paul").then((paul) => {
-      cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`).click({ force: true });
-      cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
-      cy.openDoc("Paul's conversion");
-      cy.get("[data-testid=hub-minitimeline] [data-testid=tl-open-full]").click();
-      cy.get("[data-testid=tl-search]").should("have.value", "Paul's conversion");
-      onLaneOf("Paul", "Paul's conversion").should("have.length", 1);
-      // Paul's Lane is no longer hidden; the search is the one filter left.
-      cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1");
-    });
+    cy.docByTitle("Paul").then((paul) =>
+      cy.docByTitle("Paul's conversion").then((ev) => {
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}] [data-testid=tl-lane-hide]`).click({ force: true });
+        cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+        cy.get("[data-testid=tl-filter]").invoke("attr", "data-active").then((active) => {
+          cy.openDoc("Paul's conversion");
+          cy.get("[data-testid=hub-minitimeline] [data-testid=tl-open-full]").click();
+          cy.get(eventCard).should("have.attr", "data-event", ev.id);
+          // A pick, not a filter: no search, Paul's Lane still hidden.
+          cy.get("[data-testid=tl-search]").should("have.value", "");
+          cy.get(`[data-testid=tl-lane][data-lane=${paul.id}]`).should("not.exist");
+          cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", active);
+        });
+      }),
+    );
   });
 
   it("says so when the filters match nothing, and clears them from there", () => {
@@ -1643,6 +1648,83 @@ describe("Timeline", () => {
     cy.get("[data-testid=tl-event-alive-item]")
       .eq(8)
       .should("have.text", "Cy Alive 08 (about 50)");
+  });
+
+  it("steps to the Event before and after by Date, those on one Date by title, through the Events Lane as filtered", () => {
+    // Two on one Date, one later; the search narrows the Events Lane to them.
+    cy.bridge("create_document", { docType: "event", title: "Cy Step 2", fields: { start: "900 BCE" } });
+    cy.bridge("create_document", { docType: "event", title: "Cy Step 1", fields: { start: "900 BCE" } });
+    cy.bridge("create_document", { docType: "event", title: "Cy Step 3", fields: { start: "300 BCE" } });
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("Cy Step 1").then((one) =>
+      cy.docByTitle("Cy Step 2").then((two) =>
+        cy.docByTitle("Cy Step 3").then((three) => {
+          cy.get("[data-testid=tl-search]").type("Cy Step");
+          cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${three.id}]`).click({
+            force: true,
+          });
+          cy.get(eventCard).should("have.attr", "data-event", three.id);
+          // The last one: Next is disabled.
+          cy.get("[data-testid=tl-event-next]").should("be.disabled");
+          cy.get("[data-testid=tl-event-previous]").should("have.attr", "title", "Cy Step 2").click();
+          cy.get(eventCard).should("have.attr", "data-event", two.id);
+          cy.get("[data-testid=tl-event-previous]").should("have.focus").click();
+          cy.get(eventCard).should("have.attr", "data-event", one.id);
+          // The first: Previous is disabled, and the focus goes on to Next, never to the page.
+          cy.get("[data-testid=tl-event-previous]").should("be.disabled");
+          cy.get("[data-testid=tl-event-next]").should("have.focus");
+          // The view moved to it: 900 BCE is the astronomical -899.
+          cy.get(plot).should(($svg) => {
+            const v = view($svg);
+            expect(v.from).to.be.below(-899);
+            expect(v.to).to.be.above(-899);
+          });
+          // A pick is no filter: the search is as it was.
+          cy.get("[data-testid=tl-search]").should("have.value", "Cy Step");
+          cy.get("[data-testid=tl-event-next]").click();
+          cy.get(eventCard).should("have.attr", "data-event", two.id);
+          cy.get("[data-testid=tl-event-next]").click();
+          cy.get(eventCard).should("have.attr", "data-event", three.id);
+          cy.get("[data-testid=tl-event-next]").should("be.disabled");
+          cy.get("[data-testid=tl-event-previous]").should("have.focus");
+        }),
+      ),
+    );
+  });
+
+  it("steps through the picked Subject's Events only, its Lane kept open", () => {
+    // Abraham crosses the Euphrates c. 1943 BCE; this one names him too, and
+    // the other, between them, does not.
+    cy.bridge("create_document", {
+      docType: "event",
+      title: "Cy Abraham Event",
+      fields: { start: "1900 BCE", characters: ["[[Abraham]]"] },
+    });
+    cy.bridge("create_document", { docType: "event", title: "Cy Between", fields: { start: "1920 BCE" } });
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("Abraham").then((abraham) =>
+      cy.docByTitle(euphrates).then((ev) =>
+        cy.docByTitle("Cy Abraham Event").then((later) => {
+          pickByName(abraham.id);
+          cy.get("[data-testid=tl-pick-zoom]").click();
+          cy.get(`${pickLane} [data-testid=tl-pick-mark][data-doc=${ev.id}]`).click({ force: true });
+          cy.get(eventCard).should("have.attr", "data-event", ev.id);
+          cy.get("[data-testid=tl-event-previous]").should("be.disabled");
+          cy.get("[data-testid=tl-event-next]").click();
+          // Over Cy Between, to his next Event; his Lane stays open.
+          cy.get(eventCard).should("have.attr", "data-event", later.id);
+          cy.get(pickLane).should("have.attr", "data-lane", abraham.id);
+          cy.get("[data-testid=tl-event-next]").should("be.disabled");
+          cy.get("[data-testid=tl-event-previous]").should("have.focus").click();
+          cy.get(eventCard).should("have.attr", "data-event", ev.id);
+          // Closing the card goes back to his Lane.
+          cy.get("[data-testid=tl-event-close]").click();
+          cy.get(pickLane).should("have.attr", "data-lane", abraham.id);
+        }),
+      ),
+    );
   });
 
   it("closes the Event's card when the Event is deleted", () => {

@@ -4,7 +4,7 @@
 // recorded and concludes nothing: an age is Dates subtracted, "about" when
 // the Dates cannot settle it.
 import type { BibleDate, DatedProperty, DocSummary, EventLink } from "./api";
-import { yearOf, type Lane, type Mark } from "./timeline";
+import { clampView, yearOf, type Lane, type Mark, type View } from "./timeline";
 import type { TimelinePick } from "./timelinePick";
 
 /** An age in whole years, and whether the Dates leave it uncertain. */
@@ -128,4 +128,56 @@ export function pickEvent(pick: TimelinePick | null, id: string, lane: Lane | nu
 export function closeEventPick(pick: TimelinePick): TimelinePick | null {
   if (pick.kind === "subject") return null;
   return pick.subject != null ? { kind: "subject", id: pick.subject } : null;
+}
+
+/** The Events either side of the picked one: null at an end, where its button is disabled. */
+export interface EventNeighbours {
+  previous: Mark | null;
+  next: Mark | null;
+}
+
+/** Events by Date, those on one Date by title, then by id: the same order every time. */
+function byDate(a: Pick<Mark, "from" | "doc">, b: Pick<Mark, "from" | "doc">): number {
+  return (
+    a.from - b.from ||
+    a.doc.title.localeCompare(b.doc.title) ||
+    (a.doc.id < b.doc.id ? -1 : a.doc.id > b.doc.id ? 1 : 0)
+  );
+}
+
+/**
+ * What Previous and Next on the Event's card go to (spec #445): the Events
+ * among `marks` (the open Subject's Lane, else the filtered Events Lane)
+ * before and after `current`, by Date (`byDate`), each Event once at its
+ * first mark. An Event the list leaves out (filtered off it) steps from
+ * where it would sit.
+ */
+export function eventNeighbours(marks: Mark[], current: Mark): EventNeighbours {
+  const first = new Map<string, Mark>();
+  for (const m of marks) {
+    if (m.type !== "event" || m.doc.id === current.doc.id) continue;
+    const seen = first.get(m.doc.id);
+    if (!seen || byDate(m, seen) < 0) first.set(m.doc.id, m);
+  }
+  let previous: Mark | null = null;
+  let next: Mark | null = null;
+  for (const m of first.values()) {
+    if (byDate(m, current) < 0) {
+      if (!previous || byDate(m, previous) > 0) previous = m;
+    } else if (!next || byDate(m, next) < 0) next = m;
+  }
+  return { previous, next };
+}
+
+/**
+ * Where stepping to an Event moves the view: centred on its Date (a Span's
+ * middle), as wide as `view` is; a Span longer than that is shown whole,
+ * with a tenth of it to spare on each side.
+ */
+export function viewOnEvent(m: Pick<Mark, "from" | "to">, [from, to]: View): View {
+  const end = m.to ?? m.from;
+  const long = end - m.from;
+  const width = Math.max(to - from, long * 1.2);
+  const mid = (m.from + end) / 2;
+  return clampView([mid - width / 2, mid + width / 2]);
 }
