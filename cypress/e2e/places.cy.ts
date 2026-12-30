@@ -707,4 +707,63 @@ describe("Places", () => {
     }
     liveWebGL2AtMost(1);
   });
+
+  describe("Link my Places to the Bible places list (PLAN §48)", () => {
+    freshVaultEachTest();
+    beforeEach(() => cy.openApp());
+
+    type Doc = { id: string; path: string; title: string };
+    const read = (d: Doc) => cy.task<string>("file:read", vaultFile(d.path));
+    const row = (title: string) => cy.contains("[data-testid=link-place]", title);
+    const tick = (title: string) => row(title).find("[data-testid=link-place-tick]");
+
+    it("reviews every Place without an ID, links the picks, and Undo puts every file back", () => {
+      // The demo Vault's Places all have an ID: two made before the list.
+      cy.bridge("create_document", { docType: "place", title: "Hebron", fields: { lat: 31.53, lon: 35.1 } });
+      cy.bridge("create_document", { docType: "place", title: "Bethel", fields: {} });
+      cy.openApp();
+      cy.docByTitle<Doc>("Hebron").then((hebron) => {
+        cy.docByTitle<Doc>("Bethel").then((bethel) => {
+          read(hebron).then((hebronBefore) => {
+            read(bethel).then((bethelBefore) => {
+              // From Hebron's Hub, which offers to link it alone.
+              cy.openDoc("Hebron");
+              cy.get("[data-testid=hub-place-link]").should("exist");
+              cy.runCommand("Link my Places to the Bible places list");
+              // Every match is shown first: the sure one ticked, the doubt not.
+              cy.get("[data-testid=link-place]").should("have.length", 2);
+              tick("Hebron").should("be.checked");
+              tick("Bethel").should("not.be.checked");
+              cy.get("[data-testid=link-places-count]").should("contain", "2 Places").and("contain", "1 ticked");
+              row("Bethel")
+                .find("[data-testid=link-place-choice]")
+                .should("have.length", 2)
+                .first()
+                .then(($c) => {
+                  const picked = $c.attr("data-id");
+                  cy.wrap($c).click();
+                  tick("Bethel").should("be.checked");
+                  cy.get("[data-testid=link-places-confirm]").should("contain", "Link 2 Places").click();
+                  cy.get("[data-testid=link-places]").should("not.exist");
+                  cy.contains("[data-sonner-toast]", "2 Places linked").should("be.visible");
+                  read(hebron).should("match", /^bible_place: a85151a$/m).and("contain", "Hébron").and("contain", "lat: 31.53");
+                  read(bethel).should("match", new RegExp(`^bible_place: ${picked}$`, "m")).and("match", /^lat: /m);
+                  // The Hub knows it at once: no more offer to link it.
+                  cy.get("[data-testid=hub-place-link]").should("not.exist");
+                  cy.contains("[data-sonner-toast] button", "Undo").click();
+                  cy.contains("[data-sonner-toast]", "Undone").should("be.visible");
+                  read(hebron).should("equal", hebronBefore);
+                  read(bethel).should("equal", bethelBefore);
+                  cy.get("[data-testid=hub-place-link]").should("exist");
+                  // Undone, both are offered again.
+                  cy.runCommand("Link my Places to the Bible places list");
+                  cy.get("[data-testid=link-place]").should("have.length", 2);
+                  cy.get("[data-testid=link-places-cancel]").click();
+                });
+            });
+          });
+        });
+      });
+    });
+  });
 });
