@@ -168,8 +168,8 @@ impl Vault {
             }
         }
         // Last, so a refusal (a Border still downloading) leaves both pages.
-        // Told apart from an ordinary deletion in what syncs by #492.
-        if let Err(e) = self.delete(&plan.other.id) {
+        // Told apart from an ordinary deletion in what syncs (#492).
+        if let Err(e) = self.delete_merged(&plan.other.id) {
             self.put_back(&written);
             return Err(e);
         }
