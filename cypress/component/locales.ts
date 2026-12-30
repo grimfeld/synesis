@@ -240,7 +240,7 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
-      // The filter row on a phone (PLAN §51): its two buttons, then every
+      // The filter row on a phone (PLAN §53): its two buttons, then every
       // active filter on one line that scrolls sideways ("Événements masqués",
       // "Seulement les résultats pour « … »", "1 non daté non affiché"); the
       // sheet with every filter; and the search's list over the Timeline.
@@ -419,7 +419,7 @@ describe("Locale layout", () => {
         });
       }
 
-      // The search's list (PLAN §51): "Aucune Date que la Chronologie puisse
+      // The search's list (PLAN §53): "Aucune Date que la Chronologie puisse
       // montrer…" and "N'afficher que les résultats pour…" wrap inside it.
       it("keeps the Timeline search's list inside the screen, every line inside it", () => {
         const title = `Cy Search ${"Nebuchadnezzar".repeat(3)}`;
@@ -880,6 +880,24 @@ describe("Locale layout", () => {
         cy.get('[data-testid=folder-tree-note] [data-folder="Sermons/2026"] > [data-testid=folder-row]').click();
         cy.contains("[data-testid=folder-tree-note] [data-testid=doc-item]", "Week 10").should("be.visible");
         cy.get("[data-testid=sidebar-tutorial-note]").should("be.visible");
+        expectNoOverflow();
+      });
+
+      // "Lieux qui semblent n’en faire qu’un", two long titles with their
+      // paths, and Fusionner beside Pas le même (spec #486): pairs and their
+      // buttons wrap inside the sidebar on a 320px phone.
+      it("keeps the Places that look like one inside the sidebar on a narrow phone", () => {
+        cy.bridge("create_document", {
+          docType: "place",
+          title: "Antioch on the Orontes, the capital of Roman Syria",
+          fields: { bible_place: "ae41ab4" },
+        });
+        cy.viewport(320, 640);
+        cy.openApp();
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=group-ambiguous]").click();
+        cy.get("[data-testid=place-duplicate]").should("have.length", 1);
+        cy.get("[data-testid=place-duplicate-not-same]").should("be.visible");
         expectNoOverflow();
       });
 
@@ -1492,6 +1510,27 @@ describe("Locale layout", () => {
         cy.openDoc("The brothers at Antioch");
         cy.get("[data-testid=toggle-panel]").click();
         cy.get("[data-testid=linkables]").should("exist");
+        expectNoOverflow();
+      });
+
+      it("keeps the Bible places named in a Note inside the panel", () => {
+        // PLAN §51: a row's name and verse wrap, and so does Show more, and
+        // the places a shared name asks between.
+        cy.bridge("create_document", {
+          docType: "note",
+          title: "Paul en Macédoine",
+          fields: {},
+          body: "Paul quitta Troas pour Philippes, Thessalonique, Bérée, Athènes, Lystre et Icone. Ben-hadad monta à Aphek.\n",
+        });
+        cy.openApp();
+        cy.openDoc("Paul en Macédoine");
+        cy.get("[data-testid=toggle-panel]").click();
+        cy.get("[data-testid=named-place]").should("have.length", 5);
+        cy.get("[data-testid=named-places-more]").click();
+        cy.get("[data-testid=named-place]").should("have.length", 7);
+        expectNoOverflow();
+        cy.get("[data-testid=named-place-link][data-target='Aphek']").click();
+        cy.get("[data-testid=named-place-pick]").should("have.length", 5);
         expectNoOverflow();
       });
 

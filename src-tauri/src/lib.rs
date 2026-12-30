@@ -10,6 +10,7 @@ use engine::canvas::Canvas;
 use engine::document::DocType;
 use engine::index::{DocSummary, GraphLevel, Linkable};
 use engine::merge_queue::MergeQueue;
+use engine::place_duplicates::{self, PlacePair};
 use engine::place_kinds::{self, CustomKind};
 use engine::place_links::{LinkedPlace, PlaceLinkResult, PlacePick, PlaceUndoResult};
 use engine::properties::{PropertySchema, PropertyType};
@@ -1076,6 +1077,16 @@ fn linkables(state: State<AppState>, id: String, text: String) -> CmdResult<Vec<
     state.with_vault(|v| api::linkables(v, &id, &text))
 }
 
+/// Bible places the text being written names that the Vault does not hold
+/// (`api::named_places`).
+#[tauri::command]
+fn named_places(
+    state: State<AppState>,
+    text: String,
+) -> CmdResult<Vec<engine::gazetteer::NamedPlace>> {
+    state.with_vault(|v| api::named_places(v, &text))
+}
+
 /// Link some Unlinked mentions of `target_id`.
 ///
 /// One call whether the user clicked a single row or "Link all": a batch that
@@ -1329,6 +1340,21 @@ async fn gallery_skin(file: String) -> CmdResult<Skin> {
         return Err(format!("not a Skin gallery file: {file}"));
     }
     skin::parse(&fetch_gallery_file(&file).await?).map_err(err)
+}
+
+/// Pairs of Places that look like one, those marked Not the same left out
+/// (spec #486). Reads only.
+#[tauri::command]
+fn place_duplicates(state: State<AppState>) -> CmdResult<Vec<PlacePair>> {
+    state.with_vault(|v| v.place_duplicates())
+}
+
+/// Mark two Places as Not the same, on every Device (a synced config file).
+#[tauri::command]
+fn mark_not_same_places(state: State<AppState>, a: String, b: String) -> CmdResult<()> {
+    state.with_vault(|v| place_duplicates::mark_not_same(v.root(), &a, &b))?;
+    pairing::notify(&state);
+    Ok(())
 }
 
 /// The Vault's custom Place kinds (PLAN §27.4).
@@ -1876,6 +1902,7 @@ pub fn run() {
             resolve_many,
             names,
             linkables,
+            named_places,
             link_mentions,
             undo_link_mentions,
             merge_preview,
@@ -1899,6 +1926,8 @@ pub fn run() {
             set_appearance,
             place_kinds,
             set_place_kinds,
+            place_duplicates,
+            mark_not_same_places,
             gazetteer,
             place_verses,
             place_sites,

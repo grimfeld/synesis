@@ -227,9 +227,36 @@ export interface Linkable {
   ambiguous: DocSummary[];
 }
 
+/**
+ * A Bible place name in the text being written that no page of the Vault
+ * holds (PLAN §51): offered beside the Linkables, one per name.
+ */
+export interface NamedPlace {
+  /** The name as the list spells it ("Philippes"). */
+  name: string;
+  /** UTF-16 offsets of its first occurrence written with a capital, as for a Linkable. */
+  start: number;
+  end: number;
+  /** That occurrence as written. */
+  matched: string;
+  /** How many times it is written with a capital. */
+  count: number;
+  /** The Bible places of that name, those the text's Passages cite first, each with the verse that ranked it. */
+  places: GazetteerHit[];
+}
+
 export interface AmbiguousTitle {
   title: string;
   docs: DocSummary[];
+}
+
+/** Two Places that look like one: the same Bible place, by ID or by names and position. */
+export interface PlacePair {
+  /** The two pages, by title then path. */
+  a: DocSummary;
+  b: DocSummary;
+  /** The ID of the Bible place both are. */
+  bible_place: string;
 }
 
 /** What a linking edit changed, so a batch can be undone. */
@@ -1427,6 +1454,8 @@ export const api = {
     query<UnlinkedMentions>({ kind: "unlinkedMentions", id }),
   linkables: (id: string, text: string) =>
     invoke<Linkable[]>("linkables", { id, text }),
+  namedPlaces: (text: string) =>
+    invoke<NamedPlace[]>("named_places", { text }),
   ambiguousTitles: () => query<AmbiguousTitle[]>({ kind: "ambiguousTitles" }),
   linkMentions: (
     targetId: string,
@@ -1541,6 +1570,11 @@ export const api = {
   /** The Vault's custom Place kinds (PLAN §27.4). */
   placeKinds: () => invoke<CustomKind[]>("place_kinds"),
   setPlaceKinds: (kinds: CustomKind[]) => invoke<void>("set_place_kinds", { kinds }),
+  /** Pairs of Places that look like one, those marked Not the same left out. */
+  placeDuplicates: () => invoke<PlacePair[]>("place_duplicates"),
+  /** Mark two Places as Not the same, on every Device. */
+  markNotSamePlaces: (a: string, b: string) =>
+    invoke<void>("mark_not_same_places", { a, b }),
   versions: (id: string) => invoke<Version[]>("versions", { id }),
   saveVersion: (id: string, label: string) =>
     invoke<Version>("save_version", { id, label }),

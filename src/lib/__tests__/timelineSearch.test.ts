@@ -1,4 +1,4 @@
-// The Timeline's search (PLAN §51): what it lists, in which order, and what
+// The Timeline's search (PLAN §53): what it lists, in which order, and what
 // each match says about itself.
 import { describe, expect, it } from "vitest";
 import type { DatedProperty, DocSummary, DocType, EventCharacters, EventLink } from "../api";

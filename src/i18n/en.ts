@@ -106,7 +106,7 @@ export const en = {
   tl_filter_types: "Kinds",
   tl_filter_tags: "Tags",
   tl_filter_props: "Dates",
-  /** The filter row (PLAN §51): Display holds the two options that are not filters. */
+  /** The filter row (PLAN §53): Display holds the two options that are not filters. */
   tl_display: "Display",
   tl_period_use_view: "Use the years on screen",
   tl_filter_no_choices: "Nothing to choose from yet",
@@ -117,7 +117,7 @@ export const en = {
   tl_active_hidden: (n: number) => `${n} hidden`,
   tl_search_open: "Open search",
   tl_search_close: "Close search",
-  /** The Timeline's search (PLAN §51): it goes to a match and hides nothing. */
+  /** The Timeline's search (PLAN §53): it goes to a match and hides nothing. */
   tl_search: "Search",
   tl_search_label: "Search Subjects and Events",
   tl_search_none: (q: string) => `No Subject or Event matches “${q}”`,
@@ -270,8 +270,24 @@ export const en = {
     "Subjects and Sources this document names without linking. Linking one inserts a link and leaves the words as they are.",
   no_linkables: "No unlinked names in this document.",
   linkable_count: (n: number) => `${n}×`,
+  /** Bible places the document names that the Vault does not hold (PLAN §51). */
+  named_places: "Bible places",
+  named_places_hint: "Bible places this document names that your Vault does not hold yet.",
+  named_places_more: (n: number) => `Show ${n} more`,
+  named_places_fewer: "Show fewer",
+  named_place_make: (name: string) => `Make the Place ${name} and link it`,
+  named_place_pick: "More than one Bible place has this name. Pick one:",
   ambiguous_pick: "More than one page goes by this name. Pick one:",
   ambiguous_titles: "Ambiguous titles",
+  /** Places that look like the same one, in the list of shared titles (spec #486). */
+  duplicates: {
+    heading: "Places that look like one",
+    none: "No duplicates",
+    merge: "Merge",
+    not_same: "Not the same",
+    merge_label: (a: string, b: string) => `Merge ${a} and ${b}`,
+    not_same_label: (a: string, b: string) => `${a} and ${b} are not the same`,
+  },
   via: "via",
   inferred: "inferred",
   dates: "Dates",

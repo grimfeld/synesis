@@ -71,7 +71,7 @@ export const pickClusteredEvent = (id: string) => {
 export const pressEscape = () => cy.press(Cypress.Keyboard.Keys.ESC);
 
 /**
- * Fit all, after a Period moved the view to its years (PLAN §51): with "Only
+ * Fit all, after a Period moved the view to its years (PLAN §53): with "Only
  * what's on screen" on, whoever is still missing is left out by the filters,
  * not by the years shown.
  */

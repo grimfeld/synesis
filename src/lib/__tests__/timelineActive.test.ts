@@ -1,4 +1,4 @@
-// The Timeline's filter row (PLAN §51): what each active filter reads as, in
+// The Timeline's filter row (PLAN §53): what each active filter reads as, in
 // which order, and what removing one leaves.
 import { describe, expect, it } from "vitest";
 import { en } from "@/i18n/en";

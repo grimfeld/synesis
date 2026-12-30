@@ -1268,7 +1268,7 @@ The Timeline knew *when* but not *where*, the Map *where* but not *when* (§19.6
 3. **The Period reads as text** on both views ("640–580 BCE", the era named once when both ends share it) and clears in one click. The years are typed as positive numbers with a BCE/CE toggle each; ends typed the wrong way round are put in order.
 4. **Character↔Place ties** (#41). A Character is in a Place for life by naming it in `places` (the existing List, reused per ADR 0006); through an Event naming both, only for the Event's time. An Event is in the Place it names. The engine answers them as one query (`placeTies`), each with the Event's `start`/`end` or none. *Since §38.3*, a third kind: a Character is in the Place named as where they were born or died (`born_place`, `died_place`) at that Date alone, never for life; each tie carries its kind (`places`, `born`, `died`, `event`). A Place's Hub lists the Characters tied to it, a Character's Hub its Places, from both sources, each with when.
 5. **Places in the filter** (#44) keep themselves, and the Characters and Events tied to one of them while the tie holds within the Period. A Tag keeps what carries it, and also a Place where something carrying it, and itself in the Period, is tied in the Period: "prophet" keeps Jerusalem while Jeremiah is there. The Period row has a searchable Places picker and a chip per chosen Place and Tag, each with ✕.
-6. **The Timeline** (#42) gains the Period row (from/to fields, the text, Clear, the undated count, the Places and Tag chips). Its zoom stays independent of the Period. *Since §51:* setting a Period on the Timeline moves the view to it; moving and zooming still never change the Period. The Tag chips moved out of the Timeline's own Filter state into the shared one.
+6. **The Timeline** (#42) gains the Period row (from/to fields, the text, Clear, the undated count, the Places and Tag chips). Its zoom stays independent of the Period. *Since §53:* setting a Period on the Timeline moves the view to it; moving and zooming still never change the Period. The Tag chips moved out of the Timeline's own Filter state into the shared one.
 7. **The Map** (#43) gains the same row and a two-ended time slider under it, over every year the Vault's Dates name: its ends widen or narrow the Period, its middle moves it whole, by drag or keyboard. The view no longer refits while the slider moves. In a Period the Map shows the Places that overlap it, only the Journeys whose Span overlaps it (in the Journeys chips too; an undated Journey stays, like a Place), and each Event of those years as a small mark beside its Place's pin. Journeys answer to the Period alone, never to the shared Places or Tags: they are routes, not Places. With a Period set, a click on a pin opens its card listing the **Characters here** in those years; without one it opens the Hub as before. *Revised (spec #433, §48):* the card opens with or without a Period; the Hub opens on a double-click or from the card's **Open Hub**. Characters are never marks of their own.
 8. **Borders** (#45, #47, ADR 0023). A region Place may have a Border: a `.geojson` file beside the Place, named in its built-in `border` Link Property, so the Place stays plain markdown. **Draw Border** (a Command, and a button in the Hub's Border section) is a drawing mode on the Map: click corners, drag one to move it, double-click to close; **Edit Border** brings the corners back, **Delete Border** removes the Property after a confirm, and the file unless another region names it; deleting a region deletes its Border file the same way, as a Composition's Board goes with it. Only a region has a Border: the engine refuses the commands for any other Place, and the Hub and the Commands offer them only on a region. A `border` that names anything but a `.geojson` file inside the Vault (a note, a path out of it) is reported on the Hub and never read, written or deleted. **Import Border** copies a picked `.geojson` whole, every piece kept (islands, separate parts); a file with no Polygon or MultiPolygon is refused with the reason and nothing is written. A missing, malformed or not-yet-downloaded file is a warning on the Place's Hub, and the region is shown by its name, as one without a Border is.
 9. **A Border is drawn** as a filled, outlined area in the region's pin colour, from Skin tokens, so it follows the Skin and dark mode. It has no dates of its own: it shows only while its region is in the Period, so Judah and Roman Judea never overlap on screen. A region with a Border and no coordinates goes through the Period module too.
@@ -1857,11 +1857,11 @@ Engine: `place_merge.rs` and `place_merge/followers.rs` (links, names another pa
 
 ### Not here
 
-The "likely duplicate" listing ADR 0032 names for a page that comes back: there is no such list yet (another part of #394), so the page is simply back.
+The "likely duplicate" listing ADR 0032 names for a page that comes back is §52: that page shares the kept page's names and ID, so it is listed there with no record of its own.
 
 ## 50. Linking existing Places and merging duplicates: linking (spec #484, part of #394)
 
-Places made before the list of Bible places and its IDs were tied together (§43 "The ID", ADR 0029), or made by typing a title alone, have no `bible_place`, so they get none of what the list knows: the position, the kind, the modern name, the other language's name, the Possible sites (§47). One action links them, after the user has seen every match. Merging duplicates is §49; finding them, the last part of #394, is still to come.
+Places made before the list of Bible places and its IDs were tied together (§43 "The ID", ADR 0029), or made by typing a title alone, have no `bible_place`, so they get none of what the list knows: the position, the kind, the modern name, the other language's name, the Possible sites (§47). One action links them, after the user has seen every match. Merging duplicates is §49; finding them is §52.
 
 ### Linking existing Places
 
@@ -1894,9 +1894,66 @@ The Tutorial *Tidying Places* (`tidy-places`, en and fr) is listed on the Map an
 
 #### Out of scope
 
-Merging Places (§49), finding duplicates (the last part of #394), and linking without the user asking.
+Merging Places (§49), finding duplicates (§52), and linking without the user asking.
 
-## 51. Timeline rework: search, filters and the Period (spec #385, part 4 of the Timeline rework)
+## 51. Bible places named in the text (spec #514, part 1 of #395)
+
+**Linkable names** listed only names the Vault already has: in "Paul quitta Troas pour Philippes", with only Troas in the Vault, Philippes went unnoticed, and adding it meant leaving the text, finding the place and coming back to link it. Below the user's own names, the side panel now lists the Bible places the document names that the Vault does not hold, and one click makes the Place and links the word. Hiding a suggested name is the second part of #395. Vocabulary in [CONTEXT.md](../CONTEXT.md): **Linkable**, which such a place is not, since there is no page to link yet.
+
+### The group
+
+1. **Bible places** (`NamedPlaces`, `src/components/RightPanel.tsx`) comes right after **Linkable names**, wherever that shows while writing: in Notes, Clippings and Compositions, not in Reading mode, not on a locked document. With nothing to suggest it is not shown. Nothing is marked in the text itself.
+2. **One row per name as written**, in the order first written, each with a verse that names the place (a cited one when there is one); "Philippi" and "Philippes" are two rows. The group starts open with the first five, then **Show more**; its title gives the total. Clicking a name selects where it is written, as in **Linkable names**. Rows wrap at phone width.
+3. **The names looked for** are each place's English title without its number, its French title and its other Bible spellings from the list of Bible places (§40), in both languages whatever the app's language. A name only counts written with a capital.
+4. **The text that counts is a Linkable's** (ADR 0011): a whole word, a French elision before it allowed ("d'Éphèse"), never inside a Passage, a link or a heading.
+5. **Not what the Vault holds.** A name that is the title or an Alias of any page is not listed, and neither is a place a Vault Place already is (by `bible_place` or recognition, §43), under any of its names.
+6. **One query while writing** (`named_places`, `api::named_places` over `gazetteer::named_in`), on the Passages the editor's text already has, at most 50 rows; `perfbench.rs` times it on long Notes, so typing stays as smooth as before.
+
+### The doubtful names
+
+1. **Decided when the list is built, not while writing.** `scripts/gazetteer.mjs` writes `crates/engine/data/gazetteer-doubtful.tsv`, one line per spelling with why: an ordinary word in English or French (a lowercase entry of the en_US or fr Hunspell dictionary), the name of a person in the Bible (ACAI's people), or 3 letters or fewer. The mark belongs to the spelling: "Dan" is doubtful for every place called Dan. "On", "Pont", "Midi", "Dan", "Juda" and "Abel" are among them.
+2. **Listed only with their verse.** A doubtful name is listed only for the places one of whose verses the document cites, or whose Chapter it cites, among the Passages already detected. "On" shows in a Note citing Genesis 41:45, or Genesis 41, and not in one that cites nothing or Genesis 40.
+
+### The click
+
+1. **One click makes the Place** as picking it from the New Place list does (`pickedPlace`, §43): its title in the app's language, the other language's name an Alias, its position, modern name, kind and `bible_place`. It then links the first capitalised occurrence where it stands, `[[Philippi|Philippes]]` with the app in English, `[[Philippes]]` in French: the sentence reads the same, and one undo in the editor takes the link out (the Place stays). In a Clipping the link goes around the word and the quoted words stay as they are, as with **Linkable names**.
+2. **A shared name asks which one.** The link icon of a name several Bible places share opens "More than one Bible place has this name. Pick one:", each place with its note and first verse, the places in the cited verses first. Nothing is made until one is picked.
+3. **Then the row leaves the list,** once the new Place is indexed. The focus goes to the row that takes its place, else the one before, else, when the group empties, the **Linkable names** header.
+4. **A failing create** shows an error toast; the text is unchanged and the focus stays on the row's button.
+
+### The Tutorial
+
+*Linkables & Unlinked mentions* teaches it on Tarsus in "The brothers at Antioch".
+
+### Out of scope
+
+Hiding a suggested name (the second part of #395), any mark in the text, suggesting places across the whole Vault at once, suggesting people or other Subjects the Vault does not hold, and making a Place without a click.
+
+## 52. Linking existing Places and merging duplicates: finding duplicates (spec #486, part of #394)
+
+Two pages about one place could sit in the Vault unnoticed: nothing pointed them out, so the user never thought to merge them (§49). The sidebar's list of shared titles, **Ambiguous titles**, now also lists the Places that look like the same one, in pairs, each with **Merge** and **Not the same**. The app still never decides that two pages are one place: it only lists them (§43, "Never a refusal").
+
+### Decided
+
+1. **What makes a pair** (`Vault::place_duplicates`, `crates/engine/src/place_duplicates.rs`). Two Places are listed when they have the same `bible_place` ID (one the list does not know counts as itself), or when the one Bible place their names and position fit is the same (`gazetteer::same_entry`, the `Tie::Same` that ticks a Place in the linking review, §50: within `SAME_PLACE_KM`, a region by its name alone). A name several Bible places share with no single one nearby, or a name with no position, makes no pair: the spec asks for names and position. Three Places of one place are three pairs, so each can be told apart on its own. Pairs come in order of title, then path.
+2. **Merge** opens the Merge dialog (§49) for that pair: the pair's first page is kept by default and the other is picked already; the user can switch. Cancel brings the focus back to that pair's Merge; after a Merge the list is read again and the focus goes to the next pair's Merge, else the group's toggle. On a phone, keeping the other page opens it and closes the sidebar's sheet, so the focus goes to that page's Merge button instead. While the group is open, the list is read again whenever the Vault's pages change: an Undo of a Merge, a page merged or deleted from its Hub, a new duplicate.
+3. **Not the same** hides the pair on every Device: the pair of document IDs, sorted, goes in `.bible-study/not-same-places.json`, a config file (ADR 0016) that Pairing carries whole, the newest write winning. Nothing is written in the pages. So a pair marked on two Devices before they synced can lose one mark, the older file giving way to the newer whole, and that pair comes back: the user marks it again (the Tutorial says so). The focus goes to the next pair's Not the same, else the group's toggle.
+4. **A page brought back** after a Merge, because another Device had edited it meanwhile (§49 item 10), has the kept page's names and ID, so it is listed as a pair with it, with no record of its own.
+5. **States.** With no pair, a line says **No duplicates** (it replaces the "—" of the shared titles). Many pairs scroll within the group; at phone width a pair's pages and buttons wrap.
+
+### Where it lives
+
+Engine: `place_duplicates.rs` (`place_duplicates`, `mark_not_same`, `not_same`), the commands `place_duplicates` and `mark_not_same_places { a, b }` in the Tauri shell (which tells paired Devices), the dev bridge and the web test build. UI: `AmbiguousTitles()` in `src/components/AppSidebar.tsx`, strings `t.duplicates`; the dialog `{ kind: "merge-places", id, other?, returnFocus? }` in the store, `MergePlaces`'s `otherId`.
+
+### Tutorial and tests
+
+The Tutorial *Tidying Places* (`tidy-places`, en and fr) makes a second Corinth from the list, opens its pair's Merge and cancels it, then marks it Not the same; its walk is `cypress/e2e/tutorials/tidy-places.cy.ts`. Engine: same ID, names and position, a pair marked Not the same left out and its file synced as config (`place_duplicates.rs`); a page brought back after a Merge listed as a pair (`crates/engine/tests/sync_two_devices.rs`). Component: the group, Merge, Not the same, focus and scrolling (`cypress/component/place-duplicates.cy.ts`), and French and English at phone width (`locales.ts`).
+
+### Not here
+
+Pairs of anything but Places, and merging or linking without the user asking.
+
+## 53. Timeline rework: search, filters and the Period (spec #385, part 4 of the Timeline rework)
 
 Narrowing the Timeline was spread over a search box, a Filter button showing only a number and the Period row. Search hid everyone else, those who lived at the same time included, and a phone had no search box. Setting a Period could leave an empty screen.
 

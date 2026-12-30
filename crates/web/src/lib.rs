@@ -339,6 +339,10 @@ impl State {
                 let (id, text): (String, String) = (arg(&a, "id")?, arg(&a, "text")?);
                 ok(api::linkables(self.vault()?, &id, &text).map_err(err)?)
             }
+            "named_places" => {
+                let text: String = arg(&a, "text")?;
+                ok(api::named_places(self.vault()?, &text).map_err(err)?)
+            }
             "link_mentions" => {
                 let target: String = arg(&a, "targetId")?;
                 let mentions: Vec<api::MentionRef> = arg(&a, "mentions")?;
@@ -424,6 +428,12 @@ impl State {
             }
             "appearance" => ok(engine::skin::appearance(self.vault()?.root())),
             "place_kinds" => ok(engine::place_kinds::list(self.vault()?.root())),
+            "place_duplicates" => ok(self.vault()?.place_duplicates().map_err(err)?),
+            "mark_not_same_places" => {
+                let (x, y): (String, String) = (arg(&a, "a")?, arg(&a, "b")?);
+                let root = self.vault()?.root().to_path_buf();
+                ok(engine::place_duplicates::mark_not_same(&root, &x, &y).map_err(err)?)
+            }
             "set_place_kinds" => {
                 let kinds: Vec<engine::place_kinds::CustomKind> = arg(&a, "kinds")?;
                 ok(engine::place_kinds::save(self.vault()?.root(), &kinds).map_err(err)?)
