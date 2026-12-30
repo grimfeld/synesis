@@ -1161,6 +1161,9 @@ from the decisions above:
 
 - Which online layer serves the close-up detail from zoom 8, and on what
   terms: it is still OpenStreetMap's standard tiles, as before this session.
+  *Settled for the Map view (2026-12-29, issue #418):* it has no online
+  layer; only Set location keeps OpenStreetMap's tiles past zoom 7, until
+  #412's part 3.
 
 ## 28. Sources: a kind picker, Properties out of the header, a Shelved sidebar (grilling session, 2026-10-17)
 
