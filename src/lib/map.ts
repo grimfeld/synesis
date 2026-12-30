@@ -8,6 +8,7 @@
 // Book a Place is mentioned in, and whether anything mentions it at all.
 import { unpackVerse, type BookMeta, type DocSummary, type Frontmatter, type GazetteerHit, type Lang, type NameEntry } from "./api";
 import { fold } from "./names";
+import { tieEntry } from "./tieList";
 
 /** What the Map's four filters currently restrict to (PLAN §19.5). */
 export interface MapFilters {
@@ -307,6 +308,16 @@ export function placeRow(hit: GazetteerHit, books: BookNames, lang: Lang): Place
     verses: verseLabels(shownVerses(hit), books),
     count: hit.verses,
   };
+}
+
+/**
+ * The link a Stop picked for `place` is written as in the Journey's
+ * `places`: `[[Title]]`, or a path link to that very page when another of
+ * `docs` shares its title, as every tie is (`tieEntry`, PLAN §42). A Place
+ * just made from the Bible places counts though `docs` does not hold it yet.
+ */
+export function stopEntry(place: DocSummary, docs: DocSummary[]): string {
+  return tieEntry(place, docs);
 }
 
 /**

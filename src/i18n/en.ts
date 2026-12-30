@@ -170,7 +170,7 @@ export const en = {
     "Subjects and Sources this document names without linking. Linking one inserts a link and leaves the words as they are.",
   no_linkables: "No unlinked names in this document.",
   linkable_count: (n: number) => `${n}×`,
-  ambiguous_pick: "Two documents share this name — pick one:",
+  ambiguous_pick: "More than one page goes by this name. Pick one:",
   ambiguous_titles: "Ambiguous titles",
   via: "via",
   inferred: "inferred",

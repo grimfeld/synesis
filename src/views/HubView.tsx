@@ -80,7 +80,7 @@ import {
 } from "@/lib/library";
 import { quoteBody } from "@/lib/clippingBody";
 import { removeField, setField } from "@/lib/frontmatter";
-import { kindCatalogue, kindOf, pickedPlace, stopChoices, type KindDef, type StopChoice } from "@/lib/map";
+import { kindCatalogue, kindOf, pickedPlace, stopChoices, stopEntry, type KindDef, type StopChoice } from "@/lib/map";
 import { usePlaceQuestion } from "@/components/PlaceQuestion";
 import { addAtlas, removeMap } from "@/lib/atlas";
 import { pinIconSvg } from "@/lib/pinIcons";
@@ -1501,9 +1501,8 @@ function JourneySection({
       )}
       <StopPicker
         page={id}
-        onAdd={(title) =>
-          write([...places(), `[[${title}]]`])
-        }
+        // A path link to that very page when its title is shared (PLAN §42).
+        onAdd={(place) => write([...places(), stopEntry(place, s.docs)])}
       />
       <Button
         size="sm"
@@ -1530,7 +1529,7 @@ function JourneySection({
  * runs, and appends: the move buttons put a Stop where it belongs. `page` is
  * the Journey's: the Bible places its Passages name come first (§40).
  */
-function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => void }) {
+function StopPicker({ page, onAdd }: { page: string; onAdd: (place: DocSummary) => void }) {
   const s = useStore();
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -1560,12 +1559,12 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
     if (busy) return;
     setBusy(true);
     try {
-      if (c.kind === "place") onAdd(c.doc.title);
+      if (c.kind === "place") onAdd(c.doc);
       else {
         // The names a pick gives (PLAN §42): its title, Aliases and `bible_place`.
         const p = pickedPlace(c.hit, lang, places);
         const d = await s.createDoc("place", p.title, p.fields, undefined, false);
-        onAdd(d.summary.title);
+        onAdd(d.summary);
       }
       setQ("");
       input.current?.focus();
