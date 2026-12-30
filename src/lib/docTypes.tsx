@@ -340,12 +340,19 @@ export function unpickTie(value: string | undefined, id: string): string {
 
 /**
  * The New Event dialog's Place fields for the Place picked, or none when the
- * pick is cleared: its title, its id, and the link that ties that very page
- * (`tieEntry`, a path link when another page shares its title).
+ * pick is cleared: its title and its id.
  */
-export function eventPlaceFields(doc: DocSummary | undefined, docs: DocSummary[]): Record<string, string> {
-  if (!doc) return { place: "", place_id: "", place_link: "" };
-  return { place: doc.title, place_id: doc.id, place_link: tieEntry(doc, docs) };
+export function eventPlaceFields(doc: DocSummary | undefined): Record<string, string> {
+  return { place: doc?.title ?? "", place_id: doc?.id ?? "" };
+}
+
+/**
+ * The New Event form at Create, its Place picked linked against `docs` as they
+ * are then (`tieEntry`, a path link when another page shares its title).
+ */
+export function withPlaceLink(f: Record<string, string>, docs: DocSummary[]): Record<string, string> {
+  const place = docs.find((d) => d.id === f.place_id);
+  return place ? { ...f, place_link: tieEntry(place, docs) } : f;
 }
 
 /**
@@ -391,7 +398,7 @@ export const FRONTMATTER: Record<
   },
   event: (f) => {
     const out: Frontmatter = spanOf("event", f);
-    // `place_link` is the link made for the Place picked (`eventPlaceFields`:
+    // `place_link` is the link made for the Place picked (`withPlaceLink`:
     // a path link when its title is shared); a bare title is linked by name.
     if (f.place_link) out.place = f.place_link;
     else if (f.place) out.place = `[[${f.place}]]`;

@@ -9,6 +9,7 @@ import {
   dateAdds,
   dateRows,
   eventPlaceFields,
+  withPlaceLink,
   pickTie,
   pickedTies,
   propertiesLeftOut,
@@ -123,19 +124,30 @@ describe("FRONTMATTER", () => {
     const second = place("p-eph2", "Places/Ephesus (Asia).md");
     const docs = [first, second];
 
+    // What Create writes: the fields set at the pick, linked against the Vault's
+    // pages as they are then.
+    const created = (picked: DocSummary | undefined, at: DocSummary[]) =>
+      FRONTMATTER.event!(withPlaceLink(eventPlaceFields(picked), at));
+
     it("links the very Place picked when another Place shares its title", () => {
-      expect(FRONTMATTER.event!(eventPlaceFields(second, docs)).place).toBe(
-        "[[Places/Ephesus (Asia)|Ephesus]]",
-      );
-      expect(FRONTMATTER.event!(eventPlaceFields(first, docs)).place).toBe("[[Places/Ephesus|Ephesus]]");
+      expect(created(second, docs).place).toBe("[[Places/Ephesus (Asia)|Ephesus]]");
+      expect(created(first, docs).place).toBe("[[Places/Ephesus|Ephesus]]");
     });
 
     it("links a Place whose title is its own by that title", () => {
-      expect(FRONTMATTER.event!(eventPlaceFields(first, [first])).place).toBe("[[Ephesus]]");
+      expect(created(first, [first]).place).toBe("[[Ephesus]]");
+    });
+
+    it("links as the Vault is at Create, not as it was at the pick", () => {
+      // A second Ephesus arrived, then the picked one moved, after the pick.
+      const fields = eventPlaceFields(first);
+      expect(FRONTMATTER.event!(withPlaceLink(fields, docs)).place).toBe("[[Places/Ephesus|Ephesus]]");
+      const moved = { ...first, path: "Asia/Ephesus.md" };
+      expect(FRONTMATTER.event!(withPlaceLink(fields, [moved, second])).place).toBe("[[Asia/Ephesus|Ephesus]]");
     });
 
     it("writes no Place once the pick is cleared", () => {
-      expect(FRONTMATTER.event!(eventPlaceFields(undefined, docs))).toEqual({});
+      expect(created(undefined, docs)).toEqual({});
     });
   });
 

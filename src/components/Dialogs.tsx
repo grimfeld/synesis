@@ -39,7 +39,7 @@ import {
 import { diffBoards, type BoardChange } from "@/lib/board";
 import { useCommands, type Command, type CommandGroup } from "@/lib/commands";
 import { formatShortcut, shortcut } from "@/lib/keys";
-import { FRONTMATTER, SPAN, eventPlaceFields, formAliases, titleFor } from "@/lib/docTypes";
+import { FRONTMATTER, SPAN, eventPlaceFields, formAliases, titleFor, withPlaceLink } from "@/lib/docTypes";
 import { useBoxText } from "@/lib/useBoxText";
 import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
@@ -1228,17 +1228,17 @@ const TYPE_FIELDS: Record<
       </Field>
     </div>
   ),
-  event: ({ f, set, s, t }) => (
+  event: ({ f, set, t }) => (
     <>
       <SpanFields f={f} set={set} type="event" />
       <Field label={t.types.place}>
-        {/* The page picked is kept, and linked as `tieEntry` links it: a
-            path link when another Place shares its title (spec #455). */}
+        {/* The page picked is kept, and linked at Create as `tieEntry` links
+            it: a path link when another Place shares its title (spec #455). */}
         <DocPicker
           types={["place"]}
           value={f.place ?? ""}
           onChange={(_, doc) => {
-            for (const [k, v] of Object.entries(eventPlaceFields(doc, s.docs))) set(k, v);
+            for (const [k, v] of Object.entries(eventPlaceFields(doc))) set(k, v);
           }}
           placeholder="(optional)"
           testId="event-place"
@@ -1510,7 +1510,7 @@ function NewDocument({
         // (src/lib/docTypes.tsx), tested without a dialog or a vault.
         // A Note names the Source picked by the link that opens it, also
         // when its title is shared (`sourceLink`, a path link then).
-        // A Source's Part of is linked the same way.
+        // A Source's Part of is linked the same way, and an Event's Place.
         let form = f;
         if (type === "note") {
           const picked = pickedSource(f.source_id);
@@ -1518,6 +1518,8 @@ function NewDocument({
         } else if (type === "source") {
           const parent = pickedSource(f.parent_id);
           if (parent) form = { ...f, parent_link: sourceLink(parent, docs) };
+        } else if (type === "event") {
+          form = withPlaceLink(f, docs);
         }
         Object.assign(fields, FRONTMATTER[type]?.(form) ?? {});
       }
