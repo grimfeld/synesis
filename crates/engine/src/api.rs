@@ -617,7 +617,7 @@ pub fn set_hidden_lanes(all: &mut HiddenLanes, vault_id: &str, ids: Vec<String>)
     }
 }
 
-/// How this Device draws the Map (PLAN §27, ADR 0030): Atlas, strong relief
+/// How this Device draws the Map (PLAN §43, ADR 0030): Atlas, strong relief
 /// on parchment, or Topographic, colours by height and contours in metres.
 /// Kept in the app settings, never in the Vault.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
