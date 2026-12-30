@@ -374,6 +374,7 @@ export function GazetteerPicker({
   name,
   onOpen,
   initial,
+  inlineList,
 }: {
   onPick: (hit: GazetteerHit, picked: PickedPlace) => void;
   autoFocus?: boolean;
@@ -388,6 +389,8 @@ export function GazetteerPicker({
    * without it there is no notice (Set location, on a Place that exists).
    */
   onOpen?: (doc: DocSummary) => void;
+  /** The list in the flow, as `DocPicker`'s: in a dialog that scrolls, which would cut it off. */
+  inlineList?: boolean;
 }) {
   const t = useT();
   const lang = useLang();
@@ -443,7 +446,10 @@ export function GazetteerPicker({
       {open && (
         <ul
           {...listProps}
-          className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
+          className={cn(
+            "mt-1 max-h-56 w-full overflow-auto rounded-lg border bg-popover p-1 text-popover-foreground",
+            inlineList ? "min-w-0" : "absolute z-20 shadow-md",
+          )}
         >
           {hits.map((h, i) => (
             <li
@@ -2253,6 +2259,7 @@ function CreateLink({
               initial={title}
               name={title}
               autoFocus
+              inlineList
               onOpen={openPlace}
               page={s.view.kind === "doc" ? s.view.id : undefined}
               onPick={(hit, place) => setPicked({ hit, place })}

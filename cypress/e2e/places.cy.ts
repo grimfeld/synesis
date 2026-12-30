@@ -550,6 +550,17 @@ describe("Places", () => {
       );
     });
 
+    it("Missing page: the dialog grows to hold the Bible places list, none of it cut off (PLAN §43)", () => {
+      missing("Lystra");
+      cy.get(lookup).clear().type("Acts 13");
+      cy.get("[data-testid=gazetteer-option]").should("have.length", 8);
+      // The list is in the dialog's flow: its box ends inside the dialog's.
+      cy.get("[data-testid=create-link] [role=listbox]").should(($list) => {
+        const dialog = $list[0].closest("[role=dialog]")!.getBoundingClientRect();
+        expect($list[0].getBoundingClientRect().bottom).to.be.at.most(dialog.bottom);
+      });
+    });
+
     it("Missing page: a wrong pick is removed, the focus back in the lookup (PLAN §43)", () => {
       missing("Lystra");
       cy.get("[data-testid=gazetteer-option]").contains("Lystra").click();
