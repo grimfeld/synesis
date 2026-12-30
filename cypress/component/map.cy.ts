@@ -1236,8 +1236,14 @@ describe("Map: Clusters", () => {
       announce({ removed: [b.id] });
     });
     cy.get("[data-testid=map-cluster-list]").should("not.exist");
+    // One retried check, read afresh: the pins are redrawn after the list goes,
+    // so the mark focused at first can be replaced by Twin A's own.
     cy.docByTitle("Twin A").then((a) =>
-      cy.focused().should("have.class", "maplibregl-marker").find(`[data-testid=map-pin][data-id="${a.id}"]`).should("exist"),
+      cy.document().should((doc) => {
+        const focused = doc.activeElement!;
+        expect(focused.classList.contains("maplibregl-marker"), "the focus is on a mark").to.equal(true);
+        expect(focused.querySelector(`[data-testid=map-pin][data-id="${a.id}"]`), "Twin A's pin").to.not.equal(null);
+      }),
     );
   });
 
