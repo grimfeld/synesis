@@ -660,7 +660,7 @@ export interface PlaceLink {
   title: string;
   /** The most-mentioned first, each with its verses. */
   choices: GazetteerHit[];
-  /** The one its name and position say it is, ticked in the review; null when the name is shared or there is no position. */
+  /** The one its name and position say it is, ticked in the review; null when the name is shared, or the position is missing or far off. */
   ticked: string | null;
 }
 
@@ -687,6 +687,8 @@ export interface NamedPlace {
 export interface PlaceLinkResult {
   linked: LinkedPlace[];
   skipped: NamedPlace[];
+  /** Linked without their names as Aliases: their list is written in a shape it cannot add to without rewriting it. */
+  no_alias: NamedPlace[];
 }
 
 /** What Undo put back, and the Places it left alone because they changed since. */

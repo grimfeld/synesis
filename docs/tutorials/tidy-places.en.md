@@ -10,9 +10,9 @@ A Place picked from the list of Bible places that comes with the app knows which
 
 ## Good to know
 
-- Linking adds the **Bible place** Property, the ID, and only where they are missing: the position (latitude and longitude together, when both are missing), the modern name, the kind, and, as an Alias, each of the place's English and French names that is not already its title or an Alias. A title, the text and any value already written never change.
-- A Place is ticked when its name fits one Bible place and its position is close to it. When several Bible places share its name, or the Place has no position, nothing is ticked: the review shows each with its verses, and you pick one, or none.
-- A Place the list does not know by its title or Aliases is not in the review. Give it a position with **Set location** on its Hub, as the Tutorial *Map & Journeys* shows.
+- Linking adds the **Bible place** Property, the ID, and only where they are missing: the position (latitude and longitude together, when both are missing), the modern name, the kind, and, as an Alias, each of the place's English and French names that is not already its title or an Alias. A title, the text and any value already written never change: Aliases written as a single name, or as a list over several lines, are left as they are, and the message names that Place as linked without its new Alias.
+- A Place is ticked when its name fits one Bible place and its position is close to it, within 50 km, a region's too. When several Bible places share its name, or the Place has no position or one far from it, nothing is ticked: the review shows each with its verses, and you pick one, or none.
+- A Place the list does not know by its title or Aliases is not in the review, and its Hub offers no link. Give it a position with **Set location** on its Hub, as the Tutorial *Map & Journeys* shows.
 - A Place given an ID while the review was open, or whose file cannot be written, is skipped and named; what was written for the others is kept.
 - **Undo** lasts as long as its message. It puts back every file as it was, except one you changed since the link, which is kept and named.
 - Linking never starts by itself. A Place's Hub without an ID mentions the Command once per Vault on this Device.

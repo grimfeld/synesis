@@ -6,6 +6,7 @@ import { chosenPicks, initialPicks, pickChoice, tickPlace, type Picks } from "@/
 import { placeRow } from "@/lib/map";
 import { focusPane } from "@/lib/focusPane";
 import { useStore } from "@/lib/store";
+import { cn } from "@/lib/utils";
 import { PlaceRowText } from "@/components/PlaceRowText";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
@@ -18,10 +19,12 @@ const listOf = (lang: Lang, titles: string[]) => new Intl.ListFormat(lang, { typ
  * Link my Places to the Bible places list (PLAN §50): every Place without an
  * ID that the list has a match for (or only `ids`), shown before anything is
  * written. A Place whose name fits and whose position is close is ticked;
- * a shared name or no position shows the choices with their verses, nothing
- * ticked, and the user picks one or none. Confirming adds the ID and only
- * what each Place is missing (the engine's `link_places`); a toast says how
- * many were linked and skipped, with Undo for as long as it shows, which
+ * a shared name, or a position missing or far off, shows the choices with
+ * their verses, nothing ticked, and the user picks one or none. Confirming
+ * adds the ID and only what each Place is missing (the engine's
+ * `link_places`); a toast says how many were linked and skipped, and names a
+ * Place linked without its Aliases (a list it cannot add to without
+ * rewriting it), with Undo for as long as it shows, which
  * leaves a file changed since alone and names it. Cancel writes nothing.
  *
  * The review names every document it would touch, so it is the confirmation
@@ -44,11 +47,10 @@ export function LinkPlacesDialog({ ids, onClose }: { ids?: string[]; onClose: ()
   // Where the focus goes back to: what opened the review, when it is still
   // there, else the Pane in use.
   const opener = useRef<Element | null>(typeof document === "undefined" ? null : document.activeElement);
-  const only = ids?.join("\u001f") ?? null;
   useEffect(() => {
     let alive = true;
     api
-      .placeLinks(only === null ? null : only.split("\u001f"))
+      .placeLinks(ids ?? null)
       .then((l) => {
         if (!alive) return;
         setLinks(l);
@@ -58,7 +60,7 @@ export function LinkPlacesDialog({ ids, onClose }: { ids?: string[]; onClose: ()
     return () => {
       alive = false;
     };
-  }, [only]);
+  }, [ids]);
   const chosen = useMemo(() => (links ? chosenPicks(links, picks) : []), [links, picks]);
 
   const undo = (linked: Awaited<ReturnType<typeof api.linkPlaces>>["linked"]) => {
@@ -79,9 +81,11 @@ export function LinkPlacesDialog({ ids, onClose }: { ids?: string[]; onClose: ()
     api
       .linkPlaces(chosen)
       .then((r) => {
+        const titles = (places: { title: string }[]) => listOf(lang, places.map((p) => p.title));
         const msg = [
           t.link_places_done(r.linked.length),
-          r.skipped.length ? t.link_places_skipped(r.skipped.length, listOf(lang, r.skipped.map((p) => p.title))) : "",
+          r.skipped.length ? t.link_places_skipped(r.skipped.length, titles(r.skipped)) : t.link_places_none_skipped,
+          r.no_alias.length ? t.link_places_no_alias(r.no_alias.length, titles(r.no_alias)) : "",
         ]
           .filter(Boolean)
           .join(" ");
@@ -139,9 +143,15 @@ export function LinkPlacesDialog({ ids, onClose }: { ids?: string[]; onClose: ()
         // Opened from the Command list, whose box is gone: the Pane in use.
         else focusPane();
       }}
-      className={
-        "max-h-[calc(100dvh-2rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none"
-      }
+      // At phone width it fills the screen, clear of the notch and the home
+      // bar (the app's insets, src/index.css), as Merge does.
+      className={cn(
+        "max-h-[calc(100dvh-2rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none",
+        "max-sm:pt-[calc(var(--safe-top)+1rem)] max-sm:pr-[calc(var(--safe-right)+1rem)]",
+        "max-sm:pb-[calc(var(--safe-bottom)+1rem)] max-sm:pl-[calc(var(--safe-left)+1rem)]",
+        "max-sm:[&>[data-slot=dialog-close]]:top-[calc(var(--safe-top)+0.5rem)]",
+        "max-sm:[&>[data-slot=dialog-close]]:right-[calc(var(--safe-right)+0.5rem)]",
+      )}
     >
       <div data-testid="link-places" className="grid min-w-0 gap-1">
         <p className="min-w-0 break-words text-sm text-muted-foreground">{t.link_places_body}</p>
@@ -152,7 +162,14 @@ export function LinkPlacesDialog({ ids, onClose }: { ids?: string[]; onClose: ()
         )}
       </div>
       {middle}
-      <DialogFooter className="min-w-0 flex-wrap">
+      <DialogFooter
+        className={cn(
+          "min-w-0 flex-wrap",
+          // Its band reaches the screen's edges, its buttons clear of the insets.
+          "max-sm:-mr-[calc(var(--safe-right)+1rem)] max-sm:-mb-[calc(var(--safe-bottom)+1rem)] max-sm:-ml-[calc(var(--safe-left)+1rem)]",
+          "max-sm:pr-[calc(var(--safe-right)+1rem)] max-sm:pb-[calc(var(--safe-bottom)+1rem)] max-sm:pl-[calc(var(--safe-left)+1rem)]",
+        )}
+      >
         <Button
           type="button"
           variant="outline"

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link2, X } from "lucide-react";
 import { useT } from "@/i18n";
-import type { DocumentPayload } from "@/lib/api";
+import { api, type DocumentPayload } from "@/lib/api";
 import { focusPane } from "@/lib/focusPane";
 import { markMentionSeen, mentionSeen } from "@/lib/linkPlaces";
 import { useStore } from "@/lib/store";
@@ -15,20 +15,39 @@ export function hasBibleId(doc: DocumentPayload): boolean {
 }
 
 /**
- * A Place's page without an ID offers Link to the Bible places list for that
- * Place alone (PLAN §50), the same review as the Command for every Place
- * (`LinkPlacesDialog`). The first such page in a Vault on this Device also
+ * A Place's page without an ID, whose name the list has a match for, offers
+ * Link to the Bible places list for that Place alone (PLAN §50), the same
+ * review as the Command for every Place (`LinkPlacesDialog`). The first such page in a Vault on this Device also
  * mentions that Command, once: it is marked seen as it shows. Nothing here
  * starts the linking by itself.
  *
- * Linked, the section goes; when it held the focus, the page's Pane takes it.
+ * Linked, the section goes; when it held the focus, the page's view takes it
+ * (`focusPane`).
  *
  * Test ids: `hub-place-link`, `hub-link-place`, `place-links-mention`,
  * `place-links-mention-open`, `place-links-mention-close`.
  */
 export function PlaceLinkSection({ doc }: { doc: DocumentPayload }) {
   if (hasBibleId(doc)) return null;
-  return <Unlinked key={doc.summary.id} id={doc.summary.id} />;
+  return <Offered key={doc.summary.id} doc={doc} />;
+}
+
+/** Shown only when the list has a match for this Place: a name it does not know gets no section, and spends no mention. */
+function Offered({ doc }: { doc: DocumentPayload }) {
+  const id = doc.summary.id;
+  const [found, setFound] = useState(false);
+  // Asked again as the page changes: a new title or Alias may match.
+  useEffect(() => {
+    let alive = true;
+    api
+      .placeLinks([id])
+      .then((l) => alive && setFound(l.length > 0))
+      .catch(console.error);
+    return () => {
+      alive = false;
+    };
+  }, [id, doc]);
+  return found ? <Unlinked id={id} /> : null;
 }
 
 function Unlinked({ id }: { id: string }) {

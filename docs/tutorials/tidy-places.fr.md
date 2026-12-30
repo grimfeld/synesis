@@ -10,9 +10,9 @@ Un Lieu choisi dans la liste des lieux bibliques fournie avec l'application sait
 
 ## À savoir
 
-- Relier ajoute la propriété **Lieu biblique**, l'identifiant, et seulement là où ils manquent : la position (latitude et longitude ensemble, quand les deux manquent), le nom moderne, le genre et, comme Alias, chacun des noms anglais et français du lieu qui n'est pas déjà son titre ou un Alias. Un titre, le texte et toute valeur déjà écrite ne changent jamais.
-- Un Lieu est coché quand son nom correspond à un seul lieu biblique et que sa position en est proche. Quand plusieurs lieux bibliques portent son nom, ou que le Lieu n'a pas de position, rien n'est coché : la vérification les montre chacun avec ses versets, et vous en choisissez un, ou aucun.
-- Un Lieu dont la liste ne connaît ni le titre ni les Alias n'est pas dans la vérification. Donnez-lui une position avec **Définir la position** sur sa page, comme le montre le tutoriel *Carte et voyages*.
+- Relier ajoute la propriété **Lieu biblique**, l'identifiant, et seulement là où ils manquent : la position (latitude et longitude ensemble, quand les deux manquent), le nom moderne, le genre et, comme Alias, chacun des noms anglais et français du lieu qui n'est pas déjà son titre ou un Alias. Un titre, le texte et toute valeur déjà écrite ne changent jamais : des Alias écrits comme un seul nom, ou comme une liste sur plusieurs lignes, restent tels quels, et le message nomme ce Lieu comme relié sans son nouvel Alias.
+- Un Lieu est coché quand son nom correspond à un seul lieu biblique et que sa position en est proche, à moins de 50 km, même pour une région. Quand plusieurs lieux bibliques portent son nom, ou que le Lieu n'a pas de position ou en a une loin de lui, rien n'est coché : la vérification les montre chacun avec ses versets, et vous en choisissez un, ou aucun.
+- Un Lieu dont la liste ne connaît ni le titre ni les Alias n'est pas dans la vérification, et sa page ne propose pas de le relier. Donnez-lui une position avec **Définir la position** sur sa page, comme le montre le tutoriel *Carte et voyages*.
 - Un Lieu qui a reçu un identifiant pendant que la vérification était ouverte, ou dont le fichier ne peut pas être écrit, est laissé de côté et nommé ; ce qui a été écrit pour les autres est gardé.
 - **Annuler** dure autant que son message. Il remet chaque fichier tel qu'il était, sauf celui que vous avez modifié depuis, qui est gardé et nommé.
 - Relier ne démarre jamais de lui-même. Une page de Lieu sans identifiant signale la commande une fois par coffre sur cet appareil.

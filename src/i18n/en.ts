@@ -804,12 +804,15 @@ export const en = {
   link_places_none: "Every Place already has an ID, or has a name the Bible places list does not know.",
   link_places_count: (n: number, ticked: number) => `${n === 1 ? "1 Place" : `${n} Places`} found, ${ticked} ticked`,
   link_places_doubt:
-    "Several Bible places have this name, or the Place has no position: pick the one it is, if any.",
+    "Several Bible places have this name, or the Place's position is missing or far from it: pick the one it is, if any.",
   link_places_tick: (title: string) => `Link ${title}`,
   link_places_confirm: (n: number) => (n === 1 ? "Link 1 Place" : `Link ${n} Places`),
   link_places_done: (n: number) =>
     n === 1 ? "1 Place linked to the Bible places list." : `${n} Places linked to the Bible places list.`,
   link_places_skipped: (n: number, list: string) => `${n} skipped: ${list}.`,
+  link_places_none_skipped: "None skipped.",
+  link_places_no_alias: (n: number, list: string) =>
+    `No Alias added to ${list}: ${n === 1 ? "its list is" : "their lists are"} written in a way that cannot be added to without rewriting ${n === 1 ? "it" : "them"}.`,
   bible_places_list: "Bible places list",
   place_link_none: "This Place has no ID from the Bible places list, so it gets none of what the list knows.",
   link_place: "Link to the Bible places list",
