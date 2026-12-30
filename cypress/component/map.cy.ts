@@ -227,6 +227,11 @@ describe("Map: a Place's card", () => {
     cy.hubTitle("Jerusalem");
   });
 
+  it("rings a region's name when the keyboard focuses it", () => {
+    openMap();
+    marker("Egypt").focus().should("have.focus").find(".map-name").should("not.have.css", "outline-style", "none");
+  });
+
   for (const width of [390, 320]) {
     it(`is a sheet from the bottom on a ${width}px phone, at most half the screen, its pin above it`, () => {
       cy.viewport(width, 700);

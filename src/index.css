@@ -404,6 +404,8 @@
 .map-place-icon:hover .map-name, .map-place-icon:focus-visible .map-name { visibility: visible; opacity: 1; }
 .map-place-icon:focus-visible { outline: none; }
 .map-place-icon:focus-visible .map-pin { box-shadow: 0 0 0 2px var(--halo), 0 0 0 4px var(--ring); }
+/* A Place with no pin (a region's name) has its name ringed instead. */
+.map-place-icon:focus-visible .no-pin .map-name { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 2px; }
 /* Routes (PLAN §19.10): the arrowhead is a rotated triangle on the leg, so
    direction reads at a glance without hunting for the Stop numbers. */
 .map-overlay .map-route { pointer-events: stroke; }
