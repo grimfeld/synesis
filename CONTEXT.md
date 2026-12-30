@@ -269,6 +269,10 @@ _Avoid_: Atlas, Globe, Geography view
 The drawn outline of a region Place: the land it covered. A region's Border does not change over time; when the land changes hands it becomes another Place with its own Span and Border, as the Kingdom of Judah and the Roman province of Judea are two Places. A Place lies inside a region when it lies within that region's Border.
 _Avoid_: Shape, polygon, outline, territory
 
+**Merge**:
+Making one Place of two that are the same place: the kept page takes the other's text, Tags and names, and what linked to the other links to it. Always started by the user, and shown before it is written.
+_Avoid_: Combine, deduplicate; a sync merge (that joins edits of one document)
+
 **Pane**:
 One of the side-by-side places a document is open in within a window, so two documents can be read or written together. Each Pane goes back and forward on its own; the side panel, the Command Palette and Back follow the Pane last used.
 _Avoid_: Split, tab, column
