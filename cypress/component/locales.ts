@@ -610,6 +610,26 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // A Place's card on the Map (PLAN §45) is a sheet on a phone: the kind,
+      // the Dates (« Détruit »), the height (« environ 740 m au-dessus du
+      // niveau de la mer ») and « Ouvrir la page », at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the Map's card of a Place inside a ${width}px phone`, () => {
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          cy.docByTitle("Jerusalem").then((p) =>
+            cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"] .map-pin`).click({ force: true }),
+          );
+          cy.get("[data-testid=map-pin-card]").should("have.attr", "data-layout", "sheet");
+          cy.get("[data-testid=map-pin-card-height]").should("be.visible");
+          cy.get("[data-testid=map-pin-card-open]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // The Skin editor packs colour rows, sliders and font pickers with
       // long French labels ("Bordures des champs", "Taille d'écriture").
       it("keeps the Skin editor inside its card on a phone", () => {

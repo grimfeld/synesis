@@ -150,6 +150,12 @@ export const en = {
   period_places_none: "No Place matches",
   period_remove: (name: string) => `Remove ${name}`,
   map_characters_here: "Characters here",
+  /** A Place's card on the Map (PLAN §45): a click on its pin opens it. */
+  map_card_open_hub: "Open Hub",
+  map_card_close: (name: string) => `Close ${name}`,
+  /** The height read from the bundled terrain, `metres` already formatted; "about" as the data is approximate. */
+  map_card_height: (metres: string, side: "above" | "below") =>
+    side === "above" ? `about ${metres} m above sea level` : `about ${metres} m below sea level`,
   map_characters_none: "No Character here in this Period",
   period_slider: "Period slider",
   period_slider_from: "Start of the Period",

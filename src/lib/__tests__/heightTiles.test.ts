@@ -1,11 +1,13 @@
 // The Map's height tiles at every zoom (`heightTiles.ts`): which bundled
 // tiles a Map tile is drawn from, enlarged smoothly past their zoom, eased
 // from one area into the next, and faded out at the widest heights' limit.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
 import type { AtlasData } from "../atlasStyle";
-import { blendInside, enlarge, fadeAtLimit, fades, planTile, smoothForContours, type TileId } from "../heightTiles";
+import { decodeHeights } from "../heights";
+import { blendInside, enlarge, fadeAtLimit, fades, heightPixel, planTile, readHeight, smoothForContours, type TileId } from "../heightTiles";
 
 const index = (JSON.parse(readFileSync(resolve(__dirname, "../../../public/atlas/atlas.json"), "utf8")) as AtlasData).heights;
 
@@ -187,5 +189,57 @@ describe("smoothForContours", () => {
   it("keeps the flat sea flat", () => {
     const flat = new Float32Array(size * size);
     expect([...smoothForContours(flat, size)].every((v) => v === 0)).toBe(true);
+  });
+});
+
+describe("heightPixel", () => {
+  it("finds a point near Jerusalem in the closest tiles, zoom 11", () => {
+    const p = heightPixel(index, [31.7784, 35.2445]);
+    expect(p?.tile.z).toBe(11);
+    // Column and row of the 256-pixel tile, as in the Web Mercator grid.
+    expect(p?.tile).toEqual({ z: 11, x: 1224, y: 833 });
+    expect(p!.x).toBeGreaterThanOrEqual(0);
+    expect(p!.x).toBeLessThan(256);
+    expect(p!.y).toBeGreaterThanOrEqual(0);
+    expect(p!.y).toBeLessThan(256);
+  });
+
+  it("falls back to a coarser area away from Israel", () => {
+    // Mount Ararat: core's zoom 7 stops at 54° E but not at 42° N; Ararat is at 39.7° N.
+    expect(heightPixel(index, [39.7016, 44.2983])?.tile.z).toBe(7);
+    // Rome lies in core at zoom 7 too; Tarshish (Spain) only in wide, zoom 6.
+    expect(heightPixel(index, [37.3891, -5.9845])?.tile.z).toBe(6);
+  });
+
+  it("has nothing past every area", () => {
+    // Tokyo: far east of the widest area's tiles.
+    expect(heightPixel(index, [35.68, 139.77])).toBeNull();
+  });
+});
+
+describe("readHeight", () => {
+  /** The committed tile, decoded, as the app's reader gives it. */
+  const fromDisk = async (t: TileId) => {
+    const file = resolve(__dirname, `../../../public/atlas/heights/${t.z}/${t.x}/${t.y}.png`);
+    if (!existsSync(file)) return null;
+    return decodeHeights(PNG.sync.read(readFileSync(file)).data);
+  };
+
+  it("reads Jerusalem about 750 m above the sea", async () => {
+    const h = await readHeight(index, [31.7767, 35.2342], fromDisk);
+    expect(h).toBeGreaterThan(700);
+    expect(h).toBeLessThan(800);
+  });
+
+  it("reads Jericho below the sea", async () => {
+    // Tell es-Sultan, in the Jordan valley.
+    const h = await readHeight(index, [31.8711, 35.4436], fromDisk);
+    expect(h).toBeLessThan(-150);
+    expect(h).toBeGreaterThan(-300);
+  });
+
+  it("reads nothing where the bundle has no tile", async () => {
+    expect(await readHeight(index, [35.68, 139.77], fromDisk)).toBeNull();
+    expect(await readHeight(index, [31.7767, 35.2342], async () => null)).toBeNull();
   });
 });

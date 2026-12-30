@@ -377,7 +377,9 @@
 /* Every element on the Map is a zero-size box at its point; what it draws hangs off it. */
 .maplibregl-marker.map-place-icon, .maplibregl-marker.map-event-icon, .maplibregl-marker.map-arrow, .maplibregl-marker.map-border-corner { width: 0; height: 0; }
 .maplibregl-marker.map-place-icon:hover, .maplibregl-marker.map-place-icon:focus-visible { z-index: 6000 !important; }
-.map-border-name, .maplibregl-marker.map-arrow { pointer-events: none; }
+.maplibregl-marker.map-arrow { pointer-events: none; }
+/* A region's name opens its card (PLAN §45), as a pin does. */
+.map-border-name { cursor: pointer; }
 /* Places (PLAN §27.8-11): a round badge with the kind's glyph, and the name set
    in the atlas style of its kind, haloed in the land colour instead of boxed. */
 .map-place-icon { background: none; border: none; --halo: var(--c-atlas-land, var(--background)); }
