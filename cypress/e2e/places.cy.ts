@@ -252,7 +252,8 @@ describe("Places", () => {
             .first()
             .within(() => {
               cy.get("[data-testid=place-row-name]").should("have.text", "Lystra");
-              cy.get("[data-testid=place-row-verses]").should("contain.text", "Acts 14:6");
+              // The verse the Journey's Passage (Ac 15:36–18:22) names leads, then the first ones (PLAN §40).
+              cy.get("[data-testid=place-row-verses]").should("have.text", "Acts 16:1, 14:6, 14:8");
             });
           // Recognition writes nothing.
           cy.task<string>("file:read", vaultFile(d.path)).should("equal", before);
