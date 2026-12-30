@@ -64,7 +64,7 @@ import { useBoxText } from "@/lib/useBoxText";
 import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
 import { onAllTimelinesLeftOut } from "@/lib/eventShows";
-import { HUB_TIES, tiesLeftOut } from "@/lib/tieList";
+import { HUB_TIES, tieEntry, tiesLeftOut } from "@/lib/tieList";
 import { lifePlaceDates, lifePlacesInProperties, type LifeDate } from "@/lib/ties";
 import { useNames } from "@/lib/useNames";
 import { formatShortcut, shortcut } from "@/lib/keys";
@@ -80,7 +80,7 @@ import {
 } from "@/lib/library";
 import { quoteBody } from "@/lib/clippingBody";
 import { removeField, setField } from "@/lib/frontmatter";
-import { kindCatalogue, kindOf, pickedPlace, stopChoices, stopEntry, type KindDef, type StopChoice } from "@/lib/map";
+import { kindCatalogue, kindOf, pickedPlace, stopChoices, type KindDef, type StopChoice } from "@/lib/map";
 import { usePlaceQuestion } from "@/components/PlaceQuestion";
 import { addAtlas, removeMap } from "@/lib/atlas";
 import { pinIconSvg } from "@/lib/pinIcons";
@@ -1502,7 +1502,7 @@ function JourneySection({
       <StopPicker
         page={id}
         // A path link to that very page when its title is shared (PLAN §43).
-        onAdd={(place) => write([...places(), stopEntry(place, s.docs)])}
+        onAdd={(place) => write([...places(), tieEntry(place, s.docs)])}
       />
       <Button
         size="sm"
