@@ -947,7 +947,8 @@ export function MapView() {
         }}
       >
         <div data-testid="map" ref={host} className="size-full" />
-        {!cannotDraw && ready && showAllAt.length > 0 && (
+        {/* Not while a Border is drawn: its toolbar would cover it. */}
+        {!cannotDraw && ready && !s.borderDraw && showAllAt.length > 0 && (
           <Button
             size="sm"
             variant="outline"

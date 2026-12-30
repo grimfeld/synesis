@@ -3,7 +3,7 @@
 // How it opens and closes, what it says, where it stands on a desktop and a
 // phone, and the keyboard's way to it. The card's other parts (#437) and an
 // Event mark's (#438) have cases of their own.
-import { mapFitted, mapSettled, showAll } from "../support/map";
+import { mapFitted, mapSettled } from "../support/map";
 
 const card = () => cy.get("[data-testid=map-pin-card]");
 /** A Place's pin, the round badge itself: the name may be hidden where Places crowd. */
@@ -215,10 +215,13 @@ describe("Map: a Place's card", () => {
     cy.hubTitle("Egypt");
     cy.get("[data-testid=hub-border-draw]").click();
     cy.get("[data-testid=border-toolbar]").should("be.visible");
-    // Draw Border went to Egypt: Show all brings Jerusalem on screen.
-    showAll();
-    pin("Jerusalem").click({ force: true });
-    pin("Jerusalem").dblclick({ force: true });
+    mapSettled();
+    // No Show all under the Border's toolbar, which would cover it.
+    cy.get("[data-testid=map-show-all]").should("not.exist");
+    // Draw Border went to Egypt, so it is on screen: a region, clicked by its name.
+    const egypt = () => cy.contains("[data-testid=map] [data-testid=map-pin]", "Egypt");
+    egypt().click({ force: true });
+    egypt().dblclick({ force: true });
     card().should("not.exist");
     cy.get("[data-testid=border-toolbar]").should("be.visible");
   });
