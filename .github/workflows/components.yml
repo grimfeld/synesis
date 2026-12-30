@@ -1,0 +1,58 @@
+name: Component tests
+
+# One screen, dialog or component at a time, in a real browser, on the engine
+# compiled to WebAssembly (cypress.component.config.ts). They run on a pull
+# request only when it changes the UI or something the UI is made of: the
+# paths below, on the generous side. The nightly run (nightly-e2e.yml) runs
+# them all on `main`, for what breaks one from outside these paths, such as
+# the engine.
+#
+# Not a required check, and it must not become one as it is: a workflow its
+# paths skip reports nothing, and a required check that reports nothing
+# blocks the merge for good.
+#
+# Every third-party action is pinned to a full commit SHA, as in ci.yml.
+
+on:
+  pull_request:
+    paths:
+      # The components, views, editor, styles, words, and all they import.
+      - src/**
+      - "!src/**/__tests__/**"
+      - index.html
+      - public/**
+      - docs/tutorials/** # shown in the Tutorial panel
+      - docs/sync/**
+      - vite.config.ts
+      - package.json
+      - package-lock.json
+      # The tests, and what they run on.
+      - cypress/component/**
+      - cypress/support/**
+      - cypress.component.config.ts
+      - scripts/component-tests.mjs
+      - scripts/cypress-results.mjs
+      - scripts/build-web.mjs
+      - crates/web/**
+      - examples/demo-vault/**
+      - skins/**
+      - .github/workflows/components.yml
+      - .github/actions/component-tests/**
+
+concurrency:
+  group: components-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  components:
+    name: Component tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/component-tests

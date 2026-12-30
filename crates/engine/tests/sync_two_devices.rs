@@ -3846,6 +3846,121 @@ fn the_watchers_echo_of_a_merged_document_keeps_the_hosts_page_ids() {
     assert_eq!(john_pages(&b), want, "each page once, with the host's id");
 }
 
+/// The user edits a Note that just arrived, and cites one more Verse in it,
+/// while the host's pages are still on their way: the save must not create
+/// the pages either. Those the host does not have come when the round ends.
+#[test]
+fn a_save_during_a_round_keeps_the_hosts_page_ids() {
+    let (tmp, a, mut b, note, pages) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let dev = a.device_id().unwrap().to_string();
+
+    let arrived = deliver(&ra, &rb, &dev, &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let text = b.read(&note).unwrap().text;
+    b.write(&note, &format!("{text}And John 3:17.\n")).unwrap();
+    assert_eq!(john_pages(&b), [None, None, None], "created by the save");
+
+    let arrived: Vec<_> = pages.iter().map(|p| deliver(&ra, &rb, &dev, p)).collect();
+    b.merge_arrived(&arrived).unwrap();
+    let created: Vec<_> = b
+        .materialise_pending()
+        .unwrap()
+        .into_iter()
+        .map(|d| d.title)
+        .collect();
+    assert_eq!(created, ["John 3.17"], "only the page the host lacks");
+    let want: Vec<_> = pages.iter().cloned().map(Some).collect();
+    assert_eq!(john_pages(&b), want, "each page once, with the host's id");
+
+    // The round is over: a save creates the pages it cites at once again.
+    let text = b.read(&note).unwrap().text;
+    b.write(&note, &format!("{text}And John 3:18.\n")).unwrap();
+    assert!(b
+        .get_by_path("Scripture/John/John 3/john 3.18.md")
+        .unwrap()
+        .is_some());
+}
+
+/// The app quits after such a save, before the round ends: the page only the
+/// save cites is made at the next opening, as the merge's are.
+#[test]
+fn a_page_cited_by_a_save_during_a_cut_round_is_created_at_the_next_opening() {
+    let (tmp, a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let arrived = deliver(&ra, &rb, a.device_id().unwrap(), &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let text = b.read(&note).unwrap().text;
+    b.write(&note, &format!("{text}And John 3:17.\n")).unwrap();
+    drop(b);
+    let b = open(&rb, &tmp.path().join("db"));
+    assert!(john_pages(&b).iter().all(Option::is_some));
+    assert!(b
+        .get_by_path("Scripture/John/John 3/john 3.17.md")
+        .unwrap()
+        .is_some());
+}
+
+/// What arrived so far cites nothing, so no page waits yet: a citation the
+/// user adds then must not make the host's pages here either.
+#[test]
+fn a_first_citation_saved_during_a_round_keeps_the_hosts_page_ids() {
+    let (tmp, mut a, mut b, _, pages) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let dev = a.device_id().unwrap().to_string();
+    let plain = a
+        .create(DocType::Note, "Plain", &Map::new(), "No Verse here.\n")
+        .unwrap()
+        .summary
+        .id;
+
+    let arrived = deliver(&ra, &rb, &dev, &plain);
+    b.merge_arrived(&[arrived]).unwrap();
+    let text = b.read(&plain).unwrap().text;
+    b.write(&plain, &format!("{text}See John 3:16.\n")).unwrap();
+    assert_eq!(john_pages(&b), [None, None, None], "created by the save");
+
+    let arrived: Vec<_> = pages.iter().map(|p| deliver(&ra, &rb, &dev, p)).collect();
+    b.merge_arrived(&arrived).unwrap();
+    assert!(b.materialise_pending().unwrap().is_empty());
+    let want: Vec<_> = pages.iter().cloned().map(Some).collect();
+    assert_eq!(john_pages(&b), want, "each page once, with the host's id");
+}
+
+/// A page that cannot be made when the round ends (here a file where its
+/// folder should go) holds back no other: not the round's, not those of
+/// later saves, and not the next opening, which tries it again.
+#[test]
+fn a_page_that_cannot_be_made_holds_back_nothing_else() {
+    let (tmp, a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let arrived = deliver(&ra, &rb, a.device_id().unwrap(), &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    fs::create_dir_all(rb.join("Scripture")).unwrap();
+    fs::write(rb.join("Scripture/Mark"), "in the way").unwrap();
+    let text = b.read(&note).unwrap().text;
+    b.write(&note, &format!("{text}And Mark 1:1, Romans 8:1.\n"))
+        .unwrap();
+
+    let failed = b.materialise_pending().unwrap_err();
+    assert_eq!(failed.changed.len(), 6, "John's and Romans' pages are told");
+    assert!(john_pages(&b).iter().all(Option::is_some));
+    let has = |v: &Vault, p: &str| v.get_by_path(p).unwrap().is_some();
+    assert!(has(&b, "Scripture/Romans/Romans 8/romans 8.1.md"));
+
+    b.create(DocType::Note, "Later", &Map::new(), "See Luke 1:1.\n")
+        .unwrap();
+    assert!(has(&b, "Scripture/Luke/Luke 1/luke 1.1.md"));
+
+    drop(b);
+    let b = open(&rb, &tmp.path().join("db"));
+    assert!(!has(&b, "Scripture/Mark/Mark 1/mark 1.1.md"));
+    drop(b);
+    fs::remove_file(rb.join("Scripture/Mark")).unwrap();
+    let b = open(&rb, &tmp.path().join("db"));
+    assert!(has(&b, "Scripture/Mark/Mark 1/mark 1.1.md"));
+}
+
 /// The iCloud arrival check and the rescan command reindex the folder and
 /// leave merging to the merge queue, in its short steps: a scan that merged
 /// would hold the Vault for every snapshot that arrived at once.

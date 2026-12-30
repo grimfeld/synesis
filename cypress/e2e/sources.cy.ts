@@ -342,8 +342,8 @@ describe("Study note", () => {
   const touch = (rel: string) => {
     const path = vaultFile(rel);
     cy.task<string>("file:read", path).then((text) => cy.task("file:write", { path, text }));
-    cy.reload();
-    cy.get("[data-testid=home-recent]", { timeout: 15000 }).should("exist");
+    // Not cy.reload(): in Chrome the page then runs before `open`'s handler.
+    cy.openApp();
   };
 
   const titled = (title: string) =>
@@ -460,8 +460,6 @@ describe("Study note", () => {
           });
         }
       });
-      cy.reload();
-      cy.get("[data-testid=home-recent]", { timeout: 15000 }).should("exist");
       for (const [book, of] of [["Cy Book B", "second"], ["Cy Book A", "first"]] as const) {
         cy.openApp();
         openIntroduction(book);

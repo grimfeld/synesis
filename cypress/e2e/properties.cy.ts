@@ -23,7 +23,9 @@ describe("Add Date", () => {
     cy.get("[data-testid=hub-dates] [data-testid=add-date]").click();
     cy.get("[data-testid=add-date-pair]").should("contain", "Add lifespan").click();
     // Focus moves straight into the new field.
-    cy.focused().should("have.attr", "data-testid", "date-input-born").type("c. 1450 BCE").blur();
+    cy.focused().should("have.attr", "data-testid", "date-input-born").type("c. 1450 BCE");
+    // Asked for again: the save may have drawn the field anew since.
+    cy.focused().blur();
     cy.get("[data-testid=date-born]").should("have.attr", "data-valid", "true");
     // Both halves are there, added or filled: the pair is no longer offered.
     cy.get("[data-testid=add-date]").click();
@@ -75,7 +77,8 @@ describe("Add Date", () => {
     cy.openDoc("Nineveh");
     cy.get("[data-testid=hub-dates] [data-testid=add-date]").click();
     cy.get("[data-testid=add-date-pair]").should("contain", "Add Span").click();
-    cy.focused().should("have.attr", "data-testid", "date-input-start").type("c. 2000 BCE").blur();
+    cy.focused().should("have.attr", "data-testid", "date-input-start").type("c. 2000 BCE");
+    cy.focused().blur();
     cy.get("[data-testid=date-start]").should("have.attr", "data-valid", "true");
     // Start alone: the city still stands, drawn running on.
     cy.get("[data-testid=hub-minitimeline] [data-testid=mini-mark][data-runs-on=true]").should("exist");
@@ -87,7 +90,8 @@ describe("Add Date", () => {
     cy.get("[data-testid=date-input-end]").should("not.exist");
     cy.get("[data-testid=add-date]").click();
     cy.get("[data-testid=add-date-half]").should("have.attr", "data-name", "end").click();
-    cy.focused().type("612 BCE").blur();
+    cy.focused().type("612 BCE");
+    cy.focused().blur();
     cy.get("[data-testid=date-end]").should("have.attr", "data-valid", "true");
     timelineLane("Nineveh").then((lane) => {
       cy.get(`${lane} [data-testid=tl-mark] rect`).should("exist");
@@ -262,7 +266,8 @@ describe("Add Date", () => {
     cy.get("[data-testid=hub-dates] [data-testid=add-date]").click();
     cy.get("[data-testid=add-date-named]").click();
     cy.get("[data-testid=date-name-input]").type("entrée à Jérusalem{enter}");
-    cy.focused().type("c. 600 BCE").blur();
+    cy.focused().type("c. 600 BCE");
+    cy.focused().blur();
     cy.get("[data-testid='date-entrée à Jérusalem'] span[title='entrée à Jérusalem']").should(
       "have.text",
       "Entrée à Jérusalem",
@@ -451,7 +456,8 @@ describe("Add Date", () => {
     };
     // Written, then retyped: in Properties, and only there.
     addDate("raised");
-    cy.focused().type("33 CE").blur();
+    cy.focused().type("33 CE");
+    cy.focused().blur();
     cy.get("[data-testid=date-raised]").should("have.attr", "data-valid", "true");
     toText("raised");
     cy.get("[data-testid=hub-properties] [data-testid=property-raised]").should("have.length", 1);
@@ -461,7 +467,8 @@ describe("Add Date", () => {
     cy.get("[data-testid=hub-properties] [data-testid=property-unwritten]").should("not.exist");
     // Written, then emptied: the row goes, as for a Date the page opened with.
     addDate("lowered");
-    cy.focused().type("34 CE").blur();
+    cy.focused().type("34 CE");
+    cy.focused().blur();
     cy.get("[data-testid=date-lowered]").should("have.attr", "data-valid", "true");
     cy.get("[data-testid=date-input-lowered]").clear().blur();
     cy.get("[data-testid=date-lowered]").should("not.exist");
@@ -560,7 +567,8 @@ describe("Properties", () => {
     cy.bridge<{ types: Record<string, string> }>("property_schema").then((s) => {
       expect(s.types.founded).to.equal(undefined);
     });
-    cy.focused().type("c. 1050 BCE").blur();
+    cy.focused().type("c. 1050 BCE");
+    cy.focused().blur();
     cy.get("[data-testid=date-founded]", { timeout: 10000 }).should("have.attr", "data-valid", "true");
     // Declared with its first value: the schema file records it and another
     // page knows the name, whose Date goes under Dates there too.
