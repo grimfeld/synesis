@@ -640,13 +640,18 @@ export type NameShare = "alone" | "most_mentioned" | "other";
  * name (`name`: elsewhere, or no position); or it lies within 50 km of this
  * and another of that name (`unsure`: the two Jerichos), and the app asks.
  */
-export interface VaultTie {
-  /** The Place's document ID. */
-  doc: string;
-  tie: "same" | "name" | "unsure";
-  /** For `unsure`: every Bible place of its name near it, the most-mentioned first. */
-  near?: GazetteerHit[];
-}
+export type VaultTie =
+  | {
+      /** The Place's document ID. */
+      doc: string;
+      tie: "same" | "name";
+    }
+  | {
+      doc: string;
+      tie: "unsure";
+      /** Every Bible place of its name near it, the most-mentioned first. */
+      near: GazetteerHit[];
+    };
 
 /** A named moment in a Composition's history (ADR 0007). */
 export interface Version {

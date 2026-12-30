@@ -275,6 +275,14 @@ describe("Places", () => {
           cy.get("[data-testid=place-question-option]").should("have.length", 2);
           cy.get("[data-testid=place-question-option] [data-testid=place-row-verses]").should("have.length", 2);
           cy.get("[data-testid=place-question-option]").first().should("have.focus");
+          // Typing drops the question for good: deleting the letter does not bring it back.
+          cy.get("[data-testid=journey-stop-input]").type("x");
+          cy.get("[data-testid=place-question]").should("not.exist");
+          cy.get("[data-testid=journey-stop-input]").type("{backspace}").should("have.value", "Jericho").and("have.focus");
+          cy.get(`${stopOption}[data-kind=gazetteer][data-id=a231f80]`).should("exist");
+          cy.get("[data-testid=place-question]").should("not.exist");
+          cy.get(`${stopOption}[data-kind=gazetteer][data-id=a231f80]`).click();
+          cy.get("[data-testid=place-question-option]").first().should("have.focus");
           // Cancel: nothing added, the focus back in the search box.
           cy.get("[data-testid=place-question-cancel]").click();
           cy.get("[data-testid=place-question]").should("not.exist");
@@ -296,6 +304,61 @@ describe("Places", () => {
             cy.docByTitle("Jericho (Tell es Sultan)").then((d) =>
               cy.task<string>("file:read", vaultFile(d.path)).should("match", /^bible_place: a231f80$/m),
             );
+          });
+          // The user's Jericho is untouched.
+          cy.task<string>("file:read", vaultFile(jericho.path)).should("equal", before);
+        });
+      });
+    });
+
+    it("Pickers: an Event's Place picker asks which Jericho, and links or makes it (PLAN §42)", () => {
+      cy.bridge("create_document", { docType: "place", title: "Jericho", fields: { lat: 31.86, lon: 35.44 }, body: "" });
+      cy.docByTitle("Jericho").then((jericho) => {
+        cy.task<string>("file:read", vaultFile(jericho.path)).then((before) => {
+          cy.openApp();
+          const picker = "[data-testid=hub-event-place-picker]";
+          const search = "[data-testid=tie-picker-input]";
+          const sultan = `${picker} [data-testid=picker-extra]:not([data-recognized])`;
+          const openPicker = () => {
+            cy.get("[data-testid=hub-event-place-add]").click();
+            cy.get(search).type("Jericho");
+            cy.get(sultan).filter(":contains('Tell es Sultan')").first().click();
+            cy.get("[data-testid=place-question]").should("contain", "Jericho");
+            cy.get("[data-testid=place-question-option]").should("have.length", 2).first().should("have.focus");
+          };
+          cy.openDoc("Paul in Ephesus");
+          openPicker();
+          // Escape closes the question only: the picker stays, the focus back in its search.
+          cy.focused().type("{esc}");
+          cy.get("[data-testid=place-question]").should("not.exist");
+          cy.get(picker).should("exist");
+          cy.get(search).should("have.focus").and("have.value", "Jericho");
+          // Typing drops it for good: deleting the letter does not bring it back.
+          cy.get(sultan).filter(":contains('Tell es Sultan')").first().click();
+          cy.get("[data-testid=place-question]").should("exist");
+          cy.get(search).type("x");
+          cy.get("[data-testid=place-question]").should("not.exist");
+          cy.get(search).type("{backspace}").should("have.value", "Jericho");
+          cy.get(sultan).should("exist");
+          cy.get("[data-testid=place-question]").should("not.exist");
+          cy.get(search).should("have.focus");
+          // Cancel: nothing written, the focus back in the search.
+          cy.get(sultan).filter(":contains('Tell es Sultan')").first().click();
+          cy.get("[data-testid=place-question-cancel]").click();
+          cy.get("[data-testid=place-question]").should("not.exist");
+          cy.get(search).should("have.focus");
+          // Their Jericho is the one picked: the Event's Place is their Jericho.
+          cy.get(sultan).filter(":contains('Tell es Sultan')").first().click();
+          cy.get("[data-testid=place-question-option][data-id=a231f80]").click();
+          cy.get(picker).should("not.exist");
+          cy.get("[data-testid=hub-event-place-row]").should("have.length", 1).and("have.attr", "data-id", jericho.id);
+          // Neither: the picked one is made as a new Place, saying which it is.
+          openPicker();
+          cy.get("[data-testid=place-question-neither]").click();
+          cy.get(picker).should("not.exist");
+          cy.docByTitle("Jericho (Tell es Sultan)").then((d) => {
+            cy.task<string>("file:read", vaultFile(d.path)).should("match", /^bible_place: a231f80$/m);
+            cy.get("[data-testid=hub-event-place-row]").should("have.length", 1).and("have.attr", "data-id", d.id);
           });
           // The user's Jericho is untouched.
           cy.task<string>("file:read", vaultFile(jericho.path)).should("equal", before);

@@ -81,7 +81,7 @@ import {
 import { quoteBody } from "@/lib/clippingBody";
 import { removeField, setField } from "@/lib/frontmatter";
 import { kindCatalogue, kindOf, pickedPlace, stopChoices, type KindDef, type StopChoice } from "@/lib/map";
-import { PlaceQuestion } from "@/components/PlaceQuestion";
+import { usePlaceQuestion } from "@/components/PlaceQuestion";
 import { addAtlas, removeMap } from "@/lib/atlas";
 import { pinIconSvg } from "@/lib/pinIcons";
 import { useStore, usePane } from "@/lib/store";
@@ -1524,7 +1524,7 @@ function JourneySection({
 
 /**
  * "Add a Stop" (PLAN §19.11): search the Vault's Places first and the bundled
- * gazetteer second; picking a gazetteer entry makes the Place, coordinates and
+ * Bible places second; picking a Bible place makes the Place, coordinates and
  * all, so a twelve-Stop Journey is twelve picks rather than twelve trips to
  * the New Place dialog. It stays open after a pick, because Stops come in
  * runs, and appends: the move buttons put a Stop where it belongs. `page` is
@@ -1552,17 +1552,10 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
     [q, places, hits, s.books, lang],
   );
   useEffect(() => setActive(0), [q]);
-  // A Bible place picked while the Vault's Place of its name may be it or
-  // another one near it: asked before anything is added (PLAN §42).
-  const [asking, setAsking] = useState<Extract<StopChoice, { kind: "gazetteer" }> | null>(null);
-  useEffect(() => setAsking(null), [q]);
 
-  const pick = async (c: StopChoice, answered = false) => {
+  // Adds the choice as a Stop, making the Place first for a Bible place.
+  const add = async (c: StopChoice) => {
     if (busy) return;
-    if (c.kind === "gazetteer" && c.ask && !answered) {
-      setAsking(c);
-      return;
-    }
     setBusy(true);
     try {
       if (c.kind === "place") onAdd(c.doc.title);
@@ -1573,11 +1566,22 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
         onAdd(d.summary.title);
       }
       setQ("");
-      setAsking(null);
       input.current?.focus();
     } finally {
       setBusy(false);
     }
+  };
+  // A Bible place picked while the Vault's Place of its name may be it or
+  // another one near it: asked before anything is added (PLAN §42).
+  const { ask, question } = usePlaceQuestion(q, s.books, {
+    refocus: () => input.current?.focus(),
+    onLink: (doc) => void add({ kind: "place", doc }),
+    onCreate: (c) => void add(c),
+  });
+  const pick = (c: StopChoice) => {
+    if (busy) return;
+    if (c.kind === "gazetteer" && c.ask) ask({ ...c, ask: c.ask });
+    else void add(c);
   };
 
   if (!open)
@@ -1619,19 +1623,7 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
           {t.journey_stop_done}
         </Button>
       </div>
-      {asking?.ask ? (
-        <PlaceQuestion
-          ask={asking.ask}
-          hit={asking.hit}
-          books={s.books}
-          onLink={() => void pick({ kind: "place", doc: asking.ask!.doc })}
-          onCreate={() => void pick(asking, true)}
-          onCancel={() => {
-            setAsking(null);
-            input.current?.focus();
-          }}
-        />
-      ) : q.trim() !== "" && (
+      {question ?? (q.trim() !== "" && (
         <ul className="grid gap-0.5 rounded-lg border bg-popover p-1 text-popover-foreground" role="listbox">
           {choices.length === 0 ? (
             <li className="px-2 py-1.5 text-xs text-muted-foreground">{t.journey_stop_nothing}</li>
@@ -1669,7 +1661,7 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
             ))
           )}
         </ul>
-      )}
+      ))}
       <p className="text-[11px] text-muted-foreground">{t.gazetteer_hint}</p>
     </div>
   );

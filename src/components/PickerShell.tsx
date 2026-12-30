@@ -33,6 +33,16 @@ export const TOUCH_TARGET_INPUT = "h-10 md:h-8";
 export const TOUCH_TARGET_TRIGGER = "data-[size=default]:h-10 md:data-[size=default]:h-8";
 
 /**
+ * Escape inside a picker's which-place question (`PlaceQuestion`, PLAN §42)
+ * closes only the question, which puts the focus back in the search: the
+ * layer listens on the document before the question's own handler runs, so it
+ * is told to stay open here.
+ */
+function keepForQuestion(e: KeyboardEvent) {
+  if (e.target instanceof Element && e.target.closest("[data-testid=place-question]")) e.preventDefault();
+}
+
+/**
  * The button beside a text field that opens a picker, and what it opens in:
  * a Popover beside the field on a desktop, a bottom Sheet at phone width.
  * Shared by every picker (the Date picker, the calendar date picker); the
@@ -132,6 +142,7 @@ export function PickerShell({
           data-testid={testId}
           data-shell="sheet"
           onFocusOutside={triggerless ? (e) => e.preventDefault() : undefined}
+          onEscapeKeyDown={keepForQuestion}
           className={cn(
             "gap-2 pr-[calc(var(--safe-right)+1rem)] pb-[calc(var(--safe-bottom)+1.5rem)] pl-[calc(var(--safe-left)+1rem)]",
             className,
@@ -162,6 +173,7 @@ export function PickerShell({
         // Opened from a menu, whose closing hands focus back to its own
         // button: that is not the person leaving the picker.
         onFocusOutside={triggerless ? (e) => e.preventDefault() : undefined}
+        onEscapeKeyDown={keepForQuestion}
         data-testid={testId}
         data-shell="popover"
         className={cn("w-80 max-w-[calc(100vw-2rem)]", className)}

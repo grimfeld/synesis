@@ -1,10 +1,68 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLang, useT } from "@/i18n";
-import type { GazetteerHit } from "@/lib/api";
-import { placeRow, type BookNames, type PlaceQuestion as Question } from "@/lib/map";
+import type { DocSummary, GazetteerHit } from "@/lib/api";
+import { placeRow, type BiblePlaceChoice, type BookNames, type PlaceQuestion as Question } from "@/lib/map";
 import { TypeDot } from "@/components/DocLink";
 import { PlaceRowText } from "@/components/PlaceRowText";
 import { Button } from "@/components/ui/button";
+
+/** A Bible place picked that the app asks about first. */
+export type AskedChoice = BiblePlaceChoice & { ask: Question };
+
+/**
+ * The which-place question of a Place picker searching `q` (PLAN §42), the
+ * same in the Stop picker and the shared Place picker. `ask(choice)` opens it
+ * for a pick; it belongs to the search it was asked from, so a changed `q`
+ * drops it for good (deleting the letter typed does not bring it back).
+ * Dropped while rendering, not by an effect on `q`, which set state on every
+ * keystroke and hit React's update-depth limit. Every answer puts the focus
+ * back in the search (`refocus`) before linking or creating, so a failed
+ * create leaves it there; `question` is the element to show, or null.
+ */
+export function usePlaceQuestion(
+  q: string,
+  books: BookNames,
+  {
+    refocus,
+    onLink,
+    onCreate,
+  }: {
+    refocus: () => void;
+    /** Their Place is the picked Bible place. */
+    onLink: (doc: DocSummary) => void;
+    /** Make the picked Bible place as a new Place, asking nothing more. */
+    onCreate: (choice: BiblePlaceChoice) => void;
+  },
+): { asking: AskedChoice | null; ask: (choice: AskedChoice) => void; question: ReactNode } {
+  const [asked, setAsked] = useState<{ q: string; choice: AskedChoice } | null>(null);
+  if (asked && asked.q !== q) setAsked(null);
+  const asking = asked?.q === q ? asked.choice : null;
+  const ask = useCallback((choice: AskedChoice) => setAsked({ q, choice }), [q]);
+  const close = () => {
+    setAsked(null);
+    refocus();
+  };
+  return {
+    asking,
+    ask,
+    question: asking && (
+      <PlaceQuestion
+        ask={asking.ask}
+        hit={asking.hit}
+        books={books}
+        onLink={() => {
+          close();
+          onLink(asking.ask.doc);
+        }}
+        onCreate={() => {
+          close();
+          onCreate(asking);
+        }}
+        onCancel={close}
+      />
+    ),
+  };
+}
 
 /**
  * "Which place is your Jericho?" (PLAN §42), asked in a Place picker before a

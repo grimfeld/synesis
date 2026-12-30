@@ -9,7 +9,7 @@ import { api, type DocSummary, type DocumentPayload, type GazetteerHit } from "@
 import type { FrontmatterEdit } from "@/lib/editFrontmatter";
 import { splitFrontmatter } from "@/lib/frontmatter";
 import { linkWords } from "@/lib/linkText";
-import { lookupChoices, pickedPlace, type StopChoice } from "@/lib/map";
+import { lookupChoices, pickedPlace, type BiblePlaceChoice } from "@/lib/map";
 import { pickTie, pickedTies, unpickTie } from "@/lib/docTypes";
 import {
   addTie,
@@ -32,7 +32,7 @@ import { TypeDot } from "@/components/DocLink";
 import { PanelTitle } from "@/components/Field";
 import { IconButton, REMOVE_BUTTON } from "@/components/IconButton";
 import { PickerShell } from "@/components/PickerShell";
-import { PlaceQuestion } from "@/components/PlaceQuestion";
+import { usePlaceQuestion } from "@/components/PlaceQuestion";
 import { Button } from "@/components/ui/button";
 
 /** What a section's picker is handed: the pages already tied, and where a pick goes. */
@@ -205,9 +205,13 @@ export function TieSection({
 const PLACE: DocSummary["type"][] = ["place"];
 
 /**
- * The Place picker: the Vault's Places by title or Alias, then those the
- * search found by a Passage, then the bundled Bible places the Vault does not hold (picking one makes the Place with its
- * position, as adding a Stop to a Journey does), then "Create Place “X”".
+ * The Place picker (PLAN §42): the Vault's Places by title or Alias, a
+ * recognized Bible place marked "In your Vault" with what the list knows of
+ * it; then the Places the search found by ID or a Passage; then the bundled
+ * Bible places the engine did not recognize in the Vault (picking one makes
+ * the Place, titled by `pickedPlace`, as adding a Stop to a Journey does, or
+ * first asks which place the user's of that name is when it lies near two);
+ * then "Create Place “X”".
  */
 export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
   const s = useStore();
@@ -235,22 +239,18 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
     [s, onPick],
   );
   const create = useCallback(
-    (c: Extract<StopChoice, { kind: "gazetteer" }>) => {
+    (c: BiblePlaceChoice) => {
       // The names a pick gives (PLAN §42): its title, Aliases and `bible_place`.
       const p = pickedPlace(c.hit, lang, places);
       void make(p.title, p.fields);
     },
     [lang, places, make],
   );
-  // A Bible place picked while the Vault's Place of its name may be it or
-  // another one near it: asked before anything is written (PLAN §42). The
-  // question belongs to the search it was asked from: typing again drops it.
-  // Derived rather than reset by an effect on `q`: that effect set state on
-  // every keystroke and hit React's update-depth limit while a long name was typed.
-  const [asked, setAsked] = useState<{ q: string; choice: Extract<StopChoice, { kind: "gazetteer" }> } | null>(null);
-  const asking = asked?.q === q ? asked.choice : null;
-  const setAsking = (choice: Extract<StopChoice, { kind: "gazetteer" }> | null) => setAsked(choice && { q, choice });
   const box = useRef<HTMLDivElement>(null);
+  const refocus = () => box.current?.querySelector<HTMLInputElement>("[data-testid=tie-picker-input]")?.focus();
+  // A Bible place picked while the Vault's Place of its name may be it or
+  // another one near it: asked before anything is written (PLAN §42).
+  const { ask, question } = usePlaceQuestion(q, s.books, { refocus, onLink: onPick, onCreate: create });
   const extras = useMemo<PickerExtra[]>(
     () =>
       q && hits
@@ -278,14 +278,13 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
                 detail: t.journey_stop_new,
                 place: c.row,
                 type: "place",
-                onPick: () => (c.ask ? setAsked({ q, choice: c }) : create(c)),
+                onPick: () => (c.ask ? ask({ ...c, ask: c.ask }) : create(c)),
               },
             ];
           })
         : [],
-    [q, hits, places, s.books, t, create, lang, exclude, onPick],
+    [q, hits, places, s.books, t, create, lang, exclude, onPick, ask],
   );
-  const refocus = () => box.current?.querySelector<HTMLInputElement>("[data-testid=tie-picker-input]")?.focus();
   return (
     <div ref={box} className="grid min-w-0 gap-2">
       <DocPicker
@@ -304,25 +303,7 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
         onChange={(_, d) => d && onPick(d)}
         onCreate={(name) => void make(name)}
       />
-      {asking?.ask && (
-        <PlaceQuestion
-          ask={asking.ask}
-          hit={asking.hit}
-          books={s.books}
-          onLink={() => {
-            setAsking(null);
-            onPick(asking.ask!.doc);
-          }}
-          onCreate={() => {
-            setAsking(null);
-            create(asking);
-          }}
-          onCancel={() => {
-            setAsking(null);
-            refocus();
-          }}
-        />
-      )}
+      {question}
     </div>
   );
 }
