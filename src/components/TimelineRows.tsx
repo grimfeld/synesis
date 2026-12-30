@@ -130,6 +130,7 @@ export function TimelineRows({
   widthOf,
   dimmed,
   pickedId,
+  keep,
   onCluster,
   onPick,
   onEnter,
@@ -161,6 +162,12 @@ export function TimelineRows({
   /** The Subjects sharing no year with the picked one: drawn faint. */
   dimmed: ReadonlySet<string> | null;
   pickedId: string | null;
+  /**
+   * The Subjects drawn even off screen (clipped): the focused one and the
+   * picked one, so moving through the years never takes the keyboard focus
+   * away with its mark.
+   */
+  keep: ReadonlySet<string>;
   onCluster: (p: Placed, at: ClusterAt) => void;
   onPick: (pick: TimelinePick, keyboard?: boolean) => void;
   onEnter: (p: Placed, on: Emphasis, x: number, y: number) => void;
@@ -185,14 +192,15 @@ export function TimelineRows({
   const [left, right] = plot;
   /**
    * One Subject placed: its mark, and its name in sight at the left edge, cut
-   * to its own room and at the plot's right edge. Null when nothing of it reaches the plot: a row
-   * stays whole, only what is off screen is not drawn.
+   * to its own room and at the plot's right edge. Null when nothing of it
+   * reaches the plot, unless it is kept (`keep`, drawn clipped): a row stays
+   * whole, only what is off screen is not drawn.
    */
   const place = (it: RowSubject) => {
     const [p] = placeMarks([it.bar], x, right);
     const start = p.x2 == null ? p.x - POINT_R_PX : p.x;
     const end = start + footprintPx(it, ypp);
-    if (end < left || start > right) return null;
+    if ((end < left || start > right) && !keep.has(it.id)) return null;
     const { x: nx, room } = nameX(start, end, left + 2);
     return { p, nx, name: nameAtRight(it.name, nx, Math.min(nx + room, right), widthOf) };
   };

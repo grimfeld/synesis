@@ -260,6 +260,70 @@ describe("Timeline rows", () => {
     });
   });
 
+  /**
+   * Focus the mark of a Subject whose bar ends on screen, then move the years
+   * on with the right arrow well past it; `then` gets its id and the plot's box.
+   */
+  const focusThenMovePast = (then: (id: string, box: DOMRect) => void) => {
+    cy.get("[data-testid=tl-zoom-in]").click().click();
+    cy.get("[data-testid=tl-body-plot]").then(($svg) => {
+      const box = $svg[0].getBoundingClientRect();
+      const [left, right] = [box.left + PLOT_LEFT, box.right - 40];
+      const $s = Cypress.$("[data-testid=tl-subject]").filter((_, el) => {
+        const m = el.querySelector("[data-testid=tl-mark]")!.getBoundingClientRect();
+        return m.left > left && m.right < right;
+      });
+      expect($s.length, "a Subject's bar ends on screen").to.be.greaterThan(0);
+      const id = $s.first().attr("data-subject")!;
+      cy.get(`${laneOf(id)} [data-testid=tl-mark]`).focus();
+      // Each press moves a tenth of the view: twenty move it two screens on.
+      for (let i = 0; i < 20; i++) cy.focused().type("{rightarrow}");
+      cy.focused().should("not.match", "body");
+      cy.wrap(null).then(() => then(id, box));
+    });
+  };
+
+  it("keeps the keyboard focus on a Subject's mark moved off screen, its row kept", () => {
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-in-view]").uncheck();
+    cy.get("body").type("{esc}");
+    focusThenMovePast((id, box) => {
+      cy.get(`${laneOf(id)} [data-testid=tl-mark]`)
+        .should("have.focus")
+        .and(($m) => {
+          expect($m[0].getBoundingClientRect().right, "off screen, left of the plot").to.be.lte(box.left + PLOT_LEFT);
+        });
+      // And back: still there, still focused.
+      for (let i = 0; i < 20; i++) cy.focused().type("{leftarrow}");
+      cy.get(`${laneOf(id)} [data-testid=tl-mark]`).should("have.focus");
+    });
+  });
+
+  it("moves the keyboard focus to the Timeline when Only rows in view leaves the focused Subject's row out", () => {
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-in-view]").should("be.checked");
+    cy.get("body").type("{esc}");
+    focusThenMovePast((id) => {
+      // A row-mate still on screen keeps the row, and the mark the focus;
+      // on until nothing of its row is left.
+      const onUntilGone = (left: number): void => {
+        if (Cypress.$(laneOf(id)).length === 0) return;
+        expect(left, "its row left out at last").to.be.greaterThan(0);
+        cy.get(`${laneOf(id)} [data-testid=tl-mark]`).should("have.focus").type("{rightarrow}");
+        cy.then(() => onUntilGone(left - 1));
+      };
+      onUntilGone(60);
+      cy.get(laneOf(id)).should("not.exist");
+      cy.get("[data-testid=timeline]").should("have.focus");
+      // The keys still move the years from there.
+      cy.get(plot).then(($p) => {
+        const from = $p.attr("data-from");
+        cy.focused().type("{leftarrow}");
+        cy.get(plot).should("not.have.attr", "data-from", from);
+      });
+    });
+  });
+
   it("leaves out the rows with nothing on screen, moving none, and brings them back when off", () => {
     // Zoomed in, so much of the Vault is off screen; the rows are packed at
     // this zoom whether the cull is on or off.

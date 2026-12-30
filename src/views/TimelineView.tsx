@@ -613,10 +613,16 @@ export function TimelineView() {
     };
   }, [measureWindow]);
   const pickedSubject = pick?.kind === "subject" ? pick.id : null;
-  const drawn = useMemo(() => {
-    const keep = new Set([focusedId, pickedSubject].filter((id): id is string => id != null));
-    return rowsWindow(layout, scrolled.at, scrolled.margin, keep);
-  }, [layout, scrolled, focusedId, pickedSubject]);
+  // The focused and the picked Subject stay drawn, their rows and their
+  // marks, even off screen (`TimelineRows`), so the focus stays.
+  const keep = useMemo(
+    () => new Set([focusedId, pickedSubject].filter((id): id is string => id != null)),
+    [focusedId, pickedSubject],
+  );
+  const drawn = useMemo(
+    () => rowsWindow(layout, scrolled.at, scrolled.margin, keep),
+    [layout, scrolled, keep],
+  );
   // A Subject picked whose row is out of sight (from the Filter, a Hub's
   // Open in Timeline, a Cluster's list): its row is scrolled into view,
   // below the pinned header as the pick has grown it.
@@ -725,6 +731,16 @@ export function TimelineView() {
     const el = document.activeElement;
     if (!el || el === document.body) host.current?.focus(options);
   };
+  // The focused Subject's mark gone with its row (Only rows in view left it
+  // out as the years moved, a filter matched it no more): the focus goes to
+  // the Timeline, never to nowhere.
+  useLayoutEffect(() => {
+    if (focusedId == null) return;
+    const rows = drawn.sections.flatMap((sec) => sec.rows);
+    if (rows.some((r) => r.items.some((it) => it.id === focusedId))) return;
+    setFocusedId(null);
+    refocusIfLost({ preventScroll: true });
+  });
   /** Close the pick; the focus goes back to the Timeline it belongs to. */
   const closePick = () => {
     setPick(null);
@@ -1378,6 +1394,7 @@ export function TimelineView() {
                 widthOf={labelWidth}
                 dimmed={dimmed}
                 pickedId={picked?.id ?? null}
+                keep={keep}
                 onCluster={openCluster}
                 onPick={choose}
                 onEnter={enterMark}
