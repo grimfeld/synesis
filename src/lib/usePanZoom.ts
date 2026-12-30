@@ -32,7 +32,7 @@ export function revealed(v: Viewport, b: Bounds, w: number, h: number, pad = 16)
 }
 
 /** A drag shorter than this is a click. */
-const CLICK_SLOP = 4;
+export const CLICK_SLOP = 4;
 
 /** Capturing a pointer the browser does not know about throws; the drag works without it. */
 export function capture(el: Element, id: number) {

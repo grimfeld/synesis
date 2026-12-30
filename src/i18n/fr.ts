@@ -79,7 +79,7 @@ export const fr: Dict = {
     settings: "Réglages",
   },
   timeline_hint: (mod: string) =>
-    `Événements et Sujets datés le long de la chronologie biblique. Molette pour les Pistes, Maj + molette ou glisser pour parcourir les années, ${mod} + molette ou pincer pour zoomer, clic pour ouvrir.`,
+    `Événements et Sujets datés le long de la chronologie biblique. Molette pour les Pistes, Maj + molette ou glisser pour parcourir les années, ${mod} + molette ou pincer pour zoomer, clic sur un Sujet pour le choisir, double-clic pour ouvrir.`,
   tl_wheel_hint: (mod: string) =>
     `Pour zoomer, maintenez ${mod} en faisant tourner la molette, ou pincez. Maj + molette parcourt les années.`,
   tl_wheel_hint_close: "Compris",
@@ -109,6 +109,12 @@ export const fr: Dict = {
   tl_filter_in_view: "Seulement les Pistes visibles",
   tl_filter_event_lines: "Lignes des Événements",
   tl_lane_hide: (name: string) => `Masquer ${name}`,
+  tl_pick_label: (name: string) => `Choisi : ${name}`,
+  tl_pick_close: (name: string) => `Fermer ${name}`,
+  tl_pick_hub: "Ouvrir la page",
+  tl_pick_zoom: "Zoomer sur ses années",
+  tl_pick_hide: "Masquer",
+  tl_cluster_label: (n: number, names: string) => `${n} ensemble : ${names}`,
   tl_hidden_lanes: "Pistes masquées",
   tl_hidden_show: "Afficher",
   tl_hidden_show_name: (name: string) => `Afficher ${name}`,

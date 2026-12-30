@@ -4,7 +4,7 @@
 // every language, at phone width as well as on a desktop window.
 import { expectNoOverflow } from "../support/layout";
 import { withoutWebGL2 } from "../support/map";
-import { restoreWheelHint, unseeWheelHint } from "../support/timeline";
+import { laneOf, pickSheet, restoreWheelHint, unseeWheelHint } from "../support/timeline";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
 
 const LANGS = ["en", "fr"] as const;
@@ -370,6 +370,45 @@ describe("Locale layout", () => {
             });
             cy.get("[data-testid=tl-lane-name]").should("be.visible");
           });
+        expectNoOverflow();
+      });
+
+      // The picked Lane on a phone (spec #444): a sheet from the bottom, at
+      // most half the screen, the Timeline usable above it, and "Zoomer sur
+      // ses années" beside "Ouvrir la page" and "Masquer" wrapping inside it.
+      it("opens the picked Lane in a bottom sheet on a phone, its actions inside it", () => {
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.docByTitle("David").then((david) => {
+          cy.get(`${laneOf(david.id)} [data-testid=tl-lane-name]`).click();
+          cy.get(pickSheet).should("have.attr", "data-lane", david.id);
+        });
+        cy.get("[data-testid=tl-pick-hide]").should("be.visible");
+        cy.get("[data-testid=tl-pick-zoom]").should("be.visible");
+        cy.get("[data-testid=tl-pick-hub]").should("be.visible");
+        cy.get("[data-testid=tl-pick-sheet]").should(($s) => {
+          const r = $s[0].getBoundingClientRect();
+          const win = $s[0].ownerDocument.defaultView!;
+          expect(r.height, "sheet height").to.be.lte(win.innerHeight / 2);
+          expect(r.bottom, "sheet bottom").to.be.lte(win.innerHeight);
+          expect(r.left, "sheet left").to.be.gte(0);
+          expect(r.right, "sheet right").to.be.lte(win.innerWidth);
+        });
+        // The Timeline stays above it, with room to use.
+        cy.get("[data-testid=timeline]").should(($t) => {
+          const t = $t[0].getBoundingClientRect();
+          const s = $t[0].ownerDocument.querySelector("[data-testid=tl-pick-sheet]")!.getBoundingClientRect();
+          expect(t.bottom, "Timeline above the sheet").to.be.lte(s.top + 1);
+          expect(t.height, "Timeline height").to.be.greaterThan(150);
+        });
+        cy.get("[data-testid=tl-pick-actions] button").each(($b) => {
+          const b = $b[0].getBoundingClientRect();
+          const box = $b[0].closest("[data-testid=tl-pick-sheet]")!.getBoundingClientRect();
+          expect(b.right, "action inside the sheet").to.be.lte(box.right);
+          expect(b.left, "action inside the sheet").to.be.gte(box.left);
+          expect($b[0].scrollWidth, "label inside its button").to.be.lte($b[0].clientWidth + 1);
+        });
         expectNoOverflow();
       });
 
