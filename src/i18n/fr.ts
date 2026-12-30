@@ -189,6 +189,7 @@ export const fr: Dict = {
   period_slider_from: "Début de la Période",
   period_slider_to: "Fin de la Période",
   period_slider_middle: "Déplacer la Période",
+  period_slider_close: "Fermer le curseur",
   tl_mini_events: "Événements",
   // The Timeline's axis labels. A Date's written era words come from the
   // engine (`date_words`), not from here.
@@ -738,6 +739,7 @@ export const fr: Dict = {
   map_filter_search: "Rechercher des Lieux",
   map_filtered_empty: "Aucun Lieu ne correspond aux filtres.",
   map_filter_journeys: "Voyages",
+  map_filter_books_button: "Livres",
   place_kind: {
     settlement: "Localité",
     mountain: "Montagne",

@@ -1,0 +1,177 @@
+// The Map's row of filters (spec #533, ticket #535): the row the Timeline got
+// in #385, shared. Period, Places, Books and Only Places something mentions
+// each open their own choices; every active filter is written out with its
+// own ✕, the search too while it narrows; Clear filters clears them all. The
+// time slider shows once Period is opened and closes while the Period stays.
+import { mapFitted } from "../support/map";
+
+const row = "[data-testid=map-filter-row]";
+const pins = "[data-testid=map] [data-testid=map-pin]";
+const slider = "[data-testid=period-slider]";
+const active = (n: number) => cy.get(row).should("have.attr", "data-active", String(n));
+
+function openMap() {
+  cy.openApp();
+  cy.runCommand("Go to Map");
+  mapFitted();
+}
+
+/**
+ * Remove an entry from the keyboard: the focus on its ✕, then a real Space (`cy.press` sends an
+ * Enter without the character a button needs).
+ */
+function removeByKey(selector: string) {
+  cy.get(selector).first().focus().should("have.focus");
+  cy.press(Cypress.Keyboard.Keys.SPACE);
+}
+
+/** Turn a Book on from the Books button. */
+function pickBook(name: string) {
+  cy.get("[data-testid=map-books]").click();
+  cy.contains("[data-testid=map-filter-books] button", name).click();
+  cy.closePopover();
+}
+
+/** Turn on the first `n` Books offered. */
+function pickBooks(n: number) {
+  cy.get("[data-testid=map-books]").click();
+  cy.get("[data-testid=map-filter-books] button").should("have.length.at.least", n);
+  for (let i = 0; i < n; i++) cy.get("[data-testid=map-filter-books] button").eq(i).click();
+  cy.closePopover();
+}
+
+/** Choose a Place from the Places button. */
+function pickPlace(title: string) {
+  cy.get("[data-testid=period-places]").click();
+  cy.get("[data-testid=period-places-search]").type(title);
+  cy.docByTitle(title).then((p) => cy.get(`[data-testid=period-place-option][data-id="${p.id}"]`).click());
+  cy.closePopover();
+}
+
+describe("Map: the row of filters", () => {
+  beforeEach(openMap);
+
+  it("shows the filters' names only with nothing active, and no Filter button", () => {
+    active(0);
+    for (const id of ["period", "period-places", "map-books", "map-mentioned-only"])
+      cy.get(row).find(`[data-testid=${id}]`).should("be.visible");
+    cy.get(row).find("[data-entry]").should("not.exist");
+    cy.get("[data-testid=map-filter-clear]").should("not.exist");
+    cy.get("[data-testid=map-filter]").should("not.exist");
+    cy.get("[data-testid=period-bar]").should("not.exist");
+    cy.get(slider).should("not.exist");
+  });
+
+  it("writes out each active filter with its own ✕, and each ✕ takes off only its own", () => {
+    cy.get(pins).its("length").as("all", { type: "static" });
+    cy.get("[data-testid=period]").click();
+    cy.get("[data-testid=period-from]").type("1100");
+    cy.get("[data-testid=period-from-era]").should("have.attr", "data-bce", "true");
+    cy.get("[data-testid=period-to]").type("1");
+    cy.get("[data-testid=period-to-era]").click();
+    cy.closePopover();
+    cy.get("[data-testid=period-text]").should("have.text", "1100 BCE – 1 CE");
+    pickPlace("Jerusalem");
+    pickBook("Exodus");
+    cy.get("[data-testid=map-mentioned-only]").click().should("have.attr", "aria-pressed", "true");
+    cy.get("[data-testid=map-search]").type("e");
+    active(5);
+    cy.contains("[data-testid=period-place]", "Jerusalem").should("exist");
+    cy.get("[data-testid=map-active-book]").should("have.text", "Exodus").find("[title=Exodus]").should("exist");
+    cy.get("[data-testid=map-active-mentioned]").should("contain", "Only Places something mentions");
+    cy.get("[data-testid=map-active-title]").should("contain", "Only matches for “e”");
+
+    cy.get("[data-testid=map-active-title-remove]").click();
+    cy.get("[data-testid=map-search]").should("have.value", "");
+    active(4);
+    cy.get("[data-testid=map-active-mentioned-remove]").click();
+    cy.get("[data-testid=map-mentioned-only]").should("have.attr", "aria-pressed", "false");
+    active(3);
+    cy.get("[data-testid=map-active-book-remove]").click();
+    active(2);
+    cy.get("[data-testid=period-place-remove]").click();
+    active(1);
+    cy.get("[data-testid=period-clear]").click();
+    active(0);
+    cy.get<number>("@all").then((n) => cy.get(pins).should("have.length", n));
+  });
+
+  it("clears every filter with Clear filters, the focus going to the row's first button", () => {
+    cy.get(pins).its("length").as("all", { type: "static" });
+    pickPlace("Jerusalem");
+    pickBook("Exodus");
+    cy.get("[data-testid=map-mentioned-only]").click();
+    cy.get("[data-testid=map-search]").type("e");
+    active(4);
+    cy.get("[data-testid=map-filter-clear]").click();
+    active(0);
+    cy.get("[data-testid=map-search]").should("have.value", "");
+    cy.get("[data-testid=map-mentioned-only]").should("have.attr", "aria-pressed", "false");
+    cy.get("[data-testid=period]").should("have.focus");
+    cy.get("[data-testid=map-filter-clear]").should("not.exist");
+    cy.get<number>("@all").then((n) => cy.get(pins).should("have.length", n));
+  });
+
+  it("shows the time slider once Period is opened, and closes it while the Period stays", () => {
+    cy.get(slider).should("not.exist");
+    cy.get("[data-testid=period]").click();
+    cy.closePopover();
+    cy.get(slider).should("be.visible").and("have.attr", "data-active", "false");
+    cy.get("[data-testid=period-slider-from]").focus().type("{pageup}");
+    cy.get(slider).should("have.attr", "data-active", "true");
+    cy.get("[data-testid=period-text]").invoke("text").should("not.be.empty");
+    active(1);
+    cy.get("[data-testid=period-slider-close]").click();
+    cy.get(slider).should("not.exist");
+    cy.get("[data-testid=period]").should("have.focus");
+    // The Period stays, and opened again the slider holds it.
+    active(1);
+    cy.get("[data-testid=period-text]").should("exist");
+    cy.get("[data-testid=period]").click();
+    cy.closePopover();
+    cy.get(slider).should("have.attr", "data-active", "true");
+  });
+
+  it("moves the focus to the next entry as one goes from the keyboard, else to its button", () => {
+    pickBooks(2);
+    cy.get("[data-testid=map-mentioned-only]").click();
+    active(3);
+    removeByKey("[data-testid=map-active-book-remove]");
+    active(2);
+    cy.get("[data-testid=map-active-book-remove]").should("have.focus");
+    removeByKey("[data-testid=map-active-mentioned-remove]");
+    active(1);
+    cy.get("[data-testid=map-mentioned-only]").should("have.focus");
+    removeByKey("[data-testid=map-active-book-remove]");
+    active(0);
+    cy.get("[data-testid=map-books]").should("have.focus");
+    // The search's ✕ hands the focus to the search box.
+    cy.get("[data-testid=map-search]").type("corin");
+    removeByKey("[data-testid=map-active-title-remove]");
+    cy.get("[data-testid=map-search]").should("have.focus").and("have.value", "");
+  });
+
+  it("keeps today's message when nothing matches, with Clear filters", () => {
+    pickBook("Exodus");
+    cy.get("[data-testid=map-search]").type("nowhere at all");
+    cy.get("[data-testid=map-empty]").should("be.visible");
+    cy.get(pins).should("have.length", 0);
+    cy.get("[data-testid=map-empty-clear]").click();
+    cy.get("[data-testid=map-empty]").should("not.exist");
+    active(0);
+  });
+
+  it("wraps many entries onto more lines, a long name cut with the full text in its tooltip", () => {
+    cy.get(row).invoke("outerHeight").as("oneLine", { type: "static" });
+    pickBooks(3);
+    cy.get("[data-testid=map-mentioned-only]").click();
+    cy.get("[data-testid=map-search]").type("a place whose name runs on and on past any room the row has");
+    cy.get<number>("@oneLine").then((h) => cy.get(row).invoke("outerHeight").should("be.greaterThan", h));
+    cy.get(row).should(($r) => expect($r[0].scrollWidth, "no sideways scroll").to.be.lte($r[0].clientWidth));
+    cy.get("[data-testid=map-active-title]").within(() => {
+      cy.get("[title]")
+        .should("have.attr", "title", "Only matches for “a place whose name runs on and on past any room the row has”")
+        .and(($t) => expect($t[0].scrollWidth, "cut").to.be.greaterThan($t[0].clientWidth));
+    });
+  });
+});

@@ -40,7 +40,8 @@ import {
 } from "@/lib/map";
 import { pinIconSvg } from "@/lib/pinIcons";
 import { mapInPeriod, type EventMark } from "@/lib/mapPeriod";
-import { isFiltered, NO_PERIOD_FILTER, ordered } from "@/lib/period";
+import { isFiltered, ordered } from "@/lib/period";
+import { useClearMapFilters } from "@/lib/useClearMapFilters";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { sliderExtent } from "@/lib/periodSlider";
 import { yearOf } from "@/lib/timeline";
@@ -53,14 +54,12 @@ import { useStore } from "@/lib/store";
 import { cssVar, esc } from "@/lib/utils";
 import { useLang, useT } from "@/i18n";
 import { ViewHeader } from "@/components/ViewHeader";
-import { MapFilters } from "@/components/MapFilters";
+import { MapFilterRow } from "@/components/MapFilterRow";
 import { MapLegend } from "@/components/MapLegend";
 import { MapTypeChoice } from "@/components/MapTypeChoice";
 import { MapCannotDraw } from "@/components/MapCannotDraw";
 import { MapPinCard } from "@/components/MapPinCard";
 import { MapCardParts } from "@/components/MapCardParts";
-import { PeriodBar } from "@/components/PeriodBar";
-import { PeriodSlider } from "@/components/PeriodSlider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -151,6 +150,8 @@ export function MapView() {
   const [cardOf, setCardOf] = useState<{ id: string; focus: boolean; event?: string } | null>(null);
   // The Map's box, the card included: where the focus is looked for.
   const pane = useRef<HTMLDivElement>(null);
+  // The whole view, header and filter row included: where the row looks for what takes the focus.
+  const view = useRef<HTMLDivElement>(null);
   const openCard = useRef<(id: string, by: "pointer" | "keyboard", event?: string) => void>(() => {});
   openCard.current = (id, by, event) => {
     if (drawingRef.current) return;
@@ -358,6 +359,7 @@ export function MapView() {
     [inPeriod.journeys],
   );
   const filtered = isFiltered(pf, activeCount(mf));
+  const clearFilters = useClearMapFilters();
 
   // Event marks at the Places on screen, numbered per Place so they stack.
   const marks = useMemo(() => {
@@ -436,7 +438,7 @@ export function MapView() {
     m.once("load", () => (el.dataset.ready = "true"));
     mark();
     // MapLibre skips its own observer's first report, so a box that changed
-    // before it (the Period row arriving above the map) would leave the map
+    // before it (the filter row or its slider arriving above the map) would leave the map
     // drawn for the old size, off centre and with pins off their places.
     // The Tutorial panel docking beside the Map changes it too.
     const ro = new ResizeObserver(() => {
@@ -797,7 +799,7 @@ export function MapView() {
   }, [s.borderDraw]);
 
   return (
-    <div className="flex h-full flex-col">
+    <div ref={view} className="flex h-full flex-col">
       <ViewHeader title={t.views.map} icon={<MapPin />} tutorials={{ kind: "map" }}>
         <span className="hidden truncate text-xs text-muted-foreground md:inline">{places.length === 0 ? t.no_places : t.map_hint}</span>
         <div className="ml-auto flex items-center gap-1">
@@ -813,14 +815,6 @@ export function MapView() {
               className="h-8 w-40 pl-7 text-xs"
             />
           </div>
-          <MapFilters
-            filters={mf}
-            onChange={s.setMapFilters}
-            tags={tagChips}
-            books={bookChips}
-            journeys={journeyChips}
-            bookName={bookName}
-          />
           <Button
             size="sm"
             variant="outline"
@@ -832,9 +826,15 @@ export function MapView() {
           </Button>
         </div>
       </ViewHeader>
-      <PeriodBar undated={inPeriod.undated}>
-        {extent && <PeriodSlider extent={extent} />}
-      </PeriodBar>
+      <MapFilterRow
+        root={view}
+        tags={tagChips}
+        books={bookChips}
+        journeys={journeyChips}
+        bookName={bookName}
+        extent={extent}
+        undated={inPeriod.undated}
+      />
       {/* Isolated: the overlays' z-[1000] (above the map's controls and pins) stacks only
           within the Map, so the mobile sheet and the dialogs (z-50) cover them. */}
       <div
@@ -927,16 +927,7 @@ export function MapView() {
                 variant="outline"
                 className="pointer-events-auto"
                 data-testid="map-empty-clear"
-                onClick={() => {
-                  s.setMapFilters({
-                    ...mf,
-                    tags: [],
-                    books: [],
-                    search: "",
-                    mentionedOnly: false,
-                  });
-                  s.setPeriodFilter(NO_PERIOD_FILTER);
-                }}
+                onClick={clearFilters}
               >
                 {t.tl_filter_clear}
               </Button>
