@@ -15,10 +15,9 @@ const ignored = (el: HTMLElement) => {
   const r = el.getBoundingClientRect();
   if (r.width === 0 || r.height === 0) return true;
   if (el.classList.contains("sr-only")) return true;
-  // The small maps (Leaflet) paint tiles, markers and labels outside the pane
-  // on purpose, and so do the Map's pins, names and shapes (MapLibre's canvas
-  // container); the Map's controls are still checked.
-  if (el.closest(".leaflet-container, .maplibregl-canvas-container")) return true;
+  // The maps' pins, names and shapes (MapLibre's canvas container) are drawn
+  // outside the pane on purpose; the Map's controls are still checked.
+  if (el.closest(".maplibregl-canvas-container")) return true;
   // A Board is a pannable canvas: its nodes and edges are meant to extend
   // past the frame, and what is off-screen is reached by panning, not by
   // making the window wider. Its toolbar sits outside the SVG and is still

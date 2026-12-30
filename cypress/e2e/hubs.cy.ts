@@ -2,6 +2,7 @@ import { expectConsoleErrors } from "../support/consoleErrors";
 import { openIntroduction, pathLink, twoIntroductions, type Introductions } from "../support/sameTitled";
 import { until } from "../support/until";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
+import { liveWebGL2AtMost, trackWebGL2, withoutWebGL2 } from "../support/map";
 
 describe("Hub pages", () => {
   // Two "Introduction" chapters, in "Cy Book A" and "Cy Book B": made once,
@@ -177,12 +178,45 @@ describe("Hub pages", () => {
   });
 
   it("Place hub: mini-map and jump to the Map view", () => {
+    cy.bridge("set_map_type", { mapType: "topographic" });
+    cy.openApp();
     cy.openDoc("Ephesus");
-    cy.get("[data-testid=hub-map] .leaflet-container").should("exist");
+    // The Map's base map, in the chosen map type, drawn.
+    cy.get("[data-testid=hub-map-view]")
+      .should("have.attr", "data-map-type", "topographic")
+      .and("have.attr", "data-ready", "true")
+      .find(".maplibregl-canvas")
+      .should("exist");
+    cy.get("[data-testid=hub-map-pin]").should("exist");
+    cy.get("[data-testid=hub-map-cannot-draw]").should("not.exist");
+    cy.bridge("set_map_type", { mapType: "atlas" });
     cy.hubTitle("Ephesus");
     cy.get("[data-testid=hub-properties] input[value*=Selçuk]").should("exist");
     cy.get("[data-testid=hub-map]").click();
     cy.get("h1").should("contain", "Map");
+  });
+
+  // A browser keeps only a few WebGL contexts: a small map that kept its own
+  // after its page closed would, past that, leave a later one blank.
+  it("Place hub: reopening Places' pages many times never leaves the mini-map blank", () => {
+    trackWebGL2();
+    for (let i = 0; i < 20; i++) {
+      cy.openDoc(i % 2 ? "Corinth" : "Ephesus");
+      cy.hubTitle(i % 2 ? "Corinth" : "Ephesus");
+      cy.get("[data-testid=hub-map-view]").should("have.attr", "data-ready", "true");
+    }
+    liveWebGL2AtMost(1);
+  });
+
+  it("Place hub: without WebGL2 the mini-map's place says why it cannot be drawn", () => {
+    withoutWebGL2();
+    cy.openDoc("Ephesus");
+    cy.hubTitle("Ephesus");
+    cy.get("[data-testid=hub-map-cannot-draw]").should("be.visible").and("contain", "WebGL2");
+    cy.get("[data-testid=hub-map] .maplibregl-canvas").should("not.exist");
+    // Still the way to the Map, which says the same and lists the Places.
+    cy.get("[data-testid=hub-map]").click();
+    cy.get("[data-testid=map-cannot-draw]").should("be.visible");
   });
 
   it("About: collapsed prompt expands into the editor and saves", () => {

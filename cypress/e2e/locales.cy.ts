@@ -424,6 +424,26 @@ describe("Locale layout", () => {
         });
       }
 
+      // Without WebGL2 a Place's page says why in its small map's box, and Set
+      // location says it in its map's place (#431), both longer in French.
+      for (const width of [390, 320]) {
+        it(`keeps the small maps' "cannot be drawn" messages inside a ${width}px phone`, () => {
+          cy.viewport(width, 740);
+          cy.openApp();
+          withoutWebGL2();
+          cy.openDoc("Corinth");
+          cy.get("[data-testid=hub-map-cannot-draw]").scrollIntoView().should("be.visible");
+          cy.get("[data-testid=hub-map]").should(($b) => {
+            expect($b[0].scrollHeight, "the message fits its box").to.be.lte($b[0].clientHeight);
+          });
+          expectNoOverflow();
+          cy.get("[data-testid=set-location-open]").click();
+          cy.get("[data-testid=set-location-map-cannot-draw]").should("be.visible");
+          fillsWidth("[data-testid=set-location-coords]", "[data-testid=set-location]");
+          expectNoOverflow();
+        });
+      }
+
       // Without WebGL2 the Map page explains why at length (« La Carte ne peut
       // pas être dessinée ici ») and lists the Places and Journeys (#424).
       for (const width of [390, 320]) {

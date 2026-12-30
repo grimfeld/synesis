@@ -1018,6 +1018,11 @@ export const en = {
     "Type a latitude and a longitude, such as 31.7794, 35.2397.",
   coordinates_range:
     "Latitude goes from -90 to 90 and longitude from -180 to 180.",
+  // Where a small map cannot be drawn (#431): no working WebGL2.
+  small_map_cannot_draw:
+    "This map cannot be drawn here: it needs WebGL2, which this device does not offer (on a Mac it came with Safari 15).",
+  set_location_cannot_draw:
+    "The map cannot be drawn here: it needs WebGL2, which this device does not offer. Look the place up above, or type its coordinates below.",
   from_source: (n: string) => `from ${n}`,
   wizard: {
     step_welcome: "Welcome",

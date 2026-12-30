@@ -1,3 +1,5 @@
+import { liveWebGL2AtMost, trackWebGL2, withoutWebGL2 } from "../support/map";
+
 // Place lookup (PLAN §14.6): bundled gazetteer in the New Place dialog and a
 // Set-location dialog on the Place hub (pick from the gazetteer or click the map).
 describe("Places", () => {
@@ -202,8 +204,13 @@ describe("Places", () => {
     cy.get("[data-testid=set-location]").should("not.exist");
     cy.get("[data-testid=property-lat] input").should("have.value", "31.7767");
     cy.get("[data-testid=property-lon] input").should("have.value", "35.2342");
-    // Clicking the map moves the marker; the position changes.
+    // Clicking the map moves the marker; the position changes. The map is
+    // the Map's base map in the chosen map type.
     cy.get("button[aria-label='Set location']").click();
+    cy.get("[data-testid=set-location-map]")
+      .should("have.attr", "data-map-type", "atlas")
+      .and("have.attr", "data-ready", "true");
+    cy.get("[data-testid=set-location-pin]").should("exist");
     cy.get("[data-testid=set-location-map]").click(80, 60);
     // ...and the field shows where.
     cy.get("[data-testid=set-location-coords]")
@@ -243,6 +250,37 @@ describe("Places", () => {
     field().clear().type("31,7794 ; 35,2397");
     error().should("not.exist");
     field().should("not.have.attr", "aria-invalid", "true");
+    cy.contains("button", "Use this location").click();
+    cy.get("[data-testid=set-location]").should("not.exist");
+    cy.get("[data-testid=property-lat] input").should("have.value", "31.7794");
+    cy.get("[data-testid=property-lon] input").should("have.value", "35.2397");
+  });
+
+  it("Set location: opening and closing it many times never leaves its map blank", () => {
+    cy.openDoc("Corinth");
+    trackWebGL2();
+    for (let i = 0; i < 20; i++) {
+      cy.get("[data-testid=set-location-open]").click();
+      cy.get("[data-testid=set-location-map]").should("have.attr", "data-ready", "true");
+      cy.get("[role=dialog]").contains("button", "Cancel").click();
+      cy.get("[data-testid=set-location]").should("not.exist");
+    }
+    liveWebGL2AtMost(1);
+  });
+
+  it("Set location without WebGL2: the lookup and the coordinates still set the position", () => {
+    withoutWebGL2();
+    cy.openDoc("Corinth");
+    cy.get("[data-testid=set-location-open]").click();
+    cy.get("[data-testid=set-location]").should("be.visible");
+    cy.get("[data-testid=set-location-map-cannot-draw]").should("be.visible").and("contain", "WebGL2");
+    cy.get("[data-testid=set-location] .maplibregl-canvas").should("not.exist");
+    cy.get("[data-testid=gazetteer] input").type("Jerusalem");
+    cy.get("[data-testid=gazetteer-option]")
+      .contains("[data-testid=place-row-name]", /^Jerusalem$/)
+      .click();
+    cy.get("[data-testid=set-location-coords]").should("have.value", "31.7767, 35.2342");
+    cy.get("[data-testid=set-location-coords]").clear().type("31.7794, 35.2397");
     cy.contains("button", "Use this location").click();
     cy.get("[data-testid=set-location]").should("not.exist");
     cy.get("[data-testid=property-lat] input").should("have.value", "31.7794");
