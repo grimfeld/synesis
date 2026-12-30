@@ -38,8 +38,9 @@ function announce(change: { changed?: unknown[]; removed?: string[] }) {
 }
 
 /** The Map's Vault with Edom, a region with no coordinates and a Border of `ring`. */
-function withEdom(ring: [number, number][]) {
+function withEdom(ring: [number, number][], more: Record<string, string> = {}) {
   cy.restartEngine({
+    ...more,
     "Places/edom.md": '---\ntype: place\ntitle: "Edom"\nkind: region\nborder: "[[edom.geojson]]"\n---\nSouth of the Dead Sea.\n',
     "Places/edom.geojson": JSON.stringify({
       type: "FeatureCollection",
@@ -730,6 +731,17 @@ describe("Map: Show on map", () => {
       expect(lon).to.be.closeTo(12.49, 0.05);
     });
     cy.get("[data-testid=map-pin-card-title]").should("have.text", "Rome");
+    card().should("have.focus");
+  });
+
+  it("from an Event's page goes to a Place known only by its Border", () => {
+    withEdom([[35.2, 30.9], [35.8, 30.9], [35.8, 30.2], [35.2, 30.2], [35.2, 30.9]], {
+      "Events/march through edom.md": '---\ntype: event\ntitle: "March through Edom"\nplace: "[[Edom]]"\n---\n',
+    });
+    cy.openDoc("March through Edom");
+    showOnMap("event-show-on-map");
+    cy.get("[data-testid=map-pin-card-title]").should("have.text", "Edom");
+    card().should("have.focus");
   });
 
   it("offers no Show on map on an Event with no Place", () => {

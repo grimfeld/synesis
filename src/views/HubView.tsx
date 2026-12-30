@@ -1291,11 +1291,7 @@ const HUB_SECTIONS: Record<
  */
 function EventPlace({ doc, fm }: { doc: DocumentPayload; fm: string }) {
   const t = useT();
-  const s = useStore();
-  const { borders } = useBorders();
   const tie = HUB_TIES.event!.find((x) => x.key === "place")!;
-  const onMap = (p: DocSummary) =>
-    (p.lat != null && p.lon != null) || borders.some((b) => b.doc === p.id && b.status === "ok");
   return (
     <TieSection
       doc={doc}
@@ -1305,25 +1301,37 @@ function EventPlace({ doc, fm }: { doc: DocumentPayload; fm: string }) {
       words={{ add: t.ties_edit.add_place, change: t.ties_edit.change_place, wrongType: t.ties_edit.not_a_place }}
       picker={(p) => <PlacePicker {...p} />}
       action={(tied) => {
-        const place = tied.find(onMap);
-        return (
-          place && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              data-testid="event-show-on-map"
-              className="h-auto min-h-7 max-w-full text-left whitespace-normal"
-              onClick={() => s.navigate({ kind: "map", show: { place: place.id } })}
-            >
-              <MapPin />
-              {t.show_on_map}
-            </Button>
-          )
-        );
+        const located = tied.find((p) => p.lat != null && p.lon != null);
+        if (located) return <ShowOnMapButton place={located.id} />;
+        return tied.length > 0 && <ShowBorderedOnMap places={tied} />;
       }}
     />
   );
+}
+
+function ShowOnMapButton({ place }: { place: string }) {
+  const t = useT();
+  const s = useStore();
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      data-testid="event-show-on-map"
+      className="h-auto min-h-7 max-w-full text-left whitespace-normal"
+      onClick={() => s.navigate({ kind: "map", show: { place } })}
+    >
+      <MapPin />
+      {t.show_on_map}
+    </Button>
+  );
+}
+
+/** For Places with no position: the Borders, read only then, say whether one is on the Map. */
+function ShowBorderedOnMap({ places }: { places: DocSummary[] }) {
+  const { borders } = useBorders();
+  const place = places.find((p) => borders.some((b) => b.doc === p.id && b.status === "ok"));
+  return place ? <ShowOnMapButton place={place.id} /> : null;
 }
 
 /** An Event's Characters (spec #362): added and removed on its Hub, many wrapping. */
