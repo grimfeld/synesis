@@ -419,9 +419,7 @@ describe("Linkables", () => {
       cy.docByTitle("The brothers at Antioch").then((note) => {
         cy.bridge<{ text: string }>("get_document", { id: note.id }).then((before) => {
           cy.openDoc("The brothers at Antioch");
-          cy.get("[data-testid=linkable-link][data-target='Antioch']", { timeout: 10000 })
-            .should("have.attr", "data-shared")
-            .then(() => cy.get("[data-testid=linkable-link][data-target='Antioch']").click());
+          cy.get("[data-testid=linkable-link][data-target='Antioch'][data-shared]", { timeout: 10000 }).click();
           // Both pages are offered, nothing is written until one is picked.
           cy.get("[data-testid=linkable-pick]").should("have.length", 2);
           cy.get(`[data-testid=linkable-pick][data-id='${pisidia.id}']`).click();

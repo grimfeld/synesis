@@ -58,9 +58,7 @@ describe("Tutorial: Linkables & Unlinked mentions", () => {
     cy.openDoc("The brothers at Antioch");
     cy.docByTitle("The brothers at Antioch").then((note) => {
       cy.bridge<{ text: string }>("get_document", { id: note.id }).then((before) => {
-        cy.get("[data-testid=linkable-link][data-target='Antioch']", { timeout: 10000 })
-          .should("have.attr", "data-shared")
-          .then(() => cy.get("[data-testid=linkable-link][data-target='Antioch']").click());
+        cy.get("[data-testid=linkable-link][data-target='Antioch'][data-shared]", { timeout: 10000 }).click();
         cy.get("[data-testid=linkable-pick]").should("have.length", 2);
         cy.docByTitle("Antioch (of Pisidia)").then((pisidia) =>
           cy.get(`[data-testid=linkable-pick][data-id='${pisidia.id}']`).should("contain", pisidia.path.replace(/\.md$/, "")),
