@@ -403,6 +403,7 @@ impl State {
                         .map_err(err)?,
                 )
             }
+            "place_sites" => ok(engine::api::place_sites(&arg::<String>(&a, "fm")?)),
             "versions" => ok(self
                 .vault_mut()?
                 .versions(&arg::<String>(&a, "id")?)

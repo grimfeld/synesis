@@ -429,6 +429,8 @@ export const en = {
     parent: "Part of",
     place: "Place",
     places: "Places",
+    possible_sites: "Other possible sites",
+    site_certainty: "How sure the site is",
     source: "Source",
     sources: "Sources",
     spouses: "Spouses",
@@ -1306,6 +1308,23 @@ export const en = {
     } as Record<string, string>,
     route_n: (n: string) => `Route ${n}`,
     cover_n: (n: string) => `Cover ${n}`,
+  },
+  /** A Place's possible sites, on its page (ADR 0033). */
+  sites: {
+    title: "Possible sites",
+    main: "Main site",
+    own: "Yours",
+    /** A main site at a position the user set, which has no name of its own. */
+    position: "The position you set",
+    levels: { well_established: "Well established", likely: "Likely", uncertain: "Uncertain" },
+    /** The word is the list's or the user's own, and says whose it is. */
+    by_list: (word: string) => `${word}, says the list of Bible places`,
+    by_user: (word: string) => `${word}, in your judgement`,
+    show_more: "Show more possible sites",
+    show_fewer: "Show fewer",
+    /** Under `possible_sites` / `site_certainty` in Properties: why it is there. */
+    unread: "An entry could not be read as a site. Write each as Har Karkom (30.28, 34.73).",
+    certainty_unread: "Ignored. Write well established, likely or uncertain.",
   },
   close_vault: "Close this vault",
   vaults: "Vaults on this device",

@@ -34,6 +34,7 @@ import {
   type BacklinkGroup,
 } from "@/lib/backlinks";
 import { removeField, setField } from "@/lib/frontmatter";
+import { splitSites } from "@/lib/placeSites";
 import { checkNewProperty, nameProblem, nameTyped, panelShows } from "@/lib/propertyName";
 import { inputTypeFor, isNumberText } from "@/lib/propertyValue";
 import { resolve } from "@/lib/findOccurrence";
@@ -589,10 +590,13 @@ function PropertyRow({
           setField(
             fm,
             name,
-            val
-              .split(",")
-              .map((x) => x.trim())
-              .filter(Boolean),
+            // A site's position has a comma of its own (ADR 0033).
+            name === "possible_sites"
+              ? splitSites(val)
+              : val
+                  .split(",")
+                  .map((x) => x.trim())
+                  .filter(Boolean),
           ),
         );
         break;
