@@ -227,3 +227,92 @@ describe("Map: the row of filters", () => {
     });
   });
 });
+
+// On a phone (ticket #538), as on the Timeline (#385): the row is a Filter button opening a
+// sheet with every filter, and the active filters on one line that scrolls sideways.
+describe("Map: the row of filters on a phone", () => {
+  const sheet = "[data-testid=map-filter-sheet]";
+  const line = "[data-testid=map-active-line]";
+  /** Close the sheet, and wait for it to give the focus back to Filter (it does that just after it has gone). */
+  const closeSheet = () => {
+    cy.get("body").type("{esc}");
+    cy.get(sheet).should("not.exist");
+    cy.get("[data-testid=map-filter]").should("have.focus");
+  };
+  beforeEach(() => {
+    cy.viewport(390, 760);
+    cy.openApp();
+    cy.get("[data-sidebar=trigger]").first().click();
+    cy.get("[data-testid=nav-map]").click();
+    cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+    mapFitted();
+  });
+
+  it("is one Filter button, and no line, with nothing active", () => {
+    active(0);
+    cy.get(`${row} button`).should("have.length", 1);
+    cy.get("[data-testid=map-filter]").should("contain", "Filter").and("be.visible");
+    cy.get(line).should("not.exist");
+    for (const id of ["period", "period-places", "map-tags", "map-books", "map-mentioned-only"])
+      cy.get(row).find(`[data-testid=${id}]`).should("not.exist");
+  });
+
+  it("holds every filter in the sheet, with Clear filters, closing back to Filter", () => {
+    cy.get("[data-testid=map-filter]").click();
+    cy.get(sheet).should("have.focus").within(() => {
+      // Journeys to draw, until their own panel (#415).
+      cy.get("[data-testid=map-filter-journeys] button").should("have.length.greaterThan", 0);
+      cy.get("[data-testid=period-from]").type("1100");
+      cy.get("[data-testid=period-to]").type("1");
+      cy.get("[data-testid=period-to-era]").click();
+      cy.get("[data-testid=period-places-search]").type("Jerusalem");
+      cy.get("[data-testid=period-place-option]").first().click();
+      cy.get("[data-testid=tl-filter-tags] [data-value=prayer]").click();
+      cy.contains("[data-testid=map-filter-books] button", "Exodus").click();
+      cy.get("[data-testid=map-mentioned-only]").click().should("have.attr", "aria-pressed", "true");
+    });
+    closeSheet();
+    active(5);
+    cy.get(line).within(() => {
+      cy.get("[data-testid=period-text]").should("have.text", "1100 BCE – 1 CE");
+      cy.get("[data-testid=period-place]").should("have.text", "Jerusalem");
+      cy.get("[data-testid=period-tag]").should("have.text", "prayer");
+      cy.get("[data-testid=map-active-book]").should("have.text", "Exodus");
+      cy.get("[data-testid=map-active-mentioned]").should("exist");
+    });
+    // Period was opened: the slider shows, and its ✕ hands the focus to Filter.
+    cy.get(slider).should("be.visible");
+    cy.get("[data-testid=period-slider-close]").click();
+    cy.get(slider).should("not.exist");
+    cy.get("[data-testid=map-filter]").should("have.focus");
+    // Clear filters is in the sheet, which keeps the focus.
+    cy.get("[data-testid=map-filter]").click();
+    cy.get("[data-testid=map-filter-clear]").scrollIntoView().click();
+    cy.get("[data-testid=map-filter-clear]").should("not.exist");
+    cy.get(sheet).should("have.focus");
+    closeSheet();
+    active(0);
+    cy.get(line).should("not.exist");
+  });
+
+  it("scrolls the entries sideways on one line, a removed one giving the focus to the next, else to Filter", () => {
+    cy.get("[data-testid=map-filter]").click();
+    cy.get(sheet).within(() => {
+      for (let i = 0; i < 4; i++) cy.get("[data-testid=map-filter-books] button").eq(i).click();
+      cy.get("[data-testid=map-mentioned-only]").click();
+    });
+    closeSheet();
+    active(5);
+    cy.get(line).should(($l) => {
+      expect($l[0].scrollWidth, "scrolls sideways").to.be.greaterThan($l[0].clientWidth);
+      expect(new Set([...$l[0].querySelectorAll("[data-entry]")].map((c) => c.getBoundingClientRect().top)).size, "one line").to.equal(1);
+      expect($l[0].getBoundingClientRect().right, "inside the screen").to.be.lte(390);
+    });
+    removeByKey("[data-testid=map-active-book-remove]");
+    active(4);
+    cy.get("[data-testid=map-active-book-remove]").first().should("have.focus");
+    removeByKey("[data-testid=map-active-mentioned-remove]");
+    active(3);
+    cy.get("[data-testid=map-filter]").should("have.focus");
+  });
+});

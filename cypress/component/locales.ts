@@ -684,16 +684,30 @@ describe("Locale layout", () => {
         });
       }
 
-      // The Map's filter row (« Seulement les Lieux mentionnés », « Couleur
-      // selon ») and, once Period is opened, the time slider, its track between
-      // the two years it spans ("4027 av. n. è." … "96 de n. è.") on a 390px screen.
-      it("keeps the Map's filter row and slider inside the screen", () => {
+      // The Map's filter row on a computer, at the narrowest its row can be
+      // (« Seulement les Lieux mentionnés »), each popover, and, once Period is
+      // opened, the time slider, its track between the two years it spans
+      // ("4027 av. n. è." … "96 de n. è.").
+      it("keeps the Map's filter row, its popovers and slider inside a narrow window", () => {
+        cy.viewport(600, 760);
         cy.openApp();
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-map]").click();
         cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
         cy.get("[data-testid=map-filter-row]").should("be.visible");
+        cy.get("[data-testid=map-filter]").should("not.exist");
         expectNoOverflow();
+        for (const id of ["period-places", "map-tags", "map-books", "map-journeys"]) {
+          cy.get(`[data-testid=${id}]`).click();
+          cy.get("[data-slot=popover-content]").should(($p) => {
+            const r = $p[0].getBoundingClientRect();
+            expect(r.left, `${id} popover left`).to.be.gte(0);
+            expect(r.right, `${id} popover right`).to.be.lte(600);
+          });
+          expectNoOverflow();
+          cy.closePopover();
+          cy.get(`[data-testid=${id}]`).should("have.focus");
+        }
         cy.get("[data-testid=period]").click();
         cy.closePopover();
         cy.get("[data-testid=period-slider]").should("be.visible");
@@ -702,9 +716,66 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // The Map's row on a phone (ticket #538): Filter, then every active
+      // filter on one line that scrolls sideways (« Seulement les Lieux
+      // mentionnés », "1 non daté non affiché"); the sheet with every filter;
+      // and the time slider under the row.
+      for (const width of [390, 320]) {
+        it(`keeps the Map's filter row, its sheet and slider inside a ${width}px phone`, () => {
+          const long = `Vallée de ${"Josaphat ".repeat(6)}`.trim();
+          cy.bridge("create_document", { docType: "place", title: long, fields: {} });
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          cy.get("[data-testid=map-filter]").should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=map-filter]").click();
+          const sheet = "[data-testid=map-filter-sheet]";
+          cy.get(sheet).find("[data-testid=period-from]").type("1100");
+          cy.get(sheet).find("[data-testid=period-to]").type("1");
+          cy.get(sheet).find("[data-testid=period-to-era]").click();
+          cy.get(sheet).find("[data-testid=period-places-search]").type("Josaphat");
+          cy.get(sheet).find("[data-testid=period-place-option]").first().click();
+          cy.get(sheet).find("[data-testid=tl-filter-tags] [data-value]").first().click();
+          cy.get(sheet).find("[data-testid=map-filter-books] button").each(($b, i) => i < 3 && cy.wrap($b).click());
+          cy.get(sheet).find("[data-testid=map-mentioned-only]").click();
+          expectNoOverflow();
+          cy.get(sheet).find("[data-testid=map-filter-clear]").scrollIntoView().should("be.visible");
+          cy.get(sheet).should(($s) => {
+            const r = $s[0].getBoundingClientRect();
+            expect(r.right, "sheet right").to.be.lte(width);
+            for (const el of $s[0].querySelectorAll("button, input, label, p")) {
+              const b = el.getBoundingClientRect();
+              expect(b.right, `${el.textContent} inside the sheet`).to.be.lte(r.right);
+            }
+          });
+          cy.get("body").type("{esc}");
+          cy.get(sheet).should("not.exist");
+          cy.get("[data-testid=map-filter]").should("have.focus");
+          cy.get("[data-testid=map-active-line]").should(($l) => {
+            const line = $l[0].getBoundingClientRect();
+            expect(line.right, "line right").to.be.lte(width);
+            expect($l[0].scrollWidth, "scrolls sideways").to.be.greaterThan($l[0].clientWidth);
+            const entries = [...$l[0].querySelectorAll("[data-entry]")].map((e) => e.getBoundingClientRect());
+            expect(entries.length, "entries").to.be.greaterThan(5);
+            expect(new Set(entries.map((r) => r.top)).size, "one line").to.equal(1);
+            for (const r of entries) expect(r.width, "entry inside the line").to.be.lte(line.width);
+          });
+          cy.get("[data-testid=period-slider]").should(($s) => {
+            expect($s[0].getBoundingClientRect().right, "slider right").to.be.lte(width);
+          });
+          expectNoOverflow();
+        });
+      }
+
       // The Places chosen with the Period sit on its row as chips beside
       // "Lieux", and a pin card lists "Personnages ici" over the map.
+      // At 600px: narrower, the row is a phone's (above).
       it("keeps the Period's Place chips and a pin card inside the screen", () => {
+        cy.viewport(600, 844);
+        cy.openApp();
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-map]").click();
         cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");

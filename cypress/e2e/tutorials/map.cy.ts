@@ -35,7 +35,7 @@ describe("Tutorial: Map & Journeys", () => {
     cy.openTutorial("map");
 
     // 1. Every Place with coordinates is a pin shaped by its kind; a region is
-    //    a name alone; the legend lists the kinds; a click opens a pin's
+    //    a name alone; the legend, in Display, lists the kinds; a click opens a pin's
     //    card, and Open Hub or a double-click opens the Hub.
     cy.tutorialStep(0);
     cy.tutorialCommand("nav.map");
@@ -45,7 +45,9 @@ describe("Tutorial: Map & Journeys", () => {
     });
     pin("Mount Sinai").should("have.attr", "data-kind", "mountain");
     pin("Egypt").should("have.class", "no-pin");
-    cy.get("[data-testid=map-legend-kind]").should("contain", "Mountain");
+    // Display holds the map type, Colour by and the legend, open at first on a computer.
+    cy.get("[data-testid=map-panel] [data-testid=map-legend-kind]").should("contain", "Mountain");
+    cy.get("[data-testid=map-panel] [data-testid=map-type]").should("be.visible");
     pin("Corinth").find(".map-pin").click({ force: true });
     cy.docByTitle("Corinth").then((p) => cy.get("[data-testid=map-pin-card]").should("have.attr", "data-id", p.id));
     cy.get("[data-testid=map-pin-card-height]").should("contain", "above sea level");
@@ -72,12 +74,25 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map-type-atlas]").should("have.attr", "data-state", "on");
     cy.tutorialNext();
 
-    // 3. Search and the row of filters narrow the Places; Clear filters restores.
+    // 3. Tags, Books, Only Places something mentions and the search narrow the
+    //    Places, each written out on the row with its own ✕; Clear filters restores.
     cy.tutorialStep(2);
     markers().its("length").then((all) => {
+      cy.get("[data-testid=map-tags]").click();
+      cy.get("[data-testid=tl-filter-tags] [data-value=prayer]").click();
+      cy.closePopover();
+      cy.get("[data-testid=period-tag]").should("have.text", "prayer");
+      markers().should("have.length.lessThan", all);
+      cy.get("[data-testid=period-tag-remove]").click();
+      cy.get("[data-testid=map-books]").click();
+      cy.contains("[data-testid=map-filter-books] button", "Exodus").click();
+      cy.closePopover();
+      cy.get("[data-testid=map-active-book]").should("have.text", "Exodus");
+      cy.get("[data-testid=map-active-book-remove]").click();
       cy.get("[data-testid=map-search]").type("corin");
       markers().should("have.length", 1);
       cy.get("[data-testid=map] .map-name").should("contain", "Corinth");
+      cy.get("[data-testid=map-active-title]").should("contain", "corin");
       cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "1");
       cy.get("[data-testid=map-mentioned-only]").click();
       cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "2");
@@ -119,7 +134,8 @@ describe("Tutorial: Map & Journeys", () => {
     cy.tutorialNext();
 
     // 6. A Period, typed or dragged, shows the Events of those years beside
-    //    their Places; the Timeline shows the same Period; Clear brings all back.
+    //    their Places; the slider's ✕ closes it, the Period staying; the
+    //    Timeline shows the same Period; its ✕ brings all back.
     cy.tutorialStep(5);
     cy.get("[data-testid=map] [data-testid=map-event]").should("not.exist");
     cy.get("[data-testid=period]").click();
@@ -150,6 +166,9 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=period-place-remove]").click();
     // The slider's middle moves the Period whole.
     cy.get("[data-testid=period-slider-middle]").focus().type("{shift}{rightarrow}");
+    cy.get("[data-testid=period-text]").should("contain", "1090–990 BCE");
+    cy.get("[data-testid=period-slider-close]").click();
+    cy.get("[data-testid=period-slider]").should("not.exist");
     cy.get("[data-testid=period-text]").should("contain", "1090–990 BCE");
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=period-text]").should("contain", "1090–990 BCE");
