@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -72,7 +71,7 @@ import { focusOpenedTitle, KnownPlaceNotice } from "./KnownPlaceNotice";
 import { PlaceRowText } from "./PlaceRowText";
 import { IconButton, REMOVE_BUTTON } from "./IconButton";
 import { KindPicker } from "@/components/KindPicker";
-import { addAtlas } from "@/lib/atlas";
+import { formatCoordinates, readCoordinates } from "@/lib/coordinates";
 import { quoteBody } from "@/lib/clippingBody";
 import { snippetParts } from "@/lib/snippet";
 import { propertyLabel, useLang, useT } from "@/i18n";
@@ -117,10 +116,10 @@ import { SourcePicker, closePickerList, createSource, type SourcePickerHandle } 
 import { CLIPPING_SOURCE, NOTE_SOURCE, PART_OF_SOURCE, type SourceDraft } from "@/lib/sourcePicker";
 import { keepZoneClosed } from "@/editor/active";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import L from "leaflet";
+import { SmallMapCannotDraw, placePinHtml, useSmallMap } from "./SmallMap";
 import { diffLines, diffStats } from "@/lib/diff";
 import { highlightedRow, movedTo, type Moved } from "@/lib/paletteHighlight";
-import { Field } from "./Field";
+import { Field, FieldError } from "./Field";
 import { SyncSetup } from "./SyncSetup";
 import { PairingPanel } from "./Pairing";
 import { EventDate, TypeDot } from "./DocLink";
@@ -478,7 +477,10 @@ export function GazetteerPicker({
   );
 }
 
-/** Pick a Place's coordinates on a map or from the gazetteer; the page applies them. */
+/**
+ * Pick a Place's coordinates on a map, from the gazetteer or typed in the
+ * coordinates field; the page applies them (PLAN §27.16).
+ */
 function SetLocation({
   id,
   onPick,
@@ -490,90 +492,156 @@ function SetLocation({
 }) {
   const s = useStore();
   const t = useT();
+  const lang = useLang();
   const doc = s.docsById.get(id);
   const [pos, setPos] = useState<[number, number]>(
     doc?.lat != null && doc?.lon != null ? [doc.lat, doc.lon] : [31.8, 35.2],
   );
   const [modern, setModern] = useState<string | null>(null);
-  const map = useRef<L.Map | null>(null);
-  const marker = useRef<L.CircleMarker | null>(null);
-  // A callback ref: runs exactly when the node attaches inside the dialog's portal.
-  const host = useCallback(
-    (el: HTMLDivElement | null) => {
-      if (!el) {
-        map.current?.remove();
-        map.current = null;
-        return;
-      }
-      if (map.current) return;
-      const m = L.map(el, {
-        center: pos,
-        zoom: doc?.lat != null ? 8 : 6,
-        zoomControl: true,
-      });
-      addAtlas(m);
-      const color =
-        getComputedStyle(document.documentElement)
-          .getPropertyValue("--c-place")
-          .trim() || "#c04f6b";
-      marker.current = L.circleMarker(pos, {
-        radius: 8,
-        color,
-        fillColor: color,
-        fillOpacity: 0.85,
-        weight: 1.5,
-      }).addTo(m);
-      m.on("click", (e: L.LeafletMouseEvent) => {
-        setPos([e.latlng.lat, e.latlng.lng]);
-        setModern(null);
-      });
-      map.current = m;
-      setTimeout(() => m.invalidateSize(), 50);
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
+  // The coordinates field: what the user typed, and what is wrong with it once
+  // they leave it, press Enter or try to use it. A wrong value keeps its text.
+  const [text, setText] = useState(() =>
+    formatCoordinates(pos[0], pos[1], lang),
   );
+  const [wrong, setWrong] = useState<"format" | "range" | null>(null);
+  const field = useRef<HTMLInputElement | null>(null);
+  const fieldId = useId();
+  // The position before the text being typed: typing passes through prefixes
+  // that read as positions (`31, 2` on the way to `31, 200`), and a text found
+  // wrong puts the pin back here.
+  const kept = useRef({ pos, modern });
+  /** The lookup or a click picked a position: the field shows it. */
+  const picked = (lat: number, lon: number, modernName: string | null) => {
+    setPos([lat, lon]);
+    setModern(modernName);
+    kept.current = { pos: [lat, lon], modern: modernName };
+    setText(formatCoordinates(lat, lon, lang));
+    setWrong(null);
+  };
+  // The Map's base map in the chosen map type (#431); a click picks a position.
+  const small = useSmallMap({
+    center: pos,
+    zoom: doc?.lat != null ? 7 : 5,
+    pinHtml: placePinHtml(null, null),
+    pinTestId: "set-location-pin",
+    onClick: (lat, lon) => picked(lat, lon, null),
+  });
+  const { map, pin } = small;
   useEffect(() => {
-    marker.current?.setLatLng(pos);
-  }, [pos]);
+    pin.current?.setLngLat([pos[1], pos[0]]);
+  }, [pos, pin]);
+  /** Typed or pasted: a position moves the pin and the map; anything else changes nothing. */
+  const onTyped = (value: string) => {
+    setText(value);
+    const r = readCoordinates(value);
+    if (!r.ok) return;
+    setWrong(null);
+    setPos([r.lat, r.lon]);
+    setModern(null);
+    const m = map.current?.map;
+    m?.jumpTo({ center: [r.lon, r.lat], zoom: Math.max(m.getZoom(), 7) });
+  };
+  /**
+   * Says what is wrong with the field's text, and puts the pin back where it
+   * was before it; true when it is a position, which is then kept.
+   */
+  const check = () => {
+    const r = readCoordinates(text);
+    setWrong(r.ok ? null : r.error);
+    if (r.ok) {
+      kept.current = { pos: [r.lat, r.lon], modern };
+      return true;
+    }
+    const before = kept.current;
+    setPos(before.pos);
+    setModern(before.modern);
+    map.current?.map.jumpTo({ center: [before.pos[1], before.pos[0]] });
+    return false;
+  };
   const save = () => {
+    if (!check()) {
+      field.current?.focus();
+      return;
+    }
     onPick(Number(pos[0].toFixed(4)), Number(pos[1].toFixed(4)), modern);
     onClose();
   };
+  const errorId = `${fieldId}-error`;
   return (
     <Shell
       title={t.set_location}
-      description={t.place_map_hint}
+      description={small.cannotDraw ? t.place_map_hint_no_map : t.place_map_hint}
       wide
+      // With the map, the field and its message it is taller than a small phone.
+      className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
       onClose={onClose}
     >
-      <div data-testid="set-location" className="grid gap-3">
+      <div
+        data-testid="set-location"
+        // Where the pin is, also where the map cannot draw it.
+        data-position={`${pos[0]}, ${pos[1]}`}
+        className="grid gap-3"
+      >
         <GazetteerPicker
           autoFocus
           page={id}
           onPick={(h) => {
-            setPos([h.lat, h.lon]);
-            setModern(h.modern_name);
-            map.current?.setView([h.lat, h.lon], 8);
+            picked(h.lat, h.lon, h.modern_name);
+            map.current?.map.flyTo({ center: [h.lon, h.lat], zoom: 7 });
           }}
         />
-        <div
-          ref={host}
-          data-testid="set-location-map"
-          className="h-72 w-full overflow-hidden rounded-xl border"
-        />
-        <div
-          className="text-xs text-muted-foreground tabular-nums"
-          data-testid="set-location-pos"
-        >
-          {pos[0].toFixed(4)}, {pos[1].toFixed(4)}
+        {small.cannotDraw ? (
+          // The lookup above and the coordinates below still set the position.
+          <SmallMapCannotDraw
+            testId="set-location-map-cannot-draw"
+            text={t.set_location_cannot_draw}
+            className="h-auto min-h-24 rounded-xl border"
+          />
+        ) : (
+          <div
+            ref={small.ref}
+            data-testid="set-location-map"
+            className="h-72 w-full overflow-hidden rounded-xl border"
+          />
+        )}
+        <div className="grid min-w-0 gap-1.5">
+          <Field label={t.coordinates} className="min-w-0">
+            <Input
+              ref={field}
+              id={fieldId}
+              data-testid="set-location-coords"
+              className="w-full min-w-0 tabular-nums"
+              // The full keyboard: a phone's decimal keypad has no space,
+              // comma or semicolon to part the two numbers.
+              autoCapitalize="off"
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck={false}
+              value={text}
+              aria-invalid={wrong ? true : undefined}
+              aria-describedby={wrong ? errorId : undefined}
+              onChange={(e) => onTyped(e.target.value)}
+              onBlur={check}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  check();
+                }
+              }}
+            />
+          </Field>
+          {wrong && (
+            <FieldError id={errorId} testId="set-location-coords-error">
+              {wrong === "range" ? t.coordinates_range : t.coordinates_expected}
+            </FieldError>
+          )}
         </div>
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
           {t.cancel}
         </Button>
-        <Button type="button" onClick={save}>
+        <Button type="button" data-testid="set-location-use" onClick={save}>
           {t.use_location}
         </Button>
       </DialogFooter>

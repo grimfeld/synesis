@@ -64,7 +64,7 @@ Files are named in English. UI is localised (English and French in alpha, built 
 - **Rust engine:** vault watcher, markdown + Passage parser, SQLite index (search, backlinks, graph, coverage), CRDT (Loro or Automerge), sync transports, external-edit reconciliation on launch.
 - **React + TypeScript + Tailwind + Vite** UI with an in-memory mirror of the index; never touches files directly.
 - **CodeMirror 6** live-preview editor.
-- **Leaflet or MapLibre** map view. *Decided (issue #418):* MapLibre GL JS for the Map view, for continuous zoom; Leaflet for the small maps until #412's part 3.
+- **Leaflet or MapLibre** map view. *Decided (issue #418):* MapLibre GL JS for the Map view, for continuous zoom; the small maps followed in #412's part 3 (#431).
 - Engine API vocabulary: get document, replace body, links to, search, subscribe to changes.
 
 ## 7. Alpha scope
@@ -1053,8 +1053,9 @@ meaning and the Map an atlas look. Vocabulary in [CONTEXT.md](../CONTEXT.md)
    with MapLibre GL JS instead of Leaflet, zooms continuously, and shows the
    bundled atlas offline at every zoom up to 15, the relief drawn larger past
    its zoom 7; the online layer is gone from it. The small maps (a Place's
-   page, Set location) keep Leaflet, and Set location its online close-up,
-   until #412's part 3.
+   page, Set location) kept Leaflet, and Set location its online close-up,
+   until #412's part 3; they are MapLibre too since #431, and Leaflet and the
+   online close-up are gone (#432).
    *Superseded for the Map view (spec #419, §44):* the pre-drawn relief is
    replaced by bundled terrain heights, drawn on the Device as one of two
    map types, Atlas or Topographic.
@@ -1085,6 +1086,29 @@ meaning and the Map an atlas look. Vocabulary in [CONTEXT.md](../CONTEXT.md)
 15. **Everything else follows**: the Place Hub mini-map uses the same atlas,
     badges and labels; routes keep §19.10's geometry and gain a halo in the
     land colour to read on relief.
+16. **Set location takes typed or pasted coordinates** (spec #420, ticket
+    #430). Clicking an exact spot, as in Jerusalem, was only possible on the
+    street map, which is gone, so a **Coordinates** field under the map reads
+    a latitude and a longitude in that order: `31.7794, 35.2397`, the French
+    decimal comma `31,7794 ; 35,2397`, the two parted by a space, or as pasted
+    from an encyclopedia, `31.7794° N, 35.2397° E` (`readCoordinates` in
+    `src/lib/coordinates.ts`). A position moves the pin and the map as it is
+    typed. Text that is not one, or out of range (latitude past ±90,
+    longitude past ±180), keeps its text and changes nothing; on leaving the
+    field, Enter or **Use this location** it says what is expected, and Use
+    this location keeps the dialog open with the focus in the field. The
+    lookup and a click on the map stay, and the field shows the position they
+    pick, written in the app's language. The position is saved rounded to
+    four decimals, as before. At phone width the field takes the full width.
+17. **The small maps are the Map's own** (spec #420, ticket #431). A Place's
+    small map and Set location's map are MapLibre maps on the bundled atlas,
+    in the chosen map type (`useSmallMap` in `src/components/SmallMap.tsx`,
+    over `createMap`); the Place's is a still picture with its badge, and a
+    click on Set location's picks the position. Each frees its graphics
+    memory when it closes, since a browser keeps only a few WebGL contexts
+    and drops the oldest, which would leave a map blank. Without WebGL2 a
+    Place's page says why in its small map's box, and Set location says it in
+    its map's place and keeps the lookup and the Coordinates field.
 
 ### Build order
 
@@ -1171,7 +1195,8 @@ from the decisions above:
   terms: it is still OpenStreetMap's standard tiles, as before this session.
   *Settled for the Map view (2026-12-29, issue #418):* it has no online
   layer; only Set location keeps OpenStreetMap's tiles past zoom 7, until
-  #412's part 3.
+  #412's part 3. *Settled for every map (#432):* no map has an online layer,
+  and the content policies name no OpenStreetMap host.
 
 ## 28. Sources: a kind picker, Properties out of the header, a Shelved sidebar (grilling session, 2026-10-17)
 
@@ -1255,7 +1280,7 @@ The Timeline knew *when* but not *where*, the Map *where* but not *when* (§19.6
 - A `region` link on a Place as a second way of saying "inside": two answers to "is Bethlehem in Judah?" would drift apart.
 - Per-Stop dates on Journeys.
 - Characters as marks of their own on the Map: the pin card lists them instead, so the Map does not fill with people.
-- A bundled dataset of historical borders.
+- A bundled dataset of historical borders. *Still declined (§46):* the rough Borders that come with the app say about where a region was, not where its Border ran in a given year, and one enters the Vault only when the user asks.
 
 ### Open
 
@@ -1605,7 +1630,7 @@ The lookup (`api::gazetteer`) says which Vault Place each Bible place is: `gazet
 
 1. **By ID first.** A Place whose `bible_place` leads to an entry is that entry (`same`), whatever its title or position now: renamed or moved, it is still recognized.
 2. **Else by name.** Its title and each Alias are compared, accents and case aside, with each entry's English name (its number dropped) and French name.
-3. **Then by position.** Exactly one entry of that name within 50 km (`SAME_PLACE_KM`, great-circle distance) is `same`. Two or more within 50 km are each `unsure`, and `near` lists them, most-mentioned first. None within 50 km, or no position, ties every entry of that name as `name` only. 50 km is about the half degree the kind lookup uses (§27.13); of the 98 names shared by places at different spots, 25 have two within 50 km, hence a question rather than the nearest.
+3. **Then by position.** Exactly one entry of that name within 50 km (`SAME_PLACE_KM`, great-circle distance) is `same`. Two or more within 50 km are each `unsure`, and `near` lists them, most-mentioned first. None within 50 km, or no position, ties every entry of that name as `name` only. 50 km is about the half degree the kind lookup uses (§27.13); of the 98 names shared by places at different spots, 25 have two within 50 km, hence a question rather than the nearest. The distance is from the source's position; only when no entry of the name is within 50 km of that is it from the middle of a region's outline, where the list now puts it (§46.5).
 4. **A region whose name only one entry has** is `same` with or without a position.
 5. **An ID no entry has** is ignored, and the name rule applies.
 
@@ -1659,7 +1684,7 @@ The Map's land was a faint grey relief, pre-drawn at zooms 3–7, that went blur
 5. **Two map types.** **Atlas**, the default: strong relief at every zoom in one look, tinted from the Skin's *Map atlas* land colour, its light or dark side chosen from that colour's luminance; no roads, borders or names. **Topographic**: fixed height colours (one set for light, one for dark, not Skin tokens), relief, and contour lines from `maplibre-contour` (BSD-3-Clause), finer as the Map zooms in (500 m far out down to 20 m close up), the major ones labelled "<height> m". Contours and labels lie under the sea's fill and stop at −450 m, so nothing is drawn on the water. Water keeps the Skin's colours in both types. One set of heights serves both.
 6. **The choice** is a two-button toggle, **Map type**, above the legend at the Map's bottom-left (`src/components/MapTypeChoice.tsx`); it shows whenever the Map can be drawn, even with no legend. It applies at once, without reloading the Map.
 7. **Remembered per Device**: `map_type` in the Device settings, `"atlas"` or `"topographic"`, read by `engine::api::map_type_or_atlas` (missing or unknown is Atlas) and written by `set_map_type`, in the desktop app, the dev bridge and the web test build. Nothing is written to the Vault.
-8. **Credits.** The Map's own credits read "Heights: Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Shapes: Natural Earth", in both types; Settings → About lists the same two under Bundled data. OpenStreetMap is credited there only for Set location's small map, which still loads its tiles past zoom 7 (#412's part 3), and the Cypress support ignores only those failed tile requests.
+8. **Credits.** The Map's own credits read "Heights: Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Shapes: Natural Earth", in both types; Settings → About lists the same two under Bundled data. No map loads OpenStreetMap's tiles since #431, so it is no longer credited there (#432), and the desktop and web content policies allow no OpenStreetMap host.
 9. **Offline.** With the network off both types work at every zoom; the Map makes no request outside the app (`map.cy.ts` intercepts any). The app grows by about 25 MB.
 
 ### Replaces in §27
@@ -1692,3 +1717,19 @@ One Lane per Subject made the Timeline a long diagonal of mostly empty space: ab
 ### Out of scope
 
 Grouping by family or by Tag. The new search and filter row (the next spec). The Hub's small Timeline, which stays as it is. The landing page's Timeline screenshots are out of date until they are retaken with the desktop app.
+
+## 46. Rough Borders (spec #397, part 6 of 6 on creating and identifying Places)
+
+A region had no area until its user drew or imported a Border, so it contained no Place, and until then it was one point: Egypt near Cairo, Judea on Jerusalem. The app now holds a rough outline of the regions OpenBible.info outlines, and offers it as a starting Border. Vocabulary in [CONTEXT.md](../CONTEXT.md): **Border**, which may start as a rough one.
+
+### Decided
+
+1. **Offered, never added.** A region's page, and the Command list from it, offer **Use a rough Border** when the app has an outline for it and it has no Border. Nothing else adds one: a Border also decides which Places a region contains, and so what the Period and Places filters show.
+2. **The outlines** are OpenBible.info's own drawings (CC BY 4.0). Each comes in up to nine bands of confidence, from loose (10%) to strict (90%); the third loosest (30%) is used. The middle one leaves Thebes out of Egypt and Asshur out of Assyria. An outline with fewer than three bands is left out. The 30% band of Judea leaves out Hebron, which the user can change by editing it. `scripts/rough-borders.mjs` builds them into `crates/engine/data`, so it works offline.
+3. **Which region gets which outline.** The one OpenBible identifies it with where the list of Bible places puts it, so two names of one region (Syria and Aram, Shinar and Babylonia) share an outline. A place that is only somewhere inside an outlined region (Uz, in Edom) has none. Entries the list merges into one (Judea 1 and 2, §40) share the outline of either. A Vault's region is matched by its `bible_place` ID, else as the pickers recognize it (§43); a name that could mean several places is not guessed at.
+4. **An ordinary Border.** Using one writes a `.geojson` file beside the Place, as Import Border does. The file says it is a rough one in a top-level member, `"rough": "OpenBible.info"`, kept as `updated` is (ADR 0023), so the credit travels with it. Drawing or editing in the app writes the file without it; Import Border still copies a file whole, so a rough Border's file imported again is still a rough one. While it is there the page says the Border is approximate and credits OpenBible.info. The Place's position does not change. If the file cannot be written, the Place is left as it was and the rough Border is still offered.
+5. **Where a picked region sits.** A region picked from the list is placed in the middle of its outline when it has one: the middle of its area, or where the outline bends around that, the middle of the widest stretch inside it at that latitude (`rough_border::middle`). Egypt moves from near Cairo about 200 km south; Judea, whose outline is centred near Jerusalem, only about 4 km west of it. A region without an outline, and every Place that is not a region, keeps the source's position, and `gazetteer.tsv` still holds the source's for all. Places already in a Vault do not move, and are still recognized at the position the list used to give (§43, Recognition 3), with the kind it gave them (§27.13); one placed in the middle, within 0.05 degree, is also given its region's kind.
+
+### Out of scope
+
+Borders for a given date, the kingdoms of Israel and Judah (the source does not outline them), outlines from OpenStreetMap (ODbL), adding rough Borders to many regions at once, and how the Map shows that a Border is rough (#417).

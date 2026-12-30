@@ -74,7 +74,7 @@ Every copy offers its source: Settings → About in the app and the web build (w
 
 The licences of every npm package and crate the app ships are in [public/third-party-licenses.txt](public/third-party-licenses.txt), shown under Settings → About → Third-party licences; `npm run licenses` regenerates it after a dependency change, and CI fails while it is out of date.
 
-Bundled data keeps its own terms, credited in Settings → About: OpenBible.info places with their other names and verses (CC BY 4.0, `crates/engine/data/GAZETTEER-NOTICE.txt`), their French names from ACAI by Mission Mutual (CC BY-SA 4.0, `crates/engine/data/GAZETTEER-FR-NOTICE.txt`, corrected by `gazetteer-fr-corrections.tsv`), both rebuilt by `node scripts/gazetteer.mjs`, and the Map's atlas, rebuilt by `node scripts/atlas.mjs` (`public/atlas/NOTICE.txt`): terrain heights from Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1; public domain), from which the Map draws its relief, its height colours and contours, and the shores of the Sea of Galilee, the Dead Sea and the coast of Israel, and Natural Earth's other coasts, lakes and rivers (public domain).
+Bundled data keeps its own terms, credited in Settings → About: OpenBible.info places with their other names and verses (CC BY 4.0, `crates/engine/data/GAZETTEER-NOTICE.txt`), their French names from ACAI by Mission Mutual (CC BY-SA 4.0, `crates/engine/data/GAZETTEER-FR-NOTICE.txt`, corrected by `gazetteer-fr-corrections.tsv`), both rebuilt by `node scripts/gazetteer.mjs`, the rough Borders of regions, from OpenBible.info too (CC BY 4.0, `crates/engine/data/ROUGH-BORDERS-NOTICE.txt`), rebuilt by `node scripts/rough-borders.mjs`, and the Map's atlas, rebuilt by `node scripts/atlas.mjs` (`public/atlas/NOTICE.txt`): terrain heights from Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1; public domain), from which the Map draws its relief, its height colours and contours, and the shores of the Sea of Galilee, the Dead Sea and the coast of Israel, and Natural Earth's other coasts, lakes and rivers (public domain).
 
 ## Code signing policy
 
@@ -93,7 +93,7 @@ This program will not transfer any information to other networked systems unless
 
 - **Pairing** connects your own Devices directly over [Iroh](https://iroh.computer), through n0's public relays or a relay you set in Settings → Sync. The connection between Devices is encrypted.
 - **Source details**: when you paste a link into a Clipping or Source, the app fetches that page to read its title.
-- **Set location close-ups**: zooming the small map in a Place's Set location past the bundled atlas loads [OpenStreetMap](https://www.openstreetmap.org) tiles. The Map view itself draws only the bundled heights and shapes, in both map types, and reaches nothing.
+- **Maps** reach nothing: the Map view, a Place's small map and Set location's map draw only the bundled heights and shapes.
 - **Skin gallery**: opening it downloads the list of Skins from this repository on GitHub.
 - **Updates** (desktop): the app asks GitHub for the latest release; turn this off in Settings.
 

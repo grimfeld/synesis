@@ -353,6 +353,10 @@ impl State {
                     (arg(&a, "id")?, arg(&a, "fileName")?, arg(&a, "text")?);
                 ok(api::import_border(self.vault_mut()?, &id, &name, &text).map_err(err)?)
             }
+            "use_rough_border" => {
+                let id: String = arg(&a, "id")?;
+                ok(api::use_rough_border(self.vault_mut()?, &id).map_err(err)?)
+            }
             "delete_border" => {
                 let id: String = arg(&a, "id")?;
                 ok(api::delete_border(self.vault_mut()?, &id).map_err(err)?)

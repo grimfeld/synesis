@@ -127,7 +127,7 @@ export class ShapeOverlay {
     if (g.drawn) this.place(g, viewportOf(this.map));
   }
 
-  /** The Map's own tooltip beside the pointer, as Leaflet's sticky one was. */
+  /** The Map's own tooltip, which follows the pointer. */
   private showTip(text: string, e: MouseEvent) {
     const box = this.map.getContainer();
     if (!this.tip) {

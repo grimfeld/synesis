@@ -1,0 +1,19 @@
+rough-borders.tsv is derived from the OpenBible.info Bible Geocoding Data
+(https://github.com/openbibleinfo/Bible-Geocoding-Data), by Stephen Smith,
+licensed under Creative Commons Attribution 4.0 International
+(https://creativecommons.org/licenses/by/4.0/).
+
+It is rebuilt by scripts/rough-borders.mjs from the source's
+data/ancient.jsonl, data/geometry.jsonl and geometry/*.isobands.geojson at
+commit 7eb18a5ee62f27b9b93bd6689ea272d76dd23b8f (OPENBIBLE_COMMIT in
+scripts/openbible.mjs).
+These are the source's own rough drawings of regions: they say about where a
+region was, not where its edge ran. Columns: the source's geometry ID, its
+name, the OpenBible IDs of the places it outlines ("|"-separated, rows of
+gazetteer.tsv), and the outline (a closed ring of latitude,longitude pairs).
+
+Changes: of the up to nine bands of confidence the source gives a region,
+from loose (10%) to strict (90%), only the third loosest (30%) is kept, and a
+region with fewer bands is left out. A place takes the outline of the region
+it is identified with at its position in gazetteer.tsv; one that is only
+somewhere inside a region has none.
