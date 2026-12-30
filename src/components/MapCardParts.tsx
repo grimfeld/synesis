@@ -44,64 +44,58 @@ export function MapCardParts({ contents, excerpt, bookName, highlight, onOpen }:
         part="events"
         title={t.map_card_events}
         open={lit >= CARD_FEW}
-        rows={events.map((e, i) => ({
-          key: e.doc.id,
-          node: (
-            <li
-              key={e.doc.id}
-              ref={i === lit ? litRow : undefined}
-              data-testid="map-pin-card-event"
-              data-id={e.doc.id}
-              data-highlighted={i === lit ? "true" : undefined}
-              className={"flex min-w-0 flex-col rounded" + (i === lit ? " bg-accent ring-1 ring-primary/40" : "")}
-            >
-              <button type="button" className={NAME} aria-current={i === lit ? "true" : undefined} onClick={() => onOpen(e.doc.id)}>
-                {e.doc.label}
-              </button>
-              {(e.when || e.at) && (
-                <span data-testid="map-pin-card-event-when" className="min-w-0 break-words px-1 text-muted-foreground">
-                  {[e.when, e.at && t.map_card_tie.in(e.at.title)].filter(Boolean).join(" · ")}
-                </span>
-              )}
-            </li>
-          ),
-        }))}
+        rows={events.map((e, i) => (
+          <li
+            key={e.doc.id}
+            ref={i === lit ? litRow : undefined}
+            data-testid="map-pin-card-event"
+            data-id={e.doc.id}
+            data-highlighted={i === lit ? "true" : undefined}
+            className={"flex min-w-0 flex-col rounded" + (i === lit ? " bg-accent ring-1 ring-primary/40" : "")}
+          >
+            <button type="button" className={NAME} aria-current={i === lit ? "true" : undefined} onClick={() => onOpen(e.doc.id)}>
+              {e.doc.label}
+            </button>
+            {(e.when || e.at) && (
+              <span data-testid="map-pin-card-event-when" className="min-w-0 break-words px-1 text-muted-foreground">
+                {[e.when, e.at && t.map_card_tie.in(e.at.title)].filter(Boolean).join(" · ")}
+              </span>
+            )}
+          </li>
+        ))}
       />
       <Part
         part="characters"
         title={t.map_card_characters}
-        rows={characters.map((c) => ({
-          key: c.doc.id,
-          node: (
-            <li key={c.doc.id} data-testid="map-pin-card-character" data-id={c.doc.id} className="flex min-w-0 flex-col">
-              <button type="button" className={NAME} onClick={() => onOpen(c.doc.id)}>
-                {c.doc.label}
-              </button>
-              <ul className="ml-3 flex min-w-0 flex-col text-muted-foreground">
-                {c.ways.map((w) =>
-                  w.kind === "event" ? (
-                    <li key={`event:${w.event.id}:${w.at?.id ?? ""}`} data-testid="map-pin-card-tie" data-kind="event" className="min-w-0">
-                      <button
-                        type="button"
-                        data-testid="map-pin-card-tie-event"
-                        data-id={w.event.id}
-                        className={NAME}
-                        onClick={() => onOpen(w.event.id)}
-                      >
-                        {w.event.label}
-                      </button>
-                      {w.at && <span className="break-words"> {t.map_card_tie.in(w.at.title)}</span>}
-                    </li>
-                  ) : (
-                    <li key={`${w.kind}:${w.at?.id ?? ""}`} data-testid="map-pin-card-tie" data-kind={w.kind} className="min-w-0 break-words px-1">
-                      {tieLine(w, t.map_card_tie)}
-                    </li>
-                  ),
-                )}
-              </ul>
-            </li>
-          ),
-        }))}
+        rows={characters.map((c) => (
+          <li key={c.doc.id} data-testid="map-pin-card-character" data-id={c.doc.id} className="flex min-w-0 flex-col">
+            <button type="button" className={NAME} onClick={() => onOpen(c.doc.id)}>
+              {c.doc.label}
+            </button>
+            <ul className="ml-3 flex min-w-0 flex-col text-muted-foreground">
+              {c.ways.map((w) =>
+                w.kind === "event" ? (
+                  <li key={`event:${w.event.id}:${w.at?.id ?? ""}`} data-testid="map-pin-card-tie" data-kind="event" className="min-w-0">
+                    <button
+                      type="button"
+                      data-testid="map-pin-card-tie-event"
+                      data-id={w.event.id}
+                      className={NAME}
+                      onClick={() => onOpen(w.event.id)}
+                    >
+                      {w.event.label}
+                    </button>
+                    {w.at && <span className="break-words"> {t.map_card_tie.in(w.at.title)}</span>}
+                  </li>
+                ) : (
+                  <li key={`${w.kind}:${w.at?.id ?? ""}`} data-testid="map-pin-card-tie" data-kind={w.kind} className="min-w-0 break-words px-1">
+                    {tieLine(w, t.map_card_tie)}
+                  </li>
+                ),
+              )}
+            </ul>
+          </li>
+        ))}
       />
       {(mentions > 0 || books.length > 0) && (
         <div data-testid="map-pin-card-mentions" className="flex min-w-0 flex-col gap-1">
@@ -113,30 +107,24 @@ export function MapCardParts({ contents, excerpt, bookName, highlight, onOpen }:
           <Part
             part="books"
             title={t.map_card_books}
-            rows={books.map((n) => ({
-              key: String(n),
-              node: (
-                <li key={n} data-testid="map-pin-card-book" data-book={n} className="min-w-0 break-words px-1">
-                  {bookName(n)}
-                </li>
-              ),
-            }))}
+            rows={books.map((n) => (
+              <li key={n} data-testid="map-pin-card-book" data-book={n} className="min-w-0 break-words px-1">
+                {bookName(n)}
+              </li>
+            ))}
           />
         </div>
       )}
       <Part
         part="journeys"
         title={t.map_card_journeys}
-        rows={journeys.map((j) => ({
-          key: j.id,
-          node: (
-            <li key={j.id} data-testid="map-pin-card-journey" data-id={j.id} className="min-w-0">
-              <button type="button" className={NAME} onClick={() => onOpen(j.id)}>
-                {j.label}
-              </button>
-            </li>
-          ),
-        }))}
+        rows={journeys.map((j) => (
+          <li key={j.id} data-testid="map-pin-card-journey" data-id={j.id} className="min-w-0">
+            <button type="button" className={NAME} onClick={() => onOpen(j.id)}>
+              {j.label}
+            </button>
+          </li>
+        ))}
       />
     </>
   );
@@ -155,7 +143,7 @@ function Part({
 }: {
   part: string;
   title: string;
-  rows: { key: string; node: ReactNode }[];
+  rows: ReactNode[];
   /** Show every row, as Show more would: a row past the first few must be seen. */
   open?: boolean;
 }) {
@@ -178,7 +166,7 @@ function Part({
     <section data-testid={`map-pin-card-${part}`} className="flex min-w-0 flex-col gap-0.5">
       <h3 className="min-w-0 font-medium text-muted-foreground">{title}</h3>
       <ul ref={list} tabIndex={-1} className="flex min-w-0 flex-col outline-none">
-        {few.map((r) => r.node)}
+        {few}
       </ul>
       {few.length < rows.length && (
         <button
