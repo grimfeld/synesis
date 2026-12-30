@@ -411,55 +411,23 @@ pub fn place_sites(fm: &Map<String, Value>) -> PlaceSites {
         }
     }
 
-    let at = number_field(fm, "lat")
+    let position = number_field(fm, "lat")
         .zip(number_field(fm, "lon"))
         .filter(|(lat, lon)| on_earth(*lat, *lon));
-    if let Some((lat, lon)) = at {
-        let modern = text("modern_name");
-        // A region the list put in the middle of its outline (PLAN §46.5) is
-        // at the list's site for it, not at a position the user set.
-        if let Some(hit) = text("bible_place").and_then(|id| gazetteer::by_id(&id)) {
-            let region = hit.kind.as_deref() == Some("region");
-            let best = sites.first_mut().filter(|s| {
-                s.origin == SiteOrigin::List && s.name.as_ref() == Some(&hit.modern_name)
-            });
-            if let Some(best) = best
-                .filter(|_| region && gazetteer::km((lat, lon), (hit.lat, hit.lon)) <= AT_SITE_KM)
-            {
-                (best.lat, best.lon) = (hit.lat, hit.lon);
-            }
+    if let Some(position) = position {
+        if let Some(id) = text("bible_place") {
+            place_region(&mut sites, &id, position);
         }
-        let nearest = sites
-            .iter()
-            .map(|s| gazetteer::km((lat, lon), (s.lat, s.lon)))
-            .enumerate()
-            .filter(|(_, km)| *km <= AT_SITE_KM)
-            .min_by(|a, b| {
-                let other = |i: usize| sites[i].name != modern;
-                a.1.total_cmp(&b.1).then(other(a.0).cmp(&other(b.0)))
-            });
-        let mut main = match nearest {
-            Some((i, _)) => sites.remove(i),
-            None => Site {
-                name: position_name(modern, &sites),
-                lat,
-                lon,
-                origin: SiteOrigin::Position,
-                main: true,
-                score: None,
-                low: false,
-            },
-        };
-        main.main = true;
+        let main = take_main(&mut sites, position, text("modern_name"));
         sites.insert(0, main);
     }
 
     let main = sites.first().filter(|s| s.main);
-    let by_user = text("site_certainty").and_then(|t| CertaintyLevel::read(&t));
+    let user_level = text("site_certainty").and_then(|t| CertaintyLevel::read(&t));
     let level = |level, by_user| SiteCertainty { level, by_user };
     let list_certainty = main.and_then(|m| m.score).map(CertaintyLevel::of_score);
     let certainty = main.and_then(|_| {
-        by_user
+        user_level
             .map(|c| level(c, true))
             .or(list_certainty.map(|c| level(c, false)))
     });
@@ -471,8 +439,54 @@ pub fn place_sites(fm: &Map<String, Value>) -> PlaceSites {
         certainty,
         list_certainty,
         unreadable,
-        certainty_unreadable: by_user.is_none() && !entries(fm.get("site_certainty")).is_empty(),
+        certainty_unreadable: user_level.is_none() && !entries(fm.get("site_certainty")).is_empty(),
         sites,
+    }
+}
+
+/// A region the list put in the middle of its outline (PLAN §46.5) is at the
+/// list's site for it, not at a position the user set.
+fn place_region(sites: &mut [Site], id: &str, position: (f64, f64)) {
+    let Some(hit) = gazetteer::by_id(id).filter(|h| h.kind.as_deref() == Some("region")) else {
+        return;
+    };
+    let Some(best) = sites
+        .first_mut()
+        .filter(|s| s.origin == SiteOrigin::List && s.name.as_ref() == Some(&hit.modern_name))
+    else {
+        return;
+    };
+    if gazetteer::km(position, (hit.lat, hit.lon)) <= AT_SITE_KM {
+        (best.lat, best.lon) = (hit.lat, hit.lon);
+    }
+}
+
+/// The main site, taken out of `sites`: the nearest one at `position`, of two
+/// at one point the one `modern` names, else the position itself.
+fn take_main(sites: &mut Vec<Site>, position: (f64, f64), modern: Option<String>) -> Site {
+    let nearest = sites
+        .iter()
+        .map(|s| gazetteer::km(position, (s.lat, s.lon)))
+        .enumerate()
+        .filter(|(_, km)| *km <= AT_SITE_KM)
+        .min_by(|a, b| {
+            let other = |i: usize| sites[i].name != modern;
+            a.1.total_cmp(&b.1).then(other(a.0).cmp(&other(b.0)))
+        });
+    if let Some((i, _)) = nearest {
+        return Site {
+            main: true,
+            ..sites.remove(i)
+        };
+    }
+    Site {
+        name: position_name(modern, sites),
+        lat: position.0,
+        lon: position.1,
+        origin: SiteOrigin::Position,
+        main: true,
+        score: None,
+        low: false,
     }
 }
 
