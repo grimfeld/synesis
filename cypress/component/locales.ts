@@ -8,7 +8,10 @@
 import { expectNoOverflow } from "../support/layout";
 import { unseeWheelHint } from "../support/timeline";
 
-const LANGS = [Cypress.spec.name.includes(".fr.") ? "fr" : "en"] as const;
+const named = /^locales\.(en|fr)\.cy\.ts$/.exec(Cypress.spec.name)?.[1] as "en" | "fr" | undefined;
+if (!named) throw new Error(`no language in the spec's name: ${Cypress.spec.name}`);
+/** The one language of the spec running this file. */
+const LANGS = [named];
 
 /** `inner` spans the width of `outer`, give or take its padding. */
 const fillsWidth = (inner: string, outer: string) =>

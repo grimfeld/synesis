@@ -19,7 +19,7 @@ const invoke = <T>(cmd: string, args: unknown = {}) => {
   }
 };
 
-type Summary = { id: string; path: string; title: string };
+type Summary = { id: string; path: string; title: string; mtime: number };
 const list = () => invoke<{ value: Summary[] }>("query", { query: { kind: "list", docType: null } }).value;
 
 const { vault_path } = invoke<{ vault_path: string }>("get_settings");
@@ -39,5 +39,13 @@ const read = invoke<{ summary: Summary; text: string }>("get_document", { id: ma
 assert.equal(read.summary.title, "Web smoke test");
 assert.ok(read.text.includes(body), `the Note reads back as ${JSON.stringify(read.text)}`);
 assert.ok(list().some((d) => d.id === made.summary.id), "the new Note is not listed");
+
+// The page compares a file's time to know it changed: the shim alone dates every file 1970.
+assert.ok(Math.abs(Date.now() - made.summary.mtime) < 60_000, `the new Note is dated ${new Date(made.summary.mtime).toISOString()}`);
+const before = read.summary.mtime;
+invoke("save_document", { id: made.summary.id, text: `${read.text}\nSaved again.\n` });
+const saved = invoke<{ summary: Summary; text: string }>("get_document", { id: made.summary.id });
+assert.ok(saved.text.includes("Saved again."), `the saved Note reads back as ${JSON.stringify(saved.text)}`);
+assert.ok(saved.summary.mtime > before, `saving left the Note's date at ${before}`);
 
 console.log(`web test build: ${listed.size} documents in the demo Vault; a new Note was created and read back`);

@@ -7,14 +7,13 @@
 //
 // What it cannot do (Pairing, the network, a write that fails) a test answers
 // itself, with `cy.answer`.
-import { call, copyDisk, makeFolder, newDisk, nodeAt, readFile, start, writeFile, type Disk, type Exports, type VaultFiles } from "../../src/lib/wasmEngine";
+import { call, copyDisk, makeFolder, newDisk, nodeAt, readFile, start, VAULT, writeFile, type Disk, type Exports, type VaultFiles } from "../../src/lib/wasmEngine";
 
 type Args = Record<string, unknown>;
 /** Answer a command in the engine's place. `real` gives the engine's own answer. */
 export type Answer = (args: Args, real: () => unknown) => unknown;
 
-/** The demo Vault's path in the engine's memory (crates/web, `VAULT`). */
-export const VAULT = "/Demo vault";
+export { VAULT };
 
 let built: Promise<[WebAssembly.Module, Disk]> | null = null;
 let engine: Exports | null = null;
@@ -79,9 +78,11 @@ export function fileTask(task: string, arg: unknown): unknown {
     case "file:write":
       writeFile(disk.vault, rel, { text: (arg as { text: string }).text });
       return null;
-    case "file:remove":
-      makeFolder(disk.vault, rel.slice(0, rel.lastIndexOf("/") + 1)).contents.delete(rel.slice(rel.lastIndexOf("/") + 1));
+    case "file:remove": {
+      const at = rel.lastIndexOf("/") + 1;
+      makeFolder(disk.vault, rel.slice(0, at)).contents.delete(rel.slice(at));
       return null;
+    }
     case "dir:make":
       makeFolder(disk.vault, rel);
       return null;

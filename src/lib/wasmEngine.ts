@@ -4,9 +4,11 @@ import { ConsoleStdout, Directory, File, OpenFile, PreopenDirectory, WASI } from
 
 /** When a file was last written, in ms: the shim keeps no times, and says 0 for all. */
 const written = new WeakMap<File, number>();
-const stamp = (file: File, ms = Date.now()) => {
-  // Two saves in one millisecond still differ, as they do on a real disk.
-  written.set(file, Math.max(ms, (written.get(file) ?? 0) + 1));
+let last = 0;
+const stamp = (file: File) => {
+  // Later than every write before it, whichever file that was: a save makes a new one.
+  last = Math.max(Date.now(), last + 1);
+  written.set(file, last);
 };
 
 // The app compares a file's time to know it changed, and sorts Home by it.
@@ -30,6 +32,9 @@ for (const name of ["fd_write", "fd_pwrite"] as const) {
     return write.apply(this, a);
   };
 }
+
+/** The demo Vault's path in the engine's memory (crates/web, `VAULT`). */
+export const VAULT = "/Demo vault";
 
 export type VaultFiles = Record<string, { text: string } | { base64: string }>;
 
@@ -109,7 +114,7 @@ export async function start(wasm: WebAssembly.Module, disk: Disk): Promise<Expor
     new OpenFile(new File([])),
     ConsoleStdout.lineBuffered((l) => console.log(`[engine] ${l}`)),
     ConsoleStdout.lineBuffered((l) => console.warn(`[engine] ${l}`)),
-    new PreopenDirectory("/Demo vault", disk.vault.contents),
+    new PreopenDirectory(VAULT, disk.vault.contents),
     new PreopenDirectory("/data", disk.data.contents),
   ];
   const wasi = new WASI([], [], fds, { debug: false });

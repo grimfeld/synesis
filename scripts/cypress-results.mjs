@@ -17,6 +17,9 @@ export function writeResults(on) {
   });
 }
 
+/** The file holding a spec's results of one try, in a results folder. The nightly report finds them by it. */
+export const resultName = (spec, attempt) => `${spec.replace(/[\\/]/g, "__")}.${attempt}.json`;
+
 /** A result file's content, or null when there is none to read. */
 export function readResult(file) {
   try {
@@ -26,12 +29,15 @@ export function readResult(file) {
   }
 }
 
+/** The title of a failure that is of no single test. */
+export const WHOLE = "(the whole spec)";
+
 /**
  * What went wrong with a spec; empty only when it ran at least one test and
  * every one passed. With `skips`, skipped tests are no failure (a run by title).
  */
 export function specFailures(result, { skips = false } = {}) {
-  const whole = (error) => ({ title: "(the whole spec)", error });
+  const whole = (error) => ({ title: WHOLE, error });
   if (!result) return [whole("it did not run to its end")];
   if (result.tests.length === 0) return [whole(result.error || "it ran no test")];
   const bad = result.tests

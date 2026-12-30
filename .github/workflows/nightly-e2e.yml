@@ -133,6 +133,9 @@ jobs:
           pattern: results-*
           path: results
       - name: Judge every spec
+        env:
+          # A job can fail with every spec passed: that is a red night too.
+          JOBS: '{"build":"${{ needs.build.result }}","e2e":"${{ needs.e2e.result }}","components":"${{ needs.components.result }}"}'
         run: |
           mkdir -p results
           status=0
@@ -148,7 +151,8 @@ jobs:
         run: |
           title="Nightly e2e fails on main"
           [ -s target/e2e-night/report.md ] || { mkdir -p target/e2e-night; echo "The run broke before it could judge the specs: see the [run]($RUN_URL)." > target/e2e-night/report.md; }
-          number=$(gh issue list --state open --label ready-for-agent --limit 200 --json number,title \
+          # By its title alone: whoever works on it may change its labels.
+          number=$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
             --jq "map(select(.title == \"$title\")) | first | .number // empty")
           if [ -n "$number" ]; then
             gh issue comment "$number" --body-file target/e2e-night/report.md

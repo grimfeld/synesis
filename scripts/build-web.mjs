@@ -125,8 +125,8 @@ function copyPublic() {
   if (fs.existsSync(pub)) fs.cpSync(pub, out, { recursive: true });
 }
 
-const only = process.argv.slice(2);
-if (!only.includes("--vault")) buildEngine();
+const flags = process.argv.slice(2);
+if (!flags.includes("--vault")) buildEngine();
 bundleVault();
 copyPublic();
-if (only.length === 0) run("npx vite build --mode web");
+if (flags.length === 0) run("npx vite build --mode web");

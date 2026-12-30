@@ -40,6 +40,26 @@ describe("judge", () => {
     const { failures } = judge(["a"], read({ "a.1": result({ x: "failed", y: "failed" }), "a.2": result({ x: "passed", y: "failed" }) }));
     expect(failures.map((f) => [f.title, f.flaky])).toEqual([["x", true], ["y", false]]);
   });
+
+  it("does not call a spec flaky when both tries failed, one of them as a whole", () => {
+    const first = judge(["a"], read({ "a.2": result({ x: "failed", y: "passed" }) })).failures;
+    expect(first.map((f) => [f.title, f.flaky])).toEqual([["(the whole spec)", false], ["x", false]]);
+    const second = judge(["a"], read({ "a.1": result({ x: "failed" }), "a.2": result({ x: "passed" }, "crashed") })).failures;
+    expect(second.map((f) => [f.title, f.flaky])).toEqual([["x", false], ["(the whole spec)", false]]);
+  });
+
+  it("calls a failure only one try had flaky, whichever try it was", () => {
+    const { failures } = judge(["a"], read({ "a.1": result({ x: "failed", y: "passed" }), "a.2": result({ x: "passed", y: "failed" }) }));
+    expect(failures.map((f) => [f.title, f.flaky])).toEqual([["x", true], ["y", true]]);
+    expect(judge(["a"], read({ "a.2": result({ x: "passed" }) })).failures.map((f) => f.flaky)).toEqual([true]);
+  });
+
+  it("fails a run whose specs all passed when one of its jobs did not", () => {
+    const passed = read({ "a.1": result({ x: "passed" }) });
+    expect(judge(["a"], passed, { build: "success", e2e: "success" }).failures).toEqual([]);
+    expect(judge(["a"], passed, { build: "success", e2e: "failure" }).failures.map((f) => f.title)).toEqual(["(the job e2e)"]);
+    expect(judge(["a"], passed, { components: "skipped" }).failures).toHaveLength(1);
+  });
 });
 
 describe("split", () => {

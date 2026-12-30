@@ -15,5 +15,5 @@ export interface Verdict {
 }
 export function listSpecs(suite?: "e2e" | "component", root?: string): { spec: string; size: number }[];
 export function split(specs: { spec: string; size: number }[], shards: number): string[][];
-export function judge(specs: string[], read: (spec: string, attempt: number) => SpecResult | null): Verdict;
+export function judge(specs: string[], read: (spec: string, attempt: number) => SpecResult | null, jobs?: Record<string, string>): Verdict;
 export function markdown(verdict: Verdict, opts?: { runUrl?: string; commit?: string }): string;

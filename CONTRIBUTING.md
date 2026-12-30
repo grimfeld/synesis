@@ -19,4 +19,4 @@ Synesis is free software under the GNU AGPL-3.0, and is meant to stay free for e
 
 ## Before you write code
 
-Read `CLAUDE.md` (the working rules), `docs/PLAN.md` (the design) and `CONTEXT.md` (the words the app uses). Every feature has a Tutorial and an end-to-end test.
+Read `CLAUDE.md` (the working rules), `docs/PLAN.md` (the design) and `CONTEXT.md` (the words the app uses). Every feature has a Tutorial and tests; `docs/agents/shipping.md` (Which test a change gets) says which kind.

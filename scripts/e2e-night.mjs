@@ -16,12 +16,12 @@
 // judges the component specs too, which run in a job of their own
 // (scripts/component-tests.mjs), so an engine change that breaks one shows.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runArgs, readResult, specFailures } from "./cypress-results.mjs";
+import { resultName, runArgs, readResult, specFailures, WHOLE } from "./cypress-results.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const RESULTS = join(ROOT, "target", "e2e-night");
@@ -48,15 +48,13 @@ export function split(specs, shards) {
   return bins.map((b) => b.specs);
 }
 
-/** The file holding a spec's results of one try, in a results folder. */
-export const resultName = (spec, attempt) => `${spec.replace(/[\\/]/g, "__")}.${attempt}.json`;
-
 /**
  * Judge every spec of `specs`. `read(spec, attempt)` gives a try's result, or
- * null when there is none. A case that failed on the first try and not on the
- * second is `flaky`; it is still a failure.
+ * null when there is none. A failure that the other try did not have is
+ * `flaky`; it is still a failure. `jobs` gives the result of each job of the
+ * run by name: one that went wrong with every spec passed is a failure too.
  */
-export function judge(specs, read) {
+export function judge(specs, read, jobs = {}) {
   const failures = [];
   let tests = 0;
   let ms = 0;
@@ -66,12 +64,17 @@ export function judge(specs, read) {
     const second = read(spec, 2);
     tests += first?.tests.length ?? 0;
     ms += (first?.ms ?? 0) + (second?.ms ?? 0);
-    const again = second ? new Set(specFailures(second).map((f) => f.title)) : null;
-    for (const f of specFailures(first)) failures.push({ spec, ...f, flaky: again !== null && !again.has(f.title) });
+    const bad1 = specFailures(first);
+    const bad2 = second ? specFailures(second) : [];
+    // A try that broke as a whole says nothing of its cases: it had every failure of the other.
+    const had = (bad, f) => bad.some((o) => o.title === f.title || o.title === WHOLE || f.title === WHOLE);
+    for (const f of bad1) failures.push({ spec, ...f, flaky: second !== null && !had(bad2, f) });
     // Only the second try failed it: a failure all the same.
-    const known = new Set(specFailures(first).map((f) => f.title));
-    if (second) for (const f of specFailures(second)) if (!known.has(f.title)) failures.push({ spec, ...f, flaky: true });
+    for (const f of bad2) if (!bad1.some((o) => o.title === f.title)) failures.push({ spec, ...f, flaky: !had(bad1, f) });
   }
+  if (failures.length === 0)
+    for (const [job, result] of Object.entries(jobs))
+      if (result !== "success") failures.push({ spec: ".github/workflows/nightly-e2e.yml", title: `(the job ${job})`, error: `it ended with ${result}, though every spec passed`, flaky: false });
   return { specs: specs.length, tests, ms, failures };
 }
 
@@ -156,6 +159,8 @@ async function run(mine, shard) {
   try {
     await answers("http://localhost:1420/", 60);
     for (const [i, spec] of mine.entries()) {
+      // An earlier run here may have left some: a try that breaks must not read them.
+      for (const attempt of [1, 2]) rmSync(join(RESULTS, resultName(spec, attempt)), { force: true });
       for (const attempt of [1, 2]) {
         console.log(`\n=== ${i + 1}/${mine.length} ${spec}${attempt === 2 ? ", again" : ""}`);
         const home = mkdtempSync(join(tmpdir(), "synesis-e2e-app-"));
@@ -176,9 +181,13 @@ async function run(mine, shard) {
             env: { ...process.env, XDG_DATA_HOME: dirs.XDG_DATA_HOME, E2E_RESULT: file },
           });
           started.push(cypress);
-          const ended = new Promise((r) => cypress.once("exit", r));
-          await Promise.race([ended, delay(SPEC_TIMEOUT_MS, null, { ref: false })]);
+          const ended = new Promise((r) => cypress.once("exit", (code, signal) => r(code ?? signal)));
+          const code = await Promise.race([ended, delay(SPEC_TIMEOUT_MS, "no end in time", { ref: false })]);
           await stop(cypress);
+          // Every test passed and Cypress still failed: the result says so, for `report`.
+          const result = readResult(file);
+          if (code !== 0 && result && specFailures(result).length === 0)
+            writeFileSync(file, JSON.stringify({ ...result, error: `Cypress ended with ${code}` }));
         } catch (e) {
           console.error(`${spec}: ${e.message}`);
         } finally {
@@ -205,7 +214,8 @@ function report(dirs) {
     const file = files.find((f) => basename(f) === name);
     return file ? readResult(file) : null;
   };
-  const verdict = judge([...listSpecs("e2e"), ...listSpecs("component")].map((s) => s.spec), read);
+  const jobs = JSON.parse(process.env.JOBS || "{}");
+  const verdict = judge([...listSpecs("e2e"), ...listSpecs("component")].map((s) => s.spec), read, jobs);
   const text = markdown(verdict, { runUrl: process.env.RUN_URL, commit: process.env.GITHUB_SHA });
   mkdirSync(RESULTS, { recursive: true });
   writeFileSync(join(RESULTS, "report.md"), text);

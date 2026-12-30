@@ -460,8 +460,6 @@ describe("Study note", () => {
           });
         }
       });
-      // Not cy.reload(): in Chrome the page then runs before `open`'s handler.
-      cy.openApp();
       for (const [book, of] of [["Cy Book B", "second"], ["Cy Book A", "first"]] as const) {
         cy.openApp();
         openIntroduction(book);

@@ -13,7 +13,7 @@ import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runArgs, readResult, specFailures } from "./cypress-results.mjs";
+import { resultName, runArgs, readResult, specFailures, WHOLE } from "./cypress-results.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const RESULTS = join(ROOT, "target", "component-results");
@@ -47,7 +47,7 @@ const xvfb = process.platform === "linux" && !process.env.DISPLAY && spawnSync("
 
 /** Run one spec, and print its output in one piece when it ends. */
 async function runSpec(spec, runner) {
-  const file = join(RESULTS, `cypress__component__${spec.replace(/[\\/]/g, "__")}.1.json`);
+  const file = join(RESULTS, resultName(`cypress/component/${spec}`, 1));
   const cypress = ["cypress", "run", "--config-file", "cypress.component.config.ts", "--spec", `cypress/component/${spec}`];
   const only = cases ? ["--expose", `cases=${cases}`] : [];
   const command = ["npx", ...cypress, ...runArgs(), ...only];
@@ -63,7 +63,7 @@ async function runSpec(spec, runner) {
   const code = await new Promise((done) => child.on("close", done));
   const result = readResult(file);
   const bad = specFailures(result, { skips: cases !== null });
-  if (bad.length === 0 && code !== 0) bad.push({ title: "(the whole spec)", error: `Cypress ended with ${code}` });
+  if (bad.length === 0 && code !== 0) bad.push({ title: WHOLE, error: `Cypress ended with ${code}` });
   if (bad.length > 0) {
     console.log(output);
     failed.push(...bad.map((f) => `${spec}: ${f.title}`));
