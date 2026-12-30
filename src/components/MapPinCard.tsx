@@ -8,7 +8,7 @@
 // focus once it closes. What it says comes from `lib/mapCard`; `children`
 // are the parts after the height (`MapCardParts`).
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { FileText, X } from "lucide-react";
+import { EyeOff, FileText, X } from "lucide-react";
 import type { MlMap } from "@/lib/maplibre";
 import type { LatLon } from "@/lib/map";
 import { cardPlace, CARD_GAP, type HeightLine, type PinCard } from "@/lib/mapCard";
@@ -28,12 +28,14 @@ export interface MapPinCardProps {
   sheet: boolean;
   /** Take the focus as it opens: it was opened from the keyboard. */
   focus: boolean;
+  /** A filter hides its Place, shown while the card is open (Show on map, #441). */
+  hidden?: boolean;
   onClose: () => void;
   onOpenHub: () => void;
   children?: ReactNode;
 }
 
-export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, onClose, onOpenHub, children }: MapPinCardProps) {
+export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, hidden = false, onClose, onOpenHub, children }: MapPinCardProps) {
   const t = useT();
   const fmt = useFormat();
   const el = useRef<HTMLDivElement>(null);
@@ -134,6 +136,12 @@ export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, onC
           <X />
         </Button>
       </div>
+      {hidden && (
+        <p data-testid="map-pin-card-hidden" className="flex min-w-0 items-start gap-1.5 text-muted-foreground">
+          <EyeOff className="mt-0.5 size-3 shrink-0" />
+          <span className="min-w-0 break-words">{t.map_card_hidden}</span>
+        </p>
+      )}
       {card.dates.length > 0 && (
         <dl data-testid="map-pin-card-dates" className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5">
           {card.dates.map((d) => (

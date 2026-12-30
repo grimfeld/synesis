@@ -3,7 +3,7 @@
 // How it opens and closes, what it says, where it stands on a desktop and a
 // phone, and the keyboard's way to it. The card's other parts (#437) and an
 // Event mark's (#438) have cases of their own.
-import { mapFitted, mapSettled } from "../support/map";
+import { mapFitted, mapSettled, mapSettledAt } from "../support/map";
 
 const card = () => cy.get("[data-testid=map-pin-card]");
 /** A Place's pin, the round badge itself: the name may be hidden where Places crowd. */
@@ -38,8 +38,9 @@ function announce(change: { changed?: unknown[]; removed?: string[] }) {
 }
 
 /** The Map's Vault with Edom, a region with no coordinates and a Border of `ring`. */
-function withEdom(ring: [number, number][]) {
+function withEdom(ring: [number, number][], more: Record<string, string> = {}) {
   cy.restartEngine({
+    ...more,
     "Places/edom.md": '---\ntype: place\ntitle: "Edom"\nkind: region\nborder: "[[edom.geojson]]"\n---\nSouth of the Dead Sea.\n',
     "Places/edom.geojson": JSON.stringify({
       type: "FeatureCollection",
@@ -216,8 +217,12 @@ describe("Map: a Place's card", () => {
     cy.get("[data-testid=hub-border-draw]").click();
     cy.get("[data-testid=border-toolbar]").should("be.visible");
     mapSettled();
-    pin("Corinth").click({ force: true });
-    pin("Corinth").dblclick({ force: true });
+    // No Show all under the Border's toolbar, which would cover it.
+    cy.get("[data-testid=map-show-all]").should("not.exist");
+    // Draw Border went to Egypt, so it is on screen: a region, clicked by its name.
+    const egypt = () => cy.contains("[data-testid=map] [data-testid=map-pin]", "Egypt");
+    egypt().click({ force: true });
+    egypt().dblclick({ force: true });
     card().should("not.exist");
     cy.get("[data-testid=border-toolbar]").should("be.visible");
   });
@@ -556,5 +561,379 @@ describe("Map: an Event's mark", () => {
     cy.focused().type("{esc}");
     card().should("not.exist");
     mark("Solomon's temple built").parents(".maplibregl-marker").should("have.focus");
+  });
+});
+
+describe("Map: the view it opens on", () => {
+  beforeEach(() => cy.openApp());
+
+  const mapAt = (pane: number) => `[data-testid=pane][data-pane=${pane}] [data-testid=map]`;
+  const mapIn = (pane: number) => cy.get(mapAt(pane));
+  /** The view a Map shows, as `zoom@centre`. */
+  const viewOf = (m: Cypress.Chainable<JQuery<HTMLElement>>) =>
+    m.then(($m) => `${$m.attr("data-zoom")}@${$m.attr("data-center")}`);
+  /** Zoom that Map in by its button, a whole level, and wait for it to rest there. */
+  const zoomIn = (m: () => Cypress.Chainable<JQuery<HTMLElement>>) => {
+    m()
+      .invoke("attr", "data-zoom")
+      .then((before) => {
+        m().find(".maplibregl-ctrl-zoom-in").click({ force: true });
+        m().should(($m) => {
+          expect(Number($m.attr("data-zoom")), "a level closer").to.be.closeTo(Number(before) + 1, 0.01);
+          expect($m.attr("data-moving"), "at rest").to.equal(undefined);
+        });
+      });
+  };
+
+  it("opens on Israel and the Jordan valley the first time, not on every Place", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    cy.get("[data-testid=map]").should(($m) => {
+      const [lat, lon] = $m.attr("data-center")!.split(",").map(Number);
+      expect(lat, "between Dan and Eilat").to.be.within(29.4, 33.4);
+      expect(lon, "between the coast and the far bank of the Jordan").to.be.within(34.2, 36.1);
+    });
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Jerusalem").should("exist");
+    // Rome and Babylon are far off screen, so their pins are not drawn.
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("not.exist");
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Babylon").should("not.exist");
+  });
+
+  it("Show all fits every Place shown", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    cy.get("[data-testid=map]")
+      .invoke("attr", "data-zoom")
+      .then((before) => {
+        cy.get("[data-testid=map-show-all]").should("contain", "Show all").click();
+        mapSettled();
+        cy.get("[data-testid=map]").should(($m) =>
+          expect(Number($m.attr("data-zoom")), "pulled back to take them all in").to.be.lessThan(Number(before)),
+        );
+      });
+    for (const title of ["Rome", "Babylon", "Jerusalem"])
+      cy.contains("[data-testid=map] [data-testid=map-pin]", title).should("exist");
+    cy.get("[data-testid=map-show-all]").should("have.focus");
+  });
+
+  it("comes back where it was left, after another page and after a reload", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    zoomIn(() => cy.get("[data-testid=map]"));
+    zoomIn(() => cy.get("[data-testid=map]"));
+    viewOf(cy.get("[data-testid=map]")).then((left) => {
+      cy.runCommand("Go to Timeline");
+      cy.get("[data-testid=map]").should("not.exist");
+      cy.runCommand("Go to Map");
+      mapSettled();
+      viewOf(cy.get("[data-testid=map]")).should("equal", left);
+      cy.reload();
+      cy.get("[data-testid=home-recent]").should("exist");
+      cy.runCommand("Go to Map");
+      mapSettled();
+      viewOf(cy.get("[data-testid=map]")).should("equal", left);
+    });
+  });
+
+  it("starts a second Pane from the kept view, which then moves on its own; the view left last is kept", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    zoomIn(() => mapIn(0));
+    viewOf(mapIn(0)).then((first) => {
+      cy.runCommand("Open in other Pane");
+      mapSettledAt(mapAt(1));
+      mapSettledAt(mapAt(0));
+      viewOf(mapIn(1)).should("equal", first);
+      zoomIn(() => mapIn(1));
+      viewOf(mapIn(1)).should("not.equal", first);
+      // The first Pane stays where it was.
+      viewOf(mapIn(0)).should("equal", first);
+      viewOf(mapIn(1)).then((second) => {
+        // The second Pane's view is the last one left: both Panes reopen on it.
+        cy.reload();
+        mapSettledAt(mapAt(0));
+        mapSettledAt(mapAt(1));
+        viewOf(mapIn(0)).should("equal", second);
+        viewOf(mapIn(1)).should("equal", second);
+      });
+    });
+  });
+});
+
+describe("Map: Show on map", () => {
+  beforeEach(() => cy.openApp());
+
+  /** The Map's centre once it rests, as [lat, lon], and its zoom. */
+  const at = () =>
+    cy.get("[data-testid=map]").then(($m) => {
+      const [lat, lon] = $m.attr("data-center")!.split(",").map(Number);
+      return { lat, lon, zoom: Number($m.attr("data-zoom")) };
+    });
+  /** Go to the Map from the page open now, by `testId`, and wait for it to rest where it went. */
+  const showOnMap = (testId: string) => {
+    cy.get(`[data-testid=${testId}]`).scrollIntoView().click();
+    mapSettled();
+  };
+
+  it("from a Place's page goes to the Place, close enough to see around it, its card open; coming back shows it", () => {
+    cy.openDoc("Rome");
+    showOnMap("hub-map");
+    at().should(({ lat, lon, zoom }) => {
+      expect(lat, "Rome's latitude").to.be.closeTo(41.89, 0.05);
+      expect(lon, "Rome's longitude").to.be.closeTo(12.49, 0.05);
+      expect(zoom, "close, but not on the Place alone").to.be.within(6, 8.01);
+    });
+    card().should("have.attr", "data-id", "01M27ATE402F13A8JPJ0VHZCHA").and("have.focus");
+    cy.get("[data-testid=map-pin-card-title]").should("have.text", "Rome");
+    cy.get("[data-testid=map-pin-card-hidden]").should("not.exist");
+    // Going there is the view left: the Map comes back to it, without the card.
+    cy.get("[data-testid=map]").then(($m) => {
+      const left = $m.attr("data-center");
+      cy.runCommand("Go to Timeline");
+      cy.get("[data-testid=map]").should("not.exist");
+      cy.runCommand("Go to Map");
+      mapSettled();
+      cy.get("[data-testid=map]").should("have.attr", "data-center", left);
+      card().should("not.exist");
+    });
+  });
+
+  it("fits a region's Border, its card open", () => {
+    cy.openDoc("Judah");
+    showOnMap("hub-map");
+    at().should(({ lat, lon, zoom }) => {
+      // The middle of Judah's Border, 31.0 to 31.9 north, 34.7 to 35.55 east.
+      expect(lat).to.be.closeTo(31.45, 0.05);
+      expect(lon).to.be.closeTo(35.125, 0.05);
+      expect(zoom, "the whole Border").to.be.within(6, 8.01);
+    });
+    cy.get("[data-testid=map-pin-card-title]").should("have.text", "Judah");
+    card().should("have.focus");
+  });
+
+  it("shows a region with no Border with its surroundings, farther out than a Place", () => {
+    cy.openDoc("Egypt");
+    showOnMap("hub-map");
+    at().should(({ lat, lon, zoom }) => {
+      expect(lat).to.be.closeTo(30.13, 0.05);
+      expect(lon).to.be.closeTo(31.31, 0.05);
+      expect(zoom, "a region's width around its name").to.be.within(5, 7);
+    });
+    cy.get("[data-testid=map-pin-card-title]").should("have.text", "Egypt");
+    card().should("have.focus");
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Egypt").should("exist");
+  });
+
+  it("from an Event's page goes to its Place", () => {
+    cy.openDoc("Paul in Rome");
+    showOnMap("event-show-on-map");
+    at().should(({ lat, lon }) => {
+      expect(lat).to.be.closeTo(41.89, 0.05);
+      expect(lon).to.be.closeTo(12.49, 0.05);
+    });
+    cy.get("[data-testid=map-pin-card-title]").should("have.text", "Rome");
+    card().should("have.focus");
+  });
+
+  it("from an Event's page goes to a Place known only by its Border", () => {
+    withEdom([[35.2, 30.9], [35.8, 30.9], [35.8, 30.2], [35.2, 30.2], [35.2, 30.9]], {
+      "Events/march through edom.md": '---\ntype: event\ntitle: "March through Edom"\nplace: "[[Edom]]"\n---\n',
+    });
+    cy.openDoc("March through Edom");
+    showOnMap("event-show-on-map");
+    cy.get("[data-testid=map-pin-card-title]").should("have.text", "Edom");
+    card().should("have.focus");
+  });
+
+  it("offers no Show on map on an Event with no Place", () => {
+    cy.openDoc("Creation of Adam");
+    cy.get("[data-testid=hub-event-place]").should("exist");
+    cy.get("[data-testid=event-show-on-map]").should("not.exist");
+  });
+
+  it("from a Journey's page turns its route on and fits all of it", () => {
+    cy.openDoc("The Exodus route");
+    showOnMap("journey-show-on-map");
+    cy.get("[data-testid=map] .map-route").should("have.attr", "data-id", "01M2A0J200000000000000000J2");
+    // Every Stop on screen: off-screen pins are not drawn.
+    for (const title of ["Egypt", "Mount Sinai", "Jerusalem"])
+      cy.contains("[data-testid=map] [data-testid=map-pin]", title).should("exist");
+    at().should(({ lat, lon }) => {
+      // Between Egypt (30.1, 31.3) and Jerusalem (31.8, 35.2), Sinai to the south.
+      expect(lat).to.be.within(28.5, 31.8);
+      expect(lon).to.be.within(31.3, 35.2);
+    });
+    card().should("not.exist");
+    cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+  });
+
+  it("shows a Place a filter hides while its card is open, says so, and leaves the filters as they were", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    cy.get("[data-testid=map-search]").type("Jerusalem");
+    cy.openDoc("Rome");
+    showOnMap("hub-map");
+    card().should("have.focus");
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("exist");
+    cy.get("[data-testid=map-pin-card-hidden]").should("be.visible").and("contain", "filter");
+    cy.get("[data-testid=map-search]").should("have.value", "Jerusalem");
+    cy.get("[data-testid=map-pin-card-close]").click();
+    card().should("not.exist");
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("not.exist");
+    cy.get("[data-testid=map-search]").should("have.value", "Jerusalem");
+  });
+
+  // Closed, a card Show on map opened leaves the focus on its pin or name while
+  // that stays drawn, else on the Map: never on the page.
+  const closings = {
+    "✕": () => cy.get("[data-testid=map-pin-card-close]").click(),
+    Escape: () => card().focus().type("{esc}"),
+  };
+  for (const [how, close] of Object.entries(closings)) {
+    it(`closed with ${how}, a Place a filter hides leaves the focus on the Map`, () => {
+      cy.runCommand("Go to Map");
+      mapSettled();
+      cy.get("[data-testid=map-search]").type("Jerusalem");
+      cy.openDoc("Rome");
+      showOnMap("hub-map");
+      card().should("have.focus");
+      close();
+      card().should("not.exist");
+      cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("not.exist");
+      cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+    });
+
+    it(`closed with ${how}, a region a filter hides leaves the focus on the Map`, () => {
+      cy.runCommand("Go to Map");
+      mapSettled();
+      cy.get("[data-testid=map-search]").type("Jerusalem");
+      cy.openDoc("Judah");
+      showOnMap("hub-map");
+      card().should("have.focus");
+      cy.get("[data-testid=map-pin-card-hidden]").should("be.visible");
+      close();
+      card().should("not.exist");
+      cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+    });
+
+    it(`closed with ${how}, a region with a Border and no pin leaves the focus on the Map`, () => {
+      withEdom([[35.2, 30.9], [35.8, 30.9], [35.8, 30.2], [35.2, 30.2], [35.2, 30.9]], {
+        "Events/march through edom.md": '---\ntype: event\ntitle: "March through Edom"\nplace: "[[Edom]]"\n---\n',
+      });
+      cy.openDoc("March through Edom");
+      showOnMap("event-show-on-map");
+      cy.get("[data-testid=map-pin-card-title]").should("have.text", "Edom");
+      card().should("have.focus");
+      close();
+      card().should("not.exist");
+      cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+    });
+
+    it(`closed with ${how}, a Place the filters show gets the focus back on its pin`, () => {
+      cy.openDoc("Rome");
+      showOnMap("hub-map");
+      card().should("have.focus");
+      close();
+      card().should("not.exist");
+      marker("Rome").should("have.focus");
+    });
+  }
+
+  it("Draw Border goes to the region, with no card", () => {
+    cy.openDoc("Egypt");
+    cy.get("[data-testid=hub-border-draw]").click();
+    mapSettled();
+    at().should(({ lat, lon }) => {
+      expect(lat).to.be.closeTo(30.13, 0.05);
+      expect(lon).to.be.closeTo(31.31, 0.05);
+    });
+    card().should("not.exist");
+    cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+  });
+});
+
+describe("Map: when a filter moves the view", () => {
+  beforeEach(() => cy.openApp());
+
+  /** The view the Map shows, as `zoom@centre`. */
+  const view = () => cy.get("[data-testid=map]").then(($m) => `${$m.attr("data-zoom")}@${$m.attr("data-center")}`);
+  const centre = ($m: JQuery<HTMLElement>) => $m.attr("data-center")!.split(",").map(Number);
+
+  it("leaves the view alone while a match is on screen", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    view().then((before) => {
+      cy.get("[data-testid=map-search]").type("Jerusalem");
+      cy.contains("[data-testid=map] [data-testid=map-pin]", "Bethlehem").should("not.exist");
+      cy.contains("[data-testid=map] [data-testid=map-pin]", "Jerusalem").should("exist");
+      mapSettled();
+      view().should("equal", before);
+    });
+  });
+
+  it("moves to the matches when none is on screen", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    cy.get("[data-testid=map-search]").type("Rome");
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("exist");
+    mapSettled();
+    cy.get("[data-testid=map]").should(($m) => {
+      const [lat, lon] = centre($m);
+      expect(lat, "on Rome").to.be.closeTo(41.89, 0.5);
+      expect(lon, "on Rome").to.be.closeTo(12.49, 0.5);
+    });
+  });
+
+  it("stays where it is when nothing matches, and says so", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    view().then((before) => {
+      // No title holds a "q", so no keystroke on the way matches anything.
+      cy.get("[data-testid=map-search]").type("qq nowhere");
+      cy.get("[data-testid=map-empty]").should("be.visible");
+      mapSettled();
+      view().should("equal", before);
+    });
+  });
+
+  it("stays still while the time slider is dragged, and moves once it is let go", () => {
+    // Two Places of their own: one by Jerusalem, long before the other, near Rome.
+    cy.restartEngine({
+      "Places/zed south.md": '---\ntype: place\ntitle: "Zed South"\nkind: settlement\nlat: 31.75\nlon: 35.2\nstart: "3000 BCE"\nend: "2900 BCE"\n---\n',
+      "Places/zed north.md": '---\ntype: place\ntitle: "Zed North"\nkind: settlement\nlat: 41.9\nlon: 12.5\nstart: "60 BCE"\nend: "96 CE"\n---\n',
+    });
+    cy.openApp();
+    cy.runCommand("Go to Map");
+    mapSettled();
+    cy.get("[data-testid=map-search]").type("Zed");
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Zed South").should("exist");
+    mapSettled();
+    view().then((before) => {
+      cy.get("[data-testid=period-slider]").then(($track) => {
+        const track = $track.find("[data-testid=period-slider-middle]").parent()[0].getBoundingClientRect();
+        cy.get("[data-testid=period-slider-from]").then(($h) => {
+          const r = $h[0].getBoundingClientRect();
+          const x = r.left + r.width / 2;
+          const y = r.top + r.height / 2;
+          const to = (f: number) => x + track.width * f;
+          cy.wrap($h)
+            .trigger("pointerdown", { clientX: x, clientY: y, pointerId: 1, button: 0, force: true })
+            .trigger("pointermove", { clientX: to(0.5), clientY: y, pointerId: 1, force: true })
+            .trigger("pointermove", { clientX: to(0.98), clientY: y, pointerId: 1, force: true });
+          // Held: Zed South has gone from the Period, Zed North is off screen, and the Map has not moved.
+          cy.contains("[data-testid=map] [data-testid=map-pin]", "Zed South").should("not.exist");
+          cy.get("[data-testid=map]").should("not.have.attr", "data-moving");
+          view().should("equal", before);
+          cy.wrap($h).trigger("pointerup", { clientX: to(0.98), clientY: y, pointerId: 1, force: true });
+        });
+      });
+    });
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Zed North").should("exist");
+    mapSettled();
+    cy.get("[data-testid=map]").should(($m) => {
+      const [lat, lon] = centre($m);
+      expect(lat, "on Zed North").to.be.closeTo(41.9, 0.5);
+      expect(lon, "on Zed North").to.be.closeTo(12.5, 0.5);
+    });
   });
 });

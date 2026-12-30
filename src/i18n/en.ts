@@ -198,6 +198,7 @@ export const en = {
     in: (at: string) => `in ${at}`,
   },
   map_card_open_hub: "Open Hub",
+  map_card_hidden: "Hidden by a filter, shown while this card is open",
   map_card_close: (name: string) => `Close ${name}`,
   /** The height read from the bundled terrain, `metres` already formatted; "about" as the data is approximate. */
   map_card_height: (metres: string, side: "above" | "below") =>
@@ -821,6 +822,8 @@ export const en = {
   map_filter_mentioned: "Only Places something mentions",
   map_filter_search: "Search Places",
   map_filtered_empty: "No Place matches the filters.",
+  map_show_all: "Show all",
+  map_show_all_hint: "Fit every Place shown",
   map_filter_journeys: "Journeys",
   /** The built-in Place kinds (PLAN §27.3). */
   place_kind: {

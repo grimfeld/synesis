@@ -153,6 +153,11 @@ export function routeToken(i: number): string {
 /** A point on the map, in [lat, lon]. */
 export type LatLon = [number, number];
 
+/** Where the Places with both coordinates stand. */
+export function positionsOf(places: { lat?: number | null; lon?: number | null }[]): LatLon[] {
+  return places.flatMap(({ lat, lon }): LatLon[] => (lat != null && lon != null ? [[lat, lon]] : []));
+}
+
 /**
  * How far a leg bows away from the straight line, as a fraction of its length.
  * Small enough to read as "A then B", large enough to separate an outbound leg
@@ -979,6 +984,100 @@ export function extentOf(points: LatLon[]): Extent | null {
     else if (lon > east) east = lon;
   }
   return { south, north, west, east };
+}
+
+/** How much more than the Places the view shows on every side, so no pin sits on the edge. */
+const VIEW_MARGIN = 0.3;
+/** The least a view spans, in degrees, so one Place is seen with what is around it. */
+const VIEW_MIN_SPAN = 0.2;
+
+/**
+ * The view that shows every one of `points` (Show all, a filter's matches):
+ * their extent with 30% more on every side, at least `VIEW_MIN_SPAN` across,
+ * or null when there are none and the view should stay where it is.
+ */
+export function viewOf(points: LatLon[], minSpan = VIEW_MIN_SPAN): Extent | null {
+  const box = extentOf(points);
+  if (!box) return null;
+  const pad = (lo: number, hi: number): [number, number] => {
+    const d = Math.max((hi - lo) * VIEW_MARGIN, (minSpan - (hi - lo)) / 2, 0);
+    return [lo - d, hi + d];
+  };
+  const [south, north] = pad(box.south, box.north);
+  const [west, east] = pad(box.west, box.east);
+  return { south, north, west, east };
+}
+
+/** What Show on map shows around one Place, in degrees: its neighbours, a day's walk or two away. */
+const PLACE_VIEW_SPAN = 1;
+/** Around a region with no Border, which is wider than a Place: its name and what lies about it. */
+const REGION_VIEW_SPAN = 4;
+
+/**
+ * Where Show on map goes for one Place (#441): a region's Border fitted as
+ * Show all fits it; a region with no Border, a wide view around its name; any
+ * other Place, a view close enough to see what is around it. Null when the
+ * Place has neither a position nor a Border, and the view stays.
+ */
+export function placeView(o: { at: LatLon | null; border: LatLon[] | null; region: boolean }): Extent | null {
+  if (o.border?.length) return viewOf(o.border);
+  if (!o.at) return null;
+  return viewOf([o.at], o.region ? REGION_VIEW_SPAN : PLACE_VIEW_SPAN);
+}
+
+/**
+ * Where a change of filter takes the view (PLAN §48): nowhere while one of
+ * `matches` is in the box (no margin: a pin just past the edge is not seen),
+ * nowhere when nothing matches (the view is kept and the empty message
+ * says why), else to the view of every match.
+ */
+export function viewAfterFilter(matches: LatLon[], v: Viewport): Extent | null {
+  if (matches.some((at) => onScreen(at, v, 0))) return null;
+  return viewOf(matches);
+}
+
+/** The Map's first view in a Vault: Israel and the Jordan valley, Dan to Eilat. */
+export const FIRST_VIEW: Extent = { south: 29.4, north: 33.4, west: 34.2, east: 36.1 };
+
+/** Where the Map looks: its centre and zoom, as kept between visits. */
+export interface MapCamera {
+  center: LatLon;
+  zoom: number;
+}
+
+/** A kept view, or null when `raw` is not a view on Earth. */
+export function restoreMapView(raw: unknown): MapCamera | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { center, zoom } = raw as { center?: unknown; zoom?: unknown };
+  if (!Array.isArray(center) || center.length !== 2) return null;
+  const [lat, lon] = center as unknown[];
+  const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+  if (!finite(lat) || !finite(lon) || !finite(zoom)) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180 || zoom < 0) return null;
+  return { center: [lat, lon], zoom };
+}
+
+/** Where a Vault's Map view is kept on this Device: per Vault, by its root, never in the Vault. */
+const mapViewKey = (root: string) => `synesis.mapView:${root}`;
+
+/** The view the Map was left on in the Vault at `root`, or null (the first view). */
+export function readMapView(root: string, storage?: Pick<Storage, "getItem">): MapCamera | null {
+  try {
+    // `localStorage` is read inside the try: a sandboxed page throws on it.
+    const raw = (storage ?? localStorage).getItem(mapViewKey(root));
+    return raw ? restoreMapView(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keep `v` as the Map's view in the Vault at `root`: the view left last wins. */
+export function keepMapView(root: string, v: MapCamera, storage?: Pick<Storage, "setItem">): void {
+  try {
+    (storage ?? localStorage).setItem(mapViewKey(root), JSON.stringify(v));
+  } catch {
+    /* a preference only */
+  }
 }
 
 /** A pin's diameter in CSS pixels (PLAN §27.8), as `.map-pin` draws it. */

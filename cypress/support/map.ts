@@ -10,35 +10,49 @@
 const SOFTWARE_DRAW_MS = 30000;
 
 /**
- * Wait until the Map is drawn and still: its shapes are in and its relief
- * started (`data-relief`), every tile is drawn (`data-ready`), and no move,
- * zoom or fit is under way (`data-moving`). Pins and corners placed or clicked
- * while a fit is moving the map would land elsewhere. Only the drawing gets
- * longer than usual: a map whose shapes never arrive fails as fast as ever.
+ * Wait until the Map at `selector` is drawn and still: its shapes are in and
+ * its relief started (`data-relief`), every tile is drawn (`data-ready`), and
+ * no move, zoom or fit is under way (`data-moving`). Pins and corners placed or
+ * clicked while a fit is moving the map would land elsewhere. Only the drawing
+ * gets longer than usual: a map whose shapes never arrive fails as fast as
+ * ever. It reads the first match only, so with two Panes name the one meant.
  */
-export function mapSettled() {
-  cy.get("[data-testid=map]").should("have.attr", "data-relief", "true");
-  cy.get("[data-testid=map]", { timeout: SOFTWARE_DRAW_MS }).should(($m) => {
+export function mapSettledAt(selector: string) {
+  cy.get(selector).should("have.attr", "data-relief", "true");
+  cy.get(selector, { timeout: SOFTWARE_DRAW_MS }).should(($m) => {
     expect($m.attr("data-ready"), "map drawn").to.equal("true");
   });
-  cy.get("[data-testid=map]").should(($m) => {
+  cy.get(selector).should(($m) => {
     expect($m.attr("data-moving"), "map still").to.equal(undefined);
   });
 }
 
-/** Where the Map opens, before it fits its Places (MapView). */
-export const OPENING_VIEW = { zoom: 5, center: "31.800,35.200" };
+/** Wait until the Map is drawn and still (`mapSettledAt`). */
+export function mapSettled() {
+  mapSettledAt("[data-testid=map]");
+}
 
 /**
- * Wait until the Map has fitted the demo vault's Places and come to rest:
- * their spread, Rome to Babylon, pulls the view back and away from where the
- * Map opens, so a fit that never ran fails here.
+ * Press Show all once the Map is drawn, and wait until it rests on every
+ * Place shown: the Map first opens on Israel and the Jordan valley, so a Place
+ * farther off is not drawn until then.
+ */
+export function showAll() {
+  mapSettled();
+  cy.get("[data-testid=map-show-all]").click();
+  mapSettled();
+}
+
+/**
+ * Show every Place with Show all, and wait until the Map comes to rest: the
+ * demo vault's spread, Rome to Babylon, pulls the view far back from Israel
+ * and the Jordan valley, where the Map first opens, so a fit that never ran
+ * fails here.
  */
 export function mapFitted() {
-  mapSettled();
+  showAll();
   cy.get("[data-testid=map]").should(($m) => {
-    expect($m.attr("data-center"), "centre moved from the opening view").to.not.equal(OPENING_VIEW.center);
-    expect(Number($m.attr("data-zoom")), "zoomed out from the opening view").to.be.lessThan(OPENING_VIEW.zoom);
+    expect(Number($m.attr("data-zoom")), "zoomed out to every Place").to.be.lessThan(5);
   });
 }
 

@@ -182,6 +182,7 @@ export const fr: Dict = {
     in: (at: string) => `à ${at}`,
   },
   map_card_open_hub: "Ouvrir la page",
+  map_card_hidden: "Masqué par un filtre, affiché tant que cette fiche est ouverte",
   map_card_close: (name: string) => `Fermer ${name}`,
   map_card_height: (metres: string, side: "above" | "below") =>
     side === "above" ? `environ ${metres} m au-dessus du niveau de la mer` : `environ ${metres} m au-dessous du niveau de la mer`,
@@ -744,6 +745,8 @@ export const fr: Dict = {
   map_filter_mentioned: "Seulement les Lieux mentionnés",
   map_filter_search: "Rechercher des Lieux",
   map_filtered_empty: "Aucun Lieu ne correspond aux filtres.",
+  map_show_all: "Tout afficher",
+  map_show_all_hint: "Cadrer tous les Lieux affichés",
   map_filter_journeys: "Voyages",
   place_kind: {
     settlement: "Localité",

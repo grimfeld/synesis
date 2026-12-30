@@ -2,6 +2,7 @@
 import { expectConsoleErrors } from "../support/consoleErrors";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
 import { until } from "../support/until";
+import { mapSettled } from "../support/map";
 import { eventCard, hideFromLane, pickLane, plot, view } from "../support/timeline";
 
 describe("Events and Dates", () => {
@@ -454,6 +455,22 @@ describe("An Event's Place on its Hub", () => {
     cy.openApp();
     cy.openDoc(title);
   };
+
+  it("Show on map goes to the Event's Place, its card open; an Event with no Place has none", () => {
+    cy.openDoc("Paul in Ephesus");
+    cy.get("[data-testid=event-show-on-map]").click();
+    cy.get("h1").should("contain", "Map");
+    mapSettled();
+    cy.get("[data-testid=map]").should(($m) => {
+      const [lat, lon] = $m.attr("data-center")!.split(",").map(Number);
+      expect(lat, "Ephesus's latitude").to.be.closeTo(37.94, 0.05);
+      expect(lon, "Ephesus's longitude").to.be.closeTo(27.34, 0.05);
+    });
+    cy.docByTitle("Ephesus").then((p) => cy.get("[data-testid=map-pin-card]").should("have.attr", "data-id", p.id));
+    cy.openDoc("Creation of Adam");
+    cy.get(section).should("exist");
+    cy.get("[data-testid=event-show-on-map]").should("not.exist");
+  });
 
   it("changes and clears the Place, keeping the Characters and the Place's page", () => {
     cy.openDoc("Paul in Ephesus");

@@ -1,6 +1,7 @@
 // Walks the Hubs & Backlinks Tutorial (docs/tutorials/hubs.en.md) step by step
 // on the demo vault, so a change to Hubs that outdates the Tutorial fails here
 // (PLAN §25.13).
+import { mapSettled, showAll } from "../../support/map";
 import { until } from "../../support/until";
 import { vaultFile } from "../../support/vault";
 
@@ -21,9 +22,15 @@ describe("Tutorial: Hubs & Backlinks", () => {
     cy.get("[data-testid=palette]").should("not.exist");
     cy.hubTitle("Antioch");
     cy.get("[data-testid=hub-header]").should("contain", "Place");
-    cy.get("[data-testid=hub-map]").should("exist");
+    // A Place's map: Show on map goes to it on the Map, its card open.
+    cy.get("[data-testid=hub-map]").click();
+    mapSettled();
+    cy.docByTitle("Antioch").then((p) => cy.get("[data-testid=map-pin-card]").should("have.attr", "data-id", p.id));
+    cy.get("[data-testid=map-pin-card-open]").click();
+    cy.hubTitle("Antioch");
     // Or from the Map: a double-click on a pin, or Open Hub on its card.
     cy.tutorialCommand("nav.map");
+    showAll();
     cy.contains("[data-testid=map-pin]", "Corinth").find(".map-pin").dblclick({ force: true });
     cy.hubTitle("Corinth");
     cy.tutorialCommand("nav.map");
