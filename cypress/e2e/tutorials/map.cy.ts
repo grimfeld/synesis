@@ -163,16 +163,23 @@ describe("Tutorial: Map & Journeys", () => {
     // 7. A Period, typed or dragged, shows the Events of those years beside
     //    their Places; the Timeline shows the same Period; Clear brings all back.
     cy.tutorialStep(6);
-    cy.get("[data-testid=map] [data-testid=map-event]").should("not.exist");
+    cy.get("[data-testid=map] [data-testid=map-event], [data-testid=map] [data-testid=map-cluster-events]").should("not.exist");
     cy.get("[data-testid=period]").click();
     cy.get("[data-testid=period-from]").type("1100");
     cy.get("[data-testid=period-to]").type("1000");
     cy.closePopover();
     cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
-    // A diamond's click opens its Place's card, that Event highlighted.
+    // A Cluster's one diamond lists its Places' Events, each with its Place;
+    // choosing one opens its Place's card, that Event highlighted.
+    showAll();
+    cy.docByTitle("Jerusalem").then((jer) =>
+      cy.get(`[data-testid=map] [data-testid=map-cluster-events][data-ids~="${jer.id}"]`).click({ force: true }),
+    );
     cy.docByTitle("Solomon's temple built").then((ev) => {
-      cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).click({ force: true });
+      cy.get(`[data-testid=map-cluster-event][data-id="${ev.id}"]`).should("contain", "Jerusalem").click();
       cy.get(`[data-testid=map-pin-card-event][data-id="${ev.id}"]`).should("have.attr", "data-highlighted", "true");
+      // Jerusalem out of the Cluster, its own diamonds stand beside its pin.
+      cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).should("exist");
     });
     cy.get("[data-testid=map-pin-card-close]").click();
     // A pin's card lists the Characters there in the Period.

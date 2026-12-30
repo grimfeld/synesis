@@ -884,8 +884,10 @@ describe("Map", () => {
     goToMap();
     cy.get("[data-testid=map] [data-testid=map-pin]").should("have.length.greaterThan", 0);
     // No Period, no marks.
-    cy.get("[data-testid=map] [data-testid=map-event]").should("not.exist");
+    cy.get("[data-testid=map] [data-testid=map-event], [data-testid=map] [data-testid=map-cluster-events]").should("not.exist");
     setPeriod("1100", "1000");
+    // Out of the Cluster it leads, Jerusalem has a mark per Event (PLAN §48).
+    revealPin("Jerusalem");
     cy.docByTitle("Solomon's temple built").then((ev) => {
       cy.docByTitle("Jerusalem").then((jerusalem) =>
         cy
@@ -911,6 +913,7 @@ describe("Map", () => {
   it("names an Event in a tooltip above its mark, on hover and on keyboard focus", () => {
     goToMap();
     setPeriod("1100", "1000");
+    revealPin("Jerusalem");
     mapSettled();
     cy.docByTitle("Solomon's temple built").then((ev) => {
       const mark = () => cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`);

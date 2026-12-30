@@ -718,6 +718,35 @@ describe("Locale layout", () => {
         });
       }
 
+      // A Cluster's Event list on the Map (PLAN §48), in a Period: a sheet on
+      // a phone (« Événements à Jerusalem +3 »), each Event with its Place,
+      // one with a long title, at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Cluster's Event list on the Map inside a ${width}px phone`, () => {
+          cy.viewport(width, 700);
+          cy.restartEngine({
+            "Events/dedication.md":
+              '---\ntype: event\ntitle: "The dedication of the house of the LORD with the ark brought up from the city of David"\nstart: "1027 BCE"\nplace: "[[Jerusalem]]"\n---\n',
+          });
+          cy.bridge("set_language", { lang });
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          mapSettled();
+          cy.get("[data-testid=period]").click();
+          cy.get("[data-testid=period-from]").type("1100");
+          cy.get("[data-testid=period-to]").type("1000");
+          cy.get("body").type("{esc}");
+          cy.docByTitle("Jerusalem").then((p) =>
+            cy.get(`[data-testid=map] [data-testid=map-cluster-events][data-ids~="${p.id}"]`).click({ force: true }),
+          );
+          cy.get("[data-testid=map-cluster-list][data-list=events]").should("have.attr", "data-layout", "sheet");
+          cy.get("[data-testid=map-cluster-event]").should("have.length.greaterThan", 1);
+          expectNoOverflow();
+        });
+      }
+
       // The Skin editor packs colour rows, sliders and font pickers with
       // long French labels ("Bordures des champs", "Taille d'écriture").
       it("keeps the Skin editor inside its card on a phone", () => {

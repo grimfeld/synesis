@@ -6,7 +6,7 @@
 //
 // Pure: the layout depends on the zoom alone (Web Mercator scales the world
 // evenly, so panning never regroups), and on nothing in the page.
-import { PIN_SIZE, worldPoint, type LatLon, type Point } from "./map";
+import { MAX_SEGMENTS, PIN_SIZE, worldPoint, type LatLon, type PinPaint, type Point } from "./map";
 
 /** One pin, as grouping sees it. */
 export interface ClusterPin {
@@ -99,4 +99,35 @@ export function separateZoom(pins: ClusterPin[], maxZoom: number): number | null
   // A little past the zoom where the closest two touch, so they stand clear.
   const zoom = Math.log2(CLUSTER_PX / closest) + 0.05;
   return zoom <= maxZoom ? zoom : null;
+}
+
+/**
+ * What a Cluster wears, from its Places' paints in rank order (the lead's
+ * first): their colours, each once, split as a pin in two colours is, up to
+ * `MAX_SEGMENTS`, then "+". A muted Place adds no colour; a Cluster of muted
+ * Places alone is muted (PLAN §48).
+ */
+export function clusterPaint(paints: PinPaint[]): PinPaint {
+  const lit = paints.filter((p) => !p.muted);
+  if (lit.length === 0) return paints[0] ?? { tokens: ["--c-place-muted"], more: false, muted: true };
+  const tokens = [...new Set(lit.flatMap((p) => p.tokens))];
+  return {
+    tokens: tokens.slice(0, MAX_SEGMENTS),
+    more: tokens.length > MAX_SEGMENTS || lit.some((p) => p.more),
+    muted: false,
+  };
+}
+
+/**
+ * The Events a Cluster's one mark stands for, in a Period (PLAN §48): each
+ * Event mark of its Places, its lead's first, then in rank order; an Event of
+ * two of its Places is there once for each, with its Place.
+ */
+export function clusterEvents<M extends { place: string }>(members: ClusterPin[], marks: M[]): M[] {
+  const rank = new Map(members.map((m, i) => [m.id, i]));
+  return marks
+    .map((m, i) => ({ m, i, r: rank.get(m.place) }))
+    .filter((x): x is { m: M; i: number; r: number } => x.r != null)
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.m);
 }
