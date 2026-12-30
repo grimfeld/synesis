@@ -190,6 +190,11 @@ export const en = {
     "Subjects and Sources this document names without linking. Linking one inserts a link and leaves the words as they are.",
   no_linkables: "No unlinked names in this document.",
   linkable_count: (n: number) => `${n}×`,
+  /** Bible places the document names that the Vault does not hold (PLAN §48). */
+  named_places: "Bible places",
+  named_places_hint: "Bible places this document names that your Vault does not hold yet.",
+  named_places_more: (n: number) => `Show ${n} more`,
+  named_places_fewer: "Show fewer",
   ambiguous_pick: "More than one page goes by this name. Pick one:",
   ambiguous_titles: "Ambiguous titles",
   via: "via",

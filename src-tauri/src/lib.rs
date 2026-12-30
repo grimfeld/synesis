@@ -1059,6 +1059,16 @@ fn linkables(state: State<AppState>, id: String, text: String) -> CmdResult<Vec<
     state.with_vault(|v| api::linkables(v, &id, &text))
 }
 
+/// Bible places the text being written names that the Vault does not hold
+/// (`api::named_places`).
+#[tauri::command]
+fn named_places(
+    state: State<AppState>,
+    text: String,
+) -> CmdResult<Vec<engine::gazetteer::NamedPlace>> {
+    state.with_vault(|v| api::named_places(v, &text))
+}
+
 /// Link some Unlinked mentions of `target_id`.
 ///
 /// One call whether the user clicked a single row or "Link all": a batch that
@@ -1796,6 +1806,7 @@ pub fn run() {
             resolve_many,
             names,
             linkables,
+            named_places,
             link_mentions,
             undo_link_mentions,
             fill_kinds,

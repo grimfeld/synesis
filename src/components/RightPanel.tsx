@@ -15,6 +15,7 @@ import {
   type DocType,
   type HistoryPoint,
   type Linkable,
+  type NamedPlace,
   type PropertyType,
   type Version,
   type TrailEntry,
@@ -46,7 +47,8 @@ import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { placeOnBoard } from "@/lib/activeBoard";
 import { IconButton } from "@/components/IconButton";
-import { propertyLabel, useFormat, useT } from "@/i18n";
+import { propertyLabel, useFormat, useLang, useT } from "@/i18n";
+import { placeRow } from "@/lib/map";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -195,6 +197,16 @@ export function RightPanel({
     fetch: () => api.linkables(id, editorBody!),
   });
   const linkables = useMemo(() => linkablesData ?? [], [linkablesData]);
+  // Bible places the text names and the Vault does not hold (PLAN §48): the
+  // same text, the same wait. Any page's title or Alias can hold a name.
+  const { data: namedPlacesData } = useQuery<NamedPlace[]>({
+    key: [editorBody ?? ""],
+    deps: { any: true },
+    enabled: writing && editorBody != null && !locked,
+    debounce: 180,
+    fetch: () => api.namedPlaces(editorBody!),
+  });
+  const namedPlaces = useMemo(() => namedPlacesData ?? [], [namedPlacesData]);
 
   // The Candidates panel's way onto the Board (PLAN §17.10). The card goes
   // through the Board when it is on screen beside the talk; otherwise the
@@ -254,6 +266,16 @@ export function RightPanel({
           }}
         />
       )}
+      {writing && editorBody != null && onBodyChange && !locked && namedPlaces.length > 0 && (
+        <NamedPlaces
+          items={namedPlaces}
+          onReveal={(n) => {
+            const at = resolve(editorBody, n);
+            if (at == null) return void toast(t.link_moved);
+            onReveal?.(at, at + n.matched.length);
+          }}
+        />
+      )}
       {type === "composition" && (
         <Candidates
           sources={
@@ -296,12 +318,15 @@ export function RightPanel({
 export function Section({
   title,
   count,
+  countTestId,
   hint,
   children,
   defaultOpen = true,
 }: {
   title: string;
   count?: number;
+  /** For a test to read the count by. */
+  countTestId?: string;
   hint?: string;
   children: ReactNode;
   defaultOpen?: boolean;
@@ -312,7 +337,7 @@ export function Section({
         <ChevronRight className="size-3.5 transition-transform group-data-[state=open]:rotate-90" />
         <span className="flex-1 text-left">{title}</span>
         {count != null && (
-          <span className="font-normal tabular-nums">{count}</span>
+          <span className="font-normal tabular-nums" data-testid={countTestId}>{count}</span>
         )}
       </CollapsibleTrigger>
       <CollapsibleContent className="px-3 pb-3">
@@ -1387,6 +1412,80 @@ export function Linkables({
               </li>
             ))}
           </ul>
+        )}
+      </Section>
+    </div>
+  );
+}
+
+/** How many Bible places named in the text show before Show more (PLAN §48). */
+const NAMED_PLACES_SHOWN = 5;
+
+/**
+ * The Bible places the text names that the Vault does not hold (PLAN §48),
+ * below the Linkable names: by name, in the order written, each with a verse
+ * that names it. Clicking one selects where it is written.
+ */
+export function NamedPlaces({
+  items,
+  onReveal,
+}: {
+  items: NamedPlace[];
+  onReveal: (n: NamedPlace) => void;
+}) {
+  const t = useT();
+  const lang = useLang();
+  const { books } = useStore();
+  const [more, setMore] = useState(false);
+  const listId = useId();
+  const shown = more ? items : items.slice(0, NAMED_PLACES_SHOWN);
+  return (
+    <div data-testid="named-places">
+      <Section title={t.named_places} count={items.length} countTestId="named-places-count" hint={t.named_places_hint}>
+        <ul id={listId} className="space-y-0.5">
+          {shown.map((n) => {
+            const verse = n.places[0] && placeRow(n.places[0], books, lang).verses[0];
+            return (
+              <li key={n.name} data-testid="named-place" className="flex items-start gap-1">
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
+                  onClick={() => onReveal(n)}
+                >
+                  <div className="flex items-center gap-2 text-sm">
+                    <TypeDot type="place" />
+                    <span className="min-w-0 flex-1 font-medium break-words" data-testid="named-place-name">
+                      {n.name}
+                    </span>
+                    {n.count > 1 && (
+                      <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                        {t.linkable_count(n.count)}
+                      </span>
+                    )}
+                  </div>
+                  {verse && (
+                    <div className="mt-0.5 pl-4 text-xs break-words text-muted-foreground" data-testid="named-place-verse">
+                      {verse}
+                    </div>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {items.length > NAMED_PLACES_SHOWN && (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="mt-1 h-auto min-h-6 max-w-full text-left whitespace-normal text-muted-foreground"
+            data-testid="named-places-more"
+            aria-expanded={more}
+            aria-controls={listId}
+            onClick={() => setMore(!more)}
+          >
+            {more ? t.named_places_fewer : t.named_places_more(items.length - NAMED_PLACES_SHOWN)}
+          </Button>
         )}
       </Section>
     </div>

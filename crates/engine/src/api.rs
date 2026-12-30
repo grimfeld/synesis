@@ -320,6 +320,43 @@ pub fn linkables(v: &Vault, id: &str, text: &str) -> crate::Result<Vec<Linkable>
     Ok(out)
 }
 
+/// Bible places the text being written names that the Vault does not hold,
+/// in the order first written (PLAN §48): offered beside the Linkables, and
+/// made into a Place when picked.
+///
+/// Held is a name some page carries as its title or an Alias, whatever page
+/// it is; and a Bible place a Place of the Vault already is (PLAN §43) is not
+/// offered under another of its names either ("Philippi" when the Vault
+/// holds "Philippes"). Offsets are UTF-16, against `text`, as for
+/// [`linkables`].
+pub fn named_places(v: &Vault, text: &str) -> crate::Result<Vec<crate::gazetteer::NamedPlace>> {
+    use crate::gazetteer;
+    let detected = parser::detect(text);
+    let mut out = gazetteer::named_in(text, &detected);
+    if out.is_empty() {
+        return Ok(out);
+    }
+    let held = v.held_names(&out.iter().map(|n| n.name.as_str()).collect::<Vec<_>>())?;
+    out.retain(|n| !held.contains(&crate::index::norm(&n.name)));
+    if !out.is_empty() {
+        let entries: std::collections::HashSet<&str> = v
+            .vault_places()?
+            .iter()
+            .filter_map(gazetteer::entry_of)
+            .collect();
+        for n in &mut out {
+            n.places.retain(|h| !entries.contains(h.id.as_str()));
+        }
+        out.retain(|n| !n.places.is_empty());
+    }
+    out.truncate(crate::query::NAMED_PLACE_LIMIT);
+    for n in &mut out {
+        n.start = parser::byte_to_utf16(text, n.start);
+        n.end = parser::byte_to_utf16(text, n.end);
+    }
+    Ok(out)
+}
+
 /// Bible places by name for a picker on `page` (PLAN §40): those its
 /// Passages name come first ([`crate::gazetteer::search_cited`]). With no
 /// page, or one citing no Scripture, by name, then mentions. A query that is
@@ -2118,5 +2155,157 @@ mod place_sites_tests {
         let fm = "---\ntype: place\nbible_place: ae7274b\nlat: 31.7929\nlon: 35.1642\n---\n";
         assert_eq!(name(fm).as_deref(), Some("Qalunya"));
         assert_eq!(name(""), None);
+    }
+}
+
+#[cfg(test)]
+mod named_places_tests {
+    use super::*;
+    use std::fs;
+
+    const PHILIPPI: &str = "a49e1d0";
+
+    /// A Vault holding these files (`path`, front matter and body as written).
+    fn vault(files: &[(&str, &str)]) -> (tempfile::TempDir, Vault) {
+        let dir = tempfile::tempdir().unwrap();
+        for (path, text) in files {
+            let p = dir.path().join(path);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, text).unwrap();
+        }
+        let data = dir.path().join(".data");
+        let v = Vault::open(dir.path().join("."), &data, Lang::En).unwrap();
+        (dir, v)
+    }
+
+    const TROAS: (&str, &str) = (
+        "Places/Troas.md",
+        "---\nid: troas\ntype: place\nbible_place: a91c509\n---\n",
+    );
+
+    /// The names offered for `text`, as written.
+    fn names(v: &Vault, text: &str) -> Vec<String> {
+        named_places(v, text)
+            .unwrap()
+            .into_iter()
+            .map(|n| n.matched)
+            .collect()
+    }
+
+    #[test]
+    fn a_bible_place_the_vault_does_not_hold_is_offered_with_a_verse() {
+        let (_d, v) = vault(&[TROAS]);
+        let text = "Paul quitta Troas pour Philippes.";
+        let found = named_places(&v, text).unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        let p = &found[0];
+        assert_eq!(p.matched, "Philippes");
+        assert_eq!(&text[p.start..p.end], "Philippes");
+        assert_eq!(p.places[0].id, PHILIPPI);
+        assert!(!p.places[0].first_verses.is_empty());
+    }
+
+    #[test]
+    fn english_and_french_names_are_found_whatever_the_app_s_language() {
+        let (_d, v) = vault(&[TROAS]);
+        assert_eq!(names(&v, "Paul left Troas for Philippi."), ["Philippi"]);
+        assert_eq!(names(&v, "Paul arriva d'Éphèse."), ["Éphèse"]);
+        assert_eq!(names(&v, "Paul's road to Philippi's gate."), ["Philippi's"]);
+    }
+
+    #[test]
+    fn a_name_without_a_capital_is_never_offered() {
+        let (_d, v) = vault(&[TROAS]);
+        assert!(names(&v, "de troas à philippes").is_empty());
+        // The capital one counts, wherever it is.
+        let found = named_places(&v, "philippes, puis Philippes, puis Philippes.").unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].start, found[0].count), (16, 2));
+    }
+
+    #[test]
+    fn a_name_any_page_holds_as_a_title_or_alias_is_not_offered() {
+        let (_d, v) = vault(&[
+            TROAS,
+            (
+                "Notes/Corinthe.md",
+                "---
+id: c
+title: Corinthe
+---
+A Note, not a Place.
+",
+            ),
+            (
+                "Characters/Lydie.md",
+                "---
+id: l
+type: character
+aliases: [Thyatire]
+---
+",
+            ),
+        ]);
+        assert_eq!(
+            names(&v, "De Troas à Corinthe, Thyatire et Philippes."),
+            ["Philippes"]
+        );
+    }
+
+    #[test]
+    fn a_bible_place_the_vault_holds_is_not_offered_by_its_other_name() {
+        let held = (
+            "Places/Philippes.md",
+            "---
+id: ph
+type: place
+bible_place: a49e1d0
+---
+",
+        );
+        let (_d, v) = vault(&[TROAS, held]);
+        assert!(names(&v, "Paul left Troas for Philippi.").is_empty());
+    }
+
+    #[test]
+    fn a_name_in_a_passage_a_link_or_a_heading_is_not_offered() {
+        let (_d, v) = vault(&[TROAS]);
+        let text = "# Philippes\n\nVers [[Philippes]] et #Éphèse, puis Dan 1:1.\n";
+        assert!(names(&v, text).is_empty(), "{:?}", names(&v, text));
+    }
+
+    #[test]
+    fn names_come_in_the_order_first_written_once_each() {
+        let (_d, v) = vault(&[TROAS]);
+        let found = named_places(&v, "Éphèse, Philippes, Éphèse et Corinthe.").unwrap();
+        let rows: Vec<(&str, u32)> = found
+            .iter()
+            .map(|n| (n.matched.as_str(), n.count))
+            .collect();
+        assert_eq!(rows, [("Éphèse", 2), ("Philippes", 1), ("Corinthe", 1)]);
+        // UTF-16 offsets, as the editor counts.
+        assert_eq!((found[1].start, found[1].end), (8, 17));
+    }
+
+    #[test]
+    fn a_shared_name_lists_its_places_the_cited_ones_first() {
+        const SYRIA: &str = "ae41ab4";
+        const PISIDIA: &str = "a6c704a";
+        let (_d, v) = vault(&[TROAS]);
+        let ids = |text: &str| -> Vec<String> {
+            let found = named_places(&v, text).unwrap();
+            let n = found.iter().find(|n| n.name == "Antioch").unwrap();
+            n.places.iter().map(|h| h.id.clone()).collect()
+        };
+        let plain = ids("They came to Antioch.");
+        assert!(plain.len() >= 2, "{plain:?}");
+        assert_eq!(plain[0], SYRIA, "the most-mentioned first");
+        let cited = ids("They came to Antioch (Acts 13:14).");
+        assert_eq!(cited[0], PISIDIA);
+        let found = named_places(&v, "They came to Antioch (Acts 13:14).").unwrap();
+        assert_eq!(
+            found[0].places[0].cited_verse,
+            Some(crate::scripture::VerseId::new(44, 13, 14))
+        );
     }
 }

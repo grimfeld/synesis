@@ -1351,6 +1351,23 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      it("keeps the Bible places named in a Note inside the panel", () => {
+        // PLAN §48: a row's name and verse wrap, and so does Show more.
+        cy.bridge("create_document", {
+          docType: "note",
+          title: "Paul en Macédoine",
+          fields: {},
+          body: "Paul quitta Troas pour Philippes, Thessalonique, Bérée, Athènes, Lystre et Icone.\n",
+        });
+        cy.openApp();
+        cy.openDoc("Paul en Macédoine");
+        cy.get("[data-testid=toggle-panel]").click();
+        cy.get("[data-testid=named-place]").should("have.length", 5);
+        cy.get("[data-testid=named-places-more]").click();
+        cy.get("[data-testid=named-place]").should("have.length", 6);
+        expectNoOverflow();
+      });
+
       it("keeps the Sources row, its chips and the Add Source picker inside the panel", () => {
         // Spec #205: a long Source title truncates inside its chip, and an
         // entry that is no Source carries its hint; the row wraps on a phone.

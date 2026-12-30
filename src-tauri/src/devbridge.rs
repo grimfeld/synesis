@@ -337,6 +337,7 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
         "resolve_many" => ok(resolve_many(state, arg(&a, "targets")?)?),
         "names" => ok(names(state)?),
         "linkables" => ok(linkables(state, arg(&a, "id")?, arg(&a, "text")?)?),
+        "named_places" => ok(named_places(state, arg(&a, "text")?)?),
         "link_mentions" => ok(link_mentions(
             state,
             arg(&a, "targetId")?,
