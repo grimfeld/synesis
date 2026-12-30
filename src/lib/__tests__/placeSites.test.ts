@@ -1,7 +1,7 @@
 // Where a Place's possible sites show (ADR 0033): the section, or Properties.
 import { describe, expect, it } from "vitest";
-import type { PlaceSite, PlaceSites } from "../api";
-import { showsSection, sitesInProperties, splitSites } from "../placeSites";
+import type { Frontmatter, PlaceSite, PlaceSites } from "../api";
+import { applySiteChanges, showsSection, sitesInProperties, splitSites } from "../placeSites";
 
 const site = (origin: PlaceSite["origin"], rest: Partial<PlaceSite> = {}): PlaceSite => ({
   name: "Qalunya",
@@ -16,6 +16,7 @@ const site = (origin: PlaceSite["origin"], rest: Partial<PlaceSite> = {}): Place
 const sites = (rest: Partial<PlaceSites> = {}): PlaceSites => ({
   sites: [],
   certainty: null,
+  list_certainty: null,
   settled: false,
   unreadable: [],
   certainty_unreadable: false,
@@ -37,39 +38,53 @@ describe("showsSection", () => {
 
 describe("sitesInProperties", () => {
   const own = { possible_sites: ["Har Karkom (30.28, 34.73)"] };
+  const OWN_FM = '---\npossible_sites: ["Har Karkom (30.28, 34.73)"]\n---\n';
+  const at = (fields: Frontmatter, p: PlaceSites | null | undefined, fm = OWN_FM) => sitesInProperties(fields, fm, p);
 
   it("leaves out what the section shows", () => {
-    expect(sitesInProperties(own, sites({ sites: [site("own")] }))).toEqual({ leftOut: ["possible_sites"], hinted: [] });
+    expect(at(own, sites({ sites: [site("own")] }))).toEqual({ leftOut: ["possible_sites"], hinted: [] });
     const said = sites({ sites: [site("list", { main: true })], certainty: { level: "likely", by_user: true } });
-    expect(sitesInProperties({ site_certainty: "likely" }, said)).toEqual({ leftOut: ["site_certainty"], hinted: [] });
-    expect(sitesInProperties({ lat: 1 }, said)).toEqual({ leftOut: [], hinted: [] });
+    expect(at({ site_certainty: "likely" }, said)).toEqual({ leftOut: ["site_certainty"], hinted: [] });
+    expect(at({ lat: 1 }, said)).toEqual({ leftOut: [], hinted: [] });
   });
 
   it("keeps an unreadable value, as written, with a hint", () => {
     const some = sites({ sites: [site("own")], unreadable: ["Har Karkom"] });
-    expect(sitesInProperties(own, some)).toEqual({ leftOut: [], hinted: ["possible_sites"] });
-    expect(sitesInProperties({ site_certainty: "sure" }, sites({ certainty_unreadable: true }))).toEqual({
+    expect(at(own, some)).toEqual({ leftOut: [], hinted: ["possible_sites"] });
+    expect(at({ site_certainty: "sure" }, sites({ certainty_unreadable: true }))).toEqual({
       leftOut: [],
       hinted: ["site_certainty"],
     });
   });
 
-  it("keeps a readable value no section shows, so it can still be changed", () => {
-    // The user's word settled the Place, or stands on one with no other site.
+  it("leaves out the user's word wherever it stands: the page says it, and takes it back", () => {
     const settled = sites({
       sites: [site("list", { main: true })],
       settled: true,
       certainty: { level: "well_established", by_user: true },
     });
-    expect(sitesInProperties({ site_certainty: "well established" }, settled)).toEqual({ leftOut: [], hinted: [] });
-    // A list just added, still empty.
-    expect(sitesInProperties({ possible_sites: [] }, sites())).toEqual({ leftOut: [], hinted: [] });
+    expect(at({ site_certainty: "well established" }, settled)).toEqual({
+      leftOut: ["site_certainty"],
+      hinted: [],
+    });
+  });
+
+  it("keeps a readable value no part of the page shows, so it can still be changed", () => {
+    // A word on no main site; a list just added, still empty.
+    expect(at({ site_certainty: "likely" }, sites())).toEqual({ leftOut: [], hinted: [] });
+    expect(at({ possible_sites: [] }, sites())).toEqual({ leftOut: [], hinted: [] });
+  });
+
+  it("keeps a value the page could not write back: one with the user's comment in it", () => {
+    const shown = sites({ sites: [site("own")], certainty: { level: "likely", by_user: true } });
+    const fm = "---\npossible_sites:\n  - Har Karkom (30.28, 34.73) # Anati\nsite_certainty: likely # Dalman\n---\n";
+    expect(at({ ...own, site_certainty: "likely" }, shown, fm)).toEqual({ leftOut: [], hinted: [] });
   });
 
   it("leaves both out until the engine answers, and shows both when it cannot", () => {
     const both = { ...own, site_certainty: "likely" };
-    expect(sitesInProperties(both, undefined).leftOut).toEqual(["possible_sites", "site_certainty"]);
-    expect(sitesInProperties(both, null)).toEqual({ leftOut: [], hinted: [] });
+    expect(at(both, undefined).leftOut).toEqual(["possible_sites", "site_certainty"]);
+    expect(at(both, null)).toEqual({ leftOut: [], hinted: [] });
   });
 });
 
@@ -81,5 +96,29 @@ describe("splitSites", () => {
       "(north) X (1, 2)",
     ]);
     expect(splitSites(" , ")).toEqual([]);
+  });
+});
+
+describe("applySiteChanges", () => {
+  const moved = [
+    { key: "lat", value: 31.8399 },
+    { key: "modern_name", value: "El Qubeibeh" },
+    { key: "site_certainty", value: null },
+    { key: "possible_sites", value: ["Motza", "Latrun (31.9, 35)"] },
+  ];
+
+  it("writes and removes each Property, every other line as it was", () => {
+    const fm =
+      "---\ntype: place\nlat: 31.9\nsite_certainty: likely\npossible_sites:\n  - Motza\nkind: town # or village\n---\n";
+    expect(applySiteChanges(fm, moved)).toEqual({
+      fm: '---\ntype: place\nlat: 31.8399\npossible_sites:\n  - Motza\n  - "Latrun (31.9, 35)"\nkind: town # or village\nmodern_name: El Qubeibeh\n---\n',
+    });
+  });
+
+  it("writes nothing when one of them holds what a rewrite would lose, and names it", () => {
+    const comment = "---\nlat: 31.9\npossible_sites:\n  - Motza # Dalman\n---\n";
+    expect(applySiteChanges(comment, moved)).toEqual({ unreadable: "possible_sites" });
+    // setField does not find a quoted key, and would write it twice.
+    expect(applySiteChanges('---\n"lat": 31.9\n---\n', moved)).toEqual({ unreadable: "lat" });
   });
 });

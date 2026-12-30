@@ -21,9 +21,11 @@ export const TAKEN: unique symbol = Symbol("taken");
 /**
  * An edit of a page's front matter: the front matter to write; `null` when
  * the value cannot be read back safely; `TAKEN` when it already names
- * another page that is never replaced from here.
+ * another page that is never replaced from here. An edit the engine works out
+ * answers later; it is asked again if the front matter changed meanwhile.
  */
-export type FrontmatterEdit = (fm: string) => string | null | typeof TAKEN;
+export type FrontmatterEdit = (fm: string) => EditAnswer | Promise<EditAnswer>;
+type EditAnswer = string | null | typeof TAKEN;
 
 /**
  * What became of an edit: `written`; `unchanged` (already as asked);
@@ -33,7 +35,7 @@ export type FrontmatterEdit = (fm: string) => string | null | typeof TAKEN;
 export type EditOutcome = "written" | "unchanged" | "unreadable" | "taken";
 
 /** What became of an edit that writes nothing: `next` is its answer. */
-function unwritten(next: null | typeof TAKEN | string): EditOutcome {
+function unwritten(next: EditAnswer): EditOutcome {
   return next === null ? "unreadable" : next === TAKEN ? "taken" : "unchanged";
 }
 
@@ -44,7 +46,9 @@ function unwritten(next: null | typeof TAKEN | string): EditOutcome {
  * A page a Pane holds is saved first, as Add child does, and edited in its
  * live document, so typing in it is kept and every Pane shows the change; if
  * that first save fails, nothing is written and this throws. Any other page
- * is read from the engine and written back. A failed write throws.
+ * is read from the engine and written back. A failed write throws, and the
+ * page's front matter is as it was: the live document would otherwise show
+ * the edit, and save it later, after the user was told it failed.
  */
 export async function editFrontmatter(
   w: FrontmatterWriter,
@@ -55,19 +59,26 @@ export async function editFrontmatter(
   if (d?.snapshot().doc) {
     await d.flush();
     if (d.snapshot().status === "error") throw new Error(`could not save ${id} before writing to it`);
-    const fm = d.snapshot().fm;
-    const next = edit(fm);
+    let fm: string;
+    let next: EditAnswer;
+    do {
+      fm = d.snapshot().fm;
+      next = await edit(fm);
+    } while (d.snapshot().fm !== fm);
     if (next === null || next === TAKEN || next === fm) return unwritten(next);
     d.editFm(next);
     await d.flush();
-    if (d.snapshot().status === "error") throw new Error(`could not save ${id}`);
+    if (d.snapshot().status === "error") {
+      if (d.snapshot().fm === next) d.editFm(fm);
+      throw new Error(`could not save ${id}`);
+    }
     // The live document's save tells no query.
     await w.announce([id]);
     return "written";
   }
   const file = await w.engine.getDocument(id);
   const sp = splitFrontmatter(file.text);
-  const next = edit(sp.fm);
+  const next = await edit(sp.fm);
   if (next === null || next === TAKEN || next === sp.fm) return unwritten(next);
   await w.engine.saveDocument(id, joinFrontmatter(next, sp.body));
   await w.announce([id]);

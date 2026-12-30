@@ -380,6 +380,7 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
             arg(&a, "page")?,
         )?),
         "place_sites" => ok(place_sites(arg(&a, "fm")?)),
+        "edit_place_sites" => ok(edit_place_sites(arg(&a, "fm")?, arg(&a, "edit")?)),
         "versions" => ok(versions(state, arg(&a, "id")?)?),
         "save_version" => ok(save_version(state, arg(&a, "id")?, arg(&a, "label")?)?),
         "delete_version" => ok(delete_version(state, arg(&a, "id")?, arg(&a, "key")?)?),

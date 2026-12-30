@@ -124,4 +124,44 @@ describe("editFrontmatter", () => {
     expect(edit).not.toHaveBeenCalled();
     expect(d.snapshot().fm).toBe("---\ntype: event\n---\n");
   });
+
+  it("leaves the page as it was when the save fails, typing in the body kept", async () => {
+    const f = fakeEngine({ ark: EVENT });
+    const live = createLiveDocuments(f.engine);
+    const d = live.open("ark");
+    await d.load();
+    const member = d.join(() => {});
+    const save = f.engine.saveDocument;
+    f.engine.saveDocument = async () => {
+      member.write("Typed while it saved.");
+      throw new Error("disk full");
+    };
+    const announce = vi.fn(async () => {});
+
+    await expect(editFrontmatter({ engine: f.engine, live, announce }, "ark", addPlace)).rejects.toThrow();
+
+    expect(d.snapshot().fm).toBe("---\ntype: event\n---\n");
+    expect(announce).not.toHaveBeenCalled();
+    // What is saved once the disk has room again is the page as it is shown.
+    f.engine.saveDocument = save;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(f.files.ark).toBe("---\ntype: event\n---\nTyped while it saved.");
+  });
+
+  it("asks an edit the engine works out again when the front matter changed meanwhile", async () => {
+    const f = fakeEngine({ ark: EVENT });
+    const live = createLiveDocuments(f.engine);
+    const d = live.open("ark");
+    await d.load();
+    d.join(() => {});
+    let asked = 0;
+    const edit = async (fm: string) => {
+      if (asked++ === 0) d.editFm(setField(fm, "start", "1000 BCE"));
+      return addPlace(fm);
+    };
+
+    expect(await editFrontmatter({ engine: f.engine, live, announce: async () => {} }, "ark", edit)).toBe("written");
+
+    expect(f.files.ark).toBe('---\ntype: event\nstart: 1000 BCE\nplace: "[[Jerusalem]]"\n---\nThe ark comes up.');
+  });
 });
