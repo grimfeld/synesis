@@ -29,6 +29,21 @@ export function applySiteChanges(fm: string, changes: PropertyChange[]): { fm: s
   return { fm: changes.reduce((f, c) => setField(f, c.key, asWritten(fm, c), { block: isBlockList(f, c.key) }), fm) };
 }
 
+/**
+ * `applySiteChanges` for Set location, which the user's word on the site never
+ * holds back: a `site_certainty` that cannot be rewritten safely (a comment in
+ * it) stays as written, and is named in `kept`.
+ */
+export function applyMove(
+  fm: string,
+  changes: PropertyChange[],
+): { fm: string; kept?: string } | { unreadable: string } {
+  const kept = changes.find((c) => c.key === "site_certainty" && !rewritable(fm, c.key));
+  if (!kept) return applySiteChanges(fm, changes);
+  const next = applySiteChanges(fm, changes.filter((c) => c !== kept));
+  return "fm" in next ? { ...next, kept: kept.key } : next;
+}
+
 /** A list's new value, an entry that is a bare number (`3.10`, to the engine 3.1) kept as the file has it. */
 function asWritten(fm: string, { key, value }: PropertyChange): PropertyChange["value"] {
   if (!Array.isArray(value)) return value;

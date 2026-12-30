@@ -81,6 +81,7 @@ import {
 } from "@/lib/library";
 import { quoteBody } from "@/lib/clippingBody";
 import { removeField, setField } from "@/lib/frontmatter";
+import { useSiteEdit } from "@/lib/useSiteEdit";
 import { kindCatalogue, kindOf, pickedPlace, stopChoices, type KindDef, type StopChoice } from "@/lib/map";
 import { SmallMapCannotDraw, placePinHtml, useSmallMap } from "@/components/SmallMap";
 import { usePlaceQuestion } from "@/components/PlaceQuestion";
@@ -168,6 +169,7 @@ export function HubView({ id }: { id: string }) {
   const s = useStore();
   const t = useT();
   const d = useDocument(id);
+  const { edit: editSites } = useSiteEdit();
   const [hover, setHover] = useState<HoverState | null>(null);
   // Above both the Dates and the Properties sections: either may name a Date.
   const added = useAddedDates(id, d.doc?.frontmatter);
@@ -468,13 +470,8 @@ export function HubView({ id }: { id: string }) {
               s.setDialog({
                 kind: "set-location",
                 id,
-                onPick: (lat, lon, modernName) => {
-                  let next = setField(d.fm, "lat", lat);
-                  next = setField(next, "lon", lon);
-                  if (modernName)
-                    next = setField(next, "modern_name", modernName);
-                  d.onFmChange(next);
-                },
+                onPick: (lat, lon, modern_name) =>
+                  void editSites(id, { kind: "move", lat, lon, modern_name }),
               })
             }
           >
