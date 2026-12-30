@@ -1156,7 +1156,8 @@ fn fill_kinds(state: State<AppState>, fills: Vec<KindSuggestion>) -> CmdResult<F
 }
 
 /// Link the Places the user confirmed to the Bible places list (PLAN §50).
-#[tauri::command]
+/// Async, so hundreds of writes run off the main thread.
+#[tauri::command(async)]
 fn link_places(state: State<AppState>, picks: Vec<PlacePick>) -> CmdResult<PlaceLinkResult> {
     let r = state.with_vault_mut(|v| Ok(v.link_places(&picks)));
     if r.is_ok() {
@@ -1166,7 +1167,7 @@ fn link_places(state: State<AppState>, picks: Vec<PlacePick>) -> CmdResult<Place
 }
 
 /// Undo a link to the Bible places list, leaving a file changed since alone.
-#[tauri::command]
+#[tauri::command(async)]
 fn undo_link_places(
     state: State<AppState>,
     linked: Vec<LinkedPlace>,
