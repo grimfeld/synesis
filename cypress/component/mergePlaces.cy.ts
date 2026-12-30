@@ -1,0 +1,159 @@
+// "Merge with another Place…" (ADR 0032): the dialog on a Place's page, its
+// preview, its states, and the message with Undo.
+import { vaultFile } from "../support/vault";
+
+const KEPT = "Places/neapolis.md";
+const OTHER = "Places/neapolis harbour.md";
+const NOTE = "Notes/landing.md";
+
+/** Two Places of one place, and a Note linking the second by its path. */
+function twoPlaces(fields: { kept?: object; other?: object } = {}) {
+  cy.bridge("create_document", {
+    docType: "place",
+    title: "Neapolis",
+    fields: fields.kept ?? {},
+    body: "The port of Philippi.",
+  });
+  cy.bridge("create_document", {
+    docType: "place",
+    title: "Neapolis harbour",
+    fields: fields.other ?? {},
+    body: "Paul landed here (Ac 16:11).",
+  });
+  cy.bridge("create_document", {
+    docType: "note",
+    title: "Landing",
+    fields: {},
+    body: "Ashore at [[Places/neapolis harbour]].",
+  });
+  cy.openApp();
+  cy.openDoc("Neapolis", { exact: true });
+  cy.hubTitle("Neapolis");
+}
+
+/** Open the dialog from the page and pick the other Place. */
+function pickOther() {
+  cy.get("[data-testid=merge-place]").click();
+  cy.get("[data-testid=merge-other]").should("have.focus").type("Neapolis harb");
+  cy.contains("[data-testid=picker-option]", "Neapolis harbour").click();
+}
+
+const read = (rel: string) => cy.task<string | null>("file:read", vaultFile(rel));
+const exists = (rel: string) => cy.task<boolean>("file:exists", vaultFile(rel));
+
+describe("Merging two Places", () => {
+  it("names every file that changes, and Cancel writes nothing", () => {
+    twoPlaces();
+    read(KEPT).then((kept) => {
+      pickOther();
+      cy.get("[data-testid=merge-file]").should("have.length", 3);
+      cy.get("[data-testid=merge-file][data-change=kept]").should("contain", "Neapolis");
+      cy.get("[data-testid=merge-file][data-change=removed]").should("contain", "Neapolis harbour");
+      cy.get("[data-testid=merge-file][data-change=links]").should("contain", "Landing");
+      cy.get("[data-testid=merge-cancel]").click();
+      cy.get("[data-testid=merge-dialog]").should("not.exist");
+      cy.get("[data-testid=merge-place]").should("have.focus");
+      read(KEPT).should("equal", kept);
+      exists(OTHER).should("equal", true);
+      read(NOTE).should("contain", "[[Places/neapolis harbour]]");
+    });
+  });
+
+  it("merges into the page kept, and Undo brings both back", () => {
+    twoPlaces();
+    read(NOTE).then((note) => {
+      pickOther();
+      cy.get("[data-testid=merge-confirm]").should("be.enabled").click();
+      cy.get("[data-testid=merge-dialog]").should("not.exist");
+      cy.get("[data-testid=merge-place]").should("have.focus");
+      exists(OTHER).should("equal", false);
+      read(KEPT)
+        .should("contain", "The port of Philippi.\n\nPaul landed here (Ac 16:11).")
+        .and("contain", "aliases: [Neapolis harbour]");
+      read(NOTE).should("contain", "[[Places/neapolis|Neapolis harbour]]");
+      cy.get("[data-sonner-toast] button[data-button]").first().click();
+      exists(OTHER).should("equal", true);
+      read(NOTE).should("equal", note);
+      read(KEPT).should("not.contain", "Paul landed here");
+    });
+  });
+
+  it("keeps the other page when chosen, with the value chosen where both differ", () => {
+    twoPlaces({ kept: { kind: "settlement" }, other: { kind: "city" } });
+    pickOther();
+    cy.get("[data-testid=merge-keep-other]").click();
+    cy.get("[data-testid=merge-keep-other]").should("have.focus");
+    cy.get("[data-testid=merge-conflict][data-name=kind] [data-testid=merge-choose-other]")
+      .should("contain", "settlement")
+      .click();
+    cy.get("[data-testid=merge-file][data-change=kept]").should("contain", "Neapolis harbour");
+    cy.get("[data-testid=merge-confirm]").click();
+    cy.hubTitle("Neapolis harbour");
+    cy.get("[data-testid=merge-place]").should("have.focus");
+    exists(KEPT).should("equal", false);
+    read(OTHER).should("contain", "kind: settlement").and("contain", "aliases: [Neapolis]");
+  });
+
+  it("can be cancelled while it gathers the files", () => {
+    twoPlaces();
+    cy.answer("merge_preview", () => new Promise(() => {}));
+    pickOther();
+    cy.get("[data-testid=merge-loading]").should("be.visible");
+    cy.get("[data-testid=merge-confirm]").should("be.disabled");
+    cy.get("[data-testid=merge-cancel]").click();
+    cy.get("[data-testid=merge-dialog]").should("not.exist");
+    cy.get("[data-testid=merge-place]").should("have.focus");
+  });
+
+  it("leaves both pages when the merge fails, and says so", () => {
+    twoPlaces();
+    cy.answer("merge_places", () => Promise.reject("the disk is full"));
+    read(KEPT).then((kept) => {
+      pickOther();
+      cy.get("[data-testid=merge-confirm]").click();
+      cy.get("[data-testid=merge-error]").should("contain", "the disk is full");
+      cy.get("[data-testid=merge-confirm]").should("be.enabled");
+      read(KEPT).should("equal", kept);
+      exists(OTHER).should("equal", true);
+    });
+  });
+
+  it("names a file changed since the merge, and leaves it alone on Undo", () => {
+    twoPlaces();
+    pickOther();
+    cy.get("[data-testid=merge-confirm]").click();
+    cy.get("[data-testid=merge-dialog]").should("not.exist");
+    read(NOTE).then((note) => {
+      const edited = `${note}Written after.\n`;
+      cy.task("file:write", { path: vaultFile(NOTE), text: edited });
+      cy.get("[data-sonner-toast] button[data-button]").first().click();
+      cy.get("[data-sonner-toast]").should("contain", "Landing");
+      read(NOTE).should("equal", edited);
+      exists(OTHER).should("equal", true);
+    });
+  });
+
+  it("keeps a long list of files scrolling with the buttons in view", () => {
+    for (let i = 1; i <= 30; i++)
+      cy.bridge("create_document", {
+        docType: "note",
+        title: `Voyage ${i}`,
+        fields: {},
+        body: "By [[Places/neapolis harbour]].",
+      });
+    cy.viewport(390, 640);
+    twoPlaces();
+    pickOther();
+    cy.get("[data-testid=merge-file]").should("have.length", 33);
+    cy.get("[data-testid=merge-confirm]").should("be.visible");
+    cy.get("[data-testid=merge-cancel]").should("be.visible");
+    // At phone width the dialog takes the whole screen.
+    cy.get("[data-slot=dialog-content]").should(($d) => {
+      const r = $d[0].getBoundingClientRect();
+      expect(r.left).to.be.closeTo(0, 1);
+      expect(r.top).to.be.closeTo(0, 1);
+      expect(r.width).to.be.closeTo(390, 1);
+      expect(r.height).to.be.closeTo(640, 1);
+    });
+  });
+});

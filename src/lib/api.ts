@@ -244,6 +244,57 @@ export interface LinkResult {
   skipped: string[];
 }
 
+/** Which page's value a Property takes in a Merge (ADR 0032). */
+export type MergeSide = "kept" | "other";
+
+/** What a Merge does to one file: the kept page, the removed one, or links. */
+export type MergeChange = "kept" | "removed" | "links";
+
+export interface MergeFile {
+  id: string;
+  path: string;
+  title: string;
+  change: MergeChange;
+}
+
+/** A Property both pages set differently; `location` stands for lat and lon. */
+export interface MergeConflict {
+  name: string;
+  kept: string;
+  other: string;
+}
+
+export interface MergePreview {
+  keep: DocSummary;
+  other: DocSummary;
+  conflicts: MergeConflict[];
+  /** Every file that changes, the kept page first, then the removed one. */
+  files: MergeFile[];
+}
+
+export interface WrittenFile {
+  file: MergeFile;
+  before: string;
+  after: string;
+}
+
+/** What Undo needs, held by the message that offers it. */
+export interface MergeUndo {
+  removed: WrittenFile;
+  written: WrittenFile[];
+}
+
+export interface MergeDone {
+  kept: DocSummary;
+  undo: MergeUndo;
+}
+
+export interface MergeUndone {
+  restored: MergeFile[];
+  /** Files changed since the Merge, left alone. */
+  skipped: MergeFile[];
+}
+
 export interface VerseCount {
   verse: number;
   count: number;
@@ -1235,6 +1286,15 @@ export const api = {
     }),
   undoLinkMentions: (texts: [string, string][]) =>
     invoke<void>("undo_link_mentions", { texts }),
+  /** What merging the Place `other` into `keep` would change. Writes nothing. */
+  mergePreview: (keep: string, other: string) =>
+    invoke<MergePreview>("merge_preview", { keep, other }),
+  mergePlaces: (
+    keep: string,
+    other: string,
+    choices: Record<string, MergeSide>,
+  ) => invoke<MergeDone>("merge_places", { keep, other, choices }),
+  undoMerge: (undo: MergeUndo) => invoke<MergeUndone>("undo_merge", { undo }),
   verseMentions: (book: number, chapter?: number, verse?: number) =>
     query<Backlink[]>({
       kind: "verseMentions",

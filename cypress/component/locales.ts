@@ -1506,6 +1506,36 @@ describe("Locale layout", () => {
         cy.get("[data-testid=border-cancel]").click();
       });
 
+      // The Merge dialog (ADR 0032): « Fusionner avec un autre Lieu », the
+      // page to keep with two long titles, a value both pages set, and a long
+      // list of files with « Ses liens suivent la page conservée ».
+      it("keeps the Merge dialog inside the screen", () => {
+        const long = "The harbour of Neapolis where Paul landed from Samothrace";
+        cy.bridge("create_document", {
+          docType: "place",
+          title: long,
+          fields: { kind: "settlement", modern_name: "Kavala on the coast of Macedonia" },
+          body: "",
+        });
+        for (let i = 1; i <= 8; i++)
+          cy.bridge("create_document", {
+            docType: "note",
+            title: `The voyage from Troas to Neapolis and Philippi, part ${i}`,
+            fields: {},
+            body: `By [[Places/${long.toLowerCase()}]].`,
+          });
+        cy.openApp();
+        cy.openDoc("Ephesus", { exact: true });
+        cy.get("[data-testid=merge-place]").click();
+        cy.get("[data-testid=merge-other]").type("harbour of Neapolis");
+        cy.contains("[data-testid=picker-option]", long).click();
+        cy.get("[data-testid=merge-file]").should("have.length", 10);
+        cy.get("[data-testid=merge-conflict]").should("be.visible");
+        cy.get("[data-testid=merge-confirm]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=merge-cancel]").click();
+      });
+
       // The Map's legend and filter popover (« Couleur selon », « Choisissez-en
       // jusqu'à cinq à comparer », « En compléter 1 depuis le répertoire »), and
       // a Place's kind picker with « Nouveau genre… » and its icon grid.

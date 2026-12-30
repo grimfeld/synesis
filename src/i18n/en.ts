@@ -182,6 +182,29 @@ export const en = {
     `Linked ${n} document${n === 1 ? "" : "s"}.`,
   linked_skipped: (n: number) =>
     `${n} skipped: changed on disk since it was indexed.`,
+  /** Merging two Places into one (ADR 0032). */
+  merge: {
+    action: "Merge with another Place…",
+    title: "Merge with another Place",
+    intro:
+      "One page is kept. It takes the other's text after its own, its names as Aliases, its Tags and the Properties it lacks. The other page is deleted.",
+    other: "The other Place",
+    search: "Search your Places",
+    keep: "Page to keep",
+    keep_this: (title: string) => `Keep ${title}`,
+    values: "Both pages set these differently. Choose the value to keep:",
+    location: "Location",
+    files: (n: number) => (n === 1 ? "1 file will change" : `${n} files will change`),
+    change_kept: "Takes the other page's text and names",
+    change_removed: "Deleted",
+    change_links: "Its links follow the kept page",
+    loading: "Gathering the files that will change…",
+    confirm: "Merge",
+    done: (other: string, kept: string) => `Merged ${other} into ${kept}.`,
+    failed: (e: string) => `Nothing was merged: ${e}`,
+    undone_skipped: (names: string[]) =>
+      `Undone, except what changed since the merge: ${names.join(", ")}.`,
+  },
   undo: "Undo",
   undone: "Undone.",
   unlinked_more: (n: number) => `Showing the first 200 of ${n}.`,
