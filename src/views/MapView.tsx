@@ -65,7 +65,7 @@ import { MapCannotDraw } from "@/components/MapCannotDraw";
 import { MapPinCard } from "@/components/MapPinCard";
 import { MapCardParts } from "@/components/MapCardParts";
 import { Button } from "@/components/ui/button";
-import { MapSearch } from "@/components/MapSearch";
+import { MapSearch, type MapSearchProps } from "@/components/MapSearch";
 
 /**
  * One Place as the Map draws it: a round badge carrying the kind's glyph on
@@ -751,6 +751,15 @@ export function MapView() {
     setCardOf({ id, focus: true, sought: true });
   };
 
+  const search: MapSearchProps = {
+    kindById,
+    drawn: searchDrawn,
+    bordered,
+    loaded: !!placesData && !!factsData && bordersSettled,
+    onGo: goTo,
+    onShowOnly: (text) => s.setMapFilters({ ...s.mapFilters, search: text }),
+  };
+
   // ---- The card (PLAN §48) --------------------------------------------------
   const periodSet = !!ordered(pf.period);
   // Where it points: its pin, or its region's name. Nothing once the Place
@@ -864,16 +873,8 @@ export function MapView() {
       <ViewHeader title={t.views.map} icon={<MapPin />} tutorials={{ kind: "map" }}>
         <span className="hidden truncate text-xs text-muted-foreground md:inline">{places.length === 0 ? t.no_places : t.map_hint}</span>
         <div className="ml-auto flex items-center gap-1">
-          <div className="hidden lg:block">
-            <MapSearch
-              kindById={kindById}
-              drawn={searchDrawn}
-              bordered={bordered}
-              loaded={!!placesData && !!factsData && bordersSettled}
-              onGo={goTo}
-              onShowOnly={(search) => s.setMapFilters({ ...s.mapFilters, search })}
-            />
-          </div>
+          {/* On a phone the row's search button opens it instead. */}
+          {narrow === false && <MapSearch {...search} />}
           <Button
             size="sm"
             variant="outline"
@@ -887,6 +888,7 @@ export function MapView() {
       </ViewHeader>
       <MapFilterRow
         phone={narrow === true}
+        search={search}
         root={view}
         tagChoices={tagChoices}
         books={bookChips}
