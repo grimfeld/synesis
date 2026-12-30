@@ -150,7 +150,7 @@ describe("Places", () => {
     verses(0).should("contain.text", "Acts 13:14");
     antiochs().then((n) => expect([...n].map((e) => e.textContent)).to.deep.equal(["in Pisidia", "in Syria"]));
     // Nothing is chosen for the user.
-    cy.get("[data-testid=set-location-pos]").should("not.contain", "38.3061");
+    cy.get("[data-testid=set-location-coords]").should("not.have.value", "38.3061, 31.1892");
     cy.contains("[role=dialog] button", "Cancel").click();
     cy.get("[data-testid=set-location]").should("not.exist");
 
@@ -193,8 +193,9 @@ describe("Places", () => {
     cy.get("[data-testid=gazetteer-option]")
       .contains("[data-testid=place-row-name]", /^Jerusalem$/)
       .click();
-    cy.get("[data-testid=set-location-pos]").should(
-      "contain",
+    // The field shows the position the lookup picked.
+    cy.get("[data-testid=set-location-coords]").should(
+      "have.value",
       "31.7767, 35.2342",
     );
     cy.contains("button", "Use this location").click();
@@ -204,14 +205,47 @@ describe("Places", () => {
     // Clicking the map moves the marker; the position changes.
     cy.get("button[aria-label='Set location']").click();
     cy.get("[data-testid=set-location-map]").click(80, 60);
-    cy.get("[data-testid=set-location-pos]").should(
-      "not.contain",
-      "31.7767, 35.2342",
-    );
+    // ...and the field shows where.
+    cy.get("[data-testid=set-location-coords]")
+      .should("not.have.value", "31.7767, 35.2342")
+      .invoke("val")
+      .should("match", /^-?\d+\.\d{4}, -?\d+\.\d{4}$/);
     cy.contains("button", "Use this location").click();
     cy.get("[data-testid=property-lat] input").should(
       "not.have.value",
       "31.7767",
     );
+  });
+
+  it("Set location by typed coordinates: a French comma is read, a wrong value says what is expected and changes nothing", () => {
+    cy.openDoc("Corinth");
+    cy.get("button[aria-label='Set location']").click();
+    cy.get("[data-testid=set-location]").should("be.visible");
+    const field = () => cy.get("[data-testid=set-location-coords]");
+    const error = () => cy.get("[data-testid=set-location-coords-error]");
+    field().should("have.value", "37.9058, 22.8787");
+    // Nonsense keeps its text and says what is expected; nothing changes.
+    field().clear().type("Jerusalem").blur();
+    field().should("have.value", "Jerusalem").and("have.attr", "aria-invalid", "true");
+    error().should("contain", "such as 31.7794, 35.2397");
+    // Use this location refuses it and sends the focus back to the field.
+    cy.contains("button", "Use this location").click();
+    cy.get("[data-testid=set-location]").should("be.visible");
+    field().should("have.focus");
+    // Out of range: the same, with the ranges.
+    field().clear().type("95, 35{enter}");
+    field().should("have.value", "95, 35");
+    error().should("contain", "from -90 to 90");
+    // A French decimal comma moves the pin; the error goes.
+    field().clear().type("31,7794 ; 35,2397");
+    error().should("not.exist");
+    field().should("not.have.attr", "aria-invalid", "true");
+    cy.contains("button", "Use this location").click();
+    cy.get("[data-testid=set-location]").should("not.exist");
+    cy.get("[data-testid=property-lat] input").should("have.value", "31.7794");
+    cy.get("[data-testid=property-lon] input").should("have.value", "35.2397");
+    // Reopened, the field shows the saved position.
+    cy.get("button[aria-label='Set location']").click();
+    field().should("have.value", "31.7794, 35.2397");
   });
 });

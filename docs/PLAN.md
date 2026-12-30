@@ -1085,6 +1085,20 @@ meaning and the Map an atlas look. Vocabulary in [CONTEXT.md](../CONTEXT.md)
 15. **Everything else follows**: the Place Hub mini-map uses the same atlas,
     badges and labels; routes keep §19.10's geometry and gain a halo in the
     land colour to read on relief.
+16. **Set location takes typed or pasted coordinates** (spec #420, ticket
+    #430). Clicking an exact spot, as in Jerusalem, was only possible on the
+    street map, which is gone, so a **Coordinates** field under the map reads
+    a latitude and a longitude in that order: `31.7794, 35.2397`, the French
+    decimal comma `31,7794 ; 35,2397`, the two parted by a space, or as pasted
+    from an encyclopedia, `31.7794° N, 35.2397° E` (`readCoordinates` in
+    `src/lib/coordinates.ts`). A position moves the pin and the map as it is
+    typed. Text that is not one, or out of range (latitude past ±90,
+    longitude past ±180), keeps its text and changes nothing; on leaving the
+    field, Enter or **Use this location** it says what is expected, and Use
+    this location keeps the dialog open with the focus in the field. The
+    lookup and a click on the map stay, and the field shows the position they
+    pick, written in the app's language. The position is saved rounded to
+    four decimals, as before. At phone width the field takes the full width.
 
 ### Build order
 

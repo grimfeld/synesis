@@ -62,6 +62,7 @@ import { hitName, placeRow, type PlaceRow } from "@/lib/map";
 import { PlaceRowText } from "./PlaceRowText";
 import { KindPicker } from "@/components/KindPicker";
 import { addAtlas } from "@/lib/atlas";
+import { formatCoordinates, readCoordinates } from "@/lib/coordinates";
 import { quoteBody } from "@/lib/clippingBody";
 import { snippetParts } from "@/lib/snippet";
 import { propertyLabel, useLang, useT } from "@/i18n";
@@ -434,7 +435,10 @@ function GazetteerPicker({
   );
 }
 
-/** Pick a Place's coordinates on a map or from the gazetteer; the page applies them. */
+/**
+ * Pick a Place's coordinates on a map, from the gazetteer or typed in the
+ * coordinates field; the page applies them (PLAN §27.16).
+ */
 function SetLocation({
   id,
   onPick,
@@ -446,11 +450,26 @@ function SetLocation({
 }) {
   const s = useStore();
   const t = useT();
+  const lang = useLang();
   const doc = s.docsById.get(id);
   const [pos, setPos] = useState<[number, number]>(
     doc?.lat != null && doc?.lon != null ? [doc.lat, doc.lon] : [31.8, 35.2],
   );
   const [modern, setModern] = useState<string | null>(null);
+  // The coordinates field: what the user typed, and what is wrong with it once
+  // they leave it, press Enter or try to use it. A wrong value keeps its text.
+  const [text, setText] = useState(() =>
+    formatCoordinates(pos[0], pos[1], lang),
+  );
+  const [wrong, setWrong] = useState<"format" | "range" | null>(null);
+  const field = useRef<HTMLInputElement | null>(null);
+  const fieldId = useId();
+  /** The lookup or a click picked a position: the field shows it. */
+  const picked = useRef((lat: number, lon: number) => {
+    setPos([lat, lon]);
+    setText(formatCoordinates(lat, lon, lang));
+    setWrong(null);
+  });
   const map = useRef<L.Map | null>(null);
   const marker = useRef<L.CircleMarker | null>(null);
   // A callback ref: runs exactly when the node attaches inside the dialog's portal.
@@ -480,7 +499,7 @@ function SetLocation({
         weight: 1.5,
       }).addTo(m);
       m.on("click", (e: L.LeafletMouseEvent) => {
-        setPos([e.latlng.lat, e.latlng.lng]);
+        picked.current(e.latlng.lat, e.latlng.lng);
         setModern(null);
       });
       map.current = m;
@@ -492,7 +511,28 @@ function SetLocation({
   useEffect(() => {
     marker.current?.setLatLng(pos);
   }, [pos]);
+  /** Typed or pasted: a position moves the pin and the map; anything else changes nothing. */
+  const type = (value: string) => {
+    setText(value);
+    const r = readCoordinates(value);
+    if (!r.ok) return;
+    setWrong(null);
+    setPos([r.lat, r.lon]);
+    setModern(null);
+    const m = map.current;
+    m?.setView([r.lat, r.lon], Math.max(m.getZoom(), 8));
+  };
+  /** Says what is wrong with the field's text; true when it is a position. */
+  const check = () => {
+    const r = readCoordinates(text);
+    setWrong(r.ok ? null : r.error);
+    return r.ok;
+  };
   const save = () => {
+    if (!check()) {
+      field.current?.focus();
+      return;
+    }
     onPick(Number(pos[0].toFixed(4)), Number(pos[1].toFixed(4)), modern);
     onClose();
   };
@@ -508,7 +548,7 @@ function SetLocation({
           autoFocus
           page={id}
           onPick={(h) => {
-            setPos([h.lat, h.lon]);
+            picked.current(h.lat, h.lon);
             setModern(h.modern_name);
             map.current?.setView([h.lat, h.lon], 8);
           }}
@@ -518,11 +558,39 @@ function SetLocation({
           data-testid="set-location-map"
           className="h-72 w-full overflow-hidden rounded-xl border"
         />
-        <div
-          className="text-xs text-muted-foreground tabular-nums"
-          data-testid="set-location-pos"
-        >
-          {pos[0].toFixed(4)}, {pos[1].toFixed(4)}
+        <div className="grid min-w-0 gap-1">
+          <label htmlFor={fieldId} className="text-xs text-muted-foreground">
+            {t.coordinates}
+          </label>
+          <Input
+            ref={field}
+            id={fieldId}
+            data-testid="set-location-coords"
+            className="w-full min-w-0 tabular-nums"
+            inputMode="decimal"
+            autoComplete="off"
+            spellCheck={false}
+            value={text}
+            aria-invalid={wrong ? true : undefined}
+            aria-describedby={wrong ? `${fieldId}-error` : undefined}
+            onChange={(e) => type(e.target.value)}
+            onBlur={check}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                check();
+              }
+            }}
+          />
+          {wrong && (
+            <div
+              id={`${fieldId}-error`}
+              data-testid="set-location-coords-error"
+              className="text-xs text-destructive"
+            >
+              {wrong === "range" ? t.coordinates_range : t.coordinates_expected}
+            </div>
+          )}
         </div>
       </div>
       <DialogFooter>
