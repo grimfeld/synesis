@@ -16,20 +16,38 @@ let originalLang = "en";
 type MapFilters = { books: number[]; mentionedOnly: boolean; colorBy: string };
 const NO_MAP_FILTERS: MapFilters = { books: [], mentionedOnly: false, colorBy: "kind" };
 let originalMap: MapFilters = NO_MAP_FILTERS;
+type TimelineFilters = { hiddenTypes: string[]; inView: boolean; eventLines: boolean };
+const NO_TIMELINE_FILTERS: TimelineFilters = { hiddenTypes: [], inView: true, eventLines: true };
+let originalTimeline: TimelineFilters = NO_TIMELINE_FILTERS;
 
 before(() => {
   hideScrollbars();
-  cy.bridge<{ vault_path: string | null; lang: string; map_books?: number[]; map_mentioned_only?: boolean; map_color_by?: string }>(
-    "get_settings",
-  ).then((s) => {
+  cy.bridge<{
+    vault_path: string | null;
+    lang: string;
+    map_books?: number[];
+    map_mentioned_only?: boolean;
+    map_color_by?: string;
+    timeline_hidden_types?: string[];
+    timeline_in_view?: boolean;
+    timeline_event_lines?: boolean;
+  }>("get_settings").then((s) => {
     original = s.vault_path;
     originalLang = s.lang;
     originalMap = { books: s.map_books ?? [], mentionedOnly: s.map_mentioned_only ?? false, colorBy: s.map_color_by ?? "kind" };
+    originalTimeline = {
+      hiddenTypes: s.timeline_hidden_types ?? [],
+      inView: s.timeline_in_view ?? true,
+      eventLines: s.timeline_event_lines ?? true,
+    };
   });
   // The Map's filters are Device settings, kept outside the vault: a Book
   // filter left set (by the reader, or a spec that stopped halfway) shows a
   // few of the demo Places and fails every spec that counts pins.
   cy.bridge("set_map_filters", NO_MAP_FILTERS);
+  // The Timeline's kinds, in-view mode and Event lines are Device settings too:
+  // a kind one spec turned off (Events, say) would take its Lanes from the next.
+  cy.bridge("set_timeline_filters", NO_TIMELINE_FILTERS);
   // Specs assert English strings; the app may have been left in another language.
   cy.bridge("set_language", { lang: "en" });
   openFreshVault();
@@ -46,6 +64,7 @@ after(() => {
   cy.location("href").should("equal", "about:blank");
   cy.bridge("set_language", { lang: originalLang });
   cy.bridge("set_map_filters", originalMap);
+  cy.bridge("set_timeline_filters", originalTimeline);
   // Let go of the copy first: its index cannot be removed while it is open.
   // `vault:testVaults` (cypress.config.ts) tells a copy `vault:seed` made from
   // a real Vault that merely has a similar name.

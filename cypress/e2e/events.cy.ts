@@ -2,7 +2,7 @@
 import { expectConsoleErrors } from "../support/consoleErrors";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
 import { until } from "../support/until";
-import { laneOf, pickLane, plot, view } from "../support/timeline";
+import { eventCard, laneOf, pickLane, plot, view } from "../support/timeline";
 
 describe("Events and Dates", () => {
   beforeEach(() => cy.openApp());
@@ -147,6 +147,35 @@ describe("Events and Dates", () => {
           expect(v.from).to.be.at.most(-2017);
           expect(v.to).to.be.at.least(-1842);
           expect(v.span).to.be.below(400);
+        });
+      });
+    });
+  });
+
+  it("Open in Timeline picks the Event and moves to it, though a filter leaves it out", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-search]").type("Ruth");
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-filter-kinds] [data-value=event]").click();
+    cy.closePopover();
+    cy.docByTitle("The Exodus").then((ev) => {
+      cy.get(`[data-testid=tl-mark][data-doc=${ev.id}]`).should("not.exist");
+      cy.get("[data-testid=tl-filter]").invoke("attr", "data-active").then((active) => {
+        cy.openDoc("The Exodus");
+        cy.get("[data-testid=tl-open-full]").click();
+        cy.get("h1").should("contain", "Timeline");
+        // Picked: its card and its moment, no Hub, the filters and the search as they were.
+        cy.get(eventCard).should("have.attr", "data-event", ev.id);
+        cy.get("[data-testid=tl-event-title]").should("have.text", "The Exodus");
+        cy.get("[data-testid=tl-pick-moment]").should("exist");
+        cy.get("[data-testid=tl-search]").should("have.value", "Ruth");
+        cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", active);
+        // 1513 BCE (astronomical -1512), on screen and close.
+        cy.get(plot).should(($svg) => {
+          const v = view($svg);
+          expect(v.from).to.be.below(-1512);
+          expect(v.to).to.be.above(-1512);
+          expect(v.span).to.be.below(50);
         });
       });
     });

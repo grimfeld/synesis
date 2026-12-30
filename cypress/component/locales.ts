@@ -7,7 +7,7 @@
 // this file in their own, so the two go side by side.
 import { expectNoOverflow } from "../support/layout";
 import { withoutWebGL2 } from "../support/map";
-import { laneOf, pickSheet, unseeWheelHint } from "../support/timeline";
+import { eventSheet, laneOf, pickSheet, unseeWheelHint } from "../support/timeline";
 
 const named = /^locales\.(en|fr)\.cy\.ts$/.exec(Cypress.spec.name)?.[1] as "en" | "fr" | undefined;
 if (!named) throw new Error(`no language in the spec's name: ${Cypress.spec.name}`);
@@ -405,6 +405,54 @@ describe("Locale layout", () => {
           expect(b.left, "action inside the sheet").to.be.gte(box.left);
           expect($b[0].scrollWidth, "label inside its button").to.be.lte($b[0].clientWidth + 1);
         });
+        expectNoOverflow();
+      });
+
+      // The picked Event's card on a phone (spec #445): in the bottom sheet,
+      // a long title wrapping, "En vie alors" and "environ 100 ans" beside a
+      // long name, "Ouvrir la page" inside it.
+      it("opens the picked Event's card in a bottom sheet on a phone, its rows wrapping inside it", () => {
+        const title = "The long assembly of the elders at the gate of the city before the flood";
+        const name = "Methuselah the Elder, Son of Enoch and Grandfather of Noah";
+        cy.bridge("create_document", { docType: "character", title: name, fields: { born: "4600 BCE", died: "4400 BCE" } });
+        cy.bridge("create_document", { docType: "event", title, fields: { start: "4500 BCE" } });
+        cy.openApp();
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.docByTitle(title).then((ev) => {
+          // Alone on the Events Lane, centuries before any other Date.
+          cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).click({
+            force: true,
+          });
+          cy.get(eventSheet).should("have.attr", "data-event", ev.id);
+        });
+        cy.get("[data-testid=tl-event-alive-item]").should("have.length", 1).and("have.attr", "data-age", "100");
+        cy.get("[data-testid=tl-event-hub]").should("be.visible");
+        cy.get("[data-testid=tl-pick-sheet]").should(($s) => {
+          const r = $s[0].getBoundingClientRect();
+          const win = $s[0].ownerDocument.defaultView!;
+          expect(r.height, "sheet height").to.be.lte(win.innerHeight / 2);
+          expect(r.bottom, "sheet bottom").to.be.lte(win.innerHeight);
+          expect(r.left, "sheet left").to.be.gte(0);
+          expect(r.right, "sheet right").to.be.lte(win.innerWidth);
+        });
+        cy.get("[data-testid=timeline]").should(($t) => {
+          const t = $t[0].getBoundingClientRect();
+          const s = $t[0].ownerDocument.querySelector("[data-testid=tl-pick-sheet]")!.getBoundingClientRect();
+          expect(t.bottom, "Timeline above the sheet").to.be.lte(s.top + 1);
+          expect(t.height, "Timeline height").to.be.greaterThan(150);
+        });
+        // The title and the rows wrap rather than run past the sheet.
+        cy.get("[data-testid=tl-event-title], [data-testid=tl-event-alive], [data-testid=tl-event-actions] button").each(
+          ($el) => {
+            const r = $el[0].getBoundingClientRect();
+            const box = $el[0].closest("[data-testid=tl-pick-sheet]")!.getBoundingClientRect();
+            expect(r.right, "inside the sheet").to.be.lte(box.right);
+            expect(r.left, "inside the sheet").to.be.gte(box.left);
+            expect($el[0].scrollWidth, "text inside its box").to.be.lte($el[0].clientWidth + 1);
+          },
+        );
         expectNoOverflow();
       });
 

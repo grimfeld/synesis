@@ -15,18 +15,30 @@ import {
 } from "./timeline";
 
 /**
- * What is picked on the Timeline: a Subject now; an Event joins it as another
- * `kind` (#383 part 2). A view of one thing, never a filter (CONTEXT.md, Pick).
+ * What is picked on the Timeline: a Subject, or an Event (spec #445). An
+ * Event picked from a picked Subject's Lane keeps that Lane open beside its
+ * card: `subject` (`pickEvent` in `timelineEventPick`). A view of one thing,
+ * never a filter (CONTEXT.md, Pick).
  */
-export type TimelinePick = { kind: "subject"; id: string };
+export type TimelinePick =
+  | { kind: "subject"; id: string }
+  | { kind: "event"; id: string; subject?: string };
+
+/** The Subject whose Lane the pick has open, if any. */
+export function pickedSubject(pick: TimelinePick): string | undefined {
+  return pick.kind === "subject" ? pick.id : pick.subject;
+}
 
 /**
  * The picked Subject's whole Lane, built with no filter, its Events all
  * labelled (none echoed small): null when it has no Lane any more, its
- * document deleted or its Dates removed, which closes the pick.
+ * document deleted or its Dates removed, which closes the pick; null too
+ * for an Event picked with no Subject's Lane open.
  */
 export function pickedLane(lanes: Lane[], pick: TimelinePick): Lane | null {
-  const lane = lanes.find((l) => l.doc != null && l.id === pick.id);
+  const id = pickedSubject(pick);
+  if (id == null) return null;
+  const lane = lanes.find((l) => l.doc != null && l.id === id);
   if (!lane) return null;
   return { ...lane, marks: lane.marks.map((m) => (m.echo ? { ...m, echo: false } : m)) };
 }

@@ -2,8 +2,8 @@
 // in-view mode and Event lines are this Device's; the hidden Lanes are this
 // Device's for one Vault (they name documents). The Tag, Property and search
 // filters live for the session only.
-import type { DocSummary, EventCharacters } from "./api";
-import { showsForEveryone, type Filters } from "./timeline";
+import type { DocSummary } from "./api";
+import type { Filters } from "./timeline";
 import type { TimelinePick } from "./timelinePick";
 
 /** A new set of filters, or a change to apply to the latest ones. */
@@ -16,39 +16,19 @@ export function hideLane(id: string): (f: Filters) => Filters {
 }
 
 /**
- * What "Open in Timeline" on a Hub does (PLAN §42). A Subject is picked
- * (CONTEXT.md, Pick) and the filters stay as they were: the pick shows its
- * Lane whatever they leave out, and the view moves to its years.
- *
- * An Event (until #383 part 2 picks Events) still gets the soft scope of
- * PLAN §16.10: its title in the search box, so "who else was alive then?"
- * stays answerable. Its Lane comes back first if it was hidden, so the search
- * finds it. An Event shown only on its Characters' Lanes (ADR 0028,
- * `characters` its count) sits on no Lane of its own: their Lanes come back
- * instead, so the search lands on it there.
+ * What "Open in Timeline" on a Hub does (PLAN §42): its Subject or Event is
+ * picked (CONTEXT.md, Pick) and the filters stay as they were, the search
+ * too. The pick is drawn from the unfiltered Lanes, so it shows whatever the
+ * filters leave out, and the view moves to it (`timelineGoTo`).
  */
-export function openInTimeline(
-  doc: Pick<DocSummary, "id" | "title" | "type">,
-  characters?: EventCharacters,
-): TimelineOpening {
-  if (doc.type !== "event") return { pick: { kind: "subject", id: doc.id } };
-  const back = new Set([doc.id]);
-  if (characters && !showsForEveryone(characters))
-    for (const id of characters.characters) back.add(id);
-  return {
-    pick: null,
-    filters: (f) => ({
-      ...f,
-      search: doc.title,
-      hiddenLanes: f.hiddenLanes.filter((id) => !back.has(id)),
-    }),
-  };
+export function openInTimeline(doc: Pick<DocSummary, "id" | "type">): TimelineOpening {
+  return { pick: doc.type === "event" ? { kind: "event", id: doc.id } : { kind: "subject", id: doc.id } };
 }
 
-/** A Subject picked, its filters untouched; or an Event's filters update. */
-export type TimelineOpening =
-  | { pick: TimelinePick }
-  | { pick: null; filters: (f: Filters) => Filters };
+/** What is picked: never a filter. */
+export interface TimelineOpening {
+  pick: TimelinePick;
+}
 
 /**
  * The filters as the Timeline should use them: hidden ids with no document
