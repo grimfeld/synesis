@@ -40,18 +40,20 @@ describe("markerElement's input", () => {
     expect(by).toEqual(["pointer", "keyboard"]);
   });
 
-  it("opens on Space as on Enter, and keeps the key from scrolling or panning", () => {
-    const by: string[] = [];
-    let reached = 0;
-    const map = document.createElement("div");
-    map.addEventListener("keydown", () => reached++);
-    const el = markerElement(spec({ title: "Corinth", onOpen: (how) => by.push(how) }));
-    map.appendChild(el);
-    const space = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
-    el.dispatchEvent(space);
-    expect(by).toEqual(["keyboard"]);
-    expect(space.defaultPrevented).toBe(true);
-    expect(reached).toBe(0);
+  it("opens on Enter and on Space, keeping the key from scrolling or panning", () => {
+    for (const key of ["Enter", " "]) {
+      const by: string[] = [];
+      let reached = 0;
+      const map = document.createElement("div");
+      map.addEventListener("keydown", () => reached++);
+      const el = markerElement(spec({ title: "Corinth", onOpen: (how) => by.push(how) }));
+      map.appendChild(el);
+      const down = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      el.dispatchEvent(down);
+      expect(by, key).toEqual(["keyboard"]);
+      expect(down.defaultPrevented, key).toBe(true);
+      expect(reached, key).toBe(0);
+    }
   });
 
   it("hands a double-click to onDouble, never to the map under it", () => {
