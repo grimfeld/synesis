@@ -45,6 +45,7 @@ import {
   hasTile,
   neededTiles,
   planTile,
+  readHeight,
   smoothForContours,
   type HeightIndex,
   type TileId,
@@ -88,6 +89,16 @@ const bundledTile = recentCache(96, async (key) => {
 });
 
 const bundledHeights = (t: TileId) => bundledTile(`${t.z}/${t.x}/${t.y}`);
+
+/**
+ * The height at a point (latitude, longitude), in metres, from the bundled
+ * heights (`readHeight`): what a Place's card on the Map says (PLAN §45).
+ * Null where the bundle has none, or its tile cannot be read.
+ */
+export async function placeHeight(at: [number, number]): Promise<number | null> {
+  const a = await loadAtlas();
+  return a ? readHeight(a.heights, at, bundledHeights) : null;
+}
 
 /** A tile of heights as a picture MapLibre reads, in Terrarium. */
 function heightsPicture(h: Float32Array): Promise<ImageBitmap> {

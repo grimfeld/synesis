@@ -31,6 +31,28 @@ describe("markerElement", () => {
   });
 });
 
+describe("markerElement's input", () => {
+  it("opens on a click, and on Enter saying it came from the keyboard", () => {
+    const by: string[] = [];
+    const el = markerElement(spec({ title: "Corinth", onOpen: (how) => by.push(how) }));
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(by).toEqual(["pointer", "keyboard"]);
+  });
+
+  it("hands a double-click to onDouble, never to the map under it", () => {
+    let doubled = 0;
+    let reached = 0;
+    const map = document.createElement("div");
+    map.addEventListener("dblclick", () => reached++);
+    const el = markerElement(spec({ title: "Corinth", onOpen: () => {}, onDouble: () => doubled++ }));
+    map.appendChild(el);
+    el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(doubled).toBe(1);
+    expect(reached).toBe(0);
+  });
+});
+
 describe("isMarkerTarget", () => {
   it("tells an element inside a marker from one outside", () => {
     const box = document.createElement("div");

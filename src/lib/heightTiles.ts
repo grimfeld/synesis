@@ -278,3 +278,44 @@ export function smoothForContours(heights: Float32Array, size = TILE_SIZE, passe
     }
   return a;
 }
+
+/** A point's pixel in a bundled tile: column `x` and row `y` of `tile`. */
+export interface HeightPixel {
+  tile: TileId;
+  x: number;
+  y: number;
+}
+
+/**
+ * Where the bundle holds the height at `at` (latitude, longitude): the pixel
+ * of the closest-zoom tile it has there, or null past every area's tiles.
+ */
+export function heightPixel(index: HeightIndex, [lat, lon]: [number, number], size = TILE_SIZE): HeightPixel | null {
+  const zooms = Object.values(index.areas).flatMap((a) => Object.keys(a.tiles).map(Number));
+  const r = (lat * Math.PI) / 180;
+  for (const z of [...new Set(zooms)].sort((a, b) => b - a)) {
+    const n = 2 ** z * size;
+    const gx = ((lon + 180) / 360) * n;
+    const gy = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n;
+    const tile = { z, x: Math.floor(gx / size), y: Math.floor(gy / size) };
+    if (hasTile(index, tile)) return { tile, x: Math.floor(gx) - tile.x * size, y: Math.floor(gy) - tile.y * size };
+  }
+  return null;
+}
+
+/**
+ * The height in metres the bundle gives at `at`, read from the one pixel
+ * `heightPixel` names; null where it has no tile, or `read` (a tile's
+ * heights, row by row) cannot give it. As the tiles hold it: 0 for the sea.
+ */
+export async function readHeight(
+  index: HeightIndex,
+  at: [number, number],
+  read: (t: TileId) => Promise<Float32Array | null>,
+  size = TILE_SIZE,
+): Promise<number | null> {
+  const p = heightPixel(index, at, size);
+  if (!p) return null;
+  const heights = await read(p.tile);
+  return heights ? heights[p.y * size + p.x] : null;
+}

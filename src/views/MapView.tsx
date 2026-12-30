@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { MapPin, Plus, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MapPin, Plus, Search } from "lucide-react";
 import {
   api,
   type DatedProperty,
@@ -31,7 +31,6 @@ import {
   routePoints,
   routeToken,
   splitWedges,
-  toScreen,
   PIN_SIZE,
   type KindDef,
   type LatLon,
@@ -45,9 +44,10 @@ import { isFiltered, NO_PERIOD_FILTER, ordered } from "@/lib/period";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { sliderExtent } from "@/lib/periodSlider";
 import { yearOf } from "@/lib/timeline";
-import { canDrawMap, createMap, LngLatBounds, mapWords, type AtlasMap, type MapWords, type MlMap } from "@/lib/maplibre";
+import { canDrawMap, createMap, LngLatBounds, mapWords, placeHeight, type AtlasMap, type MapWords, type MlMap } from "@/lib/maplibre";
+import { heightLine, pinCard } from "@/lib/mapCard";
 import { MarkerLayer, onMarker, type MarkerSpec } from "@/lib/mapMarkers";
-import { ShapeOverlay, viewportOf, type OverlayShape } from "@/lib/mapOverlay";
+import { ShapeOverlay, type OverlayShape } from "@/lib/mapOverlay";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { cssVar, esc } from "@/lib/utils";
@@ -57,6 +57,7 @@ import { MapFilters } from "@/components/MapFilters";
 import { MapLegend } from "@/components/MapLegend";
 import { MapTypeChoice } from "@/components/MapTypeChoice";
 import { MapCannotDraw } from "@/components/MapCannotDraw";
+import { MapPinCard } from "@/components/MapPinCard";
 import { PeriodBar } from "@/components/PeriodBar";
 import { PeriodSlider } from "@/components/PeriodSlider";
 import { Button } from "@/components/ui/button";
@@ -108,6 +109,9 @@ function placeHtml(o: {
   );
 }
 
+/** Narrower than this, the Map's card is a sheet from the bottom (as the Timeline's pick). */
+const NARROW = 520;
+
 export function MapView() {
   const s = useStore();
   const t = useT();
@@ -139,38 +143,30 @@ export function MapView() {
   drawingRef.current = !!s.borderDraw;
   // Fit once per set of Places; after that the view is the reader's to keep.
   const fitted = useRef("");
-  // A Place's pin card (CONTEXT.md: Map): in a Period, a click on a pin opens
-  // it, listing the Characters there then; without one, a click opens the Hub.
-  const [pinCard, setPinCard] = useState<{
-    id: string;
-    left: number;
-    top?: number;
-    bottom?: number;
-  } | null>(null);
-  const periodOn = useRef(false);
-  periodOn.current = !!ordered(s.periodFilter.period);
-  const openPin = useRef<(id: string) => void>(() => {});
-  openPin.current = (id: string) => {
+  // A Place's card (PLAN §45, CONTEXT.md: Map): a click on its pin or its
+  // region's name opens it, with or without a Period; a double-click, or its
+  // Open Hub, opens the Hub. `focus` when it was opened from the keyboard.
+  const [cardOf, setCardOf] = useState<{ id: string; focus: boolean } | null>(null);
+  // The Map's box, the card included: where the focus is looked for.
+  const pane = useRef<HTMLDivElement>(null);
+  const openPin = useRef<(id: string, by: "pointer" | "keyboard") => void>(() => {});
+  openPin.current = (id, by) => {
     if (drawingRef.current) return;
-    const m = map.current;
-    const el = host.current;
-    const p = placesById.current.get(id);
-    if (!periodOn.current || !m || !el || !p || p.lat == null || p.lon == null) {
-      openDoc.current(id);
+    // Its card already open: Enter takes the focus to it, a click keeps it.
+    if (cardOf?.id === id) {
+      if (by === "keyboard") pane.current?.querySelector<HTMLElement>("[data-testid=map-pin-card]")?.focus();
       return;
     }
-    const at = toScreen([p.lat, p.lon], viewportOf(m));
-    const w = el.clientWidth;
-    const h = el.clientHeight;
-    const CARD = 256;
-    const left = Math.max(8, Math.min(at.x - CARD / 2, w - CARD - 8));
-    // Below the pin in the top half, above it in the bottom half.
-    setPinCard(
-      at.y < h / 2
-        ? { id, left, top: at.y + 16 }
-        : { id, left, bottom: h - at.y + 16 },
-    );
+    setCardOf({ id, focus: by === "keyboard" });
   };
+  const openHub = useRef<(id: string) => void>(() => {});
+  openHub.current = (id) => {
+    if (drawingRef.current) return;
+    setCardOf(null);
+    openDoc.current(id);
+  };
+  // The Map is narrow (a phone, a narrow Pane): the card is a sheet.
+  const [narrow, setNarrow] = useState(false);
   const placesById = useRef(new Map<string, DocSummary>());
 
   // Three reads, three answers about what is stale. A Place's own page moves
@@ -421,16 +417,17 @@ export function MapView() {
     };
     m.on("movestart", () => {
       el.dataset.moving = "true";
-      // The card points at its pin: once the map moves it goes.
-      setPinCard(null);
     });
     m.on("moveend", () => {
       mark();
       delete el.dataset.moving;
     });
-    // A click on the map closes the card, but not the click that opened it.
+    // A click on empty land closes the card, but not the click on a pin or
+    // a Border that opened it.
     m.on("click", (e) => {
-      if (!onMarker(e)) setPinCard(null);
+      const target = e.originalEvent?.target;
+      if (onMarker(e) || (target instanceof Element && target.closest(".map-overlay .is-interactive"))) return;
+      setCardOf(null);
     });
     m.once("load", () => (el.dataset.ready = "true"));
     mark();
@@ -439,6 +436,7 @@ export function MapView() {
     // drawn for the old size, off centre and with pins off their places.
     // The Tutorial panel docking beside the Map changes it too.
     const ro = new ResizeObserver(() => {
+      setNarrow(el.clientWidth < NARROW);
       const c = m.getCanvas();
       if (c.clientWidth !== el.clientWidth || c.clientHeight !== el.clientHeight) m.resize();
     });
@@ -564,7 +562,8 @@ export function MapView() {
         className: "map-place-icon",
         html: placeHtml({ id: p.id, title: p.title, kind, colors, paint, stops, stopColor: route ? cssVar(route, placeColor) : undefined }),
         title: p.title,
-        onOpen: () => openPin.current(p.id),
+        onOpen: (by) => openPin.current(p.id, by),
+        onDouble: () => openHub.current(p.id),
         // Stops on top, muted pins underneath, and otherwise the more a Place
         // is mentioned the higher it sits, so Jerusalem covers Gethsemane
         // rather than the other way round when they touch.
@@ -611,6 +610,20 @@ export function MapView() {
     [regionIds, s.docsById],
   );
   const drawing = s.borderDraw?.placeId ?? null;
+  // Where the name of each region drawn with a Border and no pin stands: the
+  // middle of its Border's extent. Outside the Period its Border goes, and
+  // its name with it (CONTEXT.md: Border).
+  const regionNamesAt = useMemo(() => {
+    const located = new Set(places.map((p) => p.id));
+    const unpinnedIn = new Set(inPeriod.regions.map((r) => r.id));
+    const at = new Map<string, LatLon>();
+    for (const b of borders) {
+      if (b.status !== "ok" || b.doc === drawing || located.has(b.doc) || !unpinnedIn.has(b.doc)) continue;
+      const box = extentOf(b.polygons.flat().flat());
+      if (box) at.set(b.doc, [(box.south + box.north) / 2, (box.west + box.east) / 2]);
+    }
+    return at;
+  }, [borders, places, inPeriod.regions, drawing]);
 
   useEffect(() => {
     const ov = overlay.current;
@@ -636,9 +649,8 @@ export function MapView() {
         rings,
         closed: true,
         title,
-        onClick: () => {
-          if (!drawingRef.current) openDoc.current(b.doc);
-        },
+        // A click on a region's area opens its card, as its pin or name does.
+        onClick: () => openPin.current(b.doc, "pointer"),
         attrs: {
           class: "map-border",
           "data-testid": "map-border",
@@ -652,22 +664,89 @@ export function MapView() {
           "fill-rule": "evenodd",
         },
       });
-      // Its name at the middle of its extent.
-      const box = located.has(b.doc) ? null : extentOf(rings.flat());
-      if (box) {
+      // Its name at the middle of its extent, opening its card as a pin does.
+      const at = regionNamesAt.get(b.doc);
+      if (at) {
         names.push({
           key: b.doc,
-          at: [(box.south + box.north) / 2, (box.west + box.east) / 2],
+          at,
           className: "map-place-icon map-border-name",
-          // Read as the region's name, not as a button (it opens nothing).
           title,
-          html: `<div class="map-place map-place--region no-pin" data-testid="map-border-label" style="--pin:${esc(color)}"><span class="map-name">${esc(title)}</span></div>`,
+          html: `<div class="map-place map-place--region no-pin" data-testid="map-border-label" data-id="${esc(b.doc)}" style="--pin:${esc(color)}"><span class="map-name">${esc(title)}</span></div>`,
+          onOpen: (by) => openPin.current(b.doc, by),
+          onDouble: () => openHub.current(b.doc),
         });
       }
     }
     ov.set("borders", shapes);
     regionNames.current?.set(names);
-  }, [ready, borders, shown, places, inPeriod.regions, drawing, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
+  }, [ready, borders, shown, places, inPeriod.regions, drawing, regionNamesAt, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
+
+  // ---- The card (PLAN §45) --------------------------------------------------
+  const periodSet = !!ordered(pf.period);
+  // Where it points: its pin, or its region's name. Nothing once the Place
+  // is deleted, loses its position or is filtered away: the card then goes.
+  const cardAt = useMemo((): LatLon | null => {
+    if (!cardOf) return null;
+    const p = shown.find((x) => x.id === cardOf.id);
+    if (p && p.lat != null && p.lon != null) return [p.lat, p.lon];
+    return regionNamesAt.get(cardOf.id) ?? null;
+  }, [cardOf, shown, regionNamesAt]);
+  const card = useMemo(() => {
+    const doc = cardOf && (placesById.current.get(cardOf.id) ?? s.docsById.get(cardOf.id));
+    return doc ? pinCard({ doc, kind: kindById.get(doc.id) ?? null, rows: rows ?? [] }) : null;
+  }, [cardOf, s.docsById, kindById, rows]);
+  // The height, read from the bundled terrain once the card is open.
+  const [heightRead, setHeightRead] = useState<{ key: string; h: number | null } | null>(null);
+  const heightKey = card?.height && cardAt ? `${card.id}@${cardAt.join(",")}` : null;
+  // Read through the key, which changes with it.
+  const heightAt = useRef(cardAt);
+  heightAt.current = cardAt;
+  useEffect(() => {
+    const at = heightAt.current;
+    if (!heightKey || !at) return;
+    let live = true;
+    placeHeight(at)
+      .catch((e) => {
+        console.warn("The height of a Place could not be read:", e);
+        return null;
+      })
+      .then((h) => live && setHeightRead({ key: heightKey, h }));
+    return () => {
+      live = false;
+    };
+  }, [heightKey]);
+  const cardHeight = !heightKey ? null : heightRead?.key === heightKey ? heightLine(heightRead.h) : undefined;
+
+  /**
+   * Close the card. `pin`: the focus goes back to the pin or name it came
+   * from (✕, Escape), else to the Map; it was in the card or on that pin.
+   * Closed on its own (its Place gone), it moves only a focus it held.
+   */
+  const closeCard = useCallback(
+    (focus: "pin" | "kept") => {
+      const id = cardOf?.id;
+      const box = pane.current;
+      const held = !!box && box.contains(document.activeElement);
+      const inCard = !!document.activeElement?.closest("[data-testid=map-pin-card]");
+      setCardOf(null);
+      if (!id || !box || !(inCard || (focus === "pin" && held))) return;
+      const from = [...box.querySelectorAll<HTMLElement>("[data-testid=map-pin], [data-testid=map-border-label]")]
+        .find((el) => el.dataset.id === id)
+        ?.closest<HTMLElement>(".maplibregl-marker");
+      if (focus === "pin" && from) from.focus({ preventScroll: true });
+      else map.current?.getCanvas().focus({ preventScroll: true });
+    },
+    [cardOf],
+  );
+  // Its Place gone from the Map, the card goes too.
+  useEffect(() => {
+    if (cardOf && !cardAt) closeCard("kept");
+  }, [cardOf, cardAt, closeCard]);
+  // Drawing a Border, no card stays open.
+  useEffect(() => {
+    if (s.borderDraw) setCardOf(null);
+  }, [s.borderDraw]);
 
   return (
     <div className="flex h-full flex-col">
@@ -710,7 +789,17 @@ export function MapView() {
       </PeriodBar>
       {/* Isolated: the overlays' z-[1000] (above the map's controls and pins) stacks only
           within the Map, so the mobile sheet and the dialogs (z-50) cover them. */}
-      <div className="relative isolate min-h-0 flex-1">
+      <div
+        ref={pane}
+        className="relative isolate min-h-0 flex-1"
+        // Escape closes the card, from its pin, the Map or the card itself
+        // (not from a popover's portal, which handles its own Escape).
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || !cardOf || e.defaultPrevented) return;
+          e.preventDefault();
+          closeCard("pin");
+        }}
+      >
         <div data-testid="map" ref={host} className="size-full" />
         {cannotDraw && <MapCannotDraw places={places} journeys={journeys} onOpen={s.openDoc} />}
         {!cannotDraw && (
@@ -725,69 +814,29 @@ export function MapView() {
             skinTick={skinTick}
           />
         )}
-        {pinCard &&
-          periodOn.current &&
-          shown.some((p) => p.id === pinCard.id) &&
-          (() => {
-            const place = s.docsById.get(pinCard.id);
-            const here = inPeriod.charactersAt.get(pinCard.id) ?? [];
-            return (
-              <div
-                data-testid="map-pin-card"
-                data-id={pinCard.id}
-                className="absolute z-[1000] flex w-64 min-w-0 max-w-[calc(100%-1rem)] flex-col gap-1.5 rounded-md border bg-popover p-2 text-xs text-popover-foreground shadow-md"
-                style={{ left: pinCard.left, top: pinCard.top, bottom: pinCard.bottom }}
-              >
-                <div className="flex min-w-0 items-start gap-1">
-                  <button
-                    type="button"
-                    data-testid="map-pin-card-open"
-                    className="min-w-0 flex-1 text-left text-sm font-semibold hover:underline"
-                    onClick={() => {
-                      setPinCard(null);
-                      s.openDoc(pinCard.id);
-                    }}
-                  >
-                    {place?.title ?? pinCard.id}
-                  </button>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={t.close}
-                    data-testid="map-pin-card-close"
-                    onClick={() => setPinCard(null)}
-                  >
-                    <X />
-                  </Button>
-                </div>
-                <p className="min-w-0 font-medium text-muted-foreground">{t.map_characters_here}</p>
-                {here.length === 0 ? (
-                  <p data-testid="map-pin-card-none" className="min-w-0 text-muted-foreground">
-                    {t.map_characters_none}
-                  </p>
-                ) : (
-                  <ul className="thin-scroll flex max-h-48 min-w-0 flex-col overflow-auto">
-                    {here.map((c) => (
-                      <li key={c.id} className="min-w-0">
-                        <button
-                          type="button"
-                          data-testid="map-pin-card-character"
-                          data-id={c.id}
-                          className="w-full min-w-0 truncate rounded px-1 py-0.5 text-left hover:bg-accent"
-                          onClick={() => {
-                            setPinCard(null);
-                            s.openDoc(c.id);
-                          }}
-                        >
-                          {c.title}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            );
-          })()}
+        {ready && map.current && card && cardAt && (
+          <MapPinCard
+            key={card.id}
+            map={map.current}
+            at={cardAt}
+            card={card}
+            height={cardHeight}
+            sheet={narrow}
+            focus={cardOf?.focus ?? false}
+            onClose={() => closeCard("pin")}
+            onOpenHub={() => openHub.current(card.id)}
+          >
+            {periodSet && (
+              <CharactersHere
+                here={inPeriod.charactersAt.get(card.id) ?? []}
+                onOpen={(id) => {
+                  setCardOf(null);
+                  s.openDoc(id);
+                }}
+              />
+            )}
+          </MapPinCard>
+        )}
         {/* The map type, and the legend under it, over the map's bottom-left corner. */}
         {!cannotDraw && (
           <div className="pointer-events-none absolute bottom-7 left-3 z-[1000] flex max-h-[calc(100%-2.5rem)] max-w-[calc(100%-1.5rem)] flex-col items-start gap-2">
@@ -840,6 +889,37 @@ export function MapView() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** In a Period, the Characters tied to the card's Place in those years. */
+function CharactersHere({ here, onOpen }: { here: DocSummary[]; onOpen: (id: string) => void }) {
+  const t = useT();
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <p className="min-w-0 font-medium text-muted-foreground">{t.map_characters_here}</p>
+      {here.length === 0 ? (
+        <p data-testid="map-pin-card-none" className="min-w-0 text-muted-foreground">
+          {t.map_characters_none}
+        </p>
+      ) : (
+        <ul className="flex min-w-0 flex-col">
+          {here.map((c) => (
+            <li key={c.id} className="min-w-0">
+              <button
+                type="button"
+                data-testid="map-pin-card-character"
+                data-id={c.id}
+                className="w-full min-w-0 truncate rounded px-1 py-0.5 text-left hover:bg-accent"
+                onClick={() => onOpen(c.id)}
+              >
+                {c.title}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

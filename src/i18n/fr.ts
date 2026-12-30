@@ -147,6 +147,10 @@ export const fr: Dict = {
   period_places_none: "Aucun Lieu ne correspond",
   period_remove: (name: string) => `Retirer ${name}`,
   map_characters_here: "Personnages ici",
+  map_card_open_hub: "Ouvrir la page",
+  map_card_close: (name: string) => `Fermer ${name}`,
+  map_card_height: (metres: string, side: "above" | "below") =>
+    side === "above" ? `environ ${metres} m au-dessus du niveau de la mer` : `environ ${metres} m au-dessous du niveau de la mer`,
   map_characters_none: "Aucun Personnage ici pendant cette Période",
   period_slider: "Curseur de la Période",
   period_slider_from: "Début de la Période",
