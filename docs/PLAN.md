@@ -1280,7 +1280,7 @@ The Timeline knew *when* but not *where*, the Map *where* but not *when* (§19.6
 - A `region` link on a Place as a second way of saying "inside": two answers to "is Bethlehem in Judah?" would drift apart.
 - Per-Stop dates on Journeys.
 - Characters as marks of their own on the Map: the pin card lists them instead, so the Map does not fill with people.
-- A bundled dataset of historical borders.
+- A bundled dataset of historical borders. *Still declined (§46):* the rough Borders that come with the app say about where a region was, not where its Border ran in a given year, and one enters the Vault only when the user asks.
 
 ### Open
 
@@ -1694,3 +1694,19 @@ The Map's land was a faint grey relief, pre-drawn at zooms 3–7, that went blur
 ### Out of scope
 
 The small map on a Place's page and the map in Set location (#412's part 3). They stay on Leaflet and lose their relief with `public/atlas/relief/`: until part 3 they draw the atlas's land, lakes and rivers flat. Remembering the view, the pin card, grouping pins and heights in the card (#413). Rearranging the filters (#414). Bible places the Vault does not hold, satellite photos, a tilted 3D view, printing or exporting, and any street map.
+
+## 46. Rough Borders (spec #397, part 6 of 6 on creating and identifying Places)
+
+A region had no area until its user drew or imported a Border, so it contained no Place, and until then it was one point: Egypt near Cairo, Judea on Jerusalem. The app now holds a rough outline of the regions OpenBible.info outlines, and offers it as a starting Border. Vocabulary in [CONTEXT.md](../CONTEXT.md): **Border**, which may start as a rough one.
+
+### Decided
+
+1. **Offered, never added.** A region's page, and the Command list from it, offer **Use a rough Border** when the app has an outline for it and it has no Border. Nothing else adds one: a Border also decides which Places a region contains, and so what the Period and Places filters show.
+2. **The outlines** are OpenBible.info's own drawings (CC BY 4.0). Each comes in up to nine bands of confidence, from loose (10%) to strict (90%); the third loosest (30%) is used. The middle one leaves Thebes out of Egypt and Asshur out of Assyria. An outline with fewer than three bands is left out. The 30% band of Judea leaves out Hebron, which the user can change by editing it. `scripts/rough-borders.mjs` builds them into `crates/engine/data`, so it works offline.
+3. **Which region gets which outline.** The one OpenBible identifies it with where the list of Bible places puts it, so two names of one region (Syria and Aram, Shinar and Babylonia) share an outline. A place that is only somewhere inside an outlined region (Uz, in Edom) has none. A Vault's region is matched by its `bible_place` ID, else as the pickers recognize it (§43); a name that could mean several places is not guessed at.
+4. **An ordinary Border.** Using one writes a `.geojson` file beside the Place, as Import Border does. The file says it is a rough one in a top-level member, `"rough": "OpenBible.info"`, kept as `updated` is (ADR 0023), so the credit travels with it. Drawing, editing or importing in the app writes the file without it. While it is there the page says the Border is approximate and credits OpenBible.info. The Place's position does not change.
+5. **Where a picked region sits.** A region picked from the list is placed in the middle of its outline when it has one. Places already in a Vault do not move, and are still recognized at the position the list used to give.
+
+### Out of scope
+
+Borders for a given date, the kingdoms of Israel and Judah (the source does not outline them), outlines from OpenStreetMap (ODbL), adding rough Borders to many regions at once, and how the Map shows that a Border is rough (#417).
