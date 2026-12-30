@@ -250,6 +250,15 @@ export interface AmbiguousTitle {
   docs: DocSummary[];
 }
 
+/** Two Places that look like one: the same Bible place, by ID or by names and position. */
+export interface PlacePair {
+  /** The two pages, by title then path. */
+  a: DocSummary;
+  b: DocSummary;
+  /** The ID of the Bible place both are. */
+  bible_place: string;
+}
+
 /** What a linking edit changed, so a batch can be undone. */
 export interface LinkedEdit {
   id: string;
@@ -1561,6 +1570,11 @@ export const api = {
   /** The Vault's custom Place kinds (PLAN §27.4). */
   placeKinds: () => invoke<CustomKind[]>("place_kinds"),
   setPlaceKinds: (kinds: CustomKind[]) => invoke<void>("set_place_kinds", { kinds }),
+  /** Pairs of Places that look like one, those marked Not the same left out. */
+  placeDuplicates: () => invoke<PlacePair[]>("place_duplicates"),
+  /** Mark two Places as Not the same, on every Device. */
+  markNotSamePlaces: (a: string, b: string) =>
+    invoke<void>("mark_not_same_places", { a, b }),
   versions: (id: string) => invoke<Version[]>("versions", { id }),
   saveVersion: (id: string, label: string) =>
     invoke<Version>("save_version", { id, label }),
