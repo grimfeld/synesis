@@ -17,3 +17,13 @@ declare module "maplibre-gl/dist/maplibre-gl-csp.js" {
   import * as maplibregl from "maplibre-gl";
   export default maplibregl;
 }
+
+/**
+ * pngjs, which `scripts/atlas.mjs` writes the Map's height tiles with: the
+ * part the unit tests use to read a tile back (`heights.test.ts`).
+ */
+declare module "pngjs" {
+  export const PNG: {
+    sync: { read(buffer: Uint8Array): { width: number; height: number; data: Uint8Array } };
+  };
+}
