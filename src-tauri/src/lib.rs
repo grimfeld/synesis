@@ -91,6 +91,9 @@ pub struct Settings {
     /// (PLAN §27.5). None until chosen, which the UI reads as "kind".
     #[serde(default)]
     pub map_color_by: Option<String>,
+    /// Map: how the Map is drawn, Atlas (the default) or Topographic (ADR 0030).
+    #[serde(default, deserialize_with = "api::map_type_or_atlas")]
+    pub map_type: api::MapType,
     /// Which side of the Vault's Skin this Device shows (PLAN §24.5).
     #[serde(default)]
     pub appearance_mode: AppearanceMode,
@@ -348,6 +351,13 @@ fn set_map_filters(
         st.map_mentioned_only = mentioned_only;
         st.map_color_by = color_by;
     }
+    state.save_settings()
+}
+
+/// The Map's map type on this Device (ADR 0030); the app applies it at once.
+#[tauri::command]
+fn set_map_type(state: State<AppState>, map_type: api::MapType) -> CmdResult<()> {
+    state.settings.lock().map_err(err)?.map_type = map_type;
     state.save_settings()
 }
 
@@ -1757,6 +1767,7 @@ pub fn run() {
             fill_kinds,
             ensure_scripture_page,
             set_map_filters,
+            set_map_type,
             property_schema,
             set_property_type,
             set_device_appearance,
@@ -1881,6 +1892,19 @@ mod tests {
         seen.timeline_wheel_hint_seen = true;
         let back: Settings = serde_json::from_str(&serde_json::to_string(&seen).unwrap()).unwrap();
         assert!(back.timeline_wheel_hint_seen);
+    }
+
+    #[test]
+    fn a_settings_file_from_before_the_map_type_loads_with_atlas() {
+        let old = r#"{"vault_path":null,"map_books":[3]}"#;
+        let st: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!(st.map_type, api::MapType::Atlas);
+        assert_eq!(st.map_books, vec![3]);
+        // A type from a later version does not lose the rest of the file.
+        let later = r#"{"vault_path":null,"map_books":[3],"map_type":"satellite"}"#;
+        let st: Settings = serde_json::from_str(later).unwrap();
+        assert_eq!(st.map_type, api::MapType::Atlas);
+        assert_eq!(st.map_books, vec![3]);
     }
 
     #[test]

@@ -34,6 +34,7 @@ import type { TimelinePick } from "./timelinePick";
 import { inOrder, timelineFilterSetter, withKnownLanes, type FiltersUpdate } from "./timelineFilters";
 import { NO_PERIOD_FILTER, type PeriodFilter } from "./period";
 import { COLOR_BY, NO_MAP_FILTERS, type ColorBy, type CustomKind, type MapFilters } from "./map";
+import { mapTypeOf, type MapType } from "./atlasStyle";
 import { RELOAD_EVERYTHING } from "./query";
 import {
   activePane,
@@ -207,6 +208,9 @@ interface Store {
   setPeriodFilter: (f: PeriodFilter) => void;
   mapFilters: MapFilters;
   setMapFilters: (f: MapFilters) => void;
+  /** How the Map is drawn on this Device (ADR 0030): Atlas or Topographic. */
+  mapType: MapType;
+  setMapType: (t: MapType) => void;
   /**
    * Which face of a Composition is showing: the talk, the Board, or both side
    * by side (PLAN §22). Store state rather than a route, so Back to a
@@ -780,6 +784,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const mapType = mapTypeOf(settings?.map_type);
+  const setMapType = useCallback((t: MapType) => {
+    // Here at once: the Map redraws without waiting for the settings file.
+    setSettings((st) => st && { ...st, map_type: t });
+    api.setMapType(t).catch((e) => toast.error(String(e)));
+  }, []);
+
   const setReadingMode = useCallback((b: boolean) => {
     setReadingModeState(b);
     writeFlag(READING_MODE_KEY, b);
@@ -900,6 +911,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setTimelineGoTo,
     setPeriodFilter,
     setMapFilters,
+    mapType,
+    setMapType,
     setPanelOpen,
     setSourceMode,
     setReadingMode,

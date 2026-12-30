@@ -8,7 +8,7 @@ A local-first, Obsidian-compatible note-taking app for Bible study. Notes, Clipp
 
 ## Stack
 
-Tauri 2 (macOS, Windows, iOS, Android). Rust engine (`crates/engine`) for parsing, indexing, and sync. React + TypeScript + Tailwind UI (`src`). CodeMirror 6 editor. The Map view is drawn with MapLibre GL JS and needs WebGL2 (on a Mac, Safari 15's WebKit or later); where WebGL2 is missing, the Map page explains this and lists the Places and Journeys instead.
+Tauri 2 (macOS, Windows, iOS, Android). Rust engine (`crates/engine`) for parsing, indexing, and sync. React + TypeScript + Tailwind UI (`src`). CodeMirror 6 editor. The Map view is drawn with MapLibre GL JS from bundled terrain heights, as Atlas or Topographic, and needs WebGL2 (on a Mac, Safari 15's WebKit or later); where WebGL2 is missing, the Map page explains this and lists the Places and Journeys instead.
 
 ## Development
 
@@ -74,7 +74,7 @@ Every copy offers its source: Settings → About in the app and the web build (w
 
 The licences of every npm package and crate the app ships are in [public/third-party-licenses.txt](public/third-party-licenses.txt), shown under Settings → About → Third-party licences; `npm run licenses` regenerates it after a dependency change, and CI fails while it is out of date.
 
-Bundled data keeps its own terms, credited in Settings → About: OpenBible.info places with their other names and verses (CC BY 4.0, `crates/engine/data/GAZETTEER-NOTICE.txt`), their French names from ACAI by Mission Mutual (CC BY-SA 4.0, `crates/engine/data/GAZETTEER-FR-NOTICE.txt`, corrected by `gazetteer-fr-corrections.tsv`), both rebuilt by `node scripts/gazetteer.mjs`, Natural Earth (public domain) and Mapzen Terrain Tiles (`public/atlas/NOTICE.txt`).
+Bundled data keeps its own terms, credited in Settings → About: OpenBible.info places with their other names and verses (CC BY 4.0, `crates/engine/data/GAZETTEER-NOTICE.txt`), their French names from ACAI by Mission Mutual (CC BY-SA 4.0, `crates/engine/data/GAZETTEER-FR-NOTICE.txt`, corrected by `gazetteer-fr-corrections.tsv`), both rebuilt by `node scripts/gazetteer.mjs`, and the Map's atlas, rebuilt by `node scripts/atlas.mjs` (`public/atlas/NOTICE.txt`): terrain heights from Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1; public domain), from which the Map draws its relief, its height colours and contours, and the shores of the Sea of Galilee, the Dead Sea and the coast of Israel, and Natural Earth's other coasts, lakes and rivers (public domain).
 
 ## Code signing policy
 
@@ -93,7 +93,7 @@ This program will not transfer any information to other networked systems unless
 
 - **Pairing** connects your own Devices directly over [Iroh](https://iroh.computer), through n0's public relays or a relay you set in Settings → Sync. The connection between Devices is encrypted.
 - **Source details**: when you paste a link into a Clipping or Source, the app fetches that page to read its title.
-- **Set location close-ups**: zooming the small map in a Place's Set location past the bundled atlas loads [OpenStreetMap](https://www.openstreetmap.org) tiles. The Map view itself draws only the bundled atlas and reaches nothing.
+- **Set location close-ups**: zooming the small map in a Place's Set location past the bundled atlas loads [OpenStreetMap](https://www.openstreetmap.org) tiles. The Map view itself draws only the bundled heights and shapes, in both map types, and reaches nothing.
 - **Skin gallery**: opening it downloads the list of Skins from this repository on GitHub.
 - **Updates** (desktop): the app asks GitHub for the latest release; turn this off in Settings.
 

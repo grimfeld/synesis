@@ -1,6 +1,6 @@
 /// <reference types="cypress" />
 import "./commands";
-import { failOnConsoleErrors, hideScrollbars, needWebGL2, onlyChosenCases } from "./page";
+import { hideScrollbars, needWebGL2, onlyChosenCases } from "./page";
 import { openFreshVault } from "./vault";
 
 // No `keystrokeDelay` here: a pause is a timer per key, and Chromium at times
@@ -16,6 +16,7 @@ let originalLang = "en";
 type MapFilters = { books: number[]; mentionedOnly: boolean; colorBy: string };
 const NO_MAP_FILTERS: MapFilters = { books: [], mentionedOnly: false, colorBy: "kind" };
 let originalMap: MapFilters = NO_MAP_FILTERS;
+let originalMapType = "atlas";
 type TimelineFilters = { hiddenTypes: string[]; inView: boolean; eventLines: boolean };
 const NO_TIMELINE_FILTERS: TimelineFilters = { hiddenTypes: [], inView: true, eventLines: true };
 let originalTimeline: TimelineFilters = NO_TIMELINE_FILTERS;
@@ -28,6 +29,7 @@ before(() => {
     map_books?: number[];
     map_mentioned_only?: boolean;
     map_color_by?: string;
+    map_type?: string;
     timeline_hidden_types?: string[];
     timeline_in_view?: boolean;
     timeline_event_lines?: boolean;
@@ -35,6 +37,7 @@ before(() => {
     original = s.vault_path;
     originalLang = s.lang;
     originalMap = { books: s.map_books ?? [], mentionedOnly: s.map_mentioned_only ?? false, colorBy: s.map_color_by ?? "kind" };
+    originalMapType = s.map_type ?? "atlas";
     originalTimeline = {
       hiddenTypes: s.timeline_hidden_types ?? [],
       inView: s.timeline_in_view ?? true,
@@ -45,6 +48,8 @@ before(() => {
   // filter left set (by the reader, or a spec that stopped halfway) shows a
   // few of the demo Places and fails every spec that counts pins.
   cy.bridge("set_map_filters", NO_MAP_FILTERS);
+  // The map type too (ADR 0030): every spec starts on Atlas, the default.
+  cy.bridge("set_map_type", { mapType: "atlas" });
   // The Timeline's kinds, in-view mode and Event lines are Device settings too:
   // a kind one spec turned off (Events, say) would take its Lanes from the next.
   cy.bridge("set_timeline_filters", NO_TIMELINE_FILTERS);
@@ -64,6 +69,7 @@ after(() => {
   cy.location("href").should("equal", "about:blank");
   cy.bridge("set_language", { lang: originalLang });
   cy.bridge("set_map_filters", originalMap);
+  cy.bridge("set_map_type", { mapType: originalMapType });
   cy.bridge("set_timeline_filters", originalTimeline);
   // Let go of the copy first: its index cannot be removed while it is open.
   // `vault:testVaults` (cypress.config.ts) tells a copy `vault:seed` made from
@@ -86,4 +92,17 @@ after(() => {
   cy.task("vault:remove", Cypress.expose("vault"));
 });
 
-failOnConsoleErrors();
+// The app forwards console errors to the terminal; fail fast on any of them.
+// Stricter than failOnConsoleErrors (./page), which the component tests use:
+// here only the Leaflet tile fetches are let through.
+Cypress.on("window:before:load", (win) => {
+  cy.stub(win.console, "error").callsFake((...args: unknown[]) => {
+    const text = args.map(String).join(" ");
+    // Set location's small Leaflet map still fetches OpenStreetMap tiles past
+    // zoom 7 (until #412's part 3), blocked offline: not an app error. Only
+    // those: the Map asks nothing of the network (ADR 0030), so any other
+    // failed request is one.
+    if (/tile\.openstreetmap\.org/.test(text)) return;
+    throw new Error("console.error: " + text);
+  });
+});

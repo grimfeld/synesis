@@ -92,11 +92,11 @@
   --c-kind-custom-3: #4f6a94;
   --c-kind-custom-4: #857521;
   --c-place-muted: #a09a8f;
-  /* The Map's atlas (ADR 0018): parchment land on a quiet sea. */
-  --c-atlas-land: #f1ebdd;
-  --c-atlas-water: #c9dbe1;
-  --c-atlas-coast: #9db3ba;
-  --c-atlas-river: #7ea2b2;
+  /* The Map's atlas (ADR 0030): parchment land under strong relief, on a clear sea (#427). */
+  --c-atlas-land: #e6dfca;
+  --c-atlas-water: #9cc0cf;
+  --c-atlas-coast: #54808f;
+  --c-atlas-river: #4f8ba3;
   /* Generated Cover spines, cycled by Source id (ADR 0012). Unlike the route
      palette these are fills behind white text, so they stay deep in both
      themes rather than lightening for the dark one. */
@@ -176,10 +176,10 @@
   --c-kind-custom-3: #a3b5da;
   --c-kind-custom-4: #d6c66c;
   --c-place-muted: #6f6a62;
-  --c-atlas-land: #34322c;
-  --c-atlas-water: #182127;
-  --c-atlas-coast: #3d4c53;
-  --c-atlas-river: #3f6272;
+  --c-atlas-land: #35322a;
+  --c-atlas-water: #0f1d24;
+  --c-atlas-coast: #527480;
+  --c-atlas-river: #4b8297;
   /* Lifted just enough to sit above the dark background; still deep enough to
      carry white title text (ADR 0012). */
   --c-cover-1: #3c5a6e;
@@ -437,11 +437,9 @@
 .map-event-icon > .map-tip { display: none; left: -11.5px; bottom: calc(20px + var(--i, 0) * 11px); transform: translateX(-50%); }
 .map-event-icon.is-tipped > .map-tip { display: block; }
 /* The small maps' atlas (ADR 0018), on Leaflet: the sea is the container, land and water are
-   Skin-filled shapes, and relief is a grey hillshade blended onto them. Set location's online
+   Skin-filled shapes. Set location's online
    layer past zoom 7 is muted so it reads as a closer look at the same atlas. */
 .leaflet-container.atlas { background: var(--c-atlas-water); }
-.atlas-relief { mix-blend-mode: hard-light; opacity: .55; }
-.dark .atlas-relief { mix-blend-mode: overlay; opacity: .55; }
 .atlas-online { filter: saturate(.35) sepia(.15) contrast(.95); opacity: .92; }
 .dark .atlas-online { filter: brightness(.62) saturate(.3) contrast(1.05); }
 .leaflet-bar a { background: var(--popover); color: var(--popover-foreground); border-bottom-color: var(--border); }

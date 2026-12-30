@@ -1055,6 +1055,9 @@ meaning and the Map an atlas look. Vocabulary in [CONTEXT.md](../CONTEXT.md)
    its zoom 7; the online layer is gone from it. The small maps (a Place's
    page, Set location) keep Leaflet, and Set location its online close-up,
    until #412's part 3.
+   *Superseded for the Map view (spec #419, §44):* the pre-drawn relief is
+   replaced by bundled terrain heights, drawn on the Device as one of two
+   map types, Atlas or Topographic.
 10. **Atlas labels**: no boxes; text with a halo in the land colour, typeset
     by kind: settlements and sites regular, water italic in the water colour,
     mountains small italic, regions spaced capitals, larger and fainter.
@@ -1111,7 +1114,9 @@ language) and a case in `locales.cy.ts` for the legend and the kind picker.
 - **First-match-wins colouring** and **automatic top-five values**.
 - **Teardrop** and **bare-glyph** pins.
 - **Keeping OSM tiles**, a **muted online style** alone, and the **atlas
-  alone** without online detail.
+  alone** without online detail. *Reversed for the Map view (#418, §44):* the
+  Map is the bundled atlas alone, offline, with its detail from bundled
+  heights.
 - **Boxed labels with collision hiding**, and **names on hover only**.
 - **A legend inside the filter popover**, and **a legend listing every kind**.
 - **Filling in kinds automatically** on upgrade.
@@ -1139,6 +1144,9 @@ from the decisions above:
   past zoom 6). 9 MB of relief and 434 KB of shapes. ADR 0018 is amended.
   The atlas colours are a fifth Skin group, *Map atlas*, not tinted by
   Colour intensity.
+  *Superseded for the Map view (spec #419, §44):* the relief tiles are gone;
+  the Map bundles heights at zooms 3–11 (34.4 MB) and draws its relief from
+  them. The *Map atlas* group still colours land and water.
 - **(10) A name also hides when it would cover someone else's pin, or when
   its own pin is buried under a busier one's** (Gethsemane under Jerusalem at
   zoom 7), since a name beside the visible pin would label the wrong Place.
@@ -1610,3 +1618,27 @@ In a Journey's Stop picker and the shared Place picker:
 3. **Near two (`unsure`).** Picking such a list row opens a question in the picker instead of the list (`PlaceQuestion`, `src/components/PlaceQuestion.tsx`): "Which place is your “Jericho”?", saying it lies within 50 km of more than one Bible place of that name. Each candidate is a button with its row and verses, then "Neither of these" and Cancel. The candidate the user picked links to their Place; another candidate, or Neither, makes the picked Bible place as a new Place, titled by `pickedPlace`. Cancel or Escape closes the question and puts the focus back in the search; when it opens, the focus is on the first candidate. The answer is not stored, and the app never guesses.
 4. **The New Place dialog's lookup** lists the list's places as before; its notice for a Place the Vault holds is part 2 of #393.
 5. **Rows wrap** at phone width and in French, the question included (`locales.cy.ts`).
+
+## 44. Map rework: base map and map types (spec #419, part 2 of #412)
+
+The Map's land was a faint grey relief, pre-drawn at zooms 3–7, that went blurry up close and stopped at a hard edge; the Caspian Sea was drawn as land, and the Dead Sea included today's salt ponds. This part draws the Map on the Device from bundled terrain heights, and gives the reader two map types. It builds on part 1's MapLibre Map (#418, §27.9's note). Decision record: ADR 0030, which supersedes ADR 0018. Vocabulary in [CONTEXT.md](../CONTEXT.md): **Map**, which is drawn as one of two map types.
+
+### Decided
+
+1. **Heights, not pictures of relief.** The atlas bundles Mapzen's Terrain Tiles (SRTM, GMTED2010, ETOPO1; public domain, credited as "Mapzen Terrain Tiles") as lossless PNGs in MapLibre's `terrarium` encoding, `public/atlas/heights/{z}/{x}/{y}.png`: whole metres at zooms 3–7, quarter metres at 8–11. `scripts/atlas.mjs` fetches and builds them, deterministically, and the result is committed, so no build needs the network. The old `public/atlas/relief/` is gone. Three areas, one per zoom range: *wide*, zooms 3–6, from Tarshish and Spain to India (10° W–70° E, 10–48° N); *core*, zoom 7, Rome to Persepolis (12–54° E, 22–42° N); *close*, zooms 8–11, Israel and the Jordan valley (34–36° E, 30–33.5° N). 755 tiles, 34.4 MB; `atlas.json` indexes them under `heights`.
+2. **The sea is flat.** Heights below 0 more than 3 px off Natural Earth's land are set to 0, so neither relief nor contours appear in the sea; land below sea level (the Jordan valley, the Dead Sea, the Caspian's shores) keeps its real heights.
+3. **Drawn on the Device.** A `heights://` protocol (`src/lib/maplibre.ts`) hands MapLibre each tile from the bundled ones (`planTile` in `src/lib/heightTiles.ts`): past an area's zooms, or outside its bounds, the nearest coarser tile is enlarged with a cubic B-spline across its neighbours, so hills grow softer rather than disappear; each finer area is eased in over an eighth of its narrower side; the widest area fades out at its limit over about 3° (2° on the south side, so Punt keeps its full heights), never a hard edge. A Place beyond it keeps its pin on plain ground. The Map still zooms to 15, where Gethsemane and the Temple stand apart. Relief, colours and contours are computed from the heights, so a Skin or dark mode needs no second set of tiles, and a missing tile leaves flat land, never a blank Map.
+4. **Shores from the heights.** The Sea of Galilee and the Dead Sea are traced from the zoom 11 heights at 2 m above their recorded flat surfaces (Galilee 165 km²; the Dead Sea its deep northern basin alone, 31.30–31.77° N, without the southern salt ponds, after Bookman and others, 2004), and the coast of Israel from Rafah to Tyre is the heights' zero line. The build stops if Galilee leaves 160–172 km² or the Dead Sea reaches south of 31.1° N. Other coasts, the other lakes and all rivers stay Natural Earth's; the Caspian is water; Natural Earth's reservoirs (Lake Nasser, Lake Assad and the rest) are not drawn, and the rivers through them are; every river ends on the shore it meets. No ODbL data is used.
+5. **Two map types.** **Atlas**, the default: strong relief at every zoom in one look, tinted from the Skin's *Map atlas* land colour, its light or dark side chosen from that colour's luminance; no roads, borders or names. **Topographic**: fixed height colours (one set for light, one for dark, not Skin tokens), relief, and contour lines from `maplibre-contour` (BSD-3-Clause), finer as the Map zooms in (500 m far out down to 20 m close up), the major ones labelled "<height> m". Contours and labels lie under the sea's fill and stop at −450 m, so nothing is drawn on the water. Water keeps the Skin's colours in both types. One set of heights serves both.
+6. **The choice** is a two-button toggle, **Map type**, above the legend at the Map's bottom-left (`src/components/MapTypeChoice.tsx`); it shows whenever the Map can be drawn, even with no legend. It applies at once, without reloading the Map.
+7. **Remembered per Device**: `map_type` in the Device settings, `"atlas"` or `"topographic"`, read by `engine::api::map_type_or_atlas` (missing or unknown is Atlas) and written by `set_map_type`, in the desktop app, the dev bridge and the web test build. Nothing is written to the Vault.
+8. **Credits.** The Map's own credits read "Heights: Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Shapes: Natural Earth", in both types; Settings → About lists the same two under Bundled data. OpenStreetMap is credited there only for Set location's small map, which still loads its tiles past zoom 7 (#412's part 3), and the Cypress support ignores only those failed tile requests.
+9. **Offline.** With the network off both types work at every zoom; the Map makes no request outside the app (`map.cy.ts` intercepts any). The app grows by about 25 MB.
+
+### Replaces in §27
+
+§27.9 (a bundled shaded-relief atlas, zooms 3–8, and an online layer past it), the build note on (9) (zooms 3–7, a 9 MB greyscale relief from Mapzen) and the Declined line "atlas alone without online detail" are replaced, for the Map view, by this section. Each is marked where it stands.
+
+### Out of scope
+
+The small map on a Place's page and the map in Set location (#412's part 3). They stay on Leaflet and lose their relief with `public/atlas/relief/`: until part 3 they draw the atlas's land, lakes and rivers flat. Remembering the view, the pin card, grouping pins and heights in the card (#413). Rearranging the filters (#414). Bible places the Vault does not hold, satellite photos, a tilted 3D view, printing or exporting, and any street map.

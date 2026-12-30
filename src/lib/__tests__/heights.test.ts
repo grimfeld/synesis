@@ -1,0 +1,87 @@
+// Reading a height back from the Map's bundled height tiles
+// (`public/atlas/heights`, built by `scripts/atlas.mjs`): Terrarium pictures,
+// where a pixel's red, green and blue hold (r·256 + g + b/256) − 32768 metres.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { PNG } from "pngjs";
+import { describe, expect, it } from "vitest";
+import { decodeHeights, encodeHeights, heightAt, terrariumHeight } from "../heights";
+
+describe("terrariumHeight", () => {
+  it("reads sea level as 128, 0, 0", () => {
+    expect(terrariumHeight(128, 0, 0)).toBe(0);
+  });
+
+  it("reads whole metres from red and green", () => {
+    // Mount Hermon, 2814 m: 32768 + 2814 = 35582 = 138·256 + 254.
+    expect(terrariumHeight(138, 254, 0)).toBe(2814);
+  });
+
+  it("reads quarter metres from blue", () => {
+    // 32768 − 212.75 = 32555.25 = 127·256 + 43, and a quarter is 64/256.
+    expect(terrariumHeight(127, 43, 64)).toBe(-212.75);
+  });
+});
+
+describe("heightAt", () => {
+  it("reads the pixel at a column and row of an RGBA tile", () => {
+    // A 2×2 tile: 0 m, 1 m / −430 m, 2814 m.
+    const px = new Uint8ClampedArray([128, 0, 0, 255, 128, 1, 0, 255, 126, 82, 0, 255, 138, 254, 0, 255]);
+    expect(heightAt(px, 2, 0, 0)).toBe(0);
+    expect(heightAt(px, 2, 1, 0)).toBe(1);
+    expect(heightAt(px, 2, 0, 1)).toBe(-430);
+    expect(heightAt(px, 2, 1, 1)).toBe(2814);
+  });
+});
+
+describe("encodeHeights", () => {
+  it("writes heights as Terrarium pixels, opaque", () => {
+    const px = encodeHeights(new Float32Array([0, 2814, -212.75, -430]));
+    expect([...px.subarray(0, 4)]).toEqual([128, 0, 0, 255]);
+    expect([...px.subarray(4, 8)]).toEqual([138, 254, 0, 255]);
+    expect([...px.subarray(8, 12)]).toEqual([127, 43, 64, 255]);
+    expect(heightAt(px, 4, 3, 0)).toBe(-430);
+  });
+
+  it("reads back what it wrote, to the 256th of a metre", () => {
+    const h = new Float32Array([0.3, 1234.5678, -0.001, 8848.86]);
+    const back = decodeHeights(encodeHeights(h));
+    for (let i = 0; i < h.length; i++) expect(Math.abs(back[i] - h[i])).toBeLessThanOrEqual(1 / 256);
+  });
+});
+
+describe("the bundled height tiles", () => {
+  /** The height the committed tiles give at a point, at zoom z. */
+  const bundled = (lon: number, lat: number, z: number) => {
+    const n = 2 ** z;
+    const r = (lat * Math.PI) / 180;
+    const gx = ((lon + 180) / 360) * n * 256;
+    const gy = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n * 256;
+    const [x, y] = [Math.floor(gx / 256), Math.floor(gy / 256)];
+    const file = resolve(__dirname, `../../../public/atlas/heights/${z}/${x}/${y}.png`);
+    const tile = PNG.sync.read(readFileSync(file));
+    return heightAt(tile.data, tile.width, Math.floor(gx) % 256, Math.floor(gy) % 256);
+  };
+
+  it("reads the Mount of Olives at about 800 m close up", () => {
+    expect(bundled(35.2445, 31.7784, 11)).toBeGreaterThan(760);
+    expect(bundled(35.2445, 31.7784, 11)).toBeLessThan(840);
+  });
+
+  it("reads the Dead Sea's surface about 410 m below the sea, in quarter metres", () => {
+    const h = bundled(35.5, 31.55, 11);
+    expect(h).toBeGreaterThan(-420);
+    expect(h).toBeLessThan(-405);
+    expect(h * 4).toBe(Math.round(h * 4));
+  });
+
+  it("reads Mount Ararat high and in whole metres far out", () => {
+    const h = bundled(44.2983, 39.7016, 6);
+    expect(h).toBeGreaterThan(3500);
+    expect(h).toBe(Math.round(h));
+  });
+
+  it("reads the open sea as 0", () => {
+    expect(bundled(33.5, 33.5, 7)).toBe(0);
+  });
+});

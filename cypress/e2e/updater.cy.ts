@@ -84,6 +84,10 @@ describe("About", () => {
     cy.get("[data-testid=about-source]").should("have.attr", "href", "https://github.com/grimfeld/synesis");
     cy.get("[data-testid=about-licence-text]").should("have.attr", "href").and("contain", "LICENSE");
     cy.get("[data-testid=about-data]").should("contain", "OpenBible.info").and("contain", "Natural Earth").and("contain", "Mapzen");
+    // The Map is drawn from bundled heights and shapes alone (ADR 0030): its heights
+    // are credited, and OpenStreetMap only for Set location's small map (#412 part 3).
+    cy.get("[data-testid=about-data-mapzen]").should("contain", "heights").and("contain", "SRTM");
+    cy.get("[data-testid=about-data-osm]").should("contain", "Set location").and("not.contain", "the Map");
   });
 
   it("shows the third-party notices of the packages Synesis ships", () => {

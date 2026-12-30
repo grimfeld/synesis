@@ -262,7 +262,7 @@ The full-screen view a Composition is given from: its text, its Board, or both s
 _Avoid_: Presentation mode, presenter view, slideshow, teleprompter
 
 **Map**:
-The view that plots every Place with coordinates, and draws Journeys as routes through their Stops. Narrows to the Places worth seeing by Tag, title, the Book they are mentioned in, and whether anything mentions them at all. Each pin's shape shows its Place's kind, except a region, which is an area rather than a point and is shown by its Border, or by its name alone when it has none. Narrows to a Period as well, which the Timeline shares. A pin's colour answers a question the reader picks — kind (the default), Tag or Book — except that a Stop on a Journey being drawn wears the route's colour.
+The view that plots every Place with coordinates, and draws Journeys as routes through their Stops. Narrows to the Places worth seeing by Tag, title, the Book they are mentioned in, and whether anything mentions them at all. Each pin's shape shows its Place's kind, except a region, which is an area rather than a point and is shown by its Border, or by its name alone when it has none. Narrows to a Period as well, which the Timeline shares. A pin's colour answers a question the reader picks — kind (the default), Tag or Book — except that a Stop on a Journey being drawn wears the route's colour. Is drawn as one of two map types, Atlas or Topographic, the reader's choice on each Device.
 _Avoid_: Atlas, Globe, Geography view
 
 **Border**:

@@ -703,7 +703,7 @@ export const en = {
   map_hint:
     "Places with coordinates. Create a Place and set lat / lon to see it here.",
   no_places: "No Places with coordinates yet.",
-  map_credits: "Relief: Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Shapes: Natural Earth",
+  map_credits: "Heights: Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Shapes: Natural Earth",
   // MapLibre's own names: the ⓘ button that folds the credits, and a marker that has none of its own.
   map_credits_toggle: "Show or hide the credits",
   map_marker: "Map marker",
@@ -787,6 +787,8 @@ export const en = {
   map_legend_hide: "Hide legend",
   map_legend_kinds: "Kinds",
   map_legend_colour: "Colour",
+  map_type: "Map type",
+  map_type_opts: { atlas: "Atlas", topographic: "Topographic" } as Record<string, string>,
   journey_stops: "Stops",
   journey_stops_hint:
     "The Places this Journey passes through, in order of travel.",
@@ -889,9 +891,9 @@ export const en = {
     data: {
       openbible: "Bible places, by Stephen Smith, CC BY 4.0",
       acai: "French names of Bible places, by Mission Mutual, CC BY-SA 4.0",
-      natural_earth: "land, lakes and rivers of the Map, public domain",
-      mapzen: "the Map's relief (SRTM, GMTED2010, ETOPO1; public domain)",
-      osm: "the online Map tiles when zoomed in, ODbL",
+      natural_earth: "the Map's other coasts, lakes and rivers, public domain",
+      mapzen: "the Map's terrain heights, from which it draws relief, contours and the shores of the Sea of Galilee, the Dead Sea and the coast of Israel (SRTM, GMTED2010, ETOPO1; public domain)",
+      osm: "the online tiles of Set location's small map when zoomed in, ODbL",
     },
     about_command: "About Synesis",
     source_command: "Synesis source code",
