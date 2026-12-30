@@ -367,6 +367,104 @@ describe("Places", () => {
     });
   });
 
+  // The New Place dialog's notice (PLAN §42): each on its own copy, so a Place another test made is not known.
+  describe("the New Place dialog says when the Vault has the Place", () => {
+    freshVaultEachTest();
+    beforeEach(() => cy.openApp());
+
+    const lookup = "[data-testid=gazetteer] input";
+    const notice = "[data-testid=place-known]";
+
+    it("New Place: every name known for a Place says the Vault has it, and opens it (PLAN §42)", () => {
+      // An Alias of a Place the list does not know.
+      cy.bridge("create_document", { docType: "place", title: "Grandma's house", fields: { aliases: ["Nana's"] }, body: "" });
+      cy.openApp();
+      cy.runCommand("New Place");
+      // Its title, the other language, a modern name, another Bible spelling, an Alias.
+      for (const [typed, title] of [
+        ["Ephesus", "Ephesus"],
+        ["Éphèse", "Ephesus"],
+        ["Alexandria Troas", "Troas"],
+        ["Bethlehem Ephrathah", "Bethlehem"],
+        ["nana's", "Grandma's house"],
+      ]) {
+        cy.get(lookup).clear().type(typed);
+        cy.get(`${notice} [data-testid=place-known-place]`).should("have.length", 1).and("have.text", `You already have this Place: ${title}Open it`);
+      }
+      // A name the typed one only starts says nothing.
+      cy.get(lookup).clear().type("Eph");
+      cy.get("[data-testid=gazetteer-option]").should("exist");
+      cy.get(`${notice} [data-testid=place-known-place]`).should("not.exist");
+      // The title typed is checked too, while nothing is searched.
+      cy.get(lookup).clear();
+      cy.get("[data-testid=new-doc-title]").type("Corinth");
+      cy.get(`${notice} [data-testid=place-known-place]`).should("contain", "Corinth");
+      // Its button opens the Place, the focus on its title.
+      cy.get("[data-testid=new-doc-title]").clear().type("Ephesus");
+      cy.get("[data-testid=place-known-open]").click();
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+      cy.hubTitle("Ephesus");
+      cy.get("[data-testid=hub-header] [data-testid=doc-title]").should("have.focus");
+    });
+
+    it("New Place: a second Ephesus can still be created, the list's row saying the Vault has it (PLAN §42)", () => {
+      cy.runCommand("New Place");
+      cy.get(lookup).type("Ephesus");
+      cy.get("[data-testid=gazetteer-option][data-id=a5feb15][data-recognized]")
+        .find("[data-testid=place-row-tag]")
+        .should("have.text", "In your Vault");
+      cy.get("[data-testid=gazetteer-option][data-id=a5feb15]").click();
+      // Picked, the title is checked: still the notice.
+      cy.get("[data-testid=new-doc-title]").should("have.value", "Ephesus");
+      cy.get(`${notice} [data-testid=place-known-place]`).should("contain", "Ephesus");
+      cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+      cy.query<{ title: string; type: string }[]>({ kind: "list", docType: null }).then((docs) =>
+        expect(docs.filter((d) => d.type === "place" && d.title === "Ephesus")).to.have.length(2),
+      );
+    });
+
+    it("New Place: Bible places sharing the name, the notice says the Vault has one, the others stay pickable (PLAN §42)", () => {
+      cy.runCommand("New Place");
+      cy.get(lookup).type("Antioch");
+      cy.get(`${notice} [data-testid=place-known-place]`)
+        .should("have.length", 1)
+        .and("contain", "You already have one of the places of this name: Antioch");
+      // The Vault's is marked; Antioch in Pisidia says which it is, shows its verses, and is picked.
+      cy.get("[data-testid=gazetteer-option][data-id=ae41ab4][data-recognized]").should("exist");
+      cy.get("[data-testid=gazetteer-option][data-id=a6c704a]:not([data-recognized])")
+        .within(() => {
+          cy.get("[data-testid=place-row-note]").should("have.text", "in Pisidia");
+          cy.get("[data-testid=place-row-verses]").should("have.text", "Acts 13:14, 14:19, 14:21");
+        })
+        .click();
+      cy.get("[data-testid=new-doc-title]").should("have.value", "Antioch (of Pisidia)");
+      // Its own title is not the Vault's.
+      cy.get(`${notice} [data-testid=place-known-place]`).should("not.exist");
+    });
+
+    it("New Place in French at phone width: the notice wraps inside the dialog (PLAN §42)", () => {
+      cy.bridge("set_language", { lang: "fr" });
+      cy.viewport(360, 740);
+      cy.openApp();
+      cy.palette(">place");
+      cy.get("[data-testid=palette] [cmdk-item][data-value='create.place']").first().click();
+      cy.get(lookup).type("Antioche");
+      cy.get(`${notice} [data-testid=place-known-place]`).should("contain", "Vous avez déjà l’un des lieux de ce nom");
+      cy.get("[data-testid=new-doc-form]").then(($form) => {
+        const box = $form[0].getBoundingClientRect();
+        cy.get(`${notice}, ${notice} *`).each(($el) => {
+          const r = $el[0].getBoundingClientRect();
+          expect(r.right, $el.attr("data-testid") ?? $el[0].tagName).to.be.at.most(box.right + 1);
+        });
+      });
+      // Its button opens the Place and the focus lands on its title.
+      cy.get("[data-testid=place-known-open]").click();
+      cy.hubTitle("Antioch");
+      cy.get("[data-testid=hub-header] [data-testid=doc-title]").should("have.focus");
+    });
+  });
+
   it("Set location: the Antioch the page's Passage names comes first, with that verse (PLAN §40)", () => {
     cy.bridge("create_document", { docType: "place", title: "Where Paul preached", fields: {}, body: "Paul stood up in the synagogue, Acts 13:14.\n" });
     cy.bridge("create_document", { docType: "place", title: "Where the prophets met", fields: {}, body: "Prophets and teachers, Acts 13:1.\n" });

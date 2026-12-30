@@ -58,7 +58,9 @@ import {
   TYPE_FILTERS,
 } from "@/lib/paletteQuery";
 import { useStore } from "@/lib/store";
-import { pickedPlace, placeRow, type PickedPlace, type PlaceRow } from "@/lib/map";
+import { knownPlaces, pickedPlace, placeRow, type PickedPlace, type PlaceRow } from "@/lib/map";
+import { useNames } from "@/lib/useNames";
+import { focusOpenedTitle, KnownPlaceNotice } from "./KnownPlaceNotice";
 import { PlaceRowText } from "./PlaceRowText";
 import { IconButton, REMOVE_BUTTON } from "./IconButton";
 import { KindPicker } from "@/components/KindPicker";
@@ -357,31 +359,48 @@ function closeLookupList(e: KeyboardEvent): boolean {
  * A combobox like `DocPicker`'s: the arrows move through the rows, Enter
  * picks the one pointed at (or the only one), Escape closes the list.
  */
-function GazetteerPicker({
+export function GazetteerPicker({
   onPick,
   autoFocus,
   page,
+  name,
+  onOpen,
 }: {
   onPick: (hit: GazetteerHit, picked: PickedPlace) => void;
   autoFocus?: boolean;
   /** The page it is opened for, whose Passages put the places they name first. */
   page?: string;
+  /** The title the Place would get, checked against the Vault while nothing is searched. */
+  name?: string;
+  /**
+   * Open one of the Vault's Places the notice names (`KnownPlaceNotice`);
+   * without it there is no notice (Set location, on a Place that exists).
+   */
+  onOpen?: (doc: DocSummary) => void;
 }) {
   const t = useT();
   const lang = useLang();
   const s = useStore();
+  const vaultNames = useNames();
   const box = useCombobox("");
   const { q, setDraft } = box;
-  // The gazetteer is a table shipped with the app, not something the vault
-  // holds: only a change to the page's Passages changes what it answers.
+  // The name the notice checks: the one searched, else the title (PLAN §42).
+  const asked = q || (onOpen ? (name?.trim() ?? "") : "");
+  // Which of these the Vault holds is part of the answer, so any change asks again.
   const { data: hitsData } = useQuery<GazetteerHit[]>({
-    key: [q, page ?? null],
-    deps: page ? { ids: [page] } : { none: true },
-    enabled: q !== "",
-    fetch: () => api.gazetteer(q, 8, page ?? null),
+    key: [asked, page ?? null],
+    deps: { any: true },
+    enabled: asked !== "",
+    fetch: () => api.gazetteer(asked, 8, page ?? null),
   });
-  const hits = useMemo(() => (q ? (hitsData ?? []) : []), [q, hitsData]);
+  const answered = useMemo(() => (asked ? (hitsData ?? []) : []), [asked, hitsData]);
+  const hits = useMemo(() => (q ? answered : []), [q, answered]);
   const places = useMemo(() => s.docs.filter((d) => d.type === "place"), [s.docs]);
+  const known = useMemo(
+    () => knownPlaces(asked, places, vaultNames.entries, answered),
+    [asked, places, vaultNames, answered],
+  );
+  const recognized = (h: GazetteerHit) => h.vault.some((v) => v.tie === "same");
   const pick = (h: GazetteerHit) => {
     onPick(h, pickedPlace(h, lang, places));
     setDraft("");
@@ -401,6 +420,8 @@ function GazetteerPicker({
   });
   return (
     <div className="relative" data-testid="gazetteer">
+      {/* Above the box, so the open list never covers it. */}
+      {onOpen && <KnownPlaceNotice known={known} onOpen={onOpen} />}
       <Input
         {...inputProps}
         {...{ [LOOKUP]: "" }}
@@ -418,6 +439,8 @@ function GazetteerPicker({
               key={h.id}
               {...optionProps(i)}
               data-testid="gazetteer-option"
+              data-id={h.id}
+              data-recognized={recognized(h) || undefined}
               className={cn(
                 "flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent",
                 box.active === i && "bg-accent text-accent-foreground",
@@ -425,7 +448,8 @@ function GazetteerPicker({
               onClick={() => pick(h)}
             >
               <TypeDot type="place" className="mt-1.5" />
-              <PlaceRowText row={placeRow(h, s.books, lang)} />
+              {/* A Bible place the Vault holds says so, and can still be picked for a second one. */}
+              <PlaceRowText row={placeRow(h, s.books, lang)} tag={recognized(h) ? t.place_in_vault : undefined} />
             </li>
           ))}
         </ul>
@@ -554,6 +578,7 @@ export function Shell({
   wide,
   className,
   focusOnOpen,
+  onCloseAutoFocus,
   onClose,
   children,
 }: {
@@ -563,6 +588,8 @@ export function Shell({
   className?: string;
   /** What takes the focus as it opens, rather than the first control. */
   focusOnOpen?: RefObject<HTMLElement | null>;
+  /** As it closes; `preventDefault()` keeps the focus from going back where it was. */
+  onCloseAutoFocus?: (e: Event) => void;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -575,6 +602,7 @@ export function Shell({
           e.preventDefault();
           focusOnOpen.current.focus();
         }}
+        onCloseAutoFocus={onCloseAutoFocus}
         // A capture box's autocomplete popup has Escape first: the first
         // Escape closes only the popup, the next one the dialog (spec #206).
         onEscapeKeyDown={(e) => {
@@ -1153,6 +1181,8 @@ const TYPE_FIELDS: Record<
     sourceRef: RefObject<SourcePickerHandle | null>;
     /** The title box, where the focus goes when the last Alias is removed. */
     titleRef: RefObject<HTMLInputElement | null>;
+    /** Close the dialog and open one of the Vault's Places instead (PLAN §42). */
+    openPlace: (doc: DocSummary) => void;
   }) => ReactNode) | null
 > = {
   note: ({ f, set, s, t, sourceRef }) => (
@@ -1217,10 +1247,15 @@ const TYPE_FIELDS: Record<
       </div>
     </>
   ),
-  place: ({ f, set, title, setTitle, s, t, titleRef }) => (
+  place: ({ f, set, title, setTitle, s, t, titleRef, openPlace }) => (
     <>
-    <Field label={t.lookup_place}>
+    {/* Not a <label>: the notice under the box has a button of its own. The box is named by its aria-label. */}
+    <div className="grid min-w-0 gap-1.5">
+      <span aria-hidden className="text-xs font-medium text-muted-foreground">{t.lookup_place}</span>
       <GazetteerPicker
+        // The title typed or picked is checked too: the Vault may have it.
+        name={title}
+        onOpen={openPlace}
         // The page open behind the dialog: the places its Passages name come
         // first (PLAN §40). With none open, the order is the search's own.
         page={s.view.kind === "doc" ? s.view.id : undefined}
@@ -1237,7 +1272,7 @@ const TYPE_FIELDS: Record<
           if (h.kind) set("place_kind", h.kind);
         }}
       />
-    </Field>
+    </div>
     <div className="grid grid-cols-2 gap-3">
       <Field label={t.lat}>
         <Input
@@ -1392,6 +1427,13 @@ function NewDocument({
     clipping: clippingRef,
   };
   const clippingLabel = useId();
+  // Set when the dialog closes on a page it opened: the focus goes there, not back.
+  const afterClose = useRef<(() => void) | null>(null);
+  const openPlace = (doc: DocSummary) => {
+    afterClose.current = () => focusOpenedTitle(doc.title);
+    s.openDoc(doc.id);
+    onClose();
+  };
 
   const fetchMeta = async () => {
     if (!f.url) return;
@@ -1554,6 +1596,12 @@ function NewDocument({
       title={`${t.new} · ${t.types[type]}`}
       focusOnOpen={titleRef}
       onClose={onClose}
+      onCloseAutoFocus={(e) => {
+        const land = afterClose.current;
+        if (!land) return;
+        e.preventDefault();
+        land();
+      }}
       wide={type === "clipping"}
       // A Source picker's create panel, with a Clipping's date and Cover, can
       // make the form taller than the screen: it scrolls, its Create reachable.
@@ -1670,7 +1718,7 @@ function NewDocument({
             />
           </>
         )}
-        {TYPE_FIELDS[type]?.({ f, set, title, setTitle, s, t, sourceRef, titleRef })}
+        {TYPE_FIELDS[type]?.({ f, set, title, setTitle, s, t, sourceRef, titleRef, openPlace })}
         {error && <div className="text-sm text-destructive">{error}</div>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>

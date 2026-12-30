@@ -940,6 +940,9 @@ export const fr: Dict = {
   gazetteer_hint:
     "Lieux d’OpenBible.info (CC BY 4.0), à chercher par leur nom, une autre graphie biblique, leur nom moderne ou un Passage qui les nomme (« Actes 13 »). Choisissez-en un pour remplir les coordonnées.",
   place_row_verses: (n: number) => (n === 1 ? "1 verset" : `${n} versets`),
+  place_known: (title: string) => `Vous avez déjà ce Lieu\u202f: ${title}`,
+  place_known_one: (title: string) => `Vous avez déjà l’un des lieux de ce nom\u202f: ${title}`,
+  place_known_open: "L’ouvrir",
   place_in_vault: "Dans votre coffre",
   place_question_title: (title: string) => `Quel lieu est votre «\u202f${title}\u202f»\u202f?`,
   place_question_body: "Il se trouve à moins de 50 km de plusieurs lieux bibliques de ce nom. Lequel est-ce\u202f?",
