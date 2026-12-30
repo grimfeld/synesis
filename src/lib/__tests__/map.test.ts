@@ -976,6 +976,18 @@ describe("a picked Bible place under a title it keeps (PLAN §43)", () => {
     expect(aliasesUnder(pickedPlace(pisidia, "en", []), "Antioch")).toEqual(["Antioche"]);
   });
 
+  it("takes a title differing only in case as the name, keeping accents apart", () => {
+    // `[[ephesus]]`, Ephesus picked: "Ephesus" is no second name of the page.
+    const ephesus = hit("Ephesus", { id: "a-eph", name_fr: "Éphèse" });
+    expect(aliasesUnder(pickedPlace(ephesus, "en", []), "ephesus")).toEqual(["Éphèse"]);
+    expect(aliasesUnder(pickedPlace(ephesus, "en", []), "ephese")).toEqual(["Ephesus", "Éphèse"]);
+  });
+
+  it("keeps the pick's Aliases under its own title, one differing only in case included", () => {
+    const baal = pickedPlace(hit("Baal-gad", { id: "ae12e43", name_fr: "Baal-Gad" }), "en", []);
+    expect(aliasesUnder(baal, baal.title)).toEqual(["Baal-Gad"]);
+  });
+
   it("fills the New Place form as the pick's own front matter reads", () => {
     const yalvac = { ...pisidia, modern_name: "Yalvaç", kind: "settlement" };
     const picked = pickedPlace(yalvac, "en", []);

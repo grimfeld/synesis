@@ -398,12 +398,15 @@ export function pickedPlace(hit: GazetteerHit, lang: Lang, places: DocSummary[])
 /**
  * The Aliases a Bible place picked for a page titled `title` gets (the New
  * Place dialog, and a missing page made a Place, PLAN §43): the pick's names, its plain one and
- * the other language's, other than `title`. A title that says which place it
+ * the other language's, other than `title`, case aside (accents count). A title that says which place it
  * is ("Antioch (of Pisidia)") is not among them: no text names it so, and
  * its plain name already is one.
  */
 export function aliasesUnder(picked: PickedPlace, title: string): string[] {
-  return picked.names.filter((n) => n !== title);
+  // The pick's own title: its Aliases as they are, a French spelling in another case too.
+  if (title === picked.title) return picked.aliases;
+  const kept = title.toLowerCase();
+  return picked.names.filter((n) => n.toLowerCase() !== kept);
 }
 
 /**
