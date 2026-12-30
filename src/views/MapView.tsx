@@ -56,6 +56,7 @@ import { cssVar, esc } from "@/lib/utils";
 import { useLang, useT } from "@/i18n";
 import { ViewHeader } from "@/components/ViewHeader";
 import { MapFilterRow } from "@/components/MapFilterRow";
+import { byTestid, useRowFocus } from "@/components/FilterRow";
 import { MapColorBy } from "@/components/MapColorBy";
 import { MapLegend } from "@/components/MapLegend";
 import { MapPanel } from "@/components/MapPanel";
@@ -371,6 +372,13 @@ export function MapView() {
   );
   const filtered = isFiltered(pf, activeCount(mf));
   const clearFilters = useClearMapFilters();
+  // Clear filters in the empty Map goes with the message: the row's first
+  // button (Filter on a phone) takes the focus.
+  const rowFocus = useRowFocus(view);
+  const clearFromEmpty = () => {
+    rowFocus.later(byTestid(narrow ? "map-filter" : "period"));
+    clearFilters();
+  };
 
   // Event marks at the Places on screen, numbered per Place so they stack.
   const marks = useMemo(() => {
@@ -949,7 +957,7 @@ export function MapView() {
                 variant="outline"
                 className="pointer-events-auto"
                 data-testid="map-empty-clear"
-                onClick={clearFilters}
+                onClick={clearFromEmpty}
               >
                 {t.tl_filter_clear}
               </Button>

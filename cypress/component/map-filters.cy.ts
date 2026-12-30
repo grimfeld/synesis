@@ -211,6 +211,8 @@ describe("Map: the row of filters", () => {
     cy.get("[data-testid=map-empty-clear]").click();
     cy.get("[data-testid=map-empty]").should("not.exist");
     active(0);
+    // The button has gone with the message: the row's first button takes the focus.
+    cy.get(`${row} [data-testid=period]`).should("have.focus");
   });
 
   it("wraps many entries onto more lines, a long name cut with the full text in its tooltip", () => {
