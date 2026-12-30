@@ -102,8 +102,11 @@ export function packRows<T extends PackItem>(
   ypp: number,
 ): Section<T>[] {
   const byKind = new Map<DocType, T[]>();
-  for (const it of items)
-    byKind.set(it.type, [...(byKind.get(it.type) ?? []), it]);
+  for (const it of items) {
+    const group = byKind.get(it.type);
+    if (group) group.push(it);
+    else byKind.set(it.type, [it]);
+  }
   return [...byKind.keys()]
     .sort((a, b) => kindRank(a) - kindRank(b) || a.localeCompare(b))
     .map((kind) => {
