@@ -7,8 +7,8 @@
 // height and shaded by MapLibre in the map's look (#427). Nothing is fetched
 // from outside the app.
 //
-// The small maps (a Place's page, Set location) still draw the same atlas on
-// Leaflet, in `atlas.ts`, until #412's part 3.
+// The small maps (a Place's page, Set location) draw it too (#431,
+// `SmallMap.tsx`).
 import type {
   ExpressionSpecification,
   GeoJSONSourceSpecification,

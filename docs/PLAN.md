@@ -64,7 +64,7 @@ Files are named in English. UI is localised (English and French in alpha, built 
 - **Rust engine:** vault watcher, markdown + Passage parser, SQLite index (search, backlinks, graph, coverage), CRDT (Loro or Automerge), sync transports, external-edit reconciliation on launch.
 - **React + TypeScript + Tailwind + Vite** UI with an in-memory mirror of the index; never touches files directly.
 - **CodeMirror 6** live-preview editor.
-- **Leaflet or MapLibre** map view. *Decided (issue #418):* MapLibre GL JS for the Map view, for continuous zoom; Leaflet for the small maps until #412's part 3.
+- **Leaflet or MapLibre** map view. *Decided (issue #418):* MapLibre GL JS for the Map view, for continuous zoom; the small maps followed in #412's part 3 (#431).
 - Engine API vocabulary: get document, replace body, links to, search, subscribe to changes.
 
 ## 7. Alpha scope
@@ -1099,6 +1099,15 @@ meaning and the Map an atlas look. Vocabulary in [CONTEXT.md](../CONTEXT.md)
     lookup and a click on the map stay, and the field shows the position they
     pick, written in the app's language. The position is saved rounded to
     four decimals, as before. At phone width the field takes the full width.
+17. **The small maps are the Map's own** (spec #420, ticket #431). A Place's
+    small map and Set location's map are MapLibre maps on the bundled atlas,
+    in the chosen map type (`useSmallMap` in `src/components/SmallMap.tsx`,
+    over `createMap`); the Place's is a still picture with its badge, and a
+    click on Set location's picks the position. Each frees its graphics
+    memory when it closes, since a browser keeps only a few WebGL contexts
+    and drops the oldest, which would leave a map blank. Without WebGL2 a
+    Place's page says why in its small map's box, and Set location says it in
+    its map's place and keeps the lookup and the Coordinates field.
 
 ### Build order
 

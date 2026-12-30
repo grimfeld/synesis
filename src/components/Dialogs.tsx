@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -61,7 +60,6 @@ import { useStore } from "@/lib/store";
 import { hitName, placeRow, type PlaceRow } from "@/lib/map";
 import { PlaceRowText } from "./PlaceRowText";
 import { KindPicker } from "@/components/KindPicker";
-import { addAtlas } from "@/lib/atlas";
 import { formatCoordinates, readCoordinates } from "@/lib/coordinates";
 import { quoteBody } from "@/lib/clippingBody";
 import { snippetParts } from "@/lib/snippet";
@@ -107,7 +105,7 @@ import { SourcePicker, closePickerList, createSource, type SourcePickerHandle } 
 import { CLIPPING_SOURCE, NOTE_SOURCE, PART_OF_SOURCE, type SourceDraft } from "@/lib/sourcePicker";
 import { keepZoneClosed } from "@/editor/active";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import L from "leaflet";
+import { SmallMapCannotDraw, placePinHtml, useSmallMap } from "./SmallMap";
 import { diffLines, diffStats } from "@/lib/diff";
 import { highlightedRow, movedTo, type Moved } from "@/lib/paletteHighlight";
 import { Field } from "./Field";
@@ -470,47 +468,21 @@ function SetLocation({
     setText(formatCoordinates(lat, lon, lang));
     setWrong(null);
   });
-  const map = useRef<L.Map | null>(null);
-  const marker = useRef<L.CircleMarker | null>(null);
-  // A callback ref: runs exactly when the node attaches inside the dialog's portal.
-  const host = useCallback(
-    (el: HTMLDivElement | null) => {
-      if (!el) {
-        map.current?.remove();
-        map.current = null;
-        return;
-      }
-      if (map.current) return;
-      const m = L.map(el, {
-        center: pos,
-        zoom: doc?.lat != null ? 8 : 6,
-        zoomControl: true,
-      });
-      addAtlas(m);
-      const color =
-        getComputedStyle(document.documentElement)
-          .getPropertyValue("--c-place")
-          .trim() || "#c04f6b";
-      marker.current = L.circleMarker(pos, {
-        radius: 8,
-        color,
-        fillColor: color,
-        fillOpacity: 0.85,
-        weight: 1.5,
-      }).addTo(m);
-      m.on("click", (e: L.LeafletMouseEvent) => {
-        picked.current(e.latlng.lat, e.latlng.lng);
-        setModern(null);
-      });
-      map.current = m;
-      setTimeout(() => m.invalidateSize(), 50);
+  // The Map's base map in the chosen map type (#431); a click picks a position.
+  const small = useSmallMap({
+    center: pos,
+    zoom: doc?.lat != null ? 7 : 5,
+    pinHtml: placePinHtml(null, null),
+    pinTestId: "set-location-pin",
+    onClick: (lat, lon) => {
+      picked.current(lat, lon);
+      setModern(null);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
+  });
+  const { map, pin } = small;
   useEffect(() => {
-    marker.current?.setLatLng(pos);
-  }, [pos]);
+    pin.current?.setLngLat([pos[1], pos[0]]);
+  }, [pos, pin]);
   /** Typed or pasted: a position moves the pin and the map; anything else changes nothing. */
   const type = (value: string) => {
     setText(value);
@@ -519,8 +491,8 @@ function SetLocation({
     setWrong(null);
     setPos([r.lat, r.lon]);
     setModern(null);
-    const m = map.current;
-    m?.setView([r.lat, r.lon], Math.max(m.getZoom(), 8));
+    const m = map.current?.map;
+    m?.jumpTo({ center: [r.lon, r.lat], zoom: Math.max(m.getZoom(), 7) });
   };
   /** Says what is wrong with the field's text; true when it is a position. */
   const check = () => {
@@ -550,14 +522,23 @@ function SetLocation({
           onPick={(h) => {
             picked.current(h.lat, h.lon);
             setModern(h.modern_name);
-            map.current?.setView([h.lat, h.lon], 8);
+            map.current?.map.flyTo({ center: [h.lon, h.lat], zoom: 7 });
           }}
         />
-        <div
-          ref={host}
-          data-testid="set-location-map"
-          className="h-72 w-full overflow-hidden rounded-xl border"
-        />
+        {small.cannotDraw ? (
+          // The lookup above and the coordinates below still set the position.
+          <SmallMapCannotDraw
+            testId="set-location-map-cannot-draw"
+            text={t.set_location_cannot_draw}
+            className="h-auto min-h-24 rounded-xl border"
+          />
+        ) : (
+          <div
+            ref={small.ref}
+            data-testid="set-location-map"
+            className="h-72 w-full overflow-hidden rounded-xl border"
+          />
+        )}
         <div className="grid min-w-0 gap-1">
           <label htmlFor={fieldId} className="text-xs text-muted-foreground">
             {t.coordinates}

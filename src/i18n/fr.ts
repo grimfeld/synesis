@@ -954,6 +954,10 @@ export const fr: Dict = {
     "Tapez une latitude et une longitude, par exemple 31,7794 ; 35,2397.",
   coordinates_range:
     "La latitude va de -90 à 90 et la longitude de -180 à 180.",
+  small_map_cannot_draw:
+    "Cette carte ne peut pas être dessinée ici : il faut WebGL2, que cet appareil n’offre pas (sur un Mac, il est arrivé avec Safari 15).",
+  set_location_cannot_draw:
+    "La carte ne peut pas être dessinée ici : il faut WebGL2, que cet appareil n’offre pas. Cherchez le lieu ci-dessus ou tapez ses coordonnées ci-dessous.",
   show_on_map: "Voir sur la carte",
   from_source: (n: string) => `de ${n}`,
   wizard: {

@@ -84,11 +84,6 @@ after(() => {
 Cypress.on("window:before:load", (win) => {
   cy.stub(win.console, "error").callsFake((...args: unknown[]) => {
     const text = args.map(String).join(" ");
-    // Set location's small Leaflet map still fetches OpenStreetMap tiles past
-    // zoom 7 (until #412's part 3), blocked offline: not an app error. Only
-    // those: the Map asks nothing of the network (ADR 0030), so any other
-    // failed request is one.
-    if (/tile\.openstreetmap\.org/.test(text)) return;
     throw new Error("console.error: " + text);
   });
 });
