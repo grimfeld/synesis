@@ -89,7 +89,6 @@ function RowSubjectMark({
         laneId={it.id}
         mid={BAR_MID}
         fadeId={fadeId}
-        inlineLabel={false}
         // Its title and all its own Dates: the row shows one of them.
         name={laneName(it.lane)}
         onCluster={onCluster}

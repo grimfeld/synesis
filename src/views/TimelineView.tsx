@@ -68,7 +68,6 @@ import {
   formatYear,
   placeMarks,
   propertyNames,
-  resolveLabels,
   type EventLine,
   type Lane,
   type LaneInput,
@@ -514,9 +513,9 @@ export function TimelineView() {
   const [hover, setHover] = useState<{ key: string; on: Emphasis } | null>(
     null,
   );
+  // No labels: the Events Lane's titles go under its marks (`eventTitles`).
   const placedFor = useCallback(
-    (lane: Lane) =>
-      resolveLabels(placeMarks(lane.marks, x, GUTTER + plotW), labelWidth, GUTTER + plotW),
+    (lane: Lane) => placeMarks(lane.marks, x, GUTTER + plotW),
     [x, GUTTER, plotW],
   );
   const showCard = (p: Placed, cx: number, cy: number, on: Emphasis) =>

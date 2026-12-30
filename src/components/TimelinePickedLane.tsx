@@ -137,7 +137,6 @@ export function TimelinePickedLane({
               laneId={lane.id}
               mid={mid}
               fadeId={`${fadeId}-${j}`}
-              inlineLabel={false}
               ids={{ mark: "tl-pick-mark", cluster: "tl-pick-cluster" }}
               onCluster={onCluster}
               onPick={onPick}

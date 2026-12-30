@@ -66,15 +66,14 @@ const activates = (e: ReactKeyboardEvent) => e.key === "Enter" || e.key === " ";
 
 /**
  * One placed mark: a bar for a span, a point, or a Cluster's count, centred
- * on `mid`. Its inline label is drawn after it unless `inlineLabel` is off
- * (the picked Lane stacks its labels below instead).
+ * on `mid`. Its label is drawn by whoever places it (the Events Lane's titles,
+ * the picked Lane's lines, a Subject's name on its row).
  */
 export function LaneMark({
   p,
   laneId,
   mid,
   fadeId,
-  inlineLabel = true,
   ids = LANE_IDS,
   name,
   onCluster,
@@ -88,7 +87,6 @@ export function LaneMark({
   mid: number;
   /** This mark's own fade gradient id. */
   fadeId: string;
-  inlineLabel?: boolean;
   ids?: MarkTestIds;
   /** What a screen reader hears, when not the mark's own title and Date (`markName`). */
   name?: string;
@@ -215,15 +213,6 @@ export function LaneMark({
         />
       )}
       {ring}
-      {inlineLabel && p.label != null && !cluster && !onLane && (
-        <text
-          x={(p.x2 ?? p.x) + 8}
-          y={mid + 4}
-          className="pointer-events-none fill-foreground text-[11px]"
-        >
-          {p.label}
-        </text>
-      )}
     </g>
   );
 }
@@ -289,8 +278,6 @@ export function TimelineLane({
             laneId={lane.id}
             mid={mid}
             fadeId={`${fadeId}-${j}`}
-            // The titles are drawn under the marks instead.
-            inlineLabel={false}
             onCluster={onCluster}
             onPick={onPick}
             onEnter={onEnter}
