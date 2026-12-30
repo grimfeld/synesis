@@ -1738,3 +1738,30 @@ Emmaus is there at Qalunya, with Deir el Azar as a site of the user's own; the T
 #### Out of scope
 
 How the Map draws possible sites or an uncertain main site (the Map rework); more than one main site; Dates or Sources on a site, whose arguments go in the Place's own text.
+
+### The verses that name a Place
+
+A Place's page showed what the user wrote about the Place, not where Scripture names it.
+
+#### The verses
+
+1. **Read from the list, never copied.** They are the verses the list of Bible places (§43) gives the Place's `bible_place`, a merged entry's ID included, and are not written to the file.
+2. **Not Mentions.** They never enter the index, so Coverage, the Graph, Backlinks and Candidates do not change.
+3. **Cited, as Coverage says it.** Each verse says whether a document of the Vault cites it, from the same index rows Coverage counts: a Passage that takes the verse in counts, a whole Chapter too. One query answers for all of a Place's verses, 955 for Jerusalem (`place_verses`, `crates/engine/src/place_verses.rs`).
+4. **English translations.** The list indexes ten of them, so another Bible may name the place in slightly different verses; the section says so, in every language.
+
+#### On the page
+
+1. **Named in the Bible** (`src/components/PlaceVerses.tsx`) comes after the Place's Events and Characters: the total, then the Books in Bible order, each a button with its count that opens and closes it.
+2. **A short list starts open, a long one closed:** up to 20 verses in all, every Book is open (Corinth's 11); past that, every Book is closed (Jerusalem's 955). What the user opens or closes is not remembered once they leave the page.
+3. **Inside a Book, the verses wrap by Chapter,** the Chapter's number written once, so a Book with many verses stays compact at phone width. A click on a verse opens its page.
+4. **A cited verse** has a check mark and is bold, not only coloured; its label says it in words for a screen reader, and one line above the Books says what the mark means when any verse has it. A verse cited while the page is open is marked at once.
+5. **No section** for a Place without an ID, with an ID no entry has, or whose entry has no verses (Israel and Judah, added to the list by hand).
+
+#### The Tutorial
+
+*Hubs & Backlinks* teaches the section on Jerusalem's page.
+
+#### Out of scope
+
+The places a Verse names, on the Verse's page; choosing the Place's entry in the list from its page (#394).
