@@ -209,6 +209,24 @@ describe("Map: a Place's card", () => {
     marker("Corinth").should("have.focus");
   });
 
+  it("on a phone, Open Hub is not covered by the map type and legend", () => {
+    cy.viewport(390, 700);
+    cy.openApp();
+    cy.get("[data-sidebar=trigger]").first().click();
+    cy.get("[data-testid=nav-map]").click();
+    cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+    mapFitted();
+    pin("Jerusalem").click({ force: true });
+    card().should("have.attr", "data-layout", "sheet");
+    mapSettled();
+    // The button ends the sheet's content. No `force` and no scrolling by the
+    // click: it must reach the button where a finger finds it.
+    card().find("[data-testid=map-pin-card-events]").should("exist");
+    card().scrollTo("bottom");
+    card().find("[data-testid=map-pin-card-open]").click("top", { scrollBehavior: false });
+    cy.hubTitle("Jerusalem");
+  });
+
   for (const width of [390, 320]) {
     it(`is a sheet from the bottom on a ${width}px phone, at most half the screen, its pin above it`, () => {
       cy.viewport(width, 700);

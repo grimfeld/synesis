@@ -98,8 +98,9 @@ export function MapPinCard({ map, at, card, height, sheet, focus, onClose, onOpe
       data-testid="map-pin-card"
       data-id={card.id}
       data-layout={sheet ? "sheet" : "card"}
+      // Above the map type and legend, which come later in the page.
       className={
-        "absolute z-[1000] flex min-w-0 flex-col gap-2 bg-popover p-3 text-xs text-popover-foreground outline-none " +
+        "absolute z-[1001] flex min-w-0 flex-col gap-2 bg-popover p-3 text-xs text-popover-foreground outline-none " +
         (sheet
           ? "thin-scroll inset-x-0 bottom-0 max-h-[50dvh] overflow-auto rounded-t-xl border-t shadow-[0_-4px_12px_rgb(0_0_0/0.08)]"
           : "thin-scroll w-72 max-w-[calc(100%-1rem)] max-h-[calc(100%-1rem)] overflow-auto rounded-md border shadow-md")
