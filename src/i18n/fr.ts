@@ -945,7 +945,7 @@ export const fr: Dict = {
   use_location: "Utiliser cette position",
   lookup_place: "Chercher un lieu biblique",
   gazetteer_hint:
-    "Lieux d’OpenBible.info (CC BY 4.0), à chercher par leur nom, une autre graphie biblique ou leur nom moderne. Choisissez-en un pour remplir les coordonnées.",
+    "Lieux d’OpenBible.info (CC BY 4.0), à chercher par leur nom, une autre graphie biblique, leur nom moderne ou un Passage qui les nomme (« Actes 13 »). Choisissez-en un pour remplir les coordonnées.",
   place_row_verses: (n: number) => (n === 1 ? "1 verset" : `${n} versets`),
   place_map_hint:
     "Cliquez sur la carte pour définir la position, ou cherchez le lieu ci-dessus.",

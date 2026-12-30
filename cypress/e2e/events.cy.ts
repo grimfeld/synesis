@@ -406,6 +406,19 @@ describe("An Event's Place on its Hub", () => {
     cy.docByTitle("Corinth").its("type").should("equal", "place");
   });
 
+  it("offers a Place the Vault holds when a Passage names it, and ties that page (PLAN §40)", () => {
+    cy.openDoc("Return from exile");
+    cy.get("[data-testid=hub-event-place-remove]").click();
+    cy.get(row).should("not.exist");
+    cy.get(add).click();
+    // Acts 13:1 names Antioch, which the demo Vault holds under that title alone.
+    cy.get(search).type("Acts 13");
+    cy.get(`${picker} [data-testid=picker-option]`).should("not.exist");
+    cy.get(`${picker} [data-testid=picker-extra]`).first().should("have.text", "Antioch").click();
+    cy.docByTitle("Antioch").then((d) => cy.get(row).should("have.attr", "data-id", d.id));
+    fileSays("Return from exile", "place tied", (text) => /^place: "\[\[Antioch\]\]"$/m.test(text));
+  });
+
   it("creates a missing Place, or one from the Bible places with its position", () => {
     cy.openDoc("Return from exile");
     cy.get("[data-testid=hub-event-place-remove]").click();

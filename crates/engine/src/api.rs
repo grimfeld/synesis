@@ -322,7 +322,8 @@ pub fn linkables(v: &Vault, id: &str, text: &str) -> crate::Result<Vec<Linkable>
 
 /// Bible places by name for a picker on `page` (PLAN §40): those its
 /// Passages name come first ([`crate::gazetteer::search_cited`]). With no
-/// page, or one citing no Scripture, by name, then mentions.
+/// page, or one citing no Scripture, by name, then mentions. A query that is
+/// a Passage ("Acts 13") then lists the places it names, in verse order.
 pub fn gazetteer(
     v: &Vault,
     query: &str,

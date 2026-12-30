@@ -635,6 +635,8 @@ export interface PickerExtra {
   place?: PlaceRow;
   /** Its dot's colour. */
   type: DocType;
+  /** The document it picks, when it is one: left out when the matches already list it. */
+  doc?: string;
   onPick: () => void;
 }
 
@@ -722,7 +724,10 @@ export function DocPicker({
   const matches = found.matches.map((m) => m.doc);
   const exact = found.exact?.doc ?? null;
   const canCreate = offersCreate(found, q, !!onCreate);
-  const more = extras ?? [];
+  const more = useMemo(() => {
+    const listed = new Set([...found.matches, ...found.unavailable].map((m) => m.doc.id));
+    return (extras ?? []).filter((x) => !x.doc || !listed.has(x.doc));
+  }, [extras, found]);
   const queried = useRef(onQuery);
   queried.current = onQuery;
   useEffect(() => queried.current?.(q), [q]);

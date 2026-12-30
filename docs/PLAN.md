@@ -1502,7 +1502,7 @@ The New Place dialog's lookup, **Set location**, a Journey's Stop picker and the
 1. **What a row reads.** The name (its number dropped: "Antioch", not "Antioch 2"), and beside it the note that tells it apart when the name is shared ("in Pisidia"); then, muted, the modern name when it is not the name itself, the first verses as Passages in the app's language ("Acts 13:14, 14:19, 14:21", the book named again only when it changes) and how many verses name it in all ("4 verses"). A place with no verses (Israel, Judah) shows none and no count. A picker that makes a Place on the pick adds "New Place".
 2. **One shape, one place to change it.** `placeRow` (`src/lib/map.ts`) turns a `GazetteerHit` into the row and `PlaceRowText` (`src/components/PlaceRowText.tsx`) draws it; the Stop picker's choices (`stopChoices`) and the shared picker's (`lookupChoices`) carry it. `hitName` gives both the row's name and the title a pick gives the Place, so a name in the app's language is one change.
 3. **Rows wrap.** Every part breaks onto the next line rather than widening the row or being cut off, at phone width and in French (`locales.cy.ts`).
-4. **The hint** under the lookup says places are found by their name, another Bible spelling or their modern name.
+4. **The hint** under the lookup says places are found by their name, another Bible spelling, their modern name or a Passage that names them.
 
 ### The order by the page's Passages (spec #404)
 
@@ -1512,6 +1512,15 @@ When several Bible places share a name, the one the page is about comes first: a
 2. **The matching verse is shown.** A hit in the first two bands carries it (`cited_verse`), and its row lists it first ("Acts 13:14, 14:19, 14:21"); the rest show their first verses as before.
 3. **Which page.** The engine reads the page's cited verses from the index (`api::gazetteer(v, query, limit, page)`), so a picker passes only the page's id. The shared Place picker (a Character's, an Event's, Born / Died) and **Set location** pass their own page; a Journey's Stop picker passes the Journey's; the New Place dialog passes the page open behind it in the last-used Pane, and with no page open (Home, the Map, any other view) it passes none.
 4. **No page, or no Scripture on it:** the order is as it was, best name match then most-mentioned. Nothing is ever chosen for the user, and the user's own Places still come before the list's.
+
+### Search by Passage (spec #405)
+
+Typing a Passage in any Place picker lists every place named in it, so the user need not know their names already: "Acts 13" offers Antioch, Cyrene, Cyprus, Seleucia, Salamis, Paphos and the rest.
+
+1. **Read by the Passage parser**, in either language and with any of its Book names ("Acts 13", "Actes 13", "Ac 13:4-14"), the first letter's case aside, so a query reads as it would in a Note. The whole query must be the reference; anything else around it makes it a name only.
+2. **A Passage needs a number.** A bare Book name is searched as a name only: "Dan" finds the place, "Dan 5" the Chapter.
+3. **Name matches first.** Places whose name matches come first, in the order of the bands above; then each other place named in the Passage, once, by the first of its verses there, the most-mentioned first at the same verse. That verse is the hit's `cited_verse`, so its row lists it first.
+4. **The picker's usual limit** applies to the whole list. The user's own Places still come before the list's, and a Passage naming no place shows what each picker shows when nothing is found.
 
 ### French names (ticket #407)
 

@@ -4015,6 +4015,64 @@ mod tests {
         assert!(!v.index.parser_stale().unwrap());
     }
 
+    /// Matthew 2:23 was no verse to the parser before version 4, and a whole
+    /// "Matthew 2" stopped at verse 22. Opening that index re-reads the
+    /// unchanged files, so both name the verse.
+    #[test]
+    fn a_verse_added_to_the_versification_is_found_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("Notes")).unwrap();
+        fs::write(dir.path().join("Notes/verse.md"), "Matthew 2:23.\n").unwrap();
+        fs::write(dir.path().join("Notes/chapter.md"), "Matthew 2.\n").unwrap();
+        let data = dir.path().join(".data");
+        let mut v = Vault::open(dir.path().join("."), &data, Lang::En).unwrap();
+        let local = v.local_dir.clone();
+        // That build made no page for the verse either.
+        let page = crate::templates::scripture_path(40, Some(2), Some(23));
+        fs::remove_file(dir.path().join(&page)).unwrap();
+        v.forget(&page).unwrap();
+        let before: Vec<(String, String)> = v
+            .markdown_files()
+            .into_iter()
+            .map(|(rel, _)| {
+                let text = fs::read_to_string(dir.path().join(&rel)).unwrap();
+                (rel, text)
+            })
+            .collect();
+        drop(v);
+
+        // The index as the build before parser version 4 left it.
+        {
+            let conn = rusqlite::Connection::open(local.join("index.sqlite")).unwrap();
+            conn.execute_batch(
+                "DELETE FROM mentions WHERE book = 40 AND chapter = 2 AND verse = 23;
+                 PRAGMA user_version = 3;",
+            )
+            .unwrap();
+        }
+
+        let v = Vault::open(dir.path().join("."), &data, Lang::En).unwrap();
+        let mut found: Vec<String> = v
+            .index
+            .mentions_of(40, Some(2), Some(23), Lang::En, None)
+            .unwrap()
+            .into_iter()
+            .map(|m| m.doc.path)
+            .filter(|p| p.starts_with("Notes/"))
+            .collect();
+        found.sort();
+        assert_eq!(found, ["Notes/chapter.md", "Notes/verse.md"]);
+        assert!(!v.index.parser_stale().unwrap());
+
+        // The re-read adds the verse's page and edits no file there was.
+        assert!(dir.path().join(&page).is_file());
+        assert_eq!(v.markdown_files().len(), before.len() + 1);
+        for (rel, text) in before {
+            let now = fs::read_to_string(dir.path().join(&rel)).unwrap();
+            assert_eq!(now, text, "{rel}");
+        }
+    }
+
     /// A "?" typed before a Date could be a guess was no Date to the old
     /// parser. Opening that index re-reads the file, unchanged, into a guess.
     #[test]

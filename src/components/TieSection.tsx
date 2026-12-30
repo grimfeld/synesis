@@ -204,8 +204,8 @@ export function TieSection({
 const PLACE: DocSummary["type"][] = ["place"];
 
 /**
- * The Place picker: the Vault's Places by title or Alias, then the bundled
- * Bible places the Vault does not hold (picking one makes the Place with its
+ * The Place picker: the Vault's Places by title or Alias, then those the
+ * search found by a Passage, then the bundled Bible places the Vault does not hold (picking one makes the Place with its
  * position, as adding a Stop to a Journey does), then "Create Place “X”".
  */
 export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
@@ -236,16 +236,25 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
   const extras = useMemo<PickerExtra[]>(
     () =>
       q && hits
-        ? lookupChoices(q, places, hits, s.books, lang).map((c) => ({
-            key: c.hit.id,
-            label: c.title,
-            detail: t.journey_stop_new,
-            place: c.row,
-            type: "place" as const,
-            onPick: () => void make(c.title, placeFields(c.hit)),
-          }))
+        ? lookupChoices(q, places, hits, s.books, lang).flatMap((c): PickerExtra[] => {
+            if (c.kind === "place")
+              // A Place the Vault holds that the search found by a Passage.
+              return exclude.has(c.doc.id)
+                ? []
+                : [{ key: c.doc.id, doc: c.doc.id, label: c.doc.label, type: "place", onPick: () => onPick(c.doc) }];
+            return [
+              {
+                key: c.hit.id,
+                label: c.title,
+                detail: t.journey_stop_new,
+                place: c.row,
+                type: "place",
+                onPick: () => void make(c.title, placeFields(c.hit)),
+              },
+            ];
+          })
         : [],
-    [q, hits, places, s.books, t, make, lang],
+    [q, hits, places, s.books, t, make, lang, exclude, onPick],
   );
   return (
     <DocPicker
