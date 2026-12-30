@@ -185,7 +185,7 @@ pub fn edit_place_sites(fm: &Map<String, Value>, edit: &SiteEdit) -> Vec<Propert
             };
             let mut out = vec![set("lat", to.lat.into()), set("lon", to.lon.into())];
             if let Some(name) = &to.name {
-                out.push(set("modern_name", name.as_str().into()));
+                out.push(set("modern_name", one_line(name).into()));
             }
             // The user's word was said of the site that is no longer the main
             // one. Any other text there says nothing the app reads: it stays.
@@ -875,6 +875,13 @@ mod tests {
             }
         }
         assert_eq!(moved_by_a_swap, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_name_with_a_line_break_goes_into_the_modern_name_on_one_line() {
+        let fm = format!("{EMMAUS}possible_sites: [\"Tell\\nnorth (1, 2)\"]\n");
+        let after = swap(&fm, "Tell\nnorth");
+        assert_eq!(after["modern_name"], "Tell north");
     }
 
     #[test]
