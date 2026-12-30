@@ -750,18 +750,28 @@ export function TimelineView() {
     if (!at) return;
     const subject = plot.getAttribute("data-plot") === "pick" ? picked : null;
     const docs = s.docs;
-    host.current?.focus({ preventScroll: true });
     api
       .writeDate(at, lang, "")
-      .then((start) =>
+      .then((start) => {
+        addOpen.current = true;
         s.setDialog({
           kind: "new",
           type: "event",
           fields: spotEventFields(start, subject, docs),
-        }),
-      )
+        });
+      })
       .catch(console.error);
   }
+  // The New Event window an empty spot opened, closed without leaving the
+  // Timeline (Cancel, Escape): the focus it held goes back to the Timeline,
+  // never to nowhere. The dialog hands it to no trigger, as it has none.
+  const addOpen = useRef(false);
+  useEffect(() => {
+    if (s.dialog || !addOpen.current) return;
+    addOpen.current = false;
+    const el = document.activeElement;
+    if (!el || el === document.body) host.current?.focus({ preventScroll: true });
+  }, [s.dialog]);
 
   return (
     <div
