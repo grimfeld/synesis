@@ -151,7 +151,7 @@ export const fr: Dict = {
   map_card_journeys: "Voyages",
   map_card_books: "Livres",
   map_card_mentions: (count: number, n: string) => (count === 1 ? "Mentionné dans 1 document" : `Mentionné dans ${n} documents`),
-  map_card_more: (n: number) => `Afficher ${n} de plus`,
+  map_card_more: (n: string) => `Afficher ${n} de plus`,
   map_card_tie: {
     lived: (at: string | null) => (at ? `A vécu à ${at}` : "A vécu ici"),
     born: (date: string | null, at: string | null) => (at ? `Naissance à ${at}` : "Naissance ici") + (date ? ` · ${date}` : ""),

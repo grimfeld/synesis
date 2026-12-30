@@ -160,6 +160,7 @@ function Part({
   open?: boolean;
 }) {
   const t = useT();
+  const fmt = useFormat();
   const [shown, setAll] = useState(false);
   const all = shown || open;
   const list = useRef<HTMLUListElement>(null);
@@ -190,7 +191,7 @@ function Part({
             setAll(true);
           }}
         >
-          {t.map_card_more(rows.length - few.length)}
+          {t.map_card_more(fmt.number(rows.length - few.length))}
         </button>
       )}
     </section>

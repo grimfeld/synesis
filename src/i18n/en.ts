@@ -156,7 +156,7 @@ export const en = {
   map_card_books: "Books",
   /** `n` is `count` formatted in the app's language. */
   map_card_mentions: (count: number, n: string) => (count === 1 ? "Mentioned in 1 document" : `Mentioned in ${n} documents`),
-  map_card_more: (n: number) => `Show ${n} more`,
+  map_card_more: (n: string) => `Show ${n} more`,
   map_card_tie: {
     lived: (at: string | null) => (at ? `Lived in ${at}` : "Lived here"),
     born: (date: string | null, at: string | null) => (at ? `Born in ${at}` : "Born here") + (date ? ` · ${date}` : ""),
