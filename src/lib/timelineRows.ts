@@ -378,3 +378,45 @@ export function nameAtRight(
   const cut = cutName(name, room, widthOf);
   return widthOf(cut) <= room ? cut : "";
 }
+
+/** A Tab stop in the rows: a section's title, or a Subject's mark. */
+export type RowStop = { kind: "section"; section: DocType } | { kind: "subject"; id: string };
+
+/**
+ * The rows' Tab order over the whole layout, drawn or not (spec #384): each
+ * section's title, then its Subjects row by row, by where each bar starts in
+ * a row (then by id). The page draws a section's Subjects by start alone, so
+ * a repack slides them (`TimelineRows`); Tab follows the rows instead, and the
+ * view draws the row of the next stop before focusing it. A Subject `shown`
+ * rejects (nothing of it on screen) is no stop, nor a folded section's.
+ */
+export function rowStops<T extends PackItem>(
+  layout: RowsLayout<T>,
+  shown: (it: T) => boolean,
+): RowStop[] {
+  const out: RowStop[] = [];
+  for (const s of layout.sections) {
+    out.push({ kind: "section", section: s.kind });
+    for (const r of s.rows) {
+      const items = r.items
+        .filter(shown)
+        .sort((a, b) => a.from - b.from || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      for (const it of items) out.push({ kind: "subject", id: it.id });
+    }
+  }
+  return out;
+}
+
+/** Whether `a` and `b` are one stop. */
+export const sameStop = (a: RowStop, b: RowStop) =>
+  a.kind === "section" ? b.kind === "section" && a.section === b.section : b.kind === "subject" && a.id === b.id;
+
+/**
+ * The stop after `at` in `stops`, or before it when `back`: null past the
+ * first or the last (Tab then leaves the rows as usual), or when `at` is none.
+ */
+export function stepStop(stops: readonly RowStop[], at: RowStop, back: boolean): RowStop | null {
+  const i = stops.findIndex((s) => sameStop(s, at));
+  if (i < 0) return null;
+  return stops[back ? i - 1 : i + 1] ?? null;
+}

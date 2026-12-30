@@ -27,6 +27,8 @@
 // with a margin, are drawn (`rowsWindow`), so a Vault of thousands of dated
 // Subjects stays smooth.
 import {
+  type FocusEvent as ReactFocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -48,7 +50,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, type DocType } from "@/lib/api";
 import {
   activeCount,
   cullToView,
@@ -103,9 +105,13 @@ import {
   packRows,
   rowsInView,
   rowsLayout,
+  rowStops,
   rowsWindow,
   rowSubjects,
+  sameStop,
+  stepStop,
   yearsPerPx,
+  type RowStop,
 } from "@/lib/timelineRows";
 import { eventTitles, linesShown } from "@/lib/timelineEventTitles";
 import { useTimelineView } from "@/lib/useTimelineView";
@@ -128,7 +134,7 @@ import {
   TimelineLane,
   type ClusterAt,
 } from "@/components/TimelineLane";
-import { ROW_H, SECTION_H, TimelineRows } from "@/components/TimelineRows";
+import { placeSubject, ROW_H, SECTION_H, TimelineRows } from "@/components/TimelineRows";
 import { PICK_MAX_LINES, TimelinePickedLane } from "@/components/TimelinePickedLane";
 import { TimelineEventCard } from "@/components/TimelineEventCard";
 import { Button } from "@/components/ui/button";
@@ -613,11 +619,14 @@ export function TimelineView() {
     };
   }, [measureWindow]);
   const pickedSubject = pick?.kind === "subject" ? pick.id : null;
+  // The Subject Tab goes to next (`tabStep`), drawn before it takes the focus.
+  const [tabTo, setTabTo] = useState<string | null>(null);
   // The focused and the picked Subject stay drawn, their rows and their
-  // marks, even off screen (`TimelineRows`), so the focus stays.
+  // marks, even off screen (`TimelineRows`), so the focus stays; and the one
+  // Tab goes to, so it is there to focus.
   const keep = useMemo(
-    () => new Set([focusedId, pickedSubject].filter((id): id is string => id != null)),
-    [focusedId, pickedSubject],
+    () => new Set([focusedId, pickedSubject, tabTo].filter((id): id is string => id != null)),
+    [focusedId, pickedSubject, tabTo],
   );
   const drawn = useMemo(
     () => rowsWindow(layout, scrolled.at, scrolled.margin, keep),
@@ -632,22 +641,107 @@ export function TimelineView() {
   useLayoutEffect(() => {
     pendingScrollId.current = pickedSubject;
   }, [pickedSubject]);
-  useLayoutEffect(() => {
+  /** Scroll the row of Subject `id` into view below the pinned header; false when no row holds it. */
+  const scrollToRow = (id: string) => {
     const el = host.current;
     const body = bodyEl.current;
-    const id = pendingScrollId.current;
-    if (!id || !el || !body) return;
+    if (!el || !body) return false;
     const row = layout.sections
       .flatMap((sec) => sec.rows)
       .find((r) => r.items.some((it) => it.id === id));
-    if (!row) return;
-    pendingScrollId.current = null;
+    if (!row) return false;
     const bodyTop = body.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
     const head = headEl.current?.offsetHeight ?? 0;
     const top = bodyTop + row.top;
     if (top < el.scrollTop + head) el.scrollTop = top - head;
     else if (top + ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW_H - el.clientHeight;
+    return true;
+  };
+  useLayoutEffect(() => {
+    const id = pendingScrollId.current;
+    if (id && scrollToRow(id)) pendingScrollId.current = null;
   }, [pickedSubject, layout]);
+  // Tab and Shift+Tab go through the rows as laid out, drawn or not (spec
+  // #384): each section's title, then its Subjects row by row, by start in a
+  // row (`rowStops`). The page has a section's Subjects by start alone, so a
+  // repack slides them, and a row drawn as Tab scrolls on would put Subjects
+  // behind the focused one. Past the first and the last stop, Tab leaves the
+  // rows as usual. A Subject with nothing on screen is no stop.
+  const tabStops = () =>
+    rowStops(
+      layout,
+      (it) => keep.has(it.id) || placeSubject(it, x, [GUTTER, GUTTER + plotW], ypp).reaches,
+    );
+  /** The stop `el` is: a section's title, or a Subject's mark. */
+  const stopAt = (el: Element): RowStop | null => {
+    const sec = el.closest("[data-testid=tl-section]")?.getAttribute("data-kind");
+    if (el.matches("[data-testid=tl-section-title]") && sec) return { kind: "section", section: sec as DocType };
+    const id = el.closest("[data-testid=tl-subject]")?.getAttribute("data-subject");
+    if (el.matches("[data-testid=tl-mark]") && id) return { kind: "subject", id };
+    return null;
+  };
+  /** Focus a stop: a title at once, a Subject once its row is drawn (`tabTo`). */
+  const focusStop = (to: RowStop) => {
+    if (to.kind === "subject") return setTabTo(to.id);
+    bodyEl.current
+      ?.querySelector<HTMLElement>(`[data-testid=tl-section][data-kind="${CSS.escape(to.section)}"] [data-testid=tl-section-title]`)
+      ?.focus();
+  };
+  const tabStep = (e: ReactKeyboardEvent<SVGSVGElement>) => {
+    if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+    const at = stopAt(e.target as Element);
+    if (!at) return;
+    const stops = tabStops();
+    const to = stepStop(stops, at, e.shiftKey);
+    if (to) {
+      e.preventDefault();
+      focusStop(to);
+      return;
+    }
+    // Past the last Subject: from the last thing drawn in the rows, which
+    // may be a Subject earlier in the rows, the browser's Tab leaves them.
+    // The first stop is the first section's title, first in the page too.
+    const last = stops.at(-1);
+    if (e.shiftKey || !last || !sameStop(last, at)) return;
+    const all = bodyEl.current?.querySelectorAll<HTMLElement | SVGElement>("[tabindex='0'], button");
+    all?.[all.length - 1]?.focus({ preventScroll: true });
+  };
+  // Shift+Tab into the rows from after them lands on the last Subject drawn
+  // in the page: on to the last stop instead. Only from that key, pressed
+  // anywhere: a click or a focus moved by the app is left where it is.
+  const backTab = useRef(false);
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => (backTab.current = e.key === "Tab" && e.shiftKey);
+    const up = () => (backTab.current = false);
+    document.addEventListener("keydown", down, true);
+    document.addEventListener("keyup", up, true);
+    document.addEventListener("pointerdown", up, true);
+    return () => {
+      document.removeEventListener("keydown", down, true);
+      document.removeEventListener("keyup", up, true);
+      document.removeEventListener("pointerdown", up, true);
+    };
+  }, []);
+  const enterFromAfter = (e: ReactFocusEvent<SVGSVGElement>) => {
+    const from = e.relatedTarget;
+    const at = stopAt(e.target);
+    if (!backTab.current || !from || !at || e.currentTarget.contains(from)) return;
+    if (!(e.currentTarget.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+    const last = tabStops().at(-1);
+    if (last && !sameStop(last, at)) focusStop(last);
+  };
+  // The Subject Tab went to, its row now drawn: scrolled into view below the
+  // pinned header, then focused.
+  useLayoutEffect(() => {
+    if (tabTo == null) return;
+    setTabTo(null);
+    const mark = bodyEl.current?.querySelector(
+      `[data-testid=tl-subject][data-subject="${CSS.escape(tabTo)}"] [data-testid=tl-mark]`,
+    );
+    if (!(mark instanceof SVGElement)) return;
+    scrollToRow(tabTo);
+    mark.focus({ preventScroll: true });
+  }, [tabTo]);
   const eventsLane = useMemo(() => {
     const ev = matched.find((l) => l.id === "events");
     return ev && (!f.inView || cullToView([ev], from, to).length > 0) ? ev : null;
@@ -1375,12 +1469,15 @@ export function TimelineView() {
               data-rows={layout.rows}
               {...plotHandlers}
               // The Subject holding the keyboard focus keeps its row drawn.
-              onFocus={(e) =>
+              onFocus={(e) => {
                 setFocusedId(
                   (e.target as Element).closest("[data-testid=tl-subject]")?.getAttribute("data-subject") ?? null,
-                )
-              }
+                );
+                enterFromAfter(e);
+              }}
               onBlur={() => setFocusedId(null)}
+              // Tab and Shift+Tab in the rows' order (`tabStep`).
+              onKeyDown={tabStep}
             >
               <defs>
                 <clipPath id="tl-plot-below">

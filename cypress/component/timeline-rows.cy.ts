@@ -326,6 +326,124 @@ describe("Timeline rows", () => {
     });
   });
 
+  it("moves Tab and Shift+Tab between Subject marks row by row over every row, drawing each before focusing it", () => {
+    // Sixty more Characters alive at once, each on a row of its own, in a
+    // short window: most rows are not drawn.
+    for (let i = 0; i < 60; i++)
+      cy.bridge("create_document", {
+        docType: "character",
+        title: `Cy Tab ${i}`,
+        fields: { born: `${1400 + 2 * i} BCE`, died: `${900 - 2 * i} BCE` },
+      });
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.viewport(1400, 420);
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-in-view]").uncheck();
+    cy.get("body").type("{esc}");
+    const body = "[data-testid=tl-body-plot]";
+    cy.get(body).should(($b) => expect(Number($b.attr("data-rows"))).to.be.greaterThan(60));
+    cy.get(body).then(($b) => {
+      const all = Number($b.attr("data-rows"));
+      cy.get("[data-testid=tl-row]").its("length").should("be.lessThan", all / 2);
+    });
+    type Stop = { key: string; section: number; row: number; left: number };
+    // The app's page, where the focus is.
+    let doc = document;
+    cy.document().then((d) => (doc = d));
+    /** The stop holding the focus, or null outside the rows. */
+    const stopNow = (): Stop | null => {
+      const el = doc.activeElement;
+      const sec = el?.closest("[data-testid=tl-section]");
+      if (!el || !sec) return null;
+      const section = [...doc.querySelectorAll("[data-testid=tl-section]")].indexOf(sec);
+      if (el.matches("[data-testid=tl-section-title]")) return { key: `#${sec.getAttribute("data-kind")}`, section, row: -1, left: -Infinity };
+      const s = el.closest("[data-testid=tl-subject]")!;
+      expect(el, "a Subject's mark").to.match("[data-testid=tl-mark]");
+      return { key: s.getAttribute("data-subject")!, section, row: Number(s.getAttribute("data-row")), left: el.getBoundingClientRect().left };
+    };
+    // Every row and Subject drawn on the way, to check the walk saw them all.
+    const rowsSeen = new Set<string>();
+    const subjectsSeen = new Set<string>();
+    const note = () =>
+      doc.querySelectorAll("[data-testid=tl-row]").forEach((r) => {
+        rowsSeen.add(`${r.closest("[data-testid=tl-section]")!.getAttribute("data-kind")}:${r.getAttribute("data-row")}`);
+        for (const id of r.getAttribute("data-subjects")!.split(" ")) subjectsSeen.add(id);
+      });
+    const forward: Stop[] = [];
+    const tabOn = (): void => {
+      cy.press(Cypress.Keyboard.Keys.TAB);
+      cy.then(() => {
+        note();
+        const at = stopNow();
+        if (!at) return;
+        forward.push(at);
+        expect(forward.length, "a walk that ends").to.be.lessThan(500);
+        tabOn();
+      });
+    };
+    cy.get("[data-testid=tl-section-title]").first().focus();
+    cy.then(() => {
+      note();
+      forward.push(stopNow()!);
+    });
+    tabOn();
+    cy.get(body).then(($b) => {
+      // Past the last Subject, the focus left the rows as usual.
+      expect($b[0].contains(doc.activeElement), "out of the rows").to.equal(false);
+      const keys = forward.map((s) => s.key);
+      expect(new Set(keys).size, "each stop once").to.equal(keys.length);
+      expect(rowsSeen.size, "every row drawn on the way").to.equal(Number($b.attr("data-rows")));
+      expect(keys.filter((k) => !k.startsWith("#")).sort(), "every Subject").to.deep.equal([...subjectsSeen].sort());
+      // Section by section, row by row, by start in a row (a point reaches
+      // its radius left of its Date).
+      for (let i = 1; i < forward.length; i++) {
+        const [a, b] = [forward[i - 1], forward[i]];
+        const order = b.section - a.section || b.row - a.row || (b.left >= a.left - 7 ? 1 : -1);
+        expect(order, `${a.key} before ${b.key}`).to.be.greaterThan(0);
+      }
+      // Shift+Tab goes back the same way, from the last Subject to the first title.
+      const last = forward.at(-1)!.key;
+      cy.get(`${laneOf(last)} [data-testid=tl-mark]`).focus();
+      const back: string[] = [last];
+      /** Shift+Tab on the focused element, as a key event; whether the Timeline took it. */
+      const shiftTab = (el: Element) => {
+        const ev = new (doc.defaultView as Window & typeof globalThis).KeyboardEvent("keydown", {
+          key: "Tab",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        });
+        el.dispatchEvent(ev);
+        return ev.defaultPrevented;
+      };
+      const tabBack = (): void => {
+        cy.focused().then(($f) => {
+          if (!shiftTab($f[0])) return;
+          // Its row drawn, then focused.
+          cy.focused().should(($n) => expect($n[0], "moved on").not.to.equal($f[0]));
+          cy.then(() => {
+            const at = stopNow();
+            expect(at, "still in the rows").not.to.equal(null);
+            back.push(at!.key);
+            expect(back.length, "a walk that ends").to.be.lessThan(500);
+            tabBack();
+          });
+        });
+      };
+      tabBack();
+      // At the first stop, the first section's title, Shift+Tab is left to
+      // the browser, which leaves the rows.
+      cy.then(() => expect(back).to.deep.equal([...keys].reverse()));
+      cy.get("[data-testid=tl-section-title]").first().should("have.focus");
+      // From the first Subject, back to its section's title.
+      const firstSubject = keys.find((k) => !k.startsWith("#"))!;
+      cy.get(`${laneOf(firstSubject)} [data-testid=tl-mark]`).focus();
+      cy.focused().then(($f) => expect(shiftTab($f[0]), "back to its section's title").to.equal(true));
+      cy.get("[data-testid=tl-section-title]").first().should("have.focus");
+    });
+  });
+
   /**
    * Focus the mark of a Subject whose bar ends on screen, then move the years
    * on with the right arrow well past it; `then` gets its id and the plot's box.

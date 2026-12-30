@@ -16,8 +16,10 @@ import {
   packRows,
   rowsInView,
   rowsLayout,
+  rowStops,
   rowsWindow,
   rowSubjects,
+  stepStop,
   subjectBar,
   yearsPerPx,
   type PackItem,
@@ -420,6 +422,61 @@ describe("rowsWindow", () => {
     expect(w.sections.map((s) => [s.kind, s.top])).to.deep.equal(
       layout.sections.map((s) => [s.kind, s.top]),
     );
+  });
+});
+
+describe("rowStops and stepStop (Tab order)", () => {
+  // Overlapping lives, so the rows run on far below any window.
+  const many = Array.from({ length: 300 }, (_, i) =>
+    item(`s${i}`, -2000 + ((i * 37) % 300) * 3, -2000 + ((i * 37) % 300) * 3 + 200 + (i % 5) * 40, 50, i % 4 === 0 ? "place" : "character"),
+  );
+  const layout = rowsLayout(packRows(many, 0.5), { title: 24, row: 32 });
+  const all = () => true;
+  const key = (s: ReturnType<typeof rowStops>[number]) => (s.kind === "section" ? `#${s.section}` : s.id);
+
+  it("goes section by section, its title first, then its Subjects row by row, by start in a row", () => {
+    const stops = rowStops(layout, all);
+    const want = layout.sections.flatMap((s) => [
+      `#${s.kind}`,
+      ...s.rows.flatMap((r) => [...r.items].sort((a, b) => a.from - b.from || (a.id < b.id ? -1 : 1)).map((it) => it.id)),
+    ]);
+    expect(stops.map(key)).to.deep.equal(want);
+    expect(new Set(stops.map(key)).size, "each once").to.equal(many.length + layout.sections.length);
+  });
+
+  it("reaches every Subject once forward, and back the same way, from the first to the last", () => {
+    const stops = rowStops(layout, all);
+    const walk = (from: (typeof stops)[number], back: boolean) => {
+      const seen = [key(from)];
+      for (let at = stepStop(stops, from, back); at; at = stepStop(stops, at, back)) seen.push(key(at));
+      return seen;
+    };
+    const forward = walk(stops[0], false);
+    expect(forward).to.deep.equal(stops.map(key));
+    expect(walk(stops.at(-1)!, true)).to.deep.equal([...forward].reverse());
+  });
+
+  it("is null past the first and the last stop, and for a stop it does not hold", () => {
+    const stops = rowStops(layout, all);
+    expect(stepStop(stops, stops[0], true)).to.equal(null);
+    expect(stepStop(stops, stops.at(-1)!, false)).to.equal(null);
+    expect(stepStop(stops, { kind: "subject", id: "nowhere" }, false)).to.equal(null);
+  });
+
+  it("leaves out the Subjects not shown, and a folded section's, keeping its title", () => {
+    const folded = rowsLayout(foldSections(packRows(many, 0.5), packRows(many, 0.5), new Set(["place" as DocType])), {
+      title: 24,
+      row: 32,
+    });
+    const stops = rowStops(folded, (it) => it.from >= -1500);
+    expect(stops.filter((s) => s.kind === "section").map(key)).to.deep.equal(["#character", "#place"]);
+    const subjects = stops.flatMap((s) => (s.kind === "subject" ? [s.id] : []));
+    expect(subjects.length).to.be.greaterThan(0);
+    for (const id of subjects) {
+      const it = many.find((m) => m.id === id)!;
+      expect(it.type).to.equal("character");
+      expect(it.from).to.be.at.least(-1500);
+    }
   });
 });
 

@@ -121,6 +121,23 @@ function RowSubjectMark({
 type LaidRow = RowsLayout<RowSubject>["sections"][number]["rows"][number];
 
 /**
+ * A Subject's mark placed at the view's `x`, where its footprint (bar or
+ * name) starts and ends, and whether any of it reaches the plot `[left,
+ * right]`: one that does not is not drawn unless kept.
+ */
+export function placeSubject(
+  it: RowSubject,
+  x: (year: number) => number,
+  [left, right]: readonly [number, number],
+  ypp: number,
+) {
+  const [p] = placeMarks([it.bar], x, right);
+  const start = p.x2 == null ? p.x - POINT_R_PX : p.x;
+  const end = start + footprintPx(it, ypp);
+  return { p, start, end, reaches: end >= left && start <= right };
+}
+
+/**
  * A section's Subjects, each with its row, in an order no packing changes:
  * by where its bar starts, then by id. Drawn in the rows' order instead, a
  * repack would move their elements in the page, and a moved element jumps
@@ -214,10 +231,8 @@ export function TimelineRows({
    * whole, only what is off screen is not drawn.
    */
   const place = (it: RowSubject) => {
-    const [p] = placeMarks([it.bar], x, right);
-    const start = p.x2 == null ? p.x - POINT_R_PX : p.x;
-    const end = start + footprintPx(it, ypp);
-    if ((end < left || start > right) && !keep.has(it.id)) return null;
+    const { p, start, end, reaches } = placeSubject(it, x, plot, ypp);
+    if (!reaches && !keep.has(it.id)) return null;
     const { x: nx, room } = nameX(start, end, left + 2);
     return { p, nx, name: nameAtRight(it.name, nx, Math.min(nx + room, right), widthOf) };
   };
