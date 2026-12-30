@@ -425,6 +425,9 @@ describe("Map: an Event's mark", () => {
     cy.get("[data-testid=period-to]").type(to);
     if (toCe) cy.get("[data-testid=period-to-era]").click().should("have.attr", "data-bce", "false");
     cy.closePopover();
+    // The popover hands the focus back to its button on a later timer: wait
+    // for it, else it can land after a mark's card took the focus.
+    cy.get("[data-testid=period]").should("have.focus");
   }
   const mark = (title: string) =>
     cy.docByTitle(title).then((ev) => cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`));
