@@ -76,27 +76,37 @@ export interface Size {
 /** How far the card stands from its pin, and from the Map's edges. */
 export const CARD_GAP = 16;
 export const CARD_MARGIN = 8;
+/**
+ * How far apart a pin's Event marks stack, one above the other (`.map-event`
+ * in `src/index.css`): a card above its pin leaves this much more room for
+ * each, so none of them is under it.
+ */
+export const EVENT_MARK_STEP = 11;
 
 /**
  * Where a card of `size` stands on a Map of `box` (left and top, in pixels),
- * for its pin at `pin`: centred on it, below it in the Map's top half and
- * above it in the bottom half, so it never covers the pin, and always inside
- * the Map, even once the Map has moved the pin away. `maxHeight` is the room
- * on the pin's side: a long card (Jerusalem's) scrolls rather than cover it.
+ * for its pin at `pin` with `marks` Event marks stacked above it: centred on
+ * it, below it in the Map's top half and above it in the bottom half, clear
+ * of the whole stack of marks, so it never covers the pin or a mark, and
+ * always inside the Map, even once the Map has moved the pin away. Below it
+ * too when the marks leave less room above than the card takes and than
+ * there is below. `maxHeight` is the room on the pin's side: a long card
+ * (Jerusalem's) scrolls rather than cover it.
  */
 export function cardPlace(
   pin: { x: number; y: number },
   box: Size,
   size: Size,
+  marks = 0,
 ): { left: number; top: number; maxHeight: number } {
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
-  const below = pin.y < box.h / 2;
-  const room = below
-    ? box.h - CARD_MARGIN - Math.max(pin.y + CARD_GAP, CARD_MARGIN)
-    : Math.min(pin.y - CARD_GAP, box.h - CARD_MARGIN) - CARD_MARGIN;
-  const maxHeight = Math.max(0, room);
+  const above = CARD_GAP + marks * EVENT_MARK_STEP;
+  const roomBelow = box.h - CARD_MARGIN - Math.max(pin.y + CARD_GAP, CARD_MARGIN);
+  const roomAbove = Math.min(pin.y - above, box.h - CARD_MARGIN) - CARD_MARGIN;
+  const below = pin.y < box.h / 2 || (roomAbove < size.h && roomAbove < roomBelow);
+  const maxHeight = Math.max(0, below ? roomBelow : roomAbove);
   const h = Math.min(size.h, maxHeight);
-  const top = below ? pin.y + CARD_GAP : pin.y - CARD_GAP - h;
+  const top = below ? pin.y + CARD_GAP : pin.y - above - h;
   return {
     left: clamp(pin.x - size.w / 2, CARD_MARGIN, box.w - size.w - CARD_MARGIN),
     top: clamp(top, CARD_MARGIN, box.h - h - CARD_MARGIN),

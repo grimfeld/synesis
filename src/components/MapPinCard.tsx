@@ -22,6 +22,8 @@ export interface MapPinCardProps {
   card: PinCard;
   /** The height line; undefined while it is read, null when there is none. */
   height: HeightLine | null | undefined;
+  /** How many Event marks stand stacked above its pin: the card leaves them clear. */
+  marks?: number;
   /** A sheet from the bottom (a phone), else a card beside the pin. */
   sheet: boolean;
   /** Take the focus as it opens: it was opened from the keyboard. */
@@ -31,7 +33,7 @@ export interface MapPinCardProps {
   children?: ReactNode;
 }
 
-export function MapPinCard({ map, at, card, height, sheet, focus, onClose, onOpenHub, children }: MapPinCardProps) {
+export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, onClose, onOpenHub, children }: MapPinCardProps) {
   const t = useT();
   const fmt = useFormat();
   const el = useRef<HTMLDivElement>(null);
@@ -51,7 +53,7 @@ export function MapPinCard({ map, at, card, height, sheet, focus, onClose, onOpe
       const c = map.getContainer();
       // Its own height, unclamped: what it would take, were there room.
       const h = box.scrollHeight + (box.offsetHeight - box.clientHeight);
-      const { left, top, maxHeight } = cardPlace(p, { w: c.clientWidth, h: c.clientHeight }, { w: box.offsetWidth, h });
+      const { left, top, maxHeight } = cardPlace(p, { w: c.clientWidth, h: c.clientHeight }, { w: box.offsetWidth, h }, marks);
       box.style.left = `${left}px`;
       box.style.top = `${top}px`;
       box.style.maxHeight = `${maxHeight}px`;
@@ -67,7 +69,7 @@ export function MapPinCard({ map, at, card, height, sheet, focus, onClose, onOpe
       map.off("move", place);
       map.off("resize", place);
     };
-  }, [map, lat, lon, sheet]);
+  }, [map, lat, lon, sheet, marks]);
 
   // As a sheet: the pin is moved into the Map above it when it would be
   // covered, at opening and as the sheet grows.

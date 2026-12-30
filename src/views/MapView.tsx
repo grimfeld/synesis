@@ -869,6 +869,7 @@ export function MapView() {
             at={cardAt}
             card={card}
             height={cardHeight}
+            marks={marks.filter((m) => m.place === card.id).length}
             sheet={narrow}
             focus={cardOf?.focus ?? false}
             onClose={() => closeCard("pin")}

@@ -512,6 +512,32 @@ describe("Map: an Event's mark", () => {
     cy.hubTitle("Solomon's temple built");
   });
 
+  it("leaves the whole stack of marks clear above its pin: a double-click on the higher one opens its page", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    mark("Solomon's temple built").click({ force: true });
+    cy.docByTitle("Jerusalem").then((p) => card().should("have.attr", "data-id", p.id));
+    mapSettled();
+    cy.docByTitle("Solomon's temple built").then((temple) =>
+      cy.docByTitle("David king over all Israel").then((david) => {
+        cy.get(`[data-testid=map] [data-testid=map-event][data-place]`).then(($marks) => {
+          const at = [temple.id, david.id].map((id) => $marks.toArray().find((m) => m.dataset.id === id)!);
+          // The higher of Jerusalem's two marks, the second in its stack.
+          const [higher] = at.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+          const title = higher.dataset.id === temple.id ? temple.title : david.title;
+          pin("Jerusalem").should(($p) => {
+            const c = $p[0].ownerDocument.querySelector("[data-testid=map-pin-card]")!.getBoundingClientRect();
+            expect(c.bottom, "the card stands above its pin").to.be.at.most($p[0].getBoundingClientRect().top);
+          });
+          // No `force`: the mark must be the element under the pointer.
+          cy.wrap(higher).dblclick();
+          card().should("not.exist");
+          cy.hubTitle(title);
+        });
+      }),
+    );
+  });
+
   it("opens the Event's page from its highlighted row", () => {
     openMap();
     setPeriod("1100", "1000");

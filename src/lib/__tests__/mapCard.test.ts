@@ -5,7 +5,17 @@ import type { DatedProperty, DocSummary, DocType, EventLink, Journey, PlaceTie }
 import { en } from "@/i18n/en";
 import { fr } from "@/i18n/fr";
 import { kindCatalogue, kindOf } from "../map";
-import { cardContents, cardPlace, heightLine, pinCard, scrollToShow, tieLine, type CardContentsInput } from "../mapCard";
+import {
+  CARD_GAP,
+  cardContents,
+  cardPlace,
+  EVENT_MARK_STEP,
+  heightLine,
+  pinCard,
+  scrollToShow,
+  tieLine,
+  type CardContentsInput,
+} from "../mapCard";
 
 function place(id: string, at: [number, number] | null = [31.77, 35.23]): DocSummary {
   return {
@@ -114,6 +124,22 @@ describe("cardPlace", () => {
   it("has the whole Map's height, less its margins, once its pin has left the Map", () => {
     expect(cardPlace({ x: 500, y: -300 }, box, size).maxHeight).toBe(584);
     expect(cardPlace({ x: 500, y: 2000 }, box, size).maxHeight).toBe(584);
+  });
+
+  it("above its pin, leaves room for the whole stack of the pin's Event marks", () => {
+    // Three marks, 11px apart above the pin: the card ends a gap above the highest.
+    const p = cardPlace({ x: 500, y: 400 }, box, size, 3);
+    expect(p.top + size.h).toBe(400 - CARD_GAP - 3 * EVENT_MARK_STEP);
+    expect(p.maxHeight).toBe(400 - CARD_GAP - 3 * EVENT_MARK_STEP - 8);
+    // Below its pin the marks are not in the way.
+    expect(cardPlace({ x: 500, y: 100 }, box, size, 3)).toMatchObject({ top: 116 });
+  });
+
+  it("goes below its pin when the stack of marks leaves no room above", () => {
+    // A pin at 300 on a 600px Map with 20 marks: 300 - 16 - 220 - 8 = 56px above, 276px below.
+    expect(cardPlace({ x: 500, y: 300 }, box, size, 20)).toMatchObject({ top: 316, maxHeight: 276 });
+    // With room for the card above, it stays there.
+    expect(cardPlace({ x: 500, y: 400 }, box, size, 2).top).toBe(400 - CARD_GAP - 2 * EVENT_MARK_STEP - size.h);
   });
 
   it("stays inside the Map near its edges, and when its pin has left it", () => {
