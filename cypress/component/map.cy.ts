@@ -445,6 +445,8 @@ describe("Map: an Event's mark", () => {
     cy.docByTitle("Jerusalem").then((p) => card().should("have.attr", "data-id", p.id));
     row("Solomon's temple built").should("have.attr", "data-highlighted", "true").and(inView);
     row("David king over all Israel").should("not.have.attr", "data-highlighted");
+    row("Solomon's temple built").find("button").should("have.attr", "aria-current", "true");
+    row("David king over all Israel").find("button").should("not.have.attr", "aria-current");
     cy.get("[data-testid=map]").should("exist");
   });
 

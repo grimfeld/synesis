@@ -55,7 +55,7 @@ export function MapCardParts({ contents, excerpt, bookName, highlight, onOpen }:
               data-highlighted={i === lit ? "true" : undefined}
               className={"flex min-w-0 flex-col rounded" + (i === lit ? " bg-accent ring-1 ring-primary/40" : "")}
             >
-              <button type="button" className={NAME} onClick={() => onOpen(e.doc.id)}>
+              <button type="button" className={NAME} aria-current={i === lit ? "true" : undefined} onClick={() => onOpen(e.doc.id)}>
                 {e.doc.label}
               </button>
               {(e.when || e.at) && (
