@@ -2217,6 +2217,7 @@ function CreateLink({
   const title = target.replace(/-/g, " ");
   // A Bible place picked for a new Place: its position, ID and names (PLAN §43).
   const [picked, setPicked] = useState<{ hit: GazetteerHit; place: PickedPlace } | null>(null);
+  const pickedRow = picked && placeRow(picked.hit, s.books, lang);
   const afterClose = useRef<(() => void) | null>(null);
   // The lookup and its pick, for the focus once a pick is removed.
   const lookupRef = useRef<HTMLDivElement>(null);
@@ -2264,13 +2265,13 @@ function CreateLink({
               page={s.view.kind === "doc" ? s.view.id : undefined}
               onPick={(hit, place) => setPicked({ hit, place })}
             />
-            {picked && (
+            {pickedRow && (
               <div data-testid="create-link-place" className="flex min-w-0 items-start gap-2 rounded-md border px-2 py-1.5 text-sm">
                 <TypeDot type="place" className="mt-1.5" />
-                <PlaceRowText row={placeRow(picked.hit, s.books, lang)} />
+                <PlaceRowText row={pickedRow} />
                 {/* A wrong pick is undone here; the focus goes back to the lookup. */}
                 <IconButton
-                  label={t.place_pick_remove(placeRow(picked.hit, s.books, lang).name)}
+                  label={t.place_pick_remove(pickedRow.name)}
                   className={REMOVE_BUTTON}
                   data-testid="create-link-place-remove"
                   onClick={() => {
