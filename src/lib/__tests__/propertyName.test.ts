@@ -1,6 +1,6 @@
 // Naming a new Property (ADR 0006): one name, one type, vault-wide.
 import { describe, expect, it } from "vitest";
-import { checkNewProperty, nameProblem, nameTyped } from "../propertyName";
+import { checkNewProperty, nameProblem, nameTyped, panelShows } from "../propertyName";
 import { en } from "@/i18n/en";
 import { fr } from "@/i18n/fr";
 import type { PropertyType } from "../api";
@@ -237,5 +237,22 @@ describe("nameProblem", () => {
     expect(problem("Kind", en, "date")).toBe(
       "“kind” is already a Text Property in this vault. A name has one type everywhere; choose another.",
     );
+  });
+});
+
+describe("panelShows (what the Properties panel lists)", () => {
+  it("leaves out a Place's bible_place ID, of no use to read (ADR 0029)", () => {
+    expect(panelShows("place", "bible_place")).toBe(false);
+    expect(panelShows("place", "modern_name")).toBe(true);
+    expect(panelShows("place", "aliases")).toBe(true);
+  });
+
+  it("shows bible_place on any other type, where it is an ordinary Property", () => {
+    expect(panelShows("note", "bible_place")).toBe(true);
+  });
+
+  it("leaves out the names the app owns", () => {
+    for (const name of ["id", "title", "tags"]) expect(panelShows("note", name)).toBe(false);
+    expect(panelShows("note", "type")).toBe(true);
   });
 });

@@ -466,7 +466,12 @@ describe("An Event's Place on its Hub", () => {
     // Acts 13:1 names Antioch, which the demo Vault holds under that title alone.
     cy.get(search).type("Acts 13");
     cy.get(`${picker} [data-testid=picker-option]`).should("not.exist");
-    cy.get(`${picker} [data-testid=picker-extra]`).first().should("have.text", "Antioch").click();
+    // Recognized by its bible_place ID (PLAN §43): the user's own, marked, with the list's verses.
+    const held = () => cy.get(`${picker} [data-testid=picker-extra]`).first();
+    held().should("have.attr", "data-recognized");
+    held().find("[data-testid=place-row-name]").should("have.text", "Antioch");
+    held().find("[data-testid=place-row-tag]").should("have.text", "In your Vault");
+    held().click();
     cy.docByTitle("Antioch").then((d) => cy.get(row).should("have.attr", "data-id", d.id));
     fileSays("Return from exile", "place tied", (text) => /^place: "\[\[Antioch\]\]"$/m.test(text));
   });

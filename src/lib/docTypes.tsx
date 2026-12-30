@@ -321,6 +321,16 @@ export function pickTie(value: string | undefined, tie: PickedTie): string {
   return JSON.stringify([...list, tie]);
 }
 
+/** The New dialog's Aliases, kept in its form as a JSON list of strings; anything else is none. */
+export function formAliases(value: string | undefined): string[] {
+  try {
+    const list: unknown = JSON.parse(value ?? "[]");
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 /** The field without the page `id`, the others kept in order. */
 export function unpickTie(value: string | undefined, id: string): string {
   return JSON.stringify(pickedTies(value).filter((x) => x.id !== id));
@@ -360,12 +370,19 @@ export const FRONTMATTER: Record<
     if (f.lat) out.lat = Number(f.lat);
     if (f.lon) out.lon = Number(f.lon);
     if (f.modern_name) out.modern_name = f.modern_name;
+    // From a Bible place picked in the dialog (ADR 0029, PLAN §43).
+    if (f.bible_place) out.bible_place = f.bible_place;
+    const aliases = [...new Set(formAliases(f.aliases).map((a) => a.trim()).filter(Boolean))];
+    if (aliases.length) out.aliases = aliases;
     Object.assign(out, spanOf("place", f));
     return out;
   },
   event: (f) => {
     const out: Frontmatter = spanOf("event", f);
-    if (f.place) out.place = `[[${f.place}]]`;
+    // `place_link` is the link to the Place picked (`tieEntry`: a path link
+    // when its title is shared); a bare title is linked by name.
+    if (f.place_link) out.place = f.place_link;
+    else if (f.place) out.place = `[[${f.place}]]`;
     // Always a list, even of one: the shape an Event's `characters` keeps.
     const characters = pickedTies(f.characters).map((c) => c.entry);
     if (characters.length) out.characters = characters;

@@ -80,7 +80,8 @@ import {
 } from "@/lib/library";
 import { quoteBody } from "@/lib/clippingBody";
 import { removeField, setField } from "@/lib/frontmatter";
-import { kindCatalogue, kindOf, placeFields, stopChoices, type KindDef, type StopChoice } from "@/lib/map";
+import { kindCatalogue, kindOf, pickedPlace, stopChoices, type KindDef, type StopChoice } from "@/lib/map";
+import { usePlaceQuestion } from "@/components/PlaceQuestion";
 import { addAtlas, removeMap } from "@/lib/atlas";
 import { pinIconSvg } from "@/lib/pinIcons";
 import { useStore, usePane } from "@/lib/store";
@@ -1523,7 +1524,7 @@ function JourneySection({
 
 /**
  * "Add a Stop" (PLAN §19.11): search the Vault's Places first and the bundled
- * gazetteer second; picking a gazetteer entry makes the Place, coordinates and
+ * Bible places second; picking a Bible place makes the Place, coordinates and
  * all, so a twelve-Stop Journey is twelve picks rather than twelve trips to
  * the New Place dialog. It stays open after a pick, because Stops come in
  * runs, and appends: the move buttons put a Stop where it belongs. `page` is
@@ -1539,8 +1540,10 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
   const input = useRef<HTMLInputElement>(null);
   const { data: hits } = useQuery<GazetteerHit[]>({
     key: [q.trim(), page],
-    // The list ships with the app: only the Journey's Passages change its order (§40).
-    deps: { ids: [page] },
+    // The list ships with the app, but which of its places the Vault holds
+    // (PLAN §43) and the Journey's Passages, which order it (§40), change
+    // with any page: a Place added elsewhere is never offered as new.
+    deps: { any: true },
     enabled: open && q.trim() !== "",
     fetch: () => api.gazetteer(q, 8, page),
   });
@@ -1552,13 +1555,16 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
   );
   useEffect(() => setActive(0), [q]);
 
-  const pick = async (c: StopChoice) => {
+  // Adds the choice as a Stop, making the Place first for a Bible place.
+  const add = async (c: StopChoice) => {
     if (busy) return;
     setBusy(true);
     try {
       if (c.kind === "place") onAdd(c.doc.title);
       else {
-        const d = await s.createDoc("place", c.title, placeFields(c.hit), undefined, false);
+        // The names a pick gives (PLAN §43): its title, Aliases and `bible_place`.
+        const p = pickedPlace(c.hit, lang, places);
+        const d = await s.createDoc("place", p.title, p.fields, undefined, false);
         onAdd(d.summary.title);
       }
       setQ("");
@@ -1566,6 +1572,18 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
     } finally {
       setBusy(false);
     }
+  };
+  // A Bible place picked while the Vault's Place of its name may be it or
+  // another one near it: asked before anything is added (PLAN §43).
+  const { ask, question } = usePlaceQuestion(q, s.books, {
+    refocus: () => input.current?.focus(),
+    onLink: (doc) => void add({ kind: "place", doc }),
+    onCreate: (c) => void add(c),
+  });
+  const pick = (c: StopChoice) => {
+    if (busy) return;
+    if (c.kind === "gazetteer" && c.ask) ask({ ...c, ask: c.ask });
+    else void add(c);
   };
 
   if (!open)
@@ -1607,7 +1625,7 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
           {t.journey_stop_done}
         </Button>
       </div>
-      {q.trim() !== "" && (
+      {question ?? (q.trim() !== "" && (
         <ul className="grid gap-0.5 rounded-lg border bg-popover p-1 text-popover-foreground" role="listbox">
           {choices.length === 0 ? (
             <li className="px-2 py-1.5 text-xs text-muted-foreground">{t.journey_stop_nothing}</li>
@@ -1618,18 +1636,25 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
                   type="button"
                   data-testid="journey-stop-option"
                   data-kind={c.kind}
+                  data-id={c.kind === "place" ? c.doc.id : c.hit.id}
+                  data-recognized={c.kind === "place" && c.row ? "" : undefined}
                   disabled={busy}
                   onMouseEnter={() => setActive(i)}
                   onClick={() => pick(c)}
                   className={cn(
                     "flex w-full min-w-0 gap-2 rounded-md px-2 py-1.5 text-left text-sm",
-                    c.kind === "place" ? "items-center" : "items-start",
+                    c.kind === "place" && !c.row ? "items-center" : "items-start",
                     i === active && "bg-accent",
                   )}
                 >
-                  <TypeDot type="place" className={c.kind === "gazetteer" ? "mt-1.5" : undefined} />
+                  <TypeDot type="place" className={c.kind === "gazetteer" || c.row ? "mt-1.5" : undefined} />
                   {c.kind === "place" ? (
-                    <span className="min-w-0 flex-1 truncate">{c.doc.title}</span>
+                    c.row ? (
+                      // Recognized as a Bible place: the user's own, with what the list knows of it.
+                      <PlaceRowText row={c.row} tag={t.place_in_vault} />
+                    ) : (
+                      <span className="min-w-0 flex-1 truncate">{c.doc.title}</span>
+                    )
                   ) : (
                     <PlaceRowText row={c.row} tag={t.journey_stop_new} />
                   )}
@@ -1638,7 +1663,7 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
             ))
           )}
         </ul>
-      )}
+      ))}
       <p className="text-[11px] text-muted-foreground">{t.gazetteer_hint}</p>
     </div>
   );

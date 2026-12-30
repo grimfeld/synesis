@@ -1468,6 +1468,31 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // Recognition in the pickers (PLAN §43): the user's own Antioch with the
+      // list's note, verses and « Dans votre coffre », and the question
+      // « Quel lieu est votre “Jericho” ? » with both Jerichos and its buttons.
+      it("keeps the recognized rows and the which-place question inside the screen", () => {
+        cy.bridge("create_document", { docType: "place", title: "Jericho", fields: { lat: 31.86, lon: 35.44 }, body: "" });
+        cy.openApp();
+        cy.openDoc("Paul's second missionary journey");
+        cy.get("[data-testid=journey-add-stop]").click();
+        cy.get("[data-testid=journey-stop-input]").type("antioch");
+        cy.get("[data-testid=journey-stop-option][data-recognized] [data-testid=place-row-tag]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=journey-stop-input]").clear().type("jericho");
+        cy.get("[data-testid=journey-stop-option][data-kind=gazetteer]").first().click();
+        cy.get("[data-testid=place-question-option]").should("have.length", 2).first().should("be.visible");
+        cy.get("[data-testid=place-question-neither]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=place-question-cancel]").click();
+        // The shared Place picker marks the Vault's Antioch the same way.
+        cy.openDoc("Paul in Rome");
+        cy.get("[data-testid=hub-event-place-add]").click();
+        cy.get("[data-testid=tie-picker-input]").type("antioch");
+        cy.get("[data-testid=picker-option][data-recognized] [data-testid=place-row-tag]").should("be.visible");
+        expectNoOverflow();
+      });
+
       // A region's Border section on its Hub (« Pas encore de frontière… »,
       // « Tracer la frontière ») and the Map's drawing bar with its region
       // picker, hint and « Enregistrer la frontière ».

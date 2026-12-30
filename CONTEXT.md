@@ -79,7 +79,7 @@ A thing in the Bible's world that Notes, Clippings and Compositions refer to. Ev
 _Avoid_: Entity, topic page, node
 
 **Alias**:
-Another name a Subject goes by, which links to it and is found as an Unlinked mention just as its title is: Saul for Paul, Joppa for Jaffa. The user keeps a Topical Subject's aliases; a Scripture page's aliases are its names in every language, and are generated. A Place's modern name is not an alias: it says where the site is today, not what the writing calls it. A Source has no aliases.
+Another name a Subject goes by, which links to it and is found as an Unlinked mention just as its title is: Saul for Paul, Joppa for Jaffa. A Place picked from the Bible places starts with its name in the app's other language as an Alias. The user keeps a Topical Subject's aliases; a Scripture page's aliases are its names in every language, and are generated. A Place's modern name is not an alias: it says where the site is today, not what the writing calls it. A Source has no aliases.
 _Avoid_: Nickname, synonym, alternate title
 
 **Book**:
@@ -118,6 +118,10 @@ _Avoid_: Link suggestion, autolink, loose name
 **Place**:
 A geographical location in the Bible's world, with a position on the map. May carry a Span as `start` and `end` — when it existed — so a city, a kingdom or a province sits on the Timeline and on the Map only within the Periods it existed in. A region may also have a Border. Has a kind — what sort of place it is — which the Map draws as the shape of its pin. Five kinds come with the app: settlement, mountain, water, region and site; the user may add their own. A kind nobody has defined is still a Place, drawn with the plain pin. Created manually by the user.
 _Avoid_: Location
+
+**Bible place**:
+An entry in the list of places that comes with the app: its names, the verses that name it and where it may have been. Not a Subject and not in the Vault until the user picks it, which makes a Place that remembers its entry.
+_Avoid_: Gazetteer entry, location
 
 **Character**:
 A person in the Bible's world. May carry a Span — their lifespan, as `born` and `died` — and so sit on the Timeline. Is tied to a Place by naming it among their Places, by naming it as where they were born or died, or by an Event that names both; either way that Character is "in" that Place: for their whole life, at that Date, or for the Event's time. Has Kinship with other Characters, and may have Relations to them. Created manually by the user.
