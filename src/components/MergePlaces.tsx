@@ -15,6 +15,7 @@ import {
   type DocSummary,
   type MergeChange,
   type MergeConflict,
+  type MergeDone,
   type MergePreview,
   type MergeSide,
   type MergeUndo,
@@ -46,6 +47,19 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
   const [failed, setFailed] = useState<string | null>(null);
   const [choices, setChoices] = useState<Record<string, MergeSide>>({});
   const [busy, setBusy] = useState(false);
+  // A new preview for changed choices is on its way: the one shown may list
+  // other files, so Merge waits for it.
+  const [asking, setAsking] = useState(false);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  // After a failed Merge the focus goes back to the Merge button, once it is
+  // enabled again.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!busy && refocus.current) {
+      refocus.current = false;
+      confirmRef.current?.focus();
+    }
+  }, [busy]);
 
   const keep = keepOther ? other?.id : id;
   const gone = keepOther ? id : other?.id;
@@ -55,6 +69,7 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
     setPreview(null);
     setFailed(null);
     setChoices({});
+    setAsking(false);
     if (!keep || !gone) return;
     const key = `${keep}\u0000${gone}`;
     asked.current = key;
@@ -71,51 +86,63 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
     if (!keep || !gone || Object.keys(choices).length === 0) return;
     const key = `${keep}\u0000${gone}\u0000${JSON.stringify(choices)}`;
     asked.current = key;
+    setAsking(true);
     api
       .mergePreview(keep, gone, choices)
       .then((p) => asked.current === key && setPreview(p))
-      .catch((e) => asked.current === key && setFailed(String(e)));
+      .catch((e) => asked.current === key && setFailed(String(e)))
+      .finally(() => asked.current === key && setAsking(false));
     // Only a new choice asks again; a new pair resets the choices above.
   }, [choices]);
 
   const close = useCallback(() => {
+    // While the files are written the dialog stays: closing would hide how
+    // the Merge ended.
+    if (busy) return;
     // A Cancel while the preview loads drops the answer.
     asked.current = "";
     onClose();
-  }, [onClose]);
+  }, [onClose, busy]);
 
   const merge = async () => {
-    if (!preview || busy) return;
+    if (!preview || busy || asking) return;
     setBusy(true);
+    let done: MergeDone;
     try {
       await flushPending();
-      const done = await api.mergePlaces(preview.keep.id, preview.other.id, choices);
-      await announce(done.undo);
-      onClose();
-      if (done.kept.id !== id) s.openDoc(done.kept.id);
-      toast(t.merge.done(preview.other.title, done.kept.title), {
-        action: {
-          label: t.undo,
-          onClick: () => {
-            api
-              .undoMerge(done.undo)
-              .then(async (r) => {
-                await announce(done.undo);
-                toast(
-                  r.skipped.length
-                    ? t.merge.undone_skipped(r.skipped.map((f) => f.title))
-                    : t.undone,
-                );
-              })
-              .catch((e) => toast.error(String(e)));
-          },
-        },
-      });
+      done = await api.mergePlaces(preview.keep.id, preview.other.id, choices);
     } catch (e) {
       // Both pages are as they were: the engine put back what it had written.
       setFailed(t.merge.failed(String(e)));
+      refocus.current = true;
       setBusy(false);
+      return;
     }
+    onClose();
+    if (done.kept.id !== id) s.openDoc(done.kept.id);
+    toast(t.merge.done(preview.other.title, done.kept.title), {
+      action: {
+        label: t.undo,
+        onClick: () => {
+          // Typing not saved yet on a page the Merge wrote is on disk first,
+          // so Undo sees that the file changed and leaves it alone.
+          flushPending()
+            .then(() => api.undoMerge(done.undo))
+            .then(async (r) => {
+              toast(
+                r.skipped.length
+                  ? t.merge.undone_skipped(r.skipped.map((f) => f.title))
+                  : t.undone,
+              );
+              await announce(done.undo);
+            })
+            .catch((e) => toast.error(String(e)));
+        },
+      },
+    });
+    // The Merge is written whatever this says: a refresh that fails is
+    // reported on its own.
+    announce(done.undo).catch((e) => toast.error(String(e)));
   };
 
   /** The lists and the open pages read the files the Merge wrote again. */
@@ -236,13 +263,20 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
         )}
       </div>
       <DialogFooter className="shrink-0">
-        <Button variant="outline" className="h-auto min-h-8" data-testid="merge-cancel" onClick={close}>
+        <Button
+          variant="outline"
+          className="h-auto min-h-8"
+          data-testid="merge-cancel"
+          disabled={busy}
+          onClick={close}
+        >
           {t.cancel}
         </Button>
         <Button
+          ref={confirmRef}
           data-testid="merge-confirm"
           className="h-auto min-h-8"
-          disabled={!preview || busy}
+          disabled={!preview || busy || asking}
           onClick={merge}
         >
           {t.merge.confirm}

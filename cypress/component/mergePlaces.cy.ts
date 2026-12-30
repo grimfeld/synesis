@@ -130,6 +130,27 @@ describe("Merging two Places", () => {
     cy.get("[data-testid=merge-place]").should("have.focus");
   });
 
+  it("waits for the files of a new choice before it merges", () => {
+    twoPlaces({ kept: { kind: "settlement" }, other: { kind: "city" } });
+    cy.answer("merge_preview", (args, real) =>
+      Object.keys((args.choices as object | undefined) ?? {}).length ? new Promise(() => {}) : real(),
+    );
+    pickOther();
+    cy.get("[data-testid=merge-confirm]").should("be.enabled");
+    cy.get("[data-testid=merge-conflict][data-name=kind] [data-testid=merge-choose-other]").click();
+    cy.get("[data-testid=merge-confirm]").should("be.disabled");
+  });
+
+  it("stays open while it writes, Cancel and Escape included", () => {
+    twoPlaces();
+    cy.answer("merge_places", () => new Promise(() => {}));
+    pickOther();
+    cy.get("[data-testid=merge-confirm]").click();
+    cy.get("[data-testid=merge-cancel]").should("be.disabled");
+    cy.get("body").type("{esc}");
+    cy.get("[data-testid=merge-dialog]").should("be.visible");
+  });
+
   it("leaves both pages when the merge fails, and says so", () => {
     twoPlaces();
     cy.answer("merge_places", () => Promise.reject("the disk is full"));
@@ -137,7 +158,7 @@ describe("Merging two Places", () => {
       pickOther();
       cy.get("[data-testid=merge-confirm]").click();
       cy.get("[data-testid=merge-error]").should("contain", "the disk is full");
-      cy.get("[data-testid=merge-confirm]").should("be.enabled");
+      cy.get("[data-testid=merge-confirm]").should("be.enabled").and("have.focus");
       read(KEPT).should("equal", kept);
       exists(OTHER).should("equal", true);
     });
@@ -156,6 +177,25 @@ describe("Merging two Places", () => {
       read(NOTE).should("equal", edited);
       exists(OTHER).should("equal", true);
     });
+  });
+
+  it("leaves alone on Undo the kept page typed in since, even before it saves", () => {
+    twoPlaces();
+    const skipped: string[] = [];
+    cy.answer("undo_merge", (_, real) => {
+      const r = real() as { skipped: { path: string }[] };
+      skipped.push(...r.skipped.map((f) => f.path));
+      return r;
+    });
+    pickOther();
+    cy.get("[data-testid=merge-confirm]").click();
+    cy.get("[data-testid=merge-dialog]").should("not.exist");
+    cy.contains(".cm-content", "Paul landed here").type("{ctrl}{end}").type(" Typed after.");
+    // Undo at once, before the editor's own save.
+    cy.get("[data-sonner-toast] button[data-button]").first().click();
+    cy.wrap(skipped).should("deep.equal", [KEPT]);
+    read(KEPT).should("contain", "Typed after.").and("contain", "Paul landed here");
+    exists(OTHER).should("equal", true);
   });
 
   it("keeps a long list of files scrolling with the buttons in view", () => {
