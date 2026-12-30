@@ -24,6 +24,7 @@ pub const TOP_FILES: &[&str] = &[
     crate::properties::FILE_NAME,
     "appearance.json",
     crate::place_kinds::FILE,
+    crate::hidden_places::FILE,
     crate::place_duplicates::FILE,
 ];
 /// Folders whose `*.json` files all sync.

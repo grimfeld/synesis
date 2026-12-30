@@ -9,6 +9,9 @@ import { isSimpleKind } from "./views";
 import { generations, type Generations } from "./familyTree";
 import type { SectionPath } from "./headings";
 
+/** What a Map Pane is asked to show: a Place (its pin and card), or a Journey's whole route. */
+export type MapShow = { place: string } | { journey: string };
+
 /** Which face of a Composition is showing (PLAN §22.2). */
 export type DocTab = "talk" | "split" | "board";
 
@@ -24,7 +27,12 @@ export type View =
   | { kind: "graph"; focus?: string }
   | { kind: "library" }
   | { kind: "clippings" }
-  | { kind: "map" }
+  /**
+   * `show`: what the Map should go to when it opens (Show on map, #441). A
+   * request, not a place to stay: a saved layout drops it, since the Map's
+   * kept view is already where it went.
+   */
+  | { kind: "map"; show?: MapShow }
   | { kind: "coverage" }
   | { kind: "timeline" }
   /**
@@ -225,6 +233,7 @@ function restoreView(raw: unknown, exists: (id: string) => boolean): View | null
   if (isSimpleKind(v.kind)) return { kind: v.kind };
   if (v.kind === "doc" && typeof v.id === "string") return exists(v.id) ? { kind: "doc", id: v.id } : HOME;
   if (v.kind === "graph") return restoreGraph(v.focus, exists);
+  if (v.kind === "map") return { kind: "map" };
   if (v.kind === "family-tree") return restoreFamilyTree(v, exists);
   return null;
 }

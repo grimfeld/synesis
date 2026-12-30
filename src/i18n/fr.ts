@@ -181,6 +181,7 @@ export const fr: Dict = {
     in: (at: string) => `à ${at}`,
   },
   map_card_open_hub: "Ouvrir la page",
+  map_card_hidden: "Masqué par un filtre, affiché tant que cette fiche est ouverte",
   map_card_close: (name: string) => `Fermer ${name}`,
   map_card_height: (metres: string, side: "above" | "below") =>
     side === "above" ? `environ ${metres} m au-dessus du niveau de la mer` : `environ ${metres} m au-dessous du niveau de la mer`,
@@ -259,6 +260,13 @@ export const fr: Dict = {
   named_places_fewer: "Afficher moins",
   named_place_make: (name: string) => `Créer le Lieu ${name} et le lier`,
   named_place_pick: "Plusieurs lieux bibliques portent ce nom. Choisissez :",
+  named_place_hide: (name: string) => `Masquer ${name} dans ce coffre`,
+  named_place_hidden: (name: string) => `${name} masqué pour ce coffre`,
+  named_place_hide_failed: (name: string, error: string) => `Impossible de masquer ${name} : ${error}`,
+  named_place_show_failed: (name: string, error: string) => `Impossible de réafficher ${name} : ${error}`,
+  named_places_hidden: (n: string) => `Noms masqués (${n})`,
+  named_place_show_again: "Réafficher",
+  named_place_show: (name: string) => `Réafficher ${name}`,
   ambiguous_pick: "Plusieurs pages portent ce nom. Choisissez :",
   ambiguous_titles: "Titres ambigus",
   duplicates: {
@@ -737,6 +745,8 @@ export const fr: Dict = {
   map_filter_mentioned: "Seulement les Lieux mentionnés",
   map_filter_search: "Rechercher des Lieux",
   map_filtered_empty: "Aucun Lieu ne correspond aux filtres.",
+  map_show_all: "Tout afficher",
+  map_show_all_hint: "Cadrer tous les Lieux affichés",
   map_filter_journeys: "Voyages",
   map_filter_books_button: "Livres",
   place_kind: {

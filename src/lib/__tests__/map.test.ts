@@ -28,9 +28,17 @@ import {
   stopChoices,
   bezierLeg,
   legArrow,
+  positionsOf,
   toScreen,
   onScreen,
   extentOf,
+  FIRST_VIEW,
+  keepMapView,
+  readMapView,
+  restoreMapView,
+  viewOf,
+  placeView,
+  viewAfterFilter,
   hiddenAt,
   placeBoxes,
   controlPoint,
@@ -1190,5 +1198,169 @@ describe("extentOf", () => {
   it("takes a Border of any size without running out of stack", () => {
     const ring: LatLon[] = Array.from({ length: 300_000 }, (_, i) => [30 + (i % 1000) / 100, 30 + (i % 777) / 100]);
     expect(extentOf(ring)).toEqual({ south: 30, north: 39.99, west: 30, east: 37.76 });
+  });
+});
+
+describe("viewOf: the view for a set of Places", () => {
+  it("is null for no Places, so the view stays where it is", () => {
+    expect(viewOf([])).toBeNull();
+  });
+
+  it("spans every Place with 30% more on every side, so no pin sits on the edge", () => {
+    // Rome to Babylon: 10 degrees of latitude, 32 of longitude.
+    const v = viewOf([[41.9, 12.5], [31.9, 44.5], [31.8, 35.2]])!;
+    expect(v.south).toBeCloseTo(28.77);
+    expect(v.north).toBeCloseTo(44.93);
+    expect(v.west).toBeCloseTo(2.9);
+    expect(v.east).toBeCloseTo(54.1);
+  });
+
+  it("centres one Place in a small box around it, rather than a point", () => {
+    const v = viewOf([[31.78, 35.23]])!;
+    expect((v.south + v.north) / 2).toBeCloseTo(31.78);
+    expect((v.west + v.east) / 2).toBeCloseTo(35.23);
+    expect(v.north - v.south).toBeGreaterThan(0);
+    expect(v.east - v.west).toBeGreaterThan(0);
+  });
+});
+
+describe("placeView: where Show on map goes for one Place", () => {
+  const span = (v: { south: number; north: number; west: number; east: number }) => [v.north - v.south, v.east - v.west];
+
+  it("centres a Place in a view wide enough to see what is around it", () => {
+    const v = placeView({ at: [31.78, 35.23], border: null, region: false })!;
+    expect((v.south + v.north) / 2).toBeCloseTo(31.78);
+    expect((v.west + v.east) / 2).toBeCloseTo(35.23);
+    expect(span(v)).toEqual([1, 1]);
+  });
+
+  it("fits a region's Border, with the margin Show all leaves", () => {
+    // Egypt's rough corners: 22 to 31.5 north, 25 to 35 east.
+    const v = placeView({ at: null, border: [[22, 25], [31.5, 35], [26, 30]], region: true })!;
+    expect(v.south).toBeCloseTo(19.15);
+    expect(v.north).toBeCloseTo(34.35);
+    expect(v.west).toBeCloseTo(22);
+    expect(v.east).toBeCloseTo(38);
+  });
+
+  it("fits the Border rather than the point when a Place has both", () => {
+    const v = placeView({ at: [30, 31], border: [[22, 25], [31.5, 35]], region: true })!;
+    expect(v.south).toBeCloseTo(19.15);
+  });
+
+  it("shows a region with no Border wider than a Place, so its name has its surroundings", () => {
+    const v = placeView({ at: [31.5, 35.5], border: null, region: true })!;
+    expect((v.south + v.north) / 2).toBeCloseTo(31.5);
+    expect(span(v)).toEqual([4, 4]);
+  });
+
+  it("is null for a Place with neither a position nor a Border: the view stays", () => {
+    expect(placeView({ at: null, border: null, region: false })).toBeNull();
+    expect(placeView({ at: null, border: [], region: true })).toBeNull();
+  });
+});
+
+describe("viewAfterFilter: when a filter moves the view", () => {
+  // Centred on the equator at zoom 5 in a 400×300 box: about ±4.4° of longitude.
+  const v = { center: [0, 0] as LatLon, zoom: 5, width: 400, height: 300 };
+
+  it("stays when a match is on screen, even with others far away", () => {
+    expect(viewAfterFilter([[0, 1], [30, 40]], v)).toBeNull();
+  });
+
+  it("moves to every match when none is on screen", () => {
+    // lon 6 is ≈ 73 px past the right edge: off screen, though within the pins' drawing margin.
+    expect(viewAfterFilter([[0, 6], [2, 8]], v)).toEqual(viewOf([[0, 6], [2, 8]]));
+  });
+
+  it("stays when nothing matches, so the view is not lost", () => {
+    expect(viewAfterFilter([], v)).toBeNull();
+  });
+});
+
+describe("FIRST_VIEW", () => {
+  it("is Israel and the Jordan valley: Dan to Eilat, the coast to the far bank of the Jordan", () => {
+    const inside = ([lat, lon]: LatLon) =>
+      lat >= FIRST_VIEW.south && lat <= FIRST_VIEW.north && lon >= FIRST_VIEW.west && lon <= FIRST_VIEW.east;
+    for (const p of [
+      [33.25, 35.65], // Dan
+      [29.56, 34.95], // Eilat
+      [32.06, 34.77], // Jaffa
+      [31.86, 35.55], // the Jordan at Jericho
+      [32.33, 35.75], // the far bank, Gilead
+    ] as LatLon[])
+      expect(inside(p), String(p)).toBe(true);
+    // Not most of Europe, nor Babylon.
+    expect(inside([41.9, 12.5])).toBe(false);
+    expect(inside([32.5, 44.4])).toBe(false);
+  });
+});
+
+describe("the kept view, per Vault on the Device", () => {
+  function memory() {
+    const m = new Map<string, string>();
+    return {
+      getItem: (k: string) => m.get(k) ?? null,
+      setItem: (k: string, v: string) => void m.set(k, v),
+      removeItem: (k: string) => void m.delete(k),
+      keys: () => [...m.keys()],
+    };
+  }
+
+  it("reads back the view left in a Vault", () => {
+    const st = memory();
+    keepMapView("/vaults/a", { center: [31.5, 35.1], zoom: 7.25 }, st);
+    expect(readMapView("/vaults/a", st)).toEqual({ center: [31.5, 35.1], zoom: 7.25 });
+  });
+
+  it("keeps one view per Vault; the last one left wins", () => {
+    const st = memory();
+    keepMapView("/vaults/a", { center: [31.5, 35.1], zoom: 7 }, st);
+    keepMapView("/vaults/b", { center: [41.9, 12.5], zoom: 4 }, st);
+    keepMapView("/vaults/a", { center: [32, 35.5], zoom: 9 }, st);
+    expect(readMapView("/vaults/a", st)).toEqual({ center: [32, 35.5], zoom: 9 });
+    expect(readMapView("/vaults/b", st)).toEqual({ center: [41.9, 12.5], zoom: 4 });
+  });
+
+  it("is null for a Vault that never had a Map open", () => {
+    expect(readMapView("/vaults/new", memory())).toBeNull();
+  });
+
+  it("is null when the storage cannot be read", () => {
+    const broken = {
+      getItem: () => {
+        throw new Error("sandboxed");
+      },
+    };
+    expect(readMapView("/vaults/a", broken)).toBeNull();
+    expect(() =>
+      keepMapView("/vaults/a", { center: [31, 35], zoom: 5 }, { setItem: () => { throw new Error("full"); } }),
+    ).not.toThrow();
+  });
+
+  it("refuses what is not a view on Earth", () => {
+    expect(restoreMapView({ center: [31.5, 35.1], zoom: 7 })).toEqual({ center: [31.5, 35.1], zoom: 7 });
+    for (const raw of [
+      null,
+      "x",
+      {},
+      { center: [31.5], zoom: 7 },
+      { center: [91, 35], zoom: 7 },
+      { center: [31, 181], zoom: 7 },
+      { center: ["31", 35], zoom: 7 },
+      { center: [31, 35], zoom: "7" },
+      { center: [31, 35], zoom: Number.NaN },
+      { center: [31, 35], zoom: -1 },
+    ])
+      expect(restoreMapView(raw), JSON.stringify(raw)).toBeNull();
+  });
+});
+
+describe("positionsOf", () => {
+  it("lists where the Places with coordinates stand, in order, and leaves out the others", () => {
+    expect(positionsOf([{ lat: 31.7, lon: 35.2 }, { lat: null, lon: 35 }, {}, { lat: 0, lon: 0 }, { lat: 30 }])).toEqual([
+      [31.7, 35.2],
+      [0, 0],
+    ]);
   });
 });

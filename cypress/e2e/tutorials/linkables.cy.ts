@@ -79,10 +79,25 @@ describe("Tutorial: Linkables & Unlinked mentions", () => {
     cy.tutorialNext();
 
     // 5. A Bible place the Vault does not hold: Tarsus, doubtful as an
-    // ordinary English word, is listed because the Note cites Ac 11:25. One
-    // click makes the Place and links the word; one undo takes the link out
-    // (PLAN §51).
+    // ordinary English word, is listed because the Note cites Ac 11:25. ✕
+    // hides it for the Vault and "Hidden names (1)" appears; Show again
+    // brings it back (PLAN §51, spec #515).
     cy.tutorialStep(4);
+    cy.get("[data-testid=named-places]", { timeout: 10000 })
+      .contains("[data-testid=named-place]", "Tarsus")
+      .find("[data-testid=named-place-verse]")
+      .should("contain", "11:25");
+    cy.get("[data-testid=named-place-hide][data-target='Tarsus']").click();
+    cy.get("[data-testid=named-place-hide][data-target='Tarsus']", { timeout: 10000 }).should("not.exist");
+    cy.get("[data-testid=named-places-hidden-toggle]").should("have.text", "Hidden names (1)").click();
+    cy.get("[data-testid=named-place-show][data-target='Tarsus']").click();
+    cy.get("[data-testid=named-place-hide][data-target='Tarsus']", { timeout: 10000 }).should("have.focus");
+    cy.get("[data-testid=named-places-hidden-toggle]").should("not.exist");
+    cy.tutorialNext();
+
+    // 6. One click makes the Place and links the word; one undo takes the
+    // link out (PLAN §51).
+    cy.tutorialStep(5);
     cy.docByTitle("The brothers at Antioch").then((note) => {
       const text = () => cy.bridge<{ text: string }>("get_document", { id: note.id }).its("text");
       text().then((before) => {
@@ -103,9 +118,9 @@ describe("Tutorial: Linkables & Unlinked mentions", () => {
     });
     cy.tutorialNext();
 
-    // 6. Do it once: a new Note naming two Subjects; one linked from the
+    // 7. Do it once: a new Note naming two Subjects; one linked from the
     // panel, the other from the Subject's page.
-    cy.tutorialStep(5);
+    cy.tutorialStep(6);
     cy.tutorialCommand("create.note");
     cy.get("[data-testid=new-doc-title]").type("Linkable practice");
     cy.get("[data-testid=submit-doc]").click();

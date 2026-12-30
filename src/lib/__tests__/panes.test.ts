@@ -272,6 +272,15 @@ describe("saving and restoring the layout", () => {
     expect(back?.panes.map((p) => p.view)).toEqual([doc("a"), { kind: "home" }]);
   });
 
+  it("restores a Map without what it was asked to show: the kept view is where it went", () => {
+    const s = run(
+      { type: "open", view: { kind: "map", show: { place: "p" } } },
+      { type: "openInOther", view: { kind: "map", show: { journey: "j" } } },
+    );
+    const back = restoreLayout(JSON.parse(JSON.stringify(savedLayout(s))), all);
+    expect(back?.panes.map((p) => p.view)).toEqual([{ kind: "map" }, { kind: "map" }]);
+  });
+
   it("ignores anything that is not a saved layout", () => {
     for (const raw of [null, "x", {}, { views: [doc("a")] }, { views: [{ kind: "nope" }, doc("a")], lastUsed: 0, ratio: 0.5 }])
       expect(restoreLayout(raw, all)).toBeNull();

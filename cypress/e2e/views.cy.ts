@@ -1,3 +1,5 @@
+import { showAll } from "../support/map";
+
 describe("Views", () => {
   beforeEach(() => cy.openApp());
 
@@ -46,6 +48,8 @@ describe("Views", () => {
 
   it("Map shows every Place with coordinates", () => {
     cy.get("[data-testid=nav-map]").click();
+    // It first opens on Israel and the Jordan valley: Show all takes in the rest.
+    showAll();
     cy.query<unknown[]>({ kind: "places" }).then((places) => {
       cy.get("[data-testid=map] [data-testid=map-pin]").should("have.length", places.length);
     });

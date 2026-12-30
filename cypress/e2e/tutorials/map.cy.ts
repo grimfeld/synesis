@@ -2,7 +2,7 @@
 // on the demo vault, so a change to the Map that outdates the Tutorial fails
 // here (PLAN §25.13). The walk asserts on pins, names, routes and the map type, never on what
 // the map draws under them.
-import { placeCorners } from "../../support/map";
+import { mapFitted, mapSettled, placeCorners } from "../../support/map";
 import { until } from "../../support/until";
 import { vaultFile } from "../../support/vault";
 
@@ -34,11 +34,17 @@ describe("Tutorial: Map & Journeys", () => {
     cy.hubTitle("Corinth");
     cy.openTutorial("map");
 
-    // 1. Every Place with coordinates is a pin shaped by its kind; a region is
-    //    a name alone; the legend, in Display, lists the kinds; a click opens a pin's
-    //    card, and Open Hub or a double-click opens the Hub.
+    // 1. The Map first opens on Israel and the Jordan valley, and Show all
+    //    fits every Place. Every Place with coordinates is a pin shaped by its
+    //    kind; a region is a name alone; the legend, in Display, lists the kinds;
+    //    a click opens a pin's card, and Open Hub or a double-click opens the Hub.
+    //    Coming back, the Map is where it was left.
     cy.tutorialStep(0);
     cy.tutorialCommand("nav.map");
+    mapSettled();
+    pin("Jerusalem").should("exist");
+    pin("Corinth").should("not.exist");
+    mapFitted();
     cy.query<{ title: string }[]>({ kind: "places" }).then((places) => {
       markers().should("have.length", places.length);
       cy.get("[data-testid=map] .map-name").should("have.length", places.length);
@@ -57,8 +63,17 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map]").should("exist");
     pin("Corinth").find(".map-pin").dblclick({ force: true });
     cy.hubTitle("Corinth");
-    cy.tutorialCommand("nav.map");
-    cy.get("[data-testid=map]").should("exist");
+    // Show on map, from a Place's Hub and an Event's: the Map at the Place, its card open.
+    cy.get("[data-testid=hub-map]").click();
+    mapSettled();
+    cy.docByTitle("Corinth").then((p) => cy.get("[data-testid=map-pin-card]").should("have.attr", "data-id", p.id));
+    cy.openDoc("Paul in Rome");
+    cy.get("[data-testid=event-show-on-map]").click();
+    mapSettled();
+    cy.docByTitle("Rome").then((p) => cy.get("[data-testid=map-pin-card]").should("have.attr", "data-id", p.id));
+    cy.get("[data-testid=map-pin-card-close]").click();
+    cy.get("[data-testid=map-pin-card]").should("not.exist");
+    mapFitted();
     cy.tutorialNext();
 
     // 2. Map type: Topographic is chosen at once, on the same map; Atlas, the
@@ -286,6 +301,8 @@ describe("Tutorial: Map & Journeys", () => {
     //    Border only in the years of its own Dates.
     cy.tutorialStep(9);
     cy.runCommand("Go to Map");
+    // Drawing Egypt's Border left the Map on Egypt: every Place again, Corinth included.
+    mapFitted();
     cy.get("[data-testid=period-places]").click();
     cy.get("[data-testid=period-places-search]").type("Judah");
     cy.docByTitle("Judah").then((p) =>
@@ -533,6 +550,9 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=journey-stop-close]").click();
     cy.get("[data-testid=journey-show-on-map]").click();
     cy.get("[data-testid=map] .map-route").should("have.length.greaterThan", 0);
+    // Fitted to the whole route: every Stop is on screen, so its pin is drawn.
+    mapSettled();
+    for (const title of ["Antioch", "Philippi", "Corinth"]) pin(title).should("exist");
     cy.get("[data-testid=map] .map-name").should("contain", "Philippi");
     pin("Philippi").should("have.attr", "data-kind", "settlement");
     cy.docByTitle("Paul's first journey").then((d) => {
