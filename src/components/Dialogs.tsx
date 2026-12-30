@@ -1230,7 +1230,7 @@ const TYPE_FIELDS: Record<
           if (!kept) setTitle(picked.title);
           set("picked_title", picked.title);
           set("bible_place", h.id);
-          set("aliases", JSON.stringify(picked.aliases.filter((a) => a !== (kept ?? picked.title))));
+          set("aliases", JSON.stringify(picked.aliases.filter((a) => a !== kept)));
           set("lat", String(h.lat));
           set("lon", String(h.lon));
           set("modern_name", h.modern_name);
@@ -1321,7 +1321,7 @@ function AliasFields({
           <Input
             className="min-w-0 flex-1"
             data-testid="new-doc-alias"
-            aria-label={t.aliases}
+            aria-label={t.alias_n(i + 1)}
             value={a}
             onChange={(e) => write(aliases.map((x, j) => (j === i ? e.target.value : x)))}
           />

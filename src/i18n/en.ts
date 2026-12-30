@@ -991,6 +991,7 @@ export const en = {
   verses: "Verses",
   aliases: "Aliases",
   add_alias: "Add alias",
+  alias_n: (n: number) => `Alias ${n}`,
   alias_remove: (name: string) => `Remove the Alias ${name}`,
   no_mentions: "Nothing mentions this yet.",
   show_on_map: "Show on map",

@@ -931,6 +931,7 @@ export const fr: Dict = {
   verses: "Versets",
   aliases: "Alias",
   add_alias: "Ajouter un alias",
+  alias_n: (n: number) => `Alias ${n}`,
   alias_remove: (name: string) => `Retirer l’alias ${name}`,
   no_mentions: "Rien ne mentionne ceci pour l’instant.",
   set_location: "Définir la position",
