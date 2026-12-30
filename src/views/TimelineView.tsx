@@ -628,20 +628,20 @@ export function TimelineView() {
   // below the pinned header as the pick has grown it. A pick made before its
   // row is there (the Timeline opened from a Hub, still loading) waits for
   // it; once scrolled to, scrolling away from it is the reader's.
-  const scrollTo = useRef<string | null>(null);
+  const pendingScrollId = useRef<string | null>(null);
   useLayoutEffect(() => {
-    scrollTo.current = pickedSubject;
+    pendingScrollId.current = pickedSubject;
   }, [pickedSubject]);
   useLayoutEffect(() => {
     const el = host.current;
     const body = bodyEl.current;
-    const id = scrollTo.current;
+    const id = pendingScrollId.current;
     if (!id || !el || !body) return;
     const row = layout.sections
       .flatMap((sec) => sec.rows)
       .find((r) => r.items.some((it) => it.id === id));
     if (!row) return;
-    scrollTo.current = null;
+    pendingScrollId.current = null;
     const bodyTop = body.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
     const head = headEl.current?.offsetHeight ?? 0;
     const top = bodyTop + row.top;
@@ -1242,7 +1242,7 @@ export function TimelineView() {
         ) : (
           <>
             {/* The pinned header: the axis and the Events Lane stay in
-                place while the Lanes below scroll. */}
+                place while the rows below scroll. */}
             <div
               ref={headEl}
               data-testid="tl-head"
@@ -1320,7 +1320,7 @@ export function TimelineView() {
                   {lines.length > 0 && (
                     <EventLinesLayer
                       lines={lines}
-                      // From the Events Lane's centre down; the Lanes below
+                      // From the Events Lane's marks down; the rows below
                       // carry them on.
                       top={AXIS_H + EVENTS_MARK_Y}
                       bottom={headH}
@@ -1361,7 +1361,7 @@ export function TimelineView() {
                 </div>
               </div>
             </div>
-            {/* The Lanes that scroll. */}
+            {/* The rows that scroll. */}
             <svg
               ref={bodyEl}
               data-testid="tl-body-plot"

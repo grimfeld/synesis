@@ -75,7 +75,7 @@ const item = (
   runsOn = false,
 ): PackItem => ({ id, type, from, to, nameW, runsOn });
 
-/** Each packed item's footprint in pixels at `ypp` years per pixel, from year 0. */
+/** Each row's Subject ids, in order. */
 const ids = (rows: PackItem[][]) => rows.map((r) => r.map((i) => i.id));
 
 describe("packRows", () => {
