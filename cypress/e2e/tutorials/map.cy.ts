@@ -430,6 +430,8 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=site-certainty-likely]").click();
     cy.menuClosed();
     cy.get("[data-testid=site-certainty]").should("have.attr", "data-by", "user").and("contain", "Likely");
+    // Saved first: a second choice made while the first is being written is not taken.
+    emmausFile("Emmaus likely", (text) => /^site_certainty: likely$/m.test(text));
     cy.get("[data-testid=site-certainty-edit]").click();
     cy.get("[data-testid=site-certainty-back]").should("contain", "Back to the list").click();
     cy.menuClosed();
