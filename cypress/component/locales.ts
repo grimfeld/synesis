@@ -1352,19 +1352,23 @@ describe("Locale layout", () => {
       });
 
       it("keeps the Bible places named in a Note inside the panel", () => {
-        // PLAN §48: a row's name and verse wrap, and so does Show more.
+        // PLAN §48: a row's name and verse wrap, and so does Show more, and
+        // the places a shared name asks between.
         cy.bridge("create_document", {
           docType: "note",
           title: "Paul en Macédoine",
           fields: {},
-          body: "Paul quitta Troas pour Philippes, Thessalonique, Bérée, Athènes, Lystre et Icone.\n",
+          body: "Paul quitta Troas pour Philippes, Thessalonique, Bérée, Athènes, Lystre et Icone. Ben-hadad monta à Aphek.\n",
         });
         cy.openApp();
         cy.openDoc("Paul en Macédoine");
         cy.get("[data-testid=toggle-panel]").click();
         cy.get("[data-testid=named-place]").should("have.length", 5);
         cy.get("[data-testid=named-places-more]").click();
-        cy.get("[data-testid=named-place]").should("have.length", 6);
+        cy.get("[data-testid=named-place]").should("have.length", 7);
+        expectNoOverflow();
+        cy.get("[data-testid=named-place-link][data-target='Aphek']").click();
+        cy.get("[data-testid=named-place-pick]").should("have.length", 4);
         expectNoOverflow();
       });
 

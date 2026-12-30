@@ -191,6 +191,8 @@ export const fr: Dict = {
   named_places_hint: "Lieux bibliques que ce document nomme et que votre coffre ne contient pas encore.",
   named_places_more: (n: number) => `Afficher ${n} de plus`,
   named_places_fewer: "Afficher moins",
+  named_place_make: (name: string) => `Créer le Lieu ${name} et le lier`,
+  named_place_pick: "Plusieurs lieux bibliques portent ce nom. Choisissez :",
   ambiguous_pick: "Plusieurs pages portent ce nom. Choisissez :",
   ambiguous_titles: "Titres ambigus",
   via: "via",

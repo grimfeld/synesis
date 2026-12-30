@@ -1,3 +1,6 @@
+import { expectConsoleErrors } from "../support/consoleErrors";
+import { until } from "../support/until";
+
 // Bible places named in the text (PLAN §48): below Linkable names, the
 // bundled places a document names that the Vault does not hold, each with a
 // verse that names it; five, then Show more. Which names count is tested in
@@ -65,5 +68,110 @@ describe("Bible places named in the text", () => {
     group().should("not.exist");
     cy.get("[data-testid=reading-toggle]").click();
     names(["Philippes"]);
+  });
+});
+
+// ---- the click: make the Place and link the word (PLAN §48)
+
+const link = (name: string) => cy.get(`[data-testid=named-place-link][data-target='${name}']`);
+const pick = (id: string) => cy.get(`[data-testid=named-place-pick][data-id='${id}']`);
+const file = (title: string) =>
+  cy.docByTitle(title).then((d) => cy.bridge<{ text: string }>("get_document", { id: d.id }).its("text"));
+/** The saved text of `title`, once `ok` holds for it. */
+const saved = (title: string, ok: (text: string) => boolean) =>
+  until(`"${title}" saved`, () => file(title), ok);
+const undoKey = Cypress.platform === "darwin" ? "{cmd}z" : "{ctrl}z";
+
+/** A new document of `docType` holding `body`, open in the editor; yields its ID. */
+function writeAs(docType: string, title: string, body: string, fields: Record<string, unknown> = {}) {
+  return cy
+    .bridge<{ summary: { id: string; label: string } }>("create_document", { docType, title, fields, body })
+    .then(({ summary }) => {
+      cy.openApp();
+      // A Clipping has no title (ADR 0013): it goes by its Citation.
+      cy.openDoc(summary.label);
+      cy.get(".cm-content").should("contain", "Philippes");
+      return cy.wrap(summary.id);
+    });
+}
+/** The saved text of the document `id`, once `ok` holds for it. */
+const savedById = (id: string, ok: (text: string) => boolean) =>
+  until(
+    `${id} saved`,
+    () => cy.bridge<{ text: string }>("get_document", { id }).its("text"),
+    ok,
+  );
+
+describe("Making a Bible place named in the text", () => {
+  it("makes the Place as the New Place list does and links the word, the sentence reading the same; one undo takes the link out", () => {
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes et Thessalonique.\n");
+    names(["Philippes", "Thessalonique"]);
+    link("Philippes").click();
+    // Named in the app's language, the text's spelling an Alias, where the list puts it.
+    cy.query<{ id: string; title: string; type: string }[]>({ kind: "list", docType: "place" }).should((ps) =>
+      expect(ps.map((p) => p.title)).to.include("Philippi"),
+    );
+    file("Philippi")
+      .should("contain", "bible_place:")
+      .and("contain", "lat: 41.0")
+      .and("contain", "Philippes");
+    saved("Paul en Macédoine", (t) => t.includes("Paul quitta Troas pour [[Philippi|Philippes]] et Thessalonique."));
+    // The Place is the Vault's now: its row goes, the focus on the next one.
+    names(["Thessalonique"]);
+    link("Thessalonique").should("have.focus");
+    cy.get(".cm-content").type(undoKey);
+    saved("Paul en Macédoine", (t) => t.includes("Paul quitta Troas pour Philippes et Thessalonique."));
+  });
+
+  it("puts the focus on the Linkable names when the last row goes", () => {
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes.\n");
+    link("Philippes").click();
+    group().should("not.exist");
+    // The Section header the Bible places sit under, now gone.
+    cy.get("[data-testid=linkables]").parent().prev().should("have.focus");
+  });
+
+  it("asks which place a shared name means, the place a cited verse names first", () => {
+    // 1 Kings 20:26 names Aphek in Aram, not the most-mentioned Aphek in Sharon.
+    write("Ben-hadad", "Ben-hadad went up to Aphek (1 Kings 20:26).\n");
+    names(["Aphek"]);
+    link("Aphek").should("have.attr", "data-shared");
+    link("Aphek").click();
+    cy.get("[data-testid=named-place-pick]").should("have.length", 4).first().should("contain", "in Aram");
+    cy.get("[data-testid=named-place-pick]").eq(1).should("contain", "in Sharon");
+    pick("a6fc60d").click();
+    saved("Ben-hadad", (t) => t.includes("went up to [[Aphek (of Aram)|Aphek]] (1 Kings"));
+    file("Aphek (of Aram)").should("contain", "bible_place: a6fc60d");
+    group().should("not.exist");
+    cy.get("[data-testid=linkables]").parent().prev().should("have.focus");
+  });
+
+  it("links around the word in a Clipping, the quoted words as they are", () => {
+    writeAs("clipping", "", "> Paul quitta Troas pour Philippes.\n", {
+      source: "[[Insight: Ephesus]]",
+      locator: "p. 1",
+    }).then((id) => {
+      link("Philippes").click();
+      savedById(id, (t) => t.includes("> Paul quitta Troas pour [[Philippi|Philippes]]."));
+    });
+  });
+
+  it("links in a Composition", () => {
+    writeAs("composition", "A talk on Macedonia", "Paul quitta Troas pour Philippes.\n").then((id) => {
+      link("Philippes").click();
+      savedById(id, (t) => t.includes("pour [[Philippi|Philippes]]."));
+    });
+  });
+
+  it("says so when the Place cannot be made, and changes no text", () => {
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes.\n");
+    expectConsoleErrors("disk full");
+    cy.answer("create_document", () => Promise.reject("disk full"));
+    link("Philippes").click();
+    cy.contains("[data-sonner-toast]", "disk full").should("be.visible");
+    names(["Philippes"]);
+    link("Philippes").should("have.focus");
+    cy.get(".cm-content").should("contain", "Paul quitta Troas pour Philippes.");
+    file("Paul en Macédoine").should("contain", "Paul quitta Troas pour Philippes.").and("not.contain", "[[");
   });
 });
