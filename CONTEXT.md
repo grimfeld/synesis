@@ -242,7 +242,7 @@ The narrow band above the Timeline showing every year the Vault's Dates cover, w
 _Avoid_: Minimap, scrollbar, slider (the Map's Period slider sets the Period; the strip only moves the view)
 
 **Cluster**:
-Marks that fall too close together to draw apart, shown as one mark carrying how many it stands for. Zooming or opening it reveals the members. Spans are never Clustered.
+Marks on the Timeline, or pins on the Map, that fall too close together to draw apart, shown as one carrying how many it stands for. Zooming or opening it reveals the members. Spans are never Clustered.
 _Avoid_: Group, bundle, stack
 
 **Pick**:
