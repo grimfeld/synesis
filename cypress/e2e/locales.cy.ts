@@ -67,6 +67,8 @@ describe("Locale layout", () => {
     cy.resetTimelineFilters();
     // The wheel hint is a per-Device setting: put the Device's own value back.
     restoreWheelHint();
+    // So is the map type: back to Atlas, which the spec started on.
+    cy.bridge("set_map_type", { mapType: "atlas" });
   });
 
   for (const lang of LANGS) {
@@ -1416,6 +1418,39 @@ describe("Locale layout", () => {
         cy.get("[data-testid=kind-new-form]").should("be.visible");
         expectNoOverflow();
       });
+
+      // The map type choice (« Atlas », « Topographique ») sits over the Map
+      // above the open legend, at 390px and 320px: both inside the screen
+      // and the map, neither clipped.
+      for (const width of [390, 320]) {
+        it(`keeps the map type choice and the legend inside a ${width}px phone`, () => {
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-testid=map-type]").should("be.visible");
+          cy.get("[data-testid=map-legend-open]").click();
+          cy.get("[data-testid=map-legend]").should("be.visible");
+          cy.get("[data-testid=map-type-topographic]").click().should("have.attr", "data-state", "on");
+          cy.get("[data-testid=map]").then(($m) => {
+            const box = $m[0].getBoundingClientRect();
+            for (const id of ["map-type", "map-type-atlas", "map-type-topographic", "map-legend"])
+              cy.get(`[data-testid=${id}]`).should(($e) => {
+                const r = $e[0].getBoundingClientRect();
+                expect(r.left, `${id} left`).to.be.gte(box.left);
+                expect(r.right, `${id} right`).to.be.lte(Math.min(box.right, width));
+                expect(r.top, `${id} top`).to.be.gte(box.top);
+              });
+          });
+          // The two choices on one row, side by side.
+          cy.get("[data-testid=map-type-atlas]").then(($a) => {
+            cy.get("[data-testid=map-type-topographic]").should(($t) => {
+              expect($t[0].getBoundingClientRect().left).to.be.gte($a[0].getBoundingClientRect().right - 1);
+            });
+          });
+          expectNoOverflow();
+        });
+      }
 
       // Tutorials are the longest text in the app, in a 390px bottom sheet:
       // the folder-sync ones nest a provider's instructions two levels deep,

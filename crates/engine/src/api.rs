@@ -617,6 +617,24 @@ pub fn set_hidden_lanes(all: &mut HiddenLanes, vault_id: &str, ids: Vec<String>)
     }
 }
 
+/// How this Device draws the Map (PLAN §27, ADR 0030): Atlas, strong relief
+/// on parchment, or Topographic, colours by height and contours in metres.
+/// Kept in the app settings, never in the Vault.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MapType {
+    #[default]
+    Atlas,
+    Topographic,
+}
+
+/// Reads the map type from the settings file, where a value this version does
+/// not know (written by a later one, or by hand) is Atlas rather than a
+/// settings file that fails to load. Setting one stays strict.
+pub fn map_type_or_atlas<'de, D: serde::Deserializer<'de>>(d: D) -> Result<MapType, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(d)?).unwrap_or_default())
+}
+
 /// After a Device was removed (`pairing_remove`, `forget_device`): its
 /// folder is no longer counted, so publish every document only it had
 /// published, in the short steps merges take
@@ -703,6 +721,44 @@ mod tests {
         }
         // The whole Vault as one long Note, an emoji before each bare verse.
         assert!(check(&all) > 100);
+    }
+
+    #[test]
+    fn the_map_type_is_atlas_until_topographic_is_chosen() {
+        assert_eq!(MapType::default(), MapType::Atlas);
+        assert_eq!(
+            serde_json::to_value(MapType::Atlas).unwrap(),
+            json!("atlas")
+        );
+        assert_eq!(
+            serde_json::to_value(MapType::Topographic).unwrap(),
+            json!("topographic")
+        );
+        let chosen: MapType = serde_json::from_value(json!("topographic")).unwrap();
+        assert_eq!(chosen, MapType::Topographic);
+    }
+
+    #[test]
+    fn a_map_type_the_app_does_not_know_is_refused_when_set() {
+        assert!(serde_json::from_value::<MapType>(json!("street")).is_err());
+        assert!(serde_json::from_value::<MapType>(json!(null)).is_err());
+    }
+
+    #[test]
+    fn a_settings_file_with_no_or_an_unknown_map_type_reads_as_atlas() {
+        #[derive(Deserialize)]
+        struct Settings {
+            #[serde(default, deserialize_with = "map_type_or_atlas")]
+            map_type: MapType,
+        }
+        let read = |v: Value| serde_json::from_value::<Settings>(v).unwrap().map_type;
+        assert_eq!(read(json!({})), MapType::Atlas);
+        assert_eq!(read(json!({ "map_type": "street" })), MapType::Atlas);
+        assert_eq!(read(json!({ "map_type": 3 })), MapType::Atlas);
+        assert_eq!(
+            read(json!({ "map_type": "topographic" })),
+            MapType::Topographic
+        );
     }
 
     #[test]

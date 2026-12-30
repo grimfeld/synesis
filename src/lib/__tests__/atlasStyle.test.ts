@@ -5,7 +5,25 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import earcut, { deviation, flatten } from "earcut";
 import { describe, expect, it } from "vitest";
-import { ATLAS_LOOK, atlasFeatures, unkink, atlasStyle, RELIEF_BEFORE, reliefLayers, reliefPaint, reliefSources, type AtlasColors, type AtlasData } from "../atlasStyle";
+import {
+  ATLAS_LOOK,
+  CONTOUR_STEPS,
+  LOOKS,
+  TOPO_LOOK,
+  atlasFeatures,
+  atlasStyle,
+  contourLayers,
+  contourPaint,
+  contourSource,
+  mapTypeOf,
+  RELIEF_BEFORE,
+  reliefLayers,
+  reliefPaint,
+  reliefSources,
+  unkink,
+  type AtlasColors,
+  type AtlasData,
+} from "../atlasStyle";
 
 const light: AtlasColors = { land: "rgba(230, 223, 202, 1)", water: "rgba(156, 192, 207, 1)", coast: "#54808f", river: "#4f8ba3" };
 const dark: AtlasColors = { land: "rgba(53, 50, 42, 1)", water: "rgba(15, 29, 36, 1)", coast: "#527480", river: "#4b8297" };
@@ -81,10 +99,104 @@ describe("the relief's sources and layers", () => {
     expect(ids.indexOf(RELIEF_BEFORE)).toBeLessThan(ids.indexOf("atlas-rivers"));
   });
 
-  it("draws no roads, borders or names", () => {
+  it("draws no roads, borders or names in Atlas", () => {
     const types = [...atlasStyle(light).layers, ...reliefLayers(ATLAS_LOOK, light)].map((l) => l.type);
     expect(types).not.toContain("symbol");
     expect(Object.values(atlasStyle(light).sources).every((s) => s.type === "geojson")).toBe(true);
+    expect(ATLAS_LOOK.contours).toBe(false);
+  });
+
+  it("names nothing in Topographic but its contours' heights", () => {
+    const layers = [...atlasStyle(light).layers, ...reliefLayers(TOPO_LOOK, light), ...contourLayers(TOPO_LOOK, light)];
+    expect(layers.filter((l) => l.type === "symbol").map((l) => l.id)).toEqual(["atlas-contour-labels"]);
+    // No glyphs to fetch: MapLibre draws the labels' figures on the Device.
+    expect(atlasStyle(light).glyphs).toBeUndefined();
+  });
+});
+
+describe("the map types", () => {
+  it("are Atlas, the default, and Topographic", () => {
+    expect(LOOKS.atlas).toBe(ATLAS_LOOK);
+    expect(LOOKS.topographic).toBe(TOPO_LOOK);
+    expect(mapTypeOf("topographic")).toBe("topographic");
+    expect(mapTypeOf("atlas")).toBe("atlas");
+    // Missing (an older settings file) or unknown: Atlas.
+    expect(mapTypeOf(undefined)).toBe("atlas");
+    expect(mapTypeOf("street")).toBe("atlas");
+  });
+});
+
+describe("Topographic", () => {
+  it("tints by height in its own fixed colours, whatever the Skin's land", () => {
+    // The approved prototype's light stops.
+    const expected = [
+      [-430, "#5f9c86"],
+      [-200, "#86b58d"],
+      [0, "#a9cb98"],
+      [200, "#cbdba1"],
+      [500, "#ece3a8"],
+      [900, "#e2c07e"],
+      [1500, "#c99560"],
+      [2300, "#a8704d"],
+      [3200, "#9b7f77"],
+      [4500, "#ffffff"],
+    ];
+    expect(stops(reliefPaint(TOPO_LOOK, light)["atlas-tint"])).toEqual(expected);
+    expect(stops(reliefPaint(TOPO_LOOK, { ...light, land: "#f0dfc0" })["atlas-tint"])).toEqual(expected);
+    expect(reliefPaint(TOPO_LOOK, light)["atlas-shade"]).toMatchObject({
+      "hillshade-shadow-color": "#3a2c22",
+      "hillshade-highlight-color": "#ffffff",
+      "hillshade-exaggeration": 0.4,
+    });
+  });
+
+  it("takes its dark colours on dark land", () => {
+    expect(stops(reliefPaint(TOPO_LOOK, dark)["atlas-tint"])).toEqual([
+      [-430, "#1a3f3a"],
+      [0, "#27463a"],
+      [300, "#3f5339"],
+      [800, "#665b37"],
+      [1500, "#74512f"],
+      [2500, "#7c4b38"],
+      [4500, "#b9aeb0"],
+    ]);
+    expect(reliefPaint(TOPO_LOOK, dark)["atlas-shade"]).toMatchObject({
+      "hillshade-shadow-color": "#050505",
+      "hillshade-highlight-color": "#a99c80",
+      "hillshade-exaggeration": 0.45,
+    });
+    expect(contourPaint(TOPO_LOOK, dark)["atlas-contour-lines"]["line-color"]).toBe("#e8d9b0");
+    expect(contourPaint(TOPO_LOOK, dark)["atlas-contour-labels"]).toMatchObject({ "text-color": "#e8d9b0", "text-halo-color": "#1a211c" });
+  });
+
+  it("steps its contours closer as the map zooms in", () => {
+    // [minor, major] in metres, from the zoom each starts at.
+    expect(CONTOUR_STEPS).toEqual({ 5: [500, 1000], 7: [200, 1000], 9: [100, 500], 11: [50, 250], 12: [20, 100] });
+  });
+
+  it("reads its contours from the app's own protocol, from zoom 5", () => {
+    const src = contourSource("contours-contour://{z}/{x}/{y}?thresholds=5*500*1000");
+    expect(src).toEqual({ type: "vector", tiles: ["contours-contour://{z}/{x}/{y}?thresholds=5*500*1000"], minzoom: 5, maxzoom: 13 });
+  });
+
+  it("draws contour lines, majors stronger, and labels the majors in metres", () => {
+    const [lines, labels] = contourLayers(TOPO_LOOK, light);
+    expect(lines).toMatchObject({ id: "atlas-contour-lines", type: "line", source: "atlas-contours", "source-layer": "contours" });
+    // Nothing deeper than the Dead Sea's shore: the sea's floor is not drawn.
+    expect(lines.filter).toEqual([">=", ["get", "ele"], -450]);
+    expect(lines.paint).toMatchObject({
+      "line-color": "#5a4128",
+      "line-opacity": ["match", ["get", "level"], 1, 0.55, 0.25],
+      "line-width": ["match", ["get", "level"], 1, 1.1, 0.6],
+    });
+    expect(labels).toMatchObject({ id: "atlas-contour-labels", type: "symbol", source: "atlas-contours", "source-layer": "contours" });
+    expect(labels.filter).toEqual(["all", ["==", ["get", "level"], 1], [">=", ["get", "ele"], -450]]);
+    expect(labels.layout).toMatchObject({
+      "symbol-placement": "line",
+      "text-size": 11,
+      "text-field": ["concat", ["to-string", ["get", "ele"]], " m"],
+    });
+    expect(labels.paint).toMatchObject({ "text-color": "#5a4128", "text-halo-color": "#f6f2df" });
   });
 });
 

@@ -83,6 +83,7 @@ const AROUND_A_SPEC = new Set([
   "get_settings",
   "set_language",
   "set_map_filters",
+  "set_map_type",
   "open_vault",
   "close_vault",
   "forget_vault",

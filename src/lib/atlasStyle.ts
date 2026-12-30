@@ -10,10 +10,14 @@
 // The small maps (a Place's page, Set location) still draw the same atlas on
 // Leaflet, in `atlas.ts`, until #412's part 3.
 import type {
+  ExpressionSpecification,
   GeoJSONSourceSpecification,
   LayerSpecification,
+  LineLayerSpecification,
   RasterDEMSourceSpecification,
   StyleSpecification,
+  SymbolLayerSpecification,
+  VectorSourceSpecification,
 } from "maplibre-gl";
 import type { FeatureCollection, LineString, Polygon } from "geojson";
 import { cssVar } from "./utils";
@@ -400,6 +404,10 @@ export interface ReliefPalette {
   highlight: string;
   /** How strongly slopes are shaded, 0–1. */
   exaggeration: number;
+  /** The contour lines' and their labels' colour, where the look draws contours. */
+  contour?: string;
+  /** The halo around a contour label. */
+  halo?: string;
 }
 
 /** How a map type draws the heights, on light land and on dark. */
@@ -411,11 +419,14 @@ export interface MapLook {
    * as much as the Skin's land differs from `land`. Otherwise it is fixed.
    */
   tintFollowsLand: boolean;
+  /** Whether contour lines, labelled in metres, are drawn over the relief. */
+  contours: boolean;
 }
 
 /** Atlas, the default map type: strong relief on parchment (the owner's "strong" prototype, #419). */
 export const ATLAS_LOOK: MapLook = {
   tintFollowsLand: true,
+  contours: false,
   light: {
     land: "#e6dfca",
     tint: [
@@ -443,6 +454,65 @@ export const ATLAS_LOOK: MapLook = {
   },
 };
 
+/**
+ * Topographic: colours by height, softer relief and contours in metres (the
+ * owner's "topo" prototype, #419). Its colours are fixed, not Skin tokens;
+ * water keeps the Skin's colours, as in Atlas.
+ */
+export const TOPO_LOOK: MapLook = {
+  tintFollowsLand: false,
+  contours: true,
+  light: {
+    land: "#dfe5c3",
+    tint: [
+      [-430, "#5f9c86"],
+      [-200, "#86b58d"],
+      [0, "#a9cb98"],
+      [200, "#cbdba1"],
+      [500, "#ece3a8"],
+      [900, "#e2c07e"],
+      [1500, "#c99560"],
+      [2300, "#a8704d"],
+      [3200, "#9b7f77"],
+      [4500, "#ffffff"],
+    ],
+    shadow: "#3a2c22",
+    highlight: "#ffffff",
+    exaggeration: 0.4,
+    contour: "#5a4128",
+    halo: "#f6f2df",
+  },
+  dark: {
+    land: "#2c3a2e",
+    tint: [
+      [-430, "#1a3f3a"],
+      [0, "#27463a"],
+      [300, "#3f5339"],
+      [800, "#665b37"],
+      [1500, "#74512f"],
+      [2500, "#7c4b38"],
+      [4500, "#b9aeb0"],
+    ],
+    shadow: "#050505",
+    highlight: "#a99c80",
+    exaggeration: 0.45,
+    contour: "#e8d9b0",
+    halo: "#1a211c",
+  },
+};
+
+/** The Map's two map types (ADR 0030), a Device setting. */
+export type MapType = "atlas" | "topographic";
+export const MAP_TYPES: readonly MapType[] = ["atlas", "topographic"];
+
+/** How each map type draws the heights. */
+export const LOOKS: Record<MapType, MapLook> = { atlas: ATLAS_LOOK, topographic: TOPO_LOOK };
+
+/** The settings' map type: Atlas when missing or unknown. */
+export function mapTypeOf(v: unknown): MapType {
+  return MAP_TYPES.includes(v as MapType) ? (v as MapType) : "atlas";
+}
+
 /** A colour's red, green and blue, from `#rrggbb` or `rgb[a](…)`; null otherwise. */
 export function rgbChannels(css: string): [number, number, number] | null {
   const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(css.trim());
@@ -455,6 +525,11 @@ export function rgbChannels(css: string): [number, number, number] | null {
 function sideFor(look: MapLook, land: [number, number, number]): ReliefPalette {
   const [r, g, b] = land;
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.45 ? look.dark : look.light;
+}
+
+/** The side of a look that suits the Skin's land. */
+function sideForColors(look: MapLook, c: AtlasColors): ReliefPalette {
+  return sideFor(look, rgbChannels(c.land) ?? rgbChannels(look.light.land)!);
 }
 
 /** The paint properties of the relief's two layers, in `look`, for the Skin's colours. */
@@ -513,6 +588,83 @@ export function reliefLayers(
       type: "hillshade",
       source: "atlas-heights-shade",
       paint: { ...paint["atlas-shade"], "hillshade-illumination-anchor": "map" },
+    },
+  ];
+}
+
+/**
+ * Contour steps, [minor, major] in metres, from the zoom each starts at: the
+ * closer the map, the closer the lines (the approved prototype). maplibre-contour
+ * marks a line `level` 1 when it is a major one.
+ */
+export const CONTOUR_STEPS: Record<number, [number, number]> = {
+  5: [500, 1000],
+  7: [200, 1000],
+  9: [100, 500],
+  11: [50, 250],
+  12: [20, 100],
+};
+
+/** The contour tiles' layer, and the properties their lines carry. */
+export const CONTOUR_LAYER = "contours";
+/** Nothing deeper is land: the Dead Sea's shore is about −430 m; the sea's floor is flat 0. */
+const CONTOUR_FLOOR = -450;
+
+/**
+ * The contours' source: vector tiles made on the Device by maplibre-contour
+ * from the same bundled heights (`maplibre.ts`), at `url` (its protocol URL).
+ */
+export function contourSource(url: string): VectorSourceSpecification {
+  return { type: "vector", tiles: [url], minzoom: 5, maxzoom: 13 };
+}
+
+/** The paint properties of the contours that change with light or dark land. */
+export function contourPaint(look: MapLook, c: AtlasColors) {
+  const side = sideForColors(look, c);
+  const ink = side.contour ?? side.shadow;
+  return {
+    "atlas-contour-lines": { "line-color": ink } as Record<string, unknown>,
+    "atlas-contour-labels": { "text-color": ink, "text-halo-color": side.halo ?? side.land } as Record<string, unknown>,
+  };
+}
+
+/**
+ * The contour lines and their labels, low to high. Both go under the sea
+ * (`RELIEF_BEFORE`), so neither a line nor a label is ever drawn over water.
+ */
+export function contourLayers(look: MapLook, c: AtlasColors): [LineLayerSpecification, SymbolLayerSpecification] {
+  const paint = contourPaint(look, c);
+  const ele: ExpressionSpecification = ["get", "ele"];
+  const major: ExpressionSpecification = ["get", "level"];
+  return [
+    {
+      id: "atlas-contour-lines",
+      type: "line",
+      source: "atlas-contours",
+      "source-layer": CONTOUR_LAYER,
+      filter: [">=", ele, CONTOUR_FLOOR],
+      layout: { "line-join": "round" },
+      paint: {
+        ...paint["atlas-contour-lines"],
+        "line-opacity": ["match", major, 1, 0.55, 0.25],
+        "line-width": ["match", major, 1, 1.1, 0.6],
+      },
+    },
+    {
+      id: "atlas-contour-labels",
+      type: "symbol",
+      source: "atlas-contours",
+      "source-layer": CONTOUR_LAYER,
+      filter: ["all", ["==", major, 1], [">=", ele, CONTOUR_FLOOR]],
+      layout: {
+        "symbol-placement": "line",
+        "text-size": 11,
+        "text-field": ["concat", ["to-string", ele], " m"],
+        // No glyphs URL in the style: MapLibre draws these on the Device.
+        "text-font": ["sans-serif"],
+        "symbol-spacing": 320,
+      },
+      paint: { ...paint["atlas-contour-labels"], "text-halo-width": 1.2 },
     },
   ];
 }
