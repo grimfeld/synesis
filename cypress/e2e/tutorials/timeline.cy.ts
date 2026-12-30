@@ -7,6 +7,7 @@ import {
   eventCard,
   eventCount,
   eventsLane,
+  fitAll,
   hideFromLane,
   laneOf,
   pickByName,
@@ -14,6 +15,7 @@ import {
   pickLane,
   plot,
   PLOT_LEFT,
+  pressEscape,
   SPOT_ANY,
   subjects,
   view,
@@ -49,7 +51,7 @@ describe("Tutorial: Timeline", () => {
     // Each Event's title sits under its mark on the Events Lane.
     cy.get(`${eventsLane} [data-testid=tl-events-title]`).should("have.length.greaterThan", 0);
     // An Event's line crosses the rows only while it is pointed at, until
-    // Event lines in Filter draws them all (off at first, spec #384).
+    // Event lines under Display draws them all (off at first, spec #384).
     cy.get("[data-testid=tl-event-line]").should("not.exist");
     cy.get(`${eventsLane} [data-testid=tl-mark]`)
       .first()
@@ -61,7 +63,7 @@ describe("Tutorial: Timeline", () => {
         cy.get("@mark").trigger("pointerout", { force: true, pointerType: "mouse" });
         cy.get("[data-testid=tl-event-line]").should("not.exist");
       });
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-display]").click();
     cy.get("[data-testid=tl-event-lines-toggle]").should("not.be.checked").check();
     cy.get("[data-testid=tl-event-line]").should("have.length.greaterThan", 1);
     cy.get("[data-testid=tl-event-lines-toggle]").uncheck();
@@ -81,7 +83,7 @@ describe("Tutorial: Timeline", () => {
     // An Event naming only Paul sits on Paul's Lane, not on the Events Lane
     // (searched for, so no Cluster hides its mark): the search brings Paul's
     // row, and his Lane, picked, carries it.
-    cy.get("[data-testid=tl-search]").type("conversion");
+    cy.showOnlyMatches("conversion");
     cy.docByTitle("Paul's conversion").then((ev) => {
       cy.get(`${eventsLane} [data-testid=tl-mark][data-doc=${ev.id}]`).should("not.exist");
       cy.docByTitle("Paul").then((paul) => {
@@ -90,7 +92,7 @@ describe("Tutorial: Timeline", () => {
         cy.get("[data-testid=tl-pick-close]").click();
       });
     });
-    cy.get("[data-testid=tl-search]").clear();
+    cy.clearTimelineFilters();
     cy.tutorialNext();
 
     // 2. Ctrl + wheel, the buttons and the keys zoom; the plain wheel only
@@ -178,12 +180,12 @@ describe("Tutorial: Timeline", () => {
       });
       cy.get("[data-testid=tl-strip-mark]").should("have.length.greaterThan", 0);
       // A search narrows the Lanes, never the strip.
-      cy.get("[data-testid=tl-search]").type("Paul");
+      cy.showOnlyMatches("Paul");
       cy.get("[data-testid=tl-strip]").should(($s) => {
         expect(Number($s.attr("data-from"))).to.equal(all.from);
         expect(Number($s.attr("data-to"))).to.equal(all.to);
       });
-      cy.get("[data-testid=tl-search]").clear();
+      cy.clearTimelineFilters();
       // Back holds this visit's views: leaving the Timeline starts it again.
       cy.get("[data-testid=tl-back]").should("not.be.disabled");
       cy.get("[data-testid=nav-coverage]").click();
@@ -211,48 +213,126 @@ describe("Tutorial: Timeline", () => {
     });
     cy.tutorialNext();
 
-    // 5. Search narrows the Subjects; Clear filters restores them.
+    // 5. Search goes to a Subject: picked, on his years, nobody filtered out;
+    //    "Show only matches" narrows to the title, and its ✕ undoes it.
     cy.tutorialStep(4);
-    cy.get(subjects()).its("length").then((all) => {
-      cy.get("[data-testid=tl-search]").type("Paul");
-      cy.get("[data-testid=tl-subject][data-type=character]").should("have.length", 1).and("contain", "Paul");
-      cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1").click();
-      cy.get("[data-testid=tl-in-view]").should("be.checked");
-      cy.get("[data-testid=tl-filter-clear]").click();
-      cy.get(subjects()).should("have.length", all);
+    const lane = (title: string) => cy.docByTitle(title).then((d) => cy.get(laneOf(d.id)));
+    const noLane = (title: string) => cy.docByTitle(title).then((d) => cy.get(laneOf(d.id)).should("not.exist"));
+    const active = (n: number) => cy.get("[data-testid=tl-filter-row]").should("have.attr", "data-active", String(n));
+    /** Years `from` to `to` (astronomical) are on screen, in a view under `span` years wide. */
+    const showsYears = (from: number, to: number, span: number) =>
+      cy.get(plot).should(($v) => {
+        expect(view($v).from).to.be.at.most(from);
+        expect(view($v).to).to.be.at.least(to);
+        expect(view($v).span).to.be.below(span);
+      });
+    cy.docByTitle("Jeremiah").then((jeremiah) => {
+      cy.get("[data-testid=tl-search]").type("Jeremiah");
+      cy.get(`[data-testid=tl-search-option][data-doc="${jeremiah.id}"]`)
+        .should("contain", "Character")
+        .and("contain", "c. 667 BCE")
+        .and("contain", "c. 580 BCE");
+      cy.get("[data-testid=tl-search]").type("{downarrow}{enter}");
+      cy.get(pickLane).should("have.attr", "data-lane", jeremiah.id);
+      showsYears(-666, -579, 200);
+      active(0);
+      // Judah, a kingdom in his day, stays in the rows; Paul is only off screen.
+      lane("Jeremiah").should("exist");
+      lane("Judah").should("exist");
+      noLane("Paul");
+      cy.showOnlyMatches("Jeremiah");
+      active(1);
+      cy.get("[data-testid=tl-active-title]").should("contain", "Only matches for “Jeremiah”");
+      cy.get(subjects("character")).should("have.length", 1).and("contain", "Jeremiah");
+      noLane("Judah");
+      cy.get("[data-testid=tl-active-title-remove]").click();
+      active(0);
+      lane("Judah").should("exist");
+      fitAll();
+      lane("Paul").should("exist");
+      cy.get("[data-testid=tl-pick-close]").click();
     });
-    cy.closePopover();
     cy.tutorialNext();
 
-    // 6. Hide a Subject from its Lane, and bring it back from Filter.
+    // 6. Each filter is written out with its ✕, and Clear filters drops them
+    //    all, never Display's two options; a hidden Subject comes back from
+    //    "1 hidden".
     cy.tutorialStep(5);
+    const hidePlaces = () => {
+      cy.get("[data-testid=tl-kinds]").click();
+      cy.get("[data-testid=tl-filter-kinds] [data-value=place]").click();
+      pressEscape();
+      cy.get("[data-slot=popover-content]").should("not.exist");
+      cy.get("[data-testid=tl-active-kind]").should("contain", "Places hidden");
+      cy.get(subjects("place")).should("not.exist");
+    };
+    cy.get("[data-testid=tl-dates]").should("be.visible");
+    hidePlaces();
+    active(1);
+    cy.get("[data-testid=tl-active-kind-remove]").click();
+    active(0);
+    cy.get(subjects("place")).should("exist");
+    hidePlaces();
+    cy.get("[data-testid=tl-tags]").click();
+    cy.get("[data-slot=popover-content]").contains("button", "prophet").click();
+    cy.closePopover();
+    cy.get("[data-testid=period-tag]").should("contain", "prophet");
+    active(2);
+    cy.clearTimelineFilters();
+    active(0);
+    cy.get(subjects("place")).should("exist");
+    // Zoomed in, no Place has anything on screen: Only what's on screen leaves
+    // their rows out, and without it they stay, empty.
+    const placeRows = "[data-testid=tl-section][data-kind=place]";
+    cy.get("[data-testid=tl-zoom-in]").click().click();
+    cy.get(placeRows).should("not.exist");
+    cy.get("[data-testid=tl-display]").click();
+    cy.get("[data-testid=tl-event-lines-toggle]").should("not.be.checked");
+    cy.get("[data-testid=tl-in-view]").should("be.checked").uncheck();
+    cy.get(placeRows).should("exist");
+    active(0);
+    cy.get("[data-testid=tl-in-view]").check();
+    cy.get(placeRows).should("not.exist");
+    cy.closePopover();
+    fitAll();
     cy.docByTitle("Paul").then((paul) => {
       hideFromLane(paul.id);
       // Paul's conversion showed only on his Lane, so it goes with it.
       cy.docByTitle("Paul's conversion").then((ev) =>
         cy.get(`[data-testid=tl-mark][data-doc=${ev.id}]`).should("not.exist"),
       );
-      cy.get("[data-testid=tl-filter]").click();
+      cy.get("[data-testid=tl-active-hidden-open]").should("have.text", "1 hidden").click();
+      cy.get("[data-testid=tl-hidden-show-all]").should("be.visible");
       cy.get(`[data-testid=tl-hidden-lane][data-id=${paul.id}] [data-testid=tl-hidden-show]`).click();
-      cy.get(`[data-testid=tl-subject][data-subject=${paul.id}]`).should("exist");
+      cy.get(laneOf(paul.id)).should("exist");
       cy.get("[data-testid=tl-hidden-lanes]").should("not.exist");
     });
-    cy.closePopover();
+    active(0);
     cy.tutorialNext();
 
-    // 7. A Period narrows to what overlaps it, and clears in one click.
+    // 7. A Period moves the view to it and narrows to what overlaps it; Back
+    //    returns; its ✕ leaves the years where they are; "Use the years on
+    //    screen" sets it without moving.
     cy.tutorialStep(6);
-    cy.get("[data-testid=period]").click();
-    cy.get("[data-testid=period-from]").type("1100");
-    cy.get("[data-testid=period-to]").type("1000");
-    cy.closePopover();
-    cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
-    cy.docByTitle("David").then((david) =>
-      cy.get(`[data-testid=tl-subject][data-subject=${david.id}]`).should("exist"),
-    );
-    cy.docByTitle("Moses").then((moses) =>
-      cy.get(`[data-testid=tl-subject][data-subject=${moses.id}]`).should("not.exist"),
-    );
+    const outside = "[data-testid=tl-strip-outside]";
+    cy.get(outside).should("not.exist");
+    cy.get(plot).then(($svg) => {
+      const all = view($svg);
+      cy.get("[data-testid=period]").click();
+      cy.get("[data-testid=period-from]").type("1100");
+      cy.get("[data-testid=period-to]").type("1000{enter}");
+      showsYears(-1099, -999, 200);
+      pressEscape();
+      cy.get("[data-slot=popover-content]").should("not.exist");
+      cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
+      cy.get(outside).should("have.length", 2);
+      lane("David").should("exist");
+      cy.get("[data-testid=tl-back]").click();
+      cy.get(plot).should(($v) => expect(view($v)).to.deep.equal(all));
+    });
+    // The whole chronology on screen: who is missing is left out by the Period.
+    lane("David").should("exist");
+    noLane("Moses");
     // Places narrow further: David names Bethlehem in his `places`.
     cy.get("[data-testid=period-places]").click();
     cy.get("[data-testid=period-places-search]").type("Bethlehem");
@@ -260,24 +340,41 @@ describe("Tutorial: Timeline", () => {
       cy.get(`[data-testid=period-place-option][data-id="${p.id}"]`).click(),
     );
     cy.closePopover();
-    cy.docByTitle("David").then((david) =>
-      cy.get(`[data-testid=tl-subject][data-subject=${david.id}]`).should("exist"),
-    );
-    cy.docByTitle("Solomon").then((solomon) =>
-      cy.get(`[data-testid=tl-subject][data-subject=${solomon.id}]`).should("not.exist"),
-    );
+    lane("David").should("exist");
+    noLane("Solomon");
     cy.get("[data-testid=period-place-remove]").click();
+    lane("Solomon").should("exist");
+    const keepsView = (act: () => void) =>
+      cy.get(plot).then(($svg) => {
+        const v = view($svg);
+        act();
+        cy.get(plot).should(($after) => expect(view($after)).to.deep.equal(v));
+      });
+    cy.get("[data-testid=tl-zoom-in]").click();
+    keepsView(() => {
+      cy.get("[data-testid=period-clear]").click();
+      cy.get(outside).should("not.exist");
+    });
+    fitAll();
+    lane("Moses").should("exist");
+    // The other way round: the years on screen become the Period.
+    cy.get("[data-testid=tl-zoom-in]").click();
+    keepsView(() => {
+      cy.get("[data-testid=period]").click();
+      cy.get("[data-testid=period-use-view]").should("have.text", "Use the years on screen").click();
+      pressEscape();
+      cy.get("[data-slot=popover-content]").should("not.exist");
+      cy.get("[data-testid=period-text]").should("exist");
+      cy.get(outside).should("exist");
+    });
     cy.get("[data-testid=period-clear]").click();
-    cy.docByTitle("Moses").then((moses) =>
-      cy.get(`[data-testid=tl-subject][data-subject=${moses.id}]`).should("exist"),
-    );
+    fitAll();
+    active(0);
     cy.tutorialNext();
 
     // 8. A region takes in every Place inside its Border: prophets in Judah,
     //    640–580 BCE, is Jeremiah alone.
     cy.tutorialStep(7);
-    const lane = (title: string) =>
-      cy.docByTitle(title).then((d) => cy.get(`[data-testid=tl-subject][data-subject=${d.id}]`));
     cy.get("[data-testid=period-places]").click();
     cy.get("[data-testid=period-places-search]").type("Judah");
     cy.docByTitle("Judah").then((p) =>
@@ -286,22 +383,23 @@ describe("Tutorial: Timeline", () => {
     cy.closePopover();
     lane("David").should("exist");
     lane("Jeremiah").should("exist");
-    lane("Moses").should("not.exist");
-    cy.get("[data-testid=tl-filter]").click();
+    noLane("Moses");
+    cy.get("[data-testid=tl-tags]").click();
     cy.get("[data-slot=popover-content]").contains("button", "prophet").click();
     cy.closePopover();
+    lane("Isaiah").should("exist");
     cy.get("[data-testid=period]").click();
     cy.get("[data-testid=period-from]").type("640");
     cy.get("[data-testid=period-to]").type("580");
     cy.closePopover();
     cy.get("[data-testid=period-text]").should("contain", "640–580 BCE");
-    cy.get("[data-testid=tl-subject][data-type=character]")
-      .should("have.length", 1)
-      .and("contain", "Jeremiah");
-    lane("Isaiah").should("not.exist");
-    cy.get("[data-testid=period-clear]").click();
-    cy.get("[data-testid=period-place-remove]").click();
-    cy.get("[data-testid=period-tag-remove]").click();
+    // Isaiah is out by the Period, not by the years on screen.
+    fitAll();
+    cy.get(subjects("character")).should("have.length", 1).and("contain", "Jeremiah");
+    noLane("Isaiah");
+    cy.clearTimelineFilters();
+    active(0);
+    fitAll();
     lane("Moses").should("exist");
     cy.tutorialNext();
 
@@ -343,17 +441,18 @@ describe("Tutorial: Timeline", () => {
           cy.get("[data-testid=tl-event-next]").should("be.disabled");
           cy.get("[data-testid=tl-event-previous]").should("have.focus").click();
           cy.get(eventCard).should("have.attr", "data-event", ev.id);
+          cy.get("[data-testid=tl-event-next]").should("have.focus");
         });
         // Escape closes the card; his Lane stays.
-        cy.get("[data-testid=timeline]").type("{esc}");
+        pressEscape();
         cy.get(eventCard).should("not.exist");
         cy.get(pickLane).should("have.attr", "data-lane", david.id);
       });
-      // Hide takes him out of the rows and closes the pick; Filter lists him.
+      // Hide takes him out of the rows and closes the pick; "1 hidden" lists him.
       cy.get("[data-testid=tl-pick-hide]").click();
       cy.get(pickLane).should("not.exist");
       cy.get(laneOf(david.id)).should("not.exist");
-      cy.get("[data-testid=tl-filter]").click();
+      cy.get("[data-testid=tl-active-hidden-open]").click();
       cy.get(`[data-testid=tl-hidden-lane][data-id=${david.id}] [data-testid=tl-hidden-show]`).click();
       cy.closePopover();
       cy.get("[data-testid=tl-fit]").click();
@@ -363,7 +462,6 @@ describe("Tutorial: Timeline", () => {
       cy.get("[data-testid=tl-open-full]").click();
       cy.get("h1").should("contain", "Timeline");
       cy.get(pickLane).should("have.attr", "data-lane", david.id);
-      cy.get("[data-testid=tl-search]").should("have.value", "");
       cy.get(plot).should(($svg) => {
         const v = view($svg);
         expect(v.from).to.be.at.most(-1106);
@@ -387,15 +485,15 @@ describe("Tutorial: Timeline", () => {
     cy.get(where).should("have.attr", "data-everyone", "true");
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-fit]").click();
-    cy.get("[data-testid=tl-search]").type("David anointed");
+    cy.showOnlyMatches("David anointed");
     cy.docByTitle("David anointed king").then((ev) => {
       onEventsLane(ev.id).should("exist");
-      cy.get("[data-testid=tl-search]").clear();
+      cy.clearTimelineFilters();
       cy.openDoc("David anointed king");
       cy.get(toggle).should("have.attr", "aria-checked", "true").click();
       cy.get(where).should("have.attr", "data-everyone", "false");
       cy.get("[data-testid=nav-timeline]").click();
-      cy.get("[data-testid=tl-search]").type("David anointed");
+      cy.showOnlyMatches("David anointed");
       onEventsLane(ev.id).should("not.exist");
       // David's row is brought by it; his Lane, picked, carries it.
       cy.docByTitle("David").then((david) => {
@@ -403,7 +501,7 @@ describe("Tutorial: Timeline", () => {
         cy.get(`${pickLane} [data-doc=${ev.id}], ${pickLane} [data-docs~="${ev.id}"]`).should("exist");
         cy.get("[data-testid=tl-pick-close]").click();
       });
-      cy.get("[data-testid=tl-search]").clear();
+      cy.clearTimelineFilters();
     });
     cy.tutorialNext();
 
@@ -440,7 +538,8 @@ describe("Tutorial: Timeline", () => {
     });
     cy.tutorialNext();
 
-    // 12. Do it once: a new Event with a Start Date lands on the Events Lane.
+    // 12. Do it once: a new Event with a Start Date is found by the search, on
+    //     the Events Lane.
     cy.tutorialStep(11);
     cy.tutorialCommand("create.event");
     cy.get("[data-testid=new-doc-form]").should("contain", "Event");
@@ -456,16 +555,18 @@ describe("Tutorial: Timeline", () => {
     cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
     cy.hubTitle("Paul shipwrecked on Malta");
     cy.get("[data-testid=nav-timeline]").click();
-    // Open in Timeline left the range on 33 CE; fit back to see everything.
-    cy.get("[data-testid=tl-fit]").click();
-    cy.get("[data-testid=tl-search]").type("shipwrecked");
+    // The search goes to it, filtering nothing.
+    cy.get("[data-testid=tl-search]").type("Paul shipwrecked on Malta");
     cy.docByTitle("Paul shipwrecked on Malta").then((ev) => {
       expect(ev.path).to.match(/^Events\//);
+      cy.get(`[data-testid=tl-search-option][data-doc="${ev.id}"]`).click();
+      cy.get(eventCard).should("have.attr", "data-event", ev.id);
+      showsYears(58, 58, 100);
+      active(0);
       cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).should("exist");
       // Its title under its mark.
       cy.get(`${eventsLane} [data-testid=tl-events-title][data-doc=${ev.id}]`).should("exist");
     });
-    cy.get("[data-testid=tl-search]").clear();
     cy.tutorialDone();
   });
 });

@@ -144,6 +144,12 @@ export function ordered(p: Period | null): Period | null {
   return p;
 }
 
+/** Whether two Periods keep the same years, whichever end was typed first. */
+export function samePeriod(a: Period | null, b: Period | null): boolean {
+  const [p, q] = [ordered(a), ordered(b)];
+  return p?.from === q?.from && p?.to === q?.to;
+}
+
 /** Whether a Span shares at least one moment with the Period. */
 function overlaps(span: Span, p: Period): boolean {
   const lo = p.from ?? -Infinity;

@@ -10,6 +10,7 @@ import {
   stripYear,
   STRIP_MIN_WINDOW_PX,
   stripMarks,
+  stripOutside,
   stripTicks,
   stripX,
   STRIP_LABEL_PX,
@@ -228,5 +229,26 @@ describe("stripTicks", () => {
     expect(
       stripTicks(wide).every(({ year: y }) => y === 1 || (1 - y) % 100 === 0 || y % 100 === 0),
     ).to.equal(true);
+  });
+});
+
+describe("stripOutside", () => {
+  // One pixel a year.
+  const s: Strip = { extent: [-1000, 0], width: 1000 };
+  it("covers what lies on each side of the Period, its last year left whole", () => {
+    expect(stripOutside({ from: -800, to: -301 }, s)).toEqual([
+      { x: 0, width: 200 },
+      { x: 700, width: 300 },
+    ]);
+  });
+  it("covers one side only at an open end or one past the strip, and nothing with no Period", () => {
+    expect(stripOutside({ from: -800, to: null }, s)).toEqual([{ x: 0, width: 200 }]);
+    expect(stripOutside({ from: null, to: -301 }, s)).toEqual([{ x: 700, width: 300 }]);
+    expect(stripOutside({ from: -3000, to: 500 }, s)).toEqual([]);
+    expect(stripOutside(null, s)).toEqual([]);
+  });
+  it("covers the whole strip, never more, for a Period past it", () => {
+    expect(stripOutside({ from: 100, to: 200 }, s)).toEqual([{ x: 0, width: 1000 }]);
+    expect(stripOutside({ from: -3000, to: -2000 }, s)).toEqual([{ x: 0, width: 1000 }]);
   });
 });

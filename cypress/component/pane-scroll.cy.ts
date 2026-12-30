@@ -3,16 +3,7 @@
 // the focus goes when what held it is gone (`src/lib/focusPane.ts`) is the
 // scroller, which then scrolls with the keys too. Real input through the
 // DevTools protocol: a synthetic key event never scrolls.
-
-/** Where `el`'s middle is in the runner's window, which the DevTools protocol's input goes to: the app is in a scaled frame there. */
-function screenPoint(el: HTMLElement) {
-  const r = el.getBoundingClientRect();
-  const aut = el.ownerDocument.defaultView!;
-  const frame = [...window.top!.document.querySelectorAll("iframe")].find((f) => f.contentWindow === aut)!;
-  const f = frame.getBoundingClientRect();
-  const scale = f.width / aut.innerWidth;
-  return { x: f.left + (r.left + Math.min(r.width / 2, 40)) * scale, y: f.top + (r.top + r.height / 2) * scale };
-}
+import { cdp, realClick } from "../support/realInput";
 
 /** Some text in `scroller` in view, in nothing that takes the focus. */
 function visibleText(scroller: HTMLElement): HTMLElement {
@@ -32,16 +23,6 @@ function visibleText(scroller: HTMLElement): HTMLElement {
   });
   expect(text, "text in view").to.exist;
   return text!;
-}
-
-const cdp = (command: string, params: Record<string, unknown>) =>
-  cy.then(() => Cypress.automation("remote:debugger:protocol", { command, params }));
-
-function realClick(el: HTMLElement) {
-  const { x, y } = screenPoint(el);
-  for (const type of ["mousePressed", "mouseReleased"]) {
-    cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
-  }
 }
 
 function realPageDown() {

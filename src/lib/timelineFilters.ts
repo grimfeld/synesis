@@ -2,9 +2,20 @@
 // in-view mode and Event lines are this Device's; the hidden Lanes are this
 // Device's for one Vault (they name documents). The Tag, Property and search
 // filters live for the session only.
-import type { DocSummary } from "./api";
+import type { DocSummary, DocType } from "./api";
 import type { Filters } from "./timeline";
 import type { TimelinePick } from "./timelinePick";
+
+/** The Subject types that can carry a Date, and so can own a Lane. */
+export const TIMELINE_TYPES: DocType[] = [
+  "event",
+  "character",
+  "place",
+  "concept",
+  // A Journey's `start` / `end` make it a dated Subject, so it owns a Lane and
+  // draws as a span like any other (PLAN §19.12).
+  "journey",
+];
 
 /** A new set of filters, or a change to apply to the latest ones. */
 export type FiltersUpdate = Filters | ((f: Filters) => Filters);
