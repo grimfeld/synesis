@@ -13,7 +13,7 @@ describe("Tutorial: Hubs & Backlinks", () => {
     cy.hubTitle("Paul");
     cy.openTutorial("hubs");
 
-    // 1. Open a Hub by name with Search.
+    // 1. Open a Hub by name with Search, or from a pin on the Map.
     cy.tutorialStep(0);
     cy.tutorialCommand("nav.search");
     cy.get("[data-testid=palette] input[cmdk-input]").type("Antioch");
@@ -22,6 +22,14 @@ describe("Tutorial: Hubs & Backlinks", () => {
     cy.hubTitle("Antioch");
     cy.get("[data-testid=hub-header]").should("contain", "Place");
     cy.get("[data-testid=hub-map]").should("exist");
+    // Or from the Map: a double-click on a pin, or Open Hub on its card.
+    cy.tutorialCommand("nav.map");
+    cy.contains("[data-testid=map-pin]", "Corinth").find(".map-pin").dblclick({ force: true });
+    cy.hubTitle("Corinth");
+    cy.tutorialCommand("nav.map");
+    cy.contains("[data-testid=map-pin]", "Antioch").find(".map-pin").click({ force: true });
+    cy.get("[data-testid=map-pin-card-open]").click();
+    cy.hubTitle("Antioch");
     cy.tutorialNext();
 
     // 2. Backlinks: one row per document, its Mentions behind the arrow.

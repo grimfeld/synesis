@@ -13,6 +13,17 @@ export interface LifeTie {
   date: string | null;
 }
 
+/**
+ * One way a Character is tied to a Place, as the Vault records it: named in
+ * their own `places` (lived there), born or died there with the Date as
+ * written, or an Event naming both. `at` is the Place inside a region's
+ * Border the tie is at (`hubTies`' `inside`), null when it is the page's own.
+ */
+export type TieWay =
+  | { kind: "lived"; at: DocSummary | null }
+  | { kind: "born" | "died"; date: string | null; at: DocSummary | null }
+  | { kind: "event"; event: DocSummary; at: DocSummary | null };
+
 export interface HubTie {
   /** The Character on a Place's Hub, the Place on a Character's. */
   other: DocSummary;
@@ -22,29 +33,52 @@ export interface HubTie {
   life: LifeTie[];
   /** Events naming both, each holding for its own time, in the engine's order. */
   events: DocSummary[];
+  /**
+   * Every way the tie holds, as the Hub lists them: lived there, then each
+   * birth and death, then each Event. The Map's card lists these.
+   */
+  ways: TieWay[];
 }
 
-/** The ties touching `id`, merged by the other side, in first-seen order. */
-export function hubTies(ties: PlaceTie[], id: string): HubTie[] {
-  const rows = new Map<string, HubTie>();
+/**
+ * The ties touching `id`, merged by the other side, in first-seen order.
+ * `inside` (a region's card on the Map) takes the ties at those Places as
+ * ties to `id` too, each way saying the Place it is at.
+ */
+export function hubTies(ties: PlaceTie[], id: string, inside?: ReadonlySet<string>): HubTie[] {
+  type Way<K extends TieWay["kind"]> = Extract<TieWay, { kind: K }>;
+  const rows = new Map<string, { other: DocSummary; lived: Way<"lived">[]; life: Way<"born" | "died">[]; events: Way<"event">[] }>();
   for (const t of ties) {
-    const other =
-      t.character.id === id ? t.place : t.place.id === id ? t.character : null;
+    const atPlace = t.place.id === id || !!inside?.has(t.place.id);
+    const other = t.character.id === id ? t.place : atPlace ? t.character : null;
     if (!other) continue;
+    const at = t.character.id === id || t.place.id === id ? null : t.place;
     let row = rows.get(other.id);
     if (!row) {
-      row = { other, lifelong: false, life: [], events: [] };
+      row = { other, lived: [], life: [], events: [] };
       rows.set(other.id, row);
     }
     if (t.kind === "event" && t.event) {
-      if (!row.events.some((e) => e.id === t.event!.id)) row.events.push(t.event);
+      const event = t.event;
+      if (!row.events.some((w) => w.event.id === event.id && w.at?.id === at?.id))
+        row.events.push({ kind: "event", event, at });
     } else if (t.kind === "born" || t.kind === "died") {
-      row.life.push({ kind: t.kind, date: t.date });
-    } else {
-      row.lifelong = true;
+      row.life.push({ kind: t.kind, date: t.date, at });
+    } else if (!row.lived.some((w) => w.at?.id === at?.id)) {
+      row.lived.push({ kind: "lived", at });
     }
   }
-  return [...rows.values()];
+  return [...rows.values()].map((r) => {
+    const events: DocSummary[] = [];
+    for (const w of r.events) if (!events.some((e) => e.id === w.event.id)) events.push(w.event);
+    return {
+      other: r.other,
+      lifelong: r.lived.length > 0,
+      life: r.life.map((w) => ({ kind: w.kind, date: w.date })),
+      events,
+      ways: [...r.lived, ...r.life, ...r.events],
+    };
+  });
 }
 
 /**

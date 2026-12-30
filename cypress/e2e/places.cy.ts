@@ -614,7 +614,7 @@ describe("Places", () => {
     const read = (rel: string) => cy.task<string | null>("file:read", vaultFile(rel));
     const exists = (rel: string) => cy.task<boolean>("file:exists", vaultFile(rel));
 
-    it("Merge: the kept page takes the other's text, names and position, its links follow, and Undo brings every file back (PLAN §48)", () => {
+    it("Merge: the kept page takes the other's text, names and position, its links follow, and Undo brings every file back (PLAN §49)", () => {
       cy.bridge("create_document", {
         docType: "place",
         title: "Alexandria Troas",
