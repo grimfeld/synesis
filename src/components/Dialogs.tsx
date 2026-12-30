@@ -125,6 +125,7 @@ import { SyncSetup } from "./SyncSetup";
 import { PairingPanel } from "./Pairing";
 import { EventDate, TypeDot } from "./DocLink";
 import { DatePicker } from "./DatePicker";
+import { LinkPlacesDialog } from "./LinkPlacesDialog";
 
 export function Dialogs() {
   const s = useStore();
@@ -174,6 +175,8 @@ export function Dialogs() {
       );
     case "set-location":
       return <SetLocation id={d.id} onPick={d.onPick} onClose={close} />;
+    case "link-places":
+      return <LinkPlacesDialog ids={d.ids} onClose={close} />;
     case "version":
       return (
         <VersionDialog

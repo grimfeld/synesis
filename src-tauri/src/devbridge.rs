@@ -344,6 +344,8 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
         )?),
         "undo_link_mentions" => ok(undo_link_mentions(state, arg(&a, "texts")?)?),
         "fill_kinds" => ok(fill_kinds(state, arg(&a, "fills")?)?),
+        "link_places" => ok(link_places(state, arg(&a, "picks")?)?),
+        "undo_link_places" => ok(undo_link_places(state, arg(&a, "linked")?)?),
         "save_border" => ok(save_border(state, arg(&a, "id")?, arg(&a, "corners")?)?),
         "import_border" => ok(import_border(
             state,

@@ -264,6 +264,14 @@ export function useCommands(): Command[] {
         fillKinds().catch(console.error);
       },
     });
+    list.push({
+      id: "map.link_places",
+      title: t.link_places,
+      group: "create",
+      icon: MapPin,
+      keywords: "map place bible list id gazetteer link openbible",
+      run: () => s.setDialog({ kind: "link-places" }),
+    });
     // Draw a region's Border on the Map (ADR 0023). From a region's page it
     // draws that region; anywhere else the Map asks which one.
     {
@@ -575,6 +583,7 @@ export function knownCommandIds(creatable: DocType[] = CREATABLE_TYPES): string[
     "nav.random",
     "skins.gallery",
     "map.fill_kinds",
+    "map.link_places",
     "map.draw_border",
     "map.import_border",
     "map.rough_border",

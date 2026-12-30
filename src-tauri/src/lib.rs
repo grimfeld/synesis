@@ -11,6 +11,7 @@ use engine::document::DocType;
 use engine::index::{DocSummary, GraphLevel, Linkable};
 use engine::merge_queue::MergeQueue;
 use engine::place_kinds::{self, CustomKind};
+use engine::place_links::{LinkedPlace, PlaceLinkResult, PlacePick, PlaceUndoResult};
 use engine::properties::{PropertySchema, PropertyType};
 use engine::query::{Answer, Query};
 use engine::scripture::Lang;
@@ -1138,6 +1139,29 @@ fn fill_kinds(state: State<AppState>, fills: Vec<KindSuggestion>) -> CmdResult<F
     r
 }
 
+/// Link the Places the user confirmed to the Bible places list (PLAN §48).
+#[tauri::command]
+fn link_places(state: State<AppState>, picks: Vec<PlacePick>) -> CmdResult<PlaceLinkResult> {
+    let r = state.with_vault_mut(|v| Ok(v.link_places(&picks)));
+    if r.is_ok() {
+        pairing::after_write(&state);
+    }
+    r
+}
+
+/// Undo a link to the Bible places list, leaving a file changed since alone.
+#[tauri::command]
+fn undo_link_places(
+    state: State<AppState>,
+    linked: Vec<LinkedPlace>,
+) -> CmdResult<PlaceUndoResult> {
+    let r = state.with_vault_mut(|v| Ok(v.undo_link_places(&linked)));
+    if r.is_ok() {
+        pairing::after_write(&state);
+    }
+    r
+}
+
 /// Put back the text of documents a batch of links rewrote.
 #[tauri::command]
 fn undo_link_mentions(state: State<AppState>, texts: Vec<(String, String)>) -> CmdResult<()> {
@@ -1790,6 +1814,8 @@ pub fn run() {
             link_mentions,
             undo_link_mentions,
             fill_kinds,
+            link_places,
+            undo_link_places,
             ensure_scripture_page,
             set_map_filters,
             set_map_type,
