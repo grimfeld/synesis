@@ -37,14 +37,30 @@ function focusMergeButton(tries = 20) {
   else if (tries > 0) requestAnimationFrame(() => focusMergeButton(tries - 1));
 }
 
-export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }) {
+export function MergePlaces({
+  id,
+  otherId,
+  returnFocus,
+  onClose,
+}: {
+  id: string;
+  /** The other Place, picked already (a pair the sidebar lists). */
+  otherId?: string;
+  /** Where the focus goes on closing, else the page's Merge button. */
+  returnFocus?: (merged: boolean) => void;
+  onClose: () => void;
+}) {
   const s = useStore();
   const t = useT();
   const self = s.docsById.get(id);
-  const [other, setOther] = useState<DocSummary | null>(null);
+  const [other, setOther] = useState<DocSummary | null>(
+    () => (otherId && s.docsById.get(otherId)) || null,
+  );
   // What the box last had picked: typing over it lets `other` go, and the
   // text typed stays.
-  const [picked, setPicked] = useState("");
+  const [picked, setPicked] = useState(other?.title ?? "");
+  // The Merge was made: told to `returnFocus`.
+  const merged = useRef(false);
   const [keepOther, setKeepOther] = useState(false);
   const [preview, setPreview] = useState<MergePreview | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -151,6 +167,7 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
       ).catch((e) => toast.error(String(e)));
       return;
     }
+    merged.current = true;
     onClose();
     if (done.kept.id !== id) s.openDoc(done.kept.id);
     const changed = [...done.undo.written.map((w) => w.file), done.undo.removed.file];
@@ -202,7 +219,8 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
         // Back on the button that opened it, on the page kept: after a
         // Merge, that may be another page's.
         e.preventDefault();
-        focusMergeButton();
+        if (returnFocus) returnFocus(merged.current);
+        else focusMergeButton();
       }}
       // At phone width the dialog fills the screen, clear of the notch and
       // the home bar (the app's insets, src/index.css); everywhere, the

@@ -504,6 +504,18 @@ pub fn entry_of(p: &VaultPlace) -> Option<&'static str> {
     }
 }
 
+/// The Bible place a Vault Place is the same as, for listing likely
+/// duplicates: its `bible_place` ID, else the one entry its names and
+/// position say it is ([`Tie::Same`]). A shared name, or a name without a
+/// position, is no entry: it may be another place.
+pub fn same_entry(p: &VaultPlace) -> Option<String> {
+    match ties_of(p)[..] {
+        [(i, Tie::Same)] => Some(PLACES[i].hit.id.clone()),
+        // An ID the list does not have still names one place.
+        _ => p.bible_place.clone(),
+    }
+}
+
 /// What linking a Place without an ID offers (PLAN §50): the Bible places it
 /// may be, by the rule [`recognize`] follows, and whether the review ticks
 /// the one it is. Ticked only when that one is the same by name and

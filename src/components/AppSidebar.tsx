@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import {
   BookOpenText,
   ChevronRight,
@@ -8,6 +8,7 @@ import {
   Plus,
   Search,
 } from "lucide-react";
+import { toast } from "sonner";
 import { cn } from "cn";
 import {
   api,
@@ -15,6 +16,7 @@ import {
   type DocSummary,
   type DocType,
   type LibraryEntry,
+  type PlacePair,
 } from "@/lib/api";
 import {
   ancestorsOf,
@@ -530,6 +532,7 @@ function CollapsibleGroup({
   children,
   testId,
   wideAction,
+  triggerRef,
 }: {
   open: boolean;
   onToggle: () => void;
@@ -541,6 +544,8 @@ function CollapsibleGroup({
   testId?: string;
   /** The action holds two buttons: keep the label clear of both. */
   wideAction?: boolean;
+  /** The toggle, for moving the focus to it. */
+  triggerRef?: Ref<HTMLButtonElement>;
 }) {
   return (
     <Collapsible
@@ -551,6 +556,7 @@ function CollapsibleGroup({
       <SidebarGroup className="py-1">
         <SidebarGroupLabel asChild>
           <CollapsibleTrigger
+            ref={triggerRef}
             data-testid={testId}
             className={cn(
               "w-full gap-2 hover:bg-sidebar-accent hover:text-sidebar-foreground",
@@ -720,34 +726,84 @@ function ScriptureGroup({
 }
 
 /**
- * Titles carried by more than one document.
+ * Titles carried by more than one document, and Places that look like the
+ * same one (spec #486).
  *
  * `resolve()` sends such a title to the shortest path without saying so, which
  * is tolerable for a link the user typed and not for one the app offers to
  * insert (ADR 0011). Listed beside unresolved links because both are ways a
- * link can go somewhere the writer did not mean.
+ * link can go somewhere the writer did not mean. The Places come in pairs,
+ * each with Merge and Not the same: the app never decides they are one.
  */
 function AmbiguousTitles() {
   const s = useStore();
   const t = useT();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<AmbiguousTitle[] | null>(null);
+  const [pairs, setPairs] = useState<PlacePair[] | null>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  // After a pair goes: the button of the one now at its place, else the
+  // group's toggle, once the list is read again.
+  const refocus = useRef<{ at: number; testId: string } | null>(null);
+  const load = () =>
+    Promise.all([api.ambiguousTitles(), api.placeDuplicates()])
+      .then(([titles, places]) => {
+        setItems(titles);
+        setPairs(places);
+      })
+      .catch(console.error);
+  useEffect(() => {
+    const r = refocus.current;
+    if (!r || !pairs) return;
+    refocus.current = null;
+    const rows = listRef.current?.querySelectorAll("[data-testid=place-duplicate]");
+    const row = rows?.[Math.min(r.at, rows.length - 1)];
+    const b = row?.querySelector<HTMLElement>(`[data-testid=${r.testId}]`);
+    (b ?? toggleRef.current)?.focus();
+  }, [pairs]);
+  const button = (at: number, testId: string) =>
+    listRef.current
+      ?.querySelectorAll("[data-testid=place-duplicate]")
+      [at]?.querySelector<HTMLElement>(`[data-testid=${testId}]`);
+  const notSame = (p: PlacePair, at: number) =>
+    api
+      .markNotSamePlaces(p.a.id, p.b.id)
+      .then(() => {
+        refocus.current = { at, testId: "place-duplicate-not-same" };
+        return load();
+      })
+      .catch((e) => toast.error(String(e)));
+  const merge = (p: PlacePair, at: number) =>
+    s.setDialog({
+      kind: "merge-places",
+      id: p.a.id,
+      other: p.b.id,
+      returnFocus: (merged) => {
+        if (!merged) {
+          button(at, "place-duplicate-merge")?.focus();
+          return;
+        }
+        refocus.current = { at, testId: "place-duplicate-merge" };
+        load();
+      },
+    });
+  const count =
+    items && pairs ? items.length + pairs.length : undefined;
   return (
     <CollapsibleGroup
       testId="group-ambiguous"
+      triggerRef={toggleRef}
       open={open}
       onToggle={() => {
         setOpen(!open);
-        if (!open) api.ambiguousTitles().then(setItems).catch(console.error);
+        if (!open) load();
       }}
       label={t.ambiguous_titles}
-      count={items?.length}
+      count={count}
       dot={<CopyX className="size-3.5 text-unresolved" />}
     >
       <SidebarMenu>
-        {items?.length === 0 && (
-          <div className="px-2 py-1 text-xs text-muted-foreground">—</div>
-        )}
         {items?.map((a) => (
           <SidebarMenuItem key={a.title}>
             <div className="px-2 pt-1 pl-8 text-xs font-medium">{a.title}</div>
@@ -768,6 +824,72 @@ function AmbiguousTitles() {
           </SidebarMenuItem>
         ))}
       </SidebarMenu>
+      {pairs && pairs.length === 0 && (
+        <div
+          data-testid="place-duplicates-none"
+          className="min-w-0 px-2 py-1 pl-8 text-xs text-muted-foreground"
+        >
+          {t.duplicates.none}
+        </div>
+      )}
+      {pairs && pairs.length > 0 && (
+        <>
+          <div className="min-w-0 px-2 pt-2 pl-8 text-xs font-medium break-words">
+            {t.duplicates.heading}
+          </div>
+          <ul
+            ref={listRef}
+            data-testid="place-duplicates"
+            className="thin-scroll max-h-72 min-w-0 overflow-y-auto"
+          >
+            {pairs.map((p, at) => (
+              <li
+                key={`${p.a.id}\u0000${p.b.id}`}
+                data-testid="place-duplicate"
+                className="min-w-0 space-y-1 py-1 pr-2 pl-8"
+              >
+                {[p.a, p.b].map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    data-testid="place-duplicate-page"
+                    onClick={s.openDocOnClick(d.id)}
+                    title={d.path}
+                    className="block w-full min-w-0 rounded-sm px-2 py-0.5 text-left text-sm hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
+                  >
+                    <span className="block break-words">{d.title}</span>
+                    <span className="block text-xs break-all text-muted-foreground">
+                      {d.path}
+                    </span>
+                  </button>
+                ))}
+                <div className="flex min-w-0 flex-wrap gap-1 px-2">
+                  <Button
+                    data-testid="place-duplicate-merge"
+                    variant="outline"
+                    size="xs"
+                    className="h-auto max-w-full whitespace-normal"
+                    aria-label={t.duplicates.merge_label(p.a.title, p.b.title)}
+                    onClick={() => merge(p, at)}
+                  >
+                    {t.duplicates.merge}
+                  </Button>
+                  <Button
+                    data-testid="place-duplicate-not-same"
+                    variant="ghost"
+                    size="xs"
+                    className="h-auto max-w-full whitespace-normal"
+                    aria-label={t.duplicates.not_same_label(p.a.title, p.b.title)}
+                    onClick={() => notSame(p, at)}
+                  >
+                    {t.duplicates.not_same}
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </CollapsibleGroup>
   );
 }
