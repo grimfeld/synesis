@@ -50,8 +50,15 @@ export interface AtlasData {
     /** `wide` (zooms 3–6), `core` (7), `close` (8–11). */
     areas: Record<string, HeightArea>;
   };
+  /**
+   * Land rings, each clockwise with no self-crossing: first the `seaHoles`
+   * the sea is drawn with, which neither cross nor hold one another, then the
+   * islands drawn over the sea (`scripts/atlas-sea.mjs`).
+   */
   land: [number, number][][];
-  lakes: [number, number][][];
+  seaHoles: number;
+  /** Lakes as polygons: the shore, counter-clockwise, then the land inside it as holes. */
+  lakes: [number, number][][][];
   rivers: { rank: number; line: [number, number][] }[];
 }
 
@@ -107,179 +114,8 @@ export function atlasColors(): AtlasColors {
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
-/** Twice a ring's signed area, positive when it runs counter-clockwise. */
-function windingOf(ring: [number, number][]): number {
-  let a = 0;
-  for (let i = 0; i < ring.length; i++) {
-    const [p, q] = [ring[i], ring[(i + 1) % ring.length]];
-    a += p[0] * q[1] - q[0] * p[1];
-  }
-  return a;
-}
-
-type Pt = [number, number];
-type Box = [number, number, number, number];
-
-/** Where segment a–b crosses c–d, strictly inside both; null if it does not. */
-function crossing(a: Pt, b: Pt, c: Pt, d: Pt): Pt | null {
-  const den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]);
-  if (den === 0) return null;
-  const t = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / den;
-  const u = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / den;
-  if (t <= 0 || t >= 1 || u <= 0 || u >= 1) return null;
-  return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
-}
-
-function boxOf(r: Pt[]): Box {
-  let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const [x, y] of r) [w, s, e, n] = [Math.min(w, x), Math.min(s, y), Math.max(e, x), Math.max(n, y)];
-  return [w, s, e, n];
-}
-
-/** The world's segments bucketed in square cells of `size` degrees, so crossings are only sought nearby. */
-class SegmentGrid {
-  private cells = new Map<number, [Pt, Pt, number][]>();
-  constructor(private size: number) {}
-  private *keys(a: Pt, b: Pt) {
-    const c = (v: number) => Math.floor(v / this.size);
-    for (let x = c(Math.min(a[0], b[0])); x <= c(Math.max(a[0], b[0])); x++)
-      for (let y = c(Math.min(a[1], b[1])); y <= c(Math.max(a[1], b[1])); y++) yield (x + 4096) * 8192 + (y + 4096);
-  }
-  add(a: Pt, b: Pt, tag: number) {
-    for (const k of this.keys(a, b)) {
-      const list = this.cells.get(k);
-      if (list) list.push([a, b, tag]);
-      else this.cells.set(k, [[a, b, tag]]);
-    }
-  }
-  /** Each crossing of a–b with a segment in the grid, with that segment's tag. */
-  *crossings(a: Pt, b: Pt): Generator<[number, Pt]> {
-    for (const k of this.keys(a, b))
-      for (const [c, d, tag] of this.cells.get(k) ?? []) {
-        const at = crossing(a, b, c, d);
-        if (at) yield [tag, at];
-      }
-  }
-}
-
-/** A cell size for a ring's grid: a few of its average segments long. */
-function cellFor(r: Pt[]): number {
-  let len = 0;
-  for (let i = 0; i + 1 < r.length; i++) len += Math.abs(r[i + 1][0] - r[i][0]) + Math.abs(r[i + 1][1] - r[i][1]);
-  return Math.max(1e-6, (len / Math.max(1, r.length - 1)) * 4);
-}
-
-/** Every pair of a closed ring's segments that cross, the first segment first. */
-function kinksOf(r: Pt[]): { i: number; j: number; at: Pt }[] {
-  const n = r.length - 1;
-  const grid = new SegmentGrid(cellFor(r));
-  const found = new Map<string, { i: number; j: number; at: Pt }>();
-  for (let j = 0; j < n; j++) {
-    for (const [i, at] of grid.crossings(r[j], r[j + 1]))
-      // Neighbours share a corner, and so do the last and the first.
-      if (j - i >= 2 && !(i === 0 && j === n - 1)) found.set(`${i}/${j}`, { i, j, at });
-    grid.add(r[j], r[j + 1], j);
-  }
-  return [...found.values()];
-}
-
-/**
- * A closed ring with its self-crossings undone: each crossing cuts off a
- * loop, and the smaller side goes. Natural Earth's simplified coasts have a
- * few such kinks; a fill draws them, but as holes in the sea they would tear
- * it (#427).
- */
-export function unkink(ring: [number, number][]): [number, number][] {
-  let r: Pt[] = ring;
-  for (let round = 0; round < 50; round++) {
-    const kinks = kinksOf(r).sort((p, q) => p.j - p.i - (q.j - q.i));
-    if (!kinks.length) return r;
-    const whole = Math.abs(windingOf(r));
-    // Cut the small loops this round; ones that overlap a cut wait for the next.
-    const cut = new Uint8Array(r.length);
-    const cuts: { i: number; j: number; at: Pt }[] = [];
-    let flip: Pt[] | null = null;
-    for (const k of kinks) {
-      let free = true;
-      for (let x = k.i; x <= k.j + 1 && free; x++) free = !cut[x];
-      if (!free) continue;
-      const loop: Pt[] = [k.at, ...r.slice(k.i + 1, k.j + 1), k.at];
-      if (Math.abs(windingOf(loop)) > whole / 2) {
-        // The loop is the bigger side: keep only it.
-        if (!cuts.length) flip = loop;
-        break;
-      }
-      for (let x = k.i; x <= k.j + 1; x++) cut[x] = 1;
-      cuts.push(k);
-    }
-    if (flip) {
-      r = flip;
-      continue;
-    }
-    cuts.sort((p, q) => p.i - q.i);
-    const next: Pt[] = [];
-    let from = 0;
-    for (const k of cuts) {
-      next.push(...r.slice(from, k.i + 1), k.at);
-      from = k.j + 1;
-    }
-    next.push(...r.slice(from));
-    r = next;
-  }
-  return r;
-}
-
-/** Whether a point lies inside a ring. */
-function inside(p: Pt, r: Pt[]): boolean {
-  let c = false;
-  for (let i = 0, j = r.length - 1; i < r.length; j = i++)
-    if (r[i][1] > p[1] !== r[j][1] > p[1] && p[0] < ((r[j][0] - r[i][0]) * (p[1] - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0])
-      c = !c;
-  return c;
-}
-
-/**
- * The land split for the sea drawn over the relief: `holes`, rings that
- * neither cross nor hold one another, which the sea leaves open; and
- * `islands`, land that overlaps them (an islet whose simplified coast
- * crosses the mainland's, an island of the Caspian), drawn on top instead.
- */
-function landForSea(land: [number, number][][]): { holes: Pt[][]; islands: Pt[][] } {
-  const rings = land
-    .map(unkink)
-    .filter((r) => r.length >= 4)
-    .map((r) => ({ r, box: boxOf(r), area: Math.abs(windingOf(r)) }))
-    .sort((p, q) => q.area - p.area);
-  const holes: { r: Pt[]; box: Box }[] = [];
-  const islands: Pt[][] = [];
-  const grid = new SegmentGrid(0.5);
-  for (const ring of rings) {
-    const { r, box } = ring;
-    let clear = true;
-    for (let i = 0; clear && i + 1 < r.length; i++) for (const _ of grid.crossings(r[i], r[i + 1])) { clear = false; break; }
-    // Bigger rings come first, so only they can hold this one.
-    if (clear)
-      clear = !holes.some(
-        (h) => box[0] >= h.box[0] && box[2] <= h.box[2] && box[1] >= h.box[1] && box[3] <= h.box[3] && inside(r[0], h.r),
-      );
-    if (!clear) {
-      islands.push(r);
-      continue;
-    }
-    for (let i = 0; i + 1 < r.length; i++) grid.add(r[i], r[i + 1], holes.length);
-    holes.push({ r, box });
-  }
-  return { holes: holes.map((h) => h.r), islands };
-}
-
-/** The world, with the land cut out: the sea drawn over the relief, so heights show on land only. */
-function seaOf(holes: Pt[][]): Polygon {
-  const world: Pt[] = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
-  // MapLibre tells a hole from an outer ring by its winding: holes run clockwise.
-  return { type: "Polygon", coordinates: [world, ...holes.map((r) => (windingOf(r) > 0 ? [...r].reverse() : r))] };
-}
-
-const seaCuts = new WeakMap<AtlasData, { holes: Pt[][]; islands: Pt[][] }>();
+/** The whole world, counter-clockwise: the sea's outer ring. */
+const WORLD: [number, number][] = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
 
 /** The atlas shapes as GeoJSON, for the style's sources. */
 export function atlasFeatures(a: AtlasData): {
@@ -289,17 +125,17 @@ export function atlasFeatures(a: AtlasData): {
   lakes: FeatureCollection<Polygon>;
   rivers: FeatureCollection<LineString>;
 } {
-  const poly = (rings: [number, number][][]): FeatureCollection<Polygon> => ({
+  const poly = (polygons: [number, number][][][]): FeatureCollection<Polygon> => ({
     type: "FeatureCollection",
-    features: rings.map((ring) => ({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } })),
+    features: polygons.map((coordinates) => ({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates } })),
   });
-  // Cutting the land out of the sea takes a moment: once per session.
-  const { holes, islands } = seaCuts.get(a) ?? landForSea(a.land);
-  seaCuts.set(a, { holes, islands });
+  const rings = (rs: [number, number][][]) => poly(rs.map((r) => [r]));
+  // The build cut the land out of the sea already (`scripts/atlas-sea.mjs`):
+  // the first `seaHoles` land rings, clockwise, are the sea's holes.
   return {
-    land: poly(a.land),
-    sea: { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: seaOf(holes) }] },
-    islands: poly(islands),
+    land: rings(a.land),
+    sea: poly([[WORLD, ...a.land.slice(0, a.seaHoles)]]),
+    islands: rings(a.land.slice(a.seaHoles)),
     lakes: poly(a.lakes),
     rivers: {
       type: "FeatureCollection",

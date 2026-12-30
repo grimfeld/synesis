@@ -1,10 +1,12 @@
 // The committed atlas shapes (`public/atlas/atlas.json`, built by
 // `scripts/atlas.mjs`): the shores drawn from the heights, the Caspian Sea as
-// water, and no modern reservoirs.
+// water with its islands, no modern reservoirs, and land the Map's sea can
+// be cut with soundly.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import earcut, { deviation, flatten } from "earcut";
 import { describe, expect, it } from "vitest";
-import type { AtlasData } from "../atlasStyle";
+import { atlasFeatures, type AtlasData } from "../atlasStyle";
 
 const atlas = JSON.parse(readFileSync(resolve(__dirname, "../../../public/atlas/atlas.json"), "utf8")) as AtlasData;
 
@@ -33,7 +35,17 @@ function km2(ring: Ring): number {
   return Math.abs((s * R * R) / 2) / 1e6;
 }
 
-const lakesAt = (p: [number, number]) => atlas.lakes.filter((r) => contains(r, p));
+/** The lakes whose water covers `p`: inside the shore, and on none of its islands. */
+const lakesAt = (p: [number, number]) => atlas.lakes.filter(([shore, ...islands]) => contains(shore, p) && !islands.some((r) => contains(r, p))).map(([shore]) => shore);
+
+/** Twice a ring's signed area, positive counter-clockwise. */
+const winding = (r: Ring) => r.reduce((a, p, i) => { const q = r[(i + 1) % r.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0);
+
+/** How far earcut's triangles stray from the polygon's area: what MapLibre's tessellation draws of it. */
+const strays = (polygon: Ring[]) => {
+  const f = flatten(polygon);
+  return deviation(f.vertices, f.holes, 2, earcut(f.vertices, f.holes, 2));
+};
 
 describe("the atlas shores", () => {
   it("draws the Sea of Galilee enclosing about 166 km²", () => {
@@ -55,6 +67,19 @@ describe("the atlas shores", () => {
     expect(lakesAt([50.5, 42])).toHaveLength(1);
   });
 
+  it("leaves the Caspian's islands dry", () => {
+    // Kulaly, off the Mangyshlak peninsula.
+    const kulaly: [number, number] = [50.01, 44.96];
+    expect(atlas.land.some((r) => contains(r, kulaly))).toBe(true);
+    expect(lakesAt(kulaly)).toHaveLength(0);
+    // Each lake's islands are holes, running the other way to its shore.
+    for (const [shore, ...islands] of atlas.lakes) {
+      expect(winding(shore)).toBeGreaterThan(0);
+      for (const r of islands) expect(winding(r)).toBeLessThan(0);
+    }
+    expect(atlas.lakes.reduce((n, l) => n + l.length - 1, 0)).toBeGreaterThanOrEqual(16);
+  });
+
   it("leaves out reservoirs and keeps the rivers through them", () => {
     // Lake Nasser, and the Nile through it.
     expect(lakesAt([31.886, 22.427])).toHaveLength(0);
@@ -70,5 +95,28 @@ describe("the atlas shores", () => {
     const [galilee] = lakesAt([35.585, 32.83]);
     const inside = atlas.rivers.flatMap((r) => r.line).filter((p) => contains(galilee, p));
     expect(inside).toHaveLength(0);
+  });
+});
+
+describe("the atlas land, for the Map's sea", () => {
+  const { sea } = atlasFeatures(atlas);
+
+  it("cuts one hole out of the sea per land ring it holds, each running clockwise", () => {
+    const [world, ...holes] = sea.features[0].geometry.coordinates;
+    expect(winding(world as Ring)).toBeGreaterThan(0);
+    expect(holes).toHaveLength(atlas.seaHoles);
+    expect(atlas.seaHoles).toBeGreaterThan(0);
+    expect(atlas.seaHoles).toBeLessThanOrEqual(atlas.land.length);
+    for (const r of atlas.land) expect(winding(r)).toBeLessThan(0);
+    // Each ring is a hole once at most.
+    expect(new Set(holes.map((h) => JSON.stringify(h))).size).toBe(holes.length);
+  });
+
+  it("is a sea the map draws whole: no hole crosses itself or another", () => {
+    expect(strays(sea.features[0].geometry.coordinates as Ring[])).toBeLessThan(1e-5);
+  });
+
+  it("draws every lake whole, its islands left open", () => {
+    for (const lake of atlas.lakes) expect(strays(lake)).toBeLessThan(1e-5);
   });
 });

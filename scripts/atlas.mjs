@@ -22,6 +22,12 @@
 //         - the Caspian Sea, a hole in Natural Earth's land, is water;
 //         - reservoirs (Lake Nasser, Lake Assad, …) are left out, and the
 //           rivers through them kept; no lake centre line is drawn over a lake.
+//       Made ready for the Map's sea (`atlas-sea.mjs`), so the app only wraps
+//       them: every land ring runs clockwise with no self-crossing, and the
+//       first `seaHoles` of them are the holes the sea is drawn with (the
+//       rest, islands, are drawn over it); a lake is a polygon, its shore
+//       counter-clockwise and the land inside it (the Caspian's islands) its
+//       holes.
 //
 //   node scripts/atlas.mjs          download (cached in target/atlas-cache) and build
 //
@@ -31,6 +37,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
+import { lakesWithIslands, landForSea } from "./atlas-sea.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const out = path.join(root, "public", "atlas");
@@ -736,6 +743,10 @@ fs.rmSync(path.join(out, "heights"), { recursive: true, force: true });
 const vec = await vectors(await mosaicOf(CLOSE, CLOSE.maxZoom));
 const written = [];
 for (const a of AREAS) written.push({ area: a, ...(await writeHeights(a, vec.land)) });
+// The land as the sea needs it: holes first, then islands.
+const { holes, islands } = landForSea(vec.land);
+const land = [...holes, ...islands];
+const lakes = lakesWithIslands(vec.lakes, land);
 const atlas = {
   bbox: { west: WIDE.west, east: WIDE.east, south: WIDE.south, north: WIDE.north },
   minZoom: AREAS[0].minZoom,
@@ -746,11 +757,12 @@ const atlas = {
     url: "heights/{z}/{x}/{y}.png",
     areas: Object.fromEntries(written.map((w) => [w.area.name, w.index])),
   },
-  land: vec.land,
-  lakes: vec.lakes,
+  land,
+  seaHoles: holes.length,
+  lakes,
   rivers: vec.rivers,
 };
 fs.writeFileSync(path.join(out, "atlas.json"), JSON.stringify(atlas));
 const mb = (b) => `${(b / 1024 / 1024).toFixed(2)} MB`;
-console.log(`atlas.json: ${vec.land.length} land rings, ${vec.lakes.length} lakes, ${vec.rivers.length} rivers, ${(fs.statSync(path.join(out, "atlas.json")).size / 1024).toFixed(0)} KB`);
+console.log(`atlas.json: ${land.length} land rings (${holes.length} cut out of the sea, ${islands.length} over it), ${lakes.length} lakes with ${lakes.reduce((n, l) => n + l.length - 1, 0)} islands, ${vec.rivers.length} rivers, ${(fs.statSync(path.join(out, "atlas.json")).size / 1024).toFixed(0)} KB`);
 console.log(`heights: ${written.map((w) => `${w.area.name} ${mb(w.bytes)}`).join(", ")}, total ${mb(written.reduce((t, w) => t + w.bytes, 0))}`);

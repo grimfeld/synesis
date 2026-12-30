@@ -1,9 +1,6 @@
 // The Map's style (`atlasStyle.ts`): land and sea from the atlas shapes, and
 // the relief drawn from the bundled heights in the look the owner approved
 // (#427), recoloured by the Skin's Map atlas colours.
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import earcut, { deviation, flatten } from "earcut";
 import { describe, expect, it } from "vitest";
 import {
   ATLAS_LOOK,
@@ -20,7 +17,6 @@ import {
   reliefLayers,
   reliefPaint,
   reliefSources,
-  unkink,
   type AtlasColors,
   type AtlasData,
 } from "../atlasStyle";
@@ -200,86 +196,40 @@ describe("Topographic", () => {
   });
 });
 
-describe("atlasFeatures' sea", () => {
+describe("atlasFeatures", () => {
   /** Twice the signed area of a ring, positive counter-clockwise. */
   const area = (ring: number[][]) => ring.reduce((a, p, i) => { const q = ring[(i + 1) % ring.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0);
+  // As the build writes them (`scripts/atlas-sea.mjs`): land clockwise, the sea's holes first.
   const a = {
     land: [
-      [[0, 0], [0, 10], [10, 10], [10, 0], [0, 0]], // clockwise
-      [[20, 0], [30, 0], [30, 10], [20, 0]], // counter-clockwise
+      [[0, 0], [0, 10], [10, 10], [10, 0], [0, 0]],
+      [[20, 0], [20, 10], [30, 0], [20, 0]],
+      [[2, 2], [2, 3], [3, 3], [3, 2], [2, 2]],
     ],
-    lakes: [],
+    seaHoles: 2,
+    lakes: [[[[40, 0], [50, 0], [50, 10], [40, 10], [40, 0]], [[44, 4], [44, 6], [46, 6], [46, 4], [44, 4]]]],
     rivers: [],
   } as unknown as AtlasData;
 
-  it("is the world with the land cut out, so the relief shows on land only", () => {
+  it("draws the sea as the world with the land cut out, so the relief shows on land only", () => {
     const [sea] = atlasFeatures(a).sea.features;
     const [outer, ...holes] = sea.geometry.coordinates;
-    expect(holes).toHaveLength(2);
+    expect(holes).toEqual(a.land.slice(0, 2));
     // MapLibre tells holes from outer rings by their winding.
     expect(area(outer)).toBeGreaterThan(0);
-    for (const h of holes) expect(area(h)).toBeLessThan(0);
     for (const [lon, lat] of outer) {
       expect(Math.abs(lon)).toBe(180);
       expect(Math.abs(lat)).toBe(85);
     }
-    expect(atlasFeatures(a).islands.features).toHaveLength(0);
   });
 
-  it("draws land that overlaps other land on top of the sea, so the sea is never torn", () => {
-    const b = {
-      ...a,
-      land: [
-        [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],
-        [[9, 4], [12, 4], [12, 6], [9, 6], [9, 4]], // crosses the coast of the first
-        [[2, 2], [3, 2], [3, 3], [2, 3], [2, 2]], // inside the first
-        [[20, 0], [21, 0], [21, 1], [20, 0]],
-      ],
-    } as unknown as AtlasData;
-    const f = atlasFeatures(b);
-    const [, ...holes] = f.sea.features[0].geometry.coordinates;
-    expect(holes.map((h) => h[0][0]).sort((x, y) => x - y)).toEqual([0, 20]);
-    expect(f.islands.features.map((i) => i.geometry.coordinates[0][0])).toEqual([[9, 4], [2, 2]]);
+  it("draws the rest of the land over the sea, and every ring as land", () => {
+    const f = atlasFeatures(a);
+    expect(f.islands.features.map((i) => i.geometry.coordinates)).toEqual([[a.land[2]]]);
+    expect(f.land.features).toHaveLength(3);
   });
 
-  it("cuts the bundled land out of the sea soundly, and quickly", () => {
-    const atlas = JSON.parse(readFileSync(resolve(__dirname, "../../../public/atlas/atlas.json"), "utf8")) as AtlasData;
-    const t = performance.now();
-    const sea = atlasFeatures(atlas).sea.features[0].geometry.coordinates;
-    expect(performance.now() - t).toBeLessThan(1000);
-    // What the map's tessellation does with it: triangles covering the sea's area, give or take nothing.
-    const f = flatten(sea);
-    expect(deviation(f.vertices, f.holes, 2, earcut(f.vertices, f.holes, 2))).toBeLessThan(1e-5);
-  });
-});
-
-describe("unkink", () => {
-  /** Whether two segments cross. */
-  const crosses = (a: number[], b: number[], c: number[], d: number[]) => {
-    const x = (p: number[], q: number[], r: number[]) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-    return x(c, d, a) * x(c, d, b) < 0 && x(a, b, c) * x(a, b, d) < 0;
-  };
-  const kinks = (r: number[][]) => {
-    let n = 0;
-    for (let i = 0; i + 1 < r.length; i++) for (let j = i + 2; j + 1 < r.length; j++) if (crosses(r[i], r[i + 1], r[j], r[j + 1])) n++;
-    return n;
-  };
-
-  it("cuts a small loop off a coast, keeping the land", () => {
-    // A 10 × 10 square whose top edge makes a little twisted loop above it.
-    const ring: [number, number][] = [[0, 0], [10, 0], [10, 10], [6, 10], [4, 11], [4, 12], [5, 12], [5, 9], [0, 10], [0, 0]];
-    expect(kinks(ring)).toBe(1);
-    const out = unkink(ring);
-    expect(kinks(out)).toBe(0);
-    expect(out[0]).toEqual(out[out.length - 1]);
-    // What is left is the square, give or take the loop's foot.
-    const area = Math.abs(out.reduce((a, p, i) => (i + 1 < out.length ? a + p[0] * out[i + 1][1] - out[i + 1][0] * p[1] : a), 0) / 2);
-    expect(area).toBeGreaterThan(95);
-    expect(area).toBeLessThan(105);
-  });
-
-  it("leaves a sound ring as it is", () => {
-    const ring: [number, number][] = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]];
-    expect(unkink(ring)).toEqual(ring);
+  it("draws a lake with its islands as holes", () => {
+    expect(atlasFeatures(a).lakes.features.map((l) => l.geometry.coordinates)).toEqual(a.lakes);
   });
 });

@@ -100,8 +100,9 @@ export function addAtlas(map: L.Map, { online = true }: { online?: boolean } = {
       const layer = L.polygon(ll(ring), { ...land(), renderer: landRenderer, interactive: false, smoothFactor: 1.5 }).addTo(map);
       shapes.push({ layer, style: land });
     }
-    for (const ring of a.lakes) {
-      const layer = L.polygon(ll(ring), { ...lake(), renderer: waterRenderer, interactive: false }).addTo(map);
+    // A lake's shore, and the islands in it as holes.
+    for (const rings of a.lakes) {
+      const layer = L.polygon(rings.map(ll), { ...lake(), renderer: waterRenderer, interactive: false }).addTo(map);
       shapes.push({ layer, style: lake });
     }
     for (const r of a.rivers) {
