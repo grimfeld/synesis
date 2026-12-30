@@ -69,18 +69,20 @@ impl Vault {
     /// same left out; three Places of one place are three pairs. Read-only.
     pub fn place_duplicates(&self) -> Result<Vec<PlacePair>> {
         let hidden = not_same(self.root());
-        let mut by_entry: BTreeMap<String, Vec<DocSummary>> = BTreeMap::new();
+        let mut by_entry: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for p in self.vault_places()? {
-            let Some(entry) = crate::gazetteer::same_entry(&p) else {
-                continue;
-            };
-            if let Some(doc) = self.get(&p.doc)? {
-                by_entry.entry(entry).or_default().push(doc);
+            if let Some(entry) = crate::gazetteer::same_entry(&p) {
+                by_entry.entry(entry).or_default().push(p.doc);
             }
         }
         let key = |d: &DocSummary| (crate::names::normalize(&d.title), d.path.clone());
         let mut out = Vec::new();
-        for (entry, mut docs) in by_entry {
+        // Only a place with two pages or more has pairs: the rest are not read.
+        for (entry, ids) in by_entry.into_iter().filter(|(_, ids)| ids.len() > 1) {
+            let mut docs = Vec::with_capacity(ids.len());
+            for id in ids {
+                docs.extend(self.get(&id)?);
+            }
             docs.sort_by_key(key);
             for (i, a) in docs.iter().enumerate() {
                 for b in &docs[i + 1..] {
