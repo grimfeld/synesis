@@ -1,0 +1,323 @@
+// Timeline geometry (spec #384): Subjects packed into shared rows, in sections by kind.
+import { describe, expect, it } from "vitest";
+import type {
+  DatedProperty,
+  DocSummary,
+  DocType,
+  EventCharacters,
+  EventLink,
+} from "../api";
+import { buildLanes, panView } from "../timeline";
+import {
+  cutName,
+  nameAtRight,
+  nameX,
+  packRows,
+  rowsInView,
+  rowsLayout,
+  rowSubjects,
+  subjectBar,
+  yearsPerPx,
+  type PackItem,
+} from "../timelineRows";
+
+function doc(
+  id: string,
+  title: string,
+  type: DocType = "character",
+): DocSummary {
+  return {
+    id,
+    path: `${title}.md`,
+    title,
+    label: title,
+    type,
+    mtime: 0,
+    book: null,
+    chapter: null,
+    verse: null,
+    lat: null,
+    lon: null,
+    first_verse: null,
+    start: null,
+    end: null,
+  };
+}
+
+function dated(d: DocSummary, name: string, year: number): DatedProperty {
+  return {
+    doc: d,
+    name,
+    text: `${Math.abs(year)}`,
+    date: { year, month: null, day: null, certainty: "exact" },
+    precision: "year",
+  };
+}
+
+/** The Subject Lanes `rows` make, by id. */
+const lanesOf = (
+  rows: DatedProperty[],
+  links: EventLink[] = [],
+  rule?: { characters: EventCharacters[]; docs: DocSummary[] },
+) =>
+  new Map(
+    buildLanes(rows, links, "Events", (n) => n, rule).map((l) => [l.id, l]),
+  );
+
+const item = (
+  id: string,
+  from: number,
+  to: number | null,
+  nameW = 40,
+  type: DocType = "character",
+  runsOn = false,
+): PackItem => ({ id, type, from, to, nameW, runsOn });
+
+/** Each packed item's footprint in pixels at `ypp` years per pixel, from year 0. */
+const ids = (rows: PackItem[][]) => rows.map((r) => r.map((i) => i.id));
+
+describe("packRows", () => {
+  it("puts two Subjects in one row only when neither their bars nor their names overlap", () => {
+    // One year per pixel. A runs 0–100 with its 40px name above its start:
+    // B, starting at 50, overlaps the bar; C, at 200, is clear of both.
+    const [s] = packRows(
+      [item("a", 0, 100), item("b", 50, 150), item("c", 200, 300)],
+      1,
+    );
+    expect(ids(s.rows)).to.deep.equal([["a", "c"], ["b"]]);
+  });
+
+  it("counts a name wider than its bar: what follows waits for the name's end", () => {
+    // A's bar is 10px, its name 80px: D at 50 would sit under the name.
+    const [s] = packRows(
+      [item("a", 0, 10, 80), item("d", 50, 60), item("e", 120, 130)],
+      1,
+    );
+    expect(ids(s.rows)).to.deep.equal([["a", "e"], ["d"]]);
+  });
+});
+
+describe("packRows sections", () => {
+  it("fills each row from the earliest, the first row first", () => {
+    // Given late first, the earliest still leads the first row.
+    const [s] = packRows(
+      [item("late", 500, 600), item("mid", 300, 400), item("early", 0, 100)],
+      1,
+    );
+    expect(ids(s.rows)).to.deep.equal([["early", "mid", "late"]]);
+  });
+
+  it("groups rows in sections: Characters, Places, Journeys, Concepts; an empty kind has none", () => {
+    const sections = packRows(
+      [
+        item("concept", 0, 10, 40, "concept"),
+        item("place", 0, 10, 40, "place"),
+        item("david", 0, 10, 40, "character"),
+        item("moses", 0, 10, 40, "character"),
+      ],
+      1,
+    );
+    expect(sections.map((s) => s.kind)).to.deep.equal([
+      "character",
+      "place",
+      "concept",
+    ]);
+    expect(ids(sections[0].rows)).to.deep.equal([["david"], ["moses"]]);
+  });
+});
+
+describe("yearsPerPx", () => {
+  it("gives the same packing for any view at the same zoom: moving changes no row", () => {
+    const items = [
+      item("a", -1000.3, -950.1, 90),
+      item("b", -960, -900, 120),
+      item("c", -930.7, null, 60),
+      item("d", -890, -700, 50),
+      item("e", -1200, null, 200, "character", true),
+    ];
+    const view: [number, number] = [-1234.567, -654.321];
+    const pack = (v: readonly [number, number]) =>
+      packRows(items, yearsPerPx(v, 700));
+    const before = ids(pack(view)[0].rows);
+    for (const years of [0.1, 3.7, 123.456, -987.65]) {
+      expect(ids(pack(panView(view, years))[0].rows)).to.deep.equal(before);
+    }
+  });
+
+  it("follows the zoom: names take more years when zoomed out", () => {
+    expect(yearsPerPx([0, 700], 700)).to.equal(1);
+    expect(yearsPerPx([0, 1400], 700)).to.equal(2);
+  });
+});
+
+describe("subjectBar", () => {
+  it("is the Subject's Span, its other Dates left to its Lane", () => {
+    const david = doc("david", "David");
+    const lane = lanesOf([
+      dated(david, "anointed", -1025),
+      dated(david, "born", -1040),
+      dated(david, "died", -970),
+    ]).get("david")!;
+    const bar = subjectBar(lane)!;
+    expect([bar.from, bar.to]).to.deep.equal([-1040, -970]);
+    expect(bar.doc.id).to.equal("david");
+    expect(bar.label).to.equal("David");
+  });
+
+  it("is its first Date when it has no Span", () => {
+    const babel = doc("babel", "Babel", "place");
+    const lane = lanesOf([
+      dated(babel, "destroyed", -2000),
+      dated(babel, "founded", -2200),
+    ]).get("babel")!;
+    const bar = subjectBar(lane)!;
+    expect([bar.from, bar.to]).to.deep.equal([-2200, null]);
+    expect(bar.label).to.equal("Babel");
+  });
+
+  it("places a Subject known only by its Events at its first Event, as the Subject", () => {
+    const zilpah = doc("zilpah", "Zilpah");
+    const late = doc("late", "Gad born", "event");
+    const early = doc("early", "Given to Leah", "event");
+    const rows = [dated(late, "start", -1850), dated(early, "start", -1900)];
+    const one = (event: string): EventCharacters => ({
+      event,
+      count: 1,
+      characters: ["zilpah"],
+      on_all_timelines: null,
+    });
+    const lane = lanesOf(
+      rows,
+      [
+        { event: "late", subject: "zilpah", tie: "character" },
+        { event: "early", subject: "zilpah", tie: "character" },
+      ],
+      { characters: [one("late"), one("early")], docs: [zilpah] },
+    ).get("zilpah")!;
+    const bar = subjectBar(lane)!;
+    expect([bar.from, bar.to]).to.deep.equal([-1900, null]);
+    expect(bar.doc.id).to.equal("zilpah");
+    expect(bar.type).to.equal("character");
+    expect(bar.label).to.equal("Zilpah");
+  });
+});
+
+describe("rowsInView", () => {
+  it("leaves out the rows with nothing in the years on screen, moving nothing to another row", () => {
+    const sections = packRows(
+      [
+        item("a", 0, 100),
+        item("b", 50, 150),
+        item("c", 200, 300),
+        item("d", 900, 950),
+        item("p", 0, null, 40, "place"),
+        item("q", 500, null, 40, "place", true),
+      ],
+      1,
+    );
+    expect(ids(sections[0].rows)).to.deep.equal([["a", "c", "d"], ["b"]]);
+    // 120–180: b alone has years on screen.
+    const shown = rowsInView(sections, 120, 180);
+    expect(shown.map((s) => s.kind)).to.deep.equal(["character"]);
+    expect(ids(shown[0].rows)).to.deep.equal([["b"]]);
+    // 920–2000: the first row stays whole, a and c with it; q runs on into it.
+    const later = rowsInView(sections, 920, 2000);
+    expect(ids(later[0].rows)).to.deep.equal([["a", "c", "d"]]);
+    expect(later.map((s) => s.kind)).to.deep.equal(["character", "place"]);
+    expect(ids(later[1].rows)).to.deep.equal([["p", "q"]]);
+  });
+});
+
+describe("nameX", () => {
+  it("starts a name at its bar's start, or at the plot's left edge when the bar starts before it", () => {
+    // A bar 100–400 with an 80px name, the plot from 8.
+    expect(nameX(100, 400, 80, 8)).to.equal(100);
+    expect(nameX(-300, 400, 80, 8)).to.equal(8);
+  });
+
+  it("keeps the name inside the Subject's own room near its end, never over a neighbour", () => {
+    // The bar ends at 50: the name stops sliding where it would run past it.
+    expect(nameX(-300, 50, 80, 8)).to.equal(-30);
+  });
+});
+
+describe("cutName", () => {
+  const w = (s: string) => s.length * 6;
+  it("keeps a name that fits", () => {
+    expect(cutName("David", 100, w)).to.equal("David");
+  });
+  it("cuts a long title with an ellipsis within the room", () => {
+    const cut = cutName("Nebuchadnezzar the Second, King of Babylon", 60, w);
+    expect(cut.endsWith("…")).to.equal(true);
+    expect(w(cut)).to.be.at.most(60);
+    expect(cut).to.equal("Nebuchadn…");
+  });
+});
+
+describe("rowSubjects", () => {
+  it("makes one item per Subject from its bar, the Events Lane left out, its name cut to fit", () => {
+    const david = doc("david", "David");
+    const long = doc(
+      "neb",
+      "Nebuchadnezzar the Second, King of Babylon and Conqueror of Jerusalem",
+    );
+    const flood = doc("flood", "Flood", "event");
+    const lanes = buildLanes(
+      [
+        dated(david, "born", -1040),
+        dated(david, "died", -970),
+        dated(long, "born", -630),
+        dated(flood, "start", -2370),
+      ],
+      [],
+      "Events",
+    );
+    const items = rowSubjects(lanes, (t) => t.length * 6);
+    expect(items.map((i) => i.id)).to.deep.equal(["david", "neb"]);
+    const [d, n] = items;
+    expect([d.from, d.to, d.type, d.name, d.nameW]).to.deep.equal([
+      -1040,
+      -970,
+      "character",
+      "David",
+      30,
+    ]);
+    expect(n.to).to.equal(null);
+    expect(n.name.endsWith("…")).to.equal(true);
+    expect(n.nameW).to.be.at.most(180);
+    expect(n.lane.id).to.equal("neb");
+  });
+});
+
+describe("rowsLayout", () => {
+  it("stacks each section's title over its rows, top to bottom", () => {
+    const sections = packRows(
+      [item("a", 0, 100), item("b", 50, 150), item("p", 0, 10, 40, "place")],
+      1,
+    );
+    const out = rowsLayout(sections, { title: 24, row: 32 });
+    expect(
+      out.sections.map((s) => [s.kind, s.top, s.rows.map((r) => r.top)]),
+    ).to.deep.equal([
+      ["character", 0, [24, 56]],
+      ["place", 88, [112]],
+    ]);
+    expect(out.height).to.equal(144);
+    expect(out.rows).to.equal(3);
+  });
+});
+
+describe("nameAtRight", () => {
+  const w = (s: string) => s.length * 6;
+  it("keeps a name that ends inside the plot", () => {
+    expect(nameAtRight("David", 100, 400, w)).to.equal("David");
+  });
+  it("cuts a name at the plot's right edge, and drops it when not even a letter fits", () => {
+    expect(
+      nameAtRight("Paul's second missionary journey", 340, 400, w),
+    ).to.equal("Paul's se…");
+    expect(
+      nameAtRight("Paul's second missionary journey", 395, 400, w),
+    ).to.equal("");
+  });
+});

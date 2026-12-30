@@ -7,7 +7,7 @@
 // this file in their own, so the two go side by side.
 import { expectNoOverflow } from "../support/layout";
 import { withoutWebGL2 } from "../support/map";
-import { eventSheet, laneOf, pickSheet, unseeWheelHint } from "../support/timeline";
+import { eventSheet, eventsLane, laneOf, pickSheet, subjects, unseeWheelHint } from "../support/timeline";
 
 const named = /^locales\.(en|fr)\.cy\.ts$/.exec(Cypress.spec.name)?.[1] as "en" | "fr" | undefined;
 if (!named) throw new Error(`no language in the spec's name: ${Cypress.spec.name}`);
@@ -266,8 +266,8 @@ describe("Locale layout", () => {
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-timeline]").click();
         cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
-        // The Timeline takes no wheel before its Lanes are there.
-        cy.get("[data-testid=tl-lane]").should("have.length.greaterThan", 1);
+        // The Timeline takes no wheel before its rows are there.
+        cy.get(subjects()).should("have.length.greaterThan", 1);
         // On the Timeline itself, where the listener is: the Lanes run past
         // the bottom of a 640px screen, so their centre is out of sight.
         cy.get("[data-testid=timeline]").trigger("wheel", { deltaY: 100, clientX: 200, clientY: 300 });
@@ -347,27 +347,27 @@ describe("Locale layout", () => {
         });
       });
 
-      // A Subject Lane's gutter is 84px on a phone: the hide button and the
-      // name ("Masquer Nebucadnetsar II" on a long one) share it, the name
-      // shortened with an ellipsis rather than pushed out of the gutter.
-      it("fits a Lane's hide button and its name in the Timeline's phone gutter", () => {
-        cy.get("[data-sidebar=trigger]").first().click();
-        cy.get("[data-testid=nav-timeline]").click();
-        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
-        cy.get("[data-testid=tl-lane][data-type=character]")
-          .first()
-          .within(() => {
-            // With a mouse it shows on hover only (opacity), so check its box, not visibility.
-            cy.get("[data-testid=tl-lane-hide]").should(($b) => {
-              const r = $b[0].getBoundingClientRect();
-              expect(r.height, "touch target height").to.be.gte(32);
-              expect(r.left, "button left").to.be.gte(0);
-              expect($b.attr("aria-label")).to.match(lang === "fr" ? /^Masquer / : /^Hide /);
-            });
-            cy.get("[data-testid=tl-lane-name]").should("be.visible");
+      // No margin of names on a phone (spec #384): the plot takes the full
+      // width, the section titles ("Personnages", "Concepts") and every
+      // Subject's name inside it, at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`draws the Timeline's rows on the full width of a ${width}px phone, every name inside`, () => {
+          cy.viewport(width, 700);
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-timeline]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          cy.get(subjects("character")).should("have.length.greaterThan", 1);
+          cy.get("[data-testid=tl-lane-hide]").should("not.exist");
+          fillsWidth("[data-testid=tl-body-plot]", "[data-testid=timeline]");
+          cy.get("[data-testid=tl-section-title]").each(($t) => {
+            const r = $t[0].getBoundingClientRect();
+            expect(r.left, "title left").to.be.gte(0);
+            expect(r.right, "title right").to.be.lte(width);
+            expect($t[0].scrollWidth, "title inside its box").to.be.lte($t[0].clientWidth + 1);
           });
-        expectNoOverflow();
-      });
+          expectNoOverflow();
+        });
+      }
 
       // The picked Lane on a phone (spec #444): a sheet from the bottom, at
       // most half the screen, the Timeline usable above it, and "Zoomer sur
@@ -377,7 +377,7 @@ describe("Locale layout", () => {
         cy.get("[data-testid=nav-timeline]").click();
         cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
         cy.docByTitle("David").then((david) => {
-          cy.get(`${laneOf(david.id)} [data-testid=tl-lane-name]`).click();
+          cy.get(`${laneOf(david.id)} [data-testid=tl-subject-name]`).click();
           cy.get(pickSheet).should("have.attr", "data-lane", david.id);
         });
         cy.get("[data-testid=tl-pick-hide]").should("be.visible");
@@ -422,7 +422,7 @@ describe("Locale layout", () => {
         cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
         cy.docByTitle(title).then((ev) => {
           // Alone on the Events Lane, centuries before any other Date.
-          cy.get(`[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`).click({
+          cy.get(`${eventsLane} [data-testid=tl-mark][data-doc=${ev.id}]`).click({
             force: true,
           });
           cy.get(eventSheet).should("have.attr", "data-event", ev.id);
@@ -468,8 +468,10 @@ describe("Locale layout", () => {
         cy.get("[data-testid=nav-timeline]").click();
         cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
         cy.docByTitle(title).then((d) => {
-          cy.get(`[data-testid=tl-lane][data-lane=${d.id}] [data-testid=tl-lane-hide]`).click({ force: true });
-          cy.get(`[data-testid=tl-lane][data-lane=${d.id}]`).should("not.exist");
+          // Hidden from its picked Lane, in the sheet on a phone.
+          cy.get(`${laneOf(d.id)} [data-testid=tl-subject-name]`).click({ force: true });
+          cy.get(`${pickSheet} [data-testid=tl-pick-hide]`).click();
+          cy.get(laneOf(d.id)).should("not.exist");
         });
         cy.get("[data-testid=tl-filter]").click();
         cy.get("[data-testid=tl-hidden-lanes]").scrollIntoView().should("be.visible");

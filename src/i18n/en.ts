@@ -76,14 +76,14 @@ export const en = {
   },
   /** `mod` is the platform's zoom key: "⌘" on a Mac, "Ctrl" elsewhere. */
   timeline_hint: (mod: string) =>
-    `Events and dated Subjects along the Bible's chronology. Scroll for the Lanes, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click a Subject or an Event to pick it, double-click to open, double-click an empty spot to add an Event there.`,
+    `Events and dated Subjects along the Bible's chronology. Scroll for the rows, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click a Subject or an Event to pick it, double-click to open, double-click an empty spot to add an Event there.`,
   /** Shown once per Device, at the first plain wheel over the Timeline. */
   tl_wheel_hint: (mod: string) =>
     `To zoom, hold ${mod} while you scroll, or pinch. Shift + scroll moves through the years.`,
   tl_wheel_hint_close: "Got it",
   /** The focused Timeline's name, with its keys. */
   tl_plot_label:
-    "Timeline: ← → move through the years, ↑ ↓ scroll the Lanes, + − zoom, 0 fits all",
+    "Timeline: ← → move through the years, ↑ ↓ scroll the rows, + − zoom, 0 fits all",
   no_timeline:
     "Nothing dated yet. Create an Event, or give a Character a born / died Date.",
   zoom_in: "Zoom in",
@@ -107,7 +107,7 @@ export const en = {
   tl_filter_tags: "Tags",
   tl_filter_props: "Dates",
   tl_filter_search: "Search Lanes",
-  tl_filter_in_view: "Only Lanes in view",
+  tl_filter_in_view: "Only rows in view",
   tl_filter_event_lines: "Event lines",
   tl_lane_hide: (name: string) => `Hide ${name}`,
   /** The picked Subject's Lane (CONTEXT.md, Pick), pinned under the Events Lane. */
