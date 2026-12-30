@@ -1669,3 +1669,29 @@ The Map's land was a faint grey relief, pre-drawn at zooms 3–7, that went blur
 ### Out of scope
 
 The small map on a Place's page and the map in Set location (#412's part 3). They stay on Leaflet and lose their relief with `public/atlas/relief/`: until part 3 they draw the atlas's land, lakes and rivers flat. Remembering the view, the pin card, grouping pins and heights in the card (#413). Rearranging the filters (#414). Bible places the Vault does not hold, satellite photos, a tilted 3D view, printing or exporting, and any street map.
+
+## 45. Linking existing Places and merging duplicates: merging (spec #485, part of #394)
+
+Two pages about one place stayed two: tidying them meant copying the text, repairing the links and deleting a page by hand. ADR 0032. A Place's page now has **Merge with another Place…**, which makes one Place of the two after naming every file that changes, with Undo after. Vocabulary in [CONTEXT.md](../CONTEXT.md): **Merge**, never a sync merge. Giving the ID to Places made before, and listing likely duplicates, are the other parts of #394.
+
+### Decided
+
+1. **Always the user's.** The Command `place.merge` (`src/lib/commands.tsx`) and the button `merge-place` in a Place's Hub header (`src/views/HubView.tsx`) open the dialog (`src/components/MergePlaces.tsx`), only on a Place's page. The app never decides that two pages are the same place (§43, "Never a refusal"). The user picks the other Place (by title or Alias), then which page to keep; the page it was opened from is kept by default.
+2. **What the kept page takes.** The other page's text after its own, unchanged, after a blank line; its title and Aliases as Aliases; its Tags (frontmatter `tags`/`tag`, unions compared without case; inline `#tags` come with the text); and each Property the kept page has empty. `id`, `type`, `title` and `created` are never copied. A list grows in the form it has (block list, flow list, scalar becoming a flow list). Appending text the user asked for and previewed keeps "never rewrite the user's text".
+3. **Both set it differently.** Each such Property is shown with both values and the user chooses; with no choice the kept page's value stays. `lat` and `lon` are one choice, **Location**. A choice can change the files listed (a Border), so the preview is asked again (`merge_preview` with `choices`).
+4. **Links.** A plain link to the other page's title or an Alias is left as written: it opens the kept page through the new Alias, so its file is not changed. A link by path is rewritten to the kept page, the words shown kept, else the other page's title added as `|words` (`rewrite_path_links`, `crates/engine/src/vault.rs`, shared with renaming). Property links (`place`, `places`, `born_place`, `died_place`) follow the same rule.
+5. **Stops.** A Journey's Stops keep their order; a run of Stops in a row that are now the kept page becomes one (its first entry naming the kept page). A later return to the place stays a Stop (ADR 0010).
+6. **Borders** (ADR 0023). A Border file no region names after the Merge is deleted, whichever page it was on, and listed as "Deleted" in the preview; one taken from a page in another folder is relinked from the kept page. Undo writes it back when its path is still free, else names it.
+7. **Named first.** The preview (`Vault::merge_preview`, `crates/engine/src/vault/place_merge.rs`) lists each file with what happens to it: the page kept, the page deleted, each page whose links follow it. It shows that it is gathering them and can be cancelled meanwhile; Cancel writes nothing. A long list scrolls with the buttons in view; at phone width the dialog fills the screen. Unsaved typing is flushed first, and `merge_places` plans again from disk.
+8. **All or nothing.** The files are written in order; any failure puts back what was written, so both pages are as before, and the dialog says why.
+9. **Undo** is the action of the message that follows, as long as it shows, as for **Link all** (ADR 0011). The UI holds the `MergeUndo` (each file's text before and after) and sends it back; nothing is kept in the engine. Undo brings back the deleted page with its own id and each changed file still equal to what the Merge wrote; a file changed since is left alone, and the message names it.
+10. **Sync: merged away, not deleted.** The removal is a tombstone (`deleted = true`) that also records `merged`, the sha256 of the page's text at the Merge (`Sync::record_merged`, `Vault::delete_merged`). A page counts as deleted while its synced text still has that digest (`is_deleted`, `crates/engine/src/sync.rs`). So a Merge reaches other Devices as one page; when another Device edited the removed page meanwhile, the merged text differs, every Device computes "not deleted" from the same state, and the page comes back at its path with the edit, in either order of arrival. The kept page is not changed. An ordinary deletion never writes the mark and clears an earlier one, so it still wins over an edit made meanwhile. Older versions read only `deleted`, so they treat a Merge as a deletion; no wire change.
+11. **Places only.** Other Subjects could follow the same rules later. Two pages at once, never more.
+
+### Tests
+
+Engine: `place_merge.rs` and `place_merge/followers.rs` (links, Stops, Tags, conflicting values, Borders, Undo, Undo after a file changed, a failed merge), `crates/engine/tests/sync_two_devices.rs` (a Merge while another Device edits the removed page, both orders; a plain deletion that still wins). Component: `cypress/component/mergePlaces.cy.ts`, and a phone-width case in `locales.ts`. E2e: one Merge with Undo in `places.cy.ts`; the Map & Journeys Tutorial (`docs/tutorials/map.*.md`) walks it.
+
+### Not here
+
+The "likely duplicate" listing ADR 0032 names for a page that comes back: there is no such list yet (another part of #394), so the page is simply back.
