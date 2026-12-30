@@ -48,7 +48,7 @@ import {
   type RoutePoint,
 } from "@/lib/map";
 import { pinIconSvg } from "@/lib/pinIcons";
-import { clustersAt, separateZoom, type Cluster, type ClusterPin } from "@/lib/mapClusters";
+import { clusterEvents, clusterPaint, clustersAt, separateZoom, type Cluster, type ClusterPin } from "@/lib/mapClusters";
 import { mapInPeriod, type EventMark } from "@/lib/mapPeriod";
 import { isFiltered, NO_PERIOD_FILTER, ordered } from "@/lib/period";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
@@ -62,6 +62,7 @@ import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { cssVar, esc } from "@/lib/utils";
 import { useLang, useT } from "@/i18n";
+import type { Dict } from "@/i18n/en";
 import { ViewHeader } from "@/components/ViewHeader";
 import { MapFilters } from "@/components/MapFilters";
 import { MapLegend } from "@/components/MapLegend";
@@ -125,6 +126,11 @@ function placeHtml(o: {
     pin +
     `<span class="map-name">${esc(o.cluster?.name ?? o.title)}</span></div>`
   );
+}
+
+/** A Cluster's name: its lead with the count of the others, "Jerusalem +3". */
+function clusterName(t: Dict, lang: string, g: Cluster): string {
+  return t.map_cluster_name(g.members[0].title, (g.members.length - 1).toLocaleString(lang));
 }
 
 /** MapLibre's zoom 8 shows what a 256 px tile map's 9 does: its tiles are 512 px. */
@@ -198,8 +204,9 @@ export function MapView() {
     setCardOf({ id, focus: by === "keyboard", event });
   };
   // A Cluster's list (PLAN §48), by the Cluster's key: opened where its pins
-  // still overlap at the closest zoom. `focus` when opened from the keyboard.
-  const [listOf, setListOf] = useState<{ key: string; focus: boolean } | null>(null);
+  // still overlap at the closest zoom, or, with `events`, by its one Event
+  // mark in a Period. `focus` when opened from the keyboard.
+  const [listOf, setListOf] = useState<{ key: string; focus: boolean; events?: boolean } | null>(null);
   // The zoom the Map rests at: Clusters are laid out for it (`clustersAt`).
   const [zoom, setZoom] = useState(0);
   const openPage = useRef<(id: string) => void>(() => {});
@@ -601,6 +608,13 @@ export function MapView() {
     setCardOf(null);
     setListOf({ key: g.key, focus: by === "keyboard" });
   };
+  /** A Cluster's Event mark clicked or entered: list the Events of its Places. */
+  const openClusterEvents = useRef<(g: Cluster, by: "pointer" | "keyboard") => void>(() => {});
+  openClusterEvents.current = (g, by) => {
+    if (drawingRef.current) return;
+    setCardOf(null);
+    setListOf({ key: g.key, focus: by === "keyboard", events: true });
+  };
 
   useEffect(() => {
     const m = map.current;
@@ -664,22 +678,20 @@ export function MapView() {
       return route ? { tokens: [route], more: false, muted: false } : pinPaint(id, kindById.get(id) ?? null, mf.colorBy, mf.colored, facts);
     };
     const placed: MarkerSpec[] = [];
-    // Where each Place's Event marks stand: at its pin, or at its Cluster.
-    const markAt = new Map<string, { key: string; at: LatLon }>();
+    // The Places drawn alone: only their Events have marks of their own.
+    const alone = new Map<string, LatLon>();
     for (const grp of groups) {
       const lead = grp.members[0];
       const p = byId.get(lead.id);
       if (!p) continue;
-      for (const x of grp.members) markAt.set(x.id, { key: grp.key, at: grp.at });
       const kind = kindById.get(p.id) ?? null;
       const weight = lead.weight;
       if (grp.members.length > 1) {
-        // For now it wears the colours of its most-mentioned Place that is
-        // not muted; muted only when every one of them is.
-        const paint = grp.members.map((x) => paintOf(x.id)).find((pt) => !pt.muted) ?? paintOf(lead.id);
+        // The colours of its Places, up to three then "+"; muted ones add none.
+        const paint = clusterPaint(grp.members.map((x) => paintOf(x.id)));
         const colors = paint.tokens.map((tk) => cssVar(tk, placeColor));
+        const name = clusterName(t, lang, grp);
         const others = grp.members.length - 1;
-        const name = t.map_cluster_name(lead.title, others.toLocaleString(lang));
         const ids = grp.members.map((x) => x.id);
         placed.push({
           key: grp.key,
@@ -694,6 +706,7 @@ export function MapView() {
         });
         continue;
       }
+      alone.set(p.id, grp.at);
       const route = routeColorOf.get(p.id);
       const paint = paintOf(p.id);
       const colors = paint.tokens.map((tk) => cssVar(tk, placeColor));
@@ -717,24 +730,48 @@ export function MapView() {
     }
     g.set(placed);
 
-    // Events in the Period, as diamonds beside their Place's pin. Those of the
-    // Places in a Cluster stack beside the Cluster, each still its own Place's.
+    // Events in the Period, as diamonds stacked beside their Place's pin. A
+    // Cluster has one mark for all its Places' Events, which lists them.
     const stacked = new Map<string, number>();
     const seen = new Map<string, number>();
-    const events: MarkerSpec[] = [];
+    // Its key stays as Clusters form and part, so the focus on it does too (`heirOf`).
+    const keyOf = new Map<EventMark, string>();
     for (const mk of marks) {
-      const p = byId.get(mk.place);
-      const where = markAt.get(mk.place);
-      if (!p || !where) continue;
-      const i = stacked.get(where.key) ?? 0;
-      stacked.set(where.key, i + 1);
-      // Its key stays as Clusters form and part, so the focus on it does too (`heirOf`).
-      const key = `${mk.event.id}@${p.id}`;
+      const key = `${mk.event.id}@${mk.place}`;
       const twice = seen.get(key) ?? 0;
       seen.set(key, twice + 1);
+      keyOf.set(mk, twice ? `${key}:${twice}` : key);
+    }
+    const events: MarkerSpec[] = [];
+    for (const grp of groups) {
+      if (grp.members.length < 2) continue;
+      const held = clusterEvents(grp.members, marks).filter((mk) => byId.has(mk.place));
+      if (held.length === 0) continue;
       events.push({
-        key: twice ? `${key}:${twice}` : key,
-        at: where.at,
+        key: `events@${grp.key}`,
+        at: grp.at,
+        className: "map-event-icon",
+        html:
+          `<span class="map-event map-event--cluster" data-testid="map-cluster-events" data-id="${esc(grp.members[0].id)}" ` +
+          `data-ids="${esc(grp.members.map((x) => x.id).join(" "))}" data-count="${held.length}"></span>`,
+        vars: { "--i": 0 },
+        title: t.map_cluster_events_label(held.length, clusterName(t, lang, grp)),
+        tip: true,
+        onOpen: (by) => openClusterEvents.current(grp, by),
+        z: 4000,
+        // The focus on one of these Events' own marks comes here as its Place joins, and goes back as it parts.
+        holds: held.map((mk) => keyOf.get(mk)!),
+      });
+    }
+    for (const mk of marks) {
+      const p = byId.get(mk.place);
+      const at = alone.get(mk.place);
+      if (!p || !at) continue;
+      const i = stacked.get(p.id) ?? 0;
+      stacked.set(p.id, i + 1);
+      events.push({
+        key: keyOf.get(mk)!,
+        at,
         className: "map-event-icon",
         html: `<span class="map-event" data-testid="map-event" data-id="${esc(mk.event.id)}" data-place="${esc(p.id)}"></span>`,
         vars: { "--i": i },
@@ -977,18 +1014,28 @@ export function MapView() {
   // ---- A Cluster's list (PLAN §48) -----------------------------------------
   // The Cluster it lists, as grouped now: a zoom that parts it, or a filter
   // that empties it, closes the list.
-  const listed = listOf ? groups.find((g) => g.key === listOf.key && g.members.length > 1) : undefined;
+  // Its Event mark's list goes too once none of its Places has an Event in the Period.
+  const grouped = listOf ? groups.find((g) => g.key === listOf.key && g.members.length > 1) : undefined;
+  const listedEvents = useMemo(
+    () => (grouped && listOf?.events ? clusterEvents(grouped.members, marks) : []),
+    [grouped, listOf?.events, marks],
+  );
+  const listed = grouped && (!listOf?.events || listedEvents.length > 0) ? grouped : undefined;
   useEffect(() => {
     if (listOf && !listed) setListOf(null);
   }, [listOf, listed]);
-  /** Close the list; from inside it, the focus goes back to its Cluster (Keyboard focus, CLAUDE.md). */
+  /**
+   * Close the list; from inside it, the focus goes back to its Cluster, or
+   * to the Event mark that opened it (Keyboard focus, CLAUDE.md).
+   */
   const closeList = () => {
     const box = pane.current;
     const inList = !!document.activeElement?.closest("[data-testid=map-cluster-list]");
     const lead = listed?.members[0].id;
+    const opener = listOf?.events ? "map-cluster-events" : "map-cluster";
     setListOf(null);
     if (!box || !inList) return;
-    const from = [...box.querySelectorAll<HTMLElement>("[data-testid=map-cluster]")]
+    const from = [...box.querySelectorAll<HTMLElement>(`[data-testid=${opener}]`)]
       .find((el) => el.dataset.id === lead)
       ?.closest<HTMLElement>(".maplibregl-marker");
     (from ?? map.current?.getCanvas())?.focus({ preventScroll: true });
@@ -1146,18 +1193,29 @@ export function MapView() {
         )}
         {ready && map.current && listed && listOf && (
           <MapClusterList
-            key={listed.key}
+            key={`${listed.key}:${listOf.events ? "events" : "places"}`}
             map={map.current}
             at={listed.at}
-            lead={listed.members[0].title}
-            items={listed.members.map((x) => {
-              const kind = kindById.get(x.id) ?? null;
-              return { id: x.id, title: x.title, kind: kind ? (kind.label ?? t.place_kind[kind.name] ?? kind.name) : null };
-            })}
+            title={listOf.events ? t.map_cluster_events_list(clusterName(t, lang, listed)) : t.map_cluster_list(listed.members[0].title)}
+            events={!!listOf.events}
+            items={
+              listOf.events
+                ? listedEvents.map((mk) => ({
+                    id: mk.event.id,
+                    title: mk.event.title,
+                    sub: listed.members.find((x) => x.id === mk.place)?.title ?? null,
+                    place: mk.place,
+                  }))
+                : listed.members.map((x) => {
+                    const kind = kindById.get(x.id) ?? null;
+                    return { id: x.id, title: x.title, sub: kind ? (kind.label ?? t.place_kind[kind.name] ?? kind.name) : null };
+                  })
+            }
             sheet={narrow}
             focus={listOf.focus}
-            // The list goes as the card opens: the focus moves into the card.
-            onChoose={(id) => openCard.current(id, "keyboard")}
+            // The list goes as the card opens: the focus moves into the card. An
+            // Event opens its Place's card, the Event highlighted, as its own mark does.
+            onChoose={(it) => openCard.current(it.place ?? it.id, "keyboard", it.place ? it.id : undefined)}
             onClose={closeList}
           />
         )}

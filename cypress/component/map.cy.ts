@@ -474,8 +474,11 @@ describe("Map: an Event's mark", () => {
     // for it, else it can land after a mark's card took the focus.
     cy.get("[data-testid=period]").should("have.focus");
   }
-  const mark = (title: string) =>
-    cy.docByTitle(title).then((ev) => cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`));
+  /** The mark of an Event of Jerusalem's, Jerusalem brought out of its Cluster first (PLAN §48). */
+  const mark = (title: string) => {
+    revealPin("Jerusalem");
+    return cy.docByTitle(title).then((ev) => cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`));
+  };
   const row = (title: string) =>
     cy.docByTitle(title).then((ev) => card().find(`[data-testid=map-pin-card-event][data-id="${ev.id}"]`));
   /** The row lies wholly inside the card's visible box. */
@@ -531,7 +534,9 @@ describe("Map: an Event's mark", () => {
   it("leaves the whole stack of marks clear above its pin: a double-click on the higher one opens its page", () => {
     openMap();
     setPeriod("1100", "1000");
-    mark("Solomon's temple built").click({ force: true });
+    // Opened from its Cluster's Event list, so the Map stays where it fits every Place.
+    cy.docByTitle("Jerusalem").then((jer) => cy.get(`[data-testid=map] [data-testid=map-cluster-events][data-ids~="${jer.id}"]`).click({ force: true }));
+    cy.docByTitle("Solomon's temple built").then((ev) => cy.get(`[data-testid=map-cluster-event][data-id="${ev.id}"]`).click());
     cy.docByTitle("Jerusalem").then((p) => card().should("have.attr", "data-id", p.id));
     mapSettled();
     cy.docByTitle("Solomon's temple built").then((temple) =>
@@ -572,6 +577,84 @@ describe("Map: an Event's mark", () => {
     cy.focused().type("{esc}");
     card().should("not.exist");
     mark("Solomon's temple built").parents(".maplibregl-marker").should("have.focus");
+  });
+});
+
+// A Cluster's colours and its Events (PLAN §48): it wears its Places'
+// colours, and in a Period one mark stands for all their Events; a click
+// lists them, each with its Place, and one chosen opens its Place's card with
+// the Event highlighted, as its own mark does.
+describe("Map: a Cluster's colours and Events", () => {
+  beforeEach(() => cy.openApp());
+
+  function setPeriod(from: string, to: string) {
+    cy.get("[data-testid=period]").click();
+    cy.get("[data-testid=period-from]").type(from);
+    cy.get("[data-testid=period-to]").type(to);
+    cy.closePopover();
+    cy.get("[data-testid=period]").should("have.focus");
+  }
+  /** The one Event mark of the Cluster holding Jerusalem. */
+  const clusterMark = () => cy.docByTitle("Jerusalem").then((jer) => cy.get(`[data-testid=map] [data-testid=map-cluster-events][data-ids~="${jer.id}"]`));
+  const list = () => cy.get("[data-testid=map-cluster-list][data-list=events]");
+
+  it("wears the colours of its Places: a city and a site split it", () => {
+    openMap();
+    cy.docByTitle("Jerusalem").then((jer) =>
+      cy.get(`[data-testid=map] ${clusterSelector(jer.id)}`).should(($c) => {
+        const colors = ($c.attr("data-colors") ?? "").split(" ");
+        expect(colors, "one colour per kind, at most three").to.have.length.within(2, 3);
+        expect(new Set(colors).size, "each once").to.equal(colors.length);
+        expect($c.find(".map-pin-disc path").length, "drawn as wedges").to.equal(colors.length);
+      }),
+    );
+  });
+
+  it("has one Event mark in a Period, for every Event of its Places", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    cy.docByTitle("Jerusalem").then((jer) => {
+      // Jerusalem's two, and those of its neighbours.
+      clusterMark().should("have.length", 1).and(($m) => expect(Number($m.attr("data-count"))).to.be.at.least(2));
+      // No Event of Jerusalem's has a mark of its own while it is in the Cluster.
+      cy.get(`[data-testid=map] [data-testid=map-event][data-place="${jer.id}"]`).should("not.exist");
+    });
+  });
+
+  it("lists its Events with their Places on a click; one chosen opens its Place's card, the Event highlighted", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    clusterMark().click({ force: true });
+    list().should("be.visible");
+    clusterMark().then(($m) => cy.get("[data-testid=map-cluster-event]").should("have.length", Number($m.attr("data-count"))));
+    cy.get("[data-testid=map-cluster-event]").first().should("contain", "Jerusalem");
+    cy.docByTitle("Solomon's temple built").then((ev) => {
+      cy.get(`[data-testid=map-cluster-event][data-id="${ev.id}"]`).should("contain", "Solomon's temple built").click();
+      list().should("not.exist");
+      cy.docByTitle("Jerusalem").then((jer) => card().should("have.attr", "data-id", jer.id).and("have.focus"));
+      card().find(`[data-testid=map-pin-card-event][data-id="${ev.id}"]`).should("have.attr", "data-highlighted", "true");
+      // Its Place out of the Cluster, the Event has its own mark again.
+      cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).should("exist");
+    });
+  });
+
+  it("is reached with the keyboard: Enter lists its Events, the focus on the first; Escape goes back to the mark", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    clusterMark().parents(".maplibregl-marker").focus().type("{enter}");
+    cy.get("[data-testid=map-cluster-event]").first().should("have.focus");
+    cy.focused().type("{esc}");
+    list().should("not.exist");
+    clusterMark().parents(".maplibregl-marker").should("have.focus");
+  });
+
+  it("closes its list with ✕, the focus back on the mark", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    clusterMark().parents(".maplibregl-marker").focus().type("{enter}");
+    cy.get("[data-testid=map-cluster-list-close]").click();
+    list().should("not.exist");
+    clusterMark().parents(".maplibregl-marker").should("have.focus");
   });
 });
 
