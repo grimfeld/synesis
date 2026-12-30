@@ -672,6 +672,49 @@ export interface FillResult {
   skipped: string[];
 }
 
+/** A Place without an ID and the Bible places it may be (PLAN §50). */
+export interface PlaceLink {
+  id: string;
+  title: string;
+  /** The most-mentioned first, each with its verses. */
+  choices: GazetteerHit[];
+  /** The one its name and position say it is, ticked in the review; null when the name is shared, or the position is missing or far off. */
+  ticked: string | null;
+}
+
+/** The Bible place the user picked for one of their Places. */
+export interface PlacePick {
+  id: string;
+  bible_place: string;
+}
+
+/** A Place linking wrote, with its text before and after, for Undo. */
+export interface LinkedPlace {
+  id: string;
+  title: string;
+  before: string;
+  after: string;
+}
+
+export interface NamedPlace {
+  id: string;
+  title: string;
+}
+
+/** What linking wrote, and the Places it left alone (gone, given an ID since, or a failed write). */
+export interface PlaceLinkResult {
+  linked: LinkedPlace[];
+  skipped: NamedPlace[];
+  /** Linked without their names as Aliases: their list is written in a shape it cannot add to without rewriting it. */
+  no_alias: NamedPlace[];
+}
+
+/** What Undo put back, and the Places it left alone because they changed since. */
+export interface PlaceUndoResult {
+  restored: string[];
+  kept: NamedPlace[];
+}
+
 /** Why a Stop cannot be drawn, or "ok" when it can (PLAN §19.8). */
 export type StopStatus = "ok" | "no_coords" | "unresolved" | "not_a_place";
 
@@ -1212,6 +1255,7 @@ export type Query =
   | { kind: "journeys" }
   | { kind: "placeFacts" }
   | { kind: "kindSuggestions" }
+  | { kind: "placeLinks"; ids: string[] | null }
   | { kind: "borders" }
   | { kind: "regions" }
   | { kind: "roughBorders" };
@@ -1484,6 +1528,12 @@ export const api = {
   kindSuggestions: () => query<KindSuggestion[]>({ kind: "kindSuggestions" }),
   /** Write the kinds the user confirmed; only ever adds a missing one. */
   fillKinds: (fills: KindSuggestion[]) => invoke<FillResult>("fill_kinds", { fills }),
+  /** Places without an ID and the Bible places each may be, or only `ids` (PLAN §50). Read-only. */
+  placeLinks: (ids: string[] | null = null) => query<PlaceLink[]>({ kind: "placeLinks", ids }),
+  /** Link the picks the user confirmed: the ID, and only what each Place is missing. */
+  linkPlaces: (picks: PlacePick[]) => invoke<PlaceLinkResult>("link_places", { picks }),
+  /** Undo a link; a Place changed since is left alone and named. */
+  undoLinkPlaces: (linked: LinkedPlace[]) => invoke<PlaceUndoResult>("undo_link_places", { linked }),
   journeys: () => query<Journey[]>({ kind: "journeys" }),
   /** Every region Border, with a status for any that cannot be drawn (ADR 0023). */
   borders: () => query<Border[]>({ kind: "borders" }),

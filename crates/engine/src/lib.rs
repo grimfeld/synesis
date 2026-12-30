@@ -24,6 +24,7 @@ pub mod names;
 pub mod p2p;
 pub mod parser;
 pub mod place_kinds;
+pub mod place_links;
 pub mod place_verses;
 pub mod properties;
 pub mod query;

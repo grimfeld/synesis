@@ -11,6 +11,7 @@ use engine::document::DocType;
 use engine::index::{DocSummary, GraphLevel, Linkable};
 use engine::merge_queue::MergeQueue;
 use engine::place_kinds::{self, CustomKind};
+use engine::place_links::{LinkedPlace, PlaceLinkResult, PlacePick, PlaceUndoResult};
 use engine::properties::{PropertySchema, PropertyType};
 use engine::query::{Answer, Query};
 use engine::scripture::Lang;
@@ -1164,6 +1165,30 @@ fn fill_kinds(state: State<AppState>, fills: Vec<KindSuggestion>) -> CmdResult<F
     r
 }
 
+/// Link the Places the user confirmed to the Bible places list (PLAN §50).
+/// Async, so hundreds of writes run off the main thread.
+#[tauri::command(async)]
+fn link_places(state: State<AppState>, picks: Vec<PlacePick>) -> CmdResult<PlaceLinkResult> {
+    let r = state.with_vault_mut(|v| Ok(v.link_places(&picks)));
+    if r.is_ok() {
+        pairing::after_write(&state);
+    }
+    r
+}
+
+/// Undo a link to the Bible places list, leaving a file changed since alone.
+#[tauri::command(async)]
+fn undo_link_places(
+    state: State<AppState>,
+    linked: Vec<LinkedPlace>,
+) -> CmdResult<PlaceUndoResult> {
+    let r = state.with_vault_mut(|v| Ok(v.undo_link_places(&linked)));
+    if r.is_ok() {
+        pairing::after_write(&state);
+    }
+    r
+}
+
 /// What merging the Place `other` into `keep` would change (ADR 0032).
 /// Reads only. `choices` are the user's so far: which Border file goes
 /// depends on them.
@@ -1868,6 +1893,8 @@ pub fn run() {
             merge_places,
             undo_merge,
             fill_kinds,
+            link_places,
+            undo_link_places,
             ensure_scripture_page,
             set_map_filters,
             set_map_type,

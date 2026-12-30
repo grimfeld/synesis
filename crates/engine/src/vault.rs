@@ -3216,6 +3216,7 @@ impl Vault {
             Query::Journeys => Answer::Journeys(self.index.journeys()?),
             Query::PlaceFacts => Answer::PlaceFacts(self.index.place_facts()?),
             Query::KindSuggestions => Answer::KindSuggestions(self.kind_suggestions()?),
+            Query::PlaceLinks { ids } => Answer::PlaceLinks(self.place_links(ids.as_deref())?),
             Query::Borders => Answer::Borders(self.borders()?),
             Query::Regions => Answer::Regions(self.index.regions()?),
             Query::RoughBorders => Answer::Ids(self.rough_border_offers()?),
