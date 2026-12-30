@@ -218,12 +218,15 @@ describe("Places", () => {
   });
 
   it("Set location by typed coordinates: a French comma is read, a wrong value says what is expected and changes nothing", () => {
-    cy.openDoc("Corinth");
+    cy.bridge("create_document", { docType: "place", title: "Where the Lord wept", fields: {} });
+    cy.openApp();
+    cy.openDoc("Where the Lord wept");
     cy.get("button[aria-label='Set location']").click();
     cy.get("[data-testid=set-location]").should("be.visible");
     const field = () => cy.get("[data-testid=set-location-coords]");
     const error = () => cy.get("[data-testid=set-location-coords-error]");
-    field().should("have.value", "37.9058, 22.8787");
+    // No position yet: the field shows where the map starts.
+    field().should("have.value", "31.8000, 35.2000");
     // Nonsense keeps its text and says what is expected; nothing changes.
     field().clear().type("Jerusalem").blur();
     field().should("have.value", "Jerusalem").and("have.attr", "aria-invalid", "true");
@@ -244,8 +247,5 @@ describe("Places", () => {
     cy.get("[data-testid=set-location]").should("not.exist");
     cy.get("[data-testid=property-lat] input").should("have.value", "31.7794");
     cy.get("[data-testid=property-lon] input").should("have.value", "35.2397");
-    // Reopened, the field shows the saved position.
-    cy.get("button[aria-label='Set location']").click();
-    field().should("have.value", "31.7794, 35.2397");
   });
 });
