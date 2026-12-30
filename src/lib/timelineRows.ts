@@ -277,13 +277,16 @@ export interface RowsLayout<T extends PackItem = PackItem> {
   sections: {
     kind: DocType;
     top: number;
-    rows: { top: number; items: T[] }[];
+    /** Each row's top, and its number in its section (`index`). */
+    rows: { top: number; index: number; items: T[] }[];
     folded?: { count: number };
   }[];
   /** The rows' whole height, titles included. */
   height: number;
   /** How many rows, all sections together. */
   rows: number;
+  /** One row's height. */
+  rowH: number;
 }
 
 /** Stack each section's title, `h.title` high, over its rows, `h.row` high each. */
@@ -296,15 +299,44 @@ export function rowsLayout<T extends PackItem>(
   const out = sections.map((s) => {
     const top = y;
     y += h.title;
-    const placed = s.rows.map((items) => {
-      const row = { top: y, items };
+    const placed = s.rows.map((items, index) => {
+      const row = { top: y, index, items };
       y += h.row;
       return row;
     });
     rows += s.rows.length;
     return { kind: s.kind, top, rows: placed, folded: s.folded };
   });
-  return { sections: out, height: y, rows };
+  return { sections: out, height: y, rows, rowH: h.row };
+}
+
+/**
+ * Only the rows a reader can see (spec #384): those reaching into the
+ * scrolled viewport `[top, bottom]` of the rows' plot, widened by `margin`
+ * pixels either side, and any row holding a Subject in `keep` (the one with
+ * the keyboard focus, which must stay drawn). Every section stays, with its
+ * title; the rows kept keep their place, their number and the whole height,
+ * so scrolling only adds and removes rows, never moves one.
+ */
+export function rowsWindow<T extends PackItem>(
+  layout: RowsLayout<T>,
+  [top, bottom]: readonly [number, number],
+  margin: number,
+  keep: ReadonlySet<string>,
+): RowsLayout<T> {
+  const lo = top - margin;
+  const hi = bottom + margin;
+  return {
+    ...layout,
+    sections: layout.sections.map((s) => ({
+      ...s,
+      rows: s.rows.filter(
+        (r) =>
+          (r.top < hi && r.top + layout.rowH > lo) ||
+          (keep.size > 0 && r.items.some((it) => keep.has(it.id))),
+      ),
+    })),
+  };
 }
 
 /**

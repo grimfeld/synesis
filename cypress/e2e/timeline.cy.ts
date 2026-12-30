@@ -53,8 +53,8 @@ describe("Timeline", () => {
       cy.get(subjects("character")).should("have.length", dated.size);
     });
     cy.get("[data-testid=tl-section]").first().should("have.attr", "data-kind", "character");
-    cy.get("[data-testid=tl-section][data-kind=character] [data-testid=tl-row]")
-      .first()
+    // A row's Subjects are drawn after the rows, by id, carrying its number.
+    cy.get('[data-testid=tl-section][data-kind=character] [data-testid=tl-subject][data-row="0"]')
       .find("[data-testid=tl-subject-name]")
       .then(($n) => [...$n].map((n) => n.textContent))
       .should(($names) => expect($names.slice(0, 2)).to.deep.equal(["Adam", "Noah"]));

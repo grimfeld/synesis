@@ -22,7 +22,10 @@
 // On a phone the pick opens in a sheet from the bottom, the Timeline usable
 // above it. A double-click, or a press and hold on touch, on an empty spot
 // opens New Event with the Start Date of that spot (`spotDate`), and on the
-// picked Lane its Subject too.
+// picked Lane its Subject too. Rows repack only once a zoom has ended,
+// sliding to their new place, and only the rows in the scrolled viewport,
+// with a margin, are drawn (`rowsWindow`), so a Vault of thousands of dated
+// Subjects stays smooth.
 import {
   useCallback,
   useEffect,
@@ -101,6 +104,7 @@ import {
   packRows,
   rowsInView,
   rowsLayout,
+  rowsWindow,
   rowSubjects,
   yearsPerPx,
 } from "@/lib/timelineRows";
@@ -129,6 +133,10 @@ import { spanFill, useFadeIds } from "@/components/CertaintyShapes";
 /** The plot's left edge: no margin of names, so the plot takes the width. */
 const GUTTER = 8;
 const RIGHT_PAD = 24;
+/** Rows drawn above and below the scrolled viewport: half its height, at least this. */
+const ROWS_MARGIN_PX = 240;
+/** The scrolled viewport is followed in steps this tall, so a scroll re-renders rarely. */
+const WINDOW_STEP_PX = 120;
 const AXIS_H = 36;
 
 /** Roughly how wide an 11px label draws, without measuring the SVG text. */
@@ -454,6 +462,8 @@ export function TimelineView() {
   const {
     from,
     to,
+    packYpp,
+    zoomGesture,
     move,
     zoom,
     back,
@@ -541,11 +551,12 @@ export function TimelineView() {
   });
 
   // The Subjects in packed rows, over everything the filters leave (not only
-  // what is on screen), at the current zoom only: moving changes no row.
+  // what is on screen), at the zoom of the last zoom that ended (`packYpp`):
+  // moving changes no row, and a zoom repacks them only once it is over.
   const subjectLanes = useMemo(() => matched.filter((l) => l.doc != null), [matched]);
   const ypp = yearsPerPx([from, to], plotW);
   const items = useMemo(() => rowSubjects(subjectLanes, labelWidth), [subjectLanes]);
-  const sections = useMemo(() => packRows(items, ypp), [items, ypp]);
+  const sections = useMemo(() => packRows(items, packYpp), [items, packYpp]);
   // The sections folded on this Device keep their title only, with the
   // count of what they hold (spec #384); missing means none folded.
   const foldedKinds = s.settings?.timeline_folded_sections;
@@ -561,6 +572,61 @@ export function TimelineView() {
       ),
     [sections, folded, f.inView, from, to],
   );
+  // Only the rows in the scrolled viewport are drawn, with a margin, and
+  // always the picked Subject's and the focused one's, so the focus stays.
+  const bodyEl = useRef<SVGSVGElement>(null);
+  const [scrolled, setScrolled] = useState<{ at: [number, number]; margin: number }>({
+    at: [0, 900],
+    margin: 900,
+  });
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const measureWindow = useCallback(() => {
+    const el = host.current;
+    const body = bodyEl.current;
+    if (!el || !body) return;
+    const top = el.scrollTop - (body.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop);
+    const lo = Math.floor(top / WINDOW_STEP_PX) * WINDOW_STEP_PX;
+    const hi = Math.ceil((top + el.clientHeight) / WINDOW_STEP_PX) * WINDOW_STEP_PX;
+    const margin = Math.max(ROWS_MARGIN_PX, Math.round(el.clientHeight / 2 / WINDOW_STEP_PX) * WINDOW_STEP_PX);
+    setScrolled((w) =>
+      w.at[0] === lo && w.at[1] === hi && w.margin === margin ? w : { at: [lo, hi], margin },
+    );
+  }, []);
+  useLayoutEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    measureWindow();
+    const ro = new ResizeObserver(measureWindow);
+    ro.observe(el);
+    el.addEventListener("scroll", measureWindow, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("scroll", measureWindow);
+    };
+  }, [measureWindow]);
+  const pickedSubject = pick?.kind === "subject" ? pick.id : null;
+  const drawn = useMemo(() => {
+    const keep = new Set([focusedId, pickedSubject].filter((id): id is string => id != null));
+    return rowsWindow(layout, scrolled.at, scrolled.margin, keep);
+  }, [layout, scrolled, focusedId, pickedSubject]);
+  // A Subject picked whose row is out of sight (from the Filter, a Hub's
+  // Open in Timeline, a Cluster's list): its row is scrolled into view,
+  // below the pinned header as the pick has grown it.
+  useLayoutEffect(() => {
+    const el = host.current;
+    const body = bodyEl.current;
+    if (!pickedSubject || !el || !body) return;
+    const row = layout.sections
+      .flatMap((sec) => sec.rows)
+      .find((r) => r.items.some((it) => it.id === pickedSubject));
+    if (!row) return;
+    const bodyTop = body.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+    const head = headEl.current?.offsetHeight ?? 0;
+    const top = bodyTop + row.top;
+    if (top < el.scrollTop + head) el.scrollTop = top - head;
+    else if (top + ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW_H - el.clientHeight;
+    // Only when the pick changes: scrolling away from it afterwards is the reader's.
+  }, [pickedSubject]);
   const eventsLane = useMemo(() => {
     const ev = matched.find((l) => l.id === "events");
     return ev && (!f.inView || cullToView([ev], from, to).length > 0) ? ev : null;
@@ -633,6 +699,9 @@ export function TimelineView() {
     setHeadPx(el.offsetHeight);
     return () => ro.disconnect();
   }, [hasHead]);
+  // The rows in view measured again once their plot is there, and as it or
+  // the header above it changes.
+  useLayoutEffect(measureWindow, [measureWindow, hasHead, layout.height, headPx]);
   const plotClass = "block touch-pan-y cursor-grab select-none active:cursor-grabbing";
   /** The focus left on nothing (`<body>`) goes back to the Timeline. */
   const refocusIfLost = (options?: FocusOptions) => {
@@ -1143,6 +1212,7 @@ export function TimelineView() {
                   width={svgW - 16}
                   onMove={move}
                   nextGesture={nextGesture}
+                  onZoom={zoomGesture}
                 />
               </div>
               <div className="relative">
@@ -1234,6 +1304,7 @@ export function TimelineView() {
             </div>
             {/* The Lanes that scroll. */}
             <svg
+              ref={bodyEl}
               data-testid="tl-body-plot"
               data-plot="body"
               width={svgW}
@@ -1241,7 +1312,16 @@ export function TimelineView() {
               className={plotClass}
               data-from={Math.round(from)}
               data-to={Math.round(to)}
+              // Every row, drawn or not: only those in view are in the page.
+              data-rows={layout.rows}
               {...plotHandlers}
+              // The Subject holding the keyboard focus keeps its row drawn.
+              onFocus={(e) =>
+                setFocusedId(
+                  (e.target as Element).closest("[data-testid=tl-subject]")?.getAttribute("data-subject") ?? null,
+                )
+              }
+              onBlur={() => setFocusedId(null)}
             >
               <defs>
                 <clipPath id="tl-plot-below">
@@ -1265,10 +1345,11 @@ export function TimelineView() {
                 />
               )}
               <TimelineRows
-                layout={layout}
+                layout={drawn}
                 x={x}
                 plot={[GUTTER, GUTTER + plotW]}
                 ypp={ypp}
+                packedAt={packYpp}
                 width={svgW}
                 clip="tl-plot-below"
                 fadeId={`${fadeIds}-row`}

@@ -16,6 +16,7 @@ import {
   packRows,
   rowsInView,
   rowsLayout,
+  rowsWindow,
   rowSubjects,
   subjectBar,
   yearsPerPx,
@@ -361,5 +362,57 @@ describe("nameAtRight", () => {
     expect(
       nameAtRight("Paul's second missionary journey", 395, 400, w),
     ).to.equal("");
+  });
+});
+
+describe("rowsWindow", () => {
+  // 2,000 dated Subjects, two hundred or so alive at any time: many rows.
+  const many = Array.from({ length: 2000 }, (_, i) =>
+    item(`s${i}`, -2000 + i * 2, -2000 + i * 2 + 400 + (i % 7) * 30, 50, i % 5 === 0 ? "place" : "character"),
+  );
+  const layout = rowsLayout(packRows(many, 0.5), { title: 24, row: 32 });
+  const drawn = (l: typeof layout) => l.sections.flatMap((s) => s.rows);
+
+  it("keeps only the rows in the scrolled viewport, plus the margin, of 2,000 Subjects", () => {
+    expect(layout.rows, "many rows to scroll").to.be.greaterThan(200);
+    const w = rowsWindow(layout, [0, 600], 200, new Set());
+    const rows = drawn(w);
+    // 0–800 px holds 25 rows of 32 px at most, section titles aside.
+    expect(rows.length).to.be.greaterThan(0).and.at.most(26);
+    for (const r of rows) {
+      expect(r.top + 32, "reaches the window").to.be.greaterThan(-200);
+      expect(r.top, "starts before its end").to.be.lessThan(800);
+    }
+    expect(rows.flatMap((r) => r.items).length).to.be.lessThan(many.length / 5);
+    // The height, the rows' places and their numbers stay as laid out.
+    expect(w.height).to.equal(layout.height);
+    expect(w.rows).to.equal(layout.rows);
+  });
+
+  it("follows the scroll, each row in its place with its number in its section", () => {
+    const mid = layout.height / 2;
+    const w = rowsWindow(layout, [mid, mid + 400], 200, new Set());
+    const whole = new Map(
+      layout.sections.flatMap((s) => s.rows.map((r) => [r.items[0].id, [s.kind, r.top, r.index]])),
+    );
+    const rows = w.sections.flatMap((s) => s.rows.map((r) => [s.kind, r] as const));
+    expect(rows.length).to.be.greaterThan(0).and.at.most(26);
+    for (const [kind, r] of rows) {
+      expect(r.top).to.be.within(mid - 232, mid + 600);
+      expect(whole.get(r.items[0].id)).to.deep.equal([kind, r.top, r.index]);
+    }
+  });
+
+  it("keeps the row of a Subject to keep, the focused one, however far", () => {
+    const last = layout.sections.at(-1)!.rows.at(-1)!.items[0].id;
+    const w = rowsWindow(layout, [0, 600], 200, new Set([last]));
+    expect(drawn(w).some((r) => r.items.some((it) => it.id === last))).to.equal(true);
+  });
+
+  it("keeps every section and its title, folded or not", () => {
+    const w = rowsWindow(layout, [0, 600], 200, new Set());
+    expect(w.sections.map((s) => [s.kind, s.top])).to.deep.equal(
+      layout.sections.map((s) => [s.kind, s.top]),
+    );
   });
 });
