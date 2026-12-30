@@ -1,7 +1,6 @@
 // The Map's Colour by rule (PLAN §27.5) and the Tags or Books it compares
 // (§27.6). Not a filter: it hides nothing, so it is never an entry of the
-// row. Until it moves to the panel with the map type and the legend (#537),
-// it sits behind its own button at the end of the Map's filter row.
+// row. In the Map's panel (`MapPanel`), between the map type and the legend.
 import { COLOR_BY, MAX_COLORED, type ColorBy, type MapFilters as Filters } from "@/lib/map";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";

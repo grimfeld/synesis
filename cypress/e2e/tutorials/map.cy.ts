@@ -90,19 +90,16 @@ describe("Tutorial: Map & Journeys", () => {
     // 4. Colour by Book: two Books compared, Jerusalem split between them,
     //    the rest grey; the legend's ✕ drops one.
     cy.tutorialStep(3);
-    cy.get("[data-testid=map-color]").click();
-    cy.get("[data-testid=map-color-by-book]").click();
+    // In the Map's panel, open at first on a computer.
+    cy.get("[data-testid=map-panel] [data-testid=map-color-by-book]").click();
     cy.get("[data-testid=map-color-values] button").contains("Exodus").click();
     cy.get("[data-testid=map-color-values] button").contains("1 Kings").click();
-    cy.closePopover();
     pin("Jerusalem").find(".map-pin-disc path").should("have.length", 2);
     pin("Rome").should("have.class", "is-muted");
     cy.get("[data-testid=map-legend-uncolor]").first().click();
     cy.get("[data-testid=map-legend-color]").should("have.length", 1);
     // Back to Kind, so the steps after see pins in their kinds' colours.
-    cy.get("[data-testid=map-color]").click();
     cy.get("[data-testid=map-color-by-kind]").click();
-    cy.closePopover();
     cy.tutorialNext();
 
     // 5. A Journey chip draws its numbered route; Antioch carries both visits.

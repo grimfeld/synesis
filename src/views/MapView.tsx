@@ -55,7 +55,9 @@ import { cssVar, esc } from "@/lib/utils";
 import { useLang, useT } from "@/i18n";
 import { ViewHeader } from "@/components/ViewHeader";
 import { MapFilterRow } from "@/components/MapFilterRow";
+import { MapColorBy } from "@/components/MapColorBy";
 import { MapLegend } from "@/components/MapLegend";
+import { MapPanel } from "@/components/MapPanel";
 import { MapTypeChoice } from "@/components/MapTypeChoice";
 import { MapCannotDraw } from "@/components/MapCannotDraw";
 import { MapPinCard } from "@/components/MapPinCard";
@@ -886,34 +888,43 @@ export function MapView() {
             )}
           </MapPinCard>
         )}
-        {/* The map type, and the legend under it, over the map's bottom-left corner;
+        {/* The panel (Map type, Colour by, the legend) over the map's bottom-left corner;
             hidden behind a card that is a sheet, and out of the tab order with it. */}
         {!cannotDraw && (
           <div
             className={
-              "pointer-events-none absolute bottom-7 left-3 z-[1000] flex max-h-[calc(100%-2.5rem)] max-w-[calc(100%-1.5rem)] flex-col items-start gap-2" +
+              "pointer-events-none absolute bottom-7 left-3 z-[1000] flex max-h-[calc(100%-2.5rem)] max-w-[calc(100%-1.5rem)] flex-col items-start" +
               (narrow && card && cardAt ? " invisible" : "")
             }
           >
-            <MapTypeChoice value={s.mapType} onChange={s.setMapType} />
-            {shown.length > 0 && (
-              <MapLegend
-                kinds={legend.kinds}
-                plain={legend.plain}
-                other={legend.other}
-                colorBy={mf.colorBy}
-                colored={mf.colored.map((v) => ({
-                  value: v,
-                  name: mf.colorBy === "book" ? bookName(Number(v)) : v,
-                }))}
-                onUncolor={(v) =>
-                  s.setMapFilters({ ...mf, colored: mf.colored.filter((x) => x !== v) })
-                }
-                journeys={routes.map((r) => ({ id: r.id, title: r.title, token: r.color }))}
-                fillable={fillableData?.length ?? 0}
-                onFill={() => fillKinds().catch(console.error)}
+            <MapPanel>
+              <MapTypeChoice value={s.mapType} onChange={s.setMapType} />
+              <MapColorBy
+                filters={mf}
+                onChange={s.setMapFilters}
+                tags={tagChips}
+                books={bookChips}
+                bookName={bookName}
               />
-            )}
+              {shown.length > 0 && (
+                <MapLegend
+                  kinds={legend.kinds}
+                  plain={legend.plain}
+                  other={legend.other}
+                  colorBy={mf.colorBy}
+                  colored={mf.colored.map((v) => ({
+                    value: v,
+                    name: mf.colorBy === "book" ? bookName(Number(v)) : v,
+                  }))}
+                  onUncolor={(v) =>
+                    s.setMapFilters({ ...mf, colored: mf.colored.filter((x) => x !== v) })
+                  }
+                  journeys={routes.map((r) => ({ id: r.id, title: r.title, token: r.color }))}
+                  fillable={fillableData?.length ?? 0}
+                  onFill={() => fillKinds().catch(console.error)}
+                />
+              )}
+            </MapPanel>
           </div>
         )}
         {!cannotDraw && places.length > 0 && shown.length === 0 && (
