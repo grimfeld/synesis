@@ -222,7 +222,7 @@ The view the app opens on: recent documents, a quick-capture box, and Compositio
 _Avoid_: Dashboard, start page, landing
 
 **Timeline**:
-The view that lays every dated thing along the Bible's chronology: Events, and each Subject that carries a Date, on its own Lane. Zooms from millennia to a single year, and narrows to the Lanes worth seeing by type, Tag, Property name, title, or what the current zoom covers. A single Subject's Lane can also be hidden by hand. Hidden Lanes are listed in the Timeline's Filter to bring back, and each Device remembers its own for each Vault.
+The view that lays every dated thing along the Bible's chronology: Events, and each Subject that carries a Date, in rows grouped by kind. Zooms from millennia to a single year, and narrows to the Lanes worth seeing by type, Tag, Property name, title, or what the current zoom covers. A single Subject can also be hidden by hand. Hidden Lanes are listed in the Timeline's Filter to bring back, and each Device remembers its own for each Vault.
 _Avoid_: Chronology (that is the subject matter), history view, Gantt
 
 **Period**:
@@ -230,8 +230,8 @@ A stretch of the Bible's chronology the reader narrows to, shared by the Timelin
 _Avoid_: Era, epoch, range, time filter
 
 **Lane**:
-One row of a Timeline: the Events Lane on top, holding the Events shown on everyone's Timeline, then one per dated Subject. A Subject's Lane carries its own Dates and every Event naming it; a Character with no Dates has one when an Event shows only on its Characters' Lanes. A Subject's Hub shows the same Lane in miniature.
-_Avoid_: Row, track, swimlane
+One line of the Timeline given to one thing: the Events Lane on top, holding the Events shown on everyone's Timeline, and the Lane of the Subject the reader picked, carrying its own Dates and every Event naming it. Subjects not picked are drawn as bars sharing packed rows. A Subject's Hub shows its Lane in miniature.
+_Avoid_: Track, swimlane, row (a row is shared by several Subjects)
 
 **Overview strip**:
 The narrow band above the Timeline showing every year the Vault's Dates cover, with the years on screen marked as a window the reader can move and resize. It never changes with the filters.
