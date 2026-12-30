@@ -186,7 +186,10 @@ export function markerElement(spec: MarkerSpec): HTMLElement {
       open("pointer");
     });
     el.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") open("keyboard");
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      e.stopPropagation();
+      open("keyboard");
     });
     const double = spec.onDouble;
     if (double)
