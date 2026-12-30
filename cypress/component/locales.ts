@@ -627,6 +627,13 @@ describe("Locale layout", () => {
           cy.get("[data-testid=map-pin-card-height]").should("be.visible");
           cy.get("[data-testid=map-pin-card-open]").should("be.visible");
           expectNoOverflow();
+          // Its parts in full (#437): the Events, the Characters with how
+          // they are tied (« Décès ici · 14 Nisan 33 CE »), the mentions.
+          cy.get("[data-testid=map-pin-card-more][data-part=events]").click();
+          cy.get("[data-testid=map-pin-card-event]").should("have.length", 7);
+          cy.get("[data-testid=map-pin-card-tie]").should("have.length.greaterThan", 0);
+          cy.get("[data-testid=map-pin-card-mention-count]").should("exist");
+          expectNoOverflow();
         });
       }
 

@@ -6,11 +6,19 @@
  * placed or clicked while a fit is moving the map would land elsewhere.
  */
 export function mapSettled() {
+  // The first draw of a run can outlast the usual wait on a cold CI machine
+  // (its style, tiles and WebGL start-up): it gets a longer one.
+  cy.get("[data-testid=map]", { timeout: MAP_DRAWN_MS }).should(($m) => {
+    expect($m.attr("data-ready"), "map drawn").to.equal("true");
+  });
   cy.get("[data-testid=map]").should(($m) => {
     expect($m.attr("data-ready"), "map drawn").to.equal("true");
     expect($m.attr("data-moving"), "map still").to.equal(undefined);
   });
 }
+
+/** How long the Map may take to draw at first (the default wait is 8 s). */
+export const MAP_DRAWN_MS = 30_000;
 
 /** Where the Map opens, before it fits its Places (MapView). */
 export const OPENING_VIEW = { zoom: 5, center: "31.800,35.200" };

@@ -1015,8 +1015,8 @@ describe("Map", () => {
     cy.closePopover();
     cy.contains("[data-testid=map-pin]", "Bethlehem").find(".map-pin").click({ force: true });
     cy.get("[data-testid=map-pin-card]").should("exist");
-    cy.get("[data-testid=map-pin-card-character]").should("not.exist");
-    cy.get("[data-testid=map-pin-card-none]").should("exist");
+    // A part with nothing in it is left out (#437).
+    cy.get("[data-testid=map-pin-card-characters]").should("not.exist");
     cy.get("[data-testid=map-pin-card-close]").click();
     cy.get("[data-testid=period-clear]").click();
   });
