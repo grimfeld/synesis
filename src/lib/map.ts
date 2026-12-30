@@ -153,6 +153,11 @@ export function routeToken(i: number): string {
 /** A point on the map, in [lat, lon]. */
 export type LatLon = [number, number];
 
+/** Where the Places with both coordinates stand. */
+export function positionsOf(places: { lat?: number | null; lon?: number | null }[]): LatLon[] {
+  return places.flatMap(({ lat, lon }): LatLon[] => (lat != null && lon != null ? [[lat, lon]] : []));
+}
+
 /**
  * How far a leg bows away from the straight line, as a fraction of its length.
  * Small enough to read as "A then B", large enough to separate an outbound leg

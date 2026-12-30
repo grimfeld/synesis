@@ -33,6 +33,7 @@ import {
   labelStyle,
   legendKinds,
   pinPaint,
+  positionsOf,
   placeBooks,
   placeTags,
   routePoints,
@@ -158,8 +159,9 @@ export function MapView() {
   // While a Border is being drawn, a click on a pin must not leave the Map.
   const drawingRef = useRef(false);
   drawingRef.current = !!s.borderDraw;
-  // The Map's own filters the view last moved for: it opens on the view kept
-  // for the Vault (or the first view), and moves only when they change.
+  // The Map's own filters and the Period (`filterKey`) the view last moved for:
+  // it opens on the view kept for the Vault (or the first view), and moves only
+  // when they change.
   const fittedFor = useRef<string | null>(null);
   // The Vault the Map was opened in: its view is kept under that Vault's root.
   const vaultRoot = useRef(s.info?.root ?? null);
@@ -362,10 +364,7 @@ export function MapView() {
   }, [byFilters, revealed, places]);
   // What a change of filter may move the view to: the pins its filters show, a
   // drawn route's Stops among them (not a Place Show on map went to).
-  const matches = useMemo(
-    () => byFilters.filter((p) => p.lat != null && p.lon != null).map((p) => [p.lat!, p.lon!] as LatLon),
-    [byFilters],
-  );
+  const matches = useMemo(() => positionsOf(byFilters), [byFilters]);
 
   // Stops belong to a route, so they wear its colour rather than the Place one.
   const routeColorOf = useMemo(() => {
@@ -655,12 +654,16 @@ export function MapView() {
     [regionIds, s.docsById],
   );
   const drawing = s.borderDraw?.placeId ?? null;
+  // The regions drawn without a pin: those the Period keeps, and the one Show on map went to.
+  const unpinnedIn = useMemo(
+    () => new Set([...inPeriod.regions.map((r) => r.id), ...(revealed ? [revealed] : [])]),
+    [inPeriod.regions, revealed],
+  );
   // Where the name of each region drawn with a Border and no pin stands: the
   // middle of its Border's extent. Outside the Period its Border goes, and
   // its name with it (CONTEXT.md: Border).
   const regionNamesAt = useMemo(() => {
     const located = new Set(places.map((p) => p.id));
-    const unpinnedIn = new Set([...inPeriod.regions.map((r) => r.id), ...(revealed ? [revealed] : [])]);
     const at = new Map<string, LatLon>();
     for (const b of borders) {
       if (b.status !== "ok" || b.doc === drawing || located.has(b.doc) || !unpinnedIn.has(b.doc)) continue;
@@ -668,11 +671,11 @@ export function MapView() {
       if (box) at.set(b.doc, [(box.south + box.north) / 2, (box.west + box.east) / 2]);
     }
     return at;
-  }, [borders, places, inPeriod.regions, drawing, revealed]);
+  }, [borders, places, unpinnedIn, drawing]);
 
   // Show all: every pin drawn, and the Border of every region drawn without one.
   const showAllAt = useMemo(() => {
-    const at: LatLon[] = shown.filter((p) => p.lat != null && p.lon != null).map((p) => [p.lat!, p.lon!]);
+    const at = positionsOf(shown);
     for (const b of borders) {
       if (b.status !== "ok" || !regionNamesAt.has(b.doc)) continue;
       const box = extentOf(b.polygons.flat().flat());
@@ -692,7 +695,6 @@ export function MapView() {
     const placeColor = cssVar("--c-place", "#c04f6b");
     const shownIds = new Set(shown.map((p) => p.id));
     const located = new Set(places.map((p) => p.id));
-    const unpinnedIn = new Set([...inPeriod.regions.map((r) => r.id), ...(revealed ? [revealed] : [])]);
     const shapes: OverlayShape[] = [];
     const names: MarkerSpec[] = [];
     for (const b of borders) {
@@ -740,7 +742,7 @@ export function MapView() {
     }
     ov.set("borders", shapes);
     regionNames.current?.set(names);
-  }, [ready, borders, shown, places, inPeriod.regions, revealed, drawing, regionNamesAt, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
+  }, [ready, borders, shown, places, unpinnedIn, drawing, regionNamesAt, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
 
   // ---- The card (PLAN §48) --------------------------------------------------
   const periodSet = !!ordered(pf.period);

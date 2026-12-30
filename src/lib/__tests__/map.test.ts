@@ -28,6 +28,7 @@ import {
   stopChoices,
   bezierLeg,
   legArrow,
+  positionsOf,
   toScreen,
   onScreen,
   extentOf,
@@ -1353,5 +1354,14 @@ describe("the kept view, per Vault on the Device", () => {
       { center: [31, 35], zoom: -1 },
     ])
       expect(restoreMapView(raw), JSON.stringify(raw)).toBeNull();
+  });
+});
+
+describe("positionsOf", () => {
+  it("lists where the Places with coordinates stand, in order, and leaves out the others", () => {
+    expect(positionsOf([{ lat: 31.7, lon: 35.2 }, { lat: null, lon: 35 }, {}, { lat: 0, lon: 0 }, { lat: 30 }])).toEqual([
+      [31.7, 35.2],
+      [0, 0],
+    ]);
   });
 });
