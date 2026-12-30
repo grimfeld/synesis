@@ -38,6 +38,28 @@ export interface MarkerSpec {
   onDouble?: () => void;
   /** A Place's name, laid out so names never overlap (PLAN §27.10). */
   label?: Omit<PlacedName, "at" | "name">;
+  /**
+   * The keys of the marks it stands for: a Cluster's Places. When a redraw
+   * takes away the mark that held the focus, the focus goes on (`heirOf`).
+   */
+  holds?: string[];
+}
+
+/**
+ * Which of `specs` takes the focus from a mark the Map no longer draws
+ * (Keyboard focus, CLAUDE.md): the same mark drawn again; else the Cluster it
+ * joined; else, for a Cluster that split, the first of its Places still drawn,
+ * its lead first.
+ */
+export function heirOf(lost: Pick<MarkerSpec, "key" | "holds">, specs: MarkerSpec[]): MarkerSpec | undefined {
+  const byKey = new Map(specs.map((s) => [s.key, s]));
+  const same = byKey.get(lost.key) ?? specs.find((s) => s.holds?.includes(lost.key));
+  if (same) return same;
+  for (const k of lost.holds ?? []) {
+    const heir = byKey.get(k) ?? specs.find((s) => s.holds?.includes(k));
+    if (heir) return heir;
+  }
+  return undefined;
 }
 
 interface Drawn {
@@ -85,12 +107,21 @@ export class MarkerLayer {
     map.on("resize", this.onEnd);
   }
 
-  /** Replace every element with these. */
+  /**
+   * Replace every element with these. The focus held by one of them moves to
+   * its heir (`heirOf`), so a zoom that groups or splits pins never drops it
+   * on the page.
+   */
   set(specs: MarkerSpec[]) {
+    const focused = this.drawn.find((d) => d.marker && d.el.contains(document.activeElement));
     for (const d of this.drawn) d.marker?.remove();
     this.drawn = specs.map((spec) => ({ spec, el: markerElement(spec), marker: null }));
     this.cull();
     this.relabel();
+    if (!focused) return;
+    const heir = heirOf(focused.spec, specs);
+    const to = heir && this.drawn.find((d) => d.spec === heir);
+    if (to?.marker) to.el.focus({ preventScroll: true });
   }
 
   /** Add what came on screen, remove what left it, unless it holds the focus. */

@@ -2,7 +2,7 @@
 // "Map marker" and makes it a button when it has no role and name of its
 // own, so each kind sets its own before it is added.
 import { describe, expect, it } from "vitest";
-import { isMarkerTarget, markerElement, type MarkerSpec } from "../mapMarkers";
+import { heirOf, isMarkerTarget, markerElement, type MarkerSpec } from "../mapMarkers";
 
 const spec = (more: Partial<MarkerSpec>): MarkerSpec => ({ key: "k", at: [31.8, 35.2], className: "c", html: "<span></span>", ...more });
 
@@ -76,5 +76,26 @@ describe("isMarkerTarget", () => {
     expect(isMarkerTarget(box.querySelector("#in"))).toBe(true);
     expect(isMarkerTarget(box.querySelector("#out"))).toBe(false);
     expect(isMarkerTarget(null)).toBe(false);
+  });
+});
+
+describe("heirOf: where the focus goes when the Map redraws its marks", () => {
+  const specs = [spec({ key: "jer" }), spec({ key: "cluster:beth", holds: ["beth", "ana"] }), spec({ key: "rome" })];
+
+  it("stays on the same mark, drawn again", () => {
+    expect(heirOf({ key: "rome" }, specs)?.key).toBe("rome");
+  });
+
+  it("goes to the Cluster a focused pin joined", () => {
+    expect(heirOf({ key: "ana" }, specs)?.key).toBe("cluster:beth");
+  });
+
+  it("goes to the Place a Cluster split into that leads it, else the next of its Places", () => {
+    expect(heirOf({ key: "cluster:jer", holds: ["jer", "geth"] }, specs)?.key).toBe("jer");
+    expect(heirOf({ key: "cluster:x", holds: ["gone", "rome"] }, specs)?.key).toBe("rome");
+  });
+
+  it("finds none when the mark and all it stood for are gone", () => {
+    expect(heirOf({ key: "gone", holds: ["also-gone"] }, specs)).toBeUndefined();
   });
 });

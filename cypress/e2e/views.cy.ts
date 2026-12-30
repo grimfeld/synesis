@@ -1,4 +1,4 @@
-import { showAll } from "../support/map";
+import { drawnIds, showAll } from "../support/map";
 
 describe("Views", () => {
   beforeEach(() => cy.openApp());
@@ -50,8 +50,9 @@ describe("Views", () => {
     cy.get("[data-testid=nav-map]").click();
     // It first opens on Israel and the Jordan valley: Show all takes in the rest.
     showAll();
-    cy.query<unknown[]>({ kind: "places" }).then((places) => {
-      cy.get("[data-testid=map] [data-testid=map-pin]").should("have.length", places.length);
+    // Each alone, or in the Cluster its pin would overlap (PLAN §48).
+    cy.query<{ id: string }[]>({ kind: "places" }).then((places) => {
+      drawnIds().should("deep.equal", places.map((p) => p.id).sort());
     });
     cy.get("[data-testid=map] .map-name")
       .should("contain", "Ephesus")

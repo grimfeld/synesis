@@ -22,6 +22,7 @@ import {
   view,
 } from "../support/timeline";
 import { until } from "../support/until";
+import { drawnSelector } from "../support/map";
 
 // Timeline view: Events lane on top, the Subjects in packed rows by kind (spec #384), zoom and pan.
 describe("Timeline", () => {
@@ -1031,15 +1032,10 @@ describe("Timeline", () => {
     cy.docByTitle("Judah").then((judah) =>
       cy.get(`[data-testid=map-border][data-id="${judah.id}"]`).should("exist"),
     );
-    cy.docByTitle("Jerusalem").then((p) =>
-      cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"]`).should("exist"),
-    );
-    cy.docByTitle("Bethlehem").then((p) =>
-      cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"]`).should("not.exist"),
-    );
-    cy.docByTitle("Corinth").then((p) =>
-      cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"]`).should("not.exist"),
-    );
+    // Drawn alone or in a Cluster (PLAN §48).
+    cy.docByTitle("Jerusalem").then((p) => cy.get(drawnSelector(p.id)).should("exist"));
+    cy.docByTitle("Bethlehem").then((p) => cy.get(drawnSelector(p.id)).should("not.exist"));
+    cy.docByTitle("Corinth").then((p) => cy.get(drawnSelector(p.id)).should("not.exist"));
   });
 
   it("keeps the Places chosen on the Timeline when the Map opens", () => {
