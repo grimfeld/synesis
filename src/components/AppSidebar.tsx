@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import {
   BookOpenText,
   ChevronRight,
@@ -738,6 +738,7 @@ function ScriptureGroup({
 function AmbiguousTitles() {
   const s = useStore();
   const t = useT();
+  const uid = useId();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<AmbiguousTitle[] | null>(null);
   const [pairs, setPairs] = useState<PlacePair[] | null>(null);
@@ -855,7 +856,7 @@ function AmbiguousTitles() {
                 data-testid="place-duplicate"
                 className="min-w-0 space-y-1 py-1 pr-2 pl-8"
               >
-                {[p.a, p.b].map((d) => (
+                {[p.a, p.b].map((d, side) => (
                   <button
                     key={d.id}
                     type="button"
@@ -865,7 +866,10 @@ function AmbiguousTitles() {
                     className="block w-full min-w-0 rounded-sm px-2 py-0.5 text-left text-sm hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
                   >
                     <span className="block break-words">{d.title}</span>
-                    <span className="block text-xs break-all text-muted-foreground">
+                    <span
+                      id={`${uid}-${at}-${side}`}
+                      className="block text-xs break-all text-muted-foreground"
+                    >
                       {d.path}
                     </span>
                   </button>
@@ -877,6 +881,8 @@ function AmbiguousTitles() {
                     size="xs"
                     className="h-auto max-w-full whitespace-normal"
                     aria-label={t.duplicates.merge_label(p.a.title, p.b.title)}
+                    // Same-titled pairs are told apart by their paths.
+                    aria-describedby={`${uid}-${at}-0 ${uid}-${at}-1`}
                     onClick={() => merge(p, at)}
                   >
                     {t.duplicates.merge}
@@ -887,6 +893,8 @@ function AmbiguousTitles() {
                     size="xs"
                     className="h-auto max-w-full whitespace-normal"
                     aria-label={t.duplicates.not_same_label(p.a.title, p.b.title)}
+                    // Same-titled pairs are told apart by their paths.
+                    aria-describedby={`${uid}-${at}-0 ${uid}-${at}-1`}
                     onClick={() => notSame(p, at)}
                   >
                     {t.duplicates.not_same}

@@ -89,6 +89,26 @@ describe("Places that look like the same one", () => {
     pair("Antakya").should("contain", "Antioch");
   });
 
+  it("tells same-titled pairs apart by their pages' paths", () => {
+    cy.bridge("create_document", { docType: "place", title: "Antioch", fields: { bible_place: "ae41ab4" } });
+    cy.openApp();
+    group().click();
+    pairs().should("have.length", 1);
+    for (const testId of ["place-duplicate-merge", "place-duplicate-not-same"])
+      pairs()
+        .first()
+        .find(`[data-testid=${testId}]`)
+        .invoke("attr", "aria-describedby")
+        .then((ids) => {
+          const [a, b] = String(ids).split(" ");
+          cy.document().then((doc) => {
+            const paths = [a, b].map((id) => doc.getElementById(id)?.textContent);
+            for (const path of paths) expect(path).to.match(/^Places\/.+\.md$/);
+            expect(paths[0]).to.not.equal(paths[1]);
+          });
+        });
+  });
+
   it("many pairs scroll within the group", () => {
     for (const title of ["Antioch 2", "Antioch 3", "Antioch 4", "Antioch 5", "Antioch 6"])
       cy.bridge("create_document", { docType: "place", title, fields: { bible_place: "ae41ab4" } });
