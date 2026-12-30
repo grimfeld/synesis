@@ -28,6 +28,11 @@ export interface PackItem {
 export interface Section<T extends PackItem = PackItem> {
   kind: DocType;
   rows: T[][];
+  /**
+   * Each row's number in its section in the full packing, so a row keeps its
+   * number when the in-view cull leaves out rows above it (`rowsInView`).
+   */
+  numbers: number[];
   /** Folded to its title (`foldSections`): no rows, and how many Subjects it holds. */
   folded?: { count: number };
 }
@@ -101,7 +106,10 @@ export function packRows<T extends PackItem>(
     byKind.set(it.type, [...(byKind.get(it.type) ?? []), it]);
   return [...byKind.keys()]
     .sort((a, b) => kindRank(a) - kindRank(b) || a.localeCompare(b))
-    .map((kind) => ({ kind, rows: packKind(byKind.get(kind) as T[], ypp) }));
+    .map((kind) => {
+      const rows = packKind(byKind.get(kind) as T[], ypp);
+      return { kind, rows, numbers: rows.map((_, i) => i) };
+    });
 }
 
 /** One kind's rows: first fit, earliest first. */
@@ -173,8 +181,8 @@ function inYears(it: PackItem, from: number, to: number): boolean {
 
 /**
  * "Only rows in view": the rows with a Subject in the years on screen, and
- * the sections left with any. A row stays whole or goes, so nothing moves to
- * another row while the view moves.
+ * the sections left with any. A row stays whole or goes, with its number,
+ * so nothing moves to another row while the view moves.
  */
 export function rowsInView<T extends PackItem>(
   sections: Section<T>[],
@@ -183,8 +191,14 @@ export function rowsInView<T extends PackItem>(
 ): Section<T>[] {
   const out: Section<T>[] = [];
   for (const s of sections) {
-    const rows = s.rows.filter((r) => r.some((it) => inYears(it, from, to)));
-    if (rows.length) out.push({ kind: s.kind, rows });
+    const rows: T[][] = [];
+    const numbers: number[] = [];
+    s.rows.forEach((r, i) => {
+      if (!r.some((it) => inYears(it, from, to))) return;
+      rows.push(r);
+      numbers.push(s.numbers[i]);
+    });
+    if (rows.length) out.push({ kind: s.kind, rows, numbers });
   }
   return out;
 }
@@ -205,7 +219,7 @@ export function foldSections<T extends PackItem>(
     if (!folded.has(s.kind)) return s;
     const whole = all.find((a) => a.kind === s.kind) ?? s;
     const count = whole.rows.reduce((n, r) => n + r.length, 0);
-    return { kind: s.kind, rows: [], folded: { count } };
+    return { kind: s.kind, rows: [], numbers: [], folded: { count } };
   });
 }
 
@@ -277,7 +291,7 @@ export interface RowsLayout<T extends PackItem = PackItem> {
   sections: {
     kind: DocType;
     top: number;
-    /** Each row's top, and its number in its section (`index`). */
+    /** Each row's top, and its number in its section in the full packing (`index`). */
     rows: { top: number; index: number; items: T[] }[];
     folded?: { count: number };
   }[];
@@ -289,7 +303,11 @@ export interface RowsLayout<T extends PackItem = PackItem> {
   rowH: number;
 }
 
-/** Stack each section's title, `h.title` high, over its rows, `h.row` high each. */
+/**
+ * Stack each section's title, `h.title` high, over its rows, `h.row` high
+ * each. A row is numbered as in the full packing (`Section.numbers`), not by
+ * its place among the rows given.
+ */
 export function rowsLayout<T extends PackItem>(
   sections: Section<T>[],
   h: { title: number; row: number },
@@ -299,8 +317,8 @@ export function rowsLayout<T extends PackItem>(
   const out = sections.map((s) => {
     const top = y;
     y += h.title;
-    const placed = s.rows.map((items, index) => {
-      const row = { top: y, index, items };
+    const placed = s.rows.map((items, i) => {
+      const row = { top: y, index: s.numbers[i], items };
       y += h.row;
       return row;
     });

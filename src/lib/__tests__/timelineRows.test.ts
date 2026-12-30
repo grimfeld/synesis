@@ -416,3 +416,51 @@ describe("rowsWindow", () => {
     );
   });
 });
+
+describe("row numbers with Only rows in view (property)", () => {
+  /** A small seeded generator (mulberry32), so a failure replays. */
+  const rng = (seed: number) => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const KINDS: DocType[] = ["character", "place", "journey", "concept"];
+
+  it("numbers every Subject's row as the full packing does, for any view at one zoom", () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = rng(seed);
+      const n = 1 + Math.floor(r() * 60);
+      const items = Array.from({ length: n }, (_, i) => {
+        const from = Math.round(-2000 + r() * 3000);
+        const shape = r();
+        const to = shape < 0.3 ? null : from + Math.round(r() * 400);
+        return item(`s${i}`, from, to, 20 + Math.round(r() * 120), KINDS[Math.floor(r() * 4)], shape > 0.95);
+      });
+      const ypp = 0.5 + r() * 4;
+      const sections = packRows(items, ypp);
+      const h = { title: 24, row: 32 };
+      const numbers = (l: ReturnType<typeof rowsLayout>) =>
+        new Map(l.sections.flatMap((s) => s.rows.flatMap((row) => row.items.map((it) => [it.id, row.index] as const))));
+      const full = numbers(rowsLayout(sections, h));
+      for (let v = 0; v < 5; v++) {
+        const from = -2500 + r() * 3500;
+        const to = from + 10 + r() * 800;
+        const shown = rowsLayout(rowsInView(sections, from, to), h);
+        for (const [id, index] of numbers(shown))
+          expect(index, `seed ${seed}, view ${Math.round(from)}–${Math.round(to)}, ${id}`).to.equal(full.get(id));
+        // What remains still stacks top to bottom, one row after another.
+        let y = 0;
+        for (const s of shown.sections) {
+          expect(s.top).to.equal(y);
+          y += h.title;
+          for (const row of s.rows) {
+            expect(row.top).to.equal(y);
+            y += h.row;
+          }
+        }
+        expect(shown.height).to.equal(y);
+      }
+    }
+  });
+});
