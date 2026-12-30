@@ -117,6 +117,7 @@ export function TimelinePickedLane({
       </div>
       <svg
         data-testid="tl-pick-plot"
+        data-plot="pick"
         width={width}
         height={h}
         className="block touch-pan-y cursor-grab select-none active:cursor-grabbing"

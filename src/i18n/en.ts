@@ -76,7 +76,7 @@ export const en = {
   },
   /** `mod` is the platform's zoom key: "⌘" on a Mac, "Ctrl" elsewhere. */
   timeline_hint: (mod: string) =>
-    `Events and dated Subjects along the Bible's chronology. Scroll for the Lanes, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click a Subject to pick it, double-click to open.`,
+    `Events and dated Subjects along the Bible's chronology. Scroll for the Lanes, Shift + scroll or drag to move through the years, ${mod} + scroll or pinch to zoom, click a Subject to pick it, double-click to open, double-click an empty spot to add an Event there.`,
   /** Shown once per Device, at the first plain wheel over the Timeline. */
   tl_wheel_hint: (mod: string) =>
     `To zoom, hold ${mod} while you scroll, or pinch. Shift + scroll moves through the years.`,
@@ -392,6 +392,7 @@ export const en = {
   property_labels: {
     aliases: "Also known as",
     ancestors: "Ancestors",
+    bible_place: "Bible place",
     border: "Border",
     born: "Born",
     born_place: "Birthplace",
@@ -1010,6 +1011,8 @@ export const en = {
   verses: "Verses",
   aliases: "Aliases",
   add_alias: "Add alias",
+  alias_n: (n: number) => `Alias ${n}`,
+  alias_remove: (name: string) => `Remove the Alias ${name}`,
   no_mentions: "Nothing mentions this yet.",
   show_on_map: "Show on map",
   set_location: "Set location",
@@ -1018,6 +1021,12 @@ export const en = {
   gazetteer_hint:
     "Places from OpenBible.info (CC BY 4.0), found by their name, another Bible spelling, their modern name or a Passage that names them (“Acts 13”). Pick one to fill the coordinates.",
   place_row_verses: (n: number) => (n === 1 ? "1 verse" : `${n} verses`),
+  /** A picker row for a Place the Vault holds that is this Bible place (PLAN §43). */
+  place_in_vault: "In your Vault",
+  /** The question when the user's Place lies near two Bible places of its name (PLAN §43). */
+  place_question_title: (title: string) => `Which place is your “${title}”?`,
+  place_question_body: "It lies within 50 km of more than one Bible place of this name. Which one is it?",
+  place_question_neither: "Neither of these",
   place_map_hint:
     "Click the map to set the location, or look the place up above.",
   from_source: (n: string) => `from ${n}`,

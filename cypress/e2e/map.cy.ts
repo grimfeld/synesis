@@ -457,11 +457,16 @@ describe("Map", () => {
       cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
         expect(text).to.match(/lat: 4\d\./);
         expect(text).to.match(/lon: 2\d\./);
+        // Its entry in the list, and its French name as an Alias (PLAN §43).
+        expect(text).to.match(/^bible_place: a49e1d0$/m);
+        expect(text).to.contain("Philippes");
       });
     });
-    // A Place the Vault now holds is offered as itself, not created twice.
+    // A Place the Vault now holds is offered as itself, marked, not created twice (PLAN §43).
     cy.get("[data-testid=journey-stop-input]").type("philippi");
-    cy.get("[data-testid=journey-stop-option]").first().should("have.attr", "data-kind", "place");
+    cy.get("[data-testid=journey-stop-option]").first().should("have.attr", "data-kind", "place").and("have.attr", "data-recognized");
+    cy.get("[data-testid=journey-stop-option]").first().find("[data-testid=place-row-tag]").should("have.text", "In your Vault");
+    cy.get("[data-testid=journey-stop-option][data-kind=gazetteer][data-id=a49e1d0]").should("not.exist");
     cy.get("[data-testid=journey-stop-close]").click();
     cy.get("[data-testid=journey-add-stop]").should("exist");
   });
@@ -474,29 +479,31 @@ describe("Map", () => {
     cy.get("[data-testid=journey-stop-option]")
       .first()
       .should("have.attr", "data-kind", "place")
-      .and("have.text", "Antioch");
-    cy.get("[data-testid=journey-stop-option][data-kind=gazetteer]").should("exist").and("not.contain", "Antioch");
+      .and("have.attr", "data-recognized");
+    // `have.attr` yields the attribute's value, so the row is found again.
+    cy.get("[data-testid=journey-stop-option]").first().find("[data-testid=place-row-name]").should("have.text", "Antioch");
+    // Recognized as Antioch in Syria (PLAN §43): the other places Acts 13 names are
+    // offered as new, Antioch in Syria not a second time. (Antioch in Pisidia,
+    // Acts 13:14, falls outside the eight first hits for "Acts 13".)
+    cy.get("[data-testid=journey-stop-option][data-kind=gazetteer]").should("exist");
+    cy.get("[data-testid=journey-stop-option][data-kind=gazetteer][data-id=ae41ab4]").should("not.exist");
   });
 
   it("offers first, as a Stop, the Antioch its Journey's page cites (PLAN §40)", () => {
-    // The demo Vault holds an Antioch, which hides both Bible Antiochs: name it apart for this test.
-    cy.docByTitle("Antioch").then((antioch) => {
-      cy.bridge("rename_document", { id: antioch.id, title: "Antioch (mine)" });
-      cy.bridge("create_document", { docType: "journey", title: "To Pisidia", fields: {}, body: "Paul stood up in the synagogue, Acts 13:14.\n" });
-      cy.openApp();
-      cy.openDoc("To Pisidia");
-      cy.get("[data-testid=journey-add-stop]").click();
-      cy.get("[data-testid=journey-stop-input]").type("Antioch");
-      // The Vault's own Place still comes first, then the Bible place the page cites.
-      cy.get("[data-testid=journey-stop-option]").first().should("have.attr", "data-kind", "place");
-      cy.get("[data-testid=journey-stop-option][data-kind=gazetteer]")
-        .first()
-        .within(() => {
-          cy.get("[data-testid=place-row-note]").should("have.text", "in Pisidia");
-          cy.get("[data-testid=place-row-verses]").should("contain.text", "Acts 13:14");
-        });
-      cy.bridge("rename_document", { id: antioch.id, title: "Antioch" });
-    });
+    // The demo Vault holds Antioch in Syria as "Antioch"; it no longer hides the other one (PLAN §43).
+    cy.bridge("create_document", { docType: "journey", title: "To Pisidia", fields: {}, body: "Paul stood up in the synagogue, Acts 13:14.\n" });
+    cy.openApp();
+    cy.openDoc("To Pisidia");
+    cy.get("[data-testid=journey-add-stop]").click();
+    cy.get("[data-testid=journey-stop-input]").type("Antioch");
+    // The Vault's own Place still comes first, then the Bible place the page cites.
+    cy.get("[data-testid=journey-stop-option]").first().should("have.attr", "data-kind", "place");
+    cy.get("[data-testid=journey-stop-option][data-kind=gazetteer]")
+      .first()
+      .within(() => {
+        cy.get("[data-testid=place-row-note]").should("have.text", "in Pisidia");
+        cy.get("[data-testid=place-row-verses]").should("contain.text", "Acts 13:14");
+      });
   });
 
   it("keeps the Book filter across a round-trip to a Hub", () => {

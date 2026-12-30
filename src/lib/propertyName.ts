@@ -3,7 +3,7 @@
 // kept as typed and saved as the front-matter key (ADR 0026). A name means the
 // same thing and has the same type everywhere in the Vault (ADR 0006), so a
 // name already typed otherwise cannot be added as a Date.
-import { RESERVED_PROPERTIES, type PropertyType } from "./api";
+import { RESERVED_PROPERTIES, type DocType, type PropertyType } from "./api";
 import { fold } from "./names";
 import type { Dict } from "@/i18n/en";
 
@@ -114,4 +114,16 @@ export function nameProblem(check: NameCheck, t: Dict): string | null {
     case "taken":
       return t.date_name_taken(check.name, t.property_types[check.type]);
   }
+}
+
+/**
+ * Whether the Properties panel lists a front-matter name on a page of this
+ * type. The names the app keeps for itself are never listed; neither is a
+ * Place's `bible_place`, the ID of its entry in the Bible places list (ADR
+ * 0029), of no use to read. Obsidian shows it as an ordinary Property, and so
+ * does the panel on any other type, where the app ignores it.
+ */
+export function panelShows(type: DocType, name: string): boolean {
+  if (name === "id" || name === "title" || name === "tags") return false;
+  return !(type === "place" && name === "bible_place");
 }

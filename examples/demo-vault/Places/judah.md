@@ -9,5 +9,6 @@ lon: 35.0
 start: "997 BCE"
 end: "607 BCE"
 border: "[[judah.geojson]]"
+bible_place: synesis-judah
 ---
 The southern kingdom, from the division of the kingdom to the fall of Jerusalem. Its Border takes in Jerusalem, Bethlehem and Anathoth.

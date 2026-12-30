@@ -79,7 +79,7 @@ export const fr: Dict = {
     settings: "Réglages",
   },
   timeline_hint: (mod: string) =>
-    `Événements et Sujets datés le long de la chronologie biblique. Molette pour les Pistes, Maj + molette ou glisser pour parcourir les années, ${mod} + molette ou pincer pour zoomer, clic sur un Sujet pour le choisir, double-clic pour ouvrir.`,
+    `Événements et Sujets datés le long de la chronologie biblique. Molette pour les Pistes, Maj + molette ou glisser pour parcourir les années, ${mod} + molette ou pincer pour zoomer, clic sur un Sujet pour le choisir, double-clic pour ouvrir, double-clic sur un espace vide pour y ajouter un Événement.`,
   tl_wheel_hint: (mod: string) =>
     `Pour zoomer, maintenez ${mod} en faisant tourner la molette, ou pincez. Maj + molette parcourt les années.`,
   tl_wheel_hint_close: "Compris",
@@ -346,6 +346,7 @@ export const fr: Dict = {
   property_labels: {
     aliases: "Aussi appelé",
     ancestors: "Ancêtres",
+    bible_place: "Lieu biblique",
     border: "Frontière",
     born: "Naissance",
     born_place: "Lieu de naissance",
@@ -944,6 +945,8 @@ export const fr: Dict = {
   verses: "Versets",
   aliases: "Alias",
   add_alias: "Ajouter un alias",
+  alias_n: (n: number) => `Alias ${n}`,
+  alias_remove: (name: string) => `Retirer l’alias ${name}`,
   no_mentions: "Rien ne mentionne ceci pour l’instant.",
   set_location: "Définir la position",
   use_location: "Utiliser cette position",
@@ -951,6 +954,10 @@ export const fr: Dict = {
   gazetteer_hint:
     "Lieux d’OpenBible.info (CC BY 4.0), à chercher par leur nom, une autre graphie biblique, leur nom moderne ou un Passage qui les nomme (« Actes 13 »). Choisissez-en un pour remplir les coordonnées.",
   place_row_verses: (n: number) => (n === 1 ? "1 verset" : `${n} versets`),
+  place_in_vault: "Dans votre coffre",
+  place_question_title: (title: string) => `Quel lieu est votre «\u202f${title}\u202f»\u202f?`,
+  place_question_body: "Il se trouve à moins de 50 km de plusieurs lieux bibliques de ce nom. Lequel est-ce\u202f?",
+  place_question_neither: "Aucun de ceux-ci",
   place_map_hint:
     "Cliquez sur la carte pour définir la position, ou cherchez le lieu ci-dessus.",
   show_on_map: "Voir sur la carte",
