@@ -1,3 +1,5 @@
+import { until } from "../support/until";
+
 /**
  * Unlinked mentions and Linkables (ADR 0011): the two ends of the same
  * question. A Hub lists documents that write its name without linking it; a
@@ -463,6 +465,34 @@ describe("Linkables", () => {
           cy.bridge("save_document", { id: note.id, text: before.text });
         },
       );
+    });
+  });
+
+  it("suggests a Bible place the Vault does not hold, makes it in one click, and one undo takes the link out (PLAN §48)", () => {
+    const undoKey = Cypress.platform === "darwin" ? "{cmd}z" : "{ctrl}z";
+    const text = (id: string) => cy.bridge<{ text: string }>("get_document", { id }).its("text");
+    cy.bridge<{ summary: { id: string } }>("create_document", {
+      docType: "note",
+      title: "Cy Paul en Macédoine",
+      fields: {},
+      body: "Paul quitta Troas pour Philippes.\n",
+    }).then(({ summary: note }) => {
+      cy.openApp();
+      cy.openDoc("Cy Paul en Macédoine");
+      // Troas is the Vault's, a Linkable; Philippes is a Bible place to make.
+      cy.get("[data-testid=linkable-link][data-target='Troas']", { timeout: 10000 }).should("exist");
+      cy.get("[data-testid=named-places]", { timeout: 10000 }).should("contain", "Philippes");
+      cy.get("[data-testid=named-place-link][data-target='Philippes']").click();
+
+      cy.get("[data-testid=named-places]", { timeout: 10000 }).should("not.exist");
+      cy.docByTitle("Philippi").then((place) => {
+        text(place.id).should("contain", "bible_place: a49e1d0");
+      });
+      // The editor saves on a debounce: the file is asked until it says so.
+      until("the link saved", () => text(note.id), (t) => t.includes("Paul quitta Troas pour [[Philippi|Philippes]]."));
+
+      cy.get(".cm-content").type(undoKey);
+      until("the link undone", () => text(note.id), (t) => t.includes("Paul quitta Troas pour Philippes."));
     });
   });
 });
