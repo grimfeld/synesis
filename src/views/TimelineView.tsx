@@ -548,8 +548,12 @@ export function TimelineView() {
   // picks): the focus goes to the picked Lane, its actions next.
   const pickEl = useRef<HTMLElement>(null);
   const focusPick = useRef(false);
+  // The Subject a click just picked with the mouse: a double-click opens its
+  // Hub, though the picked Lane opening moved what is under the pointer.
+  const clicked = useRef<string | null>(null);
   const pickPlace = (id: string, focus = false) => {
     focusPick.current = focus;
+    if (!focus) clicked.current = id;
     setPick({ kind: "subject", id });
   };
   useEffect(() => {
@@ -698,6 +702,18 @@ export function TimelineView() {
   return (
     <div
       className="flex h-full flex-col"
+      // A double-click opens the Hub of what its first click picked, whatever
+      // is under the pointer now (another Lane's mark, name or hide button),
+      // so its second click does nothing; any other first click forgets it.
+      onClickCapture={(e) => {
+        if (e.detail <= 1) clicked.current = null;
+        else if (clicked.current) e.stopPropagation();
+      }}
+      onDoubleClick={() => {
+        const id = clicked.current;
+        clicked.current = null;
+        if (id) s.openDoc(id);
+      }}
       // Escape closes the pick, from anywhere in the view (not from a
       // popover's portal, which handles its own Escape).
       onKeyDown={(e) => {

@@ -1229,6 +1229,29 @@ describe("Timeline", () => {
     });
   });
 
+  // A real double-click: its first click picks, and the picked Lane opening
+  // in the header moves what is under the pointer before the second click.
+  it("opens the Hub of the Subject the first click of a double-click picked, whatever moved under the pointer", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("Adam").then((adam) => {
+      cy.get(`${laneOf(adam.id)} [data-testid=tl-mark][data-doc=${adam.id}]`)
+        .first()
+        .then(($m) => {
+          const r = $m[0].getBoundingClientRect();
+          const at = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          cy.wrap($m).click({ force: true });
+          cy.get(pickLane).should("have.attr", "data-lane", adam.id);
+          cy.document().then((doc) => {
+            const el = doc.elementFromPoint(at.x, at.y) ?? doc.body;
+            // The second click and the double-click land on whatever is there now.
+            cy.wrap(el).trigger("click", { detail: 2, clientX: at.x, clientY: at.y, force: true });
+            cy.wrap(el).trigger("dblclick", { detail: 2, clientX: at.x, clientY: at.y, force: true });
+          });
+          cy.hubTitle("Adam");
+        });
+    });
+  });
+
   it("closes the pick when its document is deleted", () => {
     cy.bridge<{ summary: { id: string } }>("create_document", {
       docType: "character",

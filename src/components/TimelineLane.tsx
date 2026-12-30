@@ -6,8 +6,10 @@
 // `LaneMark`, which the picked Lane draws too (`TimelinePickedLane`).
 //
 // A click on a Subject's mark or name picks it (CONTEXT.md, Pick); a click on
-// an Event still opens its Hub (#383 part 2 changes that); a double-click on
-// either opens its Hub. A Subject's marks and name, a Cluster and an Event
+// an Event still opens its Hub (#383 part 2 changes that). A double-click
+// opens the Hub of what its first click picked, which the view remembers
+// (the picked Lane opening moves what is under the pointer), so its second
+// click (`detail` 2) does nothing here. A Subject's marks and name, a Cluster and an Event
 // on the Events Lane are reached with Tab too, Enter doing what a click does,
 // and a screen reader hears the title and Date (`markName`, `laneName`). No
 // gesture here changes a Date.
@@ -103,6 +105,7 @@ export function LaneMark({
   };
   const click = (e: ReactMouseEvent) => {
     e.stopPropagation();
+    if (e.detail > 1) return;
     act(e.currentTarget, e.clientX, e.clientY, "mouse", false);
   };
   const key = (e: ReactKeyboardEvent<SVGGElement>) => {
@@ -111,10 +114,6 @@ export function LaneMark({
     e.stopPropagation();
     const r = e.currentTarget.getBoundingClientRect();
     act(e.currentTarget, r.left + r.width / 2, r.bottom, "keyboard", true);
-  };
-  const open = (e: ReactMouseEvent) => {
-    e.stopPropagation();
-    if (!cluster) s.openDoc(m.doc.id);
   };
   return (
     <g
@@ -132,7 +131,6 @@ export function LaneMark({
       className="cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       onClick={click}
       onKeyDown={key}
-      onDoubleClick={open}
       onPointerEnter={(e) =>
         onEnter(p, { lane: laneId, pointer: e.pointerType, marks: p.marks }, e.clientX, e.clientY)
       }
@@ -252,6 +250,8 @@ export function TimelineLane({
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
+                // The second click of a double-click begun elsewhere.
+                if (e.detail > 1) return;
                 // An update, not `f`: a burst of hides all sticks.
                 s.setTimelineFilters(hideLane(lane.id));
               }}
@@ -269,8 +269,8 @@ export function TimelineLane({
                 ? `min-w-0 cursor-pointer truncate rounded-sm text-xs text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring${picked ? " font-semibold" : ""}`
                 : "min-w-0 truncate text-[11px] font-semibold uppercase text-muted-foreground"
             }
-            onClick={() => lane.doc && onPick(lane.doc.id)}
-            onDoubleClick={() => lane.doc && s.openDoc(lane.doc.id)}
+            // The second click of a double-click: the view opens the Hub.
+            onClick={(e) => lane.doc && e.detail <= 1 && onPick(lane.doc.id)}
             onKeyDown={(e) => {
               if (!lane.doc || !activates(e)) return;
               e.preventDefault();
