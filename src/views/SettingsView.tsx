@@ -428,7 +428,6 @@ function AboutCard() {
             <li>ACAI: {t.licence.data.acai}</li>
             <li>Natural Earth: {t.licence.data.natural_earth}</li>
             <li data-testid="about-data-mapzen">Mapzen Terrain Tiles: {t.licence.data.mapzen}</li>
-            <li data-testid="about-data-osm">© OpenStreetMap: {t.licence.data.osm}</li>
           </ul>
         </div>
       </CardContent>

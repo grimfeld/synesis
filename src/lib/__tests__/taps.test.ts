@@ -1,6 +1,6 @@
 // Taps and double taps by finger, read from pointer events: the Map's Border
 // drawing places a corner on a tap and closes the Border on a double tap, which
-// the map library does not report as a double click the way Leaflet did.
+// the map library does not report as a double click.
 import { describe, expect, it } from "vitest";
 import { tapRecognizer, type TapPointer } from "../taps";
 

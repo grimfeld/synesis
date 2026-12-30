@@ -1053,8 +1053,9 @@ meaning and the Map an atlas look. Vocabulary in [CONTEXT.md](../CONTEXT.md)
    with MapLibre GL JS instead of Leaflet, zooms continuously, and shows the
    bundled atlas offline at every zoom up to 15, the relief drawn larger past
    its zoom 7; the online layer is gone from it. The small maps (a Place's
-   page, Set location) keep Leaflet, and Set location its online close-up,
-   until #412's part 3.
+   page, Set location) kept Leaflet, and Set location its online close-up,
+   until #412's part 3; they are MapLibre too since #431, and Leaflet and the
+   online close-up are gone (#432).
    *Superseded for the Map view (spec #419, §43):* the pre-drawn relief is
    replaced by bundled terrain heights, drawn on the Device as one of two
    map types, Atlas or Topographic.
@@ -1194,7 +1195,8 @@ from the decisions above:
   terms: it is still OpenStreetMap's standard tiles, as before this session.
   *Settled for the Map view (2026-12-29, issue #418):* it has no online
   layer; only Set location keeps OpenStreetMap's tiles past zoom 7, until
-  #412's part 3.
+  #412's part 3. *Settled for every map (#432):* no map has an online layer,
+  and the content policies name no OpenStreetMap host.
 
 ## 28. Sources: a kind picker, Properties out of the header, a Shelved sidebar (grilling session, 2026-10-17)
 
@@ -1589,7 +1591,7 @@ The Map's land was a faint grey relief, pre-drawn at zooms 3–7, that went blur
 5. **Two map types.** **Atlas**, the default: strong relief at every zoom in one look, tinted from the Skin's *Map atlas* land colour, its light or dark side chosen from that colour's luminance; no roads, borders or names. **Topographic**: fixed height colours (one set for light, one for dark, not Skin tokens), relief, and contour lines from `maplibre-contour` (BSD-3-Clause), finer as the Map zooms in (500 m far out down to 20 m close up), the major ones labelled "<height> m". Contours and labels lie under the sea's fill and stop at −450 m, so nothing is drawn on the water. Water keeps the Skin's colours in both types. One set of heights serves both.
 6. **The choice** is a two-button toggle, **Map type**, above the legend at the Map's bottom-left (`src/components/MapTypeChoice.tsx`); it shows whenever the Map can be drawn, even with no legend. It applies at once, without reloading the Map.
 7. **Remembered per Device**: `map_type` in the Device settings, `"atlas"` or `"topographic"`, read by `engine::api::map_type_or_atlas` (missing or unknown is Atlas) and written by `set_map_type`, in the desktop app, the dev bridge and the web test build. Nothing is written to the Vault.
-8. **Credits.** The Map's own credits read "Heights: Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Shapes: Natural Earth", in both types; Settings → About lists the same two under Bundled data. OpenStreetMap is credited there only for Set location's small map, which still loads its tiles past zoom 7 (#412's part 3), and the Cypress support ignores only those failed tile requests.
+8. **Credits.** The Map's own credits read "Heights: Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Shapes: Natural Earth", in both types; Settings → About lists the same two under Bundled data. No map loads OpenStreetMap's tiles since #431, so it is no longer credited there (#432), and the desktop and web content policies allow no OpenStreetMap host.
 9. **Offline.** With the network off both types work at every zoom; the Map makes no request outside the app (`map.cy.ts` intercepts any). The app grows by about 25 MB.
 
 ### Replaces in §27

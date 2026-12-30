@@ -872,7 +872,6 @@ export const en = {
       acai: "French names of Bible places, by Mission Mutual, CC BY-SA 4.0",
       natural_earth: "the Map's other coasts, lakes and rivers, public domain",
       mapzen: "the Map's terrain heights, from which it draws relief, contours and the shores of the Sea of Galilee, the Dead Sea and the coast of Israel (SRTM, GMTED2010, ETOPO1; public domain)",
-      osm: "the online tiles of Set location's small map when zoomed in, ODbL",
     },
     about_command: "About Synesis",
     source_command: "Synesis source code",

@@ -534,7 +534,7 @@ export interface PlaceFact {
   mentions: number;
 }
 
-/** A position as Leaflet takes it: latitude first. */
+/** A position, latitude first. */
 export type LatLon = [number, number];
 
 /**

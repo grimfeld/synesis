@@ -6,7 +6,6 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./index.css";
-import "leaflet/dist/leaflet.css";
 import { invoke } from "@tauri-apps/api/core";
 import { initAppearance } from "./lib/appearance";
 
