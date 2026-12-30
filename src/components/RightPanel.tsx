@@ -295,7 +295,7 @@ export function RightPanel({
           }}
         />
       )}
-      {writing && editorBody != null && onBodyChange && !locked && namedPlaces.length > 0 && (
+      {writing && editorBody != null && onBodyChange && !locked && (
         <NamedPlaces
           items={namedPlaces}
           onReveal={(n) => {
@@ -1476,35 +1476,48 @@ export function NamedPlaces({
   const root = useRef<HTMLDivElement>(null);
   const shown = more ? items : items.slice(0, NAMED_PLACES_SHOWN);
   const links = () => [...(root.current?.querySelectorAll<HTMLElement>("[data-testid=named-place-link]") ?? [])];
-  // Names being made, so a second click does not make a second Place.
+  // The Bible places being made or made, by place, so a second click (or a
+  // second name of the same place) does not make a second Place: held until
+  // the Vault's answer no longer offers the place.
   const making = useRef(new Set<string>());
   // The row made a Place, until the Vault's answer takes it out: the focus
-  // then goes to the row that takes its place, else the one before, else
-  // the group (CLAUDE.md, Keyboard focus).
+  // then goes to the row that takes its place, else the last one left, else
+  // the Linkable names it sits under, which stay (CLAUDE.md, Keyboard focus).
   const gone = useRef<{ name: string; i: number } | null>(null);
-  useEffect(() => {
+  const itemsNow = useRef(items);
+  itemsNow.current = items;
+  const focusAfterGone = () => {
     const g = gone.current;
-    if (!g || items.some((n) => n.name === g.name)) return;
+    if (!g || itemsNow.current.some((n) => n.name === g.name)) return;
     gone.current = null;
     const all = links();
-    (all[g.i] ?? all[g.i - 1] ?? root.current?.querySelector<HTMLElement>("button"))?.focus();
+    (all[g.i] ?? all.at(-1) ?? root.current?.previousElementSibling?.querySelector<HTMLElement>("button"))?.focus();
+  };
+  useEffect(() => {
+    const offered = new Set(items.flatMap((n) => n.places.map((p) => p.id)));
+    for (const id of making.current) if (!offered.has(id)) making.current.delete(id);
+    focusAfterGone();
   }, [items]);
   // The place a row's menu picked: made once the menu has handed the focus
   // back to its trigger, so the focus moves on from there, not from the menu.
   const picked = useRef<{ n: NamedPlace; i: number; hit: GazetteerHit } | null>(null);
   const link = async (n: NamedPlace, i: number, hit: GazetteerHit) => {
-    if (making.current.has(n.name)) return;
-    making.current.add(n.name);
+    if (making.current.has(hit.id)) return;
+    making.current.add(hit.id);
+    let made = false;
     try {
-      if (!(await onLink(n, hit))) return;
-      // The last row takes the whole group with it: the focus goes to the
-      // Linkable names it sits under, which stay.
-      if (items.length === 1) root.current?.previousElementSibling?.querySelector<HTMLElement>("button")?.focus();
-      else gone.current = { name: n.name, i };
+      made = await onLink(n, hit);
     } finally {
-      making.current.delete(n.name);
+      if (!made) making.current.delete(hit.id);
     }
+    if (!made) return;
+    gone.current = { name: n.name, i };
+    // The answer may have come while the Place was being made.
+    focusAfterGone();
   };
+  // Kept mounted while nothing is left to suggest, so the focus can still
+  // move on when one Place takes the last rows with it.
+  if (items.length === 0) return <div ref={root} />;
   return (
     <div data-testid="named-places" ref={root}>
       <Section title={t.named_places} count={items.length} countTestId="named-places-count" hint={t.named_places_hint}>

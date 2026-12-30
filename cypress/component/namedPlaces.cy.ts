@@ -131,6 +131,41 @@ describe("Making a Bible place named in the text", () => {
     cy.get("[data-testid=linkables]").parent().prev().should("have.focus");
   });
 
+  it("puts the focus on the Linkable names when one Place takes every row", () => {
+    // Philippi and Philippes are one place: once it is the Vault's, both rows go.
+    write("Two spellings", "Paul went to Philippi; Luc écrit Philippes.\n");
+    names(["Philippi", "Philippes"]);
+    link("Philippi").click();
+    group().should("not.exist");
+    cy.get("[data-testid=linkables]").parent().prev().should("have.focus");
+  });
+
+  it("makes one Place when a row is clicked again before it goes", () => {
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes.\n");
+    names(["Philippes"]);
+    // The Vault's answer is held, so the row stays after its Place is made.
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    let made = 0;
+    cy.answer("named_places", (_args, real) => gate.then(real));
+    cy.answer("create_document", (_args, real) => {
+      made += 1;
+      return real();
+    });
+    link("Philippes").click();
+    saved("Paul en Macédoine", (t) => t.includes("[[Philippi|Philippes]]"));
+    link("Philippes").click();
+    cy.then(() => {
+      expect(made).to.equal(1);
+      release();
+    });
+    group().should("not.exist");
+    cy.query<{ title: string }[]>({ kind: "list", docType: "place" }).should((ps) =>
+      expect(ps.map((p) => p.title).filter((t) => t.startsWith("Philippi"))).to.deep.equal(["Philippi"]),
+    );
+    cy.then(() => expect(made).to.equal(1));
+  });
+
   it("asks which place a shared name means, the place a cited verse names first", () => {
     // 1 Kings 20:26 names Aphek in Aram, not the most-mentioned Aphek in Sharon.
     write("Ben-hadad", "Ben-hadad went up to Aphek (1 Kings 20:26).\n");
