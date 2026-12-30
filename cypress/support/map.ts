@@ -1,13 +1,27 @@
 /// <reference types="cypress" />
 
 /**
- * Wait until the Map is drawn and still: its style has loaded (`data-ready`)
- * and no move, zoom or fit is under way (`data-moving`). Pins and corners
- * placed or clicked while a fit is moving the map would land elsewhere.
+ * How long the relief may take to draw once its layers are in. On a graphics
+ * card it is a moment; CI draws in software, where every frame holds up the
+ * height tiles read behind it. Measured from opening the Map to `data-ready`
+ * (#497): 7 to 8 s on an idle 4-core machine, 15 to 18 s on a busy one, and
+ * 1 to 2 s with the same tiles and nothing drawn.
+ */
+const SOFTWARE_DRAW_MS = 30000;
+
+/**
+ * Wait until the Map is drawn and still: its shapes are in and its relief
+ * started (`data-relief`), every tile is drawn (`data-ready`), and no move,
+ * zoom or fit is under way (`data-moving`). Pins and corners placed or clicked
+ * while a fit is moving the map would land elsewhere. Only the drawing gets
+ * longer than usual: a map whose shapes never arrive fails as fast as ever.
  */
 export function mapSettled() {
-  cy.get("[data-testid=map]").should(($m) => {
+  cy.get("[data-testid=map]").should("have.attr", "data-relief", "true");
+  cy.get("[data-testid=map]", { timeout: SOFTWARE_DRAW_MS }).should(($m) => {
     expect($m.attr("data-ready"), "map drawn").to.equal("true");
+  });
+  cy.get("[data-testid=map]").should(($m) => {
     expect($m.attr("data-moving"), "map still").to.equal(undefined);
   });
 }
