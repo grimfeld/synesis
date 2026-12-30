@@ -818,7 +818,9 @@ export function MapView() {
   /**
    * Close the card. `pin`: the focus goes back to the pin or name it came
    * from (✕, Escape), else to the Map; it was in the card or on that pin.
-   * Closed on its own (its Place gone), it moves only a focus it held.
+   * Opened by Show on map for a Place the filters hide or a region drawn
+   * without a pin, that pin or name goes with the redraw: the focus goes
+   * to the Map. Closed on its own (its Place gone), it moves only a focus it held.
    */
   const closeCard = useCallback(
     (focus: "pin" | "kept") => {
@@ -827,8 +829,11 @@ export function MapView() {
       const box = pane.current;
       const held = !!box && box.contains(document.activeElement);
       const inCard = !!document.activeElement?.closest("[data-testid=map-pin-card]");
+      // byFilters holds only located Places: a region without a pin is never in it.
+      const markerGoes = !!cardOf?.reveal && !byFilters.some((p) => p.id === id);
       setCardOf(null);
       if (!id || !box || !(inCard || (focus === "pin" && held))) return;
+      if (markerGoes) return void map.current?.getCanvas().focus({ preventScroll: true });
       // Opened from an Event's mark, back on that mark while it is drawn.
       const marks = [...box.querySelectorAll<HTMLElement>("[data-testid=map-event]")];
       const fromMark = event ? marks.find((el) => el.dataset.id === event && el.dataset.place === id) : undefined;
@@ -841,7 +846,7 @@ export function MapView() {
       if (focus === "pin" && from) from.focus({ preventScroll: true });
       else map.current?.getCanvas().focus({ preventScroll: true });
     },
-    [cardOf],
+    [cardOf, byFilters],
   );
   // Its Place gone from the Map, the card goes too.
   useEffect(() => {

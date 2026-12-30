@@ -783,6 +783,62 @@ describe("Map: Show on map", () => {
     cy.get("[data-testid=map-search]").should("have.value", "Jerusalem");
   });
 
+  // Closed, a card Show on map opened leaves the focus on its pin or name while
+  // that stays drawn, else on the Map: never on the page.
+  const closings = {
+    "✕": () => cy.get("[data-testid=map-pin-card-close]").click(),
+    Escape: () => card().focus().type("{esc}"),
+  };
+  for (const [how, close] of Object.entries(closings)) {
+    it(`closed with ${how}, a Place a filter hides leaves the focus on the Map`, () => {
+      cy.runCommand("Go to Map");
+      mapSettled();
+      cy.get("[data-testid=map-search]").type("Jerusalem");
+      cy.openDoc("Rome");
+      showOnMap("hub-map");
+      card().should("have.focus");
+      close();
+      card().should("not.exist");
+      cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("not.exist");
+      cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+    });
+
+    it(`closed with ${how}, a region a filter hides leaves the focus on the Map`, () => {
+      cy.runCommand("Go to Map");
+      mapSettled();
+      cy.get("[data-testid=map-search]").type("Jerusalem");
+      cy.openDoc("Judah");
+      showOnMap("hub-map");
+      card().should("have.focus");
+      cy.get("[data-testid=map-pin-card-hidden]").should("be.visible");
+      close();
+      card().should("not.exist");
+      cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+    });
+
+    it(`closed with ${how}, a region with a Border and no pin leaves the focus on the Map`, () => {
+      withEdom([[35.2, 30.9], [35.8, 30.9], [35.8, 30.2], [35.2, 30.2], [35.2, 30.9]], {
+        "Events/march through edom.md": '---\ntype: event\ntitle: "March through Edom"\nplace: "[[Edom]]"\n---\n',
+      });
+      cy.openDoc("March through Edom");
+      showOnMap("event-show-on-map");
+      cy.get("[data-testid=map-pin-card-title]").should("have.text", "Edom");
+      card().should("have.focus");
+      close();
+      card().should("not.exist");
+      cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+    });
+
+    it(`closed with ${how}, a Place the filters show gets the focus back on its pin`, () => {
+      cy.openDoc("Rome");
+      showOnMap("hub-map");
+      card().should("have.focus");
+      close();
+      card().should("not.exist");
+      marker("Rome").should("have.focus");
+    });
+  }
+
   it("Draw Border goes to the region, with no card", () => {
     cy.openDoc("Egypt");
     cy.get("[data-testid=hub-border-draw]").click();
