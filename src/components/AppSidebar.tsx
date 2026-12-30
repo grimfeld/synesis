@@ -746,26 +746,35 @@ function AmbiguousTitles() {
   // After a pair goes: the button of the one now at its place, else the
   // group's toggle, once the list is read again.
   const refocus = useRef<{ at: number; testId: string } | null>(null);
-  const load = () =>
-    Promise.all([api.ambiguousTitles(), api.placeDuplicates()])
+  // The list asked for last; an older one that answers late is dropped.
+  const asked = useRef(0);
+  const load = () => {
+    const ask = ++asked.current;
+    return Promise.all([api.ambiguousTitles(), api.placeDuplicates()])
       .then(([titles, places]) => {
+        if (ask !== asked.current) return;
         setItems(titles);
         setPairs(places);
       })
       .catch(console.error);
+  };
+  // While the group is open, it follows the Vault: an Undo, a page merged or
+  // deleted elsewhere, a new duplicate.
+  useEffect(() => {
+    if (open) load();
+  }, [open, s.docs]);
+  /** The button `testId` of the pair at `at`, else of the last one. */
+  const button = (at: number, testId: string) => {
+    const rows = listRef.current?.querySelectorAll("[data-testid=place-duplicate]");
+    const row = rows?.[Math.min(at, rows.length - 1)];
+    return row?.querySelector<HTMLElement>(`[data-testid=${testId}]`);
+  };
   useEffect(() => {
     const r = refocus.current;
     if (!r || !pairs) return;
     refocus.current = null;
-    const rows = listRef.current?.querySelectorAll("[data-testid=place-duplicate]");
-    const row = rows?.[Math.min(r.at, rows.length - 1)];
-    const b = row?.querySelector<HTMLElement>(`[data-testid=${r.testId}]`);
-    (b ?? toggleRef.current)?.focus();
+    (button(r.at, r.testId) ?? toggleRef.current)?.focus();
   }, [pairs]);
-  const button = (at: number, testId: string) =>
-    listRef.current
-      ?.querySelectorAll("[data-testid=place-duplicate]")
-      [at]?.querySelector<HTMLElement>(`[data-testid=${testId}]`);
   const notSame = (p: PlacePair, at: number) =>
     api
       .markNotSamePlaces(p.a.id, p.b.id)
@@ -774,7 +783,7 @@ function AmbiguousTitles() {
         return load();
       })
       .catch((e) => toast.error(String(e)));
-  const merge = (p: PlacePair, at: number) =>
+  const merge = (p: PlacePair, at: number) => {
     s.setDialog({
       kind: "merge-places",
       id: p.a.id,
@@ -788,6 +797,7 @@ function AmbiguousTitles() {
         load();
       },
     });
+  };
   const count =
     items && pairs ? items.length + pairs.length : undefined;
   return (
@@ -795,10 +805,7 @@ function AmbiguousTitles() {
       testId="group-ambiguous"
       triggerRef={toggleRef}
       open={open}
-      onToggle={() => {
-        setOpen(!open);
-        if (!open) load();
-      }}
+      onToggle={() => setOpen(!open)}
       label={t.ambiguous_titles}
       count={count}
       dot={<CopyX className="size-3.5 text-unresolved" />}

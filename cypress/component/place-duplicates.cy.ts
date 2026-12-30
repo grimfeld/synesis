@@ -78,6 +78,17 @@ describe("Places that look like the same one", () => {
     merge("Babel").should("have.focus");
   });
 
+  it("lists the pair again when its Merge is undone", () => {
+    twoPairs();
+    merge("Antakya").click();
+    cy.get("[data-testid=merge-confirm]").should("be.enabled").click();
+    cy.get("[data-testid=merge-dialog]").should("not.exist");
+    pair("Antakya").should("not.exist");
+    cy.get("[data-sonner-toast] button[data-button]").first().click();
+    pairs().should("have.length", 2);
+    pair("Antakya").should("contain", "Antioch");
+  });
+
   it("many pairs scroll within the group", () => {
     for (const title of ["Antioch 2", "Antioch 3", "Antioch 4", "Antioch 5", "Antioch 6"])
       cy.bridge("create_document", { docType: "place", title, fields: { bible_place: "ae41ab4" } });
