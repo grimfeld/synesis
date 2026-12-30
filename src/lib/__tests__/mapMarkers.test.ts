@@ -2,7 +2,7 @@
 // "Map marker" and makes it a button when it has no role and name of its
 // own, so each kind sets its own before it is added.
 import { describe, expect, it } from "vitest";
-import { markerElement, type MarkerSpec } from "../mapMarkers";
+import { isMarkerTarget, markerElement, type MarkerSpec } from "../mapMarkers";
 
 const spec = (more: Partial<MarkerSpec>): MarkerSpec => ({ key: "k", at: [31.8, 35.2], className: "c", html: "<span></span>", ...more });
 
@@ -28,5 +28,15 @@ describe("markerElement", () => {
     expect(el.getAttribute("aria-hidden")).toBe("true");
     // A role of its own, so MapLibre does not make it a button.
     expect(el.getAttribute("role")).toBe("presentation");
+  });
+});
+
+describe("isMarkerTarget", () => {
+  it("tells an element inside a marker from one outside", () => {
+    const box = document.createElement("div");
+    box.innerHTML = `<div class="maplibregl-marker"><span id="in"></span></div><span id="out"></span>`;
+    expect(isMarkerTarget(box.querySelector("#in"))).toBe(true);
+    expect(isMarkerTarget(box.querySelector("#out"))).toBe(false);
+    expect(isMarkerTarget(null)).toBe(false);
   });
 });

@@ -12,7 +12,7 @@ import { useStore } from "@/lib/store";
 import { cssVar, esc } from "@/lib/utils";
 import { Marker, type MlMap } from "@/lib/maplibre";
 import type { MapMouseEvent } from "maplibre-gl";
-import { onMarker } from "@/lib/mapMarkers";
+import { isMarkerTarget, onMarker } from "@/lib/mapMarkers";
 import { tapRecognizer } from "@/lib/taps";
 import type { ShapeOverlay } from "@/lib/mapOverlay";
 import { useT } from "@/i18n";
@@ -184,7 +184,7 @@ export function BorderDrawing({
     const onUp = (e: PointerEvent) => {
       const tap = taps.up(pointer(e));
       // A tap on a corner's handle places nothing either.
-      if (!tap || closed || (e.target instanceof Element && e.target.closest(".maplibregl-marker"))) return;
+      if (!tap || closed || isMarkerTarget(e.target)) return;
       const r = box.getBoundingClientRect();
       const p = m.unproject([tap.x - r.left, tap.y - r.top]);
       // The second tap of a double tap lands a little off the first: it

@@ -40,10 +40,14 @@ interface Drawn {
   marker: InstanceType<typeof Marker> | null;
 }
 
+/** Whether an event's target is one of these elements, or inside one, rather than the map. */
+export function isMarkerTarget(t: EventTarget | null | undefined): boolean {
+  return t instanceof Element && !!t.closest(".maplibregl-marker");
+}
+
 /** Whether a map event started on one of these elements rather than the map. */
 export function onMarker(e: { originalEvent?: Event }): boolean {
-  const t = e.originalEvent?.target;
-  return t instanceof Element && !!t.closest(".maplibregl-marker");
+  return isMarkerTarget(e.originalEvent?.target);
 }
 
 export class MarkerLayer {
