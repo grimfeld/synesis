@@ -156,9 +156,20 @@ describe("Map", () => {
     });
   });
 
-  it("credits the Map's data sources on it", () => {
+  it("credits the Map's data sources on it, in both map types", () => {
     cy.runCommand("Go to Map");
-    cy.get("[data-testid=map] .maplibregl-ctrl-attrib").should("contain", "Natural Earth").and("contain", "Mapzen");
+    const credited = () =>
+      cy
+        .get("[data-testid=map] .maplibregl-ctrl-attrib")
+        .should("contain", "Natural Earth")
+        .and("contain", "Mapzen Terrain Tiles")
+        .and("contain", "SRTM, GMTED2010, ETOPO1")
+        .and("contain", "Heights")
+        .and("not.contain", "OpenStreetMap");
+    credited();
+    cy.get("[data-testid=map-type-topographic]").click();
+    cy.get("[data-testid=map]").should("have.attr", "data-map-type", "topographic");
+    credited();
   });
 
   describe("in French", () => {

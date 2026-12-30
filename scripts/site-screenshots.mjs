@@ -10,6 +10,9 @@
 //
 //   node scripts/site-screenshots.mjs            every picture
 //   node scripts/site-screenshots.mjs hub map    only these
+//
+// CHROME_ARGS adds Chrome switches, e.g. on a machine with no GPU, for the Map's WebGL2:
+//   CHROME_ARGS="--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist"
 import { chromium } from "playwright-core";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -105,6 +108,8 @@ const SHOTS = {
     go: async (page) => {
       await view(page, "map");
       await page.waitForSelector("[data-testid=map-pin]", { state: "attached" });
+      // The relief comes after land and sea (ADR 0030): wait for it.
+      await page.waitForSelector("[data-testid=map][data-relief=true]", { state: "attached", timeout: 60000 });
       await page.waitForTimeout(3000);
     },
     clip: inset,
@@ -122,7 +127,8 @@ const SHOTS = {
 const only = process.argv.slice(2);
 // Installed Chrome rather than a Playwright download: playwright-core pins a
 // build that may not be cached. CHROME overrides the channel with a path.
-const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chrome" });
+const args = process.env.CHROME_ARGS?.split(/\s+/).filter(Boolean) ?? [];
+const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME, args } : { channel: "chrome", args });
 const before = await bridge("get_settings");
 // One copy per language, in a folder named for it: the sidebar shows the
 // vault's folder name. Inside a marked test copy (scripts/test-vaults.mjs), so cleanups find it.
@@ -136,6 +142,8 @@ for (const lang of ["en", "fr"])
 mkdirSync(out, { recursive: true });
 try {
   await bridge("set_map_filters", { books: [], mentionedOnly: false, colorBy: "kind" });
+  // The landing page shows the default map type.
+  await bridge("set_map_type", { mapType: "atlas" });
   for (const lang of ["en", "fr"]) {
     await bridge("set_language", { lang });
     await bridge("open_vault", { path: vaultFor(lang) });
@@ -188,6 +196,7 @@ try {
     mentionedOnly: before.map_mentioned_only ?? false,
     colorBy: before.map_color_by ?? "kind",
   });
+  await bridge("set_map_type", { mapType: before.map_type ?? "atlas" });
   if (before.vault_path && !isTestVault(before.vault_path)) await bridge("open_vault", { path: before.vault_path });
   else await bridge("close_vault");
   for (const v of (await bridge("get_settings")).vaults.filter((v) => isTestVault(v.path))) {
