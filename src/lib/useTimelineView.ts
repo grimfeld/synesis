@@ -64,10 +64,11 @@ export interface TimelineViewInput {
   /** Remember the hint as seen, as it shows. */
   onHintShown: () => void;
   /**
-   * A finger held still on the plot for `HOLD_MS`: where, and on what. That
-   * press then neither moves nor zooms.
+   * A finger held still on the plot for `HOLD_MS`: where, and on what.
+   * Answers whether it took the press: one it took then neither moves nor
+   * zooms; one it left (a mark under the finger) still pans.
    */
-  onHold?: (at: { clientX: number; clientY: number; target: EventTarget | null }) => void;
+  onHold?: (at: { clientX: number; clientY: number; target: EventTarget | null }) => boolean;
 }
 
 export function useTimelineView({
@@ -279,10 +280,9 @@ export function useTimelineView({
         const at = { clientX: e.clientX, clientY: e.clientY, target: e.target };
         hold.current = window.setTimeout(() => {
           hold.current = null;
-          // Held, not dragged: the press is the hold's, so lifting the finger
-          // does nothing more.
-          drag.current = null;
-          holdHandler.current?.(at);
+          // Held, not dragged: a press the hold took is the hold's, so
+          // lifting the finger does nothing more. One it left still pans.
+          if (holdHandler.current?.(at)) drag.current = null;
         }, HOLD_MS);
       }
     }

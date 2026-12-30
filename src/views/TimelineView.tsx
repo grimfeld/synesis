@@ -740,14 +740,15 @@ export function TimelineView() {
    * plot (no mark, Cluster, Lane name or button), New Event opens with that
    * spot's Start Date, written by the engine in the app language, and on the
    * picked Lane its Character or Place. Nothing is written before Create;
-   * Cancel gives the focus back to the Timeline.
+   * Cancel gives the focus back to the Timeline. Answers whether it took
+   * the gesture: not on a mark, nor where no Date can be aimed at.
    */
-  function addAt(target: EventTarget | null, clientX: number) {
+  function addAt(target: EventTarget | null, clientX: number): boolean {
     const plot = emptySpot(target);
-    if (!plot) return;
+    if (!plot) return false;
     const left = plot.getBoundingClientRect().left;
     const at = spotDate(clientX - left, [from, to], { gutter: GUTTER, width: plotW });
-    if (!at) return;
+    if (!at) return false;
     const subject = plot.getAttribute("data-plot") === "pick" ? picked : null;
     const docs = s.docs;
     api
@@ -761,6 +762,7 @@ export function TimelineView() {
         });
       })
       .catch(console.error);
+    return true;
   }
   // The New Event window an empty spot opened, closed without leaving the
   // Timeline (Cancel, Escape): the focus it held goes back to the Timeline,

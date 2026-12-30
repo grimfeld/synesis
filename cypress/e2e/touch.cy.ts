@@ -185,6 +185,58 @@ describe("Touch", () => {
     cy.get("[data-testid=new-doc-form]").should("not.exist");
   });
 
+  it("still pans when the finger rests on a mark past the hold, then moves", () => {
+    goTo("timeline");
+    cy.get("[data-testid=timeline] > svg").then(($svg) => {
+      const start = from($svg);
+      cy.get("[data-testid=tl-lane][data-lane=events] [data-mark]")
+        .first()
+        .then(($m) => {
+          const r = $m[0].getBoundingClientRect();
+          const x = r.left + r.width / 2;
+          const y = r.top + r.height / 2;
+          pointer($m[0], "pointerdown", { id: 1, x, y });
+          cy.wait(700); // past the 500 ms hold, on a mark: the hold leaves the press
+          cy.then(() => {
+            for (let i = 1; i <= 8; i++) pointer($m[0], "pointermove", { id: 1, x: x - i * 15, y });
+            pointer($m[0], "pointerup", { id: 1, x: x - 120, y });
+          });
+        });
+      cy.get("[data-testid=timeline] > svg").should(($z) => expect(from($z)).to.be.greaterThan(start));
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+    });
+  });
+
+  it("adds nothing when a second finger joins the held one, or the touch is cancelled", () => {
+    goTo("timeline");
+    eventCount().then((before) => {
+      cy.get("[data-testid=tl-head-plot]").then(($h) => {
+        const el = $h[0];
+        const r = el.getBoundingClientRect();
+        const at = axisSpot($h, 84);
+        const x = r.left + at.x;
+        const y = r.top + at.y;
+        // A pinch held still is a pinch, never a hold.
+        pointer(el, "pointerdown", { id: 1, x, y });
+        pointer(el, "pointerdown", { id: 2, x: x + 40, y });
+        cy.wait(700);
+        cy.then(() => {
+          pointer(el, "pointerup", { id: 1, x, y });
+          pointer(el, "pointerup", { id: 2, x: x + 40, y });
+        });
+        cy.get("[data-testid=new-doc-form]").should("not.exist");
+        // A touch the browser cancelled holds nothing either.
+        cy.then(() => {
+          pointer(el, "pointerdown", { id: 1, x, y });
+          pointer(el, "pointercancel", { id: 1, x, y }, { buttons: 0 });
+        });
+        cy.wait(700);
+        cy.get("[data-testid=new-doc-form]").should("not.exist");
+      });
+      eventCount().should("equal", before);
+    });
+  });
+
   it("pans, pinch-zooms and opens a node in the Graph", () => {
     goTo("graph");
     cy.get("[data-testid=graph-canvas]").should("exist");
