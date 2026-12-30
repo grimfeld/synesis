@@ -1083,6 +1083,8 @@ export function MapView() {
     // At once: the Map has just opened, and a phone's sheet then sees where its pin stands.
     if (box) m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 0 });
     // The button pressed is gone with its page: the focus goes to the card, else to the Map.
+    // A Cluster's list closes: the card and the list are never open together.
+    setListOf(null);
     if (card) setCardOf(card);
     else m.getCanvas().focus({ preventScroll: true });
     replaceView({ kind: "map" });
