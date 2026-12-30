@@ -885,9 +885,15 @@ export function MapView() {
             )}
           </MapPinCard>
         )}
-        {/* The map type, and the legend under it, over the map's bottom-left corner. */}
+        {/* The map type, and the legend under it, over the map's bottom-left corner;
+            hidden behind a card that is a sheet, and out of the tab order with it. */}
         {!cannotDraw && (
-          <div className="pointer-events-none absolute bottom-7 left-3 z-[1000] flex max-h-[calc(100%-2.5rem)] max-w-[calc(100%-1.5rem)] flex-col items-start gap-2">
+          <div
+            className={
+              "pointer-events-none absolute bottom-7 left-3 z-[1000] flex max-h-[calc(100%-2.5rem)] max-w-[calc(100%-1.5rem)] flex-col items-start gap-2" +
+              (narrow && card && cardAt ? " invisible" : "")
+            }
+          >
             <MapTypeChoice value={s.mapType} onChange={s.setMapType} />
             {shown.length > 0 && (
               <MapLegend

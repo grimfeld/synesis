@@ -285,6 +285,11 @@ describe("Map: a Place's card", () => {
           expect(p.top, "on the Map").to.be.greaterThan(m.top);
         });
       });
+      // The map type and legend behind the sheet are out of the tab order too.
+      cy.get("[data-testid=map-type]").should("not.be.visible");
+      card().find("[data-testid=map-pin-card-close]").click();
+      card().should("not.exist");
+      cy.get("[data-testid=map-type]").should("be.visible");
     });
   }
 });
