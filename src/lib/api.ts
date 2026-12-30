@@ -633,6 +633,78 @@ export interface GazetteerHit {
   vault: VaultTie[];
 }
 
+/** The verses of one Book that name a Place, canonical order (spec #502). They are not Mentions. */
+export interface BookVerses {
+  book: number;
+  verses: PlaceVerse[];
+}
+
+export interface PlaceVerse {
+  chapter: number;
+  verse: number;
+  /** A document of the Vault cites it, as Coverage counts it. */
+  cited: boolean;
+}
+
+/** How sure a Place's main site is (ADR 0033). */
+export type CertaintyLevel = "well_established" | "likely" | "uncertain";
+
+/** One of a Place's possible sites. */
+export interface PlaceSite {
+  /** Null for a main site at a position the user set without a name for it. */
+  name: string | null;
+  lat: number;
+  lon: number;
+  /** The bundled list's, an entry of `possible_sites`, or the Place's position, which is neither. */
+  origin: "list" | "own" | "position";
+  /** The one at the Place's position; at most one is. */
+  main: boolean;
+  /** The list's score out of 1,000 (can be below 0), or null for the user's. */
+  score: number | null;
+  /** A long shot of the list's (scored under 50), shown on request. */
+  low: boolean;
+}
+
+/** A Place's possible sites, from its front matter (crates/engine/src/sites.rs). */
+export interface PlaceSites {
+  /** The main one first, then the list's by score, then the user's own. */
+  sites: PlaceSite[];
+  /** Null where neither the list nor the user says, or no site is the main one. */
+  certainty: { level: CertaintyLevel; by_user: boolean } | null;
+  /** What the list says of the main site, whatever the user says of it. */
+  list_certainty: CertaintyLevel | null;
+  /** The main site is well established and nothing worth weighing against it is left. */
+  settled: boolean;
+  /** The entries of `possible_sites` that could not be read, as written. */
+  unreadable: string[];
+  /** `site_certainty` holds another text than its three values, and is ignored. */
+  certainty_unreadable: boolean;
+}
+
+/** A change the user makes to a Place's sites (`SiteEdit` in crates/engine/src/sites.rs). */
+export type SiteEdit =
+  /** `unnamed`: what to call the old main site when it was a position nobody named. */
+  | { kind: "use_main"; site: SiteRef; unnamed: string }
+  /** Set location; `modern_name` null leaves the one it has. */
+  | { kind: "move"; lat: number; lon: number; modern_name: string | null }
+  /** Null goes back to the list's word, or to none. */
+  | { kind: "certainty"; level: CertaintyLevel | null }
+  /** A site of the user's own; nothing when the Place has it already. */
+  | { kind: "add"; name: string; lat: number; lon: number }
+  /** The Place goes with it when it is the main one. */
+  | { kind: "update"; site: SiteRef; name: string; lat: number; lon: number }
+  /** Never the main one. */
+  | { kind: "remove"; site: SiteRef };
+
+/** Which site an edit is about, as `api.placeSites` gave it. */
+export type SiteRef = Pick<PlaceSite, "name" | "lat" | "lon" | "main">;
+
+/** One Property an edit writes, or removes (null). */
+export interface PropertyChange {
+  key: string;
+  value: string | number | string[] | null;
+}
+
 /** How a Bible place's title in one language stands among the list's places. */
 export type NameShare = "alone" | "most_mentioned" | "other";
 
@@ -1342,6 +1414,12 @@ export const api = {
   /** Bible places by name; with `page`, those its Passages name first (PLAN §40). */
   gazetteer: (query: string, limit = 8, page: string | null = null) =>
     invoke<GazetteerHit[]>("gazetteer", { query, limit, page }),
+  /** The verses naming the Place with this `bible_place` ID, by Book in Bible order. */
+  placeVerses: (id: string) => invoke<BookVerses[]>("place_verses", { id }),
+  /** The sites of the Place with this live front matter, fences included (ADR 0033). */
+  placeSites: (fm: string) => invoke<PlaceSites>("place_sites", { fm }),
+  /** What an edit of its sites changes in that front matter. Writes nothing. */
+  editPlaceSites: (fm: string, edit: SiteEdit) => invoke<PropertyChange[]>("edit_place_sites", { fm, edit }),
   candidates: (id: string) => query<CandidateList>({ kind: "candidates", id }),
   getBoard: (id: string) => invoke<Board | null>("get_board", { id }),
   saveBoard: (id: string, board: Board) =>

@@ -914,7 +914,7 @@ fn fm_text(fm: &str, key: &str) -> Option<String> {
 }
 
 /// The same leniency for frontmatter already parsed.
-fn scalar_text(v: &Value) -> Option<String> {
+pub(crate) fn scalar_text(v: &Value) -> Option<String> {
     match v {
         Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
         Value::Number(n) => Some(n.to_string()),
@@ -969,7 +969,7 @@ fn excerpt_at(text: &str, start: usize) -> String {
     }
 }
 
-fn number_field(fm: &serde_json::Map<String, Value>, key: &str) -> Option<f64> {
+pub(crate) fn number_field(fm: &serde_json::Map<String, Value>, key: &str) -> Option<f64> {
     match fm.get(key) {
         Some(Value::Number(n)) => n.as_f64(),
         Some(Value::String(s)) => s.trim().parse().ok(),
@@ -3128,6 +3128,19 @@ impl Index {
             .map(|v| v.map(|v| VerseId(v as u32)))
             .collect::<rusqlite::Result<_>>()?;
         Ok(verses)
+    }
+    /// Which of these verses a document cites, as Coverage counts them
+    /// ([`Self::verse_coverage`]), in one read.
+    pub fn cited_among(&self, verses: &[VerseId]) -> Result<HashSet<VerseId>> {
+        let ids = serde_json::to_string(&verses.iter().map(|v| v.0).collect::<Vec<_>>())?;
+        let mut st = self.conn.prepare(
+            "SELECT DISTINCT verse_id FROM mentions WHERE verse_id IN (SELECT value FROM json_each(?1))",
+        )?;
+        let cited = st
+            .query_map([ids], |r| r.get::<_, i64>(0))?
+            .map(|v| v.map(|v| VerseId(v as u32)))
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(cited)
     }
     pub fn first_verse_of(&self, id: &str) -> Result<Option<VerseId>> {
         Ok(self

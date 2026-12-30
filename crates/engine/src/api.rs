@@ -345,6 +345,36 @@ pub fn gazetteer(
     Ok(crate::gazetteer::recognize(hits, &v.vault_places()?))
 }
 
+/// The verses that name the Place with this `bible_place` ID, by Book, each
+/// with whether a document cites it ([`crate::place_verses`], spec #502).
+pub fn place_verses(v: &Vault, id: &str) -> crate::Result<Vec<crate::place_verses::BookVerses>> {
+    crate::place_verses::place_verses(v, id)
+}
+
+/// The sites of a Place whose front matter is `fm`, as its file has it, fences
+/// included ([`crate::sites`], ADR 0033). It is the open page's live front
+/// matter, not an ID: an edit not saved yet is already in the answer.
+pub fn place_sites(fm: &str) -> crate::sites::PlaceSites {
+    crate::sites::place_sites(&fields(fm))
+}
+
+/// What `edit` changes in the Properties of a Place with this front matter
+/// (as [`place_sites`] takes it). It writes nothing: the page applies the
+/// changes to its live document, in one save.
+pub fn edit_place_sites(
+    fm: &str,
+    edit: &crate::sites::SiteEdit,
+) -> Vec<crate::sites::PropertyChange> {
+    crate::sites::edit_place_sites(&fields(fm), edit)
+}
+
+/// The Properties of a front matter with its fences.
+fn fields(fm: &str) -> serde_json::Map<String, Value> {
+    use crate::document::{parse_frontmatter, split_frontmatter};
+    let yaml = split_frontmatter(fm).0;
+    yaml.map(parse_frontmatter).unwrap_or_default()
+}
+
 /// What one linking edit restored, so a batch can be undone.
 #[derive(Serialize)]
 pub struct LinkedEdit {
@@ -1510,6 +1540,52 @@ mod border_tests {
     }
 
     #[test]
+    fn a_place_moved_to_another_of_its_sites_takes_its_journeys_and_regions_along() {
+        use crate::sites::{SiteEdit, SiteRef};
+        let (dir, mut v) = with_places();
+        save_border(&mut v, "judah", &SQUARE).unwrap();
+        let emmaus = "---\nid: emmaus\ntype: place\nbible_place: ae7274b\nlat: 31.7929\nlon: 35.1642\nmodern_name: Qalunya\n---\nThe road.\n";
+        fs::write(dir.path().join("Places/Emmaus.md"), emmaus).unwrap();
+        fs::create_dir_all(dir.path().join("Journeys")).unwrap();
+        fs::write(
+            dir.path().join("Journeys/Walk.md"),
+            "---\nid: walk\ntype: journey\nplaces: [\"[[Emmaus]]\"]\n---\n",
+        )
+        .unwrap();
+        v.scan().unwrap();
+        let stop = |v: &Vault| match v.query(Query::Journeys).unwrap() {
+            Answer::Journeys(j) => {
+                let d = j[0].stops[0].doc.clone().unwrap();
+                (d.lat.unwrap(), d.lon.unwrap())
+            }
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(stop(&v), (31.7929, 35.1642));
+        assert!(members(&v, "judah").contains(&"emmaus".to_string()));
+
+        // Emmaus Nicopolis is west of the Border.
+        let edit = SiteEdit::UseMain {
+            site: SiteRef {
+                name: Some("Emmaus Nicopolis".into()),
+                lat: 31.8393,
+                lon: 34.9895,
+                main: false,
+            },
+            unnamed: String::new(),
+        };
+        let moved = edit_place_sites(emmaus, &edit)
+            .iter()
+            .fold(emmaus.to_string(), |text, c| {
+                let value = c.value.as_ref().map(|v| v.to_string());
+                crate::document::set_frontmatter_field(&text, &c.key, value.as_deref())
+            });
+        fs::write(dir.path().join("Places/Emmaus.md"), moved).unwrap();
+        v.index_file("Places/Emmaus.md").unwrap();
+        assert_eq!(stop(&v), (31.8393, 34.9895));
+        assert!(!members(&v, "judah").contains(&"emmaus".to_string()));
+    }
+
+    #[test]
     fn a_region_without_a_border_contains_nothing() {
         let (_dir, v) = with_places();
         assert!(members(&v, "judah").is_empty());
@@ -2029,5 +2105,18 @@ mod gazetteer_tests {
         let verse = |id: &str| hits.iter().find(|h| h.id == id).unwrap().cited_verse;
         assert_eq!(verse(SYRIA), Some(VerseId::new(44, 13, 1)));
         assert_eq!(verse(PISIDIA), Some(VerseId::new(44, 13, 14)));
+    }
+}
+
+#[cfg(test)]
+mod place_sites_tests {
+    use super::*;
+
+    #[test]
+    fn a_place_s_sites_are_read_from_the_page_s_live_front_matter() {
+        let name = |fm: &str| place_sites(fm).sites.first().and_then(|s| s.name.clone());
+        let fm = "---\ntype: place\nbible_place: ae7274b\nlat: 31.7929\nlon: 35.1642\n---\n";
+        assert_eq!(name(fm).as_deref(), Some("Qalunya"));
+        assert_eq!(name(""), None);
     }
 }

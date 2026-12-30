@@ -437,6 +437,8 @@ export const en = {
     parent: "Part of",
     place: "Place",
     places: "Places",
+    possible_sites: "Other possible sites",
+    site_certainty: "How sure the site is",
     source: "Source",
     sources: "Sources",
     spouses: "Spouses",
@@ -1319,6 +1321,57 @@ export const en = {
     } as Record<string, string>,
     route_n: (n: string) => `Route ${n}`,
     cover_n: (n: string) => `Cover ${n}`,
+  },
+  /** A Place's possible sites, on its page (ADR 0033). */
+  sites: {
+    title: "Possible sites",
+    main: "Main site",
+    own: "Yours",
+    /** A main site at a position the user set, which has no name of its own. */
+    position: "The position you set",
+    levels: { well_established: "Well established", likely: "Likely", uncertain: "Uncertain" },
+    /** The word is the list's or the user's own, and says whose it is. */
+    by_list: (word: string) => `${word}, says the list of Bible places`,
+    by_user: (word: string) => `${word}, in your judgement`,
+    /** The word when no section says which site it is of. */
+    sure_of: (said: string) => `How sure the main site is: ${said}`,
+    use_main: "Use as main site",
+    use_main_label: (name: string) => `Use as main site: ${name}`,
+    /** The main site's button for the user's own word; the list rates it, or nobody does. */
+    change_sure: "Change how sure",
+    say_sure: "Say how sure it is",
+    /** The way back from the user's word: to the list's, or to none. */
+    back_to_list: (word: string) => `Back to the list: ${word}`,
+    back_to_none: "Remove my judgement",
+    add: "Add a possible site",
+    edit: "Edit",
+    edit_label: (name: string) => `Edit ${name}`,
+    edit_title: "Edit a possible site",
+    remove: "Remove",
+    remove_label: (name: string) => `Remove ${name}`,
+    /** The dialog's name field, and what it says when it is empty. */
+    name: "Name of the site",
+    name_expected: "Give the site a name.",
+    save_add: "Add this site",
+    save_edit: "Save this site",
+    /** Added again: nothing is written. */
+    already: "Nothing was added: this site is already one of this Place's sites.",
+    /** Edited here while another device or app took it out of the file. */
+    gone: "Nothing was saved: this site is no longer in the file. You can add it as a new one.",
+    show_more: "Show more possible sites",
+    show_fewer: "Show fewer",
+    /** Under `possible_sites` / `site_certainty` in Properties: why it is there. */
+    unread: "An entry could not be read as a site. Write each as Har Karkom (30.28, 34.73).",
+    certainty_unread: "Ignored. Write well established, likely or uncertain.",
+  },
+  /** The verses that name a Place, on its page. They are not Mentions. */
+  place_verses: {
+    title: "Named in the Bible",
+    count: (n: number, shown: string) => (n === 1 ? "1 verse" : `${shown} verses`),
+    translations: "These verses follow English translations, so another Bible may name this place in slightly different ones.",
+    /** What the check mark on a verse means, and what a screen reader says after that verse. */
+    legend: "Cited in one of your documents",
+    cited: (verse: string) => `${verse}, cited in one of your documents`,
   },
   close_vault: "Close this vault",
   vaults: "Vaults on this device",
