@@ -196,6 +196,32 @@ mod tests {
     }
 
     #[test]
+    fn an_id_the_list_does_not_have_is_the_place_it_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        place(
+            d,
+            "antioch.md",
+            "---\ntype: place\ntitle: Antioch\nbible_place: ae41ab4\n---\n",
+        );
+        // Named and put like Antioch of Syria, but its own ID names another
+        // place the list does not have: not Antioch's duplicate.
+        place(
+            d,
+            "other.md",
+            "---\ntype: place\ntitle: Antioch\nlat: 36.20\nlon: 36.16\nbible_place: zz00001\n---\n",
+        );
+        // Another page with that same unknown ID is its pair.
+        place(
+            d,
+            "other 2.md",
+            "---\ntype: place\ntitle: Somewhere\nbible_place: zz00001\n---\n",
+        );
+        let v = open(d);
+        assert_eq!(pairs(&v), [pair("other.md", "other 2.md")]);
+    }
+
+    #[test]
     fn a_pair_marked_not_the_same_is_left_out_and_syncs_as_config() {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();

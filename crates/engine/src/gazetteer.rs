@@ -505,14 +505,18 @@ pub fn entry_of(p: &VaultPlace) -> Option<&'static str> {
 }
 
 /// The Bible place a Vault Place is the same as, for listing likely
-/// duplicates: its `bible_place` ID, else the one entry its names and
-/// position say it is ([`Tie::Same`]). A shared name, or a name without a
-/// position, is no entry: it may be another place.
+/// duplicates: the entry of its `bible_place` ID (a merged row's ID names
+/// the row it was merged into), an ID the list does not have as itself,
+/// else the one entry its names and position say it is ([`Tie::Same`]). A
+/// shared name, or a name without a position, is no entry: it may be
+/// another place.
 pub fn same_entry(p: &VaultPlace) -> Option<String> {
+    if let Some(id) = &p.bible_place {
+        return Some(place_of(id).map_or_else(|| id.clone(), |i| PLACES[i].hit.id.clone()));
+    }
     match ties_of(p)[..] {
         [(i, Tie::Same)] => Some(PLACES[i].hit.id.clone()),
-        // An ID the list does not have still names one place.
-        _ => p.bible_place.clone(),
+        _ => None,
     }
 }
 
