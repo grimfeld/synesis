@@ -3,14 +3,18 @@
 // a button per filter opening its choices, the active filters written out as
 // entries with their own ✕, and Clear filters. What an entry reads as is the
 // view's own (`timelineActive`, `mapActive`); how it looks, where the focus
-// goes once it is removed and how the row lays out are here.
+// goes once it is removed and how the row lays out are here. On a phone the
+// row is a Filter button opening a sheet with every filter (`FilterSheet`),
+// and the entries on one line that scrolls sideways (`ActiveLine`).
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
-import { X } from "lucide-react";
+import { Filter, X } from "lucide-react";
 import { cn } from "cn";
 import { focusAfter, type ActiveFilter } from "@/lib/timelineActive";
 import { useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
 /** As tall as the screen leaves room for; many choices scroll inside it. */
 export const FILTER_POPOVER =
@@ -246,3 +250,78 @@ export function UndatedNote({ shown, undated, phone }: { shown: boolean; undated
 /** The row on a computer: its buttons, then the entries, wrapping onto more lines as they grow. */
 export const FILTER_ROW =
   "flex min-w-0 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-b px-3 py-1.5 text-xs";
+
+/** The row on a phone: its buttons, then the entries on one line. */
+export const PHONE_ROW = "flex min-w-0 shrink-0 items-center gap-1 border-b px-2 py-1 text-xs";
+
+/**
+ * Filter on a phone: a button opening a sheet from the bottom with every
+ * filter. The sheet itself takes the focus as it opens, not its first field,
+ * which would open the keyboard; `sheet` is it, for what else hands it the
+ * focus (Clear filters). Closed, it gives the focus back to its button.
+ */
+export function FilterSheet({
+  testid,
+  sheet,
+  onOpenChange,
+  children,
+}: {
+  /** The button's; the sheet's is `${testid}-sheet`. */
+  testid: string;
+  sheet: RefObject<HTMLDivElement | null>;
+  onOpenChange?: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  const t = useT();
+  return (
+    <Sheet onOpenChange={onOpenChange}>
+      <SheetTrigger asChild>
+        <Button size="sm" variant="ghost" data-testid={testid} className="shrink-0">
+          <Filter />
+          {t.tl_filter}
+        </Button>
+      </SheetTrigger>
+      <SheetContent
+        ref={sheet}
+        side="bottom"
+        data-testid={`${testid}-sheet`}
+        aria-describedby={undefined}
+        className="max-h-[85dvh] gap-0 rounded-t-xl outline-none"
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          sheet.current?.focus();
+        }}
+      >
+        <SheetHeader className="pb-2 pr-12">
+          <SheetTitle>{t.tl_filter}</SheetTitle>
+        </SheetHeader>
+        <div className="thin-scroll flex min-h-0 flex-col gap-4 overflow-y-auto px-4 pb-4">{children}</div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** A part of the phone's sheet under its name. */
+export function SheetSection({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <Label className="text-xs text-muted-foreground">{label}</Label>
+      {children}
+    </div>
+  );
+}
+
+/** The active filters on a phone: one line that scrolls sideways, beside Filter. */
+export function ActiveLine({ testid, children }: { testid: string; children: ReactNode }) {
+  const t = useT();
+  return (
+    <div
+      data-testid={testid}
+      role="group"
+      aria-label={t.tl_filter_active}
+      className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-1 [scrollbar-width:none]"
+    >
+      {children}
+    </div>
+  );
+}

@@ -837,6 +837,7 @@ export function MapView() {
         </div>
       </ViewHeader>
       <MapFilterRow
+        phone={narrow}
         root={view}
         tagChoices={tagChoices}
         books={bookChips}

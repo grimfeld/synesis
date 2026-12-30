@@ -6,12 +6,11 @@
 // row (`FilterRow`, `PeriodFilter`). On a phone the row is a button for the search, one
 // opening a sheet with every filter, and the entries on one line that scrolls
 // sideways.
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import {
   CalendarClock,
   CalendarDays,
   EyeOff,
-  Filter,
   ListFilter,
   MapPin,
   Search,
@@ -36,12 +35,16 @@ import type { TimelinePeriod } from "@/lib/useTimelinePeriod";
 import { useStore } from "@/lib/store";
 import { useFormat, useT } from "@/i18n";
 import {
+  ActiveLine,
   byTestid,
   ClearFilters,
   FILTER_POPOVER,
   FILTER_ROW,
   FilterButton,
   FilterEntries,
+  FilterSheet,
+  PHONE_ROW,
+  SheetSection,
   UndatedNote,
   useRowFocus,
   type EntryLook,
@@ -57,9 +60,7 @@ import {
 import { TimelinePeriodYears } from "@/components/TimelinePeriodYears";
 import { TimelineSearch } from "@/components/TimelineSearch";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
 /**
  * How each kind of entry looks, and the control it belongs to: that takes the
@@ -202,7 +203,7 @@ export function TimelineFilterRow({
     return (
       <div
         {...common}
-        className="flex min-w-0 shrink-0 items-center gap-1 border-b px-2 py-1 text-xs"
+        className={PHONE_ROW}
         // Escape on a closed list and an empty box: the box closes, not the pick.
         onKeyDown={(e) => {
           if (e.key !== "Escape") return;
@@ -227,7 +228,7 @@ export function TimelineFilterRow({
   if (phone) {
     const focusSheet = () => sheetEl.current?.focus();
     return (
-      <div {...common} className="flex min-w-0 shrink-0 items-center gap-1 border-b px-2 py-1 text-xs">
+      <div {...common} className={PHONE_ROW}>
         <Button
           size="icon-sm"
           variant="ghost"
@@ -240,56 +241,27 @@ export function TimelineFilterRow({
         >
           <Search />
         </Button>
-        <Sheet onOpenChange={(open) => (open ? period.onOpen() : fields.entered())}>
-          <SheetTrigger asChild>
-            <Button size="sm" variant="ghost" data-testid="tl-filter" className="shrink-0">
-              <Filter />
-              {t.tl_filter}
-            </Button>
-          </SheetTrigger>
-          <SheetContent
-            ref={sheetEl}
-            side="bottom"
-            data-testid="tl-filter-sheet"
-            aria-describedby={undefined}
-            className="max-h-[85dvh] gap-0 rounded-t-xl outline-none"
-            // On the sheet, not its first field: that would open the keyboard.
-            onOpenAutoFocus={(e) => {
-              e.preventDefault();
-              focusSheet();
-            }}
-          >
-            <SheetHeader className="pb-2 pr-12">
-              <SheetTitle>{t.tl_filter}</SheetTitle>
-            </SheetHeader>
-            <div className="thin-scroll flex min-h-0 flex-col gap-4 overflow-y-auto px-4 pb-4">
-              <Section label={t.period}>
-                <TimelinePeriodYears fields={fields} onUseView={period.onUseView} />
-              </Section>
-              <Section label={t.period_places}>
-                <PlaceList />
-              </Section>
-              <KindsFilter />
-              <DatesFilter choices={dates} />
-              <TagsFilter choices={tags} />
-              <HiddenSubjects onEmptied={focusSheet} />
-              <Section label={t.tl_display}>
-                <DisplayOptions />
-              </Section>
-              {entries.length > 0 && clearButton(focusSheet)}
-            </div>
-          </SheetContent>
-        </Sheet>
+        <FilterSheet testid="tl-filter" sheet={sheetEl} onOpenChange={(open) => (open ? period.onOpen() : fields.entered())}>
+          <SheetSection label={t.period}>
+            <TimelinePeriodYears fields={fields} onUseView={period.onUseView} />
+          </SheetSection>
+          <SheetSection label={t.period_places}>
+            <PlaceList />
+          </SheetSection>
+          <KindsFilter />
+          <DatesFilter choices={dates} />
+          <TagsFilter choices={tags} />
+          <HiddenSubjects onEmptied={focusSheet} />
+          <SheetSection label={t.tl_display}>
+            <DisplayOptions />
+          </SheetSection>
+          {entries.length > 0 && clearButton(focusSheet)}
+        </FilterSheet>
         {entries.length > 0 && (
-          <div
-            data-testid="tl-active-line"
-            role="group"
-            aria-label={t.tl_filter_active}
-            className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-1 [scrollbar-width:none]"
-          >
+          <ActiveLine testid="tl-active-line">
             {chips}
             <UndatedNote shown={periodSet} undated={undated} phone />
-          </div>
+          </ActiveLine>
         )}
       </div>
     );
@@ -318,16 +290,6 @@ export function TimelineFilterRow({
       <UndatedNote shown={periodSet} undated={undated} />
       {/* The row's first button takes the focus from Clear filters as it goes. */}
       {entries.length > 0 && clearButton(() => focus.later(byTestid("period")))}
-    </div>
-  );
-}
-
-/** A part of the sheet under its name. */
-function Section({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <Label className="text-xs text-muted-foreground">{label}</Label>
-      {children}
     </div>
   );
 }
