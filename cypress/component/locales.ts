@@ -1568,6 +1568,23 @@ describe("Locale layout", () => {
         cy.get("[data-testid=border-cancel]").click();
       });
 
+      // A Place's possible sites with every one shown, the user's own
+      // included: « Utiliser comme site principal » beside « Modifier » and
+      // « Retirer », « Incertain, selon la liste des lieux bibliques » and
+      // « Afficher moins de sites », at 390px and 320px (PLAN §47).
+      for (const width of [390, 320]) {
+        it(`keeps a Place's possible sites, every one shown, inside a ${width}px phone`, () => {
+          cy.viewport(width, 740);
+          cy.openApp();
+          cy.openDoc("Emmaus");
+          cy.get("[data-testid=possible-sites-more]").scrollIntoView().click();
+          cy.get("[data-testid=possible-site]").should("have.length", 7);
+          cy.get("[data-testid=possible-site][data-origin=own] [data-testid=site-remove]").should("exist");
+          fillsWidth("[data-testid=possible-site][data-main]", "[data-testid=possible-sites]");
+          expectNoOverflow();
+        });
+      }
+
       // The Map's legend and filter popover (« Couleur selon », « Choisissez-en
       // jusqu'à cinq à comparer », « En compléter 1 depuis le répertoire »), and
       // a Place's kind picker with « Nouveau genre… » and its icon grid.
