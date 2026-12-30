@@ -199,6 +199,9 @@ impl Vault {
         // Last, so a refusal (a Border still downloading) leaves both pages.
         // Told apart from an ordinary deletion in what syncs (#492).
         if let Err(e) = self.delete_merged(&plan.other.id) {
+            // The deletion can fail after the page's file and its Border are
+            // gone (the Board, the sync record, the index): both come back.
+            self.bring_back_other(&plan);
             self.restore_border_files(&dropped);
             self.put_back(&written);
             return Err(e);
@@ -249,6 +252,25 @@ impl Vault {
         self.undo_borders(&undo.borders, &mut out)?;
         self.refresh_borders()?;
         Ok(out)
+    }
+
+    /// The other page and the Border files it let go written back where a
+    /// failed deletion already removed them, with its id, as Undo does.
+    fn bring_back_other(&mut self, plan: &MergePlan) {
+        let path = &plan.other.path;
+        if let Ok(abs) = self.abs(path) {
+            if !crate::cloud::occupied(&abs) && write_atomic(&abs, &plan.other_text).is_ok() {
+                let _ = self.index_file_as(path, true);
+            }
+        }
+        for b in &plan.borders {
+            if self
+                .abs(&b.file.path)
+                .is_ok_and(|abs| !crate::cloud::occupied(&abs))
+            {
+                self.restore_border_files(std::slice::from_ref(b));
+            }
+        }
     }
 
     /// Back to the text each file had, after a Merge failed part way.
@@ -864,6 +886,52 @@ mod tests {
         assert_eq!(files(&dir), before);
         assert_eq!(v.resolve("Alexandria Troas").unwrap().unwrap().id, other.id);
         assert!(v.aliases_of(&keep.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_merge_failing_after_the_other_page_is_deleted_brings_it_back() {
+        let (dir, mut v) = vault();
+        fs::create_dir_all(dir.path().join("Places")).unwrap();
+        for b in ["troas", "far"] {
+            fs::write(
+                dir.path().join(format!("Places/{b}.geojson")),
+                r#"{"type":"FeatureCollection","features":[]}"#,
+            )
+            .unwrap();
+        }
+        let keep = place(
+            &mut v,
+            "Troas",
+            serde_json::json!({"kind": "region", "border": "[[troas.geojson]]"}),
+            "A port.\n",
+        );
+        let other = place(
+            &mut v,
+            "Alexandria Troas",
+            serde_json::json!({"kind": "region", "border": "[[far.geojson]]"}),
+            "Paul sailed from here.\n",
+        );
+        note(&mut v, "Voyage", "From [[Places/alexandria troas]].");
+        let before = files(&dir);
+        // The index refuses to forget the other page: a step after its file
+        // and its Border are deleted fails.
+        let db = rusqlite::Connection::open(v.local_dir().join("index.sqlite")).unwrap();
+        db.execute_batch(&format!(
+            "CREATE TRIGGER keep_other BEFORE DELETE ON documents WHEN OLD.id = '{}'
+             BEGIN SELECT RAISE(ABORT, 'full'); END",
+            other.id
+        ))
+        .unwrap();
+        assert!(v
+            .merge_places(&keep.id, &other.id, &MergeChoices::new())
+            .is_err());
+        assert_eq!(files(&dir), before);
+        assert_eq!(v.read(&other.id).unwrap().summary.path, other.path);
+        assert_eq!(v.resolve("Alexandria Troas").unwrap().unwrap().id, other.id);
+        assert_eq!(
+            v.places_naming_border("Places/far.geojson").unwrap(),
+            [other.id.clone()]
+        );
     }
 
     #[test]
