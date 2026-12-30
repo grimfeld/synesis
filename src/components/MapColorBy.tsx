@@ -27,6 +27,7 @@ export function MapColorBy({
         <Label className="mb-1.5 text-xs text-muted-foreground">{t.map_color_by}</Label>
         <ToggleGroup
           type="single"
+          aria-label={t.map_color_by}
           value={filters.colorBy}
           onValueChange={(v) =>
             v &&
