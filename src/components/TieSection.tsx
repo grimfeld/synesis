@@ -2,7 +2,7 @@
 // cleared on its Hub, and its Characters, added and removed, each with its
 // own picker. The list editing is `src/lib/tieList.ts`, the write
 // `editFrontmatter`: typing in the page's own Pane is saved first and kept.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type DocSummary, type DocumentPayload, type GazetteerHit } from "@/lib/api";
@@ -243,9 +243,13 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
     [lang, places, make],
   );
   // A Bible place picked while the Vault's Place of its name may be it or
-  // another one near it: asked before anything is written (PLAN §42).
-  const [asking, setAsking] = useState<Extract<StopChoice, { kind: "gazetteer" }> | null>(null);
-  useEffect(() => setAsking(null), [q]);
+  // another one near it: asked before anything is written (PLAN §42). The
+  // question belongs to the search it was asked from: typing again drops it.
+  // Derived rather than reset by an effect on `q`: that effect set state on
+  // every keystroke and hit React's update-depth limit while a long name was typed.
+  const [asked, setAsked] = useState<{ q: string; choice: Extract<StopChoice, { kind: "gazetteer" }> } | null>(null);
+  const asking = asked?.q === q ? asked.choice : null;
+  const setAsking = (choice: Extract<StopChoice, { kind: "gazetteer" }> | null) => setAsked(choice && { q, choice });
   const box = useRef<HTMLDivElement>(null);
   const extras = useMemo<PickerExtra[]>(
     () =>
@@ -274,7 +278,7 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
                 detail: t.journey_stop_new,
                 place: c.row,
                 type: "place",
-                onPick: () => (c.ask ? setAsking(c) : create(c)),
+                onPick: () => (c.ask ? setAsked({ q, choice: c }) : create(c)),
               },
             ];
           })
