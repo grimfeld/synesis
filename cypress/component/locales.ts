@@ -1352,7 +1352,7 @@ describe("Locale layout", () => {
       });
 
       it("keeps the Bible places named in a Note inside the panel", () => {
-        // PLAN §48: a row's name and verse wrap, and so does Show more, and
+        // PLAN §51: a row's name and verse wrap, and so does Show more, and
         // the places a shared name asks between.
         cy.bridge("create_document", {
           docType: "note",

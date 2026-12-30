@@ -20,7 +20,7 @@ const DATA: &str = include_str!("../data/gazetteer.tsv");
 const FR_DATA: &str = include_str!("../data/gazetteer-fr.tsv");
 /// The names prose may use for something else: `name  why` (an ordinary
 /// word in English or French, a person in the Bible, very short), from
-/// `scripts/gazetteer.mjs` (PLAN §48).
+/// `scripts/gazetteer.mjs` (PLAN §51).
 const DOUBTFUL_DATA: &str = include_str!("../data/gazetteer-doubtful.tsv");
 
 /// How many of a place's verses a hit carries; the rest are counted.
@@ -690,7 +690,7 @@ fn band(
     }
 }
 
-/// A Bible place name written in a text (PLAN §48): one per name, at its
+/// A Bible place name written in a text (PLAN §51): one per name, at its
 /// first occurrence that starts with a capital.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NamedPlace {
@@ -770,7 +770,7 @@ static PROSE_NAMES: Lazy<ProseNames> = Lazy::new(|| {
 });
 
 /// The Bible place names written in `body`, in the order first written
-/// (PLAN §48). The text that counts is a Linkable's (ADR 0011): nothing in a
+/// (PLAN §51). The text that counts is a Linkable's (ADR 0011): nothing in a
 /// Passage, a link or a heading, a French elision before a name does not
 /// hide it. A name written without a capital is not one: "pont" is a bridge.
 ///

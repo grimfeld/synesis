@@ -321,7 +321,7 @@ pub fn linkables(v: &Vault, id: &str, text: &str) -> crate::Result<Vec<Linkable>
 }
 
 /// Bible places the text being written names that the Vault does not hold,
-/// in the order first written (PLAN §48): offered beside the Linkables, and
+/// in the order first written (PLAN §51): offered beside the Linkables, and
 /// made into a Place when picked.
 ///
 /// Held is a name some page carries as its title or an Alias, whatever page

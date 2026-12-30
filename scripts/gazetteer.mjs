@@ -13,7 +13,7 @@
 //                                                 word lists, en_US.dic and fr.dic
 //
 // It also writes the doubtful names, crates/engine/data/gazetteer-doubtful.tsv
-// (PLAN §48): those prose may use for something else, which the engine offers
+// (PLAN §51): those prose may use for something else, which the engine offers
 // only when the text cites a verse naming the place, or its Chapter.
 //
 // One line per OpenBible place that has a modern identification, sorted by
