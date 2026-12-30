@@ -9,6 +9,7 @@
 // Leaflet, in `atlas.ts`, until #412's part 3.
 import type { GeoJSONSourceSpecification, LayerSpecification, StyleSpecification } from "maplibre-gl";
 import type { FeatureCollection, LineString, Polygon } from "geojson";
+import { cssVar } from "./utils";
 
 /** Where the bundled atlas is served from, beside the app. */
 export const ATLAS_BASE = `${import.meta.env.BASE_URL ?? "/"}atlas/`;
@@ -91,8 +92,7 @@ export function rgbOf(css: string, fallback: string): string {
 
 /** A CSS custom property of the document, as a colour MapLibre can parse. */
 export function cssColor(name: string, fallback: string): string {
-  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return rgbOf(v || fallback, fallback);
+  return rgbOf(cssVar(name, fallback), fallback);
 }
 
 /** Read the atlas colours of the current Skin and theme. */
