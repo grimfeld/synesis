@@ -3,7 +3,7 @@
 // Border by tap, and a Board pans with one finger and moves a card only after a
 // long press. Cypress only dispatches the events, so these drive pointer events
 // (and, for the map library's own corner drag, touch events) directly.
-import { mapSettled, tapCorners, touchDragCorner } from "../support/map";
+import { mapFitted, mapSettled, tapCorners, touchDragCorner } from "../support/map";
 import { vaultFile } from "../support/vault";
 
 type Pt = { id: number; x: number; y: number };
@@ -218,17 +218,14 @@ describe("Touch", () => {
         .get("[data-testid=map]")
         .then(($m) => `${$m.attr("data-zoom")}@${$m.attr("data-center")}`);
 
-    // The Places arrive after the map, and fitting them drops the zoom from the
-    // opening 6; wait for that before touching the controls.
+    // The Places arrive after the map, and fitting them moves the view from
+    // where it opens (zoom 5 on Jerusalem); wait for that fit to finish, so
+    // the zoom below starts from it.
     cy.get("[data-testid=map] [data-testid=map-pin]").should(
       "have.length.greaterThan",
       1,
     );
-    cy.get("[data-testid=map]").should(($m) =>
-      expect(Number($m.attr("data-zoom"))).to.be.lessThan(6),
-    );
-    // Wait for the fit to finish, so the zoom below starts from it.
-    mapSettled();
+    mapFitted();
     cy.get("[data-testid=map]")
       .invoke("attr", "data-zoom")
       .then((fitted) => {

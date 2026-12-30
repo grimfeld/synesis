@@ -12,6 +12,22 @@ export function mapSettled() {
   });
 }
 
+/** Where the Map opens, before it fits its Places (MapView). */
+export const OPENING_VIEW = { zoom: 5, center: "31.800,35.200" };
+
+/**
+ * Wait until the Map has fitted the demo vault's Places and come to rest:
+ * their spread, Rome to Babylon, pulls the view back and away from where the
+ * Map opens, so a fit that never ran fails here.
+ */
+export function mapFitted() {
+  mapSettled();
+  cy.get("[data-testid=map]").should(($m) => {
+    expect($m.attr("data-center"), "centre moved from the opening view").to.not.equal(OPENING_VIEW.center);
+    expect(Number($m.attr("data-zoom")), "zoomed out from the opening view").to.be.lessThan(OPENING_VIEW.zoom);
+  });
+}
+
 /** Kept apart, so two corners are never read as one double click. */
 const DOUBLE_CLICK_MS = 300;
 

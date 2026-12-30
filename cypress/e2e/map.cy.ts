@@ -1,7 +1,7 @@
 // The Map view (PLAN §19): today's baseline — every Place with coordinates
 // plots, and a marker opens its Hub. Tiles are unreliable offline, so the view
 // is asserted through the `data-zoom` / `data-center` hooks MapView exposes.
-import { mapSettled, withoutWebGL2 } from "../support/map";
+import { mapFitted, mapSettled, withoutWebGL2 } from "../support/map";
 import { vaultFile } from "../support/vault";
 
 describe("Map", () => {
@@ -39,13 +39,9 @@ describe("Map", () => {
 
   it("fits the view to the Places rather than staying at the default", () => {
     cy.runCommand("Go to Map");
-    // The initial center is Jerusalem-ish at zoom 6; fitting the demo vault's
-    // spread (Rome to Babylon) has to pull back from it.
-    cy.get("[data-testid=map]")
-      .should("have.attr", "data-zoom")
-      .and((z) => {
-        expect(Number(z)).to.be.lessThan(6);
-      });
+    // The Map opens on Jerusalem at zoom 5; fitting the demo vault's spread
+    // (Rome to Babylon) has to move the view and pull back from it.
+    mapFitted();
   });
 
   // MapLibre (#418): the wheel, a trackpad and a pinch zoom by any amount,
