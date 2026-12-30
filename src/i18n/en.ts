@@ -176,7 +176,6 @@ export const en = {
   period: "Period",
   period_from: "From",
   period_to: "To",
-  period_clear: "Clear Period",
   period_undated: (n: number) => `${n} undated not shown`,
   period_places: "Places",
   period_places_search: "Find a Place",

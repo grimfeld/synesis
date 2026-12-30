@@ -162,7 +162,6 @@ export const fr: Dict = {
   period: "Période",
   period_from: "De",
   period_to: "À",
-  period_clear: "Effacer la Période",
   period_undated: (n: number) =>
     n === 1 ? "1 non daté non affiché" : `${n} non datés non affichés`,
   period_places: "Lieux",
