@@ -970,6 +970,8 @@ export const fr: Dict = {
   place_question_neither: "Aucun de ceux-ci",
   place_map_hint:
     "Cliquez sur la carte pour définir la position, cherchez le lieu ci-dessus ou tapez ses coordonnées.",
+  place_map_hint_no_map:
+    "Cherchez le lieu ci-dessus ou tapez ses coordonnées.",
   coordinates: "Coordonnées",
   coordinates_expected:
     "Tapez une latitude et une longitude, par exemple 31,7794 ; 35,2397.",

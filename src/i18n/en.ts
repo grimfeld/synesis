@@ -1041,6 +1041,8 @@ export const en = {
   place_question_neither: "Neither of these",
   place_map_hint:
     "Click the map to set the location, look the place up above, or type its coordinates.",
+  place_map_hint_no_map:
+    "Look the place up above, or type its coordinates.",
   coordinates: "Coordinates",
   coordinates_expected:
     "Type a latitude and a longitude, such as 31.7794, 35.2397.",

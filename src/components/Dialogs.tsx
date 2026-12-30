@@ -110,7 +110,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { SmallMapCannotDraw, placePinHtml, useSmallMap } from "./SmallMap";
 import { diffLines, diffStats } from "@/lib/diff";
 import { highlightedRow, movedTo, type Moved } from "@/lib/paletteHighlight";
-import { Field } from "./Field";
+import { Field, FieldError } from "./Field";
 import { SyncSetup } from "./SyncSetup";
 import { PairingPanel } from "./Pairing";
 import { EventDate, TypeDot } from "./DocLink";
@@ -466,29 +466,32 @@ function SetLocation({
   const [wrong, setWrong] = useState<"format" | "range" | null>(null);
   const field = useRef<HTMLInputElement | null>(null);
   const fieldId = useId();
+  // The position before the text being typed: typing passes through prefixes
+  // that read as positions (`31, 2` on the way to `31, 200`), and a text found
+  // wrong puts the pin back here.
+  const kept = useRef({ pos, modern });
   /** The lookup or a click picked a position: the field shows it. */
-  const picked = useRef((lat: number, lon: number) => {
+  const picked = (lat: number, lon: number, modernName: string | null) => {
     setPos([lat, lon]);
+    setModern(modernName);
+    kept.current = { pos: [lat, lon], modern: modernName };
     setText(formatCoordinates(lat, lon, lang));
     setWrong(null);
-  });
+  };
   // The Map's base map in the chosen map type (#431); a click picks a position.
   const small = useSmallMap({
     center: pos,
     zoom: doc?.lat != null ? 7 : 5,
     pinHtml: placePinHtml(null, null),
     pinTestId: "set-location-pin",
-    onClick: (lat, lon) => {
-      picked.current(lat, lon);
-      setModern(null);
-    },
+    onClick: (lat, lon) => picked(lat, lon, null),
   });
   const { map, pin } = small;
   useEffect(() => {
     pin.current?.setLngLat([pos[1], pos[0]]);
   }, [pos, pin]);
   /** Typed or pasted: a position moves the pin and the map; anything else changes nothing. */
-  const type = (value: string) => {
+  const onTyped = (value: string) => {
     setText(value);
     const r = readCoordinates(value);
     if (!r.ok) return;
@@ -498,11 +501,22 @@ function SetLocation({
     const m = map.current?.map;
     m?.jumpTo({ center: [r.lon, r.lat], zoom: Math.max(m.getZoom(), 7) });
   };
-  /** Says what is wrong with the field's text; true when it is a position. */
+  /**
+   * Says what is wrong with the field's text, and puts the pin back where it
+   * was before it; true when it is a position, which is then kept.
+   */
   const check = () => {
     const r = readCoordinates(text);
     setWrong(r.ok ? null : r.error);
-    return r.ok;
+    if (r.ok) {
+      kept.current = { pos: [r.lat, r.lon], modern };
+      return true;
+    }
+    const before = kept.current;
+    setPos(before.pos);
+    setModern(before.modern);
+    map.current?.map.jumpTo({ center: [before.pos[1], before.pos[0]] });
+    return false;
   };
   const save = () => {
     if (!check()) {
@@ -512,20 +526,27 @@ function SetLocation({
     onPick(Number(pos[0].toFixed(4)), Number(pos[1].toFixed(4)), modern);
     onClose();
   };
+  const errorId = `${fieldId}-error`;
   return (
     <Shell
       title={t.set_location}
-      description={t.place_map_hint}
+      description={small.cannotDraw ? t.place_map_hint_no_map : t.place_map_hint}
       wide
+      // With the map, the field and its message it is taller than a small phone.
+      className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
       onClose={onClose}
     >
-      <div data-testid="set-location" className="grid gap-3">
+      <div
+        data-testid="set-location"
+        // Where the pin is, also where the map cannot draw it.
+        data-position={`${pos[0]}, ${pos[1]}`}
+        className="grid gap-3"
+      >
         <GazetteerPicker
           autoFocus
           page={id}
           onPick={(h) => {
-            picked.current(h.lat, h.lon);
-            setModern(h.modern_name);
+            picked(h.lat, h.lon, h.modern_name);
             map.current?.map.flyTo({ center: [h.lon, h.lat], zoom: 7 });
           }}
         />
@@ -543,38 +564,36 @@ function SetLocation({
             className="h-72 w-full overflow-hidden rounded-xl border"
           />
         )}
-        <div className="grid min-w-0 gap-1">
-          <label htmlFor={fieldId} className="text-xs text-muted-foreground">
-            {t.coordinates}
-          </label>
-          <Input
-            ref={field}
-            id={fieldId}
-            data-testid="set-location-coords"
-            className="w-full min-w-0 tabular-nums"
-            inputMode="decimal"
-            autoComplete="off"
-            spellCheck={false}
-            value={text}
-            aria-invalid={wrong ? true : undefined}
-            aria-describedby={wrong ? `${fieldId}-error` : undefined}
-            onChange={(e) => type(e.target.value)}
-            onBlur={check}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                check();
-              }
-            }}
-          />
+        <div className="grid min-w-0 gap-1.5">
+          <Field label={t.coordinates} className="min-w-0">
+            <Input
+              ref={field}
+              id={fieldId}
+              data-testid="set-location-coords"
+              className="w-full min-w-0 tabular-nums"
+              // The full keyboard: a phone's decimal keypad has no space,
+              // comma or semicolon to part the two numbers.
+              autoCapitalize="off"
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck={false}
+              value={text}
+              aria-invalid={wrong ? true : undefined}
+              aria-describedby={wrong ? errorId : undefined}
+              onChange={(e) => onTyped(e.target.value)}
+              onBlur={check}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  check();
+                }
+              }}
+            />
+          </Field>
           {wrong && (
-            <div
-              id={`${fieldId}-error`}
-              data-testid="set-location-coords-error"
-              className="text-xs text-destructive"
-            >
+            <FieldError id={errorId} testId="set-location-coords-error">
               {wrong === "range" ? t.coordinates_range : t.coordinates_expected}
-            </div>
+            </FieldError>
           )}
         </div>
       </div>
@@ -582,7 +601,7 @@ function SetLocation({
         <Button type="button" variant="outline" onClick={onClose}>
           {t.cancel}
         </Button>
-        <Button type="button" onClick={save}>
+        <Button type="button" data-testid="set-location-use" onClick={save}>
           {t.use_location}
         </Button>
       </DialogFooter>

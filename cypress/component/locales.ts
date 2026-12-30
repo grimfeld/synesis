@@ -505,6 +505,29 @@ describe("Locale layout", () => {
         });
       }
 
+      // With its map, the field and its message, Set location is taller than a
+      // small phone: it scrolls, so Use this location stays within reach.
+      it("keeps Set location's Use this location within reach on a 375×667 phone", () => {
+        cy.viewport(375, 667);
+        cy.openApp();
+        cy.openDoc("Corinth");
+        cy.get("[data-testid=set-location-open]").click();
+        cy.get("[data-testid=set-location-coords]").clear().type("95, 400{enter}");
+        cy.get("[data-testid=set-location-coords-error]").should("be.visible");
+        cy.get("[role=dialog]").should(($d) => {
+          const r = $d[0].getBoundingClientRect();
+          expect(r.top, "the dialog starts on screen").to.be.gte(0);
+          expect(r.bottom, "the dialog ends on screen").to.be.lte(667);
+        });
+        cy.get("[data-testid=set-location-use]").scrollIntoView();
+        cy.get("[data-testid=set-location-use]").should(($b) => {
+          const r = $b[0].getBoundingClientRect();
+          expect(r.top, "the button's top on screen").to.be.gte(0);
+          expect(r.bottom, "the button's bottom on screen").to.be.lte(667);
+        });
+        expectNoOverflow();
+      });
+
       // Without WebGL2 a Place's page says why in its small map's box, and Set
       // location says it in its map's place (#431), both longer in French.
       for (const width of [390, 320]) {
