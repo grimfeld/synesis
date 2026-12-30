@@ -134,11 +134,20 @@ export function createMap(container: HTMLElement, opts: Pick<MapOptions, "center
 
   let removed = false;
   map.once("remove", () => (removed = true));
-  const restyle = () => {
-    if (removed || !map.isStyleLoaded()) return;
+  // Set once the style is in: its paint can change from then on, while tiles
+  // still load. `isStyleLoaded()` is false until every tile is in, so a Skin
+  // or theme change while the relief loads would be lost if read from it.
+  let styled = false;
+  const paintColors = () => {
     for (const [layer, paint] of Object.entries(atlasPaint(atlasColors())))
       for (const [prop, value] of Object.entries(paint)) map.setPaintProperty(layer, prop, value);
     map.setPaintProperty("atlas-relief", "raster-opacity", RELIEF_OPACITY);
+    // The land colour the map paints now, for tests: what it draws is not in the page.
+    container.dataset.land = String(map.getPaintProperty("atlas-land", "fill-color"));
+  };
+  // Before the style is in, `style.load` paints the colours of that moment.
+  const restyle = () => {
+    if (!removed && styled) paintColors();
   };
   // On a phone the credits start folded behind their ⓘ button, clear of the
   // legend; wider, they show until the map is first moved.
@@ -147,7 +156,9 @@ export function createMap(container: HTMLElement, opts: Pick<MapOptions, "center
       container.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
   });
   map.once("style.load", () => {
-    map.setPaintProperty("atlas-relief", "raster-opacity", RELIEF_OPACITY);
+    styled = true;
+    // The Skin or theme may have changed since the style was made.
+    paintColors();
     loadAtlas().then((a) => {
       // The map may have been removed while the shapes were loading.
       if (!a || removed) return;

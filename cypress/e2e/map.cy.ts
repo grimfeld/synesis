@@ -89,6 +89,28 @@ describe("Map", () => {
     cy.get("[data-testid=map] .maplibregl-ctrl-attrib").should("contain", "Natural Earth").and("contain", "Mapzen");
   });
 
+  // A theme switch while the map is still loading its relief must not be lost:
+  // the land takes the new side's colour once it is drawn.
+  it("takes the theme's atlas colours when switched while the map loads", () => {
+    cy.runCommand("Go to Map");
+    cy.get("[data-testid=map] .maplibregl-canvas").should("exist");
+    let expected = "";
+    cy.window().then((win) => {
+      const root = win.document.documentElement;
+      // What applySkin does for a light/dark switch: the side's class, then the event.
+      root.classList.toggle("dark");
+      win.dispatchEvent(new win.CustomEvent("skin:applied"));
+      // The new land colour, resolved the way the map resolves it.
+      const ctx = win.document.createElement("canvas").getContext("2d")!;
+      ctx.fillStyle = win.getComputedStyle(root).getPropertyValue("--c-atlas-land").trim();
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      expected = `rgba(${r}, ${g}, ${b}, ${Math.round((a / 255) * 1000) / 1000})`;
+    });
+    mapSettled();
+    cy.get("[data-testid=map]").should(($m) => expect($m.attr("data-land"), "the land's colour").to.equal(expected));
+  });
+
   // #424: without WebGL2 the Map says why it cannot be drawn and lists the
   // Places and Journeys instead, each opening its Hub.
   it("lists the Places and Journeys when the map cannot be drawn", () => {
