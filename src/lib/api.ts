@@ -227,9 +227,36 @@ export interface Linkable {
   ambiguous: DocSummary[];
 }
 
+/**
+ * A Bible place name in the text being written that no page of the Vault
+ * holds (PLAN §51): offered beside the Linkables, one per name.
+ */
+export interface NamedPlace {
+  /** The name as the list spells it ("Philippes"). */
+  name: string;
+  /** UTF-16 offsets of its first occurrence written with a capital, as for a Linkable. */
+  start: number;
+  end: number;
+  /** That occurrence as written. */
+  matched: string;
+  /** How many times it is written with a capital. */
+  count: number;
+  /** The Bible places of that name, those the text's Passages cite first, each with the verse that ranked it. */
+  places: GazetteerHit[];
+}
+
 export interface AmbiguousTitle {
   title: string;
   docs: DocSummary[];
+}
+
+/** Two Places that look like one: the same Bible place, by ID or by names and position. */
+export interface PlacePair {
+  /** The two pages, by title then path. */
+  a: DocSummary;
+  b: DocSummary;
+  /** The ID of the Bible place both are. */
+  bible_place: string;
 }
 
 /** What a linking edit changed, so a batch can be undone. */
@@ -242,6 +269,84 @@ export interface LinkResult {
   linked: LinkedEdit[];
   /** Ids skipped because the file had changed since it was indexed. */
   skipped: string[];
+}
+
+/** Which page's value a Property takes in a Merge (ADR 0032). */
+export type MergeSide = "kept" | "other";
+
+/** What a Merge does to one file: the kept page, the removed one, or links. */
+export type MergeChange = "kept" | "removed" | "links";
+
+export interface MergeFile {
+  id: string;
+  path: string;
+  title: string;
+  change: MergeChange;
+}
+
+/** A Property both pages set differently; `location` stands for lat and lon. */
+export interface MergeConflict {
+  name: string;
+  kept: string;
+  other: string;
+}
+
+export interface MergePreview {
+  keep: DocSummary;
+  other: DocSummary;
+  conflicts: MergeConflict[];
+  /** Every file that changes, the kept page first, then the removed one. Empty when refused. */
+  files: MergeFile[];
+  /** Why the Merge cannot be done as the pages are written; nothing is merged then. */
+  refused: MergeRefusal | null;
+}
+
+/**
+ * A Property a Merge cannot write so that it reads back (a list it cannot add
+ * to, a value naming an anchor): the user corrects it by hand. `property` is
+ * the Property's name as written in the file, or `location` for lat and lon.
+ */
+export interface MergeRefusal {
+  id: string;
+  title: string;
+  property: string;
+}
+
+export interface WrittenFile {
+  file: MergeFile;
+  before: string;
+  after: string;
+}
+
+/** What Undo needs, held by the message that offers it. */
+export interface MergeUndo {
+  removed: WrittenFile;
+  written: WrittenFile[];
+  /** The Boards whose cards followed the kept page; a file's id is its Composition's. */
+  boards: WrittenFile[];
+  /** The Border files deleted, with their text (ADR 0023). */
+  borders: WrittenFile[];
+}
+
+export interface MergeDone {
+  kept: DocSummary;
+  undo: MergeUndo;
+}
+
+/**
+ * What came of a Merge: `partly` when it failed and the files in `left` could
+ * not be put back as they were. Any other failure rejects: nothing was merged.
+ */
+export type MergeOutcome =
+  | ({ kind: "merged" } & MergeDone)
+  | { kind: "partly"; error: string; left: MergeFile[] };
+
+export interface MergeUndone {
+  restored: MergeFile[];
+  /** Files changed since the Merge, left alone. */
+  skipped: MergeFile[];
+  /** Files that could not be written back. */
+  failed: MergeFile[];
 }
 
 export interface VerseCount {
@@ -574,6 +679,49 @@ export interface KindSuggestion {
 export interface FillResult {
   filled: string[];
   skipped: string[];
+}
+
+/** A Place without an ID and the Bible places it may be (PLAN §50). */
+export interface PlaceLink {
+  id: string;
+  title: string;
+  /** The most-mentioned first, each with its verses. */
+  choices: GazetteerHit[];
+  /** The one its name and position say it is, ticked in the review; null when the name is shared, or the position is missing or far off. */
+  ticked: string | null;
+}
+
+/** The Bible place the user picked for one of their Places. */
+export interface PlacePick {
+  id: string;
+  bible_place: string;
+}
+
+/** A Place linking wrote, with its text before and after, for Undo. */
+export interface LinkedPlace {
+  id: string;
+  title: string;
+  before: string;
+  after: string;
+}
+
+export interface NamedPlace {
+  id: string;
+  title: string;
+}
+
+/** What linking wrote, and the Places it left alone (gone, given an ID since, or a failed write). */
+export interface PlaceLinkResult {
+  linked: LinkedPlace[];
+  skipped: NamedPlace[];
+  /** Linked without their names as Aliases: their list is written in a shape it cannot add to without rewriting it. */
+  no_alias: NamedPlace[];
+}
+
+/** What Undo put back, and the Places it left alone because they changed since. */
+export interface PlaceUndoResult {
+  restored: string[];
+  kept: NamedPlace[];
 }
 
 /** Why a Stop cannot be drawn, or "ok" when it can (PLAN §19.8). */
@@ -1116,6 +1264,7 @@ export type Query =
   | { kind: "journeys" }
   | { kind: "placeFacts" }
   | { kind: "kindSuggestions" }
+  | { kind: "placeLinks"; ids: string[] | null }
   | { kind: "borders" }
   | { kind: "regions" }
   | { kind: "roughBorders" };
@@ -1305,6 +1454,8 @@ export const api = {
     query<UnlinkedMentions>({ kind: "unlinkedMentions", id }),
   linkables: (id: string, text: string) =>
     invoke<Linkable[]>("linkables", { id, text }),
+  namedPlaces: (text: string) =>
+    invoke<NamedPlace[]>("named_places", { text }),
   ambiguousTitles: () => query<AmbiguousTitle[]>({ kind: "ambiguousTitles" }),
   linkMentions: (
     targetId: string,
@@ -1321,6 +1472,16 @@ export const api = {
     }),
   undoLinkMentions: (texts: [string, string][]) =>
     invoke<void>("undo_link_mentions", { texts }),
+  /** What merging the Place `other` into `keep` would change. Writes nothing. */
+  /** `choices` so far: which Border file goes depends on them. */
+  mergePreview: (keep: string, other: string, choices?: Record<string, MergeSide>) =>
+    invoke<MergePreview>("merge_preview", { keep, other, choices }),
+  mergePlaces: (
+    keep: string,
+    other: string,
+    choices: Record<string, MergeSide>,
+  ) => invoke<MergeOutcome>("merge_places", { keep, other, choices }),
+  undoMerge: (undo: MergeUndo) => invoke<MergeUndone>("undo_merge", { undo }),
   verseMentions: (book: number, chapter?: number, verse?: number) =>
     query<Backlink[]>({
       kind: "verseMentions",
@@ -1376,6 +1537,12 @@ export const api = {
   kindSuggestions: () => query<KindSuggestion[]>({ kind: "kindSuggestions" }),
   /** Write the kinds the user confirmed; only ever adds a missing one. */
   fillKinds: (fills: KindSuggestion[]) => invoke<FillResult>("fill_kinds", { fills }),
+  /** Places without an ID and the Bible places each may be, or only `ids` (PLAN §50). Read-only. */
+  placeLinks: (ids: string[] | null = null) => query<PlaceLink[]>({ kind: "placeLinks", ids }),
+  /** Link the picks the user confirmed: the ID, and only what each Place is missing. */
+  linkPlaces: (picks: PlacePick[]) => invoke<PlaceLinkResult>("link_places", { picks }),
+  /** Undo a link; a Place changed since is left alone and named. */
+  undoLinkPlaces: (linked: LinkedPlace[]) => invoke<PlaceUndoResult>("undo_link_places", { linked }),
   journeys: () => query<Journey[]>({ kind: "journeys" }),
   /** Every region Border, with a status for any that cannot be drawn (ADR 0023). */
   borders: () => query<Border[]>({ kind: "borders" }),
@@ -1403,6 +1570,11 @@ export const api = {
   /** The Vault's custom Place kinds (PLAN §27.4). */
   placeKinds: () => invoke<CustomKind[]>("place_kinds"),
   setPlaceKinds: (kinds: CustomKind[]) => invoke<void>("set_place_kinds", { kinds }),
+  /** Pairs of Places that look like one, those marked Not the same left out. */
+  placeDuplicates: () => invoke<PlacePair[]>("place_duplicates"),
+  /** Mark two Places as Not the same, on every Device. */
+  markNotSamePlaces: (a: string, b: string) =>
+    invoke<void>("mark_not_same_places", { a, b }),
   versions: (id: string) => invoke<Version[]>("versions", { id }),
   saveVersion: (id: string, label: string) =>
     invoke<Version>("save_version", { id, label }),

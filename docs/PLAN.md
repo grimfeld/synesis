@@ -858,7 +858,8 @@ it explains.
     editor, Board), Reading mode (editor) and the Delivery view (Composition
     editor, Board) followed with §22 and §23, on 2026-10-13: Reading mode after
     Source mode, Split after Boards, the Delivery view after Versions. Pictures
-    (editor, Hub) followed with ADR 0019, after Properties & Dates.
+    (editor, Hub) followed with ADR 0019, after Properties & Dates. Tidying
+    Places (Map, Place Hub) followed with §50, after Map & Journeys.
 11. **Progress**: per Device, keyed by Tutorial id (not language): the step
     reached and whether it was finished. Kept in the webview's local storage,
     like Source mode, not in the engine's settings: it is a convenience of the
@@ -1833,3 +1834,124 @@ A pin said little: a click left the Map for the Hub, or, in a Period, listed a f
 ### Out of scope
 
 Clusters (#413's part 3). Following a Journey Stop by Stop (#415). Distances and New Place from an empty spot (#416). Other possible sites (#417). Writing a height into any file.
+
+## 49. Linking existing Places and merging duplicates: merging (spec #485, part of #394)
+
+Two pages about one place stayed two: tidying them meant copying the text, repairing the links and deleting a page by hand. ADR 0032. A Place's page now has **Merge with another Place…**, which makes one Place of the two after naming every file that changes, with Undo after. Vocabulary in [CONTEXT.md](../CONTEXT.md): **Merge**, never a sync merge. Giving the ID to Places made before, and listing likely duplicates, are the other parts of #394.
+
+### Decided
+
+1. **Always the user's.** The Command `place.merge` (`src/lib/commands.tsx`) and the button `merge-place` in a Place's Hub header (`src/views/HubView.tsx`) open the dialog (`src/components/MergePlaces.tsx`), only on a Place's page. The app never decides that two pages are the same place (§43, "Never a refusal"). The user picks the other Place (by title or Alias), then which page to keep; the page it was opened from is kept by default.
+2. **What the kept page takes.** The other page's text after its own, unchanged, after a blank line; its title and Aliases as Aliases; its Tags (frontmatter `tags`/`tag`, unions compared without case; inline `#tags` come with the text); and each Property the kept page has empty. `id`, `type`, `title` and `created` are never copied. A list grows in the form it has (block list, flow list, scalar becoming a flow list). Appending text the user asked for and previewed keeps "never rewrite the user's text".
+3. **Both set it differently.** Each such Property is shown with both values and the user chooses; with no choice the kept page's value stays. `lat` and `lon` are one choice, **Location**, never one page's latitude with the other's longitude. A choice can change the files listed (a Border), so the preview is asked again (`merge_preview` with `choices`).
+   Possible sites (§47, ADR 0033): the two pages' own `possible_sites` are combined, an entry the app cannot read included, and the position not chosen is added to them, named by its page's `modern_name`, else its title, unless the page already lists a site there; the dialog says so. `site_certainty` is the user's word on a position, so where the positions differ it is part of the **Location** choice.
+4. **Links.** A plain link to the other page's title or an Alias is left as written: it opens the kept page through the new Alias, so its file is not changed. Unless another page has that name too, as its title or an Alias (a Character called Dan): a title is looked up before an Alias, so the link would open that page, and it is rewritten to the kept page's path instead, showing the same words (`Index::opens_elsewhere`). A link by path is rewritten to the kept page, the words shown kept, else the other page's title added as `|words` (`rewrite_path_links`, `crates/engine/src/vault.rs`, shared with renaming). So is a link by the other page's file name when that name is not its title or an Alias (`[[troas 2]]` for a second `Places/troas 2.md` titled Troas, which Obsidian writes): nothing else would open it. Property links (`place`, `places`, `born_place`, `died_place`) follow the same rule, with the title quoted as the value it is written in needs. In a table no words are added, since `|` would end the cell (`place_merge/links.rs`). A Board's card for the removed page (§17.13) points at the kept one, as after a rename: the Board is listed, written after the documents, and put back by Undo unless it changed since. A `.canvas` beside the removed page is the user's own and stays, as it does now for any deletion but a Composition's.
+5. **Stops.** A Journey's Stops keep their order, every one of them: only their links by path are rewritten. Two Stops in a row that are now the kept page both stay; a Place may be in a list twice (ADR 0010).
+6. **Borders** (ADR 0023). A Border file no region names after the Merge is deleted, whichever page it was on, and listed as "Deleted" in the preview; one taken from a page in another folder is relinked from the kept page. Undo writes it back when its path is still free, else names it.
+7. **Named first.** The preview (`Vault::merge_preview`, `crates/engine/src/vault/place_merge.rs`) lists each file, by title and path (duplicates often share a title), with what happens to it: the page kept, the page deleted, each page whose links follow it. It shows that it is gathering them and can be cancelled meanwhile; Cancel writes nothing. Typing over the Place picked lets it go. A long list scrolls with the buttons in view; at phone width the dialog fills the screen. Unsaved typing is flushed first, and `merge_places` plans again from disk.
+8. **All or nothing.** What cannot be carried over without losing the user's text (a list with a comment that would have to be written again, an entry that is not a name, frontmatter that is not YAML, a link that would break its Property) refuses the Merge before anything is written, naming the page and the Property. The files are written in order; after any failure every file is tried and put back, the one that failed included when it reached the disk. "Nothing was merged" is said only when all are back; else the dialog names those that are not (`MergeOutcome::Partly`) and can only be closed. If the other page itself cannot come back, the kept page stays as merged, since its text is nowhere else.
+9. **Undo** is the action of the message that follows, as long as it shows, as for **Link all** (ADR 0011). The UI holds the `MergeUndo` (each file's text before and after) and sends it back; nothing is kept in the engine. Undo brings back the deleted page with its own id and each changed file still equal to what the Merge wrote; a file changed since is left alone, one that cannot be written is passed over, and the message names both. If the deleted page cannot come back, nothing else is undone, for the same reason as above.
+10. **Sync: merged away, not deleted.** The removal is a tombstone (`deleted = true`) that also records `merged`, the sha256 of the page's text at the Merge (`Sync::record_merged`, `Vault::delete_merged`). A page counts as deleted while its synced text still has that digest (`is_deleted`, `crates/engine/src/sync.rs`). So a Merge reaches other Devices as one page; when another Device edited the removed page meanwhile, the merged text differs, every Device computes "not deleted" from the same state, and the page comes back at its path with the edit, in either order of arrival. The kept page is not changed. An ordinary deletion clears the mark and leaves its own, `plain`, which wins over a `merged` it meets: made at the same time as a Merge, or over an edit made meanwhile, it still wins. One made by an older version has no `plain`, so there a late edit can still bring the page back. Older versions read only `deleted`, so they treat a Merge as a deletion; no wire change.
+11. **Places only.** Other Subjects could follow the same rules later. Two pages at once, never more.
+
+### Tests
+
+Engine: `place_merge.rs` and `place_merge/followers.rs` (links, names another page shares, Boards, Stops, Tags, conflicting values, Borders, Undo, Undo after a file changed, a failed merge), `crates/engine/tests/sync_two_devices.rs` (a Merge while another Device edits the removed page, both orders; a plain deletion that still wins, one made at the same time as the Merge included). Component: `cypress/component/mergePlaces.cy.ts`, and a phone-width case in `locales.ts`. E2e: one Merge with Undo in `places.cy.ts`; the Map & Journeys Tutorial (`docs/tutorials/map.*.md`) walks it.
+
+### Not here
+
+The "likely duplicate" listing ADR 0032 names for a page that comes back is §52: that page shares the kept page's names and ID, so it is listed there with no record of its own.
+
+## 50. Linking existing Places and merging duplicates: linking (spec #484, part of #394)
+
+Places made before the list of Bible places and its IDs were tied together (§43 "The ID", ADR 0029), or made by typing a title alone, have no `bible_place`, so they get none of what the list knows: the position, the kind, the modern name, the other language's name, the Possible sites (§47). One action links them, after the user has seen every match. Merging duplicates is §49; finding them is §52.
+
+### Linking existing Places
+
+#### What is offered
+
+1. **A Command, *Link my Places to the Bible places list*** (`map.link_places`, in the Command list's create group). It opens a review of every Place without an ID whose title or Aliases, in English or French, the list knows, sorted by title. Nothing is written before the user confirms.
+2. **On a Place's page without an ID** (absent, null or empty `bible_place`, as the engine reads it) whose name the list has a match for (the review for that Place finds it), a section *Bible places list* says it has none and offers **Link to the Bible places list**: the same review, for that Place alone (`src/components/PlaceLinkSection.tsx`).
+3. **Never by itself, mentioned once.** Nothing opens the review unasked. The first Place page without an ID that a Vault shows on a Device mentions the Command, with a button that opens it and **Got it**; it is marked seen as it shows (local storage, `synesis.place-links-mentioned:<vault>`), so it never comes back in that Vault on that Device.
+
+#### Which Bible place, and what is ticked
+
+1. **The rule recognition follows** (§43): the Bible places of the Place's name, each with its verses, the most-mentioned first (`gazetteer::link_choices`).
+2. **Ticked** only when the Place has a position and one Bible place of its name is the same place by position, within `SAME_PLACE_KM` (50 km) of where the source puts it or of its outline's middle. A region, which recognition takes as the same by its name alone when no other place has it, is ticked only by the same rule. A name the list gives several places with no single one nearby, a Place with no position, or one far from its only namesake, ticks nothing: the choices are shown, and the user picks one or none. Picking a choice ticks the Place; unticking leaves it as it is.
+3. **The review's states.** While it searches it says so and can still be cancelled; with nothing to link it says so and offers no confirm; hundreds of matches scroll, the count ("3 Places found, 1 ticked") and the buttons staying in view; at phone width it fills the screen and wraps.
+
+#### What confirming writes
+
+1. **Only what is missing.** Each confirmed Place gets `bible_place`, and only where absent, null or empty: `lat` and `lon` (both, and only when both are missing), `modern_name`, `kind`, and in `aliases` each of the place's plain English and French names that is not already its title or an Alias (case aside; accents count). Titles, the text and every value already written never change (ADR 0003). An `aliases` list in a form the app cannot append to without rewriting it (a single name, a list over several lines; the shapes Merge would write again, `document::append_to_list`) is left alone; the rest is still written, and the result names that Place as linked without its Aliases (`no_alias`).
+2. **Re-read at the write.** Each file is read again as it is written (`Vault::link_places`, `crates/engine/src/place_links.rs`): one that is no longer a Place, now has a `bible_place`, names an ID the list does not have, or cannot be written is skipped. What was written for the others is kept.
+3. **The result** says how many Places were linked and how many were skipped ("None skipped." when none), naming the skipped ones and any Place linked without its Aliases, and offers **Undo**, as **Link all** does (ADR 0011). Undo lasts as long as its message; the review before is the main safeguard.
+4. **Undo** writes each file back only when it is still exactly what the link wrote; a file changed since is kept, and the message names it (`Vault::undo_link_places`).
+
+#### Where it lives
+
+Engine: `Query::PlaceLinks { ids }` for the review (every Place, or only `ids`), the commands `link_places { picks }` and `undo_link_places { linked }` in the Tauri shell, the dev bridge and the web test build. UI: `src/components/LinkPlacesDialog.tsx`, the pick state in `src/lib/linkPlaces.ts`, the dialog `{ kind: "link-places", ids? }` in the store.
+
+#### Tutorial and tests
+
+The Tutorial *Tidying Places* (`tidy-places`, en and fr) is listed on the Map and on a Place's page after *Map & Journeys*; it makes Shiloh and Hebron without an ID in the demo Vault, links Shiloh from its page, reviews Hebron with the Command, links it and undoes it. *Map & Journeys* points to the Command where it says how a Place without an ID is known. Engine: matching and its doubts, only-missing writes, Undo, and Undo after a file changed (`place_links.rs`). Unit: the pick state and the once-per-Vault mention (`linkPlaces.test.ts`). Cypress: the review, its states and focus, the Place page and the mention (`cypress/component/link-places.cy.ts`), both at phone width in French (`locales.ts`), the review with Undo start to end (`cypress/e2e/places.cy.ts`), and the walk (`cypress/e2e/tutorials/tidy-places.cy.ts`).
+
+#### Out of scope
+
+Merging Places (§49), finding duplicates (§52), and linking without the user asking.
+
+## 51. Bible places named in the text (spec #514, part 1 of #395)
+
+**Linkable names** listed only names the Vault already has: in "Paul quitta Troas pour Philippes", with only Troas in the Vault, Philippes went unnoticed, and adding it meant leaving the text, finding the place and coming back to link it. Below the user's own names, the side panel now lists the Bible places the document names that the Vault does not hold, and one click makes the Place and links the word. Hiding a suggested name is the second part of #395. Vocabulary in [CONTEXT.md](../CONTEXT.md): **Linkable**, which such a place is not, since there is no page to link yet.
+
+### The group
+
+1. **Bible places** (`NamedPlaces`, `src/components/RightPanel.tsx`) comes right after **Linkable names**, wherever that shows while writing: in Notes, Clippings and Compositions, not in Reading mode, not on a locked document. With nothing to suggest it is not shown. Nothing is marked in the text itself.
+2. **One row per name as written**, in the order first written, each with a verse that names the place (a cited one when there is one); "Philippi" and "Philippes" are two rows. The group starts open with the first five, then **Show more**; its title gives the total. Clicking a name selects where it is written, as in **Linkable names**. Rows wrap at phone width.
+3. **The names looked for** are each place's English title without its number, its French title and its other Bible spellings from the list of Bible places (§40), in both languages whatever the app's language. A name only counts written with a capital.
+4. **The text that counts is a Linkable's** (ADR 0011): a whole word, a French elision before it allowed ("d'Éphèse"), never inside a Passage, a link or a heading.
+5. **Not what the Vault holds.** A name that is the title or an Alias of any page is not listed, and neither is a place a Vault Place already is (by `bible_place` or recognition, §43), under any of its names.
+6. **One query while writing** (`named_places`, `api::named_places` over `gazetteer::named_in`), on the Passages the editor's text already has, at most 50 rows; `perfbench.rs` times it on long Notes, so typing stays as smooth as before.
+
+### The doubtful names
+
+1. **Decided when the list is built, not while writing.** `scripts/gazetteer.mjs` writes `crates/engine/data/gazetteer-doubtful.tsv`, one line per spelling with why: an ordinary word in English or French (a lowercase entry of the en_US or fr Hunspell dictionary), the name of a person in the Bible (ACAI's people), or 3 letters or fewer. The mark belongs to the spelling: "Dan" is doubtful for every place called Dan. "On", "Pont", "Midi", "Dan", "Juda" and "Abel" are among them.
+2. **Listed only with their verse.** A doubtful name is listed only for the places one of whose verses the document cites, or whose Chapter it cites, among the Passages already detected. "On" shows in a Note citing Genesis 41:45, or Genesis 41, and not in one that cites nothing or Genesis 40.
+
+### The click
+
+1. **One click makes the Place** as picking it from the New Place list does (`pickedPlace`, §43): its title in the app's language, the other language's name an Alias, its position, modern name, kind and `bible_place`. It then links the first capitalised occurrence where it stands, `[[Philippi|Philippes]]` with the app in English, `[[Philippes]]` in French: the sentence reads the same, and one undo in the editor takes the link out (the Place stays). In a Clipping the link goes around the word and the quoted words stay as they are, as with **Linkable names**.
+2. **A shared name asks which one.** The link icon of a name several Bible places share opens "More than one Bible place has this name. Pick one:", each place with its note and first verse, the places in the cited verses first. Nothing is made until one is picked.
+3. **Then the row leaves the list,** once the new Place is indexed. The focus goes to the row that takes its place, else the one before, else, when the group empties, the **Linkable names** header.
+4. **A failing create** shows an error toast; the text is unchanged and the focus stays on the row's button.
+
+### The Tutorial
+
+*Linkables & Unlinked mentions* teaches it on Tarsus in "The brothers at Antioch".
+
+### Out of scope
+
+Hiding a suggested name (the second part of #395), any mark in the text, suggesting places across the whole Vault at once, suggesting people or other Subjects the Vault does not hold, and making a Place without a click.
+
+## 52. Linking existing Places and merging duplicates: finding duplicates (spec #486, part of #394)
+
+Two pages about one place could sit in the Vault unnoticed: nothing pointed them out, so the user never thought to merge them (§49). The sidebar's list of shared titles, **Ambiguous titles**, now also lists the Places that look like the same one, in pairs, each with **Merge** and **Not the same**. The app still never decides that two pages are one place: it only lists them (§43, "Never a refusal").
+
+### Decided
+
+1. **What makes a pair** (`Vault::place_duplicates`, `crates/engine/src/place_duplicates.rs`). Two Places are listed when they have the same `bible_place` ID (one the list does not know counts as itself), or when the one Bible place their names and position fit is the same (`gazetteer::same_entry`, the `Tie::Same` that ticks a Place in the linking review, §50: within `SAME_PLACE_KM`, a region by its name alone). A name several Bible places share with no single one nearby, or a name with no position, makes no pair: the spec asks for names and position. Three Places of one place are three pairs, so each can be told apart on its own. Pairs come in order of title, then path.
+2. **Merge** opens the Merge dialog (§49) for that pair: the pair's first page is kept by default and the other is picked already; the user can switch. Cancel brings the focus back to that pair's Merge; after a Merge the list is read again and the focus goes to the next pair's Merge, else the group's toggle. On a phone, keeping the other page opens it and closes the sidebar's sheet, so the focus goes to that page's Merge button instead. While the group is open, the list is read again whenever the Vault's pages change: an Undo of a Merge, a page merged or deleted from its Hub, a new duplicate.
+3. **Not the same** hides the pair on every Device: the pair of document IDs, sorted, goes in `.bible-study/not-same-places.json`, a config file (ADR 0016) that Pairing carries whole, the newest write winning. Nothing is written in the pages. So a pair marked on two Devices before they synced can lose one mark, the older file giving way to the newer whole, and that pair comes back: the user marks it again (the Tutorial says so). The focus goes to the next pair's Not the same, else the group's toggle.
+4. **A page brought back** after a Merge, because another Device had edited it meanwhile (§49 item 10), has the kept page's names and ID, so it is listed as a pair with it, with no record of its own.
+5. **States.** With no pair, a line says **No duplicates** (it replaces the "—" of the shared titles). Many pairs scroll within the group; at phone width a pair's pages and buttons wrap.
+
+### Where it lives
+
+Engine: `place_duplicates.rs` (`place_duplicates`, `mark_not_same`, `not_same`), the commands `place_duplicates` and `mark_not_same_places { a, b }` in the Tauri shell (which tells paired Devices), the dev bridge and the web test build. UI: `AmbiguousTitles()` in `src/components/AppSidebar.tsx`, strings `t.duplicates`; the dialog `{ kind: "merge-places", id, other?, returnFocus? }` in the store, `MergePlaces`'s `otherId`.
+
+### Tutorial and tests
+
+The Tutorial *Tidying Places* (`tidy-places`, en and fr) makes a second Corinth from the list, opens its pair's Merge and cancels it, then marks it Not the same; its walk is `cypress/e2e/tutorials/tidy-places.cy.ts`. Engine: same ID, names and position, a pair marked Not the same left out and its file synced as config (`place_duplicates.rs`); a page brought back after a Merge listed as a pair (`crates/engine/tests/sync_two_devices.rs`). Component: the group, Merge, Not the same, focus and scrolling (`cypress/component/place-duplicates.cy.ts`), and French and English at phone width (`locales.ts`).
+
+### Not here
+
+Pairs of anything but Places, and merging or linking without the user asking.

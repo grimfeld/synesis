@@ -172,6 +172,13 @@ describe("tutorialsFor", () => {
     expect(tutorialsFor({ kind: "hub", type: "character" })).not.toContain("study-note");
   });
 
+  it("offers the Tidying Places Tutorial on the Map and on a Place's page, where Places are linked", () => {
+    expect(tutorialsFor({ kind: "map" })).toEqual(["map", "tidy-places", "palette"]);
+    expect(tutorialsFor({ kind: "hub", type: "place" }).slice(0, 2)).toEqual(["map", "tidy-places"]);
+    expect(tutorialsFor({ kind: "hub", type: "journey" })).not.toContain("tidy-places");
+    expect(FEATURE_TUTORIALS).toContain("tidy-places");
+  });
+
   it("lists nothing twice", () => {
     for (const p of places) {
       const ids = tutorialsFor(p, "mac");

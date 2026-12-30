@@ -1367,6 +1367,30 @@ impl Index {
             .optional()?)
     }
 
+    /// Whether a link written `name` would open a page other than `keep` once
+    /// `gone` is deleted and `keep` has the name as an Alias: [`Self::resolve`]
+    /// looks for a title before an Alias, and an Alias two pages share opens
+    /// either.
+    pub fn opens_elsewhere(&self, name: &str, keep: &str, gone: &str) -> Result<bool> {
+        let n = norm(last_segment(name));
+        let titled: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM documents WHERE title_norm = ?1 AND id <> ?2 ORDER BY length(path) LIMIT 1",
+                [n.as_str(), gone],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(id) = titled {
+            return Ok(id != keep);
+        }
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM aliases WHERE norm = ?1 AND doc_id NOT IN (?2, ?3))",
+            [n.as_str(), keep, gone],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn aliases_of(&self, id: &str) -> Result<Vec<String>> {
         let mut st = self
             .conn
@@ -3324,6 +3348,21 @@ impl Index {
             }
         }
         Ok(out)
+    }
+
+    /// Which of `names` some page carries as its title or an Alias, as
+    /// [`norm`] writes them, in one read.
+    pub fn held_names(&self, names: &[&str]) -> Result<HashSet<String>> {
+        let norms: Vec<String> = names.iter().map(|n| norm(n)).collect();
+        let json = serde_json::to_string(&norms)?;
+        let mut st = self.conn.prepare(
+            "SELECT value FROM json_each(?1) WHERE value IN (SELECT title_norm FROM documents) \
+             OR value IN (SELECT norm FROM aliases)",
+        )?;
+        let held = st
+            .query_map([json], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(held)
     }
 
     /// Every document whose title or one of whose Aliases is `name`, by path.

@@ -36,6 +36,7 @@ import {
   Zap,
   FolderInput,
   NotebookPen,
+  Merge,
 } from "lucide-react";
 import { CREATABLE_TYPES, WRITING_TYPES, type DocType } from "@/lib/api";
 import { useStore } from "@/lib/store";
@@ -264,6 +265,14 @@ export function useCommands(): Command[] {
         fillKinds().catch(console.error);
       },
     });
+    list.push({
+      id: "map.link_places",
+      title: t.link_places,
+      group: "create",
+      icon: MapPin,
+      keywords: "map place bible list id gazetteer link openbible",
+      run: () => s.setDialog({ kind: "link-places" }),
+    });
     // Draw a region's Border on the Map (ADR 0023). From a region's page it
     // draws that region; anywhere else the Map asks which one.
     {
@@ -296,6 +305,19 @@ export function useCommands(): Command[] {
           icon: Shapes,
           keywords: "border frontier outline region area polygon map rough approximate",
           run: () => void roughBorder(region.id),
+        });
+    }
+    // Merge two Places (ADR 0032), from a Place's page.
+    {
+      const here = s.view.kind === "doc" ? s.docsById.get(s.view.id) : undefined;
+      if (here?.type === "place")
+        list.push({
+          id: "place.merge",
+          title: t.merge.action,
+          group: "create",
+          icon: Merge,
+          keywords: "merge duplicate combine join place same",
+          run: () => s.setDialog({ kind: "merge-places", id: here.id }),
         });
     }
     list.push({
@@ -575,8 +597,10 @@ export function knownCommandIds(creatable: DocType[] = CREATABLE_TYPES): string[
     "nav.random",
     "skins.gallery",
     "map.fill_kinds",
+    "map.link_places",
     "map.draw_border",
     "map.import_border",
+    "place.merge",
     "map.rough_border",
     "doc.board",
     "doc.split",

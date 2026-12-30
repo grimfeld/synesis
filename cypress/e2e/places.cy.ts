@@ -602,6 +602,79 @@ describe("Places", () => {
     });
   });
 
+  // Merge (ADR 0032): one Place made of two, previewed, written, then undone.
+  describe("merging two pages of one place", () => {
+    freshVaultEachTest();
+    beforeEach(() => cy.openApp());
+
+    const TROAS = "Places/troas.md";
+    const OTHER = "Places/alexandria troas.md";
+    const NOTE = "Notes/the harbour of troas.md";
+    const JOURNEY = "Journeys/paul's second missionary journey.md";
+    const read = (rel: string) => cy.task<string | null>("file:read", vaultFile(rel));
+    const exists = (rel: string) => cy.task<boolean>("file:exists", vaultFile(rel));
+
+    it("Merge: the kept page takes the other's text, names and position, its links follow, and Undo brings every file back (PLAN §49)", () => {
+      cy.bridge("create_document", {
+        docType: "place",
+        title: "Alexandria Troas",
+        fields: { lat: 39.75, lon: 26.16 },
+        body: "Ruins on the coast of the Troad.",
+      });
+      cy.bridge("create_document", {
+        docType: "note",
+        title: "The harbour of Troas",
+        fields: {},
+        body: "Paul sailed from [[Places/alexandria troas]] (Ac 16:11).\n",
+      });
+      cy.openApp();
+      read(TROAS).then((troas) =>
+        read(NOTE).then((note) =>
+          read(JOURNEY).then((journey) => {
+            cy.openDoc("Troas", { exact: true });
+            cy.hubTitle("Troas");
+            cy.get("[data-testid=merge-place]").click();
+            cy.get("[data-testid=merge-other]").should("have.focus").type("Alexandria");
+            cy.contains("[data-testid=picker-option]", "Alexandria Troas").click();
+            // Troas, the page opened, is kept by default. The preview names each file.
+            cy.get("[data-testid=merge-keep-this]").should("have.attr", "data-state", "on");
+            cy.get("[data-testid=merge-file][data-change=kept]").should("contain", "Troas");
+            cy.get("[data-testid=merge-file][data-change=removed]").should("contain", "Alexandria Troas");
+            cy.get("[data-testid=merge-file][data-change=links]").should("contain", "The harbour of Troas");
+            // Nothing is written before Merge.
+            exists(OTHER).should("equal", true);
+            cy.get("[data-testid=merge-confirm]").click();
+            cy.get("[data-testid=merge-dialog]").should("not.exist");
+            cy.hubTitle("Troas");
+            cy.get("[data-testid=merge-place]").should("have.focus");
+            cy.get("[data-sonner-toast]").should("contain", "Merged Alexandria Troas into Troas.");
+            exists(OTHER).should("equal", false);
+            read(TROAS)
+              .should("contain", "Ruins on the coast of the Troad.")
+              .and("contain", "Alexandria Troas")
+              .and("match", /^lat: 39\.75$/m);
+            // Its text after the kept page's own.
+            read(TROAS).then((t) =>
+              expect(t!.indexOf("Macedonian man")).to.be.lessThan(t!.indexOf("Ruins on the coast")),
+            );
+            cy.get("[data-testid=chips-aliases] [data-testid=chip]").should("contain", "Alexandria Troas");
+            // The path link names the kept page, the words shown unchanged.
+            read(NOTE).should("contain", "[[Places/troas|Alexandria Troas]]");
+            // A plain link to Troas was right already.
+            read(JOURNEY).should("equal", journey);
+            // Undo, from the message: both pages and every file as they were.
+            cy.get("[data-sonner-toast] button[data-button]").first().click();
+            cy.get("[data-sonner-toast]").should("contain", "Undone.");
+            exists(OTHER).should("equal", true);
+            read(TROAS).should("equal", troas);
+            read(NOTE).should("equal", note);
+            cy.docByTitle("Alexandria Troas").should("exist");
+          }),
+        ),
+      );
+    });
+  });
+
   it("Set location: the Antioch the page's Passage names comes first, with that verse (PLAN §40)", () => {
     cy.bridge("create_document", { docType: "place", title: "Where Paul preached", fields: {}, body: "Paul stood up in the synagogue, Acts 13:14.\n" });
     cy.bridge("create_document", { docType: "place", title: "Where the prophets met", fields: {}, body: "Prophets and teachers, Acts 13:1.\n" });
@@ -706,5 +779,64 @@ describe("Places", () => {
       cy.get("[data-testid=set-location]").should("not.exist");
     }
     liveWebGL2AtMost(1);
+  });
+
+  describe("Link my Places to the Bible places list (PLAN §50)", () => {
+    freshVaultEachTest();
+    beforeEach(() => cy.openApp());
+
+    type Doc = { id: string; path: string; title: string };
+    const read = (d: Doc) => cy.task<string>("file:read", vaultFile(d.path));
+    const row = (title: string) => cy.contains("[data-testid=link-place]", title);
+    const tick = (title: string) => row(title).find("[data-testid=link-place-tick]");
+
+    it("reviews every Place without an ID, links the picks, and Undo puts every file back", () => {
+      // The demo Vault's Places all have an ID: two made before the list.
+      cy.bridge("create_document", { docType: "place", title: "Hebron", fields: { lat: 31.53, lon: 35.1 } });
+      cy.bridge("create_document", { docType: "place", title: "Bethel", fields: {} });
+      cy.openApp();
+      cy.docByTitle<Doc>("Hebron").then((hebron) => {
+        cy.docByTitle<Doc>("Bethel").then((bethel) => {
+          read(hebron).then((hebronBefore) => {
+            read(bethel).then((bethelBefore) => {
+              // From Hebron's Hub, which offers to link it alone.
+              cy.openDoc("Hebron");
+              cy.get("[data-testid=hub-place-link]").should("exist");
+              cy.runCommand("Link my Places to the Bible places list");
+              // Every match is shown first: the sure one ticked, the doubt not.
+              cy.get("[data-testid=link-place]").should("have.length", 2);
+              tick("Hebron").should("be.checked");
+              tick("Bethel").should("not.be.checked");
+              cy.get("[data-testid=link-places-count]").should("contain", "2 Places").and("contain", "1 ticked");
+              row("Bethel")
+                .find("[data-testid=link-place-choice]")
+                .should("have.length", 2)
+                .first()
+                .then(($c) => {
+                  const picked = $c.attr("data-id");
+                  cy.wrap($c).click();
+                  tick("Bethel").should("be.checked");
+                  cy.get("[data-testid=link-places-confirm]").should("contain", "Link 2 Places").click();
+                  cy.get("[data-testid=link-places]").should("not.exist");
+                  cy.contains("[data-sonner-toast]", "2 Places linked").should("be.visible");
+                  read(hebron).should("match", /^bible_place: a85151a$/m).and("contain", "Hébron").and("contain", "lat: 31.53");
+                  read(bethel).should("match", new RegExp(`^bible_place: ${picked}$`, "m")).and("match", /^lat: /m);
+                  // The Hub knows it at once: no more offer to link it.
+                  cy.get("[data-testid=hub-place-link]").should("not.exist");
+                  cy.contains("[data-sonner-toast] button", "Undo").click();
+                  cy.contains("[data-sonner-toast]", "Undone").should("be.visible");
+                  read(hebron).should("equal", hebronBefore);
+                  read(bethel).should("equal", bethelBefore);
+                  cy.get("[data-testid=hub-place-link]").should("exist");
+                  // Undone, both are offered again.
+                  cy.runCommand("Link my Places to the Bible places list");
+                  cy.get("[data-testid=link-place]").should("have.length", 2);
+                  cy.get("[data-testid=link-places-cancel]").click();
+                });
+            });
+          });
+        });
+      });
+    });
   });
 });

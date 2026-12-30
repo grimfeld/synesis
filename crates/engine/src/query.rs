@@ -42,6 +42,9 @@ pub const CANDIDATE_LIMIT: usize = 50;
 pub const UNLINKED_LIMIT: usize = 200;
 /// How many Linkables are offered for the document being written (ADR 0011).
 pub const LINKABLE_LIMIT: usize = 50;
+/// How many Bible places the document being written names are offered
+/// beside its Linkables (PLAN §51).
+pub const NAMED_PLACE_LIMIT: usize = 50;
 
 /// A question for the index.
 ///
@@ -154,6 +157,9 @@ pub enum Query {
     PlaceFacts,
     /// Places without a kind the gazetteer can name (PLAN §27.13).
     KindSuggestions,
+    /// Places without a `bible_place` and the Bible places each may be
+    /// (PLAN §50), or only those in `ids`.
+    PlaceLinks { ids: Option<Vec<String>> },
     /// Every region Border the Vault holds, read from its `.geojson` file
     /// (ADR 0023), with a warning for any that cannot be drawn.
     Borders,
@@ -214,6 +220,7 @@ pub enum Answer {
     Journeys(Vec<Journey>),
     PlaceFacts(Vec<PlaceFact>),
     KindSuggestions(Vec<crate::vault::KindSuggestion>),
+    PlaceLinks(Vec<crate::place_links::PlaceLink>),
     Borders(Vec<crate::border::Border>),
     Regions(Vec<RegionMember>),
     Ids(Vec<String>),

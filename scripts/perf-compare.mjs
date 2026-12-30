@@ -3,11 +3,12 @@
 // Takes ~3 min at scale 1 (mostly the two cold opens). Work lands in target/perf/.
 //
 // The base is built from a temporary worktree with HEAD's `crates/engine/examples/perfbench.rs`
-// copied in, so a query the base lacks shows as n/a. Each side gets its own copy of the Vault
+// copied in, so a query the base lacks shows as n/a. A command that is not a `Query` is timed under a
+// `perf_…` cfg, set for a tree whose engine has it (`CFGS`), and shows as n/a where it is not. Each side gets its own copy of the Vault
 // and its own data folder: a shared Vault folder makes each side import the other's sync
 // snapshots as a second Device, and every scan looks far slower than it is.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const args = process.argv.slice(2);
@@ -23,11 +24,18 @@ const root = resolve(import.meta.dirname, "..");
 const work = join(root, "target/perf");
 const wt = join(work, "base-wt");
 const sh = (cmd, argv, opts = {}) => execFileSync(cmd, argv, { cwd: root, encoding: "utf8", ...opts });
+/** The cfgs perfbench.rs times a command under, and the text in `crates/engine/src/api.rs` that says a tree has it. */
+const CFGS = [["perf_named_places", "pub fn named_places("]];
+const cfgsOf = (cwd) => {
+  const api = readFileSync(join(cwd, "crates/engine/src/api.rs"), "utf8");
+  return CFGS.filter(([, has]) => api.includes(has)).map(([cfg]) => `--cfg ${cfg}`);
+};
 const build = (cwd, targetDir) => {
+  const rustflags = [process.env.RUSTFLAGS, ...cfgsOf(cwd)].filter(Boolean).join(" ");
   sh("cargo", ["build", "--release", "-q", "-p", "engine", "--example", "perfbench"], {
     cwd,
     stdio: ["ignore", "inherit", "inherit"],
-    env: { ...process.env, CARGO_TARGET_DIR: targetDir },
+    env: { ...process.env, CARGO_TARGET_DIR: targetDir, RUSTFLAGS: rustflags },
   });
   return join(targetDir, "release/examples/perfbench");
 };

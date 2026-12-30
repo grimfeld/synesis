@@ -8,6 +8,8 @@
 import { expectNoOverflow } from "../support/layout";
 import { withoutWebGL2 } from "../support/map";
 import { eventSheet, eventsLane, laneOf, pickSheet, subjects, unseeWheelHint } from "../support/timeline";
+import { en } from "../../src/i18n/en";
+import { fr } from "../../src/i18n/fr";
 
 const named = /^locales\.(en|fr)\.cy\.ts$/.exec(Cypress.spec.name)?.[1] as "en" | "fr" | undefined;
 if (!named) throw new Error(`no language in the spec's name: ${Cypress.spec.name}`);
@@ -816,6 +818,24 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // "Lieux qui semblent n’en faire qu’un", two long titles with their
+      // paths, and Fusionner beside Pas le même (spec #486): pairs and their
+      // buttons wrap inside the sidebar on a 320px phone.
+      it("keeps the Places that look like one inside the sidebar on a narrow phone", () => {
+        cy.bridge("create_document", {
+          docType: "place",
+          title: "Antioch on the Orontes, the capital of Roman Syria",
+          fields: { bible_place: "ae41ab4" },
+        });
+        cy.viewport(320, 640);
+        cy.openApp();
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=group-ambiguous]").click();
+        cy.get("[data-testid=place-duplicate]").should("have.length", 1);
+        cy.get("[data-testid=place-duplicate-not-same]").should("be.visible");
+        expectNoOverflow();
+      });
+
       it("keeps the Folder menus and the name dialog inside the screen", () => {
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=group-menu-note]").click();
@@ -1428,6 +1448,27 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      it("keeps the Bible places named in a Note inside the panel", () => {
+        // PLAN §51: a row's name and verse wrap, and so does Show more, and
+        // the places a shared name asks between.
+        cy.bridge("create_document", {
+          docType: "note",
+          title: "Paul en Macédoine",
+          fields: {},
+          body: "Paul quitta Troas pour Philippes, Thessalonique, Bérée, Athènes, Lystre et Icone. Ben-hadad monta à Aphek.\n",
+        });
+        cy.openApp();
+        cy.openDoc("Paul en Macédoine");
+        cy.get("[data-testid=toggle-panel]").click();
+        cy.get("[data-testid=named-place]").should("have.length", 5);
+        cy.get("[data-testid=named-places-more]").click();
+        cy.get("[data-testid=named-place]").should("have.length", 7);
+        expectNoOverflow();
+        cy.get("[data-testid=named-place-link][data-target='Aphek']").click();
+        cy.get("[data-testid=named-place-pick]").should("have.length", 5);
+        expectNoOverflow();
+      });
+
       it("keeps the Sources row, its chips and the Add Source picker inside the panel", () => {
         // Spec #205: a long Source title truncates inside its chip, and an
         // entry that is no Source carries its hint; the row wraps on a phone.
@@ -1645,6 +1686,37 @@ describe("Locale layout", () => {
         cy.get("[data-testid=border-cancel]").click();
       });
 
+      // The Merge dialog (ADR 0032): « Fusionner avec un autre Lieu », the
+      // page to keep with two long titles, a value both pages set, and a long
+      // list of files with « Ses liens suivent la page conservée ».
+      it("keeps the Merge dialog inside the screen", () => {
+        const long = "The harbour of Neapolis where Paul landed from Samothrace";
+        cy.bridge("create_document", {
+          docType: "place",
+          title: long,
+          fields: { kind: "settlement", modern_name: "Kavala on the coast of Macedonia", lat: 40.94, lon: 24.41 },
+          body: "",
+        });
+        for (let i = 1; i <= 8; i++)
+          cy.bridge("create_document", {
+            docType: "note",
+            title: `The voyage from Troas to Neapolis and Philippi, part ${i}`,
+            fields: {},
+            body: `By [[Places/${long.toLowerCase()}]].`,
+          });
+        cy.openApp();
+        cy.openDoc("Ephesus", { exact: true });
+        cy.get("[data-testid=merge-place]").click();
+        cy.get("[data-testid=merge-other]").type("harbour of Neapolis");
+        cy.contains("[data-testid=picker-option]", long).click();
+        cy.get("[data-testid=merge-file]").should("have.length", 10);
+        cy.get("[data-testid=merge-conflict]").should("be.visible");
+        cy.get("[data-testid=merge-other-site]").should("exist");
+        cy.get("[data-testid=merge-confirm]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=merge-cancel]").click();
+      });
+
       // The rough Border that comes with the app (PLAN §46): three buttons in
       // a row (« Utiliser une frontière approximative »), then the words that
       // say it is approximate and credit its source.
@@ -1744,6 +1816,39 @@ describe("Locale layout", () => {
           expectNoOverflow();
         });
       }
+
+      // Link my Places to the Bible places list (PLAN §50) at 390px and
+      // 320px: « Relier mes Lieux à la liste des lieux bibliques » as the
+      // title, a Place near two of its name with the doubt line and both
+      // choices with their verses, and « Relier 1 Lieu » beside « Annuler ».
+      // The dialog fills the screen and wraps.
+      for (const width of [390, 320]) {
+        it(`keeps the review of Places to link inside a ${width}px phone`, () => {
+          cy.bridge("create_document", { docType: "place", title: "Hebron", fields: { lat: 31.53, lon: 35.1 } });
+          cy.bridge("create_document", { docType: "place", title: "Jericho", fields: { lat: 31.86, lon: 35.44 } });
+          cy.viewport(width, 740);
+          cy.openApp();
+          cy.runCommand((lang === "fr" ? fr : en).link_places);
+          cy.get("[data-testid=link-place]").should("have.length", 2);
+          fillsWidth("[data-slot=dialog-content]", "body");
+          cy.get("[data-testid=link-places-confirm]").should("be.visible");
+          cy.get("[data-testid=link-places-cancel]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
+      // A Place's page without an ID: « Relier à la liste des lieux bibliques »
+      // and, the first time, the mention of the Command with its long title
+      // beside « Compris ». Both wrap.
+      it("keeps a Place's link to the Bible places list and its mention inside a 320px phone", () => {
+        cy.bridge("create_document", { docType: "place", title: "Hebron", fields: { lat: 31.53, lon: 35.1 } });
+        cy.viewport(320, 740);
+        cy.openApp();
+        cy.openDoc("Hebron");
+        cy.get("[data-testid=hub-link-place]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=place-links-mention]").should("be.visible");
+        expectNoOverflow();
+      });
 
       // Tutorials are the longest text in the app, in a 390px bottom sheet:
       // the folder-sync ones nest a provider's instructions two levels deep,

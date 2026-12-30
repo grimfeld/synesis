@@ -10,7 +10,9 @@ use engine::canvas::Canvas;
 use engine::document::DocType;
 use engine::index::{DocSummary, GraphLevel, Linkable};
 use engine::merge_queue::MergeQueue;
+use engine::place_duplicates::{self, PlacePair};
 use engine::place_kinds::{self, CustomKind};
+use engine::place_links::{LinkedPlace, PlaceLinkResult, PlacePick, PlaceUndoResult};
 use engine::properties::{PropertySchema, PropertyType};
 use engine::query::{Answer, Query};
 use engine::scripture::Lang;
@@ -18,6 +20,7 @@ use engine::skin::{self, Appearance, Skin};
 use engine::sync::{HistoryPoint, Version};
 use engine::turns::FairLock;
 use engine::vault::{FillResult, KindSuggestion};
+use engine::vault::{MergeChoices, MergeOutcome, MergePreview, MergeUndo, MergeUndone};
 use engine::vault::{VaultInfo, HIDDEN_DIR};
 use engine::Vault;
 use serde::{Deserialize, Serialize};
@@ -1074,6 +1077,16 @@ fn linkables(state: State<AppState>, id: String, text: String) -> CmdResult<Vec<
     state.with_vault(|v| api::linkables(v, &id, &text))
 }
 
+/// Bible places the text being written names that the Vault does not hold
+/// (`api::named_places`).
+#[tauri::command]
+fn named_places(
+    state: State<AppState>,
+    text: String,
+) -> CmdResult<Vec<engine::gazetteer::NamedPlace>> {
+    state.with_vault(|v| api::named_places(v, &text))
+}
+
 /// Link some Unlinked mentions of `target_id`.
 ///
 /// One call whether the user clicked a single row or "Link all": a batch that
@@ -1147,6 +1160,68 @@ fn delete_border(state: State<AppState>, id: String) -> CmdResult<DocumentPayloa
 #[tauri::command]
 fn fill_kinds(state: State<AppState>, fills: Vec<KindSuggestion>) -> CmdResult<FillResult> {
     let r = state.with_vault_mut(|v| Ok(v.fill_kinds(&fills)));
+    if r.is_ok() {
+        pairing::after_write(&state);
+    }
+    r
+}
+
+/// Link the Places the user confirmed to the Bible places list (PLAN §50).
+/// Async, so hundreds of writes run off the main thread.
+#[tauri::command(async)]
+fn link_places(state: State<AppState>, picks: Vec<PlacePick>) -> CmdResult<PlaceLinkResult> {
+    let r = state.with_vault_mut(|v| Ok(v.link_places(&picks)));
+    if r.is_ok() {
+        pairing::after_write(&state);
+    }
+    r
+}
+
+/// Undo a link to the Bible places list, leaving a file changed since alone.
+#[tauri::command(async)]
+fn undo_link_places(
+    state: State<AppState>,
+    linked: Vec<LinkedPlace>,
+) -> CmdResult<PlaceUndoResult> {
+    let r = state.with_vault_mut(|v| Ok(v.undo_link_places(&linked)));
+    if r.is_ok() {
+        pairing::after_write(&state);
+    }
+    r
+}
+
+/// What merging the Place `other` into `keep` would change (ADR 0032).
+/// Reads only. `choices` are the user's so far: which Border file goes
+/// depends on them.
+#[tauri::command]
+fn merge_preview(
+    state: State<AppState>,
+    keep: String,
+    other: String,
+    choices: Option<MergeChoices>,
+) -> CmdResult<MergePreview> {
+    state.with_vault(|v| v.merge_preview_with(&keep, &other, &choices.unwrap_or_default()))
+}
+
+/// Merge the Place `other` into `keep`, as the user confirmed it.
+#[tauri::command]
+fn merge_places(
+    state: State<AppState>,
+    keep: String,
+    other: String,
+    choices: MergeChoices,
+) -> CmdResult<MergeOutcome> {
+    let r = state.with_vault_mut(|v| v.merge_places_outcome(&keep, &other, &choices));
+    if r.is_ok() {
+        pairing::after_write(&state);
+    }
+    r
+}
+
+/// Undo a Merge, leaving alone the files changed since.
+#[tauri::command]
+fn undo_merge(state: State<AppState>, undo: MergeUndo) -> CmdResult<MergeUndone> {
+    let r = state.with_vault_mut(|v| v.undo_merge(&undo));
     if r.is_ok() {
         pairing::after_write(&state);
     }
@@ -1265,6 +1340,21 @@ async fn gallery_skin(file: String) -> CmdResult<Skin> {
         return Err(format!("not a Skin gallery file: {file}"));
     }
     skin::parse(&fetch_gallery_file(&file).await?).map_err(err)
+}
+
+/// Pairs of Places that look like one, those marked Not the same left out
+/// (spec #486). Reads only.
+#[tauri::command]
+fn place_duplicates(state: State<AppState>) -> CmdResult<Vec<PlacePair>> {
+    state.with_vault(|v| v.place_duplicates())
+}
+
+/// Mark two Places as Not the same, on every Device (a synced config file).
+#[tauri::command]
+fn mark_not_same_places(state: State<AppState>, a: String, b: String) -> CmdResult<()> {
+    state.with_vault(|v| place_duplicates::mark_not_same(v.root(), &a, &b))?;
+    pairing::notify(&state);
+    Ok(())
 }
 
 /// The Vault's custom Place kinds (PLAN §27.4).
@@ -1812,9 +1902,15 @@ pub fn run() {
             resolve_many,
             names,
             linkables,
+            named_places,
             link_mentions,
             undo_link_mentions,
+            merge_preview,
+            merge_places,
+            undo_merge,
             fill_kinds,
+            link_places,
+            undo_link_places,
             ensure_scripture_page,
             set_map_filters,
             set_map_type,
@@ -1830,6 +1926,8 @@ pub fn run() {
             set_appearance,
             place_kinds,
             set_place_kinds,
+            place_duplicates,
+            mark_not_same_places,
             gazetteer,
             place_verses,
             place_sites,

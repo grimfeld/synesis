@@ -112,7 +112,7 @@ A Mention that isn't: text in another document that matches this Hub's name or o
 _Avoid_: Unlinked reference, ghost link, potential backlink
 
 **Linkable**:
-A name in the document being written that matches a Topical Subject or a Source and is not yet a Mention. Shown while writing, so the user can turn it into a Mention in place. A name counts only as a whole word, though a French elision before it does not hide it ("d'Israël", "l'Égypte"); a longer word containing it ("Pauline" for Paul) is not that name, and needs an Alias. A name inside a Passage is never Linkable, and never an Unlinked mention: the "Jérémie" of "Jérémie 48:2" is the Book, not the Character. The mirror of an Unlinked mention, seen from the other end: the same documents that gather Unlinked mentions are the ones that can appear as a Linkable. Scripture is never Linkable, because a Passage is already a Mention.
+A name in the document being written that matches a Topical Subject or a Source and is not yet a Mention. Shown while writing, so the user can turn it into a Mention in place. A Bible place the document names and the Vault does not hold is not a Linkable, since there is no page to link yet; it is offered beside them, and linking it makes the Place. A name counts only as a whole word, though a French elision before it does not hide it ("d'Israël", "l'Égypte"); a longer word containing it ("Pauline" for Paul) is not that name, and needs an Alias. A name inside a Passage is never Linkable, and never an Unlinked mention: the "Jérémie" of "Jérémie 48:2" is the Book, not the Character. The mirror of an Unlinked mention, seen from the other end: the same documents that gather Unlinked mentions are the ones that can appear as a Linkable. Scripture is never Linkable, because a Passage is already a Mention.
 _Avoid_: Link suggestion, autolink, loose name
 
 **Place**:
@@ -272,6 +272,10 @@ _Avoid_: Atlas, Globe, Geography view
 **Border**:
 The drawn outline of a region Place: the land it covered. A region's Border does not change over time; when the land changes hands it becomes another Place with its own Span and Border, as the Kingdom of Judah and the Roman province of Judea are two Places. A Place lies inside a region when it lies within that region's Border. A Border may start as a rough one that comes with the app, which says about where the region was and not where its edge ran; editing it makes it the user's own.
 _Avoid_: Shape, polygon, outline, territory
+
+**Merge**:
+Making one Place of two that are the same place: the kept page takes the other's text, Tags and names, and what linked to the other links to it. Always started by the user, and shown before it is written.
+_Avoid_: Combine, deduplicate; a sync merge (that joins edits of one document)
 
 **Pane**:
 One of the side-by-side places a document is open in within a window, so two documents can be read or written together. Each Pane goes back and forward on its own; the side panel, the Command Palette and Back follow the Pane last used.

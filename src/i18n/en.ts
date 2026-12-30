@@ -209,6 +209,35 @@ export const en = {
     `Linked ${n} document${n === 1 ? "" : "s"}.`,
   linked_skipped: (n: number) =>
     `${n} skipped: changed on disk since it was indexed.`,
+  /** Merging two Places into one (ADR 0032). */
+  merge: {
+    action: "Merge with another Place…",
+    title: "Merge with another Place",
+    intro:
+      "One page is kept. It takes the other's text after its own, its names as Aliases, its Tags and the Properties it lacks. The other page is deleted.",
+    other: "The other Place",
+    search: "Search your Places",
+    keep: "Page to keep",
+    keep_this: (title: string) => `Keep ${title}`,
+    values: "Both pages set these differently. Choose the value to keep:",
+    location: "Location",
+    files: (n: number) => (n === 1 ? "1 file will change" : `${n} files will change`),
+    change_kept: "Takes the other page's text and names",
+    change_removed: "Deleted",
+    change_links: "Its links follow the kept page",
+    loading: "Gathering the files that will change…",
+    confirm: "Merge",
+    done: (other: string, kept: string) => `Merged ${other} into ${kept}.`,
+    failed: (e: string) => `Nothing was merged: ${e}`,
+    partly: (files: string[], e: string) =>
+      `The merge failed, and these files could not be put back as they were: ${files.join(", ")}. Check them before you merge again. ${e}`,
+    refused: (page: string, property: string) =>
+      `These pages cannot be merged as they are written: the Merge cannot rewrite the Property “${property}” of ${page} so that it reads back. Correct it by hand in that page's frontmatter, then try again.`,
+    undone_skipped: (names: string[]) =>
+      `Undone, except what changed since the merge: ${names.join(", ")}.`,
+    undone_failed: (names: string[]) => `These files could not be put back: ${names.join(", ")}.`,
+    other_site: "The position not chosen stays on the page as a possible site.",
+  },
   undo: "Undo",
   undone: "Undone.",
   unlinked_more: (n: number) => `Showing the first 200 of ${n}.`,
@@ -217,8 +246,24 @@ export const en = {
     "Subjects and Sources this document names without linking. Linking one inserts a link and leaves the words as they are.",
   no_linkables: "No unlinked names in this document.",
   linkable_count: (n: number) => `${n}×`,
+  /** Bible places the document names that the Vault does not hold (PLAN §51). */
+  named_places: "Bible places",
+  named_places_hint: "Bible places this document names that your Vault does not hold yet.",
+  named_places_more: (n: number) => `Show ${n} more`,
+  named_places_fewer: "Show fewer",
+  named_place_make: (name: string) => `Make the Place ${name} and link it`,
+  named_place_pick: "More than one Bible place has this name. Pick one:",
   ambiguous_pick: "More than one page goes by this name. Pick one:",
   ambiguous_titles: "Ambiguous titles",
+  /** Places that look like the same one, in the list of shared titles (spec #486). */
+  duplicates: {
+    heading: "Places that look like one",
+    none: "No duplicates",
+    merge: "Merge",
+    not_same: "Not the same",
+    merge_label: (a: string, b: string) => `Merge ${a} and ${b}`,
+    not_same_label: (a: string, b: string) => `${a} and ${b} are not the same`,
+  },
   via: "via",
   inferred: "inferred",
   dates: "Dates",
@@ -771,6 +816,30 @@ export const en = {
   kind_label: "Label",
   kind_delete: (name: string) => `Delete ${name}`,
   fill_kinds: "Fill in Place kinds from the gazetteer",
+  link_places: "Link my Places to the Bible places list",
+  link_places_body:
+    "Each ticked Place gets the ID of its Bible place and, only where missing, its name in the other language, position, modern name and kind. Titles, text and what is already written stay as they are.",
+  link_places_loading: "Searching the Bible places list…",
+  link_places_none: "Every Place already has an ID, or has a name the Bible places list does not know.",
+  link_places_count: (n: number, ticked: number) => `${n === 1 ? "1 Place" : `${n} Places`} found, ${ticked} ticked`,
+  link_places_doubt:
+    "Several Bible places have this name, or the Place's position is missing or far from it: pick the one it is, if any.",
+  link_places_tick: (title: string) => `Link ${title}`,
+  link_places_confirm: (n: number) => (n === 1 ? "Link 1 Place" : `Link ${n} Places`),
+  link_places_done: (n: number) =>
+    n === 1 ? "1 Place linked to the Bible places list." : `${n} Places linked to the Bible places list.`,
+  link_places_skipped: (n: number, list: string) => `${n} skipped: ${list}.`,
+  link_places_none_skipped: "None skipped.",
+  link_places_no_alias: (n: number, list: string) =>
+    `No Alias added to ${list}: ${n === 1 ? "its list is" : "their lists are"} written in a way that cannot be added to without rewriting ${n === 1 ? "it" : "them"}.`,
+  bible_places_list: "Bible places list",
+  place_link_none: "This Place has no ID from the Bible places list, so it gets none of what the list knows.",
+  link_place: "Link to the Bible places list",
+  link_places_mention: "Places made before may have no ID either:",
+  link_places_mention_close: "Got it",
+  link_places_failed: "Could not link the Places; nothing more was written.",
+  link_places_kept: (n: number, list: string) =>
+    `Undone, except ${list}, which ${n === 1 ? "has" : "have"} changed since.`,
   border: "Border",
   border_draw: "Draw Border",
   border_edit: "Edit Border",

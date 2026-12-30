@@ -17,6 +17,7 @@ import {
   FilePlus,
   ImagePlus,
   MapPin,
+  Merge,
   NotebookPen,
   PenLine,
   Pencil,
@@ -93,6 +94,7 @@ import { useBorders, useDeleteBorder, useDrawBorder, useImportBorder } from "@/l
 import { useRoughBorderIds } from "@/lib/roughBorders";
 import { RoughBorderButton } from "@/components/RoughBorderButton";
 import { useDocument } from "@/lib/useDocument";
+import { MERGE_BUTTON } from "@/components/MergePlaces";
 import { sourceLink } from "@/lib/docPicker";
 import { findStudyNote, openStudyNote } from "@/lib/openStudyNote";
 import { toast } from "sonner";
@@ -120,6 +122,7 @@ import { EventFormView, HubEventsSection } from "@/components/HubEventsSection";
 import { CharacterPicker, PlacePicker, TieSection } from "@/components/TieSection";
 import { HubTiesSection } from "@/components/HubTiesSection";
 import { LifePlaceField } from "@/components/LifePlaceField";
+import { PlaceLinkSection } from "@/components/PlaceLinkSection";
 import { PlaceVerses } from "@/components/PlaceVerses";
 import { PossibleSites } from "@/components/PossibleSites";
 import { IconButton } from "@/components/IconButton";
@@ -477,6 +480,15 @@ export function HubView({ id }: { id: string }) {
             }
           >
             <MapPin />
+          </IconButton>
+        )}
+        {type === "place" && (
+          <IconButton
+            label={t.merge.action}
+            data-testid={MERGE_BUTTON}
+            onClick={() => s.setDialog({ kind: "merge-places", id })}
+          >
+            <Merge />
           </IconButton>
         )}
         {!isScripture && (
@@ -1264,6 +1276,7 @@ const HUB_SECTIONS: Record<
   place: {
     before: ({ doc, fm }) => (
       <>
+        <PlaceLinkSection doc={doc} />
         <PossibleSites key={doc.summary.id} doc={doc} fm={fm} />
         <BorderSection doc={doc} />
       </>

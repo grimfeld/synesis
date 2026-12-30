@@ -13,8 +13,6 @@ use crate::config;
 use crate::vault::HIDDEN_DIR;
 use crate::Result;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use std::fs;
 use std::path::Path;
 
 pub const FILE: &str = "place-kinds.json";
@@ -40,16 +38,7 @@ struct File {
 /// The custom kinds, in the order they were made. A missing, unreadable or
 /// deleted file is no custom kinds, not an error: the built-ins still draw.
 pub fn list(root: &Path) -> Vec<CustomKind> {
-    let Ok(text) = fs::read_to_string(root.join(HIDDEN_DIR).join(FILE)) else {
-        return vec![];
-    };
-    let Ok(value) = serde_json::from_str::<Value>(&text) else {
-        return vec![];
-    };
-    if config::is_tombstone(&value) {
-        return vec![];
-    }
-    serde_json::from_value::<File>(value)
+    config::read_as::<File>(&root.join(HIDDEN_DIR), FILE)
         .map(|f| f.kinds)
         .unwrap_or_default()
         .into_iter()
@@ -79,6 +68,7 @@ pub fn save(root: &Path, kinds: &[CustomKind]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn kind(name: &str, icon: &str) -> CustomKind {
         CustomKind {

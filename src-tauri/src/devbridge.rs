@@ -340,13 +340,29 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
         "resolve_many" => ok(resolve_many(state, arg(&a, "targets")?)?),
         "names" => ok(names(state)?),
         "linkables" => ok(linkables(state, arg(&a, "id")?, arg(&a, "text")?)?),
+        "named_places" => ok(named_places(state, arg(&a, "text")?)?),
         "link_mentions" => ok(link_mentions(
             state,
             arg(&a, "targetId")?,
             arg(&a, "mentions")?,
         )?),
         "undo_link_mentions" => ok(undo_link_mentions(state, arg(&a, "texts")?)?),
+        "merge_preview" => ok(merge_preview(
+            state,
+            arg(&a, "keep")?,
+            arg(&a, "other")?,
+            arg(&a, "choices")?,
+        )?),
+        "merge_places" => ok(merge_places(
+            state,
+            arg(&a, "keep")?,
+            arg(&a, "other")?,
+            arg(&a, "choices")?,
+        )?),
+        "undo_merge" => ok(undo_merge(state, arg(&a, "undo")?)?),
         "fill_kinds" => ok(fill_kinds(state, arg(&a, "fills")?)?),
+        "link_places" => ok(link_places(state, arg(&a, "picks")?)?),
+        "undo_link_places" => ok(undo_link_places(state, arg(&a, "linked")?)?),
         "save_border" => ok(save_border(state, arg(&a, "id")?, arg(&a, "corners")?)?),
         "import_border" => ok(import_border(
             state,
@@ -377,6 +393,8 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
         "set_appearance" => ok(set_appearance(state, arg(&a, "appearance")?)?),
         "place_kinds" => ok(place_kinds(state)?),
         "set_place_kinds" => ok(set_place_kinds(state, arg(&a, "kinds")?)?),
+        "place_duplicates" => ok(place_duplicates(state)?),
+        "mark_not_same_places" => ok(mark_not_same_places(state, arg(&a, "a")?, arg(&a, "b")?)?),
         "gazetteer" => ok(gazetteer(
             state,
             arg(&a, "query")?,

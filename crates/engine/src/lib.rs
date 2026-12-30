@@ -23,7 +23,9 @@ pub mod names;
 #[cfg(feature = "p2p")]
 pub mod p2p;
 pub mod parser;
+pub mod place_duplicates;
 pub mod place_kinds;
+pub mod place_links;
 pub mod place_verses;
 pub mod properties;
 pub mod query;
@@ -57,6 +59,12 @@ pub enum Error {
     NotFound(String),
     #[error("invalid: {0}")]
     Invalid(String),
+    /// A Merge failed, and `left` could not be put back as they were.
+    #[error("{error}. Not put back: {}", left.iter().map(|f| f.path.as_str()).collect::<Vec<_>>().join(", "))]
+    NotPutBack {
+        error: String,
+        left: Vec<vault::MergeFile>,
+    },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
