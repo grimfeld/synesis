@@ -407,6 +407,11 @@ impl State {
                         .map_err(err)?,
                 )
             }
+            "place_verses" => ok(engine::api::place_verses(
+                self.vault()?,
+                &arg::<String>(&a, "id")?,
+            )
+            .map_err(err)?),
             "place_sites" => ok(engine::api::place_sites(&arg::<String>(&a, "fm")?)),
             "edit_place_sites" => ok(engine::api::edit_place_sites(
                 &arg::<String>(&a, "fm")?,

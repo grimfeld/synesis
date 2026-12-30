@@ -1266,6 +1266,13 @@ export const fr: Dict = {
     unread: "Une entrée n’a pas pu être lue comme un site. Écrivez chacune ainsi\u202f: Har Karkom (30.28, 34.73).",
     certainty_unread: "Ignoré. Écrivez well established, likely ou uncertain, en anglais.",
   },
+  place_verses: {
+    title: "Nommé dans la Bible",
+    count: (n: number, shown: string) => (n === 1 ? "1 verset" : `${shown} versets`),
+    translations: "Ces versets suivent des traductions anglaises\u202f: une Bible française peut nommer ce lieu dans des versets légèrement différents.",
+    legend: "Cité dans un de vos documents",
+    cited: (verse: string) => `${verse}, cité dans un de vos documents`,
+  },
   close_vault: "Fermer ce coffre",
   vaults: "Coffres sur cet appareil",
   vault_name: "Nom du coffre",
