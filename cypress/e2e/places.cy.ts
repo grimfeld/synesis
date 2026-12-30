@@ -465,6 +465,87 @@ describe("Places", () => {
     });
   });
 
+  describe("a Place made from a link to a missing page", () => {
+    freshVaultEachTest();
+    beforeEach(() => cy.openApp());
+
+    const lookup = "[data-testid=create-link] [data-testid=gazetteer] input";
+    const missing = (target: string) => {
+      cy.bridge("create_document", { docType: "note", title: "On the road", fields: {}, body: `Paul came to [[${target}]].\n` });
+      cy.openApp();
+      cy.get("[data-testid=group-unresolved]").click();
+      cy.get("[data-testid=unresolved-item]").contains(target).click();
+      cy.get("[data-testid=create-link]").should("exist");
+      cy.get("[data-testid=new-doc-type-place]").click();
+    };
+
+    it("Missing page: the Bible places list gives the Place its position and ID, and the link resolves to it (PLAN §42)", () => {
+      missing("Lystra");
+      // The list is offered for the link's own name.
+      cy.get(lookup).should("have.value", "Lystra").and("have.focus");
+      cy.get("[data-testid=gazetteer-option]").contains("Lystra").click();
+      cy.get("[data-testid=create-link-place]").should("contain", "Lystra");
+      cy.get("[data-testid=create-link-create]").click();
+      cy.get("[data-testid=create-link]").should("not.exist");
+      cy.hubTitle("Lystra");
+      cy.get("[data-testid=hub-map]").should("exist");
+      // The link the Note has always had now resolves to the new page.
+      cy.get("[data-testid=backlinks]").should("contain", "On the road");
+      cy.docByTitle("Lystra").then((d) => {
+        expect(d.type).to.equal("place");
+        cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+          expect(text).to.match(/^bible_place: \w+$/m);
+          expect(text).to.match(/^lat: /m);
+          expect(text).to.match(/^lon: /m);
+        });
+      });
+      // The Note is not rewritten.
+      cy.docByTitle("On the road").then((d) =>
+        cy.task<string>("file:read", vaultFile(d.path)).should("contain", "Paul came to [[Lystra]]."),
+      );
+    });
+
+    it("Missing page: a pick under another name keeps the link's title, the Bible names becoming Aliases (PLAN §42)", () => {
+      missing("Pisidian Antioch");
+      cy.get(lookup).clear().type("Antioch");
+      cy.get("[data-testid=gazetteer-option][data-id=a6c704a]").click();
+      cy.get("[data-testid=create-link-create]").click();
+      cy.hubTitle("Pisidian Antioch");
+      cy.get("[data-testid=backlinks]").should("contain", "On the road");
+      cy.docByTitle("Pisidian Antioch").then((d) =>
+        cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+          expect(text).to.match(/^bible_place: a6c704a$/m);
+          expect(text).to.contain("Antioch");
+        }),
+      );
+    });
+
+    it("Missing page: a name the Vault has says so, and opens that Place (PLAN §42)", () => {
+      missing("Éphèse");
+      cy.get("[data-testid=create-link] [data-testid=place-known-place]").should("contain", "You already have this Place: Ephesus");
+      cy.get("[data-testid=place-known-open]").click();
+      cy.get("[data-testid=create-link]").should("not.exist");
+      cy.hubTitle("Ephesus");
+      cy.get("[data-testid=hub-header] [data-testid=doc-title]").should("have.focus");
+    });
+
+    it("Missing page in French at phone width: the list and the notice stay inside the dialog (PLAN §42)", () => {
+      cy.bridge("set_language", { lang: "fr" });
+      // Opened from the sidebar's list, which a phone hides; the dialog is then laid out at phone width.
+      missing("Antioche");
+      cy.viewport(360, 740);
+      cy.get("[data-testid=create-link] [data-testid=place-known-place]").should("exist");
+      // Measured against the dialog, the box that clips it: its footer reaches the dialog's edges by design.
+      cy.get("[role=dialog]").then(($box) => {
+        const box = $box[0].getBoundingClientRect();
+        cy.get("[data-testid=create-link] *").each(($el) => {
+          const r = $el[0].getBoundingClientRect();
+          expect(r.right, $el.attr("data-testid") ?? $el[0].tagName).to.be.at.most(box.right + 1);
+        });
+      });
+    });
+  });
+
   it("Set location: the Antioch the page's Passage names comes first, with that verse (PLAN §40)", () => {
     cy.bridge("create_document", { docType: "place", title: "Where Paul preached", fields: {}, body: "Paul stood up in the synagogue, Acts 13:14.\n" });
     cy.bridge("create_document", { docType: "place", title: "Where the prophets met", fields: {}, body: "Prophets and teachers, Acts 13:1.\n" });
