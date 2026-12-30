@@ -343,6 +343,14 @@ impl State {
                 let text: String = arg(&a, "text")?;
                 ok(api::named_places(self.vault()?, &text).map_err(err)?)
             }
+            "hide_named_place" => {
+                let name: String = arg(&a, "name")?;
+                ok(api::hide_named_place(self.vault()?, &name).map_err(err)?)
+            }
+            "show_named_place" => {
+                let name: String = arg(&a, "name")?;
+                ok(api::show_named_place(self.vault()?, &name).map_err(err)?)
+            }
             "link_mentions" => {
                 let target: String = arg(&a, "targetId")?;
                 let mentions: Vec<api::MentionRef> = arg(&a, "mentions")?;
