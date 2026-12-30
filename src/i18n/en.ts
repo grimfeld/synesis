@@ -1012,7 +1012,12 @@ export const en = {
     "Places from OpenBible.info (CC BY 4.0), found by their name, another Bible spelling, their modern name or a Passage that names them (“Acts 13”). Pick one to fill the coordinates.",
   place_row_verses: (n: number) => (n === 1 ? "1 verse" : `${n} verses`),
   place_map_hint:
-    "Click the map to set the location, or look the place up above.",
+    "Click the map to set the location, look the place up above, or type its coordinates.",
+  coordinates: "Coordinates",
+  coordinates_expected:
+    "Type a latitude and a longitude, such as 31.7794, 35.2397.",
+  coordinates_range:
+    "Latitude goes from -90 to 90 and longitude from -180 to 180.",
   from_source: (n: string) => `from ${n}`,
   wizard: {
     step_welcome: "Welcome",

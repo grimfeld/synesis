@@ -405,6 +405,25 @@ describe("Locale layout", () => {
         });
       });
 
+      // Set location's coordinates field (#430) takes the dialog's full width
+      // on a phone, and its longest message (« La latitude va de -90 à 90 et la
+      // longitude de -180 à 180. ») wraps under it.
+      for (const width of [390, 320]) {
+        it(`keeps Set location's coordinates field and its message inside a ${width}px phone`, () => {
+          cy.viewport(width, 740);
+          cy.openApp();
+          cy.openDoc("Corinth");
+          cy.get("[data-testid=set-location-open]").click();
+          cy.get("[data-testid=set-location]").should("be.visible");
+          fillsWidth("[data-testid=set-location-coords]", "[data-testid=set-location]");
+          expectNoOverflow();
+          cy.get("[data-testid=set-location-coords]").clear().type("95, 400{enter}");
+          cy.get("[data-testid=set-location-coords-error]").should("be.visible");
+          fillsWidth("[data-testid=set-location-coords]", "[data-testid=set-location]");
+          expectNoOverflow();
+        });
+      }
+
       // Without WebGL2 the Map page explains why at length (« La Carte ne peut
       // pas être dessinée ici ») and lists the Places and Journeys (#424).
       for (const width of [390, 320]) {

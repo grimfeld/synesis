@@ -948,7 +948,12 @@ export const fr: Dict = {
     "Lieux d’OpenBible.info (CC BY 4.0), à chercher par leur nom, une autre graphie biblique, leur nom moderne ou un Passage qui les nomme (« Actes 13 »). Choisissez-en un pour remplir les coordonnées.",
   place_row_verses: (n: number) => (n === 1 ? "1 verset" : `${n} versets`),
   place_map_hint:
-    "Cliquez sur la carte pour définir la position, ou cherchez le lieu ci-dessus.",
+    "Cliquez sur la carte pour définir la position, cherchez le lieu ci-dessus ou tapez ses coordonnées.",
+  coordinates: "Coordonnées",
+  coordinates_expected:
+    "Tapez une latitude et une longitude, par exemple 31,7794 ; 35,2397.",
+  coordinates_range:
+    "La latitude va de -90 à 90 et la longitude de -180 à 180.",
   show_on_map: "Voir sur la carte",
   from_source: (n: string) => `de ${n}`,
   wizard: {

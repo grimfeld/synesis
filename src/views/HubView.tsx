@@ -458,6 +458,7 @@ export function HubView({ id }: { id: string }) {
         {type === "place" && (
           <IconButton
             label={t.set_location}
+            data-testid="set-location-open"
             onClick={() =>
               s.setDialog({
                 kind: "set-location",
