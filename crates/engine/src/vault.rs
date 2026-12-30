@@ -3213,6 +3213,7 @@ impl Vault {
             Query::PlaceTies { id } => Answer::PlaceTies(self.index.place_ties(id.as_deref())?),
             Query::Kinship => Answer::Kinship(self.index.kinship()?),
             Query::TimelineTags => Answer::DocTags(self.index.timeline_tags()?),
+            Query::DocTags => Answer::DocTags(self.index.doc_tags()?),
             Query::Journeys => Answer::Journeys(self.index.journeys()?),
             Query::PlaceFacts => Answer::PlaceFacts(self.index.place_facts()?),
             Query::KindSuggestions => Answer::KindSuggestions(self.kind_suggestions()?),

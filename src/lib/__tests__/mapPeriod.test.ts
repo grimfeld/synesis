@@ -335,6 +335,17 @@ describe("mapTagChoices", () => {
     expect(mapTagChoices(placeTags, docTags, ties, links)).toEqual(["apostle", "Coast", "exile"]);
   });
 
+  it("offers the Tag of an undated Character tied to a Place that nothing else carries", () => {
+    // Moses has no Date: the Timeline never shows him, the Map's Tags still do.
+    const moses = doc("moses", "character");
+    const lifelong = [
+      ...ties,
+      { character: moses, place: jerusalem, kind: "places", event: null, date: null, start: null, end: null },
+    ] as PlaceTie[];
+    const docTags = [{ doc: "moses", tag: "prophet" }];
+    expect(mapTagChoices(new Map(), docTags, lifelong, links)).toEqual(["prophet"]);
+  });
+
   it("offers nothing when nothing carries a Tag", () => {
     expect(mapTagChoices(new Map(), [], ties, links)).toEqual([]);
   });

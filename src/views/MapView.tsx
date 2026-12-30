@@ -198,8 +198,8 @@ export function MapView() {
   });
   // The Period (CONTEXT.md) needs every Date, which Place each Event names,
   // and who is in which Place, so it can keep what overlaps it, mark Events at
-  // their Place, and say who is there; with the Tags of what is dated, the
-  // shared Tags offer those of what is tied to a Place.
+  // their Place, and say who is there; with every document's Tags, dated or
+  // not, the shared Tags offer those of what is tied to a Place.
   const { data: datedData } = useQuery<{
     rows: DatedProperty[];
     links: EventLink[];
@@ -217,7 +217,7 @@ export function MapView() {
         api.eventLinks(),
         api.placeTies(),
         api.regions(),
-        api.timelineTags(),
+        api.docTags(),
       ]);
       return { rows, links, ties, members, docTags };
     },
