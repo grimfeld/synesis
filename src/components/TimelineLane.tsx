@@ -115,6 +115,30 @@ export function LaneMark({
     const r = e.currentTarget.getBoundingClientRect();
     act(e.currentTarget, r.left + r.width / 2, r.bottom, "keyboard", true);
   };
+  // Shown while the mark holds the keyboard focus, around its bar, point or count.
+  const ringClass = "pointer-events-none hidden fill-none stroke-ring group-focus-visible/mark:inline";
+  const ring =
+    p.x2 != null ? (
+      <rect
+        data-testid="tl-focus-ring"
+        x={p.x - 3}
+        y={mid - (onLane ? 4 : 7) - 3}
+        width={p.x2 - p.x + 6}
+        height={(onLane ? 8 : 14) + 6}
+        rx={6}
+        strokeWidth={2}
+        className={ringClass}
+      />
+    ) : (
+      <circle
+        data-testid="tl-focus-ring"
+        cx={p.x}
+        cy={cy}
+        r={(cluster ? 9 : onLane ? 4 : 6) + 4}
+        strokeWidth={2}
+        className={ringClass}
+      />
+    );
   return (
     <g
       data-testid={cluster ? ids.cluster : ids.mark}
@@ -128,7 +152,9 @@ export function LaneMark({
       aria-label={
         cluster ? t.tl_cluster_label(p.marks.length, p.marks.map(markName).join("; ")) : markName(m)
       }
-      className="cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      // The focus ring is drawn (`ring` below): an outline on an SVG group
+      // is not painted everywhere.
+      className="group/mark cursor-pointer outline-none"
       onClick={click}
       onKeyDown={key}
       onPointerEnter={(e) =>
@@ -173,6 +199,7 @@ export function LaneMark({
           strokeDasharray={look.dash}
         />
       )}
+      {ring}
       {inlineLabel && p.label != null && !cluster && !onLane && (
         <text
           x={(p.x2 ?? p.x) + 8}

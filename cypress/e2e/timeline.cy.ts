@@ -1252,6 +1252,23 @@ describe("Timeline", () => {
     });
   });
 
+  it("rings a mark and a Cluster that hold the keyboard focus", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("David").then((david) => {
+      const shown = ($el: JQuery<HTMLElement>) => {
+        const ring = $el.find("[data-testid=tl-focus-ring]")[0];
+        expect(ring, "a focus ring").to.exist;
+        expect(getComputedStyle(ring).display).not.to.equal("none");
+      };
+      const hidden = ($el: JQuery<HTMLElement>) =>
+        expect(getComputedStyle($el.find("[data-testid=tl-focus-ring]")[0]).display).to.equal("none");
+      cy.get(`${laneOf(david.id)} [data-testid=tl-mark][data-doc=${david.id}]`).first().as("mark").should(hidden);
+      cy.get("@mark").focus().should("have.focus").and(shown);
+      cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]").first().focus().should(shown);
+      cy.get("@mark").should(hidden);
+    });
+  });
+
   it("closes the pick when its document is deleted", () => {
     cy.bridge<{ summary: { id: string } }>("create_document", {
       docType: "character",
