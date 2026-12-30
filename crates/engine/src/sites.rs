@@ -414,10 +414,10 @@ pub fn place_sites(fm: &Map<String, Value>) -> PlaceSites {
     let position = number_field(fm, "lat")
         .zip(number_field(fm, "lon"))
         .filter(|(lat, lon)| on_earth(*lat, *lon));
+    if let Some(id) = text("bible_place") {
+        place_region(&mut sites, &id, position);
+    }
     if let Some(position) = position {
-        if let Some(id) = text("bible_place") {
-            place_region(&mut sites, &id, position);
-        }
         let main = take_main(&mut sites, position, text("modern_name"));
         sites.insert(0, main);
     }
@@ -444,9 +444,11 @@ pub fn place_sites(fm: &Map<String, Value>) -> PlaceSites {
     }
 }
 
-/// A region the list put in the middle of its outline (PLAN §46.5) is at the
-/// list's site for it, not at a position the user set.
-fn place_region(sites: &mut [Site], id: &str, position: (f64, f64)) {
+/// The list's best site for a region is in the middle of its outline, where
+/// the list puts the region (PLAN §46.5), so it comes back there after a swap.
+/// Only a Place still at the source's position, from before outlines, has the
+/// site there.
+fn place_region(sites: &mut [Site], id: &str, position: Option<(f64, f64)>) {
     let Some(hit) = gazetteer::by_id(id).filter(|h| h.kind.as_deref() == Some("region")) else {
         return;
     };
@@ -456,7 +458,8 @@ fn place_region(sites: &mut [Site], id: &str, position: (f64, f64)) {
     else {
         return;
     };
-    if gazetteer::km(position, (hit.lat, hit.lon)) <= AT_SITE_KM {
+    let at_source = |p| gazetteer::km(p, (best.lat, best.lon)) <= AT_SITE_KM;
+    if !position.is_some_and(at_source) {
         (best.lat, best.lon) = (hit.lat, hit.lon);
     }
 }
@@ -576,7 +579,7 @@ mod tests {
         assert!(egypt(30.1294, 31.3075).settled);
         let moved = egypt(25.7, 32.6);
         assert_eq!(main(&moved).unwrap().origin, SiteOrigin::Position);
-        assert_eq!(moved.sites[1].lat, 30.1294);
+        assert_eq!((moved.sites[1].lat, moved.sites[1].lon), (hit.lat, hit.lon));
     }
 
     #[test]
@@ -837,6 +840,41 @@ mod tests {
         let p = place_sites(&swap(EMMAUS, "El Qubeibeh"));
         // The old main site is one of the list's: it stays, nothing written.
         assert_eq!(first(&p), ["El Qubeibeh", "Qalunya", "Emmaus Nicopolis"]);
+    }
+
+    #[test]
+    fn every_place_of_the_list_comes_back_from_any_other_site_to_where_it_was() {
+        let mut moved_by_a_swap = vec![];
+        for id in LISTED.keys() {
+            let hit = gazetteer::by_id(id).unwrap();
+            let start = parse_frontmatter(&format!(
+                "bible_place: {id}\nlat: {}\nlon: {}\n",
+                hit.lat, hit.lon
+            ));
+            let p = place_sites(&start);
+            for other in &p.sites[1..] {
+                let to = |sites: &PlaceSites, s: &Site| {
+                    let same = |x: &&Site| (&x.name, x.score) == (&s.name, s.score);
+                    let s = sites.sites.iter().find(same).unwrap();
+                    SiteEdit::UseMain {
+                        site: SiteRef {
+                            name: s.name.clone(),
+                            lat: s.lat,
+                            lon: s.lon,
+                            main: s.main,
+                        },
+                        unnamed: String::new(),
+                    }
+                };
+                let away = edited(&start, &to(&p, other));
+                let back = edited(&away, &to(&place_sites(&away), &p.sites[0]));
+                let at = number_field(&back, "lat").zip(number_field(&back, "lon"));
+                if at != Some((hit.lat, hit.lon)) {
+                    moved_by_a_swap.push(format!("{} by {:?}", hit.name, other.name));
+                }
+            }
+        }
+        assert_eq!(moved_by_a_swap, Vec::<String>::new());
     }
 
     #[test]
