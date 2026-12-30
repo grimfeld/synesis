@@ -115,8 +115,17 @@ export type Dialog =
   | { kind: "delete"; id: string }
   /** Link my Places to the Bible places list (PLAN §50): every Place without an ID, or only `ids`. */
   | { kind: "link-places"; ids?: string[] }
-  /** Merge the Place `id` with another (ADR 0032). */
-  | { kind: "merge-places"; id: string }
+  /**
+   * Merge the Place `id` with another (ADR 0032): `other` when it is known
+   * already (a pair the sidebar lists). `returnFocus` puts the focus back
+   * where it was opened from, told whether the Merge was made.
+   */
+  | {
+      kind: "merge-places";
+      id: string;
+      other?: string;
+      returnFocus?: (merged: boolean) => void;
+    }
   /** A multi-document write the user should see the extent of before it runs. */
   | {
       kind: "confirm";

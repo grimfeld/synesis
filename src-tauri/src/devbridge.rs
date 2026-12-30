@@ -392,6 +392,8 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
         "set_appearance" => ok(set_appearance(state, arg(&a, "appearance")?)?),
         "place_kinds" => ok(place_kinds(state)?),
         "set_place_kinds" => ok(set_place_kinds(state, arg(&a, "kinds")?)?),
+        "place_duplicates" => ok(place_duplicates(state)?),
+        "mark_not_same_places" => ok(mark_not_same_places(state, arg(&a, "a")?, arg(&a, "b")?)?),
         "gazetteer" => ok(gazetteer(
             state,
             arg(&a, "query")?,

@@ -793,6 +793,24 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // "Lieux qui semblent n’en faire qu’un", two long titles with their
+      // paths, and Fusionner beside Pas le même (spec #486): pairs and their
+      // buttons wrap inside the sidebar on a 320px phone.
+      it("keeps the Places that look like one inside the sidebar on a narrow phone", () => {
+        cy.bridge("create_document", {
+          docType: "place",
+          title: "Antioch on the Orontes, the capital of Roman Syria",
+          fields: { bible_place: "ae41ab4" },
+        });
+        cy.viewport(320, 640);
+        cy.openApp();
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=group-ambiguous]").click();
+        cy.get("[data-testid=place-duplicate]").should("have.length", 1);
+        cy.get("[data-testid=place-duplicate-not-same]").should("be.visible");
+        expectNoOverflow();
+      });
+
       it("keeps the Folder menus and the name dialog inside the screen", () => {
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=group-menu-note]").click();
