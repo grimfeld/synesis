@@ -317,8 +317,9 @@ export function layoutPickedLane(
  * What the New Event window opens with after a double-click or a press and
  * hold on an empty spot (#446): the Start Date, `start` as the engine wrote
  * it, and on the picked Subject's Lane that Character or Place, as the New
- * dialog's fields hold them (a Place by its title, the Characters as their
- * list). Nothing is written until Create.
+ * dialog's fields hold them (a Place by its title, with `place_link` the link
+ * to that very Place, a path link when its title is shared; the Characters
+ * as their list). Nothing is written until Create.
  */
 export function spotEventFields(
   start: string,
@@ -327,7 +328,10 @@ export function spotEventFields(
 ): Record<string, string> {
   const fields: Record<string, string> = { start };
   const doc = subject?.doc;
-  if (doc?.type === "place") fields.place = doc.title;
+  if (doc?.type === "place") {
+    fields.place = doc.title;
+    fields.place_link = tieEntry(doc, docs);
+  }
   if (doc?.type === "character")
     fields.characters = pickTie(undefined, {
       id: doc.id,

@@ -365,7 +365,10 @@ export const FRONTMATTER: Record<
   },
   event: (f) => {
     const out: Frontmatter = spanOf("event", f);
-    if (f.place) out.place = `[[${f.place}]]`;
+    // `place_link` is the link to the Place picked (`tieEntry`: a path link
+    // when its title is shared); a bare title is linked by name.
+    if (f.place_link) out.place = f.place_link;
+    else if (f.place) out.place = `[[${f.place}]]`;
     // Always a list, even of one: the shape an Event's `characters` keeps.
     const characters = pickedTies(f.characters).map((c) => c.entry);
     if (characters.length) out.characters = characters;

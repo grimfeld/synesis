@@ -567,6 +567,20 @@ describe("spotEventFields", () => {
     expect(written(fields)).toEqual({ start: "33 CE", place: "[[Ephesus]]" });
   });
 
+  it("links the picked Place itself when another Place shares its title", () => {
+    // Two Places called Antioch: the Lane's is the one in `places/syria/`.
+    const pisidia = { ...doc("Antioch", "place"), id: "pisidia", path: "places/pisidia/Antioch.md" };
+    const syria = { ...doc("Antioch", "place"), id: "syria", path: "places/syria/Antioch.md" };
+    const fields = spotEventFields("33 CE", lane(syria, []), [pisidia, syria]);
+    expect(fields.place).toBe("Antioch");
+    expect(written(fields)).toEqual({ start: "33 CE", place: "[[places/syria/Antioch|Antioch]]" });
+    // Another Place typed in the dialog clears the link (Dialogs.tsx): the name typed wins.
+    expect(written({ ...fields, place: "Ephesus", place_link: "" })).toEqual({
+      start: "33 CE",
+      place: "[[Ephesus]]",
+    });
+  });
+
   it("names no other kind of Subject", () => {
     const journey = doc("First journey", "journey");
     expect(written(spotEventFields("33 CE", lane(journey, []), [journey]))).toEqual({
