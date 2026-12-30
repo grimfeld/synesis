@@ -268,6 +268,18 @@ describe("Hiding a Bible place named in the text", () => {
     names(["Philippes", "Bérée"]);
   });
 
+  it("says so when Undo cannot show the name again, and keeps it hidden", () => {
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes et Thessalonique.\n");
+    hide("Philippes").click();
+    names(["Thessalonique"]);
+    expectConsoleErrors("disk full");
+    cy.answer("show_named_place", () => Promise.reject("disk full"));
+    toastWith("Philippes hidden for this Vault").find("button").contains("Undo").click();
+    toastWith("Could not show Philippes again: disk full").should("be.visible");
+    names(["Thessalonique"]);
+    hiddenLine().should("have.text", "Hidden names (1)");
+  });
+
   it("puts the focus on the previous row when the last one is hidden", () => {
     write("Paul en Macédoine", "Paul quitta Troas pour Philippes et Thessalonique.\n");
     hide("Thessalonique").click();
@@ -376,6 +388,28 @@ describe("Bringing back a hidden Bible place", () => {
     show("Philippes").click();
     names(["Philippes"]);
     hide("Philippes").should("have.focus");
+  });
+
+  it("puts the focus on the group's header when the text no longer names the restored name, and leaves it there", () => {
+    hidden("Philippes");
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes et Athènes.\n");
+    // The text moved on while the name was being shown: the answer after the show leaves it out.
+    let without = true;
+    type Answer = { places: { name: string }[]; hidden: string[] };
+    cy.answer("named_places", (_args, real) => {
+      const a = real() as Answer;
+      return without ? { ...a, places: a.places.filter((p) => p.name !== "Philippes") } : a;
+    });
+    hiddenLine().click();
+    show("Philippes").click();
+    hiddenLine().should("not.exist");
+    names(["Athènes"]);
+    group().find("button").first().should("have.focus");
+    // A later answer that offers it does not take the focus from the text.
+    cy.then(() => (without = false));
+    cy.get(".cm-content").click().type("{end} Amen.");
+    names(["Philippes", "Athènes"]);
+    cy.get(".cm-content").should("have.focus");
   });
 
   it("says so when the name cannot be shown again, and keeps it in the list", () => {

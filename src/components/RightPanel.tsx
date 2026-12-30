@@ -1519,7 +1519,9 @@ export function NamedPlaces({
   const hiddenId = useId();
   const root = useRef<HTMLDivElement>(null);
   const shown = more ? items : items.slice(0, NAMED_PLACES_SHOWN);
-  const links = () => [...(root.current?.querySelectorAll<HTMLElement>("[data-testid=named-place-link]") ?? [])];
+  const rowButtons = (kind: "link" | "hide") => [
+    ...(root.current?.querySelectorAll<HTMLElement>(`[data-testid=named-place-${kind}]`) ?? []),
+  ];
   // The Bible places being made or made, by place, so a second click (or a
   // second name of the same place) does not make a second Place: held until
   // the Vault's answer no longer offers the place.
@@ -1530,31 +1532,38 @@ export function NamedPlaces({
   // A row hidden goes the same way, the focus on the ✕ of the row that takes
   // its place, else the last ✕ left, else the group's header while it stays.
   const gone = useRef<{ name: string; i: number; via: "link" | "hide" } | null>(null);
-  // The name Undo brought back, until the Vault's answer offers it again: the
-  // focus then goes to its row.
-  const back = useRef<string | null>(null);
+  // The name Undo or Show again brings back, until the first answer after the
+  // show: the focus then goes to its row, else (the text no longer names it)
+  // to the group's header. An answer while the show is still on its way only
+  // moves the focus if it already offers the name.
+  const back = useRef<{ name: string; shown: boolean } | null>(null);
   const itemsNow = useRef(items);
   itemsNow.current = items;
   const focusAfterGone = () => {
     const g = gone.current;
     if (!g || itemsNow.current.some((n) => n.name === g.name)) return;
     gone.current = null;
-    const all = g.via === "link" ? links() : hides();
-    (
-      all[g.i] ??
-      all.at(-1) ??
-      root.current?.querySelector<HTMLElement>("button") ??
-      root.current?.previousElementSibling?.querySelector<HTMLElement>("button")
-    )?.focus();
+    const all = rowButtons(g.via);
+    (all[g.i] ?? all.at(-1) ?? header())?.focus();
   };
+  // The group's header, else the Linkable names' while the group is gone.
+  const header = () =>
+    root.current?.querySelector<HTMLElement>("button") ??
+    root.current?.previousElementSibling?.querySelector<HTMLElement>("button");
   const focusBack = () => {
-    const name = back.current;
-    if (name == null || !itemsNow.current.some((n) => n.name === name)) return;
+    const b = back.current;
+    if (b == null) return;
+    const i = itemsNow.current.findIndex((n) => n.name === b.name);
+    if (i < 0) {
+      if (!b.shown) return;
+      back.current = null;
+      header()?.focus();
+      return;
+    }
     back.current = null;
-    const i = itemsNow.current.findIndex((n) => n.name === name);
     if (i >= NAMED_PLACES_SHOWN) setMore(true);
     // After the render that shows it.
-    requestAnimationFrame(() => hides().find((b) => b.dataset.target === name)?.focus());
+    requestAnimationFrame(() => rowButtons("hide").find((h) => h.dataset.target === b.name)?.focus());
   };
   useEffect(() => {
     const offered = new Set(items.flatMap((n) => n.places.map((p) => p.id)));
@@ -1566,21 +1575,25 @@ export function NamedPlaces({
   useEffect(() => {
     if (hidden.length === 0) setHiddenOpen(false);
   }, [hidden.length]);
-  // Show again: the focus goes to the restored row once the Vault's answer
-  // offers it (as Undo's does); on failure the name stays in the list, the
-  // focus on its button.
+  // Show again, and Undo: the focus goes to the restored row once the Vault's
+  // answer offers it (see `back`); on failure the name stays hidden, the focus
+  // where it was.
   const showAgain = async (name: string) => {
-    back.current = name;
+    const b = { name, shown: false };
+    back.current = b;
     try {
       await onShow(name);
     } catch (e) {
-      back.current = null;
+      if (back.current === b) back.current = null;
       toast.error(t.named_place_show_failed(name, String(e)));
       return;
     }
-    focusBack();
+    if (back.current !== b) return;
+    // The answer after the show is on its way; one that already offers the
+    // name moves the focus now.
+    if (itemsNow.current.some((n) => n.name === name)) focusBack();
+    else b.shown = true;
   };
-  const hides = () => [...(root.current?.querySelectorAll<HTMLElement>("[data-testid=named-place-hide]") ?? [])];
   const hide = async (n: NamedPlace, i: number) => {
     try {
       await onHide(n.name);
@@ -1598,13 +1611,7 @@ export function NamedPlaces({
           // once the focus leaves it, which would undo the move to the
           // restored row: let it do so now, before the row is back.
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-          back.current = n.name;
-          onShow(n.name)
-            .then(focusBack)
-            .catch((e) => {
-              back.current = null;
-              toast.error(t.named_place_show_failed(n.name, String(e)));
-            });
+          void showAgain(n.name);
         },
       },
     });
@@ -1689,7 +1696,7 @@ export function NamedPlaces({
                         picked.current = null;
                         if (!p) return;
                         e.preventDefault();
-                        links()[p.i]?.focus();
+                        rowButtons("link")[p.i]?.focus();
                         void link(p.n, p.i, p.hit);
                       }}
                     >
