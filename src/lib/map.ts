@@ -396,8 +396,8 @@ export function pickedPlace(hit: GazetteerHit, lang: Lang, places: DocSummary[])
 }
 
 /**
- * The Aliases a Bible place picked for a page that keeps `title` gets (a
- * missing page made a Place, PLAN §43): the pick's names, its plain one and
+ * The Aliases a Bible place picked for a page titled `title` gets (the New
+ * Place dialog, and a missing page made a Place, PLAN §43): the pick's names, its plain one and
  * the other language's, other than `title`. A title that says which place it
  * is ("Antioch (of Pisidia)") is not among them: no text names it so, and
  * its plain name already is one.

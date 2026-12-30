@@ -1279,7 +1279,7 @@ const TYPE_FIELDS: Record<
           const kept = title.trim() && title !== f.picked_title ? title : null;
           if (!kept) setTitle(picked.title);
           set("picked_title", picked.title);
-          const form = pickedPlaceForm(h, picked.aliases.filter((a) => a !== kept));
+          const form = pickedPlaceForm(h, aliasesUnder(picked, kept ?? picked.title));
           for (const [k, v] of Object.entries(form)) set(k, v);
         }}
       />

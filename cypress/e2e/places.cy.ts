@@ -41,6 +41,21 @@ describe("Places", () => {
     });
   });
 
+  it("New Place: a pick under a title typed by hand keeps the pick's own name as an Alias (PLAN §43)", () => {
+    cy.runCommand("New Place");
+    cy.get("[data-testid=new-doc-title]").type("Lystre");
+    cy.get("[data-testid=gazetteer] input").type("Lystra");
+    cy.get("[data-testid=gazetteer-option]").contains("Lystra").click();
+    cy.get("[data-testid=new-doc-title]").should("have.value", "Lystre");
+    cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
+    cy.hubTitle("Lystre");
+    cy.docByTitle("Lystre").then((d) =>
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+        expect(text).to.match(/^aliases:(\s*-\s*|\s*\[\s*)"?Lystra"?\s*\]?$/m);
+      }),
+    );
+  });
+
   it("New Place: a Bible place is picked with the keyboard, and Escape closes only the list", () => {
     cy.runCommand("New Place");
     cy.get("[data-testid=gazetteer] input").type("Antioch");
