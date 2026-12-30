@@ -373,7 +373,8 @@
 /* Borders, routes and the Border being drawn: one SVG over the canvas, under the pins. Only
    the shapes that answer a click or a hover take the pointer; the rest pan the map. */
 .map-overlay { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.map-overlay path { stroke-linecap: round; stroke-linejoin: round; }
+/* Shapes are scaled with the zoom (mapOverlay); their strokes and dashes stay in screen pixels. */
+.map-overlay path { stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .map-overlay .is-interactive { pointer-events: visiblePainted; cursor: pointer; }
 /* Every element on the Map is a zero-size box at its point; what it draws hangs off it. */
 .maplibregl-marker.map-place-icon, .maplibregl-marker.map-event-icon, .maplibregl-marker.map-arrow, .maplibregl-marker.map-border-corner { width: 0; height: 0; }

@@ -235,9 +235,15 @@ describe("Map", () => {
       .and("contain", "6");
   });
 
-  // Read a drawn path's points back from its `d`, in the map's own pixels.
-  const pathPoints = (d: string) =>
-    [...d.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+  // Read a drawn path's points back from its `d`, through its group's
+  // transform (mapOverlay), in the map's own pixels.
+  const pathPoints = (el: Element) => {
+    const ctm = (el as SVGGraphicsElement).getCTM()!;
+    return [...(el.getAttribute("d") ?? "").matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map((m) => {
+      const p = new DOMPoint(Number(m[1]), Number(m[2])).matrixTransform(ctm);
+      return { x: p.x, y: p.y };
+    });
+  };
   const centreOf = (el: Element, origin: DOMRect) => {
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2 - origin.left, y: r.top + r.height / 2 - origin.top };
@@ -259,7 +265,7 @@ describe("Map", () => {
     cy.get("[data-testid=map] .map-overlay").then(($svg) => {
       const origin = $svg[0].getBoundingClientRect();
       // Each leg's arrow sits on its 60% point and follows the next step of the line.
-      const legs = [...$svg[0].querySelectorAll(".map-route")].map((el) => pathPoints(el.getAttribute("d") ?? ""));
+      const legs = [...$svg[0].querySelectorAll(".map-route")].map((el) => pathPoints(el));
       cy.get("[data-testid=map] [data-testid=map-arrow]").each(($a) => {
         const at = centreOf($a[0], origin);
         const leg = legs.find((pts) => {
@@ -285,7 +291,7 @@ describe("Map", () => {
     cy.get("[data-testid=map] [data-testid=map-tip]").should("not.exist");
     cy.get("[data-testid=map] .map-overlay").then(($svg) => {
       const origin = $svg[0].getBoundingClientRect();
-      const pts = pathPoints($svg[0].querySelector(".map-route")!.getAttribute("d") ?? "");
+      const pts = pathPoints($svg[0].querySelector(".map-route")!);
       const p = pts[Math.floor(pts.length / 2)];
       cy.get("[data-testid=map] .map-route")
         .first()
