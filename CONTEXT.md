@@ -270,7 +270,7 @@ The view that plots every Place with coordinates, and draws Journeys as routes t
 _Avoid_: Atlas, Globe, Geography view
 
 **Border**:
-The drawn outline of a region Place: the land it covered. A region's Border does not change over time; when the land changes hands it becomes another Place with its own Span and Border, as the Kingdom of Judah and the Roman province of Judea are two Places. A Place lies inside a region when it lies within that region's Border.
+The drawn outline of a region Place: the land it covered. A region's Border does not change over time; when the land changes hands it becomes another Place with its own Span and Border, as the Kingdom of Judah and the Roman province of Judea are two Places. A Place lies inside a region when it lies within that region's Border. A Border may start as a rough one that comes with the app, which says about where the region was and not where its edge ran; editing it makes it the user's own.
 _Avoid_: Shape, polygon, outline, territory
 
 **Pane**:

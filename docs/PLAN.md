@@ -1280,7 +1280,7 @@ The Timeline knew *when* but not *where*, the Map *where* but not *when* (§19.6
 - A `region` link on a Place as a second way of saying "inside": two answers to "is Bethlehem in Judah?" would drift apart.
 - Per-Stop dates on Journeys.
 - Characters as marks of their own on the Map: the pin card lists them instead, so the Map does not fill with people.
-- A bundled dataset of historical borders.
+- A bundled dataset of historical borders. *Still declined (§46):* the rough Borders that come with the app say about where a region was, not where its Border ran in a given year, and one enters the Vault only when the user asks.
 
 ### Open
 
@@ -1630,7 +1630,7 @@ The lookup (`api::gazetteer`) says which Vault Place each Bible place is: `gazet
 
 1. **By ID first.** A Place whose `bible_place` leads to an entry is that entry (`same`), whatever its title or position now: renamed or moved, it is still recognized.
 2. **Else by name.** Its title and each Alias are compared, accents and case aside, with each entry's English name (its number dropped) and French name.
-3. **Then by position.** Exactly one entry of that name within 50 km (`SAME_PLACE_KM`, great-circle distance) is `same`. Two or more within 50 km are each `unsure`, and `near` lists them, most-mentioned first. None within 50 km, or no position, ties every entry of that name as `name` only. 50 km is about the half degree the kind lookup uses (§27.13); of the 98 names shared by places at different spots, 25 have two within 50 km, hence a question rather than the nearest.
+3. **Then by position.** Exactly one entry of that name within 50 km (`SAME_PLACE_KM`, great-circle distance) is `same`. Two or more within 50 km are each `unsure`, and `near` lists them, most-mentioned first. None within 50 km, or no position, ties every entry of that name as `name` only. 50 km is about the half degree the kind lookup uses (§27.13); of the 98 names shared by places at different spots, 25 have two within 50 km, hence a question rather than the nearest. The distance is from the source's position; only when no entry of the name is within 50 km of that is it from the middle of a region's outline, where the list now puts it (§46.5).
 4. **A region whose name only one entry has** is `same` with or without a position.
 5. **An ID no entry has** is ignored, and the name rule applies.
 
@@ -1695,6 +1695,22 @@ The Map's land was a faint grey relief, pre-drawn at zooms 3–7, that went blur
 
 The small map on a Place's page and the map in Set location (#412's part 3). They stay on Leaflet and lose their relief with `public/atlas/relief/`: until part 3 they draw the atlas's land, lakes and rivers flat. Remembering the view, the pin card, grouping pins and heights in the card (#413). Rearranging the filters (#414). Bible places the Vault does not hold, satellite photos, a tilted 3D view, printing or exporting, and any street map.
 
+## 46. Rough Borders (spec #397, part 6 of 6 on creating and identifying Places)
+
+A region had no area until its user drew or imported a Border, so it contained no Place, and until then it was one point: Egypt near Cairo, Judea on Jerusalem. The app now holds a rough outline of the regions OpenBible.info outlines, and offers it as a starting Border. Vocabulary in [CONTEXT.md](../CONTEXT.md): **Border**, which may start as a rough one.
+
+### Decided
+
+1. **Offered, never added.** A region's page, and the Command list from it, offer **Use a rough Border** when the app has an outline for it and it has no Border. Nothing else adds one: a Border also decides which Places a region contains, and so what the Period and Places filters show.
+2. **The outlines** are OpenBible.info's own drawings (CC BY 4.0). Each comes in up to nine bands of confidence, from loose (10%) to strict (90%); the third loosest (30%) is used. The middle one leaves Thebes out of Egypt and Asshur out of Assyria. An outline with fewer than three bands is left out. The 30% band of Judea leaves out Hebron, which the user can change by editing it. `scripts/rough-borders.mjs` builds them into `crates/engine/data`, so it works offline.
+3. **Which region gets which outline.** The one OpenBible identifies it with where the list of Bible places puts it, so two names of one region (Syria and Aram, Shinar and Babylonia) share an outline. A place that is only somewhere inside an outlined region (Uz, in Edom) has none. Entries the list merges into one (Judea 1 and 2, §40) share the outline of either. A Vault's region is matched by its `bible_place` ID, else as the pickers recognize it (§43); a name that could mean several places is not guessed at.
+4. **An ordinary Border.** Using one writes a `.geojson` file beside the Place, as Import Border does. The file says it is a rough one in a top-level member, `"rough": "OpenBible.info"`, kept as `updated` is (ADR 0023), so the credit travels with it. Drawing or editing in the app writes the file without it; Import Border still copies a file whole, so a rough Border's file imported again is still a rough one. While it is there the page says the Border is approximate and credits OpenBible.info. The Place's position does not change. If the file cannot be written, the Place is left as it was and the rough Border is still offered.
+5. **Where a picked region sits.** A region picked from the list is placed in the middle of its outline when it has one: the middle of its area, or where the outline bends around that, the middle of the widest stretch inside it at that latitude (`rough_border::middle`). Egypt moves from near Cairo about 200 km south; Judea, whose outline is centred near Jerusalem, only about 4 km west of it. A region without an outline, and every Place that is not a region, keeps the source's position, and `gazetteer.tsv` still holds the source's for all. Places already in a Vault do not move, and are still recognized at the position the list used to give (§43, Recognition 3), with the kind it gave them (§27.13); one placed in the middle, within 0.05 degree, is also given its region's kind.
+
+### Out of scope
+
+Borders for a given date, the kingdoms of Israel and Judah (the source does not outline them), outlines from OpenStreetMap (ODbL), adding rough Borders to many regions at once, and how the Map shows that a Border is rough (#417).
+
 ## 47. Possible sites and the verses that name a Place (specs #501 and #502, parts 1 and 2 of #396)
 
 A Place's page gave one exact position, even when nobody is sure of it: the list pinned Emmaus at one site although its source names several and rates the first at about a third of full confidence, and there was nowhere to record another site a book argues for. Decision record: ADR 0033. Vocabulary in [CONTEXT.md](../CONTEXT.md): **Possible site**.
@@ -1706,7 +1722,7 @@ A Place's page gave one exact position, even when nobody is sure of it: the list
 1. **One main site, any number of others.** The main site is the Place's position, in `lat`, `lon` and `modern_name` as before; Journeys, regions and the pin use it alone. No file is migrated.
 2. **The list's sites** are in `crates/engine/data/gazetteer-sites.tsv`, written by `scripts/gazetteer.mjs` from the same OpenBible data as the list of Bible places: name, position and OpenBible's confidence out of 1,000. An entry that is not a site ("unknown location", for Eden) is left out. They are read through `bible_place` (§43 "The ID"), a merged entry's ID included, and never copied into the file.
 3. **The user's own** are in `possible_sites`, a built-in list Property of readable text: `possible_sites: ["Deir el Azar (31.809, 35.1038)"]`. A Place without an ID can have them too.
-4. **Which one is main.** The site within 100 m of the Place's position, the nearest first (positions are written to four decimals); of two at one point, the one `modern_name` names. When there is none, the position itself is the main site and stays so: it goes by `modern_name`, or by "The position you set" when it has no modern name or that name is a listed site's, somewhere else.
+4. **Which one is main.** The site within 100 m of the Place's position, the nearest first (positions are written to four decimals); of two at one point, the one `modern_name` names. When there is none, the position itself is the main site and stays so: it goes by `modern_name`, or by "The position you set" when it has no modern name or that name is a listed site's, somewhere else. A region the list puts in the middle of its outline (§46) is at the list's own site for it there.
 5. **One model.** `sites::place_sites` (`crates/engine/src/sites.rs`) works all this out from the front matter alone, so the Map rework can use it for every Place at once. The page asks for it with its live front matter (`place_sites`, `src/lib/usePlaceSites.ts`).
 
 #### How sure the main site is

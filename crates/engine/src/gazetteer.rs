@@ -7,6 +7,7 @@
 
 use crate::names::normalize;
 use crate::parser;
+use crate::rough_border;
 use crate::scripture::{Passage, VerseId};
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
@@ -150,7 +151,12 @@ impl Row {
 
 /// A place as it is offered: one row, with the rows merged into it.
 struct Place {
+    /// Its position is where the list puts it: for a region with an outline,
+    /// the middle of that (PLAN §46.5).
     hit: GazetteerHit,
+    /// Where the source puts it: where the list put every place before §46,
+    /// so where a Vault may have it.
+    source: (f64, f64),
     /// Every verse of its rows, canonical order.
     verses: Vec<VerseId>,
     /// Its own ID, then those of the rows merged into it.
@@ -274,6 +280,7 @@ static PLACES: Lazy<Vec<Place>> = Lazy::new(|| {
         }
         at.insert(&row.id, places.len());
         places.push(Place {
+            source: (row.lat, row.lon),
             verses: row.verses.clone(),
             keys: vec![],
             ids: vec![&row.id],
@@ -298,6 +305,11 @@ static PLACES: Lazy<Vec<Place>> = Lazy::new(|| {
         });
     }
     for p in &mut places {
+        if p.hit.kind.as_deref() == Some("region") {
+            if let Some([lat, lon]) = rough_border::middle(&p.ids) {
+                (p.hit.lat, p.hit.lon) = (lat, lon);
+            }
+        }
         p.verses.sort();
         p.verses.dedup();
         p.hit.verses = p.verses.len() as u32;
@@ -375,6 +387,12 @@ pub fn verses_of(id: &str) -> &'static [VerseId] {
     place_of(id).map_or(&[], |i| &PLACES[i].verses)
 }
 
+/// The ID of the place this ID leads to, then those of the rows merged into
+/// it; empty for an ID the list does not have.
+pub fn row_ids(id: &str) -> &'static [&'static str] {
+    place_of(id).map_or(&[], |i| &PLACES[i].ids)
+}
+
 /// The index in [`PLACES`] of the place this ID leads to.
 fn place_of(id: &str) -> Option<usize> {
     BY_ID.get(id).copied()
@@ -430,7 +448,8 @@ pub(crate) fn km((lat1, lon1): (f64, f64), (lat2, lon2): (f64, f64)) -> f64 {
 ///
 /// By its `bible_place` ID when an entry has it, whatever its name and pin.
 /// Else by its title and Aliases, in either language, with its position: the
-/// one place of that name within [`SAME_PLACE_KM`] is it; two or more there
+/// one place of that name within [`SAME_PLACE_KM`] is it, measured from where
+/// the source puts it, else from the middle of its outline; two or more there
 /// are a question; none there (or no position) leaves each a name only,
 /// unless the name is a region's that no other place has.
 fn ties_of(p: &VaultPlace) -> Vec<(usize, Tie)> {
@@ -451,18 +470,32 @@ fn ties_of(p: &VaultPlace) -> Vec<(usize, Tie)> {
             return vec![(only, Tie::Same)];
         }
     }
-    let near: Vec<usize> = match p.at {
-        Some(at) => named
-            .iter()
-            .copied()
-            .filter(|i| km(at, (PLACES[*i].hit.lat, PLACES[*i].hit.lon)) <= SAME_PLACE_KM)
-            .collect(),
-        None => vec![],
+    let near_by = |position: fn(&Place) -> (f64, f64)| -> Vec<usize> {
+        let Some(at) = p.at else { return vec![] };
+        let near = |i: &usize| km(at, position(&PLACES[*i])) <= SAME_PLACE_KM;
+        named.iter().copied().filter(near).collect()
     };
+    // The source's positions first: a Place made when the list gave those is
+    // still what it was. Then the middles of the outlines.
+    let mut near = near_by(|p| p.source);
+    if near.is_empty() {
+        near = near_by(|p| (p.hit.lat, p.hit.lon));
+    }
     match near[..] {
         [] => named.into_iter().map(|i| (i, Tie::Name)).collect(),
         [one] => vec![(one, Tie::Same)],
         _ => near.into_iter().map(|i| (i, Tie::Unsure)).collect(),
+    }
+}
+
+/// The ID of the one Bible place a Vault Place is ([`recognize`]): the one it
+/// is the same as, else, for a Place with no position, the only one of its
+/// name. `None` when there is none, or its name could mean several.
+pub fn entry_of(p: &VaultPlace) -> Option<&'static str> {
+    match ties_of(p)[..] {
+        [(i, Tie::Same)] => Some(&PLACES[i].hit.id),
+        [(i, Tie::Name)] if p.at.is_none() => Some(&PLACES[i].hit.id),
+        _ => None,
     }
 }
 
@@ -499,7 +532,9 @@ pub fn recognize(mut hits: Vec<GazetteerHit>, vault: &[VaultPlace]) -> Vec<Gazet
 /// Several entries share a name ("Antioch 1" on the Orontes, "Antioch 2" in
 /// Pisidia). With coordinates, the entry nearest the Place wins, if it lies
 /// within half a degree: further than that, the Place is somewhere the
-/// gazetteer does not know. Without them, the entries must all agree.
+/// gazetteer does not know. Only a Place in the middle of a region's
+/// outline, where the list now puts it (PLAN §46.5), is that region however
+/// far that is. Without coordinates, the entries must all agree.
 ///
 /// It reads every row of the source, merged ones too, and none added by
 /// hand, so its answers are the ones it gave before rows were merged.
@@ -519,7 +554,17 @@ pub fn kind_for(title: &str, at: Option<(f64, f64)>) -> Option<String> {
         Some((lat, lon)) => {
             let d = |r: &Row| (r.lat - lat).hypot(r.lon - lon);
             let near = hits.iter().min_by(|a, b| d(a).total_cmp(&d(b)))?;
-            (d(near) <= 0.5).then(|| near.kind.clone()).flatten()
+            if d(near) <= 0.5 {
+                return near.kind.clone();
+            }
+            let in_the_middle = |r: &&&Row| {
+                place_of(&r.id).is_some_and(|i| {
+                    let p = &PLACES[i];
+                    let at = (p.hit.lat, p.hit.lon);
+                    at != p.source && (at.0 - lat).hypot(at.1 - lon) <= 0.05
+                })
+            };
+            hits.iter().find(in_the_middle)?.kind.clone()
         }
         None => {
             let first = hits[0].kind.as_ref()?;
@@ -658,6 +703,7 @@ fn typed_passage(query: &str) -> Option<Vec<Passage>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::border;
 
     /// Name and position of every row the source gives (not those added by hand).
     fn source_rows() -> Vec<(String, f64, f64)> {
@@ -1251,6 +1297,7 @@ mod tests {
                 share_fr: NameShare::Alone,
                 vault: vec![],
             },
+            source: (0.0, 0.0),
             keys: vec![Key {
                 text: key(name),
                 own: true,
@@ -1396,5 +1443,57 @@ mod tests {
         assert_eq!(near, [JERICHO_1, JERICHO_2]);
         assert!(tie.near.iter().all(|h| h.vault.is_empty() && h.verses > 0));
         assert_eq!(ties(JERICHO_2, &vault), [("j".into(), Tie::Unsure)]);
+    }
+
+    /// The places that sit in the middle of an outline, not where the source
+    /// puts them (PLAN §46).
+    fn moved() -> Vec<&'static Place> {
+        PLACES
+            .iter()
+            .filter(|p| (p.hit.lat, p.hit.lon) != p.source)
+            .collect()
+    }
+
+    #[test]
+    fn only_a_region_with_an_outline_sits_in_the_middle_of_it() {
+        let judea = &search("Judea", 1)[0];
+        let jerusalem = &search("Jerusalem", 1)[0];
+        let apart = km((judea.lat, judea.lon), (jerusalem.lat, jerusalem.lon));
+        assert!(apart > 3.0, "Judea is {apart} km from Jerusalem");
+        for p in PLACES.iter() {
+            let (lat, lon) = (p.hit.lat, p.hit.lon);
+            match rough_border::outline(&p.hit.id) {
+                Some(ring) if p.hit.kind.as_deref() == Some("region") => {
+                    let inside = border::contains(&[vec![ring.to_vec()]], lat, lon);
+                    assert!(inside, "{} is outside its outline", p.hit.name);
+                }
+                _ => assert_eq!((lat, lon), p.source, "{}", p.hit.name),
+            }
+        }
+        assert_eq!(moved().len(), 84);
+    }
+
+    #[test]
+    fn a_region_is_recognized_where_the_list_puts_it_and_where_it_did() {
+        for p in moved() {
+            for at in [p.source, (p.hit.lat, p.hit.lon)] {
+                for name in [Some(&p.hit.name), p.hit.name_fr.as_ref()] {
+                    let Some(name) = name else { continue };
+                    let title = name.trim_end_matches(|c: char| c.is_ascii_digit());
+                    let vault = [vault_place("r", &[title], Some(at), None)];
+                    let same = [("r".into(), Tie::Same)];
+                    assert_eq!(ties(&p.hit.id, &vault), same, "{name} at {at:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_region_placed_in_the_middle_of_its_outline_is_still_a_region() {
+        for p in moved() {
+            let title = p.hit.name.trim_end_matches(|c: char| c.is_ascii_digit());
+            let kind = kind_for(title, Some((p.hit.lat, p.hit.lon)));
+            assert_eq!(kind.as_deref(), Some("region"), "{}", p.hit.name);
+        }
     }
 }

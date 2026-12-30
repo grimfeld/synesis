@@ -224,9 +224,27 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=confirm-batch]").click();
     egyptBorder().should("not.exist");
     pin("Egypt").should("have.class", "no-pin");
-    // Import one instead, from the region's page: both pieces are drawn.
+    // Use the rough one that comes with the app: drawn, and said to be
+    // approximate until it is edited. Deleted, it is offered again.
     cy.openDoc("Egypt");
     cy.hubTitle("Egypt");
+    cy.tutorialCommand("map.rough_border");
+    cy.get("[data-testid=border-rough]").should("contain", "approximate").and("contain", "OpenBible.info");
+    cy.get("[data-testid=hub-border-rough]").should("not.exist");
+    cy.runCommand("Go to Map");
+    egyptBorder().should("have.length", 1);
+    cy.openDoc("Egypt");
+    cy.get("[data-testid=hub-border-draw]").should("contain", "Edit Border").click();
+    cy.get("[data-testid=border-corner]").should("have.length.greaterThan", 3);
+    cy.get("[data-testid=border-save]").click();
+    cy.get("[data-testid=border-toolbar]").should("not.exist");
+    cy.openDoc("Egypt");
+    cy.get("[data-testid=border-file]").should("exist");
+    cy.get("[data-testid=border-rough]").should("not.exist");
+    cy.get("[data-testid=hub-border-delete]").click();
+    cy.get("[data-testid=confirm-batch]").click();
+    cy.get("[data-testid=hub-border-rough]").should("exist");
+    // Import one instead, from the region's page: both pieces are drawn.
     cy.tutorialCommand("map.import_border");
     cy.get("[data-testid=border-input]").selectFile("cypress/fixtures/egypt.geojson", { force: true });
     cy.get("[data-testid=border-file]").should("contain", "Egypt.geojson");

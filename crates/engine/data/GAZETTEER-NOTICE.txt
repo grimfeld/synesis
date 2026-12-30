@@ -4,8 +4,8 @@ licensed under Creative Commons Attribution 4.0 International
 (https://creativecommons.org/licenses/by/4.0/).
 
 They are rebuilt by scripts/gazetteer.mjs from the source's data/ancient.jsonl
-at commit 7eb18a5ee62f27b9b93bd6689ea272d76dd23b8f (OPENBIBLE_COMMIT in the
-script).
+at commit 7eb18a5ee62f27b9b93bd6689ea272d76dd23b8f (OPENBIBLE_COMMIT in
+scripts/openbible.mjs).
 In gazetteer.tsv, for each ancient place the highest-scoring modern identification was kept:
 its coordinates and modern name. Columns: OpenBible ID, name, latitude,
 longitude, modern name, kind (OpenBible's place type mapped onto the app's

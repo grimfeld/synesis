@@ -563,6 +563,33 @@ pub fn import_border(
     put_border(v, id, |root, rel| crate::border::import(root, rel, text))
 }
 
+/// Give a region the rough Border the app has for it (PLAN §46): the outline
+/// becomes a Border file like any other, which says it is a rough one. Only
+/// for a region that names no Border, so nothing is ever written over. When
+/// the file cannot be written, `border` is taken off again: the region is
+/// left as it was, and the rough Border can still be asked for.
+pub fn use_rough_border(v: &mut Vault, id: &str) -> crate::Result<DocumentPayload> {
+    let (view, current) = region_place(v, id)?;
+    let title = &view.summary.title;
+    if current.is_some() {
+        return Err(crate::Error::Invalid(format!(
+            "{title} already has a Border"
+        )));
+    }
+    let place = v.vault_places()?.into_iter().find(|p| p.doc == id);
+    let outline = place
+        .and_then(|p| crate::rough_border::outline_for(&p))
+        .ok_or_else(|| crate::Error::Invalid(format!("no rough Border for {title}")))?;
+    let used = put_border(v, id, |root, rel| {
+        crate::border::write_rough(root, rel, outline)
+    });
+    if used.is_err() {
+        // The failure told is the first one, whatever becomes of this.
+        let _ = v.write(id, &view.text);
+    }
+    used
+}
+
 /// Name a Place's Border file in `border`, then write it with `write`. The
 /// file is the one `border` already names, or a new one after the Place's
 /// title beside it. Named first so that a save cut short and made again
@@ -1836,6 +1863,134 @@ mod border_tests {
         .unwrap();
         v.scan().unwrap();
         assert!(save_border(&mut v, "town", &CORNERS).is_ok());
+    }
+
+    // ---- Rough Borders (PLAN §46).
+
+    /// `vault`, plus Egypt (a region with an outline) and Places in and out of it.
+    fn vault_with_egypt() -> (tempfile::TempDir, Vault) {
+        let (dir, mut v) = vault();
+        for (id, title, fm) in [
+            (
+                "egypt",
+                "Egypt",
+                "kind: region\nbible_place: af301ca\nlat: 30.1294\nlon: 31.3075",
+            ),
+            (
+                "memphis",
+                "Memphis",
+                "kind: settlement\nlat: 29.8446\nlon: 31.2508",
+            ),
+            (
+                "jerusalem",
+                "Jerusalem",
+                "kind: settlement\nlat: 31.7767\nlon: 35.2342",
+            ),
+        ] {
+            fs::write(
+                dir.path().join(format!("Places/{title}.md")),
+                format!("---\nid: {id}\ntype: place\n{fm}\n---\nMy words.\n"),
+            )
+            .unwrap();
+        }
+        v.scan().unwrap();
+        (dir, v)
+    }
+
+    fn egypt_file(dir: &tempfile::TempDir) -> Value {
+        let text = fs::read_to_string(dir.path().join("Places/Egypt.geojson")).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    fn offered(v: &Vault) -> Vec<String> {
+        match v.query(Query::RoughBorders).unwrap() {
+            Answer::Ids(ids) => ids,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn using_a_rough_border_writes_the_outline_as_an_ordinary_border() {
+        let (dir, mut v) = vault_with_egypt();
+        let path = dir.path().join("Places/Egypt.md");
+        let before = fs::read_to_string(&path).unwrap();
+        let doc = use_rough_border(&mut v, "egypt").unwrap();
+        assert_eq!(doc.frontmatter["border"], "[[Egypt.geojson]]");
+        // Apart from `border`, the Place's text and position are as they were.
+        let after = fs::read_to_string(&path).unwrap();
+        assert_eq!(after.replace("border: \"[[Egypt.geojson]]\"\n", ""), before);
+        // An area like any other, that says it is a rough one and of when it is.
+        let file = egypt_file(&dir);
+        assert_eq!(file["rough"], "OpenBible.info");
+        assert!(file["updated"].as_i64().unwrap() > 0);
+        let b = &borders(&v)[0];
+        assert_eq!((b.status, b.rough), (BorderStatus::Ok, true));
+        assert_eq!(
+            b.polygons,
+            vec![vec![crate::rough_border::outline("af301ca")
+                .unwrap()
+                .to_vec()]]
+        );
+        assert_eq!(members(&v, "egypt"), ["memphis"]);
+    }
+
+    #[test]
+    fn a_rough_border_drawn_over_is_the_user_s_own() {
+        let (dir, mut v) = vault_with_egypt();
+        use_rough_border(&mut v, "egypt").unwrap();
+        save_border(&mut v, "egypt", &CORNERS).unwrap();
+        assert!(egypt_file(&dir).get("rough").is_none());
+        assert!(!borders(&v)[0].rough);
+        // Another tool's `rough` of its own is not our credit.
+        import_border(
+            &mut v,
+            "egypt",
+            "x.geojson",
+            &ISLANDS.replacen('{', "{\"rough\":true,", 1),
+        )
+        .unwrap();
+        assert!(!borders(&v)[0].rough);
+    }
+
+    #[test]
+    fn a_rough_border_is_offered_for_a_region_with_an_outline_and_no_border() {
+        let (_dir, mut v) = vault_with_egypt();
+        // Judah is a region without an outline; Memphis is no region.
+        assert_eq!(offered(&v), ["egypt"]);
+        use_rough_border(&mut v, "egypt").unwrap();
+        assert!(offered(&v).is_empty());
+        delete_border(&mut v, "egypt").unwrap();
+        assert_eq!(offered(&v), ["egypt"]);
+    }
+
+    #[test]
+    fn a_rough_border_is_refused_where_it_is_not_offered() {
+        let (dir, mut v) = vault_with_egypt();
+        for id in ["judah", "memphis"] {
+            assert!(use_rough_border(&mut v, id).is_err(), "{id}");
+            assert!(v.read(id).unwrap().frontmatter.get("border").is_none());
+        }
+        // Never written over a Border the region has.
+        save_border(&mut v, "egypt", &CORNERS).unwrap();
+        let drawn = egypt_file(&dir);
+        assert!(use_rough_border(&mut v, "egypt").is_err());
+        assert_eq!(egypt_file(&dir), drawn);
+    }
+
+    #[test]
+    fn a_rough_border_that_cannot_be_written_leaves_the_place_as_it_was() {
+        let (dir, mut v) = vault_with_egypt();
+        let path = dir.path().join("Places/Egypt.md");
+        let before = fs::read_to_string(&path).unwrap();
+        // A folder where the file is prepared: the write fails.
+        let blocked = dir.path().join("Places/Egypt.geojson.part");
+        fs::create_dir(&blocked).unwrap();
+        assert!(use_rough_border(&mut v, "egypt").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+        // Still offered, and it works once the disk does.
+        assert_eq!(offered(&v), ["egypt"]);
+        fs::remove_dir(&blocked).unwrap();
+        use_rough_border(&mut v, "egypt").unwrap();
     }
 
     #[test]
