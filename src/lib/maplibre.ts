@@ -92,7 +92,7 @@ const bundledHeights = (t: TileId) => bundledTile(`${t.z}/${t.x}/${t.y}`);
 
 /**
  * The height at a point (latitude, longitude), in metres, from the bundled
- * heights (`readHeight`): what a Place's card on the Map says (PLAN §45).
+ * heights (`readHeight`): what a Place's card on the Map says (PLAN §48).
  * Null where the bundle has none, or its tile cannot be read.
  */
 export async function placeHeight(at: [number, number]): Promise<number | null> {

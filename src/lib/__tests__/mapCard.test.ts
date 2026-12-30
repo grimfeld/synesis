@@ -1,4 +1,4 @@
-// A Place's card on the Map (PLAN §45): what it says about the Place, read
+// A Place's card on the Map (PLAN §48): what it says about the Place, read
 // from what the Vault records and from the bundled heights.
 import { describe, expect, it } from "vitest";
 import type { DatedProperty, DocSummary, DocType, EventLink, Journey, PlaceTie } from "../api";

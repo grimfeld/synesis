@@ -1,4 +1,4 @@
-// A Place's card on the Map (PLAN §45): a click on a pin, or on a region's
+// A Place's card on the Map (PLAN §48): a click on a pin, or on a region's
 // name, opens it over the Map; a double-click or Open Hub goes to the Hub.
 // How it opens and closes, what it says, where it stands on a desktop and a
 // phone, and the keyboard's way to it. The card's other parts (#437) and an

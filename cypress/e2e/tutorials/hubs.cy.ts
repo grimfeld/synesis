@@ -160,8 +160,22 @@ describe("Tutorial: Hubs & Backlinks", () => {
     );
     cy.tutorialNext();
 
-    // 7. Do it once: write an About on a Hub whose About is empty.
+    // 7. The verses that name a Place: Jerusalem's Books closed with their
+    // counts, Acts opened, the verse the Vault cites marked, and its page.
     cy.tutorialStep(6);
+    cy.openDoc("Jerusalem");
+    cy.hubTitle("Jerusalem");
+    cy.get("[data-testid=place-verses]").should("contain", "Named in the Bible").and("contain", "955 verses");
+    cy.get("[data-testid=place-verse]").should("not.exist");
+    cy.contains("[data-testid=place-verses-book]", "Acts").click().should("have.attr", "aria-expanded", "true");
+    cy.get("[data-testid=place-verses-legend]").should("contain", "Cited in one of your documents");
+    cy.get('[data-testid=place-verse][data-verse="44:1.4"]').should("not.have.attr", "data-cited");
+    cy.get('[data-testid=place-verse][data-verse="44:16.4"]').should("have.attr", "data-cited", "true").click();
+    cy.hubTitle("Acts 16:4");
+    cy.tutorialNext();
+
+    // 8. Do it once: write an About on a Hub whose About is empty.
+    cy.tutorialStep(7);
     cy.openDoc("Timothy");
     cy.hubTitle("Timothy");
     cy.get("[data-testid=hub-about] button").contains("Add a note about Timothy").click();

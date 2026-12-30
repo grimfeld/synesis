@@ -79,12 +79,12 @@ export const fr: Dict = {
     settings: "Réglages",
   },
   timeline_hint: (mod: string) =>
-    `Événements et Sujets datés le long de la chronologie biblique. Molette pour les Pistes, Maj + molette ou glisser pour parcourir les années, ${mod} + molette ou pincer pour zoomer, clic sur un Sujet ou un Événement pour le choisir, double-clic pour ouvrir, double-clic sur un espace vide pour y ajouter un Événement.`,
+    `Événements et Sujets datés le long de la chronologie biblique. Molette pour les lignes, Maj + molette ou glisser pour parcourir les années, ${mod} + molette ou pincer pour zoomer, clic sur un Sujet ou un Événement pour le choisir, double-clic pour ouvrir, double-clic sur un espace vide pour y ajouter un Événement.`,
   tl_wheel_hint: (mod: string) =>
     `Pour zoomer, maintenez ${mod} en faisant tourner la molette, ou pincez. Maj + molette parcourt les années.`,
   tl_wheel_hint_close: "Compris",
   tl_plot_label:
-    "Chronologie : ← → parcourent les années, ↑ ↓ font défiler les Pistes, + − zooment, 0 affiche tout",
+    "Chronologie : ← → parcourent les années, ↑ ↓ font défiler les lignes, + − zooment, 0 affiche tout",
   no_timeline:
     "Rien de daté pour l’instant. Créez un Événement ou donnez une Date de naissance / mort à un Personnage.",
   zoom_in: "Zoom avant",
@@ -106,7 +106,12 @@ export const fr: Dict = {
   tl_filter_tags: "Étiquettes",
   tl_filter_props: "Dates",
   tl_filter_search: "Rechercher des Pistes",
-  tl_filter_in_view: "Seulement les Pistes visibles",
+  tl_filter_in_view: "Seulement les lignes visibles",
+  tl_section_folded: (kind: string, n: string) => `${kind} · ${n}`,
+  tl_section_fold: (kind: string) => `Replier ${kind}`,
+  tl_section_unfold: (kind: string) => `Déplier ${kind}`,
+  tl_event_count: (n: string) => `${n} Événements`,
+  tl_event_count_label: (count: string, names: string) => `${count} : ${names}`,
   tl_filter_event_lines: "Lignes des Événements",
   tl_lane_hide: (name: string) => `Masquer ${name}`,
   tl_pick_label: (name: string) => `Choisi : ${name}`,
@@ -1282,6 +1287,13 @@ export const fr: Dict = {
     show_fewer: "Afficher moins de sites",
     unread: "Une entrée n’a pas pu être lue comme un site. Écrivez chacune ainsi\u202f: Har Karkom (30.28, 34.73).",
     certainty_unread: "Ignoré. Écrivez well established, likely ou uncertain, en anglais.",
+  },
+  place_verses: {
+    title: "Nommé dans la Bible",
+    count: (n: number, shown: string) => (n === 1 ? "1 verset" : `${shown} versets`),
+    translations: "Ces versets suivent des traductions anglaises\u202f: une Bible française peut nommer ce lieu dans des versets légèrement différents.",
+    legend: "Cité dans un de vos documents",
+    cited: (verse: string) => `${verse}, cité dans un de vos documents`,
   },
   close_vault: "Fermer ce coffre",
   vaults: "Coffres sur cet appareil",

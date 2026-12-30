@@ -1,4 +1,4 @@
-// A Place's card on the Map (PLAN §45): what a click on its pin, or on a
+// A Place's card on the Map (PLAN §48): what a click on its pin, or on a
 // region's name, opens. It stands beside its pin and follows it while the Map
 // moves or zooms; on a phone it is a sheet from the bottom, at most half the
 // screen, and the Map moves the pin above it when it would be covered. It

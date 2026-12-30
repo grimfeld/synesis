@@ -18,7 +18,7 @@ import { useT } from "@/i18n";
 
 /**
  * `onHold` hears when a handle is taken and let go, so the Map can wait for
- * the end of a drag before it moves (PLAN §45).
+ * the end of a drag before it moves (PLAN §48).
  */
 export function PeriodSlider({ extent, onHold }: { extent: Extent; onHold?: (held: boolean) => void }) {
   const s = useStore();

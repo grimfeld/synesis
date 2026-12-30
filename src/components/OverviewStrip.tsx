@@ -42,6 +42,7 @@ export function OverviewStrip({
   width,
   onMove,
   nextGesture,
+  onZoom,
 }: {
   /** The Vault extent (`vaultExtent` of the unfiltered Lanes). */
   extent: View;
@@ -53,6 +54,8 @@ export function OverviewStrip({
   /** Show a view; every change of one press shares its gesture id (one step Back). */
   onMove: (next: View, gesture: string) => void;
   nextGesture: (kind: string) => string;
+  /** An edge is dragged (true), a zoom, or let go (false): the rows wait for its end. */
+  onZoom?: (zooming: boolean) => void;
 }) {
   const t = useT();
   const strip: Strip = { extent, width };
@@ -85,6 +88,7 @@ export function OverviewStrip({
       onMove(start, gesture);
     }
     press.current = { x: e.clientX, start, grip: grip === "elsewhere" ? "window" : grip, gesture };
+    if (grip === "from" || grip === "to") onZoom?.(true);
     setDragging(true);
   };
   const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
@@ -97,6 +101,7 @@ export function OverviewStrip({
     if (dx !== 0) onMove(stripDrag(p.start, p.grip, dx, strip), p.gesture);
   };
   const onPointerUp = () => {
+    if (press.current && press.current.grip !== "window") onZoom?.(false);
     press.current = null;
     setDragging(false);
   };

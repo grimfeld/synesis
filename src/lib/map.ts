@@ -1021,7 +1021,7 @@ export function placeView(o: { at: LatLon | null; border: LatLon[] | null; regio
 }
 
 /**
- * Where a change of filter takes the view (PLAN §45): nowhere while one of
+ * Where a change of filter takes the view (PLAN §48): nowhere while one of
  * `matches` is in the box (no margin: a pin just past the edge is not seen),
  * nowhere when nothing matches (the view is kept and the empty message
  * says why), else to the view of every match.

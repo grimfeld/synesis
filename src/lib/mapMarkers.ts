@@ -33,7 +33,7 @@ export interface MarkerSpec {
   onOpen?: (by: "pointer" | "keyboard") => void;
   /**
    * A double-click, after the two clicks have opened it: a Place's pin opens
-   * its Hub (PLAN §45). It never reaches the map, which would zoom.
+   * its Hub (PLAN §48). It never reaches the map, which would zoom.
    */
   onDouble?: () => void;
   /** A Place's name, laid out so names never overlap (PLAN §27.10). */

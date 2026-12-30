@@ -1,21 +1,57 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img">
-  <!-- The Timeline: an Events Lane on top, one Lane per dated Subject with its Span, a Cluster where marks crowd. -->
-  <g stroke="#8b8f97" stroke-width="1" opacity="0.35">
-    <line x1="16" y1="58" x2="304" y2="58"/>
-    <line x1="16" y1="96" x2="304" y2="96"/>
-    <line x1="16" y1="134" x2="304" y2="134"/>
-  </g>
+  <!-- The Timeline: the Events Lane on top, each mark with its title under it; then sections of packed rows, several Subjects to a row with their names on their bars; the line of the Event pointed at crosses the rows. -->
+  <defs>
+    <linearGradient id="runs-on" x1="0" x2="1">
+      <stop offset="0.7" stop-color="#6aa27b" stop-opacity="0.8"/>
+      <stop offset="1" stop-color="#6aa27b" stop-opacity="0.15"/>
+    </linearGradient>
+  </defs>
+  <line x1="16" y1="44" x2="304" y2="44" stroke="#8b8f97" stroke-width="1" opacity="0.35"/>
+  <!-- the Events Lane: marks, each title under its mark -->
   <g fill="#d18b5b">
-    <circle cx="48" cy="38" r="6"/>
-    <circle cx="116" cy="38" r="6"/>
-    <rect x="160" y="32" width="56" height="12" rx="6" fill-opacity="0.8"/>
+    <circle cx="48" cy="14" r="5"/>
+    <circle cx="116" cy="14" r="5"/>
+    <rect x="176" y="9" width="56" height="10" rx="5" fill-opacity="0.8"/>
   </g>
-  <circle cx="262" cy="38" r="11" fill="#d18b5b" fill-opacity="0.25" stroke="#d18b5b" stroke-width="1.5"/>
-  <g fill="#d18b5b"><circle cx="258" cy="35" r="2"/><circle cx="266" cy="35" r="2"/><circle cx="262" cy="42" r="2"/></g>
-  <rect x="60" y="71" width="130" height="12" rx="6" fill="#5b7fd1" fill-opacity="0.8"/>
-  <circle cx="116" cy="77" r="4" fill="#ffffff" stroke="#d18b5b" stroke-width="2"/>
-  <rect x="150" y="109" width="120" height="12" rx="6" fill="#6aa27b" fill-opacity="0.8"/>
-  <circle cx="188" cy="115" r="4" fill="#ffffff" stroke="#d18b5b" stroke-width="2"/>
+  <circle cx="116" cy="14" r="9" fill="none" stroke="#d18b5b" stroke-width="1.5" opacity="0.6"/>
+  <g fill="#8b8f97" opacity="0.7">
+    <rect x="30" y="25" width="36" height="3" rx="1.5"/>
+    <rect x="34" y="31" width="28" height="3" rx="1.5"/>
+    <rect x="96" y="25" width="40" height="3" rx="1.5"/>
+    <rect x="182" y="25" width="44" height="3" rx="1.5"/>
+    <rect x="186" y="31" width="30" height="3" rx="1.5"/>
+    <rect x="190" y="37" width="20" height="3" rx="1.5"/>
+  </g>
+  <!-- the line of the Event pointed at, through every row -->
+  <line x1="116" y1="44" x2="116" y2="146" stroke="#d18b5b" stroke-width="1.5" opacity="0.7"/>
+  <!-- the first section: its title, then two rows shared by several Subjects -->
+  <rect x="16" y="50" width="26" height="4" rx="2" fill="#8b8f97" opacity="0.6"/>
+  <g fill="#5b7fd1" fill-opacity="0.8">
+    <rect x="20" y="58" width="84" height="12" rx="6"/>
+    <rect x="124" y="58" width="92" height="12" rx="6"/>
+    <rect x="236" y="58" width="64" height="12" rx="6"/>
+    <rect x="56" y="76" width="112" height="12" rx="6"/>
+    <rect x="190" y="76" width="70" height="12" rx="6"/>
+  </g>
+  <!-- the next section: its title, then its rows; one bar with no end runs on to the edge -->
+  <rect x="16" y="98" width="20" height="4" rx="2" fill="#8b8f97" opacity="0.6"/>
+  <rect x="40" y="106" width="264" height="12" rx="6" fill="url(#runs-on)"/>
+  <g fill="#6aa27b" fill-opacity="0.8">
+    <rect x="84" y="124" width="80" height="12" rx="6"/>
+    <rect x="184" y="124" width="56" height="12" rx="6"/>
+  </g>
+  <!-- each bar's name, on the bar -->
+  <g fill="#ffffff" opacity="0.9">
+    <rect x="28" y="63" width="30" height="2" rx="1"/>
+    <rect x="132" y="63" width="36" height="2" rx="1"/>
+    <rect x="244" y="63" width="24" height="2" rx="1"/>
+    <rect x="64" y="81" width="40" height="2" rx="1"/>
+    <rect x="198" y="81" width="28" height="2" rx="1"/>
+    <rect x="48" y="111" width="34" height="2" rx="1"/>
+    <rect x="92" y="129" width="30" height="2" rx="1"/>
+    <rect x="192" y="129" width="22" height="2" rx="1"/>
+  </g>
+  <!-- the years -->
   <g stroke="#8b8f97" stroke-width="1.5" stroke-linecap="round">
     <line x1="16" y1="156" x2="304" y2="156"/>
     <line x1="40" y1="151" x2="40" y2="161"/>
