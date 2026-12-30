@@ -8,13 +8,15 @@ import {
   SPAN,
   dateAdds,
   dateRows,
+  eventPlaceFields,
+  withPlaceLink,
   pickTie,
   pickedTies,
   propertiesLeftOut,
   titleFor,
   unpickTie,
 } from "../docTypes";
-import type { DocType } from "../api";
+import type { DocSummary, DocType } from "../api";
 
 const stamp = () => "2026-09-17 14.30";
 const UNTITLED = "Untitled";
@@ -113,6 +115,40 @@ describe("FRONTMATTER", () => {
     expect(FRONTMATTER.note!({ source: "Keep Enduring" }).source).toBe(
       "[[Keep Enduring]]",
     );
+  });
+
+  describe("an Event's Place (spec #455)", () => {
+    const place = (id: string, path: string) =>
+      ({ id, title: "Ephesus", label: "Ephesus", type: "place", path }) as DocSummary;
+    const first = place("p-eph", "Places/Ephesus.md");
+    const second = place("p-eph2", "Places/Ephesus (Asia).md");
+    const docs = [first, second];
+
+    // What Create writes: the fields set at the pick, linked against the Vault's
+    // pages as they are then.
+    const created = (picked: DocSummary | undefined, at: DocSummary[]) =>
+      FRONTMATTER.event!(withPlaceLink(eventPlaceFields(picked), at));
+
+    it("links the very Place picked when another Place shares its title", () => {
+      expect(created(second, docs).place).toBe("[[Places/Ephesus (Asia)|Ephesus]]");
+      expect(created(first, docs).place).toBe("[[Places/Ephesus|Ephesus]]");
+    });
+
+    it("links a Place whose title is its own by that title", () => {
+      expect(created(first, [first]).place).toBe("[[Ephesus]]");
+    });
+
+    it("links as the Vault is at Create, not as it was at the pick", () => {
+      // A second Ephesus arrived, then the picked one moved, after the pick.
+      const fields = eventPlaceFields(first);
+      expect(FRONTMATTER.event!(withPlaceLink(fields, docs)).place).toBe("[[Places/Ephesus|Ephesus]]");
+      const moved = { ...first, path: "Asia/Ephesus.md" };
+      expect(FRONTMATTER.event!(withPlaceLink(fields, [moved, second])).place).toBe("[[Asia/Ephesus|Ephesus]]");
+    });
+
+    it("writes no Place once the pick is cleared", () => {
+      expect(created(undefined, docs)).toEqual({});
+    });
   });
 
   describe("an Event's Characters (spec #362)", () => {

@@ -1,6 +1,7 @@
 // Map filtering (PLAN §19.5): four axes, AND across them, OR within each.
 import { describe, expect, it } from "vitest";
-import type { DocSummary, GazetteerHit } from "../api";
+import type { DocSummary, GazetteerHit, NameEntry } from "../api";
+import { FRONTMATTER } from "../docTypes";
 import {
   activeCount,
   hasPin,
@@ -17,9 +18,12 @@ import {
   type PinBox,
   gazetteerTitle,
   hitName,
+  knownPlaces,
   lookupChoices,
   pickedPlace,
+  pickedPlaceForm,
   placeFields,
+  aliasesUnder,
   placeRow,
   stopChoices,
   bezierLeg,
@@ -926,6 +930,163 @@ describe("pickedPlace (the names a picked Bible place gets, PLAN §43)", () => {
     expect(placeFields(pisidia)).toMatchObject({ bible_place: "a6c704a", lat: 1, lon: 2 });
     // No Alias, no `aliases:` line.
     expect(pickedPlace(hit("Corinth"), "en", []).fields).not.toHaveProperty("aliases");
+  });
+});
+
+describe("a picked Bible place under a title it keeps (PLAN §43)", () => {
+  const hit = (name: string, more: Partial<GazetteerHit> = {}): GazetteerHit => ({
+    id: `id-${name}`,
+    name,
+    lat: 1,
+    lon: 2,
+    modern_name: "",
+    name_fr: null,
+    verses: 3,
+    first_verses: [],
+    names: [],
+    note: null,
+    note_fr: null,
+    kind: null,
+    cited_verse: null,
+    share_en: "alone",
+    share_fr: "alone",
+    vault: [],
+    ...more,
+  });
+  const lystra = hit("Lystra", { id: "a-lys", name_fr: "Lystre", modern_name: "Hatunsaray", kind: "settlement" });
+  const pisidia = hit("Antioch 2", {
+    id: "a6c704a",
+    name_fr: "Antioche",
+    note: "in Pisidia",
+    note_fr: "de Pisidie",
+    share_en: "other",
+    share_fr: "other",
+  });
+
+  it("keeps the pick's own name as an Alias when the link names it otherwise", () => {
+    // `[[Lystre]]`, Lystra picked: the page is "Lystre", and "Lystra" must not be lost.
+    expect(aliasesUnder(pickedPlace(lystra, "en", []), "Lystre")).toEqual(["Lystra"]);
+    expect(aliasesUnder(pickedPlace(lystra, "fr", []), "Lystra (Lycaonia)")).toEqual(["Lystre", "Lystra"]);
+  });
+
+  it("drops the title kept, and never makes a qualified title an Alias", () => {
+    expect(aliasesUnder(pickedPlace(lystra, "en", []), "Lystra")).toEqual(["Lystre"]);
+    // "Antioch (of Pisidia)" is not a name the text uses; its plain name already is an Alias.
+    expect(aliasesUnder(pickedPlace(pisidia, "en", []), "Pisidian Antioch")).toEqual(["Antioch", "Antioche"]);
+    expect(aliasesUnder(pickedPlace(pisidia, "en", []), "Antioch")).toEqual(["Antioche"]);
+  });
+
+  it("takes a title differing only in case as the name, keeping accents apart", () => {
+    // `[[ephesus]]`, Ephesus picked: "Ephesus" is no second name of the page.
+    const ephesus = hit("Ephesus", { id: "a-eph", name_fr: "Éphèse" });
+    expect(aliasesUnder(pickedPlace(ephesus, "en", []), "ephesus")).toEqual(["Éphèse"]);
+    expect(aliasesUnder(pickedPlace(ephesus, "en", []), "ephese")).toEqual(["Ephesus", "Éphèse"]);
+  });
+
+  it("keeps the pick's Aliases under its own title, one differing only in case included", () => {
+    const baal = pickedPlace(hit("Baal-gad", { id: "ae12e43", name_fr: "Baal-Gad" }), "en", []);
+    expect(aliasesUnder(baal, baal.title)).toEqual(["Baal-Gad"]);
+  });
+
+  it("fills the New Place form as the pick's own front matter reads", () => {
+    const yalvac = { ...pisidia, modern_name: "Yalvaç", kind: "settlement" };
+    const picked = pickedPlace(yalvac, "en", []);
+    expect(FRONTMATTER.place!(pickedPlaceForm(yalvac, picked.aliases))).toEqual(picked.fields);
+    expect(pickedPlaceForm(lystra, ["Lystra"])).toEqual({
+      bible_place: "a-lys",
+      aliases: JSON.stringify(["Lystra"]),
+      lat: "1",
+      lon: "2",
+      modern_name: "Hatunsaray",
+      place_kind: "settlement",
+    });
+    // No kind in the list: none is set, so one already chosen stays.
+    expect(pickedPlaceForm(pisidia, [])).not.toHaveProperty("place_kind");
+  });
+});
+
+describe("knownPlaces (the New Place dialog's notice, PLAN §43)", () => {
+  const hit = (name: string, more: Partial<GazetteerHit> = {}): GazetteerHit => ({
+    id: `a-${name}`,
+    name,
+    lat: 1,
+    lon: 2,
+    modern_name: "",
+    name_fr: null,
+    verses: 1,
+    first_verses: [],
+    names: [],
+    note: null,
+    note_fr: null,
+    kind: null,
+    cited_verse: null,
+    share_en: "alone",
+    share_fr: "alone",
+    vault: [],
+    ...more,
+  });
+  const ephesusDoc = place("e", "Éphèse");
+  const antiochDoc = place("a", "Antioch");
+  const home = place("h", "Grandma's house");
+  const places = [ephesusDoc, antiochDoc, home];
+  const names: NameEntry[] = [
+    { name: "Éphèse", id: "e", type: "place", alias: false },
+    { name: "Antioch", id: "a", type: "place", alias: false },
+    { name: "Grandma's house", id: "h", type: "place", alias: false },
+    { name: "Nana's", id: "h", type: "place", alias: true },
+    // Another type's name is not a Place.
+    { name: "Ephesians", id: "n", type: "note", alias: false },
+  ];
+  const ephesus = hit("Ephesus", {
+    id: "a5feb15",
+    name_fr: "Éphèse",
+    modern_name: "Selçuk",
+    names: ["Ephesian"],
+    ...same("e"),
+  });
+  const titles = (r: ReturnType<typeof knownPlaces>) => r.docs.map((d) => d.title);
+
+  it("says nothing until a name is typed, and nothing for a name the Vault does not know", () => {
+    expect(knownPlaces("  ", places, names, [ephesus])).toEqual({ docs: [], shared: false });
+    expect(knownPlaces("Corinth", places, names, [hit("Corinth")])).toEqual({ docs: [], shared: false });
+  });
+
+  it("knows a Place by its title or an Alias, accents and case aside", () => {
+    expect(titles(knownPlaces("ephese", places, names, []))).toEqual(["Éphèse"]);
+    expect(titles(knownPlaces("NANA'S ", places, names, []))).toEqual(["Grandma's house"]);
+    // Another type's title is not a Place the Vault has.
+    expect(titles(knownPlaces("Ephesians", places, names, []))).toEqual([]);
+  });
+
+  it("knows a recognized Place by the Bible place's other names: the other language, modern name, another spelling", () => {
+    for (const typed of ["Ephesus", "Selçuk", "ephesian"])
+      expect(titles(knownPlaces(typed, places, names, [ephesus]))).toEqual(["Éphèse"]);
+  });
+
+  it("does not take a name the typed one only starts, or a Place that only shares the name", () => {
+    expect(titles(knownPlaces("Eph", places, names, [ephesus]))).toEqual([]);
+    const elsewhere = hit("Ephesus", { vault: [{ doc: "e", tie: "name" }] });
+    expect(titles(knownPlaces("Ephesus", places, names, [elsewhere]))).toEqual([]);
+  });
+
+  it("says the Vault has one of them when Bible places share the typed name", () => {
+    const syria = hit("Antioch 1", { id: "ae41ab4", ...same("a") });
+    const pisidia = hit("Antioch 2", { id: "a6c704a", vault: [{ doc: "a", tie: "name" }] });
+    expect(knownPlaces("Antioch", places, names, [syria, pisidia])).toEqual({ docs: [antiochDoc], shared: true });
+    // A name only one Bible place has.
+    expect(knownPlaces("Ephesus", places, names, [ephesus]).shared).toBe(false);
+  });
+
+  it("lists each Place once, those named so first", () => {
+    const judah = place("j", "Judah");
+    const jerusalem = place("y", "Jerusalem");
+    const all = [...places, judah, jerusalem];
+    const entries = [...names, { name: "Judah", id: "j", type: "place" as const, alias: false }];
+    const got = knownPlaces("Judah", all, entries, [
+      hit("Jerusalem", { names: ["Judah"], ...same("y") }),
+      hit("Judah", { ...same("j") }),
+    ]);
+    expect(titles(got)).toEqual(["Judah", "Jerusalem"]);
   });
 });
 

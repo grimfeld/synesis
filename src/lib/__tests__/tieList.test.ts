@@ -278,6 +278,8 @@ describe("tieEntry", () => {
     expect(tieEntry(jerusalem, docs)).toBe("[[Jerusalem]]");
     const other = doc("jeru2", "Jerusalem", "note", "Notes/Jerusalem.md");
     expect(tieEntry(jerusalem, [...docs, other])).toBe("[[Jerusalem|Jerusalem]]");
+    // The other page of the title is linked by its own path, never the first one's.
+    expect(tieEntry(other, [...docs, other])).toBe("[[Notes/Jerusalem|Jerusalem]]");
   });
 
   it("counts a page just created, not yet in the list", () => {

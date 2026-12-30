@@ -64,7 +64,7 @@ import { useBoxText } from "@/lib/useBoxText";
 import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
 import { onAllTimelinesLeftOut } from "@/lib/eventShows";
-import { HUB_TIES, tiesLeftOut } from "@/lib/tieList";
+import { HUB_TIES, tieEntry, tiesLeftOut } from "@/lib/tieList";
 import { lifePlaceDates, lifePlacesInProperties, type LifeDate } from "@/lib/ties";
 import { useNames } from "@/lib/useNames";
 import { formatShortcut, shortcut } from "@/lib/keys";
@@ -1501,9 +1501,8 @@ function JourneySection({
       )}
       <StopPicker
         page={id}
-        onAdd={(title) =>
-          write([...places(), `[[${title}]]`])
-        }
+        // A path link to that very page when its title is shared (PLAN §43).
+        onAdd={(place) => write([...places(), tieEntry(place, s.docs)])}
       />
       <Button
         size="sm"
@@ -1530,7 +1529,7 @@ function JourneySection({
  * runs, and appends: the move buttons put a Stop where it belongs. `page` is
  * the Journey's: the Bible places its Passages name come first (§40).
  */
-function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => void }) {
+function StopPicker({ page, onAdd }: { page: string; onAdd: (place: DocSummary) => void }) {
   const s = useStore();
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -1560,12 +1559,12 @@ function StopPicker({ page, onAdd }: { page: string; onAdd: (title: string) => v
     if (busy) return;
     setBusy(true);
     try {
-      if (c.kind === "place") onAdd(c.doc.title);
+      if (c.kind === "place") onAdd(c.doc);
       else {
         // The names a pick gives (PLAN §43): its title, Aliases and `bible_place`.
         const p = pickedPlace(c.hit, lang, places);
         const d = await s.createDoc("place", p.title, p.fields, undefined, false);
-        onAdd(d.summary.title);
+        onAdd(d.summary);
       }
       setQ("");
       input.current?.focus();

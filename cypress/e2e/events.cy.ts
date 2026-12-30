@@ -107,6 +107,27 @@ describe("Events and Dates", () => {
     cy.get("[data-sidebar=content]").should("contain", "Events");
   });
 
+  describe("New Event at a Place whose title is shared", () => {
+    freshVaultEachTest();
+    beforeEach(() => cy.openApp());
+
+    it("links the very Place picked (spec #455)", () => {
+      cy.bridge("create_document", { docType: "place", title: "Ephesus", fields: {}, body: "" });
+      cy.openApp();
+      cy.runCommand("New Event");
+      cy.get("[data-testid=new-doc-form] input").first().type("The riot");
+      cy.get("[data-testid=event-place]").type("Ephesus");
+      // One of the two: whichever is picked, its own path is linked.
+      cy.docByTitle("Ephesus").then((picked) => {
+        cy.get(`[data-testid=picker-option][data-id=${picked.id}]`).click();
+        cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
+        cy.hubTitle("The riot");
+        const link = `[[${picked.path.replace(/\.md$/, "")}|Ephesus]]`;
+        cy.docByTitle("The riot").then((d) => cy.task<string>("file:read", vaultFile(d.path)).should("contain", link));
+      });
+    });
+  });
+
   it("shows a mini-timeline on a dated Subject's Hub, and opens the Timeline from it", () => {
     cy.openDoc("Abraham");
     cy.get("[data-testid=hub-minitimeline]").should("be.visible");
