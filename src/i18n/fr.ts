@@ -159,6 +159,7 @@ export const fr: Dict = {
     in: (at: string) => `à ${at}`,
   },
   map_card_open_hub: "Ouvrir la page",
+  map_card_hidden: "Masqué par un filtre, affiché tant que cette fiche est ouverte",
   map_card_close: (name: string) => `Fermer ${name}`,
   map_card_height: (metres: string, side: "above" | "below") =>
     side === "above" ? `environ ${metres} m au-dessus du niveau de la mer` : `environ ${metres} m au-dessous du niveau de la mer`,

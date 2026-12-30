@@ -3,7 +3,7 @@
 // How it opens and closes, what it says, where it stands on a desktop and a
 // phone, and the keyboard's way to it. The card's other parts (#437) and an
 // Event mark's (#438) have cases of their own.
-import { mapFitted, mapSettled } from "../support/map";
+import { mapFitted, mapSettled, showAll } from "../support/map";
 
 const card = () => cy.get("[data-testid=map-pin-card]");
 /** A Place's pin, the round badge itself: the name may be hidden where Places crowd. */
@@ -215,7 +215,8 @@ describe("Map: a Place's card", () => {
     cy.hubTitle("Egypt");
     cy.get("[data-testid=hub-border-draw]").click();
     cy.get("[data-testid=border-toolbar]").should("be.visible");
-    mapSettled();
+    // Draw Border went to Egypt: Show all brings Jerusalem on screen.
+    showAll();
     pin("Jerusalem").click({ force: true });
     pin("Jerusalem").dblclick({ force: true });
     card().should("not.exist");
@@ -651,5 +652,125 @@ describe("Map: the view it opens on", () => {
         viewOf(mapIn(1)).should("equal", second);
       });
     });
+  });
+});
+
+describe("Map: Show on map", () => {
+  beforeEach(() => cy.openApp());
+
+  /** The Map's centre once it rests, as [lat, lon], and its zoom. */
+  const at = () =>
+    cy.get("[data-testid=map]").then(($m) => {
+      const [lat, lon] = $m.attr("data-center")!.split(",").map(Number);
+      return { lat, lon, zoom: Number($m.attr("data-zoom")) };
+    });
+  /** Go to the Map from the page open now, by `testId`, and wait for it to rest where it went. */
+  const showOnMap = (testId: string) => {
+    cy.get(`[data-testid=${testId}]`).scrollIntoView().click();
+    mapSettled();
+  };
+
+  it("from a Place's page goes to the Place, close enough to see around it, its card open; coming back shows it", () => {
+    cy.openDoc("Rome");
+    showOnMap("hub-map");
+    at().should(({ lat, lon, zoom }) => {
+      expect(lat, "Rome's latitude").to.be.closeTo(41.89, 0.05);
+      expect(lon, "Rome's longitude").to.be.closeTo(12.49, 0.05);
+      expect(zoom, "close, but not on the Place alone").to.be.within(6, 8.01);
+    });
+    card().should("have.attr", "data-id", "01M27ATE402F13A8JPJ0VHZCHA");
+    cy.get("[data-testid=map-pin-card-title]").should("have.text", "Rome");
+    cy.get("[data-testid=map-pin-card-hidden]").should("not.exist");
+    // Going there is the view left: the Map comes back to it, without the card.
+    cy.get("[data-testid=map]").then(($m) => {
+      const left = $m.attr("data-center");
+      cy.runCommand("Go to Timeline");
+      cy.get("[data-testid=map]").should("not.exist");
+      cy.runCommand("Go to Map");
+      mapSettled();
+      cy.get("[data-testid=map]").should("have.attr", "data-center", left);
+      card().should("not.exist");
+    });
+  });
+
+  it("fits a region's Border, its card open", () => {
+    cy.openDoc("Judah");
+    showOnMap("hub-map");
+    at().should(({ lat, lon, zoom }) => {
+      // The middle of Judah's Border, 31.0 to 31.9 north, 34.7 to 35.55 east.
+      expect(lat).to.be.closeTo(31.45, 0.05);
+      expect(lon).to.be.closeTo(35.125, 0.05);
+      expect(zoom, "the whole Border").to.be.within(6, 8.01);
+    });
+    cy.get("[data-testid=map-pin-card-title]").should("have.text", "Judah");
+  });
+
+  it("shows a region with no Border with its surroundings, farther out than a Place", () => {
+    cy.openDoc("Egypt");
+    showOnMap("hub-map");
+    at().should(({ lat, lon, zoom }) => {
+      expect(lat).to.be.closeTo(30.13, 0.05);
+      expect(lon).to.be.closeTo(31.31, 0.05);
+      expect(zoom, "a region's width around its name").to.be.within(5, 7);
+    });
+    cy.get("[data-testid=map-pin-card-title]").should("have.text", "Egypt");
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Egypt").should("exist");
+  });
+
+  it("from an Event's page goes to its Place", () => {
+    cy.openDoc("Paul in Rome");
+    showOnMap("event-show-on-map");
+    at().should(({ lat, lon }) => {
+      expect(lat).to.be.closeTo(41.89, 0.05);
+      expect(lon).to.be.closeTo(12.49, 0.05);
+    });
+    cy.get("[data-testid=map-pin-card-title]").should("have.text", "Rome");
+  });
+
+  it("offers no Show on map on an Event with no Place", () => {
+    cy.openDoc("Creation of Adam");
+    cy.get("[data-testid=hub-event-place]").should("exist");
+    cy.get("[data-testid=event-show-on-map]").should("not.exist");
+  });
+
+  it("from a Journey's page turns its route on and fits all of it", () => {
+    cy.openDoc("The Exodus route");
+    showOnMap("journey-show-on-map");
+    cy.get("[data-testid=map] .map-route").should("have.attr", "data-id", "01M2A0J200000000000000000J2");
+    // Every Stop on screen: off-screen pins are not drawn.
+    for (const title of ["Egypt", "Mount Sinai", "Jerusalem"])
+      cy.contains("[data-testid=map] [data-testid=map-pin]", title).should("exist");
+    at().should(({ lat, lon }) => {
+      // Between Egypt (30.1, 31.3) and Jerusalem (31.8, 35.2), Sinai to the south.
+      expect(lat).to.be.within(28.5, 31.8);
+      expect(lon).to.be.within(31.3, 35.2);
+    });
+    card().should("not.exist");
+  });
+
+  it("shows a Place a filter hides while its card is open, says so, and leaves the filters as they were", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    cy.get("[data-testid=map-search]").type("Jerusalem");
+    cy.openDoc("Rome");
+    showOnMap("hub-map");
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("exist");
+    cy.get("[data-testid=map-pin-card-hidden]").should("be.visible").and("contain", "filter");
+    cy.get("[data-testid=map-search]").should("have.value", "Jerusalem");
+    cy.get("[data-testid=map-pin-card-close]").click();
+    card().should("not.exist");
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("not.exist");
+    cy.get("[data-testid=map-search]").should("have.value", "Jerusalem");
+  });
+
+  it("Draw Border goes to the region, with no card", () => {
+    cy.openDoc("Egypt");
+    cy.get("[data-testid=hub-border-draw]").click();
+    mapSettled();
+    at().should(({ lat, lon }) => {
+      expect(lat).to.be.closeTo(30.13, 0.05);
+      expect(lon).to.be.closeTo(31.31, 0.05);
+    });
+    card().should("not.exist");
   });
 });

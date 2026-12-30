@@ -61,7 +61,8 @@ export function useDrawBorder(): (regionId: string | null) => void {
   return useCallback(
     (regionId: string | null) => {
       setBorderDraw({ placeId: regionId });
-      navigate({ kind: "map" });
+      // To the region, its Border fitted when it has one (Show on map, #441).
+      navigate(regionId ? { kind: "map", show: { place: regionId } } : { kind: "map" });
     },
     [setBorderDraw, navigate],
   );

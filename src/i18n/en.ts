@@ -165,6 +165,7 @@ export const en = {
     in: (at: string) => `in ${at}`,
   },
   map_card_open_hub: "Open Hub",
+  map_card_hidden: "Hidden by a filter, shown while this card is open",
   map_card_close: (name: string) => `Close ${name}`,
   /** The height read from the bundled terrain, `metres` already formatted; "about" as the data is approximate. */
   map_card_height: (metres: string, side: "above" | "below") =>

@@ -526,6 +526,40 @@ describe("Map", () => {
     cy.get("[data-testid=journey-show-on-map]").click();
     cy.get("[data-testid=map]").should("exist");
     cy.get("[data-testid=map] .map-route").should("have.length.greaterThan", 0);
+    // Fitted to the whole route: every Stop it draws is on screen, so drawn.
+    mapSettled();
+    for (const title of ["Antioch", "Corinth", "Ephesus", "Jerusalem"])
+      cy.contains("[data-testid=map] [data-testid=map-pin]", title).should("exist");
+  });
+
+  it("Show on map goes to a Place from its Hub, and to an Event's Place from the Event's, and comes back there", () => {
+    cy.openDoc("Rome");
+    cy.get("[data-testid=hub-map]").click();
+    mapSettled();
+    cy.docByTitle("Rome").then((p) => cy.get("[data-testid=map-pin-card]").should("have.attr", "data-id", p.id));
+    view().then((there) => {
+      cy.runCommand("Go to Timeline");
+      cy.runCommand("Go to Map");
+      mapSettled();
+      view().should("equal", there);
+    });
+    cy.openDoc("Paul in Ephesus");
+    cy.get("[data-testid=event-show-on-map]").click();
+    mapSettled();
+    cy.docByTitle("Ephesus").then((p) => cy.get("[data-testid=map-pin-card]").should("have.attr", "data-id", p.id));
+  });
+
+  it("shows a Place a filter hides while its card is open, saying so, and keeps the filter", () => {
+    goToMap();
+    cy.get("[data-testid=map-search]").type("Jerusalem");
+    cy.openDoc("Rome");
+    cy.get("[data-testid=hub-map]").click();
+    mapSettled();
+    cy.get("[data-testid=map-pin-card-hidden]").should("contain", "Hidden by a filter");
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("exist");
+    cy.get("[data-testid=map-search]").should("have.value", "Jerusalem");
+    cy.get("[data-testid=map-pin-card-close]").click();
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("not.exist");
   });
 
   it("reorders a Journey's Stops from its Hub", () => {

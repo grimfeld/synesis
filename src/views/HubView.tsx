@@ -772,7 +772,7 @@ function HubHeader({
           data-testid="hub-map"
           type="button"
           className="group relative h-40 w-full overflow-hidden rounded-xl border md:w-56"
-          onClick={() => s.navigate({ kind: "map" })}
+          onClick={() => s.navigate({ kind: "map", show: { place: doc.summary.id } })}
           title={t.show_on_map}
         >
           <MiniMap lat={doc.summary.lat!} lon={doc.summary.lon!} kind={placeKind} />
@@ -1283,10 +1283,17 @@ const HUB_SECTIONS: Record<
   other: null,
 };
 
-/** An Event's Place (spec #362): picked, changed and cleared on its Hub. */
+/**
+ * An Event's Place (spec #362): picked, changed and cleared on its Hub; Show
+ * on map goes to it, when it has a position or a Border to go to (#441).
+ */
 function EventPlace({ doc, fm }: { doc: DocumentPayload; fm: string }) {
   const t = useT();
+  const s = useStore();
+  const { borders } = useBorders();
   const tie = HUB_TIES.event!.find((x) => x.key === "place")!;
+  const onMap = (p: DocSummary) =>
+    (p.lat != null && p.lon != null) || borders.some((b) => b.doc === p.id && b.status === "ok");
   return (
     <TieSection
       doc={doc}
@@ -1295,6 +1302,24 @@ function EventPlace({ doc, fm }: { doc: DocumentPayload; fm: string }) {
       testId="hub-event-place"
       words={{ add: t.ties_edit.add_place, change: t.ties_edit.change_place, wrongType: t.ties_edit.not_a_place }}
       picker={(p) => <PlacePicker {...p} />}
+      action={(tied) => {
+        const place = tied.find(onMap);
+        return (
+          place && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-testid="event-show-on-map"
+              className="h-auto min-h-7 max-w-full text-left whitespace-normal"
+              onClick={() => s.navigate({ kind: "map", show: { place: place.id } })}
+            >
+              <MapPin />
+              {t.show_on_map}
+            </Button>
+          )
+        );
+      }}
     />
   );
 }
@@ -1504,8 +1529,9 @@ function JourneySection({
         className="mt-3"
         data-testid="journey-show-on-map"
         onClick={() => {
+          // The route is on before the Map opens, which fits all of it.
           s.setMapFilters({ ...s.mapFilters, journeys: [id] });
-          s.navigate({ kind: "map" });
+          s.navigate({ kind: "map", show: { journey: id } });
         }}
       >
         <MapPin />

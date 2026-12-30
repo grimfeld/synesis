@@ -61,8 +61,17 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map]").should("exist");
     pin("Corinth").find(".map-pin").dblclick({ force: true });
     cy.hubTitle("Corinth");
-    cy.tutorialCommand("nav.map");
-    cy.get("[data-testid=map]").should("exist");
+    // Show on map, from a Place's Hub and an Event's: the Map at the Place, its card open.
+    cy.get("[data-testid=hub-map]").click();
+    mapSettled();
+    cy.docByTitle("Corinth").then((p) => cy.get("[data-testid=map-pin-card]").should("have.attr", "data-id", p.id));
+    cy.openDoc("Paul in Rome");
+    cy.get("[data-testid=event-show-on-map]").click();
+    mapSettled();
+    cy.docByTitle("Rome").then((p) => cy.get("[data-testid=map-pin-card]").should("have.attr", "data-id", p.id));
+    cy.get("[data-testid=map-pin-card-close]").click();
+    cy.get("[data-testid=map-pin-card]").should("not.exist");
+    mapFitted();
     cy.tutorialNext();
 
     // 2. Map type: Topographic is chosen at once, on the same map; Atlas, the
@@ -277,6 +286,8 @@ describe("Tutorial: Map & Journeys", () => {
     //    Border only in the years of its own Dates.
     cy.tutorialStep(9);
     cy.runCommand("Go to Map");
+    // Drawing Egypt's Border left the Map on Egypt: every Place again, Corinth included.
+    mapFitted();
     cy.get("[data-testid=period-places]").click();
     cy.get("[data-testid=period-places-search]").type("Judah");
     cy.docByTitle("Judah").then((p) =>
@@ -486,6 +497,9 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=journey-stop-close]").click();
     cy.get("[data-testid=journey-show-on-map]").click();
     cy.get("[data-testid=map] .map-route").should("have.length.greaterThan", 0);
+    // Fitted to the whole route: every Stop is on screen, so its pin is drawn.
+    mapSettled();
+    for (const title of ["Antioch", "Philippi", "Corinth"]) pin(title).should("exist");
     cy.get("[data-testid=map] .map-name").should("contain", "Philippi");
     pin("Philippi").should("have.attr", "data-kind", "settlement");
     cy.docByTitle("Paul's first journey").then((d) => {

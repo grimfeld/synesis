@@ -36,6 +36,7 @@ import {
   readMapView,
   restoreMapView,
   viewOf,
+  placeView,
   hiddenAt,
   placeBoxes,
   controlPoint,
@@ -1219,6 +1220,42 @@ describe("viewOf: the view for a set of Places", () => {
     expect((v.west + v.east) / 2).toBeCloseTo(35.23);
     expect(v.north - v.south).toBeGreaterThan(0);
     expect(v.east - v.west).toBeGreaterThan(0);
+  });
+});
+
+describe("placeView: where Show on map goes for one Place", () => {
+  const span = (v: { south: number; north: number; west: number; east: number }) => [v.north - v.south, v.east - v.west];
+
+  it("centres a Place in a view wide enough to see what is around it", () => {
+    const v = placeView({ at: [31.78, 35.23], border: null, region: false })!;
+    expect((v.south + v.north) / 2).toBeCloseTo(31.78);
+    expect((v.west + v.east) / 2).toBeCloseTo(35.23);
+    expect(span(v)).toEqual([1, 1]);
+  });
+
+  it("fits a region's Border, with the margin Show all leaves", () => {
+    // Egypt's rough corners: 22 to 31.5 north, 25 to 35 east.
+    const v = placeView({ at: null, border: [[22, 25], [31.5, 35], [26, 30]], region: true })!;
+    expect(v.south).toBeCloseTo(19.15);
+    expect(v.north).toBeCloseTo(34.35);
+    expect(v.west).toBeCloseTo(22);
+    expect(v.east).toBeCloseTo(38);
+  });
+
+  it("fits the Border rather than the point when a Place has both", () => {
+    const v = placeView({ at: [30, 31], border: [[22, 25], [31.5, 35]], region: true })!;
+    expect(v.south).toBeCloseTo(19.15);
+  });
+
+  it("shows a region with no Border wider than a Place, so its name has its surroundings", () => {
+    const v = placeView({ at: [31.5, 35.5], border: null, region: true })!;
+    expect((v.south + v.north) / 2).toBeCloseTo(31.5);
+    expect(span(v)).toEqual([4, 4]);
+  });
+
+  it("is null for a Place with neither a position nor a Border: the view stays", () => {
+    expect(placeView({ at: null, border: null, region: false })).toBeNull();
+    expect(placeView({ at: null, border: [], region: true })).toBeNull();
   });
 });
 

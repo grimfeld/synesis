@@ -637,6 +637,31 @@ describe("Locale layout", () => {
         });
       }
 
+      // Show on map goes to a Place a filter hides (#441): its card, a sheet
+      // on a phone, says so (« Masqué par un filtre, affiché tant que cette
+      // fiche est ouverte »), at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the "hidden by a filter" line of a Place's card inside a ${width}px phone`, () => {
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          cy.get("[data-testid=period-places]").click();
+          cy.get("[data-testid=period-places-search]").type("Jerusalem");
+          cy.docByTitle("Jerusalem").then((p) =>
+            cy.get(`[data-testid=period-place-option][data-id="${p.id}"]`).click(),
+          );
+          cy.get("body").type("{esc}");
+          cy.get("[data-testid=period-places-search]").should("not.exist");
+          cy.openDoc("Rome");
+          cy.get("[data-testid=hub-map]").scrollIntoView().click();
+          cy.get("[data-testid=map-pin-card]").should("have.attr", "data-layout", "sheet");
+          cy.get("[data-testid=map-pin-card-hidden]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // The Skin editor packs colour rows, sliders and font pickers with
       // long French labels ("Bordures des champs", "Taille d'écriture").
       it("keeps the Skin editor inside its card on a phone", () => {
