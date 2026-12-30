@@ -1004,7 +1004,7 @@ mod tests {
             "it's: here",
         ];
         let seps = [", ", ",", " , ", ",\n  ", ",\n"];
-        let mut rng = Seeded(0x5eed_485);
+        let mut rng = Seeded(0x5eed_0485);
         let mut checked = 0;
         for _ in 0..300 {
             let mut flow = String::from("[");
