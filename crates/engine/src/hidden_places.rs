@@ -12,8 +12,6 @@ use crate::unlinked::fold;
 use crate::vault::HIDDEN_DIR;
 use crate::Result;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use std::fs;
 use std::path::Path;
 
 pub const FILE: &str = "hidden-places.json";
@@ -27,16 +25,7 @@ struct File {
 /// The hidden names, in the order they were hidden. A missing, unreadable or
 /// deleted file hides nothing.
 pub fn list(root: &Path) -> Vec<String> {
-    let Ok(text) = fs::read_to_string(root.join(HIDDEN_DIR).join(FILE)) else {
-        return vec![];
-    };
-    let Ok(value) = serde_json::from_str::<Value>(&text) else {
-        return vec![];
-    };
-    if config::is_tombstone(&value) {
-        return vec![];
-    }
-    serde_json::from_value::<File>(value)
+    config::read_as::<File>(&root.join(HIDDEN_DIR), FILE)
         .map(|f| f.names)
         .unwrap_or_default()
         .into_iter()
@@ -91,6 +80,7 @@ fn save(root: &Path, names: Vec<String>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn hidden_names_round_trip_once_each_and_sync_as_config() {
