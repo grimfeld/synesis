@@ -3022,6 +3022,17 @@ impl Vault {
     }
 
     pub fn delete(&mut self, id: &str) -> Result<()> {
+        self.remove(id, false)
+    }
+
+    /// Delete a page a Merge removed: told apart from an ordinary deletion
+    /// in what syncs, so another Device's edit made meanwhile brings it back
+    /// (ADR 0032).
+    pub(crate) fn delete_merged(&mut self, id: &str) -> Result<()> {
+        self.remove(id, true)
+    }
+
+    fn remove(&mut self, id: &str, merged: bool) -> Result<()> {
         let summary = self
             .index
             .get(id)?
@@ -3056,7 +3067,12 @@ impl Vault {
             fs::remove_file(board)?;
         }
         if let Some(sync) = self.sync.as_mut() {
-            or_unsaved(&summary.path, sync.record_delete(id))?;
+            let recorded = if merged {
+                sync.record_merged(id)
+            } else {
+                sync.record_delete(id)
+            };
+            or_unsaved(&summary.path, recorded)?;
         }
         self.index.remove_id(id)?;
         self.refresh_borders()?;

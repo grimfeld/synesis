@@ -2419,6 +2419,154 @@ fn a_rename_or_delete_arriving_with_another_devices_edit_is_kept() {
     }
 }
 
+/// Every Device's snapshots reach every other, until nothing more changes.
+fn converge(t: &mut Three) {
+    for _ in 0..2 {
+        for to in 0..3 {
+            for from in (0..3).filter(|f| *f != to) {
+                t.mirror(from, to);
+            }
+            t.vaults[to].apply_remote().unwrap();
+        }
+    }
+}
+
+/// Two Places made on the first Device and shared: the one to keep, and the
+/// one a Merge removes.
+fn two_places(t: &mut Three, n: usize) -> (engine::index::DocSummary, engine::index::DocSummary) {
+    let mut place = |title: &str| {
+        t.vaults[0]
+            .create(DocType::Place, title, &Map::new(), "Base line.")
+            .unwrap()
+            .summary
+    };
+    (place(&format!("Kept {n}")), place(&format!("Removed {n}")))
+}
+
+/// #492 (ADR 0032): a Merge means the removed page's words to stay. An edit
+/// another Device made to it meanwhile brings it back, with the edit, on
+/// every Device, whichever snapshot is read first; the kept page is left as
+/// the Merge wrote it.
+#[test]
+fn a_page_merged_away_while_another_device_edits_it_comes_back_with_the_edit() {
+    let mut t = Three::new();
+    let made: Vec<_> = [(1, 2), (2, 1)]
+        .into_iter()
+        .map(|(by, editor)| (by, editor, two_places(&mut t, by)))
+        .collect();
+    t.share();
+    let mut kept_after = Vec::new();
+    for (by, editor, (keep, other)) in &made {
+        t.vaults[*by]
+            .merge_places(&keep.id, &other.id, &Default::default())
+            .unwrap();
+        kept_after.push(t.text(*by, &keep.id));
+        t.append(*editor, &other.id, "Edited.");
+    }
+
+    t.merge_together();
+    for ((by, _, (keep, other)), kept_text) in made.iter().zip(&kept_after) {
+        let back = t.vaults[0].get(&other.id).unwrap();
+        assert!(
+            back.is_some(),
+            "the page merged away on Device {by} stayed gone"
+        );
+        assert!(t.text(0, &other.id).contains("Edited."));
+        assert_eq!(&t.text(0, &keep.id), kept_text);
+    }
+    converge(&mut t);
+    for i in 0..3 {
+        for ((by, _, (keep, other)), kept_text) in made.iter().zip(&kept_after) {
+            assert!(
+                t.root(i).join(&other.path).exists(),
+                "Device {i} lost the page merged away on Device {by}"
+            );
+            assert!(t.text(i, &other.id).contains("Edited."), "Device {i}");
+            assert_eq!(&t.text(i, &keep.id), kept_text, "Device {i}");
+        }
+    }
+}
+
+/// #492: the same, one Device at a time: the editor reads the Merge after its
+/// edit, and the merging Device reads the edit after its Merge.
+#[test]
+fn a_merge_and_an_edit_of_the_removed_page_meet_in_either_order() {
+    let mut t = Three::new();
+    let (keep, other) = two_places(&mut t, 0);
+    t.share();
+    t.vaults[1]
+        .merge_places(&keep.id, &other.id, &Default::default())
+        .unwrap();
+    let kept_text = t.text(1, &keep.id);
+    t.append(2, &other.id, "Edited.");
+
+    t.mirror(1, 2);
+    t.vaults[2].apply_remote().unwrap();
+    assert!(t.text(2, &other.id).contains("Edited."));
+    assert!(t.root(2).join(&other.path).exists());
+    assert_eq!(t.text(2, &keep.id), kept_text);
+
+    t.mirror(2, 1);
+    t.vaults[1].apply_remote().unwrap();
+    assert!(t.text(1, &other.id).contains("Edited."));
+    assert!(t.root(1).join(&other.path).exists());
+    assert_eq!(t.text(1, &keep.id), kept_text);
+}
+
+/// #492: with nobody editing the removed page, a Merge reaches the other
+/// Devices as one page.
+#[test]
+fn a_merge_reaches_the_other_devices_as_one_page() {
+    let mut t = Three::new();
+    let (keep, other) = two_places(&mut t, 0);
+    t.share();
+    t.vaults[1]
+        .merge_places(&keep.id, &other.id, &Default::default())
+        .unwrap();
+    let kept_text = t.text(1, &keep.id);
+    converge(&mut t);
+    for i in 0..3 {
+        assert!(t.vaults[i].get(&other.id).unwrap().is_none(), "Device {i}");
+        assert!(!t.root(i).join(&other.path).exists(), "Device {i}");
+        assert_eq!(t.text(i, &keep.id), kept_text, "Device {i}");
+    }
+}
+
+/// #492: an ordinary deletion still wins over an edit made meanwhile, on
+/// every Device; so does one of a page a Merge's late edit brought back.
+#[test]
+fn a_plain_deletion_still_wins_over_an_edit_made_meanwhile() {
+    let mut t = Three::new();
+    let doomed = t.note("Doomed");
+    let (keep, other) = two_places(&mut t, 0);
+    t.share();
+    t.vaults[1].delete(&doomed.id).unwrap();
+    t.append(2, &doomed.id, "Edited.");
+    t.vaults[1]
+        .merge_places(&keep.id, &other.id, &Default::default())
+        .unwrap();
+    t.append(2, &other.id, "Edited.");
+    converge(&mut t);
+    assert!(
+        t.vaults[0].get(&other.id).unwrap().is_some(),
+        "not brought back"
+    );
+
+    t.vaults[1].delete(&other.id).unwrap();
+    t.append(2, &other.id, "Edited again.");
+    converge(&mut t);
+    for i in 0..3 {
+        for d in [&doomed, &other] {
+            assert!(
+                t.vaults[i].get(&d.id).unwrap().is_none(),
+                "{} came back on Device {i}",
+                d.title
+            );
+            assert!(!t.root(i).join(&d.path).exists(), "Device {i}");
+        }
+    }
+}
+
 /// A change that cannot land (a file where its Folder should go) waits, and
 /// the others that came with it land whatever their order.
 #[test]
