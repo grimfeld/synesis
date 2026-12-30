@@ -1420,7 +1420,7 @@ describe("Locale layout", () => {
         cy.get("[data-testid=named-place]").should("have.length", 7);
         expectNoOverflow();
         cy.get("[data-testid=named-place-link][data-target='Aphek']").click();
-        cy.get("[data-testid=named-place-pick]").should("have.length", 4);
+        cy.get("[data-testid=named-place-pick]").should("have.length", 5);
         expectNoOverflow();
       });
 

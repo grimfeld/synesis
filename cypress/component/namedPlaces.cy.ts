@@ -137,7 +137,7 @@ describe("Making a Bible place named in the text", () => {
     names(["Aphek"]);
     link("Aphek").should("have.attr", "data-shared");
     link("Aphek").click();
-    cy.get("[data-testid=named-place-pick]").should("have.length", 4).first().should("contain", "in Aram");
+    cy.get("[data-testid=named-place-pick]").should("have.length", 5).first().should("contain", "in Aram");
     cy.get("[data-testid=named-place-pick]").eq(1).should("contain", "in Sharon");
     pick("a6fc60d").click();
     saved("Ben-hadad", (t) => t.includes("went up to [[Aphek (of Aram)|Aphek]] (1 Kings"));
