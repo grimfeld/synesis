@@ -2,6 +2,7 @@
 // Timeline's strip draws and drags with, and the years on screen written out.
 // The limits and the view maths they keep to are the Timeline's (`./timeline`).
 import type { DatedProperty } from "./api";
+import type { Period } from "./period";
 import {
   clampView,
   formatYear,
@@ -77,6 +78,21 @@ export function stripWindow([from, to]: readonly [number, number], s: Strip): {
     b = mid + min / 2;
   }
   return { x: a, width: b - a };
+}
+
+/**
+ * The stretches of the strip outside the Period (its ends in order), left
+ * then right, cut to the strip; none when it covers the strip or is null. Its
+ * last year counts whole, as in the filter.
+ */
+export function stripOutside(period: Period | null, s: Strip): { x: number; width: number }[] {
+  const cut = (year: number) => Math.min(Math.max(stripX(year, s), 0), s.width);
+  const a = period?.from == null ? 0 : cut(period.from);
+  const b = period?.to == null ? s.width : cut(period.to + 1);
+  return [
+    { x: 0, width: a },
+    { x: b, width: s.width - b },
+  ].filter((r) => r.width > 0);
 }
 
 /** What a press on the strip takes hold of. */

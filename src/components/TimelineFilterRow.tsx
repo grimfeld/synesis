@@ -30,11 +30,12 @@ import {
   type ActiveKind,
 } from "@/lib/timelineActive";
 import type { TimelinePick } from "@/lib/timelinePick";
-import { NO_PERIOD_FILTER, type Period } from "@/lib/period";
+import { NO_PERIOD_FILTER } from "@/lib/period";
 import { usePeriodFields } from "@/lib/usePeriodFields";
+import type { TimelinePeriod } from "@/lib/useTimelinePeriod";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
-import { FilterChip, PeriodYears, PlaceList } from "@/components/PeriodBar";
+import { FilterChip, PlaceList } from "@/components/PeriodBar";
 import {
   DatesFilter,
   DisplayOptions,
@@ -42,6 +43,7 @@ import {
   KindsFilter,
   TagsFilter,
 } from "@/components/TimelineFilters";
+import { TimelinePeriodYears } from "@/components/TimelinePeriodYears";
 import { TimelineSearch } from "@/components/TimelineSearch";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -68,17 +70,19 @@ function FilterButton({
   testid,
   icon,
   label,
+  onOpen,
   onClose,
   children,
 }: {
   testid: string;
   icon: ReactNode;
   label: string;
+  onOpen?: () => void;
   onClose?: () => void;
   children: ReactNode;
 }) {
   return (
-    <Popover onOpenChange={(open) => !open && onClose?.()}>
+    <Popover onOpenChange={(open) => (open ? onOpen?.() : onClose?.())}>
       <PopoverTrigger asChild>
         <Button size="sm" variant="ghost" data-testid={testid} className="min-w-0">
           {icon}
@@ -106,7 +110,7 @@ export function TimelineFilterRow({
   dates,
   undated,
   onPick,
-  onPeriodEntered,
+  period,
 }: {
   /** The Timeline is phone-wide: buttons for the search and the sheet, one line. */
   phone: boolean;
@@ -122,15 +126,15 @@ export function TimelineFilterRow({
   undated: number;
   /** The search chose this: pick it and move to its years. */
   onPick: (pick: TimelinePick) => void;
-  /** The reader is done entering a year of the Period, which filters as typed. */
-  onPeriodEntered?: (period: Period | null) => void;
+  /** What the Period, which filters as typed, does to the view. */
+  period: TimelinePeriod;
 }) {
   const s = useStore();
   const t = useT();
   const row = useRef<HTMLDivElement>(null);
   const sheetEl = useRef<HTMLDivElement>(null);
   const [searching, setSearching] = useState(false);
-  const fields = usePeriodFields(onPeriodEntered);
+  const fields = usePeriodFields(period.onEntered);
   const f = s.timelineFilters;
   const pf = s.periodFilter;
   const entries = activeFilters(f, pf, (id) => s.docsById.get(id)?.title, t);
@@ -297,7 +301,7 @@ export function TimelineFilterRow({
         >
           <Search />
         </Button>
-        <Sheet onOpenChange={(open) => !open && fields.entered()}>
+        <Sheet onOpenChange={(open) => (open ? period.onOpen() : fields.entered())}>
           <SheetTrigger asChild>
             <Button size="sm" variant="ghost" data-testid="tl-filter" className="shrink-0">
               <Filter />
@@ -321,7 +325,7 @@ export function TimelineFilterRow({
             </SheetHeader>
             <div className="thin-scroll flex min-h-0 flex-col gap-4 overflow-y-auto px-4 pb-4">
               <Section label={t.period}>
-                <PeriodYears fields={fields} />
+                <TimelinePeriodYears fields={fields} onUseView={period.onUseView} />
               </Section>
               <Section label={t.period_places}>
                 <PlaceList />
@@ -358,8 +362,14 @@ export function TimelineFilterRow({
       className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-b px-3 py-1.5 text-xs"
     >
       {search}
-      <FilterButton testid="period" icon={<CalendarClock />} label={t.period} onClose={fields.entered}>
-        <PeriodYears fields={fields} />
+      <FilterButton
+        testid="period"
+        icon={<CalendarClock />}
+        label={t.period}
+        onOpen={period.onOpen}
+        onClose={fields.entered}
+      >
+        <TimelinePeriodYears fields={fields} onUseView={period.onUseView} />
       </FilterButton>
       <FilterButton testid="period-places" icon={<MapPin />} label={t.period_places}>
         <PlaceList />

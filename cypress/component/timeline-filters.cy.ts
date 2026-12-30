@@ -1,7 +1,7 @@
 // The Timeline's search and filters (PLAN §48, spec #385). Search goes to a
 // Subject or an Event and hides nothing; only "Show only matches for '…'"
 // narrows the Timeline by title.
-import { eventCard, eventsLane, hideFromLane, laneOf, pickLane, pickSheet, plot, subjects, view } from "../support/timeline";
+import { astronomical, eventCard, eventsLane, hideFromLane, laneOf, pickLane, pickSheet, plot, subjects, view } from "../support/timeline";
 
 const search = "[data-testid=tl-search]";
 const option = "[data-testid=tl-search-option]";
@@ -263,6 +263,8 @@ describe("Timeline filter row", () => {
       entries(["prayer"]);
       cy.get(tid("period-tag-remove")).click();
       entries([]);
+      // Back to the years the Period had left.
+      cy.get(tid("tl-fit")).click();
       cy.get(subjects()).should("have.length", $all.length);
     });
   });
@@ -287,6 +289,8 @@ describe("Timeline filter row", () => {
       cy.get(tid("tl-filter-clear")).should("not.exist");
       // It went with the focus: on the row's first button.
       cy.get(tid("period")).should("have.focus");
+      // The view stays at the years of the Period cleared.
+      cy.get(tid("tl-fit")).click();
       cy.get(laneOf(paul.id)).should("exist");
       cy.get(tid("tl-display")).click();
       cy.get(tid("tl-in-view")).should("not.be.checked");
@@ -544,5 +548,275 @@ describe("The Map's Period row", () => {
     // The same Places on the Timeline.
     cy.get("[data-testid=nav-timeline]").click();
     entries(["Bethlehem"]);
+  });
+});
+
+/** The view a Period moves to: a twentieth of it on each side. 1100–1000 BCE is -1099 to -999. */
+const V1100 = { from: -1104, to: -994, span: 110 };
+
+describe("The Timeline's view and the Period", () => {
+  const strip = tid("tl-strip");
+  const toTimeline = () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get(plot).should("exist");
+  };
+  const open = () => {
+    cy.openApp();
+    toTimeline();
+    cy.get(subjects()).should("have.length.greaterThan", 1);
+  };
+  afterEach(() => cy.resetTimelineFilters());
+
+  const shows = (v: { from: number; to: number }) =>
+    cy.get(plot).should(($p) => {
+      expect(view($p).from, "from").to.equal(v.from);
+      expect(view($p).to, "to").to.equal(v.to);
+    });
+  /** The years on screen now, given to `then`. */
+  const now = (then: (v: ReturnType<typeof view>) => void) => cy.get(plot).then(($p) => then(view($p)));
+  /** The ends of the Overview strip, in years. */
+  const ends = (then: (from: number, to: number) => void) =>
+    cy.get(strip).then(($s) => then(Number($s.attr("data-from")), Number($s.attr("data-to"))));
+  const backOnce = (v: { from: number; to: number }) => {
+    cy.get(tid("tl-back")).click();
+    shows(v);
+    cy.get(tid("tl-back")).should("be.disabled");
+  };
+  /** Set the Period on the Map, which moves nothing by itself. */
+  const setOnMap = (from: string, to: string) => {
+    cy.get("[data-testid=nav-map]").click();
+    cy.get(tid("period-bar")).should("exist");
+    cy.get(tid("period")).click();
+    if (from) cy.get(tid("period-from")).clear().type(from);
+    if (to) cy.get(tid("period-to")).clear().type(to);
+    closeFrom("period");
+  };
+
+  it("moves once a year is entered, not at each key: Enter, the field left, its era, the popover closed", () => {
+    open();
+    now((all) => {
+      ends((first, last) => {
+        cy.get(tid("period")).click();
+        cy.get(tid("period-from")).type("1100");
+        // The Period filters at each key; the view waits.
+        cy.get(tid("period-text")).should("have.text", "1100 BCE –");
+        shows(all);
+        // An open end: the strip's.
+        cy.get(tid("period-from")).type("{enter}");
+        cy.get(plot).should(($p) => {
+          expect(view($p).to).to.equal(last);
+          expect(view($p).from).to.be.within(-1099 - 0.05 * (last + 1099) - 1, -1099 - 0.05 * (last + 1099) + 1);
+        });
+        now((half) => {
+          cy.get(tid("period-to")).type("1000");
+          cy.get(tid("period-text")).should("have.text", "1100–1000 BCE");
+          shows(half);
+          // The focus left the year and its era.
+          cy.get(tid("period-from")).focus();
+          shows(V1100);
+          // The other era, entered as it is pressed.
+          cy.get(tid("period-to-era")).click();
+          cy.get(tid("period-text")).should("have.text", "1100 BCE – 1000 CE");
+          shows({ from: -1204, to: 1105 });
+          cy.get(tid("period-to-era")).click();
+          shows(V1100);
+          cy.get(tid("period-from")).clear();
+          cy.get(tid("period-text")).should("have.text", "– 1000 BCE");
+          shows(V1100);
+          closeFrom("period");
+          cy.get(plot).should(($p) => expect(view($p).from).to.equal(first));
+        });
+      });
+      // One visit to the years is one step.
+      backOnce(all);
+    });
+  });
+
+  it("goes back in one step a visit, and does not move when a popover closes untouched", () => {
+    open();
+    now((all) => {
+      setPeriod("1100", "1000");
+      shows(V1100);
+      cy.get(tid("period")).click();
+      cy.get(tid("period-from")).clear().type("1200");
+      closeFrom("period");
+      shows({ from: -1209, to: -989 });
+      cy.get(tid("tl-back")).click();
+      shows(V1100);
+      cy.get(tid("period")).click();
+      closeFrom("period");
+      shows(V1100);
+      backOnce(all);
+      entries(["1200–1000 BCE"]);
+    });
+  });
+
+  it("stops at the drawing limits, the Period as typed", () => {
+    open();
+    setPeriod("6000", "4000");
+    entries(["6000–4000 BCE"]);
+    shows({ from: -4999, to: -3949 });
+  });
+
+  it("keeps the Period as the view moves and zooms, and the view as the Period is cleared", () => {
+    open();
+    setPeriod("1100", "1000");
+    shows(V1100);
+    cy.get(tid("tl-zoom-out")).click();
+    cy.get(tid("timeline")).focus().type("{rightarrow}{rightarrow}");
+    cy.get(plot).should(($p) => expect(view($p).from).not.to.equal(V1100.from));
+    entries(["1100–1000 BCE"]);
+    now((v) => {
+      cy.get(tid("period-clear")).click();
+      entries([]);
+      shows(v);
+      setPeriod("1100", "1000");
+      shows(V1100);
+      cy.get(tid("tl-filter-clear")).click();
+      entries([]);
+      shows(V1100);
+    });
+  });
+
+  it("goes to a Period set on the Map as it next opens, once, and not while it is open", () => {
+    open();
+    now((all) => {
+      setOnMap("1100", "1000");
+      toTimeline();
+      shows(V1100);
+      backOnce(all);
+      // Beside the Map, its slider moves the Period and not the view.
+      cy.runCommand("Open in other Pane");
+      cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+      cy.get("[data-testid=nav-map]").click();
+      cy.get(plot).should("have.length", 1);
+      now((v) => {
+        cy.get(tid("period-slider-middle")).focus().type("{shift}{rightarrow}");
+        cy.get(tid("tl-active-period")).should("contain", "1090–990 BCE");
+        shows(v);
+      });
+    });
+  });
+
+  it("goes where Open in Timeline asks, not to a Period set on the Map", () => {
+    cy.openApp();
+    setOnMap("1100", "1000");
+    cy.openDoc("Paul");
+    cy.get("[data-testid=tl-open-full]").click();
+    cy.get(pickLane).should("exist");
+    cy.get(plot).should(($p) => expect(view($p).to).to.be.greaterThan(50));
+    now((v) => {
+      expect(v.from).to.be.greaterThan(-200);
+      cy.get("[data-testid=nav-map]").click();
+      cy.get(tid("period-bar")).should("exist");
+      // The Period counts as shown: it does not come back for it later.
+      toTimeline();
+      cy.get(pickLane).should("exist");
+      cy.get(tid("tl-back")).should("be.disabled");
+    });
+  });
+
+  it("sets the Period to the years on screen without moving, the Map showing the same", () => {
+    open();
+    cy.get(tid("tl-zoom-in")).click().click();
+    now((v) => {
+      cy.get(tid("tl-range")).invoke("text").then((range) => {
+        const [from, to] = range.split(" · ")[0].split(" – ");
+        cy.get(tid("period")).click();
+        cy.get(tid("period-use-view")).should("have.text", "Use the years on screen").click();
+        cy.get(tid("period-use-view")).should("have.focus");
+        cy.get(tid("period-from")).should("have.value", from.split(" ")[0]);
+        cy.get(tid("period-to")).should("have.value", to.split(" ")[0]);
+        cy.get(tid("period-from-era")).should("have.text", from.split(" ")[1]);
+        cy.get(tid("period-to-era")).should("have.text", to.split(" ")[1]);
+        closeFrom("period");
+        shows(v);
+        cy.get(tid("period-text")).invoke("text").then((text) => {
+          cy.get("[data-testid=nav-map]").click();
+          cy.get(tid("period-text")).should("have.text", text);
+          cy.get(tid("period-slider-from")).should("have.attr", "data-year", String(astronomical(from)));
+          cy.get(tid("period-slider-to")).should("have.attr", "data-year", String(astronomical(to)));
+          // Already shown: coming back is no move.
+          toTimeline();
+          cy.get(subjects()).should("exist");
+          cy.get(tid("tl-back")).should("be.disabled");
+        });
+      });
+    });
+  });
+
+  it("greys out the strip outside the Period only, under the window and blind to the pointer", () => {
+    open();
+    const outside = tid("tl-strip-outside");
+    cy.get(outside).should("not.exist");
+    setPeriod("1100", "1000");
+    cy.get(outside).should("have.length", 2).then(($o) => {
+      const s = $o[0].closest("svg")!.getBoundingClientRect();
+      const [a, b] = [...$o].map((o) => o.getBoundingClientRect());
+      const from = Number($o[0].closest("svg")!.getAttribute("data-from"));
+      const to = Number($o[0].closest("svg")!.getAttribute("data-to"));
+      const at = (y: number) => s.left + ((y - from) / (to - from)) * s.width;
+      expect(a.left).to.be.closeTo(s.left, 0.5);
+      expect(a.right, "1100 BCE").to.be.closeTo(at(-1099), 1);
+      expect(b.left, "the end of 1000 BCE").to.be.closeTo(at(-998), 1);
+      expect(b.right).to.be.closeTo(s.right, 0.5);
+      for (const o of $o) expect(getComputedStyle(o).pointerEvents).to.equal("none");
+      const window = $o[0].ownerDocument.querySelector(tid("tl-strip-window"))!;
+      expect($o[1].compareDocumentPosition(window) & Node.DOCUMENT_POSITION_FOLLOWING).to.be.greaterThan(0);
+    });
+    // An open end leaves its side as it is.
+    cy.get(tid("period")).click();
+    cy.get(tid("period-to")).clear();
+    cy.get(outside).should("have.length", 1);
+    closeFrom("period");
+    cy.get(tid("period-clear")).click();
+    cy.get(outside).should("not.exist");
+  });
+
+  it("packs the rows again for a Period, and moves none while panning with one set", () => {
+    open();
+    choose("tl-display", tid("tl-in-view"));
+    const rows = () =>
+      cy.get(tid("tl-row")).then(($r) => [...$r].map((r) => r.getAttribute("data-subjects")).sort());
+    // One end only leaves many Subjects, more to a row as the years get wider.
+    setPeriod("1500", "1");
+    entries(["1500–1 BCE"]);
+    cy.get(plot).should(($p) => expect(view($p).from).to.equal(-1574));
+    rows().then((close) => {
+      cy.get(tid("timeline")).focus().type("{rightarrow}{rightarrow}{leftarrow}{rightarrow}");
+      cy.get(plot).should(($p) => expect(view($p).from).to.be.greaterThan(-1500));
+      rows().should("deep.equal", close);
+      cy.get(tid("tl-fit")).click();
+      rows().should("not.deep.equal", close);
+    });
+  });
+
+  it("does the same from the sheet on a phone, a visit to it one step back", () => {
+    cy.viewport(390, 760);
+    cy.openApp();
+    cy.get("[data-sidebar=trigger]").first().click();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+    cy.get(subjects()).should("have.length.greaterThan", 1);
+    const closeSheet = () => {
+      cy.get("body").type("{esc}");
+      cy.get(tid("tl-filter-sheet")).should("not.exist");
+    };
+    now((all) => {
+      cy.get(tid("tl-filter")).click();
+      cy.get(tid("period-from")).type("1100");
+      cy.get(tid("period-to")).type("1000");
+      cy.get(tid("period-text")).should("have.text", "1100–1000 BCE");
+      closeSheet();
+      shows(V1100);
+      cy.get(tid("tl-back")).click();
+      shows(all);
+      cy.get(tid("tl-filter")).click();
+      cy.get(tid("period-use-view")).click();
+      cy.get(tid("period-from")).should("have.value", String(1 - all.from));
+      closeSheet();
+      shows(all);
+      cy.get(tid("tl-back")).should("be.disabled");
+    });
   });
 });

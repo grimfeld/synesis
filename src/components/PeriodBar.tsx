@@ -33,7 +33,7 @@ function YearField({
   label: string;
   value: YearText;
   onChange: (value: YearText) => void;
-  /** Enter, or the focus gone from the year and its era. */
+  /** Enter, the era chosen, or the focus gone from the year and its era. */
   onEntered: () => void;
 }) {
   const t = useT();
@@ -59,7 +59,10 @@ function YearField({
         variant="outline"
         data-testid={`period-${id}-era`}
         data-bce={bce ? "true" : "false"}
-        onClick={() => onChange({ text, bce: !bce })}
+        onClick={() => {
+          onChange({ text, bce: !bce });
+          onEntered();
+        }}
       >
         {bce ? t.bce : t.ce}
       </Button>

@@ -1,10 +1,11 @@
 // The two year fields of the shared Period (CONTEXT.md: Period), as typed.
-// The Period follows every key; that a year has been *entered* (Enter, the
-// focus leaving it, its popover or sheet closed) is told once, by `entered`:
+// The Period follows every key; that a year has been *entered* (Enter, its
+// era chosen, the focus leaving it, its popover or sheet closed) is told once, by `entered`:
 // the one place a view hears it from.
 import { useEffect, useRef, useState } from "react";
 import { fieldToYear, yearToField, type Period } from "./period";
 import { useStore } from "./store";
+import { samePeriod } from "./timelinePeriod";
 
 /** One end as typed: its year and the era it counts in. */
 export interface YearText {
@@ -30,14 +31,16 @@ export function usePeriodFields(onEntered?: (period: Period | null) => void): Pe
   // only ever holds whole years.
   const [from, setFrom] = useState(() => yearToField(pf.period?.from ?? null));
   const [to, setTo] = useState(() => yearToField(pf.period?.to ?? null));
-  // Cleared, or set from the other view: the fields follow.
+  /** The Period the last change made, until it is reported. */
+  const changed = useRef<{ period: Period | null } | null>(null);
+  // Cleared, or set some other way: the fields follow, and what was typed
+  // before it is no longer waiting to be entered.
   useEffect(() => {
     const p = pf.period;
+    if (changed.current?.period !== p) changed.current = null;
     setFrom((f) => (same(f, p?.from ?? null) ? f : yearToField(p?.from ?? null)));
     setTo((f) => (same(f, p?.to ?? null) ? f : yearToField(p?.to ?? null)));
   }, [pf.period]);
-  /** The Period the last change made, until it is reported. */
-  const changed = useRef<{ period: Period | null } | null>(null);
 
   return {
     from,
@@ -49,7 +52,8 @@ export function usePeriodFields(onEntered?: (period: Period | null) => void): Pe
       setTo(b);
       const next: Period = { from: fieldToYear(a.text, a.bce), to: fieldToYear(b.text, b.bce) };
       const period = next.from == null && next.to == null ? null : next;
-      changed.current = { period };
+      // The era of an empty field, or half a year, leaves the Period as it was.
+      if (changed.current || !samePeriod(period, pf.period)) changed.current = { period };
       s.setPeriodFilter({ ...pf, period });
     },
     entered: () => {
