@@ -1857,11 +1857,11 @@ Engine: `place_merge.rs` and `place_merge/followers.rs` (links, names another pa
 
 ### Not here
 
-The "likely duplicate" listing ADR 0032 names for a page that comes back: there is no such list yet (another part of #394), so the page is simply back.
+The "likely duplicate" listing ADR 0032 names for a page that comes back is §52: that page shares the kept page's names and ID, so it is listed there with no record of its own.
 
 ## 50. Linking existing Places and merging duplicates: linking (spec #484, part of #394)
 
-Places made before the list of Bible places and its IDs were tied together (§43 "The ID", ADR 0029), or made by typing a title alone, have no `bible_place`, so they get none of what the list knows: the position, the kind, the modern name, the other language's name, the Possible sites (§47). One action links them, after the user has seen every match. Merging duplicates is §49; finding them, the last part of #394, is still to come.
+Places made before the list of Bible places and its IDs were tied together (§43 "The ID", ADR 0029), or made by typing a title alone, have no `bible_place`, so they get none of what the list knows: the position, the kind, the modern name, the other language's name, the Possible sites (§47). One action links them, after the user has seen every match. Merging duplicates is §49; finding them is §52.
 
 ### Linking existing Places
 
@@ -1894,7 +1894,7 @@ The Tutorial *Tidying Places* (`tidy-places`, en and fr) is listed on the Map an
 
 #### Out of scope
 
-Merging Places (§49), finding duplicates (the last part of #394), and linking without the user asking.
+Merging Places (§49), finding duplicates (§52), and linking without the user asking.
 
 ## 51. Bible places named in the text (specs #514 and #515, #395)
 
@@ -1936,3 +1936,27 @@ Merging Places (§49), finding duplicates (the last part of #394), and linking w
 ### Out of scope
 
 Hiding the user's own Linkable names, any mark in the text, suggesting places across the whole Vault at once, suggesting people or other Subjects the Vault does not hold, and making a Place without a click.
+
+## 52. Linking existing Places and merging duplicates: finding duplicates (spec #486, part of #394)
+
+Two pages about one place could sit in the Vault unnoticed: nothing pointed them out, so the user never thought to merge them (§49). The sidebar's list of shared titles, **Ambiguous titles**, now also lists the Places that look like the same one, in pairs, each with **Merge** and **Not the same**. The app still never decides that two pages are one place: it only lists them (§43, "Never a refusal").
+
+### Decided
+
+1. **What makes a pair** (`Vault::place_duplicates`, `crates/engine/src/place_duplicates.rs`). Two Places are listed when they have the same `bible_place` ID (one the list does not know counts as itself), or when the one Bible place their names and position fit is the same (`gazetteer::same_entry`, the `Tie::Same` that ticks a Place in the linking review, §50: within `SAME_PLACE_KM`, a region by its name alone). A name several Bible places share with no single one nearby, or a name with no position, makes no pair: the spec asks for names and position. Three Places of one place are three pairs, so each can be told apart on its own. Pairs come in order of title, then path.
+2. **Merge** opens the Merge dialog (§49) for that pair: the pair's first page is kept by default and the other is picked already; the user can switch. Cancel brings the focus back to that pair's Merge; after a Merge the list is read again and the focus goes to the next pair's Merge, else the group's toggle. On a phone, keeping the other page opens it and closes the sidebar's sheet, so the focus goes to that page's Merge button instead. While the group is open, the list is read again whenever the Vault's pages change: an Undo of a Merge, a page merged or deleted from its Hub, a new duplicate.
+3. **Not the same** hides the pair on every Device: the pair of document IDs, sorted, goes in `.bible-study/not-same-places.json`, a config file (ADR 0016) that Pairing carries whole, the newest write winning. Nothing is written in the pages. So a pair marked on two Devices before they synced can lose one mark, the older file giving way to the newer whole, and that pair comes back: the user marks it again (the Tutorial says so). The focus goes to the next pair's Not the same, else the group's toggle.
+4. **A page brought back** after a Merge, because another Device had edited it meanwhile (§49 item 10), has the kept page's names and ID, so it is listed as a pair with it, with no record of its own.
+5. **States.** With no pair, a line says **No duplicates** (it replaces the "—" of the shared titles). Many pairs scroll within the group; at phone width a pair's pages and buttons wrap.
+
+### Where it lives
+
+Engine: `place_duplicates.rs` (`place_duplicates`, `mark_not_same`, `not_same`), the commands `place_duplicates` and `mark_not_same_places { a, b }` in the Tauri shell (which tells paired Devices), the dev bridge and the web test build. UI: `AmbiguousTitles()` in `src/components/AppSidebar.tsx`, strings `t.duplicates`; the dialog `{ kind: "merge-places", id, other?, returnFocus? }` in the store, `MergePlaces`'s `otherId`.
+
+### Tutorial and tests
+
+The Tutorial *Tidying Places* (`tidy-places`, en and fr) makes a second Corinth from the list, opens its pair's Merge and cancels it, then marks it Not the same; its walk is `cypress/e2e/tutorials/tidy-places.cy.ts`. Engine: same ID, names and position, a pair marked Not the same left out and its file synced as config (`place_duplicates.rs`); a page brought back after a Merge listed as a pair (`crates/engine/tests/sync_two_devices.rs`). Component: the group, Merge, Not the same, focus and scrolling (`cypress/component/place-duplicates.cy.ts`), and French and English at phone width (`locales.ts`).
+
+### Not here
+
+Pairs of anything but Places, and merging or linking without the user asking.

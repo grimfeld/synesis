@@ -2487,6 +2487,38 @@ fn a_page_merged_away_while_another_device_edits_it_comes_back_with_the_edit() {
     }
 }
 
+/// #486: a page brought back that way shares the kept page's names and ID,
+/// so the Device that merged lists the two as likely duplicates again, with
+/// no record of its own.
+#[test]
+fn a_page_brought_back_after_a_merge_is_listed_as_a_likely_duplicate() {
+    let mut t = Three::new();
+    let mut place = |title: &str| {
+        let mut fields = Map::new();
+        fields.insert("bible_place".into(), "ae41ab4".into());
+        t.vaults[0]
+            .create(DocType::Place, title, &fields, "Base line.")
+            .unwrap()
+            .summary
+    };
+    let (keep, other) = (place("Antioch"), place("Antioch on the Orontes"));
+    t.share();
+    t.vaults[1]
+        .merge_places(&keep.id, &other.id, &Default::default())
+        .unwrap();
+    assert!(t.vaults[1].place_duplicates().unwrap().is_empty());
+    t.append(2, &other.id, "Edited.");
+
+    t.mirror(2, 1);
+    t.vaults[1].apply_remote().unwrap();
+    let pairs = t.vaults[1].place_duplicates().unwrap();
+    let ids: Vec<_> = pairs
+        .iter()
+        .map(|p| (p.a.id.as_str(), p.b.id.as_str()))
+        .collect();
+    assert_eq!(ids, [(keep.id.as_str(), other.id.as_str())]);
+}
+
 /// #492: the same, one Device at a time: the editor reads the Merge after its
 /// edit, and the merging Device reads the edit after its Merge.
 #[test]

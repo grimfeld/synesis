@@ -25,6 +25,7 @@ pub const TOP_FILES: &[&str] = &[
     "appearance.json",
     crate::place_kinds::FILE,
     crate::hidden_places::FILE,
+    crate::place_duplicates::FILE,
 ];
 /// Folders whose `*.json` files all sync.
 pub const DIRS: &[&str] = &["skins"];
@@ -268,9 +269,41 @@ pub fn is_tombstone(value: &Value) -> bool {
     value.get("deleted").and_then(Value::as_bool) == Some(true)
 }
 
+/// A config file read as `T`: `None` when it is missing, unreadable, not
+/// JSON, a tombstone or not shaped like `T`, so a broken file is no
+/// settings rather than an error.
+pub fn read_as<T: serde::de::DeserializeOwned>(hidden: &Path, name: &str) -> Option<T> {
+    let text = fs::read_to_string(path(hidden, name)).ok()?;
+    let value = serde_json::from_str::<Value>(&text).ok()?;
+    if is_tombstone(&value) {
+        return None;
+    }
+    serde_json::from_value(value).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_as_is_none_for_a_missing_broken_deleted_or_misshapen_file() {
+        #[derive(Deserialize)]
+        struct Kinds {
+            kinds: Vec<String>,
+        }
+        let d = tempfile::tempdir().unwrap();
+        let name = crate::place_kinds::FILE;
+        assert!(read_as::<Kinds>(d.path(), name).is_none());
+        fs::write(d.path().join(name), "not json").unwrap();
+        assert!(read_as::<Kinds>(d.path(), name).is_none());
+        fs::write(d.path().join(name), r#"{"kinds": 3}"#).unwrap();
+        assert!(read_as::<Kinds>(d.path(), name).is_none());
+        write(d.path(), name, serde_json::json!({ "kinds": ["oasis"] })).unwrap();
+        let kinds = read_as::<Kinds>(d.path(), name).map(|k| k.kinds);
+        assert_eq!(kinds, Some(vec!["oasis".to_string()]));
+        delete(d.path(), name).unwrap();
+        assert!(read_as::<Kinds>(d.path(), name).is_none());
+    }
 
     #[test]
     fn only_known_names_sync() {

@@ -164,7 +164,14 @@ export function Dialogs() {
     case "delete":
       return <ConfirmDelete id={d.id} onClose={close} />;
     case "merge-places":
-      return <MergePlaces id={d.id} onClose={close} />;
+      return (
+        <MergePlaces
+          id={d.id}
+          otherId={d.other}
+          returnFocus={d.returnFocus}
+          onClose={close}
+        />
+      );
     case "confirm":
       return (
         <ConfirmBatch

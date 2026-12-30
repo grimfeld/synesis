@@ -261,6 +261,15 @@ export const en = {
   named_place_show: (name: string) => `Show ${name} again`,
   ambiguous_pick: "More than one page goes by this name. Pick one:",
   ambiguous_titles: "Ambiguous titles",
+  /** Places that look like the same one, in the list of shared titles (spec #486). */
+  duplicates: {
+    heading: "Places that look like one",
+    none: "No duplicates",
+    merge: "Merge",
+    not_same: "Not the same",
+    merge_label: (a: string, b: string) => `Merge ${a} and ${b}`,
+    not_same_label: (a: string, b: string) => `${a} and ${b} are not the same`,
+  },
   via: "via",
   inferred: "inferred",
   dates: "Dates",
