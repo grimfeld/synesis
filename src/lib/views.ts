@@ -11,7 +11,7 @@ export type ViewKind = Exclude<View["kind"], "doc">;
 
 /**
  * The kinds that are nothing but their kind, so a saved layout restores them
- * as they are. A kind that carries data (`graph`'s and `family-tree`'s focus) is restored by hand
+ * as they are. A kind that carries data (`graph`'s and `family-tree`'s focus, `map`'s show) is restored by hand
  * in `panes.ts`. Computed from `View`, so it cannot fall out of step.
  */
 export type SimpleKind = {
@@ -42,7 +42,7 @@ export const VIEW_REGISTRY: { [K in ViewKind]: ViewEntry<K> } = {
   graph: { icon: Waypoints, sidebar: true, order: 3, simple: false },
   library: { icon: LibraryBig, sidebar: true, order: 4, simple: true },
   clippings: { icon: Quote, sidebar: true, order: 5, simple: true },
-  map: { icon: MapPin, sidebar: true, order: 6, simple: true },
+  map: { icon: MapPin, sidebar: true, order: 6, simple: false },
   // Last of the views: added after the others so their places stay put (#154).
   // It carries a focus (#155), so a saved layout restores it by hand, as `graph`.
   "family-tree": { icon: Network, sidebar: true, order: 7, simple: false },

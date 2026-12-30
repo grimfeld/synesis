@@ -216,8 +216,8 @@ describe("Map: a Place's card", () => {
     cy.get("[data-testid=hub-border-draw]").click();
     cy.get("[data-testid=border-toolbar]").should("be.visible");
     mapSettled();
-    pin("Corinth").click({ force: true });
-    pin("Corinth").dblclick({ force: true });
+    pin("Jerusalem").click({ force: true });
+    pin("Jerusalem").dblclick({ force: true });
     card().should("not.exist");
     cy.get("[data-testid=border-toolbar]").should("be.visible");
   });
@@ -556,5 +556,100 @@ describe("Map: an Event's mark", () => {
     cy.focused().type("{esc}");
     card().should("not.exist");
     mark("Solomon's temple built").parents(".maplibregl-marker").should("have.focus");
+  });
+});
+
+describe("Map: the view it opens on", () => {
+  beforeEach(() => cy.openApp());
+
+  const mapIn = (pane: number) => cy.get(`[data-testid=pane][data-pane=${pane}] [data-testid=map]`);
+  /** The view a Map shows, as `zoom@centre`. */
+  const viewOf = (m: Cypress.Chainable<JQuery<HTMLElement>>) =>
+    m.then(($m) => `${$m.attr("data-zoom")}@${$m.attr("data-center")}`);
+  /** Zoom that Map in by its button, a whole level, and wait for it to rest there. */
+  const zoomIn = (m: () => Cypress.Chainable<JQuery<HTMLElement>>) => {
+    m()
+      .invoke("attr", "data-zoom")
+      .then((before) => {
+        m().find(".maplibregl-ctrl-zoom-in").click({ force: true });
+        m().should(($m) => {
+          expect(Number($m.attr("data-zoom")), "a level closer").to.be.closeTo(Number(before) + 1, 0.01);
+          expect($m.attr("data-moving"), "at rest").to.equal(undefined);
+        });
+      });
+  };
+
+  it("opens on Israel and the Jordan valley the first time, not on every Place", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    cy.get("[data-testid=map]").should(($m) => {
+      const [lat, lon] = $m.attr("data-center")!.split(",").map(Number);
+      expect(lat, "between Dan and Eilat").to.be.within(29.4, 33.4);
+      expect(lon, "between the coast and the far bank of the Jordan").to.be.within(34.2, 36.1);
+    });
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Jerusalem").should("exist");
+    // Rome and Babylon are far off screen, so their pins are not drawn.
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("not.exist");
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Babylon").should("not.exist");
+  });
+
+  it("Show all fits every Place shown", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    cy.get("[data-testid=map]")
+      .invoke("attr", "data-zoom")
+      .then((before) => {
+        cy.get("[data-testid=map-show-all]").should("contain", "Show all").click();
+        mapSettled();
+        cy.get("[data-testid=map]").should(($m) =>
+          expect(Number($m.attr("data-zoom")), "pulled back to take them all in").to.be.lessThan(Number(before)),
+        );
+      });
+    for (const title of ["Rome", "Babylon", "Jerusalem"])
+      cy.contains("[data-testid=map] [data-testid=map-pin]", title).should("exist");
+    cy.get("[data-testid=map-show-all]").should("have.focus");
+  });
+
+  it("comes back where it was left, after another page and after a reload", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    zoomIn(() => cy.get("[data-testid=map]"));
+    zoomIn(() => cy.get("[data-testid=map]"));
+    viewOf(cy.get("[data-testid=map]")).then((left) => {
+      cy.runCommand("Go to Timeline");
+      cy.get("[data-testid=map]").should("not.exist");
+      cy.runCommand("Go to Map");
+      mapSettled();
+      viewOf(cy.get("[data-testid=map]")).should("equal", left);
+      cy.reload();
+      cy.get("[data-testid=home-recent]").should("exist");
+      cy.runCommand("Go to Map");
+      mapSettled();
+      viewOf(cy.get("[data-testid=map]")).should("equal", left);
+    });
+  });
+
+  it("starts a second Pane from the kept view, which then moves on its own; the view left last is kept", () => {
+    cy.runCommand("Go to Map");
+    mapSettled();
+    zoomIn(() => mapIn(0));
+    viewOf(mapIn(0)).then((first) => {
+      cy.runCommand("Open in other Pane");
+      mapIn(1).should("have.attr", "data-ready", "true");
+      mapSettled();
+      viewOf(mapIn(1)).should("equal", first);
+      zoomIn(() => mapIn(1));
+      viewOf(mapIn(1)).should("not.equal", first);
+      // The first Pane stays where it was.
+      viewOf(mapIn(0)).should("equal", first);
+      viewOf(mapIn(1)).then((second) => {
+        // The second Pane's view is the last one left: both Panes reopen on it.
+        cy.reload();
+        mapIn(0).should("have.attr", "data-ready", "true");
+        mapIn(1).should("have.attr", "data-ready", "true");
+        viewOf(mapIn(0)).should("equal", second);
+        viewOf(mapIn(1)).should("equal", second);
+      });
+    });
   });
 });

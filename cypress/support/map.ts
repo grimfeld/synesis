@@ -26,19 +26,27 @@ export function mapSettled() {
   });
 }
 
-/** Where the Map opens, before it fits its Places (MapView). */
-export const OPENING_VIEW = { zoom: 5, center: "31.800,35.200" };
+/**
+ * Press Show all once the Map is drawn, and wait until it rests on every
+ * Place shown: the Map first opens on Israel and the Jordan valley, so a Place
+ * farther off is not drawn until then.
+ */
+export function showAll() {
+  mapSettled();
+  cy.get("[data-testid=map-show-all]").click();
+  mapSettled();
+}
 
 /**
- * Wait until the Map has fitted the demo vault's Places and come to rest:
- * their spread, Rome to Babylon, pulls the view back and away from where the
- * Map opens, so a fit that never ran fails here.
+ * Show every Place with Show all, and wait until the Map comes to rest: the
+ * demo vault's spread, Rome to Babylon, pulls the view far back from Israel
+ * and the Jordan valley, where the Map first opens, so a fit that never ran
+ * fails here.
  */
 export function mapFitted() {
-  mapSettled();
+  showAll();
   cy.get("[data-testid=map]").should(($m) => {
-    expect($m.attr("data-center"), "centre moved from the opening view").to.not.equal(OPENING_VIEW.center);
-    expect(Number($m.attr("data-zoom")), "zoomed out from the opening view").to.be.lessThan(OPENING_VIEW.zoom);
+    expect(Number($m.attr("data-zoom")), "zoomed out to every Place").to.be.lessThan(5);
   });
 }
 

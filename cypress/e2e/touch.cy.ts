@@ -325,9 +325,8 @@ describe("Touch", () => {
         .get("[data-testid=map]")
         .then(($m) => `${$m.attr("data-zoom")}@${$m.attr("data-center")}`);
 
-    // The Places arrive after the map, and fitting them moves the view from
-    // where it opens (zoom 5 on Jerusalem); wait for that fit to finish, so
-    // the zoom below starts from it.
+    // The Map opens on Israel and the Jordan valley; Show all moves it to
+    // every Place: wait for that to finish, so the zoom below starts from it.
     cy.get("[data-testid=map] [data-testid=map-pin]").should(
       "have.length.greaterThan",
       1,

@@ -2,7 +2,7 @@
 // on the demo vault, so a change to the Map that outdates the Tutorial fails
 // here (PLAN §25.13). The walk asserts on pins, names, routes and the map type, never on what
 // the map draws under them.
-import { placeCorners } from "../../support/map";
+import { mapFitted, mapSettled, placeCorners } from "../../support/map";
 import { until } from "../../support/until";
 import { vaultFile } from "../../support/vault";
 
@@ -34,11 +34,17 @@ describe("Tutorial: Map & Journeys", () => {
     cy.hubTitle("Corinth");
     cy.openTutorial("map");
 
-    // 1. Every Place with coordinates is a pin shaped by its kind; a region is
-    //    a name alone; the legend lists the kinds; a click opens a pin's
-    //    card, and Open Hub or a double-click opens the Hub.
+    // 1. The Map first opens on Israel and the Jordan valley, and Show all
+    //    fits every Place. Every Place with coordinates is a pin shaped by its
+    //    kind; a region is a name alone; the legend lists the kinds; a click
+    //    opens a pin's card, and Open Hub or a double-click opens the Hub.
+    //    Coming back, the Map is where it was left.
     cy.tutorialStep(0);
     cy.tutorialCommand("nav.map");
+    mapSettled();
+    pin("Jerusalem").should("exist");
+    pin("Corinth").should("not.exist");
+    mapFitted();
     cy.query<{ title: string }[]>({ kind: "places" }).then((places) => {
       markers().should("have.length", places.length);
       cy.get("[data-testid=map] .map-name").should("have.length", places.length);

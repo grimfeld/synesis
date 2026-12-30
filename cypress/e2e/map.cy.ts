@@ -1,7 +1,7 @@
 // The Map view (PLAN §19): today's baseline — every Place with coordinates
 // plots, and a marker opens its Hub. Tiles are unreliable offline, so the view
 // is asserted through the `data-zoom` / `data-center` hooks MapView exposes.
-import { mapFitted, mapSettled, withoutWebGL2 } from "../support/map";
+import { mapFitted, mapSettled, showAll, withoutWebGL2 } from "../support/map";
 import { until } from "../support/until";
 import { vaultFile } from "../support/vault";
 
@@ -22,8 +22,16 @@ describe("Map", () => {
     cy.openApp();
   });
 
+  /** Go to the Map and Show all: it first opens on Israel and the Jordan valley. */
+  const goToMap = () => {
+    goToMap();
+    showAll();
+  };
+  /** The view the Map shows, as `zoom@centre`. */
+  const view = () => cy.get("[data-testid=map]").then(($m) => `${$m.attr("data-zoom")}@${$m.attr("data-center")}`);
+
   it("plots every Place that has coordinates", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map]").should("exist");
     // The demo vault's Places all carry looked-up coordinates (PLAN §14 step 5).
     cy.query<{ id: string; title: string }[]>({ kind: "places" }).then((places) => {
@@ -40,17 +48,38 @@ describe("Map", () => {
     });
   });
 
-  it("fits the view to the Places rather than staying at the default", () => {
+  it("comes back on the view it was left on, after another page and after a reload", () => {
     cy.runCommand("Go to Map");
-    // The Map opens on Jerusalem at zoom 5; fitting the demo vault's spread
-    // (Rome to Babylon) has to move the view and pull back from it.
+    // The first time: Israel and the Jordan valley, not every Place.
+    mapSettled();
+    cy.get("[data-testid=map]").should(($m) => {
+      const [lat, lon] = $m.attr("data-center")!.split(",").map(Number);
+      expect(lat, "between Dan and Eilat").to.be.within(29.4, 33.4);
+      expect(lon, "between the coast and the far bank of the Jordan").to.be.within(34.2, 36.1);
+    });
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("not.exist");
+    // Show all takes in Rome to Babylon; the reader then zooms in a level.
     mapFitted();
+    cy.get("[data-testid=map] .maplibregl-ctrl-zoom-in").click({ force: true });
+    mapSettled();
+    view().then((left) => {
+      cy.openDoc("Corinth");
+      cy.hubTitle("Corinth");
+      cy.runCommand("Go to Map");
+      mapSettled();
+      view().should("equal", left);
+      // A reload, as when the app is closed and opened again.
+      cy.openApp();
+      cy.runCommand("Go to Map");
+      mapSettled();
+      view().should("equal", left);
+    });
   });
 
   // MapLibre (#418): the wheel, a trackpad and a pinch zoom by any amount,
   // so the Map can rest between two whole levels.
   it("rests between two whole zoom levels", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     mapSettled();
     cy.get("[data-testid=map]")
       .invoke("attr", "data-zoom")
@@ -74,7 +103,7 @@ describe("Map", () => {
         outside.push(req.url);
         req.destroy();
       });
-      cy.runCommand("Go to Map");
+      goToMap();
       mapSettled();
       cy.get("[data-testid=map]").should("have.attr", "data-map-type", type);
       // The buttons zoom a whole level each; the closest is 15.
@@ -99,7 +128,7 @@ describe("Map", () => {
     };
 
     it("starts on Atlas, with relief and no contours", () => {
-      cy.runCommand("Go to Map");
+      goToMap();
       closeEnoughForContours();
       cy.get("[data-testid=map]").should("have.attr", "data-map-type", "atlas").and("have.attr", "data-relief", "true");
       cy.get("[data-testid=map-type-atlas]").should("have.attr", "data-state", "on");
@@ -108,7 +137,7 @@ describe("Map", () => {
     });
 
     it("draws Topographic's contours at once when chosen, and puts Atlas back as it was", () => {
-      cy.runCommand("Go to Map");
+      goToMap();
       closeEnoughForContours();
       cy.get("[data-testid=map]").should("have.attr", "data-relief", "true");
       cy.get("[data-testid=map]")
@@ -129,7 +158,7 @@ describe("Map", () => {
     });
 
     it("remembers the map type on this Device", () => {
-      cy.runCommand("Go to Map");
+      goToMap();
       mapSettled();
       cy.get("[data-testid=map-type-topographic]").click();
       until(
@@ -138,7 +167,7 @@ describe("Map", () => {
         (st) => st.map_type === "topographic",
       );
       cy.openApp();
-      cy.runCommand("Go to Map");
+      goToMap();
       mapSettled();
       cy.get("[data-testid=map]").should("have.attr", "data-map-type", "topographic");
       cy.get("[data-testid=map-type-topographic]").should("have.attr", "data-state", "on");
@@ -147,7 +176,7 @@ describe("Map", () => {
     });
 
     it("keeps the choice when nothing is on the map to explain", () => {
-      cy.runCommand("Go to Map");
+      goToMap();
       mapSettled();
       cy.get("[data-testid=map-search]").type("no such place at all");
       cy.get("[data-testid=map-legend]").should("not.exist");
@@ -157,7 +186,7 @@ describe("Map", () => {
   });
 
   it("credits the Map's data sources on it, in both map types", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     const credited = () =>
       cy
         .get("[data-testid=map] .maplibregl-ctrl-attrib")
@@ -251,13 +280,13 @@ describe("Map", () => {
   // A click opens the Place's card (PLAN §45, cypress/component/map.cy.ts);
   // a double-click, or the card's Open Hub, opens the Hub.
   it("opens a Place's Hub on a double-click on its marker, or from its card", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     // The pin, not the name: a name may be hidden where Places crowd (§27.10),
     // and a neighbour's pin may overlap at the fitted zoom, hence `force`.
     cy.contains("[data-testid=map-pin]", "Corinth").find(".map-pin").dblclick({ force: true });
     cy.hubTitle("Corinth");
     cy.get("[data-testid=hub-header]").should("contain", "Place");
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.contains("[data-testid=map-pin]", "Corinth").find(".map-pin").click({ force: true });
     cy.get("[data-testid=map-pin-card]").should("be.visible");
     cy.get("[data-testid=map-pin-card-open]").click();
@@ -267,7 +296,7 @@ describe("Map", () => {
   // Arrow keys on a focused pin pan the map: once the pin is off screen it
   // stays drawn while it has the focus, so the focus never falls to the page.
   it("keeps the focus on a pin panned off screen by keyboard", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     mapSettled();
     const rome = () => cy.contains("[data-testid=map] .maplibregl-marker", "Rome");
     rome().focus();
@@ -287,7 +316,7 @@ describe("Map", () => {
   });
 
   it("offers New Place from the header", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map]").should("exist");
     // Scoped to the header: the sidebar's Places tree also contains "Place".
     cy.get("header").contains("button", "Place").click();
@@ -298,7 +327,7 @@ describe("Map", () => {
   const markers = () => cy.get("[data-testid=map] [data-testid=map-pin]");
 
   it("narrows to matching titles as you search", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     markers().its("length").as("all", { type: "static" });
     cy.get("[data-testid=map-search]").type("corin");
     markers().should("have.length", 1);
@@ -310,7 +339,7 @@ describe("Map", () => {
   });
 
   it("shows the filtered-empty state and clears it", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map-search]").type("nowhere at all");
     cy.get("[data-testid=map-empty]").should("be.visible");
     markers().should("have.length", 0);
@@ -320,7 +349,7 @@ describe("Map", () => {
   });
 
   it("counts active filters on the popover badge", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "0");
     cy.get("[data-testid=map-search]").type("corinth");
     cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "1");
@@ -332,7 +361,7 @@ describe("Map", () => {
   });
 
   it("filters to the Places a Book mentions", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     markers().its("length").as("all", { type: "static" });
     cy.get("[data-testid=map-filter]").click();
     // Book chips are only offered for Books that some Place is mentioned in.
@@ -347,7 +376,7 @@ describe("Map", () => {
 
   // Journeys drawn as routes (PLAN §19.3, §19.7, §19.10).
   it("draws a Journey's route only when its chip is on", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map] .map-route").should("not.exist");
     cy.get("[data-testid=map-filter]").click();
     cy.contains("button", "Paul's second missionary journey").click();
@@ -360,7 +389,7 @@ describe("Map", () => {
   });
 
   it("numbers a Stop by its place in the whole route, both visits included", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map-filter]").click();
     cy.contains("button", "Paul's second missionary journey").click();
     cy.closePopover();
@@ -387,7 +416,7 @@ describe("Map", () => {
   };
 
   it("sets each arrow on its leg and points it along the line, between zoom levels", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map-filter]").click();
     cy.contains("button", "Paul's second missionary journey").click();
     cy.closePopover();
@@ -420,7 +449,7 @@ describe("Map", () => {
   });
 
   it("names a route in a tooltip that follows the pointer", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map-filter]").click();
     cy.contains("button", "Paul's second missionary journey").click();
     cy.closePopover();
@@ -452,7 +481,7 @@ describe("Map", () => {
   // its own role and name: pins and Event marks are named buttons, arrows are
   // hidden from assistive tech.
   it("gives every marker its own role, never MapLibre's unnamed button", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map-filter]").click();
     cy.contains("button", "Paul's second missionary journey").click();
     cy.closePopover();
@@ -473,7 +502,7 @@ describe("Map", () => {
   });
 
   it("shows a Journey's Stops even when the filters exclude them", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     // A search that matches no Place at all would normally empty the Map.
     cy.get("[data-testid=map-search]").type("zzzznowhere");
     cy.get("[data-testid=map-empty]").should("be.visible");
@@ -601,14 +630,14 @@ describe("Map", () => {
   });
 
   it("keeps the Book filter across a round-trip to a Hub", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map-filter]").click();
     cy.get("[data-testid=map-mentioned-only]").check();
     cy.closePopover();
     cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "1");
     cy.openDoc("Corinth");
     cy.hubTitle("Corinth");
-    cy.runCommand("Go to Map");
+    goToMap();
     // Persisted through engine settings (PLAN §19.13), so it survives.
     cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "1");
     cy.get("[data-testid=map-filter]").click();
@@ -617,7 +646,7 @@ describe("Map", () => {
 
   // Place kinds, colour and the legend (PLAN §27).
   it("draws each Place's kind as the shape of its pin, and a region as a name alone", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.contains("[data-testid=map-pin]", "Mount Sinai")
       .should("have.attr", "data-kind", "mountain")
       .find(".map-pin svg")
@@ -634,7 +663,7 @@ describe("Map", () => {
   });
 
   it("lists only the kinds on screen in the legend", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map-legend]").should("be.visible");
     cy.get("[data-testid=map-legend-kind]").should("have.length", 5);
     cy.get("[data-testid=map-search]").type("sinai");
@@ -642,7 +671,7 @@ describe("Map", () => {
   });
 
   it("colours chosen Books, splits a Place in both, and mutes the rest", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map-filter]").click();
     cy.get("[data-testid=map-color-by-book]").click();
     cy.get("[data-testid=map-color-values] button").contains("Exodus").click();
@@ -664,7 +693,7 @@ describe("Map", () => {
   });
 
   it("keeps a Stop in its route's colour whatever the rule", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map-filter]").click();
     cy.get("[data-testid=map-color-by-none]").click();
     cy.get("[data-testid=map-filter-journeys] button").contains("Paul's second missionary journey").click();
@@ -675,7 +704,7 @@ describe("Map", () => {
   });
 
   it("remembers Colour by across a round-trip, and the legend's state per Device", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map-filter]").click();
     cy.get("[data-testid=map-color-by-tag]").click();
     cy.closePopover();
@@ -683,7 +712,7 @@ describe("Map", () => {
     cy.get("[data-testid=map-legend]").should("not.exist");
     cy.openDoc("Corinth");
     cy.hubTitle("Corinth");
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map-legend-open]").click();
     cy.get("[data-testid=map-legend]").should("contain", "Tag");
     cy.get("[data-testid=map-filter]").click();
@@ -713,7 +742,7 @@ describe("Map", () => {
     cy.task<string>("file:read", vaultFile(".bible-study/place-kinds.json")).then((text) => {
       expect(JSON.parse(text).kinds).to.deep.equal([{ name: "Harbour", label: "Harbour", icon: "anchor" }]);
     });
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.contains("[data-testid=map-pin]", "Corinth")
       .should("have.attr", "data-kind", "Harbour")
       .and("have.attr", "data-colors", "--c-kind-custom-1");
@@ -722,7 +751,7 @@ describe("Map", () => {
     cy.get("[data-testid=nav-settings]").click();
     cy.get("[data-testid=place-kind-row][data-kind=Harbour] [data-testid=place-kind-delete]").click();
     cy.get("[data-testid=place-kind-row]").should("not.exist");
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.contains("[data-testid=map-pin]", "Corinth").should("have.attr", "data-kind", "").find(".map-pin-dot").should("exist");
     cy.docByTitle("Corinth").then((d) => {
       cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
@@ -732,7 +761,7 @@ describe("Map", () => {
   });
 
   it("fills the kind from the gazetteer in the New Place dialog", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("header").contains("button", "Place").click();
     cy.get("[data-testid=new-doc-form] [data-testid=gazetteer] input").type("Mount Tabor");
     cy.get("[data-testid=new-doc-form] [data-testid=gazetteer-option]").first().click();
@@ -742,7 +771,7 @@ describe("Map", () => {
 
   it("fills in kinds from the gazetteer only after naming every Place it will touch", () => {
     // A Place made by hand, with coordinates and no kind: the plain pin.
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("header").contains("button", "Place").click();
     cy.get("[data-testid=new-doc-title]").type("Tarsus");
     cy.get("[data-testid=new-doc-form] input[placeholder='31.7683']").type("36.9165");
@@ -751,7 +780,7 @@ describe("Map", () => {
     cy.hubTitle("Tarsus");
     // A new Place must not inherit the dialog's Source default (`kind: article`).
     cy.get("[data-testid=kind-picker]").should("have.attr", "data-kind", "");
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.contains("[data-testid=map-pin]", "Tarsus").should("have.attr", "data-kind", "");
     cy.get("[data-testid=map-fill-kinds]").should("contain", "1").click();
     cy.get("[role=alertdialog]").should("contain", "Tarsus — Settlement");
@@ -777,7 +806,7 @@ describe("Map", () => {
     cy.get("[data-testid=nav-timeline]").click();
     setPeriod("1100", "1000");
     cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map]").should("exist");
     cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
     cy.get("[data-testid=period-slider-from]").should("have.attr", "data-year", "-1099");
@@ -808,14 +837,14 @@ describe("Map", () => {
     });
     // Cleared on the Timeline, cleared on the Map.
     cy.get("[data-testid=period-clear]").click();
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=period-text]").should("contain", "Period");
     cy.get("[data-testid=period-slider]").should("have.attr", "data-active", "false");
     cy.get("[data-testid=period-clear]").should("not.exist");
   });
 
   it("marks the Events in the Period at their Place", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map] [data-testid=map-pin]").should("have.length.greaterThan", 0);
     // No Period, no marks.
     cy.get("[data-testid=map] [data-testid=map-event]").should("not.exist");
@@ -843,7 +872,7 @@ describe("Map", () => {
   });
 
   it("names an Event in a tooltip above its mark, on hover and on keyboard focus", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     setPeriod("1100", "1000");
     mapSettled();
     cy.docByTitle("Solomon's temple built").then((ev) => {
@@ -874,7 +903,7 @@ describe("Map", () => {
   });
 
   it("offers and draws only the Journeys that overlap the Period", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map-filter]").click();
     cy.contains("button", "Paul's second missionary journey").click();
     cy.closePopover();
@@ -906,7 +935,7 @@ describe("Map", () => {
       .then(($pins) => [...$pins].map((el) => el.getAttribute("data-id")).sort());
 
   it("draws only the Places chosen, any of them", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=map] [data-testid=map-pin]").should("have.length.greaterThan", 2);
     pickPlace("Jerusalem");
     pickPlace("Bethlehem");
@@ -922,7 +951,7 @@ describe("Map", () => {
   });
 
   it("draws only the Places inside a chosen region, and only in its own years", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     pickPlace("Judah");
     // Judah's Border takes in Jerusalem, Bethlehem and Anathoth; Corinth and
     // Babylon lie outside it.
@@ -960,7 +989,7 @@ describe("Map", () => {
     cy.get("[data-testid=tl-filter]").click();
     cy.get("[data-slot=popover-content]").contains("button", "prayer").click();
     cy.closePopover();
-    cy.runCommand("Go to Map");
+    goToMap();
     cy.get("[data-testid=period-tag][data-id=prayer]").should("exist");
     cy.docByTitle("Jerusalem").then((p) =>
       cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"]`).should("exist"),
@@ -979,7 +1008,7 @@ describe("Map", () => {
   });
 
   it("lists the Characters here on a Place's pin card in a Period", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     setPeriod("1100", "1000");
     // David names Jerusalem in his `places`, and lives 1107–1037 BCE.
     cy.contains("[data-testid=map-pin]", "Jerusalem").find(".map-pin").click({ force: true });
@@ -1002,7 +1031,7 @@ describe("Map", () => {
   });
 
   it("lists a Character born at a Place on its pin card only in a Period holding that Date", () => {
-    cy.runCommand("Go to Map");
+    goToMap();
     // Jesus was born in Bethlehem in 2 BCE (`born_place`); he names it
     // nowhere else, so the tie holds at that Date alone.
     setPeriod("5", "1");

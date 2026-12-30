@@ -1699,7 +1699,7 @@ The small map on a Place's page and the map in Set location (#412's part 3). The
 
 ## 45. Map rework: the view, the card and Clusters (spec #433, part 1 of #413; part 2 of 6 of the Map rework)
 
-A pin said little: a click left the Map for the Hub, or, in a Period, listed a few Characters. Now a click on a pin always opens a card about the Place, without leaving the Map; going to a page is a second step. The same rule as the Timeline rework (§42): a click picks. The owner's rule holds throughout: the app shows what the user recorded and looks up what they ask for; it never interprets, concludes or writes for them. Remembering the view and Show on map (#413's part 2) and Clusters (#413's part 3) come later. Vocabulary: **Map** in [CONTEXT.md](../CONTEXT.md).
+A pin said little: a click left the Map for the Hub, or, in a Period, listed a few Characters. Now a click on a pin always opens a card about the Place, without leaving the Map; going to a page is a second step. The same rule as the Timeline rework (§42): a click picks. The owner's rule holds throughout: the app shows what the user recorded and looks up what they ask for; it never interprets, concludes or writes for them. Remembering the view came with #413's part 2 (item 10); Show on map, its other half, and Clusters (#413's part 3) come later. Vocabulary: **Map** in [CONTEXT.md](../CONTEXT.md).
 
 ### Decided
 
@@ -1712,6 +1712,7 @@ A pin said little: a click left the Map for the Hub, or, in a Period, listed a f
 7. **Keyboard.** A pin and a region's name are buttons in the tab order; Enter or Space opens the card with the focus on it, so Tab goes on into it; Escape closes it, back on the pin.
 8. **Loading.** The card opens at once with the name; the Dates and the height fill in as they arrive.
 9. **An Event's mark** (#438). In a Period, a click on an Event's mark beside a pin opens that Place's card with the Event highlighted (`data-highlighted`, the `highlight` of `MapCardParts`) and scrolled into view in the card alone (`scrollToShow` in `src/lib/mapCard.ts`), its part expanded when the Event is behind **Show more**; another Event's mark at the same Place moves the highlight. A double-click on the mark, or a click on the Event on the card, opens the Event's page. Enter on a mark opens the card with the focus on it, and Escape takes the focus back to the mark. This replaces the click that opened the Event's page (§30.7).
+10. **The view it opens on** (spec #434, #439). The Map opens on the view left in the Vault, after another page and after the app is closed: its centre and zoom, kept per Vault on the Device in `localStorage` under the Vault's root (`readMapView` and `keepMapView` in `src/lib/map.ts`), never in the Vault. The first time, it opens on Israel and the Jordan valley, Dan to Eilat and the coast to the far bank of the Jordan (`FIRST_VIEW`). The view is kept whenever it comes to rest and when the Map closes, so the view left last wins; a second Pane starts from it and then moves on its own. It no longer fits every Place on opening. **Show all**, over the Map's top right, fits every Place shown, pins and the Borders of regions drawn without one, with 30% more on every side (`viewOf`). The Map's own filters still move it to what they keep. A Pane's Map view (`{ kind: "map", show? }` in `src/lib/panes.ts`) can say what to show when it opens, for Show on map; a saved layout drops it, the kept view being where it went.
 
 ### Replaces
 
@@ -1719,7 +1720,7 @@ A pin said little: a click left the Map for the Hub, or, in a Period, listed a f
 
 ### Out of scope
 
-Remembering the view, Show on map (#413's part 2). Clusters (#413's part 3). Following a Journey Stop by Stop (#415). Distances and New Place from an empty spot (#416). Other possible sites (#417). Writing a height into any file.
+Show on map (#413's part 2). Clusters (#413's part 3). Following a Journey Stop by Stop (#415). Distances and New Place from an empty spot (#416). Other possible sites (#417). Writing a height into any file.
 
 ## 46. Rough Borders (spec #397, part 6 of 6 on creating and identifying Places)
 
