@@ -177,9 +177,11 @@ describe("Tutorial: Properties & Dates", () => {
     cy.get("h1").should("contain", "Timeline");
     cy.get("[data-testid=tl-search]").type("Caleb");
     cy.docByTitle("Caleb").then((d) => {
-      // One Lane of its own, and the Span drawn on it as a bar.
-      cy.get(`[data-testid=tl-subject][data-subject=${d.id}]`).should("have.attr", "data-type", "character").and("contain", "Caleb");
-      cy.get(`[data-testid=tl-subject][data-subject=${d.id}] [data-testid=tl-mark][data-doc=${d.id}] rect`).should("exist");
+      // In the Characters rows, the Span drawn as a bar carrying its name.
+      const caleb = `[data-testid=tl-section][data-kind=character] [data-testid=tl-subject][data-subject=${d.id}]`;
+      cy.get(caleb).should("have.attr", "data-type", "character");
+      cy.get(`${caleb} [data-testid=tl-subject-name]`).should("contain", "Caleb");
+      cy.get(`${caleb} [data-testid=tl-mark][data-doc=${d.id}] rect`).should("exist");
     });
     cy.get("[data-testid=tl-search]").clear();
     cy.tutorialDone();
