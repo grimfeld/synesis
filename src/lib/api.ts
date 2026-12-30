@@ -827,6 +827,11 @@ export interface Settings {
    * not seen.
    */
   timeline_wheel_hint_seen?: boolean;
+  /**
+   * Timeline: the kinds whose section is folded to its title on this Device
+   * (spec #384). Missing (the web test build, an older file) means none.
+   */
+  timeline_folded_sections?: DocType[];
   /** Map: Book numbers the Places must be mentioned in (PLAN §19.13). */
   map_books: number[];
   /** Map: hide Places nothing mentions. */
@@ -1110,6 +1115,9 @@ export const api = {
     invoke<void>("set_timeline_filters", { hiddenTypes, inView, eventLines }),
   /** The Timeline's hint on how to zoom was seen on this Device; it never comes back. */
   setTimelineWheelHintSeen: () => invoke<void>("set_timeline_wheel_hint_seen", { seen: true }),
+  /** The Timeline sections folded on this Device, by kind: the whole list. */
+  setTimelineFoldedSections: (kinds: DocType[]) =>
+    invoke<void>("set_timeline_folded_sections", { kinds }),
   /** Replace one Vault's hidden Timeline Lanes; an empty list forgets them. */
   setTimelineHiddenLanes: (vaultId: string, ids: string[]) =>
     invoke<void>("set_timeline_hidden_lanes", { vaultId, ids }),

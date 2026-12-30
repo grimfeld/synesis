@@ -162,6 +162,12 @@ impl State {
                 self.set("timeline_wheel_hint_seen", json!(seen));
                 ok(())
             }
+            // The folded Timeline sections, by kind (spec #384); missing = none.
+            "set_timeline_folded_sections" => {
+                let kinds: Vec<String> = arg(&a, "kinds")?;
+                self.set("timeline_folded_sections", json!(kinds));
+                ok(())
+            }
             "set_map_filters" => {
                 self.set("map_books", arg(&a, "books")?);
                 self.set("map_mentioned_only", arg(&a, "mentionedOnly")?);
@@ -590,6 +596,21 @@ mod tests {
             .unwrap();
         let st = s.dispatch("get_settings", Value::Null).unwrap();
         assert_eq!(st["timeline_wheel_hint_seen"], json!(true));
+    }
+
+    #[test]
+    fn no_section_starts_folded_and_the_folded_ones_stay_for_the_session() {
+        let mut s = state();
+        // Missing means none folded, as in an older settings file.
+        let st = s.dispatch("get_settings", Value::Null).unwrap();
+        assert_eq!(st.get("timeline_folded_sections"), None);
+        s.dispatch(
+            "set_timeline_folded_sections",
+            json!({ "kinds": ["place", "concept"] }),
+        )
+        .unwrap();
+        let st = s.dispatch("get_settings", Value::Null).unwrap();
+        assert_eq!(st["timeline_folded_sections"], json!(["place", "concept"]));
     }
 
     #[test]

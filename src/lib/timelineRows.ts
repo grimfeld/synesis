@@ -28,6 +28,8 @@ export interface PackItem {
 export interface Section<T extends PackItem = PackItem> {
   kind: DocType;
   rows: T[][];
+  /** Folded to its title (`foldSections`): no rows, and how many Subjects it holds. */
+  folded?: { count: number };
 }
 
 /** The room kept between two Subjects in a row, in pixels. */
@@ -188,6 +190,26 @@ export function rowsInView<T extends PackItem>(
 }
 
 /**
+ * The sections `shown` with the kinds in `folded` folded to their title:
+ * no rows, and the count of every Subject of that kind in `all` (the packing
+ * before the in-view cull), such as "Places · 12". A section `shown` leaves
+ * out stays out, folded or not.
+ */
+export function foldSections<T extends PackItem>(
+  shown: Section<T>[],
+  all: Section<T>[],
+  folded: ReadonlySet<DocType>,
+): Section<T>[] {
+  if (folded.size === 0) return shown;
+  return shown.map((s) => {
+    if (!folded.has(s.kind)) return s;
+    const whole = all.find((a) => a.kind === s.kind) ?? s;
+    const count = whole.rows.reduce((n, r) => n + r.length, 0);
+    return { kind: s.kind, rows: [], folded: { count } };
+  });
+}
+
+/**
  * Where a Subject's name starts, in plot x: at its bar's start, or at the
  * plot's `left` edge when the bar starts before it, so the name stays in
  * sight, but never past `end - nameW`, the end of the Subject's own room
@@ -256,6 +278,7 @@ export interface RowsLayout<T extends PackItem = PackItem> {
     kind: DocType;
     top: number;
     rows: { top: number; items: T[] }[];
+    folded?: { count: number };
   }[];
   /** The rows' whole height, titles included. */
   height: number;
@@ -279,7 +302,7 @@ export function rowsLayout<T extends PackItem>(
       return row;
     });
     rows += s.rows.length;
-    return { kind: s.kind, top, rows: placed };
+    return { kind: s.kind, top, rows: placed, folded: s.folded };
   });
   return { sections: out, height: y, rows };
 }

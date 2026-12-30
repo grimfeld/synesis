@@ -16,6 +16,7 @@ import {
   type RowSubject,
   type RowsLayout,
 } from "@/lib/timelineRows";
+import { useT } from "@/i18n";
 import {
   DIMMED_OPACITY,
   LaneMark,
@@ -112,6 +113,8 @@ export function TimelineRows({
   clip,
   fadeId,
   sectionTitle,
+  count,
+  onFold,
   widthOf,
   dimmed,
   pickedId,
@@ -132,6 +135,10 @@ export function TimelineRows({
   /** A prefix for the bars' fade gradients, unique in the view. */
   fadeId: string;
   sectionTitle: (kind: RowSubject["type"]) => string;
+  /** A section's count as the app language writes it. */
+  count: (n: number) => string;
+  /** The title's button: fold the section to its title, or unfold it. */
+  onFold: (kind: RowSubject["type"], folded: boolean) => void;
   /** How wide a name draws, as the packing measured it. */
   widthOf: (s: string) => number;
   /** The Subjects sharing no year with the picked one: drawn faint. */
@@ -142,6 +149,7 @@ export function TimelineRows({
   onEnter: (p: Placed, on: Emphasis, x: number, y: number) => void;
   onLeave: () => void;
 }) {
+  const t = useT();
   let n = 0;
   const [left, right] = plot;
   /**
@@ -174,15 +182,26 @@ export function TimelineRows({
               />
             ) : null,
           )}
-          {/* HTML, so the title truncates in any language. */}
+          {/* HTML, so the title truncates in any language. A button: it
+              folds the section to this one line, with its count, and back;
+              it stays in place, so the focus stays on it. */}
           <foreignObject x={0} y={s.top} width={width} height={SECTION_H}>
-            <div className="flex h-full min-w-0 items-end px-2 pb-0.5">
-              <span
+            <div className="flex h-full min-w-0 items-end px-1 pb-0.5">
+              <button
+                type="button"
                 data-testid="tl-section-title"
-                className="min-w-0 truncate text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+                aria-expanded={!s.folded}
+                title={(s.folded ? t.tl_section_unfold : t.tl_section_fold)(sectionTitle(s.kind))}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onFold(s.kind, !s.folded);
+                }}
+                className="min-w-0 truncate rounded px-1 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               >
-                {sectionTitle(s.kind)}
-              </span>
+                {s.folded
+                  ? t.tl_section_folded(sectionTitle(s.kind), count(s.folded.count))
+                  : sectionTitle(s.kind)}
+              </button>
             </div>
           </foreignObject>
           <g clipPath={`url(#${clip})`}>

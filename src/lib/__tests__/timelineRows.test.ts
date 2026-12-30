@@ -10,6 +10,7 @@ import type {
 import { buildLanes, panView } from "../timeline";
 import {
   cutName,
+  foldSections,
   nameAtRight,
   nameX,
   packRows,
@@ -304,6 +305,47 @@ describe("rowsLayout", () => {
     ]);
     expect(out.height).to.equal(144);
     expect(out.rows).to.equal(3);
+  });
+});
+
+describe("foldSections", () => {
+  const all = packRows(
+    [
+      item("a", 0, 100),
+      item("b", 50, 150),
+      item("c", 900, 950),
+      item("p", 0, 10, 40, "place"),
+      item("q", 500, 510, 40, "place"),
+      item("r", 600, 610, 40, "place"),
+    ],
+    1,
+  );
+
+  it("keeps a folded section as its title only, with the count of its Subjects", () => {
+    const out = foldSections(all, all, new Set(["place"]));
+    expect(out.map((s) => s.kind)).to.deep.equal(["character", "place"]);
+    expect(ids(out[0].rows)).to.deep.equal(ids(all[0].rows));
+    expect(out[0].folded).to.equal(undefined);
+    expect(out[1].rows).to.deep.equal([]);
+    expect(out[1].folded).to.deep.equal({ count: 3 });
+    const layout = rowsLayout(out, { title: 24, row: 32 });
+    expect(layout.sections.map((s) => [s.kind, s.top, s.rows.length, s.folded])).to.deep.equal([
+      ["character", 0, 2, undefined],
+      ["place", 88, 0, { count: 3 }],
+    ]);
+    expect(layout.height).to.equal(112);
+    expect(layout.rows).to.equal(2);
+  });
+
+  it("counts every Subject the filters leave, the ones off screen too, and folds only a section shown", () => {
+    // 120–180: only b's row is on screen, and no place.
+    const shown = rowsInView(all, 120, 180);
+    const out = foldSections(shown, all, new Set(["character", "place"]));
+    expect(out.map((s) => [s.kind, s.folded])).to.deep.equal([["character", { count: 3 }]]);
+  });
+
+  it("folds nothing when nothing is folded", () => {
+    expect(foldSections(all, all, new Set())).to.deep.equal(all);
   });
 });
 

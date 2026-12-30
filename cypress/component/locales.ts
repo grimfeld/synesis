@@ -369,6 +369,29 @@ describe("Locale layout", () => {
         });
       }
 
+      // A folded section is one line with its count, "Personnages · 12" in
+      // French (spec #384), and stays inside a narrow phone.
+      it("folds a Timeline section to its title and count, inside a 320px phone", () => {
+        cy.viewport(320, 700);
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        const title = "[data-testid=tl-section][data-kind=character] [data-testid=tl-section-title]";
+        cy.get(title).click();
+        const name = lang === "fr" ? "Personnages" : "Characters";
+        cy.get(title)
+          .invoke("text")
+          .should("match", new RegExp(`^${name} · \\d+$`));
+        cy.get(title).should(($t) => {
+          const r = $t[0].getBoundingClientRect();
+          expect(r.right, "title right").to.be.lte(320);
+          expect($t[0].scrollWidth, "title inside its box").to.be.lte($t[0].clientWidth + 1);
+        });
+        expectNoOverflow();
+        // Open again, for the cases after this one (a Device setting).
+        cy.get(title).click().should("have.attr", "aria-expanded", "true");
+      });
+
       // The picked Lane on a phone (spec #444): a sheet from the bottom, at
       // most half the screen, the Timeline usable above it, and "Zoomer sur
       // ses années" beside "Ouvrir la page" and "Masquer" wrapping inside it.

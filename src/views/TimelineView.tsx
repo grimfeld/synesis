@@ -96,7 +96,14 @@ import {
   viewOnEvent,
 } from "@/lib/timelineEventPick";
 import { spotDate } from "@/lib/timelineInput";
-import { packRows, rowsInView, rowsLayout, rowSubjects, yearsPerPx } from "@/lib/timelineRows";
+import {
+  foldSections,
+  packRows,
+  rowsInView,
+  rowsLayout,
+  rowSubjects,
+  yearsPerPx,
+} from "@/lib/timelineRows";
 import { useTimelineView } from "@/lib/useTimelineView";
 import { MOD } from "@/lib/keys";
 import { hideLane } from "@/lib/timelineFilters";
@@ -539,21 +546,27 @@ export function TimelineView() {
   const ypp = yearsPerPx([from, to], plotW);
   const items = useMemo(() => rowSubjects(subjectLanes, labelWidth), [subjectLanes]);
   const sections = useMemo(() => packRows(items, ypp), [items, ypp]);
+  // The sections folded on this Device keep their title only, with the
+  // count of what they hold (spec #384); missing means none folded.
+  const foldedKinds = s.settings?.timeline_folded_sections;
+  const folded = useMemo(() => new Set(foldedKinds ?? []), [foldedKinds]);
   // The cull comes last, so it narrows what the other filters already
   // matched: a row with nothing on screen goes, the rest keep their rows.
+  // A folded section shows when it would unfolded, so folding moves nothing.
   const layout = useMemo(
     () =>
-      rowsLayout(f.inView ? rowsInView(sections, from, to) : sections, {
-        title: SECTION_H,
-        row: ROW_H,
-      }),
-    [sections, f.inView, from, to],
+      rowsLayout(
+        foldSections(f.inView ? rowsInView(sections, from, to) : sections, sections, folded),
+        { title: SECTION_H, row: ROW_H },
+      ),
+    [sections, folded, f.inView, from, to],
   );
   const eventsLane = useMemo(() => {
     const ev = matched.find((l) => l.id === "events");
     return ev && (!f.inView || cullToView([ev], from, to).length > 0) ? ev : null;
   }, [matched, f.inView, from, to]);
-  const nothing = eventsLane == null && layout.rows === 0;
+  // Every section folded still shows their titles: that is not nothing.
+  const nothing = eventsLane == null && layout.sections.length === 0;
   // The hidden Lanes the other filters would show: only asked for when
   // nothing shows, for the empty state's "N matching Lanes are hidden".
   const hiddenMatched = useMemo(() => {
@@ -1260,6 +1273,8 @@ export function TimelineView() {
                 clip="tl-plot-below"
                 fadeId={`${fadeIds}-row`}
                 sectionTitle={(k) => t.types_plural[k] ?? k}
+                count={fmt.number}
+                onFold={s.foldTimelineSection}
                 widthOf={labelWidth}
                 dimmed={dimmed}
                 pickedId={picked?.id ?? null}
