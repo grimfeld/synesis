@@ -850,7 +850,7 @@ function HubProperties({
   // A Place's own sites and the user's word on its main one: in the Possible
   // sites section while they can be read and it shows them.
   const placeSites = usePlaceSites(doc.summary.id, fm, type === "place");
-  const sites = useMemo(() => sitesInProperties(doc.frontmatter, placeSites), [doc.frontmatter, placeSites]);
+  const sites = useMemo(() => sitesInProperties(doc.frontmatter, fm, placeSites), [doc.frontmatter, fm, placeSites]);
   const hints = useMemo(
     () => ({
       ...Object.fromEntries(lifePlaces.hinted.map((k) => [k, t.ties_edit.life_place_unread])),

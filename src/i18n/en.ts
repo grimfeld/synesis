@@ -1320,6 +1320,16 @@ export const en = {
     /** The word is the list's or the user's own, and says whose it is. */
     by_list: (word: string) => `${word}, says the list of Bible places`,
     by_user: (word: string) => `${word}, in your judgement`,
+    /** The word when no section says which site it is of. */
+    sure_of: (said: string) => `How sure the main site is: ${said}`,
+    use_main: "Use as main site",
+    use_main_label: (name: string) => `Use ${name} as main site`,
+    /** The main site's button for the user's own word; the list rates it, or nobody does. */
+    change_sure: "Change how sure",
+    say_sure: "Say how sure it is",
+    /** The way back from the user's word: to the list's, or to none. */
+    back_to_list: (word: string) => `Back to the list: ${word}`,
+    back_to_none: "Remove my judgement",
     show_more: "Show more possible sites",
     show_fewer: "Show fewer",
     /** Under `possible_sites` / `site_certainty` in Properties: why it is there. */

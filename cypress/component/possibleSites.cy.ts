@@ -1,10 +1,14 @@
 // A Place's possible sites on its page (ADR 0033): the section of a Place
 // whose site is not settled, the long shots behind Show more, how sure the
 // main site is, and what Properties shows of the user's own words.
+import { expectConsoleErrors } from "../support/consoleErrors";
 import { expectNoOverflow } from "../support/layout";
 
 const EMMAUS = { bible_place: "ae7274b", lat: 31.7929, lon: 35.1642, modern_name: "Qalunya" };
 const CAPERNAUM = { bible_place: "af2161c", lat: 32.8811, lon: 35.575, modern_name: "Tell Hum" };
+
+/** Likely, only long shots beside it. */
+const MAMRE = { bible_place: "aeb9e97", lat: 31.5565, lon: 35.1053, modern_name: "Ramat el Khalil" };
 
 const section = () => cy.get("[data-testid=possible-sites]");
 const more = () => cy.get("[data-testid=possible-sites-more]");
@@ -13,6 +17,13 @@ const names = (expected: string[]) =>
   cy
     .get("[data-testid=possible-site-name]")
     .should(($n) => expect([...$n].map((n) => n.textContent)).to.deep.equal(expected));
+
+const site = (name: string) => cy.contains("[data-testid=possible-site]", name);
+const useMain = (name: string) => site(name).find("[data-testid=site-use-main]");
+const sure = () => cy.get("[data-testid=site-certainty-edit]");
+const level = (l: string) => cy.get(`[data-testid=site-certainty-${l}]`);
+const file = (title: string) =>
+  cy.docByTitle(title).then((d) => cy.bridge<{ text: string }>("get_document", { id: d.id }).its("text"));
 
 /** A new Place with these Properties, its page open. */
 function openPlace(title: string, fields: Record<string, unknown>) {
@@ -99,6 +110,134 @@ describe("Possible sites", () => {
     cy.get("[data-testid=property-possible_sites]").should("not.exist");
   });
 
+  it("Use as main site moves the Place, its modern name with it, in one save; the old main site stays", () => {
+    openPlace("Emmaus", { ...EMMAUS, site_certainty: "likely" });
+    names(["Qalunya", "Emmaus Nicopolis", "El Qubeibeh"]);
+    const saves: string[] = [];
+    cy.answer("save_document", (args, real) => {
+      saves.push(String(args.text));
+      return real();
+    });
+    site("Qalunya").find("[data-testid=site-use-main]").should("not.exist");
+    useMain("El Qubeibeh").click();
+    names(["El Qubeibeh", "Qalunya", "Emmaus Nicopolis"]);
+    site("El Qubeibeh").should("have.attr", "data-main");
+    site("El Qubeibeh").should("have.focus");
+    // The user's word was said of the other site.
+    certainty().should("have.attr", "data-by", "list");
+    cy.get("[data-testid=property-lat] input").should("have.value", "31.8399");
+    cy.get("[data-testid=property-modern_name] input").should("have.value", "El Qubeibeh");
+    cy.then(() => expect(saves).to.have.length(1));
+    file("Emmaus")
+      .should("contain", "lat: 31.8399\nlon: 35.1369\nmodern_name: El Qubeibeh\n")
+      .and("not.contain", "site_certainty")
+      .and("not.contain", "possible_sites");
+  });
+
+  it("a position the user set stays listed, as theirs, once another site is the main one, and swaps back", () => {
+    openPlace("Emmaus", { ...EMMAUS, lat: 31.9, lon: 35 });
+    useMain("Emmaus Nicopolis").click();
+    names(["Emmaus Nicopolis", "Qalunya", "El Qubeibeh", "The position you set"]);
+    site("The position you set").should("have.attr", "data-origin", "own");
+    useMain("The position you set").click();
+    names(["The position you set", "Qalunya", "Emmaus Nicopolis", "El Qubeibeh"]);
+    site("The position you set").should("have.focus");
+    file("Emmaus").should("contain", 'possible_sites: ["The position you set (31.9, 35)"]').and("contain", "lat: 31.9\n");
+  });
+
+  it("a swap that settles the Place closes the section, the focus on how sure the site is", () => {
+    openPlace("Capernaum", { ...CAPERNAUM, lat: 32.8647, lon: 35.5361, modern_name: "Khirbet Minyeh" });
+    useMain("Tell Hum").click();
+    section().should("not.exist");
+    certainty().should("contain", "Well established, says the list");
+    sure().should("have.focus");
+  });
+
+  it("a failed save says so, and the page stays as it was, the focus on the button", () => {
+    openPlace("Emmaus", EMMAUS);
+    expectConsoleErrors("disk full", "could not save");
+    cy.answer("save_document", () => Promise.reject("disk full"));
+    useMain("El Qubeibeh").click();
+    cy.contains("[data-sonner-toast]", "Could not save this change").should("be.visible");
+    names(["Qalunya", "Emmaus Nicopolis", "El Qubeibeh"]);
+    useMain("El Qubeibeh").should("have.focus");
+    cy.get("[data-testid=property-lat] input").should("have.value", "31.7929");
+    file("Emmaus").should("contain", "modern_name: Qalunya");
+  });
+
+  it("the user's word overrules the list's, and goes back to it", () => {
+    openPlace("Emmaus", EMMAUS);
+    sure().click();
+    level("back").should("not.exist");
+    level("likely").click();
+    cy.menuClosed();
+    certainty().should("have.attr", "data-by", "user").and("contain", "Likely, in your judgement");
+    sure().should("have.focus");
+    file("Emmaus").should("contain", "site_certainty: likely");
+    sure().click();
+    level("back").should("contain", "Uncertain").click();
+    cy.menuClosed();
+    certainty().should("have.attr", "data-by", "list").and("have.attr", "data-level", "uncertain");
+    sure().should("have.focus");
+    file("Emmaus").should("not.contain", "site_certainty");
+  });
+
+  it("a word that settles the Place closes the section, and can still be taken back on a later visit", () => {
+    openPlace("Mamre", MAMRE);
+    names(["Ramat el Khalil"]);
+    sure().click();
+    level("well_established").click();
+    cy.menuClosed();
+    section().should("not.exist");
+    certainty().should("contain", "Well established, in your judgement");
+    sure().should("have.focus");
+    cy.openDoc("Ephesus");
+    cy.hubTitle("Ephesus");
+    cy.openDoc("Mamre");
+    cy.hubTitle("Mamre");
+    section().should("not.exist");
+    cy.get("[data-testid=property-site_certainty]").should("not.exist");
+    sure().click();
+    level("back").click();
+    cy.menuClosed();
+    section().should("exist");
+    sure().should("have.focus");
+    file("Mamre").should("not.contain", "site_certainty");
+  });
+
+  it("a site the list does not rate says nothing until the user does, and nothing once they take it back", () => {
+    openPlace("Emmaus", { ...EMMAUS, lat: 31.9, lon: 35 });
+    certainty().should("not.exist");
+    sure().should("contain", "Say how sure it is").click();
+    level("uncertain").click();
+    cy.menuClosed();
+    certainty().should("contain", "Uncertain, in your judgement");
+    sure().click();
+    level("back").should("contain", "Remove my judgement").click();
+    cy.menuClosed();
+    certainty().should("not.exist");
+    sure().should("have.focus");
+  });
+
+  it("a Property with the user's comment in it is never rewritten: the swap says where to change it", () => {
+    openPlace("Emmaus", { ...EMMAUS, lat: 31.9, lon: 35 });
+    cy.docByTitle("Emmaus").then((d) =>
+      cy.bridge<{ text: string }>("get_document", { id: d.id }).then(({ text }) =>
+        cy.bridge("save_document", {
+          id: d.id,
+          text: text.replace("lat:", "possible_sites:\n  - Latrun (31.838, 34.98) # Dalman\nlat:"),
+        }),
+      ),
+    );
+    cy.openApp();
+    cy.openDoc("Emmaus");
+    useMain("Qalunya").click();
+    cy.contains("[data-sonner-toast]", "Other possible sites is written in a form").should("be.visible");
+    names(["The position you set", "Qalunya", "Emmaus Nicopolis", "El Qubeibeh", "Latrun"]);
+    cy.get("[data-testid=property-possible_sites]").should("exist");
+    file("Emmaus").should("contain", "# Dalman").and("contain", "lat: 31.9");
+  });
+
   it("the Place pickers do not say how sure a site is", () => {
     openPlace("Our garden", {});
     cy.get("[data-testid=set-location-open]").click();
@@ -120,6 +259,18 @@ describe("Possible sites", () => {
       });
       more().scrollIntoView().click();
       section().should("contain", lang === "fr" ? "Site principal" : "Main site");
+      expectNoOverflow();
+      sure().click();
+      level("back").should("be.visible");
+      expectNoOverflow();
+    });
+
+    it(`fits a phone with only the user's word to show (${lang})`, () => {
+      cy.bridge("set_language", { lang });
+      cy.viewport(390, 844);
+      openPlace("Mamre", { ...MAMRE, site_certainty: "well established" });
+      sure().scrollIntoView().should("be.visible");
+      section().should("not.exist");
       expectNoOverflow();
     });
   }

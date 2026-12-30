@@ -1309,6 +1309,15 @@ fn place_sites(fm: String) -> engine::sites::PlaceSites {
     api::place_sites(&fm)
 }
 
+/// The Property changes an edit of its sites makes in this front matter (ADR 0033).
+#[tauri::command]
+fn edit_place_sites(
+    fm: String,
+    edit: engine::sites::SiteEdit,
+) -> Vec<engine::sites::PropertyChange> {
+    api::edit_place_sites(&fm, &edit)
+}
+
 /// A Composition's Board, or null when it has none yet (ADR 0009).
 #[tauri::command]
 fn get_board(state: State<AppState>, id: String) -> CmdResult<Option<Canvas>> {
@@ -1788,6 +1797,7 @@ pub fn run() {
             set_place_kinds,
             gazetteer,
             place_sites,
+            edit_place_sites,
             versions,
             save_version,
             delete_version,

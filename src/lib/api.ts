@@ -656,12 +656,27 @@ export interface PlaceSites {
   sites: PlaceSite[];
   /** Null where neither the list nor the user says, or no site is the main one. */
   certainty: { level: CertaintyLevel; by_user: boolean } | null;
+  /** What the list says of the main site, whatever the user says of it. */
+  list_certainty: CertaintyLevel | null;
   /** The main site is well established and nothing worth weighing against it is left. */
   settled: boolean;
   /** The entries of `possible_sites` that could not be read, as written. */
   unreadable: string[];
   /** `site_certainty` holds another text than its three values, and is ignored. */
   certainty_unreadable: boolean;
+}
+
+/** A change the user makes to a Place's sites (`SiteEdit` in crates/engine/src/sites.rs). */
+export type SiteEdit =
+  /** `unnamed`: what to call the old main site when it was a position nobody named. */
+  | { kind: "use_main"; site: Pick<PlaceSite, "name" | "lat" | "lon">; unnamed: string }
+  /** Null goes back to the list's word, or to none. */
+  | { kind: "certainty"; level: CertaintyLevel | null };
+
+/** One Property an edit writes, or removes (null). */
+export interface PropertyChange {
+  key: string;
+  value: string | number | string[] | null;
 }
 
 /** How a Bible place's title in one language stands among the list's places. */
@@ -1359,6 +1374,8 @@ export const api = {
     invoke<GazetteerHit[]>("gazetteer", { query, limit, page }),
   /** The sites of the Place with this live front matter, fences included (ADR 0033). */
   placeSites: (fm: string) => invoke<PlaceSites>("place_sites", { fm }),
+  /** What an edit of its sites changes in that front matter. Writes nothing. */
+  editPlaceSites: (fm: string, edit: SiteEdit) => invoke<PropertyChange[]>("edit_place_sites", { fm, edit }),
   candidates: (id: string) => query<CandidateList>({ kind: "candidates", id }),
   getBoard: (id: string) => invoke<Board | null>("get_board", { id }),
   saveBoard: (id: string, board: Board) =>

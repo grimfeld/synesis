@@ -6,7 +6,8 @@
 //! `scripts/gazetteer.mjs`) are read through the Place's `bible_place` ID and
 //! never copied into its file. The file holds only what the user says: their
 //! own sites in `possible_sites`, and `site_certainty` where they overrule
-//! the list. Everything here is a function of the front matter alone.
+//! the list. Everything here is a function of the front matter alone: reading
+//! ([`place_sites`]), and what an edit changes in it ([`edit_place_sites`]).
 
 use crate::gazetteer;
 use crate::index::{number_field, scalar_text};
@@ -33,6 +34,8 @@ pub struct PlaceSites {
     /// How sure the main site is; `None` where neither the list nor the user
     /// says, or there is no main site.
     pub certainty: Option<SiteCertainty>,
+    /// What the list says of the main site, whatever the user says of it.
+    pub list_certainty: Option<CertaintyLevel>,
     /// The main site is well established, and nothing worth weighing against
     /// it is left: no other site of the list but long shots, none of the
     /// user's own.
@@ -99,12 +102,108 @@ impl CertaintyLevel {
 
     /// `site_certainty` as written: English in every language (ADR 0003).
     fn read(text: &str) -> Option<CertaintyLevel> {
-        match text.trim().to_lowercase().as_str() {
-            "well established" => Some(CertaintyLevel::WellEstablished),
-            "likely" => Some(CertaintyLevel::Likely),
-            "uncertain" => Some(CertaintyLevel::Uncertain),
-            _ => None,
+        let text = text.trim().to_lowercase();
+        [Self::WellEstablished, Self::Likely, Self::Uncertain]
+            .into_iter()
+            .find(|l| l.written() == text)
+    }
+
+    /// The word `site_certainty` holds for it.
+    fn written(self) -> &'static str {
+        match self {
+            CertaintyLevel::WellEstablished => "well established",
+            CertaintyLevel::Likely => "likely",
+            CertaintyLevel::Uncertain => "uncertain",
         }
+    }
+}
+
+/// A change the user makes to a Place's sites, from its page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SiteEdit {
+    /// Make `site` the main one: the Place moves to it.
+    UseMain {
+        site: SiteRef,
+        /// What to call the old main site once it is one of the user's own,
+        /// when it was a position nobody named: the page's words for it.
+        unnamed: String,
+    },
+    /// How sure the user is of the main site; `None` goes back to the list's
+    /// word, or to none.
+    Certainty { level: Option<CertaintyLevel> },
+}
+
+/// Which site an edit is about: the one [`place_sites`] gave with this name
+/// at this position.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SiteRef {
+    pub name: Option<String>,
+    pub lat: f64,
+    pub lon: f64,
+}
+
+/// One Property an edit writes, or removes (`None`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PropertyChange {
+    pub key: String,
+    pub value: Option<Value>,
+}
+
+/// What `edit` changes in this front matter, to be written in one save;
+/// nothing when it is already so, or the site is no longer there.
+pub fn edit_place_sites(fm: &Map<String, Value>, edit: &SiteEdit) -> Vec<PropertyChange> {
+    let p = place_sites(fm);
+    let main = p.sites.first().filter(|s| s.main);
+    let set = |key: &str, value: Value| PropertyChange {
+        key: key.into(),
+        value: Some(value),
+    };
+    let remove = |key: &str| PropertyChange {
+        key: key.into(),
+        value: None,
+    };
+    match edit {
+        SiteEdit::UseMain { site, unnamed } => {
+            let Some(to) = p.sites.iter().find(|s| site.is(s) && !s.main) else {
+                return vec![];
+            };
+            let mut out = vec![set("lat", to.lat.into()), set("lon", to.lon.into())];
+            if let Some(name) = &to.name {
+                out.push(set("modern_name", name.as_str().into()));
+            }
+            // The user's word was said of the site that is no longer the main
+            // one. Any other text there says nothing the app reads: it stays.
+            if p.certainty.is_some_and(|c| c.by_user) {
+                out.push(remove("site_certainty"));
+            }
+            // Only a position is written nowhere else.
+            if let Some(old) = main.filter(|m| m.origin == SiteOrigin::Position) {
+                let mut own = entries(fm.get("possible_sites"));
+                let name = old.name.as_deref().unwrap_or(unnamed);
+                own.push(write_entry(name, old.lat, old.lon));
+                out.push(set("possible_sites", own.into()));
+            }
+            out
+        }
+        SiteEdit::Certainty { level } => {
+            if main.is_none() {
+                return vec![];
+            }
+            let written = fm.contains_key("site_certainty");
+            match level.filter(|l| p.list_certainty != Some(*l)) {
+                Some(l) if p.certainty.is_some_and(|c| c.by_user && c.level == l) => vec![],
+                Some(l) => vec![set("site_certainty", l.written().into())],
+                None if written => vec![remove("site_certainty")],
+                None => vec![],
+            }
+        }
+    }
+}
+
+impl SiteRef {
+    fn is(&self, s: &Site) -> bool {
+        self.name == s.name && (self.lat, self.lon) == (s.lat, s.lon)
     }
 }
 
@@ -169,6 +268,12 @@ fn read_entry(s: &str) -> Option<(String, f64, f64)> {
     (!name.is_empty() && on_earth(lat, lon)).then(|| (name.to_string(), lat, lon))
 }
 
+/// The entry [`read_entry`] reads back, on one line.
+fn write_entry(name: &str, lat: f64, lon: f64) -> String {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("{name} ({lat}, {lon})")
+}
+
 fn on_earth(lat: f64, lon: f64) -> bool {
     (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)
 }
@@ -177,7 +282,8 @@ fn on_earth(lat: f64, lon: f64) -> bool {
 ///
 /// The main one is the site at its position (`lat`, `lon`), the list's or the
 /// user's own; when there is none, the position itself, which stays the main
-/// site whatever the list holds.
+/// site whatever the list holds. Of two sites at one point, the main one is
+/// the one the modern name names.
 pub fn place_sites(fm: &Map<String, Value>) -> PlaceSites {
     let text = |key| fm.get(key).and_then(scalar_text);
     let mut sites: Vec<Site> = text("bible_place")
@@ -213,16 +319,20 @@ pub fn place_sites(fm: &Map<String, Value>) -> PlaceSites {
         .zip(number_field(fm, "lon"))
         .filter(|(lat, lon)| on_earth(*lat, *lon));
     if let Some((lat, lon)) = at {
+        let modern = text("modern_name");
         let nearest = sites
             .iter()
             .map(|s| gazetteer::km((lat, lon), (s.lat, s.lon)))
             .enumerate()
             .filter(|(_, km)| *km <= AT_SITE_KM)
-            .min_by(|a, b| a.1.total_cmp(&b.1));
+            .min_by(|a, b| {
+                let other = |i: usize| sites[i].name != modern;
+                a.1.total_cmp(&b.1).then(other(a.0).cmp(&other(b.0)))
+            });
         let mut main = match nearest {
             Some((i, _)) => sites.remove(i),
             None => Site {
-                name: position_name(text("modern_name"), &sites),
+                name: position_name(modern, &sites),
                 lat,
                 lon,
                 origin: SiteOrigin::Position,
@@ -238,10 +348,11 @@ pub fn place_sites(fm: &Map<String, Value>) -> PlaceSites {
     let main = sites.first().filter(|s| s.main);
     let by_user = text("site_certainty").and_then(|t| CertaintyLevel::read(&t));
     let level = |level, by_user| SiteCertainty { level, by_user };
-    let certainty = main.and_then(|m| {
+    let list_certainty = main.and_then(|m| m.score).map(CertaintyLevel::of_score);
+    let certainty = main.and_then(|_| {
         by_user
             .map(|c| level(c, true))
-            .or(m.score.map(|s| level(CertaintyLevel::of_score(s), false)))
+            .or(list_certainty.map(|c| level(c, false)))
     });
     let weighed = sites.iter().any(|s| {
         s.origin == SiteOrigin::Own || (!s.main && s.origin == SiteOrigin::List && !s.low)
@@ -249,6 +360,7 @@ pub fn place_sites(fm: &Map<String, Value>) -> PlaceSites {
     PlaceSites {
         settled: certainty.is_some_and(|c| c.level == CertaintyLevel::WellEstablished) && !weighed,
         certainty,
+        list_certainty,
         unreadable,
         certainty_unreadable: by_user.is_none() && !entries(fm.get("site_certainty")).is_empty(),
         sites,
@@ -512,5 +624,182 @@ mod tests {
         assert_eq!((LISTED.len(), merged), (1335, 58));
         // A region added by hand has none.
         assert!(of("bible_place: synesis-judah\n").sites.is_empty());
+    }
+
+    // ---- Edits
+
+    fn site(p: &PlaceSites, name: &str) -> SiteRef {
+        let s = p.sites.iter().find(|s| s.name.as_deref() == Some(name));
+        let s = s.expect(name);
+        SiteRef {
+            name: s.name.clone(),
+            lat: s.lat,
+            lon: s.lon,
+        }
+    }
+
+    fn use_main(p: &PlaceSites, name: &str) -> SiteEdit {
+        SiteEdit::UseMain {
+            site: site(p, name),
+            unnamed: "The position you set".into(),
+        }
+    }
+
+    /// `fm` once `edit` is written.
+    fn edited(fm: &Map<String, Value>, edit: &SiteEdit) -> Map<String, Value> {
+        let mut fm = fm.clone();
+        for c in edit_place_sites(&fm.clone(), edit) {
+            match c.value {
+                Some(v) => fm.insert(c.key, v),
+                None => fm.remove(&c.key),
+            };
+        }
+        fm
+    }
+
+    fn swap(yaml: &str, name: &str) -> Map<String, Value> {
+        edited(&parse_frontmatter(yaml), &use_main(&of(yaml), name))
+    }
+
+    fn keys(changes: &[PropertyChange]) -> Vec<&str> {
+        changes.iter().map(|c| c.key.as_str()).collect()
+    }
+
+    #[test]
+    fn using_another_site_moves_the_place_and_its_modern_name_together() {
+        let changes = edit_place_sites(
+            &parse_frontmatter(EMMAUS),
+            &use_main(&of(EMMAUS), "El Qubeibeh"),
+        );
+        assert_eq!(
+            serde_json::to_value(&changes).unwrap(),
+            serde_json::json!([
+                { "key": "lat", "value": 31.8399 },
+                { "key": "lon", "value": 35.1369 },
+                { "key": "modern_name", "value": "El Qubeibeh" },
+            ])
+        );
+        let p = place_sites(&swap(EMMAUS, "El Qubeibeh"));
+        // The old main site is one of the list's: it stays, nothing written.
+        assert_eq!(first(&p), ["El Qubeibeh", "Qalunya", "Emmaus Nicopolis"]);
+    }
+
+    #[test]
+    fn the_users_word_goes_with_the_site_it_was_said_of() {
+        let fm = format!("{EMMAUS}site_certainty: likely\n");
+        let p = place_sites(&swap(&fm, "Emmaus Nicopolis"));
+        assert_eq!(p.certainty, list_says(CertaintyLevel::Uncertain));
+        // Any other text says nothing of a site: left as written.
+        let fm = format!("{EMMAUS}site_certainty: see Dalman\n");
+        let after = swap(&fm, "Emmaus Nicopolis");
+        assert_eq!(after["site_certainty"], "see Dalman");
+    }
+
+    #[test]
+    fn a_position_the_user_set_stays_among_their_own_sites_after_a_swap() {
+        let fm = "bible_place: ae7274b\nlat: 31.9\nlon: 35.0\nmodern_name: Latrun (north)\npossible_sites:\n  - Motza\n  - Abu (31.8, 35.1)\n";
+        let after = swap(fm, "Qalunya");
+        assert_eq!(
+            after["possible_sites"],
+            serde_json::json!(["Motza", "Abu (31.8, 35.1)", "Latrun (north) (31.9, 35)"])
+        );
+        let p = place_sites(&after);
+        assert_eq!(main(&p).unwrap().name.as_deref(), Some("Qalunya"));
+        assert_eq!(p.unreadable, ["Motza"]);
+        // Back again: it is where it was, and written once.
+        let back = edited(&after, &use_main(&p, "Latrun (north)"));
+        assert_eq!((&back["lat"], &back["lon"]), (&31.9.into(), &35.0.into()));
+        assert_eq!(back["modern_name"], "Latrun (north)");
+        assert_eq!(back["possible_sites"], after["possible_sites"]);
+    }
+
+    #[test]
+    fn a_position_nobody_named_is_kept_under_the_pages_words_for_it() {
+        // Its modern name is a listed site's, left from before it was moved.
+        let after = swap(
+            "bible_place: ae7274b\nlat: 31.9\nlon: 35\nmodern_name: Qalunya\n",
+            "Qalunya",
+        );
+        assert_eq!(
+            after["possible_sites"],
+            serde_json::json!(["The position you set (31.9, 35)"])
+        );
+    }
+
+    #[test]
+    fn one_of_the_users_own_sites_swaps_and_stays_theirs() {
+        let fm = format!("{EMMAUS}possible_sites: Latrun (31.838, 34.98)\n");
+        let after = swap(&fm, "Latrun");
+        assert_eq!(after["modern_name"], "Latrun");
+        assert_eq!(after["possible_sites"], "Latrun (31.838, 34.98)");
+        let p = place_sites(&after);
+        assert_eq!(main(&p).unwrap().origin, SiteOrigin::Own);
+        let p = place_sites(&edited(&after, &use_main(&p, "Qalunya")));
+        assert_eq!(p.sites.last().unwrap().name.as_deref(), Some("Latrun"));
+    }
+
+    #[test]
+    fn a_site_of_the_users_at_the_same_position_as_a_listed_one_can_be_the_main_one() {
+        let fm = format!("{EMMAUS}possible_sites: Motza (31.7929, 35.1642)\n");
+        let p = place_sites(&swap(&fm, "Motza"));
+        assert_eq!(main(&p).unwrap().name.as_deref(), Some("Motza"));
+    }
+
+    #[test]
+    fn a_place_with_no_position_takes_the_sites() {
+        let after = swap("bible_place: ae7274b\n", "Emmaus Nicopolis");
+        assert!(!after.contains_key("possible_sites"));
+        let p = place_sites(&after);
+        assert_eq!(main(&p).unwrap().name.as_deref(), Some("Emmaus Nicopolis"));
+    }
+
+    #[test]
+    fn using_the_main_site_or_one_no_longer_there_changes_nothing() {
+        let fm = parse_frontmatter(&format!("{EMMAUS}site_certainty: likely\n"));
+        let p = place_sites(&fm);
+        assert_eq!(edit_place_sites(&fm, &use_main(&p, "Qalunya")), []);
+        let gone = SiteEdit::UseMain {
+            site: SiteRef {
+                name: Some("Latrun".into()),
+                lat: 31.838,
+                lon: 34.98,
+            },
+            unnamed: String::new(),
+        };
+        assert_eq!(edit_place_sites(&fm, &gone), []);
+    }
+
+    #[test]
+    fn the_users_word_is_written_only_when_it_differs_from_the_lists() {
+        let say = |level| SiteEdit::Certainty { level };
+        let emmaus = parse_frontmatter(EMMAUS);
+        let likely = edited(&emmaus, &say(Some(CertaintyLevel::Likely)));
+        assert_eq!(likely["site_certainty"], "likely");
+        let p = place_sites(&likely);
+        assert_eq!(p.list_certainty, Some(CertaintyLevel::Uncertain));
+        for back in [None, Some(CertaintyLevel::Uncertain)] {
+            assert_eq!(edited(&likely, &say(back)), emmaus);
+            assert_eq!(edit_place_sites(&emmaus, &say(back)), []);
+        }
+        let sure = edited(&emmaus, &say(Some(CertaintyLevel::WellEstablished)));
+        assert_eq!(sure["site_certainty"], "well established");
+        assert_eq!(
+            edit_place_sites(&sure, &say(Some(CertaintyLevel::WellEstablished))),
+            []
+        );
+    }
+
+    #[test]
+    fn a_site_the_list_does_not_rate_takes_any_word_and_loses_it() {
+        let fm = parse_frontmatter("lat: 1\nlon: 2\n");
+        assert_eq!(place_sites(&fm).list_certainty, None);
+        let say = |level| SiteEdit::Certainty { level };
+        let said = edited(&fm, &say(Some(CertaintyLevel::Uncertain)));
+        assert_eq!(said["site_certainty"], "uncertain");
+        assert_eq!(edited(&said, &say(None)), fm);
+        // With no main site there is nothing to be sure of.
+        let none = parse_frontmatter("bible_place: ae7274b\n");
+        let changes = edit_place_sites(&none, &say(Some(CertaintyLevel::Likely)));
+        assert_eq!(keys(&changes), Vec::<&str>::new());
     }
 }
