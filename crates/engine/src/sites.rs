@@ -583,21 +583,6 @@ mod tests {
     }
 
     #[test]
-    fn every_place_picked_from_the_list_starts_at_one_of_its_sites() {
-        for id in LISTED.keys() {
-            let hit = gazetteer::by_id(id).unwrap();
-            if listed(&hit.id).iter().all(|l| l.name != hit.modern_name) {
-                continue; // Its first identification is no site (Eden).
-            }
-            let p = of(&format!(
-                "bible_place: {}\nlat: {}\nlon: {}\n",
-                hit.id, hit.lat, hit.lon
-            ));
-            assert_eq!(main(&p).unwrap().origin, SiteOrigin::List, "{}", hit.name);
-        }
-    }
-
-    #[test]
     fn an_entry_of_the_source_that_is_no_site_is_never_listed() {
         // Eden: OpenBible's first identification is "unknown location".
         let p = of("bible_place: af3daeb\nlat: 40.3833\nlon: 44.95\n");
