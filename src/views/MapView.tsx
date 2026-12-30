@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MapPin, Plus, Search } from "lucide-react";
+import { MapPin, Plus } from "lucide-react";
 import {
   api,
   type DatedProperty,
@@ -65,7 +65,7 @@ import { MapCannotDraw } from "@/components/MapCannotDraw";
 import { MapPinCard } from "@/components/MapPinCard";
 import { MapCardParts } from "@/components/MapCardParts";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { MapSearch } from "@/components/MapSearch";
 
 /**
  * One Place as the Map draws it: a round badge carrying the kind's glyph on
@@ -116,6 +116,9 @@ function placeHtml(o: {
 /** Narrower than this, the Map's card is a sheet from the bottom (as the Timeline's pick). */
 const NARROW = 520;
 
+/** The search goes at least this close to the Place it found (MapLibre's zoom 7: a region's towns). */
+const SOUGHT_ZOOM = 7;
+
 export function MapView() {
   const s = useStore();
   const t = useT();
@@ -151,7 +154,10 @@ export function MapView() {
   // region's name opens it, with or without a Period; a double-click, or its
   // Open Hub, opens the Hub. `focus` when it was opened from the keyboard;
   // `event` when an Event's mark opened it (#438): that Event is highlighted.
-  const [cardOf, setCardOf] = useState<{ id: string; focus: boolean; event?: string } | null>(null);
+  // `sought` when the search went to it (spec #534): the Map shows it while
+  // its card is open, whatever the filters say.
+  const [cardOf, setCardOf] = useState<{ id: string; focus: boolean; event?: string; sought?: boolean } | null>(null);
+  const sought = cardOf?.sought ? cardOf.id : null;
   // The Map's box, the card included: where the focus is looked for.
   const pane = useRef<HTMLDivElement>(null);
   // The whole view, header and filter row included: where the row looks for what takes the focus.
@@ -335,7 +341,7 @@ export function MapView() {
   // A Journey that is on shows every Stop it can draw, whatever the other
   // filters say (PLAN §19.7): the filters ask "which Places am I browsing?",
   // a route chip asks "draw me this".
-  const shown = useMemo(() => {
+  const routed = useMemo(() => {
     const byId = new Map(filteredPlaces.map((p) => [p.id, p]));
     for (const r of routes)
       for (const pt of r.points) {
@@ -345,6 +351,11 @@ export function MapView() {
       }
     return [...byId.values()];
   }, [filteredPlaces, routes, places]);
+  // The Place the search went to joins them, filtered off or not (spec #534).
+  const shown = useMemo(() => {
+    const p = sought ? places.find((x) => x.id === sought) : undefined;
+    return p && !routed.includes(p) ? [...routed, p] : routed;
+  }, [routed, sought, places]);
 
   // Stops belong to a route, so they wear its colour rather than the Place one.
   const routeColorOf = useMemo(() => {
@@ -641,17 +652,24 @@ export function MapView() {
   // Where the name of each region drawn with a Border and no pin stands: the
   // middle of its Border's extent. Outside the Period its Border goes, and
   // its name with it (CONTEXT.md: Border).
-  const regionNamesAt = useMemo(() => {
+  // The one the search went to stands there too, outside the Period.
+  const regionMiddles = useMemo(() => {
     const located = new Set(places.map((p) => p.id));
-    const unpinnedIn = new Set(inPeriod.regions.map((r) => r.id));
     const at = new Map<string, LatLon>();
     for (const b of borders) {
-      if (b.status !== "ok" || b.doc === drawing || located.has(b.doc) || !unpinnedIn.has(b.doc)) continue;
+      if (b.status !== "ok" || located.has(b.doc)) continue;
       const box = extentOf(b.polygons.flat().flat());
       if (box) at.set(b.doc, [(box.south + box.north) / 2, (box.west + box.east) / 2]);
     }
     return at;
-  }, [borders, places, inPeriod.regions, drawing]);
+  }, [borders, places]);
+  const regionsIn = useMemo(() => new Set(inPeriod.regions.map((r) => r.id)), [inPeriod.regions]);
+  const regionNamesAt = useMemo(() => {
+    const at = new Map<string, LatLon>();
+    for (const [id, middle] of regionMiddles)
+      if (id !== drawing && (regionsIn.has(id) || id === sought)) at.set(id, middle);
+    return at;
+  }, [regionMiddles, regionsIn, drawing, sought]);
 
   useEffect(() => {
     const ov = overlay.current;
@@ -660,14 +678,13 @@ export function MapView() {
     const placeColor = cssVar("--c-place", "#c04f6b");
     const shownIds = new Set(shown.map((p) => p.id));
     const located = new Set(places.map((p) => p.id));
-    const unpinnedIn = new Set(inPeriod.regions.map((r) => r.id));
     const shapes: OverlayShape[] = [];
     const names: MarkerSpec[] = [];
     for (const b of borders) {
       if (b.status !== "ok" || b.doc === drawing) continue;
       if (located.has(b.doc) && !shownIds.has(b.doc)) continue;
       // Outside the Period, a region's Border goes with it (CONTEXT.md: Border).
-      if (!located.has(b.doc) && !unpinnedIn.has(b.doc)) continue;
+      if (!located.has(b.doc) && !regionsIn.has(b.doc) && b.doc !== sought) continue;
       const kind = kindById.get(b.doc) ?? null;
       const paint = pinPaint(b.doc, kind, mf.colorBy, mf.colored, facts);
       const color = cssVar(paint.tokens[0] ?? "--c-place", placeColor);
@@ -708,7 +725,31 @@ export function MapView() {
     }
     ov.set("borders", shapes);
     regionNames.current?.set(names);
-  }, [ready, borders, shown, places, inPeriod.regions, drawing, regionNamesAt, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
+  }, [ready, borders, shown, places, regionsIn, sought, drawing, regionNamesAt, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
+
+  // ---- The search (spec #534) ----------------------------------------------
+  // What it says of each match: on the Map now, or somewhere the filters
+  // leave out, or nowhere at all.
+  const searchDrawn = useMemo(() => {
+    const ids = new Set(routed.map((p) => p.id));
+    for (const id of regionMiddles.keys()) if (regionsIn.has(id)) ids.add(id);
+    return ids;
+  }, [routed, regionMiddles, regionsIn]);
+  const bordered = useMemo(() => new Set(regionMiddles.keys()), [regionMiddles]);
+  /** Go to a Place the search found and open its card, the focus in it; it shows whatever the filters say. */
+  const goTo = (id: string) => {
+    const p = placesById.current.get(id);
+    const at: LatLon | undefined = p && p.lat != null && p.lon != null ? [p.lat, p.lon] : regionMiddles.get(id);
+    const m = map.current;
+    if (!at || !m || cannotDraw) return openPage.current(id);
+    m.easeTo({ center: [at[1], at[0]], zoom: Math.max(m.getZoom(), SOUGHT_ZOOM), duration: 400 });
+    if (cardOf?.id === id) {
+      if (!cardOf.sought) setCardOf({ ...cardOf, sought: true });
+      pane.current?.querySelector<HTMLElement>("[data-testid=map-pin-card]")?.focus();
+      return;
+    }
+    setCardOf({ id, focus: true, sought: true });
+  };
 
   // ---- The card (PLAN §48) --------------------------------------------------
   const periodSet = !!ordered(pf.period);
@@ -823,16 +864,14 @@ export function MapView() {
       <ViewHeader title={t.views.map} icon={<MapPin />} tutorials={{ kind: "map" }}>
         <span className="hidden truncate text-xs text-muted-foreground md:inline">{places.length === 0 ? t.no_places : t.map_hint}</span>
         <div className="ml-auto flex items-center gap-1">
-          <div className="relative hidden lg:block">
-            <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              data-testid="map-search"
-              value={mf.search}
-              onChange={(e) =>
-                s.setMapFilters({ ...mf, search: e.currentTarget.value })
-              }
-              placeholder={t.map_filter_search}
-              className="h-8 w-40 pl-7 text-xs"
+          <div className="hidden lg:block">
+            <MapSearch
+              kindById={kindById}
+              drawn={searchDrawn}
+              bordered={bordered}
+              loaded={!!placesData && !!factsData && bordersSettled}
+              onGo={goTo}
+              onShowOnly={(search) => s.setMapFilters({ ...s.mapFilters, search })}
             />
           </div>
           <Button

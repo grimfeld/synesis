@@ -813,6 +813,12 @@ export const en = {
   map_filter_books: "Mentioned in",
   map_filter_mentioned: "Only Places something mentions",
   map_filter_search: "Search Places",
+  /** The Map's search (spec #534): it goes to a Place and hides nothing. */
+  map_search_none: (q: string) => `No Place matches “${q}”`,
+  /** A Place found by one of its Aliases, after its kind. */
+  map_search_alias: (name: string) => `also “${name}”`,
+  /** A match with no coordinates and no Border: choosing it opens its Hub. */
+  map_search_unplaced: "No position on the Map: opens its Hub",
   map_filtered_empty: "No Place matches the filters.",
   map_filter_journeys: "Journeys",
   map_filter_books_button: "Books",

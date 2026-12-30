@@ -111,7 +111,12 @@ describe("Map: the panel with Map type, Colour by and the legend", () => {
   it("is there with Map type even when nothing on the map needs a legend", () => {
     cy.openApp();
     openMap();
-    cy.get("[data-testid=map-search]").type("no such place at all");
+    // Only Corinth, among the Places Exodus mentions: none.
+    cy.get("[data-testid=map-books]").click();
+    cy.contains("[data-testid=map-filter-books] button", "Exodus").click();
+    cy.closePopover();
+    cy.get("[data-testid=map-search]").type("corin");
+    cy.get("[data-testid=map-search-only]").click();
     cy.get(panel).find("[data-testid=map-type]").should("be.visible");
     cy.get("[data-testid=map-legend]").should("not.exist");
   });

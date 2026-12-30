@@ -90,6 +90,7 @@ describe("Tutorial: Map & Journeys", () => {
       cy.get("[data-testid=map-active-book]").should("have.text", "Exodus");
       cy.get("[data-testid=map-active-book-remove]").click();
       cy.get("[data-testid=map-search]").type("corin");
+      cy.get("[data-testid=map-search-only]").click();
       markers().should("have.length", 1);
       cy.get("[data-testid=map] .map-name").should("contain", "Corinth");
       cy.get("[data-testid=map-active-title]").should("contain", "corin");

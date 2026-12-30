@@ -7,13 +7,13 @@ import { fold } from "./names";
 import { titleMatcher, writtenDates, type Lane } from "./timeline";
 import { TIMELINE_TYPES } from "./timelineFilters";
 
-/** The matches listed at once; the list says how many more there are. */
-export const MATCHES_SHOWN = 50;
-
 const byTitle = new Intl.Collator();
 
-/** A title starting with the text, then a word starting with it, then anywhere. */
-function rank(title: string, needle: string): number {
+/**
+ * A title starting with the text, then a word starting with it, then anywhere;
+ * both folded. The Map's search ranks a Place's names the same way.
+ */
+export function rank(title: string, needle: string): number {
   if (title.startsWith(needle)) return 0;
   for (let i = title.indexOf(needle); i >= 0; i = title.indexOf(needle, i + 1))
     if (!/[\p{L}\p{N}]/u.test(title[i - 1])) return 1;
