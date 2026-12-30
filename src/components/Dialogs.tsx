@@ -125,6 +125,7 @@ import { SyncSetup } from "./SyncSetup";
 import { PairingPanel } from "./Pairing";
 import { EventDate, TypeDot } from "./DocLink";
 import { DatePicker } from "./DatePicker";
+import { MergePlaces } from "./MergePlaces";
 
 export function Dialogs() {
   const s = useStore();
@@ -161,6 +162,8 @@ export function Dialogs() {
       return <AddSource id={d.id} onClose={close} />;
     case "delete":
       return <ConfirmDelete id={d.id} onClose={close} />;
+    case "merge-places":
+      return <MergePlaces id={d.id} onClose={close} />;
     case "confirm":
       return (
         <ConfirmBatch

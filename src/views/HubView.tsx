@@ -18,6 +18,7 @@ import {
   FilePlus,
   ImagePlus,
   MapPin,
+  Merge,
   NotebookPen,
   PenLine,
   Pencil,
@@ -89,6 +90,7 @@ import { deliverLatest } from "@/lib/latest";
 import { editableCorners, isRegion } from "@/lib/border";
 import { useBorders, useDeleteBorder, useDrawBorder, useImportBorder } from "@/lib/useBorders";
 import { useDocument } from "@/lib/useDocument";
+import { MERGE_BUTTON } from "@/components/MergePlaces";
 import { sourceLink } from "@/lib/docPicker";
 import { findStudyNote, openStudyNote } from "@/lib/openStudyNote";
 import { toast } from "sonner";
@@ -474,6 +476,15 @@ export function HubView({ id }: { id: string }) {
             }
           >
             <MapPin />
+          </IconButton>
+        )}
+        {type === "place" && (
+          <IconButton
+            label={t.merge.action}
+            data-testid={MERGE_BUTTON}
+            onClick={() => s.setDialog({ kind: "merge-places", id })}
+          >
+            <Merge />
           </IconButton>
         )}
         {!isScripture && (

@@ -332,7 +332,7 @@ pub fn is_usable_id(id: &str) -> bool {
         && !id.chars().any(|c| c == '/' || c == '\\' || c.is_control())
 }
 
-fn string_list(v: Option<&Value>) -> Vec<String> {
+pub(crate) fn string_list(v: Option<&Value>) -> Vec<String> {
     match v {
         Some(Value::String(s)) => vec![s.trim().to_string()],
         Some(Value::Array(a)) => a
@@ -372,35 +372,65 @@ pub fn display_title(s: &str) -> String {
 /// Set (or remove, with `None`) one scalar property in the frontmatter. Every
 /// other line and the body stay byte-for-byte untouched.
 pub fn set_frontmatter_field(text: &str, key: &str, value: Option<&str>) -> String {
+    let rendered = value.map(|v| format!("{key}: {}", yaml_str(v)));
+    set_frontmatter_lines(text, key, rendered.as_deref())
+}
+
+/// The lines a key takes in the frontmatter, its continuation lines (a block
+/// list, a nested map) included, as written. `None` when it has none.
+pub fn frontmatter_lines(text: &str, key: &str) -> Option<String> {
+    let yaml = split_frontmatter(text).0?;
+    let lines: Vec<&str> = yaml.lines().collect();
+    let i = lines.iter().position(|l| key_line(key).is_match(l))?;
+    Some(lines[i..block_end(i, &lines)].join("\n"))
+}
+
+fn key_line(key: &str) -> Regex {
+    Regex::new(&format!(r"^{}\s*:", regex::escape(key))).unwrap()
+}
+
+/// Where the lines of the key on line `i` end: continuation lines (block
+/// lists, nested maps) belong to the key above them.
+fn block_end(i: usize, lines: &[&str]) -> usize {
+    let mut e = i + 1;
+    while e < lines.len() && (lines[e].starts_with(' ') || lines[e].starts_with("- ")) {
+        e += 1;
+    }
+    e
+}
+
+/// Replace the lines of one key in the frontmatter with `lines`, already
+/// rendered (`key: value`, a block list under it), or remove them with
+/// `None`. A missing key is added at the end. Every other line and the body
+/// stay byte-for-byte untouched.
+pub fn set_frontmatter_lines(text: &str, key: &str, rendered: Option<&str>) -> String {
     let (yaml, body_offset) = split_frontmatter(text);
     let Some(yaml) = yaml else {
-        return match value {
-            Some(v) => with_frontmatter_fields(text, &[(key, &yaml_str(v))]),
+        return match rendered {
+            Some(r) => {
+                let value = r
+                    .strip_prefix(key)
+                    .and_then(|r| r.trim_start().strip_prefix(':'))
+                    .unwrap_or(r)
+                    .trim_start();
+                with_frontmatter_fields(text, &[(key, value)])
+            }
             None => text.to_string(),
         };
     };
-    let re = Regex::new(&format!(r"^{}\s*:", regex::escape(key))).unwrap();
-    let rendered = value.map(|v| format!("{key}: {}", yaml_str(v)));
+    let re = key_line(key);
     let mut lines: Vec<&str> = yaml.lines().collect();
     let idx = lines.iter().position(|l| re.is_match(l));
-    // Continuation lines (block lists, nested maps) belong to the key above them.
-    let end_of = |i: usize, lines: &[&str]| {
-        let mut e = i + 1;
-        while e < lines.len() && (lines[e].starts_with(' ') || lines[e].starts_with("- ")) {
-            e += 1;
-        }
-        e
-    };
-    match (idx, &rendered) {
+    match (idx, rendered) {
         (Some(i), Some(r)) => {
-            let e = end_of(i, &lines);
-            lines.splice(i..e, [r.as_str()]);
+            let e = block_end(i, &lines);
+            lines.splice(i..e, r.lines());
         }
         (Some(i), None) => {
-            let e = end_of(i, &lines);
+            let e = block_end(i, &lines);
             lines.drain(i..e);
         }
-        (None, Some(r)) => lines.push(r.as_str()),
+        (None, Some(r)) => lines.extend(r.lines()),
         (None, None) => return text.to_string(),
     }
     let bom = if text.starts_with('\u{feff}') {

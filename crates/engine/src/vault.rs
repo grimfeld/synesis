@@ -26,6 +26,12 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
+mod place_merge;
+pub use place_merge::{
+    MergeChange, MergeChoices, MergeConflict, MergeDone, MergeFile, MergePreview, MergeSide,
+    MergeUndo, MergeUndone, WrittenFile,
+};
+
 pub const HIDDEN_DIR: &str = ".bible-study";
 
 /// Whether a vault-relative path names a document `scan` would index: a
@@ -496,6 +502,41 @@ fn sibling_named(dir: &Path, name: &str) -> Option<String> {
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .find(|n| n.to_lowercase() == want)
+}
+
+/// Point every link to the document at `old_path` by its path
+/// (`[[Places/troas]]`, `[[Places/troas.md#Harbour|the port]]`) at `new_path`
+/// instead, keeping the `.md` and the anchor as written. `words` gives the
+/// words after the `|` from the ones written there, `None` for none.
+///
+/// The one rewrite of path links: renaming and merging two Places (ADR 0032)
+/// both go through it. A document at the Vault root has no path link: there
+/// `[[Name]]` is a plain link, and nothing is rewritten.
+pub(crate) fn rewrite_path_links<'t>(
+    text: &'t str,
+    old_path: &str,
+    new_path: &str,
+    words: impl Fn(Option<&str>) -> Option<String>,
+) -> std::borrow::Cow<'t, str> {
+    if !old_path.contains('/') {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let old_bare = regex::escape(old_path.trim_end_matches(".md"));
+    let path_re = Regex::new(&format!(
+        r"(?i)\[\[\s*{old_bare}(?P<ext>\.md)?\s*(?P<anchor>#[^\]\|]*)?(?:\|(?P<words>[^\]]*))?\]\]"
+    ))
+    .unwrap();
+    let new_bare = new_path.trim_end_matches(".md");
+    path_re.replace_all(text, |c: &regex::Captures| {
+        format!(
+            "[[{new_bare}{}{}{}]]",
+            c.name("ext").map_or("", |m| m.as_str()),
+            c.name("anchor").map_or("", |m| m.as_str()),
+            words(c.name("words").map(|w| w.as_str()))
+                .map(|w| format!("|{w}"))
+                .unwrap_or_default()
+        )
+    })
 }
 
 fn write_atomic(path: &Path, text: &str) -> Result<()> {
@@ -2689,31 +2730,19 @@ impl Vault {
             r"(?i)\[\[\s*{old}\s*(?P<rest>(?:#[^\]\|]*)?(?:\|[^\]]*)?)\]\]"
         ))
         .unwrap();
-        let old_bare = regex::escape(summary.path.trim_end_matches(".md"));
-        let path_re = Regex::new(&format!(
-            r"(?i)\[\[\s*{old_bare}(?P<ext>\.md)?\s*(?P<anchor>#[^\]\|]*)?(?:\|(?P<words>[^\]]*))?\]\]"
-        ))
-        .unwrap();
-        let new_bare = new_rel.trim_end_matches(".md");
         let final_title = self
             .index
             .get(id)?
             .map(|d| d.title)
             .unwrap_or_else(|| new_title.clone());
-        let to_path = |c: &regex::Captures| {
-            let words = c.name("words").map(|w| {
-                if w.as_str().trim() == summary.title {
-                    format!("|{final_title}")
+        let words = |w: Option<&str>| {
+            w.map(|w| {
+                if w.trim() == summary.title {
+                    final_title.clone()
                 } else {
-                    format!("|{}", w.as_str())
+                    w.to_string()
                 }
-            });
-            format!(
-                "[[{new_bare}{}{}{}]]",
-                c.name("ext").map_or("", |m| m.as_str()),
-                c.name("anchor").map_or("", |m| m.as_str()),
-                words.unwrap_or_default()
-            )
+            })
         };
         for bl in backlinks {
             if bl.kind == index::BacklinkKind::Mention || bl.kind == index::BacklinkKind::Tag {
@@ -2722,11 +2751,7 @@ impl Vault {
             let p = self.abs(&bl.doc.path)?;
             let text = fs::read_to_string(&p)?;
             // A file at the Vault root has no path link: `[[Name]]` is plain.
-            let updated = if summary.path.contains('/') {
-                path_re.replace_all(&text, to_path)
-            } else {
-                std::borrow::Cow::Borrowed(text.as_str())
-            };
+            let updated = rewrite_path_links(&text, &summary.path, &new_rel, words);
             let updated = if plain_is_ours {
                 re.replace_all(&updated, |c: &regex::Captures| {
                     format!("[[{final_title}{}]]", &c["rest"])

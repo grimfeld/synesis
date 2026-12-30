@@ -360,6 +360,22 @@ impl State {
                 let texts: Vec<(String, String)> = arg(&a, "texts")?;
                 ok(self.vault_mut()?.restore_texts(&texts).map_err(err)?)
             }
+            "merge_preview" => {
+                let (keep, other): (String, String) = (arg(&a, "keep")?, arg(&a, "other")?);
+                ok(self.vault()?.merge_preview(&keep, &other).map_err(err)?)
+            }
+            "merge_places" => {
+                let (keep, other): (String, String) = (arg(&a, "keep")?, arg(&a, "other")?);
+                let choices: engine::vault::MergeChoices = arg(&a, "choices")?;
+                ok(self
+                    .vault_mut()?
+                    .merge_places(&keep, &other, &choices)
+                    .map_err(err)?)
+            }
+            "undo_merge" => {
+                let undo: engine::vault::MergeUndo = arg(&a, "undo")?;
+                ok(self.vault_mut()?.undo_merge(&undo).map_err(err)?)
+            }
             "ensure_scripture_page" => {
                 let v = self.vault_mut()?;
                 ok(api::ensure_scripture_page(

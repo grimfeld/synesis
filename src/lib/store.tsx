@@ -113,6 +113,8 @@ export type Dialog =
       onPick: (lat: number, lon: number, modernName: string | null) => void;
     }
   | { kind: "delete"; id: string }
+  /** Merge the Place `id` with another (ADR 0032). */
+  | { kind: "merge-places"; id: string }
   /** A multi-document write the user should see the extent of before it runs. */
   | {
       kind: "confirm";

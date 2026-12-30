@@ -1,0 +1,300 @@
+// "Merge with another Place…" (ADR 0032): pick the other Place, choose the
+// page to keep and the values both pages set differently, see every file that
+// will change, then merge. Undo is offered by the message afterwards, for as
+// long as it shows, as "Link all"'s is (ADR 0011).
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { cn } from "cn";
+import { Button } from "@/components/ui/button";
+import { DialogFooter } from "@/components/ui/dialog";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { DocPicker, Shell } from "@/components/Dialogs";
+import {
+  api,
+  type DocSummary,
+  type MergeChange,
+  type MergeConflict,
+  type MergePreview,
+  type MergeSide,
+  type MergeUndo,
+} from "@/lib/api";
+import { flushPending } from "@/lib/pending";
+import { useStore } from "@/lib/store";
+import { useT } from "@/i18n";
+import type { Dict } from "@/i18n/en";
+
+const PLACE = ["place" as const];
+
+/** Test id of the button on a Place's page that opens the dialog. */
+export const MERGE_BUTTON = "merge-place";
+
+/** Back on the button that opens the dialog, on the page now shown. */
+function focusMergeButton(tries = 20) {
+  const b = document.querySelector<HTMLElement>(`[data-testid=${MERGE_BUTTON}]`);
+  if (b) b.focus();
+  else if (tries > 0) requestAnimationFrame(() => focusMergeButton(tries - 1));
+}
+
+export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }) {
+  const s = useStore();
+  const t = useT();
+  const self = s.docsById.get(id);
+  const [other, setOther] = useState<DocSummary | null>(null);
+  const [keepOther, setKeepOther] = useState(false);
+  const [preview, setPreview] = useState<MergePreview | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [choices, setChoices] = useState<Record<string, MergeSide>>({});
+  const [busy, setBusy] = useState(false);
+
+  const keep = keepOther ? other?.id : id;
+  const gone = keepOther ? id : other?.id;
+  // The preview asked for now; an older one that answers late is dropped.
+  const asked = useRef("");
+  useEffect(() => {
+    setPreview(null);
+    setFailed(null);
+    setChoices({});
+    if (!keep || !gone) return;
+    const key = `${keep}\u0000${gone}`;
+    asked.current = key;
+    // Unsaved typing on either page is on disk before the files are read.
+    flushPending()
+      .then(() => api.mergePreview(keep, gone))
+      .then((p) => asked.current === key && setPreview(p))
+      .catch((e) => asked.current === key && setFailed(String(e)));
+  }, [keep, gone]);
+
+  const close = useCallback(() => {
+    // A Cancel while the preview loads drops the answer.
+    asked.current = "";
+    onClose();
+  }, [onClose]);
+
+  const merge = async () => {
+    if (!preview || busy) return;
+    setBusy(true);
+    try {
+      await flushPending();
+      const done = await api.mergePlaces(preview.keep.id, preview.other.id, choices);
+      await announce(done.undo);
+      onClose();
+      if (done.kept.id !== id) s.openDoc(done.kept.id);
+      toast(t.merge.done(preview.other.title, done.kept.title), {
+        action: {
+          label: t.undo,
+          onClick: () => {
+            api
+              .undoMerge(done.undo)
+              .then(async (r) => {
+                await announce(done.undo);
+                toast(
+                  r.skipped.length
+                    ? t.merge.undone_skipped(r.skipped.map((f) => f.title))
+                    : t.undone,
+                );
+              })
+              .catch((e) => toast.error(String(e)));
+          },
+        },
+      });
+    } catch (e) {
+      // Both pages are as they were: the engine put back what it had written.
+      setFailed(t.merge.failed(String(e)));
+      setBusy(false);
+    }
+  };
+
+  /** The lists and the open pages read the files the Merge wrote again. */
+  const announce = async (undo: MergeUndo) => {
+    await s.refresh();
+    await s.announceChanged(undo.written.map((w) => w.file.id).concat(undo.removed.file.id));
+  };
+
+  const loading = !!other && !preview && !failed;
+  return (
+    <Shell
+      title={t.merge.title}
+      description={t.merge.intro}
+      onClose={close}
+      onCloseAutoFocus={(e) => {
+        // Back on the button that opened it, on the page kept: after a
+        // Merge, that may be another page's.
+        e.preventDefault();
+        focusMergeButton();
+      }}
+      // At phone width the dialog fills the screen; everywhere, the middle
+      // scrolls and the buttons stay in view.
+      className={cn(
+        "flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg",
+        "max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:max-w-full",
+        "max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none",
+      )}
+    >
+      <div
+        data-testid="merge-dialog"
+        className="thin-scroll -mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto px-1"
+      >
+        <section className="min-w-0 space-y-1.5">
+          <h3 className="text-xs font-medium text-muted-foreground">{t.merge.other}</h3>
+          <DocPicker
+            types={PLACE}
+            value={other?.title ?? ""}
+            testId="merge-other"
+            placeholder={t.merge.search}
+            filter={(d) => d.id !== id}
+            aliases
+            inlineList
+            autoFocus
+            onChange={(_, d) => {
+              if (!d) return;
+              setOther(d);
+              setKeepOther(false);
+            }}
+          />
+        </section>
+        {other && self && (
+          <section className="min-w-0 space-y-1.5">
+            <h3 className="text-xs font-medium text-muted-foreground">{t.merge.keep}</h3>
+            <ToggleGroup
+              type="single"
+              value={keepOther ? "other" : "this"}
+              onValueChange={(v) => v && setKeepOther(v === "other")}
+              variant="outline"
+              size="sm"
+              spacing={1}
+              className="flex-wrap justify-start"
+            >
+              <ToggleGroupItem
+                value="this"
+                data-testid="merge-keep-this"
+                className="h-auto min-h-8 max-w-full whitespace-normal break-words data-[state=on]:bg-accent"
+              >
+                {t.merge.keep_this(self.title)}
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="other"
+                data-testid="merge-keep-other"
+                className="h-auto min-h-8 max-w-full whitespace-normal break-words data-[state=on]:bg-accent"
+              >
+                {t.merge.keep_this(other.title)}
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </section>
+        )}
+        {loading && (
+          <p
+            data-testid="merge-loading"
+            role="status"
+            className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground"
+          >
+            <Loader2 className="size-4 shrink-0 animate-spin" />
+            <span className="min-w-0">{t.merge.loading}</span>
+          </p>
+        )}
+        {failed && (
+          <p data-testid="merge-error" role="alert" className="min-w-0 break-words text-sm text-destructive">
+            {failed}
+          </p>
+        )}
+        {preview && preview.conflicts.length > 0 && (
+          <Conflicts
+            preview={preview}
+            choices={choices}
+            onChoose={(name, side) => setChoices((c) => ({ ...c, [name]: side }))}
+          />
+        )}
+        {preview && (
+          <section className="min-w-0 space-y-1.5">
+            <h3 className="text-xs font-medium text-muted-foreground">
+              {t.merge.files(preview.files.length)}
+            </h3>
+            <ul data-testid="merge-files" className="space-y-1 rounded-md border p-2 text-sm">
+              {preview.files.map((f) => (
+                <li key={f.id} data-testid="merge-file" data-change={f.change} className="min-w-0">
+                  <div className="break-words">{f.title}</div>
+                  <div className="break-words text-xs text-muted-foreground">
+                    {changeLabel(t, f.change)}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+      <DialogFooter className="shrink-0">
+        <Button variant="outline" className="h-auto min-h-8" data-testid="merge-cancel" onClick={close}>
+          {t.cancel}
+        </Button>
+        <Button
+          data-testid="merge-confirm"
+          className="h-auto min-h-8"
+          disabled={!preview || busy}
+          onClick={merge}
+        >
+          {t.merge.confirm}
+        </Button>
+      </DialogFooter>
+    </Shell>
+  );
+}
+
+function changeLabel(t: Dict, change: MergeChange): string {
+  switch (change) {
+    case "kept":
+      return t.merge.change_kept;
+    case "removed":
+      return t.merge.change_removed;
+    case "links":
+      return t.merge.change_links;
+  }
+}
+
+/** The values both pages set differently, each with its two choices. */
+function Conflicts({
+  preview,
+  choices,
+  onChoose,
+}: {
+  preview: MergePreview;
+  choices: Record<string, MergeSide>;
+  onChoose: (name: string, side: MergeSide) => void;
+}) {
+  const t = useT();
+  const labels = t.property_labels as Record<string, string>;
+  const label = useMemo(
+    () => (c: MergeConflict) => (c.name === "location" ? t.merge.location : (labels[c.name] ?? c.name)),
+    [t, labels],
+  );
+  return (
+    <section data-testid="merge-conflicts" className="min-w-0 space-y-2">
+      <h3 className="text-xs font-medium text-muted-foreground">{t.merge.values}</h3>
+      {preview.conflicts.map((c) => (
+        <div key={c.name} data-testid="merge-conflict" data-name={c.name} className="min-w-0 space-y-1">
+          <div className="text-sm font-medium break-words">{label(c)}</div>
+          <ToggleGroup
+            type="single"
+            value={choices[c.name] ?? "kept"}
+            onValueChange={(v) => v && onChoose(c.name, v as MergeSide)}
+            variant="outline"
+            size="sm"
+            spacing={1}
+            className="flex-wrap justify-start"
+            aria-label={label(c)}
+          >
+            {(["kept", "other"] as const).map((side) => (
+              <ToggleGroupItem
+                key={side}
+                value={side}
+                data-testid={`merge-choose-${side}`}
+                className="h-auto min-h-8 max-w-full whitespace-normal break-words data-[state=on]:bg-accent"
+              >
+                {side === "kept" ? c.kept : c.other}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
+      ))}
+    </section>
+  );
+}

@@ -179,6 +179,28 @@ export const fr: Dict = {
     `${n} document${n === 1 ? "" : "s"} lié${n === 1 ? "" : "s"}.`,
   linked_skipped: (n: number) =>
     `${n} ignoré${n === 1 ? "" : "s"} : modifié${n === 1 ? "" : "s"} depuis l’indexation.`,
+  merge: {
+    action: "Fusionner avec un autre Lieu…",
+    title: "Fusionner avec un autre Lieu",
+    intro:
+      "Une page est conservée. Elle reçoit le texte de l’autre à la suite du sien, ses noms comme alias, ses tags et les propriétés qui lui manquent. L’autre page est supprimée.",
+    other: "L’autre Lieu",
+    search: "Rechercher parmi vos Lieux",
+    keep: "Page à conserver",
+    keep_this: (title: string) => `Conserver ${title}`,
+    values: "Les deux pages donnent ici des valeurs différentes. Choisissez celle à garder :",
+    location: "Position",
+    files: (n: number) => (n === 1 ? "1 fichier va changer" : `${n} fichiers vont changer`),
+    change_kept: "Reçoit le texte et les noms de l’autre page",
+    change_removed: "Supprimée",
+    change_links: "Ses liens suivent la page conservée",
+    loading: "Recherche des fichiers qui vont changer…",
+    confirm: "Fusionner",
+    done: (other: string, kept: string) => `${other} a été fusionné dans ${kept}.`,
+    failed: (e: string) => `Rien n’a été fusionné : ${e}`,
+    undone_skipped: (names: string[]) =>
+      `Annulé, sauf ce qui a changé depuis la fusion : ${names.join(", ")}.`,
+  },
   undo: "Annuler",
   undone: "Annulé.",
   unlinked_more: (n: number) => `Les 200 premières sur ${n}.`,
