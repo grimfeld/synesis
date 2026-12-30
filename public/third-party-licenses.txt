@@ -28554,7 +28554,7 @@ Source: https://github.com/unicode-org/icu4x
 LICENSE: same text as icu_collections 2.3.0 / LICENSE.
 
 ==============================================================================
-zbus 5.19.0 (crate)
+zbus 5.19.2 (crate)
 Licence: MIT
 Source: https://github.com/z-galaxy/zbus/
 
@@ -28586,18 +28586,18 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-zbus_macros 5.19.0 (crate)
+zbus_macros 5.19.2 (crate)
 Licence: MIT
 Source: https://github.com/z-galaxy/zbus/
 
-LICENSE: same text as zbus 5.19.0 / LICENSE.
+LICENSE: same text as zbus 5.19.2 / LICENSE.
 
 ==============================================================================
 zbus_names 4.3.4 (crate)
 Licence: MIT
 Source: https://github.com/z-galaxy/zbus/
 
-LICENSE: same text as zbus 5.19.0 / LICENSE.
+LICENSE: same text as zbus 5.19.2 / LICENSE.
 
 ==============================================================================
 zcheapstr 1.1.0 (crate)
@@ -29084,21 +29084,21 @@ LICENSE-MIT: same text as zune-core 0.5.3 / LICENSE-MIT.
 LICENSE-ZLIB: same text as zune-core 0.5.3 / LICENSE-ZLIB.
 
 ==============================================================================
-zvariant 5.15.0 (crate)
+zvariant 5.15.2 (crate)
 Licence: MIT
 Source: https://github.com/z-galaxy/zbus/
 
-LICENSE: same text as zbus 5.19.0 / LICENSE.
+LICENSE: same text as zbus 5.19.2 / LICENSE.
 
 ==============================================================================
 zvariant_derive 5.15.0 (crate)
 Licence: MIT
 Source: https://github.com/z-galaxy/zbus/
 
-LICENSE: same text as zbus 5.19.0 / LICENSE.
+LICENSE: same text as zbus 5.19.2 / LICENSE.
 
 ==============================================================================
-zvariant_utils 4.2.0 (crate)
+zvariant_utils 4.2.1 (crate)
 Licence: MIT
 Source: https://github.com/z-galaxy/zbus/
 

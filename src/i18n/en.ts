@@ -1007,7 +1007,7 @@ export const en = {
   use_location: "Use this location",
   lookup_place: "Look up a Bible place",
   gazetteer_hint:
-    "Places from OpenBible.info (CC BY 4.0), found by their name, another Bible spelling or their modern name. Pick one to fill the coordinates.",
+    "Places from OpenBible.info (CC BY 4.0), found by their name, another Bible spelling, their modern name or a Passage that names them (“Acts 13”). Pick one to fill the coordinates.",
   place_row_verses: (n: number) => (n === 1 ? "1 verse" : `${n} verses`),
   place_map_hint:
     "Click the map to set the location, or look the place up above.",

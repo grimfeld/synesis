@@ -4,6 +4,12 @@ What changes for people using the app, in the next release. Each change adds a l
 section as it lands. Whoever runs `npm run release` pastes this into the draft GitHub Release by
 hand, then empties the sections for the version after.
 
+## Passages
+
+- The last verse of six chapters is now recognised, alone or at the end of a range: Matthew 2:23, 22:46
+  and 26:75, Mark 4:41, 7:37 and 8:38. Notes you already wrote are read again the first time you open
+  your Vault, so that opening can take longer.
+
 ## Sync
 
 - A Composition renamed or moved on one Device now brings its Board along on your other Devices,

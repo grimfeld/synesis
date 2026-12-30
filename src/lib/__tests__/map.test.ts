@@ -39,6 +39,7 @@ import {
   undrawable,
   type LatLon,
   type PlaceFacts,
+  type StopChoice,
 } from "../map";
 
 function place(id: string, title: string): DocSummary {
@@ -414,6 +415,19 @@ describe("stopChoices", () => {
     expect(kinds("Ephesus", "fr")).toEqual(["place"]);
     expect(kinds("Éphèse", "en")).toEqual(["place"]);
   });
+
+  it("offers a held Place a Passage search finds, after the name matches and before the list's (#405)", () => {
+    // "Acts 13" matches no title: the search answers by the places Acts 13 names.
+    const vault = [place("cy", "Cyprus"), place("ac", "Acts 13 notes place"), place("sa", "Salamis")];
+    const hits = [hit("Seleucia", 36, 35), hit("Cyprus", 35, 33), hit("Salamis", 35.2, 33.9), hit("Paphos", 34.8, 32.4)];
+    const got = stopChoices("Acts 13", vault, hits, BOOKS, "en");
+    expect(got.map((c) => (c.kind === "place" ? c.doc.id : `+${c.title}`))).toEqual(["ac", "cy", "sa", "+Seleucia", "+Paphos"]);
+  });
+
+  it("lists a held Place once when its title matches too", () => {
+    const got = stopChoices("cyp", [place("cy", "Cyprus")], [hit("Cyprus", 35, 33)], BOOKS, "en");
+    expect(got.map((c) => (c.kind === "place" ? c.doc.id : c.title))).toEqual(["cy"]);
+  });
 });
 
 describe("placeRow", () => {
@@ -481,6 +495,7 @@ describe("placeRow", () => {
 });
 
 describe("lookupChoices (the shared Place picker's Bible places)", () => {
+  const gazetteerRows = (got: StopChoice[]) => got.flatMap((c) => (c.kind === "gazetteer" ? [c.row] : []));
   const hit = (name: string, lat: number, more: Partial<GazetteerHit> = {}): GazetteerHit => ({
     id: `a-${name}`,
     name,
@@ -502,7 +517,7 @@ describe("lookupChoices (the shared Place picker's Bible places)", () => {
     const hits = Array.from({ length: 10 }, (_, i) => hit(`Antioch ${i + 1}`, i, { note: `note ${i + 1}` }));
     const got = lookupChoices("antioch", [place("a", "Antiochus")], hits, BOOKS, "en");
     expect(got).toHaveLength(10);
-    expect(got[1].row).toEqual({ name: "Antioch", note: "note 2", modern: null, verses: ["Actes 13:14"], count: 2 });
+    expect(gazetteerRows(got)[1]).toEqual({ name: "Antioch", note: "note 2", modern: null, verses: ["Actes 13:14"], count: 2 });
   });
 
   it("keeps the order the page's Passages give, after the Vault's own Places", () => {
@@ -510,8 +525,8 @@ describe("lookupChoices (the shared Place picker's Bible places)", () => {
     const pisidia = hit("Antioch 2", 38, { note: "in Pisidia", verses: 4, cited_verse: v(44, 13, 14) });
     const syria = hit("Antioch 1", 36, { note: "in Syria", verses: 18, first_verses: [v(44, 6, 5)], cited_verse: v(44, 13, 1) });
     const got = lookupChoices("antioch", [], [pisidia, syria], BOOKS, "en");
-    expect(got.map((c) => c.row.note)).toEqual(["in Pisidia", "in Syria"]);
-    expect(got.map((c) => c.row.verses[0])).toEqual(["Actes 13:14", "Actes 13:1"]);
+    expect(gazetteerRows(got).map((r) => r.note)).toEqual(["in Pisidia", "in Syria"]);
+    expect(gazetteerRows(got).map((r) => r.verses[0])).toEqual(["Actes 13:14", "Actes 13:1"]);
     // The Stop picker, which shows the Vault's Places too, puts them first.
     const stops = stopChoices("antioch", [place("a", "Antioch of mine")], [pisidia, syria], BOOKS, "en");
     expect(stops.map((c) => (c.kind === "place" ? c.doc.title : c.row.note))).toEqual(["Antioch of mine", "in Pisidia", "in Syria"]);
@@ -519,11 +534,19 @@ describe("lookupChoices (the shared Place picker's Bible places)", () => {
 
   it("names each row in the app's language", () => {
     const got = lookupChoices("eph", [], [hit("Ephesus", 37, { name_fr: "Éphèse" })], BOOKS, "fr");
-    expect(got.map((c) => [c.title, c.row.name])).toEqual([["Éphèse", "Éphèse"]]);
+    expect(got.map((c) => (c.kind === "gazetteer" ? [c.title, c.row.name] : null))).toEqual([["Éphèse", "Éphèse"]]);
   });
 
   it("leaves out a Bible place the Vault already holds under that name", () => {
     expect(lookupChoices("cor", [place("c", "Corinth")], [hit("Corinth", 37)], BOOKS, "en")).toEqual([]);
+  });
+
+  it("offers a held Place the picker's own matches miss, before the Bible places (#405)", () => {
+    // "Acts 13" finds no Place by title or Alias, yet the Vault holds Cyprus.
+    const cyprus = place("cy", "Cyprus");
+    const got = lookupChoices("Acts 13", [cyprus], [hit("Seleucia", 36), hit("Cyprus", 35)], BOOKS, "en");
+    expect(got.map((c) => (c.kind === "place" ? c.doc.id : c.title))).toEqual(["cy", "Seleucia"]);
+    expect(got[0]).toEqual({ kind: "place", doc: cyprus });
   });
 });
 

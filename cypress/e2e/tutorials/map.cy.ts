@@ -163,7 +163,14 @@ describe("Tutorial: Map & Journeys", () => {
     cy.hubTitle("Troas");
     cy.get("button[aria-label='Set location']").click();
     cy.get("[data-testid=set-location]").should("be.visible");
-    cy.get("[data-testid=gazetteer] input").type("Alexandria Troas");
+    // A Passage lists the places it names, in verse order: Troas at 16:8.
+    cy.get("[data-testid=gazetteer] input").type("Ac 16:6-10");
+    cy.get("[data-testid=gazetteer-option]")
+      .contains("[data-testid=place-row-name]", /^Troas$/)
+      .closest("[data-testid=gazetteer-option]")
+      .find("[data-testid=place-row-verses]")
+      .should("have.text", "Acts 16:8, 16:11, 20:5");
+    cy.get("[data-testid=gazetteer] input").clear().type("Alexandria Troas");
     // Found by its modern name too; its row reads the verses that name it.
     cy.get("[data-testid=gazetteer-option]")
       .first()

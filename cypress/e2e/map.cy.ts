@@ -466,6 +466,18 @@ describe("Map", () => {
     cy.get("[data-testid=journey-add-stop]").should("exist");
   });
 
+  it("offers a Place the Vault holds when a Passage names it, before the Bible places (PLAN §40)", () => {
+    cy.openDoc("Paul's second missionary journey");
+    cy.get("[data-testid=journey-add-stop]").click();
+    // Acts 13:1 names Antioch, which the demo Vault holds, though "Acts 13" is not its title.
+    cy.get("[data-testid=journey-stop-input]").type("Acts 13");
+    cy.get("[data-testid=journey-stop-option]")
+      .first()
+      .should("have.attr", "data-kind", "place")
+      .and("have.text", "Antioch");
+    cy.get("[data-testid=journey-stop-option][data-kind=gazetteer]").should("exist").and("not.contain", "Antioch");
+  });
+
   it("offers first, as a Stop, the Antioch its Journey's page cites (PLAN §40)", () => {
     // The demo Vault holds an Antioch, which hides both Bible Antiochs: name it apart for this test.
     cy.docByTitle("Antioch").then((antioch) => {
