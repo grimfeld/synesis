@@ -1,7 +1,8 @@
 // The Map's panel (spec #533): Map type, Colour by and the legend together in
 // one small card over the map's bottom-left corner (MapView places it). Open
-// at first on a computer and closed on a phone, a button in its place while
-// closed; each Device remembers which it prefers. Closing it, by ✕ or Escape,
+// at first on a computer and closed on a phone (the Map narrower than the
+// row's phone width, MapView's `narrow`), a button in its place while closed;
+// each Device remembers which it prefers. Closing it, by ✕ or Escape,
 // leaves the focus on that button; opening it puts the focus on its ✕.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
@@ -11,7 +12,8 @@ import { Button } from "@/components/ui/button";
 // The legend's key from before the panel: what a Device chose for it carries over.
 const KEY = "synesis.mapLegend";
 
-function initiallyOpen(): boolean {
+/** What this Device chose, or null when it never chose. */
+function stored(): boolean | null {
   try {
     const v = localStorage.getItem(KEY);
     if (v === "open") return true;
@@ -19,20 +21,26 @@ function initiallyOpen(): boolean {
   } catch {
     /* preference only */
   }
-  return typeof window === "undefined" || window.innerWidth >= 640;
+  return null;
 }
 
-export function MapPanel({ children }: { children: ReactNode }) {
+/**
+ * `narrow`: whether the Map is as narrow as a phone, the same test as the row's;
+ * null until the Map has been measured, and the panel waits for it when the
+ * Device never chose.
+ */
+export function MapPanel({ narrow, children }: { narrow: boolean | null; children: ReactNode }) {
   const t = useT();
   const id = useId();
-  const [open, setOpenState] = useState(initiallyOpen);
+  const [choice, setChoice] = useState(stored);
+  const open = choice ?? (narrow === null ? null : !narrow);
   // Where the focus goes once the panel has opened or closed, when a press moved it.
   const moveFocus = useRef(false);
   const opener = useRef<HTMLButtonElement>(null);
   const closer = useRef<HTMLButtonElement>(null);
   const setOpen = (b: boolean) => {
     moveFocus.current = true;
-    setOpenState(b);
+    setChoice(b);
     try {
       localStorage.setItem(KEY, b ? "open" : "closed");
     } catch {
@@ -45,6 +53,7 @@ export function MapPanel({ children }: { children: ReactNode }) {
     (open ? closer : opener).current?.focus({ preventScroll: true });
   }, [open]);
 
+  if (open === null) return null;
   if (!open)
     return (
       <Button

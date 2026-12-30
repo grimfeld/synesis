@@ -86,6 +86,18 @@ describe("Map: the panel with Map type, Colour by and the legend", () => {
     });
   }
 
+  // The same test as the row's phone layout: the Map's width, not the window's.
+  it("is open at first in a 600px window, where the Map is not a phone's and the row is a row", () => {
+    cy.viewport(600, 700);
+    cy.openApp();
+    openMapOnPhone();
+    cy.get("[data-testid=map]").invoke("outerWidth").should("be.gte", 520);
+    cy.get("[data-testid=map-filter-row] [data-testid=period]").should("be.visible");
+    cy.get("[data-testid=map-filter]").should("not.exist");
+    cy.get(panel).should("be.visible");
+    cy.get(opener).should("not.exist");
+  });
+
   it("stays closed on a computer once closed there", () => {
     cy.openApp();
     openMap();

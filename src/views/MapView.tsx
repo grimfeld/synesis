@@ -173,8 +173,9 @@ export function MapView() {
     setCardOf(null);
     openDoc.current(id);
   };
-  // The Map is narrow (a phone, a narrow Pane): the card is a sheet.
-  const [narrow, setNarrow] = useState(false);
+  // The Map is narrow (a phone, a narrow Pane): the card is a sheet. Null
+  // until the Map is measured, so the panel does not open on a phone first.
+  const [narrow, setNarrow] = useState<boolean | null>(null);
   const placesById = useRef(new Map<string, DocSummary>());
 
   // Three reads, three answers about what is stale. A Place's own page moves
@@ -451,6 +452,7 @@ export function MapView() {
     // before it (the filter row or its slider arriving above the map) would leave the map
     // drawn for the old size, off centre and with pins off their places.
     // The Tutorial panel docking beside the Map changes it too.
+    setNarrow(el.clientWidth < NARROW);
     const ro = new ResizeObserver(() => {
       setNarrow(el.clientWidth < NARROW);
       const c = m.getCanvas();
@@ -837,7 +839,7 @@ export function MapView() {
         </div>
       </ViewHeader>
       <MapFilterRow
-        phone={narrow}
+        phone={narrow === true}
         root={view}
         tagChoices={tagChoices}
         books={bookChips}
@@ -881,7 +883,7 @@ export function MapView() {
             card={card}
             height={cardHeight}
             marks={marks.filter((m) => m.place === card.id).length}
-            sheet={narrow}
+            sheet={narrow === true}
             focus={cardOf?.focus ?? false}
             onClose={() => closeCard("pin")}
             onOpenHub={() => openPage.current(card.id)}
@@ -906,7 +908,7 @@ export function MapView() {
               (narrow && card && cardAt ? " invisible" : "")
             }
           >
-            <MapPanel>
+            <MapPanel narrow={narrow}>
               <MapTypeChoice value={s.mapType} onChange={s.setMapType} />
               <MapColorBy
                 filters={mf}
