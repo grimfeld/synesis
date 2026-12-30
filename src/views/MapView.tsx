@@ -151,8 +151,8 @@ export function MapView() {
   const [cardOf, setCardOf] = useState<{ id: string; focus: boolean; event?: string } | null>(null);
   // The Map's box, the card included: where the focus is looked for.
   const pane = useRef<HTMLDivElement>(null);
-  const openPin = useRef<(id: string, by: "pointer" | "keyboard", event?: string) => void>(() => {});
-  openPin.current = (id, by, event) => {
+  const openCard = useRef<(id: string, by: "pointer" | "keyboard", event?: string) => void>(() => {});
+  openCard.current = (id, by, event) => {
     if (drawingRef.current) return;
     // Its card already open: Enter takes the focus to it, a click keeps it;
     // another of its Events' marks moves the highlight there.
@@ -163,8 +163,8 @@ export function MapView() {
     }
     setCardOf({ id, focus: by === "keyboard", event });
   };
-  const openHub = useRef<(id: string) => void>(() => {});
-  openHub.current = (id) => {
+  const openPage = useRef<(id: string) => void>(() => {});
+  openPage.current = (id) => {
     if (drawingRef.current) return;
     setCardOf(null);
     openDoc.current(id);
@@ -566,8 +566,8 @@ export function MapView() {
         className: "map-place-icon",
         html: placeHtml({ id: p.id, title: p.title, kind, colors, paint, stops, stopColor: route ? cssVar(route, placeColor) : undefined }),
         title: p.title,
-        onOpen: (by) => openPin.current(p.id, by),
-        onDouble: () => openHub.current(p.id),
+        onOpen: (by) => openCard.current(p.id, by),
+        onDouble: () => openPage.current(p.id),
         // Stops on top, muted pins underneath, and otherwise the more a Place
         // is mentioned the higher it sits, so Jerusalem covers Gethsemane
         // rather than the other way round when they touch.
@@ -595,8 +595,8 @@ export function MapView() {
         title: mk.event.title,
         tip: true,
         // Its Place's card, the Event highlighted (#438); its page on a double-click.
-        onOpen: (by) => openPin.current(p.id, by, mk.event.id),
-        onDouble: () => openHub.current(mk.event.id),
+        onOpen: (by) => openCard.current(p.id, by, mk.event.id),
+        onDouble: () => openPage.current(mk.event.id),
         z: 4000,
       });
     }
@@ -656,7 +656,7 @@ export function MapView() {
         closed: true,
         title,
         // A click on a region's area opens its card, as its pin or name does.
-        onClick: () => openPin.current(b.doc, "pointer"),
+        onClick: () => openCard.current(b.doc, "pointer"),
         attrs: {
           class: "map-border",
           "data-testid": "map-border",
@@ -679,8 +679,8 @@ export function MapView() {
           className: "map-place-icon map-border-name",
           title,
           html: `<div class="map-place map-place--region no-pin" data-testid="map-border-label" data-id="${esc(b.doc)}" style="--pin:${esc(color)}"><span class="map-name">${esc(title)}</span></div>`,
-          onOpen: (by) => openPin.current(b.doc, by),
-          onDouble: () => openHub.current(b.doc),
+          onOpen: (by) => openCard.current(b.doc, by),
+          onDouble: () => openPage.current(b.doc),
         });
       }
     }
@@ -871,7 +871,7 @@ export function MapView() {
             sheet={narrow}
             focus={cardOf?.focus ?? false}
             onClose={() => closeCard("pin")}
-            onOpenHub={() => openHub.current(card.id)}
+            onOpenHub={() => openPage.current(card.id)}
           >
             {contents && (
               <MapCardParts
@@ -879,10 +879,7 @@ export function MapView() {
                 excerpt={excerpt}
                 bookName={bookName}
                 highlight={cardOf?.event}
-                onOpen={(id) => {
-                  setCardOf(null);
-                  s.openDoc(id);
-                }}
+                onOpen={(id) => openPage.current(id)}
               />
             )}
           </MapPinCard>
