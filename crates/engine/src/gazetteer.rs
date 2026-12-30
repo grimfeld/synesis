@@ -369,6 +369,12 @@ pub fn by_id(id: &str) -> Option<GazetteerHit> {
     place_of(id).map(|i| PLACES[i].hit.clone())
 }
 
+/// The ID of the place this ID leads to, then those of the rows merged into
+/// it; empty for an ID the list does not have.
+pub fn row_ids(id: &str) -> &'static [&'static str] {
+    place_of(id).map_or(&[], |i| &PLACES[i].ids)
+}
+
 /// The index in [`PLACES`] of the place this ID leads to.
 fn place_of(id: &str) -> Option<usize> {
     BY_ID.get(id).copied()
@@ -457,6 +463,17 @@ fn ties_of(p: &VaultPlace) -> Vec<(usize, Tie)> {
         [] => named.into_iter().map(|i| (i, Tie::Name)).collect(),
         [one] => vec![(one, Tie::Same)],
         _ => near.into_iter().map(|i| (i, Tie::Unsure)).collect(),
+    }
+}
+
+/// The ID of the one Bible place a Vault Place is ([`recognize`]): the one it
+/// is the same as, else, for a Place with no position, the only one of its
+/// name. `None` when there is none, or its name could mean several.
+pub fn entry_of(p: &VaultPlace) -> Option<&'static str> {
+    match ties_of(p)[..] {
+        [(i, Tie::Same)] => Some(&PLACES[i].hit.id),
+        [(i, Tie::Name)] if p.at.is_none() => Some(&PLACES[i].hit.id),
+        _ => None,
     }
 }
 

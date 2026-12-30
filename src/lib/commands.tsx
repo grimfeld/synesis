@@ -27,6 +27,7 @@ import {
   Network,
   PenLine,
   RefreshCw,
+  Shapes,
   Search,
   SquareSplitHorizontal,
   AppWindow,
@@ -48,6 +49,7 @@ import { useTutorials } from "@/lib/tutorialState";
 import { useAppearance } from "@/lib/appearance";
 import { useFillKinds } from "@/lib/fillKinds";
 import { useDrawBorder, useImportBorder, useRegionIds } from "@/lib/useBorders";
+import { useRoughBorder, useRoughBorderIds } from "@/lib/roughBorders";
 import { checkForUpdate, isDesktopApp } from "@/lib/updater";
 import { openInNewWindow, windowsOffered } from "@/lib/windows";
 import { SOURCE_URL, openExternal } from "@/lib/links";
@@ -149,6 +151,8 @@ export function useCommands(): Command[] {
   const importBorder = useImportBorder();
   const drawBorder = useDrawBorder();
   const regionIds = useRegionIds();
+  const roughBorder = useRoughBorder();
+  const roughBorderIds = useRoughBorderIds();
   // Read only while a Character is open, so no other view pays for it.
   const readingId = s.view.kind === "doc" ? s.view.id : null;
   const characterHasKin = useHasKin(readingId, {
@@ -282,6 +286,16 @@ export function useCommands(): Command[] {
           icon: Upload,
           keywords: "border frontier outline region area polygon map import geojson file",
           run: () => importBorder(region.id),
+        });
+      // Or use the rough one that comes with the app, where it has one.
+      if (region && roughBorderIds.has(region.id))
+        list.push({
+          id: "map.rough_border",
+          title: t.border_rough,
+          group: "create",
+          icon: Shapes,
+          keywords: "border frontier outline region area polygon map rough approximate",
+          run: () => void roughBorder(region.id),
         });
     }
     list.push({
@@ -534,7 +548,7 @@ export function useCommands(): Command[] {
       });
     }
     return list;
-  }, [s, t, hasEditor, boxActive, tutorials, appearance.setGalleryOpen, fillKinds, importBorder, drawBorder, regionIds, characterHasKin]);
+  }, [s, t, hasEditor, boxActive, tutorials, appearance.setGalleryOpen, fillKinds, importBorder, drawBorder, regionIds, roughBorder, roughBorderIds, characterHasKin]);
 }
 
 /**
@@ -563,6 +577,7 @@ export function knownCommandIds(creatable: DocType[] = CREATABLE_TYPES): string[
     "map.fill_kinds",
     "map.draw_border",
     "map.import_border",
+    "map.rough_border",
     "doc.board",
     "doc.split",
     "doc.deliver",
