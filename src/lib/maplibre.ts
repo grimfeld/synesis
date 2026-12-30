@@ -105,7 +105,8 @@ export interface AtlasMap {
  * A Map view's map on today's atlas: smooth zoom by every input, no rotation
  * or tilt, zoom buttons, and the data sources credited. Land and sea draw
  * first; the shapes fill in when `atlas.json` arrives and the relief after
- * them. Throws when WebGL2 is missing (`canDrawMap`).
+ * them. Call `canDrawMap` first: without WebGL2, MapLibre falls back to
+ * WebGL1, which the Map is neither built nor tested on.
  *
  * The caller owns it: `map.remove()` when its page closes frees its graphics
  * memory, since a browser keeps only a few WebGL contexts alive.
