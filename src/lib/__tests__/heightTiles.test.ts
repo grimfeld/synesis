@@ -1,0 +1,127 @@
+// The Map's height tiles at every zoom (`heightTiles.ts`): which bundled
+// tiles a Map tile is drawn from, enlarged smoothly past their zoom, eased
+// from one area into the next, and faded out at the widest heights' limit.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { AtlasData } from "../atlasStyle";
+import { blendInside, enlarge, fadeAtLimit, fades, planTile, type TileId } from "../heightTiles";
+
+const index = (JSON.parse(readFileSync(resolve(__dirname, "../../../public/atlas/atlas.json"), "utf8")) as AtlasData).heights;
+
+/** A source tile, `size` pixels square, of heights `f(global column, global row)`. */
+const tileOf = (t: TileId, f: (gx: number, gy: number) => number, size = 8) => {
+  const h = new Float32Array(size * size);
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) h[j * size + i] = f(t.x * size + i, t.y * size + j);
+  return h;
+};
+
+describe("enlarge", () => {
+  const src = { z: 5, x: 10, y: 12 };
+
+  it("keeps flat ground flat", () => {
+    const out = enlarge({ z: 7, x: 41, y: 49 }, src, () => tileOf(src, () => 312), 8);
+    expect([...out].every((h) => Math.abs(h - 312) < 1e-3)).toBe(true);
+  });
+
+  it("keeps an even slope even, between the source's pixels", () => {
+    // 3 m a pixel eastwards, 0 m at the source zoom's column 0. A target pixel's
+    // centre at column i of tile x lies at source column (x·8 + i + 0.5)/4 − 0.5.
+    const slope = (gx: number) => 3 * gx;
+    const read = (t: TileId) => tileOf(t, slope);
+    const out = enlarge({ z: 7, x: 41, y: 49 }, src, read, 8);
+    for (let i = 0; i < 8; i++) expect(out[3 * 8 + i]).toBeCloseTo(3 * ((41 * 8 + i + 0.5) / 4 - 0.5), 3);
+  });
+
+  it("meets its neighbour without a step where two source tiles meet", () => {
+    const hill = (gx: number, gy: number) => 500 + 400 * Math.sin(gx / 3) * Math.cos(gy / 4);
+    const read = (t: TileId) => tileOf(t, hill);
+    // Target tiles 43 and 44 at zoom 7 come from source tiles 10 and 11.
+    const left = enlarge({ z: 7, x: 43, y: 49 }, src, read, 8);
+    const right = enlarge({ z: 7, x: 44, y: 49 }, { z: 5, x: 11, y: 12 }, read, 8);
+    for (let j = 0; j < 8; j++) {
+      const a = left[j * 8 + 7];
+      const b = right[j * 8];
+      const before = left[j * 8 + 6];
+      // The step across the seam is no bigger than the step just before it, give or take.
+      expect(Math.abs(b - a)).toBeLessThan(Math.abs(a - before) * 1.5 + 1);
+    }
+  });
+
+  it("holds the edge where a neighbouring source tile is missing", () => {
+    const read = (t: TileId) => (t.x === 10 ? tileOf(t, () => 80) : null);
+    const out = enlarge({ z: 7, x: 43, y: 49 }, src, read, 8);
+    expect([...out].every((h) => Math.abs(h - 80) < 1e-3)).toBe(true);
+  });
+});
+
+describe("fadeAtLimit", () => {
+  const wide = index.areas.wide.bounds;
+  const flat = (h: number) => new Float32Array(256 * 256).fill(h);
+
+  it("leaves heights well inside the limit as they are", () => {
+    // Zoom 6 tile 38, 26: the Levant.
+    expect(fades({ z: 6, x: 38, y: 26 }, wide)).toBe(false);
+    const h = flat(900);
+    fadeAtLimit(h, { z: 6, x: 38, y: 26 }, wide);
+    expect([...h].every((v) => v === 900)).toBe(true);
+  });
+
+  it("lowers the ground to sea level past the limit", () => {
+    // Zoom 6 tile 44, 26 reaches 73 E, past the limit at 70 E.
+    const t = { z: 6, x: 44, y: 26 };
+    expect(fades(t, wide)).toBe(true);
+    const h = flat(1000);
+    fadeAtLimit(h, t, wide);
+    const row = Array.from(h.subarray(128 * 256, 129 * 256));
+    // West of 68 E as it was, east of 70.9 E flat, and smoothly lower between.
+    const col = (lon: number) => Math.floor(((lon + 180) / 360) * 64 * 256 - 44 * 256);
+    expect(row[col(67.9)]).toBe(1000);
+    expect(row[col(71)]).toBe(0);
+    for (let i = 1; i < 256; i++) expect(row[i]).toBeLessThanOrEqual(row[i - 1]);
+    for (let i = 1; i < 256; i++) expect(row[i - 1] - row[i]).toBeLessThan(60);
+  });
+});
+
+describe("planTile", () => {
+  it("draws a tile well inside the close-up area from its own heights alone", () => {
+    expect(planTile(index, { z: 11, x: 1224, y: 832 })).toEqual([{ src: { z: 11, x: 1224, y: 832 } }]);
+    expect(planTile(index, { z: 14, x: 1224 * 8, y: 832 * 8 })).toEqual([{ src: { z: 11, x: 1224, y: 832 } }]);
+  });
+
+  it("draws a tile past the close-up area's bounds from the core heights, though the close-up tiles reach it", () => {
+    // Damascus, 36.3 E: the close-up area stops at 36 E, its zoom 9 and 10 tiles a little further.
+    expect(planTile(index, { z: 11, x: 1230, y: 821 })).toEqual([{ src: { z: 7, x: 76, y: 51 } }]);
+    expect(planTile(index, { z: 11, x: 1229, y: 821 })).toEqual([{ src: { z: 7, x: 76, y: 51 } }]);
+  });
+
+  it("blends a tile at the close-up area's edge from the core heights into its own", () => {
+    // Zoom 11 column 1228 runs from 35.86 to 36.04 E, across the edge at 36 E.
+    expect(planTile(index, { z: 11, x: 1228, y: 832 })).toEqual([
+      { src: { z: 7, x: 76, y: 52 } },
+      { src: { z: 11, x: 1228, y: 832 }, inside: [34, 30, 36, 33.5], band: 0.25 },
+    ]);
+  });
+
+  it("reuses the widest heights past the core area, and has nothing past them", () => {
+    expect(planTile(index, { z: 7, x: 85, y: 53 })).toEqual([{ src: { z: 6, x: 42, y: 26 } }]);
+    expect(planTile(index, { z: 6, x: 51, y: 26 })).toEqual([]);
+  });
+});
+
+describe("blendInside", () => {
+  const fill = (h: number) => new Float32Array(256 * 256).fill(h);
+
+  it("eases from the heights around an area into its own, inside its bounds", () => {
+    const t = { z: 11, x: 1228, y: 832 };
+    const h = fill(300);
+    blendInside(h, fill(500), t, [34, 30, 36, 33.5], 0.25);
+    const row = Array.from(h.subarray(100 * 256, 101 * 256));
+    // Past 36 E the heights around; westwards, smoothly the area's own.
+    const col = (lon: number) => Math.floor(((lon + 180) / 360) * 2048 * 256 - 1228 * 256);
+    expect(row[col(36.01)]).toBe(300);
+    expect(row[0]).toBeGreaterThan(400);
+    for (let i = 1; i < 256; i++) expect(row[i]).toBeLessThanOrEqual(row[i - 1] + 1e-3);
+    for (let i = 1; i < 256; i++) expect(row[i - 1] - row[i]).toBeLessThan(5);
+  });
+});

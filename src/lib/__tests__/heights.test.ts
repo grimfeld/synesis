@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
-import { heightAt, terrariumHeight } from "../heights";
+import { decodeHeights, encodeHeights, heightAt, terrariumHeight } from "../heights";
 
 describe("terrariumHeight", () => {
   it("reads sea level as 128, 0, 0", () => {
@@ -31,6 +31,22 @@ describe("heightAt", () => {
     expect(heightAt(px, 2, 1, 0)).toBe(1);
     expect(heightAt(px, 2, 0, 1)).toBe(-430);
     expect(heightAt(px, 2, 1, 1)).toBe(2814);
+  });
+});
+
+describe("encodeHeights", () => {
+  it("writes heights as Terrarium pixels, opaque", () => {
+    const px = encodeHeights(new Float32Array([0, 2814, -212.75, -430]));
+    expect([...px.subarray(0, 4)]).toEqual([128, 0, 0, 255]);
+    expect([...px.subarray(4, 8)]).toEqual([138, 254, 0, 255]);
+    expect([...px.subarray(8, 12)]).toEqual([127, 43, 64, 255]);
+    expect(heightAt(px, 4, 3, 0)).toBe(-430);
+  });
+
+  it("reads back what it wrote, to the 256th of a metre", () => {
+    const h = new Float32Array([0.3, 1234.5678, -0.001, 8848.86]);
+    const back = decodeHeights(encodeHeights(h));
+    for (let i = 0; i < h.length; i++) expect(Math.abs(back[i] - h[i])).toBeLessThanOrEqual(1 / 256);
   });
 });
 
