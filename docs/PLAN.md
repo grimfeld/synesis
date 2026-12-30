@@ -1629,7 +1629,6 @@ A Place made from a link to a missing page got no lookup, so it had no position.
 
 Once two pages share a title or an Alias, a link the app wrote as `[[Antioch]]` went to whichever page that opens (the shortest path), not the one meant.
 
-1. **Path links.** A Stop (`stopEntry`, `src/lib/map.ts`) or a tie on a Hub (`tieEntry`, `src/lib/tieList.ts`) to a Place whose title another page shares is written as a path link to that very page, `[[<path without .md>|<title>]]`, as a Source is (`sourceLink`); a title no other page has stays `[[Antioch]]`. A Place just made from the list counts, though the index may not hold it yet.
+1. **Path links.** A Stop, a tie on a Hub or the New Event dialog's Place (`tieEntry`, `src/lib/tieList.ts`) to a Place whose title another page shares is written as a path link to that very page, `[[<path without .md>|<title>]]`, as a Source is (`sourceLink`); a title no other page has stays `[[Antioch]]`. A Place just made from the list counts, though the index may not hold it yet.
 2. **Linkable names asks.** When a written name is the title or an Alias of more than one page (`Index::linkables`, `docs_named` in `crates/engine/src/index.rs`), its row is named by the words written, and its link icon opens a choice: "More than one page goes by this name. Pick one:", each page with its type, title and path. The pick writes `[[<path>|<the written words>]]`, so the words in the text stay the same. Nothing is written until one is picked, and the focus then moves to the next row's link, else the previous one's, else the section's header.
 3. **A plain link opens as before**: the shortest path, as Obsidian does. Only the links the app writes change.
-4. **Not yet:** the New Event dialog's Place field still writes `[[title]]`.

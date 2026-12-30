@@ -8,13 +8,14 @@ import {
   SPAN,
   dateAdds,
   dateRows,
+  eventPlaceFields,
   pickTie,
   pickedTies,
   propertiesLeftOut,
   titleFor,
   unpickTie,
 } from "../docTypes";
-import type { DocType } from "../api";
+import type { DocSummary, DocType } from "../api";
 
 const stamp = () => "2026-09-17 14.30";
 const UNTITLED = "Untitled";
@@ -113,6 +114,29 @@ describe("FRONTMATTER", () => {
     expect(FRONTMATTER.note!({ source: "Keep Enduring" }).source).toBe(
       "[[Keep Enduring]]",
     );
+  });
+
+  describe("an Event's Place (spec #455)", () => {
+    const place = (id: string, path: string) =>
+      ({ id, title: "Ephesus", label: "Ephesus", type: "place", path }) as DocSummary;
+    const first = place("p-eph", "Places/Ephesus.md");
+    const second = place("p-eph2", "Places/Ephesus (Asia).md");
+    const docs = [first, second];
+
+    it("links the very Place picked when another Place shares its title", () => {
+      expect(FRONTMATTER.event!(eventPlaceFields(second, docs)).place).toBe(
+        "[[Places/Ephesus (Asia)|Ephesus]]",
+      );
+      expect(FRONTMATTER.event!(eventPlaceFields(first, docs)).place).toBe("[[Places/Ephesus|Ephesus]]");
+    });
+
+    it("links a Place whose title is its own by that title", () => {
+      expect(FRONTMATTER.event!(eventPlaceFields(first, [first])).place).toBe("[[Ephesus]]");
+    });
+
+    it("writes no Place once the pick is cleared", () => {
+      expect(FRONTMATTER.event!(eventPlaceFields(undefined, docs))).toEqual({});
+    });
   });
 
   describe("an Event's Characters (spec #362)", () => {

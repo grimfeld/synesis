@@ -15,6 +15,7 @@
 // across three descriptors would move complexity rather than concentrate it.
 import type { ReactNode } from "react";
 import type {
+  DocSummary,
   DocType,
   DocumentPayload,
   EventCharacters,
@@ -22,6 +23,7 @@ import type {
   PropertyType,
 } from "@/lib/api";
 import type { SaveStatus } from "@/lib/liveDocument";
+import { tieEntry } from "@/lib/tieList";
 
 /** Everything a Hub section might need, whatever the type turns out to be. */
 export interface SectionProps {
@@ -337,6 +339,16 @@ export function unpickTie(value: string | undefined, id: string): string {
 }
 
 /**
+ * The New Event dialog's Place fields for the Place picked, or none when the
+ * pick is cleared: its title, its id, and the link that ties that very page
+ * (`tieEntry`, a path link when another page shares its title).
+ */
+export function eventPlaceFields(doc: DocSummary | undefined, docs: DocSummary[]): Record<string, string> {
+  if (!doc) return { place: "", place_id: "", place_link: "" };
+  return { place: doc.title, place_id: doc.id, place_link: tieEntry(doc, docs) };
+}
+
+/**
  * Turn a filled-in New dialog into frontmatter, per type.
  *
  * Pure, and kept out of the dialog's submit handler so it can be read and
@@ -379,7 +391,10 @@ export const FRONTMATTER: Record<
   },
   event: (f) => {
     const out: Frontmatter = spanOf("event", f);
-    if (f.place) out.place = `[[${f.place}]]`;
+    // `place_link` is the link made for the Place picked (`eventPlaceFields`:
+    // a path link when its title is shared); a bare title is linked by name.
+    if (f.place_link) out.place = f.place_link;
+    else if (f.place) out.place = `[[${f.place}]]`;
     // Always a list, even of one: the shape an Event's `characters` keeps.
     const characters = pickedTies(f.characters).map((c) => c.entry);
     if (characters.length) out.characters = characters;

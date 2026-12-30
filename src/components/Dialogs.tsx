@@ -39,7 +39,7 @@ import {
 import { diffBoards, type BoardChange } from "@/lib/board";
 import { useCommands, type Command, type CommandGroup } from "@/lib/commands";
 import { formatShortcut, shortcut } from "@/lib/keys";
-import { FRONTMATTER, SPAN, formAliases, titleFor } from "@/lib/docTypes";
+import { FRONTMATTER, SPAN, eventPlaceFields, formAliases, titleFor } from "@/lib/docTypes";
 import { useBoxText } from "@/lib/useBoxText";
 import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
@@ -1220,14 +1220,18 @@ const TYPE_FIELDS: Record<
       </Field>
     </div>
   ),
-  event: ({ f, set, t }) => (
+  event: ({ f, set, s, t }) => (
     <>
       <SpanFields f={f} set={set} type="event" />
       <Field label={t.types.place}>
+        {/* The page picked is kept, and linked as `tieEntry` links it: a
+            path link when another Place shares its title (spec #455). */}
         <DocPicker
           types={["place"]}
           value={f.place ?? ""}
-          onChange={(v) => set("place", v)}
+          onChange={(_, doc) => {
+            for (const [k, v] of Object.entries(eventPlaceFields(doc, s.docs))) set(k, v);
+          }}
           placeholder="(optional)"
           testId="event-place"
           inlineList
