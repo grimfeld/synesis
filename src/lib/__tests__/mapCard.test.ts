@@ -192,6 +192,10 @@ describe("cardContents", () => {
     const reign = { ...page("reign", "event", "Reign"), start: "1037 BCE", end: "998 BCE" };
     const r = cardContents({ ...base, docs: new Map([[reign.id, reign]]), links: [{ event: reign.id, subject: jerusalem.id, tie: "place" }] });
     expect(r.events[0].when).toBe("1037 BCE – 998 BCE");
+    // An end alone never reads as a start.
+    const ended = { ...page("ended", "event", "Ended"), end: "998 BCE" };
+    const e = cardContents({ ...base, docs: new Map([[ended.id, ended]]), links: [{ event: ended.id, subject: jerusalem.id, tie: "place" }] });
+    expect(e.events[0].when).toBe("– 998 BCE");
   });
 
   it("lists every Character tied to the Place, by name, with each way the tie holds", () => {

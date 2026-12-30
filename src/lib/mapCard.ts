@@ -8,6 +8,7 @@
 // (`readHeight`), never written anywhere, and says "about" since the data is
 // approximate.
 import type { DatedProperty, DocSummary, EventLink, Journey, PlaceFact, PlaceTie, RegionMember } from "./api";
+import { eventDateText } from "./events";
 import type { KindDef } from "./map";
 
 /** A height as the card says it: whole metres, above or below the sea. */
@@ -134,7 +135,7 @@ export interface CardCharacter {
   ways: TieWay[];
 }
 
-/** An Event at the Place, its Dates as written (`start – end`), and where inside a region. */
+/** An Event at the Place, its Dates as written (`eventDateText`), and where inside a region. */
 export interface CardEvent {
   doc: DocSummary;
   when: string | null;
@@ -197,7 +198,7 @@ export function cardContents(i: CardContentsInput): CardContents {
     if (inside === undefined) continue;
     const at = inside;
     const had = found.get(doc.id);
-    if (!had || (had.at && !at)) found.set(doc.id, { doc, when: eventWhen(doc), at });
+    if (!had || (had.at && !at)) found.set(doc.id, { doc, when: eventDateText(doc), at });
   }
   const events = [...found.values()].sort((a, b) => byDate(a.doc, b.doc));
 
@@ -248,12 +249,6 @@ function eventKeys(rows: DatedProperty[]): Map<string, number> {
       if (r.doc.type === "event" && r.name === name && r.date)
         out.set(r.doc.id, r.date.year * 10000 + (r.date.month ?? 0) * 100 + (r.date.day ?? 0));
   return out;
-}
-
-/** An Event's Dates as written: "1037 BCE – 998 BCE", one of them, or none. */
-function eventWhen(e: DocSummary): string | null {
-  if (e.start && e.end) return `${e.start} – ${e.end}`;
-  return e.start || e.end || null;
 }
 
 /** How the card words a tie (`map_card_tie` in the UI strings). */
