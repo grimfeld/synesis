@@ -255,4 +255,26 @@ describe("Merging two Places", () => {
       expect(r.height).to.be.closeTo(640, 1);
     });
   });
+
+  it("names the Property to correct by hand when the pages cannot be merged, and writes nothing", () => {
+    twoPlaces();
+    // Written again as one list, the anchor would go and `former` would no
+    // longer read.
+    read(KEPT).then((kept) => {
+      const broken = (kept as string).replace("type: place", "type: place\naliases: &n [Troy]\nformer: *n");
+      expect(broken).not.to.equal(kept);
+      cy.task("file:write", { path: vaultFile(KEPT), text: broken });
+      pickOther();
+      cy.get("[data-testid=merge-refused]")
+        .should("contain", "aliases")
+        .and("contain", "Neapolis")
+        .and("contain", "by hand");
+      cy.get("[data-testid=merge-file]").should("not.exist");
+      cy.get("[data-testid=merge-confirm]").should("be.disabled");
+      cy.get("[data-testid=merge-cancel]").click();
+      read(KEPT).should("equal", broken);
+      exists(OTHER).should("equal", true);
+      read(NOTE).should("contain", "[[Places/neapolis harbour]]");
+    });
+  });
 });

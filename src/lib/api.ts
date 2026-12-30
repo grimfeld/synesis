@@ -268,8 +268,21 @@ export interface MergePreview {
   keep: DocSummary;
   other: DocSummary;
   conflicts: MergeConflict[];
-  /** Every file that changes, the kept page first, then the removed one. */
+  /** Every file that changes, the kept page first, then the removed one. Empty when refused. */
   files: MergeFile[];
+  /** Why the Merge cannot be done as the pages are written; nothing is merged then. */
+  refused: MergeRefusal | null;
+}
+
+/**
+ * A Property a Merge cannot write so that it reads back (a list it cannot add
+ * to, a value naming an anchor): the user corrects it by hand. `property` is
+ * the Property's name as written in the file, or `location` for lat and lon.
+ */
+export interface MergeRefusal {
+  id: string;
+  title: string;
+  property: string;
 }
 
 export interface WrittenFile {

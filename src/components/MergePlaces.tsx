@@ -118,7 +118,7 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
   }, [onClose, busy]);
 
   const merge = async () => {
-    if (!preview || busy || asking || outdated) return;
+    if (!preview || preview.refused || busy || asking || outdated) return;
     setBusy(true);
     let done: MergeDone;
     try {
@@ -248,6 +248,19 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
             <span className="min-w-0">{t.merge.loading}</span>
           </p>
         )}
+        {preview?.refused && (
+          <p
+            data-testid="merge-refused"
+            role="alert"
+            className="min-w-0 break-words text-sm text-destructive"
+          >
+            {t.merge.refused(
+              preview.refused.title,
+              // The name as written in the file, where it is corrected.
+              preview.refused.property === "location" ? "lat, lon" : preview.refused.property,
+            )}
+          </p>
+        )}
         {failed && (
           <p data-testid="merge-error" role="alert" className="min-w-0 break-words text-sm text-destructive">
             {failed}
@@ -260,7 +273,7 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
             onChoose={(name, side) => setChoices((c) => ({ ...c, [name]: side }))}
           />
         )}
-        {preview && !outdated && (
+        {preview && !preview.refused && !outdated && (
           <section className="min-w-0 space-y-1.5">
             <h3 className="text-xs font-medium text-muted-foreground">
               {t.merge.files(preview.files.length)}
@@ -294,7 +307,7 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
           className="h-auto min-h-8 aria-disabled:opacity-50"
           // While it writes the button keeps the focus it was clicked with,
           // so the focus stays in the dialog; it does nothing until then.
-          disabled={!preview || asking || outdated}
+          disabled={!preview || !!preview.refused || asking || outdated}
           aria-disabled={busy || undefined}
           onClick={merge}
         >

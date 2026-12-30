@@ -198,6 +198,8 @@ export const fr: Dict = {
     confirm: "Fusionner",
     done: (other: string, kept: string) => `${other} a été fusionné dans ${kept}.`,
     failed: (e: string) => `Rien n’a été fusionné : ${e}`,
+    refused: (page: string, property: string) =>
+      `Ces pages ne peuvent pas être fusionnées telles qu’elles sont écrites : la fusion ne peut pas réécrire la propriété « ${property} » de ${page} de sorte qu’elle se relise. Corrigez-la à la main dans les propriétés de cette page, puis réessayez.`,
     undone_skipped: (names: string[]) =>
       `Annulé, sauf ce qui a changé depuis la fusion : ${names.join(", ")}.`,
   },

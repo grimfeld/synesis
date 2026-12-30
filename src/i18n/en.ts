@@ -202,6 +202,8 @@ export const en = {
     confirm: "Merge",
     done: (other: string, kept: string) => `Merged ${other} into ${kept}.`,
     failed: (e: string) => `Nothing was merged: ${e}`,
+    refused: (page: string, property: string) =>
+      `These pages cannot be merged as they are written: the Merge cannot rewrite the Property “${property}” of ${page} so that it reads back. Correct it by hand in that page's frontmatter, then try again.`,
     undone_skipped: (names: string[]) =>
       `Undone, except what changed since the merge: ${names.join(", ")}.`,
   },
