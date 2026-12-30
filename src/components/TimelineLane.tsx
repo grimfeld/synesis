@@ -5,8 +5,8 @@
 // and owns the hover and the Cluster card; this only draws them. One mark is
 // `LaneMark`, which the picked Lane draws too (`TimelinePickedLane`).
 //
-// A click on a Subject's mark or name picks it (CONTEXT.md, Pick); a click on
-// an Event still opens its Hub (#383 part 2 changes that). A double-click
+// A click on a Subject's mark or name picks it (CONTEXT.md, Pick), and a
+// click on an Event picks that Event (spec #445). A double-click
 // opens the Hub of what its first click picked, which the view remembers
 // (the picked Lane opening moves what is under the pointer); the view stops
 // that second click before it reaches anything here, and only that one, so
@@ -18,7 +18,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent
 import { EyeOff } from "lucide-react";
 import { markTitle, runsOnAttr, type Emphasis, type Lane, type Mark, type Placed } from "@/lib/timeline";
 import { hideLane } from "@/lib/timelineFilters";
-import { laneName, markName } from "@/lib/timelinePick";
+import { laneName, markName, type TimelinePick } from "@/lib/timelinePick";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
 import { certaintyAttrs, pointLook, spanFill } from "@/components/CertaintyShapes";
@@ -80,12 +80,11 @@ export function LaneMark({
   inlineLabel?: boolean;
   ids?: MarkTestIds;
   onCluster: (p: Placed, at: ClusterAt) => void;
-  /** A Subject's own mark clicked: pick that Subject; `keyboard` when with Enter. */
-  onPick: (id: string, keyboard?: boolean) => void;
+  /** A mark clicked: pick its Subject or Event; `keyboard` when with Enter. */
+  onPick: (pick: TimelinePick, keyboard?: boolean) => void;
   onEnter: (p: Placed, on: Emphasis, x: number, y: number) => void;
   onLeave: () => void;
 }) {
-  const s = useStore();
   const t = useT();
   const [m] = p.marks;
   const cluster = p.marks.length > 1;
@@ -101,8 +100,7 @@ export function LaneMark({
   const cy = mid - (p.overSpan ? 7 : 0);
   const act = (el: Element, x: number, y: number, pointer: string, keyboard: boolean) => {
     if (cluster) onCluster(p, { x, y, el, keyboard, on: { lane: laneId, pointer, marks: p.marks } });
-    else if (m.type === "event") s.openDoc(m.doc.id);
-    else onPick(m.doc.id, keyboard);
+    else onPick({ kind: m.type === "event" ? "event" : "subject", id: m.doc.id }, keyboard);
   };
   const click = (e: ReactMouseEvent) => {
     e.stopPropagation();
@@ -245,8 +243,8 @@ export function TimelineLane({
   picked?: boolean;
   /** A Cluster clicked: zoom it apart, or list it. */
   onCluster: (p: Placed, at: ClusterAt) => void;
-  /** A Subject's mark or name clicked: pick it; `keyboard` when with Enter. */
-  onPick: (id: string, keyboard?: boolean) => void;
+  /** A mark or a Subject's name clicked: pick it; `keyboard` when with Enter. */
+  onPick: (pick: TimelinePick, keyboard?: boolean) => void;
   /** The pointer entered a mark or Cluster at (x, y). */
   onEnter: (p: Placed, on: Emphasis, x: number, y: number) => void;
   onLeave: () => void;
@@ -296,12 +294,12 @@ export function TimelineLane({
                 ? `min-w-0 cursor-pointer truncate rounded-sm text-xs text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring${picked ? " font-semibold" : ""}`
                 : "min-w-0 truncate text-[11px] font-semibold uppercase text-muted-foreground"
             }
-            onClick={() => lane.doc && onPick(lane.doc.id)}
+            onClick={() => lane.doc && onPick({ kind: "subject", id: lane.doc.id })}
             onKeyDown={(e) => {
               if (!lane.doc || !activates(e)) return;
               e.preventDefault();
               e.stopPropagation();
-              onPick(lane.doc.id, true);
+              onPick({ kind: "subject", id: lane.doc.id }, true);
             }}
           >
             {lane.title}

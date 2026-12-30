@@ -1,7 +1,7 @@
 // Walks the Timeline Tutorial (docs/tutorials/timeline.en.md) step by step on
 // the demo vault, so a change to the Timeline that outdates the Tutorial fails
 // here (PLAN §25.13).
-import { dragStrip, laneOf, pickByName, pickLane, plot, view } from "../../support/timeline";
+import { dragStrip, eventCard, laneOf, pickByName, pickLane, plot, view } from "../../support/timeline";
 
 describe("Tutorial: Timeline", () => {
   // Kinds and the cull persist in settings, so start and end unfiltered, as
@@ -244,8 +244,9 @@ describe("Tutorial: Timeline", () => {
     lane("Moses").should("exist");
     cy.tutorialNext();
 
-    // 9. A click picks a Subject; a double-click opens its Hub, whose
-    //    Open in Timeline comes back with it picked and its years on screen.
+    // 9. A click picks a Subject, and on his Lane an Event, whose card says
+    //    who was alive then; a double-click opens its Hub, whose Open in
+    //    Timeline comes back with it picked and its years on screen.
     cy.tutorialStep(8);
     cy.get("[data-testid=tl-fit]").click();
     cy.docByTitle("David").then((david) => {
@@ -260,6 +261,20 @@ describe("Tutorial: Timeline", () => {
         expect(v.from).to.be.at.most(-1106);
         expect(v.to).to.be.at.least(-1036);
         expect(v.span).to.be.below(200);
+      });
+      // David anointed king, c. 1077 BCE, on his Lane: he was about thirty.
+      cy.docByTitle("David anointed king").then((ev) => {
+        cy.get(`${pickLane} [data-testid=tl-pick-mark][data-doc=${ev.id}]`).click({ force: true });
+        cy.get(eventCard).should("have.attr", "data-event", ev.id);
+        cy.get("[data-testid=tl-event-places]").should("contain", "Bethlehem");
+        cy.get(`[data-testid=tl-event-alive-item][data-doc=${david.id}]`)
+          .should("have.attr", "data-age", "30")
+          .and("have.attr", "data-about", "true");
+        cy.get("[data-testid=tl-pick-moment]").should("exist");
+        // Escape closes the card; his Lane stays.
+        cy.get("[data-testid=timeline]").type("{esc}");
+        cy.get(eventCard).should("not.exist");
+        cy.get(pickLane).should("have.attr", "data-lane", david.id);
       });
       // Hide hides his Lane and closes the pick; Filter lists it.
       cy.get("[data-testid=tl-pick-hide]").click();
