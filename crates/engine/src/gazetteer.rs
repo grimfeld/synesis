@@ -338,10 +338,7 @@ static PLACES: Lazy<Vec<Place>> = Lazy::new(|| {
 fn share_titles(places: &mut [Place]) {
     let title = |p: &Place, fr: bool| {
         let name = if fr { p.hit.name_fr.as_deref() } else { None };
-        key(name
-            .unwrap_or(&p.hit.name)
-            .trim_end_matches(|c: char| c.is_ascii_digit())
-            .trim_end())
+        title_key(name.unwrap_or(&p.hit.name))
     };
     for fr in [false, true] {
         let mut by_title: HashMap<String, Vec<usize>> = HashMap::new();
@@ -892,18 +889,15 @@ mod tests {
         for fr in [false, true] {
             let mut by_title: HashMap<String, Vec<NameShare>> = HashMap::new();
             for p in PLACES.iter() {
-                let (title, share) = if fr {
+                let (name, share) = if fr {
                     (
-                        key(p.hit.name_fr.as_deref().unwrap_or(&p.hit.name)),
+                        p.hit.name_fr.as_deref().unwrap_or(&p.hit.name),
                         p.hit.share_fr,
                     )
                 } else {
-                    (key(&p.hit.name), p.hit.share_en)
+                    (p.hit.name.as_str(), p.hit.share_en)
                 };
-                let title = title
-                    .trim_end_matches(|c: char| c.is_ascii_digit())
-                    .to_string();
-                by_title.entry(title).or_default().push(share);
+                by_title.entry(title_key(name)).or_default().push(share);
             }
             for (title, shares) in by_title {
                 if shares.len() == 1 {
