@@ -77,6 +77,31 @@ describe("hubTies", () => {
   });
 });
 
+describe("hubTies, with the Places inside a region", () => {
+  const judah = doc("judah", "Judah", "place");
+  const ties = [
+    tie(david, bethlehem),
+    tie(david, jerusalem),
+    tie(david, bethlehem, anointed),
+    life(david, bethlehem, "born", "c. 1107 BCE"),
+    tie(paul, judah),
+    tie(paul, doc("corinth", "Corinth", "place")),
+  ];
+
+  it("takes their ties in, each way saying the Place it is at, and lists each way as the Hub does", () => {
+    const rows = hubTies(ties, "judah", new Set(["beth", "jeru"]));
+    expect(rows.map((r) => r.other.title)).toEqual(["David", "Paul"]);
+    expect(rows[0].ways).toEqual([
+      { kind: "lived", at: bethlehem },
+      { kind: "lived", at: jerusalem },
+      { kind: "born", date: "c. 1107 BCE", at: bethlehem },
+      { kind: "event", event: anointed, at: bethlehem },
+    ]);
+    expect(rows[0]).toMatchObject({ lifelong: true, life: [{ kind: "born", date: "c. 1107 BCE" }] });
+    expect(rows[1].ways).toEqual([{ kind: "lived", at: null }]);
+  });
+});
+
 describe("hubTies, born or died there", () => {
   const ties = [
     tie(david, jerusalem),

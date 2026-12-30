@@ -1,4 +1,4 @@
-// What the Timeline's filter row writes out (PLAN §48): one entry for each
+// What the Timeline's filter row writes out (PLAN §51): one entry for each
 // active filter, in the order of the row's buttons, and what removing one
 // leaves. "Only what's on screen" and Event lines are not filters, so they
 // are never entries. The hidden Subjects are one entry, however many.

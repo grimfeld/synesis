@@ -74,4 +74,22 @@ describe("usePeriodFields", () => {
     expect(fields.from.text).toBe("x");
     expect(filter.period).toEqual({ from: null, to: 33 });
   });
+
+  it("reports nothing when the era of an empty field changes: the Period is the same", () => {
+    filter = { ...filter, period: { from: -639, to: null } };
+    render();
+    act(() => {
+      fields.change("to", { text: "", bce: false });
+      fields.entered();
+    });
+    expect(entered).not.toHaveBeenCalled();
+  });
+
+  it("forgets a year not yet entered once the Period is set elsewhere", () => {
+    type("from", "1100");
+    filter = { ...filter, period: { from: -639, to: 33 } };
+    render();
+    act(() => fields.entered());
+    expect(entered).not.toHaveBeenCalled();
+  });
 });

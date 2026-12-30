@@ -1,4 +1,4 @@
-// The Timeline's filters, one small component each (PLAN §16.3, §48): what is
+// The Timeline's filters, one small component each (PLAN §16.3, §51): what is
 // inside a button's popover in the filter row on a computer, and a section of
 // the filter sheet on a phone (`TimelineFilterRow`). The Period's fields and
 // the list of Places are the Map row's (`PeriodBar`).

@@ -406,6 +406,58 @@ fn entries(v: Option<&Value>) -> Vec<String> {
     }
 }
 
+/// The user's own sites on `other` that `kept` lacks, as written: what a Merge
+/// of the two Places adds.
+pub(crate) fn own_sites_lacking(
+    kept: &Map<String, Value>,
+    other: &Map<String, Value>,
+) -> Vec<String> {
+    let key = |e: &String| match read_entry(e) {
+        Some((name, lat, lon)) => write_entry(&name, lat, lon),
+        None => one_line(e),
+    };
+    let mut have: Vec<String> = entries(kept.get("possible_sites"))
+        .iter()
+        .map(key)
+        .collect();
+    let mut out = Vec::new();
+    for e in entries(other.get("possible_sites")) {
+        if !have.contains(&key(&e)) {
+            have.push(key(&e));
+            out.push(e);
+        }
+    }
+    out
+}
+
+/// The entry that keeps the position of `lost`, a Place merged into the one
+/// `fm` is about or the position it gave up, as a site of the user's own:
+/// named by its modern name, else by `title`. `None` when it has none, or `fm`
+/// already has a site there.
+pub(crate) fn as_own_site(
+    fm: &Map<String, Value>,
+    lost: &Map<String, Value>,
+    title: &str,
+) -> Option<String> {
+    let (lat, lon) = number_field(lost, "lat")
+        .zip(number_field(lost, "lon"))
+        .filter(|(lat, lon)| on_earth(*lat, *lon))?;
+    let there = place_sites(fm)
+        .sites
+        .iter()
+        .any(|s| gazetteer::km((s.lat, s.lon), (lat, lon)) <= AT_SITE_KM);
+    let name = lost.get("modern_name").and_then(scalar_text);
+    (!there).then(|| write_entry(name.as_deref().unwrap_or(title), lat, lon))
+}
+
+/// Whether `site_certainty` holds nothing, or a word the app reads.
+pub(crate) fn certainty_reads(fm: &Map<String, Value>) -> bool {
+    match fm.get("site_certainty") {
+        None | Some(Value::Null) => true,
+        Some(v) => scalar_text(v).is_some_and(|t| CertaintyLevel::read(&t).is_some()),
+    }
+}
+
 /// `Har Karkom (30.28, 34.73)`: a name, then a latitude and a longitude.
 fn read_entry(s: &str) -> Option<(String, f64, f64)> {
     let (name, at) = s.trim().strip_suffix(')')?.rsplit_once('(')?;

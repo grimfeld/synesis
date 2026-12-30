@@ -602,6 +602,79 @@ describe("Places", () => {
     });
   });
 
+  // Merge (ADR 0032): one Place made of two, previewed, written, then undone.
+  describe("merging two pages of one place", () => {
+    freshVaultEachTest();
+    beforeEach(() => cy.openApp());
+
+    const TROAS = "Places/troas.md";
+    const OTHER = "Places/alexandria troas.md";
+    const NOTE = "Notes/the harbour of troas.md";
+    const JOURNEY = "Journeys/paul's second missionary journey.md";
+    const read = (rel: string) => cy.task<string | null>("file:read", vaultFile(rel));
+    const exists = (rel: string) => cy.task<boolean>("file:exists", vaultFile(rel));
+
+    it("Merge: the kept page takes the other's text, names and position, its links follow, and Undo brings every file back (PLAN §49)", () => {
+      cy.bridge("create_document", {
+        docType: "place",
+        title: "Alexandria Troas",
+        fields: { lat: 39.75, lon: 26.16 },
+        body: "Ruins on the coast of the Troad.",
+      });
+      cy.bridge("create_document", {
+        docType: "note",
+        title: "The harbour of Troas",
+        fields: {},
+        body: "Paul sailed from [[Places/alexandria troas]] (Ac 16:11).\n",
+      });
+      cy.openApp();
+      read(TROAS).then((troas) =>
+        read(NOTE).then((note) =>
+          read(JOURNEY).then((journey) => {
+            cy.openDoc("Troas", { exact: true });
+            cy.hubTitle("Troas");
+            cy.get("[data-testid=merge-place]").click();
+            cy.get("[data-testid=merge-other]").should("have.focus").type("Alexandria");
+            cy.contains("[data-testid=picker-option]", "Alexandria Troas").click();
+            // Troas, the page opened, is kept by default. The preview names each file.
+            cy.get("[data-testid=merge-keep-this]").should("have.attr", "data-state", "on");
+            cy.get("[data-testid=merge-file][data-change=kept]").should("contain", "Troas");
+            cy.get("[data-testid=merge-file][data-change=removed]").should("contain", "Alexandria Troas");
+            cy.get("[data-testid=merge-file][data-change=links]").should("contain", "The harbour of Troas");
+            // Nothing is written before Merge.
+            exists(OTHER).should("equal", true);
+            cy.get("[data-testid=merge-confirm]").click();
+            cy.get("[data-testid=merge-dialog]").should("not.exist");
+            cy.hubTitle("Troas");
+            cy.get("[data-testid=merge-place]").should("have.focus");
+            cy.get("[data-sonner-toast]").should("contain", "Merged Alexandria Troas into Troas.");
+            exists(OTHER).should("equal", false);
+            read(TROAS)
+              .should("contain", "Ruins on the coast of the Troad.")
+              .and("contain", "Alexandria Troas")
+              .and("match", /^lat: 39\.75$/m);
+            // Its text after the kept page's own.
+            read(TROAS).then((t) =>
+              expect(t!.indexOf("Macedonian man")).to.be.lessThan(t!.indexOf("Ruins on the coast")),
+            );
+            cy.get("[data-testid=chips-aliases] [data-testid=chip]").should("contain", "Alexandria Troas");
+            // The path link names the kept page, the words shown unchanged.
+            read(NOTE).should("contain", "[[Places/troas|Alexandria Troas]]");
+            // A plain link to Troas was right already.
+            read(JOURNEY).should("equal", journey);
+            // Undo, from the message: both pages and every file as they were.
+            cy.get("[data-sonner-toast] button[data-button]").first().click();
+            cy.get("[data-sonner-toast]").should("contain", "Undone.");
+            exists(OTHER).should("equal", true);
+            read(TROAS).should("equal", troas);
+            read(NOTE).should("equal", note);
+            cy.docByTitle("Alexandria Troas").should("exist");
+          }),
+        ),
+      );
+    });
+  });
+
   it("Set location: the Antioch the page's Passage names comes first, with that verse (PLAN §40)", () => {
     cy.bridge("create_document", { docType: "place", title: "Where Paul preached", fields: {}, body: "Paul stood up in the synagogue, Acts 13:14.\n" });
     cy.bridge("create_document", { docType: "place", title: "Where the prophets met", fields: {}, body: "Prophets and teachers, Acts 13:1.\n" });

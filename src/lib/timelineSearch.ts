@@ -1,4 +1,4 @@
-// The Timeline's search (PLAN §48): the Subjects and Events whose title holds
+// The Timeline's search (PLAN §51): the Subjects and Events whose title holds
 // what was typed, best first, and what each says about itself. It hides
 // nothing: only "Show only matches" sets the title filter, and both match by
 // the same rule (`titleMatcher`), so they always agree.

@@ -377,7 +377,9 @@
 /* Every element on the Map is a zero-size box at its point; what it draws hangs off it. */
 .maplibregl-marker.map-place-icon, .maplibregl-marker.map-event-icon, .maplibregl-marker.map-arrow, .maplibregl-marker.map-border-corner { width: 0; height: 0; }
 .maplibregl-marker.map-place-icon:hover, .maplibregl-marker.map-place-icon:focus-visible { z-index: 6000 !important; }
-.map-border-name, .maplibregl-marker.map-arrow { pointer-events: none; }
+.maplibregl-marker.map-arrow { pointer-events: none; }
+/* A region's name opens its card (PLAN §48), as a pin does. */
+.map-border-name { cursor: pointer; }
 /* Places (PLAN §27.8-11): a round badge with the kind's glyph, and the name set
    in the atlas style of its kind, haloed in the land colour instead of boxed. */
 .map-place-icon { background: none; border: none; --halo: var(--c-atlas-land, var(--background)); }
@@ -402,11 +404,14 @@
 .map-place-icon:hover .map-name, .map-place-icon:focus-visible .map-name { visibility: visible; opacity: 1; }
 .map-place-icon:focus-visible { outline: none; }
 .map-place-icon:focus-visible .map-pin { box-shadow: 0 0 0 2px var(--halo), 0 0 0 4px var(--ring); }
+/* A Place with no pin (a region's name) has its name ringed instead. */
+.map-place-icon:focus-visible .no-pin .map-name { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 2px; }
 /* Routes (PLAN §19.10): the arrowhead is a rotated triangle on the leg, so
    direction reads at a glance without hunting for the Stop numbers. */
 .map-overlay .map-route { pointer-events: stroke; }
 /* An Event in the Period (CONTEXT.md: Map): a small diamond in the Event colour
-   beside its Place's pin, several stacked one above the other. */
+   beside its Place's pin, several stacked one above the other, 11px apart
+   (`EVENT_MARK_STEP` in src/lib/mapCard.ts: a card above the pin leaves them clear). */
 .map-event-icon { background: none; border: none; --halo: var(--c-atlas-land, var(--background)); }
 .map-event { position: absolute; left: -16px; top: calc(-14px - var(--i, 0) * 11px); width: 9px; height: 9px; transform: rotate(45deg); background: var(--c-event); box-shadow: 0 0 0 1.5px var(--halo); cursor: pointer; }
 .map-event-icon:hover .map-event, .map-event-icon:focus-visible .map-event { transform: rotate(45deg) scale(1.35); }
