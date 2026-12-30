@@ -129,6 +129,33 @@ describe("Merging two Places", () => {
     cy.get("[data-testid=merge-confirm]").should("be.enabled");
   });
 
+  it("drops the files of a Place typed over before they arrived", () => {
+    twoPlaces();
+    const late: { answer?: () => void; answered?: boolean } = {};
+    cy.answer(
+      "merge_preview",
+      (_, real) =>
+        new Promise((resolve) => {
+          late.answer = () => {
+            resolve(real());
+            late.answered = true;
+          };
+        }),
+    );
+    pickOther();
+    cy.get("[data-testid=merge-loading]").should("be.visible");
+    cy.wrap(late).its("answer").should("be.a", "function");
+    cy.get("[data-testid=merge-other]").type("x");
+    cy.get("[data-testid=merge-loading]").should("not.exist");
+    cy.then(() => late.answer!());
+    cy.wrap(late).its("answered").should("equal", true);
+    // Long enough for the answer to reach the dialog, were it still heard.
+    cy.wait(500);
+    cy.get("[data-testid=merge-file]").should("not.exist");
+    cy.get("[data-testid=merge-confirm]").should("be.disabled");
+    exists(OTHER).should("equal", true);
+  });
+
   it("names the Border file that goes, following the Border chosen", () => {
     const square =
       '{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},' +

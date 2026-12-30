@@ -1782,9 +1782,16 @@ mod tests {
         assert!(dir.path().join("Places/alexandria troas.canvas").exists());
         v.undo_merge(&done.undo).unwrap();
         assert_eq!(files(&dir), before);
-        // An ordinary deletion leaves it too.
-        v.delete(&other.id).unwrap();
-        assert!(dir.path().join("Places/alexandria troas.canvas").exists());
+    }
+
+    #[test]
+    fn deleting_a_page_leaves_the_canvas_beside_it() {
+        let (dir, mut v) = vault();
+        let page = place(&mut v, "Troas", serde_json::json!({}), "");
+        fs::write(dir.path().join("Places/troas.canvas"), "{}").unwrap();
+        v.delete(&page.id).unwrap();
+        assert!(!dir.path().join(&page.path).exists());
+        assert!(dir.path().join("Places/troas.canvas").exists());
     }
 
     /// A Composition whose Board, written by hand, has a card for `d`.

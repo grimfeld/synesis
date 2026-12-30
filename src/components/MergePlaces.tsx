@@ -81,6 +81,8 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
     setChoices({});
     setAsking(false);
     setOutdated(false);
+    // An answer still on its way is for a Place no longer picked.
+    asked.current = "";
     if (!keep || !gone) return;
     const key = `${keep}\u0000${gone}`;
     asked.current = key;
