@@ -1264,7 +1264,7 @@ const TYPE_FIELDS: Record<
   ),
   place: ({ f, set, title, setTitle, s, t, titleRef, openPlace }) => (
     <>
-    {/* Not a <label>: the notice under the box has a button of its own. The box is named by its aria-label. */}
+    {/* Not a <label>: the notice above the box has a button of its own. The box is named by its aria-label. */}
     <div className="grid min-w-0 gap-1.5">
       <span aria-hidden className="text-xs font-medium text-muted-foreground">{t.lookup_place}</span>
       <GazetteerPicker
