@@ -471,6 +471,11 @@ describe("Tutorial: Map & Journeys", () => {
       cy.get("[data-testid=merge-file][data-change=removed]").should("contain", "Alexandria Troas");
       cy.task<boolean>("file:exists", vaultFile(other.path)).should("equal", true);
       cy.get("[data-testid=merge-confirm]").click();
+      // Pointed at, the message stays while the files are read: it leaves
+      // after 4 seconds, and a slow machine takes longer than that.
+      const messages = "[data-sonner-toaster]";
+      cy.get("[data-sonner-toast]").contains("button", "Undo").should("exist");
+      cy.get(messages).trigger("mousemove", { force: true });
       cy.get("[data-testid=merge-dialog]").should("not.exist");
       cy.hubTitle("Troas");
       cy.get("[data-testid=chips-aliases] [data-testid=chip]").should("contain", "Alexandria Troas");
@@ -480,6 +485,7 @@ describe("Tutorial: Map & Journeys", () => {
       );
       cy.get("[data-sonner-toast]").contains("button", "Undo").click();
       cy.get("[data-sonner-toast]").should("contain", "Undone.");
+      cy.get(messages).trigger("mouseout", { force: true });
       cy.task<boolean>("file:exists", vaultFile(other.path)).should("equal", true);
       cy.get("[data-testid=chips-aliases] [data-testid=chip]").should("not.exist");
     });
