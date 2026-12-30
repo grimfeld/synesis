@@ -2,9 +2,10 @@ gazetteer-fr.tsv holds French names of Bible places taken from ACAI
 (https://github.com/BibleAquifer/ACAI), © Mission Mutual, licensed under
 Creative Commons Attribution-ShareAlike 4.0 International
 (https://creativecommons.org/licenses/by-sa/4.0/). gazetteer-fr.tsv, as a
-work adapted from it, is under the same licence. This licence covers
-gazetteer-fr.tsv and gazetteer-fr-corrections.tsv only, not the rest of
-the place list (GAZETTEER-NOTICE.txt) or the app.
+work adapted from it, is under the same licence, as is gazetteer-doubtful.tsv,
+which uses ACAI's names of people. This licence covers gazetteer-fr.tsv,
+gazetteer-fr-corrections.tsv and gazetteer-doubtful.tsv only, not the rest
+of the place list (GAZETTEER-NOTICE.txt) or the app.
 
 It is rebuilt by scripts/gazetteer.mjs from ACAI's places/json records at
 the commit named in the script (ACAI_COMMIT). Columns: OpenBible ID (as in
@@ -26,3 +27,13 @@ note is) and no other place of that name has the same note ("Jéricho
 corrections in gazetteer-fr-corrections.tsv are then applied. The French
 names of Israel and Judah (IDs synesis-israel, synesis-judah) are not from
 ACAI.
+
+gazetteer-doubtful.tsv lists the names of places the app looks for in a text
+(each place's English name without its number, its French name and its other
+names in gazetteer.tsv) that prose may use for something else, with why:
+word-en or word-fr, an entry written in lowercase in the English (en_US) or
+French (fr) Hunspell dictionary of LibreOffice
+(https://github.com/LibreOffice/dictionaries, at DICTIONARIES_COMMIT in the
+script); person, the English or French label, without its note, of an ACAI
+people record not marked non-biblical or only in the Apocrypha; short, three
+letters or fewer. Nothing else of the dictionaries is kept.

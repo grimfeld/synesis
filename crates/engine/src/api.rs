@@ -2288,6 +2288,45 @@ bible_place: a49e1d0
     }
 
     #[test]
+    fn a_doubtful_name_is_offered_when_a_cited_verse_names_its_place() {
+        // On is Heliopolis, named in Genesis 41:45; "On" is also a word.
+        let (_d, v) = vault(&[TROAS]);
+        let text = "Joseph married Asenath, daughter of the priest of On (Genesis 41:45).";
+        assert_eq!(names(&v, text), ["On"]);
+    }
+
+    #[test]
+    fn a_doubtful_name_is_offered_when_the_chapter_naming_its_place_is_cited() {
+        let (_d, v) = vault(&[TROAS]);
+        assert_eq!(names(&v, "The priest of On (Genesis 41)."), ["On"]);
+        let found = named_places(&v, "The priest of On (Genesis 41).").unwrap();
+        assert_eq!(
+            found[0].places[0].cited_verse,
+            Some(crate::scripture::VerseId::new(1, 41, 45))
+        );
+        // So does another verse of that Chapter: Genesis 41:1 does not name On.
+        let found = named_places(&v, "The priest of On (Genesis 41:1).").unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(
+            found[0].places[0].cited_verse,
+            Some(crate::scripture::VerseId::new(1, 41, 45))
+        );
+        // Another Chapter of the Book is not enough.
+        assert!(names(&v, "The priest of On (Genesis 40).").is_empty());
+    }
+
+    #[test]
+    fn a_doubtful_name_is_not_offered_when_nothing_cites_its_place() {
+        let (_d, v) = vault(&[TROAS]);
+        assert!(names(&v, "On the road to Philippi.") == ["Philippi"]);
+        // A verse that does not name it is no help.
+        assert_eq!(
+            names(&v, "On the road to Philippi (Acts 16:12)."),
+            ["Philippi"]
+        );
+    }
+
+    #[test]
     fn a_shared_name_lists_its_places_the_cited_ones_first() {
         const SYRIA: &str = "ae41ab4";
         const PISIDIA: &str = "a6c704a";

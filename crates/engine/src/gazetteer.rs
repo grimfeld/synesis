@@ -18,6 +18,10 @@ const DATA: &str = include_str!("../data/gazetteer.tsv");
 /// correction replaced, `|`-separated, searchable only; what tells the place
 /// apart from others of its name, in French).
 const FR_DATA: &str = include_str!("../data/gazetteer-fr.tsv");
+/// The names prose may use for something else: `name  why` (an ordinary
+/// word in English or French, a person in the Bible, very short), from
+/// `scripts/gazetteer.mjs` (PLAN §48).
+const DOUBTFUL_DATA: &str = include_str!("../data/gazetteer-doubtful.tsv");
 
 /// How many of a place's verses a hit carries; the rest are counted.
 pub const FIRST_VERSES: usize = 3;
@@ -708,17 +712,28 @@ pub struct NamedPlace {
 }
 
 /// The names prose calls a Bible place by: each place's own title, in English
-/// without its number and in French. One needle per spelling, with every
-/// place that carries it, so the two Antiochs are one name.
+/// without its number and in French, and its other Bible spellings ("On" is
+/// Heliopolis). One needle per spelling, with every place that carries it, so
+/// the two Antiochs are one name.
 struct ProseNames {
     matcher: crate::unlinked::Matcher,
     /// Each needle's spelling, and the index in [`PLACES`] of its places.
     names: Vec<(String, Vec<usize>)>,
+    /// The needles that are doubtful names ([`DOUBTFUL_DATA`]): offered only
+    /// for a place the text cites a verse or Chapter of.
+    doubtful: HashSet<usize>,
 }
 
 static PROSE_NAMES: Lazy<ProseNames> = Lazy::new(|| {
+    let doubtful_names: HashSet<String> = DOUBTFUL_DATA
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .filter_map(|l| l.split('\t').next())
+        .map(crate::unlinked::fold)
+        .collect();
     let mut at: HashMap<String, usize> = HashMap::new();
     let mut names: Vec<(String, Vec<usize>)> = vec![];
+    let mut doubtful = HashSet::new();
     for (i, p) in PLACES.iter().enumerate() {
         let en = p
             .hit
@@ -726,12 +741,20 @@ static PROSE_NAMES: Lazy<ProseNames> = Lazy::new(|| {
             .trim_end_matches(|c: char| c.is_ascii_digit())
             .trim_end()
             .to_string();
-        for name in std::iter::once(en).chain(p.hit.name_fr.clone()) {
+        let others = p.hit.names.iter().cloned();
+        for name in std::iter::once(en)
+            .chain(p.hit.name_fr.clone())
+            .chain(others)
+        {
             let k = crate::unlinked::fold(&name);
+            let is_doubtful = doubtful_names.contains(&k);
             let n = *at.entry(k).or_insert_with(|| {
                 names.push((name, vec![]));
                 names.len() - 1
             });
+            if is_doubtful {
+                doubtful.insert(n);
+            }
             if !names[n].1.contains(&i) {
                 names[n].1.push(i);
             }
@@ -739,7 +762,11 @@ static PROSE_NAMES: Lazy<ProseNames> = Lazy::new(|| {
     }
     let matcher =
         crate::unlinked::Matcher::new(&names.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>());
-    ProseNames { matcher, names }
+    ProseNames {
+        matcher,
+        names,
+        doubtful,
+    }
 });
 
 /// The Bible place names written in `body`, in the order first written
@@ -748,7 +775,10 @@ static PROSE_NAMES: Lazy<ProseNames> = Lazy::new(|| {
 /// hide it. A name written without a capital is not one: "pont" is a bridge.
 ///
 /// `detected` is `body`'s Passages ([`parser::detect`]): what is inside one
-/// is skipped, and the verses they cite rank the places of a shared name.
+/// is skipped, and the verses they cite rank the places of a shared name. A
+/// doubtful name ("On", "Pont", "Abel") stands for only those of its places
+/// that a cited verse names or a cited Chapter does, and is left out when
+/// there is none.
 /// Which of the names the Vault already holds is the caller's to know.
 pub fn named_in(body: &str, detected: &[parser::Detected]) -> Vec<NamedPlace> {
     let names = &*PROSE_NAMES;
@@ -782,6 +812,7 @@ pub fn named_in(body: &str, detected: &[parser::Detected]) -> Vec<NamedPlace> {
         .collect();
     let chapters: HashSet<(u8, u16)> = cited.iter().map(|v| (v.book(), v.chapter())).collect();
     for (&n, &r) in &row {
+        let doubtful = names.doubtful.contains(&n);
         let mut places: Vec<(u8, Option<VerseId>, &Place)> = names.names[n]
             .1
             .iter()
@@ -789,6 +820,7 @@ pub fn named_in(body: &str, detected: &[parser::Detected]) -> Vec<NamedPlace> {
                 let (b, v) = band(&PLACES[i], &cited, &chapters);
                 (b, v, &PLACES[i])
             })
+            .filter(|(b, _, _)| !doubtful || *b < 2)
             .collect();
         places.sort_by(|a, b| a.0.cmp(&b.0).then(by_mentions(a.2, b.2)));
         out[r].places = places
@@ -799,6 +831,7 @@ pub fn named_in(body: &str, detected: &[parser::Detected]) -> Vec<NamedPlace> {
             })
             .collect();
     }
+    out.retain(|n| !n.places.is_empty());
     out
 }
 
@@ -1095,6 +1128,25 @@ mod tests {
 
     fn ids(hits: &[GazetteerHit]) -> Vec<&str> {
         hits.iter().map(|h| h.id.as_str()).collect()
+    }
+
+    #[test]
+    fn ordinary_words_people_and_short_names_are_doubtful() {
+        let names = &*PROSE_NAMES;
+        let doubtful = |name: &str| {
+            let k = crate::unlinked::fold(name);
+            let n = names
+                .names
+                .iter()
+                .position(|(s, _)| crate::unlinked::fold(s) == k);
+            n.map(|n| names.doubtful.contains(&n))
+        };
+        for name in ["On", "Pont", "Midi", "Dan", "Juda", "Abel"] {
+            assert_eq!(doubtful(name), Some(true), "{name}");
+        }
+        for name in ["Philippes", "Philippi", "Jerusalem", "Éphèse", "Antioch"] {
+            assert_eq!(doubtful(name), Some(false), "{name}");
+        }
     }
 
     #[test]

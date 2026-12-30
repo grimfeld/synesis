@@ -9,6 +9,12 @@
 //   node scripts/gazetteer.mjs FILE               a local ancient.jsonl instead
 //   node scripts/gazetteer.mjs FILE ACAI          and a local ACAI: its tarball
 //                                                 (.tar.gz) or an unpacked copy
+//   node scripts/gazetteer.mjs FILE ACAI DICTS    and a folder holding the two
+//                                                 word lists, en_US.dic and fr.dic
+//
+// It also writes the doubtful names, crates/engine/data/gazetteer-doubtful.tsv
+// (PLAN §48): those prose may use for something else, which the engine offers
+// only when the text cites a verse naming the place, or its Chapter.
 //
 // One line per OpenBible place that has a modern identification, sorted by
 // name (code points), then the regions added by hand. For each place the
@@ -31,6 +37,18 @@ const TSV = join(DATA, "gazetteer.tsv");
 const SITES_TSV = join(DATA, "gazetteer-sites.tsv");
 const FR_TSV = join(DATA, "gazetteer-fr.tsv");
 const FR_CORRECTIONS = join(DATA, "gazetteer-fr-corrections.tsv");
+const DOUBTFUL_TSV = join(DATA, "gazetteer-doubtful.tsv");
+/**
+ * The word lists are LibreOffice's Hunspell dictionaries, read at this commit
+ * so a rerun reads the same words. Move it to take their changes.
+ */
+const DICTIONARIES_COMMIT = "79195b017e6d70151337856c59e7d13d311d6630";
+const DICTIONARIES = {
+  en: "en/en_US.dic",
+  fr: "fr_FR/dictionaries/fr.dic",
+};
+/** A name of this many letters or fewer is doubtful: "Ur", "Tyr". */
+const SHORT = 3;
 
 /**
  * OpenBible type -> built-in kind. Unlisted types map to nothing. OpenBible
@@ -136,7 +154,7 @@ function walk(dir, out = []) {
   for (const name of readdirSync(dir).sort(byCodePoint)) {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) walk(path, out);
-    else if (/\/places\/json\/[^/]+\.json$/.test(path)) out.push([path, readFileSync(path)]);
+    else if (/\/(places|people)\/json\/[^/]+\.json$/.test(path)) out.push([path, readFileSync(path)]);
   }
   return out;
 }
@@ -159,11 +177,13 @@ async function acaiSource() {
       throw new Error(`ACAI tarball is commit ${tar.commit}, not ACAI_COMMIT ${ACAI_COMMIT}`);
     files = tar.files;
   }
-  return files
-    .filter(([path]) => /(^|\/)places\/json\/[^/]+\.json$/.test(path))
-    .map(([, bytes]) => JSON.parse(bytes.toString("utf8")))
-    .filter((r) => r.type === "place")
-    .sort((a, b) => byCodePoint(a.id, b.id));
+  const records = (dir, type) =>
+    files
+      .filter(([path]) => new RegExp(`(^|/)${dir}/json/[^/]+\\.json$`).test(path))
+      .map(([, bytes]) => JSON.parse(bytes.toString("utf8")))
+      .filter((r) => r.type === type)
+      .sort((a, b) => byCodePoint(a.id, b.id));
+  return { places: records("places", "place"), people: records("people", "person") };
 }
 
 /** As the engine compares names: no accents, no case. */
@@ -433,7 +453,7 @@ function corrections() {
   return out;
 }
 
-const acai = await acaiSource();
+const { places: acai, people } = await acaiSource();
 const { matched, how } = matchFrench(places, acai, sharing);
 const fixes = corrections();
 // A French note is kept where the English one is, on a place that shares its
@@ -463,3 +483,65 @@ console.log(
   `gazetteer-fr.tsv: ${fr.length - 1} French names (${how.id} by ID, ${how.name} by name, ${how.verses} by verses, ` +
     `${BY_HAND.length} by hand), ${how.none} rows not matched, ${fixes.size} corrections`,
 );
+
+// Doubtful names: every name the engine looks for in prose (each place's
+// title without its number, in English and French, and its other Bible
+// spellings) that is also an ordinary word in English or French, the name of
+// a person in the Bible, or very short. "Pont" is a bridge, "Abel" a son of
+// Adam, "On" both.
+
+/** The lowercase words of a Hunspell dictionary: its entries without their flags. */
+function hunspellWords(text) {
+  const words = new Set();
+  for (const line of text.split("\n").slice(1)) {
+    const word = line.split(/[/\t ]/)[0].trim();
+    // An entry with a capital is a name ("Paris"), not an ordinary word.
+    if (word && word === word.toLocaleLowerCase()) words.add(word);
+  }
+  return words;
+}
+
+async function dictionary(lang) {
+  const local = process.argv[4];
+  if (local) return hunspellWords(readFileSync(join(local, DICTIONARIES[lang].split("/").at(-1)), "utf8"));
+  const url = `https://raw.githubusercontent.com/LibreOffice/dictionaries/${DICTIONARIES_COMMIT}/${DICTIONARIES[lang]}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  return hunspellWords(await res.text());
+}
+
+const words = { en: await dictionary("en"), fr: await dictionary("fr") };
+/** The names of people in the 66 books, in English and French, without ACAI's note ("Dan (Patriarch)"). */
+const personNames = new Set(
+  people
+    .filter((r) => !r.non_biblical && !r.only_mentioned_in_apocrypha)
+    .flatMap((r) => [r.localizations?.eng?.preferred_label, r.localizations?.fra?.preferred_label])
+    .filter(Boolean)
+    .map((label) => frenchName(label).toLocaleLowerCase()),
+);
+const proseNames = new Set([
+  ...places.flatMap((p) => [baseName(p.name), ...p.names]),
+  ...BY_HAND.flatMap((h) => [h.name, ...h.names]),
+  ...fr.slice(1).map((l) => l.split("\t")[1]),
+]);
+/** Why a name is doubtful, "" when it is not. */
+function doubt(name) {
+  const low = name.toLocaleLowerCase();
+  return [
+    words.en.has(low) && "word-en",
+    words.fr.has(low) && "word-fr",
+    personNames.has(low.replace(/'/g, "’")) && "person",
+    [...low.replace(/[^\p{L}]/gu, "")].length <= SHORT && "short",
+  ]
+    .filter(Boolean)
+    .join(",");
+}
+const doubtful = [...proseNames]
+  .sort(byCodePoint)
+  .map((name) => [name, doubt(name)])
+  .filter(([, why]) => why);
+writeFileSync(
+  DOUBTFUL_TSV,
+  ["# name\twhy", ...doubtful.map(([name, why]) => `${clean("doubtful name", name)}\t${why}`)].join("\n") + "\n",
+);
+console.log(`gazetteer-doubtful.tsv: ${doubtful.length} doubtful names of ${proseNames.size}`);
