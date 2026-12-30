@@ -144,6 +144,8 @@ export function LaneMark({
       data-testid={cluster ? ids.cluster : ids.mark}
       data-doc={cluster ? undefined : m.doc.id}
       data-count={cluster ? p.marks.length : undefined}
+      // Its first member, which keeps the focus when a zoom splits a Cluster.
+      data-mark={m.key}
       {...(cluster ? {} : certaintyAttrs(m, p.x2 != null))}
       data-runs-on={runsOnAttr(p)}
       // An Event echoed small is reached on the Events Lane instead.

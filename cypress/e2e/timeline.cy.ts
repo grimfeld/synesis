@@ -1269,6 +1269,24 @@ describe("Timeline", () => {
     });
   });
 
+  it("keeps the keyboard focus on the first member when Enter zooms a Cluster apart", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]")
+      .first()
+      .then(($c) => {
+        const first = $c.attr("data-mark");
+        expect(first, "the Cluster's first member").to.be.a("string");
+        cy.get(plot).then(($svg) => {
+          const before = view($svg);
+          cy.wrap($c).focus().type("{enter}");
+          cy.get(plot).should(($z) => expect(view($z).span).to.be.lessThan(before.span));
+        });
+        cy.focused()
+          .should("match", "[data-testid=tl-lane][data-lane=events] :is([data-testid=tl-mark], [data-testid=tl-cluster])")
+          .and("have.attr", "data-mark", first);
+      });
+  });
+
   it("closes the pick when its document is deleted", () => {
     cy.bridge<{ summary: { id: string } }>("create_document", {
       docType: "character",

@@ -17,6 +17,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -453,10 +454,27 @@ export function TimelineView() {
    * A Cluster clicked or entered: zoom until it separates, or list it when no
    * zoom can (`clusterGesture`).
    */
+  const refocus = useRef<{ lane: Element | null; mark: string } | null>(null);
   const openCluster = (p: Placed, at: ClusterAt) => {
-    if (clusterGesture(p, [from, to]) === "zoom") zoomToCluster(p);
-    else setCard({ p, ...at });
+    if (clusterGesture(p, [from, to]) === "zoom") {
+      zoomToCluster(p);
+      // From the keyboard, the focus follows the first member once the zoom splits it.
+      if (at.keyboard) refocus.current = { lane: at.el.closest("[data-lane]"), mark: p.marks[0].key };
+    } else setCard({ p, ...at });
   };
+  // A Cluster zoomed apart from the keyboard took the focus with it: on to its
+  // first member's mark in that Lane (or the smaller Cluster holding it), else
+  // the Timeline. A Cluster the zoom left whole keeps it.
+  useLayoutEffect(() => {
+    const r = refocus.current;
+    if (!r) return;
+    refocus.current = null;
+    const now = document.activeElement;
+    if (now && now !== document.body && now.isConnected) return;
+    const el = r.lane?.isConnected ? r.lane.querySelector(`[data-mark="${CSS.escape(r.mark)}"]`) : null;
+    if (el instanceof SVGElement || el instanceof HTMLElement) el.focus({ preventScroll: true });
+    else host.current?.focus({ preventScroll: true });
+  });
 
   // The cull comes last, so it narrows what the other filters already matched.
   const lanes = useMemo(
