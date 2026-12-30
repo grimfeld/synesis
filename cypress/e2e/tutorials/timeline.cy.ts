@@ -7,6 +7,7 @@ import {
   eventCard,
   eventCount,
   eventsLane,
+  fitAll,
   hideFromLane,
   laneOf,
   pickByName,
@@ -248,6 +249,7 @@ describe("Tutorial: Timeline", () => {
     cy.get("[data-testid=period-from]").type("1100");
     cy.get("[data-testid=period-to]").type("1000");
     cy.closePopover();
+    fitAll();
     cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
     cy.docByTitle("David").then((david) =>
       cy.get(`[data-testid=tl-subject][data-subject=${david.id}]`).should("exist"),
@@ -296,6 +298,7 @@ describe("Tutorial: Timeline", () => {
     cy.get("[data-testid=period-from]").type("640");
     cy.get("[data-testid=period-to]").type("580");
     cy.closePopover();
+    fitAll();
     cy.get("[data-testid=period-text]").should("contain", "640–580 BCE");
     cy.get("[data-testid=tl-subject][data-type=character]")
       .should("have.length", 1)

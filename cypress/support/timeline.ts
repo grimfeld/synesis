@@ -70,6 +70,13 @@ export const pickClusteredEvent = (id: string) => {
  */
 export const pressEscape = () => cy.press(Cypress.Keyboard.Keys.ESC);
 
+/**
+ * Fit all, after a Period moved the view to its years (PLAN §51): with "Only
+ * what's on screen" on, whoever is still missing is left out by the filters,
+ * not by the years shown.
+ */
+export const fitAll = () => cy.get("[data-testid=tl-fit]").click();
+
 /** The Overview strip's window, in page pixels. */
 export const stripWindow = () =>
   cy.get("[data-testid=tl-strip-window]").then(($w) => $w[0].getBoundingClientRect());

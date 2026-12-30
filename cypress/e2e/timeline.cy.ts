@@ -5,6 +5,7 @@ import {
   eventCard,
   eventCount,
   eventsLane,
+  fitAll,
   hideFromLane,
   laneOf,
   pickByName,
@@ -887,6 +888,7 @@ describe("Timeline", () => {
     cy.get("[data-testid=period-from]").type("1100");
     cy.get("[data-testid=period-to]").type("1000");
     cy.closePopover();
+    fitAll();
     cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
     cy.docByTitle("David").then((david) =>
       cy.get(`[data-testid=tl-subject][data-subject=${david.id}]`).should("exist"),
@@ -969,6 +971,7 @@ describe("Timeline", () => {
     cy.get("[data-testid=period-from]").type("1100");
     cy.get("[data-testid=period-to]").type("1000");
     cy.closePopover();
+    fitAll();
     lane("David").should("exist");
     lane("Paul").should("not.exist");
     // Removing Bethlehem leaves nothing tied to Ephesus in those years.
@@ -1024,6 +1027,7 @@ describe("Timeline", () => {
     cy.get("[data-testid=period-from]").type("640");
     cy.get("[data-testid=period-to]").type("580");
     cy.closePopover();
+    fitAll();
     cy.get("[data-testid=period-text]").should("contain", "640–580 BCE");
     // Isaiah died long before; Jeremiah is the prophet of those years.
     cy.get("[data-testid=tl-subject][data-type=character]")
