@@ -178,8 +178,8 @@ describe("Tutorial: Properties & Dates", () => {
     cy.get("[data-testid=tl-search]").type("Caleb");
     cy.docByTitle("Caleb").then((d) => {
       // One Lane of its own, and the Span drawn on it as a bar.
-      cy.get(`[data-testid=tl-lane][data-lane=${d.id}]`).should("have.attr", "data-type", "character").and("contain", "Caleb");
-      cy.get(`[data-testid=tl-lane][data-lane=${d.id}] [data-testid=tl-mark][data-doc=${d.id}] rect`).should("exist");
+      cy.get(`[data-testid=tl-subject][data-subject=${d.id}]`).should("have.attr", "data-type", "character").and("contain", "Caleb");
+      cy.get(`[data-testid=tl-subject][data-subject=${d.id}] [data-testid=tl-mark][data-doc=${d.id}] rect`).should("exist");
     });
     cy.get("[data-testid=tl-search]").clear();
     cy.tutorialDone();

@@ -1,18 +1,21 @@
 // Timeline: every dated thing along the Bible's chronology (PLAN §14).
-// Events lane on top, then one lane per Subject carrying at least one Date.
-// A span (start+end, born+died) is a bar; any other Date Property is a mark
-// labelled by its name (`propertyLabel`); an Event is also drawn on the lanes
-// of the Characters and Place it names. The year axis and the Events Lane
-// stay pinned at the top while the Lanes scroll. The years on screen, Back and
-// every gesture that moves them are `useTimelineView`; one Lane's row is
+// Events lane on top, then the dated Subjects in packed rows, in sections by
+// kind (spec #384, ADR 0031: `packRows`, drawn by `TimelineRows`): each shows
+// its Span as a bar, or its first Date, named above it. The plot has no
+// margin, on a phone too. Its other Dates (labelled by their name,
+// `propertyLabel`) and the Events naming it are drawn in its Lane once it is
+// picked. The year axis and the Events Lane stay pinned at the top while the
+// rows scroll. The years on screen, Back and
+// every gesture that moves them are `useTimelineView`; the Events Lane is
 // `TimelineLane`. Above the axis, the years on screen are written out
 // (`writtenRange`) beside the note on the Dates outside the limits
 // (`OutsideDates`), over the Overview strip (`OverviewStrip`), which runs over
 // the Vault extent whatever the filters. A click on a Subject picks it
 // (CONTEXT.md, Pick): its whole Lane is pinned under the Events Lane
-// (`TimelinePickedLane`), a band marks its years through every Lane and the
+// (`TimelinePickedLane`), a band marks its years through every row and the
 // Subjects sharing none are dimmed; a double-click opens a Hub. The picked
-// Lane has Open Hub, Zoom to its years and Hide. A click on an Event picks it
+// Lane has Open Hub, Zoom to its years and Hide; a hidden Subject is listed
+// in Filter, with Show and Show all. A click on an Event picks it
 // (spec #445): its card (`TimelineEventCard`) shows its Date, Places and
 // Characters and who was alive then, and its moment is marked through every
 // Lane; picked from a picked Subject's Lane, that Lane stays open above it.
@@ -93,6 +96,7 @@ import {
   viewOnEvent,
 } from "@/lib/timelineEventPick";
 import { spotDate } from "@/lib/timelineInput";
+import { packRows, rowsInView, rowsLayout, rowSubjects, yearsPerPx } from "@/lib/timelineRows";
 import { useTimelineView } from "@/lib/useTimelineView";
 import { MOD } from "@/lib/keys";
 import { hideLane } from "@/lib/timelineFilters";
@@ -108,14 +112,15 @@ import { OverviewStrip } from "@/components/OverviewStrip";
 import { OutsideDates } from "@/components/OutsideDates";
 import { ViewHeader } from "@/components/ViewHeader";
 import { LANE_H, TimelineLane, type ClusterAt } from "@/components/TimelineLane";
+import { ROW_H, SECTION_H, TimelineRows } from "@/components/TimelineRows";
 import { PICK_MAX_LINES, TimelinePickedLane } from "@/components/TimelinePickedLane";
 import { TimelineEventCard } from "@/components/TimelineEventCard";
 import { Button } from "@/components/ui/button";
 import { TypeDot } from "@/components/DocLink";
 import { spanFill, useFadeIds } from "@/components/CertaintyShapes";
 
-const GUTTER_WIDE = 150;
-const GUTTER_NARROW = 84; // a phone cannot spare 150px of lane labels
+/** The plot's left edge: no margin of names, so the plot takes the width. */
+const GUTTER = 8;
 const RIGHT_PAD = 24;
 const AXIS_H = 36;
 
@@ -438,7 +443,6 @@ export function TimelineView() {
   const extent = useMemo(() => vaultExtent(allLanes), [allLanes]);
   // The Dates nothing draws, whatever the filters: the note counts and lists them.
   const outside = useMemo(() => outsideLimits(rows), [rows]);
-  const GUTTER = width < 520 ? GUTTER_NARROW : GUTTER_WIDE;
   const plotW = Math.max(200, width - GUTTER - RIGHT_PAD);
   const {
     from,
@@ -458,7 +462,7 @@ export function TimelineView() {
     enabled: allLanes.length > 0,
     gutter: GUTTER,
     plotW,
-    laneH: LANE_H,
+    laneH: ROW_H,
     hintSeen: s.settings?.timeline_wheel_hint_seen,
     onHintShown: s.markWheelHintSeen,
     onHold: (at) => addAt(at.target, at.clientX),
@@ -529,25 +533,44 @@ export function TimelineView() {
     else host.current?.focus({ preventScroll: true });
   });
 
-  // The cull comes last, so it narrows what the other filters already matched.
-  const lanes = useMemo(
-    () => (f.inView ? cullToView(matched, from, to) : matched),
-    [matched, f.inView, from, to],
+  // The Subjects in packed rows, over everything the filters leave (not only
+  // what is on screen), at the current zoom only: moving changes no row.
+  const subjectLanes = useMemo(() => matched.filter((l) => l.doc != null), [matched]);
+  const ypp = yearsPerPx([from, to], plotW);
+  const items = useMemo(() => rowSubjects(subjectLanes, labelWidth), [subjectLanes]);
+  const sections = useMemo(() => packRows(items, ypp), [items, ypp]);
+  // The cull comes last, so it narrows what the other filters already
+  // matched: a row with nothing on screen goes, the rest keep their rows.
+  const layout = useMemo(
+    () =>
+      rowsLayout(f.inView ? rowsInView(sections, from, to) : sections, {
+        title: SECTION_H,
+        row: ROW_H,
+      }),
+    [sections, f.inView, from, to],
   );
+  const eventsLane = useMemo(() => {
+    const ev = matched.find((l) => l.id === "events");
+    return ev && (!f.inView || cullToView([ev], from, to).length > 0) ? ev : null;
+  }, [matched, f.inView, from, to]);
+  const nothing = eventsLane == null && layout.rows === 0;
   // The hidden Lanes the other filters would show: only asked for when
   // nothing shows, for the empty state's "N matching Lanes are hidden".
   const hiddenMatched = useMemo(() => {
-    if (lanes.length > 0 || f.hiddenLanes.length === 0) return [];
+    if (!nothing || f.hiddenLanes.length === 0) return [];
     const unhidden = matchedLanes(input(perioded.rows), { ...f, hiddenLanes: [] });
     return hiddenMatches(f.inView ? cullToView(unhidden, from, to) : unhidden, f.hiddenLanes);
-  }, [lanes.length, f, perioded.rows, input, from, to]);
+  }, [nothing, f, perioded.rows, input, from, to]);
   const hiddenDocs = useMemo(
     () => hiddenLaneList(f.hiddenLanes, s.docs),
     [f.hiddenLanes, s.docs],
   );
   // Placed once per render: the Events Lane's marks are also where its lines go.
-  const placed = lanes.map((lane) => placedFor(lane));
-  const dimmed = pickYears ? dimmedLanes(lanes, pickYears) : null;
+  const placed = eventsLane ? placedFor(eventsLane) : [];
+  const dimmed = useMemo(
+    () => (pickYears ? dimmedLanes(subjectLanes, pickYears) : null),
+    [subjectLanes, pickYears],
+  );
   // Many Events take more lines, up to the cap, then Clusters (`layoutPickedLane`).
   const pickLayout = picked
     ? layoutPickedLane(
@@ -560,15 +583,12 @@ export function TimelineView() {
     : null;
   const pickPlaced = pickLayout?.placed ?? [];
   const pickLabels = pickLayout?.labels ?? [];
-  const eventsAt = lanes.findIndex((l) => l.id === "events");
   const lines =
-    f.eventLines && eventsAt >= 0
-      ? eventLines(placed[eventsAt], x, [GUTTER, GUTTER + plotW])
-      : [];
+    f.eventLines && eventsLane ? eventLines(placed, x, [GUTTER, GUTTER + plotW]) : [];
   // A mark unmounted under the pointer (a zoom split its Cluster) gets no
   // pointerleave, so only a mark still drawn keeps its emphasis.
   const hovered =
-    hover && placed[eventsAt]?.some((p) => p.key === hover.key)
+    hover && placed.some((p) => p.key === hover.key)
       ? hover.on
       : null;
   const active = emphasizedLines([hovered, card?.on ?? null]);
@@ -581,12 +601,12 @@ export function TimelineView() {
 
   const ticks = yearTicks(from, to, plotW);
   // The pinned header: the year axis, and the Events Lane when the filters
-  // leave one (it is always the first Lane). The other Lanes scroll under it.
-  const pinned = eventsAt === 0 ? 1 : 0;
+  // leave one. The rows scroll under it.
+  const pinned = eventsLane ? 1 : 0;
   const headH = AXIS_H + pinned * LANE_H;
-  // A floor of three Lanes' worth, so an empty result still leaves a plot the
-  // user can pan and zoom back to where the Lanes are.
-  const bodyH = (Math.max(lanes.length, 3) - pinned) * LANE_H + 8;
+  // A floor of two rows' worth, so an empty result still leaves a plot the
+  // user can pan and zoom back to where the Subjects are.
+  const bodyH = Math.max(layout.height, 2 * ROW_H) + 8;
   const svgW = Math.max(width, 320);
   // The pinned header's height, strip included, so a Lane scrolled to lands below it.
   const headEl = useRef<HTMLDivElement>(null);
@@ -681,10 +701,10 @@ export function TimelineView() {
       card.querySelector<HTMLButtonElement>(`[data-testid="tl-event-${d}"]:not(:disabled)`);
     (enabled(dir) ?? enabled(other) ?? card).focus({ preventScroll: true });
   }, [pick, eventMark]);
-  /** Hide the picked Lane, as its margin button does, and close the pick. */
+  /** Hide the picked Subject, and close the pick; Filter lists it, with Show. */
   const hidePick = () => {
     if (!picked) return;
-    // An update, not `f`, as the margin button does.
+    // An update, not `f`: a burst of hides all sticks.
     s.setTimelineFilters(hideLane(picked.id));
     closePick();
   };
@@ -748,18 +768,16 @@ export function TimelineView() {
     setHover({ key: p.key, on });
     showCard(p, cx, cy, on);
   };
-  /** One Lane's row: its name in the gutter, its marks in the plot. */
-  const laneRow = (lane: Lane, i: number, top: number, clip: string) => (
+  /** The Events Lane: its name at the plot's edge, its marks in the plot. */
+  const laneRow = (lane: Lane, top: number, clip: string) => (
     <TimelineLane
       key={lane.id}
       lane={lane}
-      placed={placed[i]}
+      placed={placed}
       top={top}
       clip={clip}
-      gutter={GUTTER}
-      fadeId={`${fadeIds}-${i}`}
-      dimmed={dimmed?.has(lane.id) ?? false}
-      picked={picked?.id === lane.id}
+      left={GUTTER}
+      fadeId={`${fadeIds}-events`}
       onCluster={openCluster}
       onPick={choose}
       onEnter={enterMark}
@@ -981,7 +999,7 @@ export function TimelineView() {
         {/* Only the room the title and the buttons leave, so the longer
             gesture hint never cuts the title short. */}
         <span className="hidden min-w-0 flex-1 basis-0 truncate text-xs text-muted-foreground md:inline">
-          {lanes.length === 0 ? t.no_timeline : t.timeline_hint(MOD)}
+          {nothing ? t.no_timeline : t.timeline_hint(MOD)}
         </span>
         <div className="ml-auto flex items-center gap-1">
           <div className="relative hidden lg:block">
@@ -1138,18 +1156,24 @@ export function TimelineView() {
                       className="stroke-border"
                     />
                     {tickLines(AXIS_H - 12, headH)}
-                    {ticks.map((y) => (
-                      <text
-                        key={y}
-                        data-testid="tl-year"
-                        x={x(y)}
-                        y={AXIS_H - 14}
-                        textAnchor="middle"
-                        className="tabular-nums"
-                      >
-                        {formatYear(y, eraLabels)}
-                      </text>
-                    ))}
+                    {ticks.map((y) => {
+                      const text = formatYear(y, eraLabels);
+                      // With no margin, a year at the very edge would be
+                      // cut: its line stays, its label goes.
+                      if (Math.abs(x(y) - svgW / 2) + labelWidth(text) / 2 > svgW / 2) return null;
+                      return (
+                        <text
+                          key={y}
+                          data-testid="tl-year"
+                          x={x(y)}
+                          y={AXIS_H - 14}
+                          textAnchor="middle"
+                          className="tabular-nums"
+                        >
+                          {text}
+                        </text>
+                      );
+                    })}
                   </g>
                   {lines.length > 0 && (
                     <EventLinesLayer
@@ -1166,7 +1190,7 @@ export function TimelineView() {
                     {band(AXIS_H - 8, headH)}
                     {moment(AXIS_H - 8, headH)}
                   </g>
-                  {pinned === 1 && laneRow(lanes[0], 0, AXIS_H, "tl-plot")}
+                  {eventsLane && laneRow(eventsLane, AXIS_H, "tl-plot")}
                 </svg>
                 {!sheet && pickEls}
                 {/* Always mounted, so a screen reader announces the hint
@@ -1212,41 +1236,42 @@ export function TimelineView() {
                 </clipPath>
               </defs>
               {tickLines(0, bodyH)}
-              {/* stripes: drawn before the Event lines, which sit above them */}
-              {lanes.map((lane, i) =>
-                i % 2 === 1 ? (
-                  <rect
-                    key={lane.id}
-                    x={0}
-                    y={(i - pinned) * LANE_H}
-                    width={svgW}
-                    height={LANE_H}
-                    className="fill-muted/40"
-                  />
-                ) : null,
-              )}
               <g clipPath="url(#tl-plot-below)">
                 {band(0, bodyH)}
                 {moment(0, bodyH)}
               </g>
-              {lines.length > 0 && lanes.length > pinned && (
+              {lines.length > 0 && layout.rows > 0 && (
                 <EventLinesLayer
                   lines={lines}
-                  // On to the bottom of the last Lane.
+                  // On to the bottom of the last row.
                   top={0}
-                  bottom={(lanes.length - pinned) * LANE_H}
+                  bottom={layout.height}
                   active={active}
                   clip="tl-plot-below"
                   below
                 />
               )}
-              {lanes.map((lane, i) =>
-                i < pinned ? null : laneRow(lane, i, (i - pinned) * LANE_H, "tl-plot-below"),
-              )}
+              <TimelineRows
+                layout={layout}
+                x={x}
+                plot={[GUTTER, GUTTER + plotW]}
+                ypp={ypp}
+                width={svgW}
+                clip="tl-plot-below"
+                fadeId={`${fadeIds}-row`}
+                sectionTitle={(k) => t.types_plural[k] ?? k}
+                widthOf={labelWidth}
+                dimmed={dimmed}
+                pickedId={picked?.id ?? null}
+                onCluster={openCluster}
+                onPick={choose}
+                onEnter={enterMark}
+                onLeave={() => setHover(null)}
+              />
             </svg>
           </>
         )}
-        {allLanes.length > 0 && lanes.length === 0 && (
+        {allLanes.length > 0 && nothing && (
           <div className="pointer-events-none absolute inset-x-0 top-1/3 flex flex-col items-center gap-3 px-8 text-center">
             <p
               data-testid="tl-empty"
