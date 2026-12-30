@@ -85,12 +85,6 @@ export class MarkerLayer {
     this.relabel();
   }
 
-  /** The element drawn for a key, if it is on screen. */
-  elementOf(key: string): HTMLElement | undefined {
-    const d = this.drawn.find((x) => x.spec.key === key);
-    return d?.marker ? d.el : undefined;
-  }
-
   /** Add what came on screen, remove what left it. */
   cull() {
     const v = viewportOf(this.map);

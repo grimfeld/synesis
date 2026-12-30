@@ -60,9 +60,6 @@ import { PeriodSlider } from "@/components/PeriodSlider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-/** A pin's diameter in CSS pixels (PLAN §27.8). */
-const PIN = PIN_SIZE;
-
 /**
  * One Place as the Map draws it: a round badge carrying the kind's glyph on
  * the rule's colour (split into wedges when several apply), the Stop numbers
@@ -88,12 +85,12 @@ function placeHtml(o: {
     o.paint.muted ? "is-muted" : "",
     o.stops ? "is-stop" : "",
   ].filter(Boolean);
-  const wedges = splitWedges(o.colors.length, PIN / 2)
+  const wedges = splitWedges(o.colors.length, PIN_SIZE / 2)
     .map((d, i) => `<path d="${d}" fill="${esc(o.colors[i])}"/>`)
     .join("");
   const glyph = o.kind ? pinIconSvg(o.kind.icon, 13) : `<span class="map-pin-dot"></span>`;
   const pin = pinned
-    ? `<span class="map-pin"><svg class="map-pin-disc" width="${PIN}" height="${PIN}" viewBox="0 0 ${PIN} ${PIN}" aria-hidden="true">${wedges}</svg>` +
+    ? `<span class="map-pin"><svg class="map-pin-disc" width="${PIN_SIZE}" height="${PIN_SIZE}" viewBox="0 0 ${PIN_SIZE} ${PIN_SIZE}" aria-hidden="true">${wedges}</svg>` +
       `<span class="map-pin-glyph">${glyph}</span>` +
       (o.paint.more ? `<span class="map-pin-more">+</span>` : "") +
       (o.stops

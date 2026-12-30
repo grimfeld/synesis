@@ -10,7 +10,7 @@
 // a screenshot would not catch better.
 import L from "leaflet";
 
-import { ATLAS_BASE as BASE, loadAtlas as load } from "./atlasStyle";
+import { ATLAS_BASE, loadAtlas } from "./atlasStyle";
 
 function cssVar(name: string, fallback: string): string {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -56,7 +56,7 @@ export function addAtlas(map: L.Map, { online = true }: { online?: boolean } = {
   const waterRenderer = L.canvas({ pane: waterPane, padding: 0.5 });
   const shapes: { layer: L.Path; style: () => L.PathOptions }[] = [];
 
-  L.tileLayer(`${BASE}relief/{z}/{x}/{y}.png`, {
+  L.tileLayer(`${ATLAS_BASE}relief/{z}/{x}/{y}.png`, {
     pane: reliefPane,
     minNativeZoom: 3,
     maxNativeZoom: 7,
@@ -81,7 +81,7 @@ export function addAtlas(map: L.Map, { online = true }: { online?: boolean } = {
     for (const s of shapes) s.layer.setStyle(s.style());
   };
 
-  load().then((a) => {
+  loadAtlas().then((a) => {
     // The map may have been removed while the shapes were loading: leaving
     // the Map before they arrive must not add them to a map with no panes.
     if (!a || removed || !(map as unknown as { _loaded?: boolean })._loaded) return;
