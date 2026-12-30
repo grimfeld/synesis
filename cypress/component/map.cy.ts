@@ -678,7 +678,7 @@ describe("Map: Show on map", () => {
       expect(lon, "Rome's longitude").to.be.closeTo(12.49, 0.05);
       expect(zoom, "close, but not on the Place alone").to.be.within(6, 8.01);
     });
-    card().should("have.attr", "data-id", "01M27ATE402F13A8JPJ0VHZCHA");
+    card().should("have.attr", "data-id", "01M27ATE402F13A8JPJ0VHZCHA").and("have.focus");
     cy.get("[data-testid=map-pin-card-title]").should("have.text", "Rome");
     cy.get("[data-testid=map-pin-card-hidden]").should("not.exist");
     // Going there is the view left: the Map comes back to it, without the card.
@@ -703,6 +703,7 @@ describe("Map: Show on map", () => {
       expect(zoom, "the whole Border").to.be.within(6, 8.01);
     });
     cy.get("[data-testid=map-pin-card-title]").should("have.text", "Judah");
+    card().should("have.focus");
   });
 
   it("shows a region with no Border with its surroundings, farther out than a Place", () => {
@@ -714,6 +715,7 @@ describe("Map: Show on map", () => {
       expect(zoom, "a region's width around its name").to.be.within(5, 7);
     });
     cy.get("[data-testid=map-pin-card-title]").should("have.text", "Egypt");
+    card().should("have.focus");
     cy.contains("[data-testid=map] [data-testid=map-pin]", "Egypt").should("exist");
   });
 
@@ -746,6 +748,7 @@ describe("Map: Show on map", () => {
       expect(lon).to.be.within(31.3, 35.2);
     });
     card().should("not.exist");
+    cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
   });
 
   it("shows a Place a filter hides while its card is open, says so, and leaves the filters as they were", () => {
@@ -754,6 +757,7 @@ describe("Map: Show on map", () => {
     cy.get("[data-testid=map-search]").type("Jerusalem");
     cy.openDoc("Rome");
     showOnMap("hub-map");
+    card().should("have.focus");
     cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("exist");
     cy.get("[data-testid=map-pin-card-hidden]").should("be.visible").and("contain", "filter");
     cy.get("[data-testid=map-search]").should("have.value", "Jerusalem");
@@ -772,6 +776,7 @@ describe("Map: Show on map", () => {
       expect(lon).to.be.closeTo(31.31, 0.05);
     });
     card().should("not.exist");
+    cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
   });
 });
 

@@ -167,11 +167,11 @@ export function MapView() {
   // region's name opens it, with or without a Period; a double-click, or its
   // Open Hub, opens the Hub. `focus` when it was opened from the keyboard;
   // `event` when an Event's mark opened it (#438): that Event is highlighted.
-  const [cardOf, setCardOf] = useState<{ id: string; focus: boolean; event?: string } | null>(null);
-  // The Place Show on map went to (#441): drawn while its card is open, even
-  // where a filter or the Period would hide it. The filters stay as they are.
-  const [reveal, setReveal] = useState<string | null>(null);
-  const revealed = reveal !== null && cardOf?.id === reveal ? reveal : null;
+  // `reveal` when Show on map opened it (#441): its Place is drawn while the
+  // card is open, even where a filter or the Period would hide it. The filters
+  // stay as they are.
+  const [cardOf, setCardOf] = useState<{ id: string; focus: boolean; event?: string; reveal?: boolean } | null>(null);
+  const revealed = cardOf?.reveal ? cardOf.id : null;
   // The Map's box, the card included: where the focus is looked for.
   const pane = useRef<HTMLDivElement>(null);
   const openCard = useRef<(id: string, by: "pointer" | "keyboard", event?: string) => void>(() => {});
@@ -849,10 +849,6 @@ export function MapView() {
   useEffect(() => {
     if (s.borderDraw) setCardOf(null);
   }, [s.borderDraw]);
-  // Its card closed, or another opened, the Place Show on map went to is filtered as any other.
-  useEffect(() => {
-    if (reveal !== null && cardOf?.id !== reveal) setReveal(null);
-  }, [reveal, cardOf]);
   // Whether the filters would hide the Place whose card is open: the card says so.
   const hiddenByFilter = useMemo(() => {
     if (!revealed) return false;
@@ -874,6 +870,7 @@ export function MapView() {
     const m = map.current;
     if (!show || !ready || !m || !loaded) return;
     let box: Extent | null = null;
+    let card: { id: string; focus: boolean; reveal: boolean } | null = null;
     if ("journey" in show) {
       const j = journeys.find((x) => x.doc.id === show.journey);
       box = j ? viewOf(routePoints(j.stops).map((pt) => pt.at)) : null;
@@ -887,13 +884,13 @@ export function MapView() {
         region: isRegion({ type: "place", kind: rawFacts.find((f) => f.doc === id)?.kind }),
       });
       // Its card, unless a Border is being drawn: then the Map only goes there.
-      if (box && !drawingRef.current) {
-        setReveal(id);
-        setCardOf({ id, focus: false });
-      }
+      if (box && !drawingRef.current) card = { id, focus: true, reveal: true };
     }
     // At once: the Map has just opened, and a phone's sheet then sees where its pin stands.
     if (box) m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 0 });
+    // The button pressed is gone with its page: the focus goes to the card, else to the Map.
+    if (card) setCardOf(card);
+    else m.getCanvas().focus({ preventScroll: true });
     replaceView({ kind: "map" });
   }, [show, ready, loaded, journeys, borders, rawFacts, replaceView]);
 
