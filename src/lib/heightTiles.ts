@@ -122,11 +122,13 @@ export function enlarge(
 }
 
 /**
- * How far inside the widest heights' limit their fade starts, in degrees:
- * wide enough to read as a fade at far zooms, and clear of every Place of the
- * built-in list (India, at 67.4° E, is the closest).
+ * How far inside the widest heights' limit their fade starts, in degrees, on
+ * its west, south, east and north sides: wide enough to read as a fade at far
+ * zooms, and clear of every Place of the built-in list. The south side is
+ * narrower, since Punt (11.6° N) lies 1.6° inside the limit at 10° N; India
+ * (67.4° E) is the next closest, 2.6° inside the east one.
  */
-export const FADE_IN = 2;
+export const FADE_IN: [number, number, number, number] = [2, 1, 2, 2];
 /** How far past the limit the ground is down to sea level, in degrees: within every zoom's tiles. */
 export const FADE_OUT = 0.9;
 
@@ -136,10 +138,11 @@ const latOf = (z: number, gy: number, size: number) =>
 
 /** How much of a height stays at `lon`, `lat`: 1 well inside `bounds`, 0 past the fade. */
 function keep(lon: number, lat: number, [w, s, e, n]: [number, number, number, number]): number {
-  // How far past the line where the fade starts, in degrees.
-  const dx = Math.max(w + FADE_IN - lon, lon - (e - FADE_IN), 0);
-  const dy = Math.max(s + FADE_IN - lat, lat - (n - FADE_IN), 0);
-  const t = Math.min(1, Math.hypot(dx, dy) / (FADE_IN + FADE_OUT));
+  const [fw, fs, fe, fn] = FADE_IN;
+  // How far past the line where the fade starts, as a share of the fade on that side.
+  const dx = Math.max((w + fw - lon) / (fw + FADE_OUT), (lon - (e - fe)) / (fe + FADE_OUT), 0);
+  const dy = Math.max((s + fs - lat) / (fs + FADE_OUT), (lat - (n - fn)) / (fn + FADE_OUT), 0);
+  const t = Math.min(1, Math.hypot(dx, dy));
   // Squared, so the shade, which saturates on tall ground, fades evenly to the eye.
   return (1 - t * t * (3 - 2 * t)) ** 2;
 }
@@ -151,7 +154,8 @@ export function fades(t: TileId, bounds: [number, number, number, number], size 
   const east = lonOf(t.z, (t.x + 1) * size, size);
   const north = latOf(t.z, t.y * size, size);
   const south = latOf(t.z, (t.y + 1) * size, size);
-  return west < w + FADE_IN || east > e - FADE_IN || south < s + FADE_IN || north > n - FADE_IN;
+  const [fw, fs, fe, fn] = FADE_IN;
+  return west < w + fw || east > e - fe || south < s + fs || north > n - fn;
 }
 
 /**

@@ -83,6 +83,40 @@ describe("fadeAtLimit", () => {
   });
 });
 
+describe("fadeAtLimit and the built-in Places", () => {
+  const wide = index.areas.wide.bounds;
+  // Every Place of the built-in list: [name, lat, lon].
+  const places = readFileSync(resolve(__dirname, "../../../crates/engine/data/gazetteer.tsv"), "utf8")
+    .split("\n")
+    .filter((l) => l && !l.startsWith("#"))
+    .map((l) => l.split("\t"))
+    .map(([, name, lat, lon]) => [name, Number(lat), Number(lon)] as const)
+    .filter(([, lat, lon]) => Number.isFinite(lat) && Number.isFinite(lon));
+
+  it.each([3, 6])("keeps every built-in Place's heights whole at zoom %i", (z) => {
+    expect(places.length).toBeGreaterThan(100);
+    const n = 2 ** z * 256;
+    const faded: string[] = [];
+    const tiles = new Map<string, Float32Array>();
+    for (const [name, lat, lon] of places) {
+      const gx = Math.floor(((lon + 180) / 360) * n);
+      const r = (lat * Math.PI) / 180;
+      const gy = Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n);
+      const t = { z, x: Math.floor(gx / 256), y: Math.floor(gy / 256) };
+      const key = `${t.x}/${t.y}`;
+      let h = tiles.get(key);
+      if (!h) {
+        h = new Float32Array(256 * 256).fill(1000);
+        fadeAtLimit(h, t, wide);
+        tiles.set(key, h);
+      }
+      if (h[(gy % 256) * 256 + (gx % 256)] !== 1000) faded.push(name);
+    }
+    // Punt, 11.6° N, is the closest to the limit, at 10° N.
+    expect(faded).toEqual([]);
+  });
+});
+
 describe("planTile", () => {
   it("draws a tile well inside the close-up area from its own heights alone", () => {
     expect(planTile(index, { z: 11, x: 1224, y: 832 })).toEqual([{ src: { z: 11, x: 1224, y: 832 } }]);
