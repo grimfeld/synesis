@@ -682,6 +682,15 @@ export const en = {
   map_hint:
     "Places with coordinates. Create a Place and set lat / lon to see it here.",
   no_places: "No Places with coordinates yet.",
+  map_credits: "Relief: Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Shapes: Natural Earth",
+  // MapLibre's own names: the ⓘ button that folds the credits, and a marker that has none of its own.
+  map_credits_toggle: "Show or hide the credits",
+  map_marker: "Map marker",
+  // Where the map cannot be drawn (#424): a title, why, and the lists below it.
+  map_cannot_draw: "The Map cannot be drawn here",
+  map_cannot_draw_why:
+    "Drawing the Map needs WebGL2, which this device does not offer (on a Mac it came with Safari 15). Your Places and Journeys are listed below instead: each opens its page.",
+  map_cannot_draw_none: "None yet.",
   map_filter_books: "Mentioned in",
   map_filter_mentioned: "Only Places something mentions",
   map_filter_search: "Search Places",
@@ -716,6 +725,8 @@ export const en = {
   border_delete: "Delete Border",
   border_save: "Save Border",
   border_undo: "Undo last corner",
+  // A corner's handle on the Map, as a screen reader names it.
+  border_corner: (n: number) => `Border corner ${n}`,
   border_hint:
     "Click to place corners, drag a corner to move it, double-click to close.",
   border_pick: "Region",

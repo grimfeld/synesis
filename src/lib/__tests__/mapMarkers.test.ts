@@ -1,0 +1,42 @@
+// The elements MarkerLayer puts on the Map (#418). MapLibre labels a marker
+// "Map marker" and makes it a button when it has no role and name of its
+// own, so each kind sets its own before it is added.
+import { describe, expect, it } from "vitest";
+import { isMarkerTarget, markerElement, type MarkerSpec } from "../mapMarkers";
+
+const spec = (more: Partial<MarkerSpec>): MarkerSpec => ({ key: "k", at: [31.8, 35.2], className: "c", html: "<span></span>", ...more });
+
+describe("markerElement", () => {
+  it("makes one that opens something a button named by its title", () => {
+    const el = markerElement(spec({ title: "Corinth", onOpen: () => {} }));
+    expect(el.getAttribute("role")).toBe("button");
+    expect(el.getAttribute("aria-label")).toBe("Corinth");
+    expect(el.tabIndex).toBe(0);
+  });
+
+  it("makes a name that opens nothing an image of that name, not a button", () => {
+    const el = markerElement(spec({ title: "Egypt" }));
+    expect(el.getAttribute("role")).toBe("img");
+    expect(el.getAttribute("aria-label")).toBe("Egypt");
+    expect(el.hasAttribute("tabindex")).toBe(false);
+    // Its visible name already shows: no native tooltip doubles it.
+    expect(el.title).toBe("");
+  });
+
+  it("hides a mark with no name, a route's arrow, from assistive tech", () => {
+    const el = markerElement(spec({}));
+    expect(el.getAttribute("aria-hidden")).toBe("true");
+    // A role of its own, so MapLibre does not make it a button.
+    expect(el.getAttribute("role")).toBe("presentation");
+  });
+});
+
+describe("isMarkerTarget", () => {
+  it("tells an element inside a marker from one outside", () => {
+    const box = document.createElement("div");
+    box.innerHTML = `<div class="maplibregl-marker"><span id="in"></span></div><span id="out"></span>`;
+    expect(isMarkerTarget(box.querySelector("#in"))).toBe(true);
+    expect(isMarkerTarget(box.querySelector("#out"))).toBe(false);
+    expect(isMarkerTarget(null)).toBe(false);
+  });
+});

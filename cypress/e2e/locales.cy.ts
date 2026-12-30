@@ -3,6 +3,7 @@
 // the overflow (Card is overflow-hidden). Every view must stay inside its box in
 // every language, at phone width as well as on a desktop window.
 import { expectNoOverflow } from "../support/layout";
+import { withoutWebGL2 } from "../support/map";
 import { restoreWheelHint, unseeWheelHint } from "../support/timeline";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
 
@@ -401,6 +402,25 @@ describe("Locale layout", () => {
           expect(r.right, "Show right").to.be.lte(320);
         });
       });
+
+      // Without WebGL2 the Map page explains why at length (« La Carte ne peut
+      // pas être dessinée ici ») and lists the Places and Journeys (#424).
+      for (const width of [390, 320]) {
+        it(`keeps the Map page that cannot draw the map inside a ${width}px screen`, () => {
+          cy.viewport(width, 740);
+          cy.openApp();
+          withoutWebGL2();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          cy.get("[data-testid=map-cannot-draw-why]").should("be.visible");
+          cy.get("[data-testid=map-cannot-draw-journey]").should("have.length.greaterThan", 0);
+          cy.get("[data-testid=map-cannot-draw]").should(($p) => {
+            expect($p[0].scrollWidth, "no sideways scroll").to.be.lte($p[0].clientWidth);
+          });
+          expectNoOverflow();
+        });
+      }
 
       // The Map's Period row adds the time slider, its track between the two
       // years it spans ("4027 av. n. è." … "96 de n. è.") on a 390px screen.
