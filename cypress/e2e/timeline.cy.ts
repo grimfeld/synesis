@@ -1345,8 +1345,8 @@ describe("Timeline", () => {
     /** A double-click below the picked Lane's marks, where only its labels are. */
     const onPickedLane = () =>
       cy.get("[data-testid=tl-pick-plot]").then(($p) => {
-        const r = $p[0].getBoundingClientRect();
-        cy.get("[data-testid=tl-pick-plot]").dblclick(GUTTER + (r.width - GUTTER - 24) * 0.97, r.height - 3);
+        const { x } = axisSpot($p, GUTTER, 0.97);
+        cy.get("[data-testid=tl-pick-plot]").dblclick(x, $p[0].getBoundingClientRect().height - 3);
       });
     cy.docByTitle("David").then((david: { id: string }) => {
       pickByName(david.id);

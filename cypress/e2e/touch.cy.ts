@@ -7,7 +7,7 @@
 import { mapFitted, mapSettled, tapCorners, touchDragCorner } from "../support/map";
 import { vaultFile } from "../support/vault";
 
-import { axisSpot, eventCount, SPOT_APPROX, SPOT_EXACT } from "../support/timeline";
+import { axisSpot, eventCount, SPOT_ANY } from "../support/timeline";
 
 type Pt = { id: number; x: number; y: number };
 
@@ -149,7 +149,7 @@ describe("Touch", () => {
       cy.get("[data-testid=new-doc-type-event]").should("have.attr", "data-state", "on");
       cy.get("[data-testid=new-start]")
         .invoke("val")
-        .should((v) => expect(String(v)).to.satisfy((t: string) => SPOT_APPROX.test(t) || SPOT_EXACT.test(t)));
+        .should((v) => expect(String(v)).to.satisfy(SPOT_ANY));
       cy.get("[data-testid=new-doc-cancel]").click();
       cy.get("[data-testid=new-doc-form]").should("not.exist");
       cy.get("[data-testid=timeline]").should("have.focus");

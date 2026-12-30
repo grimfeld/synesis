@@ -9,8 +9,7 @@ import {
   pickByName,
   pickLane,
   plot,
-  SPOT_APPROX,
-  SPOT_EXACT,
+  SPOT_ANY,
   view,
 } from "../../support/timeline";
 
@@ -334,7 +333,7 @@ describe("Tutorial: Timeline", () => {
       cy
         .get("[data-testid=new-start]")
         .invoke("val")
-        .should((v) => expect(String(v)).to.satisfy((t: string) => SPOT_APPROX.test(t) || SPOT_EXACT.test(t)));
+        .should((v) => expect(String(v)).to.satisfy(SPOT_ANY));
     eventCount().then((before) => {
       cy.get("[data-testid=tl-head-plot]").then(($h) => {
         const at = axisSpot($h, 150, 0.3);
@@ -346,8 +345,9 @@ describe("Tutorial: Timeline", () => {
       cy.docByTitle("David").then((david) => {
         pickByName(david.id);
         cy.get("[data-testid=tl-pick-plot]").then(($p) => {
-          const r = $p[0].getBoundingClientRect();
-          cy.get("[data-testid=tl-pick-plot]").dblclick(150 + (r.width - 174) * 0.3, r.height - 3, { force: true });
+          // Below the picked Lane's marks, at the axis spot's x.
+          const { x } = axisSpot($p, 150, 0.3);
+          cy.get("[data-testid=tl-pick-plot]").dblclick(x, $p[0].getBoundingClientRect().height - 3, { force: true });
         });
         startIs();
         cy.get(`[data-testid=new-characters-row][data-id=${david.id}]`).should("exist");

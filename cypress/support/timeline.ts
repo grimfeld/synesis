@@ -66,6 +66,8 @@ export function restoreWheelHint() {
 /** A Start Date a spot gives: the exact year ("33 CE") or a rounded one ("c. 1500 BCE"). */
 export const SPOT_EXACT = /^\d+ (BCE|CE)$/;
 export const SPOT_APPROX = /^c\. \d+ (BCE|CE)$/;
+/** Either Start Date a spot gives, whichever the zoom allows. */
+export const SPOT_ANY = (text: string) => SPOT_EXACT.test(text) || SPOT_APPROX.test(text);
 
 /** The astronomical year an English year text names ("2 BCE" is -1): there is no year 0. */
 export const astronomical = (text: string) => {
