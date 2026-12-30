@@ -51,7 +51,7 @@ import { ShapeOverlay, viewportOf, type OverlayShape } from "@/lib/mapOverlay";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { cssVar, esc } from "@/lib/utils";
-import { useT } from "@/i18n";
+import { useLang, useT } from "@/i18n";
 import { ViewHeader } from "@/components/ViewHeader";
 import { MapFilters } from "@/components/MapFilters";
 import { MapLegend } from "@/components/MapLegend";
@@ -111,6 +111,7 @@ function placeHtml(o: {
 export function MapView() {
   const s = useStore();
   const t = useT();
+  const lang = useLang();
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
   // Places' pins, then Event marks and route arrows above them: page
@@ -135,6 +136,7 @@ export function MapView() {
     zoomOut: t.zoom_out,
     toggleCredits: t.map_credits_toggle,
     credits: t.map_credits,
+    locale: lang,
   });
   // Opening a Place must not re-run the marker effect: the store object changes
   // on every update, and a re-run would refit the view under the reader.

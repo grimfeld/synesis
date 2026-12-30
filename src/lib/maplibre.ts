@@ -245,6 +245,8 @@ export interface MapWords {
   toggleCredits: string;
   /** The data sources, credited on the map. */
   credits: string;
+  /** The app language, which numbers on the map are written in. */
+  locale: string;
 }
 
 export interface AtlasMap {
@@ -384,7 +386,7 @@ export function createMap(
     const want = look().contours;
     if (want && !map.getSource("atlas-contours")) {
       map.addSource("atlas-contours", contourSource(CONTOUR_URL));
-      for (const layer of contourLayers(look(), atlasColors())) map.addLayer(layer, RELIEF_BEFORE);
+      for (const layer of contourLayers(look(), atlasColors(), w.locale)) map.addLayer(layer, RELIEF_BEFORE);
       const arrived = () => {
         if (removed) return map.off("sourcedata", arrived);
         if (map.isSourceLoaded("atlas-contours") && map.querySourceFeatures("atlas-contours", { sourceLayer: CONTOUR_LAYER }).length) {

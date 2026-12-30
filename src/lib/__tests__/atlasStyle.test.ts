@@ -103,7 +103,7 @@ describe("the relief's sources and layers", () => {
   });
 
   it("names nothing in Topographic but its contours' heights", () => {
-    const layers = [...atlasStyle(light).layers, ...reliefLayers(TOPO_LOOK, light), ...contourLayers(TOPO_LOOK, light)];
+    const layers = [...atlasStyle(light).layers, ...reliefLayers(TOPO_LOOK, light), ...contourLayers(TOPO_LOOK, light, "en")];
     expect(layers.filter((l) => l.type === "symbol").map((l) => l.id)).toEqual(["atlas-contour-labels"]);
     // No glyphs to fetch: MapLibre draws the labels' figures on the Device.
     expect(atlasStyle(light).glyphs).toBeUndefined();
@@ -176,7 +176,7 @@ describe("Topographic", () => {
   });
 
   it("draws contour lines, majors stronger, and labels the majors in metres", () => {
-    const [lines, labels] = contourLayers(TOPO_LOOK, light);
+    const [lines, labels] = contourLayers(TOPO_LOOK, light, "en");
     expect(lines).toMatchObject({ id: "atlas-contour-lines", type: "line", source: "atlas-contours", "source-layer": "contours" });
     // Nothing deeper than the Dead Sea's shore: the sea's floor is not drawn.
     expect(lines.filter).toEqual([">=", ["get", "ele"], -450]);
@@ -190,9 +190,14 @@ describe("Topographic", () => {
     expect(labels.layout).toMatchObject({
       "symbol-placement": "line",
       "text-size": 11,
-      "text-field": ["concat", ["to-string", ["get", "ele"]], " m"],
+      "text-field": ["concat", ["number-format", ["get", "ele"], { locale: "en" }], " m"],
     });
     expect(labels.paint).toMatchObject({ "text-color": "#5a4128", "text-halo-color": "#f6f2df" });
+  });
+
+  it("writes the contours' heights in the app language", () => {
+    const [, labels] = contourLayers(TOPO_LOOK, light, "fr");
+    expect(labels.layout?.["text-field"]).toEqual(["concat", ["number-format", ["get", "ele"], { locale: "fr" }], " m"]);
   });
 });
 

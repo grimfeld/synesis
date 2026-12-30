@@ -467,8 +467,13 @@ export function contourPaint(look: MapLook, c: AtlasColors) {
 /**
  * The contour lines and their labels, low to high. Both go under the sea
  * (`RELIEF_BEFORE`), so neither a line nor a label is ever drawn over water.
+ * The labels write their heights in `locale`, the app language.
  */
-export function contourLayers(look: MapLook, c: AtlasColors): [LineLayerSpecification, SymbolLayerSpecification] {
+export function contourLayers(
+  look: MapLook,
+  c: AtlasColors,
+  locale: string,
+): [LineLayerSpecification, SymbolLayerSpecification] {
   const paint = contourPaint(look, c);
   const ele: ExpressionSpecification = ["get", "ele"];
   const major: ExpressionSpecification = ["get", "level"];
@@ -495,7 +500,7 @@ export function contourLayers(look: MapLook, c: AtlasColors): [LineLayerSpecific
       layout: {
         "symbol-placement": "line",
         "text-size": 11,
-        "text-field": ["concat", ["to-string", ele], " m"],
+        "text-field": ["concat", ["number-format", ele, { locale }], " m"],
         // No glyphs URL in the style: MapLibre draws these on the Device.
         "text-font": ["sans-serif"],
         "symbol-spacing": 320,
