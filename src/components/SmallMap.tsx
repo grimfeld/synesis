@@ -4,7 +4,7 @@
 // keeps only a few WebGL contexts alive and drops the oldest past that, which
 // would leave a map blank. Without WebGL2 the caller shows `SmallMapCannotDraw`
 // in the map's place.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import { useLang, useT } from "@/i18n";
 import { useStore } from "@/lib/store";
@@ -98,8 +98,8 @@ export function useSmallMap(opts: SmallMapOptions) {
     if (el) el.innerHTML = opts.pinHtml;
   }, [opts.pinHtml]);
 
-  const ref = useCallback((el: HTMLDivElement | null) => setHost(el), []);
-  return { ref, map, pin, cannotDraw };
+  // A state setter is stable: the host element, as a callback ref.
+  return { ref: setHost, map, pin, cannotDraw };
 }
 
 /** Said in a small map's place where it cannot be drawn. */
