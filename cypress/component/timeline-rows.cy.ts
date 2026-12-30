@@ -1,6 +1,6 @@
 // The Timeline's packed rows (spec #384, ADR 0031): the dated Subjects share
 // rows in sections by kind, each named on its row, with no margin of names;
-// Hide is in the picked Lane, and Filter lists what is hidden.
+// Hide is in the picked Lane, and the filter row lists what is hidden.
 import {
   dragStrip,
   laneOf,
@@ -84,7 +84,7 @@ describe("Timeline rows", () => {
 
   it("keeps every row while moving through the years: arrow keys, a drag, the Overview strip", () => {
     cy.get("[data-testid=tl-zoom-in]").click().click();
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-display]").click();
     cy.get("[data-testid=tl-in-view]").uncheck();
     cy.get("body").type("{esc}");
     /** Move the view with `act`, then find it moved and every row as before. */
@@ -115,7 +115,7 @@ describe("Timeline rows", () => {
   });
 
   it("keeps every row while an Overview strip edge is dragged, and packs them again once let go", () => {
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-display]").click();
     cy.get("[data-testid=tl-in-view]").uncheck();
     cy.get("body").type("{esc}");
     rowsShown().then((before) => {
@@ -141,7 +141,7 @@ describe("Timeline rows", () => {
   });
 
   it("keeps every row while a wheel zoom goes on, and packs them again once it settles", () => {
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-display]").click();
     cy.get("[data-testid=tl-in-view]").uncheck();
     cy.get("body").type("{esc}");
     cy.get(plot).then(($svg) => {
@@ -182,7 +182,7 @@ describe("Timeline rows", () => {
   });
 
   it("keeps the rows held when a pinch starts within a wheel zoom's burst, until the pinch ends", () => {
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-display]").click();
     cy.get("[data-testid=tl-in-view]").uncheck();
     cy.get("body").type("{esc}");
     rowsShown().then((before) => {
@@ -259,7 +259,7 @@ describe("Timeline rows", () => {
   });
 
   it("keeps each Subject's element in place in the page when a zoom repacks the rows, so it can slide", () => {
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-display]").click();
     cy.get("[data-testid=tl-in-view]").uncheck();
     cy.get("body").type("{esc}");
     /** Each section's Subjects in page order, and their tops. */
@@ -291,7 +291,7 @@ describe("Timeline rows", () => {
   it("draws only the rows in the scrolled viewport, keeps the focused Subject's, and scrolls a picked one into view", () => {
     // A short window, so the rows run on far below it.
     cy.viewport(1400, 420);
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-display]").click();
     cy.get("[data-testid=tl-in-view]").uncheck();
     cy.get("body").type("{esc}");
     const body = "[data-testid=tl-body-plot]";
@@ -338,7 +338,7 @@ describe("Timeline rows", () => {
     cy.openApp();
     cy.get("[data-testid=nav-timeline]").click();
     cy.viewport(1400, 420);
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-display]").click();
     cy.get("[data-testid=tl-in-view]").uncheck();
     cy.get("body").type("{esc}");
     const body = "[data-testid=tl-body-plot]";
@@ -468,7 +468,7 @@ describe("Timeline rows", () => {
   };
 
   it("keeps the keyboard focus on a Subject's mark moved off screen, its row kept", () => {
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-display]").click();
     cy.get("[data-testid=tl-in-view]").uncheck();
     cy.get("body").type("{esc}");
     focusThenMovePast((id, box) => {
@@ -483,8 +483,8 @@ describe("Timeline rows", () => {
     });
   });
 
-  it("moves the keyboard focus to the Timeline when Only rows in view leaves the focused Subject's row out", () => {
-    cy.get("[data-testid=tl-filter]").click();
+  it("moves the keyboard focus to the Timeline when Only what's on screen leaves the focused Subject's row out", () => {
+    cy.get("[data-testid=tl-display]").click();
     cy.get("[data-testid=tl-in-view]").should("be.checked");
     cy.get("body").type("{esc}");
     focusThenMovePast((id) => {
@@ -555,7 +555,7 @@ describe("Timeline rows", () => {
     // Zoomed in, so much of the Vault is off screen; the rows are packed at
     // this zoom whether the cull is on or off.
     cy.get("[data-testid=tl-zoom-in]").click().click().click();
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-display]").click();
     cy.get("[data-testid=tl-in-view]").should("be.checked");
     rowsShown().then((culled) => {
       cy.get("[data-testid=tl-in-view]").uncheck();
@@ -602,7 +602,7 @@ describe("Timeline rows", () => {
     cy.docByTitle(title).then(({ id }) => {
       cy.openApp();
       cy.get("[data-testid=nav-timeline]").click();
-      cy.get("[data-testid=tl-filter]").click();
+      cy.get("[data-testid=tl-display]").click();
       cy.get("[data-testid=tl-in-view]").uncheck();
       cy.get("body").type("{esc}");
       const mark = `${laneOf(id)} [data-testid=tl-mark]`;
@@ -640,7 +640,7 @@ describe("Timeline rows", () => {
     });
   });
 
-  it("hides a Subject from its picked Lane, and Filter lists it with Show and Show all", () => {
+  it("hides a Subject from its picked Lane, and the filter row lists it with Show and Show all", () => {
     cy.docByTitle("David").then((david) => {
       pickByName(david.id);
       cy.get(`${pickLane} [data-testid=tl-pick-hide]`).click();
@@ -648,7 +648,7 @@ describe("Timeline rows", () => {
       cy.get(pickLane).should("not.exist");
       // The focus goes back to the Timeline, never to nowhere.
       cy.get("[data-testid=timeline]").should("have.focus");
-      cy.get("[data-testid=tl-filter]").click();
+      cy.get("[data-testid=tl-active-hidden-open]").click();
       cy.get(`[data-testid=tl-hidden-lane][data-id=${david.id}]`)
         .find("[data-testid=tl-hidden-show]")
         .click();
@@ -657,7 +657,7 @@ describe("Timeline rows", () => {
       pickByName(david.id);
       cy.get(`${pickLane} [data-testid=tl-pick-hide]`).click();
       cy.get(laneOf(david.id)).should("not.exist");
-      cy.get("[data-testid=tl-filter]").click();
+      cy.get("[data-testid=tl-active-hidden-open]").click();
       cy.get("[data-testid=tl-hidden-show-all]").click();
       cy.get(laneOf(david.id)).should("exist");
     });
@@ -704,7 +704,7 @@ describe("Timeline rows", () => {
 
   it("shows every section's title with all of them folded, and no empty message", () => {
     // Without the Events Lane, the folded titles are all there is.
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-kinds]").click();
     cy.get("[data-testid=tl-filter-kinds] [data-value=event]").click();
     cy.get("body").type("{esc}");
     cy.get("[data-testid=tl-lane][data-lane=events]").should("not.exist");
@@ -717,7 +717,7 @@ describe("Timeline rows", () => {
       cy.get("[data-testid=tl-empty]").should("not.exist");
     });
     // The Events back, as the next test expects them.
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-kinds]").click();
     cy.get("[data-testid=tl-filter-kinds] [data-value=event]").click();
     cy.get("body").type("{esc}");
     cy.get("[data-testid=tl-lane][data-lane=events]").should("exist");
@@ -775,7 +775,7 @@ describe("Timeline rows, with classic scrollbars", () => {
 
   it("packs no row again when moving through the years leaves too few rows to scroll", () => {
     cy.get("[data-testid=tl-zoom-in]").click().click();
-    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-display]").click();
     cy.get("[data-testid=tl-in-view]").should("be.checked");
     cy.get("body").type("{esc}");
     const box = () => Cypress.$("[data-testid=timeline]")[0];

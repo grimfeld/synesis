@@ -7,6 +7,7 @@
 // and turns presses into views.
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { DatedProperty } from "@/lib/api";
+import type { Period } from "@/lib/period";
 import { formatYear, type View } from "@/lib/timeline";
 import {
   centreOn,
@@ -14,6 +15,7 @@ import {
   stripDrag,
   stripGrip,
   stripMarks,
+  stripOutside,
   stripTicks,
   stripWindow,
   stripYear,
@@ -39,6 +41,7 @@ export function OverviewStrip({
   extent,
   view,
   rows,
+  period,
   width,
   onMove,
   nextGesture,
@@ -50,6 +53,8 @@ export function OverviewStrip({
   view: View;
   /** Every Date row, before any filter: where the marks go. */
   rows: DatedProperty[];
+  /** The Period, its ends in order: the years outside it are greyed out. */
+  period: Period | null;
   width: number;
   /** Show a view; every change of one press shares its gesture id (one step Back). */
   onMove: (next: View, gesture: string) => void;
@@ -142,6 +147,17 @@ export function OverviewStrip({
           );
         })}
       </g>
+      {stripOutside(period, strip).map((r) => (
+        <rect
+          key={r.x}
+          data-testid="tl-strip-outside"
+          x={r.x}
+          y={0}
+          width={r.width}
+          height={BAND_H}
+          className="pointer-events-none fill-muted-foreground/35"
+        />
+      ))}
       <rect
         data-testid="tl-strip-window"
         x={win.x}
