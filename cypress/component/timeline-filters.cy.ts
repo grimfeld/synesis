@@ -200,6 +200,15 @@ const closeFrom = (button: string) => {
   cy.closePopover();
   cy.get(tid(button)).should("have.focus");
 };
+/**
+ * Close the phone's sheet and wait for it to give the focus back to Filter: it does that just after
+ * it has left the page, so a test that goes on at once can have the focus taken from it.
+ */
+const closeSheet = () => {
+  cy.get("body").type("{esc}");
+  cy.get(tid("tl-filter-sheet")).should("not.exist");
+  cy.get(tid("tl-filter")).should("have.focus");
+};
 /** Open a filter, choose in it, and close it. */
 const choose = (button: string, option: string) => {
   cy.get(tid(button)).click();
@@ -500,16 +509,14 @@ describe("Timeline filter row on a phone", () => {
       });
       cy.get(tid("tl-hidden-show")).click();
       cy.get(tid("tl-filter-sheet")).should("have.focus");
-      cy.get("body").type("{esc}");
-      cy.get(tid("tl-filter-sheet")).should("not.exist");
-      cy.get(tid("tl-filter")).should("have.focus");
+      closeSheet();
       entries(["1100–1000 BCE", "Bethlehem", "Places hidden", "Born", "prayer"]);
       cy.get(tid("tl-filter")).click();
       cy.get(tid("tl-filter-clear")).click();
       cy.get(tid("tl-filter-clear")).should("not.exist");
       cy.get(tid("tl-filter-sheet")).should("have.focus");
       cy.get(tid("tl-event-lines-toggle")).should("be.checked");
-      cy.get("body").type("{esc}");
+      closeSheet();
       cy.get(line).should("not.exist");
     });
   });
@@ -517,8 +524,7 @@ describe("Timeline filter row on a phone", () => {
   it("scrolls the entries sideways on one line, a removed one giving the focus to the next, else to Filter", () => {
     cy.get(tid("tl-filter")).click();
     for (const kind of ["event", "place", "concept", "journey"]) cy.get(`${tid("tl-filter-kinds")} [data-value=${kind}]`).click();
-    cy.get("body").type("{esc}");
-    cy.get(tid("tl-filter-sheet")).should("not.exist");
+    closeSheet();
     entries(["Events hidden", "Places hidden", "Concepts hidden", "Journeys hidden"]);
     cy.get(line).should(($l) => {
       expect($l[0].scrollWidth).to.be.greaterThan($l[0].clientWidth);
@@ -798,10 +804,6 @@ describe("The Timeline's view and the Period", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
     cy.get(subjects()).should("have.length.greaterThan", 1);
-    const closeSheet = () => {
-      cy.get("body").type("{esc}");
-      cy.get(tid("tl-filter-sheet")).should("not.exist");
-    };
     now((all) => {
       cy.get(tid("tl-filter")).click();
       cy.get(tid("period-from")).type("1100");
