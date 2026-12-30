@@ -1,10 +1,15 @@
 import {
+  astronomical,
+  axisSpot,
   dragStrip,
+  eventCount,
   laneOf,
   pickByName,
   pickLane,
   plot,
   restoreWheelHint,
+  SPOT_APPROX,
+  SPOT_EXACT,
   stripWindow,
   unseeWheelHint,
   view,
@@ -1268,6 +1273,117 @@ describe("Timeline", () => {
           });
           cy.hubTitle("Adam");
         });
+    });
+  });
+
+  // Adding on an empty spot (#446): nothing is written before Create, and no
+  // gesture on the Timeline changes a Date.
+  const head = "[data-testid=tl-head-plot]";
+  const GUTTER = 150;
+
+  it("opens New Event on a double-click on an empty spot, the Start Date rounded to the zoom, and Cancel writes nothing", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    eventCount().then((before) => {
+      // Zoomed out, single years are too close to aim at: a rounded, approximate year.
+      cy.get(head).then(($h) => {
+        const at = axisSpot($h, GUTTER);
+        cy.get(head).dblclick(at.x, at.y);
+      });
+      cy.get("[data-testid=new-doc-form]").should("be.visible");
+      cy.get("[data-testid=new-doc-type-event]").should("have.attr", "data-state", "on");
+      cy.get("[data-testid=new-start]")
+        .invoke("val")
+        .should("match", SPOT_APPROX)
+        .then((v) => expect(Number(/\d+/.exec(String(v))?.[0]) % 5, "a rounded year").to.equal(0));
+      cy.get("[data-testid=new-end]").should("have.value", "");
+      // Cancel writes nothing and gives the focus back to the Timeline.
+      cy.get("[data-testid=new-doc-cancel]").click();
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+      cy.get("[data-testid=timeline]").should("have.focus");
+      eventCount().should("equal", before);
+    });
+    // Zoomed in until a year is wide: the exact year under the pointer.
+    cy.get("[data-testid=timeline]").focus().type("++++++++++");
+    cy.get(plot).should(($p) => expect(view($p).span).to.be.lessThan(20));
+    cy.get(plot).then(($p) => {
+      const { from, to } = view($p);
+      cy.get(head).then(($h) => {
+        const at = axisSpot($h, GUTTER);
+        cy.get(head).dblclick(at.x, at.y);
+      });
+      cy.get("[data-testid=new-start]")
+        .invoke("val")
+        .should("match", SPOT_EXACT)
+        .then((v) => expect(astronomical(String(v))).to.be.closeTo((from + to) / 2, 1.5));
+      cy.get("[data-testid=new-doc-cancel]").click();
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+    });
+  });
+
+  it("creates the Event a double-click on an empty spot opened, with the Start Date it was given", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get(head).then(($h) => {
+      const at = axisSpot($h, GUTTER, 0.3);
+      cy.get(head).dblclick(at.x, at.y);
+    });
+    cy.get("[data-testid=new-start]")
+      .invoke("val")
+      .then((start) => {
+        cy.get("[data-testid=new-doc-title]").type("Cy spot Event");
+        cy.get("[data-testid=submit-doc]").click();
+        cy.get("[data-testid=new-doc-form]").should("not.exist");
+        cy.docByTitle("Cy spot Event").then((ev: { id: string }) =>
+          cy.bridge<{ frontmatter: Record<string, unknown> }>("get_document", { id: ev.id }).then((d) => {
+            expect(d.frontmatter.start).to.equal(start);
+          }),
+        );
+      });
+  });
+
+  it("fills in the picked Character or Place on a double-click on an empty spot of its Lane", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    /** A double-click below the picked Lane's marks, where only its labels are. */
+    const onPickedLane = () =>
+      cy.get("[data-testid=tl-pick-plot]").then(($p) => {
+        const r = $p[0].getBoundingClientRect();
+        cy.get("[data-testid=tl-pick-plot]").dblclick(GUTTER + (r.width - GUTTER - 24) * 0.97, r.height - 3);
+      });
+    cy.docByTitle("David").then((david: { id: string }) => {
+      pickByName(david.id);
+      onPickedLane();
+      cy.get("[data-testid=new-start]").invoke("val").should("match", /\d+ (BCE|CE)$/);
+      cy.get(`[data-testid=new-characters-row][data-id=${david.id}]`).should("exist");
+      cy.get("[data-testid=event-place]").should("have.value", "");
+      cy.get("[data-testid=new-doc-cancel]").click();
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+    });
+    cy.docByTitle("Judah").then((judah: { id: string }) => {
+      pickByName(judah.id);
+      onPickedLane();
+      cy.get("[data-testid=event-place]").should("have.value", "Judah");
+      cy.get("[data-testid=new-characters-row]").should("not.exist");
+      cy.get("[data-testid=new-doc-cancel]").click();
+    });
+    // Off the picked Lane, the window has neither.
+    cy.get(head).then(($h) => {
+      const at = axisSpot($h, GUTTER);
+      cy.get(head).dblclick(at.x, at.y);
+    });
+    cy.get("[data-testid=new-doc-form]").should("be.visible");
+    cy.get("[data-testid=event-place]").should("have.value", "");
+    cy.get("[data-testid=new-characters-row]").should("not.exist");
+  });
+
+  it("adds nothing on a double-click on a Cluster, a Lane's name or the gutter", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    eventCount().then((before) => {
+      cy.get(head).dblclick(GUTTER / 2, 6);
+      cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-lane-name]").dblclick();
+      cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]").first().dblclick({ force: true });
+      cy.wait(300); // the engine writes the Date before the window opens
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+      cy.get("h1").should("contain", "Timeline");
+      eventCount().should("equal", before);
     });
   });
 

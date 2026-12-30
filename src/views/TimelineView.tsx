@@ -13,7 +13,9 @@
 // (`TimelinePickedLane`), a band marks its years through every Lane and the
 // Subjects sharing none are dimmed; a double-click opens a Hub. The picked
 // Lane has Open Hub, Zoom to its years and Hide; on a phone it opens in a
-// sheet from the bottom, the Timeline usable above it.
+// sheet from the bottom, the Timeline usable above it. A double-click, or a
+// press and hold on touch, on an empty spot opens New Event with the Start
+// Date of that spot (`spotDate`), and on the picked Lane its Subject too.
 import {
   useCallback,
   useEffect,
@@ -70,7 +72,9 @@ import {
   lifePlaces,
   markName,
   pickedLane,
+  spotEventFields,
 } from "@/lib/timelinePick";
+import { spotDate } from "@/lib/timelineInput";
 import { useTimelineView } from "@/lib/useTimelineView";
 import { MOD } from "@/lib/keys";
 import { hideLane } from "@/lib/timelineFilters";
@@ -81,7 +85,7 @@ import { TimelineFilters } from "@/components/TimelineFilters";
 import { PeriodBar } from "@/components/PeriodBar";
 import { Input } from "@/components/ui/input";
 import { useStore } from "@/lib/store";
-import { propertyLabel, useFormat, useT } from "@/i18n";
+import { propertyLabel, useFormat, useLang, useT } from "@/i18n";
 import { OverviewStrip } from "@/components/OverviewStrip";
 import { OutsideDates } from "@/components/OutsideDates";
 import { ViewHeader } from "@/components/ViewHeader";
@@ -278,9 +282,20 @@ function ClusterCard({
   );
 }
 
+/**
+ * The plot `target` is an empty spot of (none of a mark, a Cluster, a Lane
+ * name or a button), or null: where a double-click or a hold adds an Event.
+ */
+function emptySpot(target: EventTarget | null): Element | null {
+  if (!(target instanceof Element)) return null;
+  if (target.closest("[data-mark], foreignObject, button")) return null;
+  return target.closest("svg[data-plot]");
+}
+
 export function TimelineView() {
   const s = useStore();
   const t = useT();
+  const lang = useLang();
   const host = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
   const fadeIds = useFadeIds();
@@ -410,6 +425,7 @@ export function TimelineView() {
     laneH: LANE_H,
     hintSeen: s.settings?.timeline_wheel_hint_seen,
     onHintShown: s.markWheelHintSeen,
+    onHold: (at) => addAt(at.target, at.clientX),
   });
   const x = useCallback(
     (y: number) => GUTTER + ((y - from) / (to - from)) * plotW,
@@ -716,6 +732,36 @@ export function TimelineView() {
     </div>
   );
   const eraLabels = { bce: t.bce, ce: t.ce };
+  // Whether the first click of a double-click was on an empty spot: one on a
+  // Cluster zooms, and its second click may land on a spot it emptied.
+  const firstOnSpot = useRef(false);
+  /**
+   * A double-click or a hold at `clientX` on `target`: on an empty spot of a
+   * plot (no mark, Cluster, Lane name or button), New Event opens with that
+   * spot's Start Date, written by the engine in the app language, and on the
+   * picked Lane its Character or Place. Nothing is written before Create;
+   * Cancel gives the focus back to the Timeline.
+   */
+  function addAt(target: EventTarget | null, clientX: number) {
+    const plot = emptySpot(target);
+    if (!plot) return;
+    const left = plot.getBoundingClientRect().left;
+    const at = spotDate(clientX - left, [from, to], { gutter: GUTTER, width: plotW });
+    if (!at) return;
+    const subject = plot.getAttribute("data-plot") === "pick" ? picked : null;
+    const docs = s.docs;
+    host.current?.focus({ preventScroll: true });
+    api
+      .writeDate(at, lang, "")
+      .then((start) =>
+        s.setDialog({
+          kind: "new",
+          type: "event",
+          fields: spotEventFields(start, subject, docs),
+        }),
+      )
+      .catch(console.error);
+  }
 
   return (
     <div
@@ -724,13 +770,17 @@ export function TimelineView() {
       // is under the pointer now (another Lane's mark, name or hide button),
       // so its second click does nothing; any other first click forgets it.
       onClickCapture={(e) => {
-        if (e.detail <= 1) clicked.current = null;
-        else if (clicked.current) e.stopPropagation();
+        if (e.detail <= 1) {
+          clicked.current = null;
+          firstOnSpot.current = emptySpot(e.target) != null;
+        } else if (clicked.current) e.stopPropagation();
       }}
-      onDoubleClick={() => {
+      onDoubleClick={(e) => {
         const id = clicked.current;
         clicked.current = null;
         if (id) s.openDoc(id);
+        else if (firstOnSpot.current) addAt(e.target, e.clientX);
+        firstOnSpot.current = false;
       }}
       // Escape closes the pick, from anywhere in the view (not from a
       // popover's portal, which handles its own Escape).
@@ -888,6 +938,7 @@ export function TimelineView() {
               <div className="relative">
                 <svg
                   data-testid="tl-head-plot"
+                  data-plot="head"
                   width={svgW}
                   height={headH}
                   className={plotClass}
@@ -964,6 +1015,8 @@ export function TimelineView() {
             </div>
             {/* The Lanes that scroll. */}
             <svg
+              data-testid="tl-body-plot"
+              data-plot="body"
               width={svgW}
               height={bodyH}
               className={plotClass}

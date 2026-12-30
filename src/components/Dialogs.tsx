@@ -1580,7 +1580,7 @@ function NewDocument({
         {TYPE_FIELDS[type]?.({ f, set, title, setTitle, s, t, sourceRef })}
         {error && <div className="text-sm text-destructive">{error}</div>}
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" data-testid="new-doc-cancel" onClick={onClose}>
             {t.cancel}
           </Button>
           <Button type="submit" data-testid="submit-doc" disabled={busy}>

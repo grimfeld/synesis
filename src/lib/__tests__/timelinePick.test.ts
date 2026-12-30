@@ -2,6 +2,7 @@
 // years, and which other Subjects share none of them.
 import { describe, expect, it } from "vitest";
 import type { DatedProperty, DocSummary, DocType, PlaceTie } from "../api";
+import { FRONTMATTER } from "../docTypes";
 import { buildLanes, placeMarks, TIMELINE_LIMITS, type Lane, type Mark } from "../timeline";
 import {
   clusterGesture,
@@ -14,6 +15,7 @@ import {
   lifePlaces,
   pickedLabelItems,
   pickedLane,
+  spotEventFields,
   stackLabels,
   LABEL_GAP,
 } from "../timelinePick";
@@ -541,5 +543,34 @@ describe("layoutPickedLane", () => {
           if (a !== b && a.line === b.line && a.x <= b.x)
             expect(a.x + w(a.text) + LABEL_GAP, `seed ${seed}: ${a.key} / ${b.key}`).toBeLessThanOrEqual(b.x + 1e-9);
     }
+  });
+});
+
+describe("spotEventFields", () => {
+  // What the New Event window opens with after a double-click on an empty
+  // spot (#446), read back as the front matter Create would write.
+  const written = (fields: Record<string, string>) => FRONTMATTER.event!(fields);
+
+  it("fills in only the Start Date off a picked Lane", () => {
+    expect(written(spotEventFields("c. 1500 BCE", null, []))).toEqual({ start: "c. 1500 BCE" });
+  });
+
+  it("names the picked Character", () => {
+    const paul = doc("Paul");
+    const fields = spotEventFields("33 CE", lane(paul, []), [paul]);
+    expect(written(fields)).toEqual({ start: "33 CE", characters: ["[[Paul]]"] });
+  });
+
+  it("names the picked Place", () => {
+    const ephesus = doc("Ephesus", "place");
+    const fields = spotEventFields("33 CE", lane(ephesus, []), [ephesus]);
+    expect(written(fields)).toEqual({ start: "33 CE", place: "[[Ephesus]]" });
+  });
+
+  it("names no other kind of Subject", () => {
+    const journey = doc("First journey", "journey");
+    expect(written(spotEventFields("33 CE", lane(journey, []), [journey]))).toEqual({
+      start: "33 CE",
+    });
   });
 });
