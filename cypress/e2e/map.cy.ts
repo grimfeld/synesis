@@ -24,7 +24,7 @@ describe("Map", () => {
 
   /** Go to the Map and Show all: it first opens on Israel and the Jordan valley. */
   const goToMap = () => {
-    goToMap();
+    cy.runCommand("Go to Map");
     showAll();
   };
   /** The view the Map shows, as `zoom@centre`. */
