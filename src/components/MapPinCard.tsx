@@ -37,10 +37,15 @@ export function MapPinCard({ map, at, card, height, sheet, focus, onClose, onOpe
   const el = useRef<HTMLDivElement>(null);
   const [lat, lon] = at;
 
-  // Beside its pin, again on every frame the Map moves.
+  // Beside its pin, again on every frame the Map moves. As a sheet it has no
+  // place of its own: its classes stand it on the bottom edge.
   useLayoutEffect(() => {
     const box = el.current;
-    if (!box || sheet) return;
+    if (!box) return;
+    if (sheet) {
+      box.style.left = box.style.top = box.style.maxHeight = "";
+      return;
+    }
     const place = () => {
       const p = map.project([lon, lat]);
       const c = map.getContainer();

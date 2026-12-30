@@ -292,6 +292,30 @@ describe("Map: a Place's card", () => {
       cy.get("[data-testid=map-type]").should("be.visible");
     });
   }
+
+  it("turns into a sheet with no position of its own when the window narrows, and stands beside its pin again once it widens", () => {
+    openMap();
+    pin("Jerusalem").click({ force: true });
+    card().should("have.attr", "data-layout", "card");
+    card().should(($c) => expect($c[0].style.left, "placed beside its pin").not.to.equal(""));
+    cy.viewport(390, 700);
+    card().should("have.attr", "data-layout", "sheet");
+    card().should(($c) => {
+      const s = $c[0].style;
+      expect([s.left, s.top, s.maxHeight], "no inline place nor height").to.deep.equal(["", "", ""]);
+    });
+    cy.viewport(1400, 900);
+    card().should("have.attr", "data-layout", "card");
+    pin("Jerusalem").should(($p) => {
+      const p = $p[0].getBoundingClientRect();
+      const box = $p[0].ownerDocument.querySelector<HTMLElement>("[data-testid=map-pin-card]")!;
+      const c = box.getBoundingClientRect();
+      expect(box.style.left, "placed again").not.to.equal("");
+      // Above or below its pin, centred on it where the Map leaves room, as `cardPlace` puts it.
+      expect(c.bottom <= p.top || c.top >= p.bottom, "beside its pin, never over it").to.equal(true);
+      expect(Math.min(Math.abs(c.bottom - p.top), Math.abs(c.top - p.bottom)), "next to it").to.be.lessThan(60);
+    });
+  });
 });
 
 // What the card holds (#437): only what the Vault records, each part left out
