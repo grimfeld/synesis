@@ -430,9 +430,14 @@ static BY_TITLE: Lazy<HashMap<String, Vec<usize>>> = Lazy::new(|| {
 
 /// A name as a title compares: [`key`], without the source's number.
 fn title_key(name: &str) -> String {
-    key(name
-        .trim_end_matches(|c: char| c.is_ascii_digit())
-        .trim_end())
+    key(plain_name(name))
+}
+
+/// A source name without its number ("Antioch 2" is "Antioch"): what a
+/// Place is called.
+pub fn plain_name(name: &str) -> &str {
+    name.trim_end_matches(|c: char| c.is_ascii_digit())
+        .trim_end()
 }
 
 /// Great-circle distance in km.
@@ -497,6 +502,39 @@ pub fn entry_of(p: &VaultPlace) -> Option<&'static str> {
         [(i, Tie::Name)] if p.at.is_none() => Some(&PLACES[i].hit.id),
         _ => None,
     }
+}
+
+/// What linking a Place without an ID offers (PLAN §50): the Bible places it
+/// may be, by the rule [`recognize`] follows, and whether the review ticks
+/// the one it is. Ticked only when that one is the same by name and
+/// position, within [`SAME_PLACE_KM`] (a region's too); a shared name with
+/// no single place nearby, a position far from it, or no position, leaves
+/// every choice unticked. `None` for a Place with a `bible_place`, or
+/// a name the list does not have.
+pub fn link_choices(p: &VaultPlace) -> Option<(Vec<GazetteerHit>, bool)> {
+    if p.bible_place.is_some() {
+        return None;
+    }
+    let ties = ties_of(p);
+    if ties.is_empty() {
+        return None;
+    }
+    // A region is the same by its name alone; ticked only when the Place is
+    // put close to it too, measured as [`ties_of`] measures.
+    let close = |i: usize| {
+        p.at.is_some_and(|at| {
+            let place = &PLACES[i];
+            km(at, place.source) <= SAME_PLACE_KM
+                || km(at, (place.hit.lat, place.hit.lon)) <= SAME_PLACE_KM
+        })
+    };
+    let sure = matches!(ties[..], [(i, Tie::Same)] if close(i));
+    Some((
+        ties.into_iter()
+            .map(|(i, _)| PLACES[i].hit.clone())
+            .collect(),
+        sure,
+    ))
 }
 
 /// `hits` with the Vault's Places tied to each ([`GazetteerHit::vault`]).
