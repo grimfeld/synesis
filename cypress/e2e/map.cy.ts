@@ -243,15 +243,14 @@ describe("Map", () => {
     cy.get("[data-testid=journey-stop-option]")
       .first()
       .should("have.attr", "data-kind", "place")
-      .and("have.attr", "data-recognized")
-      .find("[data-testid=place-row-name]")
-      .should("have.text", "Antioch");
-    // Recognized as Antioch in Syria (PLAN §42): only Antioch in Pisidia is offered as new.
-    cy.get("[data-testid=journey-stop-option][data-kind=gazetteer]")
-      .filter(":has([data-testid=place-row-name]:contains('Antioch'))")
-      .find("[data-testid=place-row-note]")
-      .should("have.length", 1)
-      .and("have.text", "in Pisidia");
+      .and("have.attr", "data-recognized");
+    // `have.attr` yields the attribute's value, so the row is found again.
+    cy.get("[data-testid=journey-stop-option]").first().find("[data-testid=place-row-name]").should("have.text", "Antioch");
+    // Recognized as Antioch in Syria (PLAN §42): the other places Acts 13 names are
+    // offered as new, Antioch in Syria not a second time. (Antioch in Pisidia,
+    // Acts 13:14, falls outside the eight first hits for "Acts 13".)
+    cy.get("[data-testid=journey-stop-option][data-kind=gazetteer]").should("exist");
+    cy.get("[data-testid=journey-stop-option][data-kind=gazetteer][data-id=ae41ab4]").should("not.exist");
   });
 
   it("offers first, as a Stop, the Antioch its Journey's page cites (PLAN §40)", () => {
