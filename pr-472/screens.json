@@ -38,5 +38,15 @@
   {
     "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-472/10.png",
     "caption": "Topographic, zoomed in: contours"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-472/demo.gif",
+    "caption": "Try it steps 1–2 in one run",
+    "kind": "gif"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-472/demo.mp4",
+    "caption": "Try it steps 1–2 in one run",
+    "kind": "video"
   }
 ]
