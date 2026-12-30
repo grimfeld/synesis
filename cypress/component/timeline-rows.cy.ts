@@ -608,7 +608,11 @@ describe("Timeline rows", () => {
       const mark = `${laneOf(id)} [data-testid=tl-mark]`;
       const ring = `${laneOf(id)} [data-testid=tl-name-focus-ring]`;
       const plotLeft = () => Cypress.$(plot).last()[0].getBoundingClientRect().left + PLOT_LEFT;
+      // From a real Tab, so the focus is one the browser shows.
+      cy.get("[data-testid=tl-section-title]").first().focus();
+      cy.press(Cypress.Keyboard.Keys.TAB);
       cy.get(mark).focus();
+      cy.get(`${laneOf(id)} [data-testid=tl-focus-ring]`).should("not.have.css", "display", "none");
       // Its mark in sight, the ring around it is enough.
       cy.get(ring).should("not.exist");
       // Zoomed in, so there are years to move on to.
