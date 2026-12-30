@@ -3,7 +3,7 @@
 // commands are the e2e suite's own (commands.ts), so a case moves between the
 // two with few changes; the ones that go through the dev bridge are replaced.
 import "./commands";
-import { failOnConsoleErrors, hideScrollbars, onlyChosenCases } from "./page";
+import { failOnConsoleErrors, hideScrollbars, needWebGL2, onlyChosenCases } from "./page";
 import { answerCommand, emitEvent, engineCall, fileTask, installInvoke, startEngine, VAULT, type Answer } from "./engine";
 
 declare global {
@@ -60,6 +60,7 @@ Cypress.Commands.overwrite("stubSkinGallery", (_http, opts: { fail?: boolean } =
 });
 
 onlyChosenCases();
+needWebGL2();
 before(hideScrollbars);
 // For a spec's own `before`, which asks the engine something ahead of any test.
 before(() => {

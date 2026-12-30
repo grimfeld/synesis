@@ -18,9 +18,17 @@ import {
   gazetteerTitle,
   hitName,
   lookupChoices,
+  pickedPlace,
+  placeFields,
   placeRow,
   stopChoices,
   bezierLeg,
+  legArrow,
+  toScreen,
+  onScreen,
+  extentOf,
+  hiddenAt,
+  placeBoxes,
   controlPoint,
   filterPlaces,
   NO_FACTS,
@@ -185,6 +193,27 @@ describe("route geometry", () => {
     expect(leg[leg.length - 1]).toEqual(B);
   });
 
+  it("points a leg's arrow along it as drawn on screen, north up", () => {
+    // CSS degrees, clockwise from east: the screen's y grows downwards.
+    expect(legArrow([[0, 0], [0, 1], [0, 2]])!.angle).toBeCloseTo(0, 5);
+    expect(legArrow([[0, 0], [1, 0], [2, 0]])!.angle).toBeCloseTo(-90, 5);
+    expect(legArrow([[2, 0], [1, 0], [0, 0]])!.angle).toBeCloseTo(90, 5);
+    expect(Math.abs(legArrow([[0, 2], [0, 1], [0, 0]])!.angle)).toBeCloseTo(180, 5);
+  });
+
+  it("turns an arrow by Mercator's stretch, not by raw degrees", () => {
+    // At 60° north a degree of latitude is drawn twice as tall as a degree of
+    // longitude is wide, so a step of one each way rises at atan(2), not 45°.
+    const leg: LatLon[] = [[60, 10], [60.001, 10.001], [60.002, 10.002]];
+    expect(legArrow(leg)!.angle).toBeCloseTo(-63.43, 1);
+  });
+
+  it("sets the arrow on the leg, past its middle", () => {
+    const leg = bezierLeg(A, B);
+    const arrow = legArrow(leg)!;
+    expect(arrow.at).toEqual(leg[Math.floor(leg.length * 0.6)]);
+  });
+
   it("cycles the palette by index, wrapping and never going negative", () => {
     expect(routeToken(0)).toBe(ROUTE_TOKENS[0]);
     expect(routeToken(ROUTE_TOKENS.length)).toBe(ROUTE_TOKENS[0]);
@@ -254,6 +283,8 @@ const BOOKS = [
 ];
 // Packed VerseIds: book * 1_000_000 + chapter * 1000 + verse.
 const v = (book: number, chapter: number, verse: number) => book * 1_000_000 + chapter * 1000 + verse;
+// What the engine's lookup says the Vault holds of a hit (PLAN §43).
+const same = (...docs: string[]): Partial<GazetteerHit> => ({ vault: docs.map((doc) => ({ doc, tie: "same" as const })) });
 
 describe("stopChoices", () => {
   const places = [place("a", "Antioch"), place("p", "Pisidian Antioch"), place("c", "Corinth")];
@@ -271,6 +302,9 @@ describe("stopChoices", () => {
     note_fr: null,
     kind: null,
     cited_verse: null,
+    share_en: "alone",
+    share_fr: "alone",
+    vault: [],
     ...more,
   });
   // The two Antiochs as the bundled list gives them (#406).
@@ -295,7 +329,8 @@ describe("stopChoices", () => {
 
   it("puts the Vault's Places first, best match first", () => {
     const got = stopChoices("antioch", places, [hit("Antioch 2", 36, 36)], BOOKS, "en");
-    expect(got.map((c) => (c.kind === "place" ? c.doc.title : `+${c.title}`))).toEqual(["Antioch", "Pisidian Antioch"]);
+    // The engine did not recognize either as the list's Antioch: it is offered after them.
+    expect(got.map((c) => (c.kind === "place" ? c.doc.title : `+${c.title}`))).toEqual(["Antioch", "Pisidian Antioch", "+Antioch"]);
   });
 
   it("offers gazetteer entries the Vault does not hold, as a plain title with their row", () => {
@@ -311,7 +346,7 @@ describe("stopChoices", () => {
   });
 
   it("does not offer to create a Place the Vault already holds", () => {
-    const got = stopChoices("cor", places, [hit("Corinth", 37.9, 22.9)], BOOKS, "en");
+    const got = stopChoices("cor", places, [hit("Corinth", 37.9, 22.9, same("c"))], BOOKS, "en");
     expect(got.map((c) => c.kind)).toEqual(["place"]);
   });
 
@@ -384,7 +419,7 @@ describe("stopChoices", () => {
   it("does not offer a place the Vault holds under its other language's name", () => {
     const ephesus = hit("Ephesus", 37.9, 27.3, { name_fr: "Éphèse" });
     const kinds = (title: string, lang: "en" | "fr") =>
-      stopChoices("eph", [place("e", title)], [ephesus], BOOKS, lang).map((c) => c.kind);
+      stopChoices("eph", [place("e", title)], [{ ...ephesus, ...same("e") }], BOOKS, lang).map((c) => c.kind);
     expect(kinds("Ephesus", "fr")).toEqual(["place"]);
     expect(kinds("Éphèse", "en")).toEqual(["place"]);
   });
@@ -392,13 +427,54 @@ describe("stopChoices", () => {
   it("offers a held Place a Passage search finds, after the name matches and before the list's (#405)", () => {
     // "Acts 13" matches no title: the search answers by the places Acts 13 names.
     const vault = [place("cy", "Cyprus"), place("ac", "Acts 13 notes place"), place("sa", "Salamis")];
-    const hits = [hit("Seleucia", 36, 35), hit("Cyprus", 35, 33), hit("Salamis", 35.2, 33.9), hit("Paphos", 34.8, 32.4)];
+    const hits = [
+      hit("Seleucia", 36, 35),
+      hit("Cyprus", 35, 33, same("cy")),
+      hit("Salamis", 35.2, 33.9, same("sa")),
+      hit("Paphos", 34.8, 32.4),
+    ];
     const got = stopChoices("Acts 13", vault, hits, BOOKS, "en");
     expect(got.map((c) => (c.kind === "place" ? c.doc.id : `+${c.title}`))).toEqual(["ac", "cy", "sa", "+Seleucia", "+Paphos"]);
   });
 
+  it("marks a recognized Place as the user's own and offers the other Antioch (PLAN §43)", () => {
+    // The Vault's "Antioch" is Antioch in Syria (by its ID): Pisidia is still offered.
+    const vault = [place("a", "Antioch")];
+    const got = stopChoices("antioch", vault, [{ ...syria, ...same("a") }, pisidia], BOOKS, "en");
+    expect(got.map((c) => (c.kind === "place" ? c.doc.id : c.hit.id))).toEqual(["a", "a6c704a"]);
+    // The user's own row reads its title, with what the list knows of it.
+    expect(got[0]).toMatchObject({ kind: "place", row: { name: "Antioch", note: "in Syria", count: 18 } });
+    // A Place renamed since, found by its ID: listed after the title matches, marked.
+    const renamed = stopChoices("antioch", [place("h", "Home church")], [{ ...syria, ...same("h") }, pisidia], BOOKS, "en");
+    expect(renamed.map((c) => (c.kind === "place" ? c.row?.name : c.hit.id))).toEqual(["Home church", "a6c704a"]);
+  });
+
+  it("offers a Place of the Vault's title as new when the engine does not recognize it", () => {
+    // The Vault's Corinth is somewhere else: both rows, the list's with its verses.
+    const far = hit("Corinth", 37.9, 22.9, { vault: [{ doc: "c", tie: "name" }], first_verses: [v(44, 18, 1)] });
+    const got = stopChoices("cor", places, [far], BOOKS, "en");
+    expect(got.map((c) => c.kind)).toEqual(["place", "gazetteer"]);
+    expect(got[0]).toEqual({ kind: "place", doc: places[2] });
+    expect(got[1]).toMatchObject({ row: { name: "Corinth", verses: ["Actes 18:1"] } });
+    // Found by a Passage, the Place of that name is listed too.
+    const byPassage = stopChoices("Acts 18", places, [far], BOOKS, "en");
+    expect(byPassage.map((c) => (c.kind === "place" ? c.doc.id : `+${c.title}`))).toEqual(["c", "+Corinth"]);
+  });
+
+  it("asks which one when the Vault's Place lies near two of that name (the Jerichos)", () => {
+    const j1 = hit("Jericho 1", 31.87, 35.44, { id: "j1", verses: 57 });
+    const j2 = hit("Jericho 2", 31.85, 35.44, { id: "j2", verses: 1 });
+    const unsure = { vault: [{ doc: "j", tie: "unsure" as const, near: [j1, j2] }] };
+    const vault = [place("j", "Jericho")];
+    const got = stopChoices("jer", vault, [{ ...j1, ...unsure }, { ...j2, ...unsure }], BOOKS, "en");
+    expect(got.map((c) => (c.kind === "place" ? c.doc.id : c.hit.id))).toEqual(["j", "j1", "j2"]);
+    expect(got[1]).toMatchObject({ kind: "gazetteer", ask: { doc: vault[0], near: [j1, j2] } });
+    // Not asked without a tie of that kind.
+    expect(stopChoices("jer", [], [j1], BOOKS, "en")[0]).not.toHaveProperty("ask");
+  });
+
   it("lists a held Place once when its title matches too", () => {
-    const got = stopChoices("cyp", [place("cy", "Cyprus")], [hit("Cyprus", 35, 33)], BOOKS, "en");
+    const got = stopChoices("cyp", [place("cy", "Cyprus")], [hit("Cyprus", 35, 33, same("cy"))], BOOKS, "en");
     expect(got.map((c) => (c.kind === "place" ? c.doc.id : c.title))).toEqual(["cy"]);
   });
 });
@@ -418,6 +494,9 @@ describe("placeRow", () => {
     note_fr: null,
     kind: null,
     cited_verse: null,
+    share_en: "alone",
+    share_fr: "alone",
+    vault: [],
     ...more,
   });
 
@@ -483,6 +562,9 @@ describe("lookupChoices (the shared Place picker's Bible places)", () => {
     note_fr: null,
     kind: null,
     cited_verse: null,
+    share_en: "alone",
+    share_fr: "alone",
+    vault: [],
     ...more,
   });
 
@@ -510,16 +592,17 @@ describe("lookupChoices (the shared Place picker's Bible places)", () => {
     expect(got.map((c) => (c.kind === "gazetteer" ? [c.title, c.row.name] : null))).toEqual([["Éphèse", "Éphèse"]]);
   });
 
-  it("leaves out a Bible place the Vault already holds under that name", () => {
-    expect(lookupChoices("cor", [place("c", "Corinth")], [hit("Corinth", 37)], BOOKS, "en")).toEqual([]);
+  it("leaves out a Bible place the Vault already holds, listing the Place for the picker to mark", () => {
+    const got = lookupChoices("cor", [place("c", "Corinth")], [hit("Corinth", 37, same("c"))], BOOKS, "en");
+    expect(got.map((c) => c.kind)).toEqual(["place"]);
   });
 
   it("offers a held Place the picker's own matches miss, before the Bible places (#405)", () => {
     // "Acts 13" finds no Place by title or Alias, yet the Vault holds Cyprus.
     const cyprus = place("cy", "Cyprus");
-    const got = lookupChoices("Acts 13", [cyprus], [hit("Seleucia", 36), hit("Cyprus", 35)], BOOKS, "en");
+    const got = lookupChoices("Acts 13", [cyprus], [hit("Seleucia", 36), hit("Cyprus", 35, same("cy"))], BOOKS, "en");
     expect(got.map((c) => (c.kind === "place" ? c.doc.id : c.title))).toEqual(["cy", "Seleucia"]);
-    expect(got[0]).toEqual({ kind: "place", doc: cyprus });
+    expect(got[0]).toMatchObject({ kind: "place", doc: cyprus, row: { name: "Cyprus", verses: ["Actes 13:14"] } });
   });
 });
 
@@ -722,5 +805,230 @@ describe("legendKinds", () => {
     expect(l.kinds.map((k) => k.name)).toEqual(["settlement", "site"]);
     expect(l.plain).toBe(true);
     expect(legendKinds([kindOf("oasis", cat)], cat)).toEqual({ kinds: [cat[5]], plain: false });
+  });
+});
+
+describe("pickedPlace (the names a picked Bible place gets, PLAN §43)", () => {
+  const hit = (name: string, more: Partial<GazetteerHit> = {}): GazetteerHit => ({
+    id: `id-${name}`,
+    name,
+    lat: 1,
+    lon: 2,
+    modern_name: "",
+    name_fr: null,
+    verses: 3,
+    first_verses: [],
+    names: [],
+    note: null,
+    note_fr: null,
+    kind: null,
+    cited_verse: null,
+    share_en: "alone",
+    share_fr: "alone",
+    vault: [],
+    ...more,
+  });
+  const ephesus = hit("Ephesus", { id: "a5feb15", name_fr: "Éphèse", modern_name: "Selçuk", names: ["Ephesian"] });
+  const syria = hit("Antioch 1", {
+    id: "ae41ab4",
+    name_fr: "Antioche",
+    note: "in Syria",
+    note_fr: "de Syrie",
+    share_en: "most_mentioned",
+    share_fr: "most_mentioned",
+  });
+  const pisidia = hit("Antioch 2", {
+    id: "a6c704a",
+    name_fr: "Antioche",
+    note: "in Pisidia",
+    note_fr: "de Pisidie",
+    share_en: "other",
+    share_fr: "other",
+  });
+  const names = (h: GazetteerHit, lang: "en" | "fr", vault: DocSummary[] = []) => {
+    const { title, aliases } = pickedPlace(h, lang, vault);
+    return { title, aliases };
+  };
+
+  it("is titled in the app's language, its other-language name an Alias", () => {
+    expect(names(ephesus, "fr")).toEqual({ title: "Éphèse", aliases: ["Ephesus"] });
+    expect(names(ephesus, "en")).toEqual({ title: "Ephesus", aliases: ["Éphèse"] });
+  });
+
+  it("adds no Alias when both names are the same, and never a modern name or another spelling", () => {
+    const corinth = hit("Corinth", { name_fr: "Corinth", modern_name: "Korinthos", names: ["Corinthian"] });
+    expect(names(corinth, "fr")).toEqual({ title: "Corinth", aliases: [] });
+    // No French name: offered under the English one in French too.
+    expect(names(hit("Hamath 1", { modern_name: "Hama" }), "fr")).toEqual({ title: "Hamath", aliases: [] });
+  });
+
+  it("gives the most-mentioned of a shared name the plain title", () => {
+    expect(names(syria, "en")).toEqual({ title: "Antioch", aliases: ["Antioche"] });
+    expect(names(syria, "fr")).toEqual({ title: "Antioche", aliases: ["Antioch"] });
+  });
+
+  it("says which the others are, with the plain name as an Alias", () => {
+    expect(names(pisidia, "fr")).toEqual({ title: "Antioche (de Pisidie)", aliases: ["Antioche", "Antioch"] });
+    expect(names(pisidia, "en")).toEqual({ title: "Antioch (of Pisidia)", aliases: ["Antioch", "Antioche"] });
+  });
+
+  it("says which the most-mentioned is when the plain title is taken, renaming nothing", () => {
+    // The Vault already has an "Antioch" (Pisidia, picked earlier): Syria says which it is.
+    const vault = [place("p", "Antioch")];
+    expect(names(syria, "en", vault)).toEqual({ title: "Antioch (of Syria)", aliases: ["Antioch", "Antioche"] });
+    expect(names(syria, "fr", [place("p", "antioche")])).toEqual({
+      title: "Antioche (de Syrie)",
+      aliases: ["Antioche", "Antioch"],
+    });
+    // A name of its own keeps its title: which page it is is the pickers' question (#457).
+    expect(names(ephesus, "en", [place("e", "Ephesus")]).title).toBe("Ephesus");
+  });
+
+  it("never gives a French title an English note: the modern name, else the plain title", () => {
+    const other = hit("Aphek 2", { note: "in Asher", share_fr: "other", share_en: "other" });
+    expect(names(other, "fr").title).toBe("Aphek");
+    expect(names(other, "en").title).toBe("Aphek (of Asher)");
+    const afeq = hit("Aphek 3", { note: "in Asher", modern_name: "Tel Afeq", share_fr: "other", share_en: "other" });
+    expect(names(afeq, "fr").title).toBe("Aphek (Tel Afeq)");
+  });
+
+  it("never puts a sentence note in a title, only a short 'in' or 'of' label", () => {
+    const cush = hit("Cush 2", {
+      note: "Babylonia may refer to the Kassites",
+      modern_name: "Babylonia",
+      share_en: "other",
+      share_fr: "other",
+    });
+    expect(names(cush, "en").title).toBe("Cush (Babylonia)");
+    expect(names(cush, "fr").title).toBe("Cush (Babylonia)");
+    const south = hit("South 2", {
+      note: "the context is a reference to the queen of Sheba who visited Solomon",
+      share_en: "other",
+    });
+    expect(names(south, "en").title).toBe("South");
+    const ofX = hit("Bethlehem 2", { note: "of Zebulun", share_en: "other" });
+    expect(names(ofX, "en").title).toBe("Bethlehem (of Zebulun)");
+  });
+
+  it("says which a place is by its modern name when the list gives no note", () => {
+    const jericho2 = hit("Jericho 2", { modern_name: "Tell el Alayiq", share_en: "other", share_fr: "other" });
+    expect(names(jericho2, "en")).toEqual({ title: "Jericho (Tell el Alayiq)", aliases: ["Jericho"] });
+    // Nothing to tell it apart: the plain title.
+    expect(names(hit("Jericho 3", { share_en: "other" }), "en").title).toBe("Jericho");
+  });
+
+  it("writes the bible_place ID and the Aliases with its position", () => {
+    expect(pickedPlace(pisidia, "en", []).fields).toEqual({
+      ...placeFields(pisidia),
+      bible_place: "a6c704a",
+      aliases: ["Antioch", "Antioche"],
+    });
+    expect(placeFields(pisidia)).toMatchObject({ bible_place: "a6c704a", lat: 1, lon: 2 });
+    // No Alias, no `aliases:` line.
+    expect(pickedPlace(hit("Corinth"), "en", []).fields).not.toHaveProperty("aliases");
+  });
+});
+
+describe("toScreen at fractional zooms", () => {
+  // Web Mercator on 512-pixel tiles, as MapLibre draws it: the world is
+  // 512 · 2^zoom pixels wide at any zoom, whole or not.
+  const view = (zoom: number) => ({ center: [0, 0] as LatLon, zoom, width: 800, height: 600 });
+
+  it("puts the centre in the middle of the box", () => {
+    expect(toScreen([0, 0], view(3.25))).toEqual({ x: 400, y: 300 });
+  });
+
+  it("scales by 2^zoom between whole levels", () => {
+    // lon 90 is a quarter of the world east of the centre: 512 · 2^1.5 / 4.
+    const p = toScreen([0, 90], view(1.5));
+    expect(p.x).toBeCloseTo(400 + 362.039, 2);
+    expect(p.y).toBeCloseTo(300, 6);
+  });
+
+  it("follows Mercator north and south", () => {
+    // The top of the Mercator square, ~85.0511°, is half a world above the equator.
+    const p = toScreen([85.0511287798, 0], view(0.5));
+    expect(p.y).toBeCloseTo(300 - 362.039, 2);
+    // South is down.
+    expect(toScreen([-10, 0], view(4.7)).y).toBeGreaterThan(300);
+  });
+
+  it("is continuous: half a level apart is √2 apart", () => {
+    const at = (z: number) => toScreen([31.77, 35.23], { center: [31.7, 35.2], zoom: z, width: 400, height: 400 });
+    const d = (z: number) => Math.hypot(at(z).x - 200, at(z).y - 200);
+    expect(d(6.5) / d(6)).toBeCloseTo(Math.SQRT2, 6);
+    expect(d(7) / d(6.5)).toBeCloseTo(Math.SQRT2, 6);
+  });
+});
+
+describe("onScreen", () => {
+  const v = { center: [0, 0] as LatLon, zoom: 5, width: 400, height: 300 };
+  it("keeps what is in the box and a margin around it", () => {
+    expect(onScreen([0, 0], v)).toBe(true);
+    // lon 1.5 at zoom 5 is 512·32·1.5/360 ≈ 68 px east of the centre: in the box.
+    expect(onScreen([0, 1.5], v)).toBe(true);
+    // lon 6 is ≈ 273 px east of the centre, ≈ 73 px past the right edge.
+    expect(onScreen([0, 6], v, 0)).toBe(false);
+    expect(onScreen([0, 6], v, 100)).toBe(true);
+  });
+
+  it("drops a pin that a fractional zoom pushes out", () => {
+    // ≈ 182 px from the centre at zoom 5, ≈ 216 px at 5.25: the edge is 200 px away.
+    expect(onScreen([0, 4], { ...v, zoom: 5, width: 400 }, 0)).toBe(true);
+    expect(onScreen([0, 4], { ...v, zoom: 5.25, width: 400 }, 0)).toBe(false);
+  });
+});
+
+describe("hiddenAt: names at fractional zooms", () => {
+  // Two Places on the equator, 1.582° apart: 72 px at zoom 5, 101.8 px at 5.5.
+  // A's name runs from 15 px to 75 px east of its pin, so it reaches B's pin
+  // (11 px wide each way) while they are closer than 86 px: below zoom ≈ 5.26.
+  const places = [
+    { id: "a", title: "A", at: [0, 0] as LatLon, weight: 9, pin: true, name: { w: 60, h: 14 } },
+    { id: "b", title: "B", at: [0, 1.582] as LatLon, weight: 1, pin: true, name: { w: 60, h: 14 } },
+  ];
+  const view = (zoom: number) => ({ center: [0, 0.8] as LatLon, zoom, width: 800, height: 400 });
+
+  it("hides a name that would cover a pin, even a heavier one", () => {
+    expect([...hiddenAt(places, view(5.25))]).toEqual(["a"]);
+  });
+
+  it("shows it again a fraction of a level closer", () => {
+    expect(hiddenAt(places, view(5.3)).size).toBe(0);
+  });
+
+  it("sets a pinless name over its point and a pinned one beside it", () => {
+    const { labels, pins } = placeBoxes(
+      [
+        { id: "r", title: "Region", at: [0, 0.8], weight: 0, pin: false, name: { w: 80, h: 16 } },
+        { id: "p", title: "P", at: [0, 0.8], weight: 0, pin: true, name: { w: 20, h: 10 } },
+      ],
+      view(6.5),
+    );
+    expect(labels).toEqual([
+      expect.objectContaining({ id: "r", x: 360, y: 192, w: 80, h: 16 }),
+      expect.objectContaining({ id: "p", x: 415, y: 195, w: 20, h: 10 }),
+    ]);
+    expect(pins).toEqual([expect.objectContaining({ id: "p", x: 389, y: 189, w: 22, h: 22 })]);
+  });
+
+  it("leaves a name not measured yet out", () => {
+    const { labels } = placeBoxes([{ ...places[0], name: null }], view(5));
+    expect(labels).toEqual([]);
+  });
+});
+
+describe("extentOf", () => {
+  it("is null for no points", () => {
+    expect(extentOf([])).toBeNull();
+  });
+
+  it("spans every point, south to north and west to east", () => {
+    expect(extentOf([[31.8, 35.2], [41.9, 12.5], [32.5, 44.4]])).toEqual({ south: 31.8, north: 41.9, west: 12.5, east: 44.4 });
+  });
+
+  it("takes a Border of any size without running out of stack", () => {
+    const ring: LatLon[] = Array.from({ length: 300_000 }, (_, i) => [30 + (i % 1000) / 100, 30 + (i % 777) / 100]);
+    expect(extentOf(ring)).toEqual({ south: 30, north: 39.99, west: 30, east: 37.76 });
   });
 });

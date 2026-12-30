@@ -2,6 +2,7 @@
 import { expectConsoleErrors } from "../support/consoleErrors";
 import { freshVaultEachTest, vaultFile } from "../support/vault";
 import { until } from "../support/until";
+import { laneOf, pickLane, plot, view } from "../support/timeline";
 
 describe("Events and Dates", () => {
   beforeEach(() => cy.openApp());
@@ -119,14 +120,36 @@ describe("Events and Dates", () => {
       .first()
       .click({ force: true });
     cy.get("[data-testid=hub-header]").should("contain", "Event");
-    // "Open in Timeline" lands on the Timeline scoped to this Subject.
-    cy.openDoc("Abraham");
-    cy.get("[data-testid=tl-open-full]").click();
-    cy.get("h1").should("contain", "Timeline");
-    cy.get("[data-testid=tl-search]").should("have.value", "Abraham");
-    cy.get("[data-testid=tl-lane][data-type=character]")
-      .should("have.length", 1)
-      .and("contain", "Abraham");
+  });
+
+  // A pick is a view of one thing, not a filter (CONTEXT.md, Pick; PLAN §42).
+  it("Open in Timeline picks the Subject and moves to its years, with its kind off and its Lane hidden", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.docByTitle("Abraham").then((abraham) => {
+      cy.get(`${laneOf(abraham.id)} [data-testid=tl-lane-hide]`).click({ force: true });
+      cy.get(laneOf(abraham.id)).should("not.exist");
+      cy.get("[data-testid=tl-filter]").click();
+      cy.get("[data-testid=tl-filter-kinds] [data-value=character]").click();
+      cy.closePopover();
+      cy.get("[data-testid=tl-lane][data-type=character]").should("not.exist");
+      cy.get("[data-testid=tl-filter]").invoke("attr", "data-active").then((active) => {
+        cy.openDoc("Abraham");
+        cy.get("[data-testid=tl-open-full]").click();
+        cy.get("h1").should("contain", "Timeline");
+        cy.get(pickLane).should("have.attr", "data-lane", abraham.id);
+        // The search is not filled in, and the filters are as they were.
+        cy.get("[data-testid=tl-search]").should("have.value", "");
+        cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", active);
+        cy.get("[data-testid=tl-lane][data-type=character]").should("not.exist");
+        // Born 2018 BCE, died 1843 BCE (astronomical -2017, -1842): all on screen, and close.
+        cy.get(plot).should(($svg) => {
+          const v = view($svg);
+          expect(v.from).to.be.at.most(-2017);
+          expect(v.to).to.be.at.least(-1842);
+          expect(v.span).to.be.below(400);
+        });
+      });
+    });
   });
 
   it("an Event's own Hub shows its Date alone, with no Events row", () => {
@@ -414,7 +437,12 @@ describe("An Event's Place on its Hub", () => {
     // Acts 13:1 names Antioch, which the demo Vault holds under that title alone.
     cy.get(search).type("Acts 13");
     cy.get(`${picker} [data-testid=picker-option]`).should("not.exist");
-    cy.get(`${picker} [data-testid=picker-extra]`).first().should("have.text", "Antioch").click();
+    // Recognized by its bible_place ID (PLAN §43): the user's own, marked, with the list's verses.
+    const held = () => cy.get(`${picker} [data-testid=picker-extra]`).first();
+    held().should("have.attr", "data-recognized");
+    held().find("[data-testid=place-row-name]").should("have.text", "Antioch");
+    held().find("[data-testid=place-row-tag]").should("have.text", "In your Vault");
+    held().click();
     cy.docByTitle("Antioch").then((d) => cy.get(row).should("have.attr", "data-id", d.id));
     fileSays("Return from exile", "place tied", (text) => /^place: "\[\[Antioch\]\]"$/m.test(text));
   });

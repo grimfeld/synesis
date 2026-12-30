@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { writeResults } from "./scripts/cypress-results.mjs";
+import { drawMaps, writeResults } from "./scripts/cypress-results.mjs";
 import { isTestVault, makeTestVault, testVaultRoot } from "./scripts/test-vaults.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -43,9 +43,11 @@ export default defineConfig({
     video: false,
     screenshotOnRunFailure: true,
     defaultCommandTimeout: 8000,
-    expose: { bridge: BRIDGE },
+    // A run that is judged (E2E_RESULT) must draw the Map; see `needWebGL2`.
+    expose: { bridge: BRIDGE, needsWebGL2: Boolean(process.env.E2E_RESULT) },
     setupNodeEvents(on) {
       writeResults(on);
+      drawMaps(on);
       on("task", {
         /**
          * Copy the demo vault to a marked temp folder (scripts/test-vaults.mjs)

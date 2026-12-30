@@ -6,7 +6,8 @@
 // The cases of both languages: locales.en.cy.ts and locales.fr.cy.ts each run
 // this file in their own, so the two go side by side.
 import { expectNoOverflow } from "../support/layout";
-import { unseeWheelHint } from "../support/timeline";
+import { withoutWebGL2 } from "../support/map";
+import { laneOf, pickSheet, unseeWheelHint } from "../support/timeline";
 
 const named = /^locales\.(en|fr)\.cy\.ts$/.exec(Cypress.spec.name)?.[1] as "en" | "fr" | undefined;
 if (!named) throw new Error(`no language in the spec's name: ${Cypress.spec.name}`);
@@ -265,6 +266,8 @@ describe("Locale layout", () => {
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=nav-timeline]").click();
         cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        // The Timeline takes no wheel before its Lanes are there.
+        cy.get("[data-testid=tl-lane]").should("have.length.greaterThan", 1);
         // On the Timeline itself, where the listener is: the Lanes run past
         // the bottom of a 640px screen, so their centre is out of sight.
         cy.get("[data-testid=timeline]").trigger("wheel", { deltaY: 100, clientX: 200, clientY: 300 });
@@ -366,6 +369,45 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // The picked Lane on a phone (spec #444): a sheet from the bottom, at
+      // most half the screen, the Timeline usable above it, and "Zoomer sur
+      // ses années" beside "Ouvrir la page" and "Masquer" wrapping inside it.
+      it("opens the picked Lane in a bottom sheet on a phone, its actions inside it", () => {
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.docByTitle("David").then((david) => {
+          cy.get(`${laneOf(david.id)} [data-testid=tl-lane-name]`).click();
+          cy.get(pickSheet).should("have.attr", "data-lane", david.id);
+        });
+        cy.get("[data-testid=tl-pick-hide]").should("be.visible");
+        cy.get("[data-testid=tl-pick-zoom]").should("be.visible");
+        cy.get("[data-testid=tl-pick-hub]").should("be.visible");
+        cy.get("[data-testid=tl-pick-sheet]").should(($s) => {
+          const r = $s[0].getBoundingClientRect();
+          const win = $s[0].ownerDocument.defaultView!;
+          expect(r.height, "sheet height").to.be.lte(win.innerHeight / 2);
+          expect(r.bottom, "sheet bottom").to.be.lte(win.innerHeight);
+          expect(r.left, "sheet left").to.be.gte(0);
+          expect(r.right, "sheet right").to.be.lte(win.innerWidth);
+        });
+        // The Timeline stays above it, with room to use.
+        cy.get("[data-testid=timeline]").should(($t) => {
+          const t = $t[0].getBoundingClientRect();
+          const s = $t[0].ownerDocument.querySelector("[data-testid=tl-pick-sheet]")!.getBoundingClientRect();
+          expect(t.bottom, "Timeline above the sheet").to.be.lte(s.top + 1);
+          expect(t.height, "Timeline height").to.be.greaterThan(150);
+        });
+        cy.get("[data-testid=tl-pick-actions] button").each(($b) => {
+          const b = $b[0].getBoundingClientRect();
+          const box = $b[0].closest("[data-testid=tl-pick-sheet]")!.getBoundingClientRect();
+          expect(b.right, "action inside the sheet").to.be.lte(box.right);
+          expect(b.left, "action inside the sheet").to.be.gte(box.left);
+          expect($b[0].scrollWidth, "label inside its button").to.be.lte($b[0].clientWidth + 1);
+        });
+        expectNoOverflow();
+      });
+
       // A hidden Subject with a long title in the Filter popover's Hidden
       // Lanes, beside "Personnage" and "Afficher" on a 320px phone: the title
       // takes the ellipsis, the row stays inside the popover.
@@ -395,6 +437,25 @@ describe("Locale layout", () => {
           expect(r.right, "Show right").to.be.lte(320);
         });
       });
+
+      // Without WebGL2 the Map page explains why at length (« La Carte ne peut
+      // pas être dessinée ici ») and lists the Places and Journeys (#424).
+      for (const width of [390, 320]) {
+        it(`keeps the Map page that cannot draw the map inside a ${width}px screen`, () => {
+          cy.viewport(width, 740);
+          cy.openApp();
+          withoutWebGL2();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          cy.get("[data-testid=map-cannot-draw-why]").should("be.visible");
+          cy.get("[data-testid=map-cannot-draw-journey]").should("have.length.greaterThan", 0);
+          cy.get("[data-testid=map-cannot-draw]").should(($p) => {
+            expect($p[0].scrollWidth, "no sideways scroll").to.be.lte($p[0].clientWidth);
+          });
+          expectNoOverflow();
+        });
+      }
 
       // The Map's Period row adds the time slider, its track between the two
       // years it spans ("4027 av. n. è." … "96 de n. è.") on a 390px screen.
@@ -1355,6 +1416,31 @@ describe("Locale layout", () => {
         cy.get("[data-testid=journey-add-stop]").click();
         cy.get("[data-testid=journey-stop-input]").type("antioch");
         cy.get("[data-testid=journey-stop-option][data-kind=gazetteer] [data-testid=place-row-count]").should("exist");
+        expectNoOverflow();
+      });
+
+      // Recognition in the pickers (PLAN §43): the user's own Antioch with the
+      // list's note, verses and « Dans votre coffre », and the question
+      // « Quel lieu est votre “Jericho” ? » with both Jerichos and its buttons.
+      it("keeps the recognized rows and the which-place question inside the screen", () => {
+        cy.bridge("create_document", { docType: "place", title: "Jericho", fields: { lat: 31.86, lon: 35.44 }, body: "" });
+        cy.openApp();
+        cy.openDoc("Paul's second missionary journey");
+        cy.get("[data-testid=journey-add-stop]").click();
+        cy.get("[data-testid=journey-stop-input]").type("antioch");
+        cy.get("[data-testid=journey-stop-option][data-recognized] [data-testid=place-row-tag]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=journey-stop-input]").clear().type("jericho");
+        cy.get("[data-testid=journey-stop-option][data-kind=gazetteer]").first().click();
+        cy.get("[data-testid=place-question-option]").should("have.length", 2).first().should("be.visible");
+        cy.get("[data-testid=place-question-neither]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=place-question-cancel]").click();
+        // The shared Place picker marks the Vault's Antioch the same way.
+        cy.openDoc("Paul in Rome");
+        cy.get("[data-testid=hub-event-place-add]").click();
+        cy.get("[data-testid=tie-picker-input]").type("antioch");
+        cy.get("[data-testid=picker-option][data-recognized] [data-testid=place-row-tag]").should("be.visible");
         expectNoOverflow();
       });
 

@@ -1,7 +1,13 @@
-// Touch input on a phone: the Timeline pans and pinches, the Graph pans, pinches
-// and opens a node by tap, the Map keeps the view the reader chose, and a
-// Board pans with one finger and moves a card only after a long press.
-// Cypress only dispatches the events, so these drive pointer events directly.
+// Touch input on a phone: the Timeline pans and pinches and adds an Event
+// where a finger is held still, the Graph pans, pinches and opens a node by
+// tap, the Map keeps the view the reader chose and draws a Border by tap, and
+// a Board pans with one finger and moves a card only after a long press.
+// Cypress only dispatches the events, so these drive pointer events (and, for
+// the map library's own corner drag, touch events) directly.
+import { mapFitted, mapSettled, tapCorners, touchDragCorner } from "../support/map";
+import { vaultFile } from "../support/vault";
+
+import { axisSpot, eventCount, SPOT_ANY } from "../support/timeline";
 
 type Pt = { id: number; x: number; y: number };
 
@@ -127,6 +133,110 @@ describe("Touch", () => {
     });
   });
 
+  it("opens New Event where a finger is held still on an empty spot of the Timeline, and Cancel writes nothing", () => {
+    goTo("timeline");
+    eventCount().then((before) => {
+      cy.get("[data-testid=tl-head-plot]").then(($h) => {
+        const el = $h[0];
+        const r = el.getBoundingClientRect();
+        // The phone's narrower gutter of Lane names.
+        const at = axisSpot($h, 84);
+        pointer(el, "pointerdown", { id: 1, x: r.left + at.x, y: r.top + at.y });
+        cy.wait(700); // past the 500 ms hold, finger still
+        cy.then(() => pointer(el, "pointerup", { id: 1, x: r.left + at.x, y: r.top + at.y }));
+      });
+      cy.get("[data-testid=new-doc-form]").should("be.visible");
+      cy.get("[data-testid=new-doc-type-event]").should("have.attr", "data-state", "on");
+      cy.get("[data-testid=new-start]")
+        .invoke("val")
+        .should((v) => expect(String(v)).to.satisfy(SPOT_ANY));
+      cy.get("[data-testid=new-doc-cancel]").click();
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+      cy.get("[data-testid=timeline]").should("have.focus");
+      eventCount().should("equal", before);
+    });
+  });
+
+  it("adds nothing when the held finger travels first, or is held on a mark", () => {
+    goTo("timeline");
+    cy.get("[data-testid=tl-head-plot]").then(($h) => {
+      const el = $h[0];
+      const r = el.getBoundingClientRect();
+      const at = axisSpot($h, 84);
+      const x = r.left + at.x;
+      const y = r.top + at.y;
+      // A swipe that then stays still is a move, never an Event.
+      pointer(el, "pointerdown", { id: 1, x, y });
+      pointer(el, "pointermove", { id: 1, x: x + 30, y });
+      cy.wait(700);
+      cy.then(() => pointer(el, "pointerup", { id: 1, x: x + 30, y }));
+    });
+    // A mark or a Cluster, whichever the phone's width drew.
+    cy.get("[data-testid=tl-lane][data-lane=events] [data-mark]")
+      .first()
+      .then(($m) => {
+        const r = $m[0].getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        pointer($m[0], "pointerdown", { id: 1, x, y });
+        cy.wait(700);
+        cy.then(() => pointer($m[0], "pointerup", { id: 1, x, y }));
+      });
+    cy.get("[data-testid=new-doc-form]").should("not.exist");
+  });
+
+  it("still pans when the finger rests on a mark past the hold, then moves", () => {
+    goTo("timeline");
+    cy.get("[data-testid=timeline] > svg").then(($svg) => {
+      const start = from($svg);
+      cy.get("[data-testid=tl-lane][data-lane=events] [data-mark]")
+        .first()
+        .then(($m) => {
+          const r = $m[0].getBoundingClientRect();
+          const x = r.left + r.width / 2;
+          const y = r.top + r.height / 2;
+          pointer($m[0], "pointerdown", { id: 1, x, y });
+          cy.wait(700); // past the 500 ms hold, on a mark: the hold leaves the press
+          cy.then(() => {
+            for (let i = 1; i <= 8; i++) pointer($m[0], "pointermove", { id: 1, x: x - i * 15, y });
+            pointer($m[0], "pointerup", { id: 1, x: x - 120, y });
+          });
+        });
+      cy.get("[data-testid=timeline] > svg").should(($z) => expect(from($z)).to.be.greaterThan(start));
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+    });
+  });
+
+  it("adds nothing when a second finger joins the held one, or the touch is cancelled", () => {
+    goTo("timeline");
+    eventCount().then((before) => {
+      cy.get("[data-testid=tl-head-plot]").then(($h) => {
+        const el = $h[0];
+        const r = el.getBoundingClientRect();
+        const at = axisSpot($h, 84);
+        const x = r.left + at.x;
+        const y = r.top + at.y;
+        // A pinch held still is a pinch, never a hold.
+        pointer(el, "pointerdown", { id: 1, x, y });
+        pointer(el, "pointerdown", { id: 2, x: x + 40, y });
+        cy.wait(700);
+        cy.then(() => {
+          pointer(el, "pointerup", { id: 1, x, y });
+          pointer(el, "pointerup", { id: 2, x: x + 40, y });
+        });
+        cy.get("[data-testid=new-doc-form]").should("not.exist");
+        // A touch the browser cancelled holds nothing either.
+        cy.then(() => {
+          pointer(el, "pointerdown", { id: 1, x, y });
+          pointer(el, "pointercancel", { id: 1, x, y }, { buttons: 0 });
+        });
+        cy.wait(700);
+        cy.get("[data-testid=new-doc-form]").should("not.exist");
+      });
+      eventCount().should("equal", before);
+    });
+  });
+
   it("pans, pinch-zooms and opens a node in the Graph", () => {
     goTo("graph");
     cy.get("[data-testid=graph-canvas]").should("exist");
@@ -208,34 +318,32 @@ describe("Touch", () => {
 
   it("keeps the Map where the reader left it when the store changes", () => {
     goTo("map");
-    cy.get("[data-testid=map] .leaflet-pane").should("exist");
-    // Tiles do not load offline, so read the view the map itself reports.
+    cy.get("[data-testid=map]").should("have.attr", "data-ready");
+    // What the map draws is not in the page, so read the view it reports.
     const view = () =>
       cy
         .get("[data-testid=map]")
         .then(($m) => `${$m.attr("data-zoom")}@${$m.attr("data-center")}`);
 
-    // The Places arrive after the map, and fitting them drops the zoom from the
-    // opening 6; wait for that before touching the controls.
+    // The Places arrive after the map, and fitting them moves the view from
+    // where it opens (zoom 5 on Jerusalem); wait for that fit to finish, so
+    // the zoom below starts from it.
     cy.get("[data-testid=map] [data-testid=map-pin]").should(
       "have.length.greaterThan",
       1,
     );
-    cy.get("[data-testid=map]").should(($m) =>
-      expect(Number($m.attr("data-zoom"))).to.be.lessThan(6),
-    );
-    // Leaflet ignores the controls while a fit is still moving the map.
-    cy.get("[data-testid=map] .leaflet-zoom-anim").should("not.exist");
+    mapFitted();
     cy.get("[data-testid=map]")
       .invoke("attr", "data-zoom")
       .then((fitted) => {
-        cy.get(".leaflet-control-zoom-in").click().click();
+        cy.get("[data-testid=map] .maplibregl-ctrl-zoom-in").click().click();
         cy.get("[data-testid=map]").should(($m) =>
           expect(Number($m.attr("data-zoom"))).to.be.greaterThan(
             Number(fitted),
           ),
         );
       });
+    mapSettled();
     view().then((zoomed) => {
       // Any store update re-renders the view; the map must not refit itself.
       cy.get("[data-sidebar=trigger]").first().click();
@@ -245,6 +353,53 @@ describe("Touch", () => {
       view().should("equal", zoomed);
     });
   });
+  describe("drawing a Border", () => {
+    // Egypt is the demo's region with no Border; each test starts it with none.
+    beforeEach(() => {
+      cy.docByTitle("Egypt").then((egypt) => cy.bridge("delete_border", { id: egypt.id }));
+    });
+    const egyptFile = () =>
+      cy.docByTitle("Egypt").then((egypt) => vaultFile(`${egypt.path.replace(/[^/]+$/, "")}Egypt.geojson`));
+    const startDrawing = () => {
+      cy.openDoc("Egypt");
+      cy.hubTitle("Egypt");
+      cy.get("[data-testid=hub-border-draw]").click();
+      cy.get("[data-testid=border-toolbar]").should("be.visible");
+    };
+
+    it("places corners by tap and closes the Border by double tap", () => {
+      startDrawing();
+      tapCorners([[80, 260], [300, 260], [300, 460], [80, 460]]);
+      cy.get("[data-testid=border-toolbar]").should("not.exist");
+      cy.docByTitle("Egypt").then((egypt) => cy.get(`[data-testid=map-border][data-id=${egypt.id}]`).should("exist"));
+      egyptFile().then((file) =>
+        cy.task<string | null>("file:read", file).then((text) => {
+          // Four corners and the repeat that closes the ring: the double tap added none.
+          expect(JSON.parse(text ?? "{}").features[0].geometry.coordinates[0]).to.have.length(5);
+        }),
+      );
+    });
+
+    it("moves a corner dragged by a finger, and a drag places no corner", () => {
+      startDrawing();
+      tapCorners([[80, 260], [300, 260], [190, 460]]);
+      cy.get("[data-testid=border-toolbar]").should("not.exist");
+      egyptFile().then((file) =>
+        cy.task<string>("file:read", file).then((before) => {
+          // Edit Border, from the Hub.
+          startDrawing();
+          cy.get("[data-testid=border-corner]").should("have.length", 3);
+          mapSettled();
+          touchDragCorner(0, -40, 60);
+          cy.get("[data-testid=border-corner]").should("have.length", 3);
+          cy.get("[data-testid=border-save]").click();
+          cy.get("[data-testid=border-toolbar]").should("not.exist");
+          cy.task<string>("file:read", file).should("not.equal", before);
+        }),
+      );
+    });
+  });
+
   describe("on a Board", () => {
     // The demo Board's bubble "Trials feel like…" (talk on endurance.canvas).
     const TRIALS = "a1b2c3d4e5f60002";

@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resultName, runArgs, readResult, specFailures, WHOLE } from "./cypress-results.mjs";
+import { resultName, runArgs, runEnv, readResult, specFailures, WHOLE } from "./cypress-results.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const RESULTS = join(ROOT, "target", "e2e-night");
@@ -178,7 +178,7 @@ async function run(mine, shard) {
             detached: true,
             stdio: ["ignore", "inherit", "inherit"],
             // XDG_CONFIG_HOME stays Cypress's own; XDG_DATA_HOME tells cypress.config.ts where the app's data is.
-            env: { ...process.env, XDG_DATA_HOME: dirs.XDG_DATA_HOME, E2E_RESULT: file },
+            env: { ...runEnv(file), XDG_DATA_HOME: dirs.XDG_DATA_HOME },
           });
           started.push(cypress);
           const ended = new Promise((r) => cypress.once("exit", (code, signal) => r(code ?? signal)));

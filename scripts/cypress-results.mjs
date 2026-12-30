@@ -20,6 +20,20 @@ export function writeResults(on) {
 /** The file holding a spec's results of one try, in a results folder. The nightly report finds them by it. */
 export const resultName = (spec, attempt) => `${spec.replace(/[\\/]/g, "__")}.${attempt}.json`;
 
+// The Map needs WebGL2. A machine with no graphics card draws it in software, which Chromium must be told to do.
+const SOFTWARE_WEBGL = process.platform === "linux" ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] : [];
+
+/** Give Chrome or Chromium what the Map needs (both Cypress configs). Electron takes it from `runEnv`. */
+export function drawMaps(on) {
+  on("before:browser:launch", (browser, options) => {
+    if (browser.family === "chromium" && browser.name !== "electron") options.args.push(...SOFTWARE_WEBGL);
+    return options;
+  });
+}
+
+/** The environment of a `cypress run` that writes its result to `file`. */
+export const runEnv = (file) => ({ ELECTRON_EXTRA_LAUNCH_ARGS: SOFTWARE_WEBGL.join(" "), ...process.env, E2E_RESULT: file });
+
 /** A result file's content, or null when there is none to read. */
 export function readResult(file) {
   try {

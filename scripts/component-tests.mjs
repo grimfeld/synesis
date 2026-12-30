@@ -13,7 +13,7 @@ import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resultName, runArgs, readResult, specFailures, WHOLE } from "./cypress-results.mjs";
+import { resultName, runArgs, runEnv, readResult, specFailures, WHOLE } from "./cypress-results.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const RESULTS = join(ROOT, "target", "component-results");
@@ -55,7 +55,7 @@ async function runSpec(spec, runner) {
   const child = spawn(command[0], command.slice(1), {
     cwd: ROOT,
     shell: process.platform === "win32",
-    env: { ...process.env, E2E_RESULT: file },
+    env: runEnv(file),
   });
   let output = "";
   child.stdout.on("data", (d) => (output += d));

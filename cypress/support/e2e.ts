@@ -1,12 +1,13 @@
 /// <reference types="cypress" />
 import "./commands";
-import { failOnConsoleErrors, hideScrollbars, onlyChosenCases } from "./page";
+import { failOnConsoleErrors, hideScrollbars, needWebGL2, onlyChosenCases } from "./page";
 import { openFreshVault } from "./vault";
 
 // No `keystrokeDelay` here: a pause is a timer per key, and Chromium at times
 // slows timers to one a second, which leaves a test typing until it times out.
 
 onlyChosenCases();
+needWebGL2();
 
 // Each spec gets a fresh copy of the demo vault opened through the engine's
 // dev bridge; the vault that was open before the spec is reopened afterwards.

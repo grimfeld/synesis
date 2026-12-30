@@ -14,12 +14,25 @@ export function hideScrollbars() {
   );
 }
 
+/**
+ * Fail the spec when the browser has no WebGL2: the Map would show its page
+ * of Places instead, and a case that only looks at what is around it would
+ * pass. Only in the runs the scripts judge, so a spec without the Map still
+ * runs by hand in any browser.
+ */
+export function needWebGL2() {
+  if (!Cypress.expose("needsWebGL2")) return;
+  before(() => {
+    if (!document.createElement("canvas").getContext("webgl2")) throw new Error("this browser has no WebGL2, so no spec can draw the Map");
+  });
+}
+
 /** Fail a test on any console error: the app forwards them to the terminal. */
 export function failOnConsoleErrors() {
   Cypress.on("window:before:load", (win) => {
     cy.stub(win.console, "error").callsFake((...args: unknown[]) => {
       const text = args.map(String).join(" ");
-      // Leaflet tile fetches are blocked offline; not an app error.
+      // Set location's Leaflet tile fetches are blocked offline; not an app error.
       if (/tile\.openstreetmap\.org|Failed to load resource/.test(text)) return;
       throw new Error("console.error: " + text);
     });

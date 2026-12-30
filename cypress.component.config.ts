@@ -1,7 +1,7 @@
 import { defineConfig } from "cypress";
 import { fileURLToPath } from "node:url";
 import { preview } from "vite";
-import { writeResults } from "./scripts/cypress-results.mjs";
+import { drawMaps, writeResults } from "./scripts/cypress-results.mjs";
 
 // Component tests (`npm run test:component`): one screen, dialog or component
 // of the app in a real browser, with the engine inside the page's own test
@@ -18,8 +18,11 @@ export default defineConfig({
     video: false,
     screenshotOnRunFailure: true,
     defaultCommandTimeout: 8000,
+    // A run that is judged (E2E_RESULT) must draw the Map; see `needWebGL2`.
+    expose: { needsWebGL2: Boolean(process.env.E2E_RESULT) },
     async setupNodeEvents(on, config) {
       writeResults(on);
+      drawMaps(on);
       const server = await preview({
         configFile: false,
         root: fileURLToPath(new URL(".", import.meta.url)),
