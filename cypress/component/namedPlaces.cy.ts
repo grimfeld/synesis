@@ -340,7 +340,6 @@ describe("Bringing back a hidden Bible place", () => {
     cy.then(() => expect(asked).to.be.greaterThan(0));
   });
 
-
   it("counts the document's hidden names in a line at the bottom that opens and closes their list", () => {
     hidden("Philippes", "Thessalonique", "Bérée");
     write("Paul en Macédoine", "Paul quitta Troas pour Philippes, Thessalonique, Bérée et Athènes.\n");

@@ -1536,7 +1536,7 @@ export function NamedPlaces({
   // show: the focus then goes to its row, else (the text no longer names it)
   // to the group's header. An answer while the show is still on its way only
   // moves the focus if it already offers the name.
-  const back = useRef<{ name: string; shown: boolean } | null>(null);
+  const back = useRef<{ name: string; resolved: boolean } | null>(null);
   const itemsNow = useRef(items);
   itemsNow.current = items;
   const focusAfterGone = () => {
@@ -1555,7 +1555,7 @@ export function NamedPlaces({
     if (b == null) return;
     const i = itemsNow.current.findIndex((n) => n.name === b.name);
     if (i < 0) {
-      if (!b.shown) return;
+      if (!b.resolved) return;
       back.current = null;
       header()?.focus();
       return;
@@ -1579,7 +1579,7 @@ export function NamedPlaces({
   // answer offers it (see `back`); on failure the name stays hidden, the focus
   // where it was.
   const showAgain = async (name: string) => {
-    const b = { name, shown: false };
+    const b = { name, resolved: false };
     back.current = b;
     try {
       await onShow(name);
@@ -1592,7 +1592,7 @@ export function NamedPlaces({
     // The answer after the show is on its way; one that already offers the
     // name moves the focus now.
     if (itemsNow.current.some((n) => n.name === name)) focusBack();
-    else b.shown = true;
+    else b.resolved = true;
   };
   const hide = async (n: NamedPlace, i: number) => {
     try {
