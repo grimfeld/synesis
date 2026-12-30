@@ -2234,6 +2234,9 @@ function CreateLink({
         e.preventDefault();
         land();
       }}
+      // The lookup, its notice and its pick can make the dialog taller than a
+      // short screen: it scrolls, its Create reachable.
+      className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
     >
       <div data-testid="create-link" className="grid min-w-0 gap-4">
         <TypePicker value={type} onChange={setType} />
