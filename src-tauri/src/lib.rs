@@ -18,6 +18,7 @@ use engine::skin::{self, Appearance, Skin};
 use engine::sync::{HistoryPoint, Version};
 use engine::turns::FairLock;
 use engine::vault::{FillResult, KindSuggestion};
+use engine::vault::{MergeChoices, MergeOutcome, MergePreview, MergeUndo, MergeUndone};
 use engine::vault::{VaultInfo, HIDDEN_DIR};
 use engine::Vault;
 use serde::{Deserialize, Serialize};
@@ -1153,6 +1154,44 @@ fn fill_kinds(state: State<AppState>, fills: Vec<KindSuggestion>) -> CmdResult<F
     r
 }
 
+/// What merging the Place `other` into `keep` would change (ADR 0032).
+/// Reads only. `choices` are the user's so far: which Border file goes
+/// depends on them.
+#[tauri::command]
+fn merge_preview(
+    state: State<AppState>,
+    keep: String,
+    other: String,
+    choices: Option<MergeChoices>,
+) -> CmdResult<MergePreview> {
+    state.with_vault(|v| v.merge_preview_with(&keep, &other, &choices.unwrap_or_default()))
+}
+
+/// Merge the Place `other` into `keep`, as the user confirmed it.
+#[tauri::command]
+fn merge_places(
+    state: State<AppState>,
+    keep: String,
+    other: String,
+    choices: MergeChoices,
+) -> CmdResult<MergeOutcome> {
+    let r = state.with_vault_mut(|v| v.merge_places_outcome(&keep, &other, &choices));
+    if r.is_ok() {
+        pairing::after_write(&state);
+    }
+    r
+}
+
+/// Undo a Merge, leaving alone the files changed since.
+#[tauri::command]
+fn undo_merge(state: State<AppState>, undo: MergeUndo) -> CmdResult<MergeUndone> {
+    let r = state.with_vault_mut(|v| v.undo_merge(&undo));
+    if r.is_ok() {
+        pairing::after_write(&state);
+    }
+    r
+}
+
 /// Put back the text of documents a batch of links rewrote.
 #[tauri::command]
 fn undo_link_mentions(state: State<AppState>, texts: Vec<(String, String)>) -> CmdResult<()> {
@@ -1814,6 +1853,9 @@ pub fn run() {
             linkables,
             link_mentions,
             undo_link_mentions,
+            merge_preview,
+            merge_places,
+            undo_merge,
             fill_kinds,
             ensure_scripture_page,
             set_map_filters,

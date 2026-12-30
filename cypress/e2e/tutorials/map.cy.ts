@@ -455,8 +455,38 @@ describe("Tutorial: Map & Journeys", () => {
     );
     cy.tutorialNext();
 
-    // 15. Do it once: a Journey through a Place the gazetteer makes, kind and all.
+    // 15. Two pages of one place made one (ADR 0032, PLAN §49): the files
+    //     are named first, Troas is kept, and Undo brings both pages back.
     cy.tutorialStep(14);
+    cy.tutorialCommand("create.place");
+    cy.get("[data-testid=new-doc-title]").type("Alexandria Troas");
+    cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
+    cy.hubTitle("Alexandria Troas");
+    cy.docByTitle("Alexandria Troas").then((other) => {
+      cy.tutorialCommand("place.merge");
+      cy.get("[data-testid=merge-other]").should("have.focus").type("Troas");
+      cy.contains("[data-testid=picker-option]", "Troas").click();
+      cy.get("[data-testid=merge-keep-other]").should("contain", "Keep Troas").click();
+      cy.get("[data-testid=merge-file][data-change=kept]").should("contain", "Troas");
+      cy.get("[data-testid=merge-file][data-change=removed]").should("contain", "Alexandria Troas");
+      cy.task<boolean>("file:exists", vaultFile(other.path)).should("equal", true);
+      cy.get("[data-testid=merge-confirm]").click();
+      cy.get("[data-testid=merge-dialog]").should("not.exist");
+      cy.hubTitle("Troas");
+      cy.get("[data-testid=chips-aliases] [data-testid=chip]").should("contain", "Alexandria Troas");
+      cy.task<boolean>("file:exists", vaultFile(other.path)).should("equal", false);
+      cy.docByTitle("Troas").then((troas) =>
+        cy.task<string>("file:read", vaultFile(troas.path)).should("match", /^bible_place: a91c509$/m),
+      );
+      cy.get("[data-sonner-toast]").contains("button", "Undo").click();
+      cy.get("[data-sonner-toast]").should("contain", "Undone.");
+      cy.task<boolean>("file:exists", vaultFile(other.path)).should("equal", true);
+      cy.get("[data-testid=chips-aliases] [data-testid=chip]").should("not.exist");
+    });
+    cy.tutorialNext();
+
+    // 16. Do it once: a Journey through a Place the gazetteer makes, kind and all.
+    cy.tutorialStep(15);
     cy.tutorialCommand("create.journey");
     cy.get("[data-testid=new-doc-title]").type("Paul's first journey");
     cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
