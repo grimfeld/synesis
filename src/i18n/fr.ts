@@ -671,6 +671,8 @@ export const fr: Dict = {
   map_filter_mentioned: "Seulement les Lieux mentionnés",
   map_filter_search: "Rechercher des Lieux",
   map_filtered_empty: "Aucun Lieu ne correspond aux filtres.",
+  map_show_all: "Tout afficher",
+  map_show_all_hint: "Cadrer tous les Lieux affichés",
   map_filter_journeys: "Voyages",
   place_kind: {
     settlement: "Localité",

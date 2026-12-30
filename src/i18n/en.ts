@@ -736,6 +736,8 @@ export const en = {
   map_filter_mentioned: "Only Places something mentions",
   map_filter_search: "Search Places",
   map_filtered_empty: "No Place matches the filters.",
+  map_show_all: "Show all",
+  map_show_all_hint: "Fit every Place shown",
   map_filter_journeys: "Journeys",
   /** The built-in Place kinds (PLAN §27.3). */
   place_kind: {

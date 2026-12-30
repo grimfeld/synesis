@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MapPin, Plus, Search } from "lucide-react";
+import { Maximize2, MapPin, Plus, Search } from "lucide-react";
 import {
   api,
   type DatedProperty,
@@ -19,6 +19,10 @@ import {
   bezierLeg,
   extentOf,
   filterPlaces,
+  FIRST_VIEW,
+  keepMapView,
+  readMapView,
+  viewOf,
   hasPin,
   legArrow,
   kindCatalogue,
@@ -33,6 +37,7 @@ import {
   splitWedges,
   PIN_SIZE,
   type KindDef,
+  type Extent,
   type LatLon,
   type PinPaint,
   type PlaceFacts,
@@ -110,6 +115,14 @@ function placeHtml(o: {
   );
 }
 
+/** MapLibre's zoom 8 shows what a 256 px tile map's 9 does: its tiles are 512 px. */
+const FIT_MAX_ZOOM = 8;
+
+/** An extent as MapLibre takes it: west-south, east-north, longitude first. */
+function lngLatBounds(e: Extent) {
+  return new LngLatBounds([e.west, e.south], [e.east, e.north]);
+}
+
 /** Narrower than this, the Map's card is a sheet from the bottom (as the Timeline's pick). */
 const NARROW = 520;
 
@@ -142,8 +155,11 @@ export function MapView() {
   // While a Border is being drawn, a click on a pin must not leave the Map.
   const drawingRef = useRef(false);
   drawingRef.current = !!s.borderDraw;
-  // Fit once per set of Places; after that the view is the reader's to keep.
-  const fitted = useRef("");
+  // The Map's own filters the view last moved for: it opens on the view kept
+  // for the Vault (or the first view), and moves only when they change.
+  const fittedFor = useRef<string | null>(null);
+  // The Vault the Map was opened in: its view is kept under that Vault's root.
+  const vaultRoot = useRef(s.info?.root ?? null);
   // A Place's card (PLAN §45, CONTEXT.md: Map): a click on its pin or its
   // region's name opens it, with or without a Period; a double-click, or its
   // Open Hub, opens the Hub. `focus` when it was opened from the keyboard;
@@ -304,6 +320,8 @@ export function MapView() {
         .map((p) => [p.lat!, p.lon!] as LatLon),
     [places, mf, facts],
   );
+  // What the Map's own filters keep, as one value: the view moves when it changes.
+  const filterKey = JSON.stringify([mf.tags, mf.search, mf.books, mf.mentionedOnly, mf.journeys]);
 
   // The Journeys being drawn, in the order their chips were offered, so a
   // Journey keeps its colour as others are switched on and off. A Journey
@@ -398,7 +416,13 @@ export function MapView() {
       // MapLibre would fall back to WebGL1, which the Map is not built or
       // tested on: without WebGL2 it lists the Places instead (#424).
       if (!canDrawMap()) throw new Error("no WebGL2");
-      made = createMap(el, { center: [35.2, 31.8], zoom: 5, words: words.current, type: mapTypeNow.current });
+      // The view left in this Vault, or Israel and the Jordan valley the first time.
+      const root = (vaultRoot.current = s.info?.root ?? null);
+      const kept = root ? readMapView(root) : null;
+      const view = kept
+        ? { center: [kept.center[1], kept.center[0]] as [number, number], zoom: kept.zoom }
+        : { bounds: lngLatBounds(FIRST_VIEW) };
+      made = createMap(el, { ...view, words: words.current, type: mapTypeNow.current });
     } catch (e) {
       // No WebGL2 here: say so on the page rather than leave it blank (#424).
       console.warn("The Map cannot be drawn:", e);
@@ -422,9 +446,17 @@ export function MapView() {
     m.on("movestart", () => {
       el.dataset.moving = "true";
     });
+    // The view left last is the one kept, for this Pane's next visit and the others'.
+    const keep = () => {
+      const root = vaultRoot.current;
+      if (!root) return;
+      const c = m.getCenter();
+      keepMapView(root, { center: [c.lat, c.lng], zoom: m.getZoom() });
+    };
     m.on("moveend", () => {
       mark();
       delete el.dataset.moving;
+      keep();
     });
     // A click on empty land closes the card, but not the click on a pin or
     // a Border that opened it.
@@ -449,6 +481,7 @@ export function MapView() {
     document.fonts?.ready.then(() => pins.current?.relabel()).catch(() => {});
     setReady(true);
     return () => {
+      keep();
       ro.disconnect();
       pins.current?.destroy();
       marksLayer.current?.destroy();
@@ -460,7 +493,7 @@ export function MapView() {
       m.remove();
       map.current = null;
       atlas.current = null;
-      fitted.current = "";
+      fittedFor.current = null;
       delete el.dataset.ready;
       setReady(false);
     };
@@ -495,21 +528,14 @@ export function MapView() {
 
     const halo = cssVar("--c-atlas-land", cssVar("--background", "#ffffff"));
 
-    // Fit first, so the pins are culled against the view they are seen in.
-    // Stops of a drawn route count too, as they always have.
-    const fit = [...fitTo, ...routes.flatMap((r) => r.points.map((pt) => pt.at))];
-    const key = fit.map(([a, b]) => `${a},${b}`).join(";");
-    const box = extentOf(fit);
-    if (box && fitted.current !== key) {
-      const first = fitted.current === "";
-      fitted.current = key;
-      const { south, north, west, east } = box;
-      // 30% more on every side, so no pin sits on the edge.
-      const dy = (north - south) * 0.3;
-      const dx = (east - west) * 0.3;
-      const bounds = new LngLatBounds([west - dx, south - dy], [east + dx, north + dy]);
-      // MapLibre's zoom 8 shows what a 256 px tile map's 9 does: its tiles are 512 px.
-      m.fitBounds(bounds, { maxZoom: 8, duration: first ? 0 : 400 });
+    // Move first, so the pins are culled against the view they are seen in.
+    // The Map opens where it was left; a change of its own filters moves it to
+    // what they keep. Stops of a drawn route count too, as they always have.
+    if (fittedFor.current === null) fittedFor.current = filterKey;
+    else if (fittedFor.current !== filterKey) {
+      fittedFor.current = filterKey;
+      const box = viewOf([...fitTo, ...routes.flatMap((r) => r.points.map((pt) => pt.at))]);
+      if (box) m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 400 });
     }
 
     // Routes under the pins, so markers sit on top of their own lines.
@@ -601,7 +627,7 @@ export function MapView() {
       });
     }
     ms.set([...arrows, ...events]);
-  }, [ready, shown, marks, fitTo, routes, routeColorOf, numbersOf, skinTick, kindById, mf.colorBy, mf.colored, facts]);
+  }, [ready, shown, marks, fitTo, filterKey, routes, routeColorOf, numbersOf, skinTick, kindById, mf.colorBy, mf.colored, facts]);
 
   // ---- Borders (ADR 0023) ---------------------------------------------------
   // Drawn under the pins, in the region's own colour, for every region the
@@ -630,6 +656,21 @@ export function MapView() {
     }
     return at;
   }, [borders, places, inPeriod.regions, drawing]);
+
+  // Show all: every pin drawn, and the Border of every region drawn without one.
+  const showAllAt = useMemo(() => {
+    const at: LatLon[] = shown.filter((p) => p.lat != null && p.lon != null).map((p) => [p.lat!, p.lon!]);
+    for (const b of borders) {
+      if (b.status !== "ok" || !regionNamesAt.has(b.doc)) continue;
+      const box = extentOf(b.polygons.flat().flat());
+      if (box) at.push([box.south, box.west], [box.north, box.east]);
+    }
+    return at;
+  }, [shown, borders, regionNamesAt]);
+  const showAll = () => {
+    const box = viewOf(showAllAt);
+    if (box) map.current?.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 400 });
+  };
 
   useEffect(() => {
     const ov = overlay.current;
@@ -849,6 +890,19 @@ export function MapView() {
         }}
       >
         <div data-testid="map" ref={host} className="size-full" />
+        {!cannotDraw && ready && showAllAt.length > 0 && (
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="map-show-all"
+            className="absolute top-2.5 right-2.5 z-[1000] max-w-[calc(100%-4rem)] bg-background/90 whitespace-normal shadow-sm"
+            title={t.map_show_all_hint}
+            onClick={showAll}
+          >
+            <Maximize2 />
+            <span className="min-w-0">{t.map_show_all}</span>
+          </Button>
+        )}
         {cannotDraw && <MapCannotDraw places={places} journeys={journeys} onOpen={s.openDoc} />}
         {!cannotDraw && (
           <BorderDrawing

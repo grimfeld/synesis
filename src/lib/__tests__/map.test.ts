@@ -31,6 +31,11 @@ import {
   toScreen,
   onScreen,
   extentOf,
+  FIRST_VIEW,
+  keepMapView,
+  readMapView,
+  restoreMapView,
+  viewOf,
   hiddenAt,
   placeBoxes,
   controlPoint,
@@ -1191,5 +1196,106 @@ describe("extentOf", () => {
   it("takes a Border of any size without running out of stack", () => {
     const ring: LatLon[] = Array.from({ length: 300_000 }, (_, i) => [30 + (i % 1000) / 100, 30 + (i % 777) / 100]);
     expect(extentOf(ring)).toEqual({ south: 30, north: 39.99, west: 30, east: 37.76 });
+  });
+});
+
+describe("viewOf: the view for a set of Places", () => {
+  it("is null for no Places, so the view stays where it is", () => {
+    expect(viewOf([])).toBeNull();
+  });
+
+  it("spans every Place with 30% more on every side, so no pin sits on the edge", () => {
+    // Rome to Babylon: 10 degrees of latitude, 32 of longitude.
+    const v = viewOf([[41.9, 12.5], [31.9, 44.5], [31.8, 35.2]])!;
+    expect(v.south).toBeCloseTo(28.77);
+    expect(v.north).toBeCloseTo(44.93);
+    expect(v.west).toBeCloseTo(2.9);
+    expect(v.east).toBeCloseTo(54.1);
+  });
+
+  it("centres one Place in a small box around it, rather than a point", () => {
+    const v = viewOf([[31.78, 35.23]])!;
+    expect((v.south + v.north) / 2).toBeCloseTo(31.78);
+    expect((v.west + v.east) / 2).toBeCloseTo(35.23);
+    expect(v.north - v.south).toBeGreaterThan(0);
+    expect(v.east - v.west).toBeGreaterThan(0);
+  });
+});
+
+describe("FIRST_VIEW", () => {
+  it("is Israel and the Jordan valley: Dan to Eilat, the coast to the far bank of the Jordan", () => {
+    const inside = ([lat, lon]: LatLon) =>
+      lat >= FIRST_VIEW.south && lat <= FIRST_VIEW.north && lon >= FIRST_VIEW.west && lon <= FIRST_VIEW.east;
+    for (const p of [
+      [33.25, 35.65], // Dan
+      [29.56, 34.95], // Eilat
+      [32.06, 34.77], // Jaffa
+      [31.86, 35.55], // the Jordan at Jericho
+      [32.33, 35.75], // the far bank, Gilead
+    ] as LatLon[])
+      expect(inside(p), String(p)).toBe(true);
+    // Not most of Europe, nor Babylon.
+    expect(inside([41.9, 12.5])).toBe(false);
+    expect(inside([32.5, 44.4])).toBe(false);
+  });
+});
+
+describe("the kept view, per Vault on the Device", () => {
+  function memory() {
+    const m = new Map<string, string>();
+    return {
+      getItem: (k: string) => m.get(k) ?? null,
+      setItem: (k: string, v: string) => void m.set(k, v),
+      removeItem: (k: string) => void m.delete(k),
+      keys: () => [...m.keys()],
+    };
+  }
+
+  it("reads back the view left in a Vault", () => {
+    const st = memory();
+    keepMapView("/vaults/a", { center: [31.5, 35.1], zoom: 7.25 }, st);
+    expect(readMapView("/vaults/a", st)).toEqual({ center: [31.5, 35.1], zoom: 7.25 });
+  });
+
+  it("keeps one view per Vault; the last one left wins", () => {
+    const st = memory();
+    keepMapView("/vaults/a", { center: [31.5, 35.1], zoom: 7 }, st);
+    keepMapView("/vaults/b", { center: [41.9, 12.5], zoom: 4 }, st);
+    keepMapView("/vaults/a", { center: [32, 35.5], zoom: 9 }, st);
+    expect(readMapView("/vaults/a", st)).toEqual({ center: [32, 35.5], zoom: 9 });
+    expect(readMapView("/vaults/b", st)).toEqual({ center: [41.9, 12.5], zoom: 4 });
+  });
+
+  it("is null for a Vault that never had a Map open", () => {
+    expect(readMapView("/vaults/new", memory())).toBeNull();
+  });
+
+  it("is null when the storage cannot be read", () => {
+    const broken = {
+      getItem: () => {
+        throw new Error("sandboxed");
+      },
+    };
+    expect(readMapView("/vaults/a", broken)).toBeNull();
+    expect(() =>
+      keepMapView("/vaults/a", { center: [31, 35], zoom: 5 }, { setItem: () => { throw new Error("full"); } }),
+    ).not.toThrow();
+  });
+
+  it("refuses what is not a view on Earth", () => {
+    expect(restoreMapView({ center: [31.5, 35.1], zoom: 7 })).toEqual({ center: [31.5, 35.1], zoom: 7 });
+    for (const raw of [
+      null,
+      "x",
+      {},
+      { center: [31.5], zoom: 7 },
+      { center: [91, 35], zoom: 7 },
+      { center: [31, 181], zoom: 7 },
+      { center: ["31", 35], zoom: 7 },
+      { center: [31, 35], zoom: "7" },
+      { center: [31, 35], zoom: Number.NaN },
+      { center: [31, 35], zoom: -1 },
+    ])
+      expect(restoreMapView(raw), JSON.stringify(raw)).toBeNull();
   });
 });

@@ -2,7 +2,7 @@
 // to close, and the region is drawn filled; the Border is a `.geojson` file
 // beside the Place, named in its `border` Property. Egypt is the demo vault's
 // region with coordinates and no Border (Judah has one already).
-import { mapSettled, placeCorners } from "../support/map";
+import { mapSettled, placeCorners, showAll } from "../support/map";
 import { vaultFile } from "../support/vault";
 
 describe("Borders", () => {
@@ -272,6 +272,7 @@ describe("Borders", () => {
     cy.get("[data-testid=border-warning]").should("have.attr", "data-status", "malformed").and("contain", "coordinates");
     // The Map draws nothing for it, and still shows the region by its name.
     cy.runCommand("Go to Map");
+    showAll();
     cy.docByTitle("Egypt").then((egypt) =>
       cy.get(`[data-testid=map-border][data-id=${egypt.id}]`).should("not.exist"),
     );
