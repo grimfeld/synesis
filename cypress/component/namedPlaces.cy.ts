@@ -305,6 +305,30 @@ const hiddenNames = (expected: string[]) =>
 const hidden = (...names: string[]) => names.forEach((name) => cy.bridge("hide_named_place", { name }));
 
 describe("Bringing back a hidden Bible place", () => {
+  it("asks again when a Paired Device hides or shows a name, only while the group is shown", () => {
+    write("Paul en Macédoine", "Paul quitta Troas pour Philippes et Athènes.\n");
+    names(["Philippes", "Athènes"]);
+    let asked = 0;
+    cy.answer("named_places", (_args, real) => {
+      asked += 1;
+      return real();
+    });
+    cy.get("[data-testid=reading-toggle]").click();
+    group().should("not.exist");
+    cy.engineEvent("config:changed", ["hidden-places.json"]);
+    cy.wait(400); // past the panel's 180 ms wait
+    cy.then(() => expect(asked).to.equal(0));
+    cy.get("[data-testid=reading-toggle]").click();
+    names(["Philippes", "Athènes"]);
+    // Hidden on the other Device, then announced here.
+    cy.then(() => (asked = 0));
+    hidden("Philippes");
+    cy.engineEvent("config:changed", ["hidden-places.json"]);
+    names(["Athènes"]);
+    cy.then(() => expect(asked).to.be.greaterThan(0));
+  });
+
+
   it("counts the document's hidden names in a line at the bottom that opens and closes their list", () => {
     hidden("Philippes", "Thessalonique", "Bérée");
     write("Paul en Macédoine", "Paul quitta Troas pour Philippes, Thessalonique, Bérée et Athènes.\n");
