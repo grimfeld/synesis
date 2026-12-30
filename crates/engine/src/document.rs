@@ -390,13 +390,69 @@ fn key_line(key: &str) -> Regex {
 }
 
 /// Where the lines of the key on line `i` end: continuation lines (block
-/// lists, nested maps) belong to the key above them.
+/// lists, nested maps) belong to the key above them, and so does every line
+/// up to the one closing a bracket list or map the key's value opens, even
+/// at the start of a line (`]`).
 fn block_end(i: usize, lines: &[&str]) -> usize {
     let mut e = i + 1;
+    let value = lines[i].split_once(':').map_or("", |(_, v)| v).trim_start();
+    if value.starts_with(['[', '{']) {
+        let mut depth = Brackets::default();
+        let closed = (i..lines.len()).find(|&l| {
+            depth.read(if l == i { value } else { lines[l] });
+            depth.closed()
+        });
+        // A bracket never closed is left to the rule below.
+        if let Some(c) = closed {
+            e = c + 1;
+        }
+    }
     while e < lines.len() && (lines[e].starts_with(' ') || lines[e].starts_with("- ")) {
         e += 1;
     }
     e
+}
+
+/// How deep in brackets a flow value is, read line by line; brackets in
+/// quoted strings do not count.
+#[derive(Default)]
+struct Brackets {
+    depth: usize,
+    quote: Option<char>,
+}
+
+impl Brackets {
+    fn read(&mut self, line: &str) {
+        let mut chars = line.chars().peekable();
+        let mut after_space = true;
+        while let Some(c) = chars.next() {
+            let space_before = std::mem::replace(&mut after_space, c.is_whitespace());
+            match (self.quote, c) {
+                (Some('"'), '\\') => {
+                    chars.next();
+                }
+                (Some(q), c) if c == q => {
+                    // `''` inside single quotes is one quote.
+                    if q == '\'' && chars.peek() == Some(&'\'') {
+                        chars.next();
+                    } else {
+                        self.quote = None;
+                    }
+                }
+                (Some(_), _) => {}
+                (None, '"' | '\'') => self.quote = Some(c),
+                (None, '[' | '{') => self.depth += 1,
+                (None, ']' | '}') => self.depth = self.depth.saturating_sub(1),
+                // A comment, which `#` only opens after a space.
+                (None, '#') if space_before => break,
+                _ => {}
+            }
+        }
+    }
+
+    fn closed(&self) -> bool {
+        self.depth == 0 && self.quote.is_none()
+    }
 }
 
 /// Replace the lines of one key in the frontmatter with `lines`, already
@@ -836,6 +892,25 @@ mod tests {
         assert_eq!(
             props,
             vec![Some("characters"), Some("characters"), Some("characters")]
+        );
+    }
+
+    #[test]
+    fn a_bracket_list_over_several_lines_belongs_to_its_key() {
+        let text = "---\naliases: [Troy, \"a ]\",\n  Troad\n]\nkind: city\n---\nBody\n";
+        assert_eq!(
+            frontmatter_lines(text, "aliases").as_deref(),
+            Some("aliases: [Troy, \"a ]\",\n  Troad\n]")
+        );
+        assert_eq!(
+            set_frontmatter_field(text, "aliases", None),
+            "---\nkind: city\n---\nBody\n"
+        );
+        // A bracket never closed leaves the lines below to their own keys.
+        let open = "---\naliases: [Troy,\nkind: city\n---\n";
+        assert_eq!(
+            frontmatter_lines(open, "aliases").as_deref(),
+            Some("aliases: [Troy,")
         );
     }
 

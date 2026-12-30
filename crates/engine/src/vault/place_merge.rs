@@ -528,19 +528,55 @@ fn list_shape(text: &str, key: &str) -> ListShape {
 
 /// `text` with `items` added to the list Property `key`, written the way the
 /// list already is (see [`ListShape`]); a missing key becomes a flow list.
+/// Properties that read before still read after, the same but for the
+/// added names: else the list is written again as one flow list, and if even
+/// that does not read, `text` is left as it is.
 fn add_to_list(text: &str, key: &str, items: &[String]) -> String {
     if items.is_empty() {
         return text.to_string();
     }
-    let flow = |items: &[String]| {
-        items
-            .iter()
-            .map(|i| document::yaml_str(i))
-            .collect::<Vec<_>>()
-            .join(", ")
+    let fm = |t: &str| {
+        document::split_frontmatter(t)
+            .0
+            .map(document::parse_frontmatter)
+            .unwrap_or_default()
     };
+    let before = fm(text);
+    let mut all = document::string_list(before.get(key));
+    all.retain(|s| !s.is_empty());
+    all.extend(items.iter().cloned());
+    let reads = |t: &str| {
+        let mut after = fm(t);
+        let list = after.remove(key);
+        let mut rest = before.clone();
+        rest.remove(key);
+        after == rest && document::string_list(list.as_ref()) == all
+    };
+    if let Some(as_written) = edit_list(text, key, items).filter(|t| reads(t)) {
+        return as_written;
+    }
+    let flow = format!("{key}: [{}]", flow_items(&all));
+    let one_list = document::set_frontmatter_lines(text, key, Some(&flow));
+    if reads(&one_list) {
+        return one_list;
+    }
+    text.to_string()
+}
+
+/// Names as the inside of a flow list.
+fn flow_items(items: &[String]) -> String {
+    items
+        .iter()
+        .map(|i| document::yaml_str(i))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// [`add_to_list`]'s edit keeping the shape the list has, `None` for a list
+/// written again as one flow list ([`ListShape::Other`]).
+fn edit_list(text: &str, key: &str, items: &[String]) -> Option<String> {
     let rendered = match list_shape(text, key) {
-        ListShape::Missing => format!("{key}: [{}]", flow(items)),
+        ListShape::Missing => format!("{key}: [{}]", flow_items(items)),
         ListShape::Block(lines, prefix) => {
             let mut out = lines;
             for i in items {
@@ -550,20 +586,11 @@ fn add_to_list(text: &str, key: &str, items: &[String]) -> String {
         }
         ListShape::Flow(inner) => {
             let sep = if inner.is_empty() { "" } else { ", " };
-            format!("{key}: [{inner}{sep}{}]", flow(items))
+            format!("{key}: [{inner}{sep}{}]", flow_items(items))
         }
-        ListShape::Other => {
-            let fm = document::split_frontmatter(text)
-                .0
-                .map(document::parse_frontmatter)
-                .unwrap_or_default();
-            let mut all = document::string_list(fm.get(key));
-            all.retain(|s| !s.is_empty());
-            all.extend(items.iter().cloned());
-            format!("{key}: [{}]", flow(&all))
-        }
+        ListShape::Other => return None,
     };
-    document::set_frontmatter_lines(text, key, Some(&rendered))
+    Some(document::set_frontmatter_lines(text, key, Some(&rendered)))
 }
 
 fn is_empty(v: &Value) -> bool {
@@ -815,27 +842,60 @@ mod tests {
 
     #[test]
     fn a_bracket_list_of_aliases_over_several_lines_becomes_one_flow_list() {
+        // The closing bracket indented, at the start of its own line, and a
+        // quoted name holding a bracket.
+        for (aliases, names) in [
+            ("[Troy,\n  Troad]", vec!["Troy", "Troad"]),
+            ("[Troy,\n  Troad\n]", vec!["Troy", "Troad"]),
+            ("[\"Troy]\",\n  Troad\n]", vec!["Troy]", "Troad"]),
+            ("[\n  Troy,\n  'Troad ]'\n  ]", vec!["Troy", "Troad ]"]),
+        ] {
+            let (dir, mut v) = vault();
+            fs::create_dir_all(dir.path().join("Places")).unwrap();
+            let page = format!("---\ntype: place\naliases: {aliases}\nkind: city\n---\nA port.\n");
+            fs::write(dir.path().join("Places/troas.md"), &page).unwrap();
+            let keep = v.index_file("Places/troas.md").unwrap().unwrap();
+            let before = v.read(&keep.id).unwrap().frontmatter;
+            assert_eq!(before["kind"], "city", "{page}");
+            let other = place(&mut v, "Alexandria Troas", serde_json::json!({}), "");
+            v.merge_places(&keep.id, &other.id, &MergeChoices::new())
+                .unwrap();
+            let kept = text(&dir, &keep);
+            assert!(kept.contains("\nkind: city\n---\nA port.\n"), "got {kept}");
+            let fm = v.read(&keep.id).unwrap().frontmatter;
+            assert_eq!(fm["kind"], "city", "got {kept}");
+            let mut want = names.clone();
+            want.push("Alexandria Troas");
+            assert_eq!(fm["aliases"], serde_json::json!(want), "got {kept}");
+        }
+    }
+
+    #[test]
+    fn a_merge_never_writes_properties_that_no_longer_read() {
+        // `[Troy,]` reads as one name; adding to it as written would give
+        // `[Troy,, …]`, which does not.
         let (dir, mut v) = vault();
         fs::create_dir_all(dir.path().join("Places")).unwrap();
         fs::write(
             dir.path().join("Places/troas.md"),
-            "---\ntype: place\naliases: [Troy,\n  Troad]\nkind: city\n---\nA port.\n",
+            "---\ntype: place\naliases: [Troy,]\nkind: city\n---\nA port.\n",
         )
         .unwrap();
         let keep = v.index_file("Places/troas.md").unwrap().unwrap();
+        assert_eq!(
+            v.read(&keep.id).unwrap().frontmatter["aliases"],
+            serde_json::json!(["Troy"])
+        );
         let other = place(&mut v, "Alexandria Troas", serde_json::json!({}), "");
         v.merge_places(&keep.id, &other.id, &MergeChoices::new())
             .unwrap();
         let kept = text(&dir, &keep);
-        assert!(
-            kept.contains("aliases: [Troy, Troad, Alexandria Troas]\nkind: city\n"),
-            "got {kept}"
-        );
         let fm = v.read(&keep.id).unwrap().frontmatter;
-        assert_eq!(fm["kind"], "city");
+        assert_eq!(fm["kind"], "city", "got {kept}");
         assert_eq!(
             fm["aliases"],
-            serde_json::json!(["Troy", "Troad", "Alexandria Troas"])
+            serde_json::json!(["Troy", "Alexandria Troas"]),
+            "got {kept}"
         );
     }
 
