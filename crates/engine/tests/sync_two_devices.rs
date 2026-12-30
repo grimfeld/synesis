@@ -3877,7 +3877,26 @@ fn a_save_during_a_round_keeps_the_hosts_page_ids() {
     let text = b.read(&note).unwrap().text;
     b.write(&note, &format!("{text}And John 3:18.\n")).unwrap();
     assert!(b
-        .get_by_path("Scripture/John/John 3/John 3.18.md")
+        .get_by_path("Scripture/John/John 3/john 3.18.md")
+        .unwrap()
+        .is_some());
+}
+
+/// The app quits after such a save, before the round ends: the page only the
+/// save cites is made at the next opening, as the merge's are.
+#[test]
+fn a_page_cited_by_a_save_during_a_cut_round_is_created_at_the_next_opening() {
+    let (tmp, a, mut b, note, _) = host_citing_john();
+    let (ra, rb) = (tmp.path().join("a"), tmp.path().join("b"));
+    let arrived = deliver(&ra, &rb, a.device_id().unwrap(), &note);
+    b.merge_arrived(&[arrived]).unwrap();
+    let text = b.read(&note).unwrap().text;
+    b.write(&note, &format!("{text}And John 3:17.\n")).unwrap();
+    drop(b);
+    let b = open(&rb, &tmp.path().join("db"));
+    assert!(john_pages(&b).iter().all(Option::is_some));
+    assert!(b
+        .get_by_path("Scripture/John/John 3/john 3.17.md")
         .unwrap()
         .is_some());
 }

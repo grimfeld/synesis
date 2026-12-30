@@ -1669,6 +1669,12 @@ impl Vault {
         // their way too.
         let pages_wait = self.merging || merged_echo || self.has_pending_pages();
         let done = self.index_rest(&id, rel, &parsed, pages_wait);
+        // A save is on its own; the other callers record what waits once,
+        // after the files they index.
+        let done = match done {
+            Ok(()) if own_write => self.save_pending_pages(),
+            other => other,
+        };
         if !saved || done.is_err() {
             self.index.mark_stale(rel, mtime)?;
         }
