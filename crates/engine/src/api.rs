@@ -351,14 +351,12 @@ pub fn named_places(v: &Vault, text: &str) -> crate::Result<NamedPlaces> {
     }
     let mut hidden = vec![];
     if !out.is_empty() {
-        let hide = crate::hidden_places::folded(v.root());
-        if !hide.is_empty() {
-            let (gone, kept) = out
-                .into_iter()
-                .partition::<Vec<_>, _>(|n| hide.contains(&crate::unlinked::fold(&n.name)));
-            hidden = gone.into_iter().map(|n| n.name).collect();
-            out = kept;
-        }
+        let hidden_folded = crate::hidden_places::folded(v.root());
+        let (gone, kept) = out
+            .into_iter()
+            .partition::<Vec<_>, _>(|n| hidden_folded.contains(&crate::unlinked::fold(&n.name)));
+        hidden = gone.into_iter().map(|n| n.name).collect();
+        out = kept;
     }
     out.truncate(crate::query::NAMED_PLACE_LIMIT);
     for n in &mut out {
