@@ -1,0 +1,26 @@
+[
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-463/01.png",
+    "caption": "The Map on the bundled atlas, light (zoom 3.817)"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-463/02.png",
+    "caption": "Zoomed in by the wheel, resting between two whole levels (zoom 5.074)"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-463/03.png",
+    "caption": "The Map in dark mode (zoom 3.817)"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-463/04.png",
+    "caption": "Phone width, light (zoom 2.424)"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-463/05.png",
+    "caption": "Phone width, dark (zoom 2.424)"
+  },
+  {
+    "url": "https://github.com/grimfeld/synesis/raw/ship-media/pr-463/06.png",
+    "caption": "Without WebGL2: the explanation and the lists of Places and Journeys"
+  }
+]
