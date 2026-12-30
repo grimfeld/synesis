@@ -169,8 +169,11 @@ export interface CardContentsInput {
   rows: DatedProperty[];
   journeys: Journey[];
   fact?: PlaceFact;
-  /** With a Period set: the Events and Characters it keeps (`mapInPeriod`). */
-  period?: { events: Set<string>; characters: Set<string> } | null;
+  /**
+   * With a Period set: the Events and Characters it keeps, and the Events whose
+   * own Dates lie in its years, whatever the Tags (`mapInPeriod`).
+   */
+  period?: { events: Set<string>; inYears: Set<string>; characters: Set<string> } | null;
 }
 
 const WAY_ORDER: Record<TieWay["kind"], number> = { lived: 0, born: 1, died: 2, event: 3 };
@@ -223,7 +226,7 @@ export function cardContents(i: CardContentsInput): CardContents {
   const characters = [...people.values()]
     .map((c) => ({
       doc: c.doc,
-      ways: inPeriodWays(c.ways, i.period?.events).sort(
+      ways: inPeriodWays(c.ways, i.period?.inYears).sort(
         (a, b) =>
           WAY_ORDER[a.kind] - WAY_ORDER[b.kind] ||
           (a.kind === "event" && b.kind === "event" ? byDate(a.event, b.event) : 0),
@@ -236,13 +239,12 @@ export function cardContents(i: CardContentsInput): CardContents {
 }
 
 /**
- * In a Period, without the ties by an Event it leaves out; the life ties stay.
- * A Character tied no other way (their Event lacks a chosen Tag) keeps them, so
- * the card still says how.
+ * In a Period, the ties by an Event in its years, whether or not the shared
+ * Tags keep that Event, and the life ties; never one by an Event outside them.
+ * A Character with none left is listed by name alone.
  */
-function inPeriodWays(ways: TieWay[], events: Set<string> | undefined): TieWay[] {
-  const kept = ways.filter((w) => w.kind !== "event" || !events || events.has(w.event.id));
-  return kept.length > 0 ? kept : [...ways];
+function inPeriodWays(ways: TieWay[], inYears: Set<string> | undefined): TieWay[] {
+  return ways.filter((w) => w.kind !== "event" || !inYears || inYears.has(w.event.id));
 }
 
 function sameWay(a: TieWay, b: TieWay): boolean {

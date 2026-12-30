@@ -72,28 +72,30 @@ export function MapCardParts({ contents, excerpt, bookName, highlight, onOpen }:
             <button type="button" className={NAME} onClick={() => onOpen(c.doc.id)}>
               {c.doc.label}
             </button>
-            <ul className="ml-3 flex min-w-0 flex-col text-muted-foreground">
-              {c.ways.map((w) =>
-                w.kind === "event" ? (
-                  <li key={`event:${w.event.id}:${w.at?.id ?? ""}`} data-testid="map-pin-card-tie" data-kind="event" className="min-w-0">
-                    <button
-                      type="button"
-                      data-testid="map-pin-card-tie-event"
-                      data-id={w.event.id}
-                      className={NAME}
-                      onClick={() => onOpen(w.event.id)}
-                    >
-                      {w.event.label}
-                    </button>
-                    {w.at && <span className="break-words"> {t.map_card_tie.in(w.at.title)}</span>}
-                  </li>
-                ) : (
-                  <li key={`${w.kind}:${w.at?.id ?? ""}`} data-testid="map-pin-card-tie" data-kind={w.kind} className="min-w-0 break-words px-1">
-                    {tieLine(w, t.map_card_tie)}
-                  </li>
-                ),
-              )}
-            </ul>
+            {c.ways.length > 0 && (
+              <ul className="ml-3 flex min-w-0 flex-col text-muted-foreground">
+                {c.ways.map((w) =>
+                  w.kind === "event" ? (
+                    <li key={`event:${w.event.id}:${w.at?.id ?? ""}`} data-testid="map-pin-card-tie" data-kind="event" className="min-w-0">
+                      <button
+                        type="button"
+                        data-testid="map-pin-card-tie-event"
+                        data-id={w.event.id}
+                        className={NAME}
+                        onClick={() => onOpen(w.event.id)}
+                      >
+                        {w.event.label}
+                      </button>
+                      {w.at && <span className="break-words"> {t.map_card_tie.in(w.at.title)}</span>}
+                    </li>
+                  ) : (
+                    <li key={`${w.kind}:${w.at?.id ?? ""}`} data-testid="map-pin-card-tie" data-kind={w.kind} className="min-w-0 break-words px-1">
+                      {tieLine(w, t.map_card_tie)}
+                    </li>
+                  ),
+                )}
+              </ul>
+            )}
           </li>
         ))}
       />

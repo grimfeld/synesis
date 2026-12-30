@@ -718,6 +718,7 @@ export function MapView() {
       period: periodSet
         ? {
             events: inPeriod.eventsIn,
+            inYears: inPeriod.eventsInYears,
             characters: new Set((inPeriod.charactersAt.get(card.id) ?? []).map((c) => c.id)),
           }
         : null,

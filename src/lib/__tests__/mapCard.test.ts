@@ -224,7 +224,10 @@ describe("cardContents", () => {
   });
 
   it("in a Period, keeps only the Events and Characters the Period keeps", () => {
-    const c = cardContents({ ...base, period: { events: new Set([fall.id]), characters: new Set([jesus.id]) } });
+    const c = cardContents({
+      ...base,
+      period: { events: new Set([fall.id]), inYears: new Set([fall.id]), characters: new Set([jesus.id]) },
+    });
     expect(titles(c.events)).toEqual(["Destruction of Jerusalem"]);
     expect(titles(c.characters)).toEqual(["Jesus"]);
     // The rest is not a matter of years.
@@ -233,18 +236,29 @@ describe("cardContents", () => {
   });
 
   it("in a Period, ties a Character by no Event outside it, and keeps the life ties", () => {
-    const period = { events: new Set([fall.id]), characters: new Set([jesus.id]) };
+    const period = { events: new Set([fall.id]), inYears: new Set([fall.id]), characters: new Set([jesus.id]) };
     expect(cardContents({ ...base, period }).characters[0].ways).toEqual([{ kind: "died", date: "33 CE", at: null }]);
   });
 
-  it("in a Period, keeps the Event tie of a Character tied there no other way", () => {
-    // Tied through an Event the shared Tags leave off the list: still say how.
+  it("in a Period, keeps the Event tie of an Event in its years that the shared Tags leave off the list", () => {
     const c = cardContents({
       ...base,
       ties: [tie(jesus, jerusalem, "event", { event: pentecost })],
-      period: { events: new Set([fall.id]), characters: new Set([jesus.id]) },
+      period: { events: new Set([fall.id]), inYears: new Set([fall.id, pentecost.id]), characters: new Set([jesus.id]) },
     });
     expect(c.characters[0].ways).toEqual([{ kind: "event", event: pentecost, at: null }]);
+  });
+
+  it("in a Period, shows no Event tie outside its years, even a Character's only one", () => {
+    // 30-40 CE keeps Paul, whose only tie here is an Event of 49 CE: no tie line.
+    const council = { ...page("council", "event", "Council of Jerusalem"), start: "49 CE" };
+    const c = cardContents({
+      ...base,
+      ties: [tie(paul, jerusalem, "event", { event: council })],
+      period: { events: new Set([pentecost.id]), inYears: new Set([pentecost.id]), characters: new Set([paul.id]) },
+    });
+    expect(titles(c.characters)).toEqual(["Paul"]);
+    expect(c.characters[0].ways).toEqual([]);
   });
 
   it("on a region's card, takes in the Places inside its Border, saying where", () => {

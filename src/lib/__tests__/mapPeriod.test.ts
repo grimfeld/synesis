@@ -109,6 +109,14 @@ describe("mapInPeriod", () => {
     expect([...mapInPeriod({ ...input, period: null }).eventsIn].sort()).toEqual(ids([fall, pentecost, riot]));
   });
 
+  it("says which Events lie in the Period's years, whatever the shared Tags", () => {
+    const period = { from: 30, to: 60 };
+    // A Tag no Event carries: the filter keeps none, their years keep Pentecost.
+    const r = mapInPeriod({ ...input, period, tags: ["none"] });
+    expect([...r.eventsIn]).toEqual([]);
+    expect([...r.eventsInYears]).toEqual([pentecost.id]);
+  });
+
   it("keeps a region with no coordinates only in the Periods its Span overlaps", () => {
     // Its Border is drawn without a pin, so the Period alone decides.
     const judah = { ...doc("judah", "place"), lat: null, lon: null };
