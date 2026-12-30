@@ -108,6 +108,7 @@ import {
   rowSubjects,
   yearsPerPx,
 } from "@/lib/timelineRows";
+import { eventTitles, linesShown } from "@/lib/timelineEventTitles";
 import { useTimelineView } from "@/lib/useTimelineView";
 import { MOD } from "@/lib/keys";
 import { hideLane } from "@/lib/timelineFilters";
@@ -122,7 +123,12 @@ import { propertyLabel, useFormat, useLang, useT } from "@/i18n";
 import { OverviewStrip } from "@/components/OverviewStrip";
 import { OutsideDates } from "@/components/OutsideDates";
 import { ViewHeader } from "@/components/ViewHeader";
-import { LANE_H, TimelineLane, type ClusterAt } from "@/components/TimelineLane";
+import {
+  EVENTS_LANE_H,
+  EVENTS_MARK_Y,
+  TimelineLane,
+  type ClusterAt,
+} from "@/components/TimelineLane";
 import { ROW_H, SECTION_H, TimelineRows } from "@/components/TimelineRows";
 import { PICK_MAX_LINES, TimelinePickedLane } from "@/components/TimelinePickedLane";
 import { TimelineEventCard } from "@/components/TimelineEventCard";
@@ -141,6 +147,8 @@ const AXIS_H = 36;
 
 /** Roughly how wide an 11px label draws, without measuring the SVG text. */
 const labelWidth = (label: string) => label.length * 5.7;
+/** The same for a 10px Event title under the Events Lane. */
+const titleWidth = (title: string) => title.length * 5.4;
 
 /**
  * Each shown Event's faint line (a band for a Span) from the Events Lane down
@@ -662,15 +670,24 @@ export function TimelineView() {
     : null;
   const pickPlaced = pickLayout?.placed ?? [];
   const pickLabels = pickLayout?.labels ?? [];
-  const lines =
-    f.eventLines && eventsLane ? eventLines(placed, x, [GUTTER, GUTTER + plotW]) : [];
-  // A mark unmounted under the pointer (a zoom split its Cluster) gets no
-  // pointerleave, so only a mark still drawn keeps its emphasis.
+  // Under the marks, their titles: listed when two or three are close, a
+  // count beyond (spec #384).
+  const titles = eventTitles(placed, [GUTTER, GUTTER + plotW], titleWidth);
+  // A mark or title unmounted under the pointer (a zoom split its Cluster)
+  // gets no pointerleave, so only one still drawn keeps its emphasis.
   const hovered =
-    hover && placed.some((p) => p.key === hover.key)
+    hover &&
+    (placed.some((p) => p.key === hover.key || p.marks.some((m) => m.key === hover.key)) ||
+      titles.some((g) => g.key === hover.key))
       ? hover.on
       : null;
   const active = emphasizedLines([hovered, card?.on ?? null]);
+  // An Event's line crosses the rows while it is pointed at or picked; the
+  // Event lines setting draws them all.
+  const lines = linesShown(
+    eventsLane ? eventLines(placed, x, [GUTTER, GUTTER + plotW]) : [],
+    { all: f.eventLines, active, picked: pick?.kind === "event" ? pick.id : null },
+  );
   const filtered = isFiltered(pf, activeCount(f));
   const tagChips = useMemo(
     () => [...new Set(docTags.map((d) => d.tag))],
@@ -682,7 +699,7 @@ export function TimelineView() {
   // The pinned header: the year axis, and the Events Lane when the filters
   // leave one. The rows scroll under it.
   const pinned = eventsLane ? 1 : 0;
-  const headH = AXIS_H + pinned * LANE_H;
+  const headH = AXIS_H + pinned * EVENTS_LANE_H;
   // A floor of two rows' worth, so an empty result still leaves a plot the
   // user can pan and zoom back to where the Subjects are.
   const bodyH = Math.max(layout.height, 2 * ROW_H) + 8;
@@ -856,6 +873,8 @@ export function TimelineView() {
       key={lane.id}
       lane={lane}
       placed={placed}
+      titles={titles}
+      countLabel={(n) => t.tl_event_count(fmt.number(n))}
       top={top}
       clip={clip}
       left={GUTTER}
@@ -1263,7 +1282,7 @@ export function TimelineView() {
                       lines={lines}
                       // From the Events Lane's centre down; the Lanes below
                       // carry them on.
-                      top={AXIS_H + LANE_H / 2}
+                      top={AXIS_H + EVENTS_MARK_Y}
                       bottom={headH}
                       active={active}
                       clip="tl-plot"

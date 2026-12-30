@@ -814,8 +814,11 @@ export interface Settings {
   check_updates: boolean;
   timeline_hidden_types: DocType[];
   timeline_in_view: boolean;
-  /** Timeline: draw a faint line through every Lane at each Event shown. */
-  timeline_event_lines: boolean;
+  /**
+   * Timeline: draw every Event's line, not only the one pointed at or picked
+   * (spec #384). Missing means off; the older `timeline_event_lines` is not read.
+   */
+  timeline_all_event_lines?: boolean;
   /**
    * Timeline: for each Vault id (ADR 0014), the document ids of the Subjects
    * whose Lane is hidden on this Device (PLAN §16.5).

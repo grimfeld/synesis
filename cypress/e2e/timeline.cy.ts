@@ -1054,7 +1054,9 @@ describe("Timeline", () => {
     });
   });
 
-  it("draws a faint line for each Event shown, following the Events Lane", () => {
+  it("draws a faint line for each Event shown with Event lines on, following the Events Lane", () => {
+    // Every line, not only the Event pointed at (spec #384): Event lines on.
+    cy.bridge("set_timeline_filters", { hiddenTypes: [], inView: true, eventLines: true });
     // An approximate, single Date on the Events Lane: the demo Vault has none.
     const title = "Famine in Canaan";
     cy.bridge("create_document", {
@@ -1111,12 +1113,14 @@ describe("Timeline", () => {
     cy.get("[data-testid=tl-event-line]").should("not.exist");
   });
 
-  it("turns Event lines off from Filter, remembers it, and leaves the badge alone", () => {
+  it("draws Event lines only for the Event pointed at until Event lines is on, then all, remembered", () => {
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=tl-event-line]").should("have.length.greaterThan", 1);
-    cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0").click();
-    cy.get("[data-testid=tl-event-lines-toggle]").should("be.checked").uncheck();
+    // Off for everyone at first (spec #384): no line crosses the rows.
+    cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark]").should("have.length.greaterThan", 1);
     cy.get("[data-testid=tl-event-line]").should("not.exist");
+    cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0").click();
+    cy.get("[data-testid=tl-event-lines-toggle]").should("not.be.checked").check();
+    cy.get("[data-testid=tl-event-line]").should("have.length.greaterThan", 1);
     // A display option, not a restriction: no badge, so no Clear either.
     cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0");
     cy.get("[data-testid=tl-filter-clear]").should("not.exist");
@@ -1124,18 +1128,18 @@ describe("Timeline", () => {
     cy.get("[data-testid=tl-search]").type("Paul");
     cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "1").click();
     cy.get("[data-testid=tl-filter-clear]").click();
-    cy.get("[data-testid=tl-event-lines-toggle]").should("not.be.checked");
+    cy.get("[data-testid=tl-event-lines-toggle]").should("be.checked");
     // Remembered across a restart.
     cy.openApp();
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-lane][data-lane=events]").should("exist");
-    cy.get("[data-testid=tl-event-line]").should("not.exist");
-    cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0").click();
-    cy.get("[data-testid=tl-event-lines-toggle]").should("not.be.checked").check();
     cy.get("[data-testid=tl-event-line]").should("have.length.greaterThan", 1);
+    cy.get("[data-testid=tl-filter]").should("have.attr", "data-active", "0").click();
+    cy.get("[data-testid=tl-event-lines-toggle]").should("be.checked").uncheck();
+    cy.get("[data-testid=tl-event-line]").should("not.exist");
   });
 
-  it("strengthens an Event's line while a mouse is over its mark, never on touch", () => {
+  it("draws and strengthens an Event's line while a mouse is over its mark, never on touch", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-event-line][data-active]").should("not.exist");
     cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark]")
@@ -1148,9 +1152,9 @@ describe("Timeline", () => {
         cy.get("[data-testid=tl-event-line][data-active=true]")
           .should("have.length", 1)
           .and("have.attr", "data-doc", id);
-        // Leaving returns it to faint.
+        // Leaving takes it away: Event lines is off (spec #384).
         cy.get("@mark").trigger("pointerout", { force: true, pointerType: "mouse" });
-        cy.get("[data-testid=tl-event-line][data-active]").should("not.exist");
+        cy.get("[data-testid=tl-event-line]").should("not.exist");
         // Touch gets no emphasis.
         cy.get("@mark").trigger("pointerover", { force: true, pointerType: "touch" });
         cy.get("[data-testid=tl-event-line][data-active]").should("not.exist");

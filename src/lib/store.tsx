@@ -708,7 +708,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ...rawTimelineFilters.current,
       hiddenTypes: settings.timeline_hidden_types ?? [],
       inView: settings.timeline_in_view ?? true,
-      eventLines: settings.timeline_event_lines ?? true,
+      // Not the older `timeline_event_lines`: it could not tell a choice
+      // from its default, so everyone starts with the lines off (spec #384).
+      eventLines: settings.timeline_all_event_lines ?? false,
     };
     setTimelineFiltersState(rawTimelineFilters.current);
     // The Map splits the same way (PLAN §19.13): Books and mentioned-ness are

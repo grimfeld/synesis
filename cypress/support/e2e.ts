@@ -18,7 +18,8 @@ const NO_MAP_FILTERS: MapFilters = { books: [], mentionedOnly: false, colorBy: "
 let originalMap: MapFilters = NO_MAP_FILTERS;
 let originalMapType = "atlas";
 type TimelineFilters = { hiddenTypes: string[]; inView: boolean; eventLines: boolean };
-const NO_TIMELINE_FILTERS: TimelineFilters = { hiddenTypes: [], inView: true, eventLines: true };
+// Event lines off: only the Event pointed at or picked draws its line (spec #384).
+const NO_TIMELINE_FILTERS: TimelineFilters = { hiddenTypes: [], inView: true, eventLines: false };
 let originalTimeline: TimelineFilters = NO_TIMELINE_FILTERS;
 let originalFolded: string[] = [];
 
@@ -33,7 +34,7 @@ before(() => {
     map_type?: string;
     timeline_hidden_types?: string[];
     timeline_in_view?: boolean;
-    timeline_event_lines?: boolean;
+    timeline_all_event_lines?: boolean;
     timeline_folded_sections?: string[];
   }>("get_settings").then((s) => {
     original = s.vault_path;
@@ -43,7 +44,7 @@ before(() => {
     originalTimeline = {
       hiddenTypes: s.timeline_hidden_types ?? [],
       inView: s.timeline_in_view ?? true,
-      eventLines: s.timeline_event_lines ?? true,
+      eventLines: s.timeline_all_event_lines ?? false,
     };
     originalFolded = s.timeline_folded_sections ?? [];
   });
