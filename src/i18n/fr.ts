@@ -111,7 +111,7 @@ export const fr: Dict = {
   tl_filter_active: "Filtres actifs",
   tl_active_kind: (kinds: string) => `${kinds} masqués`,
   tl_active_title: (q: string) => `Seulement les résultats pour « ${q} »`,
-  tl_active_hidden: (n: number) => (n < 2 ? `${n} masqué` : `${n} masqués`),
+  tl_active_hidden: (n: string, count: number) => `${n} masqué${count > 1 ? "s" : ""}`,
   tl_search_open: "Ouvrir la recherche",
   tl_search_close: "Fermer la recherche",
   tl_search: "Rechercher",

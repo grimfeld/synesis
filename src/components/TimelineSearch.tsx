@@ -81,7 +81,7 @@ export function TimelineSearch({
     onType: () => {},
     // Escape on a closed list empties the box; on an empty one it is the Timeline's.
     onKey: (e) => {
-      if (e.key !== "Escape" || e.currentTarget.getAttribute("aria-expanded") === "true" || !box.draft) return false;
+      if (e.key !== "Escape" || open || !box.draft) return false;
       e.stopPropagation();
       box.setDraft("");
       return true;
@@ -95,6 +95,8 @@ export function TimelineSearch({
     },
   });
   const none = open && matches.length === 0 ? t.tl_search_none(q) : null;
+  // With nothing matching, the message shows and there is no list to say is open.
+  const listed = open && !none;
   const moreLine = open && more > 0 ? t.tl_search_more(fmt.number(more), more) : null;
   const row = "flex min-w-0 cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs";
 
@@ -103,6 +105,8 @@ export function TimelineSearch({
       <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
       <Input
         {...inputProps}
+        aria-expanded={listed}
+        aria-controls={listed ? listProps.id : undefined}
         data-testid="tl-search"
         aria-label={t.tl_search_label}
         placeholder={t.tl_search}
@@ -123,7 +127,8 @@ export function TimelineSearch({
               {none}
             </p>
           ) : (
-            <ul {...listProps} aria-label={t.tl_search_label} className="thin-scroll max-h-80 scroll-pb-14 overflow-auto px-1 pt-1">
+            // Never a Tab stop, though it scrolls: the arrows go through it.
+            <ul {...listProps} tabIndex={-1} aria-label={t.tl_search_label} className="thin-scroll max-h-80 scroll-pb-14 overflow-auto px-1 pt-1">
               {shown.map((d, i) => (
                 <Match
                   key={d.id}

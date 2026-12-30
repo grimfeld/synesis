@@ -85,6 +85,16 @@ describe("usePeriodFields", () => {
     expect(entered).not.toHaveBeenCalled();
   });
 
+  it("drops a year still waiting to be entered, keeping the Period it made", () => {
+    type("from", "1100");
+    act(() => {
+      fields.drop();
+      fields.entered();
+    });
+    expect(entered).not.toHaveBeenCalled();
+    expect(filter.period).toEqual({ from: -1099, to: null });
+  });
+
   it("forgets a year not yet entered once the Period is set elsewhere", () => {
     type("from", "1100");
     filter = { ...filter, period: { from: -639, to: 33 } };

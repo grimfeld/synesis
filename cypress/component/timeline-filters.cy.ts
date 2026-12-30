@@ -1,6 +1,7 @@
 // The Timeline's search and filters (PLAN §53, spec #385). Search goes to a
 // Subject or an Event and hides nothing; only "Show only matches for '…'"
 // narrows the Timeline by title.
+import { realClick, realTap } from "../support/realInput";
 import { astronomical, eventCard, eventsLane, hideFromLane, laneOf, pickLane, pickSheet, plot, subjects, view } from "../support/timeline";
 
 const search = "[data-testid=tl-search]";
@@ -144,6 +145,7 @@ describe("Timeline search", () => {
     cy.get(option).eq(0).click();
     cy.hubTitle("Cy Undated");
     cy.get("[data-testid=hub-page]").should("have.focus");
+    cy.get("[data-testid=hub-page]").should("have.attr", "role", "region").and("have.attr", "aria-label", "Cy Undated");
   });
 
   it("narrows the Timeline only by \"Show only matches\", one-Character Events included", () => {
@@ -173,6 +175,20 @@ describe("Timeline search", () => {
     cy.get(only).should("not.exist");
     cy.get(search).type("{enter}").should("have.value", "zzz").and("have.focus");
     active(0);
+    // No list is shown, so the box says it has none open.
+    cy.get(search).should("have.attr", "aria-expanded", "false").and("not.have.attr", "aria-controls");
+    // Escape still takes the message first, then the text.
+    cy.get(search).type("{esc}").should("have.value", "zzz");
+    cy.get("[data-testid=tl-search-none]").should("not.exist");
+    cy.get(search).type("{esc}").should("have.value", "");
+  });
+
+  it("leaves a list longer than its box for the next control on Tab", () => {
+    cy.get(search).type("a");
+    cy.get(`${list} [role=listbox]`).should(($l) => expect($l[0].scrollHeight).to.be.greaterThan($l[0].clientHeight));
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    cy.get(list).should("not.exist");
+    cy.get("[data-testid=period]").should("have.focus");
   });
 
   it("lists the first fifty of many matches, and says how many more there are", () => {
@@ -411,6 +427,11 @@ describe("Timeline filter row", () => {
       cy.get(tid("tl-filter-no-choices")).should("contain", "Nothing to choose from yet");
       cy.closePopover();
     }
+    // Nothing is drawn: no years to use, and a year entered moves nothing.
+    cy.get(tid("period")).click();
+    cy.get(tid("period-use-view")).should("be.disabled");
+    cy.get(tid("period-from")).type("1100{enter}");
+    cy.get(tid("tl-back")).should("be.disabled");
   });
 
   it("offers Clear filters, and Show for hidden matches, when nothing matches", () => {
@@ -751,6 +772,22 @@ describe("The Timeline's view and the Period", () => {
     });
   });
 
+  it("takes the years on screen, not a year still being typed, at a press of the mouse", () => {
+    open();
+    cy.get(tid("tl-zoom-in")).click().click();
+    now((v) => {
+      cy.get(tid("period")).click();
+      cy.get(tid("period-from")).type("1100");
+      cy.get(tid("period-use-view")).then(($b) => realClick($b[0]));
+      cy.get(tid("period-use-view")).should("have.focus");
+      cy.get(tid("period-from")).should("have.value", String(Math.round(1 - v.from)));
+      shows(v);
+      // Closing does not report the year that was dropped.
+      closeFrom("period");
+      shows(v);
+    });
+  });
+
   it("greys out the strip outside the Period only, under the window and blind to the pointer", () => {
     open();
     const outside = tid("tl-strip-outside");
@@ -819,6 +856,15 @@ describe("The Timeline's view and the Period", () => {
       closeSheet();
       shows(all);
       cy.get(tid("tl-back")).should("be.disabled");
+      // A tap with a year still being typed takes the years on screen too.
+      cy.get(tid("tl-filter")).click();
+      cy.get(tid("period-from")).clear().type("1100");
+      cy.get(tid("period-use-view")).scrollIntoView().then(($b) => realTap($b[0]));
+      cy.get(tid("period-use-view")).should("have.focus");
+      cy.get(tid("period-from")).should("have.value", String(Math.round(1 - all.from)));
+      shows(all);
+      closeSheet();
+      shows(all);
     });
   });
 });

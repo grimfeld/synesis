@@ -3,6 +3,7 @@
 import { ScanLine } from "lucide-react";
 import type { PeriodFields } from "@/lib/usePeriodFields";
 import { useT } from "@/i18n";
+import { hold } from "@/lib/useCombobox";
 import { PeriodYears } from "@/components/PeriodBar";
 import { Button } from "@/components/ui/button";
 
@@ -25,7 +26,14 @@ export function TimelinePeriodYears({
         data-testid="period-use-view"
         className="min-w-0 self-start"
         disabled={!onUseView}
-        onClick={() => onUseView?.()}
+        // A press leaves the focus in a year field: blurred, it would enter the
+        // year typed and move the view before the click reads it.
+        onMouseDown={hold}
+        onClick={(e) => {
+          fields.drop();
+          onUseView?.();
+          e.currentTarget.focus();
+        }}
       >
         <ScanLine />
         <span className="min-w-0">{t.tl_period_use_view}</span>

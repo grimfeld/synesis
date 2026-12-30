@@ -4,10 +4,10 @@
 // was set on the Map meanwhile. A Period changed beside an open Timeline (the
 // Map's slider in the other Pane) moves nothing until it next opens.
 import { useEffect, useRef } from "react";
-import { ordered, type Period } from "./period";
+import { ordered, samePeriod, type Period } from "./period";
 import { useStore } from "./store";
 import type { View } from "./timeline";
-import { periodOfView, periodView, samePeriod } from "./timelinePeriod";
+import { periodOfView, periodView } from "./timelinePeriod";
 
 export interface TimelinePeriod {
   /** The year fields opened: the moves until they next open are one step Back. */

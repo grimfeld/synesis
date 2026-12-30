@@ -20,7 +20,7 @@ import {
   X,
 } from "lucide-react";
 import type { DatedProperty } from "@/lib/api";
-import { clearFilters, type Lane } from "@/lib/timeline";
+import type { Lane } from "@/lib/timeline";
 import {
   activeFilters,
   dropFromFilters,
@@ -30,11 +30,11 @@ import {
   type ActiveKind,
 } from "@/lib/timelineActive";
 import type { TimelinePick } from "@/lib/timelinePick";
-import { NO_PERIOD_FILTER } from "@/lib/period";
+import { useClearTimelineFilters } from "@/lib/useClearTimelineFilters";
 import { usePeriodFields } from "@/lib/usePeriodFields";
 import type { TimelinePeriod } from "@/lib/useTimelinePeriod";
 import { useStore } from "@/lib/store";
-import { useT } from "@/i18n";
+import { useFormat, useT } from "@/i18n";
 import { FilterChip, PlaceList } from "@/components/PeriodBar";
 import {
   DatesFilter,
@@ -137,7 +137,8 @@ export function TimelineFilterRow({
   const fields = usePeriodFields(period.onEntered);
   const f = s.timelineFilters;
   const pf = s.periodFilter;
-  const entries = activeFilters(f, pf, (id) => s.docsById.get(id)?.title, t);
+  const fmt = useFormat();
+  const entries = activeFilters(f, pf, (id) => s.docsById.get(id)?.title, t, fmt.number);
 
   // Where the focus goes once the next render has taken away what holds it.
   const focusNext = useRef<string | null>(null);
@@ -159,10 +160,7 @@ export function TimelineFilterRow({
     s.setTimelineFilters((f) => dropFromFilters(f, entry));
     s.setPeriodFilter(dropFromPeriod(pf, entry));
   };
-  const clear = () => {
-    s.setTimelineFilters(clearFilters);
-    s.setPeriodFilter(NO_PERIOD_FILTER);
-  };
+  const clear = useClearTimelineFilters();
   const clearButton = (onClear: () => void) => (
     <Button
       size="sm"

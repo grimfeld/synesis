@@ -20,12 +20,13 @@ export interface ActiveFilter {
   text: string;
 }
 
-/** Every active filter, written out. `titleOf` is a document's title, by id. */
+/** Every active filter, written out. `titleOf` is a document's title, by id; `number` writes a count. */
 export function activeFilters(
   f: Filters,
   pf: PeriodFilter,
   titleOf: (id: string) => string | undefined,
   t: Dict,
+  number: (n: number) => string,
 ): ActiveFilter[] {
   const entry = (kind: ActiveKind, value: string, text: string): ActiveFilter => ({ key: `${kind}:${value}`, kind, value, text });
   const period = ordered(pf.period);
@@ -41,7 +42,7 @@ export function activeFilters(
     ...f.props.map((name) => entry("date", name, propertyLabel(name, t))),
     ...pf.tags.map((tag) => entry("tag", tag, tag)),
     ...(search ? [entry("title", "", t.tl_active_title(search))] : []),
-    ...(f.hiddenLanes.length > 0 ? [entry("hidden", "", t.tl_active_hidden(f.hiddenLanes.length))] : []),
+    ...(f.hiddenLanes.length > 0 ? [entry("hidden", "", t.tl_active_hidden(number(f.hiddenLanes.length), f.hiddenLanes.length))] : []),
   ];
 }
 

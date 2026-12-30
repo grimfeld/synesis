@@ -3,9 +3,8 @@
 // era chosen, the focus leaving it, its popover or sheet closed) is told once, by `entered`:
 // the one place a view hears it from.
 import { useEffect, useRef, useState } from "react";
-import { fieldToYear, yearToField, type Period } from "./period";
+import { fieldToYear, samePeriod, yearToField, type Period } from "./period";
 import { useStore } from "./store";
-import { samePeriod } from "./timelinePeriod";
 
 /** One end as typed: its year and the era it counts in. */
 export interface YearText {
@@ -20,6 +19,8 @@ export interface PeriodFields {
   change: (end: "from" | "to", value: YearText) => void;
   /** The reader is done with the fields; reported only if they were changed since. */
   entered: () => void;
+  /** What was typed is no longer waiting to be entered: something else sets the Period now. */
+  drop: () => void;
 }
 
 const same = (f: YearText, year: number | null) => fieldToYear(f.text, f.bce) === year;
@@ -60,6 +61,9 @@ export function usePeriodFields(onEntered?: (period: Period | null) => void): Pe
       const last = changed.current;
       changed.current = null;
       if (last) onEntered?.(last.period);
+    },
+    drop: () => {
+      changed.current = null;
     },
   };
 }

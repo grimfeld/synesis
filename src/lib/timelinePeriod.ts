@@ -30,9 +30,3 @@ export function periodOfView([from, to]: readonly [number, number]): Period {
   // `+ 0` turns -0, which rounding a year just before 1 BCE gives, into 0.
   return { from: Math.round(from) + 0, to: Math.round(to) + 0 };
 }
-
-/** Whether two Periods keep the same years, whichever end was typed first. */
-export function samePeriod(a: Period | null, b: Period | null): boolean {
-  const [p, q] = [ordered(a), ordered(b)];
-  return p?.from === q?.from && p?.to === q?.to;
-}

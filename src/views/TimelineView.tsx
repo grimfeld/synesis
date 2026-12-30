@@ -61,7 +61,6 @@ import {
   vaultExtent,
   yearTicks,
   hiddenMatches,
-  clearFilters,
   leastCertain,
   matchedLanes,
   NO_FILTERS,
@@ -112,10 +111,11 @@ import {
   type RowStop,
 } from "@/lib/timelineRows";
 import { eventTitles, linesShown } from "@/lib/timelineEventTitles";
+import { useClearTimelineFilters } from "@/lib/useClearTimelineFilters";
 import { useTimelineView } from "@/lib/useTimelineView";
 import { MOD } from "@/lib/keys";
 import { hideLane } from "@/lib/timelineFilters";
-import { filterByPeriod, isFiltered, itemsOf, NO_PERIOD_FILTER, ordered, tiesOf } from "@/lib/period";
+import { filterByPeriod, isFiltered, itemsOf, ordered, tiesOf } from "@/lib/period";
 import { useTimelinePeriod } from "@/lib/useTimelinePeriod";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { useQuery } from "@/lib/useQuery";
@@ -347,6 +347,7 @@ export function TimelineView() {
   const [width, setWidth] = useState(900);
   const fadeIds = useFadeIds();
   const fmt = useFormat();
+  const clearAll = useClearTimelineFilters();
   // Any Subject may carry a Date and any document may Tag one, so the Lanes
   // move with the whole vault. Three reads that have to agree with each
   // other, so they are one query and arrive together.
@@ -1543,10 +1544,7 @@ export function TimelineView() {
                   variant="outline"
                   className="pointer-events-auto h-auto min-h-8"
                   data-testid="tl-empty-clear"
-                  onClick={() => {
-                    s.setTimelineFilters(clearFilters(f));
-                    s.setPeriodFilter(NO_PERIOD_FILTER);
-                  }}
+                  onClick={clearAll}
                 >
                   {t.tl_filter_clear}
                 </Button>

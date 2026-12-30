@@ -22,12 +22,13 @@ const period: PeriodFilter = {
 };
 const titles = new Map([["bethlehem", "Bethlehem"]]);
 const title = (id: string) => titles.get(id);
-const texts = (f: Filters, p: PeriodFilter, t = en) => activeFilters(f, p, title, t).map((e) => e.text);
+const number = (n: number) => n.toLocaleString("en");
+const texts = (f: Filters, p: PeriodFilter, t = en) => activeFilters(f, p, title, t, number).map((e) => e.text);
 
 describe("activeFilters", () => {
   it("is empty with nothing active, whatever the two display options", () => {
-    expect(activeFilters(NO_FILTERS, NO_PERIOD_FILTER, title, en)).toEqual([]);
-    expect(activeFilters({ ...NO_FILTERS, inView: false, eventLines: true }, NO_PERIOD_FILTER, title, en)).toEqual([]);
+    expect(activeFilters(NO_FILTERS, NO_PERIOD_FILTER, title, en, number)).toEqual([]);
+    expect(activeFilters({ ...NO_FILTERS, inView: false, eventLines: true }, NO_PERIOD_FILTER, title, en, number)).toEqual([]);
   });
 
   it("writes each one out, in the order of the row's buttons, a Place with no document by its id", () => {
@@ -59,14 +60,22 @@ describe("activeFilters", () => {
     expect(texts({ ...NO_FILTERS, hiddenLanes: ["a"] }, NO_PERIOD_FILTER, fr)).toEqual(["1 masqué"]);
   });
 
+  it("writes the count of hidden Subjects in the app's number format", () => {
+    const hiddenLanes = Array.from({ length: 1234 }, (_, i) => String(i));
+    const f = { ...NO_FILTERS, hiddenLanes };
+    expect(texts(f, NO_PERIOD_FILTER)).toEqual(["1,234 hidden"]);
+    const french = activeFilters(f, NO_PERIOD_FILTER, title, fr, (n) => n.toLocaleString("fr"));
+    expect(french.map((e) => e.text)).toEqual([`${(1234).toLocaleString("fr")} masqués`]);
+  });
+
   it("gives each entry a key of its own", () => {
-    const keys = activeFilters({ ...filters, props: ["prophet"] }, period, title, en).map((e) => e.key);
+    const keys = activeFilters({ ...filters, props: ["prophet"] }, period, title, en, number).map((e) => e.key);
     expect(new Set(keys).size).toBe(keys.length);
   });
 });
 
 describe("removing an entry", () => {
-  const entries = activeFilters(filters, period, title, en);
+  const entries = activeFilters(filters, period, title, en, number);
   const entry = (text: string) => entries.find((e) => e.text === text)!;
   const left = (text: string) =>
     texts(dropFromFilters(filters, entry(text)), dropFromPeriod(period, entry(text)));
@@ -84,7 +93,7 @@ describe("removing an entry", () => {
 });
 
 describe("focusAfter", () => {
-  const entries = activeFilters(filters, period, title, en);
+  const entries = activeFilters(filters, period, title, en, number);
   it("is the next entry, else null: the button it belongs to", () => {
     expect(focusAfter(entries, entries[0].key)).toBe(entries[1].key);
     expect(focusAfter(entries, entries.at(-1)!.key)).toBeNull();

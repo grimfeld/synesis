@@ -114,7 +114,7 @@ export const en = {
   /** An active filter, written out in the row: a kind turned off, the title filter, the hidden Subjects. */
   tl_active_kind: (kinds: string) => `${kinds} hidden`,
   tl_active_title: (q: string) => `Only matches for “${q}”`,
-  tl_active_hidden: (n: number) => `${n} hidden`,
+  tl_active_hidden: (n: string, _count: number) => `${n} hidden`,
   tl_search_open: "Open search",
   tl_search_close: "Close search",
   /** The Timeline's search (PLAN §53): it goes to a match and hides nothing. */

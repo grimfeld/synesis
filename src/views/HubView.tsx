@@ -503,7 +503,7 @@ export function HubView({ id }: { id: string }) {
           </IconButton>
         )}
       </header>
-      <div ref={page} data-testid="hub-page" className="thin-scroll min-h-0 flex-1 overflow-y-auto outline-none">
+      <div ref={page} role="region" aria-label={title} data-testid="hub-page" className="thin-scroll min-h-0 flex-1 overflow-y-auto outline-none">
         <div className="mx-auto w-full max-w-[860px] px-8 pt-8 pb-24">
           <HubHeader
             doc={doc}

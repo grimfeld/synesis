@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { writtenRange } from "../overviewStrip";
 import { formatPeriod } from "../period";
 import type { View } from "../timeline";
-import { periodOfView, periodView, samePeriod } from "../timelinePeriod";
+import { periodOfView, periodView } from "../timelinePeriod";
 
 const EXTENT: View = [-4200, 200];
 const ERAS = { bce: "BCE", ce: "CE" };
@@ -63,14 +63,5 @@ describe("periodOfView", () => {
 
   it("gives plain whole years, 1 BCE as 0", () => {
     expect(periodOfView([-0.4, 12.1])).toStrictEqual({ from: 0, to: 12 });
-  });
-});
-
-describe("samePeriod", () => {
-  it("compares the ends whichever was typed first, and no Period with none", () => {
-    expect(samePeriod({ from: 1, to: 5 }, { from: 5, to: 1 })).toBe(true);
-    expect(samePeriod({ from: 1, to: null }, { from: null, to: 1 })).toBe(false);
-    expect(samePeriod(null, { from: null, to: null })).toBe(true);
-    expect(samePeriod(null, { from: 1, to: null })).toBe(false);
   });
 });

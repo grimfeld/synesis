@@ -18,6 +18,7 @@ import {
   isFiltered,
   itemsOf,
   NO_PERIOD_FILTER,
+  samePeriod,
   tiesOf,
   yearToField,
   type Period,
@@ -598,5 +599,14 @@ describe("charactersAt, at the edges", () => {
   it("passes over a tie to a document it was not given", () => {
     const ties = [{ doc: "nobody", place: place.id, when: "own" as const }];
     expect(charactersAt(its, NO_PERIOD_FILTER, ties).has(place.id)).toBe(false);
+  });
+});
+
+describe("samePeriod", () => {
+  it("compares the ends whichever was typed first, and no Period with none", () => {
+    expect(samePeriod({ from: 1, to: 5 }, { from: 5, to: 1 })).toBe(true);
+    expect(samePeriod({ from: 1, to: null }, { from: null, to: 1 })).toBe(false);
+    expect(samePeriod(null, { from: null, to: null })).toBe(true);
+    expect(samePeriod(null, { from: 1, to: null })).toBe(false);
   });
 });
