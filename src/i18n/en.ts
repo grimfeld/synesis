@@ -157,8 +157,26 @@ export const en = {
   period_places_search: "Find a Place",
   period_places_none: "No Place matches",
   period_remove: (name: string) => `Remove ${name}`,
-  map_characters_here: "Characters here",
-  map_characters_none: "No Character here in this Period",
+  /** A Place's card on the Map (PLAN §48): a click on its pin opens it. */
+  map_card_events: "Events",
+  map_card_characters: "Characters",
+  map_card_journeys: "Journeys",
+  map_card_books: "Books",
+  /** `n` is `count` formatted in the app's language. */
+  map_card_mentions: (count: number, n: string) => (count === 1 ? "Mentioned in 1 document" : `Mentioned in ${n} documents`),
+  map_card_more: (n: string) => `Show ${n} more`,
+  map_card_tie: {
+    lived: (at: string | null) => (at ? `Lived in ${at}` : "Lived here"),
+    born: (date: string | null, at: string | null) => (at ? `Born in ${at}` : "Born here") + (date ? ` · ${date}` : ""),
+    died: (date: string | null, at: string | null) => (at ? `Died in ${at}` : "Died here") + (date ? ` · ${date}` : ""),
+    /** After an Event's name on a region's card: the Place inside it. */
+    in: (at: string) => `in ${at}`,
+  },
+  map_card_open_hub: "Open Hub",
+  map_card_close: (name: string) => `Close ${name}`,
+  /** The height read from the bundled terrain, `metres` already formatted; "about" as the data is approximate. */
+  map_card_height: (metres: string, side: "above" | "below") =>
+    side === "above" ? `about ${metres} m above sea level` : `about ${metres} m below sea level`,
   period_slider: "Period slider",
   period_slider_from: "Start of the Period",
   period_slider_to: "End of the Period",
