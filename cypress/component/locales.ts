@@ -6,7 +6,7 @@
 // The cases of both languages: locales.en.cy.ts and locales.fr.cy.ts each run
 // this file in their own, so the two go side by side.
 import { expectNoOverflow } from "../support/layout";
-import { withoutWebGL2 } from "../support/map";
+import { clusterSelector, mapSettled, revealPin, withoutWebGL2 } from "../support/map";
 import { eventSheet, eventsLane, laneOf, pickSheet, subjects, unseeWheelHint } from "../support/timeline";
 import { en } from "../../src/i18n/en";
 import { fr } from "../../src/i18n/fr";
@@ -630,6 +630,8 @@ describe("Locale layout", () => {
         cy.get("[data-testid=period-from]").type("1100");
         cy.get("[data-testid=period-to]").type("1000");
         cy.get("body").type("{esc}");
+        // Out of the Cluster it leads with Bethlehem at a phone's zoom (PLAN §48).
+        revealPin("Jerusalem");
         cy.docByTitle("Jerusalem").then((p) =>
           cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"] .map-pin`).click({ force: true }),
         );
@@ -647,6 +649,7 @@ describe("Locale layout", () => {
           cy.get("[data-sidebar=trigger]").first().click();
           cy.get("[data-testid=nav-map]").click();
           cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          revealPin("Jerusalem");
           cy.docByTitle("Jerusalem").then((p) =>
             cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"] .map-pin`).click({ force: true }),
           );
@@ -685,6 +688,32 @@ describe("Locale layout", () => {
           cy.get("[data-testid=hub-map]").scrollIntoView().click();
           cy.get("[data-testid=map-pin-card]").should("have.attr", "data-layout", "sheet");
           cy.get("[data-testid=map-pin-card-hidden]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
+      // A Cluster's list on the Map (PLAN §48), where pins still overlap at
+      // the closest zoom: a sheet on a phone (« Lieux réunis avec Jerusalem »,
+      // « Fermer la liste »), with a Place's long name and its kind, at 390px
+      // and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Cluster's list on the Map inside a ${width}px phone`, () => {
+          cy.viewport(width, 700);
+          cy.restartEngine({
+            "Places/zion.md":
+              '---\ntype: place\ntitle: "Zion, the stronghold of David on the south-eastern hill"\nkind: site\nlat: 31.7767\nlon: 35.2342\n---\n',
+          });
+          cy.bridge("set_language", { lang });
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          mapSettled();
+          cy.docByTitle("Zion, the stronghold of David on the south-eastern hill").then((p) =>
+            cy.get(`[data-testid=map] ${clusterSelector(p.id)} .map-pin`).click({ force: true }),
+          );
+          cy.get("[data-testid=map-cluster-list]").should("have.attr", "data-layout", "sheet");
+          cy.get("[data-testid=map-cluster-item]").should("have.length.greaterThan", 1);
           expectNoOverflow();
         });
       }

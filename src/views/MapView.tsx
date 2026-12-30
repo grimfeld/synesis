@@ -48,12 +48,13 @@ import {
   type RoutePoint,
 } from "@/lib/map";
 import { pinIconSvg } from "@/lib/pinIcons";
+import { clustersAt, separateZoom, type Cluster, type ClusterPin } from "@/lib/mapClusters";
 import { mapInPeriod, type EventMark } from "@/lib/mapPeriod";
 import { isFiltered, NO_PERIOD_FILTER, ordered } from "@/lib/period";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { sliderExtent } from "@/lib/periodSlider";
 import { yearOf } from "@/lib/timeline";
-import { canDrawMap, createMap, LngLatBounds, mapWords, placeHeight, type AtlasMap, type MapWords, type MlMap } from "@/lib/maplibre";
+import { canDrawMap, createMap, LngLatBounds, MAX_ZOOM, mapWords, placeHeight, type AtlasMap, type MapWords, type MlMap } from "@/lib/maplibre";
 import { cardContents, heightLine, pinCard } from "@/lib/mapCard";
 import { MarkerLayer, onMarker, type MarkerSpec } from "@/lib/mapMarkers";
 import { ShapeOverlay, viewportOf, type OverlayShape } from "@/lib/mapOverlay";
@@ -67,6 +68,7 @@ import { MapLegend } from "@/components/MapLegend";
 import { MapTypeChoice } from "@/components/MapTypeChoice";
 import { MapCannotDraw } from "@/components/MapCannotDraw";
 import { MapPinCard } from "@/components/MapPinCard";
+import { MapClusterList } from "@/components/MapClusterList";
 import { MapCardParts } from "@/components/MapCardParts";
 import { PeriodBar } from "@/components/PeriodBar";
 import { PeriodSlider } from "@/components/PeriodSlider";
@@ -88,6 +90,8 @@ function placeHtml(o: {
   paint: PinPaint;
   stops: number[] | undefined;
   stopColor: string | undefined;
+  /** A Cluster (PLAN §48): drawn as its lead's pin, named "Jerusalem +3", standing for `ids`. */
+  cluster?: { ids: string[]; name: string };
 }): string {
   const style = labelStyle(o.kind);
   const pinned = hasPin(o.kind) || !!o.stops;
@@ -97,6 +101,7 @@ function placeHtml(o: {
     pinned ? "has-pin" : "no-pin",
     o.paint.muted ? "is-muted" : "",
     o.stops ? "is-stop" : "",
+    o.cluster ? "map-cluster" : "",
   ].filter(Boolean);
   const wedges = splitWedges(o.colors.length, PIN_SIZE / 2)
     .map((d, i) => `<path d="${d}" fill="${esc(o.colors[i])}"/>`)
@@ -111,11 +116,14 @@ function placeHtml(o: {
         : "") +
       `</span>`
     : "";
+  const cluster = o.cluster
+    ? `data-testid="map-cluster" data-ids="${esc(o.cluster.ids.join(" "))}" data-count="${o.cluster.ids.length}"`
+    : `data-testid="map-pin"`;
   return (
-    `<div class="${classes.join(" ")}" data-testid="map-pin" data-id="${esc(o.id)}" data-kind="${esc(o.kind?.name ?? "")}" ` +
+    `<div class="${classes.join(" ")}" ${cluster} data-id="${esc(o.id)}" data-kind="${esc(o.kind?.name ?? "")}" ` +
     `data-colors="${o.paint.tokens.join(" ")}" style="--pin:${esc(o.colors[0])}">` +
     pin +
-    `<span class="map-name">${esc(o.title)}</span></div>`
+    `<span class="map-name">${esc(o.cluster?.name ?? o.title)}</span></div>`
   );
 }
 
@@ -179,6 +187,7 @@ export function MapView() {
   const openCard = useRef<(id: string, by: "pointer" | "keyboard", event?: string) => void>(() => {});
   openCard.current = (id, by, event) => {
     if (drawingRef.current) return;
+    setListOf(null);
     // Its card already open: Enter or Space takes the focus to it, a click keeps it;
     // another of its Events' marks moves the highlight there.
     if (cardOf?.id === id) {
@@ -188,6 +197,11 @@ export function MapView() {
     }
     setCardOf({ id, focus: by === "keyboard", event });
   };
+  // A Cluster's list (PLAN §48), by the Cluster's key: opened where its pins
+  // still overlap at the closest zoom. `focus` when opened from the keyboard.
+  const [listOf, setListOf] = useState<{ key: string; focus: boolean } | null>(null);
+  // The zoom the Map rests at: Clusters are laid out for it (`clustersAt`).
+  const [zoom, setZoom] = useState(0);
   const openPage = useRef<(id: string) => void>(() => {});
   openPage.current = (id) => {
     if (drawingRef.current) return;
@@ -469,12 +483,15 @@ export function MapView() {
       delete el.dataset.moving;
       keep();
     });
+    // Pins group and part as the zoom comes to rest.
+    m.on("zoomend", () => setZoom(m.getZoom()));
     // A click on empty land closes the card, but not the click on a pin or
     // a Border that opened it.
     m.on("click", (e) => {
       const target = e.originalEvent?.target;
       if (onMarker(e) || (target instanceof Element && target.closest(".map-overlay .is-interactive"))) return;
       setCardOf(null);
+      setListOf(null);
     });
     m.once("load", () => (el.dataset.ready = "true"));
     mark();
@@ -490,6 +507,7 @@ export function MapView() {
     ro.observe(el);
     // Names are measured: measure again when the web font arrives.
     document.fonts?.ready.then(() => pins.current?.relabel()).catch(() => {});
+    setZoom(m.getZoom());
     setReady(true);
     return () => {
       keep();
@@ -528,6 +546,61 @@ export function MapView() {
     window.addEventListener("skin:applied", on);
     return () => window.removeEventListener("skin:applied", on);
   }, []);
+
+  // ---- Clusters (PLAN §48) --------------------------------------------------
+  // Pins that would overlap at the zoom the Map rests at are drawn as one. A
+  // drawn Journey's Stop, the Place whose card is open and a region's name
+  // (which hides on collision instead) never join one.
+  const cardId = cardOf?.id ?? null;
+  const clusterPins = useMemo(
+    (): ClusterPin[] =>
+      shown.flatMap((p) =>
+        p.lat == null || p.lon == null
+          ? []
+          : [
+              {
+                id: p.id,
+                title: p.title,
+                at: [p.lat, p.lon] as LatLon,
+                weight: facts.mentions.get(p.id) ?? 0,
+                apart: numbersOf.has(p.id) || p.id === cardId || !hasPin(kindById.get(p.id) ?? null),
+              },
+            ],
+      ),
+    [shown, facts, numbersOf, cardId, kindById],
+  );
+  // The same grouping as before keeps its value, so a zoom that changes none
+  // redraws nothing.
+  const lastGroups = useRef<Cluster[]>([]);
+  const groups = useMemo(() => {
+    const next = clustersAt(clusterPins, zoom);
+    const last = lastGroups.current;
+    const same =
+      next.length === last.length &&
+      next.every((g, i) => g.key === last[i].key && g.members.length === last[i].members.length && g.members.every((m, j) => m === last[i].members[j]));
+    if (same) return last;
+    lastGroups.current = next;
+    return next;
+  }, [clusterPins, zoom]);
+
+  /**
+   * A Cluster clicked or entered: zoom until its pins stand apart, or, when
+   * they still overlap at the closest zoom, list them (`separateZoom`).
+   */
+  const openCluster = useRef<(g: Cluster, by: "pointer" | "keyboard") => void>(() => {});
+  openCluster.current = (g, by) => {
+    const m = map.current;
+    if (!m || drawingRef.current) return;
+    const z = separateZoom(g.members, MAX_ZOOM);
+    const box = extentOf(g.members.map((x) => x.at));
+    if (z != null && box && z > m.getZoom() + 0.01) {
+      setListOf(null);
+      m.fitBounds(lngLatBounds(box), { maxZoom: z, padding: 48, duration: 400 });
+      return;
+    }
+    setCardOf(null);
+    setListOf({ key: g.key, focus: by === "keyboard" });
+  };
 
   useEffect(() => {
     const m = map.current;
@@ -583,50 +656,85 @@ export function MapView() {
     }
     ov.set("routes", lines);
 
-    const placed: MarkerSpec[] = [];
-    for (const p of shown) {
-      if (p.lat == null || p.lon == null) continue;
-      const kind = kindById.get(p.id) ?? null;
-      const route = routeColorOf.get(p.id);
+    const byId = new Map(shown.map((p) => [p.id, p]));
+    const paintOf = (id: string): PinPaint => {
+      const route = routeColorOf.get(id);
       // A Stop on a drawn Journey wears the route's colour under every rule
       // (§27.7): the route is the most specific thing the reader asked for.
-      const paint: PinPaint = route
-        ? { tokens: [route], more: false, muted: false }
-        : pinPaint(p.id, kind, mf.colorBy, mf.colored, facts);
+      return route ? { tokens: [route], more: false, muted: false } : pinPaint(id, kindById.get(id) ?? null, mf.colorBy, mf.colored, facts);
+    };
+    const placed: MarkerSpec[] = [];
+    // Where each Place's Event marks stand: at its pin, or at its Cluster.
+    const markAt = new Map<string, { key: string; at: LatLon }>();
+    for (const grp of groups) {
+      const lead = grp.members[0];
+      const p = byId.get(lead.id);
+      if (!p) continue;
+      for (const x of grp.members) markAt.set(x.id, { key: grp.key, at: grp.at });
+      const kind = kindById.get(p.id) ?? null;
+      const weight = lead.weight;
+      if (grp.members.length > 1) {
+        // For now it wears the colours of its most-mentioned Place that is
+        // not muted; muted only when every one of them is.
+        const paint = grp.members.map((x) => paintOf(x.id)).find((pt) => !pt.muted) ?? paintOf(lead.id);
+        const colors = paint.tokens.map((tk) => cssVar(tk, placeColor));
+        const others = grp.members.length - 1;
+        const name = t.map_cluster_name(lead.title, others.toLocaleString(lang));
+        const ids = grp.members.map((x) => x.id);
+        placed.push({
+          key: grp.key,
+          at: grp.at,
+          className: "map-place-icon",
+          html: placeHtml({ id: p.id, title: p.title, kind, colors, paint, stops: undefined, stopColor: undefined, cluster: { ids, name } }),
+          title: t.map_cluster_label(lead.title, others, grp.members.map((x) => x.title).join(", ")),
+          onOpen: (by) => openCluster.current(grp, by),
+          z: paint.muted ? 0 : 1000 + Math.min(weight, 1000),
+          label: { id: grp.key, title: name, weight, pin: true },
+          holds: ids,
+        });
+        continue;
+      }
+      const route = routeColorOf.get(p.id);
+      const paint = paintOf(p.id);
       const colors = paint.tokens.map((tk) => cssVar(tk, placeColor));
       // Numbered when a route passes through: the number is the Stop's position
       // in the whole route, and a Place visited twice carries both (§19.10).
       const stops = numbersOf.get(p.id);
-      const weight = facts.mentions.get(p.id) ?? 0;
       placed.push({
         key: p.id,
-        at: [p.lat, p.lon],
+        at: grp.at,
         className: "map-place-icon",
         html: placeHtml({ id: p.id, title: p.title, kind, colors, paint, stops, stopColor: route ? cssVar(route, placeColor) : undefined }),
         title: p.title,
         onOpen: (by) => openCard.current(p.id, by),
         onDouble: () => openPage.current(p.id),
         // Stops on top, muted pins underneath, and otherwise the more a Place
-        // is mentioned the higher it sits, so Jerusalem covers Gethsemane
-        // rather than the other way round when they touch.
+        // is mentioned the higher it sits, so Jerusalem covers a neighbour
+        // a Stop or its card keeps out of a Cluster.
         z: paint.muted ? 0 : stops ? 3000 : 1000 + Math.min(weight, 1000),
         label: { id: p.id, title: p.title, weight, pinned: !!stops, pin: hasPin(kind) || !!stops },
       });
     }
     g.set(placed);
 
-    // Events in the Period, as diamonds beside their Place's pin.
-    const byId = new Map(shown.map((p) => [p.id, p]));
+    // Events in the Period, as diamonds beside their Place's pin. Those of the
+    // Places in a Cluster stack beside the Cluster, each still its own Place's.
     const stacked = new Map<string, number>();
+    const seen = new Map<string, number>();
     const events: MarkerSpec[] = [];
     for (const mk of marks) {
       const p = byId.get(mk.place);
-      if (!p || p.lat == null || p.lon == null) continue;
-      const i = stacked.get(p.id) ?? 0;
-      stacked.set(p.id, i + 1);
+      const where = markAt.get(mk.place);
+      if (!p || !where) continue;
+      const i = stacked.get(where.key) ?? 0;
+      stacked.set(where.key, i + 1);
+      // Its key stays as Clusters form and part, so the focus on it does too (`heirOf`).
+      const key = `${mk.event.id}@${p.id}`;
+      const twice = seen.get(key) ?? 0;
+      seen.set(key, twice + 1);
       events.push({
-        key: `${mk.event.id}@${p.id}:${i}`,
-        at: [p.lat, p.lon],
+        key: twice ? `${key}:${twice}` : key,
+        at: where.at,
         className: "map-event-icon",
         html: `<span class="map-event" data-testid="map-event" data-id="${esc(mk.event.id)}" data-place="${esc(p.id)}"></span>`,
         vars: { "--i": i },
@@ -639,7 +747,13 @@ export function MapView() {
       });
     }
     ms.set([...arrows, ...events]);
-  }, [ready, shown, marks, matches, filterKey, sliding, routes, routeColorOf, numbersOf, skinTick, kindById, mf.colorBy, mf.colored, facts]);
+  }, [ready, shown, groups, marks, matches, filterKey, sliding, routes, routeColorOf, numbersOf, skinTick, kindById, mf.colorBy, mf.colored, facts, t, lang]);
+
+  // The zoom the pins are grouped for, as `data-zoom` writes it, once they are
+  // drawn (the effect above runs first): tests wait for the two to agree.
+  useEffect(() => {
+    if (ready && host.current) host.current.dataset.clusteredAt = String(Math.round(zoom * 1000) / 1000);
+  }, [ready, zoom]);
 
   // ---- Borders (ADR 0023) ---------------------------------------------------
   // Drawn under the pins, in the region's own colour, for every region the
@@ -852,10 +966,33 @@ export function MapView() {
   useEffect(() => {
     if (cardOf && !cardAt) closeCard("kept");
   }, [cardOf, cardAt, closeCard]);
-  // Drawing a Border, no card stays open.
+  // Drawing a Border, no card or Cluster's list stays open.
   useEffect(() => {
-    if (s.borderDraw) setCardOf(null);
+    if (s.borderDraw) {
+      setCardOf(null);
+      setListOf(null);
+    }
   }, [s.borderDraw]);
+
+  // ---- A Cluster's list (PLAN §48) -----------------------------------------
+  // The Cluster it lists, as grouped now: a zoom that parts it, or a filter
+  // that empties it, closes the list.
+  const listed = listOf ? groups.find((g) => g.key === listOf.key && g.members.length > 1) : undefined;
+  useEffect(() => {
+    if (listOf && !listed) setListOf(null);
+  }, [listOf, listed]);
+  /** Close the list; from inside it, the focus goes back to its Cluster (Keyboard focus, CLAUDE.md). */
+  const closeList = () => {
+    const box = pane.current;
+    const inList = !!document.activeElement?.closest("[data-testid=map-cluster-list]");
+    const lead = listed?.members[0].id;
+    setListOf(null);
+    if (!box || !inList) return;
+    const from = [...box.querySelectorAll<HTMLElement>("[data-testid=map-cluster]")]
+      .find((el) => el.dataset.id === lead)
+      ?.closest<HTMLElement>(".maplibregl-marker");
+    (from ?? map.current?.getCanvas())?.focus({ preventScroll: true });
+  };
   // Whether the filters would hide the Place whose card is open: the card says so.
   const hiddenByFilter = useMemo(() => {
     if (!revealed) return false;
@@ -948,9 +1085,10 @@ export function MapView() {
         // Escape closes the card, from its pin, the Map or the card itself
         // (not from a popover's portal, which handles its own Escape).
         onKeyDown={(e) => {
-          if (e.key !== "Escape" || !cardOf || e.defaultPrevented) return;
+          if (e.key !== "Escape" || (!cardOf && !listOf) || e.defaultPrevented) return;
           e.preventDefault();
-          closeCard("pin");
+          if (listOf) closeList();
+          else closeCard("pin");
         }}
       >
         <div data-testid="map" ref={host} className="size-full" />
@@ -1006,13 +1144,30 @@ export function MapView() {
             )}
           </MapPinCard>
         )}
+        {ready && map.current && listed && listOf && (
+          <MapClusterList
+            key={listed.key}
+            map={map.current}
+            at={listed.at}
+            lead={listed.members[0].title}
+            items={listed.members.map((x) => {
+              const kind = kindById.get(x.id) ?? null;
+              return { id: x.id, title: x.title, kind: kind ? (kind.label ?? t.place_kind[kind.name] ?? kind.name) : null };
+            })}
+            sheet={narrow}
+            focus={listOf.focus}
+            // The list goes as the card opens: the focus moves into the card.
+            onChoose={(id) => openCard.current(id, "keyboard")}
+            onClose={closeList}
+          />
+        )}
         {/* The map type, and the legend under it, over the map's bottom-left corner;
             hidden behind a card that is a sheet, and out of the tab order with it. */}
         {!cannotDraw && (
           <div
             className={
               "pointer-events-none absolute bottom-7 left-3 z-[1000] flex max-h-[calc(100%-2.5rem)] max-w-[calc(100%-1.5rem)] flex-col items-start gap-2" +
-              (narrow && card && cardAt ? " invisible" : "")
+              (narrow && ((card && cardAt) || listed) ? " invisible" : "")
             }
           >
             <MapTypeChoice value={s.mapType} onChange={s.setMapType} />

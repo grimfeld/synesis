@@ -402,6 +402,10 @@
 .map-place.is-muted .map-pin { opacity: .5; }
 .map-place.is-muted .map-name { opacity: .55; }
 .map-name.is-hidden { visibility: hidden; }
+/* A Cluster (PLAN §48): its lead's pin, with a second disc behind it, so it reads as several. */
+.map-cluster .map-pin { box-shadow: 0 0 0 2px var(--halo), 3px -3px 0 1px var(--pin), 3px -3px 0 3px var(--halo), 0 1px 4px rgb(0 0 0 / .28); }
+.map-cluster .map-name { font-weight: 600; }
+.map-place-icon:focus-visible .map-cluster .map-pin { box-shadow: 0 0 0 2px var(--halo), 0 0 0 4px var(--ring); }
 .map-place-icon:hover .map-pin, .map-place-icon:focus-visible .map-pin { transform: scale(1.18); opacity: 1; }
 .map-place-icon:hover .map-name, .map-place-icon:focus-visible .map-name { visibility: visible; opacity: 1; }
 .map-place-icon:focus-visible { outline: none; }

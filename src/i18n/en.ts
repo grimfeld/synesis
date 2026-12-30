@@ -175,6 +175,14 @@ export const en = {
   map_card_open_hub: "Open Hub",
   map_card_hidden: "Hidden by a filter, shown while this card is open",
   map_card_close: (name: string) => `Close ${name}`,
+  /** A Cluster on the Map (PLAN §48): its lead's name and how many others; `n` formatted. */
+  map_cluster_name: (lead: string, n: string) => `${lead} +${n}`,
+  /** What a Cluster is read out as: its lead, then every Place it stands for. */
+  map_cluster_label: (lead: string, count: number, names: string) =>
+    `${lead} and ${count === 1 ? "1 other Place" : `${count} other Places`}: ${names}`,
+  /** The list a Cluster opens at the closest zoom, where its pins still overlap. */
+  map_cluster_list: (lead: string) => `Places together with ${lead}`,
+  map_cluster_close: "Close the list",
   /** The height read from the bundled terrain, `metres` already formatted; "about" as the data is approximate. */
   map_card_height: (metres: string, side: "above" | "below") =>
     side === "above" ? `about ${metres} m above sea level` : `about ${metres} m below sea level`,
