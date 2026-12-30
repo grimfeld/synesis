@@ -96,7 +96,7 @@ export function MapClusterList({ map, at, title, events = false, items, sheet, f
               data-testid={row}
               data-id={it.id}
               data-place={it.place}
-              className="flex w-full min-w-0 flex-col items-start rounded px-1.5 py-1 text-left hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+              className="flex w-full min-w-0 flex-col items-start rounded px-1.5 py-1 text-left hover:bg-accent focus-visible:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => onChoose(it)}
             >
               <span className="min-w-0 break-words font-medium">{it.title}</span>
