@@ -5,6 +5,7 @@ import {
   eventCard,
   eventCount,
   eventsLane,
+  fitAll,
   hideFromLane,
   laneOf,
   pickByName,
@@ -12,6 +13,7 @@ import {
   pickLane,
   PLOT_LEFT,
   plot,
+  pressEscape,
   restoreWheelHint,
   SPOT_ANY,
   SPOT_APPROX,
@@ -56,7 +58,8 @@ describe("Timeline", () => {
     // A row's Subjects are drawn after the rows, by id, carrying its number.
     cy.get('[data-testid=tl-section][data-kind=character] [data-testid=tl-subject][data-row="0"]')
       .find("[data-testid=tl-subject-name]")
-      .then(($n) => [...$n].map((n) => n.textContent))
+      // The name as drawn: its text holds a tooltip too, the SVG `<title>`.
+      .then(($n) => [...$n].map((n) => [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join("")))
       .should(($names) => expect($names.slice(0, 2)).to.deep.equal(["Adam", "Noah"]));
     // Jerusalem, and Judah, the region whose Border holds it.
     cy.get("[data-testid=tl-subject][data-type=place]").should("have.length", 2);
@@ -885,6 +888,7 @@ describe("Timeline", () => {
     cy.get("[data-testid=period-from]").type("1100");
     cy.get("[data-testid=period-to]").type("1000");
     cy.closePopover();
+    fitAll();
     cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
     cy.docByTitle("David").then((david) =>
       cy.get(`[data-testid=tl-subject][data-subject=${david.id}]`).should("exist"),
@@ -947,13 +951,15 @@ describe("Timeline", () => {
     );
     lane("David").should("exist");
     lane("Moses").should("not.exist");
-    // It names David alone, so it is on his Lane, there inside a Cluster until
-    // a search leaves it by itself.
-    cy.showOnlyMatches("anointed");
-    cy.docByTitle("David anointed king").then((ev) =>
-      lane("David").find(`[data-doc=${ev.id}]`).should("exist"),
-    );
-    cy.clearTimelineFilters();
+    // It names David alone, so it brings him, placed at it: the Place leaves
+    // the Event in, or he would be gone here. His Lane, picked, carries it.
+    cy.showOnlyMatches("David anointed");
+    ownDatesGone("David");
+    onLaneOf("David", "David anointed king").should("have.length", 1);
+    cy.get("[data-testid=tl-pick-close]").click();
+    // Only the title goes: Bethlehem stays chosen.
+    cy.get("[data-testid=tl-active-title-remove]").click();
+    cy.get("[data-testid=period-place]").should("have.length", 1);
     eventMark("Solomon's temple built").should("not.exist");
     // Several Places are any of them: Paul is in Ephesus during his stay.
     pickPlace("Ephesus");
@@ -965,6 +971,7 @@ describe("Timeline", () => {
     cy.get("[data-testid=period-from]").type("1100");
     cy.get("[data-testid=period-to]").type("1000");
     cy.closePopover();
+    fitAll();
     lane("David").should("exist");
     lane("Paul").should("not.exist");
     // Removing Bethlehem leaves nothing tied to Ephesus in those years.
@@ -1020,6 +1027,7 @@ describe("Timeline", () => {
     cy.get("[data-testid=period-from]").type("640");
     cy.get("[data-testid=period-to]").type("580");
     cy.closePopover();
+    fitAll();
     cy.get("[data-testid=period-text]").should("contain", "640–580 BCE");
     // Isaiah died long before; Jeremiah is the prophet of those years.
     cy.get("[data-testid=tl-subject][data-type=character]")
@@ -1275,7 +1283,8 @@ describe("Timeline", () => {
       cy.get("[data-testid=tl-subject][data-dimmed]").should("not.exist");
       cy.get("[data-testid=timeline]").should("have.focus");
       pickByName(david.id);
-      cy.get("[data-testid=timeline]").type("{esc}");
+      cy.get("[data-testid=timeline]").should("have.focus");
+      pressEscape();
       cy.get(pickLane).should("not.exist");
       cy.get("[data-testid=timeline]").should("have.focus");
     });
@@ -1599,7 +1608,7 @@ describe("Timeline", () => {
       cy.get(pickLane).should("have.attr", "data-lane", david.id);
       // The focus goes to what Enter opened: the picked Lane, its actions next.
       cy.get(pickLane).should("have.focus");
-      cy.get("[data-testid=timeline]").type("{esc}");
+      pressEscape();
       cy.get(pickLane).should("not.exist");
       // The mark reads out his title and all his own Dates; his name on the
       // row is no second stop (spec #384), a click on it picks him too.
@@ -1667,7 +1676,7 @@ describe("Timeline", () => {
         cy.get("[data-testid=tl-cluster-card]").should("not.exist");
         cy.get(eventCard).should("have.attr", "data-event", id).and("have.focus");
         cy.get("h1").should("contain", "Timeline");
-        cy.get("[data-testid=timeline]").type("{esc}");
+        pressEscape();
         cy.get(eventCard).should("not.exist");
       });
     // Clicking a Cluster zooms to its own extent, which splits it.
@@ -1809,10 +1818,11 @@ describe("Timeline", () => {
         cy.get("[data-testid=tl-pick-band]").should("exist");
         cy.get("[data-testid=tl-pick-moment]").should("have.length", 3);
         // Escape closes the card first, the focus on his Lane; then his Lane.
-        cy.get("[data-testid=timeline]").type("{esc}");
+        cy.get(eventCard).should("have.focus");
+        pressEscape();
         cy.get(eventCard).should("not.exist");
         cy.get(pickLane).should("have.attr", "data-lane", abraham.id).and("have.focus");
-        cy.get("[data-testid=timeline]").type("{esc}");
+        pressEscape();
         cy.get(pickLane).should("not.exist");
         cy.get("[data-testid=timeline]").should("have.focus");
         // An Event not on the picked Lane closes that Lane. It is a thousand
@@ -1838,7 +1848,7 @@ describe("Timeline", () => {
         .type("{enter}");
       // The focus goes to what Enter opened: the card, its actions next.
       cy.get(eventCard).should("have.attr", "data-event", ev.id).and("have.focus");
-      cy.get("[data-testid=timeline]").type("{esc}");
+      pressEscape();
       cy.get(eventCard).should("not.exist");
       cy.get("[data-testid=timeline]").should("have.focus");
     });
