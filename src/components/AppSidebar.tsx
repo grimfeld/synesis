@@ -63,6 +63,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { TypeDot } from "./DocLink";
+import { focusMergeButton } from "./MergePlaces";
 import { TutorialButton } from "./TutorialPanel";
 import { FolderTreeView, GroupFolderMenu, useFolderActions } from "./SidebarFolders";
 
@@ -738,6 +739,7 @@ function ScriptureGroup({
 function AmbiguousTitles() {
   const s = useStore();
   const t = useT();
+  const { isMobile } = useSidebar();
   const uid = useId();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<AmbiguousTitle[] | null>(null);
@@ -749,6 +751,8 @@ function AmbiguousTitles() {
   const refocus = useRef<{ at: number; testId: string } | null>(null);
   // The list asked for last; an older one that answers late is dropped.
   const asked = useRef(0);
+  const view = useRef(s.view);
+  view.current = s.view;
   const load = () => {
     const ask = ++asked.current;
     return Promise.all([api.ambiguousTitles(), api.placeDuplicates()])
@@ -785,6 +789,7 @@ function AmbiguousTitles() {
       })
       .catch((e) => toast.error(String(e)));
   const merge = (p: PlacePair, at: number) => {
+    const from = s.view;
     s.setDialog({
       kind: "merge-places",
       id: p.a.id,
@@ -792,6 +797,12 @@ function AmbiguousTitles() {
       returnFocus: (merged) => {
         if (!merged) {
           button(at, "place-duplicate-merge")?.focus();
+          return;
+        }
+        // On a phone the sheet closes on the page kept: the focus goes to
+        // that page's Merge button once the sheet has let it go.
+        if (isMobile && view.current !== from) {
+          afterSheetCloses(focusMergeButton);
           return;
         }
         refocus.current = { at, testId: "place-duplicate-merge" };
@@ -907,6 +918,15 @@ function AmbiguousTitles() {
       )}
     </CollapsibleGroup>
   );
+}
+
+/** `f` once the phone's sidebar sheet is gone and has put the focus back
+ * where it was before it opened. */
+function afterSheetCloses(f: () => void, tries = 60) {
+  if (document.querySelector("[data-sidebar=sidebar][data-mobile=true]") && tries > 0)
+    requestAnimationFrame(() => afterSheetCloses(f, tries - 1));
+  // The sheet hands the focus back on a timer of its own: after it.
+  else setTimeout(f, 0);
 }
 
 function Unresolved() {

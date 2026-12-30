@@ -31,7 +31,7 @@ const PLACE = ["place" as const];
 export const MERGE_BUTTON = "merge-place";
 
 /** Back on the button that opens the dialog, on the page now shown. */
-function focusMergeButton(tries = 20) {
+export function focusMergeButton(tries = 20) {
   const b = document.querySelector<HTMLElement>(`[data-testid=${MERGE_BUTTON}]`);
   if (b) b.focus();
   else if (tries > 0) requestAnimationFrame(() => focusMergeButton(tries - 1));

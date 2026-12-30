@@ -109,6 +109,20 @@ describe("Places that look like the same one", () => {
         });
   });
 
+  it("on a phone, keeping the other page leaves the focus on that page's Merge button", () => {
+    cy.viewport(390, 640);
+    cy.bridge("create_document", { docType: "place", title: "Antakya", fields: { bible_place: "ae41ab4" } });
+    cy.openApp();
+    cy.get("[data-sidebar=trigger]").first().click();
+    group().click();
+    merge("Antakya").click();
+    cy.get("[data-testid=merge-keep-other]").click();
+    cy.get("[data-testid=merge-confirm]").should("be.enabled").click();
+    cy.get("[data-testid=merge-dialog]").should("not.exist");
+    cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+    cy.get("[data-testid=merge-place]").should("have.focus");
+  });
+
   it("many pairs scroll within the group", () => {
     for (const title of ["Antioch 2", "Antioch 3", "Antioch 4", "Antioch 5", "Antioch 6"])
       cy.bridge("create_document", { docType: "place", title, fields: { bible_place: "ae41ab4" } });
