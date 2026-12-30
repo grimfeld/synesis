@@ -914,7 +914,7 @@ fn fm_text(fm: &str, key: &str) -> Option<String> {
 }
 
 /// The same leniency for frontmatter already parsed.
-fn scalar_text(v: &Value) -> Option<String> {
+pub(crate) fn scalar_text(v: &Value) -> Option<String> {
     match v {
         Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
         Value::Number(n) => Some(n.to_string()),
@@ -969,7 +969,7 @@ fn excerpt_at(text: &str, start: usize) -> String {
     }
 }
 
-fn number_field(fm: &serde_json::Map<String, Value>, key: &str) -> Option<f64> {
+pub(crate) fn number_field(fm: &serde_json::Map<String, Value>, key: &str) -> Option<f64> {
     match fm.get(key) {
         Some(Value::Number(n)) => n.as_f64(),
         Some(Value::String(s)) => s.trim().parse().ok(),

@@ -3,6 +3,7 @@
 // here (PLAN §25.13). The walk asserts on pins, names, routes and the map type, never on what
 // the map draws under them.
 import { placeCorners } from "../../support/map";
+import { until } from "../../support/until";
 import { vaultFile } from "../../support/vault";
 
 describe("Tutorial: Map & Journeys", () => {
@@ -385,9 +386,67 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map] .map-name").should("contain", "Lystra");
     cy.tutorialNext();
 
-    // 14. Two pages of one place made one (ADR 0032, PLAN §45): the files
-    //     are named first, Troas is kept, and Undo brings both pages back.
+    // 14. Emmaus' possible sites: the main one and how sure it is, a swap that
+    //     moves the Place and is taken back, the user's own word, and a site
+    //     of the user's own added, edited and removed (PLAN §47).
     cy.tutorialStep(13);
+    cy.openDoc("Emmaus", { exact: true });
+    cy.hubTitle("Emmaus");
+    const siteNames = (expected: string[]) =>
+      cy
+        .get("[data-testid=possible-site-name]")
+        .should(($n) => expect([...$n].map((n) => n.textContent)).to.deep.equal(expected));
+    const site = (name: string) => cy.contains("[data-testid=possible-site]", name);
+    const emmausFile = (what: string, holds: (text: string) => boolean) =>
+      cy.docByTitle("Emmaus").then((d) => until(what, () => cy.task<string>("file:read", vaultFile(d.path)), holds));
+    const OWN = "Deir el Azar";
+    siteNames(["Qalunya", "Emmaus Nicopolis", "El Qubeibeh", OWN]);
+    cy.get("[data-testid=possible-site][data-main]").should("contain", "Qalunya").and("contain", "Main site");
+    site(OWN).should("contain", "Yours");
+    cy.get("[data-testid=site-certainty]").should("have.attr", "data-by", "list").and("contain", "Uncertain");
+    cy.get("[data-testid=possible-sites-more]").should("contain", "Show more possible sites").click();
+    cy.get("[data-testid=possible-site]").should("have.length", 7);
+    cy.get("[data-testid=possible-sites-more]").click();
+    // The Place moves to the site made main, in its file too, and back.
+    site("Emmaus Nicopolis").find("[data-testid=site-use-main]").should("contain", "Use as main site").click();
+    siteNames(["Emmaus Nicopolis", "Qalunya", "El Qubeibeh", OWN]);
+    cy.get("[data-testid=property-lat] input").should("have.value", "31.8393");
+    emmausFile("Emmaus moved to Nicopolis", (text) => /^lat: 31\.8393$/m.test(text) && /^lon: 34\.9895$/m.test(text));
+    site("Qalunya").find("[data-testid=site-use-main]").click();
+    siteNames(["Qalunya", "Emmaus Nicopolis", "El Qubeibeh", OWN]);
+    // The user's word, then the list's again.
+    cy.get("[data-testid=site-certainty-edit]").should("contain", "Change how sure").click();
+    cy.get("[data-testid=site-certainty-likely]").click();
+    cy.menuClosed();
+    cy.get("[data-testid=site-certainty]").should("have.attr", "data-by", "user").and("contain", "Likely");
+    cy.get("[data-testid=site-certainty-edit]").click();
+    cy.get("[data-testid=site-certainty-back]").should("contain", "Back to the list").click();
+    cy.menuClosed();
+    cy.get("[data-testid=site-certainty]").should("have.attr", "data-by", "list");
+    // A site of the user's own: added, renamed, removed. The list's have neither button.
+    cy.get("[data-testid=site-add]").should("contain", "Add a possible site").click();
+    cy.get("[data-testid=site-name]").type("Latrun");
+    cy.get("[data-testid=set-location-coords]").type("31.838, 34.98");
+    cy.get("[data-testid=set-location-use]").click();
+    cy.get("[data-testid=set-location]").should("not.exist");
+    siteNames(["Qalunya", "Emmaus Nicopolis", "El Qubeibeh", OWN, "Latrun"]);
+    emmausFile("Latrun added", (text) => text.includes("Latrun (31.838, 34.98)"));
+    site("El Qubeibeh").find("[data-testid=site-edit], [data-testid=site-remove]").should("not.exist");
+    site("Latrun").find("[data-testid=site-edit]").click();
+    cy.get("[data-testid=site-name]").clear().type("Latrun abbey");
+    cy.get("[data-testid=set-location-use]").click();
+    cy.get("[data-testid=set-location]").should("not.exist");
+    site("Latrun abbey").find("[data-testid=site-remove]").click();
+    siteNames(["Qalunya", "Emmaus Nicopolis", "El Qubeibeh", OWN]);
+    emmausFile(
+      "Emmaus as it was",
+      (text) => /^lat: 31\.7929$/m.test(text) && !text.includes("Latrun") && text.includes("Deir el Azar (31.809, 35.1038)"),
+    );
+    cy.tutorialNext();
+
+    // 15. Two pages of one place made one (ADR 0032, PLAN §45): the files
+    //     are named first, Troas is kept, and Undo brings both pages back.
+    cy.tutorialStep(14);
     cy.tutorialCommand("create.place");
     cy.get("[data-testid=new-doc-title]").type("Alexandria Troas");
     cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
@@ -415,8 +474,8 @@ describe("Tutorial: Map & Journeys", () => {
     });
     cy.tutorialNext();
 
-    // 15. Do it once: a Journey through a Place the gazetteer makes, kind and all.
-    cy.tutorialStep(14);
+    // 16. Do it once: a Journey through a Place the gazetteer makes, kind and all.
+    cy.tutorialStep(15);
     cy.tutorialCommand("create.journey");
     cy.get("[data-testid=new-doc-title]").type("Paul's first journey");
     cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();

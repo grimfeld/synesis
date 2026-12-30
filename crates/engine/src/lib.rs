@@ -28,6 +28,7 @@ pub mod properties;
 pub mod query;
 pub mod rough_border;
 pub mod scripture;
+pub mod sites;
 pub mod skin;
 pub mod sync;
 pub mod templates;

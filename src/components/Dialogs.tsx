@@ -63,6 +63,7 @@ import {
   pickedPlace,
   pickedPlaceForm,
   placeRow,
+  type LatLon,
   type PickedPlace,
   type PlaceRow,
 } from "@/lib/map";
@@ -493,18 +494,78 @@ function SetLocation({
   onPick: (lat: number, lon: number, modernName: string | null) => void;
   onClose: () => void;
 }) {
-  const s = useStore();
+  const t = useT();
+  const doc = useStore().docsById.get(id);
+  const at: LatLon | null = doc?.lat != null && doc?.lon != null ? [doc.lat, doc.lon] : null;
+  return (
+    <PositionDialog
+      title={t.set_location}
+      page={id}
+      start={at ?? NO_POSITION}
+      zoom={at ? 7 : 5}
+      use={t.use_location}
+      onUse={(lat, lon, modernName) => {
+        onPick(lat, lon, modernName);
+        onClose();
+      }}
+      onClose={onClose}
+    />
+  );
+}
+
+/** Where a map with no position to show opens. */
+export const NO_POSITION: LatLon = [31.8, 35.2];
+
+/**
+ * Pick a position on a map, from the gazetteer or typed in the coordinates
+ * field: Set location, and a Place's possible site (`SiteDialog`), whose name
+ * is `children`. It stays open on `onUse`: the caller closes it.
+ */
+export function PositionDialog({
+  title,
+  page,
+  start,
+  near,
+  zoom,
+  use,
+  busy,
+  children,
+  onLookup,
+  valid,
+  onUse,
+  onClose,
+  onCloseAutoFocus,
+}: {
+  title: string;
+  /** The page it is opened for (`GazetteerPicker`). */
+  page: string;
+  /** The position it opens with; `null` for none, to be picked: no pin, an empty field. */
+  start: LatLon | null;
+  /** Where the map opens when there is no `start`. */
+  near?: LatLon;
+  zoom: number;
+  /** The label of the button that uses the position. */
+  use: string;
+  /** What `onUse` started is not over: the button waits. */
+  busy?: boolean;
+  /** More fields, under the lookup. */
+  children?: ReactNode;
+  onLookup?: (hit: GazetteerHit, picked: PickedPlace) => void;
+  /** Whether those fields hold what they need; it says so in them, and takes the focus, when not. */
+  valid?: () => boolean;
+  /** The position to four decimals. */
+  onUse: (lat: number, lon: number, modernName: string | null) => void;
+  onClose: () => void;
+  onCloseAutoFocus?: (e: Event) => void;
+}) {
   const t = useT();
   const lang = useLang();
-  const doc = s.docsById.get(id);
-  const [pos, setPos] = useState<[number, number]>(
-    doc?.lat != null && doc?.lon != null ? [doc.lat, doc.lon] : [31.8, 35.2],
-  );
+  const [pos, setPos] = useState<LatLon | null>(start);
   const [modern, setModern] = useState<string | null>(null);
   // The coordinates field: what the user typed, and what is wrong with it once
   // they leave it, press Enter or try to use it. A wrong value keeps its text.
   const [text, setText] = useState(() =>
-    formatCoordinates(pos[0], pos[1], lang),
+    pos ? formatCoordinates(pos[0], pos[1], lang) : "",
   );
   const [wrong, setWrong] = useState<"format" | "range" | null>(null);
   const field = useRef<HTMLInputElement | null>(null);
@@ -523,15 +584,15 @@ function SetLocation({
   };
   // The Map's base map in the chosen map type (#431); a click picks a position.
   const small = useSmallMap({
-    center: pos,
-    zoom: doc?.lat != null ? 7 : 5,
-    pinHtml: placePinHtml(null, null),
+    center: pos ?? near ?? NO_POSITION,
+    zoom,
+    pinHtml: pos ? placePinHtml(null, null) : "",
     pinTestId: "set-location-pin",
     onClick: (lat, lon) => picked(lat, lon, null),
   });
   const { map, pin } = small;
   useEffect(() => {
-    pin.current?.setLngLat([pos[1], pos[0]]);
+    if (pos) pin.current?.setLngLat([pos[1], pos[0]]);
   }, [pos, pin]);
   /** Typed or pasted: a position moves the pin and the map; anything else changes nothing. */
   const onTyped = (value: string) => {
@@ -558,41 +619,45 @@ function SetLocation({
     const before = kept.current;
     setPos(before.pos);
     setModern(before.modern);
-    map.current?.map.jumpTo({ center: [before.pos[1], before.pos[0]] });
+    if (before.pos) map.current?.map.jumpTo({ center: [before.pos[1], before.pos[0]] });
     return false;
   };
   const save = () => {
-    if (!check()) {
-      field.current?.focus();
+    if (busy) return;
+    const others = valid?.() ?? true;
+    if (!check() || !pos) {
+      if (others) field.current?.focus();
       return;
     }
-    onPick(Number(pos[0].toFixed(4)), Number(pos[1].toFixed(4)), modern);
-    onClose();
+    if (others) onUse(Number(pos[0].toFixed(4)), Number(pos[1].toFixed(4)), modern);
   };
   const errorId = `${fieldId}-error`;
   return (
     <Shell
-      title={t.set_location}
+      title={title}
       description={small.cannotDraw ? t.place_map_hint_no_map : t.place_map_hint}
       wide
       // With the map, the field and its message it is taller than a small phone.
       className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
       onClose={onClose}
+      onCloseAutoFocus={onCloseAutoFocus}
     >
       <div
         data-testid="set-location"
         // Where the pin is, also where the map cannot draw it.
-        data-position={`${pos[0]}, ${pos[1]}`}
+        data-position={pos ? `${pos[0]}, ${pos[1]}` : ""}
         className="grid gap-3"
       >
         <GazetteerPicker
           autoFocus
-          page={id}
-          onPick={(h) => {
+          page={page}
+          onPick={(h, place) => {
             picked(h.lat, h.lon, h.modern_name);
+            onLookup?.(h, place);
             map.current?.map.flyTo({ center: [h.lon, h.lat], zoom: 7 });
           }}
         />
+        {children}
         {small.cannotDraw ? (
           // The lookup above and the coordinates below still set the position.
           <SmallMapCannotDraw
@@ -624,7 +689,8 @@ function SetLocation({
               aria-invalid={wrong ? true : undefined}
               aria-describedby={wrong ? errorId : undefined}
               onChange={(e) => onTyped(e.target.value)}
-              onBlur={check}
+              // Passed by before a position is picked: nothing is wrong yet.
+              onBlur={() => (text.trim() || kept.current.pos ? check() : setPos(null))}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
@@ -644,8 +710,8 @@ function SetLocation({
         <Button type="button" variant="outline" onClick={onClose}>
           {t.cancel}
         </Button>
-        <Button type="button" data-testid="set-location-use" onClick={save}>
-          {t.use_location}
+        <Button type="button" data-testid="set-location-use" aria-disabled={busy} onClick={save}>
+          {use}
         </Button>
       </DialogFooter>
     </Shell>
