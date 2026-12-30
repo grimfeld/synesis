@@ -305,12 +305,8 @@ impl Vault {
         linking.sort_by_key(|d| d.title.to_lowercase());
         for d in linking {
             let view = self.read(&d.id)?;
-            let stops = if d.doc_type == DocType::Journey {
-                self.collapse_stops(&view.text, keep, other)?
-            } else {
-                view.text.clone()
-            };
-            let after = rewrite_path_links(&stops, &gone.summary.path, &kept.summary.path, words);
+            let after =
+                rewrite_path_links(&view.text, &gone.summary.path, &kept.summary.path, words);
             if after != view.text {
                 edits.push(Edit {
                     file: file_of(&d, MergeChange::Links),

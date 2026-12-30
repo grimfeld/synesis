@@ -1,5 +1,4 @@
-//! What follows a Merge besides the links: the Stops of a Journey that
-//! now name the kept page twice in a row, and the Border files no region
+//! What follows a Merge besides the links: the Border files no region
 //! names once the pages are one (ADR 0023).
 
 use super::super::{DocumentView, Vault};
@@ -10,51 +9,6 @@ use crate::Result;
 use serde_json::{Map, Value};
 
 impl Vault {
-    /// A Journey's text with each run of Stops in a row that, once the pages
-    /// are one, are all at the kept page, made one Stop: the first entry that
-    /// named the kept page, else the run's first. A run with no entry naming
-    /// `other` is the user's and stays; so does a later return to the place,
-    /// a Stop of its own (ADR 0010).
-    pub(super) fn collapse_stops(&self, text: &str, keep: &str, other: &str) -> Result<String> {
-        let Some(list) = List::read(text, "places") else {
-            return Ok(text.to_string());
-        };
-        // `Some(true)` for an entry naming the other page, `Some(false)` the
-        // kept one, `None` anything else.
-        let mut names = Vec::new();
-        for item in &list.items {
-            let at = match link_target(item) {
-                Some(t) => self.index.resolve(&t)?.map(|d| d.id),
-                None => None,
-            };
-            names.push(match at.as_deref() {
-                Some(id) if id == other => Some(true),
-                Some(id) if id == keep => Some(false),
-                _ => None,
-            });
-        }
-        let mut drop = vec![false; names.len()];
-        let mut i = 0;
-        while i < names.len() {
-            let mut end = i;
-            while end < names.len() && names[end].is_some() {
-                end += 1;
-            }
-            let run = &names[i..end];
-            if run.len() > 1 && run.contains(&Some(true)) {
-                let kept = run.iter().position(|n| *n == Some(false)).unwrap_or(0);
-                for (j, d) in drop[i..end].iter_mut().enumerate() {
-                    *d = j != kept;
-                }
-            }
-            i = end.max(i + 1);
-        }
-        if !drop.contains(&true) {
-            return Ok(text.to_string());
-        }
-        Ok(list.without(text, &drop))
-    }
-
     /// The kept page's `border`, when it took the other's, naming the same
     /// file from the kept page's folder: a bare name is read beside its
     /// Place (ADR 0023).
@@ -197,122 +151,6 @@ fn frontmatter(text: &str) -> Map<String, Value> {
         .0
         .map(document::parse_frontmatter)
         .unwrap_or_default()
-}
-
-/// The page a list entry links to: `"[[Places/troas#Port|Troas]]"` →
-/// `Places/troas`.
-fn link_target(item: &str) -> Option<String> {
-    let start = item.find("[[")? + 2;
-    let end = start + item[start..].find("]]")?;
-    let inner = &item[start..end];
-    let target = inner.split(['|', '#']).next()?.trim();
-    (!target.is_empty()).then(|| target.to_string())
-}
-
-/// A list Property's entries as written, a flow list on one line or a block
-/// list of one line per entry. Anything else (a flow list over several
-/// lines, an entry over several lines) is not read, and so never changed.
-struct List {
-    key: String,
-    items: Vec<String>,
-    /// The flow list's separator, `None` for a block list whose `lines` are
-    /// kept whole.
-    sep: Option<String>,
-    head: String,
-    lines: Vec<String>,
-}
-
-impl List {
-    fn read(text: &str, key: &str) -> Option<List> {
-        let raw = document::frontmatter_lines(text, key)?;
-        let mut lines = raw.lines();
-        let head = lines.next()?.to_string();
-        let rest: Vec<String> = lines.map(str::to_string).collect();
-        let value = head.split_once(':')?.1.trim();
-        if rest.is_empty() {
-            let inner = value.strip_prefix('[')?.strip_suffix(']')?;
-            let items = split_flow(inner)?;
-            let sep = if inner.contains(", ") { ", " } else { "," };
-            return Some(List {
-                key: key.to_string(),
-                items,
-                sep: Some(sep.to_string()),
-                head,
-                lines: rest,
-            });
-        }
-        if !value.is_empty() {
-            return None;
-        }
-        let mut items = Vec::new();
-        for l in &rest {
-            let item = l.trim_start().strip_prefix("- ")?;
-            items.push(item.trim().to_string());
-        }
-        Some(List {
-            key: key.to_string(),
-            items,
-            sep: None,
-            head,
-            lines: rest,
-        })
-    }
-
-    /// `text` with the entries marked in `drop` taken out.
-    fn without(&self, text: &str, drop: &[bool]) -> String {
-        let rendered = match &self.sep {
-            Some(sep) => {
-                let kept: Vec<&str> = self
-                    .items
-                    .iter()
-                    .zip(drop)
-                    .filter(|(_, d)| !**d)
-                    .map(|(i, _)| i.as_str())
-                    .collect();
-                format!("{}: [{}]", self.key, kept.join(sep))
-            }
-            None => std::iter::once(self.head.as_str())
-                .chain(
-                    self.lines
-                        .iter()
-                        .zip(drop)
-                        .filter(|(_, d)| !**d)
-                        .map(|(l, _)| l.as_str()),
-                )
-                .collect::<Vec<_>>()
-                .join("\n"),
-        };
-        document::set_frontmatter_lines(text, &self.key, Some(&rendered))
-    }
-}
-
-/// A flow list's entries, split at the commas outside quotes and brackets.
-/// `None` when the quotes or brackets do not close.
-fn split_flow(inner: &str) -> Option<Vec<String>> {
-    let mut items = Vec::new();
-    let (mut quote, mut depth, mut from) = (None, 0i32, 0);
-    for (i, c) in inner.char_indices() {
-        match (quote, c) {
-            (Some(q), c) if c == q => quote = None,
-            (Some(_), _) => {}
-            (None, '"' | '\'') => quote = Some(c),
-            (None, '[' | '{') => depth += 1,
-            (None, ']' | '}') => depth -= 1,
-            (None, ',') if depth == 0 => {
-                items.push(inner[from..i].trim().to_string());
-                from = i + 1;
-            }
-            _ => {}
-        }
-    }
-    if quote.is_some() || depth != 0 {
-        return None;
-    }
-    let last = inner[from..].trim();
-    if !last.is_empty() || !items.is_empty() {
-        items.push(last.to_string());
-    }
-    Some(items)
 }
 
 #[cfg(test)]
@@ -484,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn two_stops_in_a_row_at_the_kept_page_become_one() {
+    fn every_stop_stays_in_order_when_two_in_a_row_are_at_the_kept_page() {
         let Pages {
             dir,
             mut v,
@@ -503,33 +341,26 @@ mod tests {
             "Journeys/third.md",
             "---\ntype: journey\nplaces:\n  - \"[[Places/alexandria troas]]\"\n  - \"[[Troas]]\"\n  - \"[[Philippi]]\"\n---\n",
         );
-        // A Character's Places are ties, not a route: left as they are.
-        let character = put(
-            &dir,
-            &mut v,
-            "Characters/carpus.md",
-            "---\ntype: character\nplaces: [\"[[Troas]]\", \"[[Alexandria Troas]]\"]\n---\n",
-        );
-        let before_character = text(&dir, &character.path);
+        let before_flow = text(&dir, &flow.path);
         let preview = v.merge_preview(&keep.id, &other.id).unwrap();
+        assert!(
+            !preview.files.iter().any(|f| f.path == flow.path),
+            "links by title are not written, and no Stop goes"
+        );
         assert!(preview
             .files
             .iter()
-            .any(|f| f.path == flow.path && f.change == MergeChange::Links));
-        assert!(!preview.files.iter().any(|f| f.path == character.path));
+            .any(|f| f.path == block.path && f.change == MergeChange::Links));
         let before = files(&dir);
         let done = v
             .merge_places(&keep.id, &other.id, &MergeChoices::new())
             .unwrap();
-        assert_eq!(
-            written(&dir, &flow.path),
-            "---\ntype: journey\nplaces: [\"[[Philippi]]\", \"[[Troas]]\", \"[[Philippi]]\", \"[[Alexandria Troas]]\"]\n---\nBy sea.\n",
-            "a later return to the place is a Stop of its own"
-        );
+        assert_eq!(text(&dir, &flow.path), before_flow);
         assert_eq!(
             stops(&v, &flow),
             [
                 Some("Philippi".into()),
+                Some("Troas".into()),
                 Some("Troas".into()),
                 Some("Philippi".into()),
                 Some("Troas".into())
@@ -537,9 +368,16 @@ mod tests {
         );
         assert_eq!(
             written(&dir, &block.path),
-            "---\ntype: journey\nplaces:\n  - \"[[Troas]]\"\n  - \"[[Philippi]]\"\n---\n"
+            "---\ntype: journey\nplaces:\n  - \"[[Places/troas|Alexandria Troas]]\"\n  - \"[[Troas]]\"\n  - \"[[Philippi]]\"\n---\n"
         );
-        assert_eq!(text(&dir, &character.path), before_character);
+        assert_eq!(
+            stops(&v, &block),
+            [
+                Some("Troas".into()),
+                Some("Troas".into()),
+                Some("Philippi".into())
+            ]
+        );
         v.undo_merge(&done.undo).unwrap();
         assert_eq!(files(&dir), before);
     }
