@@ -179,6 +179,114 @@ describe("Possible sites", () => {
     file("Emmaus").should("contain", "modern_name: Qalunya");
   });
 
+  /** Hold the next save until `letGo`; `texts` is what each save sends, `written` how many are over. `fails`: it then fails. */
+  function holdSave(fails = false) {
+    const held = { letGo: () => {}, texts: [] as string[], written: 0 };
+    const gate = new Promise<void>((go) => (held.letGo = go));
+    cy.answer("save_document", async (args, real) => {
+      held.texts.push(String(args.text));
+      if (held.texts.length === 1) await gate;
+      // A flush tries a save again: the first choice's tries all fail.
+      if (fails && !String(args.text).includes("Latrun")) throw "disk full";
+      const d = real();
+      held.written++;
+      return d;
+    });
+    return held;
+  }
+  const saving = (held: { texts: string[] }) => cy.wrap(held.texts).should("have.length", 1);
+
+  it("a choice made while another is being saved is kept: both are in the file, the focus on the last one", () => {
+    openPlace("Emmaus", LATRUN);
+    const held = holdSave();
+    removeSite("Latrun").click();
+    names(["Qalunya", "Emmaus Nicopolis", "El Qubeibeh"]);
+    saving(held);
+    useMain("El Qubeibeh").click();
+    cy.then(() => held.letGo());
+    names(["El Qubeibeh", "Qalunya", "Emmaus Nicopolis"]);
+    site("El Qubeibeh").should("have.focus");
+    file("Emmaus").should("contain", "modern_name: El Qubeibeh").and("not.contain", "possible_sites");
+  });
+
+  it("a menu open when a save ends keeps the focus, and its choice is kept too", () => {
+    openPlace("Emmaus", LATRUN);
+    const held = holdSave();
+    removeSite("Latrun").click();
+    names(["Qalunya", "Emmaus Nicopolis", "El Qubeibeh"]);
+    saving(held);
+    sure().click();
+    level("likely").should("be.visible");
+    cy.then(() => held.letGo());
+    cy.wrap(held).its("written").should("equal", 1);
+    file("Emmaus").should("not.contain", "possible_sites");
+    cy.focused().closest("[role=menu]").should("exist");
+    level("likely").click();
+    cy.menuClosed();
+    certainty().should("have.attr", "data-by", "user").and("have.attr", "data-level", "likely");
+    sure().should("have.focus");
+    file("Emmaus").should("contain", "site_certainty: likely").and("not.contain", "possible_sites");
+  });
+
+  it("a word chosen while another is being saved is the one the file ends up with", () => {
+    openPlace("Emmaus", LATRUN);
+    const held = holdSave();
+    sure().click();
+    level("likely").click();
+    cy.menuClosed();
+    saving(held);
+    sure().click();
+    level("well_established").click();
+    cy.menuClosed();
+    cy.then(() => held.letGo());
+    certainty().should("have.attr", "data-level", "well_established");
+    sure().should("have.focus");
+    file("Emmaus").should("contain", "site_certainty: well established").and("contain", "Latrun (31.838, 34.98)");
+  });
+
+  it("a site added while a choice is being saved is kept, and the dialog closes once it is written", () => {
+    openPlace("Emmaus", EMMAUS);
+    const held = holdSave();
+    sure().click();
+    level("likely").click();
+    cy.menuClosed();
+    saving(held);
+    adder().click();
+    nameBox().type("Latrun");
+    coords().type("31.838, 34.98");
+    saveSite();
+    dialog().should("be.visible");
+    cy.then(() => held.letGo());
+    dialog().should("not.exist");
+    site("Latrun").should("have.focus");
+    file("Emmaus").should("contain", "site_certainty: likely").and("contain", "Latrun (31.838, 34.98)");
+  });
+
+  it("a failed save says so, and the choice made meanwhile is still written", () => {
+    openPlace("Emmaus", LATRUN);
+    expectConsoleErrors("disk full", "could not save");
+    const held = holdSave(true);
+    removeSite("Latrun").click();
+    names(["Qalunya", "Emmaus Nicopolis", "El Qubeibeh"]);
+    saving(held);
+    sure().click();
+    level("likely").click();
+    cy.menuClosed();
+    cy.then(() => held.letGo());
+    cy.contains("[data-sonner-toast]", "Could not save this change").should("be.visible");
+    names(["Qalunya", "Emmaus Nicopolis", "El Qubeibeh", "Latrun"]);
+    certainty().should("have.attr", "data-by", "user");
+    sure().should("have.focus");
+    file("Emmaus").should("contain", "site_certainty: likely").and("contain", "Latrun (31.838, 34.98)");
+  });
+
+  it("a double click makes one choice, not one more on the row that took its place", () => {
+    openPlace("Emmaus", { ...EMMAUS, possible_sites: ["Latrun (31.838, 34.98)", "Abu (31.8, 35.1)"] });
+    useMain("Emmaus Nicopolis").dblclick();
+    names(["Emmaus Nicopolis", "Qalunya", "El Qubeibeh", "Latrun", "Abu"]);
+    site("Emmaus Nicopolis").should("have.focus");
+  });
+
   it("the user's word overrules the list's, and goes back to it", () => {
     openPlace("Emmaus", EMMAUS);
     sure().click();

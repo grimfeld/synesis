@@ -5,6 +5,7 @@ import { useCallback } from "react";
 import { toast } from "sonner";
 import { propertyLabel, useT } from "@/i18n";
 import { api, type SiteEdit } from "./api";
+import { inTurn } from "./inTurn";
 import { applyMove, applySiteChanges } from "./placeSites";
 import { useTieWrite } from "./useTieWrite";
 
@@ -13,26 +14,29 @@ import { useTieWrite } from "./useTieWrite";
  * became of it, as `useTieWrite` does, which says a failed save. A Property
  * that cannot be rewritten without losing something of it is named in a
  * toast: nothing is written then, but for Set location, which leaves only
- * the user's word on the site as it is.
+ * the user's word on the site as it is. An edit asked for while another of
+ * the same page is being saved waits its turn (`inTurn`), and is worked out
+ * from what that one left.
  */
 export function useSiteEdit() {
   const t = useT();
-  const { busy, write } = useTieWrite();
+  const { write } = useTieWrite();
   const edit = useCallback(
-    async (id: string, e: SiteEdit) => {
-      let left: string | undefined;
-      const outcome = await write(id, async (fm) => {
-        const changes = await api.editPlaceSites(fm, e);
-        const next: ReturnType<typeof applyMove> = e.kind === "move" ? applyMove(fm, changes) : applySiteChanges(fm, changes);
-        left = "fm" in next ? next.kept : next.unreadable;
-        return "fm" in next ? next.fm : null;
-      });
-      if (left && outcome) {
-        toast.error(t.ties_edit.unreadable(propertyLabel(left, t)), { id: "tie-save-failed" });
-      }
-      return outcome;
-    },
+    (id: string, e: SiteEdit) =>
+      inTurn(id, async () => {
+        let left: string | undefined;
+        const outcome = await write(id, async (fm) => {
+          const changes = await api.editPlaceSites(fm, e);
+          const next: ReturnType<typeof applyMove> = e.kind === "move" ? applyMove(fm, changes) : applySiteChanges(fm, changes);
+          left = "fm" in next ? next.kept : next.unreadable;
+          return "fm" in next ? next.fm : null;
+        });
+        if (left && outcome) {
+          toast.error(t.ties_edit.unreadable(propertyLabel(left, t)), { id: "tie-save-failed" });
+        }
+        return outcome;
+      }),
     [t, write],
   );
-  return { busy, edit };
+  return { edit };
 }
