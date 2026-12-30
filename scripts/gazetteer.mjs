@@ -19,9 +19,8 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { OPENBIBLE_COMMIT } from "./openbible.mjs";
 
-/** OpenBible is read at this commit, so a rerun reads the same places. Move it to take OpenBible's changes. */
-const OPENBIBLE_COMMIT = "7eb18a5ee62f27b9b93bd6689ea272d76dd23b8f";
 const SOURCE = `https://raw.githubusercontent.com/openbibleinfo/Bible-Geocoding-Data/${OPENBIBLE_COMMIT}/data/ancient.jsonl`;
 /** ACAI is read at this commit, so a rerun reads the same records. Move it to take ACAI's changes. */
 const ACAI_COMMIT = "d63ac077f8dcfaebc53ec26c483b85928341ea6c";

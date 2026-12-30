@@ -1,7 +1,6 @@
 // Hub page: a Source or a Subject. The page gathers what points at it; the
 // markdown body is an optional "About" at the bottom.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import L from "leaflet";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import {
@@ -82,13 +81,15 @@ import {
 import { quoteBody } from "@/lib/clippingBody";
 import { removeField, setField } from "@/lib/frontmatter";
 import { kindCatalogue, kindOf, pickedPlace, stopChoices, type KindDef, type StopChoice } from "@/lib/map";
+import { SmallMapCannotDraw, placePinHtml, useSmallMap } from "@/components/SmallMap";
 import { usePlaceQuestion } from "@/components/PlaceQuestion";
-import { addAtlas, removeMap } from "@/lib/atlas";
 import { pinIconSvg } from "@/lib/pinIcons";
 import { useStore, usePane } from "@/lib/store";
 import { deliverLatest } from "@/lib/latest";
 import { editableCorners, isRegion } from "@/lib/border";
 import { useBorders, useDeleteBorder, useDrawBorder, useImportBorder } from "@/lib/useBorders";
+import { useRoughBorderIds } from "@/lib/roughBorders";
+import { RoughBorderButton } from "@/components/RoughBorderButton";
 import { useDocument } from "@/lib/useDocument";
 import { MERGE_BUTTON } from "@/components/MergePlaces";
 import { sourceLink } from "@/lib/docPicker";
@@ -461,6 +462,7 @@ export function HubView({ id }: { id: string }) {
         {type === "place" && (
           <IconButton
             label={t.set_location}
+            data-testid="set-location-open"
             onClick={() =>
               s.setDialog({
                 kind: "set-location",
@@ -1171,49 +1173,26 @@ function SourceKindLine({
   );
 }
 
-function miniPin(kind: KindDef | null): string {
-  const color =
-    getComputedStyle(document.documentElement).getPropertyValue(kind?.token ?? "--c-place").trim() || "#c04f6b";
-  const glyph = kind ? pinIconSvg(kind.icon, 13) : `<span class="map-pin-dot"></span>`;
-  return (
-    `<div class="map-place has-pin"><span class="map-pin" style="background:${color}">` +
-    `<span class="map-pin-glyph">${glyph}</span></span></div>`
-  );
-}
-
+/**
+ * A Place's small map (#431): the Map's base map in the chosen map type, still,
+ * with the Place's badge. Where it cannot be drawn it says why in its place.
+ */
 function MiniMap({ lat, lon, kind }: { lat: number; lon: number; kind: KindDef | null }) {
-  const host = useRef<HTMLDivElement>(null);
+  const t = useT();
+  const small = useSmallMap({
+    center: [lat, lon],
+    zoom: 6,
+    still: true,
+    pinHtml: placePinHtml(kind?.token ?? null, kind ? pinIconSvg(kind.icon, 13) : null),
+    pinTestId: "hub-map-pin",
+  });
+  const { map, pin } = small;
   useEffect(() => {
-    if (!host.current) return;
-    const map = L.map(host.current, {
-      center: [lat, lon],
-      zoom: 7,
-      zoomControl: false,
-      attributionControl: false,
-      dragging: false,
-      scrollWheelZoom: false,
-      doubleClickZoom: false,
-      boxZoom: false,
-      keyboard: false,
-      touchZoom: false,
-    });
-    const atlas = addAtlas(map, { online: false });
-    // The same badge the Map draws, in its kind's colour (PLAN §27.15).
-    const marker = L.marker([lat, lon], {
-      interactive: false,
-      icon: L.divIcon({ className: "map-place-icon", html: miniPin(kind), iconSize: [0, 0], iconAnchor: [0, 0] }),
-    }).addTo(map);
-    const restyle = () => {
-      atlas.restyle();
-      marker.setIcon(L.divIcon({ className: "map-place-icon", html: miniPin(kind), iconSize: [0, 0], iconAnchor: [0, 0] }));
-    };
-    window.addEventListener("skin:applied", restyle);
-    return () => {
-      window.removeEventListener("skin:applied", restyle);
-      removeMap(map);
-    };
-  }, [lat, lon, kind]);
-  return <div ref={host} className="pointer-events-none h-full w-full" />;
+    map.current?.map.jumpTo({ center: [lon, lat] });
+    pin.current?.setLngLat([lon, lat]);
+  }, [lat, lon, map, pin]);
+  if (small.cannotDraw) return <SmallMapCannotDraw testId="hub-map-cannot-draw" text={t.small_map_cannot_draw} />;
+  return <div ref={small.ref} data-testid="hub-map-view" className="pointer-events-none h-full w-full" />;
 }
 
 // -------------------------------------------------------------- type section
@@ -1769,6 +1748,8 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
   const confirmDelete = useDeleteBorder();
   const importBorder = useImportBorder();
   const drawBorder = useDrawBorder();
+  const roughBorderIds = useRoughBorderIds();
+  const drawButton = useRef<HTMLButtonElement>(null);
   const id = doc.summary.id;
   const border = borders.find((b) => b.doc === id);
   const region = isRegion({ type: doc.summary.type, kind: doc.frontmatter.kind });
@@ -1808,6 +1789,11 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
           {t.border_none}
         </p>
       )}
+      {border?.rough && (
+        <p data-testid="border-rough" className="min-w-0 break-words text-xs text-muted-foreground">
+          {t.border_rough_about}
+        </p>
+      )}
       {border?.status === "ok" && !editableCorners(border) && (
         <p className="text-xs text-muted-foreground">{t.border_pieces}</p>
       )}
@@ -1816,6 +1802,7 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
         {region && (
           <>
             <Button
+              ref={drawButton}
               size="sm"
               variant="outline"
               className="h-auto min-h-8"
@@ -1835,6 +1822,7 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
               <Upload />
               {t.border_import}
             </Button>
+            {roughBorderIds.has(id) && <RoughBorderButton key={id} id={id} next={drawButton} />}
           </>
         )}
         {border && (

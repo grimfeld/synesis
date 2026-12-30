@@ -486,6 +486,68 @@ describe("Locale layout", () => {
         });
       });
 
+      // Set location's coordinates field (#430) takes the dialog's full width
+      // on a phone, and its longest message (« La latitude va de -90 à 90 et la
+      // longitude de -180 à 180. ») wraps under it.
+      for (const width of [390, 320]) {
+        it(`keeps Set location's coordinates field and its message inside a ${width}px phone`, () => {
+          cy.viewport(width, 740);
+          cy.openApp();
+          cy.openDoc("Corinth");
+          cy.get("[data-testid=set-location-open]").click();
+          cy.get("[data-testid=set-location]").should("be.visible");
+          fillsWidth("[data-testid=set-location-coords]", "[data-testid=set-location]");
+          expectNoOverflow();
+          cy.get("[data-testid=set-location-coords]").clear().type("95, 400{enter}");
+          cy.get("[data-testid=set-location-coords-error]").should("be.visible");
+          fillsWidth("[data-testid=set-location-coords]", "[data-testid=set-location]");
+          expectNoOverflow();
+        });
+      }
+
+      // With its map, the field and its message, Set location is taller than a
+      // small phone: it scrolls, so Use this location stays within reach.
+      it("keeps Set location's Use this location within reach on a 375×667 phone", () => {
+        cy.viewport(375, 667);
+        cy.openApp();
+        cy.openDoc("Corinth");
+        cy.get("[data-testid=set-location-open]").click();
+        cy.get("[data-testid=set-location-coords]").clear().type("95, 400{enter}");
+        cy.get("[data-testid=set-location-coords-error]").should("be.visible");
+        cy.get("[role=dialog]").should(($d) => {
+          const r = $d[0].getBoundingClientRect();
+          expect(r.top, "the dialog starts on screen").to.be.gte(0);
+          expect(r.bottom, "the dialog ends on screen").to.be.lte(667);
+        });
+        cy.get("[data-testid=set-location-use]").scrollIntoView();
+        cy.get("[data-testid=set-location-use]").should(($b) => {
+          const r = $b[0].getBoundingClientRect();
+          expect(r.top, "the button's top on screen").to.be.gte(0);
+          expect(r.bottom, "the button's bottom on screen").to.be.lte(667);
+        });
+        expectNoOverflow();
+      });
+
+      // Without WebGL2 a Place's page says why in its small map's box, and Set
+      // location says it in its map's place (#431), both longer in French.
+      for (const width of [390, 320]) {
+        it(`keeps the small maps' "cannot be drawn" messages inside a ${width}px phone`, () => {
+          cy.viewport(width, 740);
+          cy.openApp();
+          withoutWebGL2();
+          cy.openDoc("Corinth");
+          cy.get("[data-testid=hub-map-cannot-draw]").scrollIntoView().should("be.visible");
+          cy.get("[data-testid=hub-map]").should(($b) => {
+            expect($b[0].scrollHeight, "the message fits its box").to.be.lte($b[0].clientHeight);
+          });
+          expectNoOverflow();
+          cy.get("[data-testid=set-location-open]").click();
+          cy.get("[data-testid=set-location-map-cannot-draw]").should("be.visible");
+          fillsWidth("[data-testid=set-location-coords]", "[data-testid=set-location]");
+          expectNoOverflow();
+        });
+      }
+
       // Without WebGL2 the Map page explains why at length (« La Carte ne peut
       // pas être dessinée ici ») and lists the Places and Journeys (#424).
       for (const width of [390, 320]) {
@@ -1534,6 +1596,19 @@ describe("Locale layout", () => {
         cy.get("[data-testid=merge-confirm]").should("be.visible");
         expectNoOverflow();
         cy.get("[data-testid=merge-cancel]").click();
+      });
+
+      // The rough Border that comes with the app (PLAN §46): three buttons in
+      // a row (« Utiliser une frontière approximative »), then the words that
+      // say it is approximate and credit its source.
+      it("keeps a region's rough Border inside the screen", () => {
+        cy.openDoc("Egypt");
+        cy.get("[data-testid=hub-border-rough]").scrollIntoView().should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=hub-border-rough]").click();
+        cy.get("[data-testid=border-rough]").scrollIntoView().should("be.visible");
+        cy.get("[data-testid=hub-border-draw]").should("have.focus");
+        expectNoOverflow();
       });
 
       // The Map's legend and filter popover (« Couleur selon », « Choisissez-en

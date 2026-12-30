@@ -1,6 +1,6 @@
 // Drawing a region's Border on the Map (ADR 0023). The engine writes the
 // `.geojson` file; this is the corner list the drawing mode edits on the way,
-// kept pure so it is tested once (`test:unit`) and the view stays a Leaflet
+// kept pure so it is tested once (`test:unit`) and the view stays a map
 // shell — the `map.ts` precedent.
 import type { Border, LatLon } from "./api";
 import { kindCatalogue, kindOf } from "./map";

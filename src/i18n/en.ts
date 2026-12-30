@@ -788,6 +788,11 @@ export const en = {
   border_import: "Import Border",
   border_imported: "Border imported.",
   border_import_failed: (error: string) => `Border not imported. ${error}`,
+  border_rough: "Use a rough Border",
+  border_rough_used: "Rough Border added.",
+  border_rough_failed: (error: string) => `Border not added. ${error}`,
+  border_rough_about:
+    "This Border is approximate: it says about where the region was, not where its edge ran. It comes from OpenBible.info. Edit it to make it your own.",
   border_delete_title: "Delete this Border?",
   border_delete_body:
     "This file is removed from the Vault, and the region is shown on the Map by its name alone.",
@@ -914,11 +919,10 @@ export const en = {
     third_party_error: "The notices could not be loaded.",
     data_title: "Bundled data",
     data: {
-      openbible: "Bible places, by Stephen Smith, CC BY 4.0",
+      openbible: "Bible places and the rough Borders of regions, by Stephen Smith, CC BY 4.0",
       acai: "French names of Bible places, by Mission Mutual, CC BY-SA 4.0",
       natural_earth: "the Map's other coasts, lakes and rivers, public domain",
       mapzen: "the Map's terrain heights, from which it draws relief, contours and the shores of the Sea of Galilee, the Dead Sea and the coast of Israel (SRTM, GMTED2010, ETOPO1; public domain)",
-      osm: "the online tiles of Set location's small map when zoomed in, ODbL",
     },
     about_command: "About Synesis",
     source_command: "Synesis source code",
@@ -1073,7 +1077,19 @@ export const en = {
   place_question_body: "It lies within 50 km of more than one Bible place of this name. Which one is it?",
   place_question_neither: "Neither of these",
   place_map_hint:
-    "Click the map to set the location, or look the place up above.",
+    "Click the map to set the location, look the place up above, or type its coordinates.",
+  place_map_hint_no_map:
+    "Look the place up above, or type its coordinates.",
+  coordinates: "Coordinates",
+  coordinates_expected:
+    "Type a latitude and a longitude, such as 31.7794, 35.2397.",
+  coordinates_range:
+    "Latitude goes from -90 to 90 and longitude from -180 to 180.",
+  // Where a small map cannot be drawn (#431): no working WebGL2.
+  small_map_cannot_draw:
+    "This map cannot be drawn here: it needs WebGL2, which this device does not offer (on a Mac it came with Safari 15).",
+  set_location_cannot_draw:
+    "The map cannot be drawn here: it needs WebGL2, which this device does not offer. Look the place up above, or type its coordinates below.",
   from_source: (n: string) => `from ${n}`,
   wizard: {
     step_welcome: "Welcome",

@@ -1458,17 +1458,22 @@ impl Vault {
         self.index.locate_place(id)
     }
 
-    /// `(id, path, border value)` for every region Place that sets `border`.
-    /// A Place of another kind may carry the Property, written by hand; it is
-    /// not a Border (ADR 0023).
-    fn bordered_places(&self) -> Result<Vec<(String, String, Value)>> {
-        let regions: std::collections::HashSet<String> = self
+    /// The ids of the region Places.
+    fn region_ids(&self) -> Result<std::collections::HashSet<String>> {
+        Ok(self
             .index
             .property_on(DocType::Place, "kind")?
             .into_iter()
             .filter(|(_, _, k)| crate::border::is_region(Some(k)))
             .map(|(id, _, _)| id)
-            .collect();
+            .collect())
+    }
+
+    /// `(id, path, border value)` for every region Place that sets `border`.
+    /// A Place of another kind may carry the Property, written by hand; it is
+    /// not a Border (ADR 0023).
+    fn bordered_places(&self) -> Result<Vec<(String, String, Value)>> {
+        let regions = self.region_ids()?;
         Ok(self
             .index
             .property_on(DocType::Place, crate::border::PROPERTY)?
@@ -3172,6 +3177,7 @@ impl Vault {
             Query::KindSuggestions => Answer::KindSuggestions(self.kind_suggestions()?),
             Query::Borders => Answer::Borders(self.borders()?),
             Query::Regions => Answer::Regions(self.index.regions()?),
+            Query::RoughBorders => Answer::Ids(self.rough_border_offers()?),
         })
     }
 
@@ -3199,11 +3205,30 @@ impl Vault {
                         path: target,
                         status: crate::border::BorderStatus::Malformed,
                         polygons: vec![],
+                        rough: false,
                     });
                 }
             }
         }
         Ok(out)
+    }
+
+    /// The regions a rough Border is offered for (PLAN §46): those the app has
+    /// an outline of whose `border` names nothing.
+    fn rough_border_offers(&self) -> Result<Vec<String>> {
+        let mut regions = self.region_ids()?;
+        for (id, _, value) in self.bordered_places()? {
+            if crate::border::link_target(&value).is_some() {
+                regions.remove(&id);
+            }
+        }
+        Ok(self
+            .vault_places()?
+            .into_iter()
+            .filter(|p| regions.contains(&p.doc))
+            .filter(|p| crate::rough_border::outline_for(p).is_some())
+            .map(|p| p.doc)
+            .collect())
     }
 
     /// The vault-relative Border file a Place's `border` value names: a

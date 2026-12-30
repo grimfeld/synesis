@@ -6,7 +6,7 @@
 // contours are made on the Device by maplibre-contour from those same heights,
 // through its own protocol: no request leaves the app.
 //
-// Only the Map view uses it; the small maps stay on Leaflet until #412's part 3.
+// The Map view, a Place's small map and Set location's map all use it (#431).
 import maplibregl from "maplibre-gl/dist/maplibre-gl-csp.js";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-csp-worker.js?url";
 import mlcontour from "maplibre-contour";
@@ -32,6 +32,8 @@ import {
   reliefSources,
   type MapType,
 } from "./atlasStyle";
+import type { Dict } from "@/i18n/en";
+import type { Lang } from "./api";
 import { decodeHeights, encodeHeights } from "./heights";
 import { recentCache } from "./recentCache";
 import {
@@ -241,6 +243,19 @@ export interface MapWords {
   locale: string;
 }
 
+/** MapLibre's names for the map and its controls, and the credits, in `lang`. */
+export function mapWords(t: Dict, lang: Lang): MapWords {
+  return {
+    map: t.views.map,
+    marker: t.map_marker,
+    zoomIn: t.zoom_in,
+    zoomOut: t.zoom_out,
+    toggleCredits: t.map_credits_toggle,
+    credits: t.map_credits,
+    locale: lang,
+  };
+}
+
 export interface AtlasMap {
   map: MlMap;
   /** Re-read the Skin's atlas colours, after a Skin or theme change. */
@@ -259,12 +274,15 @@ export interface AtlasMap {
  * first: without WebGL2, MapLibre falls back to
  * WebGL1, which the Map is neither built nor tested on.
  *
+ * `still` makes a picture of the map rather than a map to move (a Place's
+ * small map): no input moves it, and it has no controls or credits of its own.
+ *
  * The caller owns it: `map.remove()` when its page closes frees its graphics
  * memory, since a browser keeps only a few WebGL contexts alive.
  */
 export function createMap(
   container: HTMLElement,
-  opts: Pick<MapOptions, "center" | "zoom"> & { words: MapWords; type?: MapType },
+  opts: Pick<MapOptions, "center" | "zoom"> & { words: MapWords; type?: MapType; still?: boolean },
 ): AtlasMap {
   const w = opts.words;
   let type: MapType = opts.type ?? "atlas";
@@ -284,7 +302,8 @@ export function createMap(
     pitchWithRotate: false,
     touchPitch: false,
     maxPitch: 0,
-    attributionControl: { compact: true, customAttribution: w.credits },
+    interactive: !opts.still,
+    attributionControl: opts.still ? false : { compact: true, customAttribution: w.credits },
     locale: {
       "Map.Title": w.map,
       "Marker.Title": w.marker,
@@ -295,7 +314,7 @@ export function createMap(
   });
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
-  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
+  if (!opts.still) map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
 
   let removed = false;
   map.once("remove", () => (removed = true));

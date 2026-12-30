@@ -32,8 +32,6 @@ export function failOnConsoleErrors() {
   Cypress.on("window:before:load", (win) => {
     cy.stub(win.console, "error").callsFake((...args: unknown[]) => {
       const text = args.map(String).join(" ");
-      // Set location's Leaflet tile fetches are blocked offline; not an app error.
-      if (/tile\.openstreetmap\.org|Failed to load resource/.test(text)) return;
       throw new Error("console.error: " + text);
     });
   });

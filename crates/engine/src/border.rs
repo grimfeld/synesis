@@ -13,6 +13,9 @@
 //! different bytes over time, and the newest write wins, as config files do
 //! (ADR 0016). The file's modification time counts too (`stamp_of_file`), so
 //! an edit made in another tool, which keeps the old member, is newer.
+//!
+//! A second member, `"rough": "OpenBible.info"`, marks a rough Border that came
+//! with the app (PLAN §46). Drawing one in the app writes the file without it.
 
 use crate::config::{next_stamp, plausible};
 use crate::Result;
@@ -43,7 +46,7 @@ pub fn not_a_border(target: &str) -> String {
     format!("`border` names {target}, which is not a .{EXT} file in the Vault")
 }
 
-/// One position as Leaflet takes it: latitude first.
+/// One position, latitude first.
 pub type LatLon = [f64; 2];
 
 /// A polygon: its outer ring, then any holes. Rings are closed (the last
@@ -75,18 +78,31 @@ pub struct Border {
     pub error: Option<String>,
     /// Every piece of the area: one for a Polygon, several for a MultiPolygon.
     pub polygons: Vec<Polygon>,
+    /// Whether it is a rough Border that came with the app, not drawn over
+    /// since (PLAN §46).
+    pub rough: bool,
 }
+
+/// The top-level member of a rough Border's file, and the value that marks
+/// it: the source of the outline, so that the credit travels with the file.
+const ROUGH: (&str, &str) = ("rough", "OpenBible.info");
 
 /// Read every Polygon out of GeoJSON text. An error says what is wrong in a
 /// sentence the Place's page can show.
 pub fn parse(text: &str) -> std::result::Result<Vec<Polygon>, String> {
+    parse_marked(text).map(|(polygons, _)| polygons)
+}
+
+/// [`parse`], and whether the file is marked as a rough Border.
+fn parse_marked(text: &str) -> std::result::Result<(Vec<Polygon>, bool), String> {
     let v: Value = serde_json::from_str(text).map_err(|e| format!("not JSON: {e}"))?;
     let mut out = Vec::new();
     collect(&v, &mut out)?;
     if out.is_empty() {
         return Err("no Polygon or MultiPolygon in the file".into());
     }
-    Ok(out)
+    let rough = v.get(ROUGH.0).and_then(Value::as_str) == Some(ROUGH.1);
+    Ok((out, rough))
 }
 
 /// Gather the Polygons of a GeoJSON object: the containers are walked, the
@@ -347,20 +363,21 @@ pub fn read(root: &Path, doc: &str, rel: &str) -> Border {
             status: BorderStatus::Missing,
             error: Some(format!("{rel} is not in the Vault")),
             polygons: vec![],
+            rough: false,
         };
     };
-    let (status, error, polygons) = if crate::cloud::is_evicted(&abs) {
-        (BorderStatus::Downloading, None, vec![])
+    let (status, error, (polygons, rough)) = if crate::cloud::is_evicted(&abs) {
+        (BorderStatus::Downloading, None, (vec![], false))
     } else {
         match fs::read_to_string(&abs) {
             Err(_) => (
                 BorderStatus::Missing,
                 Some(format!("{rel} is not in the Vault")),
-                vec![],
+                (vec![], false),
             ),
-            Ok(text) => match parse(&text) {
-                Ok(p) => (BorderStatus::Ok, None, p),
-                Err(e) => (BorderStatus::Malformed, Some(e), vec![]),
+            Ok(text) => match parse_marked(&text) {
+                Ok(read) => (BorderStatus::Ok, None, read),
+                Err(e) => (BorderStatus::Malformed, Some(e), (vec![], false)),
             },
         }
     };
@@ -370,6 +387,7 @@ pub fn read(root: &Path, doc: &str, rel: &str) -> Border {
         status,
         error,
         polygons,
+        rough,
     }
 }
 
@@ -717,6 +735,14 @@ pub fn revive(local: &Path, rel: &str) -> Result<()> {
 /// outranks a peer's clock that runs fast.
 pub fn write(root: &Path, rel: &str, corners: &[LatLon]) -> Result<()> {
     put(root, rel, |updated| drawn(corners, updated))
+}
+
+/// Write a rough Border that comes with the app (PLAN §46): [`write`], marked
+/// as one.
+pub fn write_rough(root: &Path, rel: &str, outline: &[LatLon]) -> Result<()> {
+    let mut v: Value = serde_json::from_str(&drawn(outline, 0)?)?;
+    v[ROUGH.0] = json!(ROUGH.1);
+    import(root, rel, &v.to_string())
 }
 
 /// Copy a GeoJSON file picked from disk in as a Border: refused, with the

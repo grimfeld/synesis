@@ -600,7 +600,7 @@ export interface PlaceFact {
   mentions: number;
 }
 
-/** A position as Leaflet takes it: latitude first. */
+/** A position, latitude first. */
 export type LatLon = [number, number];
 
 /**
@@ -626,6 +626,8 @@ export interface Border {
   error: string | null;
   /** Each piece of the area, as rings of [lat, lon]: outer ring, then holes. */
   polygons: LatLon[][][];
+  /** Whether it is a rough Border that came with the app, not drawn over since (PLAN §46). */
+  rough: boolean;
 }
 
 /** A Place without a kind, and the kind the gazetteer gives it (PLAN §27.13). */
@@ -1101,7 +1103,8 @@ export type Query =
   | { kind: "placeFacts" }
   | { kind: "kindSuggestions" }
   | { kind: "borders" }
-  | { kind: "regions" };
+  | { kind: "regions" }
+  | { kind: "roughBorders" };
 
 /** What the index answered: a tag and the value under it. */
 interface Answer {
@@ -1380,6 +1383,10 @@ export const api = {
    */
   importBorder: (id: string, fileName: string, text: string) =>
     invoke<DocumentPayload>("import_border", { id, fileName, text }),
+  /** The ids of the regions a rough Border is offered for (PLAN §46). */
+  roughBorders: () => query<string[]>({ kind: "roughBorders" }),
+  /** Write the app's rough outline of a region as its Border. Refused when it has one. */
+  useRoughBorder: (id: string) => invoke<DocumentPayload>("use_rough_border", { id }),
   /** Remove a Place's `border` Property, and its file unless another region names it. */
   deleteBorder: (id: string) => invoke<DocumentPayload>("delete_border", { id }),
   setMapFilters: (books: number[], mentionedOnly: boolean, colorBy: string) =>

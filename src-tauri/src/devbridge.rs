@@ -364,6 +364,7 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
             arg(&a, "fileName")?,
             arg(&a, "text")?,
         )?),
+        "use_rough_border" => ok(use_rough_border(state, arg(&a, "id")?)?),
         "delete_border" => ok(delete_border(state, arg(&a, "id")?)?),
         "ensure_scripture_page" => ok(ensure_scripture_page(
             state,

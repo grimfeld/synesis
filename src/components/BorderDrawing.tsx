@@ -139,7 +139,7 @@ export function BorderDrawing({
 
   // Click or tap to place a corner, double-click or double tap to close (and
   // save) the Border. A finger is read from pointer events (lib/taps): the map
-  // library makes no double click of a double tap, as Leaflet did, and the
+  // library makes no double click of a double tap, and the
   // clicks a phone adds to taps are left out, so a tap counts once.
   useEffect(() => {
     const m = map.current;

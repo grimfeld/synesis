@@ -193,6 +193,8 @@ describe("Tutorial: Map & Journeys", () => {
         cy.get("[data-testid=place-row-count]").should("have.text", "6 verses");
       });
     cy.get("[data-testid=gazetteer-option]").contains("[data-testid=place-row-name]", /^Troas$/).click();
+    // The Coordinates field shows what the lookup picked; one could type them there too.
+    cy.get("[data-testid=set-location-coords]").should("have.value", "39.7519, 26.1586");
     cy.contains("button", "Use this location").click();
     cy.get("[data-testid=set-location]").should("not.exist");
     cy.get("[data-testid=property-lat] input").should("have.value", "39.7519");
@@ -221,9 +223,27 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=confirm-batch]").click();
     egyptBorder().should("not.exist");
     pin("Egypt").should("have.class", "no-pin");
-    // Import one instead, from the region's page: both pieces are drawn.
+    // Use the rough one that comes with the app: drawn, and said to be
+    // approximate until it is edited. Deleted, it is offered again.
     cy.openDoc("Egypt");
     cy.hubTitle("Egypt");
+    cy.tutorialCommand("map.rough_border");
+    cy.get("[data-testid=border-rough]").should("contain", "approximate").and("contain", "OpenBible.info");
+    cy.get("[data-testid=hub-border-rough]").should("not.exist");
+    cy.runCommand("Go to Map");
+    egyptBorder().should("have.length", 1);
+    cy.openDoc("Egypt");
+    cy.get("[data-testid=hub-border-draw]").should("contain", "Edit Border").click();
+    cy.get("[data-testid=border-corner]").should("have.length.greaterThan", 3);
+    cy.get("[data-testid=border-save]").click();
+    cy.get("[data-testid=border-toolbar]").should("not.exist");
+    cy.openDoc("Egypt");
+    cy.get("[data-testid=border-file]").should("exist");
+    cy.get("[data-testid=border-rough]").should("not.exist");
+    cy.get("[data-testid=hub-border-delete]").click();
+    cy.get("[data-testid=confirm-batch]").click();
+    cy.get("[data-testid=hub-border-rough]").should("exist");
+    // Import one instead, from the region's page: both pieces are drawn.
     cy.tutorialCommand("map.import_border");
     cy.get("[data-testid=border-input]").selectFile("cypress/fixtures/egypt.geojson", { force: true });
     cy.get("[data-testid=border-file]").should("contain", "Egypt.geojson");
