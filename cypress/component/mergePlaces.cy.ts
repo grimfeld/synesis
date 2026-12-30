@@ -198,6 +198,50 @@ describe("Merging two Places", () => {
     });
   });
 
+  it("never says nothing was merged when files could not be put back, and names them", () => {
+    twoPlaces();
+    cy.answer("merge_places", () => ({
+      kind: "partly",
+      error: "the disk is full",
+      left: [{ id: "x", path: KEPT, title: "Neapolis", change: "kept" }],
+    }));
+    pickOther();
+    cy.get("[data-testid=merge-confirm]").click();
+    cy.get("[data-testid=merge-error]")
+      .should("contain", `Neapolis (${KEPT})`)
+      .and("contain", "the disk is full")
+      .and("not.contain", "Nothing was merged");
+    // Merging again would add the text twice.
+    cy.get("[data-testid=merge-confirm]").should("be.disabled");
+    cy.get("[data-testid=merge-file]").should("not.exist");
+    cy.get("[data-testid=merge-cancel]").should("have.focus").click();
+    cy.get("[data-testid=merge-dialog]").should("not.exist");
+  });
+
+  it("names on Undo a file that could not be written back", () => {
+    twoPlaces();
+    cy.answer("undo_merge", (_, real) => {
+      const r = real() as { restored: object[]; failed: object[] };
+      return { ...r, failed: r.restored.slice(1, 2), restored: r.restored.slice(0, 1) };
+    });
+    pickOther();
+    cy.get("[data-testid=merge-confirm]").click();
+    cy.get("[data-testid=merge-dialog]").should("not.exist");
+    cy.get("[data-sonner-toast] button[data-button]").first().click();
+    cy.get("[data-sonner-toast][data-type=error]").should("contain", "Neapolis");
+    cy.get("[data-sonner-toast]").should("not.contain", "Undone");
+  });
+
+  it("keeps the position not chosen as a possible site, and says so", () => {
+    twoPlaces({ kept: { lat: 40.94, lon: 24.41 }, other: { lat: 41.5, lon: 24.9 } });
+    pickOther();
+    cy.get("[data-testid=merge-conflict][data-name=location]").should("contain", "possible site");
+    cy.get("[data-testid=merge-confirm]").click();
+    cy.get("[data-testid=merge-dialog]").should("not.exist");
+    read(KEPT).should("contain", "lat: 40.94").and("contain", "Neapolis harbour (41.5, 24.9)");
+    cy.contains("[data-testid=possible-site]", "Neapolis harbour").should("exist");
+  });
+
   it("names a file changed since the merge, and leaves it alone on Undo", () => {
     twoPlaces();
     pickOther();

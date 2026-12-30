@@ -377,7 +377,7 @@ impl State {
                 let choices: engine::vault::MergeChoices = arg(&a, "choices")?;
                 ok(self
                     .vault_mut()?
-                    .merge_places(&keep, &other, &choices)
+                    .merge_places_outcome(&keep, &other, &choices)
                     .map_err(err)?)
             }
             "undo_merge" => {

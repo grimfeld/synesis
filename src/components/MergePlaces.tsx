@@ -15,10 +15,10 @@ import {
   type DocSummary,
   type MergeChange,
   type MergeConflict,
-  type MergeDone,
+  type MergeFile,
+  type MergeOutcome,
   type MergePreview,
   type MergeSide,
-  type MergeUndo,
 } from "@/lib/api";
 import { flushPending } from "@/lib/pending";
 import { useStore } from "@/lib/store";
@@ -53,6 +53,10 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
   // The preview for the choices made failed: the one shown is for others,
   // so its files are not listed and Merge waits for a new choice.
   const [outdated, setOutdated] = useState(false);
+  // A failed Merge left files changed: merging again would add the text
+  // twice, so this dialog can only be closed.
+  const [partly, setPartly] = useState(false);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   // After a failed Merge the focus is on the Merge button, once the write
   // has ended.
@@ -60,9 +64,9 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
   useEffect(() => {
     if (!busy && refocus.current) {
       refocus.current = false;
-      confirmRef.current?.focus();
+      (partly ? cancelRef : confirmRef).current?.focus();
     }
-  }, [busy]);
+  }, [busy, partly]);
 
   const keep = keepOther ? other?.id : id;
   const gone = keepOther ? id : other?.id;
@@ -118,22 +122,30 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
   }, [onClose, busy]);
 
   const merge = async () => {
-    if (!preview || preview.refused || busy || asking || outdated) return;
+    if (!preview || preview.refused || busy || asking || outdated || partly) return;
     setBusy(true);
-    let done: MergeDone;
+    let done: MergeOutcome;
     try {
       await flushPending();
       done = await api.mergePlaces(preview.keep.id, preview.other.id, choices);
     } catch (e) {
-      // The engine put back what it had written; a file it could not bring
-      // back is named in the error.
+      // The engine put back everything it had written.
       setFailed(t.merge.failed(String(e)));
       refocus.current = true;
       setBusy(false);
       return;
     }
+    if (done.kind === "partly") {
+      setFailed(t.merge.partly(done.left.map((f) => `${f.title} (${f.path})`), done.error));
+      setPartly(true);
+      refocus.current = true;
+      setBusy(false);
+      announce(done.left).catch((e) => toast.error(String(e)));
+      return;
+    }
     onClose();
     if (done.kept.id !== id) s.openDoc(done.kept.id);
+    const changed = [...done.undo.written.map((w) => w.file), done.undo.removed.file];
     toast(t.merge.done(preview.other.title, done.kept.title), {
       action: {
         label: t.undo,
@@ -143,12 +155,11 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
           flushPending()
             .then(() => api.undoMerge(done.undo))
             .then(async (r) => {
-              toast(
-                r.skipped.length
-                  ? t.merge.undone_skipped(r.skipped.map((f) => f.title))
-                  : t.undone,
-              );
-              await announce(done.undo);
+              const titles = (files: MergeFile[]) => files.map((f) => f.title);
+              if (r.failed.length) toast.error(t.merge.undone_failed(titles(r.failed)));
+              if (r.skipped.length) toast(t.merge.undone_skipped(titles(r.skipped)));
+              else if (!r.failed.length) toast(t.undone);
+              await announce(changed);
             })
             .catch((e) => toast.error(String(e)));
         },
@@ -156,13 +167,13 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
     });
     // The Merge is written whatever this says: a refresh that fails is
     // reported on its own.
-    announce(done.undo).catch((e) => toast.error(String(e)));
+    announce(changed).catch((e) => toast.error(String(e)));
   };
 
   /** The lists and the open pages read the files the Merge wrote again. */
-  const announce = async (undo: MergeUndo) => {
+  const announce = async (files: MergeFile[]) => {
     await s.refresh();
-    await s.announceChanged(undo.written.map((w) => w.file.id).concat(undo.removed.file.id));
+    await s.announceChanged(files.map((f) => f.id));
   };
 
   const loading = !!other && !preview && !failed;
@@ -271,14 +282,14 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
             {failed}
           </p>
         )}
-        {preview && preview.conflicts.length > 0 && (
+        {preview && !partly && preview.conflicts.length > 0 && (
           <Conflicts
             preview={preview}
             choices={choices}
             onChoose={(name, side) => setChoices((c) => ({ ...c, [name]: side }))}
           />
         )}
-        {preview && !preview.refused && !outdated && (
+        {preview && !preview.refused && !outdated && !partly && (
           <section className="min-w-0 space-y-1.5">
             <h3 className="text-xs font-medium text-muted-foreground">
               {t.merge.files(preview.files.length)}
@@ -307,6 +318,7 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
         <Button
           variant="outline"
           className="h-auto min-h-8"
+          ref={cancelRef}
           data-testid="merge-cancel"
           disabled={busy}
           onClick={close}
@@ -319,7 +331,7 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
           className="h-auto min-h-8 aria-disabled:opacity-50"
           // While it writes the button keeps the focus it was clicked with,
           // so the focus stays in the dialog; it does nothing until then.
-          disabled={!preview || !!preview.refused || asking || outdated}
+          disabled={!preview || !!preview.refused || asking || outdated || partly}
           aria-disabled={busy || undefined}
           onClick={merge}
         >
@@ -384,6 +396,11 @@ function Conflicts({
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
+          {c.name === "location" && (
+            <p data-testid="merge-other-site" className="min-w-0 break-words text-xs text-muted-foreground">
+              {t.merge.other_site}
+            </p>
+          )}
         </div>
       ))}
     </section>

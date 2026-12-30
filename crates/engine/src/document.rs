@@ -407,10 +407,21 @@ fn block_end(i: usize, lines: &[&str]) -> usize {
             e = c + 1;
         }
     }
-    while e < lines.len() && (lines[e].starts_with(' ') || lines[e].starts_with("- ")) {
-        e += 1;
+    let carries_on = |l: &str| l.starts_with(' ') || l.starts_with("- ") || l.trim_end() == "-";
+    loop {
+        while e < lines.len() && carries_on(lines[e]) {
+            e += 1;
+        }
+        // A blank line or a comment does not end a value that goes on after
+        // it; one before the next key belongs to neither.
+        let next = lines[e..]
+            .iter()
+            .position(|l| !l.trim().is_empty() && !l.starts_with('#'));
+        match next {
+            Some(n) if n > 0 && carries_on(lines[e + n]) => e += n,
+            _ => return e,
+        }
     }
-    e
 }
 
 /// How deep in brackets a flow value is, read line by line; brackets in
@@ -924,6 +935,24 @@ mod tests {
         assert_eq!(
             frontmatter_lines(open, "aliases").as_deref(),
             Some("aliases: [Troy,")
+        );
+    }
+
+    #[test]
+    fn a_blank_line_or_a_comment_inside_a_value_does_not_end_it() {
+        for top in [
+            "aliases:\n  - Troy\n\n  - Troad",
+            "aliases:\n- Troy\n# the old name\n- Troad",
+            "aliases: |\n  para one\n\n  para two",
+            "aliases:\n  - Troy\n-",
+        ] {
+            assert_edits_keep_the_other_keys(top);
+        }
+        // What stands between two Properties belongs to neither.
+        let text = "---\naliases:\n  - Troy\n\n# where\nkind: city\n---\n";
+        assert_eq!(
+            set_frontmatter_field(text, "aliases", None),
+            "---\n\n# where\nkind: city\n---\n"
         );
     }
 

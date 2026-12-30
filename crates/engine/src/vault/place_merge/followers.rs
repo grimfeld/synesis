@@ -1,11 +1,11 @@
 //! What follows a Merge besides the links: the Border files no region
 //! names once the pages are one (ADR 0023).
 
-use super::super::{DocumentView, Vault};
-use super::{MergeChange, MergeFile, MergeUndone, WrittenFile};
+use super::super::{write_atomic, DocumentView, Vault};
+use super::{frontmatter, MergeChange, MergeFile, WrittenFile};
 use crate::border;
 use crate::document;
-use crate::Result;
+use crate::{Error, Result};
 use serde_json::{Map, Value};
 
 impl Vault {
@@ -70,6 +70,12 @@ impl Vault {
             if named_elsewhere || !crate::cloud::occupied(&abs) {
                 continue;
             }
+            if crate::cloud::is_evicted(&abs) {
+                return Err(crate::cloud::downloading(&abs));
+            }
+            // Its text is what Undo writes back: without it, it stays.
+            let before = std::fs::read_to_string(&abs)
+                .map_err(|e| Error::Invalid(format!("{rel} cannot be read: {e}")))?;
             out.push(WrittenFile {
                 file: MergeFile {
                     // Not a document: the file's path stands for its id.
@@ -78,7 +84,7 @@ impl Vault {
                     path: rel.clone(),
                     change: MergeChange::Removed,
                 },
-                before: std::fs::read_to_string(&abs).unwrap_or_default(),
+                before,
                 after: String::new(),
             });
         }
@@ -86,59 +92,19 @@ impl Vault {
     }
 
     /// Delete the Border files the kept page let go. The other page's goes
-    /// with it, in [`Vault::delete`]. Returns those deleted, for a failed
-    /// Merge to put back.
+    /// with it, in [`Vault::delete`].
     pub(super) fn drop_kept_border(
         &mut self,
         borders: &[WrittenFile],
         other_path: &str,
         other_fm: &Map<String, Value>,
-    ) -> Result<Vec<WrittenFile>> {
+    ) -> Result<()> {
         let others = other_fm
             .get(border::PROPERTY)
             .and_then(|v| Self::border_path(other_path, v));
-        let mut dropped = Vec::new();
         for b in borders {
-            if others.as_deref() == Some(b.file.path.as_str()) {
-                continue;
-            }
-            if let Err(e) = border::remove(&self.root, &self.local_dir, &b.file.path) {
-                self.restore_border_files(&dropped);
-                return Err(e);
-            }
-            dropped.push(b.clone());
-        }
-        Ok(dropped)
-    }
-
-    /// Write deleted Border files back, their tombstones dropped.
-    pub(super) fn restore_border_files(&mut self, borders: &[WrittenFile]) {
-        for b in borders {
-            let _ = self.restore_border(b);
-        }
-    }
-
-    fn restore_border(&mut self, b: &WrittenFile) -> Result<()> {
-        let abs = self.abs(&b.file.path)?;
-        if let Some(parent) = abs.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&abs, &b.before)?;
-        border::revive(&self.local_dir, &b.file.path)
-    }
-
-    /// Undo for the Border files: each comes back unless its path holds a
-    /// file again.
-    pub(super) fn undo_borders(
-        &mut self,
-        borders: &[WrittenFile],
-        out: &mut MergeUndone,
-    ) -> Result<()> {
-        for b in borders {
-            if self.bring_back_border(b)? {
-                out.restored.push(b.file.clone());
-            } else {
-                out.skipped.push(b.file.clone());
+            if others.as_deref() != Some(b.file.path.as_str()) {
+                border::remove(&self.root, &self.local_dir, &b.file.path)?;
             }
         }
         Ok(())
@@ -147,19 +113,14 @@ impl Vault {
     /// A deleted Border file written back, its tombstone dropped. `false`,
     /// and nothing written, when its path holds a file again.
     pub(super) fn bring_back_border(&mut self, b: &WrittenFile) -> Result<bool> {
-        if crate::cloud::occupied(&self.abs(&b.file.path)?) {
+        let abs = self.abs(&b.file.path)?;
+        if crate::cloud::occupied(&abs) {
             return Ok(false);
         }
-        self.restore_border(b)?;
+        write_atomic(&abs, &b.before)?;
+        border::revive(&self.local_dir, &b.file.path)?;
         Ok(true)
     }
-}
-
-fn frontmatter(text: &str) -> Map<String, Value> {
-    document::split_frontmatter(text)
-        .0
-        .map(document::parse_frontmatter)
-        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -566,5 +527,35 @@ mod tests {
             .iter()
             .any(|f| f.path == "Places/judaea.geojson"));
         assert_eq!(text(&dir, "Places/judaea.geojson"), "{}");
+    }
+
+    #[test]
+    fn a_border_file_that_cannot_be_read_is_never_deleted() {
+        // Undo would write it back empty.
+        let (dir, mut v) = vault();
+        let keep = put(
+            &dir,
+            &mut v,
+            "Places/troas.md",
+            "---\ntype: place\nkind: city\n---\n",
+        );
+        fs::write(
+            dir.path().join("Places/far.geojson"),
+            b"{\"name\": \"\xe9\"}",
+        )
+        .unwrap();
+        let other = put(
+            &dir,
+            &mut v,
+            "Places/far.md",
+            "---\ntype: place\nkind: region\nborder: \"[[far.geojson]]\"\n---\n",
+        );
+        let err = v
+            .merge_places(&keep.id, &other.id, &MergeChoices::new())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("far.geojson"), "{err}");
+        assert!(dir.path().join("Places/far.geojson").exists());
+        assert!(dir.path().join("Places/far.md").exists());
     }
 }

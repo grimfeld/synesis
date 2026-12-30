@@ -13,11 +13,13 @@
 //! them without knowing what they are.
 
 mod followers;
+mod links;
 
-use super::{rewrite_links_named, rewrite_path_links, write_atomic, Vault};
+use super::{write_atomic, Vault};
 use crate::document::{self, DocType};
 use crate::index::{BacklinkKind, DocSummary};
-use crate::{Error, Result};
+use crate::{sites, Error, Result};
+use links::Follow;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -139,11 +141,26 @@ pub struct MergeDone {
     pub undo: MergeUndo,
 }
 
-/// What Undo put back, and what it left alone because it changed since.
+/// What came of a Merge, for the page that asked for it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum MergeOutcome {
+    Merged(Box<MergeDone>),
+    /// It failed, and the files in `left` could not be put back as they were.
+    /// Any other failure is an error: nothing was merged.
+    Partly {
+        error: String,
+        left: Vec<MergeFile>,
+    },
+}
+
+/// What Undo put back, what it left alone because it changed since, and what
+/// it could not write.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MergeUndone {
     pub restored: Vec<MergeFile>,
     pub skipped: Vec<MergeFile>,
+    pub failed: Vec<MergeFile>,
 }
 
 /// One file's text before and after a Merge.
@@ -206,7 +223,8 @@ impl Vault {
     /// after its own, its title and Aliases as Aliases, its Tags, and the
     /// Properties it lacks (or the other's value where `choices` says so);
     /// links by path to `other` point at `keep`; `other` is deleted. A Merge
-    /// that fails puts back what it had written, leaving both pages.
+    /// that fails puts back what it had written, leaving both pages; when a
+    /// file could not be, the error is [`Error::NotPutBack`], naming it.
     pub fn merge_places(
         &mut self,
         keep: &str,
@@ -220,124 +238,187 @@ impl Vault {
             return Err(Error::Invalid(r.to_string()));
         }
         let mut written: Vec<WrittenFile> = Vec::new();
-        for edit in &plan.edits {
-            match self.write(&edit.file.id, &edit.after) {
-                Ok(view) => written.push(WrittenFile {
-                    file: edit.file.clone(),
-                    before: edit.before.clone(),
-                    after: view.text,
-                }),
-                Err(e) => {
-                    self.put_back(&written);
-                    return Err(e);
-                }
+        match self.write_merge(&plan, &mut written) {
+            Ok(kept) => Ok(MergeDone {
+                kept,
+                undo: MergeUndo {
+                    removed: removed_page(&plan),
+                    written,
+                    borders: plan.borders,
+                },
+            }),
+            Err(e) => {
+                let left = self.put_back(&plan, written.len());
+                Err(if left.is_empty() {
+                    e
+                } else {
+                    Error::NotPutBack {
+                        error: e.to_string(),
+                        left,
+                    }
+                })
             }
         }
-        if let Err(e) = self.drop_kept_border(&plan.borders, &plan.other.path, &plan.other_fm) {
-            self.put_back(&written);
-            return Err(e);
+    }
+
+    /// [`Vault::merge_places`], the files it could not put back as data
+    /// rather than an error's words.
+    pub fn merge_places_outcome(
+        &mut self,
+        keep: &str,
+        other: &str,
+        choices: &MergeChoices,
+    ) -> Result<MergeOutcome> {
+        match self.merge_places(keep, other, choices) {
+            Ok(done) => Ok(MergeOutcome::Merged(Box::new(done))),
+            Err(Error::NotPutBack { error, left }) => Ok(MergeOutcome::Partly { error, left }),
+            Err(e) => Err(e),
         }
-        // Last, so a refusal (a Border still downloading) leaves both pages.
-        // Told apart from an ordinary deletion in what syncs (#492).
-        if let Err(e) = self.delete_merged(&plan.other.id) {
-            // The deletion can fail after the page's file and its Border are
-            // gone (the Board, the sync record, the index): both come back,
-            // and the error names any file that could not.
-            let lost = self.bring_back_other(&plan);
-            self.put_back(&written);
-            return Err(if lost.is_empty() {
-                e
-            } else {
-                Error::Invalid(format!("{e}. Not brought back: {}", lost.join("; ")))
+    }
+
+    /// Write what was planned, in order; `written` gets each file written.
+    fn write_merge(
+        &mut self,
+        plan: &MergePlan,
+        written: &mut Vec<WrittenFile>,
+    ) -> Result<DocSummary> {
+        for edit in &plan.edits {
+            let view = self.write(&edit.file.id, &edit.after)?;
+            written.push(WrittenFile {
+                file: edit.file.clone(),
+                before: edit.before.clone(),
+                after: view.text,
             });
         }
-        let kept = self
-            .index
+        self.drop_kept_border(&plan.borders, &plan.other.path, &plan.other_fm)?;
+        // Last, so a refusal leaves both pages. Told apart from an ordinary
+        // deletion in what syncs (#492).
+        self.delete_merged(&plan.other.id)?;
+        self.index
             .get(&plan.keep.id)?
-            .ok_or_else(|| Error::NotFound(plan.keep.id.clone()))?;
-        Ok(MergeDone {
-            kept,
-            undo: MergeUndo {
-                removed: WrittenFile {
-                    file: removed_file(&plan.other),
-                    before: plan.other_text,
-                    after: String::new(),
-                },
-                written,
-                borders: plan.borders,
-            },
-        })
+            .ok_or_else(|| Error::NotFound(plan.keep.id.clone()))
     }
 
     /// Put back what a Merge wrote and the page it removed. A file that has
     /// changed since the Merge is left alone and named in `skipped`, as is
-    /// the removed page when its path holds a file again.
+    /// the removed page when its path holds a file again; one that cannot be
+    /// written is named in `failed`, and the rest still come back. While the
+    /// removed page is not there again, the kept one is the only place its
+    /// text is: then nothing else is put back either.
     pub fn undo_merge(&mut self, undo: &MergeUndo) -> Result<MergeUndone> {
         let mut out = MergeUndone::default();
         let removed = &undo.removed;
-        if self.index.get(&removed.file.id)?.is_none() && self.bring_back_page(removed)? {
-            self.index_file_as(&removed.file.path, true)?;
-            out.restored.push(removed.file.clone());
-        } else {
-            out.skipped.push(removed.file.clone());
+        // Synced back meanwhile: there, with another Device's edit.
+        let there = self.index.get(&removed.file.id)?.is_some();
+        let back = match there {
+            true => Ok(false),
+            false => self.bring_back_page(removed),
+        };
+        let files = undo.written.iter().chain(&undo.borders).map(|w| &w.file);
+        match back {
+            Ok(true) => out.restored.push(removed.file.clone()),
+            Ok(false) => out.skipped.push(removed.file.clone()),
+            Err(_) => out.failed.push(removed.file.clone()),
+        }
+        if !there && out.restored.is_empty() {
+            let rest = if out.failed.is_empty() {
+                &mut out.skipped
+            } else {
+                &mut out.failed
+            };
+            rest.extend(files.cloned());
+            return Ok(out);
         }
         for w in &undo.written {
             let now = self.read(&w.file.id).ok();
-            if now.is_some_and(|now| same_text(&now.text, &w.after)) {
-                self.write(&w.file.id, &w.before)?;
-                out.restored.push(w.file.clone());
+            let list = if !now.is_some_and(|now| same_text(&now.text, &w.after)) {
+                &mut out.skipped
+            } else if self.write_back(&w.file, &w.before) {
+                &mut out.restored
             } else {
-                out.skipped.push(w.file.clone());
-            }
+                &mut out.failed
+            };
+            list.push(w.file.clone());
         }
-        self.undo_borders(&undo.borders, &mut out)?;
-        self.refresh_borders()?;
+        for b in &undo.borders {
+            let list = match self.bring_back_border(b) {
+                Ok(true) => &mut out.restored,
+                Ok(false) => &mut out.skipped,
+                Err(_) => &mut out.failed,
+            };
+            list.push(b.file.clone());
+        }
+        // The files are as they will be: the next scan reads again what this
+        // cannot, and what became of them is still told.
+        if let Err(e) = self.refresh_borders() {
+            eprintln!("could not read the Borders again after an Undo: {e}");
+        }
         Ok(out)
     }
 
-    /// The other page and the Border files the Merge let go written back
-    /// where a failed deletion already removed them, as Undo does. What could
-    /// not be, each with why.
-    fn bring_back_other(&mut self, plan: &MergePlan) -> Vec<String> {
-        let page = WrittenFile {
-            file: removed_file(&plan.other),
-            before: plan.other_text.clone(),
-            after: String::new(),
-        };
-        let mut lost = Vec::new();
-        match self.bring_back_page(&page) {
-            // On disk again; a scan indexes it if this cannot.
-            Ok(true) => {
-                let _ = self.index_file_as(&page.file.path, true);
-            }
-            Ok(false) => {}
-            Err(e) => lost.push(format!("{} ({e})", page.file.path)),
-        }
+    /// Everything a Merge that failed after `written` edits changed, as it
+    /// was: every file is tried, and those that could not be put back are
+    /// returned. When the other page is one, the kept page and the links to
+    /// it stay as merged: its text is nowhere else.
+    fn put_back(&mut self, plan: &MergePlan, mut written: usize) -> Vec<MergeFile> {
+        let mut left = Vec::new();
+        // Before the page that names them, which is indexed with its Border.
         for b in &plan.borders {
-            if let Err(e) = self.bring_back_border(b) {
-                lost.push(format!("{} ({e})", b.file.path));
+            if self.bring_back_border(b).is_err() {
+                left.push(b.file.clone());
             }
         }
-        lost
+        let page = removed_page(plan);
+        let page_back = self.bring_back_page(&page).is_ok();
+        if !page_back {
+            left.push(page.file);
+        }
+        // The edit after the last one written failed. A write is of the whole
+        // file or none, but a step after it (the index) can fail: then it is
+        // on disk all the same.
+        if let Some(failed) = plan.edits.get(written).map(|e| &e.file) {
+            let abs = self.abs(&failed.path);
+            let there = abs.is_ok_and(|p| std::fs::read_to_string(p).is_ok());
+            written += usize::from(there);
+        }
+        for edit in plan.edits[..written].iter().rev() {
+            let back = self.holds(&edit.file, &edit.before)
+                || (page_back && self.write_back(&edit.file, &edit.before));
+            if !back {
+                left.push(edit.file.clone());
+            }
+        }
+        left
     }
 
-    /// The removed page written back with its id, so it is the same document
-    /// again, with its history (and, synced, no longer deleted), once indexed
-    /// with it. `false`, and nothing written, when its path holds a file.
+    /// Whether the file holds `text` now, whatever its line breaks.
+    fn holds(&self, file: &MergeFile, text: &str) -> bool {
+        self.abs(&file.path)
+            .ok()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .is_some_and(|now| same_text(&now, text))
+    }
+
+    /// Write `text` back to a document, and whether its file holds it now: a
+    /// step after that (the index) can fail, and a scan makes up for it.
+    fn write_back(&mut self, file: &MergeFile, text: &str) -> bool {
+        self.write(&file.id, text).is_ok() || self.holds(file, text)
+    }
+
+    /// The removed page written back with its id and indexed with it, so it
+    /// is the same document again, with its history (and, synced, no longer
+    /// deleted). `false`, and nothing written, when its path holds a file.
     fn bring_back_page(&mut self, page: &WrittenFile) -> Result<bool> {
         let abs = self.abs(&page.file.path)?;
         if crate::cloud::occupied(&abs) {
             return Ok(false);
         }
         write_atomic(&abs, &page.before)?;
-        Ok(true)
-    }
-
-    /// Back to the text each file had, after a Merge failed part way.
-    fn put_back(&mut self, written: &[WrittenFile]) {
-        for w in written.iter().rev() {
-            let _ = self.write(&w.file.id, &w.before);
+        // On disk again; a scan indexes it if this cannot.
+        if let Err(e) = self.index_file_as(&page.file.path, true) {
+            eprintln!("could not index {} again: {e}", page.file.path);
         }
+        Ok(true)
     }
 
     /// Every file a Merge of `other` into `keep` changes and what it
@@ -378,10 +459,6 @@ impl Vault {
         let unfollowed = combined.clone();
         let combined = self.border_from_kept(combined, &kept, &gone);
         let borders = self.borders_let_go(&combined, &kept, &gone)?;
-        let old_title = gone.summary.title.clone();
-        // The words a link by path shows stay the ones it showed: its own,
-        // else the other page's title.
-        let words = |w: Option<&str>| Some(w.map_or_else(|| old_title.clone(), str::to_string));
         // Obsidian links a page whose title is not its file name by the file
         // name too (`[[troas 2]]`): those links lose their page, so they
         // follow the kept one as well, unless the name opens another page.
@@ -394,15 +471,16 @@ impl Vault {
             .chain(std::iter::once(gone.summary.title.clone()))
             .any(|n| n.trim().to_lowercase() == stem.to_lowercase())
             && self.index.resolve(&stem)?.is_some_and(|d| d.id == other);
-        let follow = |text: &str| -> String {
-            let text = rewrite_path_links(text, &gone.summary.path, &kept.summary.path, words);
-            if by_name {
-                rewrite_links_named(&text, &stem, &kept.summary.path, words).into_owned()
-            } else {
-                text.into_owned()
-            }
+        let follow = Follow {
+            old_path: &gone.summary.path,
+            stem: by_name.then_some(stem.as_str()),
+            new_path: &kept.summary.path,
+            title: &gone.summary.title,
         };
-        let combined = follow(&combined);
+        let combined = match follow.follow(&combined) {
+            Ok(text) => text,
+            Err(property) => return Ok(refused(MergeRefusal::of(&kept.summary, &property))),
+        };
         // The page as it will be written, read again before any file is.
         if let Err(r) = still_reads(&combined, &unfollowed, &expected, &kept, &gone) {
             return Ok(refused(r));
@@ -425,7 +503,10 @@ impl Vault {
         linking.sort_by_key(|d| d.title.to_lowercase());
         for d in linking {
             let view = self.read(&d.id)?;
-            let after = follow(&view.text);
+            let after = match follow.follow(&view.text) {
+                Ok(text) => text,
+                Err(property) => return Ok(refused(MergeRefusal::of(&d, &property))),
+            };
             if after != view.text {
                 edits.push(Edit {
                     file: file_of(&d, MergeChange::Links),
@@ -457,7 +538,17 @@ fn frontmatter(text: &str) -> Map<String, Value> {
 
 /// Properties whose value no link rewrite touches: they read back exactly.
 const EXACT: &[&str] = &[
-    "id", "type", "title", "created", "aliases", "alias", "tags", "tag", "lat", "lon",
+    "id",
+    "type",
+    "title",
+    "created",
+    "aliases",
+    "alias",
+    "tags",
+    "tag",
+    "lat",
+    "lon",
+    "site_certainty",
 ];
 
 /// The kept page's merged text, its Border and links followed, still a Place
@@ -526,15 +617,33 @@ fn removed_file(d: &DocSummary) -> MergeFile {
     file_of(d, MergeChange::Removed)
 }
 
+fn removed_page(plan: &MergePlan) -> WrittenFile {
+    WrittenFile {
+        file: removed_file(&plan.other),
+        before: plan.other_text.clone(),
+        after: String::new(),
+    }
+}
+
 /// Whether a file still holds what was written, whatever its line breaks.
 fn same_text(a: &str, b: &str) -> bool {
     a.replace("\r\n", "\n") == b.replace("\r\n", "\n")
 }
 
-/// Properties a Merge never copies: what the page is, and when it was made.
-/// The names (`aliases`, `tags`) are combined on their own.
+/// Properties a Merge does not take one by one: what the page is, when it was
+/// made, and those combined or chosen together below.
 const OWN: &[&str] = &[
-    "id", "type", "title", "created", "aliases", "alias", "tags", "tag", "lat", "lon",
+    "id",
+    "type",
+    "title",
+    "created",
+    "aliases",
+    "alias",
+    "tags",
+    "tag",
+    "lat",
+    "lon",
+    "site_certainty",
 ];
 
 /// The kept page's text with the other's added: its names as Aliases, its
@@ -561,13 +670,25 @@ fn combine(
             .collect()
     };
 
+    // A name or a Property the app cannot read would be lost with the page.
+    if let Some(key) = unread_property(&other.text) {
+        refused.get_or_insert(refuse(other, &key));
+    }
+    for key in ["aliases", "alias", "tags", "tag"] {
+        if !is_names(other.frontmatter.get(key)) {
+            refused.get_or_insert(refuse(other, key));
+        }
+    }
+
     let mut have = names(&kept.frontmatter, &["aliases", "alias"]);
     have.push(kept.summary.title.clone());
     let wanted = std::iter::once(other.summary.title.clone())
         .chain(names(&other.frontmatter, &["aliases", "alias"]));
     match add_to_list(&text, "aliases", &new_names(&have, wanted)) {
         Some(t) => text = t,
-        None => refused = Some(refuse(kept, "aliases")),
+        None => {
+            refused.get_or_insert(refuse(kept, "aliases"));
+        }
     }
 
     let have = names(&kept.frontmatter, &["tags", "tag"]);
@@ -587,11 +708,13 @@ fn combine(
     let mut take = |text: &mut String, name: &str, keys: &[&str]| {
         let (mut after, mut want) = (text.clone(), expected.clone());
         for k in keys {
-            if let Some(lines) = document::frontmatter_lines(&other.text, k) {
-                after = document::set_frontmatter_lines(&after, k, Some(&lines));
-                let v = other.frontmatter.get(*k).cloned().unwrap_or(Value::Null);
-                want.insert(k.to_string(), v);
-            }
+            // Without it when the other has none, or the two would mix.
+            let lines = document::frontmatter_lines(&other.text, k);
+            after = document::set_frontmatter_lines(&after, k, lines.as_deref());
+            match other.frontmatter.get(*k) {
+                Some(v) => want.insert(k.to_string(), v.clone()),
+                None => want.remove(*k),
+            };
         }
         if frontmatter(&after) == want {
             (*text, expected) = (after, want);
@@ -600,13 +723,13 @@ fn combine(
             Err(refuse(other, name))
         }
     };
+    let get = |page: &super::DocumentView, keys: &[&str]| -> Vec<Value> {
+        keys.iter()
+            .map(|k| page.frontmatter.get(*k).cloned().unwrap_or(Value::Null))
+            .collect()
+    };
     let mut decide = |text: &mut String, name: &str, keys: &[&str]| {
-        let get = |fm: &Map<String, Value>| -> Vec<Value> {
-            keys.iter()
-                .map(|k| fm.get(*k).cloned().unwrap_or(Value::Null))
-                .collect()
-        };
-        let (mine, theirs) = (get(&kept.frontmatter), get(&other.frontmatter));
+        let (mine, theirs) = (get(kept, keys), get(other, keys));
         if theirs.iter().all(is_empty) || mine == theirs {
             return Ok(());
         }
@@ -623,15 +746,61 @@ fn combine(
         }
         Ok(())
     };
+    // The user's own sites are combined, but for a page that has none.
+    let has_sites = !is_empty(&get(kept, &["possible_sites"])[0]);
     for key in other.frontmatter.keys() {
-        if !OWN.contains(&key.as_str()) {
+        if !OWN.contains(&key.as_str()) && !(has_sites && key == "possible_sites") {
             if let Err(r) = decide(&mut text, key, &[key.as_str()]) {
                 refused.get_or_insert(r);
             }
         }
     }
-    if let Err(r) = decide(&mut text, "location", &["lat", "lon"]) {
+    // The user's word on how sure a site is was said of its position (ADR
+    // 0033): where the two differ, it goes with the one chosen. Any other
+    // text there is a Property like the rest.
+    let at = ["lat", "lon"];
+    let (mine, theirs) = (get(kept, &at), get(other, &at));
+    let two_positions =
+        !mine.iter().all(is_empty) && !theirs.iter().all(is_empty) && mine != theirs;
+    let together = two_positions
+        && sites::certainty_reads(&kept.frontmatter)
+        && sites::certainty_reads(&other.frontmatter);
+    let location: &[&str] = if together {
+        &["lat", "lon", "site_certainty"]
+    } else {
+        &at
+    };
+    if let Err(r) = decide(&mut text, "location", location) {
         refused.get_or_insert(r);
+    }
+    if !together {
+        if let Err(r) = decide(&mut text, "site_certainty", &["site_certainty"]) {
+            refused.get_or_insert(r);
+        }
+    }
+    // The other's own sites, then the position not chosen, which would be
+    // written nowhere else.
+    let mut own = Vec::new();
+    if has_sites {
+        own = sites::own_sites_lacking(&kept.frontmatter, &other.frontmatter);
+    }
+    if two_positions {
+        let lost = match choices.get("location") {
+            Some(MergeSide::Other) => kept,
+            _ => other,
+        };
+        let title = &lost.summary.title;
+        own.extend(sites::as_own_site(
+            &frontmatter(&text),
+            &lost.frontmatter,
+            title,
+        ));
+    }
+    match add_to_list(&text, "possible_sites", &own) {
+        Some(t) => text = t,
+        None => {
+            refused.get_or_insert(refuse(kept, "possible_sites"));
+        }
     }
 
     let body = other.text[other.body_offset..].trim_start_matches(['\r', '\n']);
@@ -722,8 +891,64 @@ fn add_to_list(text: &str, key: &str, items: &[String]) -> Option<String> {
     if let Some(as_written) = edit_list(text, key, items).filter(|t| reads(t)) {
         return Some(as_written);
     }
+    // Written again, a comment or an entry not read as a name would go.
+    let lines = document::frontmatter_lines(text, key).unwrap_or_default();
+    if !is_names(before.get(key)) || has_comment(&lines) {
+        return None;
+    }
     let flow = format!("{key}: [{}]", flow_items(&all));
     Some(document::set_frontmatter_lines(text, key, Some(&flow))).filter(|t| reads(t))
+}
+
+/// Whether every entry of a list Property reads as a name
+/// ([`document::string_list`] leaves out any other), a missing one included.
+/// A decimal does not: written again, `1.10` would be `1.1`.
+fn is_names(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null | Value::String(_)) => true,
+        Some(Value::Array(a)) => a.iter().all(|x| match x {
+            Value::Number(n) => n.is_i64(),
+            x => matches!(x, Value::Null | Value::String(_)),
+        }),
+        Some(_) => false,
+    }
+}
+
+/// Whether a Property's lines may hold a YAML comment. A `#` inside quotes
+/// after a space counts too: that only refuses more.
+fn has_comment(lines: &str) -> bool {
+    lines
+        .lines()
+        .any(|l| l.starts_with('#') || l.contains(" #") || l.contains("\t#"))
+}
+
+/// The first Property of a page whose frontmatter does not read as YAML at
+/// all: none of its Properties would come with the Merge.
+fn unread_property(text: &str) -> Option<String> {
+    let yaml = document::split_frontmatter(text).0?;
+    if !document::parse_frontmatter(yaml).is_empty() {
+        return None;
+    }
+    if yaml
+        .lines()
+        .all(|l| l.trim().is_empty() || l.starts_with('#'))
+    {
+        return None;
+    }
+    // No key at all: what the page lacks to be one.
+    let mut last = None;
+    let mut upto = String::new();
+    for line in yaml.split_inclusive('\n') {
+        let at_margin = !line.starts_with([' ', '\t', '-', '#']) && !line.trim().is_empty();
+        if at_margin && last.is_some() && document::parse_frontmatter(&upto).is_empty() {
+            break;
+        }
+        if let Some((key, _)) = line.split_once(':').filter(|_| at_margin) {
+            last = Some(key.trim().to_string());
+        }
+        upto.push_str(line);
+    }
+    Some(last.unwrap_or_else(|| "type".to_string()))
 }
 
 /// Names as the inside of a flow list.
@@ -776,7 +1001,8 @@ fn shown(values: &[Value]) -> String {
             other => other.to_string(),
         }
     }
-    values.iter().map(one).collect::<Vec<_>>().join(", ")
+    let texts = values.iter().filter(|v| !is_empty(v)).map(one);
+    texts.collect::<Vec<_>>().join(", ")
 }
 
 #[cfg(test)]
@@ -1232,24 +1458,20 @@ mod tests {
     }
 
     #[test]
-    fn a_kept_page_that_no_longer_reads_once_its_links_follow_refuses_the_merge() {
-        // The link to the other page takes its title as its words, and the
-        // title's quote mark ends the quoted value.
+    fn a_property_whose_links_cannot_follow_refuses_the_merge() {
+        // Written bare, a link is a list to YAML, and the comma in the kept
+        // page's path would part it in two.
+        let page = "---\ntype: place\nnear: [[Places/nea]]\nlat: 39.7\n---\nA port.\n";
         let (dir, mut v) = vault();
-        let keep = written(
-            &dir,
-            &mut v,
-            "troas",
-            "---\ntype: place\nnear: \"[[Places/nea]]\"\nlat: 39.7\nlon: 26.2\n---\nA port.\n",
-        );
-        let other = written(
-            &dir,
-            &mut v,
-            "nea",
-            "---\ntype: place\ntitle: 'Troas \"Nea\"'\n---\nThe other.\n",
-        );
-        assert_eq!(other.title, "Troas \"Nea\"");
-        assert_refused(&dir, &mut v, &keep, &other, "Troas", "near");
+        let keep = written(&dir, &mut v, "troas, old", page);
+        let other = written(&dir, &mut v, "nea", "---\ntype: place\n---\nThe other.\n");
+        assert_refused(&dir, &mut v, &keep, &other, &keep.title, "near");
+
+        let (dir, mut v) = vault();
+        let keep = written(&dir, &mut v, "troas, old", "---\ntype: place\n---\n");
+        let other = written(&dir, &mut v, "nea", "---\ntype: place\n---\nThe other.\n");
+        written(&dir, &mut v, "assos", page);
+        assert_refused(&dir, &mut v, &keep, &other, "Assos", "near");
     }
 
     #[test]
@@ -1410,5 +1632,282 @@ mod tests {
             .v
             .merge_places(&t.keep.id, &t.plain.id, &MergeChoices::new())
             .is_err());
+    }
+
+    #[test]
+    fn an_edit_written_but_not_indexed_is_put_back_too() {
+        let mut t = troas();
+        let before = files(&t.dir);
+        // The index refuses the Note's new text: its file is written by then.
+        let db = rusqlite::Connection::open(t.v.local_dir().join("index.sqlite")).unwrap();
+        for on in ["DELETE", "INSERT", "UPDATE"] {
+            let row = if on == "INSERT" { "NEW" } else { "OLD" };
+            db.execute_batch(&format!(
+                "CREATE TRIGGER no_{on} BEFORE {on} ON documents WHEN {row}.id = '{}'
+                 BEGIN SELECT RAISE(ABORT, 'full'); END",
+                t.by_path.id
+            ))
+            .unwrap();
+        }
+        let err =
+            t.v.merge_places(&t.keep.id, &t.other.id, &MergeChoices::new())
+                .unwrap_err();
+        assert_eq!(files(&t.dir), before);
+        assert!(!err.to_string().contains("Not put back"), "{err}");
+    }
+
+    #[test]
+    fn a_merge_that_cannot_put_a_file_back_puts_back_the_others_and_names_it() {
+        let mut t = troas();
+        note(&mut t.v, "Later", "By [[Places/alexandria troas]].");
+        let before = files(&t.dir);
+        // Kept page, Later, then Voyage, which the disk refuses; put back,
+        // the kept page is refused too.
+        let mut kept = 0;
+        let _full = crate::vault::refused_writes::when(move |p| {
+            kept += usize::from(p.ends_with("troas.md"));
+            p.ends_with("voyage.md") || (p.ends_with("troas.md") && kept > 1)
+        });
+        let err =
+            t.v.merge_places(&t.keep.id, &t.other.id, &MergeChoices::new())
+                .unwrap_err();
+        let Error::NotPutBack { error, left } = &err else {
+            panic!("got {err}")
+        };
+        assert!(error.contains("the disk is full"), "{error}");
+        assert_eq!(left, &[file_of(&t.keep, MergeChange::Kept)]);
+        assert!(err.to_string().contains("Places/troas.md"), "{err}");
+        let now = files(&t.dir);
+        for (path, was) in before.iter().filter(|(p, _)| **p != t.keep.path) {
+            assert_eq!(now.get(path), Some(was), "{path}");
+        }
+        assert_eq!(now.len(), before.len());
+    }
+
+    #[test]
+    fn undo_goes_on_past_a_file_it_cannot_write_and_names_it() {
+        let mut t = troas();
+        let before = files(&t.dir);
+        let done =
+            t.v.merge_places(&t.keep.id, &t.other.id, &MergeChoices::new())
+                .unwrap();
+        let _full = crate::vault::refused_writes::when(|p| p.ends_with("Places/troas.md"));
+        let undone = t.v.undo_merge(&done.undo).unwrap();
+        let names = |l: &[MergeFile]| l.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&undone.failed), [t.keep.path.clone()]);
+        assert_eq!(
+            names(&undone.restored),
+            [t.other.path.clone(), t.by_path.path.clone()]
+        );
+        assert!(undone.skipped.is_empty());
+        let now = files(&t.dir);
+        for path in [&t.other.path, &t.by_path.path] {
+            assert_eq!(now.get(path), before.get(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_merge_whose_other_page_cannot_come_back_keeps_its_text_on_the_kept_page() {
+        let mut t = troas();
+        let db = rusqlite::Connection::open(t.v.local_dir().join("index.sqlite")).unwrap();
+        db.execute_batch(&format!(
+            "CREATE TRIGGER keep_other BEFORE DELETE ON documents WHEN OLD.id = '{}'
+             BEGIN SELECT RAISE(ABORT, 'full'); END",
+            t.other.id
+        ))
+        .unwrap();
+        let _full = crate::vault::refused_writes::when(|p| p.ends_with("alexandria troas.md"));
+        assert!(t
+            .v
+            .merge_places(&t.keep.id, &t.other.id, &MergeChoices::new())
+            .is_err());
+        assert!(!t.dir.path().join(&t.other.path).exists());
+        assert!(text(&t.dir, &t.keep).contains("Paul sailed from here (Ac 16:11)."));
+    }
+
+    #[test]
+    fn undo_that_cannot_bring_the_page_back_keeps_its_text_on_the_kept_page() {
+        let mut t = troas();
+        let done =
+            t.v.merge_places(&t.keep.id, &t.other.id, &MergeChoices::new())
+                .unwrap();
+        // Its path was taken since, by a file of the user's own.
+        fs::write(t.dir.path().join(&t.other.path), "Something else.\n").unwrap();
+        let undone = t.v.undo_merge(&done.undo).unwrap();
+        assert!(undone.restored.is_empty(), "{undone:?}");
+        assert_eq!(text(&t.dir, &t.other), "Something else.\n");
+        assert!(text(&t.dir, &t.keep).contains("Paul sailed from here (Ac 16:11)."));
+    }
+
+    #[test]
+    fn a_title_with_a_quote_mark_never_breaks_the_properties_linking_by_path() {
+        // The words added to a link are the title's: inside a quoted value its
+        // quote marks are written as YAML needs them.
+        let (dir, mut v) = vault();
+        let keep = written(&dir, &mut v, "troas", "---\ntype: place\n---\nA port.\n");
+        let other = written(
+            &dir,
+            &mut v,
+            "well",
+            "---\ntype: place\ntitle: \"Jacob's \\\"Well\\\"\"\n---\nThe other.\n",
+        );
+        assert_eq!(other.title, "Jacob's \"Well\"");
+        fs::create_dir_all(dir.path().join("Journeys")).unwrap();
+        fs::write(
+            dir.path().join("Journeys/voyage.md"),
+            "---\ntype: journey\nnear: '[[Places/well]]'\nstops:\n  - \"[[Places/well]]\"\n  - [[Places/well]]\nkind: trip\n---\n",
+        )
+        .unwrap();
+        let voyage = v.index_file("Journeys/voyage.md").unwrap().unwrap();
+        v.merge_places(&keep.id, &other.id, &MergeChoices::new())
+            .unwrap();
+        let fm = v.read(&voyage.id).unwrap().frontmatter;
+        let link = "[[Places/troas|Jacob's \"Well\"]]";
+        assert_eq!(fm["near"], link, "{}", text(&dir, &voyage));
+        assert_eq!(fm["stops"][0], link);
+        assert_eq!(fm["kind"], "trip");
+        assert!(text(&dir, &voyage).contains(&format!("  - {link}\n")));
+    }
+
+    #[test]
+    fn a_link_in_a_table_takes_no_words_that_would_split_its_cell() {
+        let mut t = troas();
+        let table = note(
+            &mut t.v,
+            "Table",
+            "| Place | Day |\n| --- | --- |\n| [[Places/alexandria troas]] | 1 |\n\nAt [[Places/alexandria troas]].\n",
+        );
+        t.v.merge_places(&t.keep.id, &t.other.id, &MergeChoices::new())
+            .unwrap();
+        let after = text(&t.dir, &table);
+        assert!(after.contains("| [[Places/troas]] | 1 |"), "got {after}");
+        assert!(
+            after.contains("At [[Places/troas|Alexandria Troas]]."),
+            "got {after}"
+        );
+    }
+
+    #[test]
+    fn a_list_with_a_comment_or_an_entry_the_app_cannot_read_is_never_rewritten() {
+        for aliases in [
+            "aliases: [Troy, # the old name\n  Troad]",
+            "aliases: # names\n  - Troy",
+            "aliases: Troy # the old name",
+            "aliases: 1948",
+            "aliases:\n  [Troy, {a: b}]",
+            "aliases:\n  [Troy, 1.10]",
+        ] {
+            let (dir, mut v) = vault();
+            let keep = written(
+                &dir,
+                &mut v,
+                "troas",
+                &format!("---\ntype: place\n{aliases}\nkind: city\n---\nA port.\n"),
+            );
+            assert_eq!(v.read(&keep.id).unwrap().frontmatter["kind"], "city");
+            let other = place(&mut v, "Alexandria Troas", serde_json::json!({}), "");
+            assert_refused(&dir, &mut v, &keep, &other, "Troas", "aliases");
+        }
+    }
+
+    #[test]
+    fn a_name_or_property_of_the_other_page_that_cannot_be_read_refuses_the_merge() {
+        for (lines, property) in [
+            ("aliases: [Troy, {a: b}]", "aliases"),
+            ("tags: 1948", "tags"),
+            ("\"kind\": city", "kind"),
+            // Not YAML at all: every Property of the page would be lost.
+            ("kind: city\nnote: \"open", "note"),
+        ] {
+            let (dir, mut v) = vault();
+            let keep = written(&dir, &mut v, "troas", "---\ntype: place\n---\nA port.\n");
+            let other = written(
+                &dir,
+                &mut v,
+                "other",
+                &format!("---\ntype: place\n{lines}\n---\nThe other.\n"),
+            );
+            assert_refused(&dir, &mut v, &keep, &other, "Other", property);
+        }
+    }
+
+    #[test]
+    fn the_other_position_taken_is_never_mixed_with_the_kept_one() {
+        let (dir, mut v) = vault();
+        let keep = written(
+            &dir,
+            &mut v,
+            "troas",
+            "---\ntype: place\nlat: 39.7\nlon: 26.2\n---\n",
+        );
+        let other = written(&dir, &mut v, "other", "---\ntype: place\nlat: 10\n---\n");
+        let choices = MergeChoices::from([("location".to_string(), MergeSide::Other)]);
+        v.merge_places(&keep.id, &other.id, &choices).unwrap();
+        let fm = v.read(&keep.id).unwrap().frontmatter;
+        assert_eq!(fm["lat"], 10);
+        assert!(!fm.contains_key("lon"), "got {}", text(&dir, &keep));
+    }
+
+    /// Two Places at different positions with sites of the user's own.
+    fn sites() -> (tempfile::TempDir, Vault, DocSummary, DocSummary) {
+        let (dir, mut v) = vault();
+        let keep = written(
+            &dir,
+            &mut v,
+            "emmaus",
+            "---\ntype: place\nlat: 31.7929\nlon: 35.1642\nsite_certainty: likely\npossible_sites:\n  - Latrun (31.838, 34.98)\n---\n",
+        );
+        let other = written(
+            &dir,
+            &mut v,
+            "emmaus nicopolis",
+            "---\ntype: place\nlat: 31.8393\nlon: 34.9895\nmodern_name: Imwas\nsite_certainty: uncertain\npossible_sites: [\"Latrun (31.838, 34.98)\", \"Abu Ghosh (31.809, 35.1038)\", see Dalman]\n---\n",
+        );
+        (dir, v, keep, other)
+    }
+
+    #[test]
+    fn possible_sites_combine_and_the_position_not_chosen_stays_as_one() {
+        let (dir, mut v, keep, other) = sites();
+        let preview = v.merge_preview(&keep.id, &other.id).unwrap();
+        assert_eq!(
+            preview.conflicts,
+            [MergeConflict {
+                name: "location".into(),
+                kept: "31.7929, 35.1642, likely".into(),
+                other: "31.8393, 34.9895, uncertain".into(),
+            }]
+        );
+        v.merge_places(&keep.id, &other.id, &MergeChoices::new())
+            .unwrap();
+        let after = text(&dir, &keep);
+        assert!(
+            after.contains(
+                "possible_sites:\n  - Latrun (31.838, 34.98)\n  - \"Abu Ghosh (31.809, 35.1038)\"\n  - see Dalman\n  - \"Imwas (31.8393, 34.9895)\"\n"
+            ),
+            "got {after}"
+        );
+        let fm = v.read(&keep.id).unwrap().frontmatter;
+        assert_eq!(
+            (&fm["lat"], &fm["site_certainty"]),
+            (&31.7929.into(), &"likely".into())
+        );
+    }
+
+    #[test]
+    fn the_word_on_how_sure_a_site_is_goes_with_the_position_chosen() {
+        let (dir, mut v, keep, other) = sites();
+        let choices = MergeChoices::from([("location".to_string(), MergeSide::Other)]);
+        v.merge_places(&keep.id, &other.id, &choices).unwrap();
+        let fm = v.read(&keep.id).unwrap().frontmatter;
+        assert_eq!(
+            (&fm["lat"], &fm["site_certainty"]),
+            (&31.8393.into(), &"uncertain".into())
+        );
+        assert!(
+            text(&dir, &keep).contains("\"Emmaus (31.7929, 35.1642)\""),
+            "got {}",
+            text(&dir, &keep)
+        );
     }
 }

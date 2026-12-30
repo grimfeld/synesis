@@ -28,8 +28,8 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 mod place_merge;
 pub use place_merge::{
-    MergeChange, MergeChoices, MergeConflict, MergeDone, MergeFile, MergePreview, MergeSide,
-    MergeUndo, MergeUndone, WrittenFile,
+    MergeChange, MergeChoices, MergeConflict, MergeDone, MergeFile, MergeOutcome, MergePreview,
+    MergeSide, MergeUndo, MergeUndone, WrittenFile,
 };
 
 pub const HIDDEN_DIR: &str = ".bible-study";
@@ -551,7 +551,45 @@ pub(crate) fn rewrite_links_named<'t>(
     })
 }
 
+/// Writes a test has refused, as a full disk would: asked with each path
+/// [`write_atomic`] is about to write.
+#[cfg(test)]
+pub(crate) mod refused_writes {
+    use std::cell::RefCell;
+    use std::path::Path;
+
+    type Refuses = Box<dyn FnMut(&Path) -> bool>;
+    thread_local! {
+        static REFUSES: RefCell<Option<Refuses>> = const { RefCell::new(None) };
+    }
+
+    /// Writes are refused until this is dropped.
+    pub(crate) struct Refusing;
+
+    impl Drop for Refusing {
+        fn drop(&mut self) {
+            REFUSES.with(|r| *r.borrow_mut() = None);
+        }
+    }
+
+    /// Refuse, on this thread, every write `refuses` answers `true` for.
+    #[must_use]
+    pub(crate) fn when(refuses: impl FnMut(&Path) -> bool + 'static) -> Refusing {
+        REFUSES.with(|r| *r.borrow_mut() = Some(Box::new(refuses)));
+        Refusing
+    }
+
+    pub(super) fn check(path: &Path) -> std::io::Result<()> {
+        match REFUSES.with(|r| r.borrow_mut().as_mut().is_some_and(|f| f(path))) {
+            true => Err(std::io::Error::other("the disk is full")),
+            false => Ok(()),
+        }
+    }
+}
+
 fn write_atomic(path: &Path, text: &str) -> Result<()> {
+    #[cfg(test)]
+    refused_writes::check(path)?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }

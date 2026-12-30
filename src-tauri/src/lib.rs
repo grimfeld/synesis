@@ -18,7 +18,7 @@ use engine::skin::{self, Appearance, Skin};
 use engine::sync::{HistoryPoint, Version};
 use engine::turns::FairLock;
 use engine::vault::{FillResult, KindSuggestion};
-use engine::vault::{MergeChoices, MergeDone, MergePreview, MergeUndo, MergeUndone};
+use engine::vault::{MergeChoices, MergeOutcome, MergePreview, MergeUndo, MergeUndone};
 use engine::vault::{VaultInfo, HIDDEN_DIR};
 use engine::Vault;
 use serde::{Deserialize, Serialize};
@@ -1159,8 +1159,8 @@ fn merge_places(
     keep: String,
     other: String,
     choices: MergeChoices,
-) -> CmdResult<MergeDone> {
-    let r = state.with_vault_mut(|v| v.merge_places(&keep, &other, &choices));
+) -> CmdResult<MergeOutcome> {
+    let r = state.with_vault_mut(|v| v.merge_places_outcome(&keep, &other, &choices));
     if r.is_ok() {
         pairing::after_write(&state);
     }

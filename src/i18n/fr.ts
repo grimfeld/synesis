@@ -198,10 +198,15 @@ export const fr: Dict = {
     confirm: "Fusionner",
     done: (other: string, kept: string) => `${other} a été fusionné dans ${kept}.`,
     failed: (e: string) => `Rien n’a été fusionné : ${e}`,
+    partly: (files: string[], e: string) =>
+      `La fusion a échoué, et ces fichiers n’ont pas pu être remis comme ils étaient : ${files.join(", ")}. Vérifiez-les avant de fusionner à nouveau. ${e}`,
     refused: (page: string, property: string) =>
       `Ces pages ne peuvent pas être fusionnées telles qu’elles sont écrites : la fusion ne peut pas réécrire la propriété « ${property} » de ${page} de sorte qu’elle se relise. Corrigez-la à la main dans les propriétés de cette page, puis réessayez.`,
     undone_skipped: (names: string[]) =>
       `Annulé, sauf ce qui a changé depuis la fusion : ${names.join(", ")}.`,
+    undone_failed: (names: string[]) =>
+      `Ces fichiers n’ont pas pu être remis comme ils étaient : ${names.join(", ")}.`,
+    other_site: "La position non choisie reste sur la page comme site possible.",
   },
   undo: "Annuler",
   undone: "Annulé.",

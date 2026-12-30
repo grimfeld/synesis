@@ -304,10 +304,20 @@ export interface MergeDone {
   undo: MergeUndo;
 }
 
+/**
+ * What came of a Merge: `partly` when it failed and the files in `left` could
+ * not be put back as they were. Any other failure rejects: nothing was merged.
+ */
+export type MergeOutcome =
+  | ({ kind: "merged" } & MergeDone)
+  | { kind: "partly"; error: string; left: MergeFile[] };
+
 export interface MergeUndone {
   restored: MergeFile[];
   /** Files changed since the Merge, left alone. */
   skipped: MergeFile[];
+  /** Files that could not be written back. */
+  failed: MergeFile[];
 }
 
 export interface VerseCount {
@@ -1371,7 +1381,7 @@ export const api = {
     keep: string,
     other: string,
     choices: Record<string, MergeSide>,
-  ) => invoke<MergeDone>("merge_places", { keep, other, choices }),
+  ) => invoke<MergeOutcome>("merge_places", { keep, other, choices }),
   undoMerge: (undo: MergeUndo) => invoke<MergeUndone>("undo_merge", { undo }),
   verseMentions: (book: number, chapter?: number, verse?: number) =>
     query<Backlink[]>({

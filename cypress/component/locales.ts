@@ -1576,7 +1576,7 @@ describe("Locale layout", () => {
         cy.bridge("create_document", {
           docType: "place",
           title: long,
-          fields: { kind: "settlement", modern_name: "Kavala on the coast of Macedonia" },
+          fields: { kind: "settlement", modern_name: "Kavala on the coast of Macedonia", lat: 40.94, lon: 24.41 },
           body: "",
         });
         for (let i = 1; i <= 8; i++)
@@ -1593,6 +1593,7 @@ describe("Locale layout", () => {
         cy.contains("[data-testid=picker-option]", long).click();
         cy.get("[data-testid=merge-file]").should("have.length", 10);
         cy.get("[data-testid=merge-conflict]").should("be.visible");
+        cy.get("[data-testid=merge-other-site]").should("exist");
         cy.get("[data-testid=merge-confirm]").should("be.visible");
         expectNoOverflow();
         cy.get("[data-testid=merge-cancel]").click();

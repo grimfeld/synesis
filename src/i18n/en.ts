@@ -202,10 +202,14 @@ export const en = {
     confirm: "Merge",
     done: (other: string, kept: string) => `Merged ${other} into ${kept}.`,
     failed: (e: string) => `Nothing was merged: ${e}`,
+    partly: (files: string[], e: string) =>
+      `The merge failed, and these files could not be put back as they were: ${files.join(", ")}. Check them before you merge again. ${e}`,
     refused: (page: string, property: string) =>
       `These pages cannot be merged as they are written: the Merge cannot rewrite the Property “${property}” of ${page} so that it reads back. Correct it by hand in that page's frontmatter, then try again.`,
     undone_skipped: (names: string[]) =>
       `Undone, except what changed since the merge: ${names.join(", ")}.`,
+    undone_failed: (names: string[]) => `These files could not be put back: ${names.join(", ")}.`,
+    other_site: "The position not chosen stays on the page as a possible site.",
   },
   undo: "Undo",
   undone: "Undone.",
