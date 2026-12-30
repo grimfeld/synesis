@@ -5,6 +5,7 @@
 // lays them out (`packRows`, `rowsLayout`); this only draws them. A click on a
 // Subject's mark or name picks it, Enter on its mark too; its other Dates and
 // its Events are drawn in its Lane once picked (`TimelinePickedLane`).
+import { useEffect, useState } from "react";
 import type { Emphasis, Placed } from "@/lib/timeline";
 import { placeMarks } from "@/lib/timeline";
 import { laneName, type TimelinePick } from "@/lib/timelinePick";
@@ -30,6 +31,8 @@ export const SECTION_H = 24;
 /** Where a name's baseline sits in its row, and its bar's middle. */
 const NAME_Y = 12;
 const BAR_MID = 22;
+/** How long a Subject takes to slide to its new row after a repack (`duration-200`). */
+export const SLIDE_MS = 200;
 
 /** One Subject in its row: its mark and its name. */
 function RowSubjectMark({
@@ -40,6 +43,7 @@ function RowSubjectMark({
   top,
   fadeId,
   row,
+  sliding,
   dimmed,
   picked,
   onCluster,
@@ -56,6 +60,8 @@ function RowSubjectMark({
   top: number;
   fadeId: string;
   row: number;
+  /** Just repacked: it slides to its row rather than jumping (never under reduced motion). */
+  sliding: boolean;
   dimmed: boolean;
   picked: boolean;
   onCluster: (p: Placed, at: ClusterAt) => void;
@@ -69,14 +75,18 @@ function RowSubjectMark({
       data-subject={it.id}
       data-type={it.type}
       data-row={row}
+      data-top={top}
       data-dimmed={dimmed ? "true" : undefined}
       data-picked={picked ? "true" : undefined}
       opacity={dimmed ? DIMMED_OPACITY : undefined}
+      // Drawn at the row's top by a transform, so a repack can slide it there.
+      style={{ transform: `translateY(${top}px)` }}
+      className={sliding ? "motion-safe:transition-transform motion-safe:duration-200" : undefined}
     >
       <LaneMark
         p={p}
         laneId={it.id}
-        mid={top + BAR_MID}
+        mid={BAR_MID}
         fadeId={fadeId}
         inlineLabel={false}
         // Its title and all its own Dates: the row shows one of them.
@@ -89,7 +99,7 @@ function RowSubjectMark({
       <text
         data-testid="tl-subject-name"
         x={nx}
-        y={top + NAME_Y}
+        y={NAME_Y}
         className={`cursor-pointer fill-foreground text-[11px] hover:underline${picked ? " font-semibold" : ""}`}
         onClick={(e) => {
           e.stopPropagation();
@@ -109,6 +119,7 @@ export function TimelineRows({
   x,
   plot,
   ypp,
+  packedAt,
   width,
   clip,
   fadeId,
@@ -127,8 +138,13 @@ export function TimelineRows({
   x: (year: number) => number;
   /** The plot's [left, right] in its SVG. */
   plot: [number, number];
-  /** The zoom the rows were packed at: years per pixel. */
+  /** The view's zoom, as drawn: years per pixel. */
   ypp: number;
+  /**
+   * The zoom the rows were packed at (`packYpp`): when it changes, the
+   * Subjects slide to their new rows for `SLIDE_MS`.
+   */
+  packedAt: number;
   width: number;
   /** The plot clip of the SVG the rows are drawn in. */
   clip: string;
@@ -151,6 +167,20 @@ export function TimelineRows({
 }) {
   const t = useT();
   let n = 0;
+  // Only a repack slides the Subjects; a fold, or a row the cull drops while
+  // moving, moves them at once. Set in the render that repacks, so the
+  // transition is there as the rows change.
+  const [packed, setPacked] = useState(packedAt);
+  const [sliding, setSliding] = useState(false);
+  if (packed !== packedAt) {
+    setPacked(packedAt);
+    setSliding(true);
+  }
+  useEffect(() => {
+    if (!sliding) return;
+    const done = window.setTimeout(() => setSliding(false), SLIDE_MS + 50);
+    return () => window.clearTimeout(done);
+  }, [sliding, packed]);
   const [left, right] = plot;
   /**
    * One Subject placed: its mark, and its name in sight at the left edge and
@@ -170,10 +200,10 @@ export function TimelineRows({
       {layout.sections.map((s) => (
         <g key={s.kind} data-testid="tl-section" data-kind={s.kind}>
           {/* stripes: every other row of the section */}
-          {s.rows.map((r, i) =>
-            i % 2 === 1 ? (
+          {s.rows.map((r) =>
+            r.index % 2 === 1 ? (
               <rect
-                key={i}
+                key={r.index}
                 x={0}
                 y={r.top}
                 width={width}
@@ -204,38 +234,42 @@ export function TimelineRows({
               </button>
             </div>
           </foreignObject>
+          {/* Each row: what shares it, drawn or off screen. Its Subjects are
+              drawn after the rows, by id, so one keeps its element when a
+              repack moves it to another row. */}
+          {s.rows.map((r) => (
+            <g
+              key={r.index}
+              data-testid="tl-row"
+              data-row={r.index}
+              data-subjects={r.items.map((it) => it.id).join(" ")}
+            />
+          ))}
           <g clipPath={`url(#${clip})`}>
-            {s.rows.map((r, i) => (
-              <g
-                key={i}
-                data-testid="tl-row"
-                data-row={i}
-                // Every Subject of the row, drawn or off screen: what shares it.
-                data-subjects={r.items.map((it) => it.id).join(" ")}
-              >
-                {r.items.map((it) => {
-                  const at = place(it);
-                  return (
-                    at && (
-                      <RowSubjectMark
-                        key={it.id}
-                        it={it}
-                        {...at}
-                        top={r.top}
-                        fadeId={`${fadeId}-${n++}`}
-                        row={i}
-                        dimmed={dimmed?.has(it.id) ?? false}
-                        picked={pickedId === it.id}
-                        onCluster={onCluster}
-                        onPick={onPick}
-                        onEnter={onEnter}
-                        onLeave={onLeave}
-                      />
-                    )
-                  );
-                })}
-              </g>
-            ))}
+            {s.rows.flatMap((r) =>
+              r.items.map((it) => {
+                const at = place(it);
+                return (
+                  at && (
+                    <RowSubjectMark
+                      key={it.id}
+                      it={it}
+                      {...at}
+                      top={r.top}
+                      fadeId={`${fadeId}-${n++}`}
+                      row={r.index}
+                      sliding={sliding}
+                      dimmed={dimmed?.has(it.id) ?? false}
+                      picked={pickedId === it.id}
+                      onCluster={onCluster}
+                      onPick={onPick}
+                      onEnter={onEnter}
+                      onLeave={onLeave}
+                    />
+                  )
+                );
+              }),
+            )}
           </g>
         </g>
       ))}

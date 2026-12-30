@@ -2,11 +2,13 @@
 // rows in sections by kind, each named on its row, with no margin of names;
 // Hide is in the picked Lane, and Filter lists what is hidden.
 import {
+  dragStrip,
   laneOf,
   pickByName,
   pickLane,
   PLOT_LEFT,
   plot,
+  stripWindow,
   subjects,
 } from "../support/timeline";
 
@@ -55,16 +57,19 @@ describe("Timeline rows", () => {
       expect($s.find("[data-testid=tl-mark]"), "one mark").to.have.length(1);
     });
     // Some row is shared, and no two Subjects in a row overlap, bars or names.
-    cy.get("[data-testid=tl-row]").then(($rows) => {
-      const shared = [...$rows].filter(
-        (r) => r.querySelectorAll("[data-testid=tl-subject]").length > 1,
+    cy.get("[data-testid=tl-section]").then(($sections) => {
+      // A row's Subjects, by its number in its section.
+      const shared = [...$sections].flatMap((sec) =>
+        [...sec.querySelectorAll("[data-testid=tl-row]")]
+          .map((r) => [...sec.querySelectorAll(`[data-testid=tl-subject][data-row="${r.getAttribute("data-row")}"]`)])
+          .filter((subjects) => subjects.length > 1),
       );
       expect(
         shared.length,
         "rows shared by several Subjects",
       ).to.be.greaterThan(0);
       for (const r of shared) {
-        const boxes = [...r.querySelectorAll("[data-testid=tl-subject]")]
+        const boxes = r
           .map((s) => s.getBoundingClientRect())
           .sort((a, b) => a.left - b.left);
         for (let i = 1; i < boxes.length; i++)
@@ -75,17 +80,182 @@ describe("Timeline rows", () => {
     });
   });
 
-  it("keeps every row while moving through the years", () => {
-    cy.get("[data-testid=tl-zoom-in]").click();
+  it("keeps every row while moving through the years: arrow keys, a drag, the Overview strip", () => {
+    cy.get("[data-testid=tl-zoom-in]").click().click();
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-in-view]").uncheck();
+    cy.get("body").type("{esc}");
+    /** Move the view with `act`, then find it moved and every row as before. */
+    const movesNoRow = (act: () => void) =>
+      cy.get(plot).then(($svg) => {
+        const from = $svg.attr("data-from");
+        rowsShown().then((before) => {
+          act();
+          cy.get(plot).should("not.have.attr", "data-from", from);
+          rowsShown().should("deep.equal", before);
+        });
+      });
+    movesNoRow(() => cy.get("[data-testid=timeline]").focus().type("{rightarrow}{rightarrow}"));
+    movesNoRow(() =>
+      cy.get(plot).then(($p) => {
+        const r = $p[0].getBoundingClientRect();
+        const [x, y] = [r.left + r.width / 2, r.top + 10];
+        cy.get(plot)
+          .trigger("pointerdown", { pointerId: 1, pointerType: "mouse", button: 0, clientX: x, clientY: y })
+          .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: x - 60, clientY: y })
+          .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: x - 120, clientY: y })
+          .trigger("pointerup", { pointerId: 1, pointerType: "mouse", clientX: x - 120, clientY: y });
+      }),
+    );
+    movesNoRow(() =>
+      stripWindow().then((w) => dragStrip(w.left + w.width / 2, 40)),
+    );
+  });
+
+  it("keeps every row while an Overview strip edge is dragged, and packs them again once let go", () => {
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-in-view]").uncheck();
+    cy.get("body").type("{esc}");
+    rowsShown().then((before) => {
+      cy.get("[data-testid=tl-strip-to]").then(($g) => {
+        const g = $g[0].getBoundingClientRect();
+        const [x, y] = [g.left + 1, g.top + 4];
+        const at = (dx: number) => ({ pointerId: 1, pointerType: "mouse", clientX: x + dx, clientY: y });
+        cy.get(plot).then(($p) => {
+          const from = $p.attr("data-to");
+          cy.get("[data-testid=tl-strip]")
+            .trigger("pointerdown", { ...at(0), button: 0 })
+            .trigger("pointermove", at(-200))
+            .trigger("pointermove", at(-400));
+          cy.get(plot).should("not.have.attr", "data-to", from);
+          rowsShown().should("deep.equal", before);
+          cy.get("[data-testid=tl-strip]").trigger("pointerup", at(-400));
+          cy.get("[data-testid=tl-row]").should(($rows) =>
+            expect([...$rows].map((r) => r.getAttribute("data-subjects")).sort()).not.to.deep.equal(before),
+          );
+        });
+      });
+    });
+  });
+
+  it("keeps every row while a wheel zoom goes on, and packs them again once it settles", () => {
     cy.get("[data-testid=tl-filter]").click();
     cy.get("[data-testid=tl-in-view]").uncheck();
     cy.get("body").type("{esc}");
     cy.get(plot).then(($svg) => {
       const from = $svg.attr("data-from");
       rowsShown().then((before) => {
-        cy.get("[data-testid=timeline]").focus().type("{rightarrow}{rightarrow}");
-        cy.get(plot).should("not.have.attr", "data-from", from);
-        rowsShown().should("deep.equal", before);
+        // One burst of Ctrl + wheel, each event well within the burst's gap
+        // of the one before: a zoom still going on.
+        for (let i = 0; i < 6; i++)
+          cy.get("[data-testid=timeline]")
+            .then(($t) => {
+              const r = $t[0].getBoundingClientRect();
+              $t[0].dispatchEvent(
+                new WheelEvent("wheel", {
+                  ctrlKey: true,
+                  deltaY: -120,
+                  clientX: r.left + r.width / 2,
+                  clientY: r.top + 120,
+                  bubbles: true,
+                  cancelable: true,
+                }),
+              );
+            })
+            .wait(20);
+        // Zoomed in, and still the rows of before.
+        cy.get(plot).should(($p) => {
+          expect($p.attr("data-from")).not.to.equal(from);
+          const now = [...$p[0].ownerDocument.querySelectorAll("[data-testid=tl-row]")]
+            .map((r) => r.getAttribute("data-subjects"))
+            .sort();
+          expect(now, "no row changed during the zoom").to.deep.equal(before);
+        });
+        // Settled: packed again at the new zoom.
+        cy.get("[data-testid=tl-row]").should(($rows) =>
+          expect([...$rows].map((r) => r.getAttribute("data-subjects")).sort()).not.to.deep.equal(before),
+        );
+      });
+    });
+  });
+
+  it("slides a Subject to its new row once a zoom ends, and moves it at once under reduced motion", () => {
+    const tops = () =>
+      cy.get("[data-testid=tl-subject]").then(($s) =>
+        Object.fromEntries([...$s].map((el) => [el.getAttribute("data-subject"), el.getAttribute("data-top")])),
+      );
+    /** The Subjects a repack moved to another row: there is one, and each is checked. */
+    const moved = (before: Record<string, string | null>, check: (st: CSSStyleDeclaration) => void) =>
+      cy.get("[data-testid=tl-subject]").should(($s) => {
+        const m = [...$s].filter((el) => {
+          const was = before[el.getAttribute("data-subject")!];
+          return was != null && was !== el.getAttribute("data-top");
+        });
+        expect(m.length, "a Subject changed rows").to.be.greaterThan(0);
+        for (const el of m) check(getComputedStyle(el));
+      });
+    tops().then((before) => {
+      cy.get("[data-testid=tl-zoom-in]").click().click();
+      moved(before, (st) => {
+        expect(st.transitionProperty).to.contain("transform");
+        expect(parseFloat(st.transitionDuration), "it slides").to.be.greaterThan(0);
+      });
+    });
+    cy.wrap(
+      Cypress.automation("remote:debugger:protocol", {
+        command: "Emulation.setEmulatedMedia",
+        params: { features: [{ name: "prefers-reduced-motion", value: "reduce" }] },
+      }),
+    );
+    tops().then((before) => {
+      cy.get("[data-testid=tl-zoom-out]").click().click();
+      moved(before, (st) => {
+        const none = st.transitionProperty === "none" || parseFloat(st.transitionDuration) === 0;
+        expect(none, "it moves at once").to.equal(true);
+      });
+    });
+    cy.wrap(
+      Cypress.automation("remote:debugger:protocol", {
+        command: "Emulation.setEmulatedMedia",
+        params: { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] },
+      }),
+    );
+  });
+
+  it("draws only the rows in the scrolled viewport, keeps the focused Subject's, and scrolls a picked one into view", () => {
+    // A short window, so the rows run on far below it.
+    cy.viewport(1400, 420);
+    cy.get("[data-testid=tl-filter]").click();
+    cy.get("[data-testid=tl-in-view]").uncheck();
+    cy.get("body").type("{esc}");
+    const body = "[data-testid=tl-body-plot]";
+    cy.get(body).then(($b) => {
+      const all = Number($b.attr("data-rows"));
+      cy.get("[data-testid=tl-row]").should("have.length.greaterThan", 0).and("have.length.lessThan", all);
+    });
+    rowsShown().then((top) => {
+      // The first Subject holds the focus while the rows scroll away from it.
+      cy.get("[data-testid=tl-subject]").first().then(($first) => {
+        const id = $first.attr("data-subject")!;
+        cy.wrap($first).find("[data-testid=tl-mark]").focus();
+        cy.get("[data-testid=timeline]").scrollTo("bottom");
+        cy.get("[data-testid=tl-row]").should(($rows) => {
+          const now = [...$rows].map((r) => r.getAttribute("data-subjects"));
+          expect(now.filter((r) => !top.includes(r)), "rows drawn further down").not.to.be.empty;
+        });
+        cy.get(`${laneOf(id)} [data-testid=tl-mark]`).should("have.focus");
+        // Picked from the keyboard, it is scrolled back into view below the header.
+        cy.focused().type("{enter}");
+        cy.get(laneOf(id)).should("have.attr", "data-picked", "true");
+        cy.get("[data-testid=timeline]").then(($t) => {
+          cy.get("[data-testid=tl-head]").then(($head) => {
+            cy.get(`${laneOf(id)} [data-testid=tl-mark]`).should(($m) => {
+              const r = $m[0].getBoundingClientRect();
+              expect(r.top, "below the pinned header").to.be.gte($head[0].getBoundingClientRect().bottom - 1);
+              expect(r.bottom, "above the window's bottom").to.be.lte($t[0].getBoundingClientRect().bottom + 1);
+            });
+          });
+        });
       });
     });
   });
