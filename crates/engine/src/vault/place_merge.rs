@@ -6,18 +6,20 @@
 //! [`Vault::undo_merge`] puts them back, leaving alone any file changed
 //! since.
 //!
-//! Every change is one [`Edit`] of a whole file's text, worked out by
-//! [`Vault::plan_merge`] before anything is written. A step that has more
-//! files to change (the Properties of Journeys, Events and Characters, a
-//! Border) adds its edits there, and the preview, the write and Undo carry
-//! them without knowing what they are.
+//! Everything is worked out by [`Vault::plan_merge`] before anything is
+//! written. A document's change is one [`Edit`] of its whole text: the kept
+//! page's, then those whose links follow it, Journeys, Events and Characters
+//! among them. Two kinds of file are not documents and are carried on their
+//! own by the preview, the write, the putting back and Undo
+//! (`place_merge/followers.rs`): Boards with a card for the removed page, and
+//! Border files deleted.
 
 mod followers;
 mod links;
 
 use super::{write_atomic, Vault};
 use crate::document::{self, DocType};
-use crate::index::{BacklinkKind, DocSummary};
+use crate::index::{norm, BacklinkKind, DocSummary};
 use crate::{sites, Error, Result};
 use links::Follow;
 use serde::{Deserialize, Serialize};
@@ -129,6 +131,9 @@ pub struct MergeUndo {
     pub removed: WrittenFile,
     /// Every other file written, the kept page first.
     pub written: Vec<WrittenFile>,
+    /// The Boards whose cards followed the kept page.
+    #[serde(default)]
+    pub boards: Vec<WrittenFile>,
     /// The Border files deleted, with their text.
     #[serde(default)]
     pub borders: Vec<WrittenFile>,
@@ -181,10 +186,12 @@ pub(crate) struct MergePlan {
     pub conflicts: Vec<MergeConflict>,
     /// Every file written, the kept page first; the removed page is not one.
     pub edits: Vec<Edit>,
+    /// The Boards with a card for the removed page (ADR 0009).
+    pub boards: Vec<MergeFile>,
     /// The Border files no region names afterwards, deleted (ADR 0023).
     pub borders: Vec<WrittenFile>,
-    /// Set when the Merge cannot be written: `edits` and `borders` are
-    /// empty then.
+    /// Set when the Merge cannot be written: `edits`, `boards` and `borders`
+    /// are empty then.
     pub refused: Option<MergeRefusal>,
 }
 
@@ -209,6 +216,7 @@ impl Vault {
             for (i, b) in plan.borders.iter().enumerate() {
                 files.insert(2 + i, b.file.clone());
             }
+            files.extend(plan.boards.iter().cloned());
         }
         Ok(MergePreview {
             keep: plan.keep,
@@ -238,17 +246,19 @@ impl Vault {
             return Err(Error::Invalid(r.to_string()));
         }
         let mut written: Vec<WrittenFile> = Vec::new();
-        match self.write_merge(&plan, &mut written) {
+        let mut boards: Vec<WrittenFile> = Vec::new();
+        match self.write_merge(&plan, &mut written, &mut boards) {
             Ok(kept) => Ok(MergeDone {
                 kept,
                 undo: MergeUndo {
                     removed: removed_page(&plan),
                     written,
+                    boards,
                     borders: plan.borders,
                 },
             }),
             Err(e) => {
-                let left = self.put_back(&plan, written.len());
+                let left = self.put_back(&plan, written.len(), &boards);
                 Err(if left.is_empty() {
                     e
                 } else {
@@ -276,11 +286,13 @@ impl Vault {
         }
     }
 
-    /// Write what was planned, in order; `written` gets each file written.
+    /// Write what was planned, in order; `written` gets each document
+    /// written, `boards` each Board about to be.
     fn write_merge(
         &mut self,
         plan: &MergePlan,
         written: &mut Vec<WrittenFile>,
+        boards: &mut Vec<WrittenFile>,
     ) -> Result<DocSummary> {
         for edit in &plan.edits {
             let view = self.write(&edit.file.id, &edit.after)?;
@@ -289,6 +301,9 @@ impl Vault {
                 before: edit.before.clone(),
                 after: view.text,
             });
+        }
+        for board in &plan.boards {
+            self.follow_board(board, &plan.other.path, &plan.keep.path, boards)?;
         }
         self.drop_kept_border(&plan.borders, &plan.other.path, &plan.other_fm)?;
         // Last, so a refusal leaves both pages. Told apart from an ordinary
@@ -314,7 +329,8 @@ impl Vault {
             true => Ok(false),
             false => self.bring_back_page(removed),
         };
-        let files = undo.written.iter().chain(&undo.borders).map(|w| &w.file);
+        let files = undo.written.iter().chain(&undo.boards);
+        let files = files.chain(&undo.borders).map(|w| &w.file);
         match back {
             Ok(true) => out.restored.push(removed.file.clone()),
             Ok(false) => out.skipped.push(removed.file.clone()),
@@ -340,6 +356,16 @@ impl Vault {
             };
             list.push(w.file.clone());
         }
+        for b in &undo.boards {
+            let list = if !self.holds(&b.file, &b.after) {
+                &mut out.skipped
+            } else if self.bring_back_board(b) {
+                &mut out.restored
+            } else {
+                &mut out.failed
+            };
+            list.push(b.file.clone());
+        }
         for b in &undo.borders {
             let list = match self.bring_back_border(b) {
                 Ok(true) => &mut out.restored,
@@ -360,7 +386,12 @@ impl Vault {
     /// was: every file is tried, and those that could not be put back are
     /// returned. When the other page is one, the kept page and the links to
     /// it stay as merged: its text is nowhere else.
-    fn put_back(&mut self, plan: &MergePlan, mut written: usize) -> Vec<MergeFile> {
+    fn put_back(
+        &mut self,
+        plan: &MergePlan,
+        mut written: usize,
+        boards: &[WrittenFile],
+    ) -> Vec<MergeFile> {
         let mut left = Vec::new();
         // Before the page that names them, which is indexed with its Border.
         for b in &plan.borders {
@@ -372,6 +403,15 @@ impl Vault {
         let page_back = self.bring_back_page(&page).is_ok();
         if !page_back {
             left.push(page.file);
+        }
+        for b in boards.iter().rev() {
+            let back = match page_back {
+                true => self.bring_back_board(b),
+                false => self.holds(&b.file, &b.before),
+            };
+            if !back {
+                left.push(b.file.clone());
+            }
         }
         // The edit after the last one written failed. A write is of the whole
         // file or none, but a step after it (the index) can fail: then it is
@@ -449,6 +489,7 @@ impl Vault {
             other_text: gone.text.clone(),
             conflicts: conflicts.clone(),
             edits: Vec::new(),
+            boards: Vec::new(),
             borders: Vec::new(),
             refused: Some(refusal),
         };
@@ -465,15 +506,30 @@ impl Vault {
         // A file name that is also a title or Alias of the page opens the
         // kept page through its new Aliases.
         let stem = file_stem(&gone.summary.path);
-        let by_name = !document::string_list(gone.frontmatter.get("aliases"))
+        let names: Vec<String> = document::string_list(gone.frontmatter.get("aliases"))
             .into_iter()
             .chain(document::string_list(gone.frontmatter.get("alias")))
             .chain(std::iter::once(gone.summary.title.clone()))
+            .collect();
+        let by_name = !names
+            .iter()
             .any(|n| n.trim().to_lowercase() == stem.to_lowercase())
             && self.index.resolve(&stem)?.is_some_and(|d| d.id == other);
+        // A plain link opens the kept page through its new Aliases, unless
+        // another page has the name too (a Character called Dan): then only
+        // its path still says which.
+        let mut shared = Vec::new();
+        for n in &names {
+            if self.index.resolve(n)?.is_some_and(|d| d.id == other)
+                && self.index.opens_elsewhere(n, keep, other)?
+            {
+                shared.push(norm(n));
+            }
+        }
         let follow = Follow {
             old_path: &gone.summary.path,
             stem: by_name.then_some(stem.as_str()),
+            names: shared,
             new_path: &kept.summary.path,
             title: &gone.summary.title,
         };
@@ -515,6 +571,7 @@ impl Vault {
                 });
             }
         }
+        let boards = self.boards_to_follow(&gone.summary)?;
         Ok(MergePlan {
             keep: kept.summary,
             other: gone.summary,
@@ -522,6 +579,7 @@ impl Vault {
             other_text: gone.text,
             conflicts,
             edits,
+            boards,
             borders,
             refused: None,
         })
@@ -1583,9 +1641,8 @@ mod tests {
         .unwrap();
         let err = v
             .merge_places(&keep.id, &other.id, &MergeChoices::new())
-            .unwrap_err()
-            .to_string();
-        assert!(!err.contains("Not brought back"), "{err}");
+            .unwrap_err();
+        assert!(!matches!(err, Error::NotPutBack { .. }), "{err}");
         assert_eq!(files(&dir), before);
         assert_eq!(v.read(&other.id).unwrap().summary.path, other.path);
         assert_eq!(v.resolve("Alexandria Troas").unwrap().unwrap().id, other.id);
@@ -1621,6 +1678,190 @@ mod tests {
             text(&dir, &voyage)
         );
         assert!(v.resolve("troas 2").unwrap().is_none());
+    }
+
+    #[test]
+    fn plain_links_keep_opening_the_kept_page_when_another_page_has_the_name() {
+        let (dir, mut v) = vault();
+        let keep = place(&mut v, "Tel Dan", serde_json::json!({}), "A mound.\n");
+        let other = place(
+            &mut v,
+            "Dan",
+            serde_json::json!({"aliases": ["Laish", "Jacob's Well", "Leshem"]}),
+            "The city.\n",
+        );
+        v.create(DocType::Character, "Dan", &Map::new(), "A son of Jacob.\n")
+            .unwrap();
+        for (title, alias) in [("Lion", "Laish"), ("Well", "Jacob's Well")] {
+            let Value::Object(fields) = serde_json::json!({"aliases": [alias]}) else {
+                unreachable!()
+            };
+            v.create(DocType::Concept, title, &fields, "").unwrap();
+        }
+        assert_eq!(v.resolve("Dan").unwrap().unwrap().id, other.id);
+        let laish_was_here = v.resolve("Laish").unwrap().unwrap().id == other.id;
+        let voyage = note(
+            &mut v,
+            "Voyage",
+            "To [[Dan]], [[dan#Gate|the gate]], [[Leshem]] and [[Daniel]].\n\n| a |\n| --- |\n| [[Dan]] |\n",
+        );
+        let Value::Object(fields) =
+            serde_json::json!({"places": ["[[Dan]]", "[[Jacob's Well]]", "[[Laish]]"]})
+        else {
+            unreachable!()
+        };
+        let event = v
+            .create(DocType::Event, "Raid", &fields, "")
+            .unwrap()
+            .summary;
+        let before = files(&dir);
+
+        let preview = v.merge_preview(&keep.id, &other.id).unwrap();
+        for d in [&voyage, &event] {
+            assert!(preview.files.iter().any(|f| f.path == d.path), "{}", d.path);
+        }
+        let done = v
+            .merge_places(&keep.id, &other.id, &MergeChoices::new())
+            .unwrap();
+        let now = text(&dir, &voyage);
+        assert!(
+            now.contains(
+                "To [[Places/tel dan|Dan]], [[Places/tel dan#Gate|the gate]], [[Leshem]] and [[Daniel]]."
+            ) && now.contains("| [[Places/tel dan]] |"),
+            "got {now}"
+        );
+        assert_eq!(v.resolve("Leshem").unwrap().unwrap().id, keep.id);
+        let places = document::string_list(v.read(&event.id).unwrap().frontmatter.get("places"));
+        assert_eq!(places[0], "[[Places/tel dan|Dan]]");
+        if laish_was_here {
+            assert_eq!(places[2], "[[Places/tel dan|Laish]]");
+        }
+        for p in &places[..1] {
+            let target = p.trim_matches(['[', ']']).split('|').next().unwrap();
+            assert_eq!(v.resolve(target).unwrap().unwrap().id, keep.id);
+        }
+
+        assert!(v.undo_merge(&done.undo).unwrap().skipped.is_empty());
+        assert_eq!(files(&dir), before);
+    }
+
+    #[test]
+    fn a_plain_link_that_opened_another_page_already_is_left_alone() {
+        let (dir, mut v) = vault();
+        let keep = place(&mut v, "Tel Dan", serde_json::json!({}), "A mound.\n");
+        let other = place(
+            &mut v,
+            "Dan by the Hermon",
+            serde_json::json!({"aliases": ["Dan"]}),
+            "The city.\n",
+        );
+        v.create(DocType::Character, "Dan", &Map::new(), "")
+            .unwrap();
+        let voyage = note(
+            &mut v,
+            "Voyage",
+            "Of [[Dan]], at [[Places/dan by the hermon]].",
+        );
+        v.merge_places(&keep.id, &other.id, &MergeChoices::new())
+            .unwrap();
+        assert!(
+            text(&dir, &voyage).contains("Of [[Dan]], at [[Places/tel dan|Dan by the Hermon]].")
+        );
+    }
+
+    #[test]
+    fn a_canvas_beside_the_removed_place_is_the_users_own() {
+        let (dir, mut v) = vault();
+        let keep = place(&mut v, "Troas", serde_json::json!({}), "");
+        let other = place(&mut v, "Alexandria Troas", serde_json::json!({}), "");
+        fs::write(dir.path().join("Places/alexandria troas.canvas"), "{}").unwrap();
+        let before = files(&dir);
+        let done = v
+            .merge_places(&keep.id, &other.id, &MergeChoices::new())
+            .unwrap();
+        assert!(dir.path().join("Places/alexandria troas.canvas").exists());
+        v.undo_merge(&done.undo).unwrap();
+        assert_eq!(files(&dir), before);
+        // An ordinary deletion leaves it too.
+        v.delete(&other.id).unwrap();
+        assert!(dir.path().join("Places/alexandria troas.canvas").exists());
+    }
+
+    /// A Composition whose Board, written by hand, has a card for `d`.
+    fn board_with(dir: &tempfile::TempDir, v: &mut Vault, d: &DocSummary) -> DocSummary {
+        let talk = v
+            .create(DocType::Composition, "Talk", &Map::new(), "")
+            .unwrap()
+            .summary;
+        let board = format!(
+            "{{\n\t\"nodes\":[\n\t\t{{\"id\":\"n1\",\"type\":\"file\",\"file\":\"{}\",\"x\":0,\"y\":0,\"width\":200,\"height\":100}}\n\t],\n\t\"edges\":[]\n}}",
+            d.path
+        );
+        fs::write(dir.path().join("Compositions/talk.canvas"), board).unwrap();
+        v.read_board(&talk.id).unwrap().unwrap();
+        talk
+    }
+
+    #[test]
+    fn a_boards_card_follows_the_kept_page_and_undo_brings_it_back() {
+        let mut t = troas();
+        let talk = board_with(&t.dir, &mut t.v, &t.other);
+        let before = files(&t.dir);
+        let preview = t.v.merge_preview(&t.keep.id, &t.other.id).unwrap();
+        assert!(preview
+            .files
+            .iter()
+            .any(|f| f.path == "Compositions/talk.canvas" && f.change == MergeChange::Links));
+        assert_eq!(files(&t.dir), before);
+        let done =
+            t.v.merge_places(&t.keep.id, &t.other.id, &MergeChoices::new())
+                .unwrap();
+        let card = |v: &mut Vault| {
+            let board = v.read_board(&talk.id).unwrap().unwrap();
+            board.node("n1").unwrap().file.clone().unwrap()
+        };
+        assert_eq!(card(&mut t.v), t.keep.path);
+        let undone = t.v.undo_merge(&done.undo).unwrap();
+        assert!(undone.skipped.is_empty() && undone.failed.is_empty());
+        assert_eq!(files(&t.dir), before);
+        assert_eq!(card(&mut t.v), t.other.path);
+        assert_eq!(files(&t.dir), before);
+    }
+
+    #[test]
+    fn undo_leaves_alone_a_board_changed_since() {
+        let mut t = troas();
+        let talk = board_with(&t.dir, &mut t.v, &t.other);
+        let done =
+            t.v.merge_places(&t.keep.id, &t.other.id, &MergeChoices::new())
+                .unwrap();
+        let mut board = t.v.read_board(&talk.id).unwrap().unwrap();
+        board.nodes[0].x = 500;
+        t.v.write_board(&talk.id, &board).unwrap();
+        let undone = t.v.undo_merge(&done.undo).unwrap();
+        assert_eq!(undone.skipped.len(), 1);
+        assert_eq!(undone.skipped[0].path, "Compositions/talk.canvas");
+        assert_eq!(t.v.read_board(&talk.id).unwrap().unwrap(), board);
+    }
+
+    #[test]
+    fn a_merge_failing_at_a_board_puts_everything_back() {
+        let mut t = troas();
+        board_with(&t.dir, &mut t.v, &t.other);
+        let before = files(&t.dir);
+        let mut first = true;
+        let refusing = super::super::refused_writes::when(move |p| {
+            p.extension().is_some_and(|e| e == "canvas") && std::mem::take(&mut first)
+        });
+        let err =
+            t.v.merge_places(&t.keep.id, &t.other.id, &MergeChoices::new())
+                .unwrap_err();
+        drop(refusing);
+        assert!(!matches!(err, Error::NotPutBack { .. }), "{err}");
+        assert_eq!(files(&t.dir), before);
+        t.v.read_board(&t.v.resolve("Talk").unwrap().unwrap().id)
+            .unwrap();
+        assert_eq!(files(&t.dir), before);
     }
 
     #[test]

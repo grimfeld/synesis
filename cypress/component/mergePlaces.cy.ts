@@ -94,6 +94,41 @@ describe("Merging two Places", () => {
     read(OTHER).should("contain", "kind: settlement").and("contain", "aliases: [Neapolis]");
   });
 
+  it("tells two Places with one title apart by their files", () => {
+    for (const body of ["The port.", "Paul landed here."])
+      cy.bridge("create_document", { docType: "place", title: "Neapolis", fields: {}, body });
+    cy.openApp();
+    cy.openDoc("Neapolis", { exact: true });
+    cy.hubTitle("Neapolis");
+    cy.get("[data-testid=merge-place]").click();
+    cy.get("[data-testid=merge-other]").should("have.focus").type("Neapolis");
+    cy.contains("[data-testid=picker-option]", "Neapolis").click();
+    const pair = [KEPT, "Places/neapolis 2.md"];
+    const path = (el: JQuery<HTMLElement>) => pair.filter((p) => el.text().includes(p));
+    cy.get("[data-testid=merge-keep-this]").then(($this) => {
+      const mine = path($this);
+      expect(mine).to.have.length(1);
+      const theirs = pair.filter((p) => p !== mine[0]);
+      cy.get("[data-testid=merge-keep-other]").should(($o) => expect(path($o)).to.deep.equal(theirs));
+      cy.get("[data-testid=merge-file][data-change=kept]").should("contain", mine[0]);
+      cy.get("[data-testid=merge-file][data-change=removed]").should("contain", theirs[0]);
+    });
+  });
+
+  it("lets the other Place go when its name is typed over", () => {
+    twoPlaces();
+    pickOther();
+    cy.get("[data-testid=merge-confirm]").should("be.enabled");
+    cy.get("[data-testid=merge-other]").type("x").should("have.value", "Neapolis harbourx");
+    cy.get("[data-testid=merge-confirm]").should("be.disabled");
+    cy.get("[data-testid=merge-file]").should("not.exist");
+    cy.get("[data-testid=merge-keep-this]").should("not.exist");
+    cy.get("[data-testid=merge-other]").type("{backspace}");
+    cy.get("[data-testid=merge-confirm]").should("be.disabled");
+    cy.contains("[data-testid=picker-option]", "Neapolis harbour").click();
+    cy.get("[data-testid=merge-confirm]").should("be.enabled");
+  });
+
   it("names the Border file that goes, following the Border chosen", () => {
     const square =
       '{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},' +

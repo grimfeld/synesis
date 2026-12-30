@@ -1367,6 +1367,30 @@ impl Index {
             .optional()?)
     }
 
+    /// Whether a link written `name` would open a page other than `keep` once
+    /// `gone` is deleted and `keep` has the name as an Alias: [`Self::resolve`]
+    /// looks for a title before an Alias, and an Alias two pages share opens
+    /// either.
+    pub fn opens_elsewhere(&self, name: &str, keep: &str, gone: &str) -> Result<bool> {
+        let n = norm(last_segment(name));
+        let titled: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM documents WHERE title_norm = ?1 AND id <> ?2 ORDER BY length(path) LIMIT 1",
+                [n.as_str(), gone],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(id) = titled {
+            return Ok(id != keep);
+        }
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM aliases WHERE norm = ?1 AND doc_id NOT IN (?2, ?3))",
+            [n.as_str(), keep, gone],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn aliases_of(&self, id: &str) -> Result<Vec<String>> {
         let mut st = self
             .conn

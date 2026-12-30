@@ -146,7 +146,7 @@ interface Store {
   tags: TagCount[];
   /** Property schema of the open vault (built-ins until a vault is open). */
   schema: PropertySchema;
-  announceChanged: (ids: string[]) => Promise<void>;
+  announceChanged: (ids: string[], boards?: string[]) => Promise<void>;
   /** The Vault's custom Place kinds (PLAN §27.4); the built-ins ship in `map.ts`. */
   placeKinds: CustomKind[];
   setPlaceKinds: (kinds: CustomKind[]) => Promise<void>;
@@ -661,11 +661,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
    * ran itself (filling in Place kinds, PLAN §27.13). The engine's own event
    * does not reach the dev bridge or the web build, where events are stubbed.
    */
-  const announceChanged = useCallback(async (ids: string[]) => {
+  const announceChanged = useCallback(async (ids: string[], boards?: string[]) => {
     const fresh = await api.listDocuments();
     setDocs(fresh);
     const byId = new Map(fresh.map((d) => [d.id, d]));
-    setLastChange({ changed: ids.map((id) => byId.get(id)).filter((d): d is DocSummary => !!d), removed: [] });
+    setLastChange({ changed: ids.map((id) => byId.get(id)).filter((d): d is DocSummary => !!d), removed: [], boards });
     setChangeTick((n) => n + 1);
   }, []);
 

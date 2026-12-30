@@ -42,6 +42,9 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
   const t = useT();
   const self = s.docsById.get(id);
   const [other, setOther] = useState<DocSummary | null>(null);
+  // What the box last had picked: typing over it lets `other` go, and the
+  // text typed stays.
+  const [picked, setPicked] = useState("");
   const [keepOther, setKeepOther] = useState(false);
   const [preview, setPreview] = useState<MergePreview | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -140,12 +143,16 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
       setPartly(true);
       refocus.current = true;
       setBusy(false);
-      announce(done.left).catch((e) => toast.error(String(e)));
+      announce(
+        done.left,
+        done.left.filter((f) => f.path.endsWith(".canvas")).map((f) => f.id),
+      ).catch((e) => toast.error(String(e)));
       return;
     }
     onClose();
     if (done.kept.id !== id) s.openDoc(done.kept.id);
     const changed = [...done.undo.written.map((w) => w.file), done.undo.removed.file];
+    const boards = done.undo.boards.map((w) => w.file.id);
     toast(t.merge.done(preview.other.title, done.kept.title), {
       action: {
         label: t.undo,
@@ -159,7 +166,7 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
               if (r.failed.length) toast.error(t.merge.undone_failed(titles(r.failed)));
               if (r.skipped.length) toast(t.merge.undone_skipped(titles(r.skipped)));
               else if (!r.failed.length) toast(t.undone);
-              await announce(changed);
+              await announce(changed, boards);
             })
             .catch((e) => toast.error(String(e)));
         },
@@ -167,16 +174,21 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
     });
     // The Merge is written whatever this says: a refresh that fails is
     // reported on its own.
-    announce(changed).catch((e) => toast.error(String(e)));
+    announce(changed, boards).catch((e) => toast.error(String(e)));
   };
 
   /** The lists and the open pages read the files the Merge wrote again. */
-  const announce = async (files: MergeFile[]) => {
+  const announce = async (files: MergeFile[], boards?: string[]) => {
     await s.refresh();
-    await s.announceChanged(files.map((f) => f.id));
+    await s.announceChanged(
+      files.map((f) => f.id),
+      boards,
+    );
   };
 
   const loading = !!other && !preview && !failed;
+  // Duplicates often share a title: their files tell them apart.
+  const alike = !!self && !!other && self.title.toLowerCase() === other.title.toLowerCase();
   return (
     <Shell
       title={t.merge.title}
@@ -211,7 +223,7 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
           <h3 className="text-xs font-medium text-muted-foreground">{t.merge.other}</h3>
           <DocPicker
             types={PLACE}
-            value={other?.title ?? ""}
+            value={picked}
             testId="merge-other"
             placeholder={t.merge.search}
             filter={(d) => d.id !== id}
@@ -219,8 +231,10 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
             inlineList
             autoFocus
             onChange={(_, d) => {
-              if (!d) return;
-              setOther(d);
+              // Typed over: no Place is chosen until one is picked again, so
+              // Merge never deletes a page the box no longer names.
+              setOther(d ?? null);
+              if (d) setPicked(d.title);
               setKeepOther(false);
             }}
           />
@@ -242,14 +256,14 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
                 data-testid="merge-keep-this"
                 className="h-auto min-h-8 max-w-full whitespace-normal break-words data-[state=on]:bg-accent"
               >
-                {t.merge.keep_this(self.title)}
+                <KeepLabel page={self} withPath={alike} />
               </ToggleGroupItem>
               <ToggleGroupItem
                 value="other"
                 data-testid="merge-keep-other"
                 className="h-auto min-h-8 max-w-full whitespace-normal break-words data-[state=on]:bg-accent"
               >
-                {t.merge.keep_this(other.title)}
+                <KeepLabel page={other} withPath={alike} />
               </ToggleGroupItem>
             </ToggleGroup>
           </section>
@@ -296,8 +310,9 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
             </h3>
             <ul data-testid="merge-files" className="space-y-1 rounded-md border p-2 text-sm">
               {preview.files.map((f) => (
-                <li key={f.id} data-testid="merge-file" data-change={f.change} className="min-w-0">
+                <li key={f.path} data-testid="merge-file" data-change={f.change} className="min-w-0">
                   <div className="break-words">{f.title}</div>
+                  <div className="text-xs break-all text-muted-foreground">{f.path}</div>
                   <div className="break-words text-xs text-muted-foreground">
                     {changeLabel(t, f.change)}
                   </div>
@@ -339,6 +354,16 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
         </Button>
       </DialogFooter>
     </Shell>
+  );
+}
+
+function KeepLabel({ page, withPath }: { page: DocSummary; withPath: boolean }) {
+  const t = useT();
+  return (
+    <span className="min-w-0">
+      {t.merge.keep_this(page.title)}
+      {withPath && <span className="block text-xs break-all text-muted-foreground">{page.path}</span>}
+    </span>
   );
 }
 

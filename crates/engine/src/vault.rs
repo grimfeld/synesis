@@ -3117,9 +3117,12 @@ impl Vault {
         // The Board belongs to the Composition, so it goes too. Nodes on
         // *other* Boards that pointed here are left alone and render as
         // missing: never silently remove what the user placed (PLAN §17.13).
-        let board = self.abs(&canvas::board_path(&summary.path))?;
-        if board.exists() {
-            fs::remove_file(board)?;
+        // A `.canvas` beside any other document is the user's own.
+        if summary.doc_type == DocType::Composition {
+            let board = self.abs(&canvas::board_path(&summary.path))?;
+            if board.exists() {
+                fs::remove_file(board)?;
+            }
         }
         if let Some(sync) = self.sync.as_mut() {
             let recorded = if merged {

@@ -15,5 +15,5 @@ Two pages about one place could only be joined by hand. We decided on a Merge th
 ## Consequences
 
 - What syncs must tell a page merged away from a deleted one.
-- Plain links to the old title keep working through its Alias, so only links by path are rewritten.
+- Plain links to the old title keep working through its Alias, so only links by path are rewritten, and links by a name that another page has too.
 - It covers Places only. Other Subjects would follow the same rules.

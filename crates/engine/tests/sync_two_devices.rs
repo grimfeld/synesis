@@ -2532,6 +2532,52 @@ fn a_merge_reaches_the_other_devices_as_one_page() {
     }
 }
 
+/// #485: Undo reaches a Device that has already applied the Merge: both pages
+/// are back everywhere, as they were.
+#[test]
+fn an_undone_merge_brings_the_page_back_on_the_other_devices() {
+    let mut t = Three::new();
+    let (keep, other) = two_places(&mut t, 0);
+    t.share();
+    let before = [&keep, &other].map(|d| t.text(1, &d.id));
+    let done = t.vaults[1]
+        .merge_places(&keep.id, &other.id, &Default::default())
+        .unwrap();
+    converge(&mut t);
+    assert!(t.vaults[2].get(&other.id).unwrap().is_none());
+    let undone = t.vaults[1].undo_merge(&done.undo).unwrap();
+    assert!(undone.skipped.is_empty() && undone.failed.is_empty());
+    converge(&mut t);
+    for i in 0..3 {
+        assert!(t.root(i).join(&other.path).exists(), "Device {i}");
+        let now = [&keep, &other].map(|d| t.text(i, &d.id));
+        assert_eq!(now, before, "Device {i}");
+    }
+}
+
+/// #485: Undo after another Device's edit brought the page back leaves that
+/// page alone, and still puts the kept one back.
+#[test]
+fn undo_after_the_page_came_back_keeps_the_edit() {
+    let mut t = Three::new();
+    let (keep, other) = two_places(&mut t, 0);
+    t.share();
+    let kept = t.text(1, &keep.id);
+    let done = t.vaults[1]
+        .merge_places(&keep.id, &other.id, &Default::default())
+        .unwrap();
+    t.append(2, &other.id, "Edited.");
+    converge(&mut t);
+    let undone = t.vaults[1].undo_merge(&done.undo).unwrap();
+    assert_eq!(undone.skipped.len(), 1);
+    assert_eq!(undone.skipped[0].id, other.id);
+    converge(&mut t);
+    for i in 0..3 {
+        assert!(t.text(i, &other.id).contains("Edited."), "Device {i}");
+        assert_eq!(t.text(i, &keep.id), kept, "Device {i}");
+    }
+}
+
 /// #492: an ordinary deletion still wins over an edit made meanwhile, on
 /// every Device; so does one of a page a Merge's late edit brought back.
 #[test]

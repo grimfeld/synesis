@@ -295,6 +295,8 @@ export interface WrittenFile {
 export interface MergeUndo {
   removed: WrittenFile;
   written: WrittenFile[];
+  /** The Boards whose cards followed the kept page; a file's id is its Composition's. */
+  boards: WrittenFile[];
   /** The Border files deleted, with their text (ADR 0023). */
   borders: WrittenFile[];
 }

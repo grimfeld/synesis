@@ -1,10 +1,13 @@
-//! What follows a Merge besides the links: the Border files no region
-//! names once the pages are one (ADR 0023).
+//! What follows a Merge besides the links in documents: the Border files no
+//! region names once the pages are one (ADR 0023), and the Boards with a card
+//! for the removed page (ADR 0009).
 
 use super::super::{write_atomic, DocumentView, Vault};
 use super::{frontmatter, MergeChange, MergeFile, WrittenFile};
 use crate::border;
+use crate::canvas::{self, Canvas};
 use crate::document;
+use crate::index::DocSummary;
 use crate::{Error, Result};
 use serde_json::{Map, Value};
 
@@ -120,6 +123,70 @@ impl Vault {
         write_atomic(&abs, &b.before)?;
         border::revive(&self.local_dir, &b.file.path)?;
         Ok(true)
+    }
+
+    /// The Boards with a card for the page at `other`, as files a Merge
+    /// writes: a card holds the page by its path, as renaming knows.
+    pub(super) fn boards_to_follow(&self, other: &DocSummary) -> Result<Vec<MergeFile>> {
+        let mut out = Vec::new();
+        for comp in self.index.boards_referencing(&other.id)? {
+            let path = canvas::board_path(&comp.path);
+            let abs = self.abs(&path)?;
+            if crate::cloud::is_evicted(&abs) {
+                return Err(crate::cloud::downloading(&abs));
+            }
+            if !abs.exists() {
+                continue;
+            }
+            if Canvas::parse(&std::fs::read_to_string(&abs)?)?.rewrite_path(&other.path, "") {
+                out.push(MergeFile {
+                    id: comp.id,
+                    path,
+                    title: comp.title,
+                    change: MergeChange::Links,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Point a Board's cards for the page at `from` at `to`. `written` gets it
+    /// before the write, so one that fails half way is put back.
+    pub(super) fn follow_board(
+        &mut self,
+        file: &MergeFile,
+        from: &str,
+        to: &str,
+        written: &mut Vec<WrittenFile>,
+    ) -> Result<()> {
+        // Folds in what other Devices changed, and may write the file.
+        let Some(mut board) = self.read_board(&file.id)? else {
+            return Ok(());
+        };
+        let before = std::fs::read_to_string(self.abs(&file.path)?)?;
+        if !board.rewrite_path(from, to) {
+            return Ok(());
+        }
+        written.push(WrittenFile {
+            file: file.clone(),
+            before,
+            after: board.to_json(),
+        });
+        self.write_board(&file.id, &board)
+    }
+
+    /// A Board's file as it was before the Merge, whatever it holds now, and
+    /// whether it does.
+    pub(super) fn bring_back_board(&mut self, b: &WrittenFile) -> bool {
+        let written = Canvas::parse(&b.before).and_then(|c| self.write_board(&b.file.id, &c));
+        if let Err(e) = written {
+            eprintln!("could not write {} back: {e}", b.file.path);
+        }
+        // As the user or Obsidian laid the file out.
+        self.holds(&b.file, &b.before)
+            || self
+                .abs(&b.file.path)
+                .is_ok_and(|p| write_atomic(&p, &b.before).is_ok())
     }
 }
 

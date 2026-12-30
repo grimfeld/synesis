@@ -4,13 +4,27 @@
 use super::super::{rewrite_links_named, rewrite_path_links};
 use super::frontmatter;
 use crate::document;
+use crate::index::norm;
+use regex::{Captures, Regex};
 use serde_json::Value;
+use std::sync::LazyLock;
+
+/// A plain link, by a name and not a path.
+static PLAIN_LINK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"\[\[\s*(?P<name>[^\[\]|#/\n]+?)\s*(?P<anchor>#[^\]|]*)?(?:\|(?P<words>[^\]]*))?\]\]",
+    )
+    .unwrap()
+});
 
 /// Where links to the removed page go.
 pub(super) struct Follow<'a> {
     pub old_path: &'a str,
     /// The removed page's file name, when links by it lose their page too.
     pub stem: Option<&'a str>,
+    /// Its title and Aliases that would open some other page once it is gone,
+    /// normalised: plain links by them follow by path.
+    pub names: Vec<String>,
     pub new_path: &'a str,
     /// The words a link that has none of its own showed.
     pub title: &'a str,
@@ -40,11 +54,44 @@ impl Follow<'_> {
         let to = written(self.new_path);
         let title = title.then(|| written(self.title));
         let words = |w: Option<&str>| w.map(str::to_string).or_else(|| title.clone());
-        let text = rewrite_path_links(text, self.old_path, &to, words);
+        // The names first: what the others write is by path already.
+        let text = self.rewrite_names(text, &to, title.is_some());
+        let text = rewrite_path_links(&text, self.old_path, &to, words);
         match self.stem {
             Some(stem) => rewrite_links_named(&text, stem, &to, words).into_owned(),
             None => text.into_owned(),
         }
+    }
+
+    /// Plain links by one of `names`, pointed at `to`. One with no words of
+    /// its own showed the name as written there, so that is what it keeps.
+    fn rewrite_names(&self, text: &str, to: &str, add_words: bool) -> String {
+        if self.names.is_empty() {
+            return text.to_string();
+        }
+        let to = to.trim_end_matches(".md");
+        PLAIN_LINK
+            .replace_all(text, |c: &Captures| {
+                let name = &c["name"];
+                // As it reads, in quotes or not.
+                let ours = [
+                    name.to_string(),
+                    name.replace("''", "'"),
+                    name.replace("\\\"", "\"").replace("\\\\", "\\"),
+                ]
+                .iter()
+                .any(|n| self.names.contains(&norm(n)));
+                if !ours {
+                    return c[0].to_string();
+                }
+                let anchor = c.name("anchor").map_or("", |m| m.as_str());
+                match c.name("words").map(|m| m.as_str()) {
+                    Some(words) => format!("[[{to}{anchor}|{words}]]"),
+                    None if add_words => format!("[[{to}{anchor}|{name}]]"),
+                    None => format!("[[{to}{anchor}]]"),
+                }
+            })
+            .into_owned()
     }
 
     /// Whether the title can be a link's words: a bracket would end the link.
