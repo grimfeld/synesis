@@ -12,6 +12,12 @@ const tick = (title: string) => row(title).find("[data-testid=link-place-tick]")
 const choice = (title: string, id: string) => row(title).find(`[data-testid=link-place-choice][data-id=${id}]`);
 const confirm = () => cy.get("[data-testid=link-places-confirm]");
 const toast = (text: string) => cy.contains("[data-sonner-toast]", text);
+const pane = () => cy.get("[data-testid=pane]").first();
+const linkThis = () => cy.get("[data-testid=hub-link-place]");
+const mention = () => cy.get("[data-testid=place-links-mention]");
+const MENTIONED = "synesis.place-links-mentioned:";
+const mentioned = () =>
+  cy.window().then((w) => Object.keys(w.localStorage).filter((k) => k.startsWith(MENTIONED)).length);
 
 type Doc = { id: string; path: string; title: string };
 
@@ -35,6 +41,8 @@ describe("Link my Places to the Bible places list", () => {
     confirm().should("not.exist");
     cy.get("[data-testid=link-places-cancel]").should("have.focus").click();
     dialog().should("not.exist");
+    // Opened from the Command list, whose box is gone: the Pane in use takes the focus.
+    pane().should("have.focus");
   });
 
   it("shows every match first, ticks only the sure one, and Cancel writes nothing", () => {
@@ -70,6 +78,7 @@ describe("Link my Places to the Bible places list", () => {
             tick("Jericho").should("be.checked");
             confirm().should("contain", "Link 2 Places").click();
             dialog().should("not.exist");
+            pane().should("have.focus");
             toast("2 Places linked").should("be.visible");
             read(hebron).should("contain", "bible_place: a85151a").and("contain", "aliases: [Hébron]").and("not.contain", "title:");
             read(jericho).should("contain", "bible_place: aaf03fa").and("contain", "lat: 31.86");
@@ -142,5 +151,68 @@ describe("Link my Places to the Bible places list", () => {
     cy.get("[data-testid=link-places-list]").scrollTo("bottom");
     cy.get("[data-testid=link-places-count]").should("be.visible");
     confirm().should("be.visible");
+  });
+});
+
+describe("Link to the Bible places list, on a Place's page", () => {
+  beforeEach(() => cy.openApp());
+
+  it("shows only on a Place without an ID, and reviews that Place alone", () => {
+    cy.openDoc("Bethlehem");
+    cy.hubTitle("Bethlehem");
+    linkThis().should("not.exist");
+    unlinkedPlaces();
+    cy.docByTitle<Doc>("Hebron").then((hebron) => {
+      cy.openDoc("Hebron");
+      linkThis().should("be.visible").click();
+      cy.get("[data-testid=link-place]").should("have.length", 1).and("contain", "Hebron");
+      confirm().should("contain", "Link 1 Place").click();
+      toast("1 Place linked").should("be.visible");
+      read(hebron).should("contain", "bible_place: a85151a");
+      // Linked, the action goes, and the focus with it goes to the page's Pane.
+      linkThis().should("not.exist");
+      pane().should("have.focus");
+    });
+  });
+
+  it("gives the focus back to the action when the review is cancelled", () => {
+    unlinkedPlaces();
+    cy.openDoc("Hebron");
+    linkThis().click();
+    cy.get("[data-testid=link-places-cancel]").click();
+    dialog().should("not.exist");
+    linkThis().should("have.focus");
+  });
+
+  it("mentions the Command for every Place once per Vault, and never starts it", () => {
+    unlinkedPlaces();
+    mentioned().should("equal", 0);
+    cy.openDoc("Hebron");
+    mention().should("be.visible");
+    dialog().should("not.exist");
+    mentioned().should("equal", 1);
+    // Another Place without an ID, and the same one after a restart: no mention.
+    cy.openDoc("Jericho");
+    cy.hubTitle("Jericho");
+    linkThis().should("be.visible");
+    mention().should("not.exist");
+    cy.openApp();
+    cy.openDoc("Hebron");
+    linkThis().should("be.visible");
+    mention().should("not.exist");
+    dialog().should("not.exist");
+  });
+
+  it("opens the review of every Place from the mention, and Got it hands the focus to the action", () => {
+    unlinkedPlaces();
+    cy.openDoc("Hebron");
+    mention().find("[data-testid=place-links-mention-open]").click();
+    cy.get("[data-testid=link-place]").should("have.length", 3);
+    cy.get("[data-testid=link-places-cancel]").click();
+    dialog().should("not.exist");
+    mention().find("[data-testid=place-links-mention-open]").should("have.focus");
+    mention().find("[data-testid=place-links-mention-close]").click();
+    mention().should("not.exist");
+    linkThis().should("have.focus");
   });
 });

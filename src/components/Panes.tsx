@@ -91,7 +91,10 @@ export function Panes({ view }: { view: ReactNode }) {
               data-testid="pane"
               data-pane={i}
               data-last-used={two && s.panes.lastUsed === i ? "true" : undefined}
-              className={two && n === 0 ? "relative h-full min-h-0 min-w-0" : "relative h-full min-h-0 min-w-0 flex-1"}
+              // Focusable, not a Tab stop: where the focus goes when what had
+              // it is gone (`focusPane`).
+              tabIndex={-1}
+              className={two && n === 0 ? "relative h-full min-h-0 min-w-0 outline-none" : "relative h-full min-h-0 min-w-0 flex-1 outline-none"}
               style={two && n === 0 ? { flexBasis: `${ratio * 100}%` } : undefined}
               // A press or a key in a Pane makes it the one in use. Not focus:
               // a dialog closing hands focus back to where it was, which

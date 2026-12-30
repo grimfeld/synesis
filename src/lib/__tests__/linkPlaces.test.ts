@@ -1,7 +1,7 @@
 // The review's picks for "Link my Places to the Bible places list" (PLAN §48).
 import { describe, expect, it } from "vitest";
 import type { GazetteerHit, PlaceLink } from "../api";
-import { chosenPicks, initialPicks, pickChoice, tickPlace } from "../linkPlaces";
+import { chosenPicks, initialPicks, markMentionSeen, mentionSeen, pickChoice, tickPlace } from "../linkPlaces";
 
 const hit = (id: string) => ({ id }) as GazetteerHit;
 const links: PlaceLink[] = [
@@ -24,5 +24,33 @@ describe("link places review", () => {
     expect(tickPlace(p, links[1], true).j).toBe("j2");
     p = tickPlace(p, links[0], false);
     expect(chosenPicks(links, p)).toEqual([{ id: "j", bible_place: "j2" }]);
+  });
+});
+
+describe("the one-time mention of the linking Command", () => {
+  const memory = () => {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+  };
+
+  it("is unseen until marked, per Vault", () => {
+    const st = memory();
+    expect(mentionSeen("v1", st)).toBe(false);
+    markMentionSeen("v1", st);
+    expect(mentionSeen("v1", st)).toBe(true);
+    expect(mentionSeen("v2", st)).toBe(false);
+  });
+
+  it("reads as seen when the Device cannot remember it, so it is never repeated", () => {
+    const broken = {
+      getItem: () => {
+        throw new Error("sandboxed");
+      },
+      setItem: () => {
+        throw new Error("full");
+      },
+    };
+    expect(() => markMentionSeen("v1", broken)).not.toThrow();
+    expect(mentionSeen("v1", broken)).toBe(true);
   });
 });
