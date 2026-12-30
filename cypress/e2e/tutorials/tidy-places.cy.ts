@@ -1,6 +1,6 @@
 // Walks the Tidying Places Tutorial (docs/tutorials/tidy-places.en.md) step by
 // step on the demo vault, so a change to linking Places to the Bible places
-// list (PLAN §50) that outdates the Tutorial fails here (PLAN §25.13). Every
+// list (PLAN §50) or to the Places that look like one (PLAN §49) that outdates the Tutorial fails here (PLAN §25.13). Every
 // demo Place has an ID, so the walk makes the two it links, as the steps say.
 import { vaultFile } from "../../support/vault";
 
@@ -116,8 +116,43 @@ describe("Tutorial: Tidying Places", () => {
     });
     cy.tutorialNext();
 
-    // 5. Try it once: the Command again, confirmed, links Hebron for good.
+    // 5. A second Corinth, picked from the list, has the demo Corinth's ID:
+    //    the sidebar pairs the two, and Merge opens their Merge, which
+    //    Cancel leaves unwritten.
     cy.tutorialStep(4);
+    cy.tutorialCommand("create.place");
+    cy.get("[data-testid=gazetteer] input").type("Corinth");
+    cy.get("[data-testid=gazetteer-option]").contains("Corinth").click();
+    cy.get("[data-testid=new-doc-title]").should("have.value", "Corinth");
+    cy.get("[data-testid=place-known-place]").should("exist");
+    cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
+    cy.hubTitle("Corinth");
+    cy.get("[data-testid=group-ambiguous]").click();
+    cy.get("[data-testid=place-duplicate]")
+      .should("have.length", 1)
+      .find("[data-testid=place-duplicate-page]")
+      .should("have.length", 2)
+      .each(($p) => expect($p.text()).to.contain("Corinth"));
+    cy.get("[data-testid=place-duplicate-merge]").click();
+    cy.get("[data-testid=merge-dialog]").should("be.visible");
+    cy.get("[data-testid=merge-file][data-change=removed]").should("contain", "Corinth");
+    cy.get("[data-testid=merge-cancel]").click();
+    cy.get("[data-testid=merge-dialog]").should("not.exist");
+    cy.get("[data-testid=place-duplicate-merge]").should("have.focus");
+    cy.get("[data-testid=place-duplicate]").should("have.length", 1);
+    cy.tutorialNext();
+
+    // 6. Not the same hides the pair, kept in the Vault's own settings.
+    cy.tutorialStep(5);
+    cy.get("[data-testid=place-duplicate-not-same]").click();
+    cy.get("[data-testid=place-duplicate]").should("not.exist");
+    cy.get("[data-testid=place-duplicates-none]").should("be.visible");
+    cy.get("[data-testid=group-ambiguous]").should("have.focus");
+    cy.task<string>("file:read", vaultFile(".bible-study/not-same-places.json")).should("contain", "pairs");
+    cy.tutorialNext();
+
+    // 7. Try it once: the Command again, confirmed, links Hebron for good.
+    cy.tutorialStep(6);
     noLinkToast();
     cy.tutorialCommand("map.link_places");
     cy.get("[data-testid=link-place]").should("have.length", 1);
