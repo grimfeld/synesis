@@ -140,6 +140,13 @@ describe("Map", () => {
     cy.get("[data-testid=hub-header]").should("contain", "Journey");
   });
 
+  it("offers no Border drawing when the map cannot be drawn", () => {
+    withoutWebGL2();
+    cy.runCommand("Draw Border");
+    cy.get("[data-testid=map-cannot-draw]").should("be.visible");
+    cy.get("[data-testid=border-toolbar]").should("not.exist");
+  });
+
   it("opens a Place's Hub when its marker is clicked", () => {
     cy.runCommand("Go to Map");
     // The pin, not the name: a name may be hidden where Places crowd (§27.10),

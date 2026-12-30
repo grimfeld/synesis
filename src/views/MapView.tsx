@@ -454,6 +454,14 @@ export function MapView() {
     };
   }, []);
 
+  // Without WebGL2 there is no map to draw a Border on: a request for one
+  // (Draw Border, a Hub's Edit Border) is dropped rather than kept for later.
+  const borderDraw = s.borderDraw;
+  const setBorderDraw = s.setBorderDraw;
+  useEffect(() => {
+    if (cannotDraw && borderDraw) setBorderDraw(null);
+  }, [cannotDraw, borderDraw, setBorderDraw]);
+
   // Markers and routes carry resolved colours: redraw when the Skin changes.
   const [skinTick, setSkinTick] = useState(0);
   useEffect(() => {
@@ -695,16 +703,18 @@ export function MapView() {
       <div className="relative isolate min-h-0 flex-1">
         <div data-testid="map" ref={host} className="size-full" />
         {cannotDraw && <MapCannotDraw places={places} journeys={journeys} onOpen={s.openDoc} />}
-        <BorderDrawing
-          map={map}
-          overlay={overlay}
-          host={host}
-          ready={ready}
-          borders={borders}
-          settled={bordersSettled}
-          regions={regions}
-          skinTick={skinTick}
-        />
+        {!cannotDraw && (
+          <BorderDrawing
+            map={map}
+            overlay={overlay}
+            host={host}
+            ready={ready}
+            borders={borders}
+            settled={bordersSettled}
+            regions={regions}
+            skinTick={skinTick}
+          />
+        )}
         {pinCard &&
           periodOn.current &&
           shown.some((p) => p.id === pinCard.id) &&
