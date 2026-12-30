@@ -141,14 +141,48 @@ describe("Merging two Places", () => {
     cy.get("[data-testid=merge-confirm]").should("be.disabled");
   });
 
-  it("stays open while it writes, Cancel and Escape included", () => {
+  it("does not merge on the old files when the preview for a new choice fails", () => {
+    twoPlaces({ kept: { kind: "settlement" }, other: { kind: "city" } });
+    cy.answer("merge_preview", (args, real) =>
+      Object.keys((args.choices as object | undefined) ?? {}).length
+        ? Promise.reject("the index is busy")
+        : real(),
+    );
+    pickOther();
+    cy.get("[data-testid=merge-confirm]").should("be.enabled");
+    cy.get("[data-testid=merge-conflict][data-name=kind] [data-testid=merge-choose-other]").click();
+    cy.get("[data-testid=merge-error]").should("contain", "the index is busy");
+    cy.get("[data-testid=merge-file]").should("not.exist");
+    cy.get("[data-testid=merge-confirm]").should("be.disabled");
+  });
+
+  it("stays open while it writes, Cancel, Escape and the close button included", () => {
     twoPlaces();
     cy.answer("merge_places", () => new Promise(() => {}));
     pickOther();
+    cy.get("[data-slot=dialog-close]").should("be.visible");
     cy.get("[data-testid=merge-confirm]").click();
     cy.get("[data-testid=merge-cancel]").should("be.disabled");
+    cy.get("[data-slot=dialog-close]").should("not.exist");
+    cy.focused().closest("[data-slot=dialog-content]").should("exist");
     cy.get("body").type("{esc}");
     cy.get("[data-testid=merge-dialog]").should("be.visible");
+  });
+
+  it("offers Undo when the lists fail to read the merge again", () => {
+    twoPlaces();
+    let merged = false;
+    cy.answer("merge_places", (_, real) => {
+      merged = true;
+      return real();
+    });
+    cy.answer("vault_info", (_, real) => (merged ? Promise.reject("the index is busy") : real()));
+    pickOther();
+    cy.get("[data-testid=merge-confirm]").click();
+    cy.get("[data-testid=merge-dialog]").should("not.exist");
+    cy.get("[data-sonner-toast] button[data-button]").should("have.length.at.least", 1);
+    cy.get("[data-testid=merge-error]").should("not.exist");
+    exists(OTHER).should("equal", false);
   });
 
   it("leaves both pages when the merge fails, and says so", () => {

@@ -50,9 +50,12 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
   // A new preview for changed choices is on its way: the one shown may list
   // other files, so Merge waits for it.
   const [asking, setAsking] = useState(false);
+  // The preview for the choices made failed: the one shown is for others,
+  // so its files are not listed and Merge waits for a new choice.
+  const [outdated, setOutdated] = useState(false);
   const confirmRef = useRef<HTMLButtonElement>(null);
-  // After a failed Merge the focus goes back to the Merge button, once it is
-  // enabled again.
+  // After a failed Merge the focus is on the Merge button, once the write
+  // has ended.
   const refocus = useRef(false);
   useEffect(() => {
     if (!busy && refocus.current) {
@@ -70,6 +73,7 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
     setFailed(null);
     setChoices({});
     setAsking(false);
+    setOutdated(false);
     if (!keep || !gone) return;
     const key = `${keep}\u0000${gone}`;
     asked.current = key;
@@ -87,10 +91,19 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
     const key = `${keep}\u0000${gone}\u0000${JSON.stringify(choices)}`;
     asked.current = key;
     setAsking(true);
+    setFailed(null);
     api
       .mergePreview(keep, gone, choices)
-      .then((p) => asked.current === key && setPreview(p))
-      .catch((e) => asked.current === key && setFailed(String(e)))
+      .then((p) => {
+        if (asked.current !== key) return;
+        setPreview(p);
+        setOutdated(false);
+      })
+      .catch((e) => {
+        if (asked.current !== key) return;
+        setFailed(String(e));
+        setOutdated(true);
+      })
       .finally(() => asked.current === key && setAsking(false));
     // Only a new choice asks again; a new pair resets the choices above.
   }, [choices]);
@@ -105,7 +118,7 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
   }, [onClose, busy]);
 
   const merge = async () => {
-    if (!preview || busy || asking) return;
+    if (!preview || busy || asking || outdated) return;
     setBusy(true);
     let done: MergeDone;
     try {
@@ -158,6 +171,8 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
       title={t.merge.title}
       description={t.merge.intro}
       onClose={close}
+      // While the files are written the dialog stays, as Cancel and Escape do.
+      showCloseButton={!busy}
       onCloseAutoFocus={(e) => {
         // Back on the button that opened it, on the page kept: after a
         // Merge, that may be another page's.
@@ -245,7 +260,7 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
             onChoose={(name, side) => setChoices((c) => ({ ...c, [name]: side }))}
           />
         )}
-        {preview && (
+        {preview && !outdated && (
           <section className="min-w-0 space-y-1.5">
             <h3 className="text-xs font-medium text-muted-foreground">
               {t.merge.files(preview.files.length)}
@@ -276,8 +291,11 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
         <Button
           ref={confirmRef}
           data-testid="merge-confirm"
-          className="h-auto min-h-8"
-          disabled={!preview || busy || asking}
+          className="h-auto min-h-8 aria-disabled:opacity-50"
+          // While it writes the button keeps the focus it was clicked with,
+          // so the focus stays in the dialog; it does nothing until then.
+          disabled={!preview || asking || outdated}
+          aria-disabled={busy || undefined}
           onClick={merge}
         >
           {t.merge.confirm}
