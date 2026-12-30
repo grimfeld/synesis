@@ -1585,6 +1585,21 @@ describe("Locale layout", () => {
         });
       }
 
+      // The verses that name a Place with a long Book open, Jeremiah's 133 on
+      // Jerusalem's page, under « Ces versets suivent des traductions
+      // anglaises… » and « Cité dans un de vos documents » (PLAN §47).
+      for (const width of [390, 320]) {
+        it(`keeps the verses that name a Place, a long Book open, inside a ${width}px phone`, () => {
+          cy.viewport(width, 740);
+          cy.openApp();
+          cy.openDoc("Jerusalem");
+          cy.contains("[data-testid=place-verses-book]", "133").scrollIntoView().click();
+          cy.get("[data-testid=place-verse]").should("have.length", 133);
+          cy.get("[data-testid=place-verses-legend]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // The Map's legend and filter popover (« Couleur selon », « Choisissez-en
       // jusqu'à cinq à comparer », « En compléter 1 depuis le répertoire »), and
       // a Place's kind picker with « Nouveau genre… » and its icon grid.
