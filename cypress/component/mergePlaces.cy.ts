@@ -256,6 +256,40 @@ describe("Merging two Places", () => {
     });
   });
 
+  it("keeps clear of a phone's notch and home bar when it fills the screen", () => {
+    cy.viewport(390, 640);
+    twoPlaces();
+    // What `env(safe-area-inset-*)` gives on a phone with a notch.
+    cy.document().then((d) => {
+      const s = d.documentElement.style;
+      s.setProperty("--safe-top", "47px");
+      s.setProperty("--safe-right", "10px");
+      s.setProperty("--safe-bottom", "34px");
+      s.setProperty("--safe-left", "12px");
+    });
+    pickOther();
+    const box = (el: JQuery<HTMLElement>) => el[0].getBoundingClientRect();
+    cy.get("[data-slot=dialog-close]").should(($b) => {
+      expect(box($b).top).to.be.at.least(47);
+      expect(box($b).right).to.be.at.most(390 - 10);
+    });
+    cy.get("[data-slot=dialog-title]").should(($t) => {
+      expect(box($t).top).to.be.at.least(47);
+      expect(box($t).left).to.be.at.least(12);
+    });
+    cy.get("[data-testid=merge-confirm]").should(($b) => {
+      expect(box($b).bottom).to.be.at.most(640 - 34);
+      expect(box($b).right).to.be.at.most(390 - 10);
+    });
+    cy.get("[data-testid=merge-cancel]").should(($b) => {
+      expect(box($b).left).to.be.at.least(12);
+    });
+    // The footer's band still reaches the bottom of the screen.
+    cy.get("[data-slot=dialog-footer]").should(($f) => {
+      expect(box($f).bottom).to.be.closeTo(640, 1);
+    });
+  });
+
   it("names the Property to correct by hand when the pages cannot be merged, and writes nothing", () => {
     twoPlaces();
     // Written again as one list, the anchor would go and `former` would no

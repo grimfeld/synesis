@@ -179,12 +179,17 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
         e.preventDefault();
         focusMergeButton();
       }}
-      // At phone width the dialog fills the screen; everywhere, the middle
-      // scrolls and the buttons stay in view.
+      // At phone width the dialog fills the screen, clear of the notch and
+      // the home bar (the app's insets, src/index.css); everywhere, the
+      // middle scrolls and the buttons stay in view.
       className={cn(
         "flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg",
         "max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:max-w-full",
         "max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none",
+        "max-sm:pt-[calc(var(--safe-top)+1rem)] max-sm:pr-[calc(var(--safe-right)+1rem)]",
+        "max-sm:pb-[calc(var(--safe-bottom)+1rem)] max-sm:pl-[calc(var(--safe-left)+1rem)]",
+        "max-sm:[&>[data-slot=dialog-close]]:top-[calc(var(--safe-top)+0.5rem)]",
+        "max-sm:[&>[data-slot=dialog-close]]:right-[calc(var(--safe-right)+0.5rem)]",
       )}
     >
       <div
@@ -291,7 +296,14 @@ export function MergePlaces({ id, onClose }: { id: string; onClose: () => void }
           </section>
         )}
       </div>
-      <DialogFooter className="shrink-0">
+      <DialogFooter
+        className={cn(
+          "shrink-0",
+          // Its band reaches the screen's edges, its buttons clear of the insets.
+          "max-sm:-mr-[calc(var(--safe-right)+1rem)] max-sm:-mb-[calc(var(--safe-bottom)+1rem)] max-sm:-ml-[calc(var(--safe-left)+1rem)]",
+          "max-sm:pr-[calc(var(--safe-right)+1rem)] max-sm:pb-[calc(var(--safe-bottom)+1rem)] max-sm:pl-[calc(var(--safe-left)+1rem)]",
+        )}
+      >
         <Button
           variant="outline"
           className="h-auto min-h-8"
