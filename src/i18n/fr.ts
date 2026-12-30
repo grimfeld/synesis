@@ -111,6 +111,7 @@ export const fr: Dict = {
   tl_section_fold: (kind: string) => `Replier ${kind}`,
   tl_section_unfold: (kind: string) => `Déplier ${kind}`,
   tl_event_count: (n: string) => `${n} Événements`,
+  tl_event_count_label: (count: string, names: string) => `${count} : ${names}`,
   tl_filter_event_lines: "Lignes des Événements",
   tl_lane_hide: (name: string) => `Masquer ${name}`,
   tl_pick_label: (name: string) => `Choisi : ${name}`,

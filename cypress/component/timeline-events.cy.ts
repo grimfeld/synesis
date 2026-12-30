@@ -59,6 +59,8 @@ describe("Timeline Events Lane", () => {
         const n = Number($c.attr("data-count"));
         expect(n, "more than three").to.be.greaterThan(3);
         expect($c.text().trim()).to.equal(`${n} Events`);
+        // A screen reader hears what it shows first, then the Events' names.
+        expect($c.attr("aria-label")).to.match(new RegExp(`^${n} Events: .+`));
         // Its Events' titles are not drawn too.
         for (const id of ($c.attr("data-docs") ?? "").split(" "))
           expect(Cypress.$(`${title}[data-doc=${id}]`).length, `no title for ${id}`).to.equal(0);

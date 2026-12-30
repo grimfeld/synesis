@@ -357,7 +357,8 @@ function EventTitles({
         data-mark={g.marks[0].key}
         tabIndex={0}
         role="button"
-        aria-label={t.tl_cluster_label(g.count, g.marks.map(markName).join("; "))}
+        // What it shows first, then its Events.
+        aria-label={t.tl_event_count_label(countLabel(g.count), g.marks.map(markName).join("; "))}
         className="group/mark cursor-pointer outline-none"
         onClick={(e) => {
           e.stopPropagation();

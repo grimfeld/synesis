@@ -114,6 +114,8 @@ export const en = {
   tl_section_unfold: (kind: string) => `Unfold ${kind}`,
   /** More Events too close together to list their titles, under the Events Lane (spec #384). */
   tl_event_count: (n: string) => `${n} Events`,
+  /** What a screen reader hears on that count: the count as shown, then the Events. */
+  tl_event_count_label: (count: string, names: string) => `${count}: ${names}`,
   tl_filter_event_lines: "Event lines",
   tl_lane_hide: (name: string) => `Hide ${name}`,
   /** The picked Subject's Lane (CONTEXT.md, Pick), pinned under the Events Lane. */
