@@ -92,9 +92,8 @@ after(() => {
   cy.task("vault:remove", Cypress.expose("vault"));
 });
 
-// The app forwards console errors to the terminal; fail fast on any of them.
-// Stricter than failOnConsoleErrors (./page), which the component tests use:
-// here only the Leaflet tile fetches are let through.
+// The app forwards console errors to the terminal; fail fast on any of them,
+// as failOnConsoleErrors (./page) does in the component tests.
 Cypress.on("window:before:load", (win) => {
   cy.stub(win.console, "error").callsFake((...args: unknown[]) => {
     const text = args.map(String).join(" ");
