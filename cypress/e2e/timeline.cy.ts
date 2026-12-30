@@ -8,6 +8,7 @@ import {
   pickLane,
   plot,
   restoreWheelHint,
+  SPOT_ANY,
   SPOT_APPROX,
   SPOT_EXACT,
   stripWindow,
@@ -1318,6 +1319,34 @@ describe("Timeline", () => {
       cy.get("[data-testid=new-doc-cancel]").click();
       cy.get("[data-testid=new-doc-form]").should("not.exist");
     });
+  });
+
+  it("opens New Event on a double-click on an empty spot of the scrolling Lanes", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    const body = "[data-testid=tl-body-plot]";
+    cy.get(body).then(($b) => {
+      const r = $b[0].getBoundingClientRect();
+      const w = r.width - GUTTER - 24;
+      // The first spot, along the Lanes' rows, with no mark, Cluster or Lane name on it.
+      const spots = [0.5, 0.3, 0.7, 0.1, 0.9].flatMap((share) =>
+        [0.2, 0.5, 0.8].map((down) => ({ x: GUTTER + w * share, y: Math.min(r.height, 400) * down })),
+      );
+      const spot = spots.find(({ x, y }) => {
+        const el = $b[0].ownerDocument.elementFromPoint(r.left + x, r.top + y);
+        return (
+          el != null &&
+          !el.closest("[data-mark], foreignObject, button") &&
+          el.closest("svg[data-plot]") === $b[0]
+        );
+      });
+      expect(spot, "an empty spot on the Lanes").to.exist;
+      cy.get(body).dblclick(spot!.x, spot!.y);
+    });
+    cy.get("[data-testid=new-doc-form]").should("be.visible");
+    cy.get("[data-testid=new-doc-type-event]").should("have.attr", "data-state", "on");
+    cy.get("[data-testid=new-start]").invoke("val").should("satisfy", (v: unknown) => SPOT_ANY(String(v)));
+    cy.get("[data-testid=new-doc-cancel]").click();
+    cy.get("[data-testid=new-doc-form]").should("not.exist");
   });
 
   it("creates the Event a double-click on an empty spot opened, with the Start Date it was given", () => {
