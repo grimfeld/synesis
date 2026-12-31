@@ -1119,6 +1119,12 @@ export const fr: Dict = {
   set_location_cannot_draw:
     "La carte ne peut pas être dessinée ici : il faut WebGL2, que cet appareil n’offre pas. Cherchez le lieu ci-dessus ou tapez ses coordonnées ci-dessous.",
   show_on_map: "Voir sur la carte",
+  places_on_map: "Voir les Lieux sur la carte",
+  places_on_map_none: "Cette page ne renvoie à aucun Lieu",
+  map_places_of: (title: string) => `Lieux de ${title}`,
+  map_places_unplaced: (n: string) => `${n} sans position`,
+  map_places_unplaced_all: "Aucun n’a de position sur la Carte",
+  map_places_close: "Revoir tous les Lieux",
   from_source: (n: string) => `de ${n}`,
   wizard: {
     step_welcome: "Bienvenue",

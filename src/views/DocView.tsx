@@ -16,6 +16,7 @@ import {
   Ellipsis,
   Lock,
   LockOpen,
+  MapPin,
   PanelRight,
   Presentation,
   Trash2,
@@ -37,6 +38,7 @@ import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { IconButton } from "@/components/IconButton";
 import { RightPanel } from "@/components/RightPanel";
 import { clippingCitation, clippingSourceName } from "@/lib/linkText";
+import { placesOfDocument } from "@/lib/placesOf";
 import { TutorialButton } from "@/components/TutorialPanel";
 import { tutorial, tutorialsFor, type TutorialPlace } from "@/lib/tutorials";
 import { useTutorials } from "@/lib/tutorialState";
@@ -229,6 +231,12 @@ export function DocView({ id }: { id: string }) {
   const sourceName = clippingSourceName(doc.frontmatter);
   const citation =
     sum.type === "clipping" ? clippingCitation(doc.frontmatter) : undefined;
+  // Show Places on map (#563): the Places its text links to; off when there are none.
+  const placesOf = placesOfDocument(doc);
+  const placesLabel = placesOf ? t.places_on_map : t.places_on_map_none;
+  const showPlaces = () => {
+    if (placesOf) s.navigate({ kind: "map", places: placesOf });
+  };
 
   // The talk: title, Properties and the editor, scrolling as one. Shared by
   // the Talk tab and the left side of a split.
@@ -375,6 +383,18 @@ export function DocView({ id }: { id: string }) {
               <Waypoints />
             </IconButton>
           )}
+          {!isMobile && (
+            // Kept focusable when off, so its tooltip still says why.
+            <IconButton
+              label={placesLabel}
+              data-testid="doc-places-map"
+              aria-disabled={!placesOf}
+              className={cn(!placesOf && "opacity-50")}
+              onClick={showPlaces}
+            >
+              <MapPin />
+            </IconButton>
+          )}
           {/* The Device's lock on every Writing (PLAN §23). Its state is always
               on show, since it outlives the session. */}
           <IconButton
@@ -441,6 +461,14 @@ export function DocView({ id }: { id: string }) {
                 >
                   <Waypoints />
                   {t.local_graph}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  data-testid="doc-places-map"
+                  disabled={!placesOf}
+                  onSelect={showPlaces}
+                >
+                  <MapPin />
+                  {placesLabel}
                 </DropdownMenuItem>
                 {openTutorials && (
                   <DropdownMenuItem onSelect={openTutorials} data-testid="tutorial-menu-item">
