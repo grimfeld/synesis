@@ -1032,6 +1032,10 @@ export interface UrlMeta {
   description: string | null;
 }
 
+/** What the Map can count distances in (the `distance_unit` setting, spec #544). */
+export const DISTANCE_UNITS = ["kilometres", "miles"] as const;
+export type DistanceUnit = (typeof DISTANCE_UNITS)[number];
+
 export interface Settings {
   vault_path: string | null;
   lang: Lang;
@@ -1589,7 +1593,7 @@ export const api = {
     invoke<void>("set_map_filters", { books, mentionedOnly, colorBy }),
   /** The Map's map type on this Device: "atlas" or "topographic". */
   setMapType: (mapType: string) => invoke<void>("set_map_type", { mapType }),
-  setDistanceUnit: (unit: string) => invoke<void>("set_distance_unit", { unit }),
+  setDistanceUnit: (unit: DistanceUnit) => invoke<void>("set_distance_unit", { unit }),
   /** The Vault's custom Place kinds (PLAN §27.4). */
   placeKinds: () => invoke<CustomKind[]>("place_kinds"),
   setPlaceKinds: (kinds: CustomKind[]) => invoke<void>("set_place_kinds", { kinds }),

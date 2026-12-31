@@ -776,7 +776,6 @@ export const fr: Dict = {
   map_follow_descent: (m: string) => `Descente de ${m} m`,
   map_follow_level: "Même altitude que l’étape précédente",
   map_follow_why: {
-    ok: "",
     no_coords: "Non tracée : pas encore de coordonnées",
     unresolved: "Non tracée : aucune page ne répond à ce lien",
     not_a_place: "Non tracée : cette page n’est pas un Lieu",

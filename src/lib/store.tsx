@@ -33,10 +33,9 @@ import { NO_FILTERS, type Filters } from "./timeline";
 import type { TimelinePick } from "./timelinePick";
 import { inOrder, timelineFilterSetter, withKnownLanes, type FiltersUpdate } from "./timelineFilters";
 import { NO_PERIOD_FILTER, type Period, type PeriodFilter } from "./period";
-import type { MapFollow } from "./mapFollow";
 import { COLOR_BY, NO_MAP_FILTERS, type ColorBy, type CustomKind, type MapFilters } from "./map";
 import { mapTypeOf, type MapType } from "./atlasStyle";
-import { distanceUnitOf, type DistanceUnit } from "./mapFollow";
+import { distanceUnitOf, type DistanceUnit, type MapFollow } from "./mapFollow";
 import { RELOAD_EVERYTHING } from "./query";
 import {
   activePane,

@@ -3,7 +3,7 @@
 // Character's (#415) comes next, so the panel is fed a list of steps and
 // knows nothing of where they came from. Kept pure so it is tested once
 // (`test:unit`), as `src/lib/map.ts` is.
-import type { DatedProperty, DocSummary, EventLink, StopStatus } from "./api";
+import type { DatedProperty, DistanceUnit, DocSummary, EventLink, StopStatus } from "./api";
 import { yearOf } from "./timeline";
 import type { LatLon, MapFilters } from "./map";
 
@@ -86,8 +86,7 @@ export function stepAfterKey(key: string, i: number, count: number): number | nu
   return to == null || to < 0 || to >= count || to === i ? null : to;
 }
 
-/** What the Map counts distances in (the `distance_unit` setting). */
-export type DistanceUnit = "kilometres" | "miles";
+export type { DistanceUnit };
 
 /** The setting as saved, else kilometres: an older settings file has none. */
 export function distanceUnitOf(raw: string | null | undefined): DistanceUnit {
@@ -203,11 +202,11 @@ export function stepEvents(i: StepEventsInput): Map<string, StepEvent[]> {
     if (!list.some((e) => e.doc.id === doc.id)) list.push({ doc, names });
     out.set(l.subject, list);
   }
-  const key = (e: StepEvent) => {
+  const sortYear = (e: StepEvent) => {
     const y = years.get(e.doc.id);
     return y?.start ?? y?.end ?? Infinity;
   };
   for (const list of out.values())
-    list.sort((a, b) => Number(b.names) - Number(a.names) || key(a) - key(b) || a.doc.title.localeCompare(b.doc.title));
+    list.sort((a, b) => Number(b.names) - Number(a.names) || sortYear(a) - sortYear(b) || a.doc.title.localeCompare(b.doc.title));
   return out;
 }

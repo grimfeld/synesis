@@ -1,3 +1,5 @@
+import type { DistanceUnit, StopStatus } from "@/lib/api";
+
 export const en = {
   app: "Synesis",
   demo_banner: "Demo: a sample vault in your browser. Nothing you write is kept.",
@@ -854,20 +856,19 @@ export const en = {
   map_follow_close: "Stop following",
   map_follow_edit: "Edit Stops",
   map_follow_stops: "Stops",
-  map_follow_km: (n: string) => `${n} km`,
-  map_follow_mi: (n: string) => `${n} mi`,
   /** The hidden status line: which Stop is current, for a screen reader. */
   map_follow_status: (n: string, total: string, title: string) => `Stop ${n} of ${total}: ${title}`,
+  map_follow_km: (n: string) => `${n} km`,
+  map_follow_mi: (n: string) => `${n} mi`,
   map_follow_distance_past: (d: string, from: string) => `${d} from ${from}, the last Stop drawn`,
   map_follow_climb: (m: string) => `Climb of ${m} m`,
   map_follow_descent: (m: string) => `Descent of ${m} m`,
   map_follow_level: "Level with the Stop before",
   map_follow_why: {
-    ok: "",
     no_coords: "Not drawn: it has no coordinates yet",
     unresolved: "Not drawn: no page answers this link",
     not_a_place: "Not drawn: this page is not a Place",
-  } as Record<"ok" | "no_coords" | "unresolved" | "not_a_place", string>,
+  } as Record<Exclude<StopStatus, "ok">, string>,
   map_filter_books_button: "Books",
   /** The built-in Place kinds (PLAN §27.3). */
   place_kind: {
@@ -993,7 +994,7 @@ export const en = {
   settings_map: "Map",
   settings_distance_unit: "Distances",
   settings_distance_unit_hint: "Between a Journey's Stops, in a straight line. Heights stay in metres.",
-  settings_distance_unit_opts: { kilometres: "Kilometres", miles: "Miles" } as Record<"kilometres" | "miles", string>,
+  settings_distance_unit_opts: { kilometres: "Kilometres", miles: "Miles" } as Record<DistanceUnit, string>,
   change_vault: "Open another vault",
   documents: (n: number) => `${n} document${n === 1 ? "" : "s"}`,
   shortcut_capture: "Quick capture: ⌘⇧N (Ctrl+Shift+N)",

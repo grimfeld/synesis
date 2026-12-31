@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Check, Code, Copy, Download, FileText, FolderOpen, LogOut, RefreshCw, Scale, Settings } from "lucide-react";
-import { api, type DeviceInfo, type Lang, type SyncLocations } from "@/lib/api";
+import { api, DISTANCE_UNITS, type DeviceInfo, type Lang, type SyncLocations } from "@/lib/api";
 import { platformToKind } from "@/lib/syncRules";
 import { useQuery } from "@/lib/useQuery";
 import { useCommands } from "@/lib/commands";
 import { formatShortcut } from "@/lib/keys";
 import { useStore } from "@/lib/store";
-import type { DistanceUnit } from "@/lib/mapFollow";
+import { distanceUnitOf } from "@/lib/mapFollow";
 import { deliverLatest } from "@/lib/latest";
 import { checkForUpdate, installUpdate, isDesktopApp, useUpdater } from "@/lib/updater";
 import { LICENCE_URL, SOURCE_URL, openExternal } from "@/lib/links";
@@ -104,12 +104,12 @@ export function SettingsView() {
             </CardHeader>
             <CardContent className="grid gap-1.5">
               <Label htmlFor="settings-distance-unit">{t.settings_distance_unit}</Label>
-              <Select value={s.distanceUnit} onValueChange={(v) => s.setDistanceUnit(v as DistanceUnit)}>
+              <Select value={s.distanceUnit} onValueChange={(v) => s.setDistanceUnit(distanceUnitOf(v))}>
                 <SelectTrigger id="settings-distance-unit" className="w-48 max-w-full" data-testid="settings-distance-unit">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {(["kilometres", "miles"] as const).map((u) => (
+                  {DISTANCE_UNITS.map((u) => (
                     <SelectItem key={u} value={u} data-testid={`settings-distance-unit-${u}`}>
                       {t.settings_distance_unit_opts[u]}
                     </SelectItem>
