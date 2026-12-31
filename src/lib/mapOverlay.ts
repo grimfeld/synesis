@@ -1,9 +1,10 @@
 // Shapes over the MapLibre Map that stay elements of the page: Borders,
-// Journey routes and the Border being drawn. One SVG over the map's canvas
-// and under its pins. Each shape is projected once, when it is set, at the
-// Map's closest zoom; a move only changes its group's transform, so a frame
-// costs the same whatever the number of corners. Strokes do not scale
-// (`vector-effect` in index.css), so widths and dashes stay in screen pixels.
+// Journey routes, the Border being drawn and the measure's line. One SVG over
+// the map's canvas and under its pins. Each shape is projected once, when it
+// is set, at the Map's closest zoom; a move only changes its group's
+// transform, so a frame costs the same whatever the number of corners.
+// Strokes do not scale (`vector-effect` in index.css), so widths and dashes
+// stay in screen pixels.
 //
 // Kept as SVG rather than drawn into the map, like the pins (#418): a Border
 // opens its Hub on a click, shows its name on hover, and tests can find it by
@@ -25,7 +26,7 @@ export interface OverlayShape {
 }
 
 /** The overlay's groups, bottom to top. */
-export const OVERLAY_GROUPS = ["borders", "routes", "draft"] as const;
+export const OVERLAY_GROUPS = ["borders", "routes", "draft", "measure"] as const;
 export type OverlayGroup = (typeof OVERLAY_GROUPS)[number];
 
 /** What the map shows now, for the pure projection. */
@@ -93,7 +94,7 @@ export class ShapeOverlay {
       return { el, origin: { x: 0, y: 0 }, drawn: false };
     };
     // Bottom to top, in the order of OVERLAY_GROUPS.
-    this.groups = { borders: group("borders"), routes: group("routes"), draft: group("draft") };
+    this.groups = { borders: group("borders"), routes: group("routes"), draft: group("draft"), measure: group("measure") };
     // Over the canvas, under the pins MapLibre adds to the same container.
     const box = map.getCanvasContainer();
     box.insertBefore(this.svg, map.getCanvas().nextSibling);

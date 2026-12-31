@@ -201,6 +201,18 @@ export const en = {
   map_card_open_hub: "Open Hub",
   map_card_hidden: "Hidden by a filter, shown while this card is open",
   map_card_close: (name: string) => `Close ${name}`,
+  /** Measuring on the Map (spec #562): from a Place's card to another pin or any point. */
+  map_card_measure: "Measure from here",
+  map_measure: "Measure",
+  map_measure_help: (from: string) => `Choose another Place or any point on the Map to measure from ${from}.`,
+  /** What the line joins; `to` is null for a point that is not a Place. */
+  map_measure_between: (from: string, to: string | null) => (to ? `${from} to ${to}` : `${from} to the point chosen`),
+  /** `d` is the distance as `map_follow_km` or `map_follow_mi` says it. */
+  map_measure_distance: (d: string) => `${d} in a straight line`,
+  map_measure_higher: (m: string) => `${m} m higher`,
+  map_measure_lower: (m: string) => `${m} m lower`,
+  map_measure_level: "At the same height",
+  map_measure_close: "Stop measuring",
   /** A Cluster on the Map (PLAN §48): its lead's name and how many others; `n` formatted. */
   map_cluster_name: (lead: string, n: string) => `${lead} +${n}`,
   /** What a Cluster is read out as: what it shows ("Jerusalem +3"), then every Place it stands for. */
@@ -993,7 +1005,7 @@ export const en = {
   vault: "Vault",
   settings_map: "Map",
   settings_distance_unit: "Distances",
-  settings_distance_unit_hint: "Between a Journey's Stops, in a straight line. Heights stay in metres.",
+  settings_distance_unit_hint: "Between a Journey's Stops, and when measuring on the Map, in a straight line. Heights stay in metres.",
   settings_distance_unit_opts: { kilometres: "Kilometres", miles: "Miles" } as Record<DistanceUnit, string>,
   change_vault: "Open another vault",
   documents: (n: number) => `${n} document${n === 1 ? "" : "s"}`,
