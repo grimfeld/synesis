@@ -1187,6 +1187,8 @@ export const en = {
   places_on_map: "Show Places on map",
   /** The same entry, off: the page links to no Place in its text (a Board's do not count). */
   places_on_map_none: "This page links to no Place",
+  /** The same on a Chapter's or a Book's page (#564): nothing citing it links to a Place. */
+  places_on_map_none_cited: "Nothing citing this links to a Place",
   /** The strip at the top of the Map while it shows the Places of a page. */
   map_places_of: (title: string) => `Places of ${title}`,
   /** Its count of the page's Places with no position, which opens their list. */

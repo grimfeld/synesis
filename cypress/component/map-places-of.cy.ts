@@ -13,6 +13,9 @@ const FILES: Record<string, string> = {
     '---\ntype: note\ntitle: "Paul abroad"\n---\nFrom [[Jerusalem]] to [[Rome]], by [[Philippoi]] and [[Antioch|the city]], ' +
     "then [[Lystra]]. Then [[Paul]] again, and [[Rome]].\n",
   "Notes/lystra only.md": '---\ntype: note\ntitle: "Lystra only"\n---\nSee [[Lystra]].\n',
+  // Cites Acts 16 (#564): the Chapter's page and the Book's reach Philippi, by its Alias, and Lystra.
+  "Notes/second journey.md":
+    '---\ntype: note\ntitle: "Second journey"\n---\nFrom [[Lystra]] to [[Philippoi]] (Ac 16:1-12).\n',
   "Clippings/acts 16.md":
     '---\ntype: clipping\nsource: "[[Insight: Ephesus]]"\nlocator: "p. 9"\n---\n> Paul crossed to [[Philippi]].\n',
   "Compositions/board only.md": '---\ntype: composition\ntitle: "Board only"\n---\nNothing linked here.\n',
@@ -30,6 +33,13 @@ const at = () =>
     const [lat, lon] = $m.attr("data-center")!.split(",").map(Number);
     return { lat, lon, zoom: Number($m.attr("data-zoom")) };
   });
+
+/** Open the page of a Chapter or a Book through Open a Passage. */
+function openPassage(passage: string) {
+  cy.runCommand("Open a Passage");
+  cy.get("[data-testid=goto-passage] input").type(`${passage}{enter}`);
+  cy.hubTitle(passage);
+}
 
 /** From the page open now, Show Places on map by its header button, and wait for the Map to rest. */
 function showPlaces() {
@@ -184,5 +194,48 @@ describe("Map: the Places of a page", () => {
     });
     cy.get("[data-testid=map-places-close]").should("be.visible").click();
     cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+  });
+
+  it("from a Chapter fits the Places linked to by what cites it, and Back returns to the Chapter", () => {
+    openPassage("Acts 16");
+    cy.get("[data-testid=hub-places-map]").should("have.attr", "aria-disabled", "false").click();
+    mapSettled();
+    strip().find("[data-testid=map-places-of-title]").should("have.text", "Places of Acts 16");
+    pinOf("Philippi").should("not.have.class", "is-dimmed");
+    pinOf("Babylon").should("have.class", "is-dimmed");
+    // Lystra, linked by the citing Note, has no position.
+    cy.get("[data-testid=map-places-unplaced]").click();
+    cy.contains("[data-testid=map-places-unplaced-item]", "Lystra").should("exist");
+    // Back, as the Map has no header button for it.
+    cy.runCommand("Back");
+    cy.hubTitle("Acts 16");
+  });
+
+  it("from a Book's page, by its button or its Command, names the Book", () => {
+    openPassage("Acts 16");
+    cy.get("button[aria-label='Up one level']").click();
+    cy.hubTitle("Acts");
+    cy.get("[data-testid=hub-places-map]").should("have.attr", "aria-disabled", "false").click();
+    mapSettled();
+    strip().find("[data-testid=map-places-of-title]").should("have.text", "Places of Acts");
+    pinOf("Philippi").should("not.have.class", "is-dimmed");
+    cy.get("[data-testid=map-places-close]").click();
+    strip().should("not.exist");
+    openPassage("Acts 16");
+    cy.runCommand("Show Places on map");
+    mapSettled();
+    strip().find("[data-testid=map-places-of-title]").should("have.text", "Places of Acts 16");
+  });
+
+  it("is off on a Chapter nothing citing links a Place from, and the Command says so", () => {
+    openPassage("Leviticus 3");
+    cy.get("[data-testid=hub-places-map]")
+      .should("have.attr", "aria-disabled", "true")
+      .and("have.attr", "aria-label", "Nothing citing this links to a Place")
+      .click();
+    cy.get("[data-testid=map]").should("not.exist");
+    cy.runCommand("Show Places on map");
+    cy.contains("[data-sonner-toast]", "Nothing citing this links to a Place").should("be.visible");
+    cy.get("[data-testid=map]").should("not.exist");
   });
 });
