@@ -175,10 +175,14 @@ describe("Map", () => {
     it("keeps the choice when nothing is on the map to explain", () => {
       goToMap();
       mapSettled();
-      cy.get("[data-testid=map-search]").type("no such place at all");
+      // Corinth, of the Places Exodus mentions: none.
+      cy.get("[data-testid=map-books]").click();
+      cy.contains("[data-testid=map-filter-books] button", "Exodus").click();
+      cy.closePopover();
+      cy.get("[data-testid=map-search]").type("corin");
+      cy.get("[data-testid=map-search-only]").click();
       cy.get("[data-testid=map-legend]").should("not.exist");
-      cy.get("[data-testid=map-legend-open]").should("not.exist");
-      cy.get("[data-testid=map-type]").should("be.visible");
+      cy.get("[data-testid=map-panel] [data-testid=map-type]").should("be.visible");
     });
   });
 
@@ -246,7 +250,8 @@ describe("Map", () => {
     cy.get("[data-testid=map-cannot-draw]").should("be.visible");
     cy.get("[data-testid=map-cannot-draw-why]").should("contain", "WebGL2");
     cy.get("[data-testid=map] .maplibregl-canvas").should("not.exist");
-    cy.get("[data-testid=map-legend-open]").should("not.exist");
+    cy.get("[data-testid=map-panel]").should("not.exist");
+    cy.get("[data-testid=map-panel-open]").should("not.exist");
     cy.query<{ id: string }[]>({ kind: "places" }).then((places) => {
       cy.get("[data-testid=map-cannot-draw-place]").should("have.length", places.length);
     });
@@ -323,13 +328,20 @@ describe("Map", () => {
   // The four filter axes (PLAN §19.5): AND across them, OR within each.
   const markers = () => cy.get("[data-testid=map] [data-testid=map-pin]");
 
-  it("narrows to matching titles as you search", () => {
+  it("goes to the Place searched for and hides nothing; Show only matches narrows to it", () => {
     goToMap();
     markers().its("length").as("all", { type: "static" });
     cy.get("[data-testid=map-search]").type("corin");
+    cy.get("[data-testid=map-search-option]").should("have.length", 1).and("contain", "Corinth");
+    cy.get<number>("@all").then((n) => markers().should("have.length", n));
+    cy.get("[data-testid=map-search]").type("{enter}");
+    cy.docByTitle("Corinth").then((p) => cy.get("[data-testid=map-pin-card]").should("have.attr", "data-id", p.id));
+    cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "0");
+    cy.get("[data-testid=map-search]").type("corin");
+    cy.get("[data-testid=map-search-only]").click();
     markers().should("have.length", 1);
     cy.get("[data-testid=map] .map-name").should("contain", "Corinth");
-    cy.get("[data-testid=map-search]").clear();
+    cy.get("[data-testid=map-active-title-remove]").click();
     cy.get<number>("@all").then((n) =>
       markers().should("have.length", n),
     );
@@ -337,7 +349,12 @@ describe("Map", () => {
 
   it("shows the filtered-empty state and clears it", () => {
     goToMap();
-    cy.get("[data-testid=map-search]").type("nowhere at all");
+    // Corinth, of the Places Exodus mentions: none.
+    cy.get("[data-testid=map-books]").click();
+    cy.contains("[data-testid=map-filter-books] button", "Exodus").click();
+    cy.closePopover();
+    cy.get("[data-testid=map-search]").type("corin");
+    cy.get("[data-testid=map-search-only]").click();
     cy.get("[data-testid=map-empty]").should("be.visible");
     markers().should("have.length", 0);
     cy.get("[data-testid=map-empty-clear]").click();
@@ -345,22 +362,24 @@ describe("Map", () => {
     markers().its("length").should("be.greaterThan", 0);
   });
 
-  it("counts active filters on the popover badge", () => {
+  it("writes out each active filter in the row, and clears them all", () => {
     goToMap();
-    cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "0");
+    cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "0");
     cy.get("[data-testid=map-search]").type("corinth");
-    cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "1");
-    cy.get("[data-testid=map-filter]").click();
-    cy.get("[data-testid=map-mentioned-only]").check();
-    cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "2");
+    cy.get("[data-testid=map-search-only]").click();
+    cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "1");
+    cy.get("[data-testid=map-active-title]").should("contain", "corinth");
+    cy.get("[data-testid=map-mentioned-only]").click();
+    cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "2");
+    cy.get("[data-testid=map-active-mentioned]").should("exist");
     cy.get("[data-testid=map-filter-clear]").click();
-    cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "0");
+    cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "0");
   });
 
   it("filters to the Places a Book mentions", () => {
     goToMap();
     markers().its("length").as("all", { type: "static" });
-    cy.get("[data-testid=map-filter]").click();
+    cy.get("[data-testid=map-books]").click();
     // Book chips are only offered for Books that some Place is mentioned in.
     cy.contains("[data-testid=map-filter-books] button", "Exodus").click();
     cy.closePopover();
@@ -381,9 +400,9 @@ describe("Map", () => {
     // One polyline per drawable leg, plus an arrowhead on each.
     cy.get("[data-testid=map] .map-route").should("have.length.greaterThan", 0);
     cy.get("[data-testid=map] .map-arrow").should("have.length.greaterThan", 0);
-    // A Journey adds Places rather than hiding any: it is not a filter, so the
-    // Filter's badge stays at 0 and the Journeys button counts it instead.
-    cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "0");
+    // A Journey adds Places rather than hiding any: it is not a filter, so it is
+    // no entry of the row and the Journeys button counts it instead.
+    cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "0");
     cy.get("[data-testid=map-journeys]").should("have.attr", "data-active", "1");
   });
 
@@ -400,7 +419,7 @@ describe("Map", () => {
       .and("contain", "6");
   });
 
-  // Following a Journey Stop to Stop (PLAN §54).
+  // Following a Journey Stop to Stop (PLAN §56).
   it("follows Paul's second missionary journey to the end and back, past Troas, which has no position", () => {
     goToMap();
     view().then((before) => {
@@ -570,8 +589,12 @@ describe("Map", () => {
 
   it("shows a Journey's Stops even when the filters exclude them", () => {
     goToMap();
-    // A search that matches no Place at all would normally empty the Map.
-    cy.get("[data-testid=map-search]").type("zzzznowhere");
+    // Filters that leave no Place at all would normally empty the Map.
+    cy.get("[data-testid=map-books]").click();
+    cy.contains("[data-testid=map-filter-books] button", "Exodus").click();
+    cy.closePopover();
+    cy.get("[data-testid=map-search]").type("corin");
+    cy.get("[data-testid=map-search-only]").click();
     cy.get("[data-testid=map-empty]").should("be.visible");
     cy.get("[data-testid=map-journeys]").click();
     cy.contains("[data-testid=map-journey]", "Paul's second missionary journey").click();
@@ -619,12 +642,13 @@ describe("Map", () => {
   it("shows a Place a filter hides while its card is open, saying so, and keeps the filter", () => {
     goToMap();
     cy.get("[data-testid=map-search]").type("Jerusalem");
+    cy.get("[data-testid=map-search-only]").click();
     cy.openDoc("Rome");
     cy.get("[data-testid=hub-map]").click();
     mapSettled();
     cy.get("[data-testid=map-pin-card-hidden]").should("contain", "Hidden by a filter");
     cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("exist");
-    cy.get("[data-testid=map-search]").should("have.value", "Jerusalem");
+    cy.get("[data-testid=map-active-title]").should("contain", "Jerusalem");
     cy.get("[data-testid=map-pin-card-close]").click();
     cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("not.exist");
   });
@@ -732,16 +756,14 @@ describe("Map", () => {
 
   it("keeps the Book filter across a round-trip to a Hub", () => {
     goToMap();
-    cy.get("[data-testid=map-filter]").click();
-    cy.get("[data-testid=map-mentioned-only]").check();
-    cy.closePopover();
-    cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "1");
+    cy.get("[data-testid=map-mentioned-only]").click();
+    cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "1");
     cy.openDoc("Corinth");
     cy.hubTitle("Corinth");
     goToMap();
     // Persisted through engine settings (PLAN §19.13), so it survives.
-    cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "1");
-    cy.get("[data-testid=map-filter]").click();
+    cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "1");
+    cy.get("[data-testid=map-active-mentioned]").should("exist");
     cy.get("[data-testid=map-filter-clear]").click();
   });
 
@@ -771,18 +793,17 @@ describe("Map", () => {
     cy.get("[data-testid=map-legend]").should("be.visible");
     cy.get("[data-testid=map-legend-kind]").should("have.length", 5);
     cy.get("[data-testid=map-search]").type("sinai");
+    cy.get("[data-testid=map-search-only]").click();
     cy.get("[data-testid=map-legend-kind]").should("have.length", 1).and("contain", "Mountain");
   });
 
   it("colours chosen Books, splits a Place in both, and mutes the rest", () => {
     goToMap();
-    cy.get("[data-testid=map-filter]").click();
-    cy.get("[data-testid=map-color-by-book]").click();
+    cy.get("[data-testid=map-panel] [data-testid=map-color-by-book]").click();
     cy.get("[data-testid=map-color-values] button").contains("Exodus").click();
     cy.get("[data-testid=map-color-values] button").contains("1 Kings").click();
-    cy.closePopover();
-    // Colour hides nothing, so it does not count as a filter.
-    cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "0");
+    // Colour hides nothing, so it is no entry of the row.
+    cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "0");
     cy.contains("[data-testid=map-pin]", "Mount Sinai").should("have.attr", "data-colors", "--c-route-1");
     cy.contains("[data-testid=map-pin]", "Rome").should("have.class", "is-muted");
     cy.get("[data-testid=map-legend-color]").should("have.length", 2);
@@ -801,9 +822,7 @@ describe("Map", () => {
 
   it("keeps a Stop in its route's colour whatever the rule", () => {
     goToMap();
-    cy.get("[data-testid=map-filter]").click();
-    cy.get("[data-testid=map-color-by-none]").click();
-    cy.closePopover();
+    cy.get("[data-testid=map-panel] [data-testid=map-color-by-none]").click();
     cy.get("[data-testid=map-journeys]").click();
     cy.contains("[data-testid=map-journey]", "Paul's second missionary journey").click();
     cy.closePopover();
@@ -812,19 +831,17 @@ describe("Map", () => {
     cy.get("[data-testid=map-legend-journey]").should("contain", "Paul's second missionary journey");
   });
 
-  it("remembers Colour by across a round-trip, and the legend's state per Device", () => {
+  it("remembers Colour by across a round-trip, and the panel's state per Device", () => {
     goToMap();
-    cy.get("[data-testid=map-filter]").click();
-    cy.get("[data-testid=map-color-by-tag]").click();
-    cy.closePopover();
-    cy.get("[data-testid=map-legend-close]").click();
-    cy.get("[data-testid=map-legend]").should("not.exist");
+    cy.get("[data-testid=map-panel] [data-testid=map-color-by-tag]").click();
+    cy.get("[data-testid=map-panel-close]").click();
+    cy.get("[data-testid=map-panel]").should("not.exist");
+    cy.get("[data-testid=map-panel-open]").should("have.focus");
     cy.openDoc("Corinth");
     cy.hubTitle("Corinth");
     goToMap();
-    cy.get("[data-testid=map-legend-open]").click();
+    cy.get("[data-testid=map-panel-open]").click();
     cy.get("[data-testid=map-legend]").should("contain", "Tag");
-    cy.get("[data-testid=map-filter]").click();
     cy.get("[data-testid=map-color-by-tag]").should("have.attr", "data-state", "on");
     cy.get("[data-testid=map-color-by-kind]").click();
   });
@@ -918,6 +935,10 @@ describe("Map", () => {
     goToMap();
     cy.get("[data-testid=map]").should("exist");
     cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
+    // The slider shows once Period is opened.
+    cy.get("[data-testid=period-slider]").should("not.exist");
+    cy.get("[data-testid=period]").click();
+    cy.closePopover();
     cy.get("[data-testid=period-slider-from]").should("have.attr", "data-year", "-1099");
     cy.get("[data-testid=period-slider-to]").should("have.attr", "data-year", "-999");
     // The middle moves the whole Period: ten years later, same width.
@@ -947,9 +968,11 @@ describe("Map", () => {
     // Cleared on the Timeline, cleared on the Map.
     cy.get("[data-testid=period-clear]").click();
     goToMap();
-    cy.get("[data-testid=period-text]").should("contain", "Period");
-    cy.get("[data-testid=period-slider]").should("have.attr", "data-active", "false");
+    cy.get("[data-testid=period-text]").should("not.exist");
     cy.get("[data-testid=period-clear]").should("not.exist");
+    cy.get("[data-testid=period]").click();
+    cy.closePopover();
+    cy.get("[data-testid=period-slider]").should("have.attr", "data-active", "false");
   });
 
   it("marks the Events in the Period at their Place", () => {

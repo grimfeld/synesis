@@ -752,8 +752,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       eventLines: settings.timeline_all_event_lines ?? false,
     };
     setTimelineFiltersState(rawTimelineFilters.current);
-    // The Map splits the same way (PLAN §19.13): Books and mentioned-ness are
-    // preferences, Tag chips and the search start empty.
+    // The Map splits the same way (PLAN §19.13): Books, mentioned-ness and
+    // Colour by are preferences, the search starts empty; its Tags are the
+    // shared Period filter's.
     setMapFiltersState((f) => ({
       ...f,
       books: settings.map_books ?? [],

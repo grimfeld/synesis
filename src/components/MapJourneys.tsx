@@ -1,7 +1,7 @@
 // The Map's Journeys button and the list it opens (PLAN §19.3): each Journey
 // with its Dates, switched on to draw its route in its own colour, several at
 // once. A Journey added Places rather than hiding any, so it was never a filter
-// and has left the Filter's popover.
+// and has left the Map's filters.
 //
 // Each row is an `<li>` holding the switch and, beside it, Follow: the list
 // closes and the Map follows that Journey Stop to Stop (MapFollowPanel).

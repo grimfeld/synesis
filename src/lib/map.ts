@@ -1,19 +1,19 @@
-// Map filtering (PLAN §19): the pure predicate behind the Map view's four
+// Map filtering (PLAN §19): the pure predicate behind the Map view's own
 // filter axes, kept here so it is tested once (`test:unit`) and the view stays
 // a dumb map shell — the `src/lib/timeline.ts` (§16.13) precedent.
 //
 // The axes are AND across, OR within (§19.5). The Timeline's type axis is dead
 // here (everything is a Place) and its viewport cull is meaningless (the map is
-// a viewport; panning already culls), so the four are Tags, title search, the
-// Book a Place is mentioned in, and whether anything mentions it at all.
+// a viewport; panning already culls), so the Map's own are title search, the
+// Book a Place is mentioned in, and whether anything mentions it at all. Tags
+// are the shared filter's, the one the Timeline has too (lib/mapPeriod, spec
+// #533).
 import { unpackVerse, type BookMeta, type DocSummary, type Frontmatter, type GazetteerHit, type Lang, type NameEntry } from "./api";
 import { spanText } from "./events";
 import { fold } from "./names";
 
-/** What the Map's four filters currently restrict to (PLAN §19.5). */
+/** What the Map's own filters currently restrict to (PLAN §19.5). */
 export interface MapFilters {
-  /** Tags a Place must carry one of; empty means no Tag restriction. */
-  tags: string[];
   /** Substring of the title, folded; empty means no search restriction. */
   search: string;
   /** Book numbers a Place must be mentioned in one of; empty means no restriction. */
@@ -23,7 +23,7 @@ export interface MapFilters {
   /**
    * Journeys drawn as routes, by document id. Off by default (§19.3); one switched
    * on in the Journeys list (MapJourneys) draws the whole route and shows every Stop, whatever the other
-   * four filters say (§19.7).
+   * filters say (§19.7).
    */
   journeys: string[];
   /**
@@ -40,7 +40,6 @@ export interface MapFilters {
 }
 
 export const NO_MAP_FILTERS: MapFilters = {
-  tags: [],
   search: "",
   books: [],
   mentionedOnly: false,
@@ -59,7 +58,6 @@ export const NO_MAP_FILTERS: MapFilters = {
  */
 export function activeCount(f: MapFilters): number {
   return (
-    f.tags.length +
     f.books.length +
     (f.search.trim() ? 1 : 0) +
     (f.mentionedOnly ? 1 : 0)
@@ -67,9 +65,9 @@ export function activeCount(f: MapFilters): number {
 }
 
 
-/** What the four axes need to know about each Place beyond its summary. */
+/** What the axes, and the colours, need to know about each Place beyond its summary. */
 export interface PlaceFacts {
-  /** Tags on the Place itself. */
+  /** Tags on the Place itself: what Colour by Tag reads, and the Tags the shared filter offers. */
   tags: Map<string, string[]>;
   /** Book numbers the Place is mentioned in, from documents that link to it. */
   books: Map<string, number[]>;
@@ -84,7 +82,7 @@ export const NO_FACTS: PlaceFacts = {
 };
 
 /**
- * The Places left after the four filters. Facts are injected rather than
+ * The Places left after the Map's own filters. Facts are injected rather than
  * fetched so this stays pure; the view supplies them from the engine.
  */
 export function filterPlaces(
@@ -92,15 +90,10 @@ export function filterPlaces(
   f: MapFilters,
   facts: PlaceFacts = NO_FACTS,
 ): DocSummary[] {
-  const tags = new Set(f.tags.map(fold));
   const books = new Set(f.books);
   const needle = fold(f.search.trim());
   return places.filter((p) => {
     if (needle && !fold(p.title).includes(needle)) return false;
-    if (tags.size > 0) {
-      const own = facts.tags.get(p.id) ?? [];
-      if (!own.some((tg) => tags.has(fold(tg)))) return false;
-    }
     if (books.size > 0) {
       const own = facts.books.get(p.id) ?? [];
       if (!own.some((b) => books.has(b))) return false;
@@ -111,8 +104,8 @@ export function filterPlaces(
 }
 
 /**
- * The Tags offered as chips: only those present on Places, so a chip can never
- * match nothing (the §16.12 rule).
+ * The Tags Colour by Tag offers: only those present on Places, so a colour can
+ * never match nothing (the §16.12 rule).
  */
 export function placeTags(places: DocSummary[], facts: PlaceFacts): string[] {
   const seen = new Map<string, string>();

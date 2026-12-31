@@ -1,7 +1,7 @@
 // The Timeline's filters, one small component each (PLAN §16.3, §53): what is
 // inside a button's popover in the filter row on a computer, and a section of
 // the filter sheet on a phone (`TimelineFilterRow`). The Period's fields and
-// the list of Places are the Map row's (`PeriodBar`).
+// the list of Places are shared with the Map (`PeriodFilter`).
 import { useLayoutEffect, useRef } from "react";
 import { Eye } from "lucide-react";
 import type { DocType } from "@/lib/api";
