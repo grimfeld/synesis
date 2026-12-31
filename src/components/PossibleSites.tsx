@@ -136,6 +136,8 @@ export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string })
     );
   const removeSite = (s: PlaceSite) => {
     const next = rows[rows.indexOf(s) + 1];
+    // Its row is here: if it was removed before, it came back since.
+    removed.current.delete(siteKey(s));
     void save(
       { kind: "remove", site: siteRef(s) },
       next ? { on: "row", site: siteKey(next) } : { on: "add" },

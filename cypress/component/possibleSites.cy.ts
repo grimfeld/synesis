@@ -390,6 +390,28 @@ describe("Possible sites", () => {
     file("Emmaus").should("contain", 'possible_sites: ["Latrun abbey (31.838, 34.98)"]');
   });
 
+  it("Remove of a site removed before and added back is said too when it no longer fits", () => {
+    openPlace("Emmaus", LATRUN);
+    removeSite("Latrun").click();
+    names(["Qalunya", "Emmaus Nicopolis", "El Qubeibeh"]);
+    file("Emmaus").should("not.contain", "possible_sites");
+    adder().click();
+    nameBox().type("Latrun");
+    coords().type("31.838, 34.98");
+    saveSite();
+    dialog().should("not.exist");
+    const held = holdSave();
+    sure().click();
+    level("likely").click();
+    cy.menuClosed();
+    saving(held);
+    useMain("Latrun").click();
+    removeSite("Latrun").click();
+    cy.then(() => held.letGo());
+    cy.contains("[data-sonner-toast]", "Nothing was changed").should("be.visible");
+    site("Latrun").should("have.attr", "data-main");
+  });
+
   it("a cancelled dialog whose site is there already leaves the focus to the choice made since", () => {
     openPlace("Emmaus", LATRUN);
     const held = holdSave();
