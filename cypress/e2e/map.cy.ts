@@ -342,6 +342,7 @@ describe("Map", () => {
     markers().should("have.length", 1);
     cy.get("[data-testid=map] .map-name").should("contain", "Corinth");
     cy.get("[data-testid=map-active-title-remove]").click();
+    showAll(); // still close in on Corinth: the pins out of view are not drawn
     cy.get<number>("@all").then((n) =>
       markers().should("have.length", n),
     );
