@@ -1,6 +1,7 @@
-// The Map's bundled heights (ADR 0030): `public/atlas/heights/{z}/{x}/{y}.png`,
-// built by `scripts/atlas.mjs` from Mapzen's Terrain Tiles. Each is a lossless
-// Terrarium picture, 256 pixels square, holding a height in metres per pixel:
+// The Map's bundled heights (ADR 0030): `public/atlas/heights/{area}/{z}/{x}/{y}.webp`
+// (`tileUrl` in `heightTiles.ts`), built by `scripts/atlas.mjs` from Mapzen's
+// Terrain Tiles. Each is a Terrarium picture in lossless WebP
+// (`scripts/atlas-heights.mjs`), 256 pixels square, holding a height in metres per pixel:
 // (red·256 + green + blue/256) − 32768. Heights are whole metres at zooms 3
 // to 7 and quarter metres in the close-up zooms 8 to 11 (`atlas.json`'s
 // `heights` lists which tiles exist).

@@ -45,9 +45,9 @@ export interface AtlasData {
   heights: {
     encoding: "terrarium";
     tileSize: number;
-    /** Relative to ATLAS_BASE. */
+    /** Relative to ATLAS_BASE, with `{area}`, `{z}`, `{x}` and `{y}` to fill in (`tileUrl`). */
     url: string;
-    /** `wide` (zooms 3–6), `core` (7), `close` (8–11). */
+    /** By name, each under its own path: `wide` (zooms 3–6), `core` (7), `close` (8–11). Two may hold the same zoom. */
     areas: Record<string, HeightArea>;
   };
   /**

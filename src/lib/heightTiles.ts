@@ -1,11 +1,12 @@
 // The Map's height tiles at every zoom (ADR 0030): what the Map's relief
 // draws from. The bundle (`public/atlas/heights`, indexed in `atlas.json`)
-// holds three areas, each at its own zooms (`planTile`); a tile it lacks is
-// made here from the nearest coarser tile it has, enlarged smoothly and
-// through its heights (`enlarge`), so the ground grows soft rather than
-// blank. A closer area eases into the coarser heights around it
-// (`blendInside`). Past the widest area the land is flat, and the heights
-// fade out towards its limit (`fadeAtLimit`).
+// holds areas, each at its own zooms, under its own path (`tileUrl`); two
+// may hold the same zoom, and there the finest is drawn (`finestFirst`,
+// `planTile`) and read (`heightPixel`). A tile it lacks is made here from the
+// nearest coarser tile it has, enlarged smoothly and through its heights
+// (`enlarge`), so the ground grows soft rather than blank. A closer area eases
+// into the coarser heights around it (`blendInside`). Past the widest area the
+// land is flat, and the heights fade out towards its limit (`fadeAtLimit`).
 //
 // Pure: `maplibre.ts` fetches and decodes the pictures and hands them here.
 import type { AtlasData } from "./atlasStyle";
@@ -19,13 +20,37 @@ export interface TileId {
   y: number;
 }
 
-/** Whether the bundle has this tile. */
-export function hasTile(index: HeightIndex, t: TileId): boolean {
-  for (const area of Object.values(index.areas)) {
-    const r = area.tiles[String(t.z)];
-    if (r && t.x >= r[0] && t.x <= r[2] && t.y >= r[1] && t.y <= r[3]) return true;
-  }
-  return false;
+/** A tile of the bundle: one area's tile. */
+export interface AreaTile extends TileId {
+  /** The area's name, a key of the index's `areas`. */
+  area: string;
+}
+
+/** Whether `area` has tile `t`. */
+function holds(area: HeightIndex["areas"][string] | undefined, t: TileId): boolean {
+  const r = area?.tiles[String(t.z)];
+  return !!r && t.x >= r[0] && t.x <= r[2] && t.y >= r[1] && t.y <= r[3];
+}
+
+/** Whether the bundle has this tile: in its own area, or in any area when `t` names none. */
+export function hasTile(index: HeightIndex, t: TileId | AreaTile): boolean {
+  if ("area" in t) return holds(index.areas[t.area], t);
+  return Object.values(index.areas).some((a) => holds(a, t));
+}
+
+/** Where a bundled tile is, relative to ATLAS_BASE: the index's URL template, filled in. */
+export function tileUrl(index: HeightIndex, t: AreaTile): string {
+  return index.url.replace("{area}", t.area).replace("{z}", String(t.z)).replace("{x}", String(t.x)).replace("{y}", String(t.y));
+}
+
+/**
+ * The bundle's areas, finest first: the one with the closest zooms, then by
+ * its furthest zoom. Where two hold the same zoom, the first is drawn and read.
+ */
+export function finestFirst(index: HeightIndex): (HeightIndex["areas"][string] & { name: string })[] {
+  return Object.entries(index.areas)
+    .map(([name, a]) => ({ ...a, name }))
+    .sort((a, b) => b.maxZoom - a.maxZoom || b.minZoom - a.minZoom);
 }
 
 /** The tile size of the bundle, in pixels. */
@@ -224,7 +249,7 @@ type Box = [number, number, number, number];
 
 /** One layer of a tile's heights: a bundled tile, kept `inside` an area's bounds and eased out over `band` degrees. */
 export interface TileStep {
-  src: TileId;
+  src: AreaTile;
   /** West, south, east, north; absent where the step covers the whole tile. */
   inside?: Box;
   band?: number;
@@ -239,16 +264,15 @@ export interface TileStep {
  * the close-up detail ends. Empty past the widest heights: flat land.
  */
 export function planTile(index: HeightIndex, t: TileId, size = TILE_SIZE): TileStep[] {
-  const areas = Object.values(index.areas).sort((a, b) => b.minZoom - a.minZoom);
+  const areas = finestFirst(index);
   const [w, s, e, n] = tileBox(t, size);
   const steps: TileStep[] = [];
   for (const [i, area] of areas.entries()) {
     if (t.z < area.minZoom) continue;
     const zs = Math.min(t.z, area.maxZoom);
     const k = t.z - zs;
-    const src = { z: zs, x: Math.floor(t.x / 2 ** k), y: Math.floor(t.y / 2 ** k) };
-    const r = area.tiles[String(zs)];
-    if (!r || src.x < r[0] || src.x > r[2] || src.y < r[1] || src.y > r[3]) continue;
+    const src = { area: area.name, z: zs, x: Math.floor(t.x / 2 ** k), y: Math.floor(t.y / 2 ** k) };
+    if (!holds(area, src)) continue;
     // The widest area is the ground under all; its limit fades instead (`fadeAtLimit`).
     if (i === areas.length - 1) {
       steps.unshift({ src });
@@ -321,24 +345,27 @@ export function smoothForContours(heights: Float32Array, size = TILE_SIZE, passe
 
 /** A point's pixel in a bundled tile: column `x` and row `y` of `tile`. */
 export interface HeightPixel {
-  tile: TileId;
+  tile: AreaTile;
   x: number;
   y: number;
 }
 
 /**
  * Where the bundle holds the height at `at` (latitude, longitude): the pixel
- * of the closest-zoom tile it has there, or null past every area's tiles.
+ * of the closest-zoom tile it has there, of the finest area holding that
+ * zoom (`finestFirst`), or null past every area's tiles.
  */
 export function heightPixel(index: HeightIndex, [lat, lon]: [number, number], size = TILE_SIZE): HeightPixel | null {
-  const zooms = Object.values(index.areas).flatMap((a) => Object.keys(a.tiles).map(Number));
+  const areas = finestFirst(index);
+  const zooms = [...new Set(areas.flatMap((a) => Object.keys(a.tiles).map(Number)))].sort((a, b) => b - a);
   const r = (lat * Math.PI) / 180;
-  for (const z of [...new Set(zooms)].sort((a, b) => b - a)) {
+  for (const z of zooms) {
     const n = 2 ** z * size;
     const gx = ((lon + 180) / 360) * n;
     const gy = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n;
-    const tile = { z, x: Math.floor(gx / size), y: Math.floor(gy / size) };
-    if (hasTile(index, tile)) return { tile, x: Math.floor(gx) - tile.x * size, y: Math.floor(gy) - tile.y * size };
+    const at = { z, x: Math.floor(gx / size), y: Math.floor(gy / size) };
+    const area = areas.find((a) => holds(a, at));
+    if (area) return { tile: { area: area.name, ...at }, x: Math.floor(gx) - at.x * size, y: Math.floor(gy) - at.y * size };
   }
   return null;
 }
@@ -351,7 +378,7 @@ export function heightPixel(index: HeightIndex, [lat, lon]: [number, number], si
 export async function readHeight(
   index: HeightIndex,
   at: [number, number],
-  read: (t: TileId) => Promise<Float32Array | null>,
+  read: (t: AreaTile) => Promise<Float32Array | null>,
   size = TILE_SIZE,
 ): Promise<number | null> {
   const p = heightPixel(index, at, size);
