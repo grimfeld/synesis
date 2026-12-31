@@ -9,7 +9,6 @@ import { useCallback } from "react";
 import { namesApi, type NameEntry } from "@/lib/api";
 import type { KindDef } from "@/lib/map";
 import { mapMatchState, searchPlaces, type PlaceMatch } from "@/lib/mapSearch";
-import { focusHubOnOpen } from "@/lib/hubFocus";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
@@ -27,7 +26,7 @@ export type MapSearchProps = {
   loaded: boolean;
   /** The box takes the row's width (a phone's row). */
   wide?: boolean;
-  /** Go to this Place, which has somewhere on the Map, and open its card. */
+  /** A match was chosen: go to it and open its card, or open its Hub when it has nowhere on the Map. */
   onGo: (id: string) => void;
   /** Set the title filter. */
   onShowOnly: (text: string) => void;
@@ -55,12 +54,6 @@ export function MapSearch({ kindById, drawn, bordered, loaded, wide = false, onG
       state,
     };
   };
-  const choose = ({ doc }: PlaceMatch) => {
-    if (mapMatchState(doc, facts) !== "unplaced") return onGo(doc.id);
-    focusHubOnOpen(doc.id);
-    s.openDoc(doc.id);
-  };
-
   return (
     <SearchList
       testid="map-search"

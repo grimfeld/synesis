@@ -16,6 +16,7 @@ import { useBorders, useRegionIds } from "@/lib/useBorders";
 import { isRegion } from "@/lib/border";
 import { BorderDrawing } from "@/components/BorderDrawing";
 import { useFillKinds } from "@/lib/fillKinds";
+import { focusHubOnOpen } from "@/lib/hubFocus";
 import {
   activeCount,
   bezierLeg,
@@ -784,13 +785,22 @@ export function MapView() {
     return ids;
   }, [byFilters, regionMiddles, inPeriod.regions]);
   const bordered = useMemo(() => new Set(regionMiddles.keys()), [regionMiddles]);
-  /** Go to a Place the search found and open its card, the focus in it; it shows whatever the filters say. */
+  /**
+   * Go to a Place the search found and open its card, the focus in it; it
+   * shows whatever the filters say. One with nowhere on the Map opens its Hub.
+   */
   const goTo = (id: string) => {
     const p = placesById.current.get(id);
     const at: LatLon | undefined = p && p.lat != null && p.lon != null ? [p.lat, p.lon] : regionMiddles.get(id);
     const m = map.current;
-    if (!at || !m || cannotDraw) return openPage.current(id);
+    if (!at || !m || cannotDraw) {
+      // Its Hub instead; while a Border is drawn, nothing leaves the Map.
+      if (!drawingRef.current) focusHubOnOpen(id);
+      return openPage.current(id);
+    }
     m.easeTo({ center: [at[1], at[0]], zoom: Math.max(m.getZoom(), SOUGHT_ZOOM), duration: 400 });
+    // While a Border is drawn the Map only goes there, the focus staying in the search box.
+    if (drawingRef.current) return;
     if (cardOf?.id === id) {
       if (!cardOf.reveal) setCardOf({ ...cardOf, reveal: true });
       pane.current?.querySelector<HTMLElement>("[data-testid=map-pin-card]")?.focus();

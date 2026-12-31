@@ -152,6 +152,46 @@ describe("Map search", () => {
     cy.get("[data-testid=hub-page]").should("have.focus");
   });
 
+  it("opens no card and leaves no Border drawing while one is being drawn, the focus staying in the box", () => {
+    cy.bridge("create_document", { docType: "place", title: "Cy Nowhere", fields: {} });
+    cy.openApp();
+    cy.openDoc("Egypt");
+    cy.get("[data-testid=hub-border-draw]").click();
+    cy.get("[data-testid=border-toolbar]").should("be.visible");
+    mapSettled();
+    cy.get(search).type("corinth{enter}");
+    centredOn([37.9058, 22.8787]);
+    card().should("not.exist");
+    cy.get(search).should("have.focus");
+    // With no position there is only its Hub to open, which would leave the drawing.
+    cy.get(search).type("cy nowh{enter}");
+    cy.get(search).should("have.value", "").and("have.focus");
+    cy.get("[data-testid=hub-page]").should("not.exist");
+    cy.get("[data-testid=border-toolbar]").should("be.visible");
+    card().should("not.exist");
+  });
+
+  it("takes the focus to a card already open, its Place then drawn whatever the filters say", () => {
+    openMap();
+    cy.docByTitle("Corinth").then((p) => {
+      cy.contains(pins, "Corinth").click({ force: true });
+      card().should("have.attr", "data-id", p.id);
+      cy.get(search).type("corinth{enter}");
+      cy.focused().should("have.attr", "data-testid", "map-pin-card");
+      cy.get("[data-testid=map-books]").click();
+      cy.contains("[data-testid=map-filter-books] button", "Exodus").click();
+      cy.closePopover();
+      active(1);
+      // The filter moved the view: chosen again, its Place is there to go to, and drawn.
+      mapSettled();
+      card().should("have.attr", "data-id", p.id);
+      cy.get(search).type("corinth{enter}");
+      cy.focused().should("have.attr", "data-testid", "map-pin-card");
+      centredOn([37.9058, 22.8787]);
+      cy.get(`${pins}[data-id="${p.id}"]`).should("exist");
+    });
+  });
+
   it("is used from the keyboard: arrows, Enter on the first match, Escape for the list, then for the text, the focus staying in the box", () => {
     openMap();
     cy.get(search).type("e");

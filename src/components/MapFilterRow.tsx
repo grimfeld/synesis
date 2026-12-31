@@ -185,9 +185,10 @@ export function MapFilterRow({
           <MapSearch
             {...search}
             wide
-            // What it opens takes the focus.
+            // What it opens takes the focus; while a Border is drawn nothing
+            // opens, and the box stays with it.
             onGo={(id) => {
-              setSearching(false);
+              if (!s.borderDraw) setSearching(false);
               search.onGo(id);
             }}
             onShowOnly={(text) => {
