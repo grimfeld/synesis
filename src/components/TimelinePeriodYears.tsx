@@ -4,7 +4,7 @@ import { ScanLine } from "lucide-react";
 import type { PeriodFields } from "@/lib/usePeriodFields";
 import { useT } from "@/i18n";
 import { hold } from "@/lib/useCombobox";
-import { PeriodYears } from "@/components/PeriodBar";
+import { PeriodYears } from "@/components/PeriodFilter";
 import { Button } from "@/components/ui/button";
 
 export function TimelinePeriodYears({

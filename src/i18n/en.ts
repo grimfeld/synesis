@@ -176,7 +176,6 @@ export const en = {
   period: "Period",
   period_from: "From",
   period_to: "To",
-  period_clear: "Clear Period",
   period_undated: (n: number) => `${n} undated not shown`,
   period_places: "Places",
   period_places_search: "Find a Place",
@@ -207,6 +206,7 @@ export const en = {
   period_slider_from: "Start of the Period",
   period_slider_to: "End of the Period",
   period_slider_middle: "Move the Period",
+  period_slider_close: "Close the slider",
   tl_mini_events: "Events",
   // The Timeline's axis labels. A Date's written era words come from the
   // engine (`date_words`), not from here.
@@ -825,6 +825,7 @@ export const en = {
   map_show_all: "Show all",
   map_show_all_hint: "Fit every Place shown",
   map_filter_journeys: "Journeys",
+  map_filter_books_button: "Books",
   /** The built-in Place kinds (PLAN §27.3). */
   place_kind: {
     settlement: "Settlement",
@@ -921,7 +922,8 @@ export const en = {
   map_color_other: "Other",
   map_color_remove: (name: string) => `Stop colouring ${name}`,
   map_legend: "Legend",
-  map_legend_hide: "Hide legend",
+  map_panel: "Display",
+  map_panel_hide: "Hide the map type, colours and legend",
   map_legend_kinds: "Kinds",
   map_legend_colour: "Colour",
   map_type: "Map type",

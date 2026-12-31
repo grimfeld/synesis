@@ -4,6 +4,7 @@ import {
   api,
   type DatedProperty,
   type DocSummary,
+  type DocTag,
   type EventLink,
   type Journey,
   type KindSuggestion,
@@ -48,8 +49,9 @@ import {
   type RoutePoint,
 } from "@/lib/map";
 import { pinIconSvg } from "@/lib/pinIcons";
-import { mapInPeriod, type EventMark } from "@/lib/mapPeriod";
-import { isFiltered, NO_PERIOD_FILTER, ordered } from "@/lib/period";
+import { mapInPeriod, mapTagChoices, type EventMark } from "@/lib/mapPeriod";
+import { isFiltered, ordered } from "@/lib/period";
+import { useClearMapFilters } from "@/lib/useClearMapFilters";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { sliderExtent } from "@/lib/periodSlider";
 import { yearOf } from "@/lib/timeline";
@@ -62,14 +64,15 @@ import { useStore } from "@/lib/store";
 import { cssVar, esc } from "@/lib/utils";
 import { useLang, useT } from "@/i18n";
 import { ViewHeader } from "@/components/ViewHeader";
-import { MapFilters } from "@/components/MapFilters";
+import { MapFilterRow } from "@/components/MapFilterRow";
+import { byTestid, useRowFocus } from "@/components/FilterRow";
+import { MapColorBy } from "@/components/MapColorBy";
 import { MapLegend } from "@/components/MapLegend";
+import { MapPanel } from "@/components/MapPanel";
 import { MapTypeChoice } from "@/components/MapTypeChoice";
 import { MapCannotDraw } from "@/components/MapCannotDraw";
 import { MapPinCard } from "@/components/MapPinCard";
 import { MapCardParts } from "@/components/MapCardParts";
-import { PeriodBar } from "@/components/PeriodBar";
-import { PeriodSlider } from "@/components/PeriodSlider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -176,6 +179,8 @@ export function MapView() {
   const revealed = cardOf?.reveal ? cardOf.id : null;
   // The Map's box, the card included: where the focus is looked for.
   const pane = useRef<HTMLDivElement>(null);
+  // The whole view, header and filter row included: where the row looks for what takes the focus.
+  const view = useRef<HTMLDivElement>(null);
   const openCard = useRef<(id: string, by: "pointer" | "keyboard", event?: string) => void>(() => {});
   openCard.current = (id, by, event) => {
     if (drawingRef.current) return;
@@ -194,8 +199,9 @@ export function MapView() {
     setCardOf(null);
     openDoc.current(id);
   };
-  // The Map is narrow (a phone, a narrow Pane): the card is a sheet.
-  const [narrow, setNarrow] = useState(false);
+  // The Map is narrow (a phone, a narrow Pane): the card is a sheet. Null
+  // until the Map is measured, so the panel does not open on a phone first.
+  const [narrow, setNarrow] = useState<boolean | null>(null);
   const placesById = useRef(new Map<string, DocSummary>());
 
   // Three reads, three answers about what is stale. A Place's own page moves
@@ -219,25 +225,28 @@ export function MapView() {
   });
   // The Period (CONTEXT.md) needs every Date, which Place each Event names,
   // and who is in which Place, so it can keep what overlaps it, mark Events at
-  // their Place, and say who is there.
+  // their Place, and say who is there; with every document's Tags, dated or
+  // not, the shared Tags offer those of what is tied to a Place.
   const { data: datedData } = useQuery<{
     rows: DatedProperty[];
     links: EventLink[];
     ties: PlaceTie[];
     members: RegionMember[];
+    docTags: DocTag[];
   }>({
     key: [],
     deps: { any: true },
     fetch: async () => {
       // `members`: the Places inside each region's Border, so a chosen region
       // takes them in (ADR 0023).
-      const [rows, links, ties, members] = await Promise.all([
+      const [rows, links, ties, members, docTags] = await Promise.all([
         api.timeline(),
         api.eventLinks(),
         api.placeTies(),
         api.regions(),
+        api.docTags(),
       ]);
-      return { rows, links, ties, members };
+      return { rows, links, ties, members, docTags };
     },
   });
   // Places the gazetteer could give a kind (PLAN §27.13), for the legend's offer.
@@ -322,7 +331,7 @@ export function MapView() {
   );
   // What the Map's own filters and the Period keep, as one value: the view may
   // move when it changes (`viewAfterFilter`), never while the slider is held.
-  const filterKey = JSON.stringify([mf.tags, mf.search, mf.books, mf.mentionedOnly, mf.journeys, pf]);
+  const filterKey = JSON.stringify([mf.search, mf.books, mf.mentionedOnly, mf.journeys, pf]);
   const [sliding, setSliding] = useState(false);
 
   // The Journeys being drawn, in the order their chips were offered, so a
@@ -381,12 +390,24 @@ export function MapView() {
   }, [routes]);
 
   const tagChips = useMemo(() => placeTags(places, facts), [places, facts]);
+  const tagChoices = useMemo(
+    () => mapTagChoices(facts.tags, datedData?.docTags ?? [], datedData?.ties ?? [], datedData?.links ?? []),
+    [facts, datedData],
+  );
   const bookChips = useMemo(() => placeBooks(places, facts), [places, facts]);
   const journeyChips = useMemo(
     () => inPeriod.journeys.map((j) => ({ id: j.doc.id, title: j.doc.title })),
     [inPeriod.journeys],
   );
   const filtered = isFiltered(pf, activeCount(mf));
+  const clearFilters = useClearMapFilters();
+  // Clear filters in the empty Map goes with the message: the row's first
+  // button (Filter on a phone) takes the focus.
+  const rowFocus = useRowFocus(view);
+  const clearFromEmpty = () => {
+    rowFocus.later(byTestid(narrow ? "map-filter" : "period"));
+    clearFilters();
+  };
 
   // Event marks at the Places on screen, numbered per Place so they stack.
   const marks = useMemo(() => {
@@ -479,9 +500,10 @@ export function MapView() {
     m.once("load", () => (el.dataset.ready = "true"));
     mark();
     // MapLibre skips its own observer's first report, so a box that changed
-    // before it (the Period row arriving above the map) would leave the map
+    // before it (the filter row or its slider arriving above the map) would leave the map
     // drawn for the old size, off centre and with pins off their places.
     // The Tutorial panel docking beside the Map changes it too.
+    setNarrow(el.clientWidth < NARROW);
     const ro = new ResizeObserver(() => {
       setNarrow(el.clientWidth < NARROW);
       const c = m.getCanvas();
@@ -902,7 +924,7 @@ export function MapView() {
   }, [show, ready, loaded, journeys, borders, rawFacts, replaceView]);
 
   return (
-    <div className="flex h-full flex-col">
+    <div ref={view} className="flex h-full flex-col">
       <ViewHeader title={t.views.map} icon={<MapPin />} tutorials={{ kind: "map" }}>
         <span className="hidden truncate text-xs text-muted-foreground md:inline">{places.length === 0 ? t.no_places : t.map_hint}</span>
         <div className="ml-auto flex items-center gap-1">
@@ -918,14 +940,6 @@ export function MapView() {
               className="h-8 w-40 pl-7 text-xs"
             />
           </div>
-          <MapFilters
-            filters={mf}
-            onChange={s.setMapFilters}
-            tags={tagChips}
-            books={bookChips}
-            journeys={journeyChips}
-            bookName={bookName}
-          />
           <Button
             size="sm"
             variant="outline"
@@ -937,9 +951,17 @@ export function MapView() {
           </Button>
         </div>
       </ViewHeader>
-      <PeriodBar undated={inPeriod.undated}>
-        {extent && <PeriodSlider extent={extent} onHold={setSliding} />}
-      </PeriodBar>
+      <MapFilterRow
+        phone={narrow === true}
+        root={view}
+        tagChoices={tagChoices}
+        books={bookChips}
+        journeys={journeyChips}
+        bookName={bookName}
+        extent={extent}
+        undated={inPeriod.undated}
+        onSliderHold={setSliding}
+      />
       {/* Isolated: the overlays' z-[1000] (above the map's controls and pins) stacks only
           within the Map, so the mobile sheet and the dialogs (z-50) cover them. */}
       <div
@@ -989,7 +1011,7 @@ export function MapView() {
             card={card}
             height={cardHeight}
             marks={marks.filter((m) => m.place === card.id).length}
-            sheet={narrow}
+            sheet={narrow === true}
             focus={cardOf?.focus ?? false}
             hidden={hiddenByFilter}
             onClose={() => closeCard("pin")}
@@ -1006,34 +1028,43 @@ export function MapView() {
             )}
           </MapPinCard>
         )}
-        {/* The map type, and the legend under it, over the map's bottom-left corner;
+        {/* The panel (Map type, Colour by, the legend) over the map's bottom-left corner;
             hidden behind a card that is a sheet, and out of the tab order with it. */}
         {!cannotDraw && (
           <div
             className={
-              "pointer-events-none absolute bottom-7 left-3 z-[1000] flex max-h-[calc(100%-2.5rem)] max-w-[calc(100%-1.5rem)] flex-col items-start gap-2" +
+              "pointer-events-none absolute bottom-7 left-3 z-[1000] flex max-h-[calc(100%-2.5rem)] max-w-[calc(100%-1.5rem)] flex-col items-start" +
               (narrow && card && cardAt ? " invisible" : "")
             }
           >
-            <MapTypeChoice value={s.mapType} onChange={s.setMapType} />
-            {shown.length > 0 && (
-              <MapLegend
-                kinds={legend.kinds}
-                plain={legend.plain}
-                other={legend.other}
-                colorBy={mf.colorBy}
-                colored={mf.colored.map((v) => ({
-                  value: v,
-                  name: mf.colorBy === "book" ? bookName(Number(v)) : v,
-                }))}
-                onUncolor={(v) =>
-                  s.setMapFilters({ ...mf, colored: mf.colored.filter((x) => x !== v) })
-                }
-                journeys={routes.map((r) => ({ id: r.id, title: r.title, token: r.color }))}
-                fillable={fillableData?.length ?? 0}
-                onFill={() => fillKinds().catch(console.error)}
+            <MapPanel narrow={narrow}>
+              <MapTypeChoice value={s.mapType} onChange={s.setMapType} />
+              <MapColorBy
+                filters={mf}
+                onChange={s.setMapFilters}
+                tags={tagChips}
+                books={bookChips}
+                bookName={bookName}
               />
-            )}
+              {shown.length > 0 && (
+                <MapLegend
+                  kinds={legend.kinds}
+                  plain={legend.plain}
+                  other={legend.other}
+                  colorBy={mf.colorBy}
+                  colored={mf.colored.map((v) => ({
+                    value: v,
+                    name: mf.colorBy === "book" ? bookName(Number(v)) : v,
+                  }))}
+                  onUncolor={(v) =>
+                    s.setMapFilters({ ...mf, colored: mf.colored.filter((x) => x !== v) })
+                  }
+                  journeys={routes.map((r) => ({ id: r.id, title: r.title, token: r.color }))}
+                  fillable={fillableData?.length ?? 0}
+                  onFill={() => fillKinds().catch(console.error)}
+                />
+              )}
+            </MapPanel>
           </div>
         )}
         {!cannotDraw && places.length > 0 && shown.length === 0 && (
@@ -1047,16 +1078,7 @@ export function MapView() {
                 variant="outline"
                 className="pointer-events-auto"
                 data-testid="map-empty-clear"
-                onClick={() => {
-                  s.setMapFilters({
-                    ...mf,
-                    tags: [],
-                    books: [],
-                    search: "",
-                    mentionedOnly: false,
-                  });
-                  s.setPeriodFilter(NO_PERIOD_FILTER);
-                }}
+                onClick={clearFromEmpty}
               >
                 {t.tl_filter_clear}
               </Button>

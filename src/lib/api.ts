@@ -1267,6 +1267,7 @@ export type Query =
   | { kind: "eventLinks" }
   | { kind: "eventCharacters" }
   | { kind: "timelineTags" }
+  | { kind: "docTags" }
   | { kind: "placeTies"; id: string | null }
   | { kind: "kinship" }
   | { kind: "journeys" }
@@ -1539,6 +1540,8 @@ export const api = {
   eventCharacters: () =>
     query<EventCharacters[]>({ kind: "eventCharacters" }),
   timelineTags: () => query<DocTag[]>({ kind: "timelineTags" }),
+  /** Every (document, Tag) pair, dated or not, for the Map's Tag filter. */
+  docTags: () => query<DocTag[]>({ kind: "docTags" }),
   /** Every Character↔Place tie, or only those touching one Character or Place. */
   placeTies: (id: string | null = null) =>
     query<PlaceTie[]>({ kind: "placeTies", id }),
