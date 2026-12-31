@@ -280,8 +280,8 @@ describe("Map: the row of filters on a phone", () => {
   it("holds every filter in the sheet, with Clear filters, closing back to Filter", () => {
     cy.get("[data-testid=map-filter]").click();
     cy.get(sheet).should("have.focus").within(() => {
-      // Journeys to draw, until their own panel (#415).
-      cy.get("[data-testid=map-filter-journeys] button").should("have.length.greaterThan", 0);
+      // Journeys are not filters: they have their own button (spec #544).
+      cy.get("[data-testid=map-filter-journeys]").should("not.exist");
       cy.get("[data-testid=period-from]").type("1100");
       cy.get("[data-testid=period-to]").type("1");
       cy.get("[data-testid=period-to-era]").click();

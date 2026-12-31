@@ -1553,11 +1553,9 @@ function JourneySection({
         variant="outline"
         className="mt-3"
         data-testid="journey-show-on-map"
-        onClick={() => {
-          // The route is on before the Map opens, which fits all of it.
-          s.setMapFilters({ ...s.mapFilters, journeys: [id] });
-          s.navigate({ kind: "map", show: { journey: id } });
-        }}
+        // The Map follows it (spec #544): draws and fits the route, and opens
+        // the panel; closing that puts the Map's filters back as they were.
+        onClick={() => s.navigate({ kind: "map", show: { journey: id } })}
       >
         <MapPin />
         {t.show_on_map}

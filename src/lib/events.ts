@@ -9,8 +9,13 @@ export function eventDateText(doc: {
   end: string | null;
 }): string | null {
   if (doc.type !== "event") return null;
-  const start = doc.start?.trim() || null;
-  const end = doc.end?.trim() || null;
+  return spanText(doc.start, doc.end);
+}
+
+/** A `start` and an `end` as written, joined as `eventDateText` joins them. */
+export function spanText(startText: string | null | undefined, endText: string | null | undefined): string | null {
+  const start = startText?.trim() || null;
+  const end = endText?.trim() || null;
   if (start && end) return `${start} – ${end}`;
   if (start) return start;
   if (end) return `– ${end}`;

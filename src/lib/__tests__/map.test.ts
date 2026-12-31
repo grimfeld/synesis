@@ -4,6 +4,7 @@ import type { DocSummary, GazetteerHit, NameEntry } from "../api";
 import { FRONTMATTER } from "../docTypes";
 import {
   activeCount,
+  journeyDates,
   hasPin,
   hiddenLabels,
   kindCatalogue,
@@ -156,7 +157,7 @@ describe("activeCount", () => {
     expect(activeCount(NO_MAP_FILTERS)).toBe(0);
   });
 
-  it("does not count Journey chips, which add Places rather than hide them", () => {
+  it("does not count Journeys switched on, which add Places rather than hide them", () => {
     expect(
       activeCount({ ...NO_MAP_FILTERS, journeys: ["j1", "j2"] }),
     ).toBe(0);
@@ -1363,6 +1364,28 @@ describe("positionsOf", () => {
       [31.7, 35.2],
       [0, 0],
     ]);
+  });
+});
+
+describe("journeyDates", () => {
+  const doc = (id: string) => ({ id, type: "journey" }) as DocSummary;
+  const row = (id: string, name: string, text: string) => ({ doc: doc(id), name, text, date: null, precision: null });
+  const rows = [
+    row("paul", "start", "c. 49 CE"),
+    row("paul", "end", "c. 52 CE"),
+    row("exodus", "start", "1513 BCE"),
+    row("wander", "end", "1473 BCE"),
+    row("other", "start", "33 CE"),
+  ];
+
+  it("joins a Journey's start and end as written", () => {
+    expect(journeyDates("paul", rows)).toBe("c. 49 CE – c. 52 CE");
+  });
+
+  it("says a start alone, an end alone, and nothing without Dates", () => {
+    expect(journeyDates("exodus", rows)).toBe("1513 BCE");
+    expect(journeyDates("wander", rows)).toBe("– 1473 BCE");
+    expect(journeyDates("none", rows)).toBe(null);
   });
 });
 
