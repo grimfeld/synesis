@@ -1129,7 +1129,7 @@ export const fr: Dict = {
   places_on_map: "Voir les Lieux sur la carte",
   places_on_map_none: "Cette page ne renvoie à aucun Lieu",
   places_on_map_none_cited: "Rien de ce qui le cite ne renvoie à un Lieu",
-  map_places_of: (title: string) => `Lieux de ${title}`,
+  map_places_of: (title: string) => `Lieux ${de(title)}`,
   map_places_unplaced: (n: string) => `${n} sans position`,
   map_places_unplaced_all: "Aucun n’a de position sur la Carte",
   map_places_close: "Revoir tous les Lieux",
