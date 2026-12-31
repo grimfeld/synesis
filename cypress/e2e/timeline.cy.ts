@@ -1433,14 +1433,14 @@ describe("Timeline", () => {
       onPickedLane();
       cy.get("[data-testid=new-start]").invoke("val").should("match", /\d+ (BCE|CE)$/);
       cy.get(`[data-testid=new-characters-row][data-id=${david.id}]`).should("exist");
-      cy.get("[data-testid=event-place]").should("have.value", "");
+      cy.get("[data-testid=new-place-row]").should("not.exist");
       cy.get("[data-testid=new-doc-cancel]").click();
       cy.get("[data-testid=new-doc-form]").should("not.exist");
     });
     cy.docByTitle("Judah").then((judah: { id: string }) => {
       pickByName(judah.id);
       onPickedLane();
-      cy.get("[data-testid=event-place]").should("have.value", "Judah");
+      cy.get(`[data-testid=new-place-row][data-id=${judah.id}]`).should("contain", "Judah");
       cy.get("[data-testid=new-characters-row]").should("not.exist");
       cy.get("[data-testid=new-doc-cancel]").click();
     });
@@ -1450,7 +1450,7 @@ describe("Timeline", () => {
       cy.get(head).dblclick(at.x, at.y);
     });
     cy.get("[data-testid=new-doc-form]").should("be.visible");
-    cy.get("[data-testid=event-place]").should("have.value", "");
+    cy.get("[data-testid=new-place-row]").should("not.exist");
     cy.get("[data-testid=new-characters-row]").should("not.exist");
   });
 
