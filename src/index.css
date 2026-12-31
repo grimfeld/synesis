@@ -402,6 +402,10 @@
 .map-place.is-muted .map-pin { opacity: .5; }
 .map-place.is-muted .map-name { opacity: .55; }
 .map-name.is-hidden { visibility: hidden; }
+/* A Cluster (PLAN §48): its lead's pin, with a second disc behind it, so it reads as several. */
+.map-cluster .map-pin { box-shadow: 0 0 0 2px var(--halo), 3px -3px 0 1px var(--pin), 3px -3px 0 3px var(--halo), 0 1px 4px rgb(0 0 0 / .28); }
+.map-cluster .map-name { font-weight: 600; }
+.map-place-icon:focus-visible .map-cluster .map-pin { box-shadow: 0 0 0 2px var(--halo), 0 0 0 4px var(--ring); }
 .map-place-icon:hover .map-pin, .map-place-icon:focus-visible .map-pin { transform: scale(1.18); opacity: 1; }
 .map-place-icon:hover .map-name, .map-place-icon:focus-visible .map-name { visibility: visible; opacity: 1; }
 .map-place-icon:focus-visible { outline: none; }
@@ -416,6 +420,8 @@
    (`EVENT_MARK_STEP` in src/lib/mapCard.ts: a card above the pin leaves them clear). */
 .map-event-icon { background: none; border: none; --halo: var(--c-atlas-land, var(--background)); }
 .map-event { position: absolute; left: -16px; top: calc(-14px - var(--i, 0) * 11px); width: 9px; height: 9px; transform: rotate(45deg); background: var(--c-event); box-shadow: 0 0 0 1.5px var(--halo); cursor: pointer; }
+/* A Cluster's one mark for its Places' Events (PLAN §48): a second diamond behind, as its pin has a second disc. */
+.map-event--cluster { box-shadow: 0 0 0 1.5px var(--halo), -3px -3px 0 0 var(--c-event), -3px -3px 0 1.5px var(--halo); }
 .map-event-icon:hover .map-event, .map-event-icon:focus-visible .map-event { transform: rotate(45deg) scale(1.35); }
 .map-event-icon:focus-visible { outline: none; }
 /* Borders (ADR 0023): a filled, outlined area in the region's colour, and the

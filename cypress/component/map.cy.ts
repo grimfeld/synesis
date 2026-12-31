@@ -3,11 +3,27 @@
 // How it opens and closes, what it says, where it stands on a desktop and a
 // phone, and the keyboard's way to it. The card's other parts (#437) and an
 // Event mark's (#438) have cases of their own.
-import { mapFitted, mapSettled, mapSettledAt } from "../support/map";
+import {
+  clusterHolding,
+  clusterSelector,
+  drawnSelector,
+  mapFitted,
+  mapSettled,
+  mapSettledAt,
+  openClusterList,
+  revealPin,
+  showAll,
+} from "../support/map";
 
 const card = () => cy.get("[data-testid=map-pin-card]");
-/** A Place's pin, the round badge itself: the name may be hidden where Places crowd. */
-const pin = (title: string) => cy.contains("[data-testid=map] [data-testid=map-pin]", title).find(".map-pin");
+/**
+ * A Place's pin, the round badge itself: the name may be hidden where Places
+ * crowd. Brought out of the Cluster it joins first (PLAN §48), as a reader would.
+ */
+const pin = (title: string) => {
+  revealPin(title);
+  return cy.contains("[data-testid=map] [data-testid=map-pin]", title).find(".map-pin");
+};
 /** The element the keyboard reaches: the marker that holds the pin. */
 const marker = (title: string) => cy.contains("[data-testid=map] .maplibregl-marker", title);
 /** Narrow the Map by title: the search's last entry, "Show only matches for '…'" (spec #534). */
@@ -165,6 +181,8 @@ describe("Map: a Place's card", () => {
     openMap();
     pin("Jerusalem").click({ force: true });
     card().should("exist");
+    // Back out from Jerusalem, which its Cluster's click zoomed in on.
+    showAll();
     pin("Rome").click({ force: true });
     cy.docByTitle("Rome").then((p) => card().should("have.attr", "data-id", p.id));
     clickEmptyLand();
@@ -177,7 +195,10 @@ describe("Map: a Place's card", () => {
     card().should("exist");
     cy.get("[data-testid=map] .maplibregl-ctrl-zoom-in").click();
     mapSettled();
-    cy.get("[data-testid=map] .maplibregl-canvas").focus().trigger("keydown", { key: "ArrowLeft", keyCode: 37, eventConstructor: "KeyboardEvent" });
+    // A key, on the focused Map: zoomed in on Jerusalem, Judah's Border lies over the canvas.
+    cy.get("[data-testid=map] .maplibregl-canvas")
+      .focus()
+      .trigger("keydown", { key: "ArrowLeft", keyCode: 37, eventConstructor: "KeyboardEvent", force: true });
     mapSettled();
     card().should("exist");
     // It went with its pin: the pin lies within the card's width, below or above it.
@@ -470,8 +491,11 @@ describe("Map: an Event's mark", () => {
     // for it, else it can land after a mark's card took the focus.
     cy.get("[data-testid=period]").should("have.focus");
   }
-  const mark = (title: string) =>
-    cy.docByTitle(title).then((ev) => cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`));
+  /** The mark of an Event of Jerusalem's, Jerusalem brought out of its Cluster first (PLAN §48). */
+  const mark = (title: string) => {
+    revealPin("Jerusalem");
+    return cy.docByTitle(title).then((ev) => cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`));
+  };
   const row = (title: string) =>
     cy.docByTitle(title).then((ev) => card().find(`[data-testid=map-pin-card-event][data-id="${ev.id}"]`));
   /** The row lies wholly inside the card's visible box. */
@@ -527,7 +551,9 @@ describe("Map: an Event's mark", () => {
   it("leaves the whole stack of marks clear above its pin: a double-click on the higher one opens its page", () => {
     openMap();
     setPeriod("1100", "1000");
-    mark("Solomon's temple built").click({ force: true });
+    // Opened from its Cluster's Event list, so the Map stays where it fits every Place.
+    cy.docByTitle("Jerusalem").then((jer) => cy.get(`[data-testid=map] [data-testid=map-cluster-events][data-ids~="${jer.id}"]`).click({ force: true }));
+    cy.docByTitle("Solomon's temple built").then((ev) => cy.get(`[data-testid=map-cluster-event][data-id="${ev.id}"]`).click());
     cy.docByTitle("Jerusalem").then((p) => card().should("have.attr", "data-id", p.id));
     mapSettled();
     cy.docByTitle("Solomon's temple built").then((temple) =>
@@ -571,6 +597,114 @@ describe("Map: an Event's mark", () => {
   });
 });
 
+// A Cluster's colours and its Events (PLAN §48): it wears its Places'
+// colours, and in a Period one mark stands for all their Events; a click
+// lists them, each with its Place, and one chosen opens its Place's card with
+// the Event highlighted, as its own mark does.
+describe("Map: a Cluster's colours and Events", () => {
+  beforeEach(() => cy.openApp());
+
+  function setPeriod(from: string, to: string) {
+    cy.get("[data-testid=period]").click();
+    cy.get("[data-testid=period-from]").type(from);
+    cy.get("[data-testid=period-to]").type(to);
+    cy.closePopover();
+    cy.get("[data-testid=period]").should("have.focus");
+  }
+  /** The one Event mark of the Cluster holding Jerusalem. */
+  const clusterMark = () => cy.docByTitle("Jerusalem").then((jer) => cy.get(`[data-testid=map] [data-testid=map-cluster-events][data-ids~="${jer.id}"]`));
+  const list = () => cy.get("[data-testid=map-cluster-list][data-list=events]");
+
+  it("wears the colours of its Places: a city and a site split it", () => {
+    openMap();
+    cy.docByTitle("Jerusalem").then((jer) =>
+      cy.get(`[data-testid=map] ${clusterSelector(jer.id)}`).should(($c) => {
+        const colors = ($c.attr("data-colors") ?? "").split(" ");
+        expect(colors, "one colour per kind, at most three").to.have.length.within(2, 3);
+        expect(new Set(colors).size, "each once").to.equal(colors.length);
+        expect($c.find(".map-pin-disc path").length, "drawn as wedges").to.equal(colors.length);
+      }),
+    );
+  });
+
+  it("has one Event mark in a Period, for every Event of its Places", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    cy.docByTitle("Jerusalem").then((jer) => {
+      // Jerusalem's two, and those of its neighbours.
+      clusterMark().should("have.length", 1).and(($m) => expect(Number($m.attr("data-count"))).to.be.at.least(2));
+      // No Event of Jerusalem's has a mark of its own while it is in the Cluster.
+      cy.get(`[data-testid=map] [data-testid=map-event][data-place="${jer.id}"]`).should("not.exist");
+    });
+  });
+
+  it("lists its Events with their Places on a click; one chosen opens its Place's card, the Event highlighted", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    clusterMark().click({ force: true });
+    list().should("be.visible");
+    clusterMark().then(($m) => cy.get("[data-testid=map-cluster-event]").should("have.length", Number($m.attr("data-count"))));
+    cy.get("[data-testid=map-cluster-event]").first().should("contain", "Jerusalem");
+    cy.docByTitle("Solomon's temple built").then((ev) => {
+      cy.get(`[data-testid=map-cluster-event][data-id="${ev.id}"]`).should("contain", "Solomon's temple built").click();
+      list().should("not.exist");
+      cy.docByTitle("Jerusalem").then((jer) => card().should("have.attr", "data-id", jer.id).and("have.focus"));
+      card().find(`[data-testid=map-pin-card-event][data-id="${ev.id}"]`).should("have.attr", "data-highlighted", "true");
+      // Its Place out of the Cluster, the Event has its own mark again.
+      cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).should("exist");
+    });
+  });
+
+  it("is reached with the keyboard: Enter lists its Events, the focus on the first; Escape goes back to the mark", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    clusterMark().parents(".maplibregl-marker").focus().type("{enter}");
+    cy.get("[data-testid=map-cluster-event]").first().should("have.focus");
+    cy.focused().type("{esc}");
+    list().should("not.exist");
+    clusterMark().parents(".maplibregl-marker").should("have.focus");
+  });
+
+  it("closes its list with ✕, the focus back on the mark", () => {
+    openMap();
+    setPeriod("1100", "1000");
+    clusterMark().parents(".maplibregl-marker").focus().type("{enter}");
+    cy.get("[data-testid=map-cluster-list-close]").click();
+    list().should("not.exist");
+    clusterMark().parents(".maplibregl-marker").should("have.focus");
+  });
+
+  it("opens a neighbouring Cluster's Event list with a card open, though the card's Place then rejoins it and leads it", () => {
+    // Zion, at Jerusalem's very spot, with an Event of its own in the Period.
+    cy.restartEngine({
+      "Places/zion.md": '---\ntype: place\ntitle: "Zion"\nkind: site\nlat: 31.7767\nlon: 35.2342\n---\n',
+      "Events/ark to zion.md": '---\ntype: event\ntitle: "Ark brought to Zion"\nstart: "1003 BCE"\nplace: "[[Zion]]"\n---\n',
+    });
+    cy.openApp();
+    openMap();
+    setPeriod("1100", "1000");
+    // Jerusalem's card, from its Cluster's Event list: the Map stays where it is.
+    clusterMark().click({ force: true });
+    cy.docByTitle("Solomon's temple built").then((ev) => cy.get(`[data-testid=map-cluster-event][data-id="${ev.id}"]`).click());
+    cy.docByTitle("Jerusalem").then((jer) =>
+      cy.docByTitle("Zion").then((zion) => {
+        card().should("have.attr", "data-id", jer.id);
+        mapSettled();
+        // Out of the Cluster with its card open, Jerusalem no longer leads the one Zion is in.
+        cy.get(`[data-testid=map] [data-testid=map-cluster-events][data-ids~="${zion.id}"]`)
+          .should("not.have.attr", "data-id", jer.id)
+          .parents(".maplibregl-marker")
+          .focus()
+          .type("{enter}");
+        card().should("not.exist");
+        list().should("be.visible");
+        cy.focused().should("have.attr", "data-testid", "map-cluster-event");
+        cy.docByTitle("Ark brought to Zion").then((ark) => cy.get(`[data-testid=map-cluster-event][data-id="${ark.id}"]`).should("exist"));
+      }),
+    );
+  });
+});
+
 describe("Map: the view it opens on", () => {
   beforeEach(() => cy.openApp());
 
@@ -600,7 +734,8 @@ describe("Map: the view it opens on", () => {
       expect(lat, "between Dan and Eilat").to.be.within(29.4, 33.4);
       expect(lon, "between the coast and the far bank of the Jordan").to.be.within(34.2, 36.1);
     });
-    cy.contains("[data-testid=map] [data-testid=map-pin]", "Jerusalem").should("exist");
+    // Alone or in a Cluster (PLAN §48).
+    cy.docByTitle("Jerusalem").then((p) => cy.get(drawnSelector(p.id)).should("exist"));
     // Rome and Babylon are far off screen, so their pins are not drawn.
     cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("not.exist");
     cy.contains("[data-testid=map] [data-testid=map-pin]", "Babylon").should("not.exist");
@@ -619,7 +754,7 @@ describe("Map: the view it opens on", () => {
         );
       });
     for (const title of ["Rome", "Babylon", "Jerusalem"])
-      cy.contains("[data-testid=map] [data-testid=map-pin]", title).should("exist");
+      cy.docByTitle(title).then((p) => cy.get(drawnSelector(p.id)).should("exist"));
     cy.get("[data-testid=map-show-all]").should("have.focus");
   });
 
@@ -950,5 +1085,199 @@ describe("Map: when a filter moves the view", () => {
       expect(lat, "on Zed North").to.be.closeTo(41.9, 0.5);
       expect(lon, "on Zed North").to.be.closeTo(12.5, 0.5);
     });
+  });
+});
+
+describe("Map: Clusters", () => {
+  beforeEach(() => cy.openApp());
+
+  /** The Cluster holding `title`'s pin, its marker the keyboard reaches. */
+  const clusterOf = (title: string) => cy.docByTitle(title).then((p) => cy.get(`[data-testid=map] ${clusterSelector(p.id)}`));
+  const zoomOf = () => cy.get("[data-testid=map]").invoke("attr", "data-zoom").then(Number);
+  /** Zion, a Place of the test's own at Jerusalem's very position: no zoom parts them. */
+  const withZion = () => {
+    cy.restartEngine({ "Places/zion.md": '---\ntype: place\ntitle: "Zion"\nkind: site\nlat: 31.7767\nlon: 35.2342\n---\nThe city of David.\n' });
+    cy.openApp();
+  };
+  /** Two Places of the test's own on one spot in the desert, nothing near: no zoom parts them, so a click lists them at once. */
+  const withTwins = () => {
+    const twin = (n: string) => `---\ntype: place\ntitle: "Twin ${n}"\nkind: site\nlat: 29.0\nlon: 40.5\n---\n`;
+    cy.restartEngine({ "Places/twin a.md": twin("A"), "Places/twin b.md": twin("B") });
+    cy.openApp();
+  };
+
+  it("draws pins that would overlap as one, named after the most-mentioned with the count of the others", () => {
+    openMap();
+    cy.docByTitle("Jerusalem").then((jer) =>
+      clusterOf("Gethsemane").should(($c) => {
+        expect($c.attr("data-id"), "led by Jerusalem").to.equal(jer.id);
+        const n = Number($c.attr("data-count"));
+        expect(n).to.be.greaterThan(1);
+        expect($c.find(".map-name").text()).to.equal(`Jerusalem +${n - 1}`);
+        // Read out with every Place it stands for.
+        const label = $c.closest(".maplibregl-marker").attr("aria-label")!;
+        // It starts with what it shows, so speaking what is seen reaches it.
+        expect(label.startsWith(`Jerusalem +${n - 1}: Jerusalem, `), label).to.equal(true);
+        expect(label).to.contain("Gethsemane");
+      }),
+    );
+    cy.docByTitle("Gethsemane").then((p) => cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"]`).should("not.exist"));
+    // The legend still counts Gethsemane's kind, inside the Cluster.
+    cy.get("[data-testid=map-legend-kind]").should("contain", "Site");
+  });
+
+  it("zooms on a click until its pins stand apart", () => {
+    openMap();
+    zoomOf().then((before) => {
+      revealPin("Gethsemane");
+      zoomOf().should("be.greaterThan", before);
+    });
+    pin("Jerusalem").should("exist");
+    cy.docByTitle("Jerusalem").then((jer) =>
+      cy.get("[data-testid=map]").should(($m) => expect(clusterHolding($m, jer.id), "Jerusalem alone").to.equal(undefined)),
+    );
+  });
+
+  it("never groups the Stops of a Journey being drawn", () => {
+    openMap();
+    cy.get("[data-testid=map-journeys]").click();
+    cy.get("[data-testid=map-filter-journeys] button").contains("The Exodus route").click();
+    cy.closePopover();
+    pin("Jerusalem").parents("[data-testid=map-pin]").find("[data-testid=map-stop-number]").should("exist");
+    cy.docByTitle("Jerusalem").then((jer) =>
+      cy.get("[data-testid=map]").should(($m) => expect(clusterHolding($m, jer.id), "Jerusalem alone").to.equal(undefined)),
+    );
+    // Its neighbours still group, under another name.
+    clusterOf("Gethsemane").should("not.have.attr", "data-id", "");
+  });
+
+  it("zooms first while some of its pins can part, then lists the ones on one spot; one chosen opens its card, out of the Cluster", () => {
+    withZion();
+    openMap();
+    cy.docByTitle("Jerusalem").then((jer) =>
+      cy.docByTitle("Zion").then((zion) => {
+        clusterOf("Zion").should(($c) => expect(Number($c.attr("data-count")), "Zion among Jerusalem's neighbours").to.be.greaterThan(2));
+        zoomOf().then((before) => {
+          clusterOf("Zion").find(".map-pin").click({ force: true });
+          // Its neighbours can part, Zion on Jerusalem cannot: the Map zooms, no list.
+          cy.get("[data-testid=map]").should(($m) => expect(Number($m.attr("data-zoom"))).to.be.greaterThan(before));
+          cy.get("[data-testid=map-cluster-list]").should("not.exist");
+        });
+        // Again while some still can, until only the two no zoom parts are left, and listed.
+        openClusterList("Zion");
+        clusterOf("Zion").should(($c) => expect($c.attr("data-ids")!.split(" ").sort()).to.deep.equal([jer.id, zion.id].sort()));
+        cy.get("[data-testid=map-cluster-item]").should("have.length", 2).first().should("contain", "Jerusalem");
+        cy.get(`[data-testid=map-cluster-item][data-id="${zion.id}"]`).should("contain", "Site").click();
+        cy.get("[data-testid=map-cluster-list]").should("not.exist");
+        card().should("have.attr", "data-id", zion.id).and("have.focus");
+        // The open card's Place stands alone, its card beside it.
+        cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${zion.id}"]`).should("exist");
+        cy.get("[data-testid=map]").should(($m) => expect(clusterHolding($m, zion.id)).to.equal(undefined));
+      }),
+    );
+  });
+
+  it("closes its list with ✕ and on empty land", () => {
+    withTwins();
+    openMap();
+    openClusterList("Twin A");
+    cy.get("[data-testid=map-cluster-list-close]").click();
+    cy.get("[data-testid=map-cluster-list]").should("not.exist");
+    openClusterList("Twin A");
+    cy.get("[data-testid=map-cluster-list]").should("be.visible");
+    clickEmptyLand();
+    cy.get("[data-testid=map-cluster-list]").should("not.exist");
+  });
+
+  it("opens a neighbouring Cluster's list with a card open, though the card's Place then rejoins it and leads it", () => {
+    const zion = (n: string) => `---\ntype: place\ntitle: "${n}"\nkind: site\nlat: 31.7767\nlon: 35.2342\n---\n`;
+    cy.restartEngine({ "Places/zion.md": zion("Zion"), "Places/zion 2.md": zion("Zion 2") });
+    cy.openApp();
+    openMap();
+    // Down to the three on Jerusalem's spot; Jerusalem's card from their list.
+    openClusterList("Zion");
+    cy.docByTitle("Jerusalem").then((jer) =>
+      cy.docByTitle("Zion").then((z) => {
+        cy.get(`[data-testid=map-cluster-item][data-id="${jer.id}"]`).click();
+        card().should("have.attr", "data-id", jer.id);
+        mapSettled();
+        // Zion now leads the two left; Enter lists them, the card closes and Jerusalem rejoins, leading.
+        clusterOf("Zion").should("have.attr", "data-id", z.id).closest(".maplibregl-marker").focus().type("{enter}");
+        card().should("not.exist");
+        cy.get("[data-testid=map-cluster-list]").should("be.visible");
+        cy.get("[data-testid=map-cluster-item]").should("have.length", 3);
+        cy.focused().should("have.attr", "data-testid", "map-cluster-item");
+      }),
+    );
+  });
+
+  it("is reached with the keyboard: Enter zooms, the focus on the Place leading it", () => {
+    openMap();
+    cy.docByTitle("Jerusalem").then((jer) => {
+      clusterOf("Gethsemane").closest(".maplibregl-marker").focus().should("have.attr", "role", "button");
+      zoomOf().then((before) => {
+        cy.focused().type("{enter}");
+        cy.get("[data-testid=map]").should(($m) => expect(Number($m.attr("data-zoom"))).to.be.greaterThan(before));
+      });
+      mapSettled();
+      // On the pin of Jerusalem, or on the smaller Cluster it still leads.
+      cy.focused().should("have.class", "maplibregl-marker").find(`[data-id="${jer.id}"]`).should("exist");
+    });
+  });
+
+  it("opens its list from the keyboard, the focus on its first Place; Escape goes back to the Cluster", () => {
+    withTwins();
+    openMap();
+    zoomOf().then((before) => {
+      clusterOf("Twin A").closest(".maplibregl-marker").focus().type("{enter}");
+      // No zoom could part them: the view stays.
+      cy.get("[data-testid=map-cluster-list]").should("be.visible");
+      zoomOf().should("equal", before);
+    });
+    cy.get("[data-testid=map-cluster-item]").first().should("have.focus");
+    cy.focused().type("{esc}");
+    cy.get("[data-testid=map-cluster-list]").should("not.exist");
+    cy.docByTitle("Twin A").then((p) => cy.focused().find(clusterSelector(p.id)).should("exist"));
+  });
+
+  it("closing its list on its own, with the focus in it, gives the focus to the mark now holding its lead", () => {
+    withTwins();
+    openMap();
+    clusterOf("Twin A").closest(".maplibregl-marker").focus().type("{enter}");
+    cy.get("[data-testid=map-cluster-item]").first().should("have.focus");
+    // Twin B goes: Twin A stands alone, and the list goes with its Cluster.
+    cy.docByTitle("Twin B").then((b) => {
+      cy.bridge("delete_document", { id: b.id });
+      announce({ removed: [b.id] });
+    });
+    cy.get("[data-testid=map-cluster-list]").should("not.exist");
+    // One retried check, read afresh: the pins are redrawn after the list goes,
+    // so the mark focused at first can be replaced by Twin A's own.
+    cy.docByTitle("Twin A").then((a) =>
+      cy.document().should((doc) => {
+        const focused = doc.activeElement!;
+        expect(focused.classList.contains("maplibregl-marker"), "the focus is on a mark").to.equal(true);
+        expect(focused.querySelector(`[data-testid=map-pin][data-id="${a.id}"]`), "Twin A's pin").to.not.equal(null);
+      }),
+    );
+  });
+
+  it("is a sheet from the bottom on a phone, and its list scrolls", () => {
+    cy.viewport(390, 700);
+    cy.restartEngine(
+      Object.fromEntries(
+        Array.from({ length: 14 }, (_, i) => [
+          `Places/zion ${i}.md`,
+          `---\ntype: place\ntitle: "Zion ${i}"\nkind: site\nlat: 31.7767\nlon: 35.2342\n---\n`,
+        ]),
+      ),
+    );
+    cy.openApp();
+    cy.runCommand("Go to Map");
+    mapSettled();
+    openClusterList("Zion 3");
+    cy.get("[data-testid=map-cluster-list]")
+      .should("have.attr", "data-layout", "sheet")
+      .and(($l) => expect($l[0].scrollHeight, "taller than its box").to.be.greaterThan($l[0].clientHeight));
   });
 });

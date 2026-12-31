@@ -24,6 +24,8 @@ export function mapSettledAt(selector: string) {
   });
   cy.get(selector).should(($m) => {
     expect($m.attr("data-moving"), "map still").to.equal(undefined);
+    // Pins are grouped into Clusters again once a zoom comes to rest (PLAN §48).
+    expect($m.attr("data-clustered-at"), "pins grouped for this zoom").to.equal($m.attr("data-zoom"));
   });
 }
 
@@ -197,5 +199,90 @@ export function liveWebGL2AtMost(n: number) {
     const made = (win as unknown as { __webgl2?: WebGL2RenderingContext[] }).__webgl2 ?? [];
     expect(made.length, "WebGL2 contexts made").to.be.greaterThan(0);
     expect(made.filter((gl) => !gl.isContextLost()).length, "WebGL2 contexts alive").to.be.at.most(n);
+  });
+}
+
+/**
+ * The Cluster on the Map that holds the Place `id` (PLAN §48), if any is
+ * drawn: found by the ids it stands for, never by its localized name.
+ */
+export function clusterHolding($map: JQuery<HTMLElement>, id: string): HTMLElement | undefined {
+  return $map[0].querySelector<HTMLElement>(clusterSelector(id)) ?? undefined;
+}
+
+/** A selector for the Cluster that holds the Place `id`. */
+export function clusterSelector(id: string): string {
+  return `[data-testid=map-cluster][data-ids~="${id}"]`;
+}
+
+/**
+ * Bring the pin of the Place `title` out of any Cluster, as a reader would:
+ * click the Cluster holding it, which zooms until its pins part, and again
+ * while it is still in one. Fails when a click lists them instead.
+ */
+export function revealPin(title: string, selector = "[data-testid=map]") {
+  cy.docByTitle(title).then((p) => {
+    const step = (left: number) => {
+      mapSettledAt(selector);
+      cy.get(selector).then(($m) => {
+        const c = clusterHolding($m, p.id);
+        if (!c) return;
+        if (left === 0) throw new Error(`${title} is still in a Cluster`);
+        const before = $m.attr("data-zoom");
+        cy.wrap(c).find(".map-pin").click({ force: true });
+        cy.get(`${selector} [data-testid=map-cluster-list]`).should("not.exist");
+        // The zoom has begun, or ended already: settled now means at rest after it.
+        cy.get(selector).should(($n) => expect($n.attr("data-zoom"), "zoomed in").not.to.equal(before));
+        step(left - 1);
+      });
+    };
+    step(6);
+    cy.get(`${selector} [data-testid=map-pin][data-id="${p.id}"]`).should("exist");
+  });
+}
+
+/**
+ * Open the list of the Cluster holding the Place `title`, as a reader would:
+ * click it, which zooms while some of its pins can still part, and again until
+ * it lists the ones no zoom parts (PLAN §48). Fails when it never lists them.
+ */
+export function openClusterList(title: string, selector = "[data-testid=map]") {
+  cy.docByTitle(title).then((p) => {
+    const step = (left: number) => {
+      mapSettledAt(selector);
+      cy.get(selector).then(($m) => {
+        const c = clusterHolding($m, p.id);
+        if (!c) throw new Error(`${title} is in no Cluster`);
+        const before = $m.attr("data-zoom");
+        cy.wrap(c).find(".map-pin").click({ force: true });
+        // Listed, or zooming in: the zoom has begun, or ended already.
+        cy.get(selector).should(($n) => {
+          const listed = $n[0].parentElement!.querySelector("[data-testid=map-cluster-list]");
+          expect(!!listed || $n.attr("data-zoom") !== before, "listed or zoomed in").to.equal(true);
+        });
+        cy.get(selector).then(($n) => {
+          if ($n[0].parentElement!.querySelector("[data-testid=map-cluster-list]")) return;
+          if (left === 0) throw new Error(`${title}'s Cluster never lists its Places`);
+          step(left - 1);
+        });
+      });
+    };
+    step(6);
+  });
+}
+
+/** A selector for the Place `id` as the Map draws it: its own pin, or the Cluster holding it. */
+export function drawnSelector(id: string, selector = "[data-testid=map]"): string {
+  return `${selector} [data-testid=map-pin][data-id="${id}"], ${selector} ${clusterSelector(id)}`;
+}
+
+/** The ids of every Place drawn, alone or in a Cluster, sorted. */
+export function drawnIds(selector = "[data-testid=map]") {
+  return cy.get(selector).then(($m) => {
+    const pins = [...$m[0].querySelectorAll<HTMLElement>("[data-testid=map-pin]")].map((el) => el.dataset.id ?? "");
+    const held = [...$m[0].querySelectorAll<HTMLElement>("[data-testid=map-cluster]")].flatMap((el) =>
+      (el.dataset.ids ?? "").split(" "),
+    );
+    return [...pins, ...held].sort();
   });
 }

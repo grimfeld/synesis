@@ -38,6 +38,28 @@ export interface MarkerSpec {
   onDouble?: () => void;
   /** A Place's name, laid out so names never overlap (PLAN §27.10). */
   label?: Omit<PlacedName, "at" | "name">;
+  /**
+   * The keys of the marks it stands for: a Cluster's Places. When a redraw
+   * takes away the mark that held the focus, the focus goes on (`heirOf`).
+   */
+  holds?: string[];
+}
+
+/**
+ * Which of `specs` takes the focus from a mark the Map no longer draws
+ * (Keyboard focus, CLAUDE.md): the same mark drawn again; else the Cluster it
+ * joined; else, for a Cluster that split, the first of its Places still drawn,
+ * its lead first.
+ */
+export function heirOf(lost: Pick<MarkerSpec, "key" | "holds">, specs: MarkerSpec[]): MarkerSpec | undefined {
+  const byKey = new Map(specs.map((s) => [s.key, s]));
+  const same = byKey.get(lost.key) ?? specs.find((s) => s.holds?.includes(lost.key));
+  if (same) return same;
+  for (const k of lost.holds ?? []) {
+    const heir = byKey.get(k) ?? specs.find((s) => s.holds?.includes(k));
+    if (heir) return heir;
+  }
+  return undefined;
 }
 
 interface Drawn {
@@ -85,12 +107,33 @@ export class MarkerLayer {
     map.on("resize", this.onEnd);
   }
 
-  /** Replace every element with these. */
+  /**
+   * Replace every element with these. The focus held by one of them moves to
+   * its heir (`heirOf`), drawn even off screen (it stays until it lets the
+   * focus go), else to the Map, so a zoom that groups or splits pins never
+   * drops it on the page.
+   */
   set(specs: MarkerSpec[]) {
+    const focused = this.drawn.find((d) => d.marker && d.el.contains(document.activeElement));
     for (const d of this.drawn) d.marker?.remove();
     this.drawn = specs.map((spec) => ({ spec, el: markerElement(spec), marker: null }));
     this.cull();
     this.relabel();
+    if (!focused) return;
+    const heir = heirOf(focused.spec, specs);
+    const to = heir && this.drawn.find((d) => d.spec === heir);
+    if (to) {
+      this.add(to);
+      to.el.focus({ preventScroll: true });
+    } else this.map.getCanvas().focus({ preventScroll: true });
+  }
+
+  /** Put it on the Map, if it is not already. */
+  private add(d: Drawn) {
+    if (d.marker) return;
+    d.marker = new Marker({ element: d.el, anchor: "center" }).setLngLat([d.spec.at[1], d.spec.at[0]]).addTo(this.map);
+    // MapLibre sets its own classes; the stacking is ours.
+    if (d.spec.z != null) d.el.style.zIndex = String(d.spec.z);
   }
 
   /** Add what came on screen, remove what left it, unless it holds the focus. */
@@ -98,11 +141,8 @@ export class MarkerLayer {
     const v = viewportOf(this.map);
     for (const d of this.drawn) {
       const show = onScreen(d.spec.at, v);
-      if (show && !d.marker) {
-        d.marker = new Marker({ element: d.el, anchor: "center" }).setLngLat([d.spec.at[1], d.spec.at[0]]).addTo(this.map);
-        // MapLibre sets its own classes; the stacking is ours.
-        if (d.spec.z != null) d.el.style.zIndex = String(d.spec.z);
-      } else if (!show && d.marker && !d.el.contains(document.activeElement)) {
+      if (show) this.add(d);
+      else if (d.marker && !d.el.contains(document.activeElement)) {
         // One that holds the focus stays, off screen, until it lets it go
         // (arrow keys on a pin pan the map): the focus never falls to the page.
         d.marker.remove();
