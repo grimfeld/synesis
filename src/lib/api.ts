@@ -645,6 +645,10 @@ export interface PlaceFact {
   tags: string[];
   books: number[];
   mentions: number;
+  /** How sure its main site is (`PlaceSites.certainty`): an uncertain one's pin is dashed. */
+  site_certainty: SiteCertainty | null;
+  /** Its main site is settled (`PlaceSites.settled`): its page and card say nothing of how sure. */
+  site_settled: boolean;
 }
 
 /** A position, latitude first. */
@@ -807,6 +811,12 @@ export interface PlaceVerse {
 /** How sure a Place's main site is (ADR 0033). */
 export type CertaintyLevel = "well_established" | "likely" | "uncertain";
 
+/** How sure a Place's main site is, and whose word that is: the list's, or the user's over it. */
+export interface SiteCertainty {
+  level: CertaintyLevel;
+  by_user: boolean;
+}
+
 /** One of a Place's possible sites. */
 export interface PlaceSite {
   /** Null for a main site at a position the user set without a name for it. */
@@ -828,7 +838,7 @@ export interface PlaceSites {
   /** The main one first, then the list's by score, then the user's own. */
   sites: PlaceSite[];
   /** Null where neither the list nor the user says, or no site is the main one. */
-  certainty: { level: CertaintyLevel; by_user: boolean } | null;
+  certainty: SiteCertainty | null;
   /** What the list says of the main site, whatever the user says of it. */
   list_certainty: CertaintyLevel | null;
   /** The main site is well established and nothing worth weighing against it is left. */
