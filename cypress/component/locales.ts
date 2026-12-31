@@ -958,7 +958,7 @@ describe("Locale layout", () => {
       // The Journeys list and the follow panel on the Map (spec #544), a sheet
       // on a phone: « Suivre », « Précédente » / « Suivante », « Modifier les
       // Étapes », Troas's « Non tracée : … » and, at Corinth, « 1 193 km depuis
-      // Antioch, la dernière étape tracée » with its two Events, at 390px and 320px.
+      // Antioch, la dernière Étape tracée » with its two Events, at 390px and 320px.
       for (const width of [390, 320]) {
         it(`keeps the Journeys list and the follow panel on the Map inside a ${width}px phone`, () => {
           cy.viewport(width, 700);
