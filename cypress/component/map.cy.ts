@@ -1427,6 +1427,15 @@ describe("Map: an uncertain Place's possible sites", () => {
     });
     // Hollow, named, and never a Place's pin.
     marks().first().find(".map-site-ring").should("be.visible");
+    // Small to see, 24px at least to click (WCAG 2.5.8).
+    marks()
+      .first()
+      .find(".map-site-ring")
+      .should(($r) => {
+        const hit = getComputedStyle($r[0], "::before");
+        expect(parseFloat(hit.width), "hit width").to.be.at.least(24);
+        expect(parseFloat(hit.height), "hit height").to.be.at.least(24);
+      });
     marks().first().find(".map-name").invoke("text").should("not.be.empty");
     cy.get("[data-testid=map] [data-testid=map-pin] [data-testid=map-site]").should("not.exist");
     cy.get("[data-testid=map-pin-card-close]").click();

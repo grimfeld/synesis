@@ -411,7 +411,9 @@
 .map-site-icon { background: none; border: none; --halo: var(--c-atlas-land, var(--background)); }
 .map-site { position: absolute; left: 0; top: 0; }
 .map-site-ring { position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--foreground); background: transparent; box-shadow: 0 0 0 1.5px var(--halo); opacity: .8; cursor: pointer; transition: transform .12s ease; }
-.map-site .map-name { font-size: 11px; font-weight: 400; font-style: italic; color: var(--muted-foreground); }
+/* A hit area of 24px around the 12px ring, unseen. */
+.map-site-ring::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
+.map-site .map-name { font-size: 11px; font-weight: 400; font-style: italic; color: var(--foreground); }
 .map-site-icon:hover .map-site-ring, .map-site-icon:focus-visible .map-site-ring { transform: scale(1.25); opacity: 1; }
 .map-site-icon:hover .map-name, .map-site-icon:focus-visible .map-name { visibility: visible; }
 .map-site-icon:focus-visible { outline: none; }

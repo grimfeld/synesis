@@ -161,7 +161,7 @@ export function MapLegend({
       {(uncertain || roughBorder) && (
         // What the Map is unsure of (ADR 0033, PLAN §46), each only while drawn.
         <div className="min-w-0" data-testid="map-legend-doubt">
-          <h3 className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">{t.map_legend_doubt}</h3>
+          <h4 className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">{t.map_legend_doubt}</h4>
           <ul className="grid gap-1">
             {uncertain && (
               <Row testid="map-legend-uncertain">
@@ -197,7 +197,6 @@ export function MapLegend({
           </ul>
         </div>
       )}
-
     </section>
   );
 }

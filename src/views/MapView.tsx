@@ -968,7 +968,7 @@ export function MapView() {
           "fill-rule": "evenodd",
         },
       });
-      if (!line)
+      if (b.rough) {
         for (const edge of strokes)
           shapes.push({
             rings,
@@ -983,6 +983,7 @@ export function MapView() {
               fill: "none",
             },
           });
+      }
       // Its name at the middle of its extent, opening its card as a pin does.
       const at = regionNamesAt.get(b.doc);
       if (at) {
