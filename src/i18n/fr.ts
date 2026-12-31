@@ -768,6 +768,7 @@ export const fr: Dict = {
   map_follow_close: "Arrêter de suivre",
   map_follow_edit: "Modifier les Étapes",
   map_follow_stops: "Étapes",
+  map_follow_status: (n: string, total: string, title: string) => `Étape ${n} sur ${total} : ${title}`,
   map_follow_km: (n: string) => `${n} km`,
   map_follow_mi: (n: string) => `${n} mi`,
   map_follow_distance_past: (d: string, from: string) => `${d} depuis ${from}, la dernière étape tracée`,

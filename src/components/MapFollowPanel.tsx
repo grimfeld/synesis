@@ -8,6 +8,10 @@
 // current, moving the view, and the focus once the panel closes. `details`
 // fills the room each step's row keeps under its name (#553: the distance,
 // the climb, the Events there).
+//
+// Its body scrolls as one, title, Stops and Edit Stops, so a short screen
+// still shows a whole Stop; Previous, Next and Stop following stay on top of
+// it, in reach. A hidden status line says which Stop is current.
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Pencil, X } from "lucide-react";
 import { useFormat, useT } from "@/i18n";
@@ -46,6 +50,8 @@ export function MapFollowPanel({ title, dates, token, steps, at, onGo, onClose, 
   const fmt = useFormat();
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   // Where the focus goes once the step has moved: to its row when it moved
   // from a row, else it stays, unless the button it was on went with the move.
   const want = useRef<"row" | "keep" | null>(null);
@@ -58,8 +64,16 @@ export function MapFollowPanel({ title, dates, token, steps, at, onGo, onClose, 
   useLayoutEffect(() => {
     const el = box.current;
     const row = list.current?.querySelector<HTMLElement>(`[data-index="${at}"]`);
-    // The current step in view as a long list scrolls.
-    row?.scrollIntoView?.({ block: "nearest" });
+    // The current step in view as the body scrolls: below the bar that stays
+    // on top, its top first when it is taller than the room left.
+    const scroller = body.current;
+    if (row && scroller) {
+      const room = scroller.getBoundingClientRect();
+      const r = row.getBoundingClientRect();
+      const top = room.top + (bar.current?.offsetHeight ?? 0);
+      if (r.top < top) scroller.scrollTop -= top - r.top;
+      else if (r.bottom > room.bottom) scroller.scrollTop += Math.min(r.bottom - room.bottom, r.top - top);
+    }
     const wanted = want.current;
     want.current = null;
     if (!el || !wanted) return;
@@ -112,101 +126,108 @@ export function MapFollowPanel({ title, dates, token, steps, at, onGo, onClose, 
         go(to, row ? "row" : "keep");
       }}
     >
-      <div className="flex min-w-0 items-start gap-2 border-b px-3 py-2">
-        <span aria-hidden className="mt-2 h-0.5 w-4 shrink-0 rounded-full" style={{ background: `var(${token})` }} />
-        <div className="grid min-w-0 flex-1">
-          <h2 data-testid="map-follow-title" className="min-w-0 font-medium break-words">
-            {title}
-          </h2>
-          {dates && (
-            <p data-testid="map-follow-dates" className="min-w-0 text-xs break-words text-muted-foreground">
-              {dates}
-            </p>
-          )}
-        </div>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          data-testid="map-follow-close"
-          aria-label={t.map_follow_close}
-          title={t.map_follow_close}
-          onClick={onClose}
-        >
-          <X />
-        </Button>
-      </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-1 px-3 py-2">
-        {at > 0 && (
-          <Button
-            size="sm"
-            variant="outline"
-            data-testid="map-follow-previous"
-            className="h-auto min-h-8 whitespace-normal"
-            onClick={() => go(at - 1, "keep")}
-          >
-            <ChevronLeft />
-            <span className="min-w-0">{t.map_follow_previous}</span>
-          </Button>
-        )}
-        {at < steps.length - 1 && (
-          <Button
-            size="sm"
-            variant="outline"
-            data-testid="map-follow-next"
-            className="ml-auto h-auto min-h-8 whitespace-normal"
-            onClick={() => go(at + 1, "keep")}
-          >
-            <span className="min-w-0">{t.map_follow_next}</span>
-            <ChevronRight />
-          </Button>
-        )}
-      </div>
-      <ol ref={list} aria-label={t.map_follow_stops} className="grid min-h-0 min-w-0 gap-0.5 overflow-y-auto px-2 pb-2">
-        {steps.map((st, i) => (
-          <li key={st.key} className="min-w-0">
-            <button
-              type="button"
-              data-testid="map-follow-stop"
-              data-index={i}
-              data-n={st.n}
-              data-id={st.place ?? ""}
-              aria-current={i === at ? "step" : undefined}
-              onClick={() => go(i, "keep")}
-              className={cn(
-                "flex w-full min-w-0 items-start gap-2 rounded-md border px-2 py-1.5 text-left outline-none",
-                "hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                i === at ? "border-primary/60 bg-accent/60" : "border-transparent",
-                !st.at && "text-muted-foreground",
-              )}
-            >
-              <span
-                className="mt-px flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-[10px] leading-none font-bold text-white tabular-nums"
-                style={{ background: `var(${token})` }}
+      <div ref={body} data-testid="map-follow-body" className="min-h-0 min-w-0 overflow-y-auto overscroll-contain">
+        <div ref={bar} className="sticky top-0 z-10 flex min-w-0 items-center gap-1 border-b bg-background px-3 py-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+            {at > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid="map-follow-previous"
+                className="h-auto min-h-8 whitespace-normal"
+                onClick={() => go(at - 1, "keep")}
               >
-                {fmt.number(st.n)}
-              </span>
-              <span className="grid min-w-0 flex-1">
-                <span data-testid="map-follow-stop-title" className="min-w-0 break-words">
-                  {st.title}
+                <ChevronLeft />
+                <span className="min-w-0">{t.map_follow_previous}</span>
+              </Button>
+            )}
+            {at < steps.length - 1 && (
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid="map-follow-next"
+                className="ml-auto h-auto min-h-8 whitespace-normal"
+                onClick={() => go(at + 1, "keep")}
+              >
+                <span className="min-w-0">{t.map_follow_next}</span>
+                <ChevronRight />
+              </Button>
+            )}
+          </div>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            data-testid="map-follow-close"
+            aria-label={t.map_follow_close}
+            title={t.map_follow_close}
+            onClick={onClose}
+          >
+            <X />
+          </Button>
+        </div>
+        <div className="flex min-w-0 items-start gap-2 px-3 pt-2 pb-1">
+          <span aria-hidden className="mt-2 h-0.5 w-4 shrink-0 rounded-full" style={{ background: `var(${token})` }} />
+          <div className="grid min-w-0 flex-1">
+            <h2 data-testid="map-follow-title" className="min-w-0 font-medium break-words">
+              {title}
+            </h2>
+            {dates && (
+              <p data-testid="map-follow-dates" className="min-w-0 text-xs break-words text-muted-foreground">
+                {dates}
+              </p>
+            )}
+          </div>
+        </div>
+        <ol ref={list} aria-label={t.map_follow_stops} className="grid min-w-0 gap-0.5 px-2 pb-2">
+          {steps.map((st, i) => (
+            <li key={st.key} className="min-w-0">
+              <button
+                type="button"
+                data-testid="map-follow-stop"
+                data-index={i}
+                data-n={st.n}
+                data-id={st.place ?? ""}
+                aria-current={i === at ? "step" : undefined}
+                onClick={() => go(i, "keep")}
+                className={cn(
+                  "flex w-full min-w-0 items-start gap-2 rounded-md border px-2 py-1.5 text-left outline-none",
+                  "hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  i === at ? "border-primary/60 bg-accent/60" : "border-transparent",
+                  !st.at && "text-muted-foreground",
+                )}
+              >
+                <span
+                  className="mt-px flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-[10px] leading-none font-bold text-background tabular-nums"
+                  style={{ background: `var(${token})` }}
+                >
+                  {fmt.number(st.n)}
                 </span>
-                {details?.(st, i)}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ol>
-      <div className="border-t px-3 py-2">
-        <Button
-          size="sm"
-          variant="ghost"
-          data-testid="map-follow-edit"
-          className="h-auto min-h-8 whitespace-normal"
-          onClick={onEdit}
-        >
-          <Pencil />
-          <span className="min-w-0">{editLabel}</span>
-        </Button>
+                <span className="grid min-w-0 flex-1">
+                  <span data-testid="map-follow-stop-title" className="min-w-0 break-words">
+                    {st.title}
+                  </span>
+                  {details?.(st, i)}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+        <div className="border-t px-3 py-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            data-testid="map-follow-edit"
+            className="h-auto min-h-8 whitespace-normal"
+            onClick={onEdit}
+          >
+            <Pencil />
+            <span className="min-w-0">{editLabel}</span>
+          </Button>
+        </div>
       </div>
+      <p data-testid="map-follow-status" role="status" className="sr-only">
+        {steps[at] ? t.map_follow_status(fmt.number(steps[at].n), fmt.number(steps.length), steps[at].title) : ""}
+      </p>
     </div>
   );
 }

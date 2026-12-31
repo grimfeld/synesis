@@ -396,6 +396,16 @@ describe("Map: following a Journey", () => {
     cy.get("[data-testid=period-to]").should("have.value", "1000");
   });
 
+  it("tells a screen reader which Stop is current", () => {
+    openMap();
+    followJourney(PAUL);
+    cy.get("[data-testid=map-follow-status]").should("have.attr", "role", "status").and("have.text", "Stop 1 of 6: Antioch");
+    cy.get("[data-testid=map-follow-next]").click();
+    cy.get("[data-testid=map-follow-status]").should("have.text", "Stop 2 of 6: Troas");
+    cy.get("[data-testid=map-follow-stop][data-n=5]").click();
+    cy.get("[data-testid=map-follow-status]").should("have.text", "Stop 5 of 6: Jerusalem");
+  });
+
   it("opens the Journey's page from Edit Stops", () => {
     openMap();
     followJourney(EXODUS);
@@ -481,6 +491,38 @@ describe("Map: following a Journey", () => {
       cy.get(DISPLAY).should("be.visible");
     });
   }
+
+  it("keeps the current Stop's row whole in the sheet of a short phone, Previous and Next in reach", () => {
+    cy.viewport(320, 568);
+    cy.openApp();
+    cy.get("[data-sidebar=trigger]").first().click();
+    cy.get("[data-testid=nav-map]").click();
+    cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+    mapFitted();
+    followJourney(PAUL);
+    follow().should("have.attr", "data-layout", "sheet");
+    /** The current Stop's row is seen whole: nothing covers or clips its top or its bottom. */
+    const wholeInView = (n: number) =>
+      cy.get("[data-testid=map-follow-stop][aria-current=step]").should(($r) => {
+        expect($r).to.have.attr("data-n", String(n));
+        const r = $r[0].getBoundingClientRect();
+        const doc = $r[0].ownerDocument;
+        for (const y of [r.top + 2, r.bottom - 2]) {
+          const hit = doc.elementFromPoint(r.left + r.width / 2, y);
+          expect(!!hit && $r[0].contains(hit), `the row seen at ${Math.round(y)}`).to.equal(true);
+        }
+      });
+    const press = (which: "previous" | "next") =>
+      cy.get(`[data-testid=map-follow-${which}]`).should("be.visible").click({ scrollBehavior: false });
+    wholeInView(1);
+    press("next");
+    press("next");
+    wholeInView(3);
+    for (let i = 0; i < 3; i++) press("next");
+    wholeInView(6);
+    press("previous");
+    wholeInView(5);
+  });
 });
 
 /** The Display panel, or on a phone, where it starts closed, the button that opens it. */

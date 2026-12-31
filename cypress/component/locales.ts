@@ -979,7 +979,8 @@ describe("Locale layout", () => {
           cy.get("[data-testid=map-follow-stop][data-n=3] [data-testid=map-follow-distance]").should("have.attr", "data-from");
           cy.get("[data-testid=map-follow-stop][data-n=3] [data-testid=map-follow-event]").last().scrollIntoView().should("be.visible");
           expectNoOverflow();
-          cy.get("[data-testid=map-follow-edit]").should("be.visible");
+          // Edit Stops ends the panel's body, which scrolls as one.
+          cy.get("[data-testid=map-follow-edit]").scrollIntoView().should("be.visible");
         });
       }
 

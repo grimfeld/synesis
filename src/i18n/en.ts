@@ -856,6 +856,8 @@ export const en = {
   map_follow_stops: "Stops",
   map_follow_km: (n: string) => `${n} km`,
   map_follow_mi: (n: string) => `${n} mi`,
+  /** The hidden status line: which Stop is current, for a screen reader. */
+  map_follow_status: (n: string, total: string, title: string) => `Stop ${n} of ${total}: ${title}`,
   map_follow_distance_past: (d: string, from: string) => `${d} from ${from}, the last Stop drawn`,
   map_follow_climb: (m: string) => `Climb of ${m} m`,
   map_follow_descent: (m: string) => `Descent of ${m} m`,
