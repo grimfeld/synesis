@@ -3,9 +3,10 @@
 // once. A Journey added Places rather than hiding any, so it was never a filter
 // and has left the Filter's popover.
 //
-// Each row is an `<li>` holding the switch, so another action on the same
-// Journey (following it Stop to Stop) can sit beside it.
-import { Plus, Route } from "lucide-react";
+// Each row is an `<li>` holding the switch and, beside it, Follow: the list
+// closes and the Map follows that Journey Stop to Stop (MapFollowPanel).
+import { useRef, useState } from "react";
+import { Footprints, Plus, Route } from "lucide-react";
 import { useT } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,7 @@ export function MapJourneys({
   selected,
   onChange,
   onNew,
+  onFollow,
 }: {
   /** The Journeys the Period keeps, in the order they keep their colours. */
   journeys: JourneyRow[];
@@ -42,14 +44,19 @@ export function MapJourneys({
   onChange: (ids: string[]) => void;
   /** Start a new Journey: the list closes and the New dialog takes the focus. */
   onNew: () => void;
+  /** Follow this Journey: the list closes and the panel that opens takes the focus. */
+  onFollow: (id: string) => void;
 }) {
   const t = useT();
+  const [open, setOpen] = useState(false);
+  // Closed by Follow: the focus goes to the panel, not back to the button.
+  const following = useRef(false);
   const on = new Set(selected);
   const drawn = journeys.filter((j) => on.has(j.id)).length;
   const toggle = (id: string) =>
     onChange(on.has(id) ? selected.filter((x) => x !== id) : [...selected, id]);
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           size="sm"
@@ -70,6 +77,10 @@ export function MapJourneys({
       <PopoverContent
         align="end"
         data-testid="map-journeys-list"
+        onCloseAutoFocus={(e) => {
+          if (following.current) e.preventDefault();
+          following.current = false;
+        }}
         className="flex max-h-[80vh] w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto"
       >
         {total === 0 ? (
@@ -126,6 +137,23 @@ export function MapJourneys({
                       )}
                     </span>
                   </button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    data-testid="map-journey-follow"
+                    data-id={j.id}
+                    title={t.map_follow_label(j.title)}
+                    aria-label={t.map_follow_label(j.title)}
+                    className="h-auto min-h-8 shrink-0 self-center whitespace-normal"
+                    onClick={() => {
+                      following.current = true;
+                      setOpen(false);
+                      onFollow(j.id);
+                    }}
+                  >
+                    <Footprints />
+                    <span className="min-w-0">{t.map_follow}</span>
+                  </Button>
                 </li>
               ))}
             </ul>
