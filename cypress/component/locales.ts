@@ -7,6 +7,7 @@
 // this file in their own, so the two go side by side.
 import { expectNoOverflow } from "../support/layout";
 import { mapSettled, openClusterList, revealPin, withoutWebGL2 } from "../support/map";
+import { emptyLand, holdOnMap } from "../support/mapPoint";
 import { eventSheet, eventsLane, laneOf, pickSheet, subjects, unseeWheelHint } from "../support/timeline";
 import { en } from "../../src/i18n/en";
 import { fr } from "../../src/i18n/fr";
@@ -981,6 +982,27 @@ describe("Locale layout", () => {
           expectNoOverflow();
           // Edit Stops ends the panel's body, which scrolls as one.
           cy.get("[data-testid=map-follow-edit]").scrollIntoView().should("be.visible");
+        });
+      }
+
+      // New Place here on the Map (#567), from a finger held still on empty
+      // land on a phone: the offer (« Nouveau Lieu ici ») near the edge, then
+      // the New Place window with the position, at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps New Place here on the Map and its window inside a ${width}px phone`, () => {
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          mapSettled();
+          // The last empty spot found, at the right: the offer is kept on screen.
+          emptyLand({ margin: 30, last: true }).then((p) => holdOnMap(p));
+          cy.get("[data-testid=map-new-place-here]").should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=map-new-place-here]").click();
+          cy.get("[data-testid=new-lat]").invoke("val").should("not.be.empty");
+          expectNoOverflow();
         });
       }
 

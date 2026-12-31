@@ -972,6 +972,8 @@ export const en = {
   map_legend_colour: "Colour",
   map_type: "Map type",
   map_type_opts: { atlas: "Atlas", topographic: "Topographic" } as Record<string, string>,
+  /** Offered by a right-click, or a finger held still, on empty land on the Map (#567). */
+  map_new_place_here: "New Place here",
   journey_stops: "Stops",
   journey_stops_hint:
     "The Places this Journey passes through, in order of travel.",

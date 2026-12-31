@@ -2,6 +2,7 @@
 // plots, and a marker opens its Hub. Tiles are unreliable offline, so the view
 // is asserted through the `data-zoom` / `data-center` hooks MapView exposes.
 import { drawnIds, drawnSelector, mapFitted, mapSettled, revealPin, showAll, withoutWebGL2 } from "../support/map";
+import { emptyLand, lngLatAt, rightClickMap } from "../support/mapPoint";
 import { until } from "../support/until";
 import { vaultFile } from "../support/vault";
 
@@ -323,6 +324,32 @@ describe("Map", () => {
     // Scoped to the header: the sidebar's Places tree also contains "Place".
     cy.get("header").contains("button", "Place").click();
     cy.get("[data-testid=new-doc-form]").should("contain", "Place");
+  });
+
+  it("creates a Place where pointed: a right-click on empty land, New Place here, Create", () => {
+    goToMap();
+    mapSettled();
+    emptyLand().then((p) => {
+      rightClickMap(p);
+      cy.get("[data-testid=map-new-place-here]").click();
+      cy.get("[data-testid=new-doc-form]").should("be.visible");
+      cy.get("[data-testid=new-doc-title]").type("Pointed Place");
+      cy.get("[data-testid=submit-doc]").click();
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+      // Still on the Map, the new pin on it, the focus back on the map.
+      cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+      revealPin("Pointed Place");
+      cy.contains("[data-testid=map] [data-testid=map-pin]", "Pointed Place").should("exist");
+      // Written with the position pointed at.
+      lngLatAt(p).then(({ lat, lng }) =>
+        cy.docByTitle("Pointed Place").then((d) =>
+          cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+            expect(Number(/^lat: (.+)$/m.exec(text)?.[1])).to.be.closeTo(lat, 0.02);
+            expect(Number(/^lon: (.+)$/m.exec(text)?.[1])).to.be.closeTo(lng, 0.02);
+          }),
+        ),
+      );
+    });
   });
 
   // The four filter axes (PLAN §19.5): AND across them, OR within each.

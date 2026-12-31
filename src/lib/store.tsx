@@ -86,6 +86,8 @@ export type Dialog =
       fields?: Record<string, string>;
       /** "New Note here": the Folder it goes in, inside the type's folder (PLAN §31). */
       folder?: string;
+      /** False: the page made is not opened, as from the Map's New Place here, where the new pin shows instead (#567). */
+      open?: boolean;
     }
   | { kind: "quick" }
   /**
