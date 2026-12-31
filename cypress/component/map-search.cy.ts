@@ -99,6 +99,43 @@ describe("Map search", () => {
     });
   });
 
+  it("goes to a region with only a Border outside the Period, its Border and name drawn while its card is open", () => {
+    // Edom: no coordinates, a Border, and Dates long before the Period chosen.
+    cy.restartEngine({
+      "Places/edom.md": '---\ntype: place\ntitle: "Edom"\nkind: region\nborder: "[[edom.geojson]]"\nstart: "3000 BCE"\nend: "2900 BCE"\n---\n',
+      "Places/edom.geojson": JSON.stringify({
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            properties: {},
+            geometry: { type: "Polygon", coordinates: [[[35.2, 30.9], [35.8, 30.9], [35.8, 30.2], [35.2, 30.2], [35.2, 30.9]]] },
+          },
+        ],
+      }),
+    });
+    cy.openApp();
+    openMap();
+    cy.get("[data-testid=period]").click();
+    cy.get("[data-testid=period-from]").type("1100");
+    cy.get("[data-testid=period-to]").type("1000");
+    cy.closePopover();
+    cy.docByTitle("Edom").then((p) => {
+      const label = `[data-testid=map] [data-testid=map-border-label][data-id="${p.id}"]`;
+      const border = `[data-testid=map] [data-testid=map-border][data-id="${p.id}"]`;
+      cy.get(label).should("not.exist");
+      cy.get(search).type("edom");
+      cy.get(optionOf(p.id)).should("have.attr", "data-state", "filtered").click();
+      card().should("have.attr", "data-id", p.id);
+      cy.get(label).should("exist");
+      cy.get(border).should("exist");
+      cy.focused().type("{esc}");
+      card().should("not.exist");
+      cy.get(label).should("not.exist");
+      cy.get(border).should("not.exist");
+    });
+  });
+
   it("says when a match has no position, and opens its Hub", () => {
     cy.bridge("create_document", { docType: "place", title: "Cy Nowhere", fields: {} });
     cy.openApp();
