@@ -114,7 +114,7 @@ export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string })
   const save = async (edit: SiteEdit, done: FocusNext, refused: FocusNext | null) => {
     const turn = ++asked.current;
     setFocusNext(null);
-    const outcome = await editSites(doc.summary.id, edit);
+    const outcome = await editSites(doc.summary.id, edit, main && siteRef(main));
     if (outcome === "written") setEdited(true);
     if (turn === asked.current) setFocusNext(outcome === "written" ? done : refused);
     return outcome;

@@ -1541,6 +1541,8 @@ export const en = {
     already: "Nothing was added: this site is already one of this Place's sites.",
     /** Edited here while another device or app took it out of the file. */
     gone: "Nothing was saved: this site is no longer in the file. You can add it as a new one.",
+    /** A choice waited for the one before it, which left it without its site. */
+    changed: "Nothing was changed: this Place's sites are no longer as they were when you chose. Look at them and choose again.",
     show_more: "Show more possible sites",
     show_fewer: "Show fewer",
     /** Under `possible_sites` / `site_certainty` in Properties: why it is there. */

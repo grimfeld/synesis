@@ -1,7 +1,7 @@
 // A Place's possible sites (ADR 0033) as its page shows them. What they are,
 // which is the main one and how sure it is come from the engine
 // (`api.placeSites`); this is where each part of the page shows them.
-import type { Frontmatter, PlaceSite, PlaceSites, PropertyChange, SiteCertainty } from "./api";
+import type { Frontmatter, PlaceSite, PlaceSites, PropertyChange, SiteCertainty, SiteEdit, SiteRef } from "./api";
 import type { Dict } from "@/i18n/en";
 import { isBlockList, setField, wholeField } from "./frontmatter";
 import { readTies } from "./tieList";
@@ -39,6 +39,27 @@ export function shownSites(p: PlaceSites, more: boolean): PlaceSite[] {
 export function mapSites(p: PlaceSites | null | undefined): PlaceSite[] {
   if (!p || !showsSection(p)) return [];
   return shownSites(p, false).filter((s) => !s.main);
+}
+
+/**
+ * Whether `e`, chosen when the page showed `main` as the main site, still
+ * means the same on a Place whose sites are now `p`: an edit asked before it
+ * may have taken its site away or made another the main one. The word on how
+ * sure a site is names none, so it is held to `main`. An `update` whose site
+ * is gone is said by its dialog, which keeps what was typed.
+ */
+export function stillApplies(p: PlaceSites, e: SiteEdit, main?: SiteRef): boolean {
+  const at = (r: SiteRef) => p.sites.filter((s) => s.name === r.name && s.lat === r.lat && s.lon === r.lon);
+  switch (e.kind) {
+    case "use_main":
+      return at(e.site).length > 0;
+    case "remove":
+      return at(e.site).some((s) => !s.main);
+    case "certainty":
+      return !main || at(main).some((s) => s.main);
+    default:
+      return true;
+  }
 }
 
 /**

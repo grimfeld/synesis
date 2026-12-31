@@ -280,6 +280,56 @@ describe("Possible sites", () => {
     file("Emmaus").should("contain", "site_certainty: likely").and("contain", "Latrun (31.838, 34.98)");
   });
 
+  it("a word on the main site is never said of the one a choice before it put there", () => {
+    openPlace("Emmaus", LATRUN);
+    const held = holdSave();
+    removeSite("Latrun").click();
+    names(["Qalunya", "Emmaus Nicopolis", "El Qubeibeh"]);
+    saving(held);
+    // It waits, so the page still shows Qalunya as the main site.
+    useMain("El Qubeibeh").click();
+    sure().click();
+    level("likely").click();
+    cy.menuClosed();
+    cy.then(() => held.letGo());
+    cy.contains("[data-sonner-toast]", "Nothing was changed").should("be.visible");
+    names(["El Qubeibeh", "Qalunya", "Emmaus Nicopolis"]);
+    certainty().should("have.attr", "data-by", "list");
+    sure().should("have.focus");
+    file("Emmaus").should("contain", "modern_name: El Qubeibeh").and("not.contain", "site_certainty");
+  });
+
+  it("a site the choice before it made the main one is not removed, and that is said", () => {
+    openPlace("Emmaus", { ...EMMAUS, possible_sites: ["Latrun (31.838, 34.98)", "Abu (31.8, 35.1)"] });
+    const held = holdSave();
+    removeSite("Abu").click();
+    names(["Qalunya", "Emmaus Nicopolis", "El Qubeibeh", "Latrun"]);
+    saving(held);
+    useMain("Latrun").click();
+    removeSite("Latrun").click();
+    cy.then(() => held.letGo());
+    cy.contains("[data-sonner-toast]", "Nothing was changed").should("be.visible");
+    names(["Latrun", "Qalunya", "Emmaus Nicopolis", "El Qubeibeh"]);
+    file("Emmaus").should("contain", 'possible_sites: ["Latrun (31.838, 34.98)"]').and("contain", "lat: 31.838\n");
+  });
+
+  it("choices still waiting when the Place is left go to that Place", () => {
+    openPlace("Emmaus", LATRUN);
+    file("Ephesus").then((before) => {
+      const held = holdSave();
+      useMain("El Qubeibeh").click();
+      site("El Qubeibeh").should("have.attr", "data-main");
+      saving(held);
+      removeSite("Latrun").click();
+      cy.openDoc("Ephesus");
+      cy.hubTitle("Ephesus");
+      cy.then(() => held.letGo());
+      cy.wrap(held).its("written").should("equal", 2);
+      file("Emmaus").should("contain", "modern_name: El Qubeibeh").and("not.contain", "possible_sites");
+      file("Ephesus").should("equal", before);
+    });
+  });
+
   it("a double click makes one choice, not one more on the row that took its place", () => {
     openPlace("Emmaus", { ...EMMAUS, possible_sites: ["Latrun (31.838, 34.98)", "Abu (31.8, 35.1)"] });
     useMain("Emmaus Nicopolis").dblclick();
