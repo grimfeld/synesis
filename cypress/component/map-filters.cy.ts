@@ -2,7 +2,8 @@
 // in #385, shared. Period, Places, Tags, Books and Only Places something
 // mentions each open their own choices; Tags are the one Tag filter, the
 // Timeline's too (#536); every active filter is written out with its
-// own ✕, the search too while it narrows; Clear filters clears them all. The
+// own ✕, the title filter too (the search's "Show only matches", spec #534);
+// Clear filters clears them all. The
 // time slider shows once Period is opened and closes while the Period stays.
 import { mapFitted } from "../support/map";
 
@@ -49,6 +50,13 @@ function pickTag(tag: string) {
   cy.get("[data-testid=map-tags]").should("have.focus");
 }
 
+/** Narrow the Map by title: the search's last entry, "Show only matches for '…'". */
+function showOnly(text: string) {
+  cy.get("[data-testid=map-search]").type(text);
+  cy.get("[data-testid=map-search-only]").click();
+  cy.get("[data-testid=map-search]").should("have.value", "");
+}
+
 /** Choose a Place from the Places button. */
 function pickPlace(title: string) {
   cy.get("[data-testid=period-places]").click();
@@ -87,7 +95,7 @@ describe("Map: the row of filters", () => {
     pickPlace("Jerusalem");
     pickBook("Exodus");
     cy.get("[data-testid=map-mentioned-only]").click().should("have.attr", "aria-pressed", "true");
-    cy.get("[data-testid=map-search]").type("e");
+    showOnly("e");
     active(5);
     cy.contains("[data-testid=period-place]", "Jerusalem").should("exist");
     cy.get("[data-testid=map-active-book]").should("have.text", "Exodus").find("[title=Exodus]").should("exist");
@@ -95,7 +103,7 @@ describe("Map: the row of filters", () => {
     cy.get("[data-testid=map-active-title]").should("contain", "Only matches for “e”");
 
     cy.get("[data-testid=map-active-title-remove]").click();
-    cy.get("[data-testid=map-search]").should("have.value", "");
+    cy.get("[data-testid=map-search]").should("have.focus");
     active(4);
     cy.get("[data-testid=map-active-mentioned-remove]").click();
     cy.get("[data-testid=map-mentioned-only]").should("have.attr", "aria-pressed", "false");
@@ -114,11 +122,11 @@ describe("Map: the row of filters", () => {
     pickPlace("Jerusalem");
     pickBook("Exodus");
     cy.get("[data-testid=map-mentioned-only]").click();
-    cy.get("[data-testid=map-search]").type("e");
+    showOnly("e");
     active(4);
     cy.get("[data-testid=map-filter-clear]").click();
     active(0);
-    cy.get("[data-testid=map-search]").should("have.value", "");
+    cy.get("[data-testid=map-active-title]").should("not.exist");
     cy.get("[data-testid=map-mentioned-only]").should("have.attr", "aria-pressed", "false");
     cy.get("[data-testid=period]").should("have.focus");
     cy.get("[data-testid=map-filter-clear]").should("not.exist");
@@ -142,7 +150,7 @@ describe("Map: the row of filters", () => {
     cy.closePopover();
     active(2);
     cy.get<number>("@one").then((n) => cy.get(pins).should("have.length.at.least", n));
-    cy.get("[data-testid=map-search]").type("jerus");
+    showOnly("jerus");
     active(3);
     cy.docByTitle("Jerusalem").then((p) => pinIdsAre([p.id]));
     // Each ✕ takes off its own Tag, the focus going to the next entry, else to Tags.
@@ -198,14 +206,15 @@ describe("Map: the row of filters", () => {
     active(0);
     cy.get("[data-testid=map-books]").should("have.focus");
     // The search's ✕ hands the focus to the search box.
-    cy.get("[data-testid=map-search]").type("corin");
+    showOnly("corin");
     removeByKey("[data-testid=map-active-title-remove]");
     cy.get("[data-testid=map-search]").should("have.focus").and("have.value", "");
   });
 
   it("keeps today's message when nothing matches, with Clear filters", () => {
+    // Corinth is in no Place Exodus mentions.
     pickBook("Exodus");
-    cy.get("[data-testid=map-search]").type("nowhere at all");
+    showOnly("corin");
     cy.get("[data-testid=map-empty]").should("be.visible");
     cy.get(pins).should("have.length", 0);
     cy.get("[data-testid=map-empty-clear]").click();
@@ -216,10 +225,17 @@ describe("Map: the row of filters", () => {
   });
 
   it("wraps many entries onto more lines, a long name cut with the full text in its tooltip", () => {
+    cy.bridge("create_document", {
+      docType: "place",
+      title: "A place whose name runs on and on past any room the row has",
+      fields: { lat: 32, lon: 35 },
+    });
+    cy.openApp();
+    openMap();
     cy.get(row).invoke("outerHeight").as("oneLine", { type: "static" });
     pickBooks(3);
     cy.get("[data-testid=map-mentioned-only]").click();
-    cy.get("[data-testid=map-search]").type("a place whose name runs on and on past any room the row has");
+    showOnly("a place whose name runs on and on past any room the row has");
     cy.get<number>("@oneLine").then((h) => cy.get(row).invoke("outerHeight").should("be.greaterThan", h));
     cy.get(row).should(($r) => expect($r[0].scrollWidth, "no sideways scroll").to.be.lte($r[0].clientWidth));
     cy.get("[data-testid=map-active-title]").within(() => {
@@ -230,8 +246,9 @@ describe("Map: the row of filters", () => {
   });
 });
 
-// On a phone (ticket #538), as on the Timeline (#385): the row is a Filter button opening a
-// sheet with every filter, and the active filters on one line that scrolls sideways.
+// On a phone (ticket #538), as on the Timeline (#385): the row is a search button (#540,
+// tested in map-search.cy.ts) and a Filter button opening a sheet with every filter, and
+// the active filters on one line that scrolls sideways.
 describe("Map: the row of filters on a phone", () => {
   const sheet = "[data-testid=map-filter-sheet]";
   const line = "[data-testid=map-active-line]";
@@ -250,9 +267,10 @@ describe("Map: the row of filters on a phone", () => {
     mapFitted();
   });
 
-  it("is one Filter button, and no line, with nothing active", () => {
+  it("is a search button and a Filter button, and no line, with nothing active", () => {
     active(0);
-    cy.get(`${row} button`).should("have.length", 1);
+    cy.get(`${row} button`).should("have.length", 2);
+    cy.get("[data-testid=map-search-open]").should("be.visible");
     cy.get("[data-testid=map-filter]").should("contain", "Filter").and("be.visible");
     cy.get(line).should("not.exist");
     for (const id of ["period", "period-places", "map-tags", "map-books", "map-mentioned-only"])

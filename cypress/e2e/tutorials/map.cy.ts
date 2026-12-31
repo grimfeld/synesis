@@ -89,10 +89,19 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map-type-atlas]").should("have.attr", "data-state", "on");
     cy.tutorialNext();
 
-    // 3. Tags, Books, Only Places something mentions and the search narrow the
-    //    Places, each written out on the row with its own ✕; Clear filters restores.
+    // 3. The search goes to Corinth and opens its card, hiding nothing; its
+    //    "Show only matches", Tags, Books and Only Places something mentions
+    //    narrow the Places, each written out on the row with its own ✕; Clear
+    //    filters restores.
     cy.tutorialStep(2);
     markers().its("length").then((all) => {
+      cy.get("[data-testid=map-search]").type("corin");
+      cy.contains("[data-testid=map-search-option]", "Corinth").click();
+      cy.get("[data-testid=map-pin-card]").should("contain", "Corinth");
+      cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "0");
+      cy.get("[data-testid=map-pin-card]").type("{esc}");
+      cy.get("[data-testid=map-pin-card]").should("not.exist");
+      // Zoomed in on Corinth: the next filter fits the Map to what it keeps.
       cy.get("[data-testid=map-tags]").click();
       cy.get("[data-testid=tl-filter-tags] [data-value=prayer]").click();
       cy.closePopover();
@@ -105,6 +114,7 @@ describe("Tutorial: Map & Journeys", () => {
       cy.get("[data-testid=map-active-book]").should("have.text", "Exodus");
       cy.get("[data-testid=map-active-book-remove]").click();
       cy.get("[data-testid=map-search]").type("corin");
+      cy.get("[data-testid=map-search-only]").click();
       markers().should("have.length", 1);
       cy.get("[data-testid=map] .map-name").should("contain", "Corinth");
       cy.get("[data-testid=map-active-title]").should("contain", "corin");
