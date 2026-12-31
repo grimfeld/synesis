@@ -111,11 +111,6 @@ describe("filterPlaces", () => {
     expect(titles(filterPlaces(PLACES, f, FACTS))).toEqual(["Ephesus"]);
   });
 
-  it("ORs within the Tag axis", () => {
-    const f = { ...NO_MAP_FILTERS, tags: ["endurance", "nothing"] };
-    expect(titles(filterPlaces(PLACES, f, FACTS))).toEqual(["Ephesus"]);
-  });
-
   it("ORs within the Book axis", () => {
     const f = { ...NO_MAP_FILTERS, books: [24, 66] };
     expect(titles(filterPlaces(PLACES, f, FACTS))).toEqual([
@@ -125,9 +120,14 @@ describe("filterPlaces", () => {
   });
 
   it("ANDs across axes", () => {
-    // Paul-tagged (Ephesus, Corinth) AND mentioned in Revelation (Ephesus).
-    const f = { ...NO_MAP_FILTERS, tags: ["paul"], books: [66] };
-    expect(titles(filterPlaces(PLACES, f, FACTS))).toEqual(["Ephesus"]);
+    // Mentioned in Acts or Revelation (Ephesus, Corinth) AND titled "cor" (Corinth).
+    const f = { ...NO_MAP_FILTERS, books: [44, 66], search: "cor" };
+    expect(titles(filterPlaces(PLACES, f, FACTS))).toEqual(["Corinth"]);
+  });
+
+  it("has no Tag axis of its own: a Place's Tags hide nothing (the shared Tags do, lib/mapPeriod)", () => {
+    expect(NO_MAP_FILTERS).not.toHaveProperty("tags");
+    expect(filterPlaces(PLACES, NO_MAP_FILTERS, FACTS)).toHaveLength(3);
   });
 
   it("hides unmentioned Places when mentionedOnly is on", () => {
@@ -139,7 +139,7 @@ describe("filterPlaces", () => {
   });
 
   it("treats a Place with no facts as matching nothing but a bare filter", () => {
-    const f = { ...NO_MAP_FILTERS, tags: ["paul"] };
+    const f = { ...NO_MAP_FILTERS, books: [44] };
     expect(filterPlaces(PLACES, f, NO_FACTS)).toHaveLength(0);
     expect(filterPlaces(PLACES, NO_MAP_FILTERS, NO_FACTS)).toHaveLength(3);
   });
@@ -165,13 +165,12 @@ describe("activeCount", () => {
     expect(
       activeCount({
         ...NO_MAP_FILTERS,
-        tags: ["paul", "endurance"],
-        books: [44],
+        books: [44, 66],
         search: "eph",
         mentionedOnly: true,
         journeys: [],
       }),
-    ).toBe(5);
+    ).toBe(4);
   });
 
   it("does not count a whitespace-only search", () => {

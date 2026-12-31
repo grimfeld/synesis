@@ -162,7 +162,6 @@ export const fr: Dict = {
   period: "Période",
   period_from: "De",
   period_to: "À",
-  period_clear: "Effacer la Période",
   period_undated: (n: number) =>
     n === 1 ? "1 non daté non affiché" : `${n} non datés non affichés`,
   period_places: "Lieux",
@@ -196,6 +195,7 @@ export const fr: Dict = {
   period_slider_from: "Début de la Période",
   period_slider_to: "Fin de la Période",
   period_slider_middle: "Déplacer la Période",
+  period_slider_close: "Fermer le curseur",
   tl_mini_events: "Événements",
   // The Timeline's axis labels. A Date's written era words come from the
   // engine (`date_words`), not from here.
@@ -754,6 +754,7 @@ export const fr: Dict = {
   map_show_all: "Tout afficher",
   map_show_all_hint: "Cadrer tous les Lieux affichés",
   map_filter_journeys: "Voyages",
+  map_filter_books_button: "Livres",
   place_kind: {
     settlement: "Localité",
     mountain: "Montagne",
@@ -849,7 +850,8 @@ export const fr: Dict = {
   map_color_other: "Autres",
   map_color_remove: (name: string) => `Ne plus colorer ${name}`,
   map_legend: "Légende",
-  map_legend_hide: "Masquer la légende",
+  map_panel: "Affichage",
+  map_panel_hide: "Masquer le type de carte, les couleurs et la légende",
   map_legend_kinds: "Genres",
   map_legend_colour: "Couleur",
   map_type: "Type de carte",

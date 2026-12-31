@@ -260,7 +260,7 @@ describe("Map: a Place's card", () => {
     marker("Corinth").should("have.focus");
   });
 
-  it("on a phone, Open Hub is not covered by the map type and legend", () => {
+  it("on a phone, Open Hub is not covered by the Map's panel", () => {
     cy.viewport(390, 700);
     cy.openApp();
     cy.get("[data-sidebar=trigger]").first().click();
@@ -311,11 +311,11 @@ describe("Map: a Place's card", () => {
           expect(p.top, "on the Map").to.be.greaterThan(m.top);
         });
       });
-      // The map type and legend behind the sheet are out of the tab order too.
-      cy.get("[data-testid=map-type]").should("not.be.visible");
+      // The panel's button behind the sheet (closed at first on a phone) is out of the tab order too.
+      cy.get("[data-testid=map-panel-open]").should("not.be.visible");
       card().find("[data-testid=map-pin-card-close]").click();
       card().should("not.exist");
-      cy.get("[data-testid=map-type]").should("be.visible");
+      cy.get("[data-testid=map-panel-open]").should("be.visible");
     });
   }
 
@@ -1042,6 +1042,9 @@ describe("Map: when a filter moves the view", () => {
     mapSettled();
     cy.get("[data-testid=map-search]").type("Zed");
     cy.contains("[data-testid=map] [data-testid=map-pin]", "Zed South").should("exist");
+    // The slider shows once Period is opened.
+    cy.get("[data-testid=period]").click();
+    cy.closePopover();
     mapSettled();
     view().then((before) => {
       cy.get("[data-testid=period-slider]").then(($track) => {

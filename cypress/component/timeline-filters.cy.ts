@@ -571,22 +571,50 @@ describe("Timeline filter row on a phone", () => {
   });
 });
 
-describe("The Map's Period row", () => {
-  it("is as before: the Period on its button, a chip for each Place, Clear Period at the end", () => {
+// The Map has the same row since #535 (spec #533); its own cases are in map-filters.cy.ts.
+describe("The Map's row and the shared Period", () => {
+  it("writes the Period and each Place out as entries on the Map's own row, shared with the Timeline", () => {
     cy.openApp();
     cy.get("[data-testid=nav-map]").click();
-    cy.get(tid("period-text")).should("have.text", "Period");
+    cy.get(tid("period")).should("have.text", "Period");
+    cy.get(tid("period-text")).should("not.exist");
     cy.get(tid("tl-filter-row")).should("not.exist");
     setPeriod("1100", "1000");
-    cy.get(`${tid("period")} ${tid("period-text")}`).should("have.text", "1100–1000 BCE");
-    cy.get(tid("period")).should("have.attr", "data-active", "true");
+    cy.get(`${tid("map-filter-row")} ${tid("period-text")}`).should("have.text", "1100–1000 BCE");
     choosePlace("Bethlehem");
-    cy.get(`${tid("period-bar")} ${tid("period-place")}`).should("have.text", "Bethlehem");
-    cy.get(tid("period-clear")).should("have.text", "Clear Period").click();
-    cy.get(tid("period-text")).should("have.text", "Period");
+    cy.get(`${tid("map-filter-row")} ${tid("period-place")}`).should("have.text", "Bethlehem");
+    cy.get(tid("period-clear")).click();
+    cy.get(tid("period-text")).should("not.exist");
     // The same Places on the Timeline.
     cy.get("[data-testid=nav-timeline]").click();
     entries(["Bethlehem"]);
+  });
+
+  it("shows a Tag set on either view on both: one Tag filter (spec #533)", () => {
+    cy.openApp();
+    cy.get("[data-testid=nav-map]").click();
+    choose("map-tags", `${tid("tl-filter-tags")} [data-value=prayer]`);
+    cy.get(`${tid("map-filter-row")} ${tid("period-tag")}`).should("have.text", "prayer");
+    cy.get("[data-testid=nav-timeline]").click();
+    entries(["prayer"]);
+    // Set on the Timeline, a second one shows on the Map too, each with its ✕.
+    cy.get(tid("tl-tags")).click();
+    cy.get(`${tid("tl-filter-tags")} [data-value]`).not("[data-value=prayer]").first().invoke("attr", "data-value").as("other", { type: "static" });
+    cy.get<string>("@other").then((other) => {
+      cy.get(`${tid("tl-filter-tags")} [data-value="${other}"]`).click();
+      closeFrom("tl-tags");
+      entries(["prayer", other]);
+      cy.get("[data-testid=nav-map]").click();
+      cy.get(`${tid("map-filter-row")} ${tid("period-tag")}`).should(($t) =>
+        expect([...$t].map((e) => e.textContent)).to.deep.equal(["prayer", other]),
+      );
+      // Taken off on the Map, gone from the Timeline.
+      cy.get(`${tid("period-tag")}[data-id=prayer] ${tid("period-tag-remove")}`).click();
+      cy.get("[data-testid=nav-timeline]").click();
+      entries([other]);
+    });
+    cy.get(tid("tl-filter-clear")).click();
+    entries([]);
   });
 });
 
@@ -624,7 +652,7 @@ describe("The Timeline's view and the Period", () => {
   /** Set the Period on the Map, which moves nothing by itself. */
   const setOnMap = (from: string, to: string) => {
     cy.get("[data-testid=nav-map]").click();
-    cy.get(tid("period-bar")).should("exist");
+    cy.get(tid("map-filter-row")).should("exist");
     cy.get(tid("period")).click();
     if (from) cy.get(tid("period-from")).clear().type(from);
     if (to) cy.get(tid("period-to")).clear().type(to);
@@ -730,6 +758,9 @@ describe("The Timeline's view and the Period", () => {
       cy.get("[data-testid=nav-map]").click();
       cy.get(plot).should("have.length", 1);
       now((v) => {
+        // The slider shows once the Map's Period is opened.
+        cy.get(`${tid("map-filter-row")} ${tid("period")}`).click();
+        cy.closePopover();
         cy.get(tid("period-slider-middle")).focus().type("{shift}{rightarrow}");
         cy.get(tid("tl-active-period")).should("contain", "1090–990 BCE");
         shows(v);
@@ -747,7 +778,7 @@ describe("The Timeline's view and the Period", () => {
     now((v) => {
       expect(v.from).to.be.greaterThan(-200);
       cy.get("[data-testid=nav-map]").click();
-      cy.get(tid("period-bar")).should("exist");
+      cy.get(tid("map-filter-row")).should("exist");
       // The Period counts as shown: it does not come back for it later.
       toTimeline();
       cy.get(pickLane).should("exist");
@@ -773,6 +804,8 @@ describe("The Timeline's view and the Period", () => {
         cy.get(tid("period-text")).invoke("text").then((text) => {
           cy.get("[data-testid=nav-map]").click();
           cy.get(tid("period-text")).should("have.text", text);
+          cy.get(tid("period")).click();
+          closeFrom("period");
           cy.get(tid("period-slider-from")).should("have.attr", "data-year", String(astronomical(from)));
           cy.get(tid("period-slider-to")).should("have.attr", "data-year", String(astronomical(to)));
           // Already shown: coming back is no move.
