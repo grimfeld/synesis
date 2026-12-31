@@ -874,6 +874,61 @@ describe("Locale layout", () => {
         });
       }
 
+      // A Place whose main site is uncertain (#546): the legend's dashed pin
+      // (« Certitude », « Site incertain ») and its card's words (« Certitude
+      // du site principal : Incertain, selon la liste des lieux bibliques »),
+      // at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps an uncertain site's legend entry and card inside a ${width}px phone`, () => {
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          // Emmaus's site is uncertain, says the list; out of its Cluster, its pin is dashed.
+          revealPin("Emmaus");
+          cy.get("[data-testid=map-panel-open]").click();
+          cy.get("[data-testid=map-legend-uncertain]").should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=map-panel-close]").click();
+          cy.docByTitle("Emmaus").then((p) =>
+            cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"] .map-pin`).click({ force: true }),
+          );
+          cy.get("[data-testid=map-pin-card]").should("have.attr", "data-layout", "sheet");
+          cy.get("[data-testid=map-pin-card-certainty]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
+      // An uncertain Place's other possible sites (#417): the card, a sheet on
+      // a phone, names the one clicked with Open page, and says how many are
+      // off screen (« 1 autre site possible est hors de l’écran »), at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the card's possible-site lines inside a ${width}px phone`, () => {
+          // Emmaus with a site of the user's own beside it, and one far off screen.
+          cy.restartEngine({
+            "Places/emmaus.md":
+              '---\nid: 01M2B7Q4J3EM8X5T2V9KD7GNAC\ntype: place\ntitle: "Emmaus"\nkind: settlement\nlat: 31.7929\nlon: 35.1642\n' +
+              'modern_name: "Qalunya"\nbible_place: ae7274b\n' +
+              'possible_sites: ["Khirbet el Kanisa beside Abu Ghosh (31.795, 35.17)", "Far east (31.8, 44)"]\n---\nA test copy.\n',
+          });
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          revealPin("Emmaus");
+          cy.docByTitle("Emmaus").then((p) =>
+            cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"] .map-pin`).click({ force: true }),
+          );
+          cy.get("[data-testid=map-pin-card]").should("have.attr", "data-layout", "sheet");
+          cy.get("[data-testid=map] [data-testid=map-site][data-name^='Khirbet'] .map-site-ring").click({ force: true });
+          cy.get("[data-testid=map-pin-card-site]").should("be.visible");
+          cy.get("[data-testid=map-pin-card-sites-away]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // Show on map goes to a Place a filter hides (#441): its card, a sheet
       // on a phone, says so (« Masqué par un filtre, affiché tant que cette
       // fiche est ouverte »), at 390px and 320px.
@@ -2129,6 +2184,29 @@ describe("Locale layout", () => {
           cy.get("[data-testid=map-type-atlas]").then(($a) => {
             cy.get("[data-testid=map-type-topographic]").should(($t) => {
               expect($t[0].getBoundingClientRect().left).to.be.gte($a[0].getBoundingClientRect().right - 1);
+            });
+          });
+          expectNoOverflow();
+        });
+      }
+
+      // A rough Border on the Map (PLAN §46): the legend explains its soft
+      // edge (« Frontière approximative : à peu près où se trouvait la
+      // région »), wrapped inside the legend at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the legend's rough Border entry inside a ${width}px phone`, () => {
+          cy.docByTitle("Egypt").then((egypt) => cy.bridge("use_rough_border", { id: egypt.id }));
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-testid=map-panel-open]").click();
+          cy.get("[data-testid=map-legend-rough-border]").should("be.visible");
+          cy.get("[data-testid=map-legend]").then(($l) => {
+            const box = $l[0].getBoundingClientRect();
+            expect(box.right, "legend right").to.be.lte(width);
+            cy.get("[data-testid=map-legend-rough-border]").should(($r) => {
+              expect($r[0].getBoundingClientRect().right, "entry inside the legend").to.be.lte(box.right);
             });
           });
           expectNoOverflow();

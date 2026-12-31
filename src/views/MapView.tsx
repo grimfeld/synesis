@@ -13,7 +13,7 @@ import {
   type RegionMember,
 } from "@/lib/api";
 import { useBorders, useRegionIds } from "@/lib/useBorders";
-import { isRegion } from "@/lib/border";
+import { borderStrokes, isRegion } from "@/lib/border";
 import { BorderDrawing } from "@/components/BorderDrawing";
 import { useFillKinds } from "@/lib/fillKinds";
 import { focusHubOnOpen } from "@/lib/hubFocus";
@@ -34,6 +34,7 @@ import {
   kindOf,
   labelStyle,
   legendKinds,
+  pinOutline,
   pinPaint,
   positionsOf,
   placeBooks,
@@ -46,6 +47,7 @@ import {
   type KindDef,
   type Extent,
   type LatLon,
+  type PinOutline,
   type PinPaint,
   type PlaceFacts,
   type RoutePoint,
@@ -62,7 +64,7 @@ import { yearOf } from "@/lib/timeline";
 import { canDrawMap, createMap, LngLatBounds, MAX_ZOOM, mapWords, placeHeight, type AtlasMap, type MapWords, type MlMap } from "@/lib/maplibre";
 import { cardContents, heightLine, pinCard } from "@/lib/mapCard";
 import { MarkerLayer, onMarker, type MarkerSpec } from "@/lib/mapMarkers";
-import { ShapeOverlay, viewportOf, type OverlayShape } from "@/lib/mapOverlay";
+import { ShapeOverlay, viewMarkOf, viewportOf, type OverlayShape } from "@/lib/mapOverlay";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { cssVar, esc } from "@/lib/utils";
@@ -80,6 +82,7 @@ import { MapPanel } from "@/components/MapPanel";
 import { MapTypeChoice } from "@/components/MapTypeChoice";
 import { MapCannotDraw } from "@/components/MapCannotDraw";
 import { MapPinCard } from "@/components/MapPinCard";
+import { MapCardSites, useMapSites } from "@/components/MapSites";
 import { MapClusterList } from "@/components/MapClusterList";
 import { useKindName } from "@/components/KindPicker";
 import { MapCardParts } from "@/components/MapCardParts";
@@ -103,6 +106,8 @@ function placeHtml(o: {
   stopColor: string | undefined;
   /** The Stop the Map is following is here (spec #544): the pin is marked. */
   current?: boolean;
+  /** Dashed where its main site is uncertain (`pinOutline`); a Cluster's is solid. */
+  outline?: PinOutline;
   /** A Cluster (PLAN §48): drawn as its lead's pin, named "Jerusalem +3", standing for `ids`. */
   cluster?: { ids: string[]; name: string };
 }): string {
@@ -117,12 +122,20 @@ function placeHtml(o: {
     o.current ? "is-current" : "",
     o.cluster ? "map-cluster" : "",
   ].filter(Boolean);
+  const outline = o.outline ?? "solid";
+  // A ring of dashes in the pin's own paint, outside its halo: the doubt is
+  // the outline's and never the colour's (PLAN §27.1).
+  const doubt =
+    outline === "dashed"
+      ? `<svg class="map-pin-doubt" width="${PIN_SIZE + 10}" height="${PIN_SIZE + 10}" viewBox="0 0 ${PIN_SIZE + 10} ${PIN_SIZE + 10}" aria-hidden="true">` +
+        `<circle cx="${PIN_SIZE / 2 + 5}" cy="${PIN_SIZE / 2 + 5}" r="${PIN_SIZE / 2 + 4}"/></svg>`
+      : "";
   const wedges = splitWedges(o.colors.length, PIN_SIZE / 2)
     .map((d, i) => `<path d="${d}" fill="${esc(o.colors[i])}"/>`)
     .join("");
   const glyph = o.kind ? pinIconSvg(o.kind.icon, 13) : `<span class="map-pin-dot"></span>`;
   const pin = pinned
-    ? `<span class="map-pin"><svg class="map-pin-disc" width="${PIN_SIZE}" height="${PIN_SIZE}" viewBox="0 0 ${PIN_SIZE} ${PIN_SIZE}" aria-hidden="true">${wedges}</svg>` +
+    ? `<span class="map-pin">${doubt}<svg class="map-pin-disc" width="${PIN_SIZE}" height="${PIN_SIZE}" viewBox="0 0 ${PIN_SIZE} ${PIN_SIZE}" aria-hidden="true">${wedges}</svg>` +
       `<span class="map-pin-glyph">${glyph}</span>` +
       (o.paint.more ? `<span class="map-pin-more">+</span>` : "") +
       (o.stops
@@ -134,7 +147,7 @@ function placeHtml(o: {
     ? `data-testid="map-cluster" data-ids="${esc(o.cluster.ids.join(" "))}" data-count="${o.cluster.ids.length}"`
     : `data-testid="map-pin"`;
   return (
-    `<div class="${classes.join(" ")}" ${cluster} data-id="${esc(o.id)}" data-kind="${esc(o.kind?.name ?? "")}"${o.current ? ` data-current="true"` : ""} ` +
+    `<div class="${classes.join(" ")}" ${cluster} data-id="${esc(o.id)}" data-kind="${esc(o.kind?.name ?? "")}" data-outline="${outline}"${o.current ? ` data-current="true"` : ""} ` +
     `data-colors="${o.paint.tokens.join(" ")}" style="--pin:${esc(o.colors[0])}">` +
     pin +
     `<span class="map-name">${esc(o.cluster?.name ?? o.title)}</span></div>`
@@ -173,6 +186,8 @@ export function MapView() {
   // elements, not drawn into the map (#418).
   const pins = useRef<MarkerLayer | null>(null);
   const marksLayer = useRef<MarkerLayer | null>(null);
+  // The open card's other possible sites (#417), under the pins: never Places.
+  const sitesLayer = useRef<MarkerLayer | null>(null);
   // The names of regions that have a Border and no pin, under the pins.
   const regionNames = useRef<MarkerLayer | null>(null);
   // Borders, routes and the Border being drawn, under the pins (mapOverlay).
@@ -299,6 +314,8 @@ export function MapView() {
   const places = useMemo(() => placesData ?? [], [placesData]);
   placesById.current = new Map(places.map((p) => [p.id, p]));
   const rawFacts = useMemo(() => factsData ?? [], [factsData]);
+  // Each Place's row, by id: how sure its main site is, for its pin and card.
+  const factById = useMemo(() => new Map(rawFacts.map((f) => [f.doc, f])), [rawFacts]);
   const journeys = useMemo(() => journeysData ?? [], [journeysData]);
 
   // The engine returns one row per Place; the filters want lookups by id.
@@ -539,14 +556,15 @@ export function MapView() {
     atlas.current = made;
     overlay.current = new ShapeOverlay(m);
     regionNames.current = new MarkerLayer(m);
+    sitesLayer.current = new MarkerLayer(m);
     pins.current = new MarkerLayer(m);
     marksLayer.current = new MarkerLayer(m);
     // The current view, for tests: what the map shows is not in the page,
     // these are. `data-moving` is set while the view changes, a fit included.
     const mark = () => {
-      const c = m.getCenter();
-      el.dataset.zoom = String(Math.round(m.getZoom() * 1000) / 1000);
-      el.dataset.center = `${c.lat.toFixed(3)},${c.lng.toFixed(3)}`;
+      const v = viewMarkOf(m);
+      el.dataset.zoom = v.zoom;
+      el.dataset.center = v.center;
     };
     m.on("movestart", () => {
       el.dataset.moving = "true";
@@ -595,9 +613,10 @@ export function MapView() {
       ro.disconnect();
       pins.current?.destroy();
       marksLayer.current?.destroy();
+      sitesLayer.current?.destroy();
       regionNames.current?.destroy();
       overlay.current?.destroy();
-      pins.current = marksLayer.current = regionNames.current = overlay.current = null;
+      pins.current = marksLayer.current = sitesLayer.current = regionNames.current = overlay.current = null;
       // Frees its WebGL context too: a browser keeps only a few alive, and
       // a Map left open in two Panes or reopened must never come up blank.
       m.remove();
@@ -663,6 +682,20 @@ export function MapView() {
     lastGroups.current = next;
     return next;
   }, [clusterPins, zoom]);
+  // A dashed pin is drawn: a Place alone, with a pin, whose main site is
+  // uncertain. The legend explains it only then; a Cluster's pin is never dashed.
+  const dashedDrawn = useMemo(
+    () =>
+      groups.some((g) => {
+        const id = g.members[0].id;
+        return (
+          g.members.length === 1 &&
+          (hasPin(kindById.get(id) ?? null) || numbersOf.has(id)) &&
+          pinOutline(factById.get(id)?.site_certainty) === "dashed"
+        );
+      }),
+    [groups, kindById, numbersOf, factById],
+  );
 
   /**
    * A Cluster clicked or entered: zoom until its pins that can part stand
@@ -800,6 +833,7 @@ export function MapView() {
           stops,
           stopColor: route ? cssVar(route, placeColor) : undefined,
           current: p.id === currentPlace,
+          outline: pinOutline(factById.get(p.id)?.site_certainty),
         }),
         title: p.title,
         onOpen: (by) => openCard.current(p.id, by),
@@ -867,7 +901,7 @@ export function MapView() {
       });
     }
     ms.set([...arrows, ...events]);
-  }, [ready, shown, groups, marks, matches, filterKey, sliding, routes, routeColorOf, numbersOf, currentPlace, skinTick, kindById, mf.colorBy, mf.colored, facts, t, lang]);
+  }, [ready, shown, groups, marks, matches, filterKey, sliding, routes, routeColorOf, numbersOf, currentPlace, skinTick, kindById, mf.colorBy, mf.colored, facts, factById, t, lang]);
 
   // The zoom the pins are grouped for, as `data-zoom` writes it, once they are
   // drawn (the effect above runs first): tests wait for the two to agree.
@@ -928,25 +962,36 @@ export function MapView() {
     if (box) map.current?.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 400 });
   };
 
+  // The Borders on the Map: those of the regions the filters show, and of the
+  // regions drawn without a pin, but never the one being drawn.
+  const drawnBorders = useMemo(() => {
+    const shownIds = new Set(shown.map((p) => p.id));
+    const located = new Set(places.map((p) => p.id));
+    return borders.filter((b) => {
+      if (b.status !== "ok" || b.doc === drawing) return false;
+      if (located.has(b.doc)) return shownIds.has(b.doc);
+      // Outside the Period, a region's Border goes with it (CONTEXT.md: Border).
+      return unpinnedIn.has(b.doc);
+    });
+  }, [borders, shown, places, unpinnedIn, drawing]);
+
   useEffect(() => {
     const ov = overlay.current;
     const m = map.current;
     if (!ready || !ov || !m) return;
     const placeColor = cssVar("--c-place", "#c04f6b");
-    const shownIds = new Set(shown.map((p) => p.id));
-    const located = new Set(places.map((p) => p.id));
     const shapes: OverlayShape[] = [];
     const names: MarkerSpec[] = [];
-    for (const b of borders) {
-      if (b.status !== "ok" || b.doc === drawing) continue;
-      if (located.has(b.doc) && !shownIds.has(b.doc)) continue;
-      // Outside the Period, a region's Border goes with it (CONTEXT.md: Border).
-      if (!located.has(b.doc) && !unpinnedIn.has(b.doc)) continue;
+    for (const b of drawnBorders) {
       const kind = kindById.get(b.doc) ?? null;
       const paint = pinPaint(b.doc, kind, mf.colorBy, mf.colored, facts);
       const color = cssVar(paint.tokens[0] ?? "--c-place", placeColor);
       const title = s.docsById.get(b.doc)?.title ?? b.doc;
       const rings = b.polygons.flat();
+      // A rough Border has a soft edge rather than a line (PLAN §46): its area
+      // is the same path, so what lies inside it does not change.
+      const strokes = borderStrokes(b, paint.muted);
+      const line = b.rough ? null : strokes[0];
       shapes.push({
         rings,
         closed: true,
@@ -958,14 +1003,30 @@ export function MapView() {
           "data-testid": "map-border",
           "data-id": b.doc,
           "data-color": paint.tokens[0] ?? "",
-          stroke: color,
-          "stroke-width": 1.5,
-          "stroke-opacity": paint.muted ? 0.45 : 0.9,
+          ...(line
+            ? { stroke: color, "stroke-width": line.width, "stroke-opacity": line.opacity }
+            : { stroke: "none", "data-rough": "true" }),
           fill: color,
           "fill-opacity": paint.muted ? 0.06 : 0.14,
           "fill-rule": "evenodd",
         },
       });
+      if (b.rough) {
+        for (const edge of strokes)
+          shapes.push({
+            rings,
+            closed: true,
+            attrs: {
+              class: "map-border-edge",
+              "data-testid": "map-border-edge",
+              "data-id": b.doc,
+              stroke: color,
+              "stroke-width": edge.width,
+              "stroke-opacity": edge.opacity,
+              fill: "none",
+            },
+          });
+      }
       // Its name at the middle of its extent, opening its card as a pin does.
       const at = regionNamesAt.get(b.doc);
       if (at) {
@@ -982,7 +1043,7 @@ export function MapView() {
     }
     ov.set("borders", shapes);
     regionNames.current?.set(names);
-  }, [ready, borders, shown, places, unpinnedIn, drawing, regionNamesAt, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
+  }, [ready, drawnBorders, regionNamesAt, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
 
   // ---- The search (spec #534) ----------------------------------------------
   // What it says of each match: on the Map now, or somewhere the filters
@@ -1038,8 +1099,8 @@ export function MapView() {
   }, [cardOf, shown, regionNamesAt]);
   const card = useMemo(() => {
     const doc = cardOf && (placesById.current.get(cardOf.id) ?? s.docsById.get(cardOf.id));
-    return doc ? pinCard({ doc, kind: kindById.get(doc.id) ?? null, rows: rows ?? [] }) : null;
-  }, [cardOf, s.docsById, kindById, rows]);
+    return doc ? pinCard({ doc, kind: kindById.get(doc.id) ?? null, rows: rows ?? [], site: factById.get(doc.id) }) : null;
+  }, [cardOf, s.docsById, kindById, rows, factById]);
   // What it lists (#437): from what the Map has loaded already; in a Period,
   // only the Events and Characters the Period keeps, as the Map does.
   const contents = useMemo(() => {
@@ -1052,7 +1113,7 @@ export function MapView() {
       docs: s.docsById,
       rows: rows ?? [],
       journeys,
-      fact: rawFacts.find((f) => f.doc === card.id),
+      fact: factById.get(card.id),
       period: periodSet
         ? {
             events: inPeriod.eventsIn,
@@ -1061,7 +1122,7 @@ export function MapView() {
           }
         : null,
     });
-  }, [card, datedData, s.docsById, rows, journeys, rawFacts, periodSet, inPeriod]);
+  }, [card, datedData, s.docsById, rows, journeys, factById, periodSet, inPeriod]);
   // The first lines of its page, as a Board card shows them (`boardExcerpts`).
   const cardPath = card ? (placesById.current.get(card.id) ?? s.docsById.get(card.id))?.path : undefined;
   // Kept with its path, so another Place's card never shows these lines.
@@ -1096,6 +1157,19 @@ export function MapView() {
     };
   }, [heightKey]);
   const cardHeight = !heightKey ? null : heightRead?.key === heightKey ? heightLine(heightRead.h) : undefined;
+  // Its other possible sites, drawn while it is open (#417).
+  const sitesId = card && cardAt ? card.id : null;
+  const sitesTitle = card?.title ?? "";
+  const sitesOf = useMemo(() => (sitesId ? { id: sitesId, title: sitesTitle } : null), [sitesId, sitesTitle]);
+  const { counted: sitesCounted, ...cardSites } = useMapSites({ map, layer: sitesLayer, ready, place: sitesOf });
+  // Which Place's sites the card has counted off screen, and for which view,
+  // once it shows that count: tests wait for it to match `data-zoom` and `data-center`.
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    if (sitesCounted) el.dataset.sitesCounted = sitesCounted;
+    else delete el.dataset.sitesCounted;
+  }, [sitesCounted]);
 
   /**
    * Close the card. `pin`: the focus goes back to the pin or name it came
@@ -1360,6 +1434,7 @@ export function MapView() {
             hidden={hiddenByFilter}
             onClose={() => closeCard("pin")}
             onOpenHub={() => openPage.current(card.id)}
+            sites={<MapCardSites {...cardSites} onOpenPage={() => openPage.current(card.id)} />}
           >
             {contents && (
               <MapCardParts
@@ -1424,6 +1499,7 @@ export function MapView() {
                   kinds={legend.kinds}
                   plain={legend.plain}
                   other={legend.other}
+                  uncertain={dashedDrawn}
                   colorBy={mf.colorBy}
                   colored={mf.colored.map((v) => ({
                     value: v,
@@ -1433,6 +1509,7 @@ export function MapView() {
                     s.setMapFilters({ ...mf, colored: mf.colored.filter((x) => x !== v) })
                   }
                   journeys={routes.map((r) => ({ id: r.id, title: r.title, token: r.color }))}
+                  roughBorder={drawnBorders.some((b) => b.rough)}
                   fillable={fillableData?.length ?? 0}
                   onFill={() => fillKinds().catch(console.error)}
                 />
