@@ -747,6 +747,8 @@ export interface JourneyStop {
 export interface Journey {
   doc: DocSummary;
   stops: JourneyStop[];
+  /** The ids of the Characters it names, each once, in written order. */
+  characters: string[];
 }
 
 /** A hit in the bundled Bible-place gazetteer (OpenBible.info, CC BY 4.0; French names from ACAI, CC BY-SA 4.0). */
@@ -1076,6 +1078,11 @@ export interface Settings {
    * older settings file; read through `mapTypeOf`, which makes that Atlas.
    */
   map_type?: string;
+  /**
+   * Map: what distances are counted in, "kilometres" or "miles" (spec #544).
+   * Missing in an older settings file; read through `distanceUnitOf`.
+   */
+  distance_unit?: string;
   /** This Device's side of the Vault's Skin (PLAN §24.5). */
   appearance_mode: AppearanceMode;
   /** This Device's Text scale, 1 = the Skin's own sizes. */
@@ -1579,6 +1586,7 @@ export const api = {
     invoke<void>("set_map_filters", { books, mentionedOnly, colorBy }),
   /** The Map's map type on this Device: "atlas" or "topographic". */
   setMapType: (mapType: string) => invoke<void>("set_map_type", { mapType }),
+  setDistanceUnit: (unit: string) => invoke<void>("set_distance_unit", { unit }),
   /** The Vault's custom Place kinds (PLAN §27.4). */
   placeKinds: () => invoke<CustomKind[]>("place_kinds"),
   setPlaceKinds: (kinds: CustomKind[]) => invoke<void>("set_place_kinds", { kinds }),
