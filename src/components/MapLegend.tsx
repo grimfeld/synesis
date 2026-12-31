@@ -58,11 +58,12 @@ export function MapLegend({
   kinds,
   plain,
   other,
-  uncertain,
+  uncertain = false,
   colorBy,
   colored,
   onUncolor,
   journeys,
+  roughBorder = false,
   fillable,
   onFill,
 }: {
@@ -72,11 +73,13 @@ export function MapLegend({
   /** Some Place on screen is outside the chosen values. */
   other: boolean;
   /** A dashed pin is on the Map: a Place whose main site is uncertain (ADR 0033). */
-  uncertain: boolean;
+  uncertain?: boolean;
   colorBy: ColorBy;
   colored: { value: string; name: string }[];
   onUncolor: (value: string) => void;
   journeys: { id: string; title: string; token: string }[];
+  /** Some rough Border is on the Map (PLAN §46): its soft edge is explained. */
+  roughBorder?: boolean;
   /** Places the gazetteer could give a kind (PLAN §27.13). */
   fillable: number;
   onFill: () => void;
@@ -209,14 +212,28 @@ export function MapLegend({
         </div>
       )}
 
-      {uncertain && (
+      {(uncertain || roughBorder) && (
+        // What the Map is unsure of (ADR 0033, PLAN §46), each only while drawn.
         <div className="min-w-0" data-testid="map-legend-doubt">
           <h3 className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">{t.map_legend_doubt}</h3>
           <ul className="grid gap-1">
-            <Row testid="map-legend-uncertain">
-              <DashedSwatch />
-              <span className="min-w-0 break-words">{t.map_legend_uncertain_site}</span>
-            </Row>
+            {uncertain && (
+              <Row testid="map-legend-uncertain">
+                <DashedSwatch />
+                <span className="min-w-0 break-words">{t.map_legend_uncertain_site}</span>
+              </Row>
+            )}
+            {roughBorder && (
+              <Row testid="map-legend-rough-border">
+                {/* A soft, faded edge, as a rough Border is drawn: no line. */}
+                <span
+                  className="size-4 shrink-0 rounded-sm"
+                  style={{ boxShadow: "inset 0 0 3px 1.5px color-mix(in srgb, var(--muted-foreground) 55%, transparent)" }}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0">{t.map_legend_rough_border}</span>
+              </Row>
+            )}
           </ul>
         </div>
       )}
@@ -234,6 +251,7 @@ export function MapLegend({
           </ul>
         </div>
       )}
+
     </section>
   );
 }

@@ -12,7 +12,7 @@ import {
   type RegionMember,
 } from "@/lib/api";
 import { useBorders, useRegionIds } from "@/lib/useBorders";
-import { isRegion } from "@/lib/border";
+import { borderStrokes, isRegion } from "@/lib/border";
 import { BorderDrawing } from "@/components/BorderDrawing";
 import { useFillKinds } from "@/lib/fillKinds";
 import {
@@ -882,25 +882,36 @@ export function MapView() {
     if (box) map.current?.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 400 });
   };
 
+  // The Borders on the Map: those of the regions the filters show, and of the
+  // regions drawn without a pin, but never the one being drawn.
+  const drawnBorders = useMemo(() => {
+    const shownIds = new Set(shown.map((p) => p.id));
+    const located = new Set(places.map((p) => p.id));
+    return borders.filter((b) => {
+      if (b.status !== "ok" || b.doc === drawing) return false;
+      if (located.has(b.doc)) return shownIds.has(b.doc);
+      // Outside the Period, a region's Border goes with it (CONTEXT.md: Border).
+      return unpinnedIn.has(b.doc);
+    });
+  }, [borders, shown, places, unpinnedIn, drawing]);
+
   useEffect(() => {
     const ov = overlay.current;
     const m = map.current;
     if (!ready || !ov || !m) return;
     const placeColor = cssVar("--c-place", "#c04f6b");
-    const shownIds = new Set(shown.map((p) => p.id));
-    const located = new Set(places.map((p) => p.id));
     const shapes: OverlayShape[] = [];
     const names: MarkerSpec[] = [];
-    for (const b of borders) {
-      if (b.status !== "ok" || b.doc === drawing) continue;
-      if (located.has(b.doc) && !shownIds.has(b.doc)) continue;
-      // Outside the Period, a region's Border goes with it (CONTEXT.md: Border).
-      if (!located.has(b.doc) && !unpinnedIn.has(b.doc)) continue;
+    for (const b of drawnBorders) {
       const kind = kindById.get(b.doc) ?? null;
       const paint = pinPaint(b.doc, kind, mf.colorBy, mf.colored, facts);
       const color = cssVar(paint.tokens[0] ?? "--c-place", placeColor);
       const title = s.docsById.get(b.doc)?.title ?? b.doc;
       const rings = b.polygons.flat();
+      // A rough Border has a soft edge rather than a line (PLAN §46): its area
+      // is the same path, so what lies inside it does not change.
+      const strokes = borderStrokes(b, paint.muted);
+      const line = b.rough ? null : strokes[0];
       shapes.push({
         rings,
         closed: true,
@@ -912,14 +923,29 @@ export function MapView() {
           "data-testid": "map-border",
           "data-id": b.doc,
           "data-color": paint.tokens[0] ?? "",
-          stroke: color,
-          "stroke-width": 1.5,
-          "stroke-opacity": paint.muted ? 0.45 : 0.9,
+          ...(line
+            ? { stroke: color, "stroke-width": line.width, "stroke-opacity": line.opacity }
+            : { stroke: "none", "data-rough": "true" }),
           fill: color,
           "fill-opacity": paint.muted ? 0.06 : 0.14,
           "fill-rule": "evenodd",
         },
       });
+      if (!line)
+        for (const edge of strokes)
+          shapes.push({
+            rings,
+            closed: true,
+            attrs: {
+              class: "map-border-edge",
+              "data-testid": "map-border-edge",
+              "data-id": b.doc,
+              stroke: color,
+              "stroke-width": edge.width,
+              "stroke-opacity": edge.opacity,
+              fill: "none",
+            },
+          });
       // Its name at the middle of its extent, opening its card as a pin does.
       const at = regionNamesAt.get(b.doc);
       if (at) {
@@ -936,7 +962,7 @@ export function MapView() {
     }
     ov.set("borders", shapes);
     regionNames.current?.set(names);
-  }, [ready, borders, shown, places, unpinnedIn, drawing, regionNamesAt, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
+  }, [ready, drawnBorders, regionNamesAt, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
 
   // ---- The card (PLAN §48) --------------------------------------------------
   const periodSet = !!ordered(pf.period);
@@ -1310,6 +1336,7 @@ export function MapView() {
                   s.setMapFilters({ ...mf, colored: mf.colored.filter((x) => x !== v) })
                 }
                 journeys={routes.map((r) => ({ id: r.id, title: r.title, token: r.color }))}
+                roughBorder={drawnBorders.some((b) => b.rough)}
                 fillable={fillableData?.length ?? 0}
                 onFill={() => fillKinds().catch(console.error)}
               />

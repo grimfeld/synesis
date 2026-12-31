@@ -2011,6 +2011,29 @@ describe("Locale layout", () => {
         });
       }
 
+      // A rough Border on the Map (PLAN §46): the legend explains its soft
+      // edge (« Frontière approximative : à peu près où se trouvait la
+      // région »), wrapped inside the legend at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the legend's rough Border entry inside a ${width}px phone`, () => {
+          cy.docByTitle("Egypt").then((egypt) => cy.bridge("use_rough_border", { id: egypt.id }));
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-testid=map-legend-open]").click();
+          cy.get("[data-testid=map-legend-rough-border]").should("be.visible");
+          cy.get("[data-testid=map-legend]").then(($l) => {
+            const box = $l[0].getBoundingClientRect();
+            expect(box.right, "legend right").to.be.lte(width);
+            cy.get("[data-testid=map-legend-rough-border]").should(($r) => {
+              expect($r[0].getBoundingClientRect().right, "entry inside the legend").to.be.lte(box.right);
+            });
+          });
+          expectNoOverflow();
+        });
+      }
+
       // Link my Places to the Bible places list (PLAN §50) at 390px and
       // 320px: « Relier mes Lieux à la liste des lieux bibliques » as the
       // title, a Place near two of its name with the doubt line and both

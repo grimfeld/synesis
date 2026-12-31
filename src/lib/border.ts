@@ -64,3 +64,27 @@ export function canClose(corners: LatLon[]): boolean {
  * change without its Place changing (a peer delivered it, ADR 0023).
  */
 export const BORDERS_CHANGED = "borders:changed";
+
+/** One stroke along a Border's outline, in screen pixels (`vector-effect`). */
+export interface BorderStroke {
+  width: number;
+  opacity: number;
+}
+
+/**
+ * The strokes a Border's outline is drawn with, bottom to top. A Border the
+ * user drew, imported or edited has one firm line. A rough one (PLAN §46),
+ * which says about where a region was and not where its edge ran, has no
+ * line: a soft, faded edge of wide, faint strokes laid over each other, darkest
+ * along the outline. Only the outline differs; the area, and so what lies
+ * inside, is the same.
+ */
+export function borderStrokes(border: Pick<Border, "rough">, muted: boolean): BorderStroke[] {
+  if (!border.rough) return [{ width: 1.5, opacity: muted ? 0.45 : 0.9 }];
+  const fade = muted ? 0.5 : 1;
+  return [
+    { width: 14, opacity: 0.06 * fade },
+    { width: 8, opacity: 0.1 * fade },
+    { width: 3, opacity: 0.16 * fade },
+  ];
+}
