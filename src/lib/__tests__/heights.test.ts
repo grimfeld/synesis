@@ -66,25 +66,28 @@ describe("the bundled height tiles", () => {
   };
 
   it("reads the Mount of Olives at about 800 m close up", async () => {
-    const h = await bundled(35.2445, 31.7784, 11);
+    const h = await bundled(35.2445, 31.7784, 12);
     expect(h).toBeGreaterThan(760);
     expect(h).toBeLessThan(840);
   });
 
-  it("reads the Dead Sea's surface about 410 m below the sea, in quarter metres", async () => {
-    const h = await bundled(35.5, 31.55, 11);
-    expect(h).toBeGreaterThan(-420);
-    expect(h).toBeLessThan(-405);
-    expect(h * 4).toBe(Math.round(h * 4));
+  it("reads the Dead Sea's surface about 427 m below the sea, in half metres", async () => {
+    // Copernicus GLO-30 was flown in 2011–2015, when the Dead Sea stood lower
+    // than in the SRTM survey (2000, about −412 m) the shores are drawn from.
+    const h = await bundled(35.5, 31.55, 12);
+    expect(h).toBeGreaterThan(-432);
+    expect(h).toBeLessThan(-422);
+    expect(h * 2).toBe(Math.round(h * 2));
   });
 
   it("reads Mount Ararat high and in whole metres far out", async () => {
-    const h = await bundled(44.2983, 39.7016, 7);
+    // In the Bible's lands, zoom 8, outside every close-up area.
+    const h = await bundled(44.2983, 39.7016, 8);
     expect(h).toBeGreaterThan(3500);
     expect(h).toBe(Math.round(h));
   });
 
   it("reads the open sea as 0", async () => {
-    expect(await bundled(33.5, 33.5, 7)).toBe(0);
+    expect(await bundled(33.5, 33.5, 8)).toBe(0);
   });
 });

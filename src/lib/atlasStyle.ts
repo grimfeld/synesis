@@ -47,7 +47,10 @@ export interface AtlasData {
     tileSize: number;
     /** Relative to ATLAS_BASE, with `{area}`, `{z}`, `{x}` and `{y}` to fill in (`tileUrl`). */
     url: string;
-    /** By name, each under its own path: `wide` (zooms 3–6), `core` (7), `close` (8–11). Two may hold the same zoom. */
+    /**
+     * By name, each under its own path: `wide` (zooms 3–6), `core` (7–8), `close` (Israel, 8–12) and
+     * fourteen close-up places (`ephesus`, `rome`, …; 12). Two may hold the same zoom.
+     */
     areas: Record<string, HeightArea>;
   };
   /**
