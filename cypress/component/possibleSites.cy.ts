@@ -179,13 +179,12 @@ describe("Possible sites", () => {
     file("Emmaus").should("contain", "modern_name: Qalunya");
   });
 
-  /** Hold the next save until `letGo`; `texts` is what each save sends, `written` how many are over. `fails`: it then fails. */
+  /** Hold the next save until `letGo`; `asked` is how many saves were sent, `written` how many are over. `fails`: it then fails. */
   function holdSave(fails = false) {
-    const held = { letGo: () => {}, texts: [] as string[], written: 0 };
+    const held = { letGo: () => {}, asked: 0, written: 0 };
     const gate = new Promise<void>((go) => (held.letGo = go));
     cy.answer("save_document", async (args, real) => {
-      held.texts.push(String(args.text));
-      if (held.texts.length === 1) await gate;
+      if (++held.asked === 1) await gate;
       // A flush tries a save again: the first choice's tries all fail.
       if (fails && !String(args.text).includes("Latrun")) throw "disk full";
       const d = real();
@@ -194,7 +193,7 @@ describe("Possible sites", () => {
     });
     return held;
   }
-  const saving = (held: { texts: string[] }) => cy.wrap(held.texts).should("have.length", 1);
+  const saving = (held: { asked: number }) => cy.wrap(held).its("asked").should("equal", 1);
 
   it("a choice made while another is being saved is kept: both are in the file, the focus on the last one", () => {
     openPlace("Emmaus", LATRUN);
@@ -311,6 +310,66 @@ describe("Possible sites", () => {
     cy.contains("[data-sonner-toast]", "Nothing was changed").should("be.visible");
     names(["Latrun", "Qalunya", "Emmaus Nicopolis", "El Qubeibeh"]);
     file("Emmaus").should("contain", 'possible_sites: ["Latrun (31.838, 34.98)"]').and("contain", "lat: 31.838\n");
+  });
+
+  it("a site edited while the choice that makes it the main one is waiting takes the edit, the Place with it", () => {
+    openPlace("Emmaus", { ...EMMAUS, possible_sites: ["Latrun (31.838, 34.98)", "Abu (31.8, 35.1)"] });
+    const held = holdSave();
+    removeSite("Abu").click();
+    names(["Qalunya", "Emmaus Nicopolis", "El Qubeibeh", "Latrun"]);
+    saving(held);
+    useMain("Latrun").click();
+    editSite("Latrun").click();
+    nameBox().clear().type("Latrun abbey");
+    saveSite();
+    cy.then(() => held.letGo());
+    dialog().should("not.exist");
+    names(["Latrun abbey", "Qalunya", "Emmaus Nicopolis", "El Qubeibeh"]);
+    site("Latrun abbey").should("have.attr", "data-main");
+    site("Latrun abbey").should("have.focus");
+    cy.get("[data-sonner-toast]").should("not.exist");
+    file("Emmaus")
+      .should("contain", 'possible_sites: ["Latrun abbey (31.838, 34.98)"]')
+      .and("contain", "modern_name: Latrun abbey");
+  });
+
+  it("Remove pressed again while it waits removes the site once, says nothing, and the focus goes to the next", () => {
+    openPlace("Emmaus", { ...EMMAUS, possible_sites: ["Latrun (31.838, 34.98)", "Abu (31.8, 35.1)"] });
+    const held = holdSave();
+    useMain("El Qubeibeh").click();
+    site("El Qubeibeh").should("have.attr", "data-main");
+    saving(held);
+    removeSite("Latrun").click();
+    removeSite("Latrun").click();
+    cy.then(() => held.letGo());
+    names(["El Qubeibeh", "Qalunya", "Emmaus Nicopolis", "Abu"]);
+    site("Abu").should("have.focus");
+    cy.get("[data-sonner-toast]").should("not.exist");
+    file("Emmaus").should("contain", 'possible_sites: ["Abu (31.8, 35.1)"]');
+  });
+
+  it("a dialog cancelled while its site is saving closes no other, and leaves the focus to the choice made since", () => {
+    openPlace("Emmaus", LATRUN);
+    const held = holdSave();
+    adder().click();
+    nameBox().type("Har Karkom");
+    coords().type("30.28, 34.73");
+    saveSite();
+    saving(held);
+    nameBox().type("{esc}");
+    dialog().should("not.exist");
+    adder().click();
+    nameBox().type("Abu");
+    cy.then(() => held.letGo());
+    cy.wrap(held).its("written").should("equal", 1);
+    file("Emmaus").should("contain", "Har Karkom (30.28, 34.73)");
+    names(["Qalunya", "Emmaus Nicopolis", "El Qubeibeh", "Latrun", "Har Karkom"]);
+    dialog().should("be.visible");
+    nameBox().should("have.value", "Abu").and("have.focus");
+    coords().type("31.8, 35.1");
+    saveSite();
+    dialog().should("not.exist");
+    site("Abu").should("have.focus");
   });
 
   it("choices still waiting when the Place is left go to that Place", () => {

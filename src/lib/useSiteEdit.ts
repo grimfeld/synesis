@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { propertyLabel, useT } from "@/i18n";
 import { api, type SiteEdit, type SiteRef } from "./api";
 import { inTurn } from "./inTurn";
-import { applyMove, applySiteChanges, stillApplies } from "./placeSites";
+import { applyMove, applySiteChanges, asOfNow, stillApplies } from "./placeSites";
 import { useTieWrite } from "./useTieWrite";
 
 /**
@@ -18,7 +18,7 @@ import { useTieWrite } from "./useTieWrite";
  * the same page is being saved waits its turn (`inTurn`), and is worked out
  * from what that one left. One that no longer means what the user chose then
  * (`stillApplies`; `main` is the main site the page showed) changes nothing,
- * and a toast says so.
+ * a toast says so, and it answers `stale`.
  */
 export function useSiteEdit() {
   const t = useT();
@@ -29,14 +29,18 @@ export function useSiteEdit() {
         let left: string | undefined;
         let stale = false;
         const outcome = await write(id, async (fm) => {
-          stale = !stillApplies(await api.placeSites(fm), e, main);
+          const now = await api.placeSites(fm);
+          stale = !stillApplies(now, e, main);
           if (stale) return fm;
-          const changes = await api.editPlaceSites(fm, e);
+          const changes = await api.editPlaceSites(fm, asOfNow(now, e));
           const next: ReturnType<typeof applyMove> = e.kind === "move" ? applyMove(fm, changes) : applySiteChanges(fm, changes);
           left = "fm" in next ? next.kept : next.unreadable;
           return "fm" in next ? next.fm : null;
         });
-        if (stale && outcome) toast.error(t.sites.changed);
+        if (stale && outcome) {
+          toast.error(t.sites.changed);
+          return "stale" as const;
+        }
         if (left && outcome) {
           toast.error(t.ties_edit.unreadable(propertyLabel(left, t)), { id: "tie-save-failed" });
         }

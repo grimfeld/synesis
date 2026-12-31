@@ -88,8 +88,8 @@ export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string })
     setFocusNext(null);
     const active = document.activeElement;
     // The user went on to something else meanwhile; a menu that is closing is not.
-    const here = root.current?.contains(active) || active?.closest("[role=menu][data-state=closed]");
-    if (active && active !== document.body && !here) return;
+    const ours = root.current?.contains(active) || active?.closest("[role=menu][data-state=closed]");
+    if (active && active !== document.body && !ours) return;
     const find = (sel: string) => root.current?.querySelector<HTMLElement>(sel);
     const add = find("[data-testid=site-add]");
     if (next.on === "add") return add?.focus();
@@ -108,15 +108,16 @@ export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string })
 
   /**
    * Write what `edit` changes, in one save, after those asked for before it,
-   * and answer what became of it; the focus then goes to `done`, or `refused`
-   * (`null`: it stays in the dialog), unless another edit was asked for since.
+   * and answer what became of it; the focus then goes to `done`, once it is
+   * as asked, or to `refused` (`null`: it stays in the dialog), unless another
+   * edit was asked for since.
    */
   const save = async (edit: SiteEdit, done: FocusNext, refused: FocusNext | null) => {
     const turn = ++asked.current;
     setFocusNext(null);
     const outcome = await editSites(doc.summary.id, edit, main && siteRef(main));
     if (outcome === "written") setEdited(true);
-    if (turn === asked.current) setFocusNext(outcome === "written" ? done : refused);
+    if (turn === asked.current) setFocusNext(outcome === "written" || outcome === "unchanged" ? done : refused);
     return outcome;
   };
   const useAsMain = (s: PlaceSite) =>
@@ -155,7 +156,6 @@ export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string })
         toast(t.sites.already);
         setMore(true);
       }
-      setFocusNext(there);
     } else if (outcome !== "written") return;
     // Not one opened since this one was cancelled.
     setDialog((d) => {

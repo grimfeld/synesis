@@ -7,6 +7,7 @@ import { fr } from "@/i18n/fr";
 import {
   applyMove,
   applySiteChanges,
+  asOfNow,
   certaintyWords,
   mapSites,
   showsSection,
@@ -135,9 +136,9 @@ describe("stillApplies", () => {
     expect([now, swapped, gone].map((p) => stillApplies(p, use))).toEqual([true, true, false]);
   });
 
-  it("a site to remove: while it is there and not the main one", () => {
+  it("a site to remove: unless it is the main one; gone already, it is as asked", () => {
     const remove = { kind: "remove", site: latrun } as const;
-    expect([now, swapped, gone].map((p) => stillApplies(p, remove))).toEqual([true, false, false]);
+    expect([now, swapped, gone].map((p) => stillApplies(p, remove))).toEqual([true, false, true]);
   });
 
   it("the word on the main site: while that one is the main one", () => {
@@ -150,6 +151,30 @@ describe("stillApplies", () => {
     expect(stillApplies(gone, { kind: "add", ...at })).toBe(true);
     expect(stillApplies(gone, { kind: "update", site: latrun, ...at })).toBe(true);
     expect(stillApplies(gone, { kind: "move", lat: 1, lon: 2, modern_name: null })).toBe(true);
+  });
+});
+
+describe("asOfNow", () => {
+  const latrun = site("own", { name: "Latrun", lat: 31.838, lon: 34.98 });
+  const update = (main: boolean) => ({ kind: "update", site: { name: "Latrun", lat: 31.838, lon: 34.98, main }, name: "Abbey", lat: 1, lon: 2 }) as const;
+  const mainNow = { ...latrun, main: true };
+
+  it("an edited site made the main one since, or no longer it, is still found", () => {
+    expect(asOfNow(sites({ sites: [mainNow] }), update(false))).toEqual(update(true));
+    expect(asOfNow(sites({ sites: [latrun] }), update(true))).toEqual(update(false));
+  });
+
+  it("of one written twice, the one it was opened for", () => {
+    const twice = sites({ sites: [mainNow, latrun] });
+    expect(asOfNow(twice, update(false))).toEqual(update(false));
+    expect(asOfNow(twice, update(true))).toEqual(update(true));
+  });
+
+  it("a site gone, one of the list's, and any other edit stay as they are", () => {
+    expect(asOfNow(sites(), update(false))).toEqual(update(false));
+    expect(asOfNow(sites({ sites: [{ ...mainNow, origin: "list" }] }), update(false))).toEqual(update(false));
+    const remove = { kind: "remove", site: latrun } as const;
+    expect(asOfNow(sites({ sites: [mainNow] }), remove)).toBe(remove);
   });
 });
 
