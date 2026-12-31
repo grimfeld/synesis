@@ -52,6 +52,7 @@ export function MapLegend({
   colored,
   onUncolor,
   journeys,
+  roughBorder = false,
   fillable,
   onFill,
 }: {
@@ -64,6 +65,8 @@ export function MapLegend({
   colored: { value: string; name: string }[];
   onUncolor: (value: string) => void;
   journeys: { id: string; title: string; token: string }[];
+  /** Some rough Border is on the Map (PLAN §46): its soft edge is explained. */
+  roughBorder?: boolean;
   /** Places the gazetteer could give a kind (PLAN §27.13). */
   fillable: number;
   onFill: () => void;
@@ -208,6 +211,20 @@ export function MapLegend({
             ))}
           </ul>
         </div>
+      )}
+
+      {roughBorder && (
+        <ul className="grid min-w-0 gap-1">
+          <Row testid="map-legend-rough-border">
+            {/* A soft, faded edge, as a rough Border is drawn: no line. */}
+            <span
+              className="size-4 shrink-0 rounded-sm"
+              style={{ boxShadow: "inset 0 0 3px 1.5px color-mix(in srgb, var(--muted-foreground) 55%, transparent)" }}
+              aria-hidden="true"
+            />
+            <span className="min-w-0">{t.map_legend_rough_border}</span>
+          </Row>
+        </ul>
       )}
     </section>
   );

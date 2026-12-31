@@ -935,6 +935,7 @@ export const en = {
   map_legend_hide: "Hide legend",
   map_legend_kinds: "Kinds",
   map_legend_colour: "Colour",
+  map_legend_rough_border: "Rough Border: about where a region was",
   map_type: "Map type",
   map_type_opts: { atlas: "Atlas", topographic: "Topographic" } as Record<string, string>,
   journey_stops: "Stops",
