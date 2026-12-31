@@ -363,6 +363,21 @@ describe("Map: following a Journey", () => {
     cy.get("[data-testid=map-journeys]").should("have.focus");
   });
 
+  it("leaves a Period set while following as it is when the panel closes", () => {
+    openMap();
+    followJourney(PAUL);
+    // The Period is the Timeline's too: closing must not undo it.
+    cy.get("[data-testid=period]").click();
+    cy.get("[data-testid=period-from]").type("1100");
+    cy.get("[data-testid=period-to]").type("1000");
+    cy.closePopover();
+    cy.get("[data-testid=map-follow-close]").click();
+    follow().should("not.exist");
+    cy.get("[data-testid=period]").click();
+    cy.get("[data-testid=period-from]").should("have.value", "1100");
+    cy.get("[data-testid=period-to]").should("have.value", "1000");
+  });
+
   it("opens the Journey's page from Edit Stops", () => {
     openMap();
     followJourney(EXODUS);

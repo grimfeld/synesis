@@ -6,12 +6,12 @@
 import type { DatedProperty, DocSummary, EventLink, StopStatus } from "./api";
 import { yearOf } from "./timeline";
 import type { LatLon, MapFilters } from "./map";
-import type { PeriodFilter } from "./period";
 
 /**
  * What the Map follows (the Journey, by id), the step it is on, and what
- * closing the panel puts back: the filters, the Period and the view as they
- * were when following began.
+ * closing the panel puts back: the Map's filters and the view as they were
+ * when following began. Not the Period, which the Timeline shares and
+ * following never changes.
  */
 export interface MapFollow {
   journey: string;
@@ -19,7 +19,6 @@ export interface MapFollow {
   at: number;
   before: {
     filters: MapFilters;
-    period: PeriodFilter;
     /** The Map's centre and zoom, or null when it had none yet. */
     view: { center: LatLon; zoom: number } | null;
   };
