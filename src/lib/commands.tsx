@@ -349,7 +349,7 @@ export function useCommands(): Command[] {
       // nothing for it. A page that links to none says so.
       const here = s.docsById.get(id);
       const type = here?.type;
-      if (type === "note" || type === "clipping" || type === "composition")
+      if (type && WRITING_TYPES.includes(type))
         list.push({
           id: "doc.places_on_map",
           title: t.places_on_map,
