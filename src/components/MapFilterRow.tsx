@@ -65,6 +65,7 @@ export function MapFilterRow({
   journeys,
   extent,
   undated,
+  onSliderHold,
 }: {
   /** The Map is phone-wide: a Filter button opening a sheet, and the entries on one line. */
   phone: boolean;
@@ -83,6 +84,8 @@ export function MapFilterRow({
   extent: Extent | null;
   /** How many Places the Period leaves out for having no Date. */
   undated: number;
+  /** Hears when a slider handle is taken and let go, so the Map waits for the end of a drag (PLAN §48). */
+  onSliderHold?: (held: boolean) => void;
 }) {
   const s = useStore();
   const t = useT();
@@ -270,7 +273,7 @@ export function MapFilterRow({
             setSliding(false);
           }}
         >
-          <PeriodSlider extent={extent} />
+          <PeriodSlider extent={extent} onHold={onSliderHold} />
         </SliderLine>
       )}
     </>

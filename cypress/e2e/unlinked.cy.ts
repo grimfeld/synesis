@@ -495,4 +495,40 @@ describe("Linkables", () => {
       until("the link undone", () => text(note.id), (t) => t.includes("Paul quitta Troas pour Philippes."));
     });
   });
+
+  it("hides a suggested Bible place for the whole Vault and brings it back with Show again (spec #515)", () => {
+    // Not Philippes: the case above made Philippi, and the spec's Vault copy is shared.
+    const hidden = () =>
+      cy.bridge<{ places: unknown[]; hidden: string[] }>("named_places", { text: "Luc écrit Thessalonique." });
+    cy.bridge("create_document", {
+      docType: "note",
+      title: "Cy Paul à Thessalonique",
+      fields: {},
+      body: "Paul quitta Troas pour Thessalonique.\n",
+    });
+    cy.bridge("create_document", {
+      docType: "note",
+      title: "Cy Luc à Thessalonique",
+      fields: {},
+      body: "Luc écrit Thessalonique et Bérée.\n",
+    });
+    cy.openApp();
+    cy.openDoc("Cy Paul à Thessalonique");
+    cy.get("[data-testid=named-place-hide][data-target='Thessalonique']", { timeout: 10000 }).click();
+    // Only a hidden suggestion left: the group shows just its line.
+    cy.get("[data-testid=named-place]", { timeout: 10000 }).should("not.exist");
+    cy.get("[data-testid=named-places-hidden-toggle]").should("have.text", "Hidden names (1)");
+    cy.get("[data-testid=named-places]").find("button").first().should("have.focus");
+    // Hidden in the Vault's settings, so in every other document too.
+    until("hidden for the Vault", hidden, (r) => r.places.length === 0 && r.hidden.includes("Thessalonique"));
+    cy.openDoc("Cy Luc à Thessalonique");
+    cy.get("[data-testid=named-places]", { timeout: 10000 }).should("contain", "Bérée").and("not.contain", "Thessalonique");
+    cy.get("[data-testid=named-places-hidden-toggle]").should("have.text", "Hidden names (1)").click();
+    cy.get("[data-testid=named-place-show][data-target='Thessalonique']").click();
+    cy.get("[data-testid=named-place-hide][data-target='Thessalonique']", { timeout: 10000 }).should("have.focus");
+    cy.get("[data-testid=named-places-hidden-toggle]").should("not.exist");
+    until("shown again", hidden, (r) => r.hidden.length === 0 && r.places.length === 1);
+    cy.openDoc("Cy Paul à Thessalonique");
+    cy.get("[data-testid=named-places]", { timeout: 10000 }).should("contain", "Thessalonique");
+  });
 });

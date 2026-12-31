@@ -1816,7 +1816,7 @@ The places a Verse names, on the Verse's page; choosing the Place's entry in the
 
 ## 48. Map rework: the view, the card and Clusters (spec #433, part 1 of #413; part 2 of 6 of the Map rework)
 
-A pin said little: a click left the Map for the Hub, or, in a Period, listed a few Characters. Now a click on a pin always opens a card about the Place, without leaving the Map; going to a page is a second step. The same rule as the Timeline rework (§42): a click picks. The owner's rule holds throughout: the app shows what the user recorded and looks up what they ask for; it never interprets, concludes or writes for them. Remembering the view and Show on map (#413's part 2) and Clusters (#413's part 3) come later. Vocabulary: **Map** in [CONTEXT.md](../CONTEXT.md).
+A pin said little: a click left the Map for the Hub, or, in a Period, listed a few Characters. Now a click on a pin always opens a card about the Place, without leaving the Map; going to a page is a second step. The same rule as the Timeline rework (§42): a click picks. The owner's rule holds throughout: the app shows what the user recorded and looks up what they ask for; it never interprets, concludes or writes for them. Remembering the view and Show on map came with #413's part 2 (items 10 to 12); Clusters (#413's part 3) come later. Vocabulary: **Map** in [CONTEXT.md](../CONTEXT.md).
 
 ### Decided
 
@@ -1829,6 +1829,9 @@ A pin said little: a click left the Map for the Hub, or, in a Period, listed a f
 7. **Keyboard.** A pin and a region's name are buttons in the tab order; Enter or Space opens the card with the focus on it, so Tab goes on into it; Escape closes it, back on the pin.
 8. **Loading.** The card opens at once with the name; the Dates and the height fill in as they arrive.
 9. **An Event's mark** (#438). In a Period, a click on an Event's mark beside a pin opens that Place's card with the Event highlighted (`data-highlighted`, the `highlight` of `MapCardParts`) and scrolled into view in the card alone (`scrollToShow` in `src/lib/mapCard.ts`), its part expanded when the Event is behind **Show more**; another Event's mark at the same Place moves the highlight. A double-click on the mark, or a click on the Event on the card, opens the Event's page. Enter on a mark opens the card with the focus on it, and Escape takes the focus back to the mark. This replaces the click that opened the Event's page (§30.7).
+10. **The view it opens on** (spec #434, #439). The Map opens on the view left in the Vault, after another page and after the app is closed: its centre and zoom, kept per Vault on the Device in `localStorage` under the Vault's root (`readMapView` and `keepMapView` in `src/lib/map.ts`), never in the Vault. The first time, it opens on Israel and the Jordan valley, Dan to Eilat and the coast to the far bank of the Jordan (`FIRST_VIEW`). The view is kept whenever it comes to rest and when the Map closes, so the view left last wins; a second Pane starts from it and then moves on its own. It no longer fits every Place on opening. **Show all**, over the Map's top right, fits every Place shown, pins and the Borders of regions drawn without one, with 30% more on every side (`viewOf`). A Pane's Map view (`{ kind: "map", show? }` in `src/lib/panes.ts`) can say what to show when it opens, for Show on map; a saved layout drops it, the kept view being where it went.
+11. **When a filter moves the view** (spec #434, #440). A change of the Map's own filters or of the Period leaves the view alone while one Place it keeps is on screen, a drawn route's Stops included; when none is, the Map moves to all of them (`viewAfterFilter` in `src/lib/map.ts`, which takes `viewOf`). When nothing matches, the view stays and the empty message says so. While a handle of the time slider is held the Map stays still; when it is let go the Period it left counts as one change, so the Map moves at most once (`PeriodSlider`'s `onHold`). A Period typed in, or a key on the slider, is a change of its own.
+12. **Show on map** (spec #434, #441). From a Place's Hub (its small map), the Map goes to the Place, close enough to see what is around it (a view at least 1° across, at most zoom 8), and opens its card; a region fits its Border, or, with none, a view 4° across around its name (`placeView` in `src/lib/map.ts`). An Event whose Place is on the Map has **Show on map** beside its Place, which goes there. A Journey's **Show on map** turns its route on and fits all of it (`viewOf` of its drawable Stops). **Draw Border** and **Edit Border** go to the region the same way, without the card. The page sends `show` in the Map's view; the Map goes there once its Places, Journeys and Borders are in, then drops `show` (`replaceView`), so a re-render or Back and Forward never go there again; where it went is the view kept, as any other. A Place a filter or the Period hides is drawn anyway while its card is open, and the card says so ("Hidden by a filter, shown while this card is open"); the filters do not change, and once the card closes it is hidden again.
 
 ### Replaces
 
@@ -1836,7 +1839,7 @@ A pin said little: a click left the Map for the Hub, or, in a Period, listed a f
 
 ### Out of scope
 
-Remembering the view, Show on map (#413's part 2). Clusters (#413's part 3). Following a Journey Stop by Stop (#415). Distances and New Place from an empty spot (#416). Other possible sites (#417). Writing a height into any file.
+Clusters (#413's part 3). Following a Journey Stop by Stop (#415). Distances and New Place from an empty spot (#416). Other possible sites (#417). Writing a height into any file.
 
 ## 49. Linking existing Places and merging duplicates: merging (spec #485, part of #394)
 
@@ -1902,13 +1905,13 @@ The Tutorial *Tidying Places* (`tidy-places`, en and fr) is listed on the Map an
 
 Merging Places (§49), finding duplicates (§52), and linking without the user asking.
 
-## 51. Bible places named in the text (spec #514, part 1 of #395)
+## 51. Bible places named in the text (specs #514 and #515, #395)
 
-**Linkable names** listed only names the Vault already has: in "Paul quitta Troas pour Philippes", with only Troas in the Vault, Philippes went unnoticed, and adding it meant leaving the text, finding the place and coming back to link it. Below the user's own names, the side panel now lists the Bible places the document names that the Vault does not hold, and one click makes the Place and links the word. Hiding a suggested name is the second part of #395. Vocabulary in [CONTEXT.md](../CONTEXT.md): **Linkable**, which such a place is not, since there is no page to link yet.
+**Linkable names** listed only names the Vault already has: in "Paul quitta Troas pour Philippes", with only Troas in the Vault, Philippes went unnoticed, and adding it meant leaving the text, finding the place and coming back to link it. Below the user's own names, the side panel now lists the Bible places the document names that the Vault does not hold, and one click makes the Place and links the word, and ✕ hides a name the user never wants offered (spec #515). Vocabulary in [CONTEXT.md](../CONTEXT.md): **Linkable**, which such a place is not, since there is no page to link yet.
 
 ### The group
 
-1. **Bible places** (`NamedPlaces`, `src/components/RightPanel.tsx`) comes right after **Linkable names**, wherever that shows while writing: in Notes, Clippings and Compositions, not in Reading mode, not on a locked document. With nothing to suggest it is not shown. Nothing is marked in the text itself.
+1. **Bible places** (`NamedPlaces`, `src/components/RightPanel.tsx`) comes right after **Linkable names**, wherever that shows while writing: in Notes, Clippings and Compositions, not in Reading mode, not on a locked document. With nothing to suggest and nothing hidden it is not shown; when every suggestion is hidden, it shows only its header and the **Hidden names** line (below). Nothing is marked in the text itself.
 2. **One row per name as written**, in the order first written, each with a verse that names the place (a cited one when there is one); "Philippi" and "Philippes" are two rows. The group starts open with the first five, then **Show more**; its title gives the total. Clicking a name selects where it is written, as in **Linkable names**. Rows wrap at phone width.
 3. **The names looked for** are each place's English title without its number, its French title and its other Bible spellings from the list of Bible places (§40), in both languages whatever the app's language. A name only counts written with a capital.
 4. **The text that counts is a Linkable's** (ADR 0011): a whole word, a French elision before it allowed ("d'Éphèse"), never inside a Passage, a link or a heading.
@@ -1927,13 +1930,21 @@ Merging Places (§49), finding duplicates (§52), and linking without the user a
 3. **Then the row leaves the list,** once the new Place is indexed. The focus goes to the row that takes its place, else the one before, else, when the group empties, the **Linkable names** header.
 4. **A failing create** shows an error toast; the text is unchanged and the focus stays on the row's button.
 
+### Hiding a name (spec #515)
+
+1. **✕ hides a name for the whole Vault,** on every Device: it goes from this and every other document, wherever it is written, until shown again. The toast that follows offers **Undo**. The names are kept in `.bible-study/hidden-places.json` (`hidden_places.rs`, `{"names": [...]}`), compared folded (`unlinked::fold`), a settings file Pairing syncs (§15, ADR 0016); the documents never change.
+2. **Counted, not offered.** `named_places` answers `{places, hidden}`: `hidden` holds the names this text would offer that are hidden, in the order first written, after the held and Vault-place filters, so a name the Vault holds is never counted.
+3. **"Hidden names (n)"** at the bottom of the group opens or closes the document's hidden names, each with **Show again**, which offers the name again for the whole Vault. The line goes with the last name.
+4. **The focus.** After ✕ it goes to the next row's ✕, else the last one, else the group's header (the group stays for its **Hidden names** line). After **Undo** or **Show again** it goes to the restored row's ✕, opening **Show more** when the row is beyond the first five.
+5. **Failing.** A failing ✕ shows an error toast and keeps the row; a failing **Undo** or **Show again** shows an error toast and the name stays hidden, in the list.
+
 ### The Tutorial
 
-*Linkables & Unlinked mentions* teaches it on Tarsus in "The brothers at Antioch".
+*Linkables & Unlinked mentions* teaches it on Tarsus in "The brothers at Antioch": it hides Tarsus with ✕, brings it back with **Show again**, then makes its Place.
 
 ### Out of scope
 
-Hiding a suggested name (the second part of #395), any mark in the text, suggesting places across the whole Vault at once, suggesting people or other Subjects the Vault does not hold, and making a Place without a click.
+Hiding the user's own Linkable names, any mark in the text, suggesting places across the whole Vault at once, suggesting people or other Subjects the Vault does not hold, and making a Place without a click.
 
 ## 52. Linking existing Places and merging duplicates: finding duplicates (spec #486, part of #394)
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MapPin, Plus } from "lucide-react";
+import { Maximize2, MapPin, Plus } from "lucide-react";
 import {
   api,
   type DatedProperty,
@@ -13,6 +13,7 @@ import {
   type RegionMember,
 } from "@/lib/api";
 import { useBorders, useRegionIds } from "@/lib/useBorders";
+import { isRegion } from "@/lib/border";
 import { BorderDrawing } from "@/components/BorderDrawing";
 import { useFillKinds } from "@/lib/fillKinds";
 import {
@@ -20,6 +21,12 @@ import {
   bezierLeg,
   extentOf,
   filterPlaces,
+  FIRST_VIEW,
+  keepMapView,
+  readMapView,
+  viewAfterFilter,
+  viewOf,
+  placeView,
   hasPin,
   legArrow,
   kindCatalogue,
@@ -27,6 +34,7 @@ import {
   labelStyle,
   legendKinds,
   pinPaint,
+  positionsOf,
   placeBooks,
   placeTags,
   routePoints,
@@ -34,6 +42,7 @@ import {
   splitWedges,
   PIN_SIZE,
   type KindDef,
+  type Extent,
   type LatLon,
   type PinPaint,
   type PlaceFacts,
@@ -49,7 +58,7 @@ import { yearOf } from "@/lib/timeline";
 import { canDrawMap, createMap, LngLatBounds, mapWords, placeHeight, type AtlasMap, type MapWords, type MlMap } from "@/lib/maplibre";
 import { cardContents, heightLine, pinCard } from "@/lib/mapCard";
 import { MarkerLayer, onMarker, type MarkerSpec } from "@/lib/mapMarkers";
-import { ShapeOverlay, type OverlayShape } from "@/lib/mapOverlay";
+import { ShapeOverlay, viewportOf, type OverlayShape } from "@/lib/mapOverlay";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { cssVar, esc } from "@/lib/utils";
@@ -113,6 +122,14 @@ function placeHtml(o: {
   );
 }
 
+/** MapLibre's zoom 8 shows what a 256 px tile map's 9 does: its tiles are 512 px. */
+const FIT_MAX_ZOOM = 8;
+
+/** An extent as MapLibre takes it: west-south, east-north, longitude first. */
+function lngLatBounds(e: Extent) {
+  return new LngLatBounds([e.west, e.south], [e.east, e.north]);
+}
+
 /** Narrower than this, the Map's card is a sheet from the bottom (as the Timeline's pick). */
 const NARROW = 520;
 
@@ -148,16 +165,21 @@ export function MapView() {
   // While a Border is being drawn, a click on a pin must not leave the Map.
   const drawingRef = useRef(false);
   drawingRef.current = !!s.borderDraw;
-  // Fit once per set of Places; after that the view is the reader's to keep.
-  const fitted = useRef("");
+  // The Map's own filters and the Period (`filterKey`) the view last moved for:
+  // it opens on the view kept for the Vault (or the first view), and moves only
+  // when they change.
+  const fittedFor = useRef<string | null>(null);
+  // The Vault the Map was opened in: its view is kept under that Vault's root.
+  const vaultRoot = useRef(s.info?.root ?? null);
   // A Place's card (PLAN §48, CONTEXT.md: Map): a click on its pin or its
   // region's name opens it, with or without a Period; a double-click, or its
   // Open Hub, opens the Hub. `focus` when it was opened from the keyboard;
   // `event` when an Event's mark opened it (#438): that Event is highlighted.
-  // `sought` when the search went to it (spec #534): the Map shows it while
-  // its card is open, whatever the filters say.
-  const [cardOf, setCardOf] = useState<{ id: string; focus: boolean; event?: string; sought?: boolean } | null>(null);
-  const sought = cardOf?.sought ? cardOf.id : null;
+  // `reveal` when Show on map (#441) or the search (spec #534) opened it: its
+  // Place is drawn while the card is open, even where a filter or the Period
+  // would hide it. The filters stay as they are.
+  const [cardOf, setCardOf] = useState<{ id: string; focus: boolean; event?: string; reveal?: boolean } | null>(null);
+  const revealed = cardOf?.reveal ? cardOf.id : null;
   // The Map's box, the card included: where the focus is looked for.
   const pane = useRef<HTMLDivElement>(null);
   // The whole view, header and filter row included: where the row looks for what takes the focus.
@@ -310,15 +332,10 @@ export function MapView() {
     () => filterPlaces(inPeriod.places, mf, facts),
     [inPeriod.places, mf, facts],
   );
-  // What the view fits to: the Places the Map's own filters keep, whatever the
-  // Period. Dragging the slider then never moves the map under the reader.
-  const fitTo = useMemo(
-    () =>
-      filterPlaces(places, mf, facts)
-        .filter((p) => p.lat != null && p.lon != null)
-        .map((p) => [p.lat!, p.lon!] as LatLon),
-    [places, mf, facts],
-  );
+  // What the Map's own filters and the Period keep, as one value: the view may
+  // move when it changes (`viewAfterFilter`), never while the slider is held.
+  const filterKey = JSON.stringify([mf.search, mf.books, mf.mentionedOnly, mf.journeys, pf]);
+  const [sliding, setSliding] = useState(false);
 
   // The Journeys being drawn, in the order their chips were offered, so a
   // Journey keeps its colour as others are switched on and off. A Journey
@@ -341,7 +358,7 @@ export function MapView() {
   // A Journey that is on shows every Stop it can draw, whatever the other
   // filters say (PLAN §19.7): the filters ask "which Places am I browsing?",
   // a route chip asks "draw me this".
-  const routed = useMemo(() => {
+  const byFilters = useMemo(() => {
     const byId = new Map(filteredPlaces.map((p) => [p.id, p]));
     for (const r of routes)
       for (const pt of r.points) {
@@ -351,11 +368,15 @@ export function MapView() {
       }
     return [...byId.values()];
   }, [filteredPlaces, routes, places]);
-  // The Place the search went to joins them, filtered off or not (spec #534).
+  // What is drawn: that, and the Place Show on map or the search went to while its card is open.
   const shown = useMemo(() => {
-    const p = sought ? places.find((x) => x.id === sought) : undefined;
-    return p && !routed.includes(p) ? [...routed, p] : routed;
-  }, [routed, sought, places]);
+    if (!revealed || byFilters.some((p) => p.id === revealed)) return byFilters;
+    const p = places.find((x) => x.id === revealed);
+    return p ? [...byFilters, p] : byFilters;
+  }, [byFilters, revealed, places]);
+  // What a change of filter may move the view to: the pins its filters show, a
+  // drawn route's Stops among them (not a Place Show on map or the search went to).
+  const matches = useMemo(() => positionsOf(byFilters), [byFilters]);
 
   // Stops belong to a route, so they wear its colour rather than the Place one.
   const routeColorOf = useMemo(() => {
@@ -430,7 +451,13 @@ export function MapView() {
       // MapLibre would fall back to WebGL1, which the Map is not built or
       // tested on: without WebGL2 it lists the Places instead (#424).
       if (!canDrawMap()) throw new Error("no WebGL2");
-      made = createMap(el, { center: [35.2, 31.8], zoom: 5, words: words.current, type: mapTypeNow.current });
+      // The view left in this Vault, or Israel and the Jordan valley the first time.
+      const root = (vaultRoot.current = s.info?.root ?? null);
+      const kept = root ? readMapView(root) : null;
+      const view = kept
+        ? { center: [kept.center[1], kept.center[0]] as [number, number], zoom: kept.zoom }
+        : { bounds: lngLatBounds(FIRST_VIEW) };
+      made = createMap(el, { ...view, words: words.current, type: mapTypeNow.current });
     } catch (e) {
       // No WebGL2 here: say so on the page rather than leave it blank (#424).
       console.warn("The Map cannot be drawn:", e);
@@ -454,9 +481,17 @@ export function MapView() {
     m.on("movestart", () => {
       el.dataset.moving = "true";
     });
+    // The view left last is the one kept, for this Pane's next visit and the others'.
+    const keep = () => {
+      const root = vaultRoot.current;
+      if (!root) return;
+      const c = m.getCenter();
+      keepMapView(root, { center: [c.lat, c.lng], zoom: m.getZoom() });
+    };
     m.on("moveend", () => {
       mark();
       delete el.dataset.moving;
+      keep();
     });
     // A click on empty land closes the card, but not the click on a pin or
     // a Border that opened it.
@@ -482,6 +517,7 @@ export function MapView() {
     document.fonts?.ready.then(() => pins.current?.relabel()).catch(() => {});
     setReady(true);
     return () => {
+      keep();
       ro.disconnect();
       pins.current?.destroy();
       marksLayer.current?.destroy();
@@ -493,7 +529,7 @@ export function MapView() {
       m.remove();
       map.current = null;
       atlas.current = null;
-      fitted.current = "";
+      fittedFor.current = null;
       delete el.dataset.ready;
       setReady(false);
     };
@@ -528,21 +564,15 @@ export function MapView() {
 
     const halo = cssVar("--c-atlas-land", cssVar("--background", "#ffffff"));
 
-    // Fit first, so the pins are culled against the view they are seen in.
-    // Stops of a drawn route count too, as they always have.
-    const fit = [...fitTo, ...routes.flatMap((r) => r.points.map((pt) => pt.at))];
-    const key = fit.map(([a, b]) => `${a},${b}`).join(";");
-    const box = extentOf(fit);
-    if (box && fitted.current !== key) {
-      const first = fitted.current === "";
-      fitted.current = key;
-      const { south, north, west, east } = box;
-      // 30% more on every side, so no pin sits on the edge.
-      const dy = (north - south) * 0.3;
-      const dx = (east - west) * 0.3;
-      const bounds = new LngLatBounds([west - dx, south - dy], [east + dx, north + dy]);
-      // MapLibre's zoom 8 shows what a 256 px tile map's 9 does: its tiles are 512 px.
-      m.fitBounds(bounds, { maxZoom: 8, duration: first ? 0 : 400 });
+    // Move first, so the pins are culled against the view they are seen in.
+    // The Map opens where it was left; a change of filter moves it only when
+    // none of what they keep is on screen, and the slider's drag counts as one
+    // change, once it is let go.
+    if (fittedFor.current === null) fittedFor.current = filterKey;
+    else if (!sliding && fittedFor.current !== filterKey) {
+      fittedFor.current = filterKey;
+      const box = viewAfterFilter(matches, viewportOf(m));
+      if (box) m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 400 });
     }
 
     // Routes under the pins, so markers sit on top of their own lines.
@@ -634,7 +664,7 @@ export function MapView() {
       });
     }
     ms.set([...arrows, ...events]);
-  }, [ready, shown, marks, fitTo, routes, routeColorOf, numbersOf, skinTick, kindById, mf.colorBy, mf.colored, facts]);
+  }, [ready, shown, marks, matches, filterKey, sliding, routes, routeColorOf, numbersOf, skinTick, kindById, mf.colorBy, mf.colored, facts]);
 
   // ---- Borders (ADR 0023) ---------------------------------------------------
   // Drawn under the pins, in the region's own colour, for every region the
@@ -649,10 +679,15 @@ export function MapView() {
     [regionIds, s.docsById],
   );
   const drawing = s.borderDraw?.placeId ?? null;
+  // The regions drawn without a pin: those the Period keeps, and the one Show on map or the search went to.
+  const unpinnedIn = useMemo(
+    () => new Set([...inPeriod.regions.map((r) => r.id), ...(revealed ? [revealed] : [])]),
+    [inPeriod.regions, revealed],
+  );
   // Where the name of each region drawn with a Border and no pin stands: the
   // middle of its Border's extent. Outside the Period its Border goes, and
-  // its name with it (CONTEXT.md: Border).
-  // The one the search went to stands there too, outside the Period.
+  // its name with it (CONTEXT.md: Border). `regionMiddles` holds every such
+  // region, in the Period or not: the search goes to any of them.
   const regionMiddles = useMemo(() => {
     const located = new Set(places.map((p) => p.id));
     const at = new Map<string, LatLon>();
@@ -663,13 +698,26 @@ export function MapView() {
     }
     return at;
   }, [borders, places]);
-  const regionsIn = useMemo(() => new Set(inPeriod.regions.map((r) => r.id)), [inPeriod.regions]);
   const regionNamesAt = useMemo(() => {
     const at = new Map<string, LatLon>();
-    for (const [id, middle] of regionMiddles)
-      if (id !== drawing && (regionsIn.has(id) || id === sought)) at.set(id, middle);
+    for (const [id, middle] of regionMiddles) if (id !== drawing && unpinnedIn.has(id)) at.set(id, middle);
     return at;
-  }, [regionMiddles, regionsIn, drawing, sought]);
+  }, [regionMiddles, unpinnedIn, drawing]);
+
+  // Show all: every pin drawn, and the Border of every region drawn without one.
+  const showAllAt = useMemo(() => {
+    const at = positionsOf(shown);
+    for (const b of borders) {
+      if (b.status !== "ok" || !regionNamesAt.has(b.doc)) continue;
+      const box = extentOf(b.polygons.flat().flat());
+      if (box) at.push([box.south, box.west], [box.north, box.east]);
+    }
+    return at;
+  }, [shown, borders, regionNamesAt]);
+  const showAll = () => {
+    const box = viewOf(showAllAt);
+    if (box) map.current?.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 400 });
+  };
 
   useEffect(() => {
     const ov = overlay.current;
@@ -684,7 +732,7 @@ export function MapView() {
       if (b.status !== "ok" || b.doc === drawing) continue;
       if (located.has(b.doc) && !shownIds.has(b.doc)) continue;
       // Outside the Period, a region's Border goes with it (CONTEXT.md: Border).
-      if (!located.has(b.doc) && !regionsIn.has(b.doc) && b.doc !== sought) continue;
+      if (!located.has(b.doc) && !unpinnedIn.has(b.doc)) continue;
       const kind = kindById.get(b.doc) ?? null;
       const paint = pinPaint(b.doc, kind, mf.colorBy, mf.colored, facts);
       const color = cssVar(paint.tokens[0] ?? "--c-place", placeColor);
@@ -725,16 +773,16 @@ export function MapView() {
     }
     ov.set("borders", shapes);
     regionNames.current?.set(names);
-  }, [ready, borders, shown, places, regionsIn, sought, drawing, regionNamesAt, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
+  }, [ready, borders, shown, places, unpinnedIn, drawing, regionNamesAt, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
 
   // ---- The search (spec #534) ----------------------------------------------
   // What it says of each match: on the Map now, or somewhere the filters
   // leave out, or nowhere at all.
   const searchDrawn = useMemo(() => {
-    const ids = new Set(routed.map((p) => p.id));
-    for (const id of regionMiddles.keys()) if (regionsIn.has(id)) ids.add(id);
+    const ids = new Set(byFilters.map((p) => p.id));
+    for (const r of inPeriod.regions) if (regionMiddles.has(r.id)) ids.add(r.id);
     return ids;
-  }, [routed, regionMiddles, regionsIn]);
+  }, [byFilters, regionMiddles, inPeriod.regions]);
   const bordered = useMemo(() => new Set(regionMiddles.keys()), [regionMiddles]);
   /** Go to a Place the search found and open its card, the focus in it; it shows whatever the filters say. */
   const goTo = (id: string) => {
@@ -744,11 +792,11 @@ export function MapView() {
     if (!at || !m || cannotDraw) return openPage.current(id);
     m.easeTo({ center: [at[1], at[0]], zoom: Math.max(m.getZoom(), SOUGHT_ZOOM), duration: 400 });
     if (cardOf?.id === id) {
-      if (!cardOf.sought) setCardOf({ ...cardOf, sought: true });
+      if (!cardOf.reveal) setCardOf({ ...cardOf, reveal: true });
       pane.current?.querySelector<HTMLElement>("[data-testid=map-pin-card]")?.focus();
       return;
     }
-    setCardOf({ id, focus: true, sought: true });
+    setCardOf({ id, focus: true, reveal: true });
   };
 
   const search: MapSearchProps = {
@@ -834,7 +882,9 @@ export function MapView() {
   /**
    * Close the card. `pin`: the focus goes back to the pin or name it came
    * from (✕, Escape), else to the Map; it was in the card or on that pin.
-   * Closed on its own (its Place gone), it moves only a focus it held.
+   * Opened by Show on map for a Place the filters hide or a region drawn
+   * without a pin, that pin or name goes with the redraw: the focus goes
+   * to the Map. Closed on its own (its Place gone), it moves only a focus it held.
    */
   const closeCard = useCallback(
     (focus: "pin" | "kept") => {
@@ -843,8 +893,11 @@ export function MapView() {
       const box = pane.current;
       const held = !!box && box.contains(document.activeElement);
       const inCard = !!document.activeElement?.closest("[data-testid=map-pin-card]");
+      // byFilters holds only located Places: a region without a pin is never in it.
+      const markerGoes = !!cardOf?.reveal && !byFilters.some((p) => p.id === id);
       setCardOf(null);
       if (!id || !box || !(inCard || (focus === "pin" && held))) return;
+      if (markerGoes) return void map.current?.getCanvas().focus({ preventScroll: true });
       // Opened from an Event's mark, back on that mark while it is drawn.
       const marks = [...box.querySelectorAll<HTMLElement>("[data-testid=map-event]")];
       const fromMark = event ? marks.find((el) => el.dataset.id === event && el.dataset.place === id) : undefined;
@@ -857,7 +910,7 @@ export function MapView() {
       if (focus === "pin" && from) from.focus({ preventScroll: true });
       else map.current?.getCanvas().focus({ preventScroll: true });
     },
-    [cardOf],
+    [cardOf, byFilters],
   );
   // Its Place gone from the Map, the card goes too.
   useEffect(() => {
@@ -867,6 +920,50 @@ export function MapView() {
   useEffect(() => {
     if (s.borderDraw) setCardOf(null);
   }, [s.borderDraw]);
+  // Whether the filters would hide the Place whose card is open: the card says so.
+  const hiddenByFilter = useMemo(() => {
+    if (!revealed) return false;
+    if (places.some((p) => p.id === revealed)) return !byFilters.some((p) => p.id === revealed);
+    return !inPeriod.regions.some((r) => r.id === revealed);
+  }, [revealed, places, byFilters, inPeriod.regions]);
+
+  // ---- Show on map (#441) ---------------------------------------------------
+  // The Pane's view says what to go to: a Place (its card opened, a region's
+  // Border fitted) or a Journey's whole route, turned on by the page that sent
+  // it. Once there, the request is dropped from the view, so a re-render or
+  // Back and Forward never go there again; the view left is kept as any other.
+  const show = s.view.kind === "map" ? s.view.show : undefined;
+  const replaceView = s.replaceView;
+  const docsById = useRef(s.docsById);
+  docsById.current = s.docsById;
+  const loaded = !!placesData && !!journeysData && !!factsData && bordersSettled;
+  useEffect(() => {
+    const m = map.current;
+    if (!show || !ready || !m || !loaded) return;
+    let box: Extent | null = null;
+    let card: { id: string; focus: boolean; reveal: boolean } | null = null;
+    if ("journey" in show) {
+      const j = journeys.find((x) => x.doc.id === show.journey);
+      box = j ? viewOf(routePoints(j.stops).map((pt) => pt.at)) : null;
+    } else {
+      const id = show.place;
+      const doc = placesById.current.get(id) ?? docsById.current.get(id);
+      const border = borders.find((b) => b.doc === id && b.status === "ok");
+      box = placeView({
+        at: doc && doc.lat != null && doc.lon != null ? [doc.lat, doc.lon] : null,
+        border: border ? border.polygons.flat().flat() : null,
+        region: isRegion({ type: "place", kind: rawFacts.find((f) => f.doc === id)?.kind }),
+      });
+      // Its card, unless a Border is being drawn: then the Map only goes there.
+      if (box && !drawingRef.current) card = { id, focus: true, reveal: true };
+    }
+    // At once: the Map has just opened, and a phone's sheet then sees where its pin stands.
+    if (box) m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 0 });
+    // The button pressed is gone with its page: the focus goes to the card, else to the Map.
+    if (card) setCardOf(card);
+    else m.getCanvas().focus({ preventScroll: true });
+    replaceView({ kind: "map" });
+  }, [show, ready, loaded, journeys, borders, rawFacts, replaceView]);
 
   return (
     <div ref={view} className="flex h-full flex-col">
@@ -896,6 +993,7 @@ export function MapView() {
         bookName={bookName}
         extent={extent}
         undated={inPeriod.undated}
+        onSliderHold={setSliding}
       />
       {/* Isolated: the overlays' z-[1000] (above the map's controls and pins) stacks only
           within the Map, so the mobile sheet and the dialogs (z-50) cover them. */}
@@ -911,6 +1009,20 @@ export function MapView() {
         }}
       >
         <div data-testid="map" ref={host} className="size-full" />
+        {/* Not while a Border is drawn: its toolbar would cover it. */}
+        {!cannotDraw && ready && !s.borderDraw && showAllAt.length > 0 && (
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="map-show-all"
+            className="absolute top-2.5 right-2.5 z-[1000] max-w-[calc(100%-4rem)] bg-background/90 whitespace-normal shadow-sm"
+            title={t.map_show_all_hint}
+            onClick={showAll}
+          >
+            <Maximize2 />
+            <span className="min-w-0">{t.map_show_all}</span>
+          </Button>
+        )}
         {cannotDraw && <MapCannotDraw places={places} journeys={journeys} onOpen={s.openDoc} />}
         {!cannotDraw && (
           <BorderDrawing
@@ -934,6 +1046,7 @@ export function MapView() {
             marks={marks.filter((m) => m.place === card.id).length}
             sheet={narrow === true}
             focus={cardOf?.focus ?? false}
+            hidden={hiddenByFilter}
             onClose={() => closeCard("pin")}
             onOpenHub={() => openPage.current(card.id)}
           >

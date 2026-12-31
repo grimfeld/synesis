@@ -293,7 +293,7 @@ export interface AtlasMap {
  */
 export function createMap(
   container: HTMLElement,
-  opts: Pick<MapOptions, "center" | "zoom"> & { words: MapWords; type?: MapType; still?: boolean },
+  opts: Pick<MapOptions, "center" | "zoom" | "bounds" | "fitBoundsOptions"> & { words: MapWords; type?: MapType; still?: boolean },
 ): AtlasMap {
   const w = opts.words;
   let type: MapType = opts.type ?? "atlas";
@@ -305,6 +305,8 @@ export function createMap(
     style: atlasStyle(atlasColors()),
     center: opts.center,
     zoom: opts.zoom,
+    bounds: opts.bounds,
+    fitBoundsOptions: opts.fitBoundsOptions,
     minZoom: MIN_ZOOM,
     maxZoom: MAX_ZOOM,
     maxBounds: ATLAS_EXTENT,

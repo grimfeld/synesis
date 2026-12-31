@@ -871,6 +871,31 @@ describe("Locale layout", () => {
         });
       }
 
+      // Show on map goes to a Place a filter hides (#441): its card, a sheet
+      // on a phone, says so (« Masqué par un filtre, affiché tant que cette
+      // fiche est ouverte »), at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the "hidden by a filter" line of a Place's card inside a ${width}px phone`, () => {
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          cy.get("[data-testid=period-places]").click();
+          cy.get("[data-testid=period-places-search]").type("Jerusalem");
+          cy.docByTitle("Jerusalem").then((p) =>
+            cy.get(`[data-testid=period-place-option][data-id="${p.id}"]`).click(),
+          );
+          cy.get("body").type("{esc}");
+          cy.get("[data-testid=period-places-search]").should("not.exist");
+          cy.openDoc("Rome");
+          cy.get("[data-testid=hub-map]").scrollIntoView().click();
+          cy.get("[data-testid=map-pin-card]").should("have.attr", "data-layout", "sheet");
+          cy.get("[data-testid=map-pin-card-hidden]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // The Skin editor packs colour rows, sliders and font pickers with
       // long French labels ("Bordures des champs", "Taille d'écriture").
       it("keeps the Skin editor inside its card on a phone", () => {
@@ -1632,7 +1657,7 @@ describe("Locale layout", () => {
 
       it("keeps the Bible places named in a Note inside the panel", () => {
         // PLAN §51: a row's name and verse wrap, and so does Show more, and
-        // the places a shared name asks between.
+        // the places a shared name asks between; its ✕ is never pushed out.
         cy.bridge("create_document", {
           docType: "note",
           title: "Paul en Macédoine",
@@ -1645,9 +1670,31 @@ describe("Locale layout", () => {
         cy.get("[data-testid=named-place]").should("have.length", 5);
         cy.get("[data-testid=named-places-more]").click();
         cy.get("[data-testid=named-place]").should("have.length", 7);
+        // Spec #515: every row's ✕ stays on screen at phone width.
+        cy.get("[data-testid=named-place-hide]").should("have.length", 7).each(($b) => cy.wrap($b).should("be.visible"));
         expectNoOverflow();
         cy.get("[data-testid=named-place-link][data-target='Aphek']").click();
         cy.get("[data-testid=named-place-pick]").should("have.length", 5);
+        expectNoOverflow();
+      });
+
+      it("keeps the hidden Bible places and their Show again inside the panel", () => {
+        // Spec #515: « Noms masqués (3) » and each name with « Réafficher »
+        // wrap; a long name never pushes its button out.
+        for (const name of ["Philippes", "Thessalonique", "Kibroth-hattaavah"])
+          cy.bridge("hide_named_place", { name });
+        cy.bridge("create_document", {
+          docType: "note",
+          title: "Paul en Macédoine",
+          fields: {},
+          body: "Paul quitta Troas pour Philippes, Thessalonique et Athènes. Israël campa à Kibroth-hattaavah.\n",
+        });
+        cy.openApp();
+        cy.openDoc("Paul en Macédoine");
+        cy.get("[data-testid=toggle-panel]").click();
+        cy.get("[data-testid=named-places-hidden-toggle]").should("contain", "3").click();
+        cy.get("[data-testid=named-place-hidden]").should("have.length", 3);
+        cy.get("[data-testid=named-place-show]").should("have.length", 3).each(($b) => cy.wrap($b).should("be.visible"));
         expectNoOverflow();
       });
 

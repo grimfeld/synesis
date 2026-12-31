@@ -197,6 +197,7 @@ export const en = {
     in: (at: string) => `in ${at}`,
   },
   map_card_open_hub: "Open Hub",
+  map_card_hidden: "Hidden by a filter, shown while this card is open",
   map_card_close: (name: string) => `Close ${name}`,
   /** The height read from the bundled terrain, `metres` already formatted; "about" as the data is approximate. */
   map_card_height: (metres: string, side: "above" | "below") =>
@@ -277,6 +278,13 @@ export const en = {
   named_places_fewer: "Show fewer",
   named_place_make: (name: string) => `Make the Place ${name} and link it`,
   named_place_pick: "More than one Bible place has this name. Pick one:",
+  named_place_hide: (name: string) => `Hide ${name} in this Vault`,
+  named_place_hidden: (name: string) => `${name} hidden for this Vault`,
+  named_place_hide_failed: (name: string, error: string) => `Could not hide ${name}: ${error}`,
+  named_place_show_failed: (name: string, error: string) => `Could not show ${name} again: ${error}`,
+  named_places_hidden: (n: string) => `Hidden names (${n})`,
+  named_place_show_again: "Show again",
+  named_place_show: (name: string) => `Show again: ${name}`,
   ambiguous_pick: "More than one page goes by this name. Pick one:",
   ambiguous_titles: "Ambiguous titles",
   /** Places that look like the same one, in the list of shared titles (spec #486). */
@@ -820,6 +828,8 @@ export const en = {
   /** A match with no coordinates and no Border: choosing it opens its Hub. */
   map_search_unplaced: "No position on the Map: opens its Hub",
   map_filtered_empty: "No Place matches the filters.",
+  map_show_all: "Show all",
+  map_show_all_hint: "Fit every Place shown",
   map_filter_journeys: "Journeys",
   map_filter_books_button: "Books",
   /** The built-in Place kinds (PLAN §27.3). */
