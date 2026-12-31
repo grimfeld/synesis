@@ -880,6 +880,28 @@ describe("Map: Show on map", () => {
     card().should("have.focus");
   });
 
+  it("from the page of a region known only by its Border fits the Border, its card open", () => {
+    withEdom([[35.2, 30.9], [35.8, 30.9], [35.8, 30.2], [35.2, 30.2], [35.2, 30.9]]);
+    cy.openDoc("Edom");
+    cy.get("[data-testid=hub-map]").should("not.exist");
+    showOnMap("hub-border-show");
+    at().should(({ lat, lon, zoom }) => {
+      // The middle of Edom's Border, 30.2 to 30.9 north, 35.2 to 35.8 east.
+      expect(lat).to.be.closeTo(30.55, 0.05);
+      expect(lon).to.be.closeTo(35.5, 0.05);
+      expect(zoom, "the whole Border").to.be.within(6, 9.01);
+    });
+    cy.get("[data-testid=map-pin-card-title]").should("have.text", "Edom");
+    card().should("have.focus");
+  });
+
+  it("offers the Border's Show on map only where the page has no mini-map", () => {
+    cy.openDoc("Judah");
+    cy.get("[data-testid=hub-border]").should("exist");
+    cy.get("[data-testid=hub-map]").should("exist");
+    cy.get("[data-testid=hub-border-show]").should("not.exist");
+  });
+
   it("offers no Show on map on an Event with no Place", () => {
     cy.openDoc("Creation of Adam");
     cy.get("[data-testid=hub-event-place]").should("exist");
