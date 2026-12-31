@@ -2,7 +2,7 @@
   "name": "synesis",
   "private": true,
   "license": "AGPL-3.0-only",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "type": "module",
   "scripts": {
     "dev": "vite",
