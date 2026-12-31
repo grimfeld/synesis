@@ -835,7 +835,11 @@ export const en = {
   map_filtered_empty: "No Place matches the filters.",
   map_show_all: "Show all",
   map_show_all_hint: "Fit every Place shown",
-  map_filter_journeys: "Journeys",
+  /** The Map's Journeys button and the list it opens (PLAN §19.3). */
+  map_journeys: "Journeys",
+  map_journeys_hint: "Switch a Journey on to draw its route.",
+  map_journeys_empty: "No Journeys yet. A Journey is a route through your Places, in the order they were visited.",
+  map_journeys_none_in_period: "No Journey falls in this Period.",
   /** The built-in Place kinds (PLAN §27.3). */
   place_kind: {
     settlement: "Settlement",

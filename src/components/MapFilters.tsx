@@ -1,4 +1,5 @@
-// The Map's four filters behind one trigger (PLAN §19.5), and above them the
+// The Map's four filters behind one trigger (PLAN §19.5; Journeys have their
+// own button, MapJourneys), and above them the
 // Colour by rule (§27.5), which hides nothing and so is not counted. Mirrors the
 // Timeline's popover: the chip lists are unbounded, so a wrapping bar would be
 // several rows tall and would not survive a phone's narrow gutter.
@@ -29,15 +30,12 @@ export function MapFilters({
   tags,
   books,
   bookName,
-  journeys,
 }: {
   filters: Filters;
   onChange: (f: Filters) => void;
   tags: string[];
   books: number[];
   bookName: (n: number) => string;
-  /** Every Journey, offered as a chip that draws its route (§19.3). */
-  journeys: { id: string; title: string }[];
 }) {
   const t = useT();
   const n = activeCount(filters);
@@ -115,14 +113,6 @@ export function MapFilters({
           </div>
         )}
         <hr className="border-border" />
-        <Chips
-          testid="map-filter-journeys"
-          label={t.map_filter_journeys}
-          values={journeys.map((j) => j.id)}
-          selected={filters.journeys}
-          onChange={(v) => onChange({ ...filters, journeys: v })}
-          name={(id) => journeys.find((j) => j.id === id)?.title ?? id}
-        />
         <Chips
           testid="map-filter-books"
           label={t.map_filter_books}

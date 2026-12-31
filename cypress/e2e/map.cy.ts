@@ -372,23 +372,25 @@ describe("Map", () => {
   });
 
   // Journeys drawn as routes (PLAN §19.3, §19.7, §19.10).
-  it("draws a Journey's route only when its chip is on", () => {
+  it("draws a Journey's route only when it is switched on in the Journeys list", () => {
     goToMap();
     cy.get("[data-testid=map] .map-route").should("not.exist");
-    cy.get("[data-testid=map-filter]").click();
-    cy.contains("button", "Paul's second missionary journey").click();
+    cy.get("[data-testid=map-journeys]").click();
+    cy.contains("[data-testid=map-journey]", "Paul's second missionary journey").click();
     cy.closePopover();
     // One polyline per drawable leg, plus an arrowhead on each.
     cy.get("[data-testid=map] .map-route").should("have.length.greaterThan", 0);
     cy.get("[data-testid=map] .map-arrow").should("have.length.greaterThan", 0);
-    // Journey chips add Places rather than hiding any, so the badge stays at 0.
+    // A Journey adds Places rather than hiding any: it is not a filter, so the
+    // Filter's badge stays at 0 and the Journeys button counts it instead.
     cy.get("[data-testid=map-filter]").should("have.attr", "data-active", "0");
+    cy.get("[data-testid=map-journeys]").should("have.attr", "data-active", "1");
   });
 
   it("numbers a Stop by its place in the whole route, both visits included", () => {
     goToMap();
-    cy.get("[data-testid=map-filter]").click();
-    cy.contains("button", "Paul's second missionary journey").click();
+    cy.get("[data-testid=map-journeys]").click();
+    cy.contains("[data-testid=map-journey]", "Paul's second missionary journey").click();
     cy.closePopover();
     // Antioch opens and closes the route: one pin carrying both numbers, in
     // the badge on its edge rather than in its name (§27.7).
@@ -414,8 +416,8 @@ describe("Map", () => {
 
   it("sets each arrow on its leg and points it along the line, between zoom levels", () => {
     goToMap();
-    cy.get("[data-testid=map-filter]").click();
-    cy.contains("button", "Paul's second missionary journey").click();
+    cy.get("[data-testid=map-journeys]").click();
+    cy.contains("[data-testid=map-journey]", "Paul's second missionary journey").click();
     cy.closePopover();
     mapSettled();
     cy.get("[data-testid=map] .maplibregl-canvas").trigger("wheel", "center", { eventConstructor: "WheelEvent", deltaY: -30, deltaMode: 0, force: true });
@@ -447,8 +449,8 @@ describe("Map", () => {
 
   it("names a route in a tooltip that follows the pointer", () => {
     goToMap();
-    cy.get("[data-testid=map-filter]").click();
-    cy.contains("button", "Paul's second missionary journey").click();
+    cy.get("[data-testid=map-journeys]").click();
+    cy.contains("[data-testid=map-journey]", "Paul's second missionary journey").click();
     cy.closePopover();
     mapSettled();
     cy.get("[data-testid=map] [data-testid=map-tip]").should("not.exist");
@@ -479,8 +481,8 @@ describe("Map", () => {
   // hidden from assistive tech.
   it("gives every marker its own role, never MapLibre's unnamed button", () => {
     goToMap();
-    cy.get("[data-testid=map-filter]").click();
-    cy.contains("button", "Paul's second missionary journey").click();
+    cy.get("[data-testid=map-journeys]").click();
+    cy.contains("[data-testid=map-journey]", "Paul's second missionary journey").click();
     cy.closePopover();
     mapSettled();
     cy.get("[data-testid=map] .maplibregl-marker.map-arrow")
@@ -503,8 +505,8 @@ describe("Map", () => {
     // A search that matches no Place at all would normally empty the Map.
     cy.get("[data-testid=map-search]").type("zzzznowhere");
     cy.get("[data-testid=map-empty]").should("be.visible");
-    cy.get("[data-testid=map-filter]").click();
-    cy.contains("button", "Paul's second missionary journey").click();
+    cy.get("[data-testid=map-journeys]").click();
+    cy.contains("[data-testid=map-journey]", "Paul's second missionary journey").click();
     cy.closePopover();
     // The route's Stops come back regardless (§19.7).
     cy.get("[data-testid=map-empty]").should("not.exist");
@@ -733,7 +735,9 @@ describe("Map", () => {
     goToMap();
     cy.get("[data-testid=map-filter]").click();
     cy.get("[data-testid=map-color-by-none]").click();
-    cy.get("[data-testid=map-filter-journeys] button").contains("Paul's second missionary journey").click();
+    cy.closePopover();
+    cy.get("[data-testid=map-journeys]").click();
+    cy.contains("[data-testid=map-journey]", "Paul's second missionary journey").click();
     cy.closePopover();
     cy.contains("[data-testid=map-pin]", "Antioch").should("have.attr", "data-colors").and("match", /--c-route-/);
     cy.contains("[data-testid=map-pin]", "Babylon").should("have.attr", "data-colors", "--c-place");
@@ -944,18 +948,18 @@ describe("Map", () => {
 
   it("offers and draws only the Journeys that overlap the Period", () => {
     goToMap();
-    cy.get("[data-testid=map-filter]").click();
-    cy.contains("button", "Paul's second missionary journey").click();
+    cy.get("[data-testid=map-journeys]").click();
+    cy.contains("[data-testid=map-journey]", "Paul's second missionary journey").click();
     cy.closePopover();
     cy.get("[data-testid=map] .map-route").should("have.length.greaterThan", 0);
     // The Exodus route's years: Paul's journey lies wholly outside them.
     setPeriod("1520", "1470");
     cy.get("[data-testid=map] .map-route").should("not.exist");
-    cy.get("[data-testid=map-filter]").click();
-    cy.get("[data-testid=map-filter-journeys]").should("contain", "The Exodus route");
-    cy.get("[data-testid=map-filter-journeys]").should("not.contain", "Paul's second missionary journey");
+    cy.get("[data-testid=map-journeys]").click();
+    cy.get("[data-testid=map-journeys-list]").should("contain", "The Exodus route");
+    cy.get("[data-testid=map-journeys-list]").should("not.contain", "Paul's second missionary journey");
     cy.closePopover();
-    // Cleared, Paul's route comes back: its chip was never switched off.
+    // Cleared, Paul's route comes back: it was never switched off.
     cy.get("[data-testid=period-clear]").click();
     cy.get("[data-testid=map] .map-route").should("have.length.greaterThan", 0);
   });

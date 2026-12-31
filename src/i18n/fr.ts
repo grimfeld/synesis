@@ -753,7 +753,10 @@ export const fr: Dict = {
   map_filtered_empty: "Aucun Lieu ne correspond aux filtres.",
   map_show_all: "Tout afficher",
   map_show_all_hint: "Cadrer tous les Lieux affichés",
-  map_filter_journeys: "Voyages",
+  map_journeys: "Voyages",
+  map_journeys_hint: "Activez un Voyage pour tracer son itinéraire.",
+  map_journeys_empty: "Aucun Voyage pour l’instant. Un Voyage est un itinéraire à travers vos Lieux, dans l’ordre où ils ont été visités.",
+  map_journeys_none_in_period: "Aucun Voyage dans cette Période.",
   place_kind: {
     settlement: "Localité",
     mountain: "Montagne",

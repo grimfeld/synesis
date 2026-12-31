@@ -38,6 +38,7 @@ import {
   placeTags,
   routePoints,
   routeToken,
+  journeyDates,
   splitWedges,
   PIN_SIZE,
   type KindDef,
@@ -65,6 +66,7 @@ import { useFormat, useLang, useT } from "@/i18n";
 import type { Dict } from "@/i18n/en";
 import { ViewHeader } from "@/components/ViewHeader";
 import { MapFilters } from "@/components/MapFilters";
+import { MapJourneys } from "@/components/MapJourneys";
 import { MapLegend } from "@/components/MapLegend";
 import { MapTypeChoice } from "@/components/MapTypeChoice";
 import { MapCannotDraw } from "@/components/MapCannotDraw";
@@ -359,15 +361,21 @@ export function MapView() {
     () => inPeriod.journeys.filter((j) => mf.journeys.includes(j.doc.id)),
     [inPeriod.journeys, mf.journeys],
   );
+  // A Journey's colour, by its place among every Journey, so the list's row
+  // and its route agree and switching others on or off never changes it.
+  const routeColor = useCallback(
+    (id: string) => routeToken(Math.max(0, journeys.findIndex((x) => x.doc.id === id))),
+    [journeys],
+  );
   const routes = useMemo(
     () =>
-      drawn.map((j, i) => ({
+      drawn.map((j) => ({
         id: j.doc.id,
         title: j.doc.title,
-        color: routeToken(journeys.findIndex((x) => x.doc.id === j.doc.id) || i),
+        color: routeColor(j.doc.id),
         points: routePoints(j.stops),
       })),
-    [drawn, journeys],
+    [drawn, routeColor],
   );
 
   // A Journey that is on shows every Stop it can draw, whatever the other
@@ -409,9 +417,17 @@ export function MapView() {
 
   const tagChips = useMemo(() => placeTags(places, facts), [places, facts]);
   const bookChips = useMemo(() => placeBooks(places, facts), [places, facts]);
-  const journeyChips = useMemo(
-    () => inPeriod.journeys.map((j) => ({ id: j.doc.id, title: j.doc.title })),
-    [inPeriod.journeys],
+  // The Journeys list: those in the Period, each with its Dates and the
+  // colour its route is drawn in (the same index `routes` uses).
+  const journeyRows = useMemo(
+    () =>
+      inPeriod.journeys.map((j) => ({
+        id: j.doc.id,
+        title: j.doc.title,
+        dates: journeyDates(j.doc.id, rows ?? []),
+        token: routeColor(j.doc.id),
+      })),
+    [inPeriod.journeys, routeColor, rows],
   );
   const filtered = isFiltered(pf, activeCount(mf));
 
@@ -1135,8 +1151,14 @@ export function MapView() {
             onChange={s.setMapFilters}
             tags={tagChips}
             books={bookChips}
-            journeys={journeyChips}
             bookName={bookName}
+          />
+          <MapJourneys
+            journeys={journeyRows}
+            total={journeys.length}
+            selected={mf.journeys}
+            onChange={(ids) => s.setMapFilters({ ...mf, journeys: ids })}
+            onNew={() => s.setDialog({ kind: "new", type: "journey" })}
           />
           <Button
             size="sm"

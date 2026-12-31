@@ -66,6 +66,101 @@ function withEdom(ring: [number, number][], more: Record<string, string> = {}) {
   cy.openApp();
 }
 
+/** Switch the Journey of this title on or off, opening the Journeys list first when it is closed. */
+function switchJourney(title: string) {
+  cy.get("body").then(($b) => {
+    if (!$b.find("[data-testid=map-journeys-list]").length) cy.get("[data-testid=map-journeys]").click();
+  });
+  cy.contains("[data-testid=map-journey]", title).click();
+}
+
+const EXODUS = "01M2A0J200000000000000000J2";
+const PAUL = "01M2A0J100000000000000000J1";
+
+describe("Map: the Journeys list", () => {
+  beforeEach(() => cy.openApp());
+
+  it("lists each Journey with its Dates, and the filters no longer offer them", () => {
+    openMap();
+    cy.get("[data-testid=map-filter]").click();
+    cy.get("[data-testid=map-filter-journeys]").should("not.exist");
+    cy.closePopover();
+    cy.get("[data-testid=map-journeys]").click();
+    cy.get("[data-testid=map-journey]").should("have.length", 2);
+    cy.get(`[data-testid=map-journey][data-id=${PAUL}]`).within(() => {
+      cy.get("[data-testid=map-journey-title]").should("have.text", "Paul's second missionary journey");
+      cy.get("[data-testid=map-journey-dates]").should("have.text", "c. 49 CE – c. 52 CE");
+    });
+    cy.get(`[data-testid=map-journey][data-id=${EXODUS}] [data-testid=map-journey-dates]`).should(
+      "have.text",
+      "14 Nisan 1513 BCE – c. 1473 BCE",
+    );
+    cy.get("[data-testid=map-journey]").each(($r) => expect($r).to.have.attr("aria-pressed", "false"));
+  });
+
+  it("draws each Journey switched on, several at once, with its colour, numbers and arrows", () => {
+    openMap();
+    cy.get("[data-testid=map] .map-route").should("not.exist");
+    switchJourney("The Exodus route");
+    cy.get(`[data-testid=map-journey][data-id=${EXODUS}]`).should("have.attr", "aria-pressed", "true");
+    cy.get("[data-testid=map-journeys]").should("have.attr", "data-active", "1");
+    switchJourney("Paul's second missionary journey");
+    cy.get("[data-testid=map-journeys]").should("have.attr", "data-active", "2");
+    cy.closePopover();
+    cy.get(`[data-testid=map] .map-route[data-id=${EXODUS}]`).should("exist");
+    cy.get(`[data-testid=map] .map-route[data-id=${PAUL}]`).should("exist");
+    // Each its own colour, the one its row and the Legend show.
+    cy.get(`[data-testid=map] .map-route[data-id=${EXODUS}]`).invoke("attr", "stroke").then((exodus) =>
+      cy.get(`[data-testid=map] .map-route[data-id=${PAUL}]`).invoke("attr", "stroke").should("not.equal", exodus),
+    );
+    cy.get("[data-testid=map-legend-journey]").should("have.length", 2);
+    cy.get("[data-testid=map] [data-testid=map-arrow]").should("have.length.greaterThan", 1);
+    cy.get("[data-testid=map] [data-testid=map-stop-number]").should("have.length.greaterThan", 2);
+    // Off again: its route goes, the other stays.
+    switchJourney("The Exodus route");
+    cy.get(`[data-testid=map-journey][data-id=${EXODUS}]`).should("have.attr", "aria-pressed", "false");
+    cy.closePopover();
+    cy.get(`[data-testid=map] .map-route[data-id=${EXODUS}]`).should("not.exist");
+    cy.get(`[data-testid=map] .map-route[data-id=${PAUL}]`).should("exist");
+  });
+
+  it("gives each row the colour its route is drawn in", () => {
+    openMap();
+    switchJourney("The Exodus route");
+    cy.get(`[data-testid=map-journey][data-id=${EXODUS}] [data-testid=map-journey-swatch]`)
+      .invoke("attr", "data-token")
+      .then((token) => {
+        cy.closePopover();
+        cy.get("[data-testid=map-legend-journey] span").first().invoke("attr", "style").should("contain", String(token));
+      });
+  });
+
+  it("with no Journeys says so and offers New Journey", () => {
+    cy.answer("query", (args, real) => ((args.query as { kind: string }).kind === "journeys" ? [] : real()));
+    openMap();
+    cy.get("[data-testid=map-journeys]").click();
+    cy.get("[data-testid=map-journey]").should("not.exist");
+    cy.get("[data-testid=map-journeys-empty]").should("be.visible");
+    cy.get("[data-testid=map-journeys-new]").should("have.focus").click();
+    cy.get("[data-testid=new-doc-type-journey]").should("have.attr", "data-state", "on");
+    cy.get("[data-testid=new-doc-title]").should("have.focus");
+  });
+
+  it("works from the keyboard: the focus goes into the list, stays on a row switched, and back to the button", () => {
+    openMap();
+    // A real Space: `cy.press` sends an Enter without the character a button needs.
+    cy.get("[data-testid=map-journeys]").focus().should("have.focus");
+    cy.press(Cypress.Keyboard.Keys.SPACE);
+    cy.get("[data-testid=map-journey]").first().should("have.focus");
+    cy.press(Cypress.Keyboard.Keys.SPACE);
+    cy.get("[data-testid=map-journey]").first().should("have.attr", "aria-pressed", "true").and("have.focus");
+    cy.get("[data-testid=map] .map-route").should("exist");
+    cy.press(Cypress.Keyboard.Keys.ESC);
+    cy.get("[data-testid=map-journey]").should("not.exist");
+    cy.get("[data-testid=map-journeys]").should("have.focus");
+  });
+});
+
 describe("Map: a Place's card", () => {
   beforeEach(() => cy.openApp());
 
@@ -1125,8 +1220,7 @@ describe("Map: Clusters", () => {
 
   it("never groups the Stops of a Journey being drawn", () => {
     openMap();
-    cy.get("[data-testid=map-filter]").click();
-    cy.get("[data-testid=map-filter-journeys] button").contains("The Exodus route").click();
+    switchJourney("The Exodus route");
     cy.closePopover();
     pin("Jerusalem").parents("[data-testid=map-pin]").find("[data-testid=map-stop-number]").should("exist");
     cy.docByTitle("Jerusalem").then((jer) =>
