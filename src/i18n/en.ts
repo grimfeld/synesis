@@ -1183,6 +1183,17 @@ export const en = {
   alias_remove: (name: string) => `Remove the Alias ${name}`,
   no_mentions: "Nothing mentions this yet.",
   show_on_map: "Show on map",
+  /** Show Places on map (#563): the Map on the Places a page links to, the others dimmed. */
+  places_on_map: "Show Places on map",
+  /** The same entry, off: the page links to no Place in its text (a Board's do not count). */
+  places_on_map_none: "This page links to no Place",
+  /** The strip at the top of the Map while it shows the Places of a page. */
+  map_places_of: (title: string) => `Places of ${title}`,
+  /** Its count of the page's Places with no position, which opens their list. */
+  map_places_unplaced: (n: string) => `${n} with no position`,
+  /** The same when none of them has one: the Map stays where it was. */
+  map_places_unplaced_all: "None has a position on the Map",
+  map_places_close: "Show every Place again",
   set_location: "Set location",
   use_location: "Use this location",
   lookup_place: "Look up a Bible place",
