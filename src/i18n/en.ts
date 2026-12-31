@@ -841,7 +841,7 @@ export const en = {
   map_hint:
     "Places with coordinates. Create a Place and set lat / lon to see it here.",
   no_places: "No Places with coordinates yet.",
-  map_credits: "Heights: Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Shapes: Natural Earth",
+  map_credits: "Heights: Copernicus WorldDEM-30, Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Shapes: Natural Earth",
   // MapLibre's own names: the ⓘ button that folds the credits, and a marker that has none of its own.
   map_credits_toggle: "Show or hide the credits",
   map_marker: "Map marker",
@@ -1112,7 +1112,10 @@ export const en = {
       openbible: "Bible places and the rough Borders of regions, by Stephen Smith, CC BY 4.0",
       acai: "French names of Bible places, by Mission Mutual, CC BY-SA 4.0",
       natural_earth: "the Map's other coasts, lakes and rivers, public domain",
-      mapzen: "the Map's terrain heights, from which it draws relief, contours and the shores of the Sea of Galilee, the Dead Sea and the coast of Israel (SRTM, GMTED2010, ETOPO1; public domain)",
+      mapzen: "the Map's other terrain heights, from which it draws relief, contours and the shores of the Sea of Galilee, the Dead Sea and the coast of Israel (SRTM, GMTED2010, ETOPO1; public domain)",
+      copernicus: "the Map's close-up heights around Israel, the Jordan valley and fourteen places of the Bible's world, produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.",
+      copernicus_liability:
+        "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.",
     },
     about_command: "About Synesis",
     source_command: "Synesis source code",
