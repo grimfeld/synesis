@@ -125,6 +125,9 @@ pub enum Query {
         chapter: Option<u16>,
         verse: Option<u16>,
     },
+    /// The Places linked to by the documents citing a Chapter, or a whole
+    /// Book when `chapter` is `None`: the Places of its page on the Map.
+    PlacesCiting { book: u8, chapter: Option<u16> },
     /// The page for a Book, Chapter or Verse, if it has come into being.
     ScripturePage {
         book: u8,
@@ -332,6 +335,10 @@ mod wire_tests {
             Query::VerseCoverage {
                 book: 1,
                 chapter: 1,
+            },
+            Query::PlacesCiting {
+                book: 44,
+                chapter: Some(16),
             },
         ];
         for q in every {

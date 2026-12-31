@@ -1293,6 +1293,7 @@ export type Query =
   | { kind: "kinship" }
   | { kind: "journeys" }
   | { kind: "placeFacts" }
+  | { kind: "placesCiting"; book: number; chapter: number | null }
   | { kind: "kindSuggestions" }
   | { kind: "placeLinks"; ids: string[] | null }
   | { kind: "borders" }
@@ -1569,6 +1570,10 @@ export const api = {
   /** Every Kinship edge and Relation as written, with warnings; derive with `src/lib/kinship.ts`. */
   kinship: () => query<Kinship>({ kind: "kinship" }),
   placeFacts: () => query<PlaceFact[]>({ kind: "placeFacts" }),
+  /** The Places linked to by the documents citing a Chapter, or a whole Book
+   * without `chapter`, by title: the Places of its page on the Map. */
+  placesCiting: (book: number, chapter?: number) =>
+    query<string[]>({ kind: "placesCiting", book, chapter: chapter ?? null }),
   /** Places without a kind the gazetteer can name (PLAN §27.13). */
   kindSuggestions: () => query<KindSuggestion[]>({ kind: "kindSuggestions" }),
   /** Write the kinds the user confirmed; only ever adds a missing one. */

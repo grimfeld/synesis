@@ -35,8 +35,23 @@ describe("Tutorial: Passages", () => {
     cy.hubTitle("John 3:16");
     cy.tutorialNext();
 
-    // 4. Do it once: a new Note with an English and a French reference.
+    // 4. A Chapter's page shows the Places of what cites it on the Map, and
+    //    Back returns to the Chapter (PLAN §57).
     cy.tutorialStep(3);
+    cy.tutorialCommand("nav.passage");
+    cy.get("[data-testid=goto-passage] input").type("Acts 19");
+    cy.get("[data-testid=goto-passage]").contains("button", "Open").click();
+    cy.hubTitle("Acts 19");
+    cy.get("[data-testid=hub-places-map]").should("have.attr", "aria-disabled", "false");
+    cy.tutorialCommand("doc.places_on_map");
+    cy.get("[data-testid=map-places-of-title]").should("have.text", "Places of Acts 19");
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Ephesus").should("not.have.class", "is-dimmed");
+    cy.runCommand("Back");
+    cy.hubTitle("Acts 19");
+    cy.tutorialNext();
+
+    // 5. Do it once: a new Note with an English and a French reference.
+    cy.tutorialStep(4);
     cy.tutorialCommand("create.note");
     cy.get("[data-testid=new-doc-title]").type("Passage practice");
     cy.get("[data-testid=submit-doc]").click();

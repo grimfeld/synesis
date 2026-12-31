@@ -2069,3 +2069,21 @@ Vitest: the steps of a Journey in order, a missing Stop, distance and climb, whi
 ### Out of scope
 
 Editing Stops, or anything else, on the Map. A line between a Character's Places. Walking days or road distances. Drawing a route the user did not write. Stories (#386) on the Map; the panel can hold one later.
+
+## 57. The Places of a page, distances and New Place on the Map (spec #561, part 1 of #416; part 5 of 6 of the Map rework)
+
+Reading a Chapter or writing a Note, you could not go to the Map and see just the Places it is about. This part gives a page **Show Places on map**. Its second part, measuring distances and New Place where you point on the Map, is to come (#416's second part) and is not here yet.
+
+### The Places of a page
+
+1. **Where it is.** A Note, a Clipping and a Composition have **Show Places on map**: a pin button in the header beside the local graph on a computer, an entry of the page's menu on a phone (`doc-places-map`). A Chapter's and a Book's page have it in the Hub's header at every width (`hub-places-map`). Each is also the Command `doc.places_on_map`, one id for every page, so the Tutorials name one action. A Verse's page and the other Hubs do not have it.
+2. **Which Places.** A Note, a Clipping or a Composition: the Places it links to in its text, by title, Alias or path, in page order (`placesOfDocument` in `src/lib/placesOf.ts`). A Place only on a Board does not count, as for mentions (§17.6). A Chapter or a Book: the Places linked to by the documents that cite it, as the Book filter works (`Query::PlacesCiting`, `Index::places_citing`). A Chapter counts the documents citing something in it, a range over two Chapters counting for both, and not those citing the whole Book (`Acts 1-28`), unless the Book has a single Chapter.
+3. **What the Map does.** It opens on those Places: one is shown with its surroundings, not at the closest zoom; several are fitted together, a region by its Border (`placesOfView`). Every other Place, Cluster and Border is dimmed, not hidden, because what lies around is part of understanding a passage; the page's own Places are never gathered into a Cluster. The filters stay set, and a Place of the page they would hide is shown anyway.
+4. **The strip.** A row between the filters and the Map says "Places of Acts 16" (or the page's title, a Clipping's Citation), with ✕ (`src/components/MapPlacesOf.tsx`). Places of the page with neither a position nor a Border are counted there, "2 with no position", and a click lists them, each opening its Hub. On a phone the row wraps.
+5. **Coming and going.** The Places of a page are part of the view (`{ kind: "map", places }` in `src/lib/panes.ts`): Back and Forward return to it, and a saved layout drops it. ✕ shows every Place again and puts back the view from before. Going elsewhere keeps that view too, so the Map opens next where you had left it.
+6. **None.** A page that links to no Place keeps its button off and says so, "This page links to no Place", and a Chapter or Book with nothing citing it that links to a Place says "Nothing citing this links to a Place"; the Command shows the same message.
+7. **Tutorials.** The `map` Tutorial and the one on Passages (en, fr) name the action as `[Show Places on map](command:doc.places_on_map)`, and their walks go from a Note and from a Chapter to the Map and back.
+
+### Out of scope
+
+Naming the Bible places of a passage that the Vault does not hold: the Map shows only the user's own Places. Measuring distances and New Place where you point, the second part of #416.

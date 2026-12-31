@@ -955,6 +955,57 @@ describe("Locale layout", () => {
         });
       }
 
+      // Show Places on map (#563): the page's menu on a phone (« Voir les
+      // Lieux sur la carte »), then the Map's strip with a long page name
+      // (« Lieux de … »), the count of Places with no position (« 1 sans
+      // position ») and their list, wrapping at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the strip of a page's Places on the Map inside a ${width}px phone`, () => {
+          cy.restartEngine({
+            "Places/lystra.md": '---\ntype: place\ntitle: "Lystra"\n---\n',
+            "Notes/long.md":
+              '---\ntype: note\ntitle: "Paul and Barnabas on the first missionary journey through Galatia"\n---\n' +
+              "[[Jerusalem]], [[Antioch]] and [[Lystra]].\n",
+          });
+          cy.bridge("set_language", { lang });
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.openDoc("Paul and Barnabas");
+          cy.get("[data-testid=doc-more]").click();
+          cy.get("[data-testid=doc-places-map]").click();
+          mapSettled();
+          cy.get("[data-testid=map-places-unplaced]").click();
+          cy.get("[data-testid=map-places-unplaced-item]").should("be.visible");
+          cy.get("[data-testid=map-places-close]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
+      // Show Places on map on a Chapter's page (#564): one more button in
+      // its header beside Up, Previous and Next, then the strip with a long
+      // Book name (« Lieux de 1 Thessaloniciens 5 »), at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Chapter's header and the strip of its Places on the Map inside a ${width}px phone`, () => {
+          cy.restartEngine({
+            "Notes/thessalonica.md":
+              '---\ntype: note\ntitle: "Watchful"\n---\nFrom [[Corinth]] to [[Jerusalem]] (1Th 5:6).\n',
+          });
+          cy.bridge("set_language", { lang });
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.palette(">verse");
+          cy.get("[data-testid=palette] [cmdk-item][data-value='nav.passage']").click();
+          cy.get("[data-testid=goto-passage] input").type("1Th 5{enter}");
+          cy.get("[data-testid=hub-places-map]").should("be.visible").and("have.attr", "aria-disabled", "false");
+          expectNoOverflow();
+          cy.get("[data-testid=hub-places-map]").click();
+          mapSettled();
+          cy.get("[data-testid=map-places-of-title]").should("contain", "5");
+          cy.get("[data-testid=map-places-close]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // A Cluster's list on the Map (PLAN §48), where pins still overlap at
       // the closest zoom: a sheet on a phone (« Lieux réunis avec Jerusalem »,
       // « Fermer la liste »), with a Place's long name and its kind, at 390px

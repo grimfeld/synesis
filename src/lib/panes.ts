@@ -12,6 +12,16 @@ import type { SectionPath } from "./headings";
 /** What a Map Pane is asked to show: a Place (its pin and card), or a Journey's whole route. */
 export type MapShow = { place: string } | { journey: string } | { character: string };
 
+/**
+ * Whose Places the Map shows (Show Places on map, #563): the page's name for
+ * the strip ("Places of …") and the ids of its Places, in the page's order.
+ * The Map fits them and dims the others; ✕ drops it from the view.
+ */
+export interface PlacesOf {
+  title: string;
+  ids: string[];
+}
+
 /** Which face of a Composition is showing (PLAN §22.2). */
 export type DocTab = "talk" | "split" | "board";
 
@@ -32,7 +42,7 @@ export type View =
    * request, not a place to stay: a saved layout drops it, since the Map's
    * kept view is already where it went.
    */
-  | { kind: "map"; show?: MapShow }
+  | { kind: "map"; show?: MapShow; places?: PlacesOf }
   | { kind: "coverage" }
   | { kind: "timeline" }
   /**

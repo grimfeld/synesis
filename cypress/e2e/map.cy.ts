@@ -768,6 +768,40 @@ describe("Map", () => {
     cy.get("[data-testid=map-filter-clear]").click();
   });
 
+  it("goes from a Chapter and from a Note to the Places they are about, and back (#561)", () => {
+    // A Note citing Acts 18 that links Corinth and Ephesus in its text.
+    cy.bridge("create_document", {
+      docType: "note",
+      title: "Cy Paul in Achaia",
+      fields: {},
+      body: "From [[Corinth]] to [[Ephesus]] (Acts 18:1-19).\n",
+    });
+    cy.openApp();
+    // From the Chapter: the Places linked to by what cites it, the others dimmed.
+    cy.runCommand("Open a Passage");
+    cy.get("[data-testid=goto-passage] input").type("Acts 18{enter}");
+    cy.hubTitle("Acts 18");
+    cy.get("[data-testid=hub-places-map]").should("have.attr", "aria-disabled", "false").click();
+    mapSettled();
+    cy.get("[data-testid=map-places-of-title]").should("have.text", "Places of Acts 18");
+    for (const title of ["Corinth", "Ephesus"]) cy.contains("[data-testid=map] [data-testid=map-pin]", title).should("not.have.class", "is-dimmed");
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Babylon").should("have.class", "is-dimmed");
+    // And back to the Chapter.
+    cy.runCommand("Back");
+    cy.hubTitle("Acts 18");
+    // From the Note, then ✕: every Place again, none dimmed.
+    cy.openDoc("Cy Paul in Achaia");
+    cy.get("[data-testid=doc-places-map]").should("have.attr", "aria-disabled", "false").click();
+    mapSettled();
+    cy.get("[data-testid=map-places-of-title]").should("have.text", "Places of Cy Paul in Achaia");
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Corinth").should("not.have.class", "is-dimmed");
+    cy.get("[data-testid=map-places-close]").click();
+    cy.get("[data-testid=map-places-of]").should("not.exist");
+    cy.get("[data-testid=map] .is-dimmed").should("not.exist");
+    cy.runCommand("Back");
+    cy.get("[data-testid=doc-title]").should("have.value", "Cy Paul in Achaia");
+  });
+
   // Place kinds, colour and the legend (PLAN §27).
   it("draws each Place's kind as the shape of its pin, and a region as a name alone", () => {
     goToMap();

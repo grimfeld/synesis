@@ -406,6 +406,9 @@
 .map-place.no-pin .map-name { left: 0; transform: translate(-50%, -50%); }
 .map-place.is-muted .map-pin { opacity: .5; }
 .map-place.is-muted .map-name { opacity: .55; }
+/* Not among the Places of the page the Map shows (#563): dimmed, never hidden. */
+.map-place.is-dimmed .map-pin { opacity: .35; filter: grayscale(.6); }
+.map-place.is-dimmed .map-name { opacity: .45; }
 .map-name.is-hidden { visibility: hidden; }
 /* Another possible site of the Place whose card is open (#417): a small hollow ring, under every pin, and its name.
    Hollow, so it never reads as a Place; its name hides where names collide, the ring stays. */
