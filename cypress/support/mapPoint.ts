@@ -12,8 +12,17 @@ export interface MapPoint {
 /**
  * A spot of bare canvas far from every pin and name, `margin` pixels clear
  * of each, scanned from the top left (or from the bottom right with `last`).
+ * With `border`, a spot inside a region's drawn Border counts as land too
+ * (close in, a Border covers the land); with `border: "only"`, only such a
+ * spot does. With `farthest`, the spot farthest from every pin and name, at
+ * least `margin` from each: pins crowd a phone's Map.
  */
-export function emptyLand({ margin = 60, last = false } = {}): Cypress.Chainable<MapPoint> {
+export function emptyLand({
+  margin = 60,
+  last = false,
+  border = false,
+  farthest = false,
+}: { margin?: number; last?: boolean; border?: boolean | "only"; farthest?: boolean } = {}): Cypress.Chainable<MapPoint> {
   return cy.get("[data-testid=map] .maplibregl-canvas").then(($c) => {
     const canvas = $c[0];
     const doc = canvas.ownerDocument;
@@ -21,11 +30,27 @@ export function emptyLand({ margin = 60, last = false } = {}): Cypress.Chainable
     const marks = [...doc.querySelectorAll("[data-testid=map] .maplibregl-marker")].map((m) => m.getBoundingClientRect());
     const far = (x: number, y: number) =>
       marks.every((r) => x < r.left - margin || x > r.right + margin || y < r.top - margin || y > r.bottom + margin);
+    const gap = (x: number, y: number) =>
+      Math.min(Infinity, ...marks.map((r) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom))));
+    const land = (x: number, y: number) => {
+      const hit = doc.elementFromPoint(x, y);
+      const inBorder = !!hit?.matches("[data-testid=map] path[data-testid=map-border]");
+      if (border === "only") return inBorder;
+      return hit === canvas || (border && inBorder);
+    };
     const spots: [number, number][] = [];
     for (let y = box.top + 40; y < box.bottom - 40; y += 20)
       for (let x = box.left + 40; x < box.right - 40; x += 20) spots.push([x, y]);
     if (last) spots.reverse();
-    const hit = spots.find(([x, y]) => doc.elementFromPoint(x, y) === canvas && far(x, y));
+    let hit: [number, number] | undefined;
+    if (farthest) {
+      let best = -1;
+      for (const [x, y] of spots) {
+        if (!land(x, y)) continue;
+        const g = gap(x, y);
+        if (g >= margin && g > best) [best, hit] = [g, [x, y]];
+      }
+    } else hit = spots.find(([x, y]) => land(x, y) && far(x, y));
     if (!hit) throw new Error("no empty land on the Map");
     const [clientX, clientY] = hit;
     return { clientX, clientY, x: clientX - box.left, y: clientY - box.top };

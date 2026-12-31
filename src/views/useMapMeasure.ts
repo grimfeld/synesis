@@ -24,10 +24,8 @@ export interface MapMeasure {
   from: (MeasureEnd & { id: string; title: string }) | null;
   /** The point chosen, once one is. */
   to: MeasureEnd | null;
-  /** What the line measures; its height null until both heights are read. */
+  /** What the line measures; its height null until both heights are read, or when either is unknown. */
   result: MeasureResult | null;
-  /** Whether both heights have been read (either may still be unknown). */
-  heightsRead: boolean;
   start: (from: { id: string; title: string; at: LatLon }) => void;
   /** Choose the point it measures to, while measuring; never the Place it measures from. */
   pick: (to: MeasureEnd) => void;
@@ -40,8 +38,10 @@ export function useMapMeasure(o: {
   overlay: RefObject<ShapeOverlay | null>;
   ready: boolean;
   unit: DistanceUnit;
+  /** Counts the theme and Skin changes: the line takes their colours again. */
+  skinTick: number;
 }): MapMeasure {
-  const { overlay, ready, unit } = o;
+  const { overlay, ready, unit, skinTick } = o;
   const [from, setFrom] = useState<MapMeasure["from"]>(null);
   const [to, setTo] = useState<MeasureEnd | null>(null);
   // Heights read, by position: a point chosen twice is read once.
@@ -62,14 +62,12 @@ export function useMapMeasure(o: {
     }
   }, [from, to]);
 
-  const heightsRead = !!from && !!to && heights.has(keyOf(from.at)) && heights.has(keyOf(to.at));
+  // A height not read yet is not known: measureBetween then says none.
   const result = useMemo(() => {
     if (!from || !to) return null;
-    const hs: [number | null, number | null] = heightsRead
-      ? [heights.get(keyOf(from.at)) ?? null, heights.get(keyOf(to.at)) ?? null]
-      : [null, null];
+    const hs: [number | null, number | null] = [heights.get(keyOf(from.at)) ?? null, heights.get(keyOf(to.at)) ?? null];
     return measureBetween(from.at, to.at, hs, unit);
-  }, [from, to, heights, heightsRead, unit]);
+  }, [from, to, heights, unit]);
 
   // The line, a halo under it so it reads on shaded relief, and a dot where it ends.
   useEffect(() => {
@@ -95,7 +93,8 @@ export function useMapMeasure(o: {
       // A path of no length draws its round cap: a dot.
       { rings: [[to.at, to.at]], closed: false, attrs: { stroke: color, "stroke-width": 9, fill: "none" } },
     ]);
-  }, [overlay, ready, from, to]);
+    // skinTick: the colours are read again after a theme or Skin change.
+  }, [overlay, ready, from, to, skinTick]);
   // Gone with the Map.
   useEffect(() => () => overlay.current?.set("measure", []), [overlay]);
 
@@ -114,5 +113,5 @@ export function useMapMeasure(o: {
     },
     [fromId],
   );
-  return { from, to, result, heightsRead, start, pick, end };
+  return { from, to, result, start, pick, end };
 }

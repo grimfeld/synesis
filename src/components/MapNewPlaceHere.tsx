@@ -1,7 +1,8 @@
 // New Place here on the Map (#567): right-clicking empty land, or a finger
 // held still on it (`HoldWatch`), offers a New Place at that point. Choosing
 // it opens the New Place window with the point's position; nothing is written
-// until Create, after which the Map stays and shows the new pin. Not on a pin
+// until Create, after which the Map stays and shows the new pin, even where
+// its filters would hide it. Not on a pin
 // or an Event's mark, not while a Border is drawn, never from a drag.
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { MapPin } from "lucide-react";
@@ -28,12 +29,15 @@ export function MapNewPlaceHere({
   map,
   ready,
   drawing,
+  onCreated,
 }: {
   map: RefObject<MlMap | null>;
   /** The map exists. */
   ready: boolean;
   /** A Border is being drawn: its clicks and taps are its corners. */
   drawing: boolean;
+  /** The Place made here: the Map shows its pin, whatever its filters say. */
+  onCreated: (id: string) => void;
 }) {
   const t = useT();
   const { dialog, setDialog } = useStore();
@@ -132,7 +136,7 @@ export function MapNewPlaceHere({
     box.addEventListener("pointercancel", onCancel, true);
     box.addEventListener("touchend", onTouchEnd, { capture: true, passive: false });
     return () => {
-      watch.reset();
+      watch.cancel();
       m.off("contextmenu", onContextMenu);
       m.off("movestart", onMoveStart);
       box.removeEventListener("pointerdown", onDown, true);
@@ -156,7 +160,9 @@ export function MapNewPlaceHere({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         data-testid="map-new-place-menu"
-        className="max-w-[calc(100vw-1rem)]"
+        // Its trigger is an empty point: the menu is named for its one item.
+        aria-label={t.map_new_place_here}
+        className="w-auto max-w-[calc(100vw-1rem)]"
         // Off the finger that opened it, so the finger does not hide it.
         sideOffset={12}
         onCloseAutoFocus={(e) => {
@@ -168,7 +174,7 @@ export function MapNewPlaceHere({
           if (go || focusLost()) canvas?.focus({ preventScroll: true });
           if (!go) return;
           windowOpen.current = true;
-          setDialog({ kind: "new", type: "place", fields: newPlaceFields(go), open: false });
+          setDialog({ kind: "new", type: "place", fields: newPlaceFields(go), open: false, onCreated });
         }}
         // The Map's own Escape (closing a card) is not this menu's.
         onKeyDown={(e) => {

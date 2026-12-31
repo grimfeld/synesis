@@ -143,6 +143,7 @@ export function Dialogs() {
           fields={d.fields}
           folder={d.folder}
           open={d.open}
+          onCreated={d.onCreated}
           onClose={close}
         />
       );
@@ -1558,6 +1559,7 @@ function NewDocument({
   fields,
   folder,
   open = true,
+  onCreated,
   onClose,
 }: {
   type?: DocType;
@@ -1568,6 +1570,8 @@ function NewDocument({
   folder?: string;
   /** Open the page once made; false keeps the view behind the dialog (the Map's New Place here, #567). */
   open?: boolean;
+  /** Told the new document's id once it is made. */
+  onCreated?: (id: string) => void;
   onClose: () => void;
 }) {
   const s = useStore();
@@ -1697,7 +1701,7 @@ function NewDocument({
       if (stagedCover && type !== "clipping") fields.cover = await storeCover(finalTitle, stagedCover);
       // Someone else's words are stored as a blockquote, so the file reads as
       // a quotation in Obsidian too (ADR 0013, ADR 0003).
-      await s.createDoc(
+      const made = await s.createDoc(
         type,
         finalTitle,
         fields,
@@ -1705,6 +1709,7 @@ function NewDocument({
         open,
         inFolder,
       );
+      onCreated?.(made.summary.id);
       onClose();
     } catch (err) {
       setError(String(err));

@@ -13,7 +13,8 @@ export const HOLD_SLOP = 8;
  * A finger held still on the Map for `HOLD_MS` (the Timeline's hold, #446):
  * fed the Map's touch presses by pointer id, it calls `onHold` once with
  * where the finger went down. A drag, a second finger, a lift before its time
- * or `cancel` (the browser took the touch, the Map began to move) hear nothing.
+ * or `cancel` (the browser took the touch, the Map began to move, the Map
+ * went away) hear nothing.
  */
 export class HoldWatch {
   private fingers = new Set<number>();
@@ -21,10 +22,7 @@ export class HoldWatch {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private fired = false;
 
-  constructor(
-    private readonly onHold: (at: { x: number; y: number }) => void,
-    private readonly ms = HOLD_MS,
-  ) {}
+  constructor(private readonly onHold: (at: { x: number; y: number }) => void) {}
 
   down(id: number, x: number, y: number) {
     this.fingers.add(id);
@@ -37,7 +35,7 @@ export class HoldWatch {
       this.press = null;
       this.fired = true;
       this.onHold({ x: press.x, y: press.y });
-    }, this.ms);
+    }, HOLD_MS);
   }
 
   move(id: number, x: number, y: number) {
@@ -59,13 +57,6 @@ export class HoldWatch {
     if (this.timer != null) clearTimeout(this.timer);
     this.timer = null;
     this.press = null;
-  }
-
-  /** Every finger gone, as when the Map goes away. */
-  reset() {
-    this.cancel();
-    this.fingers.clear();
-    this.fired = false;
   }
 }
 

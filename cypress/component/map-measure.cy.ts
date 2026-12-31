@@ -5,7 +5,8 @@
 // measures again from the same Place. Escape or ✕ ends it, the focus on the
 // Map. Kilometres, or miles once Settings says so. On a phone the measure is
 // a sheet from the bottom, over whatever sheet is open.
-import { mapFitted, mapSettled, revealPin, showAll } from "../support/map";
+import { clusterSelector, mapFitted, mapSettled, openClusterList, revealPin, showAll } from "../support/map";
+import { emptyLand } from "../support/mapPoint";
 
 const card = () => cy.get("[data-testid=map-pin-card]");
 const measure = () => cy.get("[data-testid=map-measure]");
@@ -38,27 +39,7 @@ function measureFromJerusalem() {
  * crowd a phone's Map; close in, a region's Border covers the land.
  */
 function clickEmptyLand() {
-  cy.get(canvas).then(($c) => {
-    const el = $c[0];
-    const doc = el.ownerDocument;
-    const box = el.getBoundingClientRect();
-    const marks = [...doc.querySelectorAll("[data-testid=map] .maplibregl-marker")].map((m) => m.getBoundingClientRect());
-    const gap = (x: number, y: number) =>
-      Math.min(Infinity, ...marks.map((r) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom))));
-    const land = (x: number, y: number) => {
-      const hit = doc.elementFromPoint(x, y);
-      return hit === el || !!hit?.matches("[data-testid=map] path[data-testid=map-border]");
-    };
-    let best: { x: number; y: number; gap: number } | null = null;
-    for (let y = box.top + 30; y < box.bottom - 30; y += 15)
-      for (let x = box.left + 30; x < box.right - 30; x += 15) {
-        if (!land(x, y)) continue;
-        const g = gap(x, y);
-        if (!best || g > best.gap) best = { x, y, gap: g };
-      }
-    if (!best || best.gap < 20) throw new Error("no empty land on the Map");
-    cy.wrap(el).click(best.x - box.left, best.y - box.top, { force: true });
-  });
+  emptyLand({ border: true, farthest: true, margin: 20 }).then((p) => cy.get(canvas).click(p.x, p.y, { force: true }));
 }
 
 describe("Map: measuring from a Place", () => {
@@ -74,6 +55,103 @@ describe("Map: measuring from a Place", () => {
       "Choose another Place or any point on the Map to measure from Jerusalem.",
     );
     cy.get(line).should("not.exist");
+    // Focused, the group is described by what it says.
+    measure()
+      .invoke("attr", "aria-describedby")
+      .then((id) => cy.get(`[id="${id}"]`).should("contain", "Choose another Place"));
+  });
+
+  it("keeps choosing when its own pin is clicked: no card, no line", () => {
+    openMap();
+    measureFromJerusalem();
+    pin("Jerusalem").click({ force: true });
+    measure().should("have.attr", "data-state", "choosing");
+    card().should("not.exist");
+    cy.get(line).should("not.exist");
+  });
+
+  it("measures to a region's name, its card not opened", () => {
+    openMap();
+    measureFromJerusalem();
+    showAll();
+    cy.contains("[data-testid=map] [data-testid=map-pin]", "Egypt").find(".map-name").click({ force: true });
+    card().should("not.exist");
+    measure().should("have.attr", "data-state", "measured");
+    cy.get("[data-testid=map-measure-between]").should("have.text", "Jerusalem to Egypt");
+    cy.get(line).should("exist");
+  });
+
+  it("measures to the point clicked inside a Border, its region's card not opened", () => {
+    // Edom, a region of the test's own with a Border drawn over the sea, wide enough to click beside its name.
+    const ring = [[24, 34.5], [31, 34.5], [31, 32], [24, 32], [24, 34.5]];
+    cy.restartEngine({
+      "Places/edom.md": '---\ntype: place\ntitle: "Edom"\nkind: region\nborder: "[[edom.geojson]]"\n---\n',
+      "Places/edom.geojson": JSON.stringify({
+        type: "FeatureCollection",
+        features: [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } }],
+      }),
+    });
+    cy.openApp();
+    openMap();
+    measureFromJerusalem();
+    showAll();
+    emptyLand({ border: "only", farthest: true, margin: 10 }).then((p) =>
+      cy.get(canvas).then(($c) => {
+        const path = $c[0].ownerDocument.elementFromPoint(p.clientX, p.clientY)!;
+        const r = path.getBoundingClientRect();
+        cy.wrap(path).click(p.clientX - r.left, p.clientY - r.top);
+      }),
+    );
+    card().should("not.exist");
+    measure().should("have.attr", "data-state", "measured");
+    cy.get("[data-testid=map-measure-between]").should("have.text", "Jerusalem to the point chosen");
+  });
+
+  it("ends when a Border is drawn", () => {
+    openMap();
+    measureFromJerusalem();
+    measure().should("exist");
+    cy.runCommand("Draw Border");
+    cy.get("[data-testid=border-toolbar]").should("be.visible");
+    measure().should("not.exist");
+    cy.get(line).should("not.exist");
+  });
+
+  describe("with a Cluster's list", () => {
+    /** Two Places of the test's own on one spot in the desert, nothing near: no zoom parts them, so a click lists them at once. */
+    beforeEach(() => {
+      const twin = (n: string) => `---\ntype: place\ntitle: "Twin ${n}"\nkind: site\nlat: 29.0\nlon: 40.5\n---\n`;
+      cy.restartEngine({ "Places/twin a.md": twin("A"), "Places/twin b.md": twin("B") });
+      cy.openApp();
+    });
+    const list = () => cy.get("[data-testid=map-cluster-list]");
+    const twins = () => cy.docByTitle("Twin A").then((a) => cy.get(`[data-testid=map] ${clusterSelector(a.id)}`).closest(".maplibregl-marker"));
+
+    it("measures to a Place chosen from it, the list gone and the focus back on its Cluster", () => {
+      openMap();
+      measureFromJerusalem();
+      showAll();
+      openClusterList("Twin A");
+      cy.docByTitle("Twin B").then((b) => cy.get(`[data-testid=map-cluster-item][data-id="${b.id}"]`).click());
+      list().should("not.exist");
+      card().should("not.exist");
+      cy.get("[data-testid=map-measure-between]").should("have.text", "Jerusalem to Twin B");
+      twins().should("have.focus");
+    });
+
+    it("closes it with Escape before ending the measure", () => {
+      openMap();
+      measureFromJerusalem();
+      showAll();
+      openClusterList("Twin A");
+      cy.get("[data-testid=map-cluster-item]").first().focus().type("{esc}");
+      list().should("not.exist");
+      measure().should("have.attr", "data-state", "choosing");
+      twins().should("have.focus");
+      cy.focused().type("{esc}");
+      measure().should("not.exist");
+      cy.get(canvas).should("have.focus");
+    });
   });
 
   it("measures to another pin: the line, the distance in a straight line and the difference in height", () => {

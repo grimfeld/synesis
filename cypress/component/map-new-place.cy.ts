@@ -3,7 +3,7 @@
 // that position; nothing is written until Create, Cancel leaves the Map as it
 // was, and after Create the Map shows the new pin. Never on a pin, never while
 // a Border is drawn, never from a drag; + Place stays.
-import { mapFitted, mapSettled, revealPin } from "../support/map";
+import { drawnSelector, mapFitted, mapSettled, revealPin } from "../support/map";
 import { emptyLand, holdOnMap, lngLatAt, rightClickMap, type MapPoint } from "../support/mapPoint";
 
 const offer = () => cy.get("[data-testid=map-new-place-here]");
@@ -36,6 +36,7 @@ describe("Map: New Place here", () => {
       emptyLand().then((p) => {
         rightClickMap(p);
         offer().should("be.visible").and("contain", "New Place here").and("have.focus");
+        cy.get("[data-testid=map-new-place-menu]").should("have.attr", "aria-label", "New Place here");
         offer().click();
         form().should("be.visible");
         cy.get("[data-testid=new-doc-type-place]").should("have.attr", "data-state", "on");
@@ -70,6 +71,30 @@ describe("Map: New Place here", () => {
       revealPin("Ebenezer");
       cy.contains("[data-testid=map] [data-testid=map-pin]", "Ebenezer").should("exist");
     });
+  });
+
+  it("after Create shows the new pin though a filter would hide it", () => {
+    cy.get("[data-testid=map-search]").type("Jerusalem");
+    cy.get("[data-testid=map-search-only]").click();
+    cy.get("[data-testid=map-active-title]").should("contain", "Jerusalem");
+    mapSettled();
+    emptyLand().then((p) => rightClickMap(p));
+    offer().click();
+    cy.get("[data-testid=new-doc-title]").type("Ebenezer");
+    cy.get("[data-testid=submit-doc]").click();
+    form().should("not.exist");
+    cy.docByTitle("Ebenezer").then((made) => cy.get(drawnSelector(made.id)).should("exist"));
+    // The filter stays as it was.
+    cy.get("[data-testid=map-active-title]").should("contain", "Jerusalem");
+  });
+
+  it("closes the offer when the Map moves", () => {
+    emptyLand().then((p) => rightClickMap(p));
+    offer().should("be.visible");
+    // A narrower window resizes the Map, which moves it: the point is no longer where the offer stands.
+    cy.viewport(1000, 633);
+    offer().should("not.exist");
+    form().should("not.exist");
   });
 
   it("closes with Escape, the focus on the Map, and writes nothing", () => {
