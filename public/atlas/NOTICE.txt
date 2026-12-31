@@ -30,8 +30,9 @@ at 0. Two sources:
    Copernicus, the European Union, ESA, DLR or Airbus.
 
 2. Mapzen's Terrain Tiles on AWS Open Data (registry.opendata.aws/terrain-tiles),
-   for every other height: zooms 3 to 8, and the zoom 11 heights the shores
-   below are drawn from, in whole metres. Terrain Tiles combine, for this
+   for every other height: zooms 3 to 8 in whole metres, the close-up tiles'
+   edges where Copernicus has no square (the sea), and the zoom 11 heights the
+   shores below are drawn from. Terrain Tiles combine, for this
    region: SRTM (NASA, public domain), GMTED2010 (USGS, public domain) and
    ETOPO1 (NOAA, public domain: Amante, C. and B. W. Eakins, 2009. ETOPO1 1
    Arc-Minute Global Relief Model. NOAA Technical Memorandum NESDIS NGDC-24).

@@ -5,10 +5,14 @@
 //       terrain heights, as Terrarium pictures in lossless WebP (256 px, RGB:
 //       a pixel holds (r·256 + g + b/256) − 32768 metres; written by
 //       `atlas-heights.mjs`, read back by `src/lib/heights.ts`), each area
-//       under its own name. Three areas (AREAS): every Place of the built-in list,
+//       under its own name (AREAS): every Place of the built-in list,
 //       Tarshish and Spain to India, at zooms 3–6; the Bible's lands at
-//       zoom 7; Israel with the Jordan valley at zooms 8–11. Whole metres,
-//       quarter metres close up; the sea floor is flat at 0. From Mapzen's Terrain Tiles (AWS Open Data: SRTM, GMTED2010, ETOPO1).
+//       zooms 7–8, in whole metres, from Mapzen's Terrain Tiles (AWS Open
+//       Data: SRTM, GMTED2010, ETOPO1). Close up, Israel with the Jordan
+//       valley at zooms 8–12 and fourteen places outside it (PLACES) at
+//       zoom 12, in half metres, from Copernicus GLO-30 (AWS Open Data),
+//       resampled to the Map's pixels (`copernicusTile`), and Mapzen's where
+//       Copernicus has no square. The sea floor is flat at 0.
 //       The app draws relief, height colours and contours from them.
 //   atlas.json
 //       land, lakes and rivers as [lon, lat] rings and lines, and `heights`,
@@ -30,13 +34,15 @@
 //       counter-clockwise and the land inside it (the Caspian's islands) its
 //       holes.
 //
-//   node scripts/atlas.mjs          download (cached in target/atlas-cache) and build
+//   NODE_USE_ENV_PROXY=1 node scripts/atlas.mjs   download (cached in target/atlas-cache) and build
 //
-// Needs network on first run only; everything is cached. The output is
+// Needs network on first run only (about 2 GB, mostly Copernicus's squares);
+// everything is cached. Takes a few minutes and about 2 GB of memory. The output is
 // deterministic and committed, so neither the app build nor CI runs this.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { fromArrayBuffer } from "geotiff";
 import { PNG } from "pngjs";
 import { heightsWebp } from "./atlas-heights.mjs";
 import { lakesWithIslands, landForSea } from "./atlas-sea.mjs";
@@ -48,38 +54,116 @@ const cache = path.join(root, "target", "atlas-cache");
 /**
  * The areas with heights, from far to close. Each is written under its own
  * name, so two may hold the same zoom: there the app draws and reads the
- * finest, the one with the closest zooms (`src/lib/heightTiles.ts`). Past an
- * area's zooms the app enlarges the nearest coarser tile.
+ * finest, the one with the closest zooms (`src/lib/heightTiles.ts`), eased
+ * into the coarser ground around it inside its bounds. Past an area's zooms
+ * the app enlarges the nearest coarser tile.
  *   wide   every Place of `crates/engine/data/gazetteer.tsv`, Tarshish
  *          (−6.9°) to India (67.4°), Punt (11.6° N) to Scythia (44.9° N),
  *          with a margin the relief can fade out in; zooms 3–6, whole metres.
  *   core   the Bible's lands, Rome to Persepolis, Thebes to the Black Sea:
- *          zoom 7, whole metres. Zoom 7 over the whole wide area would add
- *          another 19 MB.
+ *          zooms 7–8, whole metres. Zoom 9 would add about 50 MB.
  *   close  Israel with the Jordan valley, the coast to the plateau east of
  *          the Jordan, Kadesh-barnea and the Arava's north to Mount Hermon:
- *          zooms 8–11, quarter metres.
+ *          zooms 8–12 from Copernicus, half metres.
+ *   PLACES fourteen places outside it, about 40 km across: zoom 12 from
+ *          Copernicus, half metres. Their zooms 9–11 would add 11.3 MB and
+ *          take the bundle past its 92 MB; below 12 the app enlarges core's.
+ * `source` is where an area's heights come from: Mapzen's Terrain Tiles, or
+ * Copernicus GLO-30 (filled from Mapzen where it has no square).
  */
-const WIDE = { name: "wide", west: -10, east: 70, south: 10, north: 48, minZoom: 3, maxZoom: 6, step: 1 };
-const CORE = { name: "core", west: 12, east: 54, south: 22, north: 42, minZoom: 7, maxZoom: 7, step: 1 };
-const CLOSE = { name: "close", west: 34, east: 36, south: 30, north: 33.5, minZoom: 8, maxZoom: 11, step: 0.25 };
-const AREAS = [WIDE, CORE, CLOSE];
+const WIDE = { name: "wide", west: -10, east: 70, south: 10, north: 48, minZoom: 3, maxZoom: 6, step: 1, source: "mapzen" };
+const CORE = { name: "core", west: 12, east: 54, south: 22, north: 42, minZoom: 7, maxZoom: 8, step: 1, source: "mapzen" };
+const CLOSE = { name: "close", west: 34, east: 36, south: 30, north: 33.5, minZoom: 8, maxZoom: 12, step: 0.5, source: "copernicus" };
+/**
+ * The shores are drawn from Mapzen's zoom 11 heights over the close-up area,
+ * in quarter metres, as before Copernicus: it was flown years later, when the
+ * Dead Sea was lower, and would move the shore.
+ */
+const SHORES = { west: CLOSE.west, east: CLOSE.east, south: CLOSE.south, north: CLOSE.north, step: 0.25, zoom: 11 };
+/**
+ * The fourteen places outside Israel with close-up heights: each area's name
+ * and the built-in Places (gazetteer names) or [lat, lon] points it centres
+ * on. Two Places share one area where they lie close together.
+ */
+const GIZA = [29.9792, 31.1342]; // the pyramids; no Place of the built-in list
+const PLACES = [
+  ["damascus", ["Damascus"]],
+  ["antioch-syria", ["Antioch 1"]],
+  ["antioch-pisidia", ["Antioch 2"]],
+  ["ephesus", ["Ephesus"]],
+  ["corinth", ["Corinth"]],
+  ["athens", ["Athens"]],
+  ["philippi", ["Philippi"]],
+  ["thessalonica", ["Thessalonica", "Berea"]],
+  ["rome", ["Rome"]],
+  ["babylon", ["Babylon 1"]],
+  ["nineveh", ["Nineveh"]],
+  ["sinai", ["Mount Sinai"]],
+  ["memphis", ["Memphis", GIZA]],
+  ["rameses", ["Rameses"]],
+];
+/** How far a place's area reaches past its Places, in km: about 40 km across. */
+const PLACE_REACH = 20;
+
+/** The close-up areas of PLACES, from the built-in Places' coordinates. */
+function placeAreas() {
+  const gazetteer = new Map(
+    fs
+      .readFileSync(path.join(root, "crates", "engine", "data", "gazetteer.tsv"), "utf8")
+      .split("\n")
+      .filter((l) => l && !l.startsWith("#"))
+      .map((l) => l.split("\t"))
+      .map(([, name, lat, lon]) => [name, [Number(lat), Number(lon)]]),
+  );
+  return PLACES.map(([name, at]) => {
+    const pts = at.map((p) => {
+      if (typeof p !== "string") return p;
+      const ll = gazetteer.get(p);
+      if (!ll || !ll.every(Number.isFinite)) throw new Error(`no built-in Place ${p} with coordinates`);
+      return ll;
+    });
+    const lats = pts.map((p) => p[0]);
+    const lons = pts.map((p) => p[1]);
+    const dLat = PLACE_REACH / 111.32;
+    const dLon = PLACE_REACH / (111.32 * Math.cos((((Math.min(...lats) + Math.max(...lats)) / 2) * Math.PI) / 180));
+    const out = (v, up) => (up ? Math.ceil(v * 100) : Math.floor(v * 100)) / 100;
+    return {
+      name,
+      west: out(Math.min(...lons) - dLon, false),
+      east: out(Math.max(...lons) + dLon, true),
+      south: out(Math.min(...lats) - dLat, false),
+      north: out(Math.max(...lats) + dLat, true),
+      minZoom: 12,
+      maxZoom: 12,
+      step: 0.5,
+      source: "copernicus",
+    };
+  });
+}
+const AREAS = [WIDE, CORE, CLOSE, ...placeAreas()];
 /** Where the coast is the heights' zero line: Israel's, Rafah to Tyre. Its west edge is sea, its east edge land. */
 const COAST = { west: 34, east: 35.4, south: 31.3, north: 33.3 };
 
 const TILE = 256;
 const TERRAIN = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium";
+const COPERNICUS = "https://copernicus-dem-30m.s3.amazonaws.com";
 const NE = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson";
 
 // ------------------------------------------------------------------ fetching
 
-async function cached(url, file) {
+/** A download, cached; with `missingOk`, null where the server has no such file (404), remembered too. */
+async function cached(url, file, { missingOk = false } = {}) {
   const p = path.join(cache, file);
   if (fs.existsSync(p)) return fs.readFileSync(p);
+  if (missingOk && fs.existsSync(`${p}.missing`)) return null;
   fs.mkdirSync(path.dirname(p), { recursive: true });
   for (let attempt = 0; ; attempt++) {
     try {
       const res = await fetch(url);
+      if (missingOk && res.status === 404) {
+        fs.writeFileSync(`${p}.missing`, "");
+        return null;
+      }
       if (!res.ok) throw new Error(`${url}: ${res.status}`);
       const buf = Buffer.from(await res.arrayBuffer());
       fs.writeFileSync(p, buf);
@@ -134,9 +218,113 @@ async function terrainTile(z, x, y) {
   return h;
 }
 
+// --------------------------------------------------------------- Copernicus
+
+/** The zoom Copernicus's heights are sampled at; coarser zooms average them. */
+const COPERNICUS_ZOOM = 12;
+
+/** The name of the Copernicus GLO-30 square whose south-west corner is at whole degrees lat, lon. */
+function squareName(lat, lon) {
+  const ns = `${lat < 0 ? "S" : "N"}${String(Math.abs(lat)).padStart(2, "0")}`;
+  const ew = `${lon < 0 ? "W" : "E"}${String(Math.abs(lon)).padStart(3, "0")}`;
+  return `Copernicus_DSM_COG_10_${ns}_00_${ew}_00_DEM`;
+}
+
+/**
+ * The loaded squares, by (lat + 90) · 360 + lon + 180 of their south-west
+ * corner: { w, data }, w points a row, 3600 rows north to south, a point at
+ * every whole arc-second from the north-west corner (the files say
+ * PixelIsPoint), in metres. Absent: not loaded, or no square (the sea).
+ */
+const squares = new Array(180 * 360).fill(null);
+const squareAt = (lat, lon) => (lat + 90) * 360 + lon + 180;
+
+/** Load the squares an area's heights read: those its bounds reach, and a quarter degree past. */
+async function loadSquares(area) {
+  const m = 0.25;
+  const jobs = [];
+  for (let lat = Math.floor(area.south - m); lat <= Math.floor(area.north + m); lat++)
+    for (let lon = Math.floor(area.west - m); lon <= Math.floor(area.east + m); lon++) jobs.push([lat, lon]);
+  let missing = 0;
+  await pool(jobs, 4, async ([lat, lon]) => {
+    const name = squareName(lat, lon);
+    const buf = await cached(`${COPERNICUS}/${name}/${name}.tif`, `copernicus/${name}.tif`, { missingOk: true });
+    if (!buf) return void missing++;
+    const im = await (await fromArrayBuffer(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength))).getImage();
+    const [ox, oy] = im.getOrigin();
+    const w = im.getWidth();
+    if (ox !== lon || oy !== lat + 1 || im.getHeight() !== 3600 || im.getGeoKeys().GTRasterTypeGeoKey !== 2)
+      throw new Error(`${name}: expected 3600 rows of points from ${lon}, ${lat + 1}, has ${w}×${im.getHeight()} from ${ox}, ${oy}`);
+    const [data] = await im.readRasters();
+    squares[squareAt(lat, lon)] = { w, data };
+  });
+  console.log(`${area.name}: ${jobs.length - missing} Copernicus squares, ${missing} absent (sea)`);
+}
+
+const unloadSquares = () => squares.fill(null);
+
+/** One Copernicus point, by global row (arc-seconds south of 90° N) and longitude: NaN where no square is loaded. */
+function rowPoint(r, lon) {
+  const lat = 89 - Math.floor(r / 3600);
+  const L = Math.floor(lon);
+  const sq = squares[squareAt(lat, L)];
+  if (!sq) return NaN;
+  const c = (lon - L) * sq.w;
+  const c0 = Math.floor(c);
+  const row = (r % 3600) * sq.w;
+  const a = sq.data[row + c0];
+  let b;
+  if (c0 + 1 < sq.w) b = sq.data[row + c0 + 1];
+  else {
+    const next = squares[squareAt(lat, L + 1)];
+    b = next ? next.data[(r % 3600) * next.w] : NaN;
+  }
+  return a + (b - a) * (c - c0);
+}
+
+/**
+ * Copernicus's heights for tile z/x/y, in metres: sampled at the centre of
+ * every zoom 12 pixel, bilinearly between its points (about 31 m apart; a
+ * zoom 12 pixel is 26 to 34 m across here), and averaged over the zoom 12
+ * pixels a coarser pixel holds, so no zoom aliases the ground. A pixel any
+ * of whose samples falls outside the loaded squares is taken from Mapzen's
+ * tile at the same zoom instead, so no tile has holes.
+ */
+async function copernicusTile(z, x, y) {
+  const s = 2 ** (COPERNICUS_ZOOM - z);
+  const n = TILE * s;
+  const lons = new Float64Array(n);
+  for (let i = 0; i < n; i++) lons[i] = x2lon(x * s + (i + 0.5) / TILE, COPERNICUS_ZOOM);
+  const h = new Float64Array(TILE * TILE);
+  let holes = 0;
+  const sum = new Float64Array(TILE);
+  for (let py = 0; py < TILE; py++) {
+    sum.fill(0);
+    for (let b = 0; b < s; b++) {
+      const lat = y2lat(y * s + (py * s + b + 0.5) / TILE, COPERNICUS_ZOOM);
+      const R = (90 - lat) * 3600;
+      const r0 = Math.floor(R);
+      const t = R - r0;
+      for (let i = 0; i < n; i++) {
+        const top = rowPoint(r0, lons[i]);
+        sum[(i / s) | 0] += top + (rowPoint(r0 + 1, lons[i]) - top) * t;
+      }
+    }
+    for (let px = 0; px < TILE; px++) {
+      h[py * TILE + px] = sum[px] / (s * s);
+      if (Number.isNaN(h[py * TILE + px])) holes++;
+    }
+  }
+  if (holes) {
+    const fill = await terrainTile(z, x, y);
+    for (let i = 0; i < h.length; i++) if (Number.isNaN(h[i])) h[i] = fill[i];
+  }
+  return h;
+}
+
 const roundTo = (h, step) => h.map((v) => Math.round(v / step) * step);
 
-/** An area's rounded heights at zoom z as one mosaic: the shores are drawn from them. */
+/** Mapzen's heights over a box at zoom z, rounded to `step`, as one mosaic: the shores are drawn from them. */
 async function mosaicOf(area, z) {
   const r = tileRange(area, z);
   const W = (r.x1 - r.x0 + 1) * TILE;
@@ -214,6 +402,8 @@ async function writeHeights(area, landRings) {
   const land = landRings.map((ring) => ({ ring, b: bounds(ring) }));
   const tiles = {};
   let total = 0;
+  let count = 0;
+  if (area.source === "copernicus") await loadSquares(area);
   for (let z = area.minZoom; z <= area.maxZoom; z++) {
     const r = tileRange(area, z);
     tiles[z] = [r.x0, r.y0, r.x1, r.y1];
@@ -221,7 +411,7 @@ async function writeHeights(area, landRings) {
     for (let x = r.x0; x <= r.x1; x++) for (let y = r.y0; y <= r.y1; y++) jobs.push([x, y]);
     let bytes = 0;
     await pool(jobs, 8, async ([x, y]) => {
-      const h = roundTo(await terrainTile(z, x, y), area.step);
+      const h = roundTo(await (area.source === "copernicus" ? copernicusTile : terrainTile)(z, x, y), area.step);
       const mask = landMask(z, x, y, land);
       for (let i = 0; i < h.length; i++) if (!mask[i] && h[i] < 0) h[i] = 0;
       const buf = await heightsWebp(h);
@@ -230,12 +420,15 @@ async function writeHeights(area, landRings) {
       fs.writeFileSync(p, buf);
       bytes += buf.length;
     });
-    console.log(`heights z${z}: ${jobs.length} tiles, ${(bytes / 1024 / 1024).toFixed(2)} MB`);
+    console.log(`${area.name} z${z}: ${jobs.length} tiles, ${(bytes / 1e6).toFixed(2)} MB`);
     total += bytes;
+    count += jobs.length;
   }
+  if (area.source === "copernicus") unloadSquares();
   return {
     index: { minZoom: area.minZoom, maxZoom: area.maxZoom, step: area.step, bounds: [area.west, area.south, area.east, area.north], tiles },
     bytes: total,
+    count,
   };
 }
 
@@ -728,7 +921,7 @@ async function vectors(close) {
 fs.mkdirSync(out, { recursive: true });
 fs.rmSync(path.join(out, "relief"), { recursive: true, force: true });
 fs.rmSync(path.join(out, "heights"), { recursive: true, force: true });
-const vec = await vectors(await mosaicOf(CLOSE, CLOSE.maxZoom));
+const vec = await vectors(await mosaicOf(SHORES, SHORES.zoom));
 const written = [];
 for (const a of AREAS) written.push({ area: a, ...(await writeHeights(a, vec.land)) });
 // The land as the sea needs it: holes first, then islands.
@@ -738,7 +931,7 @@ const lakes = lakesWithIslands(vec.lakes, land);
 const atlas = {
   bbox: { west: WIDE.west, east: WIDE.east, south: WIDE.south, north: WIDE.north },
   minZoom: AREAS[0].minZoom,
-  maxZoom: AREAS[AREAS.length - 1].maxZoom,
+  maxZoom: Math.max(...AREAS.map((a) => a.maxZoom)),
   heights: {
     encoding: "terrarium",
     tileSize: TILE,
@@ -751,6 +944,6 @@ const atlas = {
   rivers: vec.rivers,
 };
 fs.writeFileSync(path.join(out, "atlas.json"), JSON.stringify(atlas));
-const mb = (b) => `${(b / 1024 / 1024).toFixed(2)} MB`;
+const mb = (b) => `${(b / 1e6).toFixed(2)} MB`;
 console.log(`atlas.json: ${land.length} land rings (${holes.length} cut out of the sea, ${islands.length} over it), ${lakes.length} lakes with ${lakes.reduce((n, l) => n + l.length - 1, 0)} islands, ${vec.rivers.length} rivers, ${(fs.statSync(path.join(out, "atlas.json")).size / 1024).toFixed(0)} KB`);
-console.log(`heights: ${written.map((w) => `${w.area.name} ${mb(w.bytes)}`).join(", ")}, total ${mb(written.reduce((t, w) => t + w.bytes, 0))}`);
+console.log(`heights: ${written.map((w) => `${w.area.name} ${w.count} tiles ${mb(w.bytes)}`).join(", ")}, total ${written.reduce((t, w) => t + w.count, 0)} tiles ${mb(written.reduce((t, w) => t + w.bytes, 0))}`);

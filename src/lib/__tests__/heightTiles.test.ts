@@ -199,21 +199,38 @@ describe("fadeAtLimit and the built-in Places", () => {
 describe("planTile", () => {
   it("draws a tile well inside the close-up area from its own heights alone", () => {
     expect(planTile(index, { z: 11, x: 1224, y: 832 })).toEqual([{ src: { area: "close", z: 11, x: 1224, y: 832 } }]);
-    expect(planTile(index, { z: 14, x: 1224 * 8, y: 832 * 8 })).toEqual([{ src: { area: "close", z: 11, x: 1224, y: 832 } }]);
+    expect(planTile(index, { z: 14, x: 1224 * 8, y: 832 * 8 })).toEqual([{ src: { area: "close", z: 12, x: 2448, y: 1664 } }]);
   });
 
   it("draws a tile past the close-up area's bounds from the core heights, though the close-up tiles reach it", () => {
     // Damascus, 36.3 E: the close-up area stops at 36 E, its zoom 9 and 10 tiles a little further.
-    expect(planTile(index, { z: 11, x: 1230, y: 821 })).toEqual([{ src: { area: "core", z: 7, x: 76, y: 51 } }]);
-    expect(planTile(index, { z: 11, x: 1229, y: 821 })).toEqual([{ src: { area: "core", z: 7, x: 76, y: 51 } }]);
+    // Damascus's own close-up heights start at zoom 12.
+    expect(planTile(index, { z: 11, x: 1230, y: 821 })).toEqual([{ src: { area: "core", z: 8, x: 153, y: 102 } }]);
+    expect(planTile(index, { z: 11, x: 1229, y: 821 })).toEqual([{ src: { area: "core", z: 8, x: 153, y: 102 } }]);
   });
 
   it("blends a tile at the close-up area's edge from the core heights into its own", () => {
     // Zoom 11 column 1228 runs from 35.86 to 36.04 E, across the edge at 36 E.
     expect(planTile(index, { z: 11, x: 1228, y: 832 })).toEqual([
-      { src: { area: "core", z: 7, x: 76, y: 52 } },
+      { src: { area: "core", z: 8, x: 153, y: 104 } },
       { src: { area: "close", z: 11, x: 1228, y: 832 }, inside: [34, 30, 36, 33.5], band: 0.25 },
     ]);
+  });
+
+  it("draws a close-up place at zoom 12 over the core heights, eased into them at its bounds", () => {
+    const ephesus = index.areas.ephesus;
+    const [w, s, e, n] = ephesus.bounds;
+    expect(ephesus.minZoom).toBe(12);
+    // The zoom 12 tile on its west edge, halfway down.
+    const x = Math.floor(((w + 180) / 360) * 4096);
+    const r = (((s + n) / 2) * Math.PI) / 180;
+    const y = Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 4096);
+    expect(planTile(index, { z: 12, x, y })).toEqual([
+      { src: { area: "core", z: 8, x: x >> 4, y: y >> 4 } },
+      { src: { area: "ephesus", z: 12, x, y }, inside: ephesus.bounds, band: Math.min(e - w, n - s) / 8 },
+    ]);
+    // Zoomed out past its zoom, the core heights alone.
+    expect(planTile(index, { z: 11, x: x >> 1, y: y >> 1 })).toEqual([{ src: { area: "core", z: 8, x: x >> 4, y: y >> 4 } }]);
   });
 
   it("reuses the widest heights past the core area, and has nothing past them", () => {
@@ -285,11 +302,11 @@ describe("smoothForContours", () => {
 });
 
 describe("heightPixel", () => {
-  it("finds a point near Jerusalem in the closest tiles, zoom 11", () => {
+  it("finds a point near Jerusalem in the closest tiles, zoom 12", () => {
     const p = heightPixel(index, [31.7784, 35.2445]);
-    expect(p?.tile.z).toBe(11);
+    expect(p?.tile.z).toBe(12);
     // Column and row of the 256-pixel tile, as in the Web Mercator grid.
-    expect(p?.tile).toEqual({ area: "close", z: 11, x: 1224, y: 833 });
+    expect(p?.tile).toEqual({ area: "close", z: 12, x: 2449, y: 1666 });
     expect(p!.x).toBeGreaterThanOrEqual(0);
     expect(p!.x).toBeLessThan(256);
     expect(p!.y).toBeGreaterThanOrEqual(0);
@@ -297,9 +314,9 @@ describe("heightPixel", () => {
   });
 
   it("falls back to a coarser area away from Israel", () => {
-    // Mount Ararat: core's zoom 7 stops at 54° E but not at 42° N; Ararat is at 39.7° N.
-    expect(heightPixel(index, [39.7016, 44.2983])?.tile.z).toBe(7);
-    // Rome lies in core at zoom 7 too; Tarshish (Spain) only in wide, zoom 6.
+    // Mount Ararat: core's zoom 8 stops at 54° E but not at 42° N; Ararat is at 39.7° N.
+    expect(heightPixel(index, [39.7016, 44.2983])?.tile).toMatchObject({ area: "core", z: 8 });
+    // Tarshish (Spain) only in wide, zoom 6.
     expect(heightPixel(index, [37.3891, -5.9845])?.tile.z).toBe(6);
   });
 
