@@ -1,7 +1,7 @@
 // A Place's possible sites (ADR 0033) as its page shows them. What they are,
 // which is the main one and how sure it is come from the engine
 // (`api.placeSites`); this is where each part of the page shows them.
-import type { Frontmatter, PlaceSites, PropertyChange, SiteCertainty } from "./api";
+import type { Frontmatter, PlaceSite, PlaceSites, PropertyChange, SiteCertainty } from "./api";
 import type { Dict } from "@/i18n/en";
 import { isBlockList, setField, wholeField } from "./frontmatter";
 import { readTies } from "./tieList";
@@ -21,6 +21,16 @@ export function certaintyWords(words: Dict["sites"], c: SiteCertainty): string {
  */
 export function showsSection(p: PlaceSites): boolean {
   return !p.settled && p.sites.some((s) => s.origin !== "position");
+}
+
+/**
+ * The sites the Map draws beside the main one while the Place's card is open
+ * (#417): those its page lists outside Show more, the main one left out,
+ * which has the pin. None where the page shows no Possible sites section.
+ */
+export function mapSites(p: PlaceSites | null | undefined): PlaceSite[] {
+  if (!p || !showsSection(p)) return [];
+  return p.sites.filter((s) => !s.main && !s.low);
 }
 
 /**

@@ -4,7 +4,7 @@ import type { Frontmatter, PlaceSite, PlaceSites } from "../api";
 import { readField } from "../frontmatter";
 import { en } from "@/i18n/en";
 import { fr } from "@/i18n/fr";
-import { applyMove, applySiteChanges, certaintyWords, showsSection, sitesInProperties, splitSites } from "../placeSites";
+import { applyMove, applySiteChanges, certaintyWords, mapSites, showsSection, sitesInProperties, splitSites } from "../placeSites";
 
 const site = (origin: PlaceSite["origin"], rest: Partial<PlaceSite> = {}): PlaceSite => ({
   name: "Qalunya",
@@ -179,5 +179,25 @@ describe("certaintyWords", () => {
     expect(certaintyWords(en.sites, { level: "uncertain", by_user: false })).toBe("Uncertain, says the list of Bible places");
     expect(certaintyWords(en.sites, { level: "likely", by_user: true })).toBe("Likely, in your judgement");
     expect(certaintyWords(fr.sites, { level: "uncertain", by_user: false })).toBe("Incertain, selon la liste des lieux bibliques");
+  });
+});
+
+describe("mapSites", () => {
+  const main = site("list", { main: true, name: "Qalunya" });
+  const nicopolis = site("list", { name: "Emmaus Nicopolis", lat: 31.839, lon: 34.989, score: 300 });
+  const longShot = site("list", { name: "Artas", lat: 31.69, lon: 35.18, score: 20, low: true });
+  const own = site("own", { name: "Deir el Azar", lat: 31.809, lon: 35.1038 });
+
+  it("draws the other sites the page shows outside Show more, never the main one", () => {
+    const p = sites({ sites: [main, nicopolis, longShot, own], certainty: { level: "uncertain", by_user: false } });
+    expect(mapSites(p).map((s) => s.name)).toEqual(["Emmaus Nicopolis", "Deir el Azar"]);
+  });
+
+  it("draws nothing where the page shows no Possible sites section", () => {
+    expect(mapSites(sites({ sites: [main, nicopolis], settled: true }))).toEqual([]);
+    expect(mapSites(sites({ sites: [site("position", { main: true })] }))).toEqual([]);
+    expect(mapSites(sites({ sites: [main, longShot] }))).toEqual([]);
+    expect(mapSites(null)).toEqual([]);
+    expect(mapSites(undefined)).toEqual([]);
   });
 });

@@ -6,6 +6,7 @@
 import {
   clusterHolding,
   clusterSelector,
+  drawnIds,
   drawnSelector,
   mapFitted,
   mapSettled,
@@ -1347,5 +1348,155 @@ describe("Map: a Place whose site is uncertain", () => {
     cy.closePopover();
     // The route's Stop is numbered on its one pin, at the Place's position: its main site.
     outline("Mount Sinai").should("have.attr", "data-outline", "dashed").find("[data-testid=map-stop-number]").should("exist");
+  });
+});
+
+// A Place's other possible sites (ADR 0033, #417): while its card is open they
+// show as small hollow marks with their names, those its page lists outside
+// Show more. They are never Places: no Cluster, filter or legend kind counts
+// them, and nothing is written from the Map.
+describe("Map: an uncertain Place's possible sites", () => {
+  beforeEach(() => cy.openApp());
+
+  /** The demo Vault with Emmaus's own sites (`possible_sites`) these, the app opened on it. */
+  const withEmmausSites = (own: string[]) => {
+    cy.restartEngine({
+      "Places/emmaus.md":
+        '---\nid: 01M2B7Q4J3EM8X5T2V9KD7GNAC\ntype: place\ntitle: "Emmaus"\nkind: settlement\nlat: 31.7929\nlon: 35.1642\n' +
+        `modern_name: "Qalunya"\nbible_place: ae7274b\npossible_sites: ${JSON.stringify(own)}\n---\nA test copy.\n`,
+    });
+    cy.openApp();
+  };
+
+  const marks = () => cy.get("[data-testid=map] [data-testid=map-site]");
+  /** The names of the marks on screen; one just past the edge is drawn too, and counted off screen. */
+  const markNames = () =>
+    cy.get("[data-testid=map]").then(($m) => {
+      const box = $m[0].getBoundingClientRect();
+      return [...$m[0].querySelectorAll<HTMLElement>("[data-testid=map-site]")]
+        .filter((el) => {
+          const r = el.querySelector(".map-site-ring")!.getBoundingClientRect();
+          const x = r.left + r.width / 2;
+          const y = r.top + r.height / 2;
+          return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+        })
+        .map((el) => el.dataset.name ?? "")
+        .sort();
+    });
+  const emmausFile = () => cy.docByTitle("Emmaus").then((d) => cy.bridge<{ text: string }>("get_document", { id: d.id }).its("text"));
+
+  it("draws the sites its page shows beside the main one, only while its card is open", () => {
+    openMap();
+    pin("Emmaus").click({ force: true });
+    card().find("[data-testid=map-pin-card-title]").should("have.text", "Emmaus");
+    mapSettled();
+    marks().should("have.length.at.least", 1);
+    // Off screen or drawn, together they are the page's sites outside Show more.
+    markNames().then((drawn) => {
+      cy.get("[data-testid=map-pin-card]").then(($c) => {
+        const away = Number($c[0].querySelector<HTMLElement>("[data-testid=map-pin-card-sites-away]")?.dataset.count ?? 0);
+        cy.wrap({ drawn, away }).as("map");
+      });
+    });
+    // Hollow, named, and never a Place's pin.
+    marks().first().find(".map-site-ring").should("be.visible");
+    marks().first().find(".map-name").invoke("text").should("not.be.empty");
+    cy.get("[data-testid=map] [data-testid=map-pin] [data-testid=map-site]").should("not.exist");
+    cy.get("[data-testid=map-pin-card-close]").click();
+    marks().should("not.exist");
+    // The page lists the same, the main one aside, outside Show more.
+    cy.get("@map").then((m) => {
+      const { drawn, away } = m as unknown as { drawn: string[]; away: number };
+      cy.openDoc("Emmaus");
+      cy.hubTitle("Emmaus");
+      cy.get("[data-testid=possible-site]:not([data-main]) [data-testid=possible-site-name]").should(($n) => {
+        const listed = [...$n].map((n) => n.textContent ?? "").sort();
+        expect(listed.length, "drawn and off screen").to.equal(drawn.length + away);
+        for (const d of drawn) expect(listed).to.include(d);
+      });
+    });
+  });
+
+  it("names a site clicked and offers its Place's page; nothing is written", () => {
+    openMap();
+    emmausFile().as("before");
+    pin("Emmaus").click({ force: true });
+    mapSettled();
+    marks().first().then(($m) => {
+      const name = $m[0].dataset.name!;
+      cy.wrap($m).find(".map-site-ring").click({ force: true });
+      card().find("[data-testid=map-pin-card-site]").should("contain", name);
+    });
+    // The click kept the card open, on the same Place.
+    card().find("[data-testid=map-pin-card-title]").should("have.text", "Emmaus");
+    cy.get("@before").then((before) => emmausFile().should("equal", before));
+    card().find("[data-testid=map-pin-card-site-open]").click();
+    cy.hubTitle("Emmaus");
+  });
+
+  it("takes the focus to Open page when a site is chosen from the keyboard", () => {
+    openMap();
+    pin("Emmaus").click({ force: true });
+    mapSettled();
+    marks().first().closest(".maplibregl-marker").focus().type("{enter}");
+    card().find("[data-testid=map-pin-card-site-open]").should("have.focus");
+  });
+
+  it("never counts its sites as Places: no Cluster, filter or legend kind changes", () => {
+    openMap();
+    pin("Emmaus");
+    mapSettled();
+    drawnIds().as("ids");
+    cy.get("[data-testid=map-legend-kind]").then(($k) => cy.wrap([...$k].map((k) => k.textContent)).as("kinds"));
+    pin("Emmaus").click({ force: true });
+    mapSettled();
+    marks().should("have.length.at.least", 1);
+    cy.get("@ids").then((ids) => drawnIds().should("deep.equal", ids));
+    cy.get("@kinds").then((kinds) =>
+      cy.get("[data-testid=map-legend-kind]").should(($k) => expect([...$k].map((k) => k.textContent)).to.deep.equal(kinds)),
+    );
+    // A filter that hides other Places leaves the open card's sites.
+    cy.get("[data-testid=map-search]").type("Emmaus");
+    marks().should("have.length.at.least", 1);
+  });
+
+  it("draws nothing for a settled Place", () => {
+    openMap();
+    pin("Jerusalem").click({ force: true });
+    card().find("[data-testid=map-pin-card-title]").should("have.text", "Jerusalem");
+    mapSettled();
+    marks().should("not.exist");
+    card().find("[data-testid=map-pin-card-sites-away]").should("not.exist");
+  });
+
+  it("keeps every mark of many sites in one spot, and hides the names that collide", () => {
+    withEmmausSites(["Spot A (31.785, 35.175)", "Spot B (31.7851, 35.1751)", "Spot C (31.7852, 35.175)"]);
+    openMap();
+    pin("Emmaus").click({ force: true });
+    mapSettled();
+    for (const name of ["Spot A", "Spot B", "Spot C"]) cy.get(`[data-testid=map] [data-testid=map-site][data-name='${name}']`).should("exist");
+    cy.get("[data-testid=map] [data-testid=map-site]").should(($s) => {
+      const spots = [...$s].filter((el) => el.dataset.name?.startsWith("Spot"));
+      const hidden = spots.filter((el) => el.querySelector(".map-name")!.classList.contains("is-hidden"));
+      expect(hidden.length, "names hidden where they collide").to.be.at.least(2);
+    });
+  });
+
+  it("says how many sites are off screen, and does not move the Map", () => {
+    // A site of the user's own far to the east, off any view of Judea.
+    withEmmausSites(["Far east (31.8, 44)"]);
+    openMap();
+    pin("Emmaus");
+    mapSettled();
+    cy.get("[data-testid=map]").invoke("attr", "data-center").as("center");
+    pin("Emmaus").click({ force: true });
+    card()
+      .find("[data-testid=map-pin-card-sites-away]")
+      .should("have.attr", "data-count")
+      .and("not.equal", "0");
+    card().find("[data-testid=map-pin-card-sites-away]").invoke("text").should("match", /off screen/);
+    cy.get("[data-testid=map] [data-testid=map-site][data-name='Far east']").should("not.exist");
+    mapSettled();
+    cy.get("@center").then((c) => cy.get("[data-testid=map]").should("have.attr", "data-center", c));
   });
 });
