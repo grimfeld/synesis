@@ -513,6 +513,17 @@ fn place_linkers_sql() -> String {
     )
 }
 
+/// `?1` of [`place_linkers_sql`]: every Place's `[id, path_stem]`, as JSON.
+fn place_stems_json(conn: &Connection) -> Result<String> {
+    let mut st = conn.prepare("SELECT id, path FROM documents WHERE type = 'place'")?;
+    let stems = st
+        .query_map([], |r| {
+            Ok([r.get::<_, String>(0)?, path_stem(&r.get::<_, String>(1)?)])
+        })?
+        .collect::<rusqlite::Result<Vec<[String; 2]>>>()?;
+    Ok(serde_json::to_string(&stems)?)
+}
+
 /// Which `links` rows point at one document, the way `resolve` reads a link:
 /// a path link whose path opens a file counts for that file alone (#323);
 /// any other link counts by name (title or alias), as it always has.
@@ -2520,16 +2531,7 @@ impl Index {
     /// A Chapter counts a document citing anything in it, a range over several
     /// Chapters counting for each, but not one citing the whole Book.
     pub fn places_citing(&self, book: u8, chapter: Option<u16>) -> Result<Vec<String>> {
-        let mut stems: Vec<[String; 2]> = Vec::new();
-        let mut st = self
-            .conn
-            .prepare("SELECT id, path FROM documents WHERE type = 'place'")?;
-        for row in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
-            let (id, path) = row?;
-            let stem = path_stem(&path);
-            stems.push([id, stem]);
-        }
-        let stems = serde_json::to_string(&stems)?;
+        let stems = place_stems_json(&self.conn)?;
         // A whole-Book Passage is the Book's, not its Chapters'; in a Book of
         // one Chapter the two are the same.
         let chapters = crate::scripture::chapter_count(book) as i64;
@@ -2540,7 +2542,7 @@ impl Index {
                AND (?3 IS NULL OR (chapter = ?3 AND (?4 = 1 OR NOT ( \
                  p_start_ch = 1 AND p_start_v IS NULL AND p_end_ch = ?4 AND p_end_v IS NULL))))) \
              SELECT DISTINCT k.place, d.title FROM linkers k \
-             JOIN citers c ON c.doc = k.doc JOIN documents d ON d.id = k.place \
+             JOIN documents d ON d.id = k.place WHERE k.doc IN (SELECT doc FROM citers) \
              ORDER BY d.title COLLATE NOCASE, k.place"
         ))?;
         let ids = st
@@ -4132,6 +4134,28 @@ To the congregation in [[Ephesus]] (Re 2:1).
         );
         assert_eq!(idx.places_citing(46, None).unwrap(), vec!["co"]);
         assert!(idx.places_citing(45, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn places_citing_a_one_chapter_book_count_the_whole_book_for_its_chapter() {
+        let idx = idx_with(&[
+            (
+                "c",
+                "Places/corinth.md",
+                "---\ntype: place\ntitle: Corinth\n---\n",
+            ),
+            ("j", "Notes/j.md", "---\ntype: note\n---\nAt [[Corinth]].\n"),
+        ]);
+        // The Note cites Jude as a whole: in a Book of one Chapter, that Chapter.
+        idx.conn
+            .execute(
+                "INSERT INTO mentions(doc_id, verse_id, book, chapter, verse, p_start_ch, p_start_v, p_end_ch, p_end_v, start, end, inferred) \
+                 VALUES('j', 0, 65, 1, 1, 1, NULL, 1, NULL, 0, 0, 0)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(idx.places_citing(65, Some(1)).unwrap(), vec!["c"]);
+        assert_eq!(idx.places_citing(65, None).unwrap(), vec!["c"]);
     }
 
     #[test]
