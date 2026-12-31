@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Check, Code, Copy, Download, FileText, FolderOpen, LogOut, RefreshCw, Scale, Settings } from "lucide-react";
-import { api, type DeviceInfo, type Lang, type SyncLocations } from "@/lib/api";
+import { api, DISTANCE_UNITS, type DeviceInfo, type Lang, type SyncLocations } from "@/lib/api";
 import { platformToKind } from "@/lib/syncRules";
 import { useQuery } from "@/lib/useQuery";
 import { useCommands } from "@/lib/commands";
 import { formatShortcut } from "@/lib/keys";
 import { useStore } from "@/lib/store";
+import { distanceUnitOf } from "@/lib/mapFollow";
 import { deliverLatest } from "@/lib/latest";
 import { checkForUpdate, installUpdate, isDesktopApp, useUpdater } from "@/lib/updater";
 import { LICENCE_URL, SOURCE_URL, openExternal } from "@/lib/links";
@@ -18,6 +19,7 @@ import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { PairingPanel } from "@/components/Pairing";
 import { AppearanceCard } from "@/components/AppearanceCard";
@@ -95,6 +97,27 @@ export function SettingsView() {
             </CardContent>
           </Card>
           <AppearanceCard />
+          <Card data-testid="settings-map">
+            <CardHeader>
+              <CardTitle>{t.settings_map}</CardTitle>
+              <CardDescription>{t.settings_distance_unit_hint}</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-1.5">
+              <Label htmlFor="settings-distance-unit">{t.settings_distance_unit}</Label>
+              <Select value={s.distanceUnit} onValueChange={(v) => s.setDistanceUnit(distanceUnitOf(v))}>
+                <SelectTrigger id="settings-distance-unit" className="w-48 max-w-full" data-testid="settings-distance-unit">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {DISTANCE_UNITS.map((u) => (
+                    <SelectItem key={u} value={u} data-testid={`settings-distance-unit-${u}`}>
+                      {t.settings_distance_unit_opts[u]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </CardContent>
+          </Card>
           <PlaceKindsCard />
           <Card>
             <CardHeader>

@@ -52,6 +52,7 @@ fn default_settings() -> Map<String, Value> {
         "map_mentioned_only": false,
         "map_color_by": null,
         "map_type": "atlas",
+        "distance_unit": "kilometres",
         "appearance_mode": "system",
         "text_scale": 1.0,
     });
@@ -179,6 +180,11 @@ impl State {
             "set_map_type" => {
                 let map_type: api::MapType = arg(&a, "mapType")?;
                 self.set("map_type", ok(map_type)?);
+                ok(())
+            }
+            "set_distance_unit" => {
+                let unit: api::DistanceUnit = arg(&a, "unit")?;
+                self.set("distance_unit", ok(unit)?);
                 ok(())
             }
             "set_sync_method" => {
@@ -703,5 +709,21 @@ mod tests {
             .is_err());
         let st = s.dispatch("get_settings", Value::Null).unwrap();
         assert_eq!(st["map_type"], json!("topographic"));
+    }
+
+    #[test]
+    fn distances_start_in_kilometres_and_keep_the_choice() {
+        let mut s = state();
+        let st = s.dispatch("get_settings", Value::Null).unwrap();
+        assert_eq!(st["distance_unit"], json!("kilometres"));
+        s.dispatch("set_distance_unit", json!({ "unit": "miles" }))
+            .unwrap();
+        let st = s.dispatch("get_settings", Value::Null).unwrap();
+        assert_eq!(st["distance_unit"], json!("miles"));
+        assert!(s
+            .dispatch("set_distance_unit", json!({ "unit": "leagues" }))
+            .is_err());
+        let st = s.dispatch("get_settings", Value::Null).unwrap();
+        assert_eq!(st["distance_unit"], json!("miles"));
     }
 }

@@ -1,3 +1,5 @@
+import type { DistanceUnit, StopStatus } from "@/lib/api";
+
 export const en = {
   app: "Synesis",
   demo_banner: "Demo: a sample vault in your browser. Nothing you write is kept.",
@@ -199,6 +201,13 @@ export const en = {
   map_card_open_hub: "Open Hub",
   map_card_hidden: "Hidden by a filter, shown while this card is open",
   map_card_close: (name: string) => `Close ${name}`,
+  /** Another of the Place's possible sites, a hollow mark while its card is open (#417): what it is read out as. */
+  map_site_label: (site: string, place: string) => `${site}, a possible site of ${place}`,
+  /** On the card, once one of those marks is clicked: nothing changes from the Map. */
+  map_card_site: (site: string) => `${site} is a possible site. The main site is chosen on the Place's page.`,
+  /** On the card: how many of those marks are off the Map's view (`n` formatted); the Map does not move to them. */
+  map_card_sites_away: (count: number, n: string) =>
+    count === 1 ? "1 other possible site is off screen" : `${n} other possible sites are off screen`,
   /** A Cluster on the Map (PLAN §48): its lead's name and how many others; `n` formatted. */
   map_cluster_name: (lead: string, n: string) => `${lead} +${n}`,
   /** What a Cluster is read out as: what it shows ("Jerusalem +3"), then every Place it stands for. */
@@ -841,7 +850,32 @@ export const en = {
   map_filtered_empty: "No Place matches the filters.",
   map_show_all: "Show all",
   map_show_all_hint: "Fit every Place shown",
-  map_filter_journeys: "Journeys",
+  /** The Map's Journeys button and the list it opens (PLAN §19.3). */
+  map_journeys: "Journeys",
+  map_journeys_hint: "Switch a Journey on to draw its route.",
+  map_journeys_empty: "No Journeys yet. A Journey is a route through your Places, in the order they were visited.",
+  map_journeys_none_in_period: "No Journey falls in this Period.",
+  map_follow: "Follow",
+  map_follow_label: (title: string) => `Follow ${title} from Stop to Stop`,
+  map_follow_panel: (title: string) => `Following ${title}`,
+  map_follow_previous: "Previous",
+  map_follow_next: "Next",
+  map_follow_close: "Stop following",
+  map_follow_edit: "Edit Stops",
+  map_follow_stops: "Stops",
+  /** The hidden status line: which Stop is current, for a screen reader. */
+  map_follow_status: (n: string, total: string, title: string) => `Stop ${n} of ${total}: ${title}`,
+  map_follow_km: (n: string) => `${n} km`,
+  map_follow_mi: (n: string) => `${n} mi`,
+  map_follow_distance_past: (d: string, from: string) => `${d} from ${from}, the last Stop drawn`,
+  map_follow_climb: (m: string) => `Climb of ${m} m`,
+  map_follow_descent: (m: string) => `Descent of ${m} m`,
+  map_follow_level: "Level with the Stop before",
+  map_follow_why: {
+    no_coords: "Not drawn: it has no coordinates yet",
+    unresolved: "Not drawn: no page answers this link",
+    not_a_place: "Not drawn: this page is not a Place",
+  } as Record<Exclude<StopStatus, "ok">, string>,
   map_filter_books_button: "Books",
   /** The built-in Place kinds (PLAN §27.3). */
   place_kind: {
@@ -943,6 +977,10 @@ export const en = {
   map_panel_hide: "Hide the map type, colours and legend",
   map_legend_kinds: "Kinds",
   map_legend_colour: "Colour",
+  /** The legend's part on doubt (ADR 0033, PLAN §46): a dashed pin, a rough Border's soft edge. */
+  map_legend_doubt: "How sure",
+  map_legend_uncertain_site: "Uncertain site",
+  map_legend_rough_border: "Rough Border: about where a region was",
   map_type: "Map type",
   map_type_opts: { atlas: "Atlas", topographic: "Topographic" } as Record<string, string>,
   journey_stops: "Stops",
@@ -964,6 +1002,10 @@ export const en = {
   no_journey_stops: "No Stops yet. Add the Places this Journey passes through.",
   language: "Language",
   vault: "Vault",
+  settings_map: "Map",
+  settings_distance_unit: "Distances",
+  settings_distance_unit_hint: "Between a Journey's Stops, in a straight line. Heights stay in metres.",
+  settings_distance_unit_opts: { kilometres: "Kilometres", miles: "Miles" } as Record<DistanceUnit, string>,
   change_vault: "Open another vault",
   documents: (n: number) => `${n} document${n === 1 ? "" : "s"}`,
   shortcut_capture: "Quick capture: ⌘⇧N (Ctrl+Shift+N)",

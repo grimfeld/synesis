@@ -2,7 +2,18 @@
 import { describe, expect, it } from "vitest";
 import type { Frontmatter, PlaceSite, PlaceSites } from "../api";
 import { readField } from "../frontmatter";
-import { applyMove, applySiteChanges, showsSection, sitesInProperties, splitSites } from "../placeSites";
+import { en } from "@/i18n/en";
+import { fr } from "@/i18n/fr";
+import {
+  applyMove,
+  applySiteChanges,
+  certaintyWords,
+  mapSites,
+  showsSection,
+  shownSites,
+  sitesInProperties,
+  splitSites,
+} from "../placeSites";
 
 const site = (origin: PlaceSite["origin"], rest: Partial<PlaceSite> = {}): PlaceSite => ({
   name: "Qalunya",
@@ -169,5 +180,48 @@ describe("applyMove", () => {
   it("writes nothing when the position itself has one", () => {
     const fm = "---\nlat: 31.9 # Dalman\nsite_certainty: likely # Dalman\n---\n";
     expect(applyMove(fm, moved)).toEqual({ unreadable: "lat" });
+  });
+});
+
+describe("certaintyWords", () => {
+  it("says the word and whose it is, in the app's language", () => {
+    expect(certaintyWords(en.sites, { level: "uncertain", by_user: false })).toBe("Uncertain, says the list of Bible places");
+    expect(certaintyWords(en.sites, { level: "likely", by_user: true })).toBe("Likely, in your judgement");
+    expect(certaintyWords(fr.sites, { level: "uncertain", by_user: false })).toBe("Incertain, selon la liste des lieux bibliques");
+  });
+});
+
+describe("shownSites", () => {
+  const main = site("list", { main: true, name: "Artas", low: true });
+  const nicopolis = site("list", { name: "Emmaus Nicopolis", score: 300 });
+  const longShot = site("list", { name: "Khirbet Beit Mizza", score: 20, low: true });
+  const p = sites({ sites: [main, nicopolis, longShot] });
+
+  it("lists the main site and those outside Show more, a long shot main one too", () => {
+    expect(shownSites(p, false).map((s) => s.name)).toEqual(["Artas", "Emmaus Nicopolis"]);
+  });
+
+  it("lists every site, in order, once Show more is open", () => {
+    expect(shownSites(p, true).map((s) => s.name)).toEqual(["Artas", "Emmaus Nicopolis", "Khirbet Beit Mizza"]);
+  });
+});
+
+describe("mapSites", () => {
+  const main = site("list", { main: true, name: "Qalunya" });
+  const nicopolis = site("list", { name: "Emmaus Nicopolis", lat: 31.839, lon: 34.989, score: 300 });
+  const longShot = site("list", { name: "Artas", lat: 31.69, lon: 35.18, score: 20, low: true });
+  const own = site("own", { name: "Deir el Azar", lat: 31.809, lon: 35.1038 });
+
+  it("draws the other sites the page shows outside Show more, never the main one", () => {
+    const p = sites({ sites: [main, nicopolis, longShot, own], certainty: { level: "uncertain", by_user: false } });
+    expect(mapSites(p).map((s) => s.name)).toEqual(["Emmaus Nicopolis", "Deir el Azar"]);
+  });
+
+  it("draws nothing where the page shows no Possible sites section", () => {
+    expect(mapSites(sites({ sites: [main, nicopolis], settled: true }))).toEqual([]);
+    expect(mapSites(sites({ sites: [site("position", { main: true })] }))).toEqual([]);
+    expect(mapSites(sites({ sites: [main, longShot] }))).toEqual([]);
+    expect(mapSites(null)).toEqual([]);
+    expect(mapSites(undefined)).toEqual([]);
   });
 });

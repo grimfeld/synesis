@@ -104,6 +104,9 @@ pub struct Settings {
     /// Map: how the Map is drawn, Atlas (the default) or Topographic (ADR 0030).
     #[serde(default, deserialize_with = "api::map_type_or_atlas")]
     pub map_type: api::MapType,
+    /// Map: what distances are counted in, kilometres (the default) or miles (spec #544).
+    #[serde(default, deserialize_with = "api::distance_unit_or_kilometres")]
+    pub distance_unit: api::DistanceUnit,
     /// Which side of the Vault's Skin this Device shows (PLAN §24.5).
     #[serde(default)]
     pub appearance_mode: AppearanceMode,
@@ -376,6 +379,13 @@ fn set_map_filters(
 #[tauri::command]
 fn set_map_type(state: State<AppState>, map_type: api::MapType) -> CmdResult<()> {
     state.settings.lock().map_err(err)?.map_type = map_type;
+    state.save_settings()
+}
+
+/// What the Map counts distances in on this Device (spec #544).
+#[tauri::command]
+fn set_distance_unit(state: State<AppState>, unit: api::DistanceUnit) -> CmdResult<()> {
+    state.settings.lock().map_err(err)?.distance_unit = unit;
     state.save_settings()
 }
 
@@ -1930,6 +1940,7 @@ pub fn run() {
             ensure_scripture_page,
             set_map_filters,
             set_map_type,
+            set_distance_unit,
             property_schema,
             set_property_type,
             set_device_appearance,
@@ -2093,6 +2104,17 @@ mod tests {
         let later = r#"{"vault_path":null,"map_books":[3],"map_type":"satellite"}"#;
         let st: Settings = serde_json::from_str(later).unwrap();
         assert_eq!(st.map_type, api::MapType::Atlas);
+        assert_eq!(st.map_books, vec![3]);
+    }
+
+    #[test]
+    fn a_settings_file_from_before_the_distance_unit_loads_with_kilometres() {
+        let old = r#"{"vault_path":null,"map_books":[3]}"#;
+        let st: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!(st.distance_unit, api::DistanceUnit::Kilometres);
+        let later = r#"{"vault_path":null,"map_books":[3],"distance_unit":"leagues"}"#;
+        let st: Settings = serde_json::from_str(later).unwrap();
+        assert_eq!(st.distance_unit, api::DistanceUnit::Kilometres);
         assert_eq!(st.map_books, vec![3]);
     }
 

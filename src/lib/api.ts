@@ -645,6 +645,10 @@ export interface PlaceFact {
   tags: string[];
   books: number[];
   mentions: number;
+  /** How sure its main site is (`PlaceSites.certainty`): an uncertain one's pin is dashed. */
+  site_certainty: SiteCertainty | null;
+  /** Its main site is settled (`PlaceSites.settled`): its page and card say nothing of how sure. */
+  site_settled: boolean;
 }
 
 /** A position, latitude first. */
@@ -747,6 +751,8 @@ export interface JourneyStop {
 export interface Journey {
   doc: DocSummary;
   stops: JourneyStop[];
+  /** The ids of the Characters it names, each once, in written order. */
+  characters: string[];
 }
 
 /** A hit in the bundled Bible-place gazetteer (OpenBible.info, CC BY 4.0; French names from ACAI, CC BY-SA 4.0). */
@@ -805,6 +811,12 @@ export interface PlaceVerse {
 /** How sure a Place's main site is (ADR 0033). */
 export type CertaintyLevel = "well_established" | "likely" | "uncertain";
 
+/** How sure a Place's main site is, and whose word that is: the list's, or the user's over it. */
+export interface SiteCertainty {
+  level: CertaintyLevel;
+  by_user: boolean;
+}
+
 /** One of a Place's possible sites. */
 export interface PlaceSite {
   /** Null for a main site at a position the user set without a name for it. */
@@ -826,7 +838,7 @@ export interface PlaceSites {
   /** The main one first, then the list's by score, then the user's own. */
   sites: PlaceSite[];
   /** Null where neither the list nor the user says, or no site is the main one. */
-  certainty: { level: CertaintyLevel; by_user: boolean } | null;
+  certainty: SiteCertainty | null;
   /** What the list says of the main site, whatever the user says of it. */
   list_certainty: CertaintyLevel | null;
   /** The main site is well established and nothing worth weighing against it is left. */
@@ -1030,6 +1042,10 @@ export interface UrlMeta {
   description: string | null;
 }
 
+/** What the Map can count distances in (the `distance_unit` setting, spec #544). */
+export const DISTANCE_UNITS = ["kilometres", "miles"] as const;
+export type DistanceUnit = (typeof DISTANCE_UNITS)[number];
+
 export interface Settings {
   vault_path: string | null;
   lang: Lang;
@@ -1076,6 +1092,11 @@ export interface Settings {
    * older settings file; read through `mapTypeOf`, which makes that Atlas.
    */
   map_type?: string;
+  /**
+   * Map: what distances are counted in, "kilometres" or "miles" (spec #544).
+   * Missing in an older settings file; read through `distanceUnitOf`.
+   */
+  distance_unit?: string;
   /** This Device's side of the Vault's Skin (PLAN §24.5). */
   appearance_mode: AppearanceMode;
   /** This Device's Text scale, 1 = the Skin's own sizes. */
@@ -1582,6 +1603,7 @@ export const api = {
     invoke<void>("set_map_filters", { books, mentionedOnly, colorBy }),
   /** The Map's map type on this Device: "atlas" or "topographic". */
   setMapType: (mapType: string) => invoke<void>("set_map_type", { mapType }),
+  setDistanceUnit: (unit: DistanceUnit) => invoke<void>("set_distance_unit", { unit }),
   /** The Vault's custom Place kinds (PLAN §27.4). */
   placeKinds: () => invoke<CustomKind[]>("place_kinds"),
   setPlaceKinds: (kinds: CustomKind[]) => invoke<void>("set_place_kinds", { kinds }),

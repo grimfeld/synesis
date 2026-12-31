@@ -1553,11 +1553,9 @@ function JourneySection({
         variant="outline"
         className="mt-3"
         data-testid="journey-show-on-map"
-        onClick={() => {
-          // The route is on before the Map opens, which fits all of it.
-          s.setMapFilters({ ...s.mapFilters, journeys: [id] });
-          s.navigate({ kind: "map", show: { journey: id } });
-        }}
+        // The Map follows it (spec #544): draws and fits the route, and opens
+        // the panel; closing that puts the Map's filters back as they were.
+        onClick={() => s.navigate({ kind: "map", show: { journey: id } })}
       >
         <MapPin />
         {t.show_on_map}
@@ -1799,6 +1797,7 @@ function DateField({
  */
 function BorderSection({ doc }: { doc: DocumentPayload }) {
   const t = useT();
+  const s = useStore();
   const { borders } = useBorders();
   const confirmDelete = useDeleteBorder();
   const importBorder = useImportBorder();
@@ -1808,6 +1807,7 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
   const id = doc.summary.id;
   const border = borders.find((b) => b.doc === id);
   const region = isRegion({ type: doc.summary.type, kind: doc.frontmatter.kind });
+  const located = doc.summary.lat != null && doc.summary.lon != null;
   if (!region && !border && doc.frontmatter.border == null) return null;
   const warning = !border
     ? null
@@ -1853,6 +1853,20 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
         <p className="text-xs text-muted-foreground">{t.border_pieces}</p>
       )}
       <div className="flex flex-wrap gap-2">
+        {/* With no position there is no mini-map to go by: the Border is
+            what the Map shows (#548). */}
+        {border?.status === "ok" && !located && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-auto min-h-8"
+            data-testid="hub-border-show"
+            onClick={() => s.navigate({ kind: "map", show: { place: id } })}
+          >
+            <MapPin />
+            {t.show_on_map}
+          </Button>
+        )}
         {/* Only a region takes a Border (ADR 0023); any Place may lose one. */}
         {region && (
           <>

@@ -7,7 +7,7 @@ import { MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { type CertaintyLevel, type DocumentPayload, type PlaceSite, type PlaceSites, type SiteEdit, type SiteRef } from "@/lib/api";
 import { formatCoordinates } from "@/lib/coordinates";
-import { showsSection } from "@/lib/placeSites";
+import { certaintyWords, showsSection, shownSites } from "@/lib/placeSites";
 import { usePlaceSitesNow } from "@/lib/usePlaceSites";
 import { useSiteEdit } from "@/lib/useSiteEdit";
 import { propertyLabel, useLang, useT } from "@/i18n";
@@ -94,7 +94,7 @@ export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string })
   const open = showsSection(p) || (more && hidden);
   const main = p.sites.find((s) => s.main);
   const said = !open && !!main && (edited || !!p.certainty?.by_user);
-  const rows = p.sites.filter((s) => more || s.main || !s.low);
+  const rows = shownSites(p, more);
 
   /**
    * Write what `edit` changes, in one save, and answer what became of it; the
@@ -303,7 +303,7 @@ function Certainty({
 }) {
   const t = useT();
   const c = p.certainty;
-  const text = c && (c.by_user ? t.sites.by_user : t.sites.by_list)(t.sites.levels[c.level]);
+  const text = c && certaintyWords(t.sites, c);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
       {c && text && (
