@@ -1,20 +1,23 @@
 // Following on the Map (spec #544): one panel takes the reader from step to
-// step of a story told in Places. A Journey is the first such story; a
-// Character's (#415) comes next, so the panel is fed a list of steps and
-// knows nothing of where they came from. Kept pure so it is tested once
+// step of a story told in Places: a Journey's Stops, or a Character's life
+// (spec #545). The panel is fed a list of steps and knows nothing of where
+// they came from. Kept pure so it is tested once
 // (`test:unit`), as `src/lib/map.ts` is.
-import type { DatedProperty, DistanceUnit, DocSummary, EventLink, StopStatus } from "./api";
+import type { BibleDate, DatedProperty, DistanceUnit, DocSummary, EventLink, PlaceTie, StopStatus } from "./api";
+import { spanText } from "./events";
 import { yearOf } from "./timeline";
 import type { LatLon, MapFilters } from "./map";
 
+/** What the Map follows: a Journey's Stops, or a Character's Places (spec #545), by id. */
+export type FollowTarget = { journey: string } | { character: string };
+
 /**
- * What the Map follows (the Journey, by id), the step it is on, and what
- * closing the panel puts back: the Map's filters and the view as they were
- * when following began. Not the Period, which the Timeline shares and
- * following never changes.
+ * What the Map follows, the step it is on, and what closing the panel puts
+ * back: the Map's filters and the view as they were when following began.
+ * Not the Period, which the Timeline shares and following never changes.
  */
 export interface MapFollow {
-  journey: string;
+  target: FollowTarget;
   /** The index of the current step. */
   at: number;
   before: {
@@ -38,6 +41,26 @@ export interface FollowStep {
   at: LatLon | null;
   /** Why it cannot be drawn, when it cannot (`ok` when it can). */
   status: StopStatus;
+  /**
+   * A Character's step (spec #545): an Event with no Date (`undated`, last),
+   * or a Place of their whole life (`lifelong`, listed apart after the rest).
+   */
+  mark?: "undated" | "lifelong";
+  /**
+   * A Character's step: how they are there, and when as written; more than
+   * one when ties at one Place come one after the other (a death and the
+   * Event of it).
+   */
+  ties?: StepTie[];
+}
+
+/** One way a Character is at a step's Place (`characterSteps`). */
+export interface StepTie {
+  kind: PlaceTie["kind"];
+  /** The Event that puts them there, for `event`. */
+  event: { id: string; title: string } | null;
+  /** The Born or Died Date, or the Event's, as written; null when none. */
+  when: string | null;
 }
 
 /** What a step is made from: a Journey's Stop (`JourneyStop`). */
@@ -65,6 +88,68 @@ export function journeySteps(stops: StopOf[]): FollowStep[] {
       status: s.status,
     };
   });
+}
+
+/** Where a tie of a kind falls among those of the same year: born first, died last. */
+const LIFE_RANK: Record<PlaceTie["kind"], number> = { born: 0, event: 1, died: 2, places: 3 };
+
+/**
+ * The Places of the Character `id`'s life as the follow panel steps through
+ * them (spec #545): where they were born, their Events with a Place and where
+ * they died, in date order by the year, guessed or approximate Dates
+ * included, as the Timeline places them. A birth with no Date comes first,
+ * a death with none after every dated step; then the Events with no Date,
+ * marked `undated`; then the Places of their whole life (`places`), marked
+ * `lifelong`, in the order written. Numbered in that order, from 1.
+ */
+export function characterSteps(ties: PlaceTie[], id: string): FollowStep[] {
+  const own = ties.filter((t) => t.character.id === id);
+  const dateOf = (t: PlaceTie): BibleDate | null => t.start ?? t.end;
+  const sortKey = (t: PlaceTie): number => {
+    const d = dateOf(t);
+    if (d) return yearOf(d);
+    return t.kind === "born" ? -Infinity : Infinity;
+  };
+  const undated = (t: PlaceTie) => t.kind === "event" && !dateOf(t);
+  const lived = own.filter((t) => t.kind !== "places" && !undated(t));
+  lived.sort(
+    (a, b) =>
+      sortKey(a) - sortKey(b) ||
+      LIFE_RANK[a.kind] - LIFE_RANK[b.kind] ||
+      (a.event?.title ?? "").localeCompare(b.event?.title ?? ""),
+  );
+  const loose = own.filter(undated).sort((a, b) => (a.event?.title ?? "").localeCompare(b.event?.title ?? ""));
+  const whole = own.filter((t) => t.kind === "places");
+  const ordered: [PlaceTie, FollowStep["mark"]][] = [
+    ...lived.map((t): [PlaceTie, undefined] => [t, undefined]),
+    ...loose.map((t): [PlaceTie, "undated"] => [t, "undated"]),
+    ...whole.map((t): [PlaceTie, "lifelong"] => [t, "lifelong"]),
+  ];
+  const steps: FollowStep[] = [];
+  for (const [t, mark] of ordered) {
+    const p = t.place;
+    const when =
+      t.kind === "event" ? (t.event ? spanText(t.event.start, t.event.end) : null) : t.kind === "places" ? null : t.date;
+    const way: StepTie = { kind: t.kind, event: t.event ? { id: t.event.id, title: t.event.title } : null, when };
+    // At the Place of the step before, in the same part of the list: the same step.
+    const last = steps.at(-1);
+    if (last && last.place === p.id && last.mark === mark && mark !== "lifelong") {
+      last.ties!.push(way);
+      continue;
+    }
+    const at: LatLon | null = p.lat != null && p.lon != null ? [p.lat, p.lon] : null;
+    steps.push({
+      key: `${steps.length}:${p.id}`,
+      n: steps.length + 1,
+      place: p.id,
+      title: p.title,
+      at,
+      status: at ? "ok" : "no_coords",
+      ...(mark ? { mark } : {}),
+      ties: [way],
+    });
+  }
+  return steps;
 }
 
 /**

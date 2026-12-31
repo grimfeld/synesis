@@ -73,3 +73,50 @@ export function MapFollowStep({ step, leg, fromTitle, fromPlace, events, unit }:
     </>
   );
 }
+
+/**
+ * What a Character's step says under its Place's name (spec #545): why it
+ * cannot be drawn, when it cannot; each way they are there, as written
+ * ("Born here · 2 BCE", an Event and its Dates); and Undated for an Event
+ * with no Date. No distance: nothing was travelled between their Places.
+ */
+export function MapFollowLifeStep({ step }: { step: FollowStep }) {
+  const t = useT();
+  return (
+    <>
+      {step.status !== "ok" && (
+        <span data-testid="map-follow-why" data-status={step.status} className="min-w-0 text-xs break-words">
+          {t.map_follow_why[step.status]}
+        </span>
+      )}
+      {step.mark === "undated" && (
+        <span data-testid="map-follow-undated" className="min-w-0 text-xs break-words text-muted-foreground italic">
+          {t.map_follow_undated}
+        </span>
+      )}
+      {(step.ties ?? []).some((w) => w.kind !== "places") && (
+        <span className="mt-0.5 grid min-w-0 gap-0.5">
+          {(step.ties ?? []).map((w, i) =>
+            w.kind === "places" ? null : (
+              <span
+                key={i}
+                data-testid="map-follow-tie"
+                data-kind={w.kind}
+                data-id={w.event?.id}
+                className="min-w-0 border-l-2 pl-1.5 text-xs break-words"
+              >
+                {w.kind === "born"
+                  ? t.map_card_tie.born(w.when, null)
+                  : w.kind === "died"
+                    ? t.map_card_tie.died(w.when, null)
+                    : w.when
+                      ? `${w.event?.title ?? ""} · ${w.when}`
+                      : (w.event?.title ?? "")}
+              </span>
+            ),
+          )}
+        </span>
+      )}
+    </>
+  );
+}
