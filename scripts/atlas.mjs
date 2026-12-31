@@ -166,7 +166,9 @@ async function cached(url, file, { missingOk = false } = {}) {
       }
       if (!res.ok) throw new Error(`${url}: ${res.status}`);
       const buf = Buffer.from(await res.arrayBuffer());
-      fs.writeFileSync(p, buf);
+      // Whole or not at all: an interrupted run leaves no truncated file to be read as cached.
+      fs.writeFileSync(`${p}.part`, buf);
+      fs.renameSync(`${p}.part`, p);
       return buf;
     } catch (e) {
       if (attempt >= 4) throw e;
