@@ -887,10 +887,10 @@ describe("Locale layout", () => {
           cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
           // Emmaus's site is uncertain, says the list; out of its Cluster, its pin is dashed.
           revealPin("Emmaus");
-          cy.get("[data-testid=map-legend-open]").click();
+          cy.get("[data-testid=map-panel-open]").click();
           cy.get("[data-testid=map-legend-uncertain]").should("be.visible");
           expectNoOverflow();
-          cy.get("[data-testid=map-legend-close]").click();
+          cy.get("[data-testid=map-panel-close]").click();
           cy.docByTitle("Emmaus").then((p) =>
             cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"] .map-pin`).click({ force: true }),
           );
@@ -2171,7 +2171,7 @@ describe("Locale layout", () => {
           cy.openApp();
           cy.get("[data-sidebar=trigger]").first().click();
           cy.get("[data-testid=nav-map]").click();
-          cy.get("[data-testid=map-legend-open]").click();
+          cy.get("[data-testid=map-panel-open]").click();
           cy.get("[data-testid=map-legend-rough-border]").should("be.visible");
           cy.get("[data-testid=map-legend]").then(($l) => {
             const box = $l[0].getBoundingClientRect();

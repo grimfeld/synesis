@@ -1322,11 +1322,10 @@ describe("Map: a Place whose site is uncertain", () => {
     outline("Jerusalem").should("have.attr", "data-outline", "solid").find(".map-pin-doubt").should("not.exist");
     // Out of its Cluster, Jerusalem is seen close up: back to every Place.
     showAll();
+    // Colour by is in the Map's panel, open at first on a computer (#435).
     for (const rule of ["none", "book", "tag"]) {
-      cy.get("[data-testid=map-filter]").click();
-      cy.get(`[data-testid=map-color-by-${rule}]`).click();
-      if (rule === "book") cy.get("[data-testid=map-color-values] button").contains("Exodus").click();
-      cy.closePopover();
+      cy.get("[data-testid=map-panel]").find(`[data-testid=map-color-by-${rule}]`).click();
+      if (rule === "book") cy.get("[data-testid=map-panel] [data-testid=map-color-values] button").contains("Exodus").click();
       outline("Mount Sinai").should("have.attr", "data-outline", "dashed").find(".map-pin-doubt").should("be.visible");
     }
     cy.get("[data-testid=map-type] [data-state=off]").click();
@@ -1350,15 +1349,17 @@ describe("Map: a Place whose site is uncertain", () => {
   it("explains the dashed pin in the legend only while one is on the Map", () => {
     openMap();
     cy.get("[data-testid=map-legend-uncertain]").should("be.visible");
-    cy.get("[data-testid=map-search]").type("Jerusalem");
+    // The search narrows the Map only through "Show only matches for '…'" (#534).
+    showOnly("Jerusalem");
     cy.get("[data-testid=map-legend-uncertain]").should("not.exist");
-    cy.get("[data-testid=map-search]").clear().type("Sinai");
+    showOnly("Sinai");
+    titleFilter().should("contain", "Sinai");
     cy.get("[data-testid=map-legend-uncertain]").should("be.visible");
   });
 
   it("is a Stop of a Journey at its main site, still dashed", () => {
     openMap();
-    cy.get("[data-testid=map-filter]").click();
+    cy.get("[data-testid=map-journeys]").click();
     cy.get("[data-testid=map-filter-journeys] button").contains("The Exodus route").click();
     cy.closePopover();
     // The route's Stop is numbered on its one pin, at the Place's position: its main site.
