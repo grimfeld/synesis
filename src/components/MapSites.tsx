@@ -5,7 +5,7 @@
 // offers the Place's page, where the main site is chosen: nothing is written
 // from the Map. The Map never moves to them; the card says how many are off
 // screen.
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { FileText } from "lucide-react";
 import { api, type PlaceSite } from "@/lib/api";
 import { splitFrontmatter } from "@/lib/frontmatter";
@@ -59,6 +59,8 @@ export function useMapSites({
   const sites = id && data?.id === id ? data.sites : NONE;
   const [picked, setPicked] = useState<(PickedSite & { place: string }) | null>(null);
   const title = place?.title ?? "";
+  // Forgotten once the card closes or shows another Place: reopened, it names none.
+  useEffect(() => setPicked(null), [id]);
 
   useEffect(() => {
     const l = layer.current;
@@ -85,11 +87,11 @@ export function useMapSites({
   }, [ready, layer, sites, id, title, t]);
 
   // How many are off screen, again whenever the Map comes to rest, and the
-  // view they were counted for.
+  // view they were counted for: only while a card is open, with sites or none.
   const [counted, setCounted] = useState<{ away: number; sites: PlaceSite[]; at: string }>({ away: 0, sites: NONE, at: "" });
   useEffect(() => {
     const m = map.current;
-    if (!ready || !m) return;
+    if (!ready || !m || !id) return;
     const count = () => {
       const v = viewportOf(m);
       const at = viewMarkOf(m);
@@ -102,7 +104,7 @@ export function useMapSites({
       m.off("moveend", count);
       m.off("resize", count);
     };
-  }, [ready, map, sites]);
+  }, [ready, map, sites, id]);
 
   const loaded = !!id && data?.id === id && counted.sites === sites;
   return {
@@ -122,6 +124,8 @@ export function MapCardSites({ away, picked, onOpenPage }: { away: number; picke
   const t = useT();
   const fmt = useFormat();
   const open = useRef<HTMLButtonElement>(null);
+  // Open page is described by the sentence naming the site, for whoever lands on it.
+  const said = useId();
   // Chosen from the keyboard, the focus goes to what the choice offers.
   useEffect(() => {
     if (picked?.focus) open.current?.focus({ preventScroll: true });
@@ -136,12 +140,15 @@ export function MapCardSites({ away, picked, onOpenPage }: { away: number; picke
       )}
       {picked && (
         <div data-testid="map-pin-card-site" data-name={picked.name} className="flex min-w-0 flex-col items-start gap-1">
-          <p className="min-w-0 break-words">{t.map_card_site(picked.name)}</p>
+          <p id={said} className="min-w-0 break-words">
+            {t.map_card_site(picked.name)}
+          </p>
           <Button
             ref={open}
             size="sm"
             variant="outline"
             data-testid="map-pin-card-site-open"
+            aria-describedby={said}
             className="h-auto min-h-8 min-w-0 max-w-full whitespace-normal text-xs"
             onClick={onOpenPage}
           >

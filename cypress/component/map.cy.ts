@@ -1465,8 +1465,32 @@ describe("Map: an uncertain Place's possible sites", () => {
     openMap();
     pin("Emmaus").click({ force: true });
     mapSettled();
+    marks().first().then(($m) => {
+      const name = $m[0].dataset.name!;
+      cy.wrap($m).closest(".maplibregl-marker").focus().type("{enter}");
+      card().find("[data-testid=map-pin-card-site-open]").should("have.focus");
+      // The button says which site it is for: described by the sentence naming it.
+      card()
+        .find("[data-testid=map-pin-card-site-open]")
+        .invoke("attr", "aria-describedby")
+        .then((said) => cy.get(`[id="${said}"]`).should("contain", name));
+    });
+  });
+
+  it("forgets the site chosen once the card closes: reopened, the card names none and keeps the focus", () => {
+    openMap();
+    pin("Emmaus").click({ force: true });
+    mapSettled();
     marks().first().closest(".maplibregl-marker").focus().type("{enter}");
-    card().find("[data-testid=map-pin-card-site-open]").should("have.focus");
+    card().find("[data-testid=map-pin-card-site]").should("exist");
+    card().find("[data-testid=map-pin-card-close]").click();
+    card().should("not.exist");
+    marker("Emmaus").should("have.focus").type("{enter}");
+    card().find("[data-testid=map-pin-card-title]").should("have.text", "Emmaus");
+    mapSettled();
+    sitesCounted("Emmaus");
+    card().find("[data-testid=map-pin-card-site]").should("not.exist");
+    cy.focused().should("have.attr", "data-testid", "map-pin-card");
   });
 
   it("never counts its sites as Places: no Cluster, filter or legend kind changes", () => {
