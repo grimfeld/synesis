@@ -24,13 +24,21 @@ export function showsSection(p: PlaceSites): boolean {
 }
 
 /**
+ * The sites the page lists, in order: the main one and those that are not
+ * long shots, or every one once Show more is open (`more`).
+ */
+export function shownSites(p: PlaceSites, more: boolean): PlaceSite[] {
+  return p.sites.filter((s) => more || s.main || !s.low);
+}
+
+/**
  * The sites the Map draws beside the main one while the Place's card is open
  * (#417): those its page lists outside Show more, the main one left out,
  * which has the pin. None where the page shows no Possible sites section.
  */
 export function mapSites(p: PlaceSites | null | undefined): PlaceSite[] {
   if (!p || !showsSection(p)) return [];
-  return p.sites.filter((s) => !s.main && !s.low);
+  return shownSites(p, false).filter((s) => !s.main);
 }
 
 /**

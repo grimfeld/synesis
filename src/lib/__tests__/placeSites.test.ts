@@ -4,7 +4,16 @@ import type { Frontmatter, PlaceSite, PlaceSites } from "../api";
 import { readField } from "../frontmatter";
 import { en } from "@/i18n/en";
 import { fr } from "@/i18n/fr";
-import { applyMove, applySiteChanges, certaintyWords, mapSites, showsSection, sitesInProperties, splitSites } from "../placeSites";
+import {
+  applyMove,
+  applySiteChanges,
+  certaintyWords,
+  mapSites,
+  showsSection,
+  shownSites,
+  sitesInProperties,
+  splitSites,
+} from "../placeSites";
 
 const site = (origin: PlaceSite["origin"], rest: Partial<PlaceSite> = {}): PlaceSite => ({
   name: "Qalunya",
@@ -179,6 +188,21 @@ describe("certaintyWords", () => {
     expect(certaintyWords(en.sites, { level: "uncertain", by_user: false })).toBe("Uncertain, says the list of Bible places");
     expect(certaintyWords(en.sites, { level: "likely", by_user: true })).toBe("Likely, in your judgement");
     expect(certaintyWords(fr.sites, { level: "uncertain", by_user: false })).toBe("Incertain, selon la liste des lieux bibliques");
+  });
+});
+
+describe("shownSites", () => {
+  const main = site("list", { main: true, name: "Artas", low: true });
+  const nicopolis = site("list", { name: "Emmaus Nicopolis", score: 300 });
+  const longShot = site("list", { name: "Khirbet Beit Mizza", score: 20, low: true });
+  const p = sites({ sites: [main, nicopolis, longShot] });
+
+  it("lists the main site and those outside Show more, a long shot main one too", () => {
+    expect(shownSites(p, false).map((s) => s.name)).toEqual(["Artas", "Emmaus Nicopolis"]);
+  });
+
+  it("lists every site, in order, once Show more is open", () => {
+    expect(shownSites(p, true).map((s) => s.name)).toEqual(["Artas", "Emmaus Nicopolis", "Khirbet Beit Mizza"]);
   });
 });
 
