@@ -161,6 +161,206 @@ describe("Map: the Journeys list", () => {
   });
 });
 
+/** The follow panel (spec #544), and its Stops in order. */
+const follow = () => cy.get("[data-testid=map-follow]");
+const stops = () => cy.get("[data-testid=map-follow-stop]");
+/** Follow the Journey of this id from the Journeys list. */
+function followJourney(id: string) {
+  cy.get("[data-testid=map-journeys]").click();
+  cy.get(`[data-testid=map-journey-follow][data-id=${id}]`).click();
+  mapSettled();
+}
+/** The Stop marked current: its number in the panel and the Place marked on the Map. */
+function currentStop(n: number, place: string) {
+  cy.get("[data-testid=map-follow-stop][aria-current=step]").should("have.length", 1).and("have.attr", "data-n", String(n));
+  cy.get("[data-testid=map] [data-testid=map-pin][data-current=true]").should("have.length", 1).and("have.attr", "data-id", place);
+}
+/** The Map's centre once it rests, as [lat, lon]. */
+const centre = () =>
+  cy.get("[data-testid=map]").then(($m) => $m.attr("data-center")!.split(",").map(Number));
+
+const ANTIOCH = "01M2A0P100000000000000000P1";
+const CORINTH = "01M26CD26JBGA0KGVDDT478NVG";
+const EPHESUS = "01M26CD2736H862WZ9BH6GRK58";
+const JERUSALEM = "01M26CD28ET1WB86APAXAK0D5Y";
+
+describe("Map: following a Journey", () => {
+  beforeEach(() => cy.openApp());
+
+  it("opens a panel with its title, Dates and numbered Stops, draws the route and fits it", () => {
+    openMap();
+    followJourney(PAUL);
+    follow().should("be.visible").and("have.focus");
+    cy.get("[data-testid=map-journeys-list]").should("not.exist");
+    cy.get("[data-testid=map-follow-title]").should("have.text", "Paul's second missionary journey");
+    cy.get("[data-testid=map-follow-dates]").should("have.text", "c. 49 CE – c. 52 CE");
+    // Troas has no position and stays in the list, with its number.
+    stops().should("have.length", 6);
+    stops().each(($s, i) => expect($s).to.have.attr("data-n", String(i + 1)));
+    stops().then(($s) =>
+      expect([...$s].map((el) => el.querySelector("[data-testid=map-follow-stop-title]")!.textContent)).to.deep.equal([
+        "Antioch",
+        "Troas",
+        "Corinth",
+        "Ephesus",
+        "Jerusalem",
+        "Antioch",
+      ]),
+    );
+    cy.get(`[data-testid=map] .map-route[data-id=${PAUL}]`).should("exist");
+    cy.get(`[data-testid=map-journeys]`).should("have.attr", "data-active", "1");
+    // The whole route on screen, Corinth in the west to Jerusalem in the south-east.
+    for (const id of [ANTIOCH, CORINTH, EPHESUS, JERUSALEM])
+      cy.get(`[data-testid=map] [data-testid=map-pin][data-id=${id}]`).should("exist");
+    centre().should(([lat, lon]) => {
+      expect(lat).to.be.within(31.7, 38);
+      expect(lon).to.be.within(22.8, 36.2);
+    });
+    // On the first Stop: no Previous.
+    currentStop(1, ANTIOCH);
+    cy.get("[data-testid=map-follow-previous]").should("not.exist");
+    cy.get("[data-testid=map-follow-next]").should("be.visible");
+  });
+
+  it("goes from Stop to Stop with Next and Previous, the Map on each; no Next on the last", () => {
+    openMap();
+    followJourney(PAUL);
+    cy.get("[data-testid=map-follow-next]").click();
+    // Troas cannot be drawn: it is current in the list, and no pin is marked.
+    cy.get("[data-testid=map-follow-stop][aria-current=step]").should("have.attr", "data-n", "2");
+    cy.get("[data-testid=map] [data-testid=map-pin][data-current=true]").should("not.exist");
+    cy.get("[data-testid=map-follow-next]").click();
+    mapSettled();
+    currentStop(3, CORINTH);
+    centre().should(([lat, lon]) => {
+      expect(lat).to.be.closeTo(37.906, 0.05);
+      expect(lon).to.be.closeTo(22.879, 0.05);
+    });
+    for (let i = 0; i < 3; i++) cy.get("[data-testid=map-follow-next]").click();
+    mapSettled();
+    currentStop(6, ANTIOCH);
+    // The last Stop has no Next, and the focus that was on it goes to Previous.
+    cy.get("[data-testid=map-follow-next]").should("not.exist");
+    cy.get("[data-testid=map-follow-previous]").should("have.focus").click();
+    mapSettled();
+    currentStop(5, JERUSALEM);
+    centre().should(([lat, lon]) => {
+      expect(lat).to.be.closeTo(31.777, 0.05);
+      expect(lon).to.be.closeTo(35.234, 0.05);
+    });
+  });
+
+  it("goes to a Stop clicked in the list", () => {
+    openMap();
+    followJourney(PAUL);
+    cy.get("[data-testid=map-follow-stop][data-n=4]").click();
+    mapSettled();
+    currentStop(4, EPHESUS);
+    centre().should(([lat, lon]) => {
+      expect(lat).to.be.closeTo(37.939, 0.05);
+      expect(lon).to.be.closeTo(27.341, 0.05);
+    });
+  });
+
+  it("makes a Place visited twice two Stops, each with its own number", () => {
+    openMap();
+    followJourney(PAUL);
+    cy.get(`[data-testid=map] [data-testid=map-pin][data-id=${ANTIOCH}] [data-testid=map-stop-number]`).should("have.text", "1·6");
+    cy.get("[data-testid=map-follow-stop][data-n=6]").click();
+    currentStop(6, ANTIOCH);
+    cy.get("[data-testid=map-follow-stop][data-n=1]").should("not.have.attr", "aria-current");
+  });
+
+  it("moves with the arrow keys while the panel has the focus, and the focus goes along the Stops", () => {
+    openMap();
+    followJourney(PAUL);
+    follow().should("have.focus");
+    cy.press(Cypress.Keyboard.Keys.RIGHT);
+    cy.press(Cypress.Keyboard.Keys.RIGHT);
+    mapSettled();
+    currentStop(3, CORINTH);
+    cy.press(Cypress.Keyboard.Keys.LEFT);
+    cy.get("[data-testid=map-follow-stop][aria-current=step]").should("have.attr", "data-n", "2");
+    follow().should("have.focus");
+    // From a Stop's row, the focus moves to the row of the Stop gone to.
+    cy.get("[data-testid=map-follow-stop][data-n=4]").focus();
+    cy.press(Cypress.Keyboard.Keys.DOWN);
+    cy.get("[data-testid=map-follow-stop][data-n=5]").should("have.focus").and("have.attr", "aria-current", "step");
+    cy.press(Cypress.Keyboard.Keys.END);
+    cy.get("[data-testid=map-follow-stop][data-n=6]").should("have.focus").and("have.attr", "aria-current", "step");
+    // Previous gone with the first Stop: the focus on it goes to Next.
+    cy.get("[data-testid=map-follow-previous]").focus();
+    cy.press(Cypress.Keyboard.Keys.HOME);
+    cy.get("[data-testid=map-follow-stop][data-n=1]").should("have.attr", "aria-current", "step");
+    cy.get("[data-testid=map-follow-next]").should("have.focus");
+    // Off the panel, the arrows leave the Stops alone.
+    cy.get("[data-testid=map] .maplibregl-canvas").focus();
+    cy.press(Cypress.Keyboard.Keys.RIGHT);
+    cy.get("[data-testid=map-follow-stop][aria-current=step]").should("have.attr", "data-n", "1");
+  });
+
+  it("shows the followed Places whatever the filters say; closing puts the view and the filters back", () => {
+    openMap();
+    cy.get("[data-testid=map-search]").type("Rome");
+    mapSettled();
+    cy.get(`[data-testid=map] [data-testid=map-pin][data-id=${CORINTH}]`).should("not.exist");
+    centre().then((before) => {
+      followJourney(PAUL);
+      for (const id of [ANTIOCH, CORINTH, EPHESUS, JERUSALEM])
+        cy.get(`[data-testid=map] [data-testid=map-pin][data-id=${id}]`).should("exist");
+      cy.get("[data-testid=map-search]").should("have.value", "Rome");
+      // A filter changed while following goes back too.
+      cy.get("[data-testid=map-search]").clear().type("Babylon");
+      cy.get("[data-testid=map-follow-close]").click();
+      follow().should("not.exist");
+      mapSettled();
+      cy.get("[data-testid=map-search]").should("have.value", "Rome");
+      cy.get(`[data-testid=map] .map-route`).should("not.exist");
+      cy.get("[data-testid=map-journeys]").should("have.attr", "data-active", "0").and("have.focus");
+      cy.get(`[data-testid=map] [data-testid=map-pin][data-id=${CORINTH}]`).should("not.exist");
+      centre().should(([lat, lon]) => {
+        expect(lat).to.be.closeTo(before[0], 0.01);
+        expect(lon).to.be.closeTo(before[1], 0.01);
+      });
+    });
+  });
+
+  it("keeps a Journey drawn before following drawn after closing", () => {
+    openMap();
+    switchJourney("Paul's second missionary journey");
+    cy.get(`[data-testid=map-journey-follow][data-id=${PAUL}]`).click();
+    follow().should("be.visible");
+    cy.get("[data-testid=map-follow-close]").click();
+    cy.get(`[data-testid=map] .map-route[data-id=${PAUL}]`).should("exist");
+  });
+
+  it("follows again from the first Stop when Follow is pressed on the Journey followed, the focus in the panel", () => {
+    openMap();
+    followJourney(PAUL);
+    cy.get("[data-testid=map-follow-stop][data-n=3]").click();
+    followJourney(PAUL);
+    follow().should("have.focus");
+    cy.get("[data-testid=map-follow-stop][aria-current=step]").should("have.attr", "data-n", "1");
+  });
+
+  it("closes with Escape, the focus on the Journeys button", () => {
+    openMap();
+    followJourney(EXODUS);
+    follow().should("have.focus");
+    cy.press(Cypress.Keyboard.Keys.ESC);
+    follow().should("not.exist");
+    cy.get("[data-testid=map-journeys]").should("have.focus");
+  });
+
+  it("opens the Journey's page from Edit Stops", () => {
+    openMap();
+    followJourney(EXODUS);
+    cy.get("[data-testid=map-follow-edit]").click();
+    cy.get("[data-testid=journey-show-on-map]").should("exist");
+    cy.get("[data-testid=map]").should("not.exist");
+  });
+});
+
 describe("Map: a Place's card", () => {
   beforeEach(() => cy.openApp());
 
@@ -981,9 +1181,11 @@ describe("Map: Show on map", () => {
     cy.get("[data-testid=event-show-on-map]").should("not.exist");
   });
 
-  it("from a Journey's page turns its route on and fits all of it", () => {
+  it("from a Journey's page turns its route on, fits all of it and follows it", () => {
     cy.openDoc("The Exodus route");
     showOnMap("journey-show-on-map");
+    cy.get("[data-testid=map-follow]").should("have.focus");
+    cy.get("[data-testid=map-follow-title]").should("have.text", "The Exodus route");
     cy.get("[data-testid=map] .map-route").should("have.attr", "data-id", "01M2A0J200000000000000000J2");
     // Every Stop on screen: off-screen pins are not drawn.
     for (const title of ["Egypt", "Mount Sinai", "Jerusalem"])
@@ -994,7 +1196,9 @@ describe("Map: Show on map", () => {
       expect(lon).to.be.within(31.3, 35.2);
     });
     card().should("not.exist");
-    cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+    // Closed, the Map is as it was before: the route was off.
+    cy.get("[data-testid=map-follow-close]").click();
+    cy.get("[data-testid=map] .map-route").should("not.exist");
   });
 
   it("shows a Place a filter hides while its card is open, says so, and leaves the filters as they were", () => {

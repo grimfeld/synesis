@@ -33,6 +33,7 @@ import { NO_FILTERS, type Filters } from "./timeline";
 import type { TimelinePick } from "./timelinePick";
 import { inOrder, timelineFilterSetter, withKnownLanes, type FiltersUpdate } from "./timelineFilters";
 import { NO_PERIOD_FILTER, type Period, type PeriodFilter } from "./period";
+import type { MapFollow } from "./mapFollow";
 import { COLOR_BY, NO_MAP_FILTERS, type ColorBy, type CustomKind, type MapFilters } from "./map";
 import { mapTypeOf, type MapType } from "./atlasStyle";
 import { RELOAD_EVERYTHING } from "./query";
@@ -230,6 +231,12 @@ interface Store {
   setTimelinePeriodShown: (p: Period | null) => void;
   mapFilters: MapFilters;
   setMapFilters: (f: MapFilters) => void;
+  /**
+   * What the Map follows Stop to Stop (spec #544), the step it is on, and what
+   * closing the panel puts back. Session-only, like the Journeys drawn.
+   */
+  mapFollow: MapFollow | null;
+  setMapFollow: (f: MapFollow | null) => void;
   /** How the Map is drawn on this Device (ADR 0030): Atlas or Topographic. */
   mapType: MapType;
   setMapType: (t: MapType) => void;
@@ -425,6 +432,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [timelineGoTo, setTimelineGoTo] = useState<string | null>(null);
   const [mapFilters, setMapFiltersState] =
     useState<MapFilters>(NO_MAP_FILTERS);
+  const [mapFollow, setMapFollow] = useState<MapFollow | null>(null);
   const [panelOpen, setPanelOpen] = useState(window.innerWidth >= 1100);
   const [sourceMode, setSourceModeState] = useState(readSourceMode);
   const [readingMode, setReadingModeState] = useState(() =>
@@ -921,6 +929,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     timelinePeriodShown,
     setTimelinePeriodShown,
     mapFilters,
+    mapFollow,
     panelOpen,
     sourceMode,
     readingMode,
@@ -960,6 +969,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setTimelineGoTo,
     setPeriodFilter,
     setMapFilters,
+    setMapFollow,
     mapType,
     setMapType,
     setPanelOpen,

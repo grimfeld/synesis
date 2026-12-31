@@ -840,6 +840,14 @@ export const en = {
   map_journeys_hint: "Switch a Journey on to draw its route.",
   map_journeys_empty: "No Journeys yet. A Journey is a route through your Places, in the order they were visited.",
   map_journeys_none_in_period: "No Journey falls in this Period.",
+  map_follow: "Follow",
+  map_follow_label: (title: string) => `Follow ${title} from Stop to Stop`,
+  map_follow_panel: (title: string) => `Following ${title}`,
+  map_follow_previous: "Previous",
+  map_follow_next: "Next",
+  map_follow_close: "Stop following",
+  map_follow_edit: "Edit Stops",
+  map_follow_stops: "Stops",
   /** The built-in Place kinds (PLAN §27.3). */
   place_kind: {
     settlement: "Settlement",

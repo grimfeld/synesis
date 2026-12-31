@@ -42,6 +42,7 @@ import {
   splitWedges,
   PIN_SIZE,
   type KindDef,
+  type MapFilters as MapFiltersValue,
   type Extent,
   type LatLon,
   type PinPaint,
@@ -49,6 +50,8 @@ import {
   type RoutePoint,
 } from "@/lib/map";
 import { pinIconSvg } from "@/lib/pinIcons";
+import { journeySteps } from "@/lib/mapFollow";
+import type { PeriodFilter } from "@/lib/period";
 import { clusterEvents, clusterPaint, clustersAt, clusterZoom, type Cluster, type ClusterPin } from "@/lib/mapClusters";
 import { mapInPeriod, type EventMark } from "@/lib/mapPeriod";
 import { isFiltered, NO_PERIOD_FILTER, ordered } from "@/lib/period";
@@ -67,6 +70,7 @@ import type { Dict } from "@/i18n/en";
 import { ViewHeader } from "@/components/ViewHeader";
 import { MapFilters } from "@/components/MapFilters";
 import { MapJourneys } from "@/components/MapJourneys";
+import { MapFollowPanel } from "@/components/MapFollowPanel";
 import { MapLegend } from "@/components/MapLegend";
 import { MapTypeChoice } from "@/components/MapTypeChoice";
 import { MapCannotDraw } from "@/components/MapCannotDraw";
@@ -94,6 +98,8 @@ function placeHtml(o: {
   paint: PinPaint;
   stops: number[] | undefined;
   stopColor: string | undefined;
+  /** The Stop the Map is following is here (spec #544): the pin is marked. */
+  current?: boolean;
   /** A Cluster (PLAN §48): drawn as its lead's pin, named "Jerusalem +3", standing for `ids`. */
   cluster?: { ids: string[]; name: string };
 }): string {
@@ -105,6 +111,7 @@ function placeHtml(o: {
     pinned ? "has-pin" : "no-pin",
     o.paint.muted ? "is-muted" : "",
     o.stops ? "is-stop" : "",
+    o.current ? "is-current" : "",
     o.cluster ? "map-cluster" : "",
   ].filter(Boolean);
   const wedges = splitWedges(o.colors.length, PIN_SIZE / 2)
@@ -124,7 +131,7 @@ function placeHtml(o: {
     ? `data-testid="map-cluster" data-ids="${esc(o.cluster.ids.join(" "))}" data-count="${o.cluster.ids.length}"`
     : `data-testid="map-pin"`;
   return (
-    `<div class="${classes.join(" ")}" ${cluster} data-id="${esc(o.id)}" data-kind="${esc(o.kind?.name ?? "")}" ` +
+    `<div class="${classes.join(" ")}" ${cluster} data-id="${esc(o.id)}" data-kind="${esc(o.kind?.name ?? "")}"${o.current ? ` data-current="true"` : ""} ` +
     `data-colors="${o.paint.tokens.join(" ")}" style="--pin:${esc(o.colors[0])}">` +
     pin +
     `<span class="map-name">${esc(o.cluster?.name ?? o.title)}</span></div>`
@@ -146,6 +153,23 @@ function lngLatBounds(e: Extent) {
 
 /** Narrower than this, the Map's card is a sheet from the bottom (as the Timeline's pick). */
 const NARROW = 520;
+
+/**
+ * What the Map's own filters and the Period keep, as one value: the view may
+ * move when it changes (`viewAfterFilter`).
+ */
+function filterKeyOf(mf: MapFiltersValue, pf: PeriodFilter): string {
+  return JSON.stringify([mf.tags, mf.search, mf.books, mf.mentionedOnly, mf.journeys, pf]);
+}
+
+/**
+ * The room the follow panel takes on the Map's right (MapFollowPanel: w-72
+ * at right-2.5), left clear when a route is fitted beside it; none where the
+ * Map is too narrow to spare it.
+ */
+function followPadding(width: number) {
+  return { top: 48, bottom: 48, left: 48, right: width > 640 ? 288 + 10 + 24 : 24 };
+}
 
 export function MapView() {
   const s = useStore();
@@ -351,16 +375,35 @@ export function MapView() {
   );
   // What the Map's own filters and the Period keep, as one value: the view may
   // move when it changes (`viewAfterFilter`), never while the slider is held.
-  const filterKey = JSON.stringify([mf.tags, mf.search, mf.books, mf.mentionedOnly, mf.journeys, pf]);
+  const filterKey = filterKeyOf(mf, pf);
   const [sliding, setSliding] = useState(false);
+
+  // ---- Following a Journey (spec #544) ----------------------------------
+  // The Journey followed, its steps and the current one. Session-only, in the
+  // store, so the panel is still there when the Map is opened again.
+  const follow = s.mapFollow;
+  const followed = useMemo(
+    () => (follow ? journeys.find((j) => j.doc.id === follow.journey) : undefined),
+    [follow, journeys],
+  );
+  const steps = useMemo(() => (followed ? journeySteps(followed.stops) : []), [followed]);
+  const followAt = follow ? Math.max(0, Math.min(follow.at, steps.length - 1)) : 0;
+  // The Place the current step stands at, when it can be drawn: its pin is marked.
+  const currentPlace = steps[followAt]?.at ? steps[followAt].place : null;
+  // How many times the reader has followed something while the Map is open
+  // (the list's Follow, Show on map): each opens the panel afresh, with the
+  // focus, even on the Journey already followed. 0: it was open already.
+  const [followOpened, setFollowOpened] = useState(0);
 
   // The Journeys being drawn, in the order their chips were offered, so a
   // Journey keeps its colour as others are switched on and off. A Journey
-  // outside the Period is not drawn, and not offered.
-  const drawn = useMemo(
-    () => inPeriod.journeys.filter((j) => mf.journeys.includes(j.doc.id)),
-    [inPeriod.journeys, mf.journeys],
-  );
+  // outside the Period is not drawn, and not offered, unless it is followed:
+  // following shows the whole story, whatever the Period says.
+  const drawn = useMemo(() => {
+    const on = inPeriod.journeys.filter((j) => mf.journeys.includes(j.doc.id));
+    if (followed && !on.some((j) => j.doc.id === followed.doc.id)) on.push(followed);
+    return on;
+  }, [inPeriod.journeys, mf.journeys, followed]);
   // A Journey's colour, by its place among every Journey, so the list's row
   // and its route agree and switching others on or off never changes it.
   const routeColor = useCallback(
@@ -739,7 +782,16 @@ export function MapView() {
         key: p.id,
         at: grp.at,
         className: "map-place-icon",
-        html: placeHtml({ id: p.id, title: p.title, kind, colors, paint, stops, stopColor: route ? cssVar(route, placeColor) : undefined }),
+        html: placeHtml({
+          id: p.id,
+          title: p.title,
+          kind,
+          colors,
+          paint,
+          stops,
+          stopColor: route ? cssVar(route, placeColor) : undefined,
+          current: p.id === currentPlace,
+        }),
         title: p.title,
         onOpen: (by) => openCard.current(p.id, by),
         onDouble: () => openPage.current(p.id),
@@ -806,7 +858,7 @@ export function MapView() {
       });
     }
     ms.set([...arrows, ...events]);
-  }, [ready, shown, groups, marks, matches, filterKey, sliding, routes, routeColorOf, numbersOf, skinTick, kindById, mf.colorBy, mf.colored, facts, t, lang]);
+  }, [ready, shown, groups, marks, matches, filterKey, sliding, routes, routeColorOf, numbersOf, currentPlace, skinTick, kindById, mf.colorBy, mf.colored, facts, t, lang]);
 
   // The zoom the pins are grouped for, as `data-zoom` writes it, once they are
   // drawn (the effect above runs first): tests wait for the two to agree.
@@ -1089,10 +1141,79 @@ export function MapView() {
     return !inPeriod.regions.some((r) => r.id === revealed);
   }, [revealed, places, byFilters, inPeriod.regions]);
 
+  // ---- Following a Journey (spec #544) -------------------------------------
+  // Follow: the Journey is drawn and fitted, the panel opens on its first
+  // Stop. What closing puts back is taken now, unless another Journey is
+  // being followed already: then it is the view and filters from before that.
+  const setMapFollow = s.setMapFollow;
+  const setMapFilters = s.setMapFilters;
+  const setPeriodFilter = s.setPeriodFilter;
+  const mfNow = useRef(mf);
+  mfNow.current = mf;
+  const pfNow = useRef(pf);
+  pfNow.current = pf;
+  const followNow = useRef(follow);
+  followNow.current = follow;
+  // The whole view, header included: where the Journeys button is found.
+  const root = useRef<HTMLDivElement>(null);
+  const startFollow = useRef<(id: string, duration: number) => void>(() => {});
+  startFollow.current = (id, duration) => {
+    const m = map.current;
+    const filters = mfNow.current;
+    const period = pfNow.current;
+    const c = m?.getCenter();
+    const before = followNow.current?.before ?? {
+      filters,
+      period,
+      view: m && c ? { center: [c.lat, c.lng] as LatLon, zoom: m.getZoom() } : null,
+    };
+    setMapFollow({ journey: id, at: 0, before });
+    setFollowOpened((n) => n + 1);
+    setCardOf(null);
+    setListOf(null);
+    if (!filters.journeys.includes(id)) {
+      const next = { ...filters, journeys: [...filters.journeys, id] };
+      // The fit below is the move this change makes: not another after it.
+      fittedFor.current = filterKeyOf(next, period);
+      setMapFilters(next);
+    }
+    const j = journeys.find((x) => x.doc.id === id);
+    const box = j ? viewOf(routePoints(j.stops).map((pt) => pt.at)) : null;
+    if (m && box)
+      m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration, padding: followPadding(host.current?.clientWidth ?? 0) });
+  };
+  /** Go to step `i`: it is current, and the Map moves there when it can be drawn. */
+  const goToStep = (i: number) => {
+    if (!follow) return;
+    setMapFollow({ ...follow, at: i });
+    const at = steps[i]?.at;
+    if (at) map.current?.easeTo({ center: [at[1], at[0]], duration: 400 });
+  };
+  /**
+   * Stop following: the view, the filters and the Period go back to how they
+   * were before. From inside the panel, the focus goes to the Journeys button.
+   */
+  const closeFollow = useCallback(() => {
+    const f = followNow.current;
+    if (!f) return;
+    const inPanel = !!document.activeElement?.closest("[data-testid=map-follow]");
+    const { filters, period, view } = f.before;
+    fittedFor.current = filterKeyOf(filters, period);
+    setMapFollow(null);
+    setMapFilters(filters);
+    setPeriodFilter(period);
+    if (view) map.current?.jumpTo({ center: [view.center[1], view.center[0]], zoom: view.zoom });
+    if (inPanel) root.current?.querySelector<HTMLElement>("[data-testid=map-journeys]")?.focus();
+  }, [setMapFollow, setMapFilters, setPeriodFilter]);
+  // The Journey followed is gone (deleted, another Vault): the panel closes.
+  useEffect(() => {
+    if (follow && journeysData && !followed) closeFollow();
+  }, [follow, journeysData, followed, closeFollow]);
+
   // ---- Show on map (#441) ---------------------------------------------------
   // The Pane's view says what to go to: a Place (its card opened, a region's
-  // Border fitted) or a Journey's whole route, turned on by the page that sent
-  // it. Once there, the request is dropped from the view, so a re-render or
+  // Border fitted) or a Journey, followed (its route drawn and fitted, the
+  // follow panel open). Once there, the request is dropped from the view, so a re-render or
   // Back and Forward never go there again; the view left is kept as any other.
   const show = s.view.kind === "map" ? s.view.show : undefined;
   const replaceView = s.replaceView;
@@ -1102,23 +1223,22 @@ export function MapView() {
   useEffect(() => {
     const m = map.current;
     if (!show || !ready || !m || !loaded) return;
-    let box: Extent | null = null;
-    let card: { id: string; focus: boolean; reveal: boolean } | null = null;
     if ("journey" in show) {
-      const j = journeys.find((x) => x.doc.id === show.journey);
-      box = j ? viewOf(routePoints(j.stops).map((pt) => pt.at)) : null;
-    } else {
-      const id = show.place;
-      const doc = placesById.current.get(id) ?? docsById.current.get(id);
-      const border = borders.find((b) => b.doc === id && b.status === "ok");
-      box = placeView({
-        at: doc && doc.lat != null && doc.lon != null ? [doc.lat, doc.lon] : null,
-        border: border ? border.polygons.flat().flat() : null,
-        region: isRegion({ type: "place", kind: rawFacts.find((f) => f.doc === id)?.kind }),
-      });
-      // Its card, unless a Border is being drawn: then the Map only goes there.
-      if (box && !drawingRef.current) card = { id, focus: true, reveal: true };
+      // Followed (spec #544): drawn, fitted at once, the panel open with the focus.
+      startFollow.current(show.journey, 0);
+      replaceView({ kind: "map" });
+      return;
     }
+    const id = show.place;
+    const doc = placesById.current.get(id) ?? docsById.current.get(id);
+    const border = borders.find((b) => b.doc === id && b.status === "ok");
+    const box = placeView({
+      at: doc && doc.lat != null && doc.lon != null ? [doc.lat, doc.lon] : null,
+      border: border ? border.polygons.flat().flat() : null,
+      region: isRegion({ type: "place", kind: rawFacts.find((f) => f.doc === id)?.kind }),
+    });
+    // Its card, unless a Border is being drawn: then the Map only goes there.
+    const card = box && !drawingRef.current ? { id, focus: true, reveal: true } : null;
     // At once: the Map has just opened, and a phone's sheet then sees where its pin stands.
     if (box) m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 0 });
     // The button pressed is gone with its page: the focus goes to the card, else to the Map.
@@ -1127,10 +1247,10 @@ export function MapView() {
     if (card) setCardOf(card);
     else m.getCanvas().focus({ preventScroll: true });
     replaceView({ kind: "map" });
-  }, [show, ready, loaded, journeys, borders, rawFacts, replaceView]);
+  }, [show, ready, loaded, borders, rawFacts, replaceView]);
 
   return (
-    <div className="flex h-full flex-col">
+    <div ref={root} className="flex h-full flex-col">
       <ViewHeader title={t.views.map} icon={<MapPin />} tutorials={{ kind: "map" }}>
         <span className="hidden truncate text-xs text-muted-foreground md:inline">{places.length === 0 ? t.no_places : t.map_hint}</span>
         <div className="ml-auto flex items-center gap-1">
@@ -1159,6 +1279,7 @@ export function MapView() {
             selected={mf.journeys}
             onChange={(ids) => s.setMapFilters({ ...mf, journeys: ids })}
             onNew={() => s.setDialog({ kind: "new", type: "journey" })}
+            onFollow={(id) => startFollow.current(id, 400)}
           />
           <Button
             size="sm"
@@ -1214,6 +1335,21 @@ export function MapView() {
             settled={bordersSettled}
             regions={regions}
             skinTick={skinTick}
+          />
+        )}
+        {follow && followed && (
+          <MapFollowPanel
+            key={`${followed.doc.id}:${followOpened}`}
+            title={followed.doc.title}
+            dates={journeyDates(followed.doc.id, rows ?? [])}
+            token={routeColor(followed.doc.id)}
+            steps={steps}
+            at={followAt}
+            onGo={goToStep}
+            onClose={closeFollow}
+            onEdit={() => openPage.current(followed.doc.id)}
+            editLabel={t.map_follow_edit}
+            focus={followOpened > 0}
           />
         )}
         {ready && map.current && card && cardAt && (
