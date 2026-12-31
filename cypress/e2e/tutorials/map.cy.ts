@@ -144,18 +144,21 @@ describe("Tutorial: Map & Journeys", () => {
     cy.closePopover();
     cy.tutorialNext();
 
-    // 6. A Journey chip draws its numbered route; Antioch carries both visits.
+    // 6. A Journey switched on in Journeys draws its numbered route; Antioch carries both visits.
     cy.tutorialStep(5);
     cy.get("[data-testid=map] .map-route").should("not.exist");
-    cy.get("[data-testid=map-filter]").click();
-    cy.get("[data-testid=map-filter-journeys] button").contains("Paul's second missionary journey").click();
+    cy.get("[data-testid=map-journeys]").click();
+    cy.contains("[data-testid=map-journey]", "Paul's second missionary journey")
+      .find("[data-testid=map-journey-dates]")
+      .should("have.text", "c. 49 CE – c. 52 CE");
+    cy.contains("[data-testid=map-journey]", "Paul's second missionary journey").click();
     cy.closePopover();
     cy.get("[data-testid=map] .map-route").should("have.length.greaterThan", 0);
     cy.get("[data-testid=map] .map-arrow").should("have.length.greaterThan", 0);
     pin("Antioch").find("[data-testid=map-stop-number]").should("contain", "1").and("contain", "6");
     // Turn it off again, so the next steps see ordinary Places only.
-    cy.get("[data-testid=map-filter]").click();
-    cy.get("[data-testid=map-filter-journeys] button").contains("Paul's second missionary journey").click();
+    cy.get("[data-testid=map-journeys]").click();
+    cy.contains("[data-testid=map-journey]", "Paul's second missionary journey").click();
     cy.closePopover();
     cy.get("[data-testid=map] .map-route").should("not.exist");
     cy.tutorialNext();

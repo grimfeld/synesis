@@ -198,7 +198,7 @@ export function MapLegend({
 
       {journeys.length > 0 && (
         <div className="min-w-0">
-          <h3 className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">{t.map_filter_journeys}</h3>
+          <h3 className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">{t.map_journeys}</h3>
           <ul className="grid gap-1">
             {journeys.map((j) => (
               <Row key={j.id} testid="map-legend-journey">
