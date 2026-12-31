@@ -36,6 +36,7 @@ import type { Dict } from "@/i18n/en";
 import type { Lang } from "./api";
 import { decodeHeights, encodeHeights } from "./heights";
 import { recentCache } from "./recentCache";
+import { sharedTiles } from "./sharedTiles";
 import {
   TILE_SIZE,
   blendInside,
@@ -125,34 +126,48 @@ async function tileHeights(index: HeightIndex, t: TileId, src: AreaTile): Promis
  * Tile `t`'s heights (`planTile`): the bundled tile itself (`{ bundled }`, its
  * area's tile, so a caller can hand it over as it is), or the nearest coarser one enlarged; a
  * closer area eased into the coarser heights around it; flat land past the
- * bundle or where a tile is missing, never an error; faded out near the
- * widest heights' limit.
+ * bundle; faded out near the widest heights' limit. Throws where they cannot be made.
  */
-async function heightsOf(t: TileId, abort: AbortController): Promise<Float32Array | { bundled: string }> {
+async function makeHeights(t: TileId): Promise<Float32Array | { bundled: string }> {
+  const a = await loadAtlas();
+  const steps = a ? planTile(a.heights, t) : [];
+  if (!a || !steps.length) return FLAT;
+  const { west, south, east, north } = a.bbox;
+  const limit: [number, number, number, number] = [west, south, east, north];
+  const [first] = steps;
+  if (steps.length === 1 && first.src.z === t.z && !fades(t, limit)) return { bundled: tileUrl(a.heights, first.src) };
+  const layers = await Promise.all(steps.map((s) => tileHeights(a.heights, t, s.src)));
+  let h: Float32Array = new Float32Array(FLAT.length);
+  steps.forEach((s, i) => {
+    if (s.inside && s.band) blendInside(h, layers[i], t, s.inside, s.band);
+    else h = layers[i];
+  });
+  fadeAtLimit(h, t, limit);
+  return h;
+}
+
+/**
+ * The latest tiles' heights made (`makeHeights`), each made once for the
+ * relief's two sources and the contours that read it (`sharedTiles`). They are
+ * shared: never changed in place.
+ */
+const madeHeights = sharedTiles(48, async (t) => {
   try {
-    const a = await loadAtlas();
-    const steps = a ? planTile(a.heights, t) : [];
-    if (!a || !steps.length) return FLAT;
-    const { west, south, east, north } = a.bbox;
-    const limit: [number, number, number, number] = [west, south, east, north];
-    const [first] = steps;
-    if (steps.length === 1 && first.src.z === t.z && !fades(t, limit)) return { bundled: tileUrl(a.heights, first.src) };
-    const layers = await Promise.all(steps.map((s) => tileHeights(a.heights, t, s.src)));
-    if (abort.signal.aborted) throw new DOMException("aborted", "AbortError");
-    let h: Float32Array = new Float32Array(FLAT.length);
-    steps.forEach((s, i) => {
-      if (s.inside && s.band) blendInside(h, layers[i], t, s.inside, s.band);
-      else h = layers[i];
-    });
-    fadeAtLimit(h, t, limit);
-    return h;
+    return await makeHeights(t);
   } catch (e) {
-    // Aborted because the map moved on: MapLibre expects the rejection.
-    if (abort.signal.aborted) throw e;
     // Flat land rather than a hole in the map, but not unseen.
     console.warn(`The Map's heights for tile ${t.z}/${t.x}/${t.y} could not be made; drawing it flat.`, e);
-    return FLAT;
+    throw e;
   }
+});
+
+/**
+ * Tile `t`'s heights (`makeHeights`), shared with its other readers; flat
+ * where they could not be made, never an error. Rejects once `abort` is
+ * aborted: MapLibre expects it when the map has moved on.
+ */
+async function heightsOf(t: TileId, abort: AbortController): Promise<Float32Array | { bundled: string }> {
+  return (await madeHeights(t, abort.signal)) ?? FLAT;
 }
 
 /** `heights://z/x/y` → that tile's heights (`heightsOf`), as a Terrarium picture. */
