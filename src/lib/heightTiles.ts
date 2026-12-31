@@ -32,10 +32,9 @@ function holds(area: HeightIndex["areas"][string] | undefined, t: TileId): boole
   return !!r && t.x >= r[0] && t.x <= r[2] && t.y >= r[1] && t.y <= r[3];
 }
 
-/** Whether the bundle has this tile: in its own area, or in any area when `t` names none. */
-export function hasTile(index: HeightIndex, t: TileId | AreaTile): boolean {
-  if ("area" in t) return holds(index.areas[t.area], t);
-  return Object.values(index.areas).some((a) => holds(a, t));
+/** Whether the bundle has this tile, in the area it names. */
+export function hasTile(index: HeightIndex, t: AreaTile): boolean {
+  return holds(index.areas[t.area], t);
 }
 
 /** Where a bundled tile is, relative to ATLAS_BASE: the index's URL template, filled in. */
