@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { en } from "@/i18n/en";
 import { fr } from "@/i18n/fr";
+import { COPERNICUS_NOTICE } from "../dataCredits";
 
 /** Article 6(b)'s notice for adapted data, as the spec quotes it. */
 const NOTICE =
@@ -21,9 +22,13 @@ describe("the Map's credits", () => {
 });
 
 describe("Settings → About", () => {
-  it("carries the Copernicus notice word for word in both languages", () => {
-    expect(en.licence.data.copernicus).toContain(NOTICE);
-    expect(fr.licence.data.copernicus).toContain(NOTICE);
+  it("carries the Copernicus notice word for word, apart from either language's words", () => {
+    // Shown as English in both languages (`lang="en"` in SettingsView), so the
+    // French lead-in must not hold it (WCAG 3.1.2).
+    expect(COPERNICUS_NOTICE).toBe(NOTICE);
+    for (const t of [en, fr]) {
+      expect(`${t.licence.data.copernicus}${t.licence.data.copernicus_end}`).not.toMatch(/WorldDEM|DLR|Airbus/);
+    }
   });
 
   it("says the Copernicus organisations incur no liability", () => {
@@ -36,7 +41,7 @@ describe("Settings → About", () => {
 
   it("claims no endorsement by Copernicus, ESA or Airbus", () => {
     for (const t of [en, fr]) {
-      const all = `${t.licence.data.copernicus} ${t.licence.data.copernicus_liability}`;
+      const all = `${t.licence.data.copernicus} ${COPERNICUS_NOTICE}${t.licence.data.copernicus_end} ${t.licence.data.copernicus_liability}`;
       expect(all).not.toMatch(/endorse|approv|official|partner|approuv|officiel|partenaire|soutenu/i);
     }
   });

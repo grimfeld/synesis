@@ -1013,7 +1013,8 @@ export const fr: Dict = {
       acai: "noms français des lieux bibliques, par Mission Mutual, CC BY-SA 4.0",
       natural_earth: "les autres côtes, lacs et fleuves de la Carte, domaine public",
       mapzen: "les autres altitudes de la Carte, d'où elle tire le relief, les courbes de niveau et les rives du lac de Tibériade, de la mer Morte et de la côte d'Israël (SRTM, GMTED2010, ETOPO1 ; domaine public)",
-      copernicus: "les altitudes rapprochées de la Carte autour d'Israël, de la vallée du Jourdain et de quatorze lieux du monde de la Bible ; mention requise : « produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved ».",
+      copernicus: "les altitudes rapprochées de la Carte autour d'Israël, de la vallée du Jourdain et de quatorze lieux du monde de la Bible ; mention requise : « ",
+      copernicus_end: " ».",
       copernicus_liability:
         "Les organismes chargés du programme Copernicus, de par la loi ou par délégation, n'encourent aucune responsabilité pour quelque usage que ce soit du Copernicus WorldDEM-30.",
     },

@@ -11,6 +11,7 @@ import { distanceUnitOf } from "@/lib/mapFollow";
 import { deliverLatest } from "@/lib/latest";
 import { checkForUpdate, installUpdate, isDesktopApp, useUpdater } from "@/lib/updater";
 import { LICENCE_URL, SOURCE_URL, openExternal } from "@/lib/links";
+import { COPERNICUS_NOTICE } from "@/lib/dataCredits";
 import { useFormat, useT } from "@/i18n";
 import { ViewHeader } from "@/components/ViewHeader";
 import { Button } from "@/components/ui/button";
@@ -454,7 +455,10 @@ function AboutCard() {
             {/* The Copernicus licence's Article 6: its notice word for word, and its
                 liability sentence in the legal notice; no logo, no endorsement. */}
             <li data-testid="about-data-copernicus" className="break-words">
-              Copernicus GLO-30: {t.licence.data.copernicus} {t.licence.data.copernicus_liability}
+              Copernicus GLO-30: {t.licence.data.copernicus}
+              {/* English in every language, so read as English (WCAG 3.1.2). */}
+              <span lang="en">{COPERNICUS_NOTICE}</span>
+              {t.licence.data.copernicus_end} {t.licence.data.copernicus_liability}
             </li>
           </ul>
         </div>

@@ -95,6 +95,8 @@ describe("Locale layout", () => {
             .should("be.visible")
             .and("contain", "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved")
             .and("contain", (lang === "en" ? en : fr).licence.data.copernicus_liability);
+          // The notice is English in both languages, and marked so (WCAG 3.1.2).
+          cy.get("[data-testid=about-data-copernicus] [lang=en]").should("have.text", "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved");
           cy.get("[data-testid=about-data]").should("contain", "Copernicus").and("contain", "Mapzen").and("contain", "Natural Earth");
           expectNoOverflow();
         });
