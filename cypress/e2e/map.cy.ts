@@ -193,6 +193,7 @@ describe("Map", () => {
       cy
         .get("[data-testid=map] .maplibregl-ctrl-attrib")
         .should("contain", "Natural Earth")
+        .and("contain", "Copernicus WorldDEM-30")
         .and("contain", "Mapzen Terrain Tiles")
         .and("contain", "SRTM, GMTED2010, ETOPO1")
         .and("contain", "Heights")

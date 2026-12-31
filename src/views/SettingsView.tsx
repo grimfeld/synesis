@@ -451,6 +451,11 @@ function AboutCard() {
             <li>ACAI: {t.licence.data.acai}</li>
             <li>Natural Earth: {t.licence.data.natural_earth}</li>
             <li data-testid="about-data-mapzen">Mapzen Terrain Tiles: {t.licence.data.mapzen}</li>
+            {/* The Copernicus licence's Article 6: its notice word for word, and its
+                liability sentence in the legal notice; no logo, no endorsement. */}
+            <li data-testid="about-data-copernicus" className="break-words">
+              Copernicus GLO-30: {t.licence.data.copernicus} {t.licence.data.copernicus_liability}
+            </li>
           </ul>
         </div>
       </CardContent>
