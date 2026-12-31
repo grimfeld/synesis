@@ -1,7 +1,7 @@
 // A Place's possible sites (ADR 0033) as its page shows them. What they are,
 // which is the main one and how sure it is come from the engine
 // (`api.placeSites`); this is where each part of the page shows them.
-import type { Frontmatter, PlaceSite, PlaceSites, PropertyChange, SiteCertainty } from "./api";
+import type { Frontmatter, PlaceSite, PlaceSites, PropertyChange, SiteCertainty, SiteEdit, SiteRef } from "./api";
 import type { Dict } from "@/i18n/en";
 import { isBlockList, setField, wholeField } from "./frontmatter";
 import { readTies } from "./tieList";
@@ -39,6 +39,46 @@ export function shownSites(p: PlaceSites, more: boolean): PlaceSite[] {
 export function mapSites(p: PlaceSites | null | undefined): PlaceSite[] {
   if (!p || !showsSection(p)) return [];
   return shownSites(p, false).filter((s) => !s.main);
+}
+
+/**
+ * The sites `r` names, as the engine finds them (`SiteRef::is` in
+ * crates/engine/src/sites.rs), but whichever is the main one now: an edit
+ * asked for before may have changed that.
+ */
+const named = (p: PlaceSites, r: SiteRef) =>
+  p.sites.filter((s) => s.name === r.name && s.lat === r.lat && s.lon === r.lon);
+
+/**
+ * Whether `e`, chosen when the page showed `main` as the main site, still
+ * means the same on a Place whose sites are now `p`: an edit asked for before
+ * it may have taken its site away or made another the main one. The word on
+ * how sure a site is names none, so it is held to `main`. An `update` whose
+ * site is gone is said by its dialog, which keeps what was typed.
+ */
+export function stillApplies(p: PlaceSites, e: SiteEdit, main?: SiteRef): boolean {
+  switch (e.kind) {
+    case "use_main":
+      return named(p, e.site).length > 0;
+    case "remove":
+      return named(p, e.site).some((s) => !s.main);
+    case "certainty":
+      return !main || named(p, main).some((s) => s.main);
+    default:
+      return true;
+  }
+}
+
+/**
+ * `e` for a Place whose sites are now `p`: the user's own site an `update` is
+ * about may have become the main one since its dialog opened, or no longer be
+ * it, and the engine finds it by that too.
+ */
+export function asOfNow(p: PlaceSites, e: SiteEdit): SiteEdit {
+  if (e.kind !== "update") return e;
+  const own = named(p, e.site).filter((s) => s.origin === "own");
+  const site = own.find((s) => s.main === e.site.main) ?? own[0];
+  return site ? { ...e, site: { ...e.site, main: site.main } } : e;
 }
 
 /**
