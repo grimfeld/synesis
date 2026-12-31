@@ -372,6 +372,8 @@ describe("Map", () => {
         ),
       );
     });
+    // Gone again: it has no kind, which the legend would list for the tests after.
+    cy.docByTitle("Pointed Place").then((d) => cy.bridge("delete_document", { id: d.id }));
   });
 
   // The four filter axes (PLAN §19.5): AND across them, OR within each.

@@ -286,6 +286,14 @@ describe("Tutorial: Map & Journeys", () => {
         pin("Pointed Place").should("exist");
       });
     });
+    // Gone again, so the steps after see the demo's own Places fitted.
+    cy.openDoc("Pointed Place");
+    cy.hubTitle("Pointed Place");
+    cy.get("button[aria-label='Delete']").first().click();
+    cy.get("[data-testid=confirm-delete]").click();
+    // Deleting goes back to the Map, the page the Hub was opened from.
+    cy.get("[data-testid=map]").should("exist");
+    pin("Pointed Place").should("not.exist");
     showAll();
     cy.tutorialNext();
 
