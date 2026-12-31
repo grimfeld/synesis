@@ -1777,7 +1777,7 @@ A Place's page gave one exact position, even when nobody is sure of it: the list
 
 1. **Nothing of the user's is lost.** An entry the app cannot read is kept as written by every edit. Where writing a Property anew would lose a comment or an odd form, nothing is written and a message names the Property.
 2. **In Properties.** `possible_sites` and `site_certainty` are left out of the panel while the page shows them; unreadable, they are there as written, with a hint (`sitesInProperties`, `src/lib/placeSites.ts`). An unknown `site_certainty` is ignored.
-3. **The engine decides, the page writes.** `edit_place_sites(fm, edit)` answers which Properties an edit changes; the page applies them to its live document in one save, and a failed save shows a message and leaves the page as it was. An edit made while another of that Place is saving waits its turn (`src/lib/useSiteEdit.ts`), even when the user leaves the page, and is worked out from what the one before it left. When its site is gone by then, or the word on how sure the main site is was said of another one, it changes nothing and a message says so.
+3. **The engine decides, the page writes.** `edit_place_sites(fm, edit)` answers which Properties an edit changes; the page applies them to its live document in one save, and a failed save shows a message and leaves the page as it was.
 
 #### The demo Vault
 

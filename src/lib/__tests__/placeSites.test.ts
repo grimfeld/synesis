@@ -13,7 +13,6 @@ import {
   shownSites,
   sitesInProperties,
   splitSites,
-  stillApplies,
 } from "../placeSites";
 
 const site = (origin: PlaceSite["origin"], rest: Partial<PlaceSite> = {}): PlaceSite => ({
@@ -120,36 +119,6 @@ describe("splitSites", () => {
       "new",
       before[2],
     ]);
-  });
-});
-
-describe("stillApplies", () => {
-  const qalunya = site("list", { main: true });
-  const latrun = site("own", { name: "Latrun", lat: 31.838, lon: 34.98 });
-  const now = sites({ sites: [qalunya, latrun] });
-  const swapped = sites({ sites: [{ ...latrun, main: true }, { ...qalunya, main: false }] });
-  const gone = sites({ sites: [qalunya] });
-
-  it("a site to use: while it is there, the main one already or not", () => {
-    const use = { kind: "use_main", site: latrun, unnamed: "" } as const;
-    expect([now, swapped, gone].map((p) => stillApplies(p, use))).toEqual([true, true, false]);
-  });
-
-  it("a site to remove: while it is there and not the main one", () => {
-    const remove = { kind: "remove", site: latrun } as const;
-    expect([now, swapped, gone].map((p) => stillApplies(p, remove))).toEqual([true, false, false]);
-  });
-
-  it("the word on the main site: while that one is the main one", () => {
-    const say = { kind: "certainty", level: "likely" } as const;
-    expect([now, swapped, gone].map((p) => stillApplies(p, say, qalunya))).toEqual([true, false, true]);
-  });
-
-  it("a site added, edited, or Set location is never held back here", () => {
-    const at = { name: "Abu", lat: 1, lon: 2 };
-    expect(stillApplies(gone, { kind: "add", ...at })).toBe(true);
-    expect(stillApplies(gone, { kind: "update", site: latrun, ...at })).toBe(true);
-    expect(stillApplies(gone, { kind: "move", lat: 1, lon: 2, modern_name: null })).toBe(true);
   });
 });
 

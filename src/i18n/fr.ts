@@ -1421,7 +1421,6 @@ export const fr: Dict = {
     save_edit: "Enregistrer ce site",
     already: "Rien n’a été ajouté\u202f: ce site est déjà parmi ceux de ce Lieu.",
     gone: "Rien n’a été enregistré\u202f: ce site n’est plus dans le fichier. Vous pouvez l’ajouter comme nouveau site.",
-    changed: "Rien n’a été modifié\u202f: les sites de ce Lieu ne sont plus ceux que vous voyiez en choisissant. Regardez-les et choisissez à nouveau.",
     show_more: "Afficher plus de sites possibles",
     show_fewer: "Afficher moins de sites",
     unread: "Une entrée n’a pas pu être lue comme un site. Écrivez chacune ainsi\u202f: Har Karkom (30.28, 34.73).",
