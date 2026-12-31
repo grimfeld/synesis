@@ -34,9 +34,14 @@ export interface MapFollowPanelProps {
   focus: boolean;
   /** What a step's row shows under its name. */
   details?: (step: FollowStep, i: number) => ReactNode;
+  /**
+   * A sheet from the bottom (a phone), at most half the Map, Previous and Next
+   * on top of its list; else a panel on the Map's right.
+   */
+  sheet?: boolean;
 }
 
-export function MapFollowPanel({ title, dates, token, steps, at, onGo, onClose, onEdit, editLabel, focus, details }: MapFollowPanelProps) {
+export function MapFollowPanel({ title, dates, token, steps, at, onGo, onClose, onEdit, editLabel, focus, details, sheet = false }: MapFollowPanelProps) {
   const t = useT();
   const fmt = useFormat();
   const box = useRef<HTMLDivElement>(null);
@@ -79,7 +84,13 @@ export function MapFollowPanel({ title, dates, token, steps, at, onGo, onClose, 
       aria-label={t.map_follow_panel(title)}
       tabIndex={-1}
       data-testid="map-follow"
-      className="absolute top-12 right-2.5 z-[1000] flex max-h-[calc(100%-3.75rem)] w-72 max-w-[calc(100%-1.25rem)] min-w-0 flex-col rounded-lg border bg-background/95 text-sm shadow-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      data-layout={sheet ? "sheet" : "panel"}
+      className={cn(
+        "absolute z-[1000] flex min-w-0 flex-col bg-background/95 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        sheet
+          ? "inset-x-0 bottom-0 max-h-[50%] rounded-t-xl border-t shadow-[0_-4px_12px_rgb(0_0_0/0.08)]"
+          : "top-12 right-2.5 max-h-[calc(100%-3.75rem)] w-72 max-w-[calc(100%-1.25rem)] rounded-lg border shadow-md",
+      )}
       onKeyDown={(e) => {
         if (e.defaultPrevented) return;
         if (e.key === "Escape") {

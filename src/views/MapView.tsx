@@ -164,11 +164,13 @@ function filterKeyOf(mf: MapFiltersValue, pf: PeriodFilter): string {
 }
 
 /**
- * The room the follow panel takes on the Map's right (MapFollowPanel: w-72
- * at right-2.5), left clear when a route is fitted beside it; none where the
- * Map is too narrow to spare it.
+ * The room the follow panel leaves the route it fits. On a wide Map it is a
+ * panel on the right (MapFollowPanel: w-72 at right-2.5), on a narrow one a
+ * sheet over the bottom half (max-h-[50%]); none on the right where the Map is
+ * too narrow to spare it.
  */
-function followPadding(width: number) {
+function followPadding(width: number, height: number) {
+  if (width < NARROW) return { top: 48, left: 24, right: 24, bottom: Math.round(height / 2) + 24 };
   return { top: 48, bottom: 48, left: 48, right: width > 640 ? 288 + 10 + 24 : 24 };
 }
 
@@ -1225,14 +1227,20 @@ export function MapView() {
     const j = journeys.find((x) => x.doc.id === id);
     const box = j ? viewOf(routePoints(j.stops).map((pt) => pt.at)) : null;
     if (m && box)
-      m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration, padding: followPadding(host.current?.clientWidth ?? 0) });
+      m.fitBounds(lngLatBounds(box), {
+        maxZoom: FIT_MAX_ZOOM,
+        duration,
+        padding: followPadding(host.current?.clientWidth ?? 0, host.current?.clientHeight ?? 0),
+      });
   };
   /** Go to step `i`: it is current, and the Map moves there when it can be drawn. */
   const goToStep = (i: number) => {
     if (!follow) return;
     setMapFollow({ ...follow, at: i });
     const at = steps[i]?.at;
-    if (at) map.current?.easeTo({ center: [at[1], at[0]], duration: 400 });
+    // On a phone, in the middle of what the sheet leaves free above it.
+    const sheet = narrow ? (root.current?.querySelector<HTMLElement>("[data-testid=map-follow]")?.offsetHeight ?? 0) : 0;
+    if (at) map.current?.easeTo({ center: [at[1], at[0]], offset: [0, -sheet / 2], duration: 400 });
   };
   /**
    * Stop following: the view, the filters and the Period go back to how they
@@ -1395,6 +1403,7 @@ export function MapView() {
             onEdit={() => openPage.current(followed.doc.id)}
             editLabel={t.map_follow_edit}
             focus={followOpened > 0}
+            sheet={narrow}
             details={(st, i) => {
               const leg = legs[i];
               const from = leg ? steps[leg.from] : null;
@@ -1466,12 +1475,12 @@ export function MapView() {
           />
         )}
         {/* The map type, and the legend under it, over the map's bottom-left corner;
-            hidden behind a card that is a sheet, and out of the tab order with it. */}
+            hidden behind a card or the follow panel that is a sheet, and out of the tab order with it. */}
         {!cannotDraw && (
           <div
             className={
               "pointer-events-none absolute bottom-7 left-3 z-[1000] flex max-h-[calc(100%-2.5rem)] max-w-[calc(100%-1.5rem)] flex-col items-start gap-2" +
-              (narrow && ((card && cardAt) || listed) ? " invisible" : "")
+              (narrow && ((card && cardAt) || listed || (follow && followed)) ? " invisible" : "")
             }
           >
             <MapTypeChoice value={s.mapType} onChange={s.setMapType} />
