@@ -1266,3 +1266,64 @@ describe("Map: Clusters", () => {
       .and(($l) => expect($l[0].scrollHeight, "taller than its box").to.be.greaterThan($l[0].clientHeight));
   });
 });
+
+// A Place whose main site is uncertain (ADR 0033, #417): its pin has a dashed
+// outline, never another colour (PLAN §27.1); its card says how sure, in its
+// page's words; the legend explains the dashed pin while one is drawn.
+describe("Map: a Place whose site is uncertain", () => {
+  beforeEach(() => cy.openApp());
+
+  /** The pin's `data-outline` and its paint, as drawn. */
+  const outline = (title: string) => pin(title).parents("[data-testid=map-pin]");
+
+  it("draws a dashed pin under every Colour by rule and map type, and others as before", () => {
+    openMap();
+    // Mount Sinai's site is uncertain, says the list; Jerusalem's is well established.
+    outline("Mount Sinai").should("have.attr", "data-outline", "dashed").find(".map-pin-doubt").should("exist");
+    outline("Mount Sinai").should("have.attr", "data-colors", "--c-kind-mountain");
+    outline("Jerusalem").should("have.attr", "data-outline", "solid").find(".map-pin-doubt").should("not.exist");
+    // Out of its Cluster, Jerusalem is seen close up: back to every Place.
+    showAll();
+    for (const rule of ["none", "book", "tag"]) {
+      cy.get("[data-testid=map-filter]").click();
+      cy.get(`[data-testid=map-color-by-${rule}]`).click();
+      if (rule === "book") cy.get("[data-testid=map-color-values] button").contains("Exodus").click();
+      cy.closePopover();
+      outline("Mount Sinai").should("have.attr", "data-outline", "dashed").find(".map-pin-doubt").should("be.visible");
+    }
+    cy.get("[data-testid=map-type] [data-state=off]").click();
+    mapSettled();
+    outline("Mount Sinai").should("have.attr", "data-outline", "dashed").find(".map-pin-doubt").should("be.visible");
+  });
+
+  it("says on its card how sure the site is, in its page's words; a settled site's card says nothing", () => {
+    openMap();
+    pin("Mount Sinai").click({ force: true });
+    card()
+      .find("[data-testid=map-pin-card-certainty]")
+      .should("have.attr", "data-level", "uncertain")
+      .and("have.text", "How sure the main site is: Uncertain, says the list of Bible places");
+    cy.get("[data-testid=map-pin-card-close]").click();
+    pin("Jerusalem").click({ force: true });
+    card().find("[data-testid=map-pin-card-title]").should("have.text", "Jerusalem");
+    card().find("[data-testid=map-pin-card-certainty]").should("not.exist");
+  });
+
+  it("explains the dashed pin in the legend only while one is on the Map", () => {
+    openMap();
+    cy.get("[data-testid=map-legend-uncertain]").should("be.visible");
+    cy.get("[data-testid=map-search]").type("Jerusalem");
+    cy.get("[data-testid=map-legend-uncertain]").should("not.exist");
+    cy.get("[data-testid=map-search]").clear().type("Sinai");
+    cy.get("[data-testid=map-legend-uncertain]").should("be.visible");
+  });
+
+  it("is a Stop of a Journey at its main site, still dashed", () => {
+    openMap();
+    cy.get("[data-testid=map-filter]").click();
+    cy.get("[data-testid=map-filter-journeys] button").contains("The Exodus route").click();
+    cy.closePopover();
+    // The route's Stop is numbered on its one pin, at the Place's position: its main site.
+    outline("Mount Sinai").should("have.attr", "data-outline", "dashed").find("[data-testid=map-stop-number]").should("exist");
+  });
+});

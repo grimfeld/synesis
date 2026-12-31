@@ -342,6 +342,12 @@ pub struct PlaceFact {
     pub tags: Vec<String>,
     pub books: Vec<u8>,
     pub mentions: u32,
+    /// How sure its main site is (ADR 0033), as its page says it: the Map
+    /// draws an uncertain one's pin with a dashed outline.
+    pub site_certainty: Option<crate::sites::SiteCertainty>,
+    /// Its main site is well established with nothing left to weigh against
+    /// it: its page then says nothing of how sure it is, nor does its card.
+    pub site_settled: bool,
 }
 
 /// Why a document is a Candidate, while the query gathers them.
@@ -2416,12 +2422,17 @@ impl Index {
             let (id, fm, path) = row?;
             stems.push([id.clone(), path_stem(&path)]);
             at.insert(id.clone(), facts.len());
+            let sites = serde_json::from_str::<serde_json::Map<String, Value>>(&fm)
+                .map(|m| crate::sites::place_sites(&m))
+                .unwrap_or_default();
             facts.push(PlaceFact {
                 doc: id,
                 kind: fm_text(&fm, "kind"),
                 tags: Vec::new(),
                 books: Vec::new(),
                 mentions: 0,
+                site_certainty: sites.certainty,
+                site_settled: sites.settled,
             });
         }
 
@@ -3987,6 +3998,34 @@ To the congregation in [[Ephesus]] (Re 2:1).
         assert_eq!(kind("s").as_deref(), Some("mountain"));
         assert_eq!(kind("o").as_deref(), Some("oasis"));
         assert_eq!(kind("n"), None, "an empty kind is unset");
+    }
+
+    #[test]
+    fn place_facts_carry_how_sure_the_main_site_is() {
+        let idx = idx_with(&[
+            // The list's word: Mount Sinai's site is uncertain.
+            (
+                "s",
+                "Places/sinai.md",
+                "---\ntype: place\ntitle: Mount Sinai\nbible_place: abfba2a\nlat: 28.5397\nlon: 33.9733\n---\n",
+            ),
+            // The user's word over the list's.
+            (
+                "u",
+                "Places/sinai2.md",
+                "---\ntype: place\ntitle: Horeb\nbible_place: abfba2a\nlat: 28.5397\nlon: 33.9733\nsite_certainty: likely\n---\n",
+            ),
+            // Nobody says.
+            ("n", "Places/none.md", "---\ntype: place\ntitle: Elim\n---\n"),
+        ]);
+        let facts = idx.place_facts().unwrap();
+        let of = |id: &str| facts.iter().find(|f| f.doc == id).unwrap().clone();
+        let sure = |level, by_user| Some(crate::sites::SiteCertainty { level, by_user });
+        use crate::sites::CertaintyLevel::*;
+        assert_eq!(of("s").site_certainty, sure(Uncertain, false));
+        assert!(!of("s").site_settled);
+        assert_eq!(of("u").site_certainty, sure(Likely, true));
+        assert_eq!(of("n").site_certainty, None);
     }
 
     #[test]

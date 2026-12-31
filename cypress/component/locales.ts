@@ -757,6 +757,32 @@ describe("Locale layout", () => {
         });
       }
 
+      // A Place whose main site is uncertain (#546): the legend's dashed pin
+      // (« Certitude », « Site incertain ») and its card's words (« Certitude
+      // du site principal : Incertain, selon la liste des lieux bibliques »),
+      // at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps an uncertain site's legend entry and card inside a ${width}px phone`, () => {
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          // Emmaus's site is uncertain, says the list; out of its Cluster, its pin is dashed.
+          revealPin("Emmaus");
+          cy.get("[data-testid=map-legend-open]").click();
+          cy.get("[data-testid=map-legend-uncertain]").should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=map-legend-close]").click();
+          cy.docByTitle("Emmaus").then((p) =>
+            cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"] .map-pin`).click({ force: true }),
+          );
+          cy.get("[data-testid=map-pin-card]").should("have.attr", "data-layout", "sheet");
+          cy.get("[data-testid=map-pin-card-certainty]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // Show on map goes to a Place a filter hides (#441): its card, a sheet
       // on a phone, says so (« Masqué par un filtre, affiché tant que cette
       // fiche est ouverte »), at 390px and 320px.

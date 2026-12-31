@@ -388,6 +388,9 @@
 .map-place { position: absolute; left: 0; top: 0; }
 .map-pin { position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border-radius: 50%; box-shadow: 0 0 0 2px var(--halo), 0 1px 4px rgb(0 0 0 / .28); transition: transform .12s ease, opacity .12s ease; }
 .map-pin-disc { position: absolute; inset: 0; display: block; border-radius: 50%; overflow: hidden; }
+/* An uncertain main site (ADR 0033): a ring of dashes in the pin's own paint, just outside its halo. Doubt is the outline's, never the colour's (PLAN §27.1). */
+.map-pin-doubt { position: absolute; left: -5px; top: -5px; display: block; overflow: visible; pointer-events: none; }
+.map-pin-doubt circle { fill: none; stroke: var(--pin); stroke-width: 2; stroke-dasharray: 3.2 2.6; stroke-linecap: round; }
 .map-pin-glyph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; pointer-events: none; }
 .map-pin-glyph svg { width: 13px; height: 13px; }
 .map-pin-dot { display: block; width: 6px; height: 6px; border-radius: 50%; background: #fff; }

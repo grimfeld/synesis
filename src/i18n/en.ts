@@ -935,6 +935,9 @@ export const en = {
   map_legend_hide: "Hide legend",
   map_legend_kinds: "Kinds",
   map_legend_colour: "Colour",
+  /** The legend's part on doubt (ADR 0033): a dashed pin, and later a rough Border's soft edge. */
+  map_legend_doubt: "How sure",
+  map_legend_uncertain_site: "Uncertain site",
   map_type: "Map type",
   map_type_opts: { atlas: "Atlas", topographic: "Topographic" } as Record<string, string>,
   journey_stops: "Stops",

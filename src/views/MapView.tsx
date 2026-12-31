@@ -32,6 +32,7 @@ import {
   kindOf,
   labelStyle,
   legendKinds,
+  pinOutline,
   pinPaint,
   positionsOf,
   placeBooks,
@@ -43,6 +44,7 @@ import {
   type KindDef,
   type Extent,
   type LatLon,
+  type PinOutline,
   type PinPaint,
   type PlaceFacts,
   type RoutePoint,
@@ -92,6 +94,8 @@ function placeHtml(o: {
   paint: PinPaint;
   stops: number[] | undefined;
   stopColor: string | undefined;
+  /** Dashed where its main site is uncertain (`pinOutline`); a Cluster's is solid. */
+  outline?: PinOutline;
   /** A Cluster (PLAN §48): drawn as its lead's pin, named "Jerusalem +3", standing for `ids`. */
   cluster?: { ids: string[]; name: string };
 }): string {
@@ -105,12 +109,20 @@ function placeHtml(o: {
     o.stops ? "is-stop" : "",
     o.cluster ? "map-cluster" : "",
   ].filter(Boolean);
+  const outline = o.outline ?? "solid";
+  // A ring of dashes in the pin's own paint, outside its halo: the doubt is
+  // the outline's and never the colour's (PLAN §27.1).
+  const doubt =
+    outline === "dashed"
+      ? `<svg class="map-pin-doubt" width="${PIN_SIZE + 10}" height="${PIN_SIZE + 10}" viewBox="0 0 ${PIN_SIZE + 10} ${PIN_SIZE + 10}" aria-hidden="true">` +
+        `<circle cx="${PIN_SIZE / 2 + 5}" cy="${PIN_SIZE / 2 + 5}" r="${PIN_SIZE / 2 + 4}"/></svg>`
+      : "";
   const wedges = splitWedges(o.colors.length, PIN_SIZE / 2)
     .map((d, i) => `<path d="${d}" fill="${esc(o.colors[i])}"/>`)
     .join("");
   const glyph = o.kind ? pinIconSvg(o.kind.icon, 13) : `<span class="map-pin-dot"></span>`;
   const pin = pinned
-    ? `<span class="map-pin"><svg class="map-pin-disc" width="${PIN_SIZE}" height="${PIN_SIZE}" viewBox="0 0 ${PIN_SIZE} ${PIN_SIZE}" aria-hidden="true">${wedges}</svg>` +
+    ? `<span class="map-pin">${doubt}<svg class="map-pin-disc" width="${PIN_SIZE}" height="${PIN_SIZE}" viewBox="0 0 ${PIN_SIZE} ${PIN_SIZE}" aria-hidden="true">${wedges}</svg>` +
       `<span class="map-pin-glyph">${glyph}</span>` +
       (o.paint.more ? `<span class="map-pin-more">+</span>` : "") +
       (o.stops
@@ -122,7 +134,7 @@ function placeHtml(o: {
     ? `data-testid="map-cluster" data-ids="${esc(o.cluster.ids.join(" "))}" data-count="${o.cluster.ids.length}"`
     : `data-testid="map-pin"`;
   return (
-    `<div class="${classes.join(" ")}" ${cluster} data-id="${esc(o.id)}" data-kind="${esc(o.kind?.name ?? "")}" ` +
+    `<div class="${classes.join(" ")}" ${cluster} data-id="${esc(o.id)}" data-kind="${esc(o.kind?.name ?? "")}" data-outline="${outline}" ` +
     `data-colors="${o.paint.tokens.join(" ")}" style="--pin:${esc(o.colors[0])}">` +
     pin +
     `<span class="map-name">${esc(o.cluster?.name ?? o.title)}</span></div>`
@@ -278,6 +290,8 @@ export function MapView() {
   const places = useMemo(() => placesData ?? [], [placesData]);
   placesById.current = new Map(places.map((p) => [p.id, p]));
   const rawFacts = useMemo(() => factsData ?? [], [factsData]);
+  // Each Place's row, by id: how sure its main site is, for its pin and card.
+  const factById = useMemo(() => new Map(rawFacts.map((f) => [f.doc, f])), [rawFacts]);
   const journeys = useMemo(() => journeysData ?? [], [journeysData]);
 
   // The engine returns one row per Place; the filters want lookups by id.
@@ -595,6 +609,20 @@ export function MapView() {
     lastGroups.current = next;
     return next;
   }, [clusterPins, zoom]);
+  // A dashed pin is drawn: a Place alone, with a pin, whose main site is
+  // uncertain. The legend explains it only then; a Cluster's pin is never dashed.
+  const dashedDrawn = useMemo(
+    () =>
+      groups.some((g) => {
+        const id = g.members[0].id;
+        return (
+          g.members.length === 1 &&
+          (hasPin(kindById.get(id) ?? null) || numbersOf.has(id)) &&
+          pinOutline(factById.get(id)?.site_certainty) === "dashed"
+        );
+      }),
+    [groups, kindById, numbersOf, factById],
+  );
 
   /**
    * A Cluster clicked or entered: zoom until its pins that can part stand
@@ -723,7 +751,16 @@ export function MapView() {
         key: p.id,
         at: grp.at,
         className: "map-place-icon",
-        html: placeHtml({ id: p.id, title: p.title, kind, colors, paint, stops, stopColor: route ? cssVar(route, placeColor) : undefined }),
+        html: placeHtml({
+          id: p.id,
+          title: p.title,
+          kind,
+          colors,
+          paint,
+          stops,
+          stopColor: route ? cssVar(route, placeColor) : undefined,
+          outline: pinOutline(factById.get(p.id)?.site_certainty),
+        }),
         title: p.title,
         onOpen: (by) => openCard.current(p.id, by),
         onDouble: () => openPage.current(p.id),
@@ -790,7 +827,7 @@ export function MapView() {
       });
     }
     ms.set([...arrows, ...events]);
-  }, [ready, shown, groups, marks, matches, filterKey, sliding, routes, routeColorOf, numbersOf, skinTick, kindById, mf.colorBy, mf.colored, facts, t, lang]);
+  }, [ready, shown, groups, marks, matches, filterKey, sliding, routes, routeColorOf, numbersOf, skinTick, kindById, mf.colorBy, mf.colored, facts, factById, t, lang]);
 
   // The zoom the pins are grouped for, as `data-zoom` writes it, once they are
   // drawn (the effect above runs first): tests wait for the two to agree.
@@ -913,8 +950,8 @@ export function MapView() {
   }, [cardOf, shown, regionNamesAt]);
   const card = useMemo(() => {
     const doc = cardOf && (placesById.current.get(cardOf.id) ?? s.docsById.get(cardOf.id));
-    return doc ? pinCard({ doc, kind: kindById.get(doc.id) ?? null, rows: rows ?? [] }) : null;
-  }, [cardOf, s.docsById, kindById, rows]);
+    return doc ? pinCard({ doc, kind: kindById.get(doc.id) ?? null, rows: rows ?? [], site: factById.get(doc.id) }) : null;
+  }, [cardOf, s.docsById, kindById, rows, factById]);
   // What it lists (#437): from what the Map has loaded already; in a Period,
   // only the Events and Characters the Period keeps, as the Map does.
   const contents = useMemo(() => {
@@ -927,7 +964,7 @@ export function MapView() {
       docs: s.docsById,
       rows: rows ?? [],
       journeys,
-      fact: rawFacts.find((f) => f.doc === card.id),
+      fact: factById.get(card.id),
       period: periodSet
         ? {
             events: inPeriod.eventsIn,
@@ -936,7 +973,7 @@ export function MapView() {
           }
         : null,
     });
-  }, [card, datedData, s.docsById, rows, journeys, rawFacts, periodSet, inPeriod]);
+  }, [card, datedData, s.docsById, rows, journeys, factById, periodSet, inPeriod]);
   // The first lines of its page, as a Board card shows them (`boardExcerpts`).
   const cardPath = card ? (placesById.current.get(card.id) ?? s.docsById.get(card.id))?.path : undefined;
   // Kept with its path, so another Place's card never shows these lines.
@@ -1263,6 +1300,7 @@ export function MapView() {
                 kinds={legend.kinds}
                 plain={legend.plain}
                 other={legend.other}
+                uncertain={dashedDrawn}
                 colorBy={mf.colorBy}
                 colored={mf.colored.map((v) => ({
                   value: v,
