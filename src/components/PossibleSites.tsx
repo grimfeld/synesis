@@ -74,6 +74,8 @@ export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string })
   const [focusNext, setFocusNext] = useState<FocusNext | null>(null);
   // How many edits were asked for here: only the last one moves the focus.
   const asked = useRef(0);
+  // The sites removed here: Remove pressed again before the row went is as asked.
+  const removed = useRef(new Set<string>());
   // The dialog, open to add a site or to edit one, and the button that opened it.
   const [dialog, setDialog] = useState<{ site: PlaceSite | null } | null>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -108,16 +110,22 @@ export function PossibleSites({ doc, fm }: { doc: DocumentPayload; fm: string })
 
   /**
    * Write what `edit` changes, in one save, after those asked for before it,
-   * and answer what became of it; the focus then goes to `done`, once it is
-   * as asked, or to `refused` (`null`: it stays in the dialog), unless another
-   * edit was asked for since.
+   * and answer what became of it. One that no longer fits what they left is
+   * said, but for a Remove of a site removed already. The focus then goes to
+   * `done`, once it is as asked, or to `refused` (`null`: it stays in the
+   * dialog), unless another edit was asked for since.
    */
   const save = async (edit: SiteEdit, done: FocusNext, refused: FocusNext | null) => {
     const turn = ++asked.current;
     setFocusNext(null);
     const outcome = await editSites(doc.summary.id, edit, main && siteRef(main));
     if (outcome === "written") setEdited(true);
-    if (turn === asked.current) setFocusNext(outcome === "written" || outcome === "unchanged" ? done : refused);
+    const key = edit.kind === "remove" ? siteKey(edit.site) : null;
+    if (key && outcome === "written") removed.current.add(key);
+    const again = outcome === "stale" && !!key && removed.current.has(key);
+    if (outcome === "stale" && !again) toast.error(t.sites.changed);
+    const asAsked = outcome === "written" || outcome === "unchanged" || again;
+    if (turn === asked.current) setFocusNext(asAsked ? done : refused);
     return outcome;
   };
   const useAsMain = (s: PlaceSite) =>

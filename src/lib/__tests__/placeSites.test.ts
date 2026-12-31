@@ -136,9 +136,9 @@ describe("stillApplies", () => {
     expect([now, swapped, gone].map((p) => stillApplies(p, use))).toEqual([true, true, false]);
   });
 
-  it("a site to remove: unless it is the main one; gone already, it is as asked", () => {
+  it("a site to remove: while it is there and not the main one", () => {
     const remove = { kind: "remove", site: latrun } as const;
-    expect([now, swapped, gone].map((p) => stillApplies(p, remove))).toEqual([true, false, true]);
+    expect([now, swapped, gone].map((p) => stillApplies(p, remove))).toEqual([true, false, false]);
   });
 
   it("the word on the main site: while that one is the main one", () => {

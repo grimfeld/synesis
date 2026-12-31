@@ -372,6 +372,44 @@ describe("Possible sites", () => {
     site("Abu").should("have.focus");
   });
 
+  it("Remove of a site that a waiting edit renamed changes nothing, and that is said", () => {
+    openPlace("Emmaus", LATRUN);
+    const held = holdSave();
+    useMain("El Qubeibeh").click();
+    site("El Qubeibeh").should("have.attr", "data-main");
+    saving(held);
+    editSite("Latrun").click();
+    nameBox().clear().type("Latrun abbey");
+    saveSite();
+    nameBox().type("{esc}");
+    dialog().should("not.exist");
+    removeSite("Latrun").click();
+    cy.then(() => held.letGo());
+    cy.contains("[data-sonner-toast]", "Nothing was changed").should("be.visible");
+    names(["El Qubeibeh", "Qalunya", "Emmaus Nicopolis", "Latrun abbey"]);
+    file("Emmaus").should("contain", 'possible_sites: ["Latrun abbey (31.838, 34.98)"]');
+  });
+
+  it("a cancelled dialog whose site is there already leaves the focus to the choice made since", () => {
+    openPlace("Emmaus", LATRUN);
+    const held = holdSave();
+    sure().click();
+    level("likely").click();
+    cy.menuClosed();
+    saving(held);
+    adder().click();
+    nameBox().type("Latrun");
+    coords().type("31.838, 34.98");
+    saveSite();
+    nameBox().type("{esc}");
+    dialog().should("not.exist");
+    useMain("El Qubeibeh").click();
+    cy.then(() => held.letGo());
+    cy.contains("[data-sonner-toast]", "already").should("be.visible");
+    site("El Qubeibeh").should("have.attr", "data-main");
+    site("El Qubeibeh").should("have.focus");
+  });
+
   it("choices still waiting when the Place is left go to that Place", () => {
     openPlace("Emmaus", LATRUN);
     file("Ephesus").then((before) => {

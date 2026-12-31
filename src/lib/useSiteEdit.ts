@@ -17,8 +17,8 @@ import { useTieWrite } from "./useTieWrite";
  * the user's word on the site as it is. An edit asked for while another of
  * the same page is being saved waits its turn (`inTurn`), and is worked out
  * from what that one left. One that no longer means what the user chose then
- * (`stillApplies`; `main` is the main site the page showed) changes nothing,
- * a toast says so, and it answers `stale`.
+ * (`stillApplies`; `main` is the main site the page showed) changes nothing
+ * and answers `stale`: the caller says so.
  */
 export function useSiteEdit() {
   const t = useT();
@@ -37,10 +37,7 @@ export function useSiteEdit() {
           left = "fm" in next ? next.kept : next.unreadable;
           return "fm" in next ? next.fm : null;
         });
-        if (stale && outcome) {
-          toast.error(t.sites.changed);
-          return "stale" as const;
-        }
+        if (stale && outcome) return "stale" as const;
         if (left && outcome) {
           toast.error(t.ties_edit.unreadable(propertyLabel(left, t)), { id: "tie-save-failed" });
         }

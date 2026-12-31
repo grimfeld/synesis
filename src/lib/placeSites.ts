@@ -53,18 +53,15 @@ const named = (p: PlaceSites, r: SiteRef) =>
  * Whether `e`, chosen when the page showed `main` as the main site, still
  * means the same on a Place whose sites are now `p`: an edit asked for before
  * it may have taken its site away or made another the main one. The word on
- * how sure a site is names none, so it is held to `main`. A site to remove
- * that is gone already is as asked. An `update` whose site is gone is said by
- * its dialog, which keeps what was typed.
+ * how sure a site is names none, so it is held to `main`. An `update` whose
+ * site is gone is said by its dialog, which keeps what was typed.
  */
 export function stillApplies(p: PlaceSites, e: SiteEdit, main?: SiteRef): boolean {
   switch (e.kind) {
     case "use_main":
       return named(p, e.site).length > 0;
-    case "remove": {
-      const sites = named(p, e.site);
-      return sites.length === 0 || sites.some((s) => !s.main);
-    }
+    case "remove":
+      return named(p, e.site).some((s) => !s.main);
     case "certainty":
       return !main || named(p, main).some((s) => s.main);
     default:
