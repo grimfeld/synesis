@@ -48,6 +48,7 @@ export function SearchList<M>({
   loaded,
   wide = false,
   cut = false,
+  alignEnd = false,
   onChoose,
   onShowOnly,
 }: {
@@ -64,6 +65,8 @@ export function SearchList<M>({
   wide?: boolean;
   /** Long titles are cut, the full one in the tooltip, rather than wrapped. */
   cut?: boolean;
+  /** The list ends where the box does and opens leftwards: for a box near the right end. */
+  alignEnd?: boolean;
   /** A match was chosen; the list has closed and the box emptied. */
   onChoose: (m: M) => void;
   /** "Show only matches" was chosen with this text; the box keeps the focus. */
@@ -137,7 +140,10 @@ export function SearchList<M>({
       {open && (
         <div
           data-testid={`${testid}-list`}
-          className="absolute left-0 top-full z-30 mt-1 w-80 max-w-[calc(100vw-1rem)] rounded-lg border bg-popover text-popover-foreground shadow-md"
+          className={cn(
+            "absolute top-full z-30 mt-1 w-80 max-w-[calc(100vw-1rem)] rounded-lg border bg-popover text-popover-foreground shadow-md",
+            alignEnd ? "right-0" : "left-0",
+          )}
         >
           {none ? (
             <p data-testid={`${testid}-none`} className="min-w-0 px-3 py-2 text-xs break-words text-muted-foreground">

@@ -76,7 +76,9 @@ export function MapSearch({ kindById, drawn, bordered, loaded, wide = false, onG
       loaded={loaded}
       wide={wide}
       cut
-      onChoose={choose}
+      // In the header the box is near the right end.
+      alignEnd={!wide}
+      onChoose={({ doc }) => onGo(doc.id)}
       onShowOnly={onShowOnly}
     />
   );

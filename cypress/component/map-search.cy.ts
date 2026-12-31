@@ -50,6 +50,11 @@ describe("Map search", () => {
     });
     active(0);
     cy.get<number>("@all").then((n) => cy.get(pins).should("have.length", n));
+    // The box is near the right end: its list opens leftwards, inside the Map's view.
+    cy.get(list).should(($l) => {
+      const view = $l[0].ownerDocument.querySelector("[data-testid=map]")!.getBoundingClientRect();
+      expect($l[0].getBoundingClientRect().right).to.be.lte(view.right);
+    });
   });
 
   it("goes to the Place chosen and opens its card, the focus in it, the filters as they were", () => {
