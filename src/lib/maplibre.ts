@@ -169,10 +169,11 @@ async function loadHeights(params: { url: string }, abort: AbortController) {
 }
 
 /**
- * The heights maplibre-contour reads: closer than this it enlarges them itself.
- * Past zoom 11 the bundle has nothing finer anyway.
+ * The closest heights maplibre-contour reads, enlarged exactly (`enlarge`)
+ * past the bundle's own zooms; closer than this it enlarges them itself.
+ * The contours' own tiles stop here too (`contourSource`).
  */
-const CONTOUR_DEM_MAX_ZOOM = 11;
+const CONTOUR_DEM_MAX_ZOOM = 14;
 
 /**
  * Topographic's contours, made by maplibre-contour on the main thread (its

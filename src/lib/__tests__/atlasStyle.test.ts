@@ -76,7 +76,7 @@ describe("the relief's sources and layers", () => {
     const s = reliefSources();
     expect(Object.keys(s)).toEqual(["atlas-heights-tint", "atlas-heights-shade"]);
     for (const src of Object.values(s)) {
-      expect(src).toMatchObject({ type: "raster-dem", encoding: "terrarium", tileSize: 256, minzoom: 3, maxzoom: 14 });
+      expect(src).toMatchObject({ type: "raster-dem", encoding: "terrarium", tileSize: 256, minzoom: 3, maxzoom: 15 });
       expect(src.tiles).toEqual(["heights://{z}/{x}/{y}"]);
     }
   });
@@ -172,7 +172,7 @@ describe("Topographic", () => {
 
   it("reads its contours from the app's own protocol, from zoom 5", () => {
     const src = contourSource("contours-contour://{z}/{x}/{y}?thresholds=5*500*1000");
-    expect(src).toEqual({ type: "vector", tiles: ["contours-contour://{z}/{x}/{y}?thresholds=5*500*1000"], minzoom: 5, maxzoom: 13 });
+    expect(src).toEqual({ type: "vector", tiles: ["contours-contour://{z}/{x}/{y}?thresholds=5*500*1000"], minzoom: 5, maxzoom: 14 });
   });
 
   it("draws contour lines, majors stronger, and labels the majors in metres", () => {

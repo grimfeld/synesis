@@ -1,10 +1,11 @@
 // The Map's height tiles at every zoom (ADR 0030): what the Map's relief
 // draws from. The bundle (`public/atlas/heights`, indexed in `atlas.json`)
 // holds three areas, each at its own zooms (`planTile`); a tile it lacks is
-// made here from the nearest coarser tile it has, enlarged smoothly
-// (`enlarge`), so the ground grows soft rather than blank. A closer area eases
-// into the coarser heights around it (`blendInside`). Past the widest area the
-// land is flat, and the heights fade out towards its limit (`fadeAtLimit`).
+// made here from the nearest coarser tile it has, enlarged smoothly and
+// through its heights (`enlarge`), so the ground grows soft rather than
+// blank. A closer area eases into the coarser heights around it
+// (`blendInside`). Past the widest area the land is flat, and the heights
+// fade out towards its limit (`fadeAtLimit`).
 //
 // Pure: `maplibre.ts` fetches and decodes the pictures and hands them here.
 import type { AtlasData } from "./atlasStyle";
@@ -37,22 +38,56 @@ function bspline(t: number): [number, number, number, number] {
   return [(1 - t) ** 3 / 6, (3 * t3 - 6 * t2 + 4) / 6, (-3 * t3 + 3 * t2 + 3 * t + 1) / 6, t3 / 6];
 }
 
+/**
+ * How many source pixels `enlarge` gathers past the spline's four, on every
+ * side, for its prefilter: the filter's start-up error shrinks by
+ * `PREFILTER_POLE` each pixel, so 10 leave it under a millionth.
+ */
+export const PREFILTER_MARGIN = 10;
+/** The cubic B-spline prefilter's pole, √3 − 2. */
+const PREFILTER_POLE = Math.sqrt(3) - 2;
+
+/**
+ * Turn `n` heights, `step` apart from `start` in `c`, into cubic B-spline
+ * coefficients, in place: the curve through them then passes through every
+ * height rather than near it (Unser's recursive filter, mirrored ends).
+ */
+function prefilter(c: Float64Array, start: number, n: number, step: number) {
+  const z = PREFILTER_POLE;
+  const at = (k: number) => start + k * step;
+  if (n < 2) return;
+  for (let k = 0; k < n; k++) c[at(k)] *= 6;
+  // Causal: started from the sum the mirrored line would give, cut where z^k is negligible.
+  let sum = c[at(0)];
+  let zk = z;
+  for (let k = 1; k < n && Math.abs(zk) > 1e-9; k++, zk *= z) sum += zk * c[at(k)];
+  c[at(0)] = sum;
+  for (let k = 1; k < n; k++) c[at(k)] += z * c[at(k - 1)];
+  // Anticausal.
+  c[at(n - 1)] = (z / (z * z - 1)) * (c[at(n - 1)] + z * c[at(n - 2)]);
+  for (let k = n - 2; k >= 0; k--) c[at(k)] = z * (c[at(k + 1)] - c[at(k)]);
+}
+
 /** Where a target pixel's centre falls on the source zoom's pixel grid, along one axis. */
 function sourceAt(tile: number, i: number, scale: number, size: number): number {
   return (tile * size + i + 0.5) / scale - 0.5;
 }
 
+/** The source pixels, first and last along one axis, that `enlarge` gathers for target tile `tile`. */
+function gathered(tile: number, scale: number, size: number): [number, number] {
+  return [
+    Math.floor(sourceAt(tile, 0, scale, size)) - 1 - PREFILTER_MARGIN,
+    Math.floor(sourceAt(tile, size - 1, scale, size)) + 2 + PREFILTER_MARGIN,
+  ];
+}
+
 /**
  * The source tiles `enlarge` reads for `target`: `src` and those of its
- * neighbours the smoothing reaches into.
+ * neighbours the smoothing and its prefilter reach into.
  */
 export function neededTiles(target: TileId, src: TileId, size = TILE_SIZE): TileId[] {
   const s = 2 ** (target.z - src.z);
-  const span = (t: number) => {
-    const lo = Math.floor((Math.floor(sourceAt(t, 0, s, size)) - 1) / size);
-    const hi = Math.floor((Math.floor(sourceAt(t, size - 1, s, size)) + 2) / size);
-    return [lo, hi];
-  };
+  const span = (t: number) => gathered(t, s, size).map((p) => Math.floor(p / size));
   const [x0, x1] = span(target.x);
   const [y0, y1] = span(target.y);
   const out: TileId[] = [];
@@ -62,8 +97,11 @@ export function neededTiles(target: TileId, src: TileId, size = TILE_SIZE): Tile
 
 /**
  * The heights of `target`, a tile at a closer zoom than `src`, enlarged from
- * `src` with a cubic B-spline: smooth, with no steps between pixels or where
- * two source tiles meet. `read` gives a source-zoom tile's heights, row by
+ * `src` with a cubic B-spline through the source's heights: exact at the
+ * source's points, smooth between them, with no steps between pixels or where
+ * two source tiles meet. The heights are prefiltered into the spline's
+ * coefficients first, over a margin read from the neighbouring tiles
+ * (`PREFILTER_MARGIN`). `read` gives a source-zoom tile's heights, row by
  * row, or null where the bundle has none; there the edge of `src` is held.
  */
 export function enlarge(
@@ -74,12 +112,12 @@ export function enlarge(
 ): Float32Array {
   const s = 2 ** (target.z - src.z);
   const home = read(src);
-  // The block of source pixels the target's smoothing reads, gathered once.
-  const bx = Math.floor(sourceAt(target.x, 0, s, size)) - 1;
-  const by = Math.floor(sourceAt(target.y, 0, s, size)) - 1;
-  const bw = Math.floor(sourceAt(target.x, size - 1, s, size)) + 3 - bx;
-  const bh = Math.floor(sourceAt(target.y, size - 1, s, size)) + 3 - by;
-  const block = new Float32Array(bw * bh);
+  // The block of source pixels the target's smoothing and prefilter read, gathered once.
+  const [bx, xEnd] = gathered(target.x, s, size);
+  const [by, yEnd] = gathered(target.y, s, size);
+  const bw = xEnd + 1 - bx;
+  const bh = yEnd + 1 - by;
+  const block = new Float64Array(bw * bh);
   const tiles = new Map<string, Float32Array | null>();
   const [ox, oy] = [src.x * size, src.y * size];
   for (let j = 0; j < bh; j++)
@@ -97,6 +135,8 @@ export function enlarge(
       }
       block[j * bw + i] = t ? t[(gy - ty * size) * size + (gx - tx * size)] : 0;
     }
+  for (let j = 0; j < bh; j++) prefilter(block, j * bw, bw, 1);
+  for (let i = 0; i < bw; i++) prefilter(block, i, bh, bw);
   const out = new Float32Array(size * size);
   const cols = Array.from({ length: size }, (_, i) => {
     const u = sourceAt(target.x, i, s, size);
