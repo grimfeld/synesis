@@ -16,7 +16,7 @@ import { TypeDot } from "@/components/DocLink";
 import { Input } from "@/components/ui/input";
 
 /** The matches listed at once; the list says how many more there are. */
-export const MATCHES_SHOWN = 50;
+const MATCHES_SHOWN = 50;
 
 /** One match as the list shows it. */
 export interface SearchOption {

@@ -12,6 +12,7 @@ import { mapMatchState, searchPlaces, type PlaceMatch } from "@/lib/mapSearch";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
+import { useKindName } from "@/components/KindPicker";
 import { SearchList, type SearchOption } from "@/components/SearchList";
 
 /** What the search needs from the Map, wherever its box is. */
@@ -20,7 +21,7 @@ export type MapSearchProps = {
   kindById: Map<string, KindDef | null>;
   /** The Places the Map draws now, by pin or by their Border's name. */
   drawn: Set<string>;
-  /** The Places with a Border the Map can draw. */
+  /** The Places with no position and a Border the Map can draw. */
   bordered: Set<string>;
   /** The Places and their Borders are read: until then no match can say where it is. */
   loaded: boolean;
@@ -35,6 +36,7 @@ export type MapSearchProps = {
 export function MapSearch({ kindById, drawn, bordered, loaded, wide = false, onGo, onShowOnly }: MapSearchProps) {
   const s = useStore();
   const t = useT();
+  const nameOfKind = useKindName();
   // Every name a Place has, its Aliases included.
   const { data: names } = useQuery<NameEntry[]>({
     key: [],
@@ -46,7 +48,7 @@ export function MapSearch({ kindById, drawn, bordered, loaded, wide = false, onG
   const describe = ({ doc, alias }: PlaceMatch): SearchOption => {
     const state = mapMatchState(doc, facts);
     const kind = kindById.get(doc.id);
-    const kindName = kind ? (kind.label ?? t.place_kind[kind.name] ?? kind.name) : t.types.place;
+    const kindName = kind ? nameOfKind(kind) : t.types.place;
     return {
       doc,
       detail: alias ? `${kindName} · ${t.map_search_alias(alias)}` : kindName,
@@ -66,7 +68,8 @@ export function MapSearch({ kindById, drawn, bordered, loaded, wide = false, onG
       }}
       find={find}
       describe={describe}
-      loaded={loaded}
+      // Until the names are read, a match by Alias alone is not there to be found.
+      loaded={loaded && !!names}
       wide={wide}
       cut
       // In the header the box is near the right end.

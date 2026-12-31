@@ -59,7 +59,7 @@ export function mapMatchState(
   f: {
     /** The Places the Map draws now, by pin or by their Border's name. */
     drawn: Set<string>;
-    /** The Places with a Border the Map can draw. */
+    /** The Places with no position and a Border the Map can draw. */
     bordered: Set<string>;
   },
 ): MapMatchState {
