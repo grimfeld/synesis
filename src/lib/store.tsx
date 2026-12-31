@@ -36,6 +36,7 @@ import { NO_PERIOD_FILTER, type Period, type PeriodFilter } from "./period";
 import type { MapFollow } from "./mapFollow";
 import { COLOR_BY, NO_MAP_FILTERS, type ColorBy, type CustomKind, type MapFilters } from "./map";
 import { mapTypeOf, type MapType } from "./atlasStyle";
+import { distanceUnitOf, type DistanceUnit } from "./mapFollow";
 import { RELOAD_EVERYTHING } from "./query";
 import {
   activePane,
@@ -240,6 +241,9 @@ interface Store {
   /** How the Map is drawn on this Device (ADR 0030): Atlas or Topographic. */
   mapType: MapType;
   setMapType: (t: MapType) => void;
+  /** What the Map counts distances in on this Device (spec #544). */
+  distanceUnit: DistanceUnit;
+  setDistanceUnit: (u: DistanceUnit) => void;
   /**
    * Which face of a Composition is showing: the talk, the Board, or both side
    * by side (PLAN §22). Store state rather than a route, so Back to a
@@ -845,6 +849,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     api.setMapType(t).catch((e) => toast.error(String(e)));
   }, []);
 
+  const distanceUnit = distanceUnitOf(settings?.distance_unit);
+  const setDistanceUnit = useCallback((u: DistanceUnit) => {
+    setSettings((st) => st && { ...st, distance_unit: u });
+    api.setDistanceUnit(u).catch((e) => toast.error(String(e)));
+  }, []);
+
   const setReadingMode = useCallback((b: boolean) => {
     setReadingModeState(b);
     writeFlag(READING_MODE_KEY, b);
@@ -972,6 +982,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setMapFollow,
     mapType,
     setMapType,
+    distanceUnit,
+    setDistanceUnit,
     setPanelOpen,
     setSourceMode,
     setReadingMode,

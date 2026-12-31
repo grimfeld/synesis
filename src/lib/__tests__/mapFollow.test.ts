@@ -1,7 +1,8 @@
 // Following a Journey on the Map (spec #544): the steps the follow panel goes
 // through, and the keys that move it.
 import { describe, expect, it } from "vitest";
-import { journeySteps, stepAfterKey } from "../mapFollow";
+import type { DatedProperty, DocSummary, DocType, EventLink } from "../api";
+import { distanceKm, distanceUnitOf, inUnit, journeySteps, stepAfterKey, stepEvents, stepLegs } from "../mapFollow";
 
 const stop = (
   target: string,
@@ -73,5 +74,160 @@ describe("stepAfterKey", () => {
 
   it("ignores other keys", () => {
     expect(stepAfterKey("Enter", 2, 5)).toBeNull();
+  });
+});
+
+describe("distanceKm", () => {
+  it("is the straight line over the Earth, London to Paris about 344 km", () => {
+    expect(distanceKm([51.5074, -0.1278], [48.8566, 2.3522])).toBeCloseTo(343.6, 0);
+  });
+
+  it("is about 111 km for a degree of latitude, and 0 to the same point", () => {
+    expect(distanceKm([10, 20], [11, 20])).toBeCloseTo(111.19, 1);
+    expect(distanceKm([36.2, 36.16], [36.2, 36.16])).toBe(0);
+  });
+});
+
+describe("inUnit", () => {
+  it("keeps kilometres, and counts a mile as 1.609344 km", () => {
+    expect(inUnit(100, "kilometres")).toBe(100);
+    expect(inUnit(1.609344, "miles")).toBeCloseTo(1, 9);
+  });
+});
+
+describe("distanceUnitOf", () => {
+  it("is miles once chosen, else kilometres, whatever an older or later file says", () => {
+    expect(distanceUnitOf("miles")).toBe("miles");
+    expect(distanceUnitOf("kilometres")).toBe("kilometres");
+    expect(distanceUnitOf(undefined)).toBe("kilometres");
+    expect(distanceUnitOf("leagues")).toBe("kilometres");
+  });
+});
+
+describe("stepLegs", () => {
+  it("has no distance before the first Stop, and one from the Stop before after it", () => {
+    const steps = journeySteps([PAUL[0], PAUL[2], PAUL[4]]);
+    const legs = stepLegs(steps, [null, null, null]);
+    expect(legs[0]).toBeNull();
+    expect(legs[1]).toMatchObject({ from: 0, past: false });
+    expect(legs[1]!.km).toBeCloseTo(distanceKm([36.2, 36.16], [37.9, 22.9]), 6);
+    expect(legs[2]).toMatchObject({ from: 1, past: false });
+  });
+
+  it("gives a Stop with no position no distance, and counts the next from the last Stop that has one", () => {
+    const legs = stepLegs(journeySteps(PAUL), [0, null, 0, null, 0]);
+    expect(legs[1]).toBeNull();
+    // Corinth, after Troas: from Antioch, and it says it passed a Stop.
+    expect(legs[2]).toMatchObject({ from: 0, past: true });
+    expect(legs[3]).toBeNull();
+    expect(legs[4]).toMatchObject({ from: 2, past: true });
+  });
+
+  it("has no distance until a Stop has a position", () => {
+    const steps = journeySteps([PAUL[1], PAUL[3], PAUL[0]]);
+    expect(stepLegs(steps, [null, null, null])).toEqual([null, null, null]);
+  });
+
+  it("climbs or descends by the heights of the two Stops, in metres", () => {
+    const steps = journeySteps([PAUL[0], PAUL[2], PAUL[4]]);
+    const legs = stepLegs(steps, [80, 754.4, 80]);
+    expect(legs[1]!.climb).toBeCloseTo(674.4, 6);
+    expect(legs[2]!.climb).toBeCloseTo(-674.4, 6);
+  });
+
+  it("has no climb where a height is not known", () => {
+    const steps = journeySteps([PAUL[0], PAUL[2]]);
+    expect(stepLegs(steps, [80, null])[1]!.climb).toBeNull();
+    expect(stepLegs(steps, [])[1]!.climb).toBeNull();
+  });
+});
+
+const doc = (id: string, type: DocType, title = id): DocSummary => ({
+  id,
+  path: `${id}.md`,
+  title,
+  label: title,
+  type,
+  mtime: 0,
+  book: null,
+  chapter: null,
+  verse: null,
+  lat: null,
+  lon: null,
+  first_verse: null,
+  start: null,
+  end: null,
+});
+const date = (d: DocSummary, name: string, year: number, month: number | null = null): DatedProperty => ({
+  doc: d,
+  name,
+  text: `${year} CE`,
+  date: { year, month, day: null, certainty: "exact" },
+  precision: month ? "month" : "year",
+});
+
+describe("stepEvents", () => {
+  // Paul's second missionary journey, 49 to 52 CE, naming Paul.
+  const journey = doc("j", "journey");
+  const inCorinth = doc("inCorinth", "event", "Paul in Corinth");
+  const gallio = doc("gallio", "event", "Gallio proconsul");
+  const earthquake = doc("quake", "event", "An earthquake");
+  const later = doc("later", "event", "Paul back in Corinth");
+  const undated = doc("undated", "event", "A letter");
+  const council = doc("council", "event", "Council");
+  const docs = new Map([journey, inCorinth, gallio, earthquake, later, undated, council].map((d) => [d.id, d]));
+  const rows: DatedProperty[] = [
+    date(journey, "start", 49),
+    date(journey, "end", 52),
+    date(gallio, "start", 51),
+    date(inCorinth, "start", 50),
+    date(inCorinth, "end", 52),
+    date(earthquake, "start", 60),
+    date(later, "start", 57),
+    // In the last year, late in it: the Journey's "52 CE" is the whole year.
+    date(council, "start", 52, 10),
+  ];
+  const at = (event: string, subject: string): EventLink => ({ event, subject, tie: "place" });
+  const naming = (event: string, subject: string): EventLink => ({ event, subject, tie: "character" });
+  const links: EventLink[] = [
+    at("gallio", "corinth"),
+    at("inCorinth", "corinth"),
+    naming("inCorinth", "paul"),
+    at("quake", "corinth"),
+    at("later", "corinth"),
+    naming("later", "paul"),
+    at("undated", "corinth"),
+    naming("undated", "paul"),
+    at("council", "jerusalem"),
+    // A Character tie is not a Place.
+    naming("gallio", "corinth-as-character"),
+  ];
+  const titles = (m: ReturnType<typeof stepEvents>, place: string) => (m.get(place) ?? []).map((e) => e.doc.title);
+
+  it("keeps the Events at the Place in the Journey's Dates or naming its Characters, those naming them first", () => {
+    const m = stepEvents({ journey: "j", characters: ["paul"], links, rows, docs });
+    // Naming Paul first (in date order, the undated last), then the others of its years.
+    expect(titles(m, "corinth")).toEqual(["Paul in Corinth", "Paul back in Corinth", "A letter", "Gallio proconsul"]);
+    expect(m.get("corinth")!.map((e) => e.names)).toEqual([true, true, true, false]);
+  });
+
+  it("counts an Event in the Journey's last year, late in that year", () => {
+    const m = stepEvents({ journey: "j", characters: ["paul"], links, rows, docs });
+    expect(titles(m, "jerusalem")).toEqual(["Council"]);
+  });
+
+  it("keeps only the Events naming its Characters when the Journey has no Dates", () => {
+    const m = stepEvents({ journey: "j", characters: ["paul"], links, rows: rows.filter((r) => r.doc.id !== "j"), docs });
+    expect(titles(m, "corinth")).toEqual(["Paul in Corinth", "Paul back in Corinth", "A letter"]);
+  });
+
+  it("keeps only the Events of its years when it names no Character", () => {
+    const m = stepEvents({ journey: "j", characters: [], links, rows, docs });
+    expect(titles(m, "corinth")).toEqual(["Paul in Corinth", "Gallio proconsul"]);
+  });
+
+  it("has nothing for a Place with no Event", () => {
+    const m = stepEvents({ journey: "j", characters: ["paul"], links, rows, docs });
+    expect(m.get("antioch")).toBeUndefined();
   });
 });

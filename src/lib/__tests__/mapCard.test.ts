@@ -203,8 +203,8 @@ describe("cardContents", () => {
     docs: new Map([temple, fall, pentecost, census, birth, jerusalem, bethlehem, corinth, judah].map((d) => [d.id, d])),
     rows: [when(temple, "start", -1033), when(fall, "start", -606), when(pentecost, "start", 33), when(birth, "start", -1)],
     journeys: [
-      { doc: exodus, stops: [stop(corinth), stop(null)] },
-      { doc: second, stops: [stop(corinth), stop(jerusalem), stop(jerusalem)] },
+      { doc: exodus, stops: [stop(corinth), stop(null)], characters: [] },
+      { doc: second, stops: [stop(corinth), stop(jerusalem), stop(jerusalem)], characters: [] },
     ],
     fact: { doc: jerusalem.id, kind: "settlement", tags: [], books: [10, 40], mentions: 12 },
   };

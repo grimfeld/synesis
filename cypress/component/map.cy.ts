@@ -361,6 +361,88 @@ describe("Map: following a Journey", () => {
   });
 });
 
+/** The follow panel's row of the Stop numbered `n`. */
+const stopRow = (n: number) => cy.get(`[data-testid=map-follow-stop][data-n=${n}]`);
+/** Its distance from the Stop before, read as a number (`data-distance`, in the unit shown). */
+const distance = (n: number) =>
+  stopRow(n).find("[data-testid=map-follow-distance]").then(($d) => Number($d.attr("data-distance")));
+/** The titles of the Events a Stop lists, in order. */
+const stopEvents = (n: number) =>
+  stopRow(n).then(($r) => [...$r.find("[data-testid=map-follow-event]")].map((el) => el.textContent));
+
+describe("Map: what each Stop shows", () => {
+  beforeEach(() => cy.openApp());
+
+  it("shows the straight-line distance from the Stop before, in kilometres, and the climb or descent", () => {
+    openMap();
+    followJourney(PAUL);
+    // The first Stop has no Stop before it.
+    stopRow(1).find("[data-testid=map-follow-distance]").should("not.exist");
+    stopRow(1).find("[data-testid=map-follow-climb]").should("not.exist");
+    // Ephesus to Jerusalem: about 994 km in a straight line, up to Jerusalem's ~750 m.
+    stopRow(5).find("[data-testid=map-follow-distance]").should("contain", "km").and("not.contain", "last Stop drawn");
+    distance(5).should("be.within", 985, 1005);
+    stopRow(5).find("[data-testid=map-follow-climb]").should("have.attr", "data-way", "climb").and("contain", "m");
+    stopRow(5)
+      .find("[data-testid=map-follow-climb]")
+      .should(($c) => expect(Number($c.attr("data-metres"))).to.be.within(500, 900));
+    // Jerusalem to Antioch: about 500 km, down.
+    distance(6).should("be.within", 490, 510);
+    stopRow(6).find("[data-testid=map-follow-climb]").should("have.attr", "data-way", "descent");
+  });
+
+  it("keeps a Stop with no position, says why, and counts the next from the last Stop drawn", () => {
+    openMap();
+    followJourney(PAUL);
+    stopRow(2).find("[data-testid=map-follow-why]").should("have.attr", "data-status", "no_coords").and("not.be.empty");
+    stopRow(2).find("[data-testid=map-follow-distance]").should("not.exist");
+    // Corinth after Troas: from Antioch, about 1,194 km, and it says so.
+    stopRow(3).find("[data-testid=map-follow-distance]").should("have.attr", "data-from", ANTIOCH).and("contain", "Antioch");
+    distance(3).should("be.within", 1180, 1210);
+    // Ephesus follows a drawn Stop: from Corinth, no word about it.
+    stopRow(4).find("[data-testid=map-follow-distance]").should("not.have.attr", "data-from");
+    distance(4).should("be.within", 380, 400);
+  });
+
+  it("lists the Events there in the Journey's Dates or naming its Characters, those naming them first", () => {
+    openMap();
+    followJourney(PAUL);
+    // Paul in Corinth names Paul; Gallio names no one but falls in c. 49-52 CE.
+    stopEvents(3).should("deep.equal", ["Paul in Corinth", "Gallio proconsul of Achaia"]);
+    stopRow(3).find("[data-testid=map-follow-event]").first().should("have.attr", "data-names", "true");
+    stopRow(3).find("[data-testid=map-follow-event]").last().should("have.attr", "data-names", "false");
+    stopEvents(4).should("deep.equal", ["Paul in Ephesus"]);
+    // Jerusalem's Events are of other years and name neither Paul nor Timothy.
+    stopEvents(5).should("deep.equal", []);
+  });
+
+  it("skips no Event for a Period", () => {
+    openMap();
+    followJourney(PAUL);
+    // David's years: the Journey and every Event at its Stops lie outside them.
+    cy.get("[data-testid=period]").click();
+    cy.get("[data-testid=period-from]").type("1100");
+    cy.get("[data-testid=period-to]").type("1000");
+    cy.closePopover();
+    cy.get(`[data-testid=map] [data-testid=map-pin][data-id=${CORINTH}]`).should("exist");
+    stopEvents(3).should("deep.equal", ["Paul in Corinth", "Gallio proconsul of Achaia"]);
+    stopEvents(4).should("deep.equal", ["Paul in Ephesus"]);
+  });
+
+  it("counts in miles once Settings says so, and keeps the choice", () => {
+    cy.runCommand("Go to Settings");
+    cy.get("[data-testid=settings-distance-unit]").should("contain", "Kilometres").click();
+    cy.get("[data-testid=settings-distance-unit-miles]").click();
+    cy.get("[data-testid=settings-distance-unit]").should("contain", "Miles").and("have.focus");
+    cy.bridge<{ distance_unit?: string }>("get_settings").its("distance_unit").should("equal", "miles");
+    openMap();
+    followJourney(PAUL);
+    // Ephesus to Jerusalem: about 994 km, 618 miles.
+    stopRow(5).find("[data-testid=map-follow-distance]").should("contain", "mi").and("not.contain", "km");
+    distance(5).should("be.within", 610, 625);
+  });
+});
+
 describe("Map: a Place's card", () => {
   beforeEach(() => cy.openApp());
 

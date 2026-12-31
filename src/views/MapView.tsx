@@ -50,7 +50,7 @@ import {
   type RoutePoint,
 } from "@/lib/map";
 import { pinIconSvg } from "@/lib/pinIcons";
-import { journeySteps } from "@/lib/mapFollow";
+import { journeySteps, stepEvents, stepLegs, type StepEvent } from "@/lib/mapFollow";
 import type { PeriodFilter } from "@/lib/period";
 import { clusterEvents, clusterPaint, clustersAt, clusterZoom, type Cluster, type ClusterPin } from "@/lib/mapClusters";
 import { mapInPeriod, type EventMark } from "@/lib/mapPeriod";
@@ -71,6 +71,7 @@ import { ViewHeader } from "@/components/ViewHeader";
 import { MapFilters } from "@/components/MapFilters";
 import { MapJourneys } from "@/components/MapJourneys";
 import { MapFollowPanel } from "@/components/MapFollowPanel";
+import { MapFollowStep } from "@/components/MapFollowStep";
 import { MapLegend } from "@/components/MapLegend";
 import { MapTypeChoice } from "@/components/MapTypeChoice";
 import { MapCannotDraw } from "@/components/MapCannotDraw";
@@ -387,6 +388,35 @@ export function MapView() {
     [follow, journeys],
   );
   const steps = useMemo(() => (followed ? journeySteps(followed.stops) : []), [followed]);
+  // Each step's height, read from the bundled terrain once it is followed,
+  // for the climb or descent from the Stop before (#553). Kept with the
+  // positions they were read at, so another Journey's never show.
+  const heightsKey = steps.map((st) => st.at?.join(",") ?? "").join(";");
+  const [stepHeights, setStepHeights] = useState<{ key: string; h: (number | null)[] } | null>(null);
+  const stepsNow = useRef(steps);
+  stepsNow.current = steps;
+  useEffect(() => {
+    const at = stepsNow.current.map((st) => st.at);
+    if (!at.some(Boolean)) return;
+    let live = true;
+    Promise.all(
+      at.map((p) =>
+        p
+          ? placeHeight(p).catch((e) => {
+              console.warn("The height of a Stop could not be read:", e);
+              return null;
+            })
+          : null,
+      ),
+    ).then((h) => live && setStepHeights({ key: heightsKey, h }));
+    return () => {
+      live = false;
+    };
+  }, [heightsKey]);
+  const legs = useMemo(
+    () => stepLegs(steps, stepHeights?.key === heightsKey ? stepHeights.h : []),
+    [steps, stepHeights, heightsKey],
+  );
   const followAt = follow ? Math.max(0, Math.min(follow.at, steps.length - 1)) : 0;
   // The Place the current step stands at, when it can be drawn: its pin is marked.
   const currentPlace = steps[followAt]?.at ? steps[followAt].place : null;
@@ -1142,6 +1172,21 @@ export function MapView() {
   }, [revealed, places, byFilters, inPeriod.regions]);
 
   // ---- Following a Journey (spec #544) -------------------------------------
+  // The Events at each of its Places that belong to it (#553): in its Dates
+  // or naming its Characters, whatever the Period says.
+  const followEvents = useMemo(
+    () =>
+      followed
+        ? stepEvents({
+            journey: followed.doc.id,
+            characters: followed.characters,
+            links: datedData?.links ?? [],
+            rows: rows ?? [],
+            docs: s.docsById,
+          })
+        : new Map<string, StepEvent[]>(),
+    [followed, datedData?.links, rows, s.docsById],
+  );
   // Follow: the Journey is drawn and fitted, the panel opens on its first
   // Stop. What closing puts back is taken now, unless another Journey is
   // being followed already: then it is the view and filters from before that.
@@ -1350,6 +1395,20 @@ export function MapView() {
             onEdit={() => openPage.current(followed.doc.id)}
             editLabel={t.map_follow_edit}
             focus={followOpened > 0}
+            details={(st, i) => {
+              const leg = legs[i];
+              const from = leg ? steps[leg.from] : null;
+              return (
+                <MapFollowStep
+                  step={st}
+                  leg={leg}
+                  fromTitle={from?.title ?? null}
+                  fromPlace={from?.place ?? null}
+                  events={(st.place && followEvents.get(st.place)) || []}
+                  unit={s.distanceUnit}
+                />
+              );
+            }}
           />
         )}
         {ready && map.current && card && cardAt && (

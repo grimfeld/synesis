@@ -773,6 +773,26 @@ pub fn map_type_or_atlas<'de, D: serde::Deserializer<'de>>(d: D) -> Result<MapTy
     Ok(serde_json::from_value(Value::deserialize(d)?).unwrap_or_default())
 }
 
+/// What the Map's distances are counted in on this Device (spec #544):
+/// kilometres, the default, or miles. Kept in the app settings, never in the
+/// Vault; heights stay in metres.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DistanceUnit {
+    #[default]
+    Kilometres,
+    Miles,
+}
+
+/// Reads the distance unit from the settings file, where a value this version
+/// does not know is kilometres rather than a settings file that fails to load,
+/// as [`map_type_or_atlas`] does. Setting one stays strict.
+pub fn distance_unit_or_kilometres<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<DistanceUnit, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(d)?).unwrap_or_default())
+}
+
 /// After a Device was removed (`pairing_remove`, `forget_device`): its
 /// folder is no longer counted, so publish every document only it had
 /// published, in the short steps merges take
@@ -896,6 +916,40 @@ mod tests {
         assert_eq!(
             read(json!({ "map_type": "topographic" })),
             MapType::Topographic
+        );
+    }
+
+    #[test]
+    fn distances_are_in_kilometres_until_miles_are_chosen() {
+        assert_eq!(DistanceUnit::default(), DistanceUnit::Kilometres);
+        assert_eq!(
+            serde_json::to_value(DistanceUnit::Kilometres).unwrap(),
+            json!("kilometres")
+        );
+        assert_eq!(
+            serde_json::to_value(DistanceUnit::Miles).unwrap(),
+            json!("miles")
+        );
+        // Strict when set: a unit the app does not know is refused.
+        assert!(serde_json::from_value::<DistanceUnit>(json!("leagues")).is_err());
+    }
+
+    #[test]
+    fn a_settings_file_with_no_or_an_unknown_distance_unit_reads_as_kilometres() {
+        #[derive(Deserialize)]
+        struct Settings {
+            #[serde(default, deserialize_with = "distance_unit_or_kilometres")]
+            distance_unit: DistanceUnit,
+        }
+        let read = |v: Value| serde_json::from_value::<Settings>(v).unwrap().distance_unit;
+        assert_eq!(read(json!({})), DistanceUnit::Kilometres);
+        assert_eq!(
+            read(json!({ "distance_unit": "leagues" })),
+            DistanceUnit::Kilometres
+        );
+        assert_eq!(
+            read(json!({ "distance_unit": "miles" })),
+            DistanceUnit::Miles
         );
     }
 
