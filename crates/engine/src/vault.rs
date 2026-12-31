@@ -3216,6 +3216,9 @@ impl Vault {
             Query::DocTags => Answer::DocTags(self.index.doc_tags()?),
             Query::Journeys => Answer::Journeys(self.index.journeys()?),
             Query::PlaceFacts => Answer::PlaceFacts(self.index.place_facts()?),
+            Query::PlacesCiting { book, chapter } => {
+                Answer::Ids(self.index.places_citing(book, chapter)?)
+            }
             Query::KindSuggestions => Answer::KindSuggestions(self.kind_suggestions()?),
             Query::PlaceLinks { ids } => Answer::PlaceLinks(self.place_links(ids.as_deref())?),
             Query::Borders => Answer::Borders(self.borders()?),

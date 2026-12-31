@@ -3,7 +3,7 @@
 // the Places it links to in its text, by title or by Alias, as the engine
 // resolved each link; a Place on a Board does not count (PLAN §17.6), and the
 // payload holds only the file's own links. Kept free of React for `test:unit`.
-import type { DocumentPayload, LinkRange } from "./api";
+import type { BookMeta, DocSummary, DocumentPayload, LinkRange } from "./api";
 import { clippingCitation } from "./linkText";
 import { placeView, viewOf, type Extent, type LatLon } from "./map";
 import type { PlacesOf } from "./panes";
@@ -24,6 +24,22 @@ export function placesOfDocument(doc: Pick<DocumentPayload, "summary" | "frontma
   const ids = linkedPlaceIds(doc.links);
   if (ids.length === 0) return null;
   const title = doc.summary.type === "clipping" ? clippingCitation(doc.frontmatter) || doc.summary.label : doc.summary.title;
+  return { title, ids };
+}
+
+/**
+ * What Show Places on map opens for a Chapter's or a Book's page (#564): its
+ * name as its page says it ("Acts 16", "Acts") and `ids`, the Places linked to
+ * by the documents citing it (`api.placesCiting`); null when there are none.
+ */
+export function placesOfScripture(
+  sum: Pick<DocSummary, "type" | "book" | "chapter" | "title">,
+  books: Pick<BookMeta, "number" | "name">[],
+  ids: string[],
+): PlacesOf | null {
+  if (ids.length === 0) return null;
+  const name = books.find((b) => b.number === sum.book)?.name ?? sum.title;
+  const title = sum.type === "chapter" && sum.chapter ? `${name} ${sum.chapter}` : name;
   return { title, ids };
 }
 

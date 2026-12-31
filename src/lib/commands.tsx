@@ -39,7 +39,7 @@ import {
   Merge,
 } from "lucide-react";
 import { api, CREATABLE_TYPES, WRITING_TYPES, type DocType } from "@/lib/api";
-import { placesOfDocument } from "@/lib/placesOf";
+import { placesOfDocument, placesOfScripture } from "@/lib/placesOf";
 import { useStore } from "@/lib/store";
 import { useHasKin } from "@/lib/useHasKin";
 import { IS_MAC } from "@/lib/keys";
@@ -347,7 +347,8 @@ export function useCommands(): Command[] {
       // Show Places on map (#563): the Map on the Places a Writing links to in
       // its text, as its header's button; read when run, so the palette pays
       // nothing for it. A page that links to none says so.
-      const type = s.docsById.get(id)?.type;
+      const here = s.docsById.get(id);
+      const type = here?.type;
       if (type === "note" || type === "clipping" || type === "composition")
         list.push({
           id: "doc.places_on_map",
@@ -365,6 +366,27 @@ export function useCommands(): Command[] {
               })
               .catch((e) => toast.error(String(e))),
         });
+      // The same on a Chapter's or a Book's page (#564), one Command for the
+      // Tutorials to name: the Places linked to by the documents citing it.
+      else if (here && here.book && (type === "chapter" || type === "book")) {
+        const chapter = type === "chapter" ? (here.chapter ?? undefined) : undefined;
+        list.push({
+          id: "doc.places_on_map",
+          title: t.places_on_map,
+          group: "navigate",
+          icon: MapPin,
+          keywords: "map places where locations geography pins show cited passage chapter book",
+          run: () =>
+            void api
+              .placesCiting(here.book!, chapter)
+              .then((ids) => {
+                const places = placesOfScripture(here, s.books, ids);
+                if (places) s.navigate({ kind: "map", places });
+                else toast(t.places_on_map_none_cited);
+              })
+              .catch((e) => toast.error(String(e))),
+        });
+      }
       // The Family tree focused on this Character (#155): only on a Character
       // with kin, as the Hub's button (`useHasKin`, one rule for both).
       if (characterHasKin)

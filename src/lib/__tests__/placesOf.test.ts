@@ -2,7 +2,7 @@
 // and the view the Map opens on for them.
 import { describe, expect, it } from "vitest";
 import type { DocSummary, LinkRange } from "../api";
-import { linkedPlaceIds, placesOfDocument, placesOfView, type PlaceWhere } from "../placesOf";
+import { linkedPlaceIds, placesOfDocument, placesOfScripture, placesOfView, type PlaceWhere } from "../placesOf";
 
 function summary(id: string, title: string, type: DocSummary["type"]): DocSummary {
   return {
@@ -117,5 +117,32 @@ describe("placesOfView: where the Map goes for the Places of a page", () => {
 
   it("moves nowhere when none of them has a position", () => {
     expect(placesOfView(["a", "b"], where({}))).toEqual({ box: null, unplaced: ["a", "b"] });
+  });
+});
+
+describe("placesOfScripture: the Places of a Chapter's or a Book's page (#564)", () => {
+  const acts = { number: 44, name: "Actes" };
+  const page = (type: DocSummary["type"], chapter: number | null): DocSummary => ({
+    ...summary("s", "Acts", type),
+    book: 44,
+    chapter,
+  });
+
+  it("names a Chapter by its Book in the app's language and its number", () => {
+    expect(placesOfScripture(page("chapter", 16), [acts], ["p-phi"])).toEqual({
+      title: "Actes 16",
+      ids: ["p-phi"],
+    });
+  });
+
+  it("names a Book by its name alone", () => {
+    expect(placesOfScripture(page("book", null), [acts], ["p-phi", "p-rome"])).toEqual({
+      title: "Actes",
+      ids: ["p-phi", "p-rome"],
+    });
+  });
+
+  it("is null when no citing document links a Place, so the button is off", () => {
+    expect(placesOfScripture(page("chapter", 16), [acts], [])).toBeNull();
   });
 });
