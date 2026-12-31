@@ -163,9 +163,56 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map] .map-route").should("not.exist");
     cy.tutorialNext();
 
-    // 7. A Period, typed or dragged, shows the Events of those years beside
-    //    their Places; the Timeline shows the same Period; Clear brings all back.
+    // 7. Follow Paul's second missionary journey: the panel and its Stops,
+    //    Troas kept with why, Corinth's distance from Antioch and its Events,
+    //    no Next on the last Stop, Previous back; closing puts the view back.
     cy.tutorialStep(6);
+    mapSettled();
+    cy.get("[data-testid=map]").then(($m) => {
+      const before = { center: $m.attr("data-center"), zoom: $m.attr("data-zoom") };
+      cy.get("[data-testid=map-journeys]").click();
+      cy.contains("[data-testid=map-journey]", "Paul's second missionary journey")
+        .parent()
+        .find("[data-testid=map-journey-follow]")
+        .click();
+      cy.get("[data-testid=map-follow]").should("be.visible").and("have.focus");
+      cy.get("[data-testid=map-follow-title]").should("have.text", "Paul's second missionary journey");
+      cy.get("[data-testid=map-follow-stop]").should("have.length", 6);
+      cy.get("[data-testid=map] .map-route").should("have.length.greaterThan", 0);
+      cy.get("[data-testid=map] [data-testid=map-pin][data-current=true]").should("contain", "Antioch");
+      cy.get("[data-testid=map-follow-next]").click();
+      cy.get("[data-testid=map-follow-stop][aria-current=step] [data-testid=map-follow-stop-title]").should("have.text", "Troas");
+      cy.get("[data-testid=map-follow-stop][aria-current=step] [data-testid=map-follow-why]").should("have.attr", "data-status", "no_coords");
+      cy.get("[data-testid=map] [data-testid=map-pin][data-current=true]").should("not.exist");
+      cy.get("[data-testid=map-follow-next]").click();
+      cy.get("[data-testid=map-follow-stop][aria-current=step]").within(() => {
+        cy.get("[data-testid=map-follow-stop-title]").should("have.text", "Corinth");
+        cy.get("[data-testid=map-follow-distance]").should("contain", "Antioch").and("contain", "km");
+        cy.get("[data-testid=map-follow-climb]").should("exist");
+        cy.get("[data-testid=map-follow-event]").then(($e) =>
+          expect([...$e].map((el) => el.textContent)).to.deep.equal(["Paul in Corinth", "Gallio proconsul of Achaia"]),
+        );
+      });
+      cy.get("[data-testid=map] [data-testid=map-pin][data-current=true]").should("contain", "Corinth");
+      for (let i = 0; i < 3; i++) cy.get("[data-testid=map-follow-next]").click();
+      cy.get("[data-testid=map-follow-stop][aria-current=step]").should("have.attr", "data-n", "6");
+      cy.get("[data-testid=map-follow-next]").should("not.exist");
+      cy.get("[data-testid=map-follow-previous]").click();
+      cy.get("[data-testid=map-follow-stop][aria-current=step] [data-testid=map-follow-stop-title]").should("have.text", "Jerusalem");
+      cy.get("[data-testid=map-follow-stop][data-n=4]").click();
+      cy.get("[data-testid=map] [data-testid=map-pin][data-current=true]").should("contain", "Ephesus");
+      cy.get("[data-testid=map-follow-close]").click();
+      cy.get("[data-testid=map-follow]").should("not.exist");
+      cy.get("[data-testid=map-journeys]").should("have.focus").and("have.attr", "data-active", "0");
+      cy.get("[data-testid=map] .map-route").should("not.exist");
+      mapSettled();
+      cy.get("[data-testid=map]").should("have.attr", "data-center", before.center).and("have.attr", "data-zoom", before.zoom);
+    });
+    cy.tutorialNext();
+
+    // 8. A Period, typed or dragged, shows the Events of those years beside
+    //    their Places; the Timeline shows the same Period; Clear brings all back.
+    cy.tutorialStep(7);
     cy.get("[data-testid=map] [data-testid=map-event], [data-testid=map] [data-testid=map-cluster-events]").should("not.exist");
     cy.get("[data-testid=period]").click();
     cy.get("[data-testid=period-from]").type("1100");
@@ -212,9 +259,9 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map] [data-testid=map-event]").should("not.exist");
     cy.tutorialNext();
 
-    // 8. A Place's kind is picked on its Hub, or made there; the gazetteer fills
+    // 9. A Place's kind is picked on its Hub, or made there; the gazetteer fills
     //    in the rest, after naming what it would change.
-    cy.tutorialStep(7);
+    cy.tutorialStep(8);
     cy.openDoc("Patmos");
     cy.hubTitle("Patmos");
     cy.get("[data-testid=kind-picker]").should("have.attr", "data-kind", "region").click();
@@ -231,8 +278,8 @@ describe("Tutorial: Map & Journeys", () => {
     cy.contains("Every Place the gazetteer knows already has a kind.").should("exist");
     cy.tutorialNext();
 
-    // 9. Troas has no coordinates: Set location from the bundled list puts it on the Map.
-    cy.tutorialStep(8);
+    // 10. Troas has no coordinates: Set location from the bundled list puts it on the Map.
+    cy.tutorialStep(9);
     cy.get("[data-testid=map] .map-name").should("not.contain", "Troas");
     cy.openDoc("Troas");
     cy.hubTitle("Troas");
@@ -264,8 +311,8 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map] .map-name").should("contain", "Troas");
     cy.tutorialNext();
 
-    // 10. A region's Border: drawn from its Hub, filled on the Map, edited, deleted.
-    cy.tutorialStep(9);
+    // 11. A region's Border: drawn from its Hub, filled on the Map, edited, deleted.
+    cy.tutorialStep(10);
     cy.openDoc("Egypt");
     cy.hubTitle("Egypt");
     cy.get("[data-testid=hub-border-draw]").should("contain", "Draw Border").click();
@@ -317,9 +364,9 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=border-none]").should("exist");
     cy.tutorialNext();
 
-    // 11. A chosen region draws its Border and the Places inside it, and its
+    // 12. A chosen region draws its Border and the Places inside it, and its
     //    Border only in the years of its own Dates.
-    cy.tutorialStep(10);
+    cy.tutorialStep(11);
     cy.runCommand("Go to Map");
     // Drawing Egypt's Border left the Map on Egypt: every Place again, Corinth included.
     mapFitted();
@@ -358,9 +405,9 @@ describe("Tutorial: Map & Journeys", () => {
     cy.docByTitle("Corinth").then((p) => cy.get(drawnSelector(p.id)).should("exist"));
     cy.tutorialNext();
 
-    // 12. A picked Bible place says which it is, with Aliases, and carries its
+    // 13. A picked Bible place says which it is, with Aliases, and carries its
     //     ID; the Stop picker then offers both Antiochs as the user's own (PLAN §43).
-    cy.tutorialStep(11);
+    cy.tutorialStep(12);
     cy.tutorialCommand("create.place");
     cy.get("[data-testid=gazetteer] input").type("Antioch");
     // The Vault has one of the places of this name; the others stay pickable.
@@ -400,9 +447,9 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=journey-stop-close]").click();
     cy.tutorialNext();
 
-    // 13. The New Place dialog says the Vault has Ephesus, by its French name,
+    // 14. The New Place dialog says the Vault has Ephesus, by its French name,
     //     and opens it; a second one could still be created (PLAN §43).
-    cy.tutorialStep(12);
+    cy.tutorialStep(13);
     cy.tutorialCommand("create.place");
     cy.get("[data-testid=gazetteer] input").type("Éphèse");
     cy.get("[data-testid=place-known] [data-testid=place-known-place]")
@@ -415,10 +462,10 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=hub-header] [data-testid=doc-title]").should("have.focus");
     cy.tutorialNext();
 
-    // 14. A link to a missing page: the dialog that creates it offers the
+    // 15. A link to a missing page: the dialog that creates it offers the
     //     Bible places list for a Place, searched by the link's name; the page
     //     keeps the link's title, so the link resolves to it (PLAN §43).
-    cy.tutorialStep(13);
+    cy.tutorialStep(14);
     cy.bridge("create_document", { docType: "note", title: "On the road to Lystra", fields: {}, body: "Paul came to [[Lystra]].\n" });
     cy.get("[data-testid=group-unresolved]").click();
     cy.get("[data-testid=unresolved-item]").contains("Lystra").click();
@@ -441,10 +488,10 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map] .map-name").should("contain", "Lystra");
     cy.tutorialNext();
 
-    // 15. Emmaus' possible sites: the main one and how sure it is, a swap that
+    // 16. Emmaus' possible sites: the main one and how sure it is, a swap that
     //     moves the Place and is taken back, the user's own word, and a site
     //     of the user's own added, edited and removed (PLAN §47).
-    cy.tutorialStep(14);
+    cy.tutorialStep(15);
     cy.openDoc("Emmaus", { exact: true });
     cy.hubTitle("Emmaus");
     const siteNames = (expected: string[]) =>
@@ -501,9 +548,9 @@ describe("Tutorial: Map & Journeys", () => {
     );
     cy.tutorialNext();
 
-    // 16. Two pages of one place made one (ADR 0032, PLAN §49): the files
+    // 17. Two pages of one place made one (ADR 0032, PLAN §49): the files
     //     are named first, Troas is kept, and Undo brings both pages back.
-    cy.tutorialStep(15);
+    cy.tutorialStep(16);
     cy.tutorialCommand("create.place");
     cy.get("[data-testid=new-doc-title]").type("Alexandria Troas");
     cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
@@ -537,8 +584,8 @@ describe("Tutorial: Map & Journeys", () => {
     });
     cy.tutorialNext();
 
-    // 17. Do it once: a Journey through a Place the gazetteer makes, kind and all.
-    cy.tutorialStep(16);
+    // 18. Do it once: a Journey through a Place the gazetteer makes, kind and all.
+    cy.tutorialStep(17);
     cy.tutorialCommand("create.journey");
     cy.get("[data-testid=new-doc-title]").type("Paul's first journey");
     cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
@@ -562,6 +609,10 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=journey-stop-close]").click();
     cy.get("[data-testid=journey-show-on-map]").click();
     cy.get("[data-testid=map] .map-route").should("have.length.greaterThan", 0);
+    // Show on map follows it, from the first Stop.
+    cy.get("[data-testid=map-follow-title]").should("have.text", "Paul's first journey");
+    cy.get("[data-testid=map-follow-stop]").should("have.length", 3);
+    cy.get("[data-testid=map-follow-stop][aria-current=step]").should("have.attr", "data-n", "1");
     // Fitted to the whole route: every Stop is on screen, so its pin is drawn.
     mapSettled();
     for (const title of ["Antioch", "Philippi", "Corinth"]) pin(title).should("exist");

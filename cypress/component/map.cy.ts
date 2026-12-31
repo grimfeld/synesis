@@ -359,6 +359,84 @@ describe("Map: following a Journey", () => {
     cy.get("[data-testid=journey-show-on-map]").should("exist");
     cy.get("[data-testid=map]").should("not.exist");
   });
+
+  it("is a panel beside the route on a wide Map, not a sheet", () => {
+    openMap();
+    followJourney(PAUL);
+    follow().should("have.attr", "data-layout", "panel");
+  });
+
+  for (const width of [390, 320]) {
+    it(`is a sheet from the bottom on a ${width}px phone, the current Place above it and Previous and Next in reach`, () => {
+      cy.viewport(width, 700);
+      cy.openApp();
+      cy.get("[data-sidebar=trigger]").first().click();
+      cy.get("[data-testid=nav-map]").click();
+      cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+      mapFitted();
+      followJourney(PAUL);
+      follow().should("have.attr", "data-layout", "sheet");
+      /** The sheet stands on the Map's bottom edge, the whole width, at most half the screen. */
+      const onBottom = () =>
+        cy.get("[data-testid=map]").then(($m) => {
+          const m = $m[0].getBoundingClientRect();
+          follow().should(($f) => {
+            const f = $f[0].getBoundingClientRect();
+            expect(f.bottom, "on the bottom edge").to.be.closeTo(m.bottom, 1);
+            expect(f.left, "the whole width").to.be.closeTo(m.left, 1);
+            expect(f.right).to.be.closeTo(m.right, 1);
+            expect(f.height, "at most half the screen").to.be.at.most($f[0].ownerDocument.defaultView!.innerHeight / 2);
+          });
+        });
+      /** The current Place's pin on the Map, above the sheet. */
+      const aboveSheet = (place: string) =>
+        cy.get("[data-testid=map]").then(($m) => {
+          const m = $m[0].getBoundingClientRect();
+          cy.get(`[data-testid=map] [data-testid=map-pin][data-id=${place}] .map-pin`).should(($p) => {
+            const p = $p[0].getBoundingClientRect();
+            const f = $p[0].ownerDocument.querySelector("[data-testid=map-follow]")!.getBoundingClientRect();
+            expect(p.bottom, "above the sheet").to.be.lessThan(f.top);
+            expect(p.top, "on the Map").to.be.greaterThan(m.top);
+            expect(p.left, "across the Map").to.be.greaterThan(m.left);
+            expect(p.right).to.be.lessThan(m.right);
+          });
+        });
+      /** Previous or Next, pressed where a finger finds it: no scrolling by the click. */
+      const press = (which: "previous" | "next") =>
+        cy.get(`[data-testid=map-follow-${which}]`).should("be.visible").click({ scrollBehavior: false });
+      onBottom();
+      mapSettled();
+      // The whole route fitted above the sheet, Stop 1 marked.
+      currentStop(1, ANTIOCH);
+      for (const id of [ANTIOCH, CORINTH, EPHESUS, JERUSALEM]) aboveSheet(id);
+      // The map type and legend behind the sheet are out of the tab order.
+      cy.get("[data-testid=map-type]").should("not.be.visible");
+      press("next");
+      press("next");
+      mapSettled();
+      currentStop(3, CORINTH);
+      aboveSheet(CORINTH);
+      // The current Stop's row in view in the sheet's list.
+      cy.get("[data-testid=map-follow-stop][aria-current=step]").then(($r) => {
+        const r = $r[0].getBoundingClientRect();
+        const list = $r[0].closest("ol")!.getBoundingClientRect();
+        expect(r.top).to.be.at.least(list.top - 1);
+        expect(r.top).to.be.lessThan(list.bottom);
+      });
+      for (let i = 0; i < 3; i++) press("next");
+      mapSettled();
+      currentStop(6, ANTIOCH);
+      aboveSheet(ANTIOCH);
+      press("previous");
+      mapSettled();
+      currentStop(5, JERUSALEM);
+      aboveSheet(JERUSALEM);
+      onBottom();
+      cy.get("[data-testid=map-follow-close]").click();
+      follow().should("not.exist");
+      cy.get("[data-testid=map-type]").should("be.visible");
+    });
+  }
 });
 
 /** The follow panel's row of the Stop numbered `n`. */

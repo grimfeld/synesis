@@ -400,6 +400,74 @@ describe("Map", () => {
       .and("contain", "6");
   });
 
+  // Following a Journey Stop to Stop (PLAN §54).
+  it("follows Paul's second missionary journey to the end and back, past Troas, which has no position", () => {
+    goToMap();
+    view().then((before) => {
+      cy.get("[data-testid=map-journeys]").click();
+      cy.contains("[data-testid=map-journey]", "Paul's second missionary journey")
+        .parent()
+        .find("[data-testid=map-journey-follow]")
+        .click();
+      cy.get("[data-testid=map-follow]").should("be.visible").and("have.focus");
+      cy.get("[data-testid=map-follow-title]").should("have.text", "Paul's second missionary journey");
+      cy.get("[data-testid=map-follow-stop]").should("have.length", 6);
+      cy.get("[data-testid=map] .map-route").should("have.length.greaterThan", 0);
+      /** The Stop marked current: its number and title in the panel, and its pin on the Map, or none. */
+      const current = (n: number, title: string, drawn: boolean) => {
+        cy.get("[data-testid=map-follow-stop][aria-current=step]")
+          .should("have.length", 1)
+          .and("have.attr", "data-n", String(n))
+          .find("[data-testid=map-follow-stop-title]")
+          .should("have.text", title);
+        if (drawn) {
+          mapSettled();
+          cy.get("[data-testid=map] [data-testid=map-pin][data-current=true]").should("have.length", 1).and("contain", title);
+        } else cy.get("[data-testid=map] [data-testid=map-pin][data-current=true]").should("not.exist");
+      };
+      const next = () => cy.get("[data-testid=map-follow-next]").click();
+      const previous = () => cy.get("[data-testid=map-follow-previous]").click();
+      const route: [string, boolean][] = [
+        ["Antioch", true],
+        ["Troas", false],
+        ["Corinth", true],
+        ["Ephesus", true],
+        ["Jerusalem", true],
+        ["Antioch", true],
+      ];
+      current(1, "Antioch", true);
+      cy.get("[data-testid=map-follow-previous]").should("not.exist");
+      // To the end: Troas stays in the list, says why, and moves nothing.
+      route.slice(1).forEach(([title, drawn], i) => {
+        cy.get("[data-testid=map]").then(($m) => {
+          const at = $m.attr("data-center");
+          next();
+          current(i + 2, title, drawn);
+          if (!drawn) {
+            cy.get("[data-testid=map-follow-stop][aria-current=step] [data-testid=map-follow-why]").should("have.attr", "data-status", "no_coords");
+            cy.get("[data-testid=map]").should("have.attr", "data-center", at);
+          }
+        });
+      });
+      // Corinth's distance is counted from Antioch, past Troas, and says so.
+      cy.get("[data-testid=map-follow-stop][data-n=3] [data-testid=map-follow-distance]").should("contain", "Antioch");
+      cy.get("[data-testid=map-follow-next]").should("not.exist");
+      // And back to the start, Troas again on the way.
+      for (let n = 5; n >= 1; n--) {
+        previous();
+        current(n, route[n - 1][0], route[n - 1][1]);
+      }
+      cy.get("[data-testid=map-follow-previous]").should("not.exist");
+      // Closing puts the view and the drawn Journeys back as they were.
+      cy.get("[data-testid=map-follow-close]").click();
+      cy.get("[data-testid=map-follow]").should("not.exist");
+      cy.get("[data-testid=map-journeys]").should("have.focus").and("have.attr", "data-active", "0");
+      cy.get("[data-testid=map] .map-route").should("not.exist");
+      mapSettled();
+      view().should("equal", before);
+    });
+  });
+
   // Read a drawn path's points back from its `d`, through its group's
   // transform (mapOverlay), in the map's own pixels.
   const pathPoints = (el: Element) => {
