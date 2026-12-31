@@ -26,6 +26,8 @@ const FILES: Record<string, string> = {
 };
 
 const strip = () => cy.get("[data-testid=map-places-of]");
+/** The Map holds the keyboard focus: the button pressed went with its page. */
+const mapFocused = () => cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
 const pinOf = (title: string) => cy.contains("[data-testid=map] [data-testid=map-pin]", title);
 /** The Map's centre once it rests, as [lat, lon], and its zoom. */
 const at = () =>
@@ -57,6 +59,7 @@ describe("Map: the Places of a page", () => {
     cy.openDoc("Paul abroad");
     showPlaces();
     strip().find("[data-testid=map-places-of-title]").should("have.text", "Places of Paul abroad");
+    mapFocused();
     // Jerusalem, Rome, Philippi (by its Alias) and Antioch, none dimmed; Corinth between them, dimmed.
     for (const title of ["Jerusalem", "Rome", "Philippi", "Antioch"]) pinOf(title).should("not.have.class", "is-dimmed");
     pinOf("Corinth").should("have.class", "is-dimmed");
@@ -69,7 +72,18 @@ describe("Map: the Places of a page", () => {
 
   it("counts its Place with no position in the strip, and lists it", () => {
     cy.openDoc("Paul abroad");
+    // Until the Map has loaded, the strip does not say that none has a position.
+    cy.document().then((doc) => {
+      const seen = { none: false };
+      const watch = new doc.defaultView!.MutationObserver(() => {
+        if (doc.querySelector("[data-testid=map-places-unplaced]")?.textContent?.includes("None has a position"))
+          seen.none = true;
+      });
+      watch.observe(doc.body, { subtree: true, childList: true, characterData: true });
+      cy.wrap(seen).as("seen");
+    });
     showPlaces();
+    cy.get("@seen").its("none").should("equal", false);
     cy.get("[data-testid=map-places-unplaced]").should("contain", "1 with no position").and("have.attr", "aria-expanded", "false");
     cy.get("[data-testid=map-places-unplaced-list]").should("not.exist");
     cy.get("[data-testid=map-places-unplaced]").click().should("have.attr", "aria-expanded", "true");
@@ -87,7 +101,7 @@ describe("Map: the Places of a page", () => {
       cy.get("[data-testid=map]").should("not.have.attr", "data-center", before.center);
       cy.get("[data-testid=map-places-close]").click();
       strip().should("not.exist");
-      cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+      mapFocused();
       mapSettled();
       cy.get("[data-testid=map]").should("have.attr", "data-center", before.center).and("have.attr", "data-zoom", before.zoom);
       cy.get("[data-testid=map] .is-dimmed").should("not.exist");
@@ -144,6 +158,7 @@ describe("Map: the Places of a page", () => {
       cy.openDoc("Lystra only");
       showPlaces();
       cy.get("[data-testid=map-places-unplaced]").should("contain", "None has a position");
+      mapFocused();
       cy.get("[data-testid=map]").should("have.attr", "data-center", before);
     });
   });
@@ -188,12 +203,13 @@ describe("Map: the Places of a page", () => {
     cy.get("[data-testid=doc-more]").click();
     cy.get("[data-testid=doc-places-map]").click();
     mapSettled();
+    mapFocused();
     strip().then(($s) => {
       const s = $s[0].getBoundingClientRect();
       expect(s.right, "inside the screen").to.be.at.most($s[0].ownerDocument.defaultView!.innerWidth + 0.5);
     });
     cy.get("[data-testid=map-places-close]").should("be.visible").click();
-    cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+    mapFocused();
   });
 
   it("from a Chapter fits the Places linked to by what cites it, and Back returns to the Chapter", () => {

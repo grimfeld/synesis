@@ -1262,41 +1262,11 @@ export function MapView() {
   const docsById = useRef(s.docsById);
   docsById.current = s.docsById;
   const loaded = !!placesData && !!journeysData && !!factsData && bordersSettled;
-  useEffect(() => {
-    const m = map.current;
-    if (!show || !ready || !m || !loaded) return;
-    let box: Extent | null = null;
-    let card: { id: string; focus: boolean; reveal: boolean } | null = null;
-    if ("journey" in show) {
-      const j = journeys.find((x) => x.doc.id === show.journey);
-      box = j ? viewOf(routePoints(j.stops).map((pt) => pt.at)) : null;
-    } else {
-      const id = show.place;
-      const doc = placesById.current.get(id) ?? docsById.current.get(id);
-      const border = borders.find((b) => b.doc === id && b.status === "ok");
-      box = placeView({
-        at: doc && doc.lat != null && doc.lon != null ? [doc.lat, doc.lon] : null,
-        border: border ? border.polygons.flat().flat() : null,
-        region: isRegion({ type: "place", kind: rawFacts.find((f) => f.doc === id)?.kind }),
-      });
-      // Its card, unless a Border is being drawn: then the Map only goes there.
-      if (box && !drawingRef.current) card = { id, focus: true, reveal: true };
-    }
-    // At once: the Map has just opened, and a phone's sheet then sees where its pin stands.
-    if (box) m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 0 });
-    // The button pressed is gone with its page: the focus goes to the card, else to the Map.
-    // A Cluster's list closes: the card and the list are never open together.
-    setListOf(null);
-    if (card) setCardOf(card);
-    else m.getCanvas().focus({ preventScroll: true });
-    replaceView({ kind: "map" });
-  }, [show, ready, loaded, journeys, borders, rawFacts, replaceView]);
-
-  // ---- The Places of a page (#563) -----------------------------------------
-  // Where each of them is: its pin, its Border, whether it is a region.
+  // Where a Place is: its pin, its Border, whether it is a region. For Show on
+  // map and for the Places of a page (#563).
   const whereOf = useCallback(
     (id: string): PlaceWhere => {
-      const doc = placesById.current.get(id);
+      const doc = placesById.current.get(id) ?? docsById.current.get(id);
       const border = borders.find((b) => b.doc === id && b.status === "ok");
       return {
         at: doc && doc.lat != null && doc.lon != null ? [doc.lat, doc.lon] : null,
@@ -1308,7 +1278,33 @@ export function MapView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [borders, rawFacts, places],
   );
-  const ofView = useMemo(() => (of ? placesOfView(of.ids, whereOf) : null), [of, whereOf]);
+  useEffect(() => {
+    const m = map.current;
+    if (!show || !ready || !m || !loaded) return;
+    let box: Extent | null = null;
+    let card: { id: string; focus: boolean; reveal: boolean } | null = null;
+    if ("journey" in show) {
+      const j = journeys.find((x) => x.doc.id === show.journey);
+      box = j ? viewOf(routePoints(j.stops).map((pt) => pt.at)) : null;
+    } else {
+      const id = show.place;
+      box = placeView(whereOf(id));
+      // Its card, unless a Border is being drawn: then the Map only goes there.
+      if (box && !drawingRef.current) card = { id, focus: true, reveal: true };
+    }
+    // At once: the Map has just opened, and a phone's sheet then sees where its pin stands.
+    if (box) m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 0 });
+    // The button pressed is gone with its page: the focus goes to the card, else to the Map.
+    // A Cluster's list closes: the card and the list are never open together.
+    setListOf(null);
+    if (card) setCardOf(card);
+    else m.getCanvas().focus({ preventScroll: true });
+    replaceView({ kind: "map" });
+  }, [show, ready, loaded, journeys, whereOf, replaceView]);
+
+  // ---- The Places of a page (#563) -----------------------------------------
+  // Until the Map has loaded, no Place is anywhere yet: the strip waits rather than say none has a position.
+  const ofView = useMemo(() => (of && loaded ? placesOfView(of.ids, whereOf) : null), [of, loaded, whereOf]);
   // The view before the Map went to them, which ✕ puts back; and the request it last went for.
   const before = useRef<{ center: [number, number]; zoom: number } | null>(null);
   const fittedOf = useRef<typeof of>(undefined);
@@ -1324,6 +1320,8 @@ export function MapView() {
     setListOf(null);
     // None of them on the Map: it stays where it was, and the strip says so.
     if (ofView.box) m.fitBounds(lngLatBounds(ofView.box), { maxZoom: FIT_MAX_ZOOM, duration: 0 });
+    // The button pressed is gone with its page: the focus goes to the Map.
+    m.getCanvas().focus({ preventScroll: true });
   }, [of, ofView, ready, loaded]);
   // Left (✕, or the Map asked for again): back to the view from before.
   useEffect(() => {
