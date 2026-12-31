@@ -348,8 +348,11 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=border-none]").should("exist");
     // A region known only by its Border has Show on map beside it, which fits
     // the Border with its card open. Its Border removed again, it leaves the Map.
-    cy.bridge("create_document", { docType: "place", title: "Edom", fields: { kind: "region" } });
-    cy.openDoc("Edom", { exact: true });
+    cy.runCommand("New Place");
+    cy.get("[data-testid=new-doc-title]").type("Edom");
+    cy.get("[data-testid=new-doc-form] [data-testid=kind-picker]").click();
+    cy.get("[data-testid=kind-option][data-kind=region]").click();
+    cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
     cy.hubTitle("Edom");
     cy.get("[data-testid=hub-border-rough]").click();
     cy.get("[data-testid=hub-map]").should("not.exist");
