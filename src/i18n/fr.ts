@@ -184,6 +184,10 @@ export const fr: Dict = {
   map_card_open_hub: "Ouvrir la page",
   map_card_hidden: "Masqué par un filtre, affiché tant que cette fiche est ouverte",
   map_card_close: (name: string) => `Fermer ${name}`,
+  map_site_label: (site: string, place: string) => `${site}, un site possible ${de(place)}`,
+  map_card_site: (site: string) => `${site} est un site possible. Le site principal se choisit sur la page du Lieu.`,
+  map_card_sites_away: (count: number, n: string) =>
+    count === 1 ? "1 autre site possible est hors de l’écran" : `${n} autres sites possibles sont hors de l’écran`,
   map_cluster_name: (lead: string, n: string) => `${lead} +${n}`,
   map_cluster_label: (name: string, names: string) => `${name} : ${names}`,
   map_cluster_list: (lead: string) => `Lieux réunis avec ${lead}`,

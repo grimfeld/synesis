@@ -33,10 +33,12 @@ export interface MapPinCardProps {
   hidden?: boolean;
   onClose: () => void;
   onOpenHub: () => void;
+  /** Its other possible sites' lines (`MapCardSites`), after how sure the main one is. */
+  sites?: ReactNode;
   children?: ReactNode;
 }
 
-export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, hidden = false, onClose, onOpenHub, children }: MapPinCardProps) {
+export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, hidden = false, onClose, onOpenHub, sites, children }: MapPinCardProps) {
   const t = useT();
   const fmt = useFormat();
   const el = useRef<HTMLDivElement>(null);
@@ -104,6 +106,7 @@ export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, hid
           {t.sites.sure_of(certaintyWords(t.sites, card.certainty))}
         </p>
       )}
+      {sites}
       {card.dates.length > 0 && (
         <dl data-testid="map-pin-card-dates" className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5">
           {card.dates.map((d) => (

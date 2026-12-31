@@ -200,6 +200,13 @@ export const en = {
   map_card_open_hub: "Open Hub",
   map_card_hidden: "Hidden by a filter, shown while this card is open",
   map_card_close: (name: string) => `Close ${name}`,
+  /** Another of the Place's possible sites, a hollow mark while its card is open (#417): what it is read out as. */
+  map_site_label: (site: string, place: string) => `${site}, a possible site of ${place}`,
+  /** On the card, once one of those marks is clicked: nothing changes from the Map. */
+  map_card_site: (site: string) => `${site} is a possible site. The main site is chosen on the Place's page.`,
+  /** On the card: how many of those marks are off the Map's view (`n` formatted); the Map does not move to them. */
+  map_card_sites_away: (count: number, n: string) =>
+    count === 1 ? "1 other possible site is off screen" : `${n} other possible sites are off screen`,
   /** A Cluster on the Map (PLAN §48): its lead's name and how many others; `n` formatted. */
   map_cluster_name: (lead: string, n: string) => `${lead} +${n}`,
   /** What a Cluster is read out as: what it shows ("Jerusalem +3"), then every Place it stands for. */

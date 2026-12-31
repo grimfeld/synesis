@@ -71,6 +71,7 @@ import { MapLegend } from "@/components/MapLegend";
 import { MapTypeChoice } from "@/components/MapTypeChoice";
 import { MapCannotDraw } from "@/components/MapCannotDraw";
 import { MapPinCard } from "@/components/MapPinCard";
+import { MapCardSites, useMapSites } from "@/components/MapSites";
 import { MapClusterList } from "@/components/MapClusterList";
 import { useKindName } from "@/components/KindPicker";
 import { MapCardParts } from "@/components/MapCardParts";
@@ -170,6 +171,8 @@ export function MapView() {
   // elements, not drawn into the map (#418).
   const pins = useRef<MarkerLayer | null>(null);
   const marksLayer = useRef<MarkerLayer | null>(null);
+  // The open card's other possible sites (#417), under the pins: never Places.
+  const sitesLayer = useRef<MarkerLayer | null>(null);
   // The names of regions that have a Border and no pin, under the pins.
   const regionNames = useRef<MarkerLayer | null>(null);
   // Borders, routes and the Border being drawn, under the pins (mapOverlay).
@@ -486,6 +489,7 @@ export function MapView() {
     atlas.current = made;
     overlay.current = new ShapeOverlay(m);
     regionNames.current = new MarkerLayer(m);
+    sitesLayer.current = new MarkerLayer(m);
     pins.current = new MarkerLayer(m);
     marksLayer.current = new MarkerLayer(m);
     // The current view, for tests: what the map shows is not in the page,
@@ -541,9 +545,10 @@ export function MapView() {
       ro.disconnect();
       pins.current?.destroy();
       marksLayer.current?.destroy();
+      sitesLayer.current?.destroy();
       regionNames.current?.destroy();
       overlay.current?.destroy();
-      pins.current = marksLayer.current = regionNames.current = overlay.current = null;
+      pins.current = marksLayer.current = sitesLayer.current = regionNames.current = overlay.current = null;
       // Frees its WebGL context too: a browser keeps only a few alive, and
       // a Map left open in two Panes or reopened must never come up blank.
       m.remove();
@@ -1034,6 +1039,11 @@ export function MapView() {
     };
   }, [heightKey]);
   const cardHeight = !heightKey ? null : heightRead?.key === heightKey ? heightLine(heightRead.h) : undefined;
+  // Its other possible sites, drawn while it is open (#417).
+  const sitesId = card && cardAt ? card.id : null;
+  const sitesTitle = card?.title ?? "";
+  const sitesOf = useMemo(() => (sitesId ? { id: sitesId, title: sitesTitle } : null), [sitesId, sitesTitle]);
+  const cardSites = useMapSites({ map, layer: sitesLayer, ready, place: sitesOf });
 
   /**
    * Close the card. `pin`: the focus goes back to the pin or name it came
@@ -1270,6 +1280,7 @@ export function MapView() {
             hidden={hiddenByFilter}
             onClose={() => closeCard("pin")}
             onOpenHub={() => openPage.current(card.id)}
+            sites={<MapCardSites {...cardSites} onOpenPage={() => openPage.current(card.id)} />}
           >
             {contents && (
               <MapCardParts
