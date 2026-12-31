@@ -15,6 +15,7 @@ import {
 import { useBorders, useRegionIds } from "@/lib/useBorders";
 import { borderStrokes, isRegion } from "@/lib/border";
 import { BorderDrawing } from "@/components/BorderDrawing";
+import { MapNewPlaceHere } from "@/components/MapNewPlaceHere";
 import { useFillKinds } from "@/lib/fillKinds";
 import { focusHubOnOpen } from "@/lib/hubFocus";
 import {
@@ -83,6 +84,8 @@ import { MapPanel } from "@/components/MapPanel";
 import { MapTypeChoice } from "@/components/MapTypeChoice";
 import { MapCannotDraw } from "@/components/MapCannotDraw";
 import { MapPinCard } from "@/components/MapPinCard";
+import { MapMeasure } from "@/components/MapMeasure";
+import { useMapMeasure } from "./useMapMeasure";
 import { MapCardSites, useMapSites } from "@/components/MapSites";
 import { MapClusterList } from "@/components/MapClusterList";
 import { useKindName } from "@/components/KindPicker";
@@ -213,6 +216,22 @@ export function MapView() {
   // While a Border is being drawn, a click on a pin must not leave the Map.
   const drawingRef = useRef(false);
   drawingRef.current = !!s.borderDraw;
+  // Markers and routes carry resolved colours: redraw when the Skin changes
+  // (the measure's line too).
+  const [skinTick, setSkinTick] = useState(0);
+  useEffect(() => {
+    const on = () => {
+      atlas.current?.restyle();
+      setSkinTick((n) => n + 1);
+    };
+    window.addEventListener("skin:applied", on);
+    return () => window.removeEventListener("skin:applied", on);
+  }, []);
+
+  // Measuring from a Place (spec #562): the next pin or point chosen ends the line.
+  const measure = useMapMeasure({ overlay, ready, unit: s.distanceUnit, skinTick });
+  const measureNow = useRef(measure);
+  measureNow.current = measure;
   // The Map's own filters and the Period (`filterKey`) the view last moved for:
   // it opens on the view kept for the Vault (or the first view), and moves only
   // when they change.
@@ -235,6 +254,14 @@ export function MapView() {
   const openCard = useRef<(id: string, by: "pointer" | "keyboard", event?: string) => void>(() => {});
   openCard.current = (id, by, event) => {
     if (drawingRef.current) return;
+    // Measuring: a pin, a region's name or an Event's mark ends the line at its Place.
+    // One chosen from a Cluster's list closes the list, the focus back on its Cluster.
+    if (measure.from) {
+      const at = pointOf(id);
+      if (at) measure.pick({ at, id, title: s.docsById.get(id)?.title ?? shown.find((x) => x.id === id)?.title ?? id });
+      if (listOf) closeList();
+      return;
+    }
     setListOf(null);
     // Its card already open: Enter or Space takes the focus to it, a click keeps it;
     // another of its Events' marks moves the highlight there.
@@ -462,15 +489,21 @@ export function MapView() {
     }
     return [...byId.values()];
   }, [filteredPlaces, routes, characterPlaces, places]);
-  // What is drawn: that, and the Place Show on map or the search went to while its card is open.
-  // And the Places of the page the Map shows (#563), which the filters do not hide.
+  // The Place just made with New Place here (#567): drawn, as its maker expects
+  // to see it, whatever the filters say, until they change.
+  const [madeHere, setMadeHere] = useState<string | null>(null);
+  useEffect(() => setMadeHere(null), [filterKey]);
+  // What is drawn: that, the Place Show on map or the search went to while its
+  // card is open, the Place just made here, and the Places of the page the Map
+  // shows (#563), which the filters do not hide.
   const shown = useMemo(() => {
     const extra = new Set(ofIds);
     if (revealed) extra.add(revealed);
+    if (madeHere) extra.add(madeHere);
     for (const p of byFilters) extra.delete(p.id);
     if (extra.size === 0) return byFilters;
     return [...byFilters, ...places.filter((x) => extra.has(x.id))];
-  }, [byFilters, revealed, ofIds, places]);
+  }, [byFilters, revealed, madeHere, ofIds, places]);
   // What a change of filter may move the view to: the pins its filters show, a
   // drawn route's Stops among them (not a Place Show on map or the search went to).
   const matches = useMemo(() => positionsOf(byFilters), [byFilters]);
@@ -605,6 +638,15 @@ export function MapView() {
     // A click on empty land closes the card, but not the click on a pin or
     // a Border that opened it.
     m.on("click", (e) => {
+      // Measuring: a click on the land, or in a Border, ends the line there.
+      const ms = measureNow.current;
+      if (ms.from && !drawingRef.current) {
+        if (onMarker(e)) return;
+        ms.pick({ at: [e.lngLat.lat, e.lngLat.lng], id: null, title: null });
+        // A Border cannot take the focus: the Map does, so Escape is still heard.
+        m.getCanvas().focus({ preventScroll: true });
+        return;
+      }
       const target = e.originalEvent?.target;
       if (onMarker(e) || (target instanceof Element && target.closest(".map-overlay .is-interactive"))) return;
       setCardOf(null);
@@ -654,17 +696,6 @@ export function MapView() {
   useEffect(() => {
     if (cannotDraw && borderDraw) setBorderDraw(null);
   }, [cannotDraw, borderDraw, setBorderDraw]);
-
-  // Markers and routes carry resolved colours: redraw when the Skin changes.
-  const [skinTick, setSkinTick] = useState(0);
-  useEffect(() => {
-    const on = () => {
-      atlas.current?.restyle();
-      setSkinTick((n) => n + 1);
-    };
-    window.addEventListener("skin:applied", on);
-    return () => window.removeEventListener("skin:applied", on);
-  }, []);
 
   // ---- Clusters (PLAN §48) --------------------------------------------------
   // Pins that would overlap at the zoom the Map rests at are drawn as one. A
@@ -1029,7 +1060,8 @@ export function MapView() {
         closed: true,
         title,
         // A click on a region's area opens its card, as its pin or name does.
-        onClick: () => openCard.current(b.doc, "pointer"),
+        // Measuring, the click measures to the point inside it instead (the Map's click).
+        onClick: () => !measureNow.current.from && openCard.current(b.doc, "pointer"),
         attrs: {
           class: "map-border",
           "data-testid": "map-border",
@@ -1088,7 +1120,7 @@ export function MapView() {
   const bordered = useMemo(() => new Set(regionMiddles.keys()), [regionMiddles]);
   /**
    * Go to a Place the search found and open its card, the focus in it; it
-   * shows whatever the filters say. One with nowhere on the Map opens its Hub.
+   * shows whatever the filters say. Measuring, the line ends there instead. One with nowhere on the Map opens its Hub.
    */
   const goTo = (id: string) => {
     const p = placesById.current.get(id);
@@ -1102,6 +1134,12 @@ export function MapView() {
     m.easeTo({ center: [at[1], at[0]], zoom: Math.max(m.getZoom(), SOUGHT_ZOOM), duration: 400 });
     // While a Border is drawn the Map only goes there, the focus staying in the search box.
     if (drawingRef.current) return;
+    // Measuring: the line ends there, as at its pin, and no card opens.
+    if (measure.from) {
+      measure.pick({ at, id, title: p?.title ?? id });
+      m.getCanvas().focus({ preventScroll: true });
+      return;
+    }
     if (cardOf?.id === id) {
       if (!cardOf.reveal) setCardOf({ ...cardOf, reveal: true });
       pane.current?.querySelector<HTMLElement>("[data-testid=map-pin-card]")?.focus();
@@ -1119,16 +1157,25 @@ export function MapView() {
     onShowOnly: (text) => s.setMapFilters({ ...s.mapFilters, search: text }),
   };
 
+  /**
+   * Where a Place stands on the Map: its pin, or its region's name. Null when
+   * it is not drawn: deleted, without a position or filtered away. Where its
+   * card points, and where a measure to it ends.
+   */
+  const pointOf = useCallback(
+    (id: string): LatLon | null => {
+      const p = shown.find((x) => x.id === id);
+      if (p && p.lat != null && p.lon != null) return [p.lat, p.lon];
+      return regionNamesAt.get(id) ?? null;
+    },
+    [shown, regionNamesAt],
+  );
+
   // ---- The card (PLAN §48) --------------------------------------------------
   const periodSet = !!ordered(pf.period);
   // Where it points: its pin, or its region's name. Nothing once the Place
   // is deleted, loses its position or is filtered away: the card then goes.
-  const cardAt = useMemo((): LatLon | null => {
-    if (!cardOf) return null;
-    const p = shown.find((x) => x.id === cardOf.id);
-    if (p && p.lat != null && p.lon != null) return [p.lat, p.lon];
-    return regionNamesAt.get(cardOf.id) ?? null;
-  }, [cardOf, shown, regionNamesAt]);
+  const cardAt = useMemo((): LatLon | null => (cardOf ? pointOf(cardOf.id) : null), [cardOf, pointOf]);
   const card = useMemo(() => {
     const doc = cardOf && (placesById.current.get(cardOf.id) ?? s.docsById.get(cardOf.id));
     return doc ? pinCard({ doc, kind: kindById.get(doc.id) ?? null, rows: rows ?? [], site: factById.get(doc.id) }) : null;
@@ -1236,6 +1283,11 @@ export function MapView() {
     },
     [cardOf, byFilters],
   );
+  /** End measuring (✕, Escape): the line goes, the focus to the Map. */
+  const endMeasure = () => {
+    measure.end();
+    map.current?.getCanvas().focus({ preventScroll: true });
+  };
   // Its Place gone from the Map, the card goes too.
   useEffect(() => {
     if (cardOf && !cardAt) closeCard("kept");
@@ -1245,6 +1297,7 @@ export function MapView() {
     if (s.borderDraw) {
       setCardOf(null);
       setListOf(null);
+      measureNow.current.end();
     }
   }, [s.borderDraw]);
 
@@ -1456,10 +1509,18 @@ export function MapView() {
       <div
         ref={pane}
         className="relative isolate min-h-0 flex-1"
-        // Escape closes the card, from its pin, the Map or the card itself
+        // Escape ends measuring (a Cluster's list it is in closes first), else closes the card, from its pin, the Map or the card itself
         // (not from a popover's portal, which handles its own Escape).
         onKeyDown={(e) => {
-          if (e.key !== "Escape" || (!cardOf && !listOf) || e.defaultPrevented) return;
+          if (e.key !== "Escape" || e.defaultPrevented) return;
+          if (measure.from) {
+            e.preventDefault();
+            // From inside a Cluster's list, the list closes first.
+            if (listOf && document.activeElement?.closest("[data-testid=map-cluster-list]")) closeList();
+            else endMeasure();
+            return;
+          }
+          if (!cardOf && !listOf) return;
           e.preventDefault();
           if (listOf) closeList();
           else closeCard("pin");
@@ -1481,6 +1542,7 @@ export function MapView() {
           </Button>
         )}
         {cannotDraw && <MapCannotDraw places={places} journeys={journeys} onOpen={s.openDoc} />}
+        {!cannotDraw && <MapNewPlaceHere map={map} ready={ready} drawing={!!s.borderDraw} onCreated={setMadeHere} />}
         {!cannotDraw && (
           <BorderDrawing
             map={map}
@@ -1555,6 +1617,16 @@ export function MapView() {
             hidden={hiddenByFilter}
             onClose={() => closeCard("pin")}
             onOpenHub={() => openPage.current(card.id)}
+            // From a point, not a region's name: the card goes, the measure takes the focus.
+            onMeasure={
+              card.height
+                ? () => {
+                    measure.start({ id: card.id, title: card.title, at: cardAt });
+                    setCardOf(null);
+                    setListOf(null);
+                  }
+                : undefined
+            }
             sites={<MapCardSites {...cardSites} onOpenPage={() => openPage.current(card.id)} />}
           >
             {contents && (
@@ -1567,6 +1639,9 @@ export function MapView() {
               />
             )}
           </MapPinCard>
+        )}
+        {measure.from && (
+          <MapMeasure key={measure.from.id} measure={measure} sheet={narrow === true} onClose={endMeasure} />
         )}
         {ready && map.current && listed && listOf && (
           <MapClusterList
@@ -1603,7 +1678,7 @@ export function MapView() {
           <div
             className={
               "pointer-events-none absolute bottom-7 left-3 z-[1000] flex max-h-[calc(100%-2.5rem)] max-w-[calc(100%-1.5rem)] flex-col items-start" +
-              (narrow && ((card && cardAt) || listed || follow.follow) ? " invisible" : "")
+              (narrow && ((card && cardAt) || listed || follow.follow || measure.from) ? " invisible" : "")
             }
           >
             <MapPanel narrow={narrow}>

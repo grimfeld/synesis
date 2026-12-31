@@ -201,6 +201,18 @@ export const en = {
   map_card_open_hub: "Open Hub",
   map_card_hidden: "Hidden by a filter, shown while this card is open",
   map_card_close: (name: string) => `Close ${name}`,
+  /** Measuring on the Map (spec #562): from a Place's card to another pin or any point. */
+  map_card_measure: "Measure from here",
+  map_measure: "Measure",
+  map_measure_help: (from: string) => `Choose another Place or any point on the Map to measure from ${from}.`,
+  /** What the line joins; `to` is null for a point that is not a Place. */
+  map_measure_between: (from: string, to: string | null) => (to ? `${from} to ${to}` : `${from} to the point chosen`),
+  /** `d` is the distance as `map_follow_km` or `map_follow_mi` says it. */
+  map_measure_distance: (d: string) => `${d} in a straight line`,
+  map_measure_higher: (m: string) => `${m} m higher`,
+  map_measure_lower: (m: string) => `${m} m lower`,
+  map_measure_level: "At the same height",
+  map_measure_close: "Stop measuring",
   /** Another of the Place's possible sites, a hollow mark while its card is open (#417): what it is read out as. */
   map_site_label: (site: string, place: string) => `${site}, a possible site of ${place}`,
   /** On the card, once one of those marks is clicked: nothing changes from the Map. */
@@ -991,6 +1003,8 @@ export const en = {
   map_legend_rough_border: "Rough Border: about where a region was",
   map_type: "Map type",
   map_type_opts: { atlas: "Atlas", topographic: "Topographic" } as Record<string, string>,
+  /** Offered by a right-click, or a finger held still, on empty land on the Map (#567). */
+  map_new_place_here: "New Place here",
   journey_stops: "Stops",
   journey_stops_hint:
     "The Places this Journey passes through, in order of travel.",
@@ -1012,7 +1026,7 @@ export const en = {
   vault: "Vault",
   settings_map: "Map",
   settings_distance_unit: "Distances",
-  settings_distance_unit_hint: "Between a Journey's Stops, in a straight line. Heights stay in metres.",
+  settings_distance_unit_hint: "Between a Journey's Stops, and when measuring on the Map, in a straight line. Heights stay in metres.",
   settings_distance_unit_opts: { kilometres: "Kilometres", miles: "Miles" } as Record<DistanceUnit, string>,
   change_vault: "Open another vault",
   documents: (n: number) => `${n} document${n === 1 ? "" : "s"}`,

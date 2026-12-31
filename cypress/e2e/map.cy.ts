@@ -2,6 +2,7 @@
 // plots, and a marker opens its Hub. Tiles are unreliable offline, so the view
 // is asserted through the `data-zoom` / `data-center` hooks MapView exposes.
 import { drawnIds, drawnSelector, mapFitted, mapSettled, revealPin, showAll, withoutWebGL2 } from "../support/map";
+import { emptyLand, lngLatAt, rightClickMap } from "../support/mapPoint";
 import { until } from "../support/until";
 import { vaultFile } from "../support/vault";
 
@@ -295,6 +296,28 @@ describe("Map", () => {
     cy.hubTitle("Corinth");
   });
 
+  // Measuring (spec #562): from Jerusalem's card to Rome's pin, the line,
+  // the distance in a straight line and the height; Escape ends it.
+  it("measures the straight-line distance between two pins", () => {
+    goToMap();
+    revealPin("Jerusalem");
+    cy.contains("[data-testid=map-pin]", "Jerusalem").find(".map-pin").click({ force: true });
+    cy.get("[data-testid=map-pin-card-measure]").click();
+    cy.get("[data-testid=map-measure-help]").should("contain", "Jerusalem");
+    showAll();
+    revealPin("Rome");
+    cy.contains("[data-testid=map-pin]", "Rome").find(".map-pin").click({ force: true });
+    cy.get("[data-testid=map-measure-between]").should("have.text", "Jerusalem to Rome");
+    cy.get("[data-testid=map-measure-distance]")
+      .should("contain", "in a straight line")
+      .and(($d) => expect(Number($d.attr("data-distance"))).to.be.within(2295, 2315));
+    cy.get("[data-testid=map-measure-height]").should("have.attr", "data-way", "lower");
+    cy.get("[data-testid=map] [data-testid=map-measure-line]").should("exist");
+    cy.get("[data-testid=map-measure]").type("{esc}");
+    cy.get("[data-testid=map-measure]").should("not.exist");
+    cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+  });
+
   // Arrow keys on a focused pin pan the map: once the pin is off screen it
   // stays drawn while it has the focus, so the focus never falls to the page.
   it("keeps the focus on a pin panned off screen by keyboard", () => {
@@ -323,6 +346,34 @@ describe("Map", () => {
     // Scoped to the header: the sidebar's Places tree also contains "Place".
     cy.get("header").contains("button", "Place").click();
     cy.get("[data-testid=new-doc-form]").should("contain", "Place");
+  });
+
+  it("creates a Place where pointed: a right-click on empty land, New Place here, Create", () => {
+    goToMap();
+    mapSettled();
+    emptyLand().then((p) => {
+      rightClickMap(p);
+      cy.get("[data-testid=map-new-place-here]").click();
+      cy.get("[data-testid=new-doc-form]").should("be.visible");
+      cy.get("[data-testid=new-doc-title]").type("Pointed Place");
+      cy.get("[data-testid=submit-doc]").click();
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+      // Still on the Map, the new pin on it, the focus back on the map.
+      cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+      revealPin("Pointed Place");
+      cy.contains("[data-testid=map] [data-testid=map-pin]", "Pointed Place").should("exist");
+      // Written with the position pointed at.
+      lngLatAt(p).then(({ lat, lng }) =>
+        cy.docByTitle("Pointed Place").then((d) =>
+          cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+            expect(Number(/^lat: (.+)$/m.exec(text)?.[1])).to.be.closeTo(lat, 0.02);
+            expect(Number(/^lon: (.+)$/m.exec(text)?.[1])).to.be.closeTo(lng, 0.02);
+          }),
+        ),
+      );
+    });
+    // Gone again: it has no kind, which the legend would list for the tests after.
+    cy.docByTitle("Pointed Place").then((d) => cy.bridge("delete_document", { id: d.id }));
   });
 
   // The four filter axes (PLAN §19.5): AND across them, OR within each.

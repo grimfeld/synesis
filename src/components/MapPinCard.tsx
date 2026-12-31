@@ -4,11 +4,12 @@
 // screen, and the Map moves the pin above it when it would be covered. It
 // opens at once with the name and fills in as the rest arrives.
 //
-// The Map owns it: which Place, closing it (✕, Escape, empty land), and the
-// focus once it closes. What it says comes from `lib/mapCard`; `children`
-// are the parts after the height (`MapCardParts`).
+// The Map owns it: which Place, closing it (✕, Escape, empty land), the
+// focus once it closes, and Measure from here (spec #562). What it says
+// comes from `lib/mapCard`; `children` are the parts after the height
+// (`MapCardParts`).
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
-import { EyeOff, FileText, X } from "lucide-react";
+import { EyeOff, FileText, Ruler, X } from "lucide-react";
 import type { MlMap } from "@/lib/maplibre";
 import type { LatLon } from "@/lib/map";
 import { cardPlace, CARD_GAP, type HeightLine, type PinCard } from "@/lib/mapCard";
@@ -33,12 +34,14 @@ export interface MapPinCardProps {
   hidden?: boolean;
   onClose: () => void;
   onOpenHub: () => void;
+  /** Measure from here (spec #562); offered only when given. */
+  onMeasure?: () => void;
   /** Its other possible sites' lines (`MapCardSites`), after how sure the main one is. */
   sites?: ReactNode;
   children?: ReactNode;
 }
 
-export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, hidden = false, onClose, onOpenHub, sites, children }: MapPinCardProps) {
+export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, hidden = false, onClose, onOpenHub, onMeasure, sites, children }: MapPinCardProps) {
   const t = useT();
   const fmt = useFormat();
   const el = useRef<HTMLDivElement>(null);
@@ -136,6 +139,18 @@ export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, hid
           <FileText />
           {t.map_card_open_hub}
         </Button>
+        {onMeasure && (
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="map-pin-card-measure"
+            className="h-auto min-h-8 min-w-0 whitespace-normal text-xs"
+            onClick={onMeasure}
+          >
+            <Ruler />
+            {t.map_card_measure}
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -191,10 +206,13 @@ export function useCardPlacement(
     if (!box || !sheet) return;
     const uncover = () => {
       const p = map.project([lon, lat]);
-      const free = map.getContainer().clientHeight - box.offsetHeight;
+      // The measure stands just above it (MapMeasure).
+      const measure = box.parentElement?.querySelector<HTMLElement>("[data-testid=map-measure]");
+      const covered = box.offsetHeight + (measure?.offsetHeight ?? 0);
+      const free = map.getContainer().clientHeight - covered;
       if (p.y > CARD_GAP * 2 && p.y < free - CARD_GAP * 2) return;
-      // Its pin in the middle of what the sheet leaves free.
-      map.easeTo({ center: [lon, lat], offset: [0, -box.offsetHeight / 2], duration: 300 });
+      // Its pin in the middle of what is left free.
+      map.easeTo({ center: [lon, lat], offset: [0, -covered / 2], duration: 300 });
     };
     // A ResizeObserver reports once at the start: that is the opening.
     const ro = new ResizeObserver(uncover);

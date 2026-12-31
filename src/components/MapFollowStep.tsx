@@ -4,8 +4,15 @@
 // Events there that belong to the Journey (`stepEvents`). Plain text: the row
 // is itself the button that goes to the Stop.
 import { useFormat, useT } from "@/i18n";
-import { heightLine } from "@/lib/mapCard";
-import { inUnit, type DistanceUnit, type FollowStep, type StepEvent, type StepLeg } from "@/lib/mapFollow";
+import {
+  distanceText,
+  heightDifference,
+  inUnit,
+  type DistanceUnit,
+  type FollowStep,
+  type StepEvent,
+  type StepLeg,
+} from "@/lib/mapFollow";
 
 export interface MapFollowStepProps {
   step: FollowStep;
@@ -22,12 +29,11 @@ export interface MapFollowStepProps {
 export function MapFollowStep({ step, leg, fromTitle, fromPlace, events, unit }: MapFollowStepProps) {
   const t = useT();
   const fmt = useFormat();
-  const climb = leg?.climb == null ? null : Math.round(leg.climb);
-  // Rounded as the card rounds a height: to ten metres, to the metre on low ground.
-  const metres = climb == null ? null : (heightLine(climb)?.metres ?? 0);
-  const way = climb == null || metres === 0 ? "level" : climb > 0 ? "climb" : "descent";
+  const height = heightDifference(leg?.climb ?? null);
+  const metres = height?.metres ?? null;
+  const way = !height || height.way === "level" ? "level" : height.way === "higher" ? "climb" : "descent";
   const amount = leg ? Math.round(inUnit(leg.km, unit)) : 0;
-  const length = (unit === "miles" ? t.map_follow_mi : t.map_follow_km)(fmt.number(amount));
+  const length = distanceText(t, fmt.number, amount, unit);
   return (
     <>
       {step.status !== "ok" ? (

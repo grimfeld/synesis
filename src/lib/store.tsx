@@ -86,6 +86,10 @@ export type Dialog =
       fields?: Record<string, string>;
       /** "New Note here": the Folder it goes in, inside the type's folder (PLAN §31). */
       folder?: string;
+      /** False: the page made is not opened, as from the Map's New Place here, where the new pin shows instead (#567). */
+      open?: boolean;
+      /** Told the new document's id once it is made: the Map's New Place here shows its pin whatever the filters say. */
+      onCreated?: (id: string) => void;
     }
   | { kind: "quick" }
   /**

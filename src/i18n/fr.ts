@@ -183,6 +183,19 @@ export const fr: Dict = {
   map_card_open_hub: "Ouvrir la page",
   map_card_hidden: "Masqué par un filtre, affiché tant que cette fiche est ouverte",
   map_card_close: (name: string) => `Fermer ${name}`,
+  map_card_measure: "Mesurer d’ici",
+  map_measure: "Mesure",
+  map_measure_help: (from: string) => `Choisissez un autre Lieu ou un point de la Carte pour mesurer depuis ${from}.`,
+  map_measure_between: (from: string, to: string | null) => {
+    const d = de(from);
+    const start = d[0].toUpperCase() + d.slice(1);
+    return to ? `${start} à ${to}` : `${start} au point choisi`;
+  },
+  map_measure_distance: (d: string) => `${d} à vol d’oiseau`,
+  map_measure_higher: (m: string) => `${m} m plus haut`,
+  map_measure_lower: (m: string) => `${m} m plus bas`,
+  map_measure_level: "À la même altitude",
+  map_measure_close: "Arrêter de mesurer",
   map_site_label: (site: string, place: string) => `${site}, un site possible ${de(place)}`,
   map_card_site: (site: string) => `${site} est un site possible. Le site principal se choisit sur la page du Lieu.`,
   map_card_sites_away: (count: number, n: string) =>
@@ -894,6 +907,7 @@ export const fr: Dict = {
   map_legend_rough_border: "Frontière approximative : à peu près où se trouvait la région",
   map_type: "Type de carte",
   map_type_opts: { atlas: "Atlas", topographic: "Topographique" },
+  map_new_place_here: "Nouveau Lieu ici",
   journey_stops: "Étapes",
   journey_stops_hint:
     "Les Lieux que ce Voyage traverse, dans l’ordre du trajet.",
@@ -918,7 +932,7 @@ export const fr: Dict = {
   vault: "Coffre",
   settings_map: "Carte",
   settings_distance_unit: "Distances",
-  settings_distance_unit_hint: "Entre les Étapes d’un Voyage, à vol d’oiseau. Les altitudes restent en mètres.",
+  settings_distance_unit_hint: "Entre les Étapes d’un Voyage, et pour mesurer sur la Carte, à vol d’oiseau. Les altitudes restent en mètres.",
   settings_distance_unit_opts: { kilometres: "Kilomètres", miles: "Miles" },
   change_vault: "Ouvrir un autre coffre",
   documents: (n: number) => `${n} document${n === 1 ? "" : "s"}`,

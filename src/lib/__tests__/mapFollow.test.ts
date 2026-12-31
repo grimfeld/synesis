@@ -2,7 +2,8 @@
 // through, and the keys that move it.
 import { describe, expect, it } from "vitest";
 import type { BibleDate, DatedProperty, DocSummary, DocType, EventLink, PlaceTie } from "../api";
-import { characterSteps, distanceKm, distanceUnitOf, inUnit, journeySteps, stepAfterKey, stepEvents, stepLegs } from "../mapFollow";
+import { en } from "@/i18n/en";
+import { characterSteps, distanceKm, distanceText, distanceUnitOf, heightDifference, inUnit, journeySteps, stepAfterKey, stepEvents, stepLegs } from "../mapFollow";
 
 const stop = (
   target: string,
@@ -92,6 +93,31 @@ describe("inUnit", () => {
   it("keeps kilometres, and counts a mile as 1.609344 km", () => {
     expect(inUnit(100, "kilometres")).toBe(100);
     expect(inUnit(1.609344, "miles")).toBeCloseTo(1, 9);
+  });
+});
+
+describe("distanceText", () => {
+  it("says the amount in the unit chosen", () => {
+    const num = (n: number) => String(n);
+    expect(distanceText(en, num, 344, "kilometres")).toBe("344 km");
+    expect(distanceText(en, num, 2.1, "miles")).toBe("2.1 mi");
+  });
+});
+
+describe("heightDifference", () => {
+  it("is null when a height is not known", () => {
+    expect(heightDifference(null)).toBeNull();
+  });
+
+  it("rounds as the card rounds a height: to ten metres, to the metre on low ground", () => {
+    expect(heightDifference(1012)).toEqual({ way: "higher", metres: 1010 });
+    expect(heightDifference(-1012)).toEqual({ way: "lower", metres: 1010 });
+    expect(heightDifference(42.4)).toEqual({ way: "higher", metres: 42 });
+  });
+
+  it("is level when it rounds to nothing", () => {
+    expect(heightDifference(0.2)).toEqual({ way: "level", metres: 0 });
+    expect(heightDifference(-0.4)).toEqual({ way: "level", metres: 0 });
   });
 });
 
