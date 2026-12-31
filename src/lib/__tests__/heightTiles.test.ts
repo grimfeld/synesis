@@ -7,7 +7,18 @@ import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
 import type { AtlasData } from "../atlasStyle";
 import { decodeHeights } from "../heights";
-import { blendInside, enlarge, fadeAtLimit, fades, heightPixel, planTile, readHeight, smoothForContours, type TileId } from "../heightTiles";
+import {
+  blendInside,
+  enlarge,
+  fadeAtLimit,
+  fades,
+  heightPixel,
+  neededTiles,
+  planTile,
+  readHeight,
+  smoothForContours,
+  type TileId,
+} from "../heightTiles";
 
 const index = (JSON.parse(readFileSync(resolve(__dirname, "../../../public/atlas/atlas.json"), "utf8")) as AtlasData).heights;
 
@@ -35,18 +46,55 @@ describe("enlarge", () => {
     for (let i = 0; i < 8; i++) expect(out[3 * 8 + i]).toBeCloseTo(3 * ((41 * 8 + i + 0.5) / 4 - 0.5), 3);
   });
 
-  it("meets its neighbour without a step where two source tiles meet", () => {
+  it("returns the original heights at the original points", () => {
+    // One 100 m pixel on flat ground, enlarged 16 times: the target pixel
+    // nearest its centre lies 1/32 of a source pixel off it, so it keeps
+    // nearly all of the height instead of the spline's average of its neighbours.
+    const spike = (gx: number, gy: number) => (gx === 10 * 8 + 4 && gy === 12 * 8 + 3 ? 100 : 0);
+    const read = (t: TileId) => tileOf(t, spike);
+    // Source pixel (84, 99) is centred between target pixels 1351 and 1352, and
+    // 1591 and 1592, of zoom 9: tile (168, 198) holds pixel (1351, 1591).
+    const out = enlarge({ z: 9, x: 168, y: 198 }, src, read, 8);
+    expect(Math.max(...out)).toBeGreaterThan(99);
+  });
+
+  it("follows the ground between the source's points, not an average of them", () => {
     const hill = (gx: number, gy: number) => 500 + 400 * Math.sin(gx / 3) * Math.cos(gy / 4);
     const read = (t: TileId) => tileOf(t, hill);
-    // Target tiles 43 and 44 at zoom 7 come from source tiles 10 and 11.
+    const target = { z: 7, x: 41, y: 49 };
+    const out = enlarge(target, src, read, 8);
+    for (let j = 0; j < 8; j++)
+      for (let i = 0; i < 8; i++) {
+        const [u, v] = [(target.x * 8 + i + 0.5) / 4 - 0.5, (target.y * 8 + j + 0.5) / 4 - 0.5];
+        expect(Math.abs(out[j * 8 + i] - hill(u, v))).toBeLessThan(1);
+      }
+  });
+
+  it("meets its neighbour with no step: both sides of the seam lie on the same ground", () => {
+    const hill = (gx: number, gy: number) => 500 + 400 * Math.sin(gx / 3) * Math.cos(gy / 4);
+    const read = (t: TileId) => tileOf(t, hill);
     const left = enlarge({ z: 7, x: 43, y: 49 }, src, read, 8);
     const right = enlarge({ z: 7, x: 44, y: 49 }, { z: 5, x: 11, y: 12 }, read, 8);
     for (let j = 0; j < 8; j++) {
-      const a = left[j * 8 + 7];
-      const b = right[j * 8];
-      const before = left[j * 8 + 6];
-      // The step across the seam is no bigger than the step just before it, give or take.
-      expect(Math.abs(b - a)).toBeLessThan(Math.abs(a - before) * 1.5 + 1);
+      const v = (49 * 8 + j + 0.5) / 4 - 0.5;
+      const [ua, ub] = [(43 * 8 + 7 + 0.5) / 4 - 0.5, (44 * 8 + 0.5) / 4 - 0.5];
+      // The step across the seam is the ground's own, to a tenth of a metre.
+      expect(Math.abs(right[j * 8] - left[j * 8 + 7] - (hill(ub, v) - hill(ua, v)))).toBeLessThan(0.1);
+    }
+  });
+
+  it("reads only the source tiles neededTiles names", () => {
+    const hill = (gx: number, gy: number) => 500 + 400 * Math.sin(gx / 3) * Math.cos(gy / 4);
+    for (const [target, from] of [
+      [{ z: 7, x: 43, y: 49 }, src],
+      [{ z: 6, x: 21, y: 24 }, src],
+      [{ z: 9, x: 168, y: 197 }, src],
+    ] as [TileId, TileId][]) {
+      const read: string[] = [];
+      enlarge(target, from, (t) => (read.push(`${t.x}/${t.y}`), tileOf(t, hill)), 8);
+      const named = neededTiles(target, from, 8).map((t) => `${t.x}/${t.y}`);
+      expect(named).toContain(`${from.x}/${from.y}`);
+      for (const r of read) expect(named).toContain(r);
     }
   });
 
