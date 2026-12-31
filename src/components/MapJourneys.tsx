@@ -4,7 +4,8 @@
 // and has left the Map's filters.
 //
 // Each row is an `<li>` holding the switch and, beside it, Follow: the list
-// closes and the Map follows that Journey Stop to Stop (MapFollowPanel).
+// closes and the Map follows that Journey Stop to Stop (MapFollowPanel). The
+// Journey followed is drawn until the panel closes, so its switch stays on.
 import { useRef, useState } from "react";
 import { Footprints, Plus, Route } from "lucide-react";
 import { useT } from "@/i18n";
@@ -31,6 +32,7 @@ export function MapJourneys({
   journeys,
   total,
   selected,
+  followed,
   onChange,
   onNew,
   onFollow,
@@ -41,6 +43,8 @@ export function MapJourneys({
   total: number;
   /** The ids of the Journeys drawn. */
   selected: string[];
+  /** The id of the Journey followed, or null: its switch is on and cannot be turned off. */
+  followed: string | null;
   onChange: (ids: string[]) => void;
   /** Start a new Journey: the list closes and the New dialog takes the focus. */
   onNew: () => void;
@@ -53,8 +57,10 @@ export function MapJourneys({
   const following = useRef(false);
   const on = new Set(selected);
   const drawn = journeys.filter((j) => on.has(j.id)).length;
-  const toggle = (id: string) =>
+  const toggle = (id: string) => {
+    if (id === followed) return;
     onChange(on.has(id) ? selected.filter((x) => x !== id) : [...selected, id]);
+  };
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -77,6 +83,7 @@ export function MapJourneys({
       <PopoverContent
         align="end"
         data-testid="map-journeys-list"
+        aria-label={t.map_journeys}
         onCloseAutoFocus={(e) => {
           if (following.current) e.preventDefault();
           following.current = false;
@@ -112,6 +119,7 @@ export function MapJourneys({
                     data-testid="map-journey"
                     data-id={j.id}
                     aria-pressed={on.has(j.id)}
+                    aria-disabled={j.id === followed || undefined}
                     onClick={() => toggle(j.id)}
                     className={cn(
                       "flex min-w-0 flex-1 items-start gap-2 rounded-md border px-2 py-1.5 text-left text-sm outline-none",

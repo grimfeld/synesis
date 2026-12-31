@@ -1247,7 +1247,8 @@ export function MapView() {
           <MapJourneys
             journeys={journeyRows}
             total={journeys.length}
-            selected={mf.journeys}
+            selected={followed && !mf.journeys.includes(followed.doc.id) ? [...mf.journeys, followed.doc.id] : mf.journeys}
+            followed={followed?.doc.id ?? null}
             onChange={(ids) => s.setMapFilters({ ...mf, journeys: ids })}
             onNew={() => s.setDialog({ kind: "new", type: "journey" })}
             onFollow={(id) => follow.start(id, 400)}

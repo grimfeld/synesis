@@ -166,6 +166,12 @@ describe("Map: the Journeys list", () => {
     cy.get("[data-testid=map-journey]").should("not.exist");
     cy.get("[data-testid=map-journeys]").should("have.focus");
   });
+
+  it("is named Journeys for a screen reader", () => {
+    openMap();
+    cy.get("[data-testid=map-journeys]").click();
+    cy.get("[data-testid=map-journeys-list]").should("have.attr", "aria-label", "Journeys");
+  });
 });
 
 /** The follow panel (spec #544), and its Stops in order. */
@@ -361,6 +367,18 @@ describe("Map: following a Journey", () => {
     cy.press(Cypress.Keyboard.Keys.ESC);
     follow().should("not.exist");
     cy.get("[data-testid=map-journeys]").should("have.focus");
+  });
+
+  it("shows the Journey followed as on in the list and its count, even when its switch is pressed", () => {
+    openMap();
+    followJourney(PAUL);
+    cy.get("[data-testid=map-journeys]").click();
+    cy.get(`[data-testid=map-journey][data-id=${PAUL}]`).should("have.attr", "aria-pressed", "true").click();
+    cy.get(`[data-testid=map-journey][data-id=${PAUL}]`).should("have.attr", "aria-pressed", "true");
+    cy.get("[data-testid=map-journeys]").should("have.attr", "data-active", "1");
+    cy.closePopover();
+    cy.get(`[data-testid=map] .map-route[data-id=${PAUL}]`).should("exist");
+    follow().should("be.visible");
   });
 
   it("leaves a Period set while following as it is when the panel closes", () => {
