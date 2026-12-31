@@ -875,6 +875,38 @@ describe("Locale layout", () => {
         });
       }
 
+      // Measuring from a Place's card (spec #562): « Mesurer d’ici » on the
+      // card, then the measure, a sheet on a phone: its line of help (« Choisissez
+      // un autre Lieu ou un point de la Carte pour mesurer depuis Jerusalem. »),
+      // then « De Jerusalem à Bethlehem », « … km à vol d’oiseau » and the
+      // height, at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the Map's measure inside a ${width}px phone`, () => {
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          revealPin("Jerusalem");
+          cy.docByTitle("Jerusalem").then((p) =>
+            cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"] .map-pin`).click({ force: true }),
+          );
+          cy.get("[data-testid=map-pin-card-measure]").should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=map-pin-card-measure]").click();
+          cy.get("[data-testid=map-measure]").should("have.attr", "data-layout", "sheet");
+          cy.get("[data-testid=map-measure-help]").should("be.visible");
+          expectNoOverflow();
+          revealPin("Bethlehem");
+          cy.docByTitle("Bethlehem").then((p) =>
+            cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"] .map-pin`).click({ force: true }),
+          );
+          cy.get("[data-testid=map-measure-distance]").should("be.visible");
+          cy.get("[data-testid=map-measure-height]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // Show on map goes to a Place a filter hides (#441): its card, a sheet
       // on a phone, says so (« Masqué par un filtre, affiché tant que cette
       // fiche est ouverte »), at 390px and 320px.
