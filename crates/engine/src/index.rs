@@ -2438,12 +2438,16 @@ impl Index {
             let (id, fm, path) = row?;
             stems.push([id.clone(), path_stem(&path)]);
             at.insert(id.clone(), facts.len());
-            let sites = serde_json::from_str::<serde_json::Map<String, Value>>(&fm)
-                .map(|m| crate::sites::place_sites(&m))
+            // Parsed once for both its kind and its sites.
+            let props = serde_json::from_str::<serde_json::Map<String, Value>>(&fm).ok();
+            let kind = props.as_ref().and_then(|m| scalar_text(m.get("kind")?));
+            let sites = props
+                .as_ref()
+                .map(crate::sites::place_sites)
                 .unwrap_or_default();
             facts.push(PlaceFact {
                 doc: id,
-                kind: fm_text(&fm, "kind"),
+                kind,
                 tags: Vec::new(),
                 books: Vec::new(),
                 mentions: 0,
@@ -4033,6 +4037,12 @@ To the congregation in [[Ephesus]] (Re 2:1).
             ),
             // Nobody says.
             ("n", "Places/none.md", "---\ntype: place\ntitle: Elim\n---\n"),
+            // Well established, its other site a long shot: settled.
+            (
+                "c",
+                "Places/capernaum.md",
+                "---\ntype: place\ntitle: Capernaum\nbible_place: af2161c\nlat: 32.8811\nlon: 35.5750\n---\n",
+            ),
         ]);
         let facts = idx.place_facts().unwrap();
         let of = |id: &str| facts.iter().find(|f| f.doc == id).unwrap().clone();
@@ -4042,6 +4052,8 @@ To the congregation in [[Ephesus]] (Re 2:1).
         assert!(!of("s").site_settled);
         assert_eq!(of("u").site_certainty, sure(Likely, true));
         assert_eq!(of("n").site_certainty, None);
+        assert!(of("c").site_settled);
+        assert_eq!(of("c").site_certainty, sure(WellEstablished, false));
     }
 
     #[test]
