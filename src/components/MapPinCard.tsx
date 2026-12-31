@@ -206,10 +206,13 @@ export function useCardPlacement(
     if (!box || !sheet) return;
     const uncover = () => {
       const p = map.project([lon, lat]);
-      const free = map.getContainer().clientHeight - box.offsetHeight;
+      // The measure stands just above it (MapMeasure).
+      const measure = box.parentElement?.querySelector<HTMLElement>("[data-testid=map-measure]");
+      const covered = box.offsetHeight + (measure?.offsetHeight ?? 0);
+      const free = map.getContainer().clientHeight - covered;
       if (p.y > CARD_GAP * 2 && p.y < free - CARD_GAP * 2) return;
-      // Its pin in the middle of what the sheet leaves free.
-      map.easeTo({ center: [lon, lat], offset: [0, -box.offsetHeight / 2], duration: 300 });
+      // Its pin in the middle of what is left free.
+      map.easeTo({ center: [lon, lat], offset: [0, -covered / 2], duration: 300 });
     };
     // A ResizeObserver reports once at the start: that is the opening.
     const ro = new ResizeObserver(uncover);

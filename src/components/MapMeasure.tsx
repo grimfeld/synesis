@@ -2,7 +2,8 @@
 // point is chosen, then what the line joins, its length "in a straight line"
 // in the unit Settings chose, and how much higher or lower the second point
 // stands. ✕ ends it. A box at the top of the Map, beside its zoom buttons; on
-// a phone a sheet on the bottom edge, over any other sheet. The Map owns it:
+// a phone a sheet on the bottom edge, just above a Cluster's list or the follow
+// panel while one is open there, so neither covers the other. The Map owns it:
 // the points, ending it and the focus after (`useMapMeasure`).
 import { useId, useLayoutEffect, useRef } from "react";
 import { Ruler, X } from "lucide-react";
@@ -19,6 +20,9 @@ export interface MapMeasureProps {
   onClose: () => void;
 }
 
+/** The other sheets of the Map's bottom edge: a Cluster's list, the follow panel. */
+const OTHER_SHEETS = "[data-testid=map-cluster-list], [data-testid=map-follow]";
+
 export function MapMeasure({ measure, sheet, onClose }: MapMeasureProps) {
   const t = useT();
   const fmt = useFormat();
@@ -27,6 +31,21 @@ export function MapMeasure({ measure, sheet, onClose }: MapMeasureProps) {
   const { from, to, result } = measure;
   // The card that held the focus is gone: the focus comes here as it opens.
   useLayoutEffect(() => el.current?.focus({ preventScroll: true }), []);
+  // Every render: a sheet opens or closes with the Map, which renders this again.
+  useLayoutEffect(() => {
+    const box = el.current;
+    if (!box) return;
+    const under = sheet ? [...(box.parentElement?.querySelectorAll<HTMLElement>(OTHER_SHEETS) ?? [])] : [];
+    const stand = () => {
+      box.style.bottom = under.length > 0 ? `${Math.max(...under.map((s) => s.offsetHeight))}px` : "";
+    };
+    stand();
+    if (under.length === 0) return;
+    // Again as that sheet grows or shrinks.
+    const ro = new ResizeObserver(stand);
+    for (const s of under) ro.observe(s);
+    return () => ro.disconnect();
+  });
   if (!from) return null;
   const h = result?.height;
   return (

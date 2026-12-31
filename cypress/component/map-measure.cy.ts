@@ -4,7 +4,9 @@
 // how far, "in a straight line", and how much higher or lower. Another click
 // measures again from the same Place. Escape or ✕ ends it, the focus on the
 // Map. Kilometres, or miles once Settings says so. On a phone the measure is
-// a sheet from the bottom, over whatever sheet is open.
+// a sheet from the bottom, just above a Cluster's list or the follow panel when
+// one is open.
+import { expectNoOverflow } from "../support/layout";
 import { clusterSelector, mapFitted, mapSettled, openClusterList, revealPin, showAll } from "../support/map";
 import { emptyLand } from "../support/mapPoint";
 
@@ -270,4 +272,93 @@ describe("Map: measuring from a Place", () => {
       cy.get("[data-testid=map-panel-open]").should("be.visible");
     });
   }
+
+  // Review F14: two sheets on a phone's bottom edge, neither over the other.
+  describe("on a phone, with another sheet open", () => {
+    const twin = (n: string) => `---\ntype: place\ntitle: "Twin ${n}"\nkind: site\nlat: 29.0\nlon: 40.5\n---\n`;
+    const list = "[data-testid=map-cluster-list]";
+    const follow = "[data-testid=map-follow]";
+    const PAUL = "01M2A0J100000000000000000J1";
+
+    /** The measure ends where `sheet` starts, inside the Map, and `sheet` stays on the bottom edge. */
+    const stacked = (sheet: string) =>
+      cy.get("[data-testid=map]").then(($m) => {
+        const m = $m[0].getBoundingClientRect();
+        measure().should(($s) => {
+          const s = $s[0].getBoundingClientRect();
+          const under = $s[0].parentElement!.querySelector(sheet)!.getBoundingClientRect();
+          expect(under.bottom, "the other sheet on the bottom edge").to.be.closeTo(m.bottom, 1);
+          expect(s.bottom, "the measure just above it").to.be.closeTo(under.top, 1);
+          expect(s.top, "the measure inside the Map").to.be.gte(m.top);
+        });
+      });
+    const onBottomEdge = () =>
+      cy.get("[data-testid=map]").then(($m) =>
+        measure().should(($s) =>
+          expect($s[0].getBoundingClientRect().bottom, "back on the bottom edge").to.be.closeTo($m[0].getBoundingClientRect().bottom, 1),
+        ),
+      );
+    /** What a finger at the middle of `el` reaches is `el`. */
+    const reachable = (selector: string) =>
+      cy.get(selector).first().should(($e) => {
+        const r = $e[0].getBoundingClientRect();
+        const hit = $e[0].ownerDocument.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        expect($e[0].contains(hit), `${selector} is not covered`).to.equal(true);
+      });
+
+    for (const lang of ["en", "fr"]) {
+      for (const width of [390, 320]) {
+        const open = () => {
+          cy.viewport(width, 700);
+          cy.restartEngine({ "Places/twin a.md": twin("A"), "Places/twin b.md": twin("B") });
+          cy.bridge("set_language", { lang });
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          mapSettled();
+        };
+        const measureFrom = (title: string) => {
+          pin(title).click({ force: true });
+          card().find("[data-testid=map-pin-card-measure]").click();
+          measure().should("have.attr", "data-state", "choosing");
+        };
+
+        it(`stands above a Cluster's list at ${width}px (${lang}), and goes back down once it closes`, () => {
+          open();
+          measureFrom("Jerusalem");
+          showAll();
+          openClusterList("Twin A");
+          stacked(list);
+          expectNoOverflow();
+          reachable("[data-testid=map-measure-close]");
+          reachable(`${list} [data-testid=map-cluster-list-close]`);
+          cy.get("[data-testid=map-cluster-item]").each(($i) => reachable(`[data-testid=map-cluster-item][data-id="${$i.attr("data-id")}"]`));
+          cy.docByTitle("Twin B").then((b) => cy.get(`[data-testid=map-cluster-item][data-id="${b.id}"]`).click());
+          cy.get(list).should("not.exist");
+          cy.get("[data-testid=map-measure-between]").should("contain", "Twin B");
+          onBottomEdge();
+        });
+
+        it(`stands above the follow panel at ${width}px (${lang}), and goes back down once it closes`, () => {
+          open();
+          cy.get("[data-testid=map-journeys]").click();
+          cy.get(`[data-testid=map-journey-follow][data-id=${PAUL}]`).click();
+          cy.get(follow).should("have.attr", "data-layout", "sheet");
+          mapSettled();
+          measureFrom("Jerusalem");
+          stacked(follow);
+          expectNoOverflow();
+          reachable("[data-testid=map-measure-close]");
+          reachable("[data-testid=map-follow-next]");
+          cy.get("[data-testid=map-follow-next]").click();
+          stacked(follow);
+          reachable("[data-testid=map-follow-close]");
+          cy.get("[data-testid=map-follow-close]").click();
+          cy.get(follow).should("not.exist");
+          onBottomEdge();
+        });
+      }
+    }
+  });
 });
