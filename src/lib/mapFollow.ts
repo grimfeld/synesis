@@ -3,7 +3,9 @@
 // Character's (#415) comes next, so the panel is fed a list of steps and
 // knows nothing of where they came from. Kept pure so it is tested once
 // (`test:unit`), as `src/lib/map.ts` is.
+import type { Dict } from "@/i18n/en";
 import type { DatedProperty, DistanceUnit, DocSummary, EventLink, StopStatus } from "./api";
+import { heightLine } from "./mapCard";
 import { yearOf } from "./timeline";
 import type { LatLon, MapFilters } from "./map";
 
@@ -112,6 +114,30 @@ export function distanceKm([lat1, lon1]: LatLon, [lat2, lon2]: LatLon): number {
 /** Kilometres in the unit chosen. */
 export function inUnit(km: number, unit: DistanceUnit): number {
   return unit === "miles" ? km / 1.609344 : km;
+}
+
+/** A distance said in the unit chosen: "344 km", "213 mi"; `amount` already in that unit and rounded. */
+export function distanceText(t: Dict, num: (n: number) => string, amount: number, unit: DistanceUnit): string {
+  return (unit === "miles" ? t.map_follow_mi : t.map_follow_km)(num(amount));
+}
+
+/** How much higher or lower one point stands than another. */
+export interface HeightDifference {
+  way: "higher" | "lower" | "level";
+  /** Whole metres, rounded as the card rounds a height; 0 when level. */
+  metres: number;
+}
+
+/**
+ * The difference in height, in metres up (negative: down), as the Map says
+ * it when measuring and when following: null when not known, else rounded as
+ * the card rounds a height, to ten metres, to the metre on low ground.
+ */
+export function heightDifference(diff: number | null): HeightDifference | null {
+  if (diff == null) return null;
+  const d = Math.round(diff);
+  const metres = heightLine(d)?.metres ?? 0;
+  return { way: metres === 0 ? "level" : d > 0 ? "higher" : "lower", metres };
 }
 
 /** How a step was reached: from which step, how far, and how much higher. */

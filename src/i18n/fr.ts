@@ -186,7 +186,11 @@ export const fr: Dict = {
   map_card_measure: "Mesurer d’ici",
   map_measure: "Mesure",
   map_measure_help: (from: string) => `Choisissez un autre Lieu ou un point de la Carte pour mesurer depuis ${from}.`,
-  map_measure_between: (from: string, to: string | null) => (to ? `De ${from} à ${to}` : `De ${from} au point choisi`),
+  map_measure_between: (from: string, to: string | null) => {
+    const d = de(from);
+    const start = d[0].toUpperCase() + d.slice(1);
+    return to ? `${start} à ${to}` : `${start} au point choisi`;
+  },
   map_measure_distance: (d: string) => `${d} à vol d’oiseau`,
   map_measure_higher: (m: string) => `${m} m plus haut`,
   map_measure_lower: (m: string) => `${m} m plus bas`,
