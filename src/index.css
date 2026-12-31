@@ -388,6 +388,9 @@
 .map-place { position: absolute; left: 0; top: 0; }
 .map-pin { position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border-radius: 50%; box-shadow: 0 0 0 2px var(--halo), 0 1px 4px rgb(0 0 0 / .28); transition: transform .12s ease, opacity .12s ease; }
 .map-pin-disc { position: absolute; inset: 0; display: block; border-radius: 50%; overflow: hidden; }
+/* An uncertain main site (ADR 0033): a ring of dashes in the pin's own paint, just outside its halo. Doubt is the outline's, never the colour's (PLAN §27.1). */
+.map-pin-doubt { position: absolute; left: -5px; top: -5px; display: block; overflow: visible; pointer-events: none; }
+.map-pin-doubt circle { fill: none; stroke: var(--pin); stroke-width: 2; stroke-dasharray: 3.2 2.6; stroke-linecap: round; }
 .map-pin-glyph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; pointer-events: none; }
 .map-pin-glyph svg { width: 13px; height: 13px; }
 .map-pin-dot { display: block; width: 6px; height: 6px; border-radius: 50%; background: #fff; }
@@ -404,6 +407,19 @@
 .map-place.is-muted .map-pin { opacity: .5; }
 .map-place.is-muted .map-name { opacity: .55; }
 .map-name.is-hidden { visibility: hidden; }
+/* Another possible site of the Place whose card is open (#417): a small hollow ring, under every pin, and its name.
+   Hollow, so it never reads as a Place; its name hides where names collide, the ring stays. */
+.maplibregl-marker.map-site-icon { width: 0; height: 0; }
+.map-site-icon { background: none; border: none; --halo: var(--c-atlas-land, var(--background)); }
+.map-site { position: absolute; left: 0; top: 0; }
+.map-site-ring { position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--foreground); background: transparent; box-shadow: 0 0 0 1.5px var(--halo); opacity: .8; cursor: pointer; transition: transform .12s ease; }
+/* A hit area of 24px around the 12px ring, unseen. */
+.map-site-ring::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
+.map-site .map-name { font-size: 11px; font-weight: 400; font-style: italic; color: var(--foreground); }
+.map-site-icon:hover .map-site-ring, .map-site-icon:focus-visible .map-site-ring { transform: scale(1.25); opacity: 1; }
+.map-site-icon:hover .map-name, .map-site-icon:focus-visible .map-name { visibility: visible; }
+.map-site-icon:focus-visible { outline: none; }
+.map-site-icon:focus-visible .map-site-ring { box-shadow: 0 0 0 2px var(--halo), 0 0 0 4px var(--ring); }
 /* A Cluster (PLAN §48): its lead's pin, with a second disc behind it, so it reads as several. */
 .map-cluster .map-pin { box-shadow: 0 0 0 2px var(--halo), 3px -3px 0 1px var(--pin), 3px -3px 0 3px var(--halo), 0 1px 4px rgb(0 0 0 / .28); }
 .map-cluster .map-name { font-weight: 600; }

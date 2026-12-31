@@ -7,7 +7,7 @@
 // never more: the height is read from the terrain bundled with the app
 // (`readHeight`), never written anywhere, and says "about" since the data is
 // approximate.
-import type { DatedProperty, DocSummary, EventLink, Journey, PlaceFact, PlaceTie, RegionMember } from "./api";
+import type { DatedProperty, DocSummary, EventLink, Journey, PlaceFact, PlaceTie, RegionMember, SiteCertainty } from "./api";
 import { eventDateText } from "./events";
 import type { KindDef } from "./map";
 import { hubTies, type TieWay } from "./ties";
@@ -46,6 +46,11 @@ export interface PinCard {
   dates: CardDate[];
   /** Whether a height belongs on it: never on a region, an area rather than a point. */
   height: boolean;
+  /**
+   * How sure its main site is, where its page says so (`PossibleSites`): not
+   * for a settled site, unless it is the user's word. Null when nobody says.
+   */
+  certainty: SiteCertainty | null;
 }
 
 export interface PinCardInput {
@@ -54,10 +59,13 @@ export interface PinCardInput {
   kind: KindDef | null;
   /** Every Date the Vault holds (`api.timeline()`); the Place's own are kept. */
   rows: DatedProperty[];
+  /** What the engine says of its main site (`api.placeFacts`); undefined before it answers. */
+  site?: Pick<PlaceFact, "site_certainty" | "site_settled">;
 }
 
 /** The card of one Place, opened from its pin or its region's name. */
-export function pinCard({ doc, kind, rows }: PinCardInput): PinCard {
+export function pinCard({ doc, kind, rows, site }: PinCardInput): PinCard {
+  const c = site?.site_certainty ?? null;
   const located = doc.lat != null && doc.lon != null;
   return {
     id: doc.id,
@@ -65,6 +73,7 @@ export function pinCard({ doc, kind, rows }: PinCardInput): PinCard {
     kind,
     dates: rows.filter((r) => r.doc.id === doc.id && r.text).map((r) => ({ name: r.name, text: r.text })),
     height: located && kind?.name !== "region",
+    certainty: c && (!site?.site_settled || c.by_user) ? c : null,
   };
 }
 

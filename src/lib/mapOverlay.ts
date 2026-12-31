@@ -29,6 +29,15 @@ export interface OverlayShape {
 export const OVERLAY_GROUPS = ["borders", "routes", "draft", "measure"] as const;
 export type OverlayGroup = (typeof OVERLAY_GROUPS)[number];
 
+/**
+ * The view as the Map writes it for tests (`data-zoom`, `data-center`), so
+ * what was worked out for a view can say which one it was.
+ */
+export function viewMarkOf(map: MlMap): { zoom: string; center: string } {
+  const c = map.getCenter();
+  return { zoom: String(Math.round(map.getZoom() * 1000) / 1000), center: `${c.lat.toFixed(3)},${c.lng.toFixed(3)}` };
+}
+
 /** What the map shows now, for the pure projection. */
 export function viewportOf(map: MlMap): Viewport {
   const c = map.getCenter();

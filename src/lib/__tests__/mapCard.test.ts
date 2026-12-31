@@ -6,6 +6,7 @@ import { en } from "@/i18n/en";
 import { fr } from "@/i18n/fr";
 import { kindCatalogue, kindOf } from "../map";
 import {
+  type PinCardInput,
   CARD_GAP,
   cardContents,
   cardPlace,
@@ -97,6 +98,21 @@ describe("pinCard", () => {
     expect(pinCard({ doc: judah, kind: kindOf("region", kinds), rows: [] }).height).toBe(false);
     // A Place with no position, named by its Border alone.
     expect(pinCard({ doc: place("edom", null), kind: null, rows: [] }).height).toBe(false);
+  });
+
+  it("says how sure the main site is where the Place's page does", () => {
+    const card = (site: PinCardInput["site"]) => pinCard({ doc: jerusalem, kind: null, rows: [], site }).certainty;
+    const uncertain = { level: "uncertain", by_user: false } as const;
+    expect(card({ site_certainty: uncertain, site_settled: false })).toEqual(uncertain);
+    // Well established and nothing left to weigh: the page says nothing, nor does the card.
+    expect(card({ site_certainty: { level: "well_established", by_user: false }, site_settled: true })).toBeNull();
+    // Unless it is the user's own word.
+    expect(card({ site_certainty: { level: "well_established", by_user: true }, site_settled: true })).toEqual({
+      level: "well_established",
+      by_user: true,
+    });
+    expect(card({ site_certainty: null, site_settled: false })).toBeNull();
+    expect(card(undefined)).toBeNull();
   });
 });
 
@@ -206,7 +222,7 @@ describe("cardContents", () => {
       { doc: exodus, stops: [stop(corinth), stop(null)], characters: [] },
       { doc: second, stops: [stop(corinth), stop(jerusalem), stop(jerusalem)], characters: [] },
     ],
-    fact: { doc: jerusalem.id, kind: "settlement", tags: [], books: [10, 40], mentions: 12 },
+    fact: { doc: jerusalem.id, kind: "settlement", tags: [], books: [10, 40], mentions: 12, site_certainty: null, site_settled: false },
   };
   const titles = (xs: { doc: DocSummary }[]) => xs.map((x) => x.doc.title);
 
@@ -298,7 +314,7 @@ describe("cardContents", () => {
         { place: corinth.id, region: "achaia" },
       ],
       ties: [...base.ties, tie(paul, judah, "places")],
-      fact: { doc: judah.id, kind: "region", tags: [], books: [], mentions: 3 },
+      fact: { doc: judah.id, kind: "region", tags: [], books: [], mentions: 3, site_certainty: null, site_settled: false },
     });
     expect(titles(c.events)).toEqual(["Solomon's temple built", "Destruction of Jerusalem", "Birth of Jesus", "Pentecost 33", "A census"]);
     expect(c.events.find((e) => e.doc.id === birth.id)?.at).toEqual(bethlehem);

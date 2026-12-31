@@ -13,6 +13,7 @@ import { EyeOff, FileText, Ruler, X } from "lucide-react";
 import type { MlMap } from "@/lib/maplibre";
 import type { LatLon } from "@/lib/map";
 import { cardPlace, CARD_GAP, type HeightLine, type PinCard } from "@/lib/mapCard";
+import { certaintyWords } from "@/lib/placeSites";
 import { propertyLabel, useFormat, useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
 
@@ -35,10 +36,12 @@ export interface MapPinCardProps {
   onOpenHub: () => void;
   /** Measure from here (spec #562); offered only when given. */
   onMeasure?: () => void;
+  /** Its other possible sites' lines (`MapCardSites`), after how sure the main one is. */
+  sites?: ReactNode;
   children?: ReactNode;
 }
 
-export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, hidden = false, onClose, onOpenHub, onMeasure, children }: MapPinCardProps) {
+export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, hidden = false, onClose, onOpenHub, onMeasure, sites, children }: MapPinCardProps) {
   const t = useT();
   const fmt = useFormat();
   const el = useRef<HTMLDivElement>(null);
@@ -95,6 +98,18 @@ export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, hid
           <span className="min-w-0 break-words">{t.map_card_hidden}</span>
         </p>
       )}
+      {card.certainty && (
+        // In the words of its page's Possible sites (`certaintyWords`).
+        <p
+          data-testid="map-pin-card-certainty"
+          data-level={card.certainty.level}
+          data-by={card.certainty.by_user ? "user" : "list"}
+          className="min-w-0 break-words text-muted-foreground"
+        >
+          {t.sites.sure_of(certaintyWords(t.sites, card.certainty))}
+        </p>
+      )}
+      {sites}
       {card.dates.length > 0 && (
         <dl data-testid="map-pin-card-dates" className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5">
           {card.dates.map((d) => (

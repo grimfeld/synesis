@@ -2,7 +2,7 @@
 // edits, before the engine writes it as GeoJSON.
 import { describe, expect, it } from "vitest";
 import type { Border } from "../api";
-import { addCorner, canClose, editableCorners, isRegion } from "../border";
+import { addCorner, borderStrokes, canClose, editableCorners, isRegion } from "../border";
 
 const border = (polygons: Border["polygons"]): Border => ({
   doc: "judah",
@@ -51,5 +51,31 @@ describe("isRegion", () => {
     expect(isRegion({ type: "place", kind: "Région" })).toBe(true);
     expect(isRegion({ type: "place", kind: "settlement" })).toBe(false);
     expect(isRegion({ type: "character", kind: "region" })).toBe(false);
+  });
+});
+
+describe("borderStrokes", () => {
+  it("strokes a Border the user drew or edited with one firm line", () => {
+    expect(borderStrokes({ rough: false }, false)).toEqual([{ width: 1.5, opacity: 0.9 }]);
+    expect(borderStrokes({ rough: false }, true)).toEqual([{ width: 1.5, opacity: 0.45 }]);
+  });
+
+  it("strokes a rough Border with a soft, faded edge and no line", () => {
+    const strokes = borderStrokes({ rough: true }, false);
+    expect(strokes.length).toBeGreaterThan(1);
+    // Wide and faint, widest faintest: no stroke reads as the firm line.
+    for (const s of strokes) {
+      expect(s.width).toBeGreaterThan(1.5);
+      expect(s.opacity).toBeLessThanOrEqual(0.2);
+    }
+    const byWidth = [...strokes].sort((a, b) => b.width - a.width);
+    for (let i = 1; i < byWidth.length; i++) expect(byWidth[i].opacity).toBeGreaterThan(byWidth[i - 1].opacity);
+  });
+
+  it("fades a muted rough Border further", () => {
+    const sure = borderStrokes({ rough: true }, false);
+    const muted = borderStrokes({ rough: true }, true);
+    expect(muted.map((s) => s.width)).toEqual(sure.map((s) => s.width));
+    muted.forEach((s, i) => expect(s.opacity).toBeLessThan(sure[i].opacity));
   });
 });
