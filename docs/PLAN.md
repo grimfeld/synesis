@@ -2060,3 +2060,26 @@ Vitest: the steps of a Journey in order, a missing Stop, distance and climb, whi
 ### Out of scope
 
 Characters on the Map (#415's second part). Editing Stops on the Map. Walking days or road distances. Drawing a route the user did not write. Stories (#386) on the Map; the panel can hold one later.
+
+## 57. The Places of a page, distances and New Place on the Map (spec #562, part 2 of #416; part 5 of 6 of the Map rework)
+
+The Map could not say how far one Place is from another, and adding a Place seen on the Map meant finding its position elsewhere. #416 is in two parts: the Places of a page come in its first part, which adds its own subsection here; this part does distances and New Place where you point. Vocabulary: **Place**, **Map** in [CONTEXT.md](../CONTEXT.md). The owner's rule holds (§48): the app shows what the user recorded and looks up what they ask for; nothing is written to the Vault but the Place the user creates.
+
+### Distances and New Place: decided
+
+1. **Measure from here** is a button on a point Place's card (`src/components/MapPinCard.tsx`); a region's card has none, since a region is an area. It closes the card and opens the measure box (`src/components/MapMeasure.tsx`, `src/views/useMapMeasure.ts`) with the focus in it and a line of help: "Choose another Place or any point on the Map to measure from Jerusalem." It is not a Command: it starts from a card only.
+2. **The second point** is another pin (a click, a tap, or Enter on a focused pin), a region's name, an Event mark or any point of the Map, a Border's inside included. A dashed straight line joins the two, with a dot at its end; the box says between what ("Jerusalem to Rome", or "to the point chosen"), the distance and the difference in height. Another click moves the end; the start stays the Place it was opened from, whose own pin is ignored.
+3. **Straight lines only**, a great circle (`measureBetween` in `src/lib/mapMeasure.ts`, with `distanceKm` and `inUnit` from `mapFollow.ts`): "2,306 km in a straight line". No walking days or road distances: they depend on the road and would be a guess (the owner's choice). Kilometres, or miles when Settings → Map → Distances says so (`distance_unit`, §56.5); to a tenth under 10, else whole. The height difference is in metres ("750 m lower", "At the same height"), read from the bundled heights as the card's height is (§48.4), and only when both heights are known.
+4. **It ends** with Escape anywhere in the Map, or the box's ✕ ("Stop measuring"); the focus goes back to the Map. Starting a Border drawing ends it too.
+5. **Where it stands.** On a Map wider than 520 px the box sits at the top left, beside the zoom buttons. Narrower, it is a sheet on the bottom edge, above any other sheet; the Display panel is hidden meanwhile.
+6. **New Place here.** A right-click on empty land, or a press held still for about half a second on a touch screen (the Timeline's hold), opens a small menu at that point with one item, **New Place here**, which has the focus (`src/components/MapNewPlaceHere.tsx`, `src/lib/mapNewPlace.ts`). It opens the usual New Place window with Latitude and Longitude filled in from the point, to five decimals, the longitude wrapped to ±180. What else the window holds, and whether it recognizes a known place near that position, is #393's.
+7. **Nothing is written until Create.** Cancel or Escape leaves the Map as it was. After Create the app stays on the Map, unlike **+ Place**, which opens the new page; the new pin shows where pointed, the focus back on the Map. **+ Place** in the header stays as it was.
+8. **Neither gesture gets in the way.** Nothing is offered on a pin, a region's name or an Event mark, while a Border is drawn, after a drag (a finger moved past 8 px), with two fingers, or once the Map moves (which closes the menu). A click while measuring picks the point; a drag still moves the Map.
+
+### Tests and Tutorial
+
+Vitest: the distance and the unit, the height difference (`src/lib/__tests__/mapMeasure.test.ts`); the hold, the slop and the fields filled in (`src/lib/__tests__/mapNewPlace.test.ts`). Component: `cypress/component/map-measure.cy.ts`, `cypress/component/map-new-place.cy.ts`, and the locale cases at 390 and 320 px. Cypress `map` measures Jerusalem to Rome and creates a Place where pointed; `touch` offers New Place here on a held finger. The Map Tutorial (en, fr) measures once and adds a Place where pointed, and its walk (`cypress/e2e/tutorials/map.cy.ts`) does both.
+
+### Out of scope
+
+Walking days, road distances, measuring along several points. What the New Place window contains (#393). The Places of a page (#416's first part).
