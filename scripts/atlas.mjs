@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Builds the Map's bundled atlas (ADR 0030, PLAN §44) into public/atlas/:
 //
-//   heights/{z}/{x}/{y}.png
-//       terrain heights, as lossless Terrarium pictures (256 px, RGB: a pixel
-//       holds (r·256 + g + b/256) − 32768 metres; `src/lib/heights.ts` reads
-//       them back). Three areas (AREAS): every Place of the built-in list,
+//   heights/{area}/{z}/{x}/{y}.webp
+//       terrain heights, as Terrarium pictures in lossless WebP (256 px, RGB:
+//       a pixel holds (r·256 + g + b/256) − 32768 metres; written by
+//       `atlas-heights.mjs`, read back by `src/lib/heights.ts`), each area
+//       under its own name. Three areas (AREAS): every Place of the built-in list,
 //       Tarshish and Spain to India, at zooms 3–6; the Bible's lands at
 //       zoom 7; Israel with the Jordan valley at zooms 8–11. Whole metres,
 //       quarter metres close up; the sea floor is flat at 0. From Mapzen's Terrain Tiles (AWS Open Data: SRTM, GMTED2010, ETOPO1).
@@ -37,6 +38,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
+import { heightsWebp } from "./atlas-heights.mjs";
 import { lakesWithIslands, landForSea } from "./atlas-sea.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -44,9 +46,10 @@ const out = path.join(root, "public", "atlas");
 const cache = path.join(root, "target", "atlas-cache");
 
 /**
- * The areas with heights, from far to close. Each zoom has one area, so the
- * tiles of a zoom are one range; past an area's zooms the app enlarges the
- * nearest coarser tile.
+ * The areas with heights, from far to close. Each is written under its own
+ * name, so two may hold the same zoom: there the app draws and reads the
+ * finest, the one with the closest zooms (`src/lib/heightTiles.ts`). Past an
+ * area's zooms the app enlarges the nearest coarser tile.
  *   wide   every Place of `crates/engine/data/gazetteer.tsv`, Tarshish
  *          (−6.9°) to India (67.4°), Punt (11.6° N) to Scythia (44.9° N),
  *          with a margin the relief can fade out in; zooms 3–6, whole metres.
@@ -132,21 +135,6 @@ async function terrainTile(z, x, y) {
 }
 
 const roundTo = (h, step) => h.map((v) => Math.round(v / step) * step);
-
-/** Encode heights in metres as a Terrarium RGB PNG. */
-function encodeHeights(h) {
-  const png = new PNG({ width: TILE, height: TILE, colorType: 2, inputColorType: 2, inputHasAlpha: false });
-  const data = Buffer.alloc(TILE * TILE * 3);
-  for (let i = 0; i < TILE * TILE; i++) {
-    const u = h[i] + 32768;
-    const whole = Math.floor(u);
-    data[i * 3] = whole >> 8;
-    data[i * 3 + 1] = whole & 255;
-    data[i * 3 + 2] = Math.round((u - whole) * 256);
-  }
-  png.data = data;
-  return PNG.sync.write(png, { colorType: 2, inputColorType: 2, inputHasAlpha: false, deflateLevel: 9, filterType: -1 });
-}
 
 /** An area's rounded heights at zoom z as one mosaic: the shores are drawn from them. */
 async function mosaicOf(area, z) {
@@ -236,8 +224,8 @@ async function writeHeights(area, landRings) {
       const h = roundTo(await terrainTile(z, x, y), area.step);
       const mask = landMask(z, x, y, land);
       for (let i = 0; i < h.length; i++) if (!mask[i] && h[i] < 0) h[i] = 0;
-      const buf = encodeHeights(h);
-      const p = path.join(out, "heights", String(z), String(x), `${y}.png`);
+      const buf = await heightsWebp(h);
+      const p = path.join(out, "heights", area.name, String(z), String(x), `${y}.webp`);
       fs.mkdirSync(path.dirname(p), { recursive: true });
       fs.writeFileSync(p, buf);
       bytes += buf.length;
@@ -754,7 +742,7 @@ const atlas = {
   heights: {
     encoding: "terrarium",
     tileSize: TILE,
-    url: "heights/{z}/{x}/{y}.png",
+    url: "heights/{area}/{z}/{x}/{y}.webp",
     areas: Object.fromEntries(written.map((w) => [w.area.name, w.index])),
   },
   land,
