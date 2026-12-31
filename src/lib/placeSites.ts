@@ -1,9 +1,19 @@
 // A Place's possible sites (ADR 0033) as its page shows them. What they are,
 // which is the main one and how sure it is come from the engine
 // (`api.placeSites`); this is where each part of the page shows them.
-import type { Frontmatter, PlaceSites, PropertyChange } from "./api";
+import type { Frontmatter, PlaceSites, PropertyChange, SiteCertainty } from "./api";
+import type { Dict } from "@/i18n/en";
 import { isBlockList, setField, wholeField } from "./frontmatter";
 import { readTies } from "./tieList";
+
+/**
+ * How sure the main site is, in words that say whose word it is ("Uncertain,
+ * says the list of Bible places"): the Place's page and its card on the Map
+ * say it alike.
+ */
+export function certaintyWords(words: Dict["sites"], c: SiteCertainty): string {
+  return (c.by_user ? words.by_user : words.by_list)(words.levels[c.level]);
+}
 
 /**
  * Whether the page has its Possible sites section open: the Place is not

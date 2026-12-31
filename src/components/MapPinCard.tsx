@@ -12,6 +12,7 @@ import { EyeOff, FileText, X } from "lucide-react";
 import type { MlMap } from "@/lib/maplibre";
 import type { LatLon } from "@/lib/map";
 import { cardPlace, CARD_GAP, type HeightLine, type PinCard } from "@/lib/mapCard";
+import { certaintyWords } from "@/lib/placeSites";
 import { propertyLabel, useFormat, useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
 
@@ -90,6 +91,17 @@ export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, hid
         <p data-testid="map-pin-card-hidden" className="flex min-w-0 items-start gap-1.5 text-muted-foreground">
           <EyeOff className="mt-0.5 size-3 shrink-0" />
           <span className="min-w-0 break-words">{t.map_card_hidden}</span>
+        </p>
+      )}
+      {card.certainty && (
+        // In the words of its page's Possible sites (`certaintyWords`).
+        <p
+          data-testid="map-pin-card-certainty"
+          data-level={card.certainty.level}
+          data-by={card.certainty.by_user ? "user" : "list"}
+          className="min-w-0 break-words text-muted-foreground"
+        >
+          {t.sites.sure_of(certaintyWords(t.sites, card.certainty))}
         </p>
       )}
       {card.dates.length > 0 && (

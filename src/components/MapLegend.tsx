@@ -36,6 +36,16 @@ function Swatch({ kind, color }: { kind: KindDef | null; color: string }) {
   );
 }
 
+/** A pin in miniature with the dashed ring of an uncertain site, in no colour of its own. */
+function DashedSwatch() {
+  return (
+    <svg className="size-4 shrink-0 text-muted-foreground" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="4.5" fill="currentColor" />
+      <circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" strokeWidth="1.4" strokeDasharray="2.2 1.8" />
+    </svg>
+  );
+}
+
 function Row({ children, testid }: { children: React.ReactNode; testid?: string }) {
   return (
     <li data-testid={testid} className="flex min-w-0 items-center gap-2 text-xs">
@@ -48,6 +58,7 @@ export function MapLegend({
   kinds,
   plain,
   other,
+  uncertain = false,
   colorBy,
   colored,
   onUncolor,
@@ -61,6 +72,8 @@ export function MapLegend({
   plain: boolean;
   /** Some Place on screen is outside the chosen values. */
   other: boolean;
+  /** A dashed pin is on the Map: a Place whose main site is uncertain (ADR 0033). */
+  uncertain?: boolean;
   colorBy: ColorBy;
   colored: { value: string; name: string }[];
   onUncolor: (value: string) => void;
@@ -199,6 +212,32 @@ export function MapLegend({
         </div>
       )}
 
+      {(uncertain || roughBorder) && (
+        // What the Map is unsure of (ADR 0033, PLAN §46), each only while drawn.
+        <div className="min-w-0" data-testid="map-legend-doubt">
+          <h3 className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">{t.map_legend_doubt}</h3>
+          <ul className="grid gap-1">
+            {uncertain && (
+              <Row testid="map-legend-uncertain">
+                <DashedSwatch />
+                <span className="min-w-0 break-words">{t.map_legend_uncertain_site}</span>
+              </Row>
+            )}
+            {roughBorder && (
+              <Row testid="map-legend-rough-border">
+                {/* A soft, faded edge, as a rough Border is drawn: no line. */}
+                <span
+                  className="size-4 shrink-0 rounded-sm"
+                  style={{ boxShadow: "inset 0 0 3px 1.5px color-mix(in srgb, var(--muted-foreground) 55%, transparent)" }}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0">{t.map_legend_rough_border}</span>
+              </Row>
+            )}
+          </ul>
+        </div>
+      )}
+
       {journeys.length > 0 && (
         <div className="min-w-0">
           <h3 className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">{t.map_filter_journeys}</h3>
@@ -213,19 +252,6 @@ export function MapLegend({
         </div>
       )}
 
-      {roughBorder && (
-        <ul className="grid min-w-0 gap-1">
-          <Row testid="map-legend-rough-border">
-            {/* A soft, faded edge, as a rough Border is drawn: no line. */}
-            <span
-              className="size-4 shrink-0 rounded-sm"
-              style={{ boxShadow: "inset 0 0 3px 1.5px color-mix(in srgb, var(--muted-foreground) 55%, transparent)" }}
-              aria-hidden="true"
-            />
-            <span className="min-w-0">{t.map_legend_rough_border}</span>
-          </Row>
-        </ul>
-      )}
     </section>
   );
 }

@@ -6,7 +6,7 @@
 // here (everything is a Place) and its viewport cull is meaningless (the map is
 // a viewport; panning already culls), so the four are Tags, title search, the
 // Book a Place is mentioned in, and whether anything mentions it at all.
-import { unpackVerse, type BookMeta, type DocSummary, type Frontmatter, type GazetteerHit, type Lang, type NameEntry } from "./api";
+import { unpackVerse, type BookMeta, type DocSummary, type Frontmatter, type GazetteerHit, type Lang, type NameEntry, type SiteCertainty } from "./api";
 import { fold } from "./names";
 
 /** What the Map's four filters currently restrict to (PLAN §19.5). */
@@ -731,6 +731,19 @@ export function pinPaint(
   });
   if (hits.length === 0) return { tokens: ["--c-place-muted"], more: false, muted: true };
   return { tokens: hits.slice(0, MAX_SEGMENTS), more: hits.length > MAX_SEGMENTS, muted: false };
+}
+
+/** How a pin's outline is drawn. */
+export type PinOutline = "solid" | "dashed";
+
+/**
+ * The outline of a Place's pin, from how sure its main site is (ADR 0033):
+ * dashed when uncertain, whoever says so. Doubt is the outline's, never the
+ * colour's, which answers the reader's question (PLAN §27.1), so a dashed pin
+ * keeps its paint under every Colour by rule.
+ */
+export function pinOutline(certainty: SiteCertainty | null | undefined): PinOutline {
+  return certainty?.level === "uncertain" ? "dashed" : "solid";
 }
 
 /**

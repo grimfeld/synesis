@@ -852,6 +852,8 @@ export const fr: Dict = {
   map_legend_hide: "Masquer la légende",
   map_legend_kinds: "Genres",
   map_legend_colour: "Couleur",
+  map_legend_doubt: "Certitude",
+  map_legend_uncertain_site: "Site incertain",
   map_legend_rough_border: "Frontière approximative : à peu près où se trouvait la région",
   map_type: "Type de carte",
   map_type_opts: { atlas: "Atlas", topographic: "Topographique" },

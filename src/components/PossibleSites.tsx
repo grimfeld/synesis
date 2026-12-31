@@ -7,7 +7,7 @@ import { MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { type CertaintyLevel, type DocumentPayload, type PlaceSite, type PlaceSites, type SiteEdit, type SiteRef } from "@/lib/api";
 import { formatCoordinates } from "@/lib/coordinates";
-import { showsSection } from "@/lib/placeSites";
+import { certaintyWords, showsSection } from "@/lib/placeSites";
 import { usePlaceSitesNow } from "@/lib/usePlaceSites";
 import { useSiteEdit } from "@/lib/useSiteEdit";
 import { propertyLabel, useLang, useT } from "@/i18n";
@@ -303,7 +303,7 @@ function Certainty({
 }) {
   const t = useT();
   const c = p.certainty;
-  const text = c && (c.by_user ? t.sites.by_user : t.sites.by_list)(t.sites.levels[c.level]);
+  const text = c && certaintyWords(t.sites, c);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
       {c && text && (

@@ -2,7 +2,9 @@
 import { describe, expect, it } from "vitest";
 import type { Frontmatter, PlaceSite, PlaceSites } from "../api";
 import { readField } from "../frontmatter";
-import { applyMove, applySiteChanges, showsSection, sitesInProperties, splitSites } from "../placeSites";
+import { en } from "@/i18n/en";
+import { fr } from "@/i18n/fr";
+import { applyMove, applySiteChanges, certaintyWords, showsSection, sitesInProperties, splitSites } from "../placeSites";
 
 const site = (origin: PlaceSite["origin"], rest: Partial<PlaceSite> = {}): PlaceSite => ({
   name: "Qalunya",
@@ -169,5 +171,13 @@ describe("applyMove", () => {
   it("writes nothing when the position itself has one", () => {
     const fm = "---\nlat: 31.9 # Dalman\nsite_certainty: likely # Dalman\n---\n";
     expect(applyMove(fm, moved)).toEqual({ unreadable: "lat" });
+  });
+});
+
+describe("certaintyWords", () => {
+  it("says the word and whose it is, in the app's language", () => {
+    expect(certaintyWords(en.sites, { level: "uncertain", by_user: false })).toBe("Uncertain, says the list of Bible places");
+    expect(certaintyWords(en.sites, { level: "likely", by_user: true })).toBe("Likely, in your judgement");
+    expect(certaintyWords(fr.sites, { level: "uncertain", by_user: false })).toBe("Incertain, selon la liste des lieux bibliques");
   });
 });
