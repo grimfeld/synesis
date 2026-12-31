@@ -154,6 +154,12 @@ export function journeyDates(id: string, rows: { doc: { id: string }; name: stri
   return spanText(own("start"), own("end"));
 }
 
+/** A Character's birth and death as written, joined as an Event's Dates are, or null (spec #545). */
+export function characterDates(id: string, rows: { doc: { id: string }; name: string; text: string }[]): string | null {
+  const own = (name: string) => rows.find((r) => r.doc.id === id && r.name === name)?.text;
+  return spanText(own("born"), own("died"));
+}
+
 /** A point on the map, in [lat, lon]. */
 export type LatLon = [number, number];
 

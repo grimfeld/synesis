@@ -1,12 +1,13 @@
-// Following a Journey on the Map (spec #544), as MapView uses it: the Journey
-// followed and its steps, the current one, each step's leg and Events, and
-// what starts, moves and ends following. The panel (MapFollowPanel) and the
+// Following on the Map, as MapView uses it: a Journey (spec #544) or a
+// Character (spec #545), its steps and the current one; a Journey's legs and
+// Events; and what starts, moves and ends following. A Character's Places are
+// shown, never joined by a line: that would claim a route nobody wrote. The panel (MapFollowPanel) and the
 // drawn routes and pins read what it returns; the Map itself stays MapView's,
 // lent here through its refs.
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import type { DatedProperty, EventLink, Journey } from "@/lib/api";
+import type { DatedProperty, DocSummary, EventLink, Journey, PlaceTie } from "@/lib/api";
 import { routePoints, viewOf, type Extent, type LatLon, type MapFilters } from "@/lib/map";
-import { journeySteps, stepEvents, stepLegs, type StepEvent } from "@/lib/mapFollow";
+import { characterSteps, journeySteps, stepEvents, stepLegs, type FollowTarget, type StepEvent } from "@/lib/mapFollow";
 import type { PeriodFilter } from "@/lib/period";
 import { placeHeight, type MlMap } from "@/lib/maplibre";
 import { useStore } from "@/lib/store";
@@ -45,6 +46,8 @@ export function useMapFollow(o: {
   journeysLoaded: boolean;
   rows: DatedProperty[];
   links: EventLink[];
+  /** Every Character↔Place tie (`api.placeTies()`): a Character's steps. */
+  ties: PlaceTie[];
   map: RefObject<MlMap | null>;
   /** The Map's box, measured for the room the panel leaves. */
   host: RefObject<HTMLDivElement | null>;
@@ -65,18 +68,36 @@ export function useMapFollow(o: {
   const { journeys, map, host, view, narrow, fittedFor } = o;
   const mf = s.mapFilters;
   const pf = s.periodFilter;
-  // The Journey followed, its steps and the current one. Session-only, in the
+  // What is followed, its steps and the current one. Session-only, in the
   // store, so the panel is still there when the Map is opened again.
   const follow = s.mapFollow;
+  const target = follow?.target;
+  const journeyId = target && "journey" in target ? target.journey : null;
+  const characterId = target && "character" in target ? target.character : null;
   const followed = useMemo(
-    () => (follow ? journeys.find((j) => j.doc.id === follow.journey) : undefined),
-    [follow, journeys],
+    () => (journeyId ? journeys.find((j) => j.doc.id === journeyId) : undefined),
+    [journeyId, journeys],
   );
-  const steps = useMemo(() => (followed ? journeySteps(followed.stops) : []), [followed]);
+  const docsById = s.docsById;
+  const character: DocSummary | undefined = useMemo(() => {
+    const d = characterId ? docsById.get(characterId) : undefined;
+    return d?.type === "character" ? d : undefined;
+  }, [characterId, docsById]);
+  const { ties } = o;
+  const steps = useMemo(
+    () => (followed ? journeySteps(followed.stops) : character ? characterSteps(ties, character.id) : []),
+    [followed, character, ties],
+  );
+  /** The Places a Character's steps stand at: shown whatever the filters say. */
+  const characterPlaces = useMemo(
+    () => (character ? [...new Set(steps.filter((st) => st.at && st.place).map((st) => st.place!))] : []),
+    [character, steps],
+  );
   // Each step's height, read from the bundled terrain once it is followed,
   // for the climb or descent from the Stop before (#553). Kept with the
   // positions they were read at, so another Journey's never show.
-  const heightsKey = steps.map((st) => st.at?.join(",") ?? "").join(";");
+  // A Character's steps have no legs: nothing travelled between them.
+  const heightsKey = followed ? steps.map((st) => st.at?.join(",") ?? "").join(";") : "";
   const [stepHeights, setStepHeights] = useState<{ key: string; h: (number | null)[] } | null>(null);
   const stepsNow = useRef(steps);
   stepsNow.current = steps;
@@ -99,8 +120,8 @@ export function useMapFollow(o: {
     };
   }, [heightsKey]);
   const legs = useMemo(
-    () => stepLegs(steps, stepHeights?.key === heightsKey ? stepHeights.h : []),
-    [steps, stepHeights, heightsKey],
+    () => (followed ? stepLegs(steps, stepHeights?.key === heightsKey ? stepHeights.h : []) : steps.map(() => null)),
+    [followed, steps, stepHeights, heightsKey],
   );
   const at = follow ? Math.max(0, Math.min(follow.at, steps.length - 1)) : 0;
   // The Place the current step stands at, when it can be drawn: its pin is marked.
@@ -113,7 +134,6 @@ export function useMapFollow(o: {
   // The Events at each of its Places that belong to it (#553): in its Dates
   // or naming its Characters, whatever the Period says.
   const { rows, links } = o;
-  const docsById = s.docsById;
   const events = useMemo(
     () =>
       followed
@@ -122,21 +142,30 @@ export function useMapFollow(o: {
     [followed, links, rows, docsById],
   );
 
-  // Follow: the Journey is drawn and fitted, the panel opens on its first
-  // Stop. What closing puts back is taken now, unless another Journey is
-  // being followed already: then it is the view and filters from before that.
+  // Follow: a Journey is drawn and fitted, a Character's Places fitted; the
+  // panel opens on the first step. What closing puts back is taken now,
+  // unless something is being followed already: then it is the view and
+  // filters from before that.
   const { setMapFollow, setMapFilters } = s;
-  const startNow = useRef<(id: string, duration: number) => void>(() => {});
-  startNow.current = (id, duration) => {
+  const startNow = useRef<(to: FollowTarget, duration: number) => void>(() => {});
+  startNow.current = (to, duration) => {
     const m = map.current;
     const c = m?.getCenter();
     const before = follow?.before ?? {
       filters: mf,
       view: m && c ? { center: [c.lat, c.lng] as LatLon, zoom: m.getZoom() } : null,
     };
-    setMapFollow({ journey: id, at: 0, before });
+    setMapFollow({ target: to, at: 0, before });
     setOpened((n) => n + 1);
     o.onStart();
+    const padding = () =>
+      followPadding(host.current?.clientWidth ?? 0, host.current?.clientHeight ?? 0, o.narrowBelow);
+    if ("character" in to) {
+      const box = viewOf(characterSteps(o.ties, to.character).flatMap((st) => (st.at ? [st.at] : [])));
+      if (m && box) o.fit(box, { duration, padding: padding() });
+      return;
+    }
+    const id = to.journey;
     if (!mf.journeys.includes(id)) {
       const next = { ...mf, journeys: [...mf.journeys, id] };
       // The fit below is the move this change makes: not another after it.
@@ -145,14 +174,10 @@ export function useMapFollow(o: {
     }
     const j = journeys.find((x) => x.doc.id === id);
     const box = j ? viewOf(routePoints(j.stops).map((pt) => pt.at)) : null;
-    if (m && box)
-      o.fit(box, {
-        duration,
-        padding: followPadding(host.current?.clientWidth ?? 0, host.current?.clientHeight ?? 0, o.narrowBelow),
-      });
+    if (m && box) o.fit(box, { duration, padding: padding() });
   };
-  /** Follow the Journey `id`, the fit taking `duration` ms. Stable. */
-  const start = useCallback((id: string, duration: number) => startNow.current(id, duration), []);
+  /** Follow a Journey or a Character, the fit taking `duration` ms. Stable. */
+  const start = useCallback((to: FollowTarget, duration: number) => startNow.current(to, duration), []);
 
   /** Go to step `i`: it is current, and the Map moves there when it can be drawn. */
   const goTo = (i: number) => {
@@ -170,7 +195,7 @@ export function useMapFollow(o: {
    * Stop following: the view and the Map's filters go back to how they were
    * before. The Period stays as it is: following never changes it, and the
    * Timeline shares it. From inside the panel, the focus goes to the Journeys
-   * button.
+   * button after a Journey, to the Map after a Character, who is not in that list.
    */
   const close = useCallback(() => {
     if (!follow) return;
@@ -180,13 +205,17 @@ export function useMapFollow(o: {
     setMapFollow(null);
     setMapFilters(filters);
     if (was) map.current?.jumpTo({ center: [was.center[1], was.center[0]], zoom: was.zoom });
-    if (inPanel) view.current?.querySelector<HTMLElement>("[data-testid=map-journeys]")?.focus();
+    if (!inPanel) return;
+    if ("character" in follow.target) map.current?.getCanvas().focus({ preventScroll: true });
+    else view.current?.querySelector<HTMLElement>("[data-testid=map-journeys]")?.focus();
   }, [follow, pf, fittedFor, map, view, setMapFollow, setMapFilters]);
-  // The Journey followed is gone (deleted, another Vault): the panel closes.
+  // What is followed is gone (deleted, another Vault): the panel closes.
   const { journeysLoaded } = o;
+  const docsLoaded = docsById.size > 0;
   useEffect(() => {
-    if (follow && journeysLoaded && !followed) close();
-  }, [follow, journeysLoaded, followed, close]);
+    if (journeyId && journeysLoaded && !followed) close();
+    if (characterId && docsLoaded && !character) close();
+  }, [journeyId, journeysLoaded, followed, characterId, docsLoaded, character, close]);
 
-  return { follow, followed, steps, legs, at, currentPlace, opened, events, start, goTo, close };
+  return { follow, followed, character, characterPlaces, steps, legs, at, currentPlace, opened, events, start, goTo, close };
 }
