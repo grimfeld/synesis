@@ -44,7 +44,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fromArrayBuffer } from "geotiff";
 import { PNG } from "pngjs";
-import { heightsWebp } from "./atlas-heights.mjs";
+import { TILE, heightsWebp } from "./atlas-heights.mjs";
 import { lakesWithIslands, landForSea } from "./atlas-sea.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -144,7 +144,6 @@ const AREAS = [WIDE, CORE, CLOSE, ...placeAreas()];
 /** Where the coast is the heights' zero line: Israel's, Rafah to Tyre. Its west edge is sea, its east edge land. */
 const COAST = { west: 34, east: 35.4, south: 31.3, north: 33.3 };
 
-const TILE = 256;
 const TERRAIN = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium";
 const COPERNICUS = "https://copernicus-dem-30m.s3.amazonaws.com";
 const NE = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson";
