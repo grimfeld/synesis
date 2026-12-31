@@ -559,8 +559,35 @@ describe("Tutorial: Map & Journeys", () => {
     });
     cy.tutorialNext();
 
-    // 17. Do it once: a Journey through a Place the gazetteer makes, kind and all.
+    // 17. Show Places on map from a Note and from a Chapter: the Map on the
+    //     Places they are about, the others dimmed, Back to the page, and ✕
+    //     shows every Place again (PLAN §56).
     cy.tutorialStep(16);
+    cy.openDoc("Paul in Ephesus");
+    cy.get("[data-testid=doc-title]").should("have.value", "Paul in Ephesus");
+    cy.get("[data-testid=doc-places-map]").should("have.attr", "aria-disabled", "false");
+    cy.tutorialCommand("doc.places_on_map");
+    mapSettled();
+    cy.get("[data-testid=map-places-of-title]").should("have.text", "Places of Paul in Ephesus");
+    pin("Ephesus").should("not.have.class", "is-dimmed");
+    cy.get("[data-testid=map] .is-dimmed").should("exist");
+    cy.runCommand("Back");
+    cy.get("[data-testid=doc-title]").should("have.value", "Paul in Ephesus");
+    cy.tutorialCommand("nav.passage");
+    cy.get("[data-testid=goto-passage] input").type("Acts 19{enter}");
+    cy.hubTitle("Acts 19");
+    cy.get("[data-testid=hub-places-map]").should("have.attr", "aria-disabled", "false");
+    cy.tutorialCommand("doc.places_on_map");
+    mapSettled();
+    cy.get("[data-testid=map-places-of-title]").should("have.text", "Places of Acts 19");
+    pin("Ephesus").should("not.have.class", "is-dimmed");
+    cy.get("[data-testid=map-places-close]").click();
+    cy.get("[data-testid=map-places-of]").should("not.exist");
+    cy.get("[data-testid=map] .is-dimmed").should("not.exist");
+    cy.tutorialNext();
+
+    // 18. Do it once: a Journey through a Place the gazetteer makes, kind and all.
+    cy.tutorialStep(17);
     cy.tutorialCommand("create.journey");
     cy.get("[data-testid=new-doc-title]").type("Paul's first journey");
     cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
