@@ -2,7 +2,8 @@
 // and drag on touch. The same gestures as the Graph view's canvas
 // (`src/views/GraphView.tsx`), copied rather than extracted, since there they
 // are tangled with dragging a node. Used by the Family tree.
-import { useCallback, useRef, useState, type PointerEvent, type WheelEvent } from "react";
+import { useCallback, useRef, useState, type PointerEvent } from "react";
+import { useWheel } from "./useWheel";
 
 /** Screen = world × k + (x, y). */
 export interface Viewport {
@@ -187,10 +188,7 @@ export function usePanZoom({ min = 0.05, max = 3 }: { min?: number; max?: number
     if (touches.current.size === 0) drag.current = null;
   };
 
-  const onWheel = (e: WheelEvent) => {
-    if (!box.current) return;
-    zoomBy(Math.exp(-e.deltaY * 0.0015), local(e));
-  };
+  useWheel(box, (e) => zoomBy(Math.exp(-e.deltaY * 0.0015), local(e)));
 
   return {
     view,
@@ -206,7 +204,6 @@ export function usePanZoom({ min = 0.05, max = 3 }: { min?: number; max?: number
       onPointerMove,
       onPointerUp,
       onPointerCancel: onPointerUp,
-      onWheel,
     },
   };
 }

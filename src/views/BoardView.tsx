@@ -72,6 +72,7 @@ import { HoverCard, type HoverState } from "@/components/HoverCard";
 import type { EditorEnv } from "@/editor/decorations";
 import { useEditorEnv } from "@/editor/useEditorEnv";
 import { useNames } from "@/lib/useNames";
+import { useWheel } from "@/lib/useWheel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -780,7 +781,7 @@ export function BoardView({
     });
   }, []);
 
-  const onWheel = (e: React.WheelEvent) => {
+  useWheel(hostRef, (e) => {
     const r = hostRef.current?.getBoundingClientRect();
     const x = e.clientX - (r?.left ?? 0);
     const y = e.clientY - (r?.top ?? 0);
@@ -789,7 +790,7 @@ export function BoardView({
     } else {
       setView((v) => ({ ...v, x: v.x + e.deltaX / v.zoom }));
     }
-  };
+  });
 
   const nodeById = useMemo(
     () => new Map((board?.nodes ?? []).map((n) => [n.id, n])),
@@ -902,7 +903,6 @@ export function BoardView({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        onWheel={onWheel}
       >
         <svg
           ref={svgRef}
