@@ -67,15 +67,16 @@ describe("Timeline", () => {
     cy.contains("[data-testid=tl-subject][data-type=place]", "Jerusalem").should("exist");
     cy.contains("[data-testid=tl-subject][data-type=place]", "Judah").should("exist");
     // At fit zoom the 1st-century Events collapse into Clusters, so the Lane's
-    // marks and the counts on its Clusters together still account for all 15:
-    // of the demo's 19 Events, four show on their one Character's Lane only.
+    // marks and the counts on its Clusters together still account for all 17:
+    // of the demo's 22 dated Events, five show on their one Character's Lane
+    // only (Flight into Egypt on Jesus'), and the undated Emmaus not at all.
     cy.get("[data-testid=tl-lane][data-lane=events]").then(($lane) => {
       const single = $lane.find("[data-testid=tl-mark]").length;
       const clustered = [...$lane.find("[data-testid=tl-cluster]")].reduce(
         (n, el) => n + Number(el.getAttribute("data-count")),
         0,
       );
-      expect(single + clustered).to.equal(15);
+      expect(single + clustered).to.equal(17);
       expect(clustered).to.be.greaterThan(0);
     });
     // Narrowing to Paul leaves few enough Events that none of them Cluster.
