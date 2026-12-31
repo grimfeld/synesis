@@ -1,7 +1,7 @@
 // The row under the Map's header (spec #533): the Timeline's row (`FilterRow`,
 // PLAN §53), shared. A button for each filter opening its choices (Period,
-// Places, Tags, Books), Only Places something mentions turned on and off, then the
-// Journeys drawn, which hide nothing. What is on is written out
+// Places, Tags, Books) and Only Places something mentions turned on and off;
+// Journeys have their own button (`MapJourneys`). What is on is written out
 // after them (`mapActiveFilters`), each entry with its own ✕, the search in
 // the header too while it narrows; then what the Period left out and Clear
 // filters. Opening Period shows the time slider on a line of its own, which
@@ -14,7 +14,7 @@
 // either view, they show on both. Colour by is in the Map's panel
 // (`MapPanel`), with the map type and the legend.
 import { useRef, useState, type ReactNode, type RefObject } from "react";
-import { BookOpen, CalendarClock, ListFilter, MapPin, MessageSquareQuote, Route, Search, Tag, X } from "lucide-react";
+import { BookOpen, CalendarClock, ListFilter, MapPin, MessageSquareQuote, Search, Tag, X } from "lucide-react";
 import type { MapFilters } from "@/lib/map";
 import { dropFromMapFilters, mapActiveFilters, type MapActiveFilter, type MapActiveKind } from "@/lib/mapActive";
 import { dropFromPeriod } from "@/lib/timelineActive";
@@ -62,7 +62,6 @@ export function MapFilterRow({
   tagChoices,
   books,
   bookName,
-  journeys,
   extent,
   undated,
   onSliderHold,
@@ -78,8 +77,6 @@ export function MapFilterRow({
   /** The Books some Place is mentioned in, to choose from. */
   books: number[];
   bookName: (n: number) => string;
-  /** The Journeys the Period keeps, offered to draw (§19.3). */
-  journeys: { id: string; title: string }[];
   /** The slider's track; null while no Date names a year. */
   extent: Extent | null;
   /** How many Places the Period leaves out for having no Date. */
@@ -143,18 +140,6 @@ export function MapFilterRow({
       onChange={(on) => set({ ...mf, mentionedOnly: on })}
     />
   );
-  // Until the Journey panel (#415): drawing one adds its Stops, so it is no entry.
-  const journeyChoices =
-    journeys.length > 0 ? (
-      <Chips
-        testid="map-filter-journeys"
-        label={t.map_filter_journeys}
-        values={journeys.map((j) => j.id)}
-        selected={mf.journeys}
-        onChange={(v) => set({ ...mf, journeys: v })}
-        name={(id) => journeys.find((j) => j.id === id)?.title ?? id}
-      />
-    ) : null;
   const chips = <FilterEntries entries={entries} look={ENTRY} onRemove={remove} />;
   const periodSet = entries.some((e) => e.kind === "period");
   const closeSearch = () => {
@@ -231,7 +216,6 @@ export function MapFilterRow({
             <TagsFilter choices={tagChoices} />
             {bookChoices}
             <div className="flex min-w-0">{mentioned}</div>
-            {journeyChoices}
             {entries.length > 0 && clearButton(() => sheet.current?.focus())}
           </FilterSheet>
           {entries.length > 0 && (
@@ -256,11 +240,6 @@ export function MapFilterRow({
             </FilterButton>
           )}
           {mentioned}
-          {journeyChoices && (
-            <FilterButton testid="map-journeys" icon={<Route />} label={t.map_filter_journeys}>
-              {journeyChoices}
-            </FilterButton>
-          )}
           {chips}
           <UndatedNote shown={periodSet} undated={undated} />
           {/* The row's first button takes the focus from Clear filters as it goes. */}
