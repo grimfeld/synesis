@@ -633,8 +633,6 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=site-certainty-likely]").click();
     cy.menuClosed();
     cy.get("[data-testid=site-certainty]").should("have.attr", "data-by", "user").and("contain", "Likely");
-    // Saved first: a second choice made while the first is being written is not taken.
-    emmausFile("Emmaus likely", (text) => /^site_certainty: likely$/m.test(text));
     cy.get("[data-testid=site-certainty-edit]").click();
     cy.get("[data-testid=site-certainty-back]").should("contain", "Back to the list").click();
     cy.menuClosed();
@@ -736,8 +734,41 @@ describe("Tutorial: Map & Journeys", () => {
     });
     cy.tutorialNext();
 
-    // 21. Do it once: a Journey through a Place the gazetteer makes, kind and all.
+    // 21. Show Places on map from a Note and from a Chapter: the Map on the
+    //     Places they are about, the others dimmed, Back to the page, and ✕
+    //     shows every Place again (PLAN §57).
     cy.tutorialStep(20);
+    // An Event has the same title; only its row shows a Date.
+    cy.palette("Paul in Ephesus");
+    cy.get("[data-testid=palette] [data-testid=palette-doc]")
+      .filter((_, el) => !el.querySelector("[data-testid=event-date]") && !!el.textContent?.includes("Paul in Ephesus"))
+      .first()
+      .click();
+    cy.get("[data-testid=palette]").should("not.exist");
+    cy.get("[data-testid=doc-title]").should("have.value", "Paul in Ephesus");
+    cy.get("[data-testid=doc-places-map]").should("have.attr", "aria-disabled", "false");
+    cy.tutorialCommand("doc.places_on_map");
+    mapSettled();
+    cy.get("[data-testid=map-places-of-title]").should("have.text", "Places of Paul in Ephesus");
+    pin("Ephesus").should("not.have.class", "is-dimmed");
+    cy.get("[data-testid=map] .is-dimmed").should("exist");
+    cy.runCommand("Back");
+    cy.get("[data-testid=doc-title]").should("have.value", "Paul in Ephesus");
+    cy.tutorialCommand("nav.passage");
+    cy.get("[data-testid=goto-passage] input").type("Acts 19{enter}");
+    cy.hubTitle("Acts 19");
+    cy.get("[data-testid=hub-places-map]").should("have.attr", "aria-disabled", "false");
+    cy.tutorialCommand("doc.places_on_map");
+    mapSettled();
+    cy.get("[data-testid=map-places-of-title]").should("have.text", "Places of Acts 19");
+    pin("Ephesus").should("not.have.class", "is-dimmed");
+    cy.get("[data-testid=map-places-close]").click();
+    cy.get("[data-testid=map-places-of]").should("not.exist");
+    cy.get("[data-testid=map] .is-dimmed").should("not.exist");
+    cy.tutorialNext();
+
+    // 22. Do it once: a Journey through a Place the gazetteer makes, kind and all.
+    cy.tutorialStep(21);
     cy.tutorialCommand("create.journey");
     cy.get("[data-testid=new-doc-title]").type("Paul's first journey");
     cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();

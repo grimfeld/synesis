@@ -516,6 +516,17 @@ fn place_linkers_sql() -> String {
     )
 }
 
+/// `?1` of [`place_linkers_sql`]: every Place's `[id, path_stem]`, as JSON.
+fn place_stems_json(conn: &Connection) -> Result<String> {
+    let mut st = conn.prepare("SELECT id, path FROM documents WHERE type = 'place'")?;
+    let stems = st
+        .query_map([], |r| {
+            Ok([r.get::<_, String>(0)?, path_stem(&r.get::<_, String>(1)?)])
+        })?
+        .collect::<rusqlite::Result<Vec<[String; 2]>>>()?;
+    Ok(serde_json::to_string(&stems)?)
+}
+
 /// Which `links` rows point at one document, the way `resolve` reads a link:
 /// a path link whose path opens a file counts for that file alone (#323);
 /// any other link counts by name (title or alias), as it always has.
@@ -2529,6 +2540,38 @@ impl Index {
         Ok(facts)
     }
 
+    /// The Places linked to by the documents citing a Chapter of `book`, or the
+    /// whole `book` when `chapter` is `None`, by Place title: the Places of a
+    /// Chapter's or a Book's page on the Map. The same documents as the Map's
+    /// Book filter ([`Self::place_facts`]): only prose links count, and a Place
+    /// is reached by title, Alias or path.
+    ///
+    /// A Chapter counts a document citing anything in it, a range over several
+    /// Chapters counting for each, but not one citing the whole Book.
+    pub fn places_citing(&self, book: u8, chapter: Option<u16>) -> Result<Vec<String>> {
+        let stems = place_stems_json(&self.conn)?;
+        // A whole-Book Passage is the Book's, not its Chapters'; in a Book of
+        // one Chapter the two are the same.
+        let chapters = crate::scripture::chapter_count(book) as i64;
+        let linkers = place_linkers_sql();
+        let mut st = self.conn.prepare(&format!(
+            "{linkers}, citers(doc) AS ( \
+               SELECT DISTINCT doc_id FROM mentions WHERE book = ?2 \
+               AND (?3 IS NULL OR (chapter = ?3 AND (?4 = 1 OR NOT ( \
+                 p_start_ch = 1 AND p_start_v IS NULL AND p_end_ch = ?4 AND p_end_v IS NULL))))) \
+             SELECT DISTINCT k.place, d.title FROM linkers k \
+             JOIN documents d ON d.id = k.place WHERE k.doc IN (SELECT doc FROM citers) \
+             ORDER BY d.title COLLATE NOCASE, k.place"
+        ))?;
+        let ids = st
+            .query_map(
+                params![stems, book as i64, chapter.map(|c| c as i64), chapters],
+                |r| r.get::<_, String>(0),
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(ids)
+    }
+
     /// Documents sharing Tags or Verses with `id`, or in the reading trail of
     /// a Source it is drawing on (its `sources` Property), for the Composition
     /// sidebar.
@@ -4046,6 +4089,123 @@ To the congregation in [[Ephesus]] (Re 2:1).
         assert_eq!(kind("s").as_deref(), Some("mountain"));
         assert_eq!(kind("o").as_deref(), Some("oasis"));
         assert_eq!(kind("n"), None, "an empty kind is unset");
+    }
+
+    #[test]
+    fn places_of_a_chapter_or_a_book_come_from_the_documents_citing_it() {
+        let idx = idx_with(&[
+            (
+                "ph",
+                "Places/philippi.md",
+                "---\ntype: place\ntitle: Philippi\naliases: [Philippoi]\n---\n",
+            ),
+            (
+                "ly",
+                "Places/lystra.md",
+                "---\ntype: place\ntitle: Lystra\n---\n",
+            ),
+            (
+                "an",
+                "Places/antioch.md",
+                "---\ntype: place\ntitle: Antioch\n---\n",
+            ),
+            (
+                "ro",
+                "Places/rome.md",
+                "---\ntype: place\ntitle: Rome\n---\n",
+            ),
+            (
+                "co",
+                "Places/corinth.md",
+                "---\ntype: place\ntitle: Corinth\n---\n",
+            ),
+            // Philippi by its Alias, citing Acts 16.
+            (
+                "n1",
+                "Notes/n1.md",
+                "---\ntype: note\n---\nAt [[Philippoi]] (Ac 16:12).\n",
+            ),
+            // A range over two Chapters counts for both.
+            (
+                "n2",
+                "Notes/n2.md",
+                "---\ntype: note\n---\n[[Lystra]] (Ac 14:8-15:2).\n",
+            ),
+            // The whole Book counts for Acts, not for a Chapter of it.
+            (
+                "n3",
+                "Notes/n3.md",
+                "---\ntype: note\n---\n[[Rome]] (Acts 1-28).\n",
+            ),
+            // Another Book.
+            (
+                "n4",
+                "Notes/n4.md",
+                "---\ntype: note\n---\n[[Corinth]] (1Co 1:2).\n",
+            ),
+            // Cites Acts 16 but names no Place: adds nothing.
+            (
+                "n5",
+                "Notes/n5.md",
+                "---\ntype: note\n---\nLydia (Ac 16:14).\n",
+            ),
+        ]);
+        let of = |chapter: Option<u16>| idx.places_citing(44, chapter).unwrap();
+        assert_eq!(of(Some(16)), vec!["ph"], "Philippi, by its Alias");
+        assert_eq!(of(Some(14)), vec!["ly"]);
+        assert_eq!(of(Some(15)), vec!["ly"], "a range counts for both Chapters");
+        assert!(of(Some(20)).is_empty(), "the whole Book is no Chapter's");
+        assert_eq!(
+            of(None),
+            vec!["ly", "ph", "ro"],
+            "the Book: every citer, by Place title"
+        );
+        assert_eq!(idx.places_citing(46, None).unwrap(), vec!["co"]);
+        assert!(idx.places_citing(45, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn places_citing_a_one_chapter_book_count_the_whole_book_for_its_chapter() {
+        let idx = idx_with(&[
+            (
+                "c",
+                "Places/corinth.md",
+                "---\ntype: place\ntitle: Corinth\n---\n",
+            ),
+            ("j", "Notes/j.md", "---\ntype: note\n---\nAt [[Corinth]].\n"),
+        ]);
+        // The Note cites Jude as a whole: in a Book of one Chapter, that Chapter.
+        idx.conn
+            .execute(
+                "INSERT INTO mentions(doc_id, verse_id, book, chapter, verse, p_start_ch, p_start_v, p_end_ch, p_end_v, start, end, inferred) \
+                 VALUES('j', 0, 65, 1, 1, 1, NULL, 1, NULL, 0, 0, 0)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(idx.places_citing(65, Some(1)).unwrap(), vec!["c"]);
+        assert_eq!(idx.places_citing(65, None).unwrap(), vec!["c"]);
+    }
+
+    #[test]
+    fn places_citing_a_chapter_ignore_board_refs() {
+        let idx = idx_with(&[
+            (
+                "c",
+                "Places/corinth.md",
+                "---\ntype: place\ntitle: Corinth\n---\n",
+            ),
+            ("t", "Notes/t.md", "---\ntype: note\n---\n(Ac 18:1)\n"),
+        ]);
+        // A Board ref to Corinth from a document citing Acts 18 (PLAN §17.6).
+        idx.conn
+            .execute(
+                "INSERT INTO links(from_id, target, norm, alias, embed, start, end, property, kind) \
+                 VALUES('t', 'Corinth', 'corinth', NULL, 0, 0, 0, NULL, 'board')",
+                [],
+            )
+            .unwrap();
+        assert!(idx.places_citing(44, Some(18)).unwrap().is_empty());
+        assert!(idx.places_citing(44, None).unwrap().is_empty());
     }
 
     #[test]

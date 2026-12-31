@@ -7,12 +7,14 @@ import { fr } from "@/i18n/fr";
 import {
   applyMove,
   applySiteChanges,
+  asOfNow,
   certaintyWords,
   mapSites,
   showsSection,
   shownSites,
   sitesInProperties,
   splitSites,
+  stillApplies,
 } from "../placeSites";
 
 const site = (origin: PlaceSite["origin"], rest: Partial<PlaceSite> = {}): PlaceSite => ({
@@ -119,6 +121,60 @@ describe("splitSites", () => {
       "new",
       before[2],
     ]);
+  });
+});
+
+describe("stillApplies", () => {
+  const qalunya = site("list", { main: true });
+  const latrun = site("own", { name: "Latrun", lat: 31.838, lon: 34.98 });
+  const now = sites({ sites: [qalunya, latrun] });
+  const swapped = sites({ sites: [{ ...latrun, main: true }, { ...qalunya, main: false }] });
+  const gone = sites({ sites: [qalunya] });
+
+  it("a site to use: while it is there, the main one already or not", () => {
+    const use = { kind: "use_main", site: latrun, unnamed: "" } as const;
+    expect([now, swapped, gone].map((p) => stillApplies(p, use))).toEqual([true, true, false]);
+  });
+
+  it("a site to remove: while it is there and not the main one", () => {
+    const remove = { kind: "remove", site: latrun } as const;
+    expect([now, swapped, gone].map((p) => stillApplies(p, remove))).toEqual([true, false, false]);
+  });
+
+  it("the word on the main site: while that one is the main one", () => {
+    const say = { kind: "certainty", level: "likely" } as const;
+    expect([now, swapped, gone].map((p) => stillApplies(p, say, qalunya))).toEqual([true, false, true]);
+  });
+
+  it("a site added, edited, or Set location is never held back here", () => {
+    const at = { name: "Abu", lat: 1, lon: 2 };
+    expect(stillApplies(gone, { kind: "add", ...at })).toBe(true);
+    expect(stillApplies(gone, { kind: "update", site: latrun, ...at })).toBe(true);
+    expect(stillApplies(gone, { kind: "move", lat: 1, lon: 2, modern_name: null })).toBe(true);
+  });
+});
+
+describe("asOfNow", () => {
+  const latrun = site("own", { name: "Latrun", lat: 31.838, lon: 34.98 });
+  const update = (main: boolean) => ({ kind: "update", site: { name: "Latrun", lat: 31.838, lon: 34.98, main }, name: "Abbey", lat: 1, lon: 2 }) as const;
+  const mainNow = { ...latrun, main: true };
+
+  it("an edited site made the main one since, or no longer it, is still found", () => {
+    expect(asOfNow(sites({ sites: [mainNow] }), update(false))).toEqual(update(true));
+    expect(asOfNow(sites({ sites: [latrun] }), update(true))).toEqual(update(false));
+  });
+
+  it("of one written twice, the one it was opened for", () => {
+    const twice = sites({ sites: [mainNow, latrun] });
+    expect(asOfNow(twice, update(false))).toEqual(update(false));
+    expect(asOfNow(twice, update(true))).toEqual(update(true));
+  });
+
+  it("a site gone, one of the list's, and any other edit stay as they are", () => {
+    expect(asOfNow(sites(), update(false))).toEqual(update(false));
+    expect(asOfNow(sites({ sites: [{ ...mainNow, origin: "list" }] }), update(false))).toEqual(update(false));
+    const remove = { kind: "remove", site: latrun } as const;
+    expect(asOfNow(sites({ sites: [mainNow] }), remove)).toBe(remove);
   });
 });
 

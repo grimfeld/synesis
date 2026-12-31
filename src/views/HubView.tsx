@@ -63,6 +63,7 @@ import { checkNewProperty, nameProblem } from "@/lib/propertyName";
 import { useBoxText } from "@/lib/useBoxText";
 import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
+import { placesOfScripture } from "@/lib/placesOf";
 import { onAllTimelinesLeftOut } from "@/lib/eventShows";
 import { HUB_TIES, tieEntry, tiesLeftOut } from "@/lib/tieList";
 import { lifePlaceDates, lifePlacesInProperties, type LifeDate } from "@/lib/ties";
@@ -397,6 +398,9 @@ export function HubView({ id }: { id: string }) {
         </span>
         <PaneButtons />
         <TutorialButton place={{ kind: "hub", type }} />
+        {/* Show Places on map (#564), at every width: a Chapter's or a
+            Book's header has room for it on a phone. */}
+        {(type === "chapter" || type === "book") && <ScripturePlacesButton sum={sum} />}
         {/* A Character's place in the Family tree (#155), at every width:
             a Character's header has room for it on a phone. */}
         {type === "character" && <FamilyTreeButton id={sum.id} mtime={sum.mtime} />}
@@ -1339,6 +1343,38 @@ function ShowOnMapButton({ place }: { place: string }) {
       <MapPin />
       {t.show_on_map}
     </Button>
+  );
+}
+
+/**
+ * Show Places on map on a Chapter's or a Book's page (#564): the Map on the
+ * Places linked to by the documents citing it. Off, kept focusable so its
+ * tooltip says why, when nothing citing it links to a Place.
+ */
+function ScripturePlacesButton({ sum }: { sum: DocSummary }) {
+  const s = useStore();
+  const t = useT();
+  const book = sum.book ?? 0;
+  const chapter = sum.type === "chapter" ? (sum.chapter ?? undefined) : undefined;
+  // What cites the page is anything in the Vault, so any write may move it.
+  const { data } = useQuery<string[]>({
+    key: [book, chapter],
+    deps: { any: true },
+    fetch: () => api.placesCiting(book, chapter),
+  });
+  const places = placesOfScripture(sum, s.books, data ?? []);
+  return (
+    <IconButton
+      label={places || !data ? t.places_on_map : t.places_on_map_none_cited}
+      data-testid="hub-places-map"
+      aria-disabled={!places}
+      className={cn(!places && "opacity-50")}
+      onClick={() => {
+        if (places) s.navigate({ kind: "map", places });
+      }}
+    >
+      <MapPin />
+    </IconButton>
   );
 }
 

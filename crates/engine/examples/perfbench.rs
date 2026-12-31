@@ -32,6 +32,11 @@ const QUERIES: &[(&str, &str)] = &[
     ("q_place_ties", r#"{"kind":"placeTies","id":null}"#),
     ("q_regions", r#"{"kind":"regions"}"#),
     ("q_borders", r#"{"kind":"borders"}"#),
+    // A whole Book the generated Vault cites (Romans): the slow case of #561.
+    (
+        "q_places_citing",
+        r#"{"kind":"placesCiting","book":45,"chapter":null}"#,
+    ),
     (
         "q_candidates_sources",
         r#"{"kind":"candidates","id":"perf-composition"}"#,

@@ -1778,6 +1778,7 @@ A Place's page gave one exact position, even when nobody is sure of it: the list
 1. **Nothing of the user's is lost.** An entry the app cannot read is kept as written by every edit. Where writing a Property anew would lose a comment or an odd form, nothing is written and a message names the Property.
 2. **In Properties.** `possible_sites` and `site_certainty` are left out of the panel while the page shows them; unreadable, they are there as written, with a hint (`sitesInProperties`, `src/lib/placeSites.ts`). An unknown `site_certainty` is ignored.
 3. **The engine decides, the page writes.** `edit_place_sites(fm, edit)` answers which Properties an edit changes; the page applies them to its live document in one save, and a failed save shows a message and leaves the page as it was.
+4. **One edit at a time.** An edit made while another is being saved waits its turn (`src/lib/inTurn.ts`) and is worked out from what that one left, so both are in the file; one that fails does not take the next with it. When the site to use, edit or remove is gone by then, the one to remove has become the main one, or the word on how sure the main site is was said of another one, it changes nothing and a message says so; only a Remove pressed again on a site already removed says nothing. The second click of a double click on **Use as main site** or **Remove** is ignored on purpose, as another site may be under the pointer by then. The focus follows the last one.
 
 #### The demo Vault
 
@@ -2069,9 +2070,19 @@ Vitest: the steps of a Journey in order, a missing Stop, distance and climb, whi
 
 Editing Stops, or anything else, on the Map. A line between a Character's Places. Walking days or road distances. Drawing a route the user did not write. Stories (#386) on the Map; the panel can hold one later.
 
-## 57. The Places of a page, distances and New Place on the Map (spec #562, part 2 of #416; part 5 of 6 of the Map rework)
+## 57. The Places of a page, distances and New Place on the Map (specs #561 and #562, the two parts of #416; part 5 of 6 of the Map rework)
 
-The Map could not say how far one Place is from another, and adding a Place seen on the Map meant finding its position elsewhere. #416 is in two parts: the Places of a page come in its first part, which adds its own subsection here; this part does distances and New Place where you point. Vocabulary: **Place**, **Map** in [CONTEXT.md](../CONTEXT.md). The owner's rule holds (§48): the app shows what the user recorded and looks up what they ask for; nothing is written to the Vault but the Place the user creates.
+Reading a Chapter or writing a Note, you could not go to the Map and see just the Places it is about. The Map could not say how far one Place is from another, and adding a Place seen on the Map meant finding its position elsewhere. Vocabulary: **Place**, **Map** in [CONTEXT.md](../CONTEXT.md). The owner's rule holds (§48): the app shows what the user recorded and looks up what they ask for; nothing is written to the Vault but the Place the user creates.
+
+### The Places of a page
+
+1. **Where it is.** A Note, a Clipping and a Composition have **Show Places on map**: a pin button in the header beside the local graph on a computer, an entry of the page's menu on a phone (`doc-places-map`). A Chapter's and a Book's page have it in the Hub's header at every width (`hub-places-map`). Each is also the Command `doc.places_on_map`, one id for every page, so the Tutorials name one action. A Verse's page and the other Hubs do not have it.
+2. **Which Places.** A Note, a Clipping or a Composition: the Places it links to in its text, by title, Alias or path, in page order (`placesOfDocument` in `src/lib/placesOf.ts`). A Place only on a Board does not count, as for mentions (§17.6). A Chapter or a Book: the Places linked to by the documents that cite it, as the Book filter works (`Query::PlacesCiting`, `Index::places_citing`). A Chapter counts the documents citing something in it, a range over two Chapters counting for both, and not those citing the whole Book (`Acts 1-28`), unless the Book has a single Chapter.
+3. **What the Map does.** It opens on those Places: one is shown with its surroundings, not at the closest zoom; several are fitted together, a region by its Border (`placesOfView`). Every other Place, Cluster and Border is dimmed, not hidden, because what lies around is part of understanding a passage; the page's own Places are never gathered into a Cluster. The filters stay set, and a Place of the page they would hide is shown anyway.
+4. **The strip.** A row between the filters and the Map says "Places of Acts 16" (or the page's title, a Clipping's Citation), with ✕ (`src/components/MapPlacesOf.tsx`). Places of the page with neither a position nor a Border are counted there, "2 with no position", and a click lists them, each opening its Hub. On a phone the row wraps.
+5. **Coming and going.** The Places of a page are part of the view (`{ kind: "map", places }` in `src/lib/panes.ts`): Back and Forward return to it, and a saved layout drops it. ✕ shows every Place again and puts back the view from before. Going elsewhere keeps that view too, so the Map opens next where you had left it.
+6. **None.** A page that links to no Place keeps its button off and says so, "This page links to no Place", and a Chapter or Book with nothing citing it that links to a Place says "Nothing citing this links to a Place"; the Command shows the same message.
+7. **Tutorials.** The `map` Tutorial and the one on Passages (en, fr) name the action as `[Show Places on map](command:doc.places_on_map)`, and their walks go from a Note and from a Chapter to the Map and back.
 
 ### Distances and New Place: decided
 
@@ -2090,4 +2101,4 @@ Vitest: the distance and the unit, the height difference (`src/lib/__tests__/map
 
 ### Out of scope
 
-Walking days, road distances, measuring along several points. What the New Place window contains (#393). The Places of a page (#416's first part).
+Naming the Bible places of a passage that the Vault does not hold: the Map shows only the user's own Places. Walking days, road distances, measuring along several points. What the New Place window contains (#393).

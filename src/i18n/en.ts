@@ -1247,6 +1247,19 @@ export const en = {
   alias_remove: (name: string) => `Remove the Alias ${name}`,
   no_mentions: "Nothing mentions this yet.",
   show_on_map: "Show on map",
+  /** Show Places on map (#563): the Map on the Places a page links to, the others dimmed. */
+  places_on_map: "Show Places on map",
+  /** The same entry, off: the page links to no Place in its text (a Board's do not count). */
+  places_on_map_none: "This page links to no Place",
+  /** The same on a Chapter's or a Book's page (#564): nothing citing it links to a Place. */
+  places_on_map_none_cited: "Nothing citing this links to a Place",
+  /** The strip at the top of the Map while it shows the Places of a page. */
+  map_places_of: (title: string) => `Places of ${title}`,
+  /** Its count of the page's Places with no position, which opens their list. */
+  map_places_unplaced: (n: string) => `${n} with no position`,
+  /** The same when none of them has one: the Map stays where it was. */
+  map_places_unplaced_all: "None has a position on the Map",
+  map_places_close: "Show every Place again",
   set_location: "Set location",
   use_location: "Use this location",
   lookup_place: "Look up a Bible place",
@@ -1563,6 +1576,8 @@ export const en = {
     already: "Nothing was added: this site is already one of this Place's sites.",
     /** Edited here while another device or app took it out of the file. */
     gone: "Nothing was saved: this site is no longer in the file. You can add it as a new one.",
+    /** A choice waited for the one before it, which left it without its site. */
+    changed: "Nothing was changed: this Place's sites are no longer as they were when you chose. Look at them and choose again.",
     show_more: "Show more possible sites",
     show_fewer: "Show fewer",
     /** Under `possible_sites` / `site_certainty` in Properties: why it is there. */
