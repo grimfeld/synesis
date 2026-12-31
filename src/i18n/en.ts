@@ -877,6 +877,14 @@ export const en = {
   map_follow_stops: "Stops",
   /** The hidden status line: which Stop is current, for a screen reader. */
   map_follow_status: (n: string, total: string, title: string) => `Stop ${n} of ${total}: ${title}`,
+  /** Following a Character (spec #545): their Places, in date order. */
+  map_follow_places: "Places",
+  map_follow_place_status: (n: string, total: string, title: string) => `Place ${n} of ${total}: ${title}`,
+  /** An Event of theirs with no Date, listed last. */
+  map_follow_undated: "Undated",
+  /** The heading over the Places of their whole life, listed apart. */
+  map_follow_lifelong: "All their life",
+  map_follow_open_character: "Open their page",
   map_follow_km: (n: string) => `${n} km`,
   map_follow_mi: (n: string) => `${n} mi`,
   map_follow_distance_past: (d: string, from: string) => `${d} from ${from}, the last Stop drawn`,

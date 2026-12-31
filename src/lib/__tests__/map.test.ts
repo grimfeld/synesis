@@ -4,6 +4,7 @@ import type { DocSummary, GazetteerHit, NameEntry } from "../api";
 import { FRONTMATTER } from "../docTypes";
 import {
   activeCount,
+  characterDates,
   journeyDates,
   hasPin,
   hiddenLabels,
@@ -1364,6 +1365,23 @@ describe("positionsOf", () => {
       [31.7, 35.2],
       [0, 0],
     ]);
+  });
+});
+
+describe("characterDates", () => {
+  const row = (id: string, name: string, text: string) => ({
+    doc: { id, type: "character" } as DocSummary,
+    name,
+    text,
+    date: null,
+    precision: null,
+  });
+
+  it("joins a Character's birth and death as written, either alone, or nothing", () => {
+    const rows = [row("jesus", "born", "2 BCE"), row("jesus", "died", "14 Nisan 33 CE"), row("paul", "died", "c. 65 CE")];
+    expect(characterDates("jesus", rows)).toBe("2 BCE – 14 Nisan 33 CE");
+    expect(characterDates("paul", rows)).toBe("– c. 65 CE");
+    expect(characterDates("anna", rows)).toBeNull();
   });
 });
 

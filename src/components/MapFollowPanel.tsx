@@ -3,8 +3,9 @@
 // current one marked; a click on a step goes to it, and the arrow keys (Home
 // and End too) move while the panel has the focus.
 //
-// It is fed a list of steps (`lib/mapFollow`) and knows nothing of Journeys,
-// so a Character's story (#415) can use it as is. The Map owns which step is
+// It is fed a list of steps (`lib/mapFollow`) and knows nothing of Journeys:
+// a Character's story (spec #545) uses it too, its Places of a whole life
+// (`mark: "lifelong"`) listed apart after the rest, under their own heading. The Map owns which step is
 // current, moving the view, and the focus once the panel closes. `details`
 // fills the room each step's row keeps under its name (#553: the distance,
 // the climb, the Events there).
@@ -34,6 +35,10 @@ export interface MapFollowPanelProps {
   /** Open the page its steps are written on (Edit Stops), with its label. */
   onEdit: () => void;
   editLabel: string;
+  /** What the list is called for a screen reader: Stops, else Places. */
+  listLabel?: string;
+  /** The hidden status line: which step is current. */
+  statusText?: (n: string, total: string, title: string) => string;
   /** Take the focus as it opens. */
   focus: boolean;
   /** What a step's row shows under its name. */
@@ -45,9 +50,25 @@ export interface MapFollowPanelProps {
   sheet?: boolean;
 }
 
-export function MapFollowPanel({ title, dates, token, steps, at, onGo, onClose, onEdit, editLabel, focus, details, sheet = false }: MapFollowPanelProps) {
+export function MapFollowPanel({
+  title,
+  dates,
+  token,
+  steps,
+  at,
+  onGo,
+  onClose,
+  onEdit,
+  editLabel,
+  listLabel,
+  statusText,
+  focus,
+  details,
+  sheet = false,
+}: MapFollowPanelProps) {
   const t = useT();
   const fmt = useFormat();
+  const status = statusText ?? t.map_follow_status;
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -63,7 +84,7 @@ export function MapFollowPanel({ title, dates, token, steps, at, onGo, onClose, 
 
   useLayoutEffect(() => {
     const el = box.current;
-    const row = list.current?.querySelector<HTMLElement>(`[data-index="${at}"]`);
+    const row = body.current?.querySelector<HTMLElement>(`[data-testid=map-follow-stop][data-index="${at}"]`);
     // The current step in view as the body scrolls: below the bar that stays
     // on top, its top first when it is taller than the room left.
     const scroller = body.current;
@@ -84,6 +105,42 @@ export function MapFollowPanel({ title, dates, token, steps, at, onGo, onClose, 
         preventScroll: true,
       });
   }, [at]);
+
+  const lifelong = steps.some((st) => st.mark === "lifelong");
+  // One step's row: its number, its name and what `details` says under it.
+  const stepRow = (st: FollowStep, i: number) => (
+    <li key={st.key} className="min-w-0">
+      <button
+        type="button"
+        data-testid="map-follow-stop"
+        data-index={i}
+        data-n={st.n}
+        data-mark={st.mark}
+        data-id={st.place ?? ""}
+        aria-current={i === at ? "step" : undefined}
+        onClick={() => go(i, "keep")}
+        className={cn(
+          "flex w-full min-w-0 items-start gap-2 rounded-md border px-2 py-1.5 text-left outline-none",
+          "hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          i === at ? "border-primary/60 bg-accent/60" : "border-transparent",
+          !st.at && "text-muted-foreground",
+        )}
+      >
+        <span
+          className="mt-px flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-[10px] leading-none font-bold text-background tabular-nums"
+          style={{ background: `var(${token})` }}
+        >
+          {fmt.number(st.n)}
+        </span>
+        <span className="grid min-w-0 flex-1">
+          <span data-testid="map-follow-stop-title" className="min-w-0 break-words">
+            {st.title}
+          </span>
+          {details?.(st, i)}
+        </span>
+      </button>
+    </li>
+  );
 
   const go = (i: number, from: "row" | "keep") => {
     if (i === at || i < 0 || i >= steps.length) return;
@@ -120,7 +177,7 @@ export function MapFollowPanel({ title, dates, token, steps, at, onGo, onClose, 
         e.preventDefault();
         if (to === at) {
           // Already current: only the focus moves to its row.
-          if (row) list.current?.querySelector<HTMLElement>(`[data-index="${to}"]`)?.focus({ preventScroll: true });
+          if (row) body.current?.querySelector<HTMLElement>(`[data-testid=map-follow-stop][data-index="${to}"]`)?.focus({ preventScroll: true });
           return;
         }
         go(to, row ? "row" : "keep");
@@ -178,40 +235,19 @@ export function MapFollowPanel({ title, dates, token, steps, at, onGo, onClose, 
             )}
           </div>
         </div>
-        <ol ref={list} aria-label={t.map_follow_stops} className="grid min-w-0 gap-0.5 px-2 pb-2">
-          {steps.map((st, i) => (
-            <li key={st.key} className="min-w-0">
-              <button
-                type="button"
-                data-testid="map-follow-stop"
-                data-index={i}
-                data-n={st.n}
-                data-id={st.place ?? ""}
-                aria-current={i === at ? "step" : undefined}
-                onClick={() => go(i, "keep")}
-                className={cn(
-                  "flex w-full min-w-0 items-start gap-2 rounded-md border px-2 py-1.5 text-left outline-none",
-                  "hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                  i === at ? "border-primary/60 bg-accent/60" : "border-transparent",
-                  !st.at && "text-muted-foreground",
-                )}
-              >
-                <span
-                  className="mt-px flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-[10px] leading-none font-bold text-background tabular-nums"
-                  style={{ background: `var(${token})` }}
-                >
-                  {fmt.number(st.n)}
-                </span>
-                <span className="grid min-w-0 flex-1">
-                  <span data-testid="map-follow-stop-title" className="min-w-0 break-words">
-                    {st.title}
-                  </span>
-                  {details?.(st, i)}
-                </span>
-              </button>
-            </li>
-          ))}
+        <ol ref={list} aria-label={listLabel ?? t.map_follow_stops} className="grid min-w-0 gap-0.5 px-2 pb-2">
+          {steps.map((st, i) => st.mark !== "lifelong" && stepRow(st, i))}
         </ol>
+        {lifelong && (
+          <section data-testid="map-follow-lifelong" className="min-w-0 border-t px-2 pt-2 pb-2">
+            <h3 data-testid="map-follow-lifelong-title" className="min-w-0 px-1 pb-1 text-xs font-medium break-words text-muted-foreground">
+              {t.map_follow_lifelong}
+            </h3>
+            <ol aria-label={t.map_follow_lifelong} className="grid min-w-0 gap-0.5">
+              {steps.map((st, i) => st.mark === "lifelong" && stepRow(st, i))}
+            </ol>
+          </section>
+        )}
         <div className="border-t px-3 py-2">
           <Button
             size="sm"
@@ -226,7 +262,7 @@ export function MapFollowPanel({ title, dates, token, steps, at, onGo, onClose, 
         </div>
       </div>
       <p data-testid="map-follow-status" role="status" className="sr-only">
-        {steps[at] ? t.map_follow_status(fmt.number(steps[at].n), fmt.number(steps.length), steps[at].title) : ""}
+        {steps[at] ? status(fmt.number(steps[at].n), fmt.number(steps.length), steps[at].title) : ""}
       </p>
     </div>
   );

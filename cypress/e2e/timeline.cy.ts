@@ -67,15 +67,16 @@ describe("Timeline", () => {
     cy.contains("[data-testid=tl-subject][data-type=place]", "Jerusalem").should("exist");
     cy.contains("[data-testid=tl-subject][data-type=place]", "Judah").should("exist");
     // At fit zoom the 1st-century Events collapse into Clusters, so the Lane's
-    // marks and the counts on its Clusters together still account for all 15:
-    // of the demo's 19 Events, four show on their one Character's Lane only.
+    // marks and the counts on its Clusters together still account for all 17:
+    // of the demo's 22 dated Events, five show on their one Character's Lane
+    // only (Flight into Egypt on Jesus'), and the undated Emmaus not at all.
     cy.get("[data-testid=tl-lane][data-lane=events]").then(($lane) => {
       const single = $lane.find("[data-testid=tl-mark]").length;
       const clustered = [...$lane.find("[data-testid=tl-cluster]")].reduce(
         (n, el) => n + Number(el.getAttribute("data-count")),
         0,
       );
-      expect(single + clustered).to.equal(15);
+      expect(single + clustered).to.equal(17);
       expect(clustered).to.be.greaterThan(0);
     });
     // Narrowing to Paul leaves few enough Events that none of them Cluster.
@@ -897,7 +898,8 @@ describe("Timeline", () => {
     cy.docByTitle("Moses").then((moses) =>
       cy.get(`[data-testid=tl-subject][data-subject=${moses.id}]`).should("not.exist"),
     );
-    cy.get("[data-testid=period-undated]").should("contain", "1 undated not shown");
+    // Jael, and the demo Vault's Event with no Date (Jesus on the road to Emmaus).
+    cy.get("[data-testid=period-undated]").should("contain", "2 undated not shown");
     // The Period stays set across a trip to another view and back.
     cy.get("[data-testid=nav-home]").click();
     cy.get("[data-testid=nav-timeline]").click();
@@ -913,7 +915,8 @@ describe("Timeline", () => {
         .get(`[data-testid=tl-lane][data-lane=events] [data-doc=${ev.id}]`)
         .should("exist"),
     );
-    // Jael carries no "prayer" Tag, so the Period no longer leaves her out.
+    // Neither Jael nor the Emmaus Event carries the "prayer" Tag, so the Period
+    // no longer leaves them out.
     cy.get("[data-testid=period-undated]").should("not.exist");
     // Clearing the Period brings the whole chronology back; the Tag stays.
     cy.get("[data-testid=period-clear]").click();

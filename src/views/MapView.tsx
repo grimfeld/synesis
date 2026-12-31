@@ -42,6 +42,7 @@ import {
   placeTags,
   routePoints,
   routeToken,
+  characterDates,
   journeyDates,
   splitWedges,
   PIN_SIZE,
@@ -74,7 +75,7 @@ import type { Dict } from "@/i18n/en";
 import { ViewHeader } from "@/components/ViewHeader";
 import { MapJourneys } from "@/components/MapJourneys";
 import { MapFollowPanel } from "@/components/MapFollowPanel";
-import { MapFollowStep } from "@/components/MapFollowStep";
+import { MapFollowLifeStep, MapFollowStep } from "@/components/MapFollowStep";
 import { MapFilterRow } from "@/components/MapFilterRow";
 import { byTestid, useRowFocus } from "@/components/FilterRow";
 import { MapColorBy } from "@/components/MapColorBy";
@@ -423,6 +424,7 @@ export function MapView() {
     journeysLoaded: !!journeysData,
     rows: rows ?? [],
     links: datedData?.links ?? [],
+    ties: datedData?.ties ?? [],
     map,
     host,
     view,
@@ -435,7 +437,7 @@ export function MapView() {
       setListOf(null);
     },
   });
-  const { followed, currentPlace } = follow;
+  const { followed, character: followedCharacter, characterPlaces, currentPlace } = follow;
 
   // The Journeys being drawn: those switched on that the Period keeps, plus
   // the one followed, whatever the Period says.
@@ -463,17 +465,18 @@ export function MapView() {
 
   // A Journey that is on shows every Stop it can draw, whatever the other
   // filters say (PLAN §19.7): the filters ask "which Places am I browsing?",
-  // a Journey switched on asks "draw me this".
+  // a Journey switched on asks "draw me this". So do the Places of a
+  // Character followed (spec #545), with no line between them.
   const byFilters = useMemo(() => {
     const byId = new Map(filteredPlaces.map((p) => [p.id, p]));
-    for (const r of routes)
-      for (const pt of r.points) {
-        if (byId.has(pt.id)) continue;
-        const p = places.find((x) => x.id === pt.id);
-        if (p) byId.set(p.id, p);
-      }
+    const forced = [...routes.flatMap((r) => r.points.map((pt) => pt.id)), ...characterPlaces];
+    for (const id of forced) {
+      if (byId.has(id)) continue;
+      const p = places.find((x) => x.id === id);
+      if (p) byId.set(p.id, p);
+    }
     return [...byId.values()];
-  }, [filteredPlaces, routes, places]);
+  }, [filteredPlaces, routes, characterPlaces, places]);
   // The Place just made with New Place here (#567): drawn, as its maker expects
   // to see it, whatever the filters say, until they change.
   const [madeHere, setMadeHere] = useState<string | null>(null);
@@ -677,9 +680,10 @@ export function MapView() {
 
   // ---- Clusters (PLAN §48) --------------------------------------------------
   // Pins that would overlap at the zoom the Map rests at are drawn as one. A
-  // drawn Journey's Stop, the Place whose card is open and a region's name
-  // (which hides on collision instead) never join one.
+  // drawn Journey's Stop, a followed Character's Place, the Place whose card
+  // is open and a region's name (which hides on collision instead) never join one.
   const cardId = cardOf?.id ?? null;
+  const lifePlaces = useMemo(() => new Set(characterPlaces), [characterPlaces]);
   const clusterPins = useMemo(
     (): ClusterPin[] =>
       shown.flatMap((p) =>
@@ -691,11 +695,12 @@ export function MapView() {
                 title: p.title,
                 at: [p.lat, p.lon] as LatLon,
                 weight: facts.mentions.get(p.id) ?? 0,
-                apart: numbersOf.has(p.id) || p.id === cardId || !hasPin(kindById.get(p.id) ?? null),
+                apart:
+                  numbersOf.has(p.id) || lifePlaces.has(p.id) || p.id === cardId || !hasPin(kindById.get(p.id) ?? null),
               },
             ],
       ),
-    [shown, facts, numbersOf, cardId, kindById],
+    [shown, facts, numbersOf, lifePlaces, cardId, kindById],
   );
   // The same grouping as before keeps its value, so a zoom that changes none
   // redraws nothing.
@@ -1326,12 +1331,21 @@ export function MapView() {
   const docsById = useRef(s.docsById);
   docsById.current = s.docsById;
   const loaded = !!placesData && !!journeysData && !!factsData && bordersSettled;
+  // A Character's steps come from the ties, read with the Dates.
+  const tiesRead = !!datedData;
   useEffect(() => {
     const m = map.current;
     if (!show || !ready || !m || !loaded) return;
     if ("journey" in show) {
       // Followed (spec #544): drawn, fitted at once, the panel open with the focus.
-      follow.start(show.journey, 0);
+      follow.start(show, 0);
+      replaceView({ kind: "map" });
+      return;
+    }
+    if ("character" in show) {
+      // A Character's Places (spec #545), once the ties are read: fitted, no line drawn.
+      if (!tiesRead) return;
+      follow.start(show, 0);
       replaceView({ kind: "map" });
       return;
     }
@@ -1353,7 +1367,7 @@ export function MapView() {
     if (card) setCardOf(card);
     else m.getCanvas().focus({ preventScroll: true });
     replaceView({ kind: "map" });
-  }, [show, ready, loaded, borders, rawFacts, replaceView, follow.start]);
+  }, [show, ready, loaded, tiesRead, borders, rawFacts, replaceView, follow.start]);
 
   return (
     <div ref={view} className="flex h-full flex-col">
@@ -1369,7 +1383,7 @@ export function MapView() {
             followed={followed?.doc.id ?? null}
             onChange={(ids) => s.setMapFilters({ ...mf, journeys: ids })}
             onNew={() => s.setDialog({ kind: "new", type: "journey" })}
-            onFollow={(id) => follow.start(id, 400)}
+            onFollow={(id) => follow.start({ journey: id }, 400)}
           />
           <Button
             size="sm"
@@ -1474,6 +1488,25 @@ export function MapView() {
             }}
           />
         )}
+        {followedCharacter && (
+          <MapFollowPanel
+            key={`${followedCharacter.id}:${follow.opened}`}
+            title={followedCharacter.title}
+            dates={characterDates(followedCharacter.id, rows ?? [])}
+            token="--c-character"
+            steps={follow.steps}
+            at={follow.at}
+            onGo={follow.goTo}
+            onClose={follow.close}
+            onEdit={() => openPage.current(followedCharacter.id)}
+            editLabel={t.map_follow_open_character}
+            listLabel={t.map_follow_places}
+            statusText={t.map_follow_place_status}
+            focus={follow.opened > 0}
+            sheet={narrow === true}
+            details={(st) => <MapFollowLifeStep step={st} />}
+          />
+        )}
         {ready && map.current && card && cardAt && (
           <MapPinCard
             key={card.id}
@@ -1548,7 +1581,7 @@ export function MapView() {
           <div
             className={
               "pointer-events-none absolute bottom-7 left-3 z-[1000] flex max-h-[calc(100%-2.5rem)] max-w-[calc(100%-1.5rem)] flex-col items-start" +
-              (narrow && ((card && cardAt) || listed || followed || measure.from) ? " invisible" : "")
+              (narrow && ((card && cardAt) || listed || follow.follow || measure.from) ? " invisible" : "")
             }
           >
             <MapPanel narrow={narrow}>

@@ -1,9 +1,9 @@
 // Following a Journey on the Map (spec #544): the steps the follow panel goes
 // through, and the keys that move it.
 import { describe, expect, it } from "vitest";
-import type { DatedProperty, DocSummary, DocType, EventLink } from "../api";
+import type { BibleDate, DatedProperty, DocSummary, DocType, EventLink, PlaceTie } from "../api";
 import { en } from "@/i18n/en";
-import { distanceKm, distanceText, distanceUnitOf, heightDifference, inUnit, journeySteps, stepAfterKey, stepEvents, stepLegs } from "../mapFollow";
+import { characterSteps, distanceKm, distanceText, distanceUnitOf, heightDifference, inUnit, journeySteps, stepAfterKey, stepEvents, stepLegs } from "../mapFollow";
 
 const stop = (
   target: string,
@@ -255,5 +255,166 @@ describe("stepEvents", () => {
   it("has nothing for a Place with no Event", () => {
     const m = stepEvents({ journey: "j", characters: ["paul"], links, rows, docs });
     expect(m.get("antioch")).toBeUndefined();
+  });
+});
+
+// A Character's story on the Map (spec #545): where they were born, their
+// Events with a Place, where they died, in date order; undated Events last;
+// the Places of their whole life apart.
+describe("characterSteps", () => {
+  const who = doc("jesus", "character", "Jesus");
+  const at = (id: string, title: string, lat: number | null = 31, lon: number | null = 35) => ({
+    ...doc(id, "place", title),
+    lat,
+    lon,
+  });
+  const when = (year: number, certainty: "exact" | "approximate" | "guess" = "exact", month: number | null = null) => ({
+    year,
+    month,
+    day: null,
+    certainty,
+  });
+  const event = (id: string, title: string, start: string | null = null) => ({ ...doc(id, "event", title), start });
+  const tie = (
+    kind: PlaceTie["kind"],
+    place: DocSummary,
+    o: { event?: DocSummary; date?: string; start?: BibleDate; end?: BibleDate } = {},
+  ): PlaceTie => ({
+    character: who,
+    place,
+    kind,
+    event: o.event ?? null,
+    date: o.date ?? null,
+    start: o.start ?? null,
+    end: o.end ?? null,
+  });
+  const BETHLEHEM = at("b", "Bethlehem");
+  const JORDAN = at("j", "Jordan");
+  const JERUSALEM = at("jr", "Jerusalem");
+  const EMMAUS = at("e", "Emmaus");
+  const NAZARETH = at("n", "Nazareth", null, null);
+
+  it("is the birth, the Events with a Place and the death, in date order, whatever order they come in", () => {
+    const steps = characterSteps(
+      [
+        tie("died", JERUSALEM, { date: "33 CE", start: when(33) }),
+        tie("event", JORDAN, { event: event("bap", "Baptism", "29 CE"), start: when(29) }),
+        tie("born", BETHLEHEM, { date: "2 BCE", start: when(-1) }),
+      ],
+      "jesus",
+    );
+    expect(steps.map((s) => [s.n, s.title, s.ties?.[0].kind, s.ties?.[0].when])).toEqual([
+      [1, "Bethlehem", "born", "2 BCE"],
+      [2, "Jordan", "event", "29 CE"],
+      [3, "Jerusalem", "died", "33 CE"],
+    ]);
+    expect(steps[1].ties?.[0].event).toEqual({ id: "bap", title: "Baptism" });
+    expect(steps[0]).toMatchObject({ place: "b", at: [31, 35], status: "ok" });
+  });
+
+  it("puts a guessed or approximate birth or death in its place by its year, as the Timeline does", () => {
+    const steps = characterSteps(
+      [
+        tie("event", JORDAN, { event: event("bap", "Baptism"), start: when(29) }),
+        tie("born", BETHLEHEM, { date: "c. 40 CE", start: when(40, "approximate") }),
+        tie("died", JERUSALEM, { date: "20 CE?", start: when(20, "guess") }),
+      ],
+      "jesus",
+    );
+    expect(steps.map((s) => s.title)).toEqual(["Jerusalem", "Jordan", "Bethlehem"]);
+  });
+
+  it("puts a birth before and a death after the Events of the same year, and sorts an Event with only an end by it", () => {
+    const steps = characterSteps(
+      [
+        tie("died", JERUSALEM, { start: when(33) }),
+        tie("event", EMMAUS, { event: event("x", "Ending"), end: when(33) }),
+        tie("event", JORDAN, { event: event("y", "Late"), start: when(33) }),
+        tie("born", BETHLEHEM, { start: when(33) }),
+      ],
+      "jesus",
+    );
+    expect(steps.map((s) => s.title)).toEqual(["Bethlehem", "Emmaus", "Jordan", "Jerusalem"]);
+  });
+
+  it("puts Events with no Date last, marked, and a birth or death with no Date first or after the dated", () => {
+    const steps = characterSteps(
+      [
+        tie("event", EMMAUS, { event: event("emm", "Road to Emmaus") }),
+        tie("died", JERUSALEM),
+        tie("event", JORDAN, { event: event("bap", "Baptism"), start: when(29) }),
+        tie("born", BETHLEHEM),
+      ],
+      "jesus",
+    );
+    expect(steps.map((s) => [s.title, s.mark ?? null])).toEqual([
+      ["Bethlehem", null],
+      ["Jordan", null],
+      ["Jerusalem", null],
+      ["Emmaus", "undated"],
+    ]);
+  });
+
+  it("lists the Places of their whole life apart, after the rest, marked, in the order written", () => {
+    const steps = characterSteps(
+      [
+        tie("places", NAZARETH),
+        tie("places", JORDAN),
+        tie("event", EMMAUS, { event: event("emm", "Road to Emmaus") }),
+        tie("born", BETHLEHEM, { start: when(-1) }),
+      ],
+      "jesus",
+    );
+    expect(steps.map((s) => [s.n, s.title, s.mark ?? null])).toEqual([
+      [1, "Bethlehem", null],
+      [2, "Emmaus", "undated"],
+      [3, "Nazareth", "lifelong"],
+      [4, "Jordan", "lifelong"],
+    ]);
+    // Nazareth has no position: listed, not drawn, and said why.
+    expect(steps[2]).toMatchObject({ at: null, status: "no_coords" });
+  });
+
+  it("lists only undated Events or Places of their whole life when that is all there is", () => {
+    const steps = characterSteps([tie("places", JORDAN), tie("event", EMMAUS, { event: event("emm", "Road") })], "jesus");
+    expect(steps.map((s) => s.mark)).toEqual(["undated", "lifelong"]);
+  });
+
+  it("makes one step of a death and an Event at the same Place one after the other, saying both", () => {
+    const steps = characterSteps(
+      [
+        tie("died", JERUSALEM, { date: "33 CE", start: when(33) }),
+        tie("event", JERUSALEM, { event: event("d", "Death of Jesus", "33 CE"), start: when(33) }),
+        tie("born", BETHLEHEM, { start: when(-1) }),
+      ],
+      "jesus",
+    );
+    expect(steps.map((s) => [s.n, s.title])).toEqual([
+      [1, "Bethlehem"],
+      [2, "Jerusalem"],
+    ]);
+    expect(steps[1].ties?.map((t) => [t.kind, t.event?.title ?? null, t.when])).toEqual([
+      ["event", "Death of Jesus", "33 CE"],
+      ["died", null, "33 CE"],
+    ]);
+  });
+
+  it("keeps each step's key unique, a Place reached twice two steps", () => {
+    const steps = characterSteps(
+      [
+        tie("born", JERUSALEM, { start: when(-1) }),
+        tie("event", JORDAN, { event: event("bap", "Baptism"), start: when(29) }),
+        tie("died", JERUSALEM, { start: when(33) }),
+      ],
+      "jesus",
+    );
+    expect(steps).toHaveLength(3);
+    expect(steps[0].key).not.toEqual(steps[2].key);
+  });
+
+  it("leaves out the ties of other Characters, and is empty with nothing to show", () => {
+    const other: PlaceTie = { ...tie("born", BETHLEHEM), character: doc("david", "character") };
+    expect(characterSteps([other], "jesus")).toEqual([]);
+    expect(characterSteps([], "jesus")).toEqual([]);
   });
 });

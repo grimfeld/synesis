@@ -144,6 +144,7 @@ describe("Tutorial: Map & Journeys", () => {
       cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "2");
       cy.get("[data-testid=map-filter-clear]").click();
       cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "0");
+      showAll(); // still close in on Corinth: the pins out of view are not drawn
       markers().should("have.length", all);
     });
     cy.tutorialNext();
@@ -353,6 +354,8 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=kind-new-save]").click();
     cy.get("[data-testid=kind-picker]").should("have.attr", "data-kind", "Island");
     cy.runCommand("Go to Map");
+    showAll(); // left close in on Jerusalem, the last Place picked
+    revealPin("Patmos"); // in Ephesus's Cluster until then
     pin("Patmos").should("have.attr", "data-kind", "Island");
     cy.get("[data-testid=map-legend-kind]").should("contain", "Island");
     // Every demo Place already has a kind, so the gazetteer has nothing to add.
