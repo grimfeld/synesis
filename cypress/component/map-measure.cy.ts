@@ -44,6 +44,14 @@ function clickEmptyLand() {
   emptyLand({ border: true, farthest: true, margin: 20 }).then((p) => cy.get(canvas).click(p.x, p.y, { force: true }));
 }
 
+/** Choose a Place in the Map's search. */
+function searchFor(title: string) {
+  cy.docByTitle(title).then((p) => {
+    cy.get("[data-testid=map-search]").type(title);
+    cy.get(`[data-testid=map-search-option][data-doc="${p.id}"]`).click();
+  });
+}
+
 describe("Map: measuring from a Place", () => {
   beforeEach(() => cy.openApp());
 
@@ -107,6 +115,20 @@ describe("Map: measuring from a Place", () => {
     card().should("not.exist");
     measure().should("have.attr", "data-state", "measured");
     cy.get("[data-testid=map-measure-between]").should("have.text", "Jerusalem to the point chosen");
+    // A Border cannot hold the focus: the Map takes it, so Escape still ends the measure.
+    cy.get(canvas).should("have.focus").type("{esc}", { force: true });
+    measure().should("not.exist");
+    cy.get(canvas).should("have.focus");
+  });
+
+  it("measures to a Place chosen in the search, no card opened, the focus on the Map", () => {
+    openMap();
+    measureFromJerusalem();
+    searchFor("Rome");
+    cy.get("[data-testid=map-measure-between]").should("have.text", "Jerusalem to Rome");
+    card().should("not.exist");
+    cy.get(line).should("exist");
+    cy.get(canvas).should("have.focus");
   });
 
   it("ends when a Border is drawn", () => {
@@ -338,6 +360,17 @@ describe("Map: measuring from a Place", () => {
           cy.get(list).should("not.exist");
           cy.get("[data-testid=map-measure-between]").should("contain", "Twin B");
           onBottomEdge();
+        });
+
+        it(`measures to a Place chosen in the search at ${width}px (${lang}), with no card under it`, () => {
+          open();
+          measureFrom("Jerusalem");
+          cy.get("[data-testid=map-search-open]").click();
+          searchFor("Rome");
+          cy.get("[data-testid=map-measure-between]").should("contain", "Rome");
+          card().should("not.exist");
+          onBottomEdge();
+          cy.get(canvas).should("have.focus");
         });
 
         it(`stands above the follow panel at ${width}px (${lang}), and goes back down once it closes`, () => {

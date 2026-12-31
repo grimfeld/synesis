@@ -641,7 +641,10 @@ export function MapView() {
       // Measuring: a click on the land, or in a Border, ends the line there.
       const ms = measureNow.current;
       if (ms.from && !drawingRef.current) {
-        if (!onMarker(e)) ms.pick({ at: [e.lngLat.lat, e.lngLat.lng], id: null, title: null });
+        if (onMarker(e)) return;
+        ms.pick({ at: [e.lngLat.lat, e.lngLat.lng], id: null, title: null });
+        // A Border cannot take the focus: the Map does, so Escape is still heard.
+        m.getCanvas().focus({ preventScroll: true });
         return;
       }
       const target = e.originalEvent?.target;
@@ -1117,7 +1120,7 @@ export function MapView() {
   const bordered = useMemo(() => new Set(regionMiddles.keys()), [regionMiddles]);
   /**
    * Go to a Place the search found and open its card, the focus in it; it
-   * shows whatever the filters say. One with nowhere on the Map opens its Hub.
+   * shows whatever the filters say. Measuring, the line ends there instead. One with nowhere on the Map opens its Hub.
    */
   const goTo = (id: string) => {
     const p = placesById.current.get(id);
@@ -1131,6 +1134,12 @@ export function MapView() {
     m.easeTo({ center: [at[1], at[0]], zoom: Math.max(m.getZoom(), SOUGHT_ZOOM), duration: 400 });
     // While a Border is drawn the Map only goes there, the focus staying in the search box.
     if (drawingRef.current) return;
+    // Measuring: the line ends there, as at its pin, and no card opens.
+    if (measure.from) {
+      measure.pick({ at, id, title: p?.title ?? id });
+      m.getCanvas().focus({ preventScroll: true });
+      return;
+    }
     if (cardOf?.id === id) {
       if (!cardOf.reveal) setCardOf({ ...cardOf, reveal: true });
       pane.current?.querySelector<HTMLElement>("[data-testid=map-pin-card]")?.focus();
