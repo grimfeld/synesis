@@ -1128,7 +1128,7 @@ describe("Map: Clusters", () => {
 
   it("never groups the Stops of a Journey being drawn", () => {
     openMap();
-    cy.get("[data-testid=map-filter]").click();
+    cy.get("[data-testid=map-journeys]").click();
     cy.get("[data-testid=map-filter-journeys] button").contains("The Exodus route").click();
     cy.closePopover();
     pin("Jerusalem").parents("[data-testid=map-pin]").find("[data-testid=map-stop-number]").should("exist");

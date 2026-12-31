@@ -899,10 +899,12 @@ describe("Locale layout", () => {
           cy.get("[data-testid=nav-map]").click();
           cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
           mapSettled();
-          cy.get("[data-testid=period]").click();
-          cy.get("[data-testid=period-from]").type("1100");
-          cy.get("[data-testid=period-to]").type("1000");
+          cy.get("[data-testid=map-filter]").click();
+          const sheet = "[data-testid=map-filter-sheet]";
+          cy.get(sheet).find("[data-testid=period-from]").type("1100");
+          cy.get(sheet).find("[data-testid=period-to]").type("1000");
           cy.get("body").type("{esc}");
+          cy.get(sheet).should("not.exist");
           cy.docByTitle("Jerusalem").then((p) =>
             cy.get(`[data-testid=map] [data-testid=map-cluster-events][data-ids~="${p.id}"]`).click({ force: true }),
           );
