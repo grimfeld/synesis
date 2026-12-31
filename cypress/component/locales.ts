@@ -1061,6 +1061,76 @@ describe("Locale layout", () => {
         });
       }
 
+      // The Journeys list and the follow panel on the Map (spec #544), a sheet
+      // on a phone: « Suivre », « Précédente » / « Suivante », « Modifier les
+      // Étapes », Troas's « Non tracée : … » and, at Corinth, « 1 193 km depuis
+      // Antioch, la dernière Étape tracée » with its two Events, at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the Journeys list and the follow panel on the Map inside a ${width}px phone`, () => {
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          mapSettled();
+          cy.get("[data-testid=map-journeys]").click();
+          cy.get("[data-testid=map-journey]").should("have.length.greaterThan", 1);
+          expectNoOverflow();
+          cy.get("[data-testid=map-journey-follow][data-id=01M2A0J100000000000000000J1]").click();
+          cy.get("[data-testid=map-follow]").should("have.attr", "data-layout", "sheet");
+          cy.get("[data-testid=map-follow-next]").click();
+          cy.get("[data-testid=map-follow-stop][data-n=2] [data-testid=map-follow-why]").should("be.visible");
+          cy.get("[data-testid=map-follow-next]").click();
+          cy.get("[data-testid=map-follow-previous]").should("be.visible");
+          cy.get("[data-testid=map-follow-stop][data-n=3] [data-testid=map-follow-distance]").should("have.attr", "data-from");
+          cy.get("[data-testid=map-follow-stop][data-n=3] [data-testid=map-follow-event]").last().scrollIntoView().should("be.visible");
+          expectNoOverflow();
+          // Edit Stops ends the panel's body, which scrolls as one.
+          cy.get("[data-testid=map-follow-edit]").scrollIntoView().should("be.visible");
+        });
+      }
+
+      // A Character followed on the Map (spec #545), the same sheet on a phone:
+      // Jesus from his page, « Naissance ici · 2 BCE », « Décès ici · 14 Nisan
+      // 33 CE », the undated Emmaus « Sans date » and « Ouvrir sa page »; then
+      // Anna, whose Places of a whole life go under « Toute sa vie ».
+      for (const width of [390, 320]) {
+        it(`keeps a Character's follow panel on the Map inside a ${width}px phone`, () => {
+          cy.viewport(width, 700);
+          cy.restartEngine({
+            "Characters/anna.md":
+              '---\ntype: character\ntitle: "Anna"\nplaces: ["[[Jerusalem]]", "[[Bethlehem]]"]\n---\nA prophetess (Lu 2:36).\n',
+            "Events/anna in the temple.md":
+              '---\ntype: event\ntitle: "Anna in the temple"\nplace: "[[Jerusalem]]"\ncharacters: ["[[Anna]]"]\n---\n',
+          });
+          cy.bridge("set_language", { lang });
+          cy.openApp();
+          cy.openDoc("Jesus");
+          cy.get("[data-testid=character-show-on-map]").scrollIntoView().should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=character-show-on-map]").click();
+          mapSettled();
+          cy.get("[data-testid=map-follow]").should("have.attr", "data-layout", "sheet");
+          cy.get("[data-testid=map-follow-tie][data-kind=born]").should("be.visible");
+          expectNoOverflow();
+          for (let n = 1; n < 4; n++) cy.get("[data-testid=map-follow-next]").click();
+          cy.get("[data-testid=map-follow-stop][data-n=4][data-mark=undated] [data-testid=map-follow-undated]").should("be.visible");
+          cy.get("[data-testid=map-follow-stop][data-n=3] [data-testid=map-follow-tie][data-kind=died]")
+            .scrollIntoView()
+            .should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=map-follow-edit]").scrollIntoView().should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=map-follow-close]").click();
+          cy.openDoc("Anna");
+          cy.get("[data-testid=character-show-on-map]").scrollIntoView().click();
+          mapSettled();
+          cy.get("[data-testid=map-follow-lifelong-title]").scrollIntoView().should("be.visible");
+          cy.get("[data-testid=map-follow-lifelong] [data-testid=map-follow-stop][data-mark=lifelong]").should("have.length", 2);
+          expectNoOverflow();
+        });
+      }
+
       // The Skin editor packs colour rows, sliders and font pickers with
       // long French labels ("Bordures des champs", "Taille d'écriture").
       it("keeps the Skin editor inside its card on a phone", () => {

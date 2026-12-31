@@ -9,6 +9,7 @@
 // are the shared filter's, the one the Timeline has too (lib/mapPeriod, spec
 // #533).
 import { unpackVerse, type BookMeta, type DocSummary, type Frontmatter, type GazetteerHit, type Lang, type NameEntry, type SiteCertainty } from "./api";
+import { spanText } from "./events";
 import { fold } from "./names";
 
 /** What the Map's own filters currently restrict to (PLAN §19.5). */
@@ -20,8 +21,8 @@ export interface MapFilters {
   /** When true, hide Places nothing mentions (§19.5: the gazetteer rescue). */
   mentionedOnly: boolean;
   /**
-   * Journeys drawn as routes, by document id. Off by default (§19.3); a chip
-   * that is on draws the whole route and shows every Stop, whatever the other
+   * Journeys drawn as routes, by document id. Off by default (§19.3); one switched
+   * on in the Journeys list (MapJourneys) draws the whole route and shows every Stop, whatever the other
    * filters say (§19.7).
    */
   journeys: string[];
@@ -51,7 +52,7 @@ export const NO_MAP_FILTERS: MapFilters = {
  * How many restrictions the user added. `mentionedOnly` counts: unlike the
  * Timeline's viewport cull (§16, a mode), it hides Places outright.
  *
- * Journey chips deliberately do not count. They add Places to the map rather
+ * Journeys switched on deliberately do not count. They add Places to the map rather
  * than removing any, so counting them would read as "4 filters narrowing this"
  * while the map got busier.
  */
@@ -141,6 +142,22 @@ export const ROUTE_TOKENS = [
 /** The CSS variable naming the colour of the nth drawn Journey. */
 export function routeToken(i: number): string {
   return ROUTE_TOKENS[((i % ROUTE_TOKENS.length) + ROUTE_TOKENS.length) % ROUTE_TOKENS.length];
+}
+
+/**
+ * A Journey's Dates as its row in the Journeys list says them: its `start`
+ * and `end` as written, joined as an Event's are, or null when it has none.
+ * DocSummary carries Dates for Events only, so they come from the Date rows.
+ */
+export function journeyDates(id: string, rows: { doc: { id: string }; name: string; text: string }[]): string | null {
+  const own = (name: string) => rows.find((r) => r.doc.id === id && r.name === name)?.text;
+  return spanText(own("start"), own("end"));
+}
+
+/** A Character's birth and death as written, joined as an Event's Dates are, or null (spec #545). */
+export function characterDates(id: string, rows: { doc: { id: string }; name: string; text: string }[]): string | null {
+  const own = (name: string) => rows.find((r) => r.doc.id === id && r.name === name)?.text;
+  return spanText(own("born"), own("died"));
 }
 
 /** A point on the map, in [lat, lon]. */

@@ -949,8 +949,54 @@ describe("Places on a Character's Hub, Characters here on a Place's (spec #363)"
       cy.get(remove).should("not.exist");
       cy.get("[data-testid=hub-tie-life][data-kind=born]").should("contain", "2 BCE");
     });
+    // Two Events of his with a Place of their own (spec #545): Egypt and Emmaus.
+    cy.openDoc("Jesus");
+    rowOf("Egypt").find("[data-testid=hub-tie-event]").should("contain", "Flight into Egypt");
+    rowOf("Emmaus").find("[data-testid=hub-tie-event]").should("contain", "Jesus on the road to Emmaus");
+    cy.get(`${section} ${row}`).should("have.length", 4);
     cy.openDoc("Jerusalem");
     rowOf("Jesus").find("[data-testid=hub-tie-life][data-kind=died]").should("contain", "14 Nisan 33 CE");
+  });
+
+  // Show on map from a Character (spec #545): the follow panel on the Places
+  // of his life in date order, the undated last, no line drawn between them.
+  it("follows Jesus on the Map from his page, Bethlehem to Emmaus, and comes back", () => {
+    cy.openDoc("Jesus");
+    cy.get("[data-testid=character-show-on-map]").scrollIntoView().should("contain", "Show on map").click();
+    cy.get("h1").should("contain", "Map");
+    mapSettled();
+    cy.get("[data-testid=map-follow]").should("be.visible").and("have.attr", "data-layout", "panel");
+    cy.get("[data-testid=map-follow-title]").should("have.text", "Jesus");
+    cy.get("[data-testid=map-follow-dates]").should("have.text", "2 BCE – 14 Nisan 33 CE");
+    cy.get("[data-testid=map-follow-stop-title]").then(($t) =>
+      expect([...$t].map((el) => el.textContent)).to.deep.equal(["Bethlehem", "Egypt", "Jerusalem", "Emmaus"]),
+    );
+    cy.get("[data-testid=map-follow-stop][data-n=1] [data-testid=map-follow-tie]").should("have.text", "Born here · 2 BCE");
+    cy.get("[data-testid=map-follow-stop][data-n=4]")
+      .should("have.attr", "data-mark", "undated")
+      .find("[data-testid=map-follow-undated]")
+      .should("have.text", "Undated");
+    cy.get("[data-testid=map] .map-route").should("not.exist");
+    cy.docByTitle("Bethlehem").then((p) =>
+      cy.get("[data-testid=map] [data-testid=map-pin][data-current=true]").should("have.attr", "data-id", p.id),
+    );
+    // Next goes to Egypt, the Map on it.
+    cy.get("[data-testid=map-follow-next]").click();
+    cy.get("[data-testid=map-follow-status]").should("have.text", "Place 2 of 4: Egypt");
+    mapSettled();
+    cy.get("[data-testid=map]").should(($m) => {
+      const [lat, lon] = $m.attr("data-center")!.split(",").map(Number);
+      expect(lat, "Egypt's latitude").to.be.closeTo(30.13, 0.5);
+      expect(lon, "Egypt's longitude").to.be.closeTo(31.31, 0.5);
+    });
+    // Open their page comes back to his Hub; Show on map starts again.
+    cy.get("[data-testid=map-follow-edit]").should("contain", "Open their page").click();
+    cy.hubTitle("Jesus");
+    cy.get("[data-testid=character-show-on-map]").scrollIntoView().click();
+    mapSettled();
+    cy.get("[data-testid=map-follow-status]").should("have.text", "Place 1 of 4: Bethlehem");
+    cy.get("[data-testid=map-follow-close]").click();
+    cy.get("[data-testid=map-follow]").should("not.exist");
   });
 
   // The Dates rows' Place (spec #355): set, changed and cleared beside Born

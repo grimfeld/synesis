@@ -35,6 +35,7 @@ import { inOrder, timelineFilterSetter, withKnownLanes, type FiltersUpdate } fro
 import { NO_PERIOD_FILTER, type Period, type PeriodFilter } from "./period";
 import { COLOR_BY, NO_MAP_FILTERS, type ColorBy, type CustomKind, type MapFilters } from "./map";
 import { mapTypeOf, type MapType } from "./atlasStyle";
+import { distanceUnitOf, type DistanceUnit, type MapFollow } from "./mapFollow";
 import { RELOAD_EVERYTHING } from "./query";
 import {
   activePane,
@@ -230,9 +231,18 @@ interface Store {
   setTimelinePeriodShown: (p: Period | null) => void;
   mapFilters: MapFilters;
   setMapFilters: (f: MapFilters) => void;
+  /**
+   * What the Map follows step by step, a Journey (spec #544) or a Character (spec #545), the step it is on, and what
+   * closing the panel puts back. Session-only, like the Journeys drawn.
+   */
+  mapFollow: MapFollow | null;
+  setMapFollow: (f: MapFollow | null) => void;
   /** How the Map is drawn on this Device (ADR 0030): Atlas or Topographic. */
   mapType: MapType;
   setMapType: (t: MapType) => void;
+  /** What the Map counts distances in on this Device (spec #544). */
+  distanceUnit: DistanceUnit;
+  setDistanceUnit: (u: DistanceUnit) => void;
   /**
    * Which face of a Composition is showing: the talk, the Board, or both side
    * by side (PLAN §22). Store state rather than a route, so Back to a
@@ -425,6 +435,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [timelineGoTo, setTimelineGoTo] = useState<string | null>(null);
   const [mapFilters, setMapFiltersState] =
     useState<MapFilters>(NO_MAP_FILTERS);
+  const [mapFollow, setMapFollow] = useState<MapFollow | null>(null);
   const [panelOpen, setPanelOpen] = useState(window.innerWidth >= 1100);
   const [sourceMode, setSourceModeState] = useState(readSourceMode);
   const [readingMode, setReadingModeState] = useState(() =>
@@ -838,6 +849,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     api.setMapType(t).catch((e) => toast.error(String(e)));
   }, []);
 
+  const distanceUnit = distanceUnitOf(settings?.distance_unit);
+  const setDistanceUnit = useCallback((u: DistanceUnit) => {
+    setSettings((st) => st && { ...st, distance_unit: u });
+    api.setDistanceUnit(u).catch((e) => toast.error(String(e)));
+  }, []);
+
   const setReadingMode = useCallback((b: boolean) => {
     setReadingModeState(b);
     writeFlag(READING_MODE_KEY, b);
@@ -922,6 +939,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     timelinePeriodShown,
     setTimelinePeriodShown,
     mapFilters,
+    mapFollow,
     panelOpen,
     sourceMode,
     readingMode,
@@ -961,8 +979,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setTimelineGoTo,
     setPeriodFilter,
     setMapFilters,
+    setMapFollow,
     mapType,
     setMapType,
+    distanceUnit,
+    setDistanceUnit,
     setPanelOpen,
     setSourceMode,
     setReadingMode,

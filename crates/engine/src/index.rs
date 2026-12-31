@@ -323,6 +323,9 @@ pub struct JourneyStop {
 pub struct Journey {
     pub doc: DocSummary,
     pub stops: Vec<JourneyStop>,
+    /// The ids of the Characters its `characters` Property names, each once,
+    /// in written order; links that are not to a Character are left out.
+    pub characters: Vec<String>,
 }
 
 /// What the Map's filters need to know about one Place beyond its summary
@@ -2402,6 +2405,9 @@ impl Index {
         let mut targets = self.conn.prepare(
             "SELECT target FROM links WHERE from_id = ?1 AND property = 'places' ORDER BY start",
         )?;
+        let mut named = self.conn.prepare(
+            "SELECT target FROM links WHERE from_id = ?1 AND property = 'characters' ORDER BY start",
+        )?;
         for doc in docs {
             let mut stops = Vec::new();
             for row in targets.query_map([&doc.id], |r| r.get::<_, String>(0))? {
@@ -2419,7 +2425,19 @@ impl Index {
                     status,
                 });
             }
-            out.push(Journey { doc, stops });
+            let mut characters: Vec<String> = Vec::new();
+            for row in named.query_map([&doc.id], |r| r.get::<_, String>(0))? {
+                if let Some(d) = self.resolve(&row?)? {
+                    if d.doc_type == DocType::Character && !characters.contains(&d.id) {
+                        characters.push(d.id);
+                    }
+                }
+            }
+            out.push(Journey {
+                doc,
+                stops,
+                characters,
+            });
         }
         Ok(out)
     }
@@ -3814,6 +3832,7 @@ title: Second missionary journey
 start: c. 49 CE
 end: c. 52 CE
 places: [\"[[Antioch]]\", \"[[Derbe]]\", \"[[Ephesus]]\", \"[[Nowhere]]\", \"[[Paul]]\", \"[[Antioch]]\"]
+characters: [\"[[Paul]]\", \"[[Nobody]]\", \"[[Ephesus]]\", \"[[Paul]]\"]
 ---
 ",
             ),
@@ -3855,6 +3874,15 @@ places: [\"[[Antioch]]\", \"[[Derbe]]\", \"[[Ephesus]]\", \"[[Nowhere]]\", \"[[P
             j.stops[0].doc.as_ref().unwrap().id,
             j.stops[5].doc.as_ref().unwrap().id
         );
+    }
+
+    #[test]
+    fn a_journey_names_its_characters_by_id_once_each() {
+        // The follow panel puts the Events naming them first (spec #544): only
+        // links that resolve to a Character count, each once, in written order.
+        let idx = idx_with(&journey_vault());
+        let j = &idx.journeys().unwrap()[0];
+        assert_eq!(j.characters, vec!["p".to_string()]);
     }
 
     #[test]

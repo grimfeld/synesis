@@ -41,6 +41,8 @@ import {
   placeTags,
   routePoints,
   routeToken,
+  characterDates,
+  journeyDates,
   splitWedges,
   PIN_SIZE,
   type KindDef,
@@ -55,6 +57,7 @@ import { pinIconSvg } from "@/lib/pinIcons";
 import { clusterEvents, clusterPaint, clustersAt, clusterZoom, type Cluster, type ClusterPin } from "@/lib/mapClusters";
 import { mapInPeriod, mapTagChoices, type EventMark } from "@/lib/mapPeriod";
 import { isFiltered, ordered } from "@/lib/period";
+import { filterKeyOf, useMapFollow } from "./useMapFollow";
 import { useClearMapFilters } from "@/lib/useClearMapFilters";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { sliderExtent } from "@/lib/periodSlider";
@@ -69,6 +72,9 @@ import { cssVar, esc } from "@/lib/utils";
 import { useFormat, useLang, useT } from "@/i18n";
 import type { Dict } from "@/i18n/en";
 import { ViewHeader } from "@/components/ViewHeader";
+import { MapJourneys } from "@/components/MapJourneys";
+import { MapFollowPanel } from "@/components/MapFollowPanel";
+import { MapFollowLifeStep, MapFollowStep } from "@/components/MapFollowStep";
 import { MapFilterRow } from "@/components/MapFilterRow";
 import { byTestid, useRowFocus } from "@/components/FilterRow";
 import { MapColorBy } from "@/components/MapColorBy";
@@ -101,6 +107,8 @@ function placeHtml(o: {
   paint: PinPaint;
   stops: number[] | undefined;
   stopColor: string | undefined;
+  /** The Stop the Map is following is here (spec #544): the pin is marked. */
+  current?: boolean;
   /** Dashed where its main site is uncertain (`pinOutline`); a Cluster's is solid. */
   outline?: PinOutline;
   /** A Cluster (PLAN §48): drawn as its lead's pin, named "Jerusalem +3", standing for `ids`. */
@@ -117,6 +125,7 @@ function placeHtml(o: {
     o.paint.muted ? "is-muted" : "",
     o.dimmed ? "is-dimmed" : "",
     o.stops ? "is-stop" : "",
+    o.current ? "is-current" : "",
     o.cluster ? "map-cluster" : "",
   ].filter(Boolean);
   const outline = o.outline ?? "solid";
@@ -144,7 +153,7 @@ function placeHtml(o: {
     ? `data-testid="map-cluster" data-ids="${esc(o.cluster.ids.join(" "))}" data-count="${o.cluster.ids.length}"`
     : `data-testid="map-pin"`;
   return (
-    `<div class="${classes.join(" ")}" ${cluster} data-id="${esc(o.id)}" data-kind="${esc(o.kind?.name ?? "")}" data-outline="${outline}" ` +
+    `<div class="${classes.join(" ")}" ${cluster} data-id="${esc(o.id)}" data-kind="${esc(o.kind?.name ?? "")}" data-outline="${outline}"${o.current ? ` data-current="true"` : ""} ` +
     `data-colors="${o.paint.tokens.join(" ")}" style="--pin:${esc(o.colors[0])}">` +
     pin +
     `<span class="map-name">${esc(o.cluster?.name ?? o.title)}</span></div>`
@@ -391,40 +400,68 @@ export function MapView() {
   );
   // What the Map's own filters and the Period keep, as one value: the view may
   // move when it changes (`viewAfterFilter`), never while the slider is held.
-  const filterKey = JSON.stringify([mf.search, mf.books, mf.mentionedOnly, mf.journeys, pf]);
+  const filterKey = filterKeyOf(mf, pf);
   const [sliding, setSliding] = useState(false);
 
-  // The Journeys being drawn, in the order their chips were offered, so a
-  // Journey keeps its colour as others are switched on and off. A Journey
-  // outside the Period is not drawn, and not offered.
-  const drawn = useMemo(
-    () => inPeriod.journeys.filter((j) => mf.journeys.includes(j.doc.id)),
-    [inPeriod.journeys, mf.journeys],
+  // ---- Following a Journey (spec #544) ----------------------------------
+  const follow = useMapFollow({
+    journeys,
+    journeysLoaded: !!journeysData,
+    rows: rows ?? [],
+    links: datedData?.links ?? [],
+    ties: datedData?.ties ?? [],
+    map,
+    host,
+    view,
+    narrow,
+    narrowBelow: NARROW,
+    fittedFor,
+    fit: (box, how) => map.current?.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, ...how }),
+    onStart: () => {
+      setCardOf(null);
+      setListOf(null);
+    },
+  });
+  const { followed, character: followedCharacter, characterPlaces, currentPlace } = follow;
+
+  // The Journeys being drawn: those switched on that the Period keeps, plus
+  // the one followed, whatever the Period says.
+  const drawn = useMemo(() => {
+    const on = inPeriod.journeys.filter((j) => mf.journeys.includes(j.doc.id));
+    if (followed && !on.some((j) => j.doc.id === followed.doc.id)) on.push(followed);
+    return on;
+  }, [inPeriod.journeys, mf.journeys, followed]);
+  // A Journey's colour, by its place among every Journey, so the list's row
+  // and its route agree and switching others on or off never changes it.
+  const routeColor = useCallback(
+    (id: string) => routeToken(Math.max(0, journeys.findIndex((x) => x.doc.id === id))),
+    [journeys],
   );
   const routes = useMemo(
     () =>
-      drawn.map((j, i) => ({
+      drawn.map((j) => ({
         id: j.doc.id,
         title: j.doc.title,
-        color: routeToken(journeys.findIndex((x) => x.doc.id === j.doc.id) || i),
+        color: routeColor(j.doc.id),
         points: routePoints(j.stops),
       })),
-    [drawn, journeys],
+    [drawn, routeColor],
   );
 
   // A Journey that is on shows every Stop it can draw, whatever the other
   // filters say (PLAN §19.7): the filters ask "which Places am I browsing?",
-  // a route chip asks "draw me this".
+  // a Journey switched on asks "draw me this". So do the Places of a
+  // Character followed (spec #545), with no line between them.
   const byFilters = useMemo(() => {
     const byId = new Map(filteredPlaces.map((p) => [p.id, p]));
-    for (const r of routes)
-      for (const pt of r.points) {
-        if (byId.has(pt.id)) continue;
-        const p = places.find((x) => x.id === pt.id);
-        if (p) byId.set(p.id, p);
-      }
+    const forced = [...routes.flatMap((r) => r.points.map((pt) => pt.id)), ...characterPlaces];
+    for (const id of forced) {
+      if (byId.has(id)) continue;
+      const p = places.find((x) => x.id === id);
+      if (p) byId.set(p.id, p);
+    }
     return [...byId.values()];
-  }, [filteredPlaces, routes, places]);
+  }, [filteredPlaces, routes, characterPlaces, places]);
   // What is drawn: that, and the Place Show on map or the search went to while its card is open.
   // And the Places of the page the Map shows (#563), which the filters do not hide.
   const shown = useMemo(() => {
@@ -458,9 +495,17 @@ export function MapView() {
     [facts, datedData],
   );
   const bookChips = useMemo(() => placeBooks(places, facts), [places, facts]);
-  const journeyChips = useMemo(
-    () => inPeriod.journeys.map((j) => ({ id: j.doc.id, title: j.doc.title })),
-    [inPeriod.journeys],
+  // The Journeys list: those in the Period, each with its Dates and the
+  // colour its route is drawn in (the same index `routes` uses).
+  const journeyRows = useMemo(
+    () =>
+      inPeriod.journeys.map((j) => ({
+        id: j.doc.id,
+        title: j.doc.title,
+        dates: journeyDates(j.doc.id, rows ?? []),
+        token: routeColor(j.doc.id),
+      })),
+    [inPeriod.journeys, routeColor, rows],
   );
   const filtered = isFiltered(pf, activeCount(mf));
   const clearFilters = useClearMapFilters();
@@ -623,9 +668,10 @@ export function MapView() {
 
   // ---- Clusters (PLAN §48) --------------------------------------------------
   // Pins that would overlap at the zoom the Map rests at are drawn as one. A
-  // drawn Journey's Stop, the Place whose card is open and a region's name
-  // (which hides on collision instead) never join one.
+  // drawn Journey's Stop, a followed Character's Place, the Place whose card
+  // is open and a region's name (which hides on collision instead) never join one.
   const cardId = cardOf?.id ?? null;
+  const lifePlaces = useMemo(() => new Set(characterPlaces), [characterPlaces]);
   const clusterPins = useMemo(
     (): ClusterPin[] =>
       shown.flatMap((p) =>
@@ -638,11 +684,16 @@ export function MapView() {
                 at: [p.lat, p.lon] as LatLon,
                 weight: facts.mentions.get(p.id) ?? 0,
                 // A Place of the page the Map shows stands on its own, never inside a dimmed Cluster.
-                apart: numbersOf.has(p.id) || p.id === cardId || ofIds.has(p.id) || !hasPin(kindById.get(p.id) ?? null),
+                apart:
+                  numbersOf.has(p.id) ||
+                  lifePlaces.has(p.id) ||
+                  p.id === cardId ||
+                  ofIds.has(p.id) ||
+                  !hasPin(kindById.get(p.id) ?? null),
               },
             ],
       ),
-    [shown, facts, numbersOf, cardId, kindById, ofIds],
+    [shown, facts, numbersOf, lifePlaces, cardId, kindById, ofIds],
   );
   // The same grouping as before keeps its value, so a zoom that changes none
   // redraws nothing.
@@ -809,6 +860,7 @@ export function MapView() {
           paint,
           stops,
           stopColor: route ? cssVar(route, placeColor) : undefined,
+          current: p.id === currentPlace,
           outline: pinOutline(factById.get(p.id)?.site_certainty),
           dimmed: dimmed([p.id]),
         }),
@@ -878,7 +930,7 @@ export function MapView() {
       });
     }
     ms.set([...arrows, ...events]);
-  }, [ready, shown, groups, marks, matches, filterKey, sliding, routes, routeColorOf, numbersOf, skinTick, kindById, mf.colorBy, mf.colored, facts, factById, ofIds, t, lang]);
+  }, [ready, shown, groups, marks, matches, filterKey, sliding, routes, routeColorOf, numbersOf, currentPlace, skinTick, kindById, mf.colorBy, mf.colored, facts, factById, ofIds, t, lang]);
 
   // The zoom the pins are grouped for, as `data-zoom` writes it, once they are
   // drawn (the effect above runs first): tests wait for the two to agree.
@@ -1254,8 +1306,8 @@ export function MapView() {
 
   // ---- Show on map (#441) ---------------------------------------------------
   // The Pane's view says what to go to: a Place (its card opened, a region's
-  // Border fitted) or a Journey's whole route, turned on by the page that sent
-  // it. Once there, the request is dropped from the view, so a re-render or
+  // Border fitted) or a Journey, followed (its route drawn and fitted, the
+  // follow panel open). Once there, the request is dropped from the view, so a re-render or
   // Back and Forward never go there again; the view left is kept as any other.
   const show = s.view.kind === "map" ? s.view.show : undefined;
   const replaceView = s.replaceView;
@@ -1278,20 +1330,28 @@ export function MapView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [borders, rawFacts, places],
   );
+  // A Character's steps come from the ties, read with the Dates.
+  const tiesRead = !!datedData;
   useEffect(() => {
     const m = map.current;
     if (!show || !ready || !m || !loaded) return;
-    let box: Extent | null = null;
-    let card: { id: string; focus: boolean; reveal: boolean } | null = null;
     if ("journey" in show) {
-      const j = journeys.find((x) => x.doc.id === show.journey);
-      box = j ? viewOf(routePoints(j.stops).map((pt) => pt.at)) : null;
-    } else {
-      const id = show.place;
-      box = placeView(whereOf(id));
-      // Its card, unless a Border is being drawn: then the Map only goes there.
-      if (box && !drawingRef.current) card = { id, focus: true, reveal: true };
+      // Followed (spec #544): drawn, fitted at once, the panel open with the focus.
+      follow.start(show, 0);
+      replaceView({ kind: "map" });
+      return;
     }
+    if ("character" in show) {
+      // A Character's Places (spec #545), once the ties are read: fitted, no line drawn.
+      if (!tiesRead) return;
+      follow.start(show, 0);
+      replaceView({ kind: "map" });
+      return;
+    }
+    const id = show.place;
+    const box = placeView(whereOf(id));
+    // Its card, unless a Border is being drawn: then the Map only goes there.
+    const card = box && !drawingRef.current ? { id, focus: true, reveal: true } : null;
     // At once: the Map has just opened, and a phone's sheet then sees where its pin stands.
     if (box) m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 0 });
     // The button pressed is gone with its page: the focus goes to the card, else to the Map.
@@ -1300,7 +1360,7 @@ export function MapView() {
     if (card) setCardOf(card);
     else m.getCanvas().focus({ preventScroll: true });
     replaceView({ kind: "map" });
-  }, [show, ready, loaded, journeys, whereOf, replaceView]);
+  }, [show, ready, loaded, tiesRead, whereOf, replaceView, follow.start]);
 
   // ---- The Places of a page (#563) -----------------------------------------
   // Until the Map has loaded, no Place is anywhere yet: the strip waits rather than say none has a position.
@@ -1348,6 +1408,15 @@ export function MapView() {
         <div className="ml-auto flex items-center gap-1">
           {/* On a phone the row's search button opens it instead. */}
           {narrow === false && <MapSearch {...search} />}
+          <MapJourneys
+            journeys={journeyRows}
+            total={journeys.length}
+            selected={followed && !mf.journeys.includes(followed.doc.id) ? [...mf.journeys, followed.doc.id] : mf.journeys}
+            followed={followed?.doc.id ?? null}
+            onChange={(ids) => s.setMapFilters({ ...mf, journeys: ids })}
+            onNew={() => s.setDialog({ kind: "new", type: "journey" })}
+            onFollow={(id) => follow.start({ journey: id }, 400)}
+          />
           <Button
             size="sm"
             variant="outline"
@@ -1365,7 +1434,6 @@ export function MapView() {
         root={view}
         tagChoices={tagChoices}
         books={bookChips}
-        journeys={journeyChips}
         bookName={bookName}
         extent={extent}
         undated={inPeriod.undated}
@@ -1425,6 +1493,55 @@ export function MapView() {
             skinTick={skinTick}
           />
         )}
+        {followed && (
+          <MapFollowPanel
+            key={`${followed.doc.id}:${follow.opened}`}
+            title={followed.doc.title}
+            dates={journeyDates(followed.doc.id, rows ?? [])}
+            token={routeColor(followed.doc.id)}
+            steps={follow.steps}
+            at={follow.at}
+            onGo={follow.goTo}
+            onClose={follow.close}
+            onEdit={() => openPage.current(followed.doc.id)}
+            editLabel={t.map_follow_edit}
+            focus={follow.opened > 0}
+            sheet={narrow === true}
+            details={(st, i) => {
+              const leg = follow.legs[i];
+              const from = leg ? follow.steps[leg.from] : null;
+              return (
+                <MapFollowStep
+                  step={st}
+                  leg={leg}
+                  fromTitle={from?.title ?? null}
+                  fromPlace={from?.place ?? null}
+                  events={(st.place && follow.events.get(st.place)) || []}
+                  unit={s.distanceUnit}
+                />
+              );
+            }}
+          />
+        )}
+        {followedCharacter && (
+          <MapFollowPanel
+            key={`${followedCharacter.id}:${follow.opened}`}
+            title={followedCharacter.title}
+            dates={characterDates(followedCharacter.id, rows ?? [])}
+            token="--c-character"
+            steps={follow.steps}
+            at={follow.at}
+            onGo={follow.goTo}
+            onClose={follow.close}
+            onEdit={() => openPage.current(followedCharacter.id)}
+            editLabel={t.map_follow_open_character}
+            listLabel={t.map_follow_places}
+            statusText={t.map_follow_place_status}
+            focus={follow.opened > 0}
+            sheet={narrow === true}
+            details={(st) => <MapFollowLifeStep step={st} />}
+          />
+        )}
         {ready && map.current && card && cardAt && (
           <MapPinCard
             key={card.id}
@@ -1481,12 +1598,12 @@ export function MapView() {
           />
         )}
         {/* The panel (Map type, Colour by, the legend) over the map's bottom-left corner;
-            hidden behind a card that is a sheet, and out of the tab order with it. */}
+            hidden behind a card or the follow panel that is a sheet, and out of the tab order with it. */}
         {!cannotDraw && (
           <div
             className={
               "pointer-events-none absolute bottom-7 left-3 z-[1000] flex max-h-[calc(100%-2.5rem)] max-w-[calc(100%-1.5rem)] flex-col items-start" +
-              (narrow && ((card && cardAt) || listed) ? " invisible" : "")
+              (narrow && ((card && cardAt) || listed || follow.follow) ? " invisible" : "")
             }
           >
             <MapPanel narrow={narrow}>

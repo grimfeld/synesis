@@ -36,7 +36,7 @@ describe("Tutorial: Passages", () => {
     cy.tutorialNext();
 
     // 4. A Chapter's page shows the Places of what cites it on the Map, and
-    //    Back returns to the Chapter (PLAN §56).
+    //    Back returns to the Chapter (PLAN §57).
     cy.tutorialStep(3);
     cy.tutorialCommand("nav.passage");
     cy.get("[data-testid=goto-passage] input").type("Acts 19");

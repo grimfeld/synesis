@@ -47,7 +47,7 @@ const paulTrip = doc("paul-trip", "journey"); // 49–52 CE
 const wander = doc("wander", "journey"); // undated
 const david = doc("david", "character");
 
-const journey = (d: DocSummary): Journey => ({ doc: d, stops: [] });
+const journey = (d: DocSummary): Journey => ({ doc: d, stops: [], characters: [] });
 
 const input = {
   places: [jerusalem, babylon, ephesus],

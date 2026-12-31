@@ -1,3 +1,5 @@
+import type { DistanceUnit, StopStatus } from "@/lib/api";
+
 export const en = {
   app: "Synesis",
   demo_banner: "Demo: a sample vault in your browser. Nothing you write is kept.",
@@ -848,7 +850,40 @@ export const en = {
   map_filtered_empty: "No Place matches the filters.",
   map_show_all: "Show all",
   map_show_all_hint: "Fit every Place shown",
-  map_filter_journeys: "Journeys",
+  /** The Map's Journeys button and the list it opens (PLAN §19.3). */
+  map_journeys: "Journeys",
+  map_journeys_hint: "Switch a Journey on to draw its route.",
+  map_journeys_empty: "No Journeys yet. A Journey is a route through your Places, in the order they were visited.",
+  map_journeys_none_in_period: "No Journey falls in this Period.",
+  map_follow: "Follow",
+  map_follow_label: (title: string) => `Follow ${title} from Stop to Stop`,
+  map_follow_panel: (title: string) => `Following ${title}`,
+  map_follow_previous: "Previous",
+  map_follow_next: "Next",
+  map_follow_close: "Stop following",
+  map_follow_edit: "Edit Stops",
+  map_follow_stops: "Stops",
+  /** The hidden status line: which Stop is current, for a screen reader. */
+  map_follow_status: (n: string, total: string, title: string) => `Stop ${n} of ${total}: ${title}`,
+  /** Following a Character (spec #545): their Places, in date order. */
+  map_follow_places: "Places",
+  map_follow_place_status: (n: string, total: string, title: string) => `Place ${n} of ${total}: ${title}`,
+  /** An Event of theirs with no Date, listed last. */
+  map_follow_undated: "Undated",
+  /** The heading over the Places of their whole life, listed apart. */
+  map_follow_lifelong: "All their life",
+  map_follow_open_character: "Open their page",
+  map_follow_km: (n: string) => `${n} km`,
+  map_follow_mi: (n: string) => `${n} mi`,
+  map_follow_distance_past: (d: string, from: string) => `${d} from ${from}, the last Stop drawn`,
+  map_follow_climb: (m: string) => `Climb of ${m} m`,
+  map_follow_descent: (m: string) => `Descent of ${m} m`,
+  map_follow_level: "Level with the Stop before",
+  map_follow_why: {
+    no_coords: "Not drawn: it has no coordinates yet",
+    unresolved: "Not drawn: no page answers this link",
+    not_a_place: "Not drawn: this page is not a Place",
+  } as Record<Exclude<StopStatus, "ok">, string>,
   map_filter_books_button: "Books",
   /** The built-in Place kinds (PLAN §27.3). */
   place_kind: {
@@ -975,6 +1010,10 @@ export const en = {
   no_journey_stops: "No Stops yet. Add the Places this Journey passes through.",
   language: "Language",
   vault: "Vault",
+  settings_map: "Map",
+  settings_distance_unit: "Distances",
+  settings_distance_unit_hint: "Between a Journey's Stops, in a straight line. Heights stay in metres.",
+  settings_distance_unit_opts: { kilometres: "Kilometres", miles: "Miles" } as Record<DistanceUnit, string>,
   change_vault: "Open another vault",
   documents: (n: number) => `${n} document${n === 1 ? "" : "s"}`,
   shortcut_capture: "Quick capture: ⌘⇧N (Ctrl+Shift+N)",

@@ -402,9 +402,12 @@ describe("Timeline filter row", () => {
     choose("tl-kinds", "[data-value=place]");
     cy.get(tid("period-undated")).should("not.exist");
     setPeriod("1100", "1000");
-    cy.get(tid("period-undated")).should("have.text", "1 undated not shown");
+    // Jael, and the demo Vault's Event with no Date (Jesus on the road to Emmaus).
+    cy.get(tid("period-undated")).should("have.text", "2 undated not shown");
     // A hidden kind is not left out by the Period.
     choose("tl-kinds", "[data-value=character]");
+    cy.get(tid("period-undated")).should("have.text", "1 undated not shown");
+    choose("tl-kinds", "[data-value=event]");
     cy.get(tid("period-undated")).should("not.exist");
   });
 

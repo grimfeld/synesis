@@ -1,3 +1,4 @@
+import { showAll } from "../support/map";
 import { pathLink, twoIntroductions, type Introductions } from "../support/sameTitled";
 import { vaultFile } from "../support/vault";
 
@@ -55,6 +56,7 @@ describe("Dialogs", () => {
     cy.hubTitle("Antioch");
     cy.get("[data-testid=hub-map]").should("exist");
     cy.get("[data-testid=nav-map]").click();
+    showAll(); // Antioch lies north of the view the Map first opens on
     cy.get("[data-testid=map] .map-name").should("contain", "Antioch");
   });
 
