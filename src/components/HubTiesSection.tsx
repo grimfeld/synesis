@@ -3,9 +3,11 @@
 // birth and death Places, and Events naming both (`hubTies`), with Add Place /
 // Add Character and a × on the ties named in `places`. Both sides write the Character's `places`:
 // on a Place's Hub that is another page's file, through `editFrontmatter`,
-// so typing in that Character's own Pane is saved first and kept.
+// so typing in that Character's own Pane is saved first and kept. On a
+// Character's Hub, Show on map follows their Places on the Map (spec #545),
+// shown only when they have one.
 import { useMemo, useState } from "react";
-import { CircleAlert, Plus, X } from "lucide-react";
+import { CircleAlert, MapPin, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type DocSummary, type DocumentPayload } from "@/lib/api";
 import type { FrontmatterEdit } from "@/lib/editFrontmatter";
@@ -34,7 +36,7 @@ import { Button } from "@/components/ui/button";
  * `hub-tie-life` (`data-kind` born or died, its Date as written in
  * `hub-tie-life-date`) and `hub-tie-event` the ways it holds, `hub-ties-add` the button,
  * `hub-ties-picker` the open picker, `hub-ties-unreadable` the reason Add is
- * off.
+ * off, `character-show-on-map` a Character's Show on map.
  */
 export function HubTiesSection({ doc, fm }: { doc: DocumentPayload; fm: string }) {
   const t = useT();
@@ -143,30 +145,47 @@ export function HubTiesSection({ doc, fm }: { doc: DocumentPayload; fm: string }
           <span className="min-w-0 break-words">{t.ties_edit.unreadable(propertyLabel("places", t))}</span>
         </p>
       )}
-      <PickerShell
-        label={label}
-        testId="hub-ties-picker"
-        open={open}
-        onOpenChange={setOpen}
-        disabled={!readable || busy}
-        trigger={
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <PickerShell
+          label={label}
+          testId="hub-ties-picker"
+          open={open}
+          onOpenChange={setOpen}
+          disabled={!readable || busy}
+          trigger={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="hub-ties-add"
+              disabled={!readable || busy}
+              className="h-auto min-h-7 max-w-full text-left whitespace-normal"
+            >
+              <Plus />
+              {label}
+            </Button>
+          }
+        >
+          <div className="grid min-w-0 gap-2">
+            {isPlace ? <CharacterPicker exclude={exclude} onPick={pick} /> : <PlacePicker exclude={exclude} onPick={pick} page={id} />}
+          </div>
+        </PickerShell>
+        {/* Their birth, Events and death in date order, and the Places of their
+            whole life: none of them, nothing to follow. */}
+        {!isPlace && rows.length > 0 && (
           <Button
             type="button"
             variant="outline"
             size="sm"
-            data-testid="hub-ties-add"
-            disabled={!readable || busy}
+            data-testid="character-show-on-map"
             className="h-auto min-h-7 max-w-full text-left whitespace-normal"
+            onClick={() => s.navigate({ kind: "map", show: { character: id } })}
           >
-            <Plus />
-            {label}
+            <MapPin />
+            {t.show_on_map}
           </Button>
-        }
-      >
-        <div className="grid min-w-0 gap-2">
-          {isPlace ? <CharacterPicker exclude={exclude} onPick={pick} /> : <PlacePicker exclude={exclude} onPick={pick} page={id} />}
-        </div>
-      </PickerShell>
+        )}
+      </div>
     </section>
   );
 }

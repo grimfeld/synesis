@@ -10,7 +10,7 @@ import { generations, type Generations } from "./familyTree";
 import type { SectionPath } from "./headings";
 
 /** What a Map Pane is asked to show: a Place (its pin and card), or a Journey's whole route. */
-export type MapShow = { place: string } | { journey: string };
+export type MapShow = { place: string } | { journey: string } | { character: string };
 
 /** Which face of a Composition is showing (PLAN §22.2). */
 export type DocTab = "talk" | "split" | "board";

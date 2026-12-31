@@ -232,7 +232,7 @@ interface Store {
   mapFilters: MapFilters;
   setMapFilters: (f: MapFilters) => void;
   /**
-   * What the Map follows Stop to Stop (spec #544), the step it is on, and what
+   * What the Map follows step by step, a Journey (spec #544) or a Character (spec #545), the step it is on, and what
    * closing the panel puts back. Session-only, like the Journeys drawn.
    */
   mapFollow: MapFollow | null;

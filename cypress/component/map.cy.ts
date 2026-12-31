@@ -537,6 +537,121 @@ const distance = (n: number) =>
 const stopEvents = (n: number) =>
   stopRow(n).then(($r) => [...$r.find("[data-testid=map-follow-event]")].map((el) => el.textContent));
 
+// Following a Character (spec #545): Show on map on their page steps
+// through the Places of their life in date order, in the panel a Journey
+// uses. Jesus in the demo Vault: born in Bethlehem (2 BCE), taken into
+// Egypt (c. 1 BCE), dead in Jerusalem (14 Nisan 33 CE, and the Event
+// "Death of Jesus" there), and on the road to Emmaus with no Date.
+const BETHLEHEM = "01M26CD24KGX597H40KHE068A6";
+
+/** The titles of the steps listed, in order, Places of the whole life included. */
+const stepTitles = () =>
+  stops().then(($s) => [...$s].map((el) => el.querySelector("[data-testid=map-follow-stop-title]")!.textContent));
+
+/** Open the Character's page and press Show on map there. */
+function followCharacter(title: string) {
+  cy.openDoc(title);
+  cy.get("[data-testid=character-show-on-map]").scrollIntoView().click();
+  mapSettled();
+}
+
+describe("Map: following a Character", () => {
+  beforeEach(() => cy.openApp());
+
+  it("opens the panel from a Character's page on their birth, Events and death in date order, the undated last; no line", () => {
+    followCharacter("Jesus");
+    follow().should("be.visible").and("have.focus");
+    cy.get("[data-testid=map-follow-title]").should("have.text", "Jesus");
+    cy.get("[data-testid=map-follow-dates]").should("have.text", "2 BCE – 14 Nisan 33 CE");
+    stepTitles().should("deep.equal", ["Bethlehem", "Egypt", "Jerusalem", "Emmaus"]);
+    stops().eq(1).find("[data-testid=map-follow-tie]").should("have.text", "Flight into Egypt · c. 1 BCE");
+    stops().each(($s, i) => expect($s).to.have.attr("data-n", String(i + 1)));
+    // How they are at each, as written; the Event with no Date marked.
+    stops().eq(0).find("[data-testid=map-follow-tie]").should("have.text", "Born here · 2 BCE");
+    stops().eq(2).find("[data-testid=map-follow-tie]").then(($t) =>
+      expect([...$t].map((el) => el.textContent)).to.deep.equal(["Death of Jesus · 14 Nisan 33 CE", "Died here · 14 Nisan 33 CE"]),
+    );
+    stops().eq(3).should("have.attr", "data-mark", "undated").find("[data-testid=map-follow-undated]").should("have.text", "Undated");
+    stops().eq(3).find("[data-testid=map-follow-tie]").should("have.text", "Jesus on the road to Emmaus");
+    cy.get("[data-testid=map-follow-undated]").should("have.length", 1);
+    cy.get("[data-testid=map-follow-lifelong]").should("not.exist");
+    // No line between their Places, and no distance claimed.
+    cy.get("[data-testid=map] .map-route").should("not.exist");
+    cy.get("[data-testid=map-follow-distance]").should("not.exist");
+    cy.get(`[data-testid=map] [data-testid=map-pin][data-current=true]`).should("have.attr", "data-id", BETHLEHEM);
+    cy.get("[data-testid=map-follow-previous]").should("not.exist");
+    cy.get("[data-testid=map-follow-status]").should("have.text", "Place 1 of 4: Bethlehem");
+    cy.get("[data-testid=map-follow-next]").click();
+    cy.get("[data-testid=map-follow-status]").should("have.text", "Place 2 of 4: Egypt");
+  });
+
+  it("goes to the Place of each step, the Map on each", () => {
+    followCharacter("Jesus");
+    cy.get("[data-testid=map-follow-stop][data-n=3]").click();
+    currentStop(3, JERUSALEM);
+    mapSettled();
+    centre().should(([lat, lon]) => {
+      expect(lat).to.be.closeTo(31.78, 0.1);
+      expect(lon).to.be.closeTo(35.22, 0.1);
+    });
+  });
+
+  it("lists the Places of their whole life apart, marked, and only undated Events when that is all there is", () => {
+    cy.restartEngine({
+      "Characters/anna.md":
+        '---\ntype: character\ntitle: "Anna"\nplaces: ["[[Jerusalem]]", "[[Bethlehem]]"]\n---\nA prophetess (Lu 2:36).\n',
+      "Events/anna in the temple.md":
+        '---\ntype: event\ntitle: "Anna in the temple"\nplace: "[[Jerusalem]]"\ncharacters: ["[[Anna]]"]\n---\n',
+    });
+    cy.openApp();
+    followCharacter("Anna");
+    cy.get("[data-testid=map-follow-dates]").should("not.exist");
+    stepTitles().should("deep.equal", ["Jerusalem", "Jerusalem", "Bethlehem"]);
+    stops().eq(0).should("have.attr", "data-mark", "undated");
+    cy.get("[data-testid=map-follow-lifelong]").within(() => {
+      cy.get("[data-testid=map-follow-lifelong-title]").should("have.text", "All their life");
+      stops().should("have.length", 2).each(($s) => expect($s).to.have.attr("data-mark", "lifelong"));
+    });
+    // The Places of a whole life are stepped through too, after the rest.
+    cy.get("[data-testid=map-follow-stop][data-n=3]").click();
+    cy.get("[data-testid=map-follow-status]").should("have.text", "Place 3 of 3: Bethlehem");
+    cy.get("[data-testid=map-follow-next]").should("not.exist");
+  });
+
+  it("has no Show on map for a Character with nothing to show", () => {
+    cy.restartEngine({ "Characters/nobody.md": '---\ntype: character\ntitle: "Nobody"\n---\nNo Places at all.\n' });
+    cy.openApp();
+    cy.openDoc("Nobody");
+    cy.get("[data-testid=hub-ties]").should("exist");
+    cy.get("[data-testid=character-show-on-map]").should("not.exist");
+    cy.openDoc("Jesus");
+    cy.get("[data-testid=character-show-on-map]").should("exist");
+  });
+
+  it("shows their Places whatever the filters say; closing puts the filters back, the focus on the Map", () => {
+    openMap();
+    showOnly("Rome");
+    cy.get(`[data-testid=map] [data-testid=map-pin][data-id=${BETHLEHEM}]`).should("not.exist");
+    cy.openDoc("Jesus");
+    cy.get("[data-testid=character-show-on-map]").scrollIntoView().click();
+    mapSettled();
+    titleFilter().should("contain", "Rome");
+    for (const id of [BETHLEHEM, JERUSALEM]) cy.get(`[data-testid=map] [data-testid=map-pin][data-id=${id}]`).should("exist");
+    cy.get("[data-testid=map-follow-close]").click();
+    follow().should("not.exist");
+    titleFilter().should("contain", "Rome");
+    cy.get(`[data-testid=map] [data-testid=map-pin][data-id=${BETHLEHEM}]`).should("not.exist");
+    cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+  });
+
+  it("opens the Character's page from Open their page", () => {
+    followCharacter("Jesus");
+    cy.get("[data-testid=map-follow-edit]").should("contain.text", "Open their page").click();
+    cy.get("[data-testid=map]").should("not.exist");
+    cy.get("[data-testid=character-show-on-map]").should("exist");
+  });
+});
+
 describe("Map: what each Stop shows", () => {
   beforeEach(() => cy.openApp());
 

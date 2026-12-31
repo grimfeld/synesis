@@ -1,6 +1,6 @@
 //! The demo vault's Events and where they show (ADR 0028, spec #361): the
 //! well-known one-Character Events are switched on for everyone's Timeline,
-//! and four are left on their Character's Timeline only. Opened on a copy,
+//! and six are left on their Character's Timeline only. Opened on a copy,
 //! never the checked-in folder.
 
 use engine::query::{Answer, Query};
@@ -57,6 +57,9 @@ fn one_character_events_are_switched_as_the_spec_says() {
         "David anointed king",
         "Paul's conversion",
         "John on Patmos",
+        // Jesus' Places on the Map (spec #545); the second has no Date.
+        "Flight into Egypt",
+        "Jesus on the road to Emmaus",
     ] {
         let e = of(title);
         assert_eq!((e.count, e.characters.len()), (1, 1), "{title}");
@@ -66,5 +69,5 @@ fn one_character_events_are_switched_as_the_spec_says() {
     let switched = all.iter().filter(|x| x.on_all_timelines.is_some()).count();
     assert_eq!(switched, 8);
     let one = all.iter().filter(|x| x.count == 1).count();
-    assert_eq!(one, 12, "the 8 switched on, and the 4 above");
+    assert_eq!(one, 14, "the 8 switched on, and the 6 above");
 }
