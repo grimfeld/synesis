@@ -2098,6 +2098,22 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Every (document, Tag) pair, dated or not: the Map's Tag filter offers
+    /// the Tags of whatever is tied to a Place, an undated Character too.
+    pub fn doc_tags(&self) -> Result<Vec<DocTag>> {
+        let mut st = self.conn.prepare(
+            "SELECT t.doc_id, MIN(t.tag) FROM tags t \
+             GROUP BY t.doc_id, t.norm ORDER BY t.norm, t.doc_id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(DocTag {
+                doc: r.get(0)?,
+                tag: r.get(1)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Events whose `place` or `characters` Property names this document, in
     /// chronological order of their `start`; Events whose `start` is missing or
     /// unparseable come last, alphabetically.
@@ -4109,6 +4125,52 @@ tags: [judgment]
             .collect();
         // Two spellings of one Tag group by norm into a single pair, as `tags()` does.
         assert_eq!(pairs, vec![("p", "apostles"), ("d", "Kings")]);
+    }
+
+    #[test]
+    fn doc_tags_covers_every_document_dated_or_not() {
+        let idx = idx_with(&[
+            (
+                "d",
+                "Characters/David.md",
+                "---
+type: character
+born: c. 1107 BCE
+tags: [kings, Kings]
+---
+",
+            ),
+            // Tagged and undated: the Map still offers its Tag.
+            (
+                "m",
+                "Characters/Moses.md",
+                "---
+type: character
+tags: [prophets]
+---
+",
+            ),
+            (
+                "f",
+                "Events/Flood.md",
+                "---
+type: event
+start: not a date
+tags: [judgment]
+---
+",
+            ),
+            ("n", "Notes/Untagged.md", "---\ntype: note\n---\n"),
+        ]);
+        let tags = idx.doc_tags().unwrap();
+        let pairs: Vec<(&str, &str)> = tags
+            .iter()
+            .map(|x| (x.doc.as_str(), x.tag.as_str()))
+            .collect();
+        assert_eq!(
+            pairs,
+            vec![("f", "judgment"), ("d", "Kings"), ("m", "prophets")]
+        );
     }
 
     #[test]

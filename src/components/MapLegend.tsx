@@ -1,26 +1,11 @@
 // The Map's legend (PLAN §27.14): the kinds on screen, what colour means right
-// now, and the Journeys drawn. A card over the map's bottom-left corner, under
-// the map type choice (MapView places both), open on desktop and a chip on a
-// phone; each Device remembers which it prefers.
-import { useState } from "react";
-import { ListTree, X } from "lucide-react";
+// now, and the Journeys drawn. The last part of the Map's panel (`MapPanel`),
+// under the map type and Colour by; the panel opens and closes it.
+import { X } from "lucide-react";
 import { colorToken, type ColorBy, type KindDef } from "@/lib/map";
 import { pinIcon } from "@/lib/pinIcons";
 import { useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
-
-const KEY = "synesis.mapLegend";
-
-function initiallyOpen(): boolean {
-  try {
-    const v = localStorage.getItem(KEY);
-    if (v === "open") return true;
-    if (v === "closed") return false;
-  } catch {
-    /* preference only */
-  }
-  return typeof window === "undefined" || window.innerWidth >= 640;
-}
 
 /** A pin in miniature: the kind's glyph on a disc of the given colour. */
 function Swatch({ kind, color }: { kind: KindDef | null; color: string }) {
@@ -85,15 +70,6 @@ export function MapLegend({
   onFill: () => void;
 }) {
   const t = useT();
-  const [open, setOpenState] = useState(initiallyOpen);
-  const setOpen = (b: boolean) => {
-    setOpenState(b);
-    try {
-      localStorage.setItem(KEY, b ? "open" : "closed");
-    } catch {
-      /* preference only */
-    }
-  };
   const kindName = (k: KindDef) => k.label ?? t.place_kind[k.name] ?? k.name;
   // Under "Kind", shape and colour say the same thing, so one list covers both.
   const byKind = colorBy === "kind";
@@ -101,43 +77,13 @@ export function MapLegend({
   const plainColor = byKind ? "var(--c-place)" : "var(--muted-foreground)";
   const comparing = colorBy === "tag" || colorBy === "book";
 
-  if (!open)
-    return (
-      <Button
-        size="sm"
-        variant="outline"
-        data-testid="map-legend-open"
-        className="pointer-events-auto min-h-8 h-auto bg-popover/95 shadow-md"
-        onClick={() => setOpen(true)}
-      >
-        <ListTree />
-        {t.map_legend}
-      </Button>
-    );
-
   return (
-    <section
-      data-testid="map-legend"
-      aria-label={t.map_legend}
-      className="pointer-events-auto flex min-h-0 w-56 max-w-full flex-col gap-2 overflow-y-auto rounded-xl border bg-popover/95 p-3 text-popover-foreground shadow-md backdrop-blur-sm"
-    >
-      <div className="flex min-w-0 items-center justify-between gap-2">
-        <h2 className="min-w-0 text-xs font-semibold">{t.map_legend}</h2>
-        <Button
-          size="icon"
-          variant="ghost"
-          className="size-6 shrink-0"
-          aria-label={t.map_legend_hide}
-          data-testid="map-legend-close"
-          onClick={() => setOpen(false)}
-        >
-          <X />
-        </Button>
-      </div>
+    <section data-testid="map-legend" aria-label={t.map_legend} className="flex min-w-0 flex-col gap-2 border-t pt-3">
+      <h3 className="min-w-0 text-xs font-semibold">{t.map_legend}</h3>
 
       {(kinds.length > 0 || plain) && (
         <div className="min-w-0">
-          <h3 className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">{t.map_legend_kinds}</h3>
+          <h4 className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">{t.map_legend_kinds}</h4>
           <ul className="grid gap-1">
             {kinds.map((k) => (
               <Row key={k.name} testid="map-legend-kind">
@@ -179,9 +125,9 @@ export function MapLegend({
 
       {comparing && (
         <div className="min-w-0">
-          <h3 className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">
+          <h4 className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">
             {t.map_legend_colour} · {t.map_color_by_opts[colorBy]}
-          </h3>
+          </h4>
           {colored.length === 0 ? (
             <p className="text-xs text-muted-foreground">{t.map_color_pick}</p>
           ) : (
@@ -240,7 +186,7 @@ export function MapLegend({
 
       {journeys.length > 0 && (
         <div className="min-w-0">
-          <h3 className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">{t.map_filter_journeys}</h3>
+          <h4 className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">{t.map_filter_journeys}</h4>
           <ul className="grid gap-1">
             {journeys.map((j) => (
               <Row key={j.id} testid="map-legend-journey">

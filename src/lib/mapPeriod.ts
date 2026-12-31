@@ -15,15 +15,18 @@
 //   keeps, for a Place's card; a region's card lists those at the Places
 //   inside it as well.
 //
-// The Map's own Tag chips (MapFilters) narrow its Places further, after this.
+// The shared Tags are the Map's only Tag filter (spec #533); `mapTagChoices`
+// says which it offers.
 import type {
   DatedProperty,
   DocSummary,
+  DocTag,
   EventLink,
   Journey,
   PlaceTie,
   RegionMember,
 } from "./api";
+import { fold } from "./names";
 import {
   charactersAt,
   filterByPeriod,
@@ -177,4 +180,28 @@ function eventMarks(
     if (event && kept.has(event.id) && shown.has(l.subject)) out.push({ event, place: l.subject });
   }
   return out;
+}
+
+/**
+ * The Tags the Map's Tag filter offers: those a Place carries (`placeTags`, by
+ * Place id), and those of a document tied to a Place (`docTags`, through the
+ * ties and Event links), so each can keep a Place without a Period. Once each,
+ * folded, in the spelling first seen, sorted.
+ */
+export function mapTagChoices(
+  placeTags: Map<string, string[]>,
+  docTags: DocTag[],
+  placeTies: PlaceTie[],
+  eventLinks: EventLink[],
+): string[] {
+  const seen = new Map<string, string>();
+  const add = (tag: string) => {
+    if (!seen.has(fold(tag))) seen.set(fold(tag), tag);
+  };
+  for (const tags of placeTags.values()) tags.forEach(add);
+  // An Event naming only Characters is tied to no Place: its Tags keep nothing.
+  const atPlaces = eventLinks.filter((l) => l.tie === "place");
+  const tied = new Set(tiesOf(placeTies, atPlaces).map((t) => t.doc));
+  for (const dt of docTags) if (tied.has(dt.doc)) add(dt.tag);
+  return [...seen.values()].sort((a, b) => a.localeCompare(b));
 }

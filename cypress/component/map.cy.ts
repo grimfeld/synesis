@@ -27,6 +27,13 @@ const pin = (title: string) => {
 };
 /** The element the keyboard reaches: the marker that holds the pin. */
 const marker = (title: string) => cy.contains("[data-testid=map] .maplibregl-marker", title);
+/** Narrow the Map by title: the search's last entry, "Show only matches for '…'" (spec #534). */
+function showOnly(text: string) {
+  cy.get("[data-testid=map-search]").type(text);
+  cy.get("[data-testid=map-search-only]").click();
+  cy.get("[data-testid=map-search]").should("have.value", "");
+}
+const titleFilter = () => cy.get("[data-testid=map-active-title]");
 
 function openMap() {
   cy.runCommand("Go to Map");
@@ -261,7 +268,7 @@ describe("Map: a Place's card", () => {
     marker("Corinth").should("have.focus");
   });
 
-  it("on a phone, Open Hub is not covered by the map type and legend", () => {
+  it("on a phone, Open Hub is not covered by the Map's panel", () => {
     cy.viewport(390, 700);
     cy.openApp();
     cy.get("[data-sidebar=trigger]").first().click();
@@ -312,11 +319,11 @@ describe("Map: a Place's card", () => {
           expect(p.top, "on the Map").to.be.greaterThan(m.top);
         });
       });
-      // The map type and legend behind the sheet are out of the tab order too.
-      cy.get("[data-testid=map-type]").should("not.be.visible");
+      // The panel's button behind the sheet (closed at first on a phone) is out of the tab order too.
+      cy.get("[data-testid=map-panel-open]").should("not.be.visible");
       card().find("[data-testid=map-pin-card-close]").click();
       card().should("not.exist");
-      cy.get("[data-testid=map-type]").should("be.visible");
+      cy.get("[data-testid=map-panel-open]").should("be.visible");
     });
   }
 
@@ -928,17 +935,17 @@ describe("Map: Show on map", () => {
   it("shows a Place a filter hides while its card is open, says so, and leaves the filters as they were", () => {
     cy.runCommand("Go to Map");
     mapSettled();
-    cy.get("[data-testid=map-search]").type("Jerusalem");
+    showOnly("Jerusalem");
     cy.openDoc("Rome");
     showOnMap("hub-map");
     card().should("have.focus");
     cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("exist");
     cy.get("[data-testid=map-pin-card-hidden]").should("be.visible").and("contain", "filter");
-    cy.get("[data-testid=map-search]").should("have.value", "Jerusalem");
+    titleFilter().should("contain", "Jerusalem");
     cy.get("[data-testid=map-pin-card-close]").click();
     card().should("not.exist");
     cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("not.exist");
-    cy.get("[data-testid=map-search]").should("have.value", "Jerusalem");
+    titleFilter().should("contain", "Jerusalem");
   });
 
   // Closed, a card Show on map opened leaves the focus on its pin or name while
@@ -951,7 +958,7 @@ describe("Map: Show on map", () => {
     it(`closed with ${how}, a Place a filter hides leaves the focus on the Map`, () => {
       cy.runCommand("Go to Map");
       mapSettled();
-      cy.get("[data-testid=map-search]").type("Jerusalem");
+      showOnly("Jerusalem");
       cy.openDoc("Rome");
       showOnMap("hub-map");
       card().should("have.focus");
@@ -964,7 +971,7 @@ describe("Map: Show on map", () => {
     it(`closed with ${how}, a region a filter hides leaves the focus on the Map`, () => {
       cy.runCommand("Go to Map");
       mapSettled();
-      cy.get("[data-testid=map-search]").type("Jerusalem");
+      showOnly("Jerusalem");
       cy.openDoc("Judah");
       showOnMap("hub-map");
       card().should("have.focus");
@@ -1021,7 +1028,7 @@ describe("Map: when a filter moves the view", () => {
     cy.runCommand("Go to Map");
     mapSettled();
     view().then((before) => {
-      cy.get("[data-testid=map-search]").type("Jerusalem");
+      showOnly("Jerusalem");
       cy.contains("[data-testid=map] [data-testid=map-pin]", "Bethlehem").should("not.exist");
       cy.contains("[data-testid=map] [data-testid=map-pin]", "Jerusalem").should("exist");
       mapSettled();
@@ -1032,7 +1039,7 @@ describe("Map: when a filter moves the view", () => {
   it("moves to the matches when none is on screen", () => {
     cy.runCommand("Go to Map");
     mapSettled();
-    cy.get("[data-testid=map-search]").type("Rome");
+    showOnly("Rome");
     cy.contains("[data-testid=map] [data-testid=map-pin]", "Rome").should("exist");
     mapSettled();
     cy.get("[data-testid=map]").should(($m) => {
@@ -1045,9 +1052,14 @@ describe("Map: when a filter moves the view", () => {
   it("stays where it is when nothing matches, and says so", () => {
     cy.runCommand("Go to Map");
     mapSettled();
+    // Corinth, of the Places Exodus mentions: none. The view is taken once
+    // the Book filter has had its say.
+    cy.get("[data-testid=map-books]").click();
+    cy.contains("[data-testid=map-filter-books] button", "Exodus").click();
+    cy.closePopover();
+    mapSettled();
     view().then((before) => {
-      // No title holds a "q", so no keystroke on the way matches anything.
-      cy.get("[data-testid=map-search]").type("qq nowhere");
+      showOnly("corin");
       cy.get("[data-testid=map-empty]").should("be.visible");
       mapSettled();
       view().should("equal", before);
@@ -1063,8 +1075,11 @@ describe("Map: when a filter moves the view", () => {
     cy.openApp();
     cy.runCommand("Go to Map");
     mapSettled();
-    cy.get("[data-testid=map-search]").type("Zed");
+    showOnly("Zed");
     cy.contains("[data-testid=map] [data-testid=map-pin]", "Zed South").should("exist");
+    // The slider shows once Period is opened.
+    cy.get("[data-testid=period]").click();
+    cy.closePopover();
     mapSettled();
     view().then((before) => {
       cy.get("[data-testid=period-slider]").then(($track) => {
@@ -1148,7 +1163,7 @@ describe("Map: Clusters", () => {
 
   it("never groups the Stops of a Journey being drawn", () => {
     openMap();
-    cy.get("[data-testid=map-filter]").click();
+    cy.get("[data-testid=map-journeys]").click();
     cy.get("[data-testid=map-filter-journeys] button").contains("The Exodus route").click();
     cy.closePopover();
     pin("Jerusalem").parents("[data-testid=map-pin]").find("[data-testid=map-stop-number]").should("exist");

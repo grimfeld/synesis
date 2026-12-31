@@ -144,6 +144,8 @@ pub enum Query {
     EventCharacters,
     /// Every (document, Tag) pair over dated documents, for the Timeline filter.
     TimelineTags,
+    /// Every (document, Tag) pair, dated or not, for the Map's Tag filter.
+    DocTags,
     /// Every Character↔Place tie, from Characters' `places` and from Events,
     /// or only those touching `id` (a Character or a Place) for its Hub.
     PlaceTies { id: Option<String> },
