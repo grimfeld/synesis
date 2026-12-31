@@ -404,8 +404,13 @@ describe("Possible sites", () => {
     nameBox().type("{esc}");
     dialog().should("not.exist");
     useMain("El Qubeibeh").click();
+    // The later choice's own save is held too: the focus must not go to Latrun meanwhile.
+    const later = holdSave();
     cy.then(() => held.letGo());
     cy.contains("[data-sonner-toast]", "already").should("be.visible");
+    saving(later);
+    site("Latrun").should("not.have.focus");
+    cy.then(() => later.letGo());
     site("El Qubeibeh").should("have.attr", "data-main");
     site("El Qubeibeh").should("have.focus");
   });
