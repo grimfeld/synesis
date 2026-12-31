@@ -315,12 +315,21 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=border-rough]").should("contain", "approximate").and("contain", "OpenBible.info");
     cy.get("[data-testid=hub-border-rough]").should("not.exist");
     cy.runCommand("Go to Map");
-    egyptBorder().should("have.length", 1);
+    // On the Map: a soft, faded edge instead of a line, which the legend explains.
+    egyptBorder().should("have.length", 1).and("have.attr", "data-rough", "true");
+    cy.docByTitle("Egypt").then((egypt) =>
+      cy.get(`[data-testid=map] [data-testid=map-border-edge][data-id="${egypt.id}"]`).should("have.length.greaterThan", 1),
+    );
+    cy.get("[data-testid=map-legend-rough-border]").should("contain", "Rough Border");
     cy.openDoc("Egypt");
     cy.get("[data-testid=hub-border-draw]").should("contain", "Edit Border").click();
     cy.get("[data-testid=border-corner]").should("have.length.greaterThan", 3);
     cy.get("[data-testid=border-save]").click();
     cy.get("[data-testid=border-toolbar]").should("not.exist");
+    // Edited, it is drawn as any Border: a line, and nothing for the legend to explain.
+    egyptBorder().should("have.length", 1).and("not.have.attr", "data-rough");
+    cy.get("[data-testid=map] [data-testid=map-border-edge]").should("not.exist");
+    cy.get("[data-testid=map-legend-rough-border]").should("not.exist");
     cy.openDoc("Egypt");
     cy.get("[data-testid=border-file]").should("exist");
     cy.get("[data-testid=border-rough]").should("not.exist");
@@ -337,13 +346,31 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=hub-border-delete]").click();
     cy.get("[data-testid=confirm-batch]").click();
     cy.get("[data-testid=border-none]").should("exist");
+    // A region known only by its Border has Show on map beside it, which fits
+    // the Border with its card open. Its Border removed again, it leaves the Map.
+    cy.runCommand("New Place");
+    cy.get("[data-testid=new-doc-title]").type("Edom");
+    cy.get("[data-testid=new-doc-form] [data-testid=kind-picker]").click();
+    cy.get("[data-testid=kind-option][data-kind=region]").click();
+    cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
+    cy.hubTitle("Edom");
+    cy.get("[data-testid=hub-border-rough]").click();
+    cy.get("[data-testid=hub-map]").should("not.exist");
+    cy.get("[data-testid=hub-border-show]").should("contain", "Show on map").click();
+    mapSettled();
+    cy.get("[data-testid=map-pin-card-title]").should("have.text", "Edom");
+    cy.get("[data-testid=map-pin-card-close]").click();
+    cy.openDoc("Edom", { exact: true });
+    cy.get("[data-testid=hub-border-delete]").click();
+    cy.get("[data-testid=confirm-batch]").click();
+    cy.get("[data-testid=hub-border-show]").should("not.exist");
     cy.tutorialNext();
 
     // 11. A chosen region draws its Border and the Places inside it, and its
     //    Border only in the years of its own Dates.
     cy.tutorialStep(10);
     cy.runCommand("Go to Map");
-    // Drawing Egypt's Border left the Map on Egypt: every Place again, Corinth included.
+    // Edom's Show on map left the Map on its Border: every Place again, Corinth included.
     mapFitted();
     cy.get("[data-testid=period-places]").click();
     cy.get("[data-testid=period-places-search]").type("Judah");
@@ -523,9 +550,49 @@ describe("Tutorial: Map & Journeys", () => {
     );
     cy.tutorialNext();
 
-    // 16. Two pages of one place made one (ADR 0032, PLAN §49): the files
-    //     are named first, Troas is kept, and Undo brings both pages back.
+    // 16. The same doubt on the Map: a dashed pin the legend explains, and,
+    //     while Emmaus' card is open, its other possible sites as named rings,
+    //     one of which names itself and offers the Place's page; nothing is
+    //     written from the Map (PLAN §48, item 14).
     cy.tutorialStep(15);
+    cy.tutorialCommand("nav.map");
+    mapSettled();
+    showAll();
+    pin("Mount Sinai").should("have.attr", "data-outline", "dashed");
+    cy.get("[data-testid=map-legend-uncertain]").should("exist");
+    revealPin("Emmaus");
+    pin("Emmaus").should("have.attr", "data-outline", "dashed");
+    const siteMarks = () => cy.get("[data-testid=map] [data-testid=map-site]");
+    siteMarks().should("not.exist");
+    cy.docByTitle("Emmaus").then((d) => cy.task<string>("file:read", vaultFile(d.path)).as("emmausBefore"));
+    pin("Emmaus").find(".map-pin").click({ force: true });
+    cy.get("[data-testid=map-pin-card-title]").should("have.text", "Emmaus");
+    cy.get("[data-testid=map-pin-card-certainty]").should("contain", "Uncertain");
+    mapSettled();
+    // Drawn or counted off screen, they are the Hub's sites outside Show more.
+    siteMarks().should("have.length.at.least", 1).each(($m) =>
+      expect(["Emmaus Nicopolis", "El Qubeibeh", OWN]).to.include($m.attr("data-name")),
+    );
+    cy.get("[data-testid=map-pin-card-close]").click();
+    siteMarks().should("not.exist");
+    pin("Emmaus").find(".map-pin").click({ force: true });
+    mapSettled();
+    siteMarks().first().then(($m) => {
+      const name = $m.attr("data-name")!;
+      cy.wrap($m).find(".map-site-ring").click({ force: true });
+      cy.get("[data-testid=map-pin-card-site]").should("contain", name);
+    });
+    cy.get("[data-testid=map-pin-card-title]").should("have.text", "Emmaus");
+    cy.get("@emmausBefore").then((before) =>
+      cy.docByTitle("Emmaus").then((d) => cy.task<string>("file:read", vaultFile(d.path)).should("equal", before)),
+    );
+    cy.get("[data-testid=map-pin-card-site-open]").click();
+    cy.hubTitle("Emmaus");
+    cy.tutorialNext();
+
+    // 17. Two pages of one place made one (ADR 0032, PLAN §49): the files
+    //     are named first, Troas is kept, and Undo brings both pages back.
+    cy.tutorialStep(16);
     cy.tutorialCommand("create.place");
     cy.get("[data-testid=new-doc-title]").type("Alexandria Troas");
     cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
@@ -559,8 +626,8 @@ describe("Tutorial: Map & Journeys", () => {
     });
     cy.tutorialNext();
 
-    // 17. Do it once: a Journey through a Place the gazetteer makes, kind and all.
-    cy.tutorialStep(16);
+    // 18. Do it once: a Journey through a Place the gazetteer makes, kind and all.
+    cy.tutorialStep(17);
     cy.tutorialCommand("create.journey");
     cy.get("[data-testid=new-doc-title]").type("Paul's first journey");
     cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();

@@ -11,6 +11,7 @@ import {
   labelStyle,
   legendKinds,
   MAX_COLORED,
+  pinOutline,
   pinPaint,
   splitWedges,
   toggleColored,
@@ -1362,5 +1363,19 @@ describe("positionsOf", () => {
       [31.7, 35.2],
       [0, 0],
     ]);
+  });
+});
+
+describe("pinOutline", () => {
+  it("dashes the pin of a Place whose main site is uncertain, whoever says so", () => {
+    expect(pinOutline({ level: "uncertain", by_user: false })).toBe("dashed");
+    expect(pinOutline({ level: "uncertain", by_user: true })).toBe("dashed");
+  });
+
+  it("draws Likely, Well established and unsaid sites as any other pin", () => {
+    expect(pinOutline({ level: "likely", by_user: false })).toBe("solid");
+    expect(pinOutline({ level: "well_established", by_user: true })).toBe("solid");
+    expect(pinOutline(null)).toBe("solid");
+    expect(pinOutline(undefined)).toBe("solid");
   });
 });
