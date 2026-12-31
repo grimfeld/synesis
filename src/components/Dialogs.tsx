@@ -142,6 +142,7 @@ export function Dialogs() {
           body={d.body}
           fields={d.fields}
           folder={d.folder}
+          open={d.open}
           onClose={close}
         />
       );
@@ -1449,6 +1450,7 @@ const TYPE_FIELDS: Record<
         <Input
           type="number"
           step="any"
+          data-testid="new-lat"
           value={f.lat ?? ""}
           onChange={(e) => set("lat", e.target.value)}
           placeholder="31.7683"
@@ -1458,6 +1460,7 @@ const TYPE_FIELDS: Record<
         <Input
           type="number"
           step="any"
+          data-testid="new-lon"
           value={f.lon ?? ""}
           onChange={(e) => set("lon", e.target.value)}
           placeholder="35.2137"
@@ -1554,6 +1557,7 @@ function NewDocument({
   body: initialBody,
   fields,
   folder,
+  open = true,
   onClose,
 }: {
   type?: DocType;
@@ -1562,6 +1566,8 @@ function NewDocument({
   fields?: Record<string, string>;
   /** "New Note here" (PLAN §31): kept only while the type is the Folder's own. */
   folder?: string;
+  /** Open the page once made; false keeps the view behind the dialog (the Map's New Place here, #567). */
+  open?: boolean;
   onClose: () => void;
 }) {
   const s = useStore();
@@ -1696,7 +1702,7 @@ function NewDocument({
         finalTitle,
         fields,
         type === "clipping" ? quoteBody(submitted) : submitted,
-        true,
+        open,
         inFolder,
       );
       onClose();

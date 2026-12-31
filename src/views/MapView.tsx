@@ -15,6 +15,7 @@ import {
 import { useBorders, useRegionIds } from "@/lib/useBorders";
 import { isRegion } from "@/lib/border";
 import { BorderDrawing } from "@/components/BorderDrawing";
+import { MapNewPlaceHere } from "@/components/MapNewPlaceHere";
 import { useFillKinds } from "@/lib/fillKinds";
 import { focusHubOnOpen } from "@/lib/hubFocus";
 import {
@@ -1305,6 +1306,7 @@ export function MapView() {
           </Button>
         )}
         {cannotDraw && <MapCannotDraw places={places} journeys={journeys} onOpen={s.openDoc} />}
+        {!cannotDraw && <MapNewPlaceHere map={map} ready={ready} drawing={!!s.borderDraw} />}
         {!cannotDraw && (
           <BorderDrawing
             map={map}

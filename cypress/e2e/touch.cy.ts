@@ -5,6 +5,7 @@
 // Cypress only dispatches the events, so these drive pointer events (and, for
 // the map library's own corner drag, touch events) directly.
 import { mapFitted, mapSettled, tapCorners, touchDragCorner } from "../support/map";
+import { emptyLand, holdOnMap, lngLatAt } from "../support/mapPoint";
 import { vaultFile } from "../support/vault";
 
 import { axisSpot, eventCount, SPOT_ANY } from "../support/timeline";
@@ -350,6 +351,25 @@ describe("Touch", () => {
       cy.get("body").type("{esc}");
       cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
       view().should("equal", zoomed);
+    });
+  });
+
+  it("offers New Place here where a finger is held still on the Map; Cancel writes nothing", () => {
+    goTo("map");
+    mapSettled();
+    cy.query<unknown[]>({ kind: "list", docType: "place" }).then((before) => {
+      emptyLand().then((p) => {
+        holdOnMap(p);
+        cy.get("[data-testid=map-new-place-here]").should("be.visible").click();
+        cy.get("[data-testid=new-doc-form]").should("be.visible");
+        lngLatAt(p).then(({ lat }) =>
+          cy.get("[data-testid=new-lat]").invoke("val").then((v) => expect(Number(v)).to.be.closeTo(lat, 0.02)),
+        );
+      });
+      cy.get("[data-testid=new-doc-cancel]").click();
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+      cy.get("[data-testid=map] .maplibregl-canvas").should("have.focus");
+      cy.query<unknown[]>({ kind: "list", docType: "place" }).should("have.length", before.length);
     });
   });
   describe("drawing a Border", () => {
