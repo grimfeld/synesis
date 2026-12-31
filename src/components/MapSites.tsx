@@ -12,7 +12,7 @@ import { splitFrontmatter } from "@/lib/frontmatter";
 import { onScreen } from "@/lib/map";
 import type { MlMap } from "@/lib/maplibre";
 import type { MarkerLayer, MarkerSpec } from "@/lib/mapMarkers";
-import { viewportOf } from "@/lib/mapOverlay";
+import { viewMarkOf, viewportOf } from "@/lib/mapOverlay";
 import { mapSites } from "@/lib/placeSites";
 import { useQuery } from "@/lib/useQuery";
 import { esc } from "@/lib/utils";
@@ -29,7 +29,8 @@ export interface PickedSite {
 /**
  * Draw the other possible sites of the Place whose card is open (`place`,
  * null when none is) on `layer`, and take them away once it closes. Returns
- * how many of them are off screen and the one last clicked, if any.
+ * how many of them are off screen, the one last clicked, if any, and, once its
+ * sites are counted, `<place id> <zoom> <center>` of the view they were counted for.
  */
 export function useMapSites({
   map,
@@ -41,7 +42,7 @@ export function useMapSites({
   layer: RefObject<MarkerLayer | null>;
   ready: boolean;
   place: { id: string; title: string } | null;
-}): { away: number; picked: PickedSite | null } {
+}): { away: number; picked: PickedSite | null; counted: string | null } {
   const t = useT();
   const id = place?.id ?? null;
   // Read from its file as its page reads it, so the Map draws what the page lists.
@@ -83,14 +84,16 @@ export function useMapSites({
     l.set(specs);
   }, [ready, layer, sites, id, title, t]);
 
-  // How many are off screen, again whenever the Map comes to rest.
-  const [away, setAway] = useState(0);
+  // How many are off screen, again whenever the Map comes to rest, and the
+  // view they were counted for.
+  const [counted, setCounted] = useState<{ away: number; sites: PlaceSite[]; at: string }>({ away: 0, sites: NONE, at: "" });
   useEffect(() => {
     const m = map.current;
     if (!ready || !m) return;
     const count = () => {
       const v = viewportOf(m);
-      setAway(sites.filter((s) => !onScreen([s.lat, s.lon], v, 0)).length);
+      const at = viewMarkOf(m);
+      setCounted({ away: sites.filter((s) => !onScreen([s.lat, s.lon], v, 0)).length, sites, at: `${at.zoom} ${at.center}` });
     };
     count();
     m.on("moveend", count);
@@ -101,7 +104,12 @@ export function useMapSites({
     };
   }, [ready, map, sites]);
 
-  return { away: id ? away : 0, picked: picked && picked.place === id ? picked : null };
+  const loaded = !!id && data?.id === id && counted.sites === sites;
+  return {
+    away: id && counted.sites === sites ? counted.away : 0,
+    picked: picked && picked.place === id ? picked : null,
+    counted: loaded ? `${id} ${counted.at}` : null,
+  };
 }
 
 const NONE: PlaceSite[] = [];

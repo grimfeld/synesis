@@ -1399,6 +1399,16 @@ describe("Map: an uncertain Place's possible sites", () => {
         .map((el) => el.dataset.name ?? "")
         .sort();
     });
+  /**
+   * Wait until the open card has counted its Place's sites off screen for the
+   * view the Map rests on: the marks are drawn before the card's count shows.
+   */
+  const sitesCounted = (title: string) =>
+    cy.docByTitle(title).then((p) =>
+      cy.get("[data-testid=map]").should(($m) =>
+        expect($m.attr("data-sites-counted"), "sites counted for this view").to.equal(`${p.id} ${$m.attr("data-zoom")} ${$m.attr("data-center")}`),
+      ),
+    );
   const emmausFile = () => cy.docByTitle("Emmaus").then((d) => cy.bridge<{ text: string }>("get_document", { id: d.id }).its("text"));
 
   it("draws the sites its page shows beside the main one, only while its card is open", () => {
@@ -1406,6 +1416,7 @@ describe("Map: an uncertain Place's possible sites", () => {
     pin("Emmaus").click({ force: true });
     card().find("[data-testid=map-pin-card-title]").should("have.text", "Emmaus");
     mapSettled();
+    sitesCounted("Emmaus");
     marks().should("have.length.at.least", 1);
     // Off screen or drawn, together they are the page's sites outside Show more.
     markNames().then((drawn) => {
@@ -1481,6 +1492,7 @@ describe("Map: an uncertain Place's possible sites", () => {
     pin("Jerusalem").click({ force: true });
     card().find("[data-testid=map-pin-card-title]").should("have.text", "Jerusalem");
     mapSettled();
+    sitesCounted("Jerusalem");
     marks().should("not.exist");
     card().find("[data-testid=map-pin-card-sites-away]").should("not.exist");
   });

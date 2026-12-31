@@ -62,7 +62,7 @@ import { yearOf } from "@/lib/timeline";
 import { canDrawMap, createMap, LngLatBounds, MAX_ZOOM, mapWords, placeHeight, type AtlasMap, type MapWords, type MlMap } from "@/lib/maplibre";
 import { cardContents, heightLine, pinCard } from "@/lib/mapCard";
 import { MarkerLayer, onMarker, type MarkerSpec } from "@/lib/mapMarkers";
-import { ShapeOverlay, viewportOf, type OverlayShape } from "@/lib/mapOverlay";
+import { ShapeOverlay, viewMarkOf, viewportOf, type OverlayShape } from "@/lib/mapOverlay";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { cssVar, esc } from "@/lib/utils";
@@ -520,9 +520,9 @@ export function MapView() {
     // The current view, for tests: what the map shows is not in the page,
     // these are. `data-moving` is set while the view changes, a fit included.
     const mark = () => {
-      const c = m.getCenter();
-      el.dataset.zoom = String(Math.round(m.getZoom() * 1000) / 1000);
-      el.dataset.center = `${c.lat.toFixed(3)},${c.lng.toFixed(3)}`;
+      const v = viewMarkOf(m);
+      el.dataset.zoom = v.zoom;
+      el.dataset.center = v.center;
     };
     m.on("movestart", () => {
       el.dataset.moving = "true";
@@ -1117,7 +1117,15 @@ export function MapView() {
   const sitesId = card && cardAt ? card.id : null;
   const sitesTitle = card?.title ?? "";
   const sitesOf = useMemo(() => (sitesId ? { id: sitesId, title: sitesTitle } : null), [sitesId, sitesTitle]);
-  const cardSites = useMapSites({ map, layer: sitesLayer, ready, place: sitesOf });
+  const { counted: sitesCounted, ...cardSites } = useMapSites({ map, layer: sitesLayer, ready, place: sitesOf });
+  // Which Place's sites the card has counted off screen, and for which view,
+  // once it shows that count: tests wait for it to match `data-zoom` and `data-center`.
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    if (sitesCounted) el.dataset.sitesCounted = sitesCounted;
+    else delete el.dataset.sitesCounted;
+  }, [sitesCounted]);
 
   /**
    * Close the card. `pin`: the focus goes back to the pin or name it came
