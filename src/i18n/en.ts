@@ -199,6 +199,17 @@ export const en = {
   map_card_open_hub: "Open Hub",
   map_card_hidden: "Hidden by a filter, shown while this card is open",
   map_card_close: (name: string) => `Close ${name}`,
+  /** A Cluster on the Map (PLAN §48): its lead's name and how many others; `n` formatted. */
+  map_cluster_name: (lead: string, n: string) => `${lead} +${n}`,
+  /** What a Cluster is read out as: what it shows ("Jerusalem +3"), then every Place it stands for. */
+  map_cluster_label: (name: string, names: string) => `${name}: ${names}`,
+  /** The list a Cluster opens at the closest zoom, where its pins still overlap. */
+  map_cluster_list: (lead: string) => `Places together with ${lead}`,
+  map_cluster_close: "Close the list",
+  /** A Cluster's one Event mark, in a Period: how many Events its Places have (`n` formatted), `name` the Cluster's ("Jerusalem +3"). */
+  map_cluster_events_label: (count: number, n: string, name: string) => `${count === 1 ? `${n} Event` : `${n} Events`} at ${name}`,
+  /** The list that mark opens: each Event with its Place. */
+  map_cluster_events_list: (name: string) => `Events at ${name}`,
   /** The height read from the bundled terrain, `metres` already formatted; "about" as the data is approximate. */
   map_card_height: (metres: string, side: "above" | "below") =>
     side === "above" ? `about ${metres} m above sea level` : `about ${metres} m below sea level`,
@@ -821,6 +832,12 @@ export const en = {
   map_filter_books: "Mentioned in",
   map_filter_mentioned: "Only Places something mentions",
   map_filter_search: "Search Places",
+  /** The Map's search (spec #534): it goes to a Place and hides nothing. */
+  map_search_none: (q: string) => `No Place matches “${q}”`,
+  /** A Place found by one of its Aliases, after its kind. */
+  map_search_alias: (name: string) => `also “${name}”`,
+  /** A match with no coordinates and no Border: choosing it opens its Hub. */
+  map_search_unplaced: "No position on the Map: opens its Hub",
   map_filtered_empty: "No Place matches the filters.",
   map_show_all: "Show all",
   map_show_all_hint: "Fit every Place shown",

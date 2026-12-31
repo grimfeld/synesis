@@ -7,7 +7,7 @@
 // The Map owns it: which Place, closing it (✕, Escape, empty land), and the
 // focus once it closes. What it says comes from `lib/mapCard`; `children`
 // are the parts after the height (`MapCardParts`).
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { EyeOff, FileText, X } from "lucide-react";
 import type { MlMap } from "@/lib/maplibre";
 import type { LatLon } from "@/lib/map";
@@ -39,57 +39,7 @@ export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, hid
   const t = useT();
   const fmt = useFormat();
   const el = useRef<HTMLDivElement>(null);
-  const [lat, lon] = at;
-
-  // Beside its pin, again on every frame the Map moves. As a sheet it has no
-  // place of its own: its classes stand it on the bottom edge.
-  useLayoutEffect(() => {
-    const box = el.current;
-    if (!box) return;
-    if (sheet) {
-      box.style.left = box.style.top = box.style.maxHeight = "";
-      return;
-    }
-    const place = () => {
-      const p = map.project([lon, lat]);
-      const c = map.getContainer();
-      // Its own height, unclamped: what it would take, were there room.
-      const h = box.scrollHeight + (box.offsetHeight - box.clientHeight);
-      const { left, top, maxHeight } = cardPlace(p, { w: c.clientWidth, h: c.clientHeight }, { w: box.offsetWidth, h }, marks);
-      box.style.left = `${left}px`;
-      box.style.top = `${top}px`;
-      box.style.maxHeight = `${maxHeight}px`;
-    };
-    place();
-    // Again as it fills in and grows.
-    const ro = new ResizeObserver(place);
-    ro.observe(box);
-    map.on("move", place);
-    map.on("resize", place);
-    return () => {
-      ro.disconnect();
-      map.off("move", place);
-      map.off("resize", place);
-    };
-  }, [map, lat, lon, sheet, marks]);
-
-  // As a sheet: the pin is moved into the Map above it when it would be
-  // covered, at opening and as the sheet grows.
-  useLayoutEffect(() => {
-    const box = el.current;
-    if (!box || !sheet) return;
-    const uncover = () => {
-      const p = map.project([lon, lat]);
-      const free = map.getContainer().clientHeight - box.offsetHeight;
-      if (p.y > CARD_GAP * 2 && p.y < free - CARD_GAP * 2) return;
-      // Its pin in the middle of what the sheet leaves free.
-      map.easeTo({ center: [lon, lat], offset: [0, -box.offsetHeight / 2], duration: 300 });
-    };
-    // A ResizeObserver reports once at the start: that is the opening.
-    const ro = new ResizeObserver(uncover);
-    ro.observe(box);
-    return () => ro.disconnect();
-  }, [map, lat, lon, sheet]);
+  useCardPlacement(el, { map, at, sheet, marks });
 
   // Only as it opens: a card for another Place is another card (its key).
   const focusAtOpen = useRef(focus);
@@ -174,4 +124,66 @@ export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, hid
       </div>
     </div>
   );
+}
+
+/**
+ * Stand `el` beside the point `at` on the Map, as a card (`cardPlace`), again
+ * on every frame the Map moves; as a sheet, leave it on the bottom edge and
+ * move the point into the Map above it when it would be covered. The Place's
+ * card and a Cluster's list share it.
+ */
+export function useCardPlacement(
+  el: RefObject<HTMLElement | null>,
+  { map, at, sheet, marks = 0 }: { map: MlMap; at: LatLon; sheet: boolean; marks?: number },
+) {
+  const [lat, lon] = at;
+  // Beside its pin, again on every frame the Map moves. As a sheet it has no
+  // place of its own: its classes stand it on the bottom edge.
+  useLayoutEffect(() => {
+    const box = el.current;
+    if (!box) return;
+    if (sheet) {
+      box.style.left = box.style.top = box.style.maxHeight = "";
+      return;
+    }
+    const place = () => {
+      const p = map.project([lon, lat]);
+      const c = map.getContainer();
+      // Its own height, unclamped: what it would take, were there room.
+      const h = box.scrollHeight + (box.offsetHeight - box.clientHeight);
+      const { left, top, maxHeight } = cardPlace(p, { w: c.clientWidth, h: c.clientHeight }, { w: box.offsetWidth, h }, marks);
+      box.style.left = `${left}px`;
+      box.style.top = `${top}px`;
+      box.style.maxHeight = `${maxHeight}px`;
+    };
+    place();
+    // Again as it fills in and grows.
+    const ro = new ResizeObserver(place);
+    ro.observe(box);
+    map.on("move", place);
+    map.on("resize", place);
+    return () => {
+      ro.disconnect();
+      map.off("move", place);
+      map.off("resize", place);
+    };
+  }, [map, lat, lon, sheet, marks]);
+
+  // As a sheet: the pin is moved into the Map above it when it would be
+  // covered, at opening and as the sheet grows.
+  useLayoutEffect(() => {
+    const box = el.current;
+    if (!box || !sheet) return;
+    const uncover = () => {
+      const p = map.project([lon, lat]);
+      const free = map.getContainer().clientHeight - box.offsetHeight;
+      if (p.y > CARD_GAP * 2 && p.y < free - CARD_GAP * 2) return;
+      // Its pin in the middle of what the sheet leaves free.
+      map.easeTo({ center: [lon, lat], offset: [0, -box.offsetHeight / 2], duration: 300 });
+    };
+    // A ResizeObserver reports once at the start: that is the opening.
+    const ro = new ResizeObserver(uncover);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [map, lat, lon, sheet]);
 }

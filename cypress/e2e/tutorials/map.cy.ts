@@ -2,7 +2,7 @@
 // on the demo vault, so a change to the Map that outdates the Tutorial fails
 // here (PLAN §25.13). The walk asserts on pins, names, routes and the map type, never on what
 // the map draws under them.
-import { mapFitted, mapSettled, placeCorners } from "../../support/map";
+import { clusterSelector, drawnIds, drawnSelector, mapFitted, mapSettled, placeCorners, revealPin, showAll } from "../../support/map";
 import { until } from "../../support/until";
 import { vaultFile } from "../../support/vault";
 
@@ -42,12 +42,15 @@ describe("Tutorial: Map & Journeys", () => {
     cy.tutorialStep(0);
     cy.tutorialCommand("nav.map");
     mapSettled();
-    pin("Jerusalem").should("exist");
-    pin("Corinth").should("not.exist");
+    cy.docByTitle("Jerusalem").then((p) => cy.get(drawnSelector(p.id)).should("exist"));
+    cy.docByTitle("Corinth").then((p) => cy.get(drawnSelector(p.id)).should("not.exist"));
     mapFitted();
-    cy.query<{ title: string }[]>({ kind: "places" }).then((places) => {
-      markers().should("have.length", places.length);
-      cy.get("[data-testid=map] .map-name").should("have.length", places.length);
+    // Every Place, alone or in a Cluster (step 2), each pin and Cluster named.
+    cy.query<{ id: string }[]>({ kind: "places" }).then((places) => {
+      drawnIds().should("deep.equal", places.map((p) => p.id).sort());
+      cy.get("[data-testid=map] [data-testid=map-pin], [data-testid=map] [data-testid=map-cluster]").then(($marks) =>
+        cy.get("[data-testid=map] .map-name").should("have.length", $marks.length),
+      );
     });
     pin("Mount Sinai").should("have.attr", "data-kind", "mountain");
     pin("Egypt").should("have.class", "no-pin");
@@ -76,9 +79,26 @@ describe("Tutorial: Map & Journeys", () => {
     mapFitted();
     cy.tutorialNext();
 
-    // 2. Map type: Topographic is chosen at once, on the same map; Atlas, the
-    //    default, comes back.
+    // 2. Pins that would overlap are one Cluster, named after the
+    //    most-mentioned: Jerusalem's, which a click zooms apart, Gethsemane
+    //    beside it. (The list at the closest zoom: cypress/component/map.cy.ts.)
     cy.tutorialStep(1);
+    cy.docByTitle("Gethsemane").then((geth) =>
+      cy
+        .get(`[data-testid=map] ${clusterSelector(geth.id)}`)
+        .find(".map-name")
+        .invoke("text")
+        .should("match", /^Jerusalem \+\d+$/),
+    );
+    cy.get("[data-testid=map-legend-kind]").should("contain", "Site");
+    revealPin("Gethsemane");
+    pin("Jerusalem").should("exist");
+    mapFitted();
+    cy.tutorialNext();
+
+    // 3. Map type: Topographic is chosen at once, on the same map; Atlas, the
+    //    default, comes back.
+    cy.tutorialStep(2);
     cy.get("[data-testid=map]").should("have.attr", "data-map-type", "atlas");
     cy.get("[data-testid=map-type-topographic]").click();
     cy.get("[data-testid=map]").should("have.attr", "data-map-type", "topographic");
@@ -89,10 +109,19 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map-type-atlas]").should("have.attr", "data-state", "on");
     cy.tutorialNext();
 
-    // 3. Tags, Books, Only Places something mentions and the search narrow the
-    //    Places, each written out on the row with its own ✕; Clear filters restores.
-    cy.tutorialStep(2);
+    // 4. The search goes to Corinth and opens its card, hiding nothing; its
+    //    "Show only matches", Tags, Books and Only Places something mentions
+    //    narrow the Places, each written out on the row with its own ✕; Clear
+    //    filters restores.
+    cy.tutorialStep(3);
     markers().its("length").then((all) => {
+      cy.get("[data-testid=map-search]").type("corin");
+      cy.contains("[data-testid=map-search-option]", "Corinth").click();
+      cy.get("[data-testid=map-pin-card]").should("contain", "Corinth");
+      cy.get("[data-testid=map-filter-row]").should("have.attr", "data-active", "0");
+      cy.get("[data-testid=map-pin-card]").type("{esc}");
+      cy.get("[data-testid=map-pin-card]").should("not.exist");
+      // Zoomed in on Corinth: the next filter fits the Map to what it keeps.
       cy.get("[data-testid=map-tags]").click();
       cy.get("[data-testid=tl-filter-tags] [data-value=prayer]").click();
       cy.closePopover();
@@ -105,6 +134,7 @@ describe("Tutorial: Map & Journeys", () => {
       cy.get("[data-testid=map-active-book]").should("have.text", "Exodus");
       cy.get("[data-testid=map-active-book-remove]").click();
       cy.get("[data-testid=map-search]").type("corin");
+      cy.get("[data-testid=map-search-only]").click();
       markers().should("have.length", 1);
       cy.get("[data-testid=map] .map-name").should("contain", "Corinth");
       cy.get("[data-testid=map-active-title]").should("contain", "corin");
@@ -117,23 +147,26 @@ describe("Tutorial: Map & Journeys", () => {
     });
     cy.tutorialNext();
 
-    // 4. Colour by Book: two Books compared, Jerusalem split between them,
+    // 5. Colour by Book: two Books compared, Jerusalem split between them,
     //    the rest grey; the legend's ✕ drops one.
-    cy.tutorialStep(3);
+    cy.tutorialStep(4);
     // In the Map's panel, open at first on a computer.
     cy.get("[data-testid=map-panel] [data-testid=map-color-by-book]").click();
     cy.get("[data-testid=map-color-values] button").contains("Exodus").click();
     cy.get("[data-testid=map-color-values] button").contains("1 Kings").click();
-    pin("Jerusalem").find(".map-pin-disc path").should("have.length", 2);
     pin("Rome").should("have.class", "is-muted");
+    // Out of its Cluster, Jerusalem's pin is split between the two Books.
+    revealPin("Jerusalem");
+    pin("Jerusalem").find(".map-pin-disc path").should("have.length", 2);
+    showAll();
     cy.get("[data-testid=map-legend-uncolor]").first().click();
     cy.get("[data-testid=map-legend-color]").should("have.length", 1);
     // Back to Kind, so the steps after see pins in their kinds' colours.
     cy.get("[data-testid=map-color-by-kind]").click();
     cy.tutorialNext();
 
-    // 5. A Journey chip draws its numbered route; Antioch carries both visits.
-    cy.tutorialStep(4);
+    // 6. A Journey chip draws its numbered route; Antioch carries both visits.
+    cy.tutorialStep(5);
     cy.get("[data-testid=map] .map-route").should("not.exist");
     cy.get("[data-testid=map-journeys]").click();
     cy.get("[data-testid=map-filter-journeys] button").contains("Paul's second missionary journey").click();
@@ -148,28 +181,37 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map] .map-route").should("not.exist");
     cy.tutorialNext();
 
-    // 6. A Period, typed or dragged, shows the Events of those years beside
+    // 7. A Period, typed or dragged, shows the Events of those years beside
     //    their Places; the slider's ✕ closes it, the Period staying; the
     //    Timeline shows the same Period; its ✕ brings all back.
-    cy.tutorialStep(5);
-    cy.get("[data-testid=map] [data-testid=map-event]").should("not.exist");
+    cy.tutorialStep(6);
+    cy.get("[data-testid=map] [data-testid=map-event], [data-testid=map] [data-testid=map-cluster-events]").should("not.exist");
     cy.get("[data-testid=period]").click();
     cy.get("[data-testid=period-from]").type("1100");
     cy.get("[data-testid=period-to]").type("1000");
     cy.closePopover();
     cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
-    // A diamond's click opens its Place's card, that Event highlighted.
+    // A Cluster's one diamond lists its Places' Events, each with its Place;
+    // choosing one opens its Place's card, that Event highlighted.
+    showAll();
+    cy.docByTitle("Jerusalem").then((jer) =>
+      cy.get(`[data-testid=map] [data-testid=map-cluster-events][data-ids~="${jer.id}"]`).click({ force: true }),
+    );
     cy.docByTitle("Solomon's temple built").then((ev) => {
-      cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).click({ force: true });
+      cy.get(`[data-testid=map-cluster-event][data-id="${ev.id}"]`).should("contain", "Jerusalem").click();
       cy.get(`[data-testid=map-pin-card-event][data-id="${ev.id}"]`).should("have.attr", "data-highlighted", "true");
+      // Jerusalem out of the Cluster, its own diamonds stand beside its pin.
+      cy.get(`[data-testid=map] [data-testid=map-event][data-id="${ev.id}"]`).should("exist");
     });
     cy.get("[data-testid=map-pin-card-close]").click();
     // A pin's card lists the Characters there in the Period.
+    revealPin("Jerusalem");
     cy.contains("[data-testid=map-pin]", "Jerusalem").find(".map-pin").click({ force: true });
     cy.docByTitle("David").then((david) =>
       cy.get(`[data-testid=map-pin-card-character][data-id="${david.id}"]`).should("exist"),
     );
     cy.get("[data-testid=map-pin-card-close]").click();
+    showAll();
     // Places draws only the Places picked.
     cy.get("[data-testid=period-places]").click();
     cy.get("[data-testid=period-places-search]").type("Jerusalem");
@@ -192,9 +234,9 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map] [data-testid=map-event]").should("not.exist");
     cy.tutorialNext();
 
-    // 7. A Place's kind is picked on its Hub, or made there; the gazetteer fills
+    // 8. A Place's kind is picked on its Hub, or made there; the gazetteer fills
     //    in the rest, after naming what it would change.
-    cy.tutorialStep(6);
+    cy.tutorialStep(7);
     cy.openDoc("Patmos");
     cy.hubTitle("Patmos");
     cy.get("[data-testid=kind-picker]").should("have.attr", "data-kind", "region").click();
@@ -211,8 +253,8 @@ describe("Tutorial: Map & Journeys", () => {
     cy.contains("Every Place the gazetteer knows already has a kind.").should("exist");
     cy.tutorialNext();
 
-    // 8. Troas has no coordinates: Set location from the bundled list puts it on the Map.
-    cy.tutorialStep(7);
+    // 9. Troas has no coordinates: Set location from the bundled list puts it on the Map.
+    cy.tutorialStep(8);
     cy.get("[data-testid=map] .map-name").should("not.contain", "Troas");
     cy.openDoc("Troas");
     cy.hubTitle("Troas");
@@ -244,8 +286,8 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map] .map-name").should("contain", "Troas");
     cy.tutorialNext();
 
-    // 9. A region's Border: drawn from its Hub, filled on the Map, edited, deleted.
-    cy.tutorialStep(8);
+    // 10. A region's Border: drawn from its Hub, filled on the Map, edited, deleted.
+    cy.tutorialStep(9);
     cy.openDoc("Egypt");
     cy.hubTitle("Egypt");
     cy.get("[data-testid=hub-border-draw]").should("contain", "Draw Border").click();
@@ -297,9 +339,9 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=border-none]").should("exist");
     cy.tutorialNext();
 
-    // 10. A chosen region draws its Border and the Places inside it, and its
+    // 11. A chosen region draws its Border and the Places inside it, and its
     //    Border only in the years of its own Dates.
-    cy.tutorialStep(9);
+    cy.tutorialStep(10);
     cy.runCommand("Go to Map");
     // Drawing Egypt's Border left the Map on Egypt: every Place again, Corinth included.
     mapFitted();
@@ -318,12 +360,8 @@ describe("Tutorial: Map & Journeys", () => {
       cy.get(`[data-testid=map-border][data-id=${judah.id}]`).should("exist"),
     );
     for (const inside of ["Jerusalem", "Bethlehem", "Anathoth"])
-      cy.docByTitle(inside).then((p) =>
-        cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"]`).should("exist"),
-      );
-    cy.docByTitle("Corinth").then((p) =>
-      cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"]`).should("not.exist"),
-    );
+      cy.docByTitle(inside).then((p) => cy.get(drawnSelector(p.id)).should("exist"));
+    cy.docByTitle("Corinth").then((p) => cy.get(drawnSelector(p.id)).should("not.exist"));
     // Paul's day: the kingdom had ended; its Border is hidden, and the
     // Places inside it go with it.
     cy.get("[data-testid=period]").click();
@@ -336,19 +374,15 @@ describe("Tutorial: Map & Journeys", () => {
     cy.docByTitle("Judah").then((judah) =>
       cy.get(`[data-testid=map-border][data-id=${judah.id}]`).should("not.exist"),
     );
-    cy.docByTitle("Anathoth").then((p) =>
-      cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"]`).should("not.exist"),
-    );
+    cy.docByTitle("Anathoth").then((p) => cy.get(drawnSelector(p.id)).should("not.exist"));
     cy.get("[data-testid=period-clear]").click();
     cy.get("[data-testid=period-place-remove]").click();
-    cy.docByTitle("Corinth").then((p) =>
-      cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"]`).should("exist"),
-    );
+    cy.docByTitle("Corinth").then((p) => cy.get(drawnSelector(p.id)).should("exist"));
     cy.tutorialNext();
 
-    // 11. A picked Bible place says which it is, with Aliases, and carries its
+    // 12. A picked Bible place says which it is, with Aliases, and carries its
     //     ID; the Stop picker then offers both Antiochs as the user's own (PLAN §43).
-    cy.tutorialStep(10);
+    cy.tutorialStep(11);
     cy.tutorialCommand("create.place");
     cy.get("[data-testid=gazetteer] input").type("Antioch");
     // The Vault has one of the places of this name; the others stay pickable.
@@ -388,9 +422,9 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=journey-stop-close]").click();
     cy.tutorialNext();
 
-    // 12. The New Place dialog says the Vault has Ephesus, by its French name,
+    // 13. The New Place dialog says the Vault has Ephesus, by its French name,
     //     and opens it; a second one could still be created (PLAN §43).
-    cy.tutorialStep(11);
+    cy.tutorialStep(12);
     cy.tutorialCommand("create.place");
     cy.get("[data-testid=gazetteer] input").type("Éphèse");
     cy.get("[data-testid=place-known] [data-testid=place-known-place]")
@@ -403,10 +437,10 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=hub-header] [data-testid=doc-title]").should("have.focus");
     cy.tutorialNext();
 
-    // 13. A link to a missing page: the dialog that creates it offers the
+    // 14. A link to a missing page: the dialog that creates it offers the
     //     Bible places list for a Place, searched by the link's name; the page
     //     keeps the link's title, so the link resolves to it (PLAN §43).
-    cy.tutorialStep(12);
+    cy.tutorialStep(13);
     cy.bridge("create_document", { docType: "note", title: "On the road to Lystra", fields: {}, body: "Paul came to [[Lystra]].\n" });
     cy.get("[data-testid=group-unresolved]").click();
     cy.get("[data-testid=unresolved-item]").contains("Lystra").click();
@@ -429,10 +463,10 @@ describe("Tutorial: Map & Journeys", () => {
     cy.get("[data-testid=map] .map-name").should("contain", "Lystra");
     cy.tutorialNext();
 
-    // 14. Emmaus' possible sites: the main one and how sure it is, a swap that
+    // 15. Emmaus' possible sites: the main one and how sure it is, a swap that
     //     moves the Place and is taken back, the user's own word, and a site
     //     of the user's own added, edited and removed (PLAN §47).
-    cy.tutorialStep(13);
+    cy.tutorialStep(14);
     cy.openDoc("Emmaus", { exact: true });
     cy.hubTitle("Emmaus");
     const siteNames = (expected: string[]) =>
@@ -489,9 +523,9 @@ describe("Tutorial: Map & Journeys", () => {
     );
     cy.tutorialNext();
 
-    // 15. Two pages of one place made one (ADR 0032, PLAN §49): the files
+    // 16. Two pages of one place made one (ADR 0032, PLAN §49): the files
     //     are named first, Troas is kept, and Undo brings both pages back.
-    cy.tutorialStep(14);
+    cy.tutorialStep(15);
     cy.tutorialCommand("create.place");
     cy.get("[data-testid=new-doc-title]").type("Alexandria Troas");
     cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
@@ -525,8 +559,8 @@ describe("Tutorial: Map & Journeys", () => {
     });
     cy.tutorialNext();
 
-    // 16. Do it once: a Journey through a Place the gazetteer makes, kind and all.
-    cy.tutorialStep(15);
+    // 17. Do it once: a Journey through a Place the gazetteer makes, kind and all.
+    cy.tutorialStep(16);
     cy.tutorialCommand("create.journey");
     cy.get("[data-testid=new-doc-title]").type("Paul's first journey");
     cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();

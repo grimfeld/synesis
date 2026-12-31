@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Maximize2, MapPin, Plus, Search } from "lucide-react";
+import { Maximize2, MapPin, Plus } from "lucide-react";
 import {
   api,
   type DatedProperty,
@@ -16,6 +16,7 @@ import { useBorders, useRegionIds } from "@/lib/useBorders";
 import { isRegion } from "@/lib/border";
 import { BorderDrawing } from "@/components/BorderDrawing";
 import { useFillKinds } from "@/lib/fillKinds";
+import { focusHubOnOpen } from "@/lib/hubFocus";
 import {
   activeCount,
   bezierLeg,
@@ -49,20 +50,22 @@ import {
   type RoutePoint,
 } from "@/lib/map";
 import { pinIconSvg } from "@/lib/pinIcons";
+import { clusterEvents, clusterPaint, clustersAt, clusterZoom, type Cluster, type ClusterPin } from "@/lib/mapClusters";
 import { mapInPeriod, mapTagChoices, type EventMark } from "@/lib/mapPeriod";
 import { isFiltered, ordered } from "@/lib/period";
 import { useClearMapFilters } from "@/lib/useClearMapFilters";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { sliderExtent } from "@/lib/periodSlider";
 import { yearOf } from "@/lib/timeline";
-import { canDrawMap, createMap, LngLatBounds, mapWords, placeHeight, type AtlasMap, type MapWords, type MlMap } from "@/lib/maplibre";
+import { canDrawMap, createMap, LngLatBounds, MAX_ZOOM, mapWords, placeHeight, type AtlasMap, type MapWords, type MlMap } from "@/lib/maplibre";
 import { cardContents, heightLine, pinCard } from "@/lib/mapCard";
 import { MarkerLayer, onMarker, type MarkerSpec } from "@/lib/mapMarkers";
 import { ShapeOverlay, viewportOf, type OverlayShape } from "@/lib/mapOverlay";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { cssVar, esc } from "@/lib/utils";
-import { useLang, useT } from "@/i18n";
+import { useFormat, useLang, useT } from "@/i18n";
+import type { Dict } from "@/i18n/en";
 import { ViewHeader } from "@/components/ViewHeader";
 import { MapFilterRow } from "@/components/MapFilterRow";
 import { byTestid, useRowFocus } from "@/components/FilterRow";
@@ -72,9 +75,11 @@ import { MapPanel } from "@/components/MapPanel";
 import { MapTypeChoice } from "@/components/MapTypeChoice";
 import { MapCannotDraw } from "@/components/MapCannotDraw";
 import { MapPinCard } from "@/components/MapPinCard";
+import { MapClusterList } from "@/components/MapClusterList";
+import { useKindName } from "@/components/KindPicker";
 import { MapCardParts } from "@/components/MapCardParts";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { MapSearch, type MapSearchProps } from "@/components/MapSearch";
 
 /**
  * One Place as the Map draws it: a round badge carrying the kind's glyph on
@@ -91,6 +96,8 @@ function placeHtml(o: {
   paint: PinPaint;
   stops: number[] | undefined;
   stopColor: string | undefined;
+  /** A Cluster (PLAN §48): drawn as its lead's pin, named "Jerusalem +3", standing for `ids`. */
+  cluster?: { ids: string[]; name: string };
 }): string {
   const style = labelStyle(o.kind);
   const pinned = hasPin(o.kind) || !!o.stops;
@@ -100,6 +107,7 @@ function placeHtml(o: {
     pinned ? "has-pin" : "no-pin",
     o.paint.muted ? "is-muted" : "",
     o.stops ? "is-stop" : "",
+    o.cluster ? "map-cluster" : "",
   ].filter(Boolean);
   const wedges = splitWedges(o.colors.length, PIN_SIZE / 2)
     .map((d, i) => `<path d="${d}" fill="${esc(o.colors[i])}"/>`)
@@ -114,12 +122,20 @@ function placeHtml(o: {
         : "") +
       `</span>`
     : "";
+  const cluster = o.cluster
+    ? `data-testid="map-cluster" data-ids="${esc(o.cluster.ids.join(" "))}" data-count="${o.cluster.ids.length}"`
+    : `data-testid="map-pin"`;
   return (
-    `<div class="${classes.join(" ")}" data-testid="map-pin" data-id="${esc(o.id)}" data-kind="${esc(o.kind?.name ?? "")}" ` +
+    `<div class="${classes.join(" ")}" ${cluster} data-id="${esc(o.id)}" data-kind="${esc(o.kind?.name ?? "")}" ` +
     `data-colors="${o.paint.tokens.join(" ")}" style="--pin:${esc(o.colors[0])}">` +
     pin +
-    `<span class="map-name">${esc(o.title)}</span></div>`
+    `<span class="map-name">${esc(o.cluster?.name ?? o.title)}</span></div>`
   );
+}
+
+/** A Cluster's name: its lead with the count of the others, "Jerusalem +3". */
+function clusterName(t: Dict, num: (n: number) => string, g: Cluster): string {
+  return t.map_cluster_name(g.members[0].title, num(g.members.length - 1));
 }
 
 /** MapLibre's zoom 8 shows what a 256 px tile map's 9 does: its tiles are 512 px. */
@@ -133,10 +149,16 @@ function lngLatBounds(e: Extent) {
 /** Narrower than this, the Map's card is a sheet from the bottom (as the Timeline's pick). */
 const NARROW = 520;
 
+/** The search goes at least this close to the Place it found (MapLibre's zoom 7: a region's towns). */
+const SOUGHT_ZOOM = 7;
+
 export function MapView() {
   const s = useStore();
   const t = useT();
   const lang = useLang();
+  // Follows `lang`: an effect that formats with it lists `lang` among its dependencies.
+  const fmt = useFormat();
+  const kindName = useKindName();
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
   // Places' pins, then Event marks and route arrows above them: page
@@ -172,9 +194,9 @@ export function MapView() {
   // region's name opens it, with or without a Period; a double-click, or its
   // Open Hub, opens the Hub. `focus` when it was opened from the keyboard;
   // `event` when an Event's mark opened it (#438): that Event is highlighted.
-  // `reveal` when Show on map opened it (#441): its Place is drawn while the
-  // card is open, even where a filter or the Period would hide it. The filters
-  // stay as they are.
+  // `reveal` when Show on map (#441) or the search (spec #534) opened it: its
+  // Place is drawn while the card is open, even where a filter or the Period
+  // would hide it. The filters stay as they are.
   const [cardOf, setCardOf] = useState<{ id: string; focus: boolean; event?: string; reveal?: boolean } | null>(null);
   const revealed = cardOf?.reveal ? cardOf.id : null;
   // The Map's box, the card included: where the focus is looked for.
@@ -184,6 +206,7 @@ export function MapView() {
   const openCard = useRef<(id: string, by: "pointer" | "keyboard", event?: string) => void>(() => {});
   openCard.current = (id, by, event) => {
     if (drawingRef.current) return;
+    setListOf(null);
     // Its card already open: Enter or Space takes the focus to it, a click keeps it;
     // another of its Events' marks moves the highlight there.
     if (cardOf?.id === id) {
@@ -193,6 +216,14 @@ export function MapView() {
     }
     setCardOf({ id, focus: by === "keyboard", event });
   };
+  // A Cluster's list (PLAN §48), by a Place in it, the lead clicked: its key
+  // would change as the card's Place rejoins it, closing the card that
+  // opening the list closes. Opened where no zoom up to the closest parts its
+  // pins, or, with `events`, by its one Event mark in a Period. `focus` when
+  // opened from the keyboard.
+  const [listOf, setListOf] = useState<{ id: string; focus: boolean; events?: boolean } | null>(null);
+  // The zoom the Map rests at: Clusters are laid out for it (`clustersAt`).
+  const [zoom, setZoom] = useState(0);
   const openPage = useRef<(id: string) => void>(() => {});
   openPage.current = (id) => {
     if (drawingRef.current) return;
@@ -365,14 +396,14 @@ export function MapView() {
       }
     return [...byId.values()];
   }, [filteredPlaces, routes, places]);
-  // What is drawn: that, and the Place Show on map went to while its card is open.
+  // What is drawn: that, and the Place Show on map or the search went to while its card is open.
   const shown = useMemo(() => {
     if (!revealed || byFilters.some((p) => p.id === revealed)) return byFilters;
     const p = places.find((x) => x.id === revealed);
     return p ? [...byFilters, p] : byFilters;
   }, [byFilters, revealed, places]);
   // What a change of filter may move the view to: the pins its filters show, a
-  // drawn route's Stops among them (not a Place Show on map went to).
+  // drawn route's Stops among them (not a Place Show on map or the search went to).
   const matches = useMemo(() => positionsOf(byFilters), [byFilters]);
 
   // Stops belong to a route, so they wear its colour rather than the Place one.
@@ -490,12 +521,15 @@ export function MapView() {
       delete el.dataset.moving;
       keep();
     });
+    // Pins group and part as the zoom comes to rest.
+    m.on("zoomend", () => setZoom(m.getZoom()));
     // A click on empty land closes the card, but not the click on a pin or
     // a Border that opened it.
     m.on("click", (e) => {
       const target = e.originalEvent?.target;
       if (onMarker(e) || (target instanceof Element && target.closest(".map-overlay .is-interactive"))) return;
       setCardOf(null);
+      setListOf(null);
     });
     m.once("load", () => (el.dataset.ready = "true"));
     mark();
@@ -512,6 +546,7 @@ export function MapView() {
     ro.observe(el);
     // Names are measured: measure again when the web font arrives.
     document.fonts?.ready.then(() => pins.current?.relabel()).catch(() => {});
+    setZoom(m.getZoom());
     setReady(true);
     return () => {
       keep();
@@ -550,6 +585,69 @@ export function MapView() {
     window.addEventListener("skin:applied", on);
     return () => window.removeEventListener("skin:applied", on);
   }, []);
+
+  // ---- Clusters (PLAN §48) --------------------------------------------------
+  // Pins that would overlap at the zoom the Map rests at are drawn as one. A
+  // drawn Journey's Stop, the Place whose card is open and a region's name
+  // (which hides on collision instead) never join one.
+  const cardId = cardOf?.id ?? null;
+  const clusterPins = useMemo(
+    (): ClusterPin[] =>
+      shown.flatMap((p) =>
+        p.lat == null || p.lon == null
+          ? []
+          : [
+              {
+                id: p.id,
+                title: p.title,
+                at: [p.lat, p.lon] as LatLon,
+                weight: facts.mentions.get(p.id) ?? 0,
+                apart: numbersOf.has(p.id) || p.id === cardId || !hasPin(kindById.get(p.id) ?? null),
+              },
+            ],
+      ),
+    [shown, facts, numbersOf, cardId, kindById],
+  );
+  // The same grouping as before keeps its value, so a zoom that changes none
+  // redraws nothing.
+  const lastGroups = useRef<Cluster[]>([]);
+  const groups = useMemo(() => {
+    const next = clustersAt(clusterPins, zoom);
+    const last = lastGroups.current;
+    const same =
+      next.length === last.length &&
+      next.every((g, i) => g.key === last[i].key && g.members.length === last[i].members.length && g.members.every((m, j) => m === last[i].members[j]));
+    if (same) return last;
+    lastGroups.current = next;
+    return next;
+  }, [clusterPins, zoom]);
+
+  /**
+   * A Cluster clicked or entered: zoom until its pins that can part stand
+   * apart, on all of them; when no zoom up to the closest splits it, or the
+   * Map is there already, list them (`clusterZoom`).
+   */
+  const openCluster = useRef<(g: Cluster, by: "pointer" | "keyboard") => void>(() => {});
+  openCluster.current = (g, by) => {
+    const m = map.current;
+    if (!m || drawingRef.current) return;
+    const z = clusterZoom(g.members, zoom, MAX_ZOOM);
+    const box = extentOf(g.members.map((x) => x.at));
+    if (z != null && box) {
+      setListOf(null);
+      m.fitBounds(lngLatBounds(box), { maxZoom: z, padding: 48, duration: 400 });
+      return;
+    }
+    setCardOf(null);
+    setListOf({ id: g.members[0].id, focus: by === "keyboard" });
+  };
+  /** A Cluster's Event mark clicked or entered: list the Events of its Places. */
+  const openClusterEvents = useRef<(g: Cluster, by: "pointer" | "keyboard") => void>(() => {});
+  openClusterEvents.current = (g, by) => {
+    if (drawingRef.current) return;
+    setCardOf(null);
+    setListOf({ id: g.members[0].id, focus: by === "keyboard", events: true });
+  };
 
   useEffect(() => {
     const m = map.current;
@@ -605,50 +703,107 @@ export function MapView() {
     }
     ov.set("routes", lines);
 
-    const placed: MarkerSpec[] = [];
-    for (const p of shown) {
-      if (p.lat == null || p.lon == null) continue;
-      const kind = kindById.get(p.id) ?? null;
-      const route = routeColorOf.get(p.id);
+    const byId = new Map(shown.map((p) => [p.id, p]));
+    const paintOf = (id: string): PinPaint => {
+      const route = routeColorOf.get(id);
       // A Stop on a drawn Journey wears the route's colour under every rule
       // (§27.7): the route is the most specific thing the reader asked for.
-      const paint: PinPaint = route
-        ? { tokens: [route], more: false, muted: false }
-        : pinPaint(p.id, kind, mf.colorBy, mf.colored, facts);
+      return route ? { tokens: [route], more: false, muted: false } : pinPaint(id, kindById.get(id) ?? null, mf.colorBy, mf.colored, facts);
+    };
+    const placed: MarkerSpec[] = [];
+    // The Places drawn alone: only their Events have marks of their own.
+    const alone = new Map<string, LatLon>();
+    for (const grp of groups) {
+      const lead = grp.members[0];
+      const p = byId.get(lead.id);
+      if (!p) continue;
+      const kind = kindById.get(p.id) ?? null;
+      const weight = lead.weight;
+      if (grp.members.length > 1) {
+        // The colours of its Places, up to three then "+"; muted ones add none.
+        const paint = clusterPaint(grp.members.map((x) => paintOf(x.id)));
+        const colors = paint.tokens.map((tk) => cssVar(tk, placeColor));
+        const name = clusterName(t, fmt.number, grp);
+        const ids = grp.members.map((x) => x.id);
+        placed.push({
+          key: grp.key,
+          at: grp.at,
+          className: "map-place-icon",
+          html: placeHtml({ id: p.id, title: p.title, kind, colors, paint, stops: undefined, stopColor: undefined, cluster: { ids, name } }),
+          title: t.map_cluster_label(name, grp.members.map((x) => x.title).join(", ")),
+          onOpen: (by) => openCluster.current(grp, by),
+          z: paint.muted ? 0 : 1000 + Math.min(weight, 1000),
+          label: { id: grp.key, title: name, weight, pin: true },
+          holds: ids,
+        });
+        continue;
+      }
+      alone.set(p.id, grp.at);
+      const route = routeColorOf.get(p.id);
+      const paint = paintOf(p.id);
       const colors = paint.tokens.map((tk) => cssVar(tk, placeColor));
       // Numbered when a route passes through: the number is the Stop's position
       // in the whole route, and a Place visited twice carries both (§19.10).
       const stops = numbersOf.get(p.id);
-      const weight = facts.mentions.get(p.id) ?? 0;
       placed.push({
         key: p.id,
-        at: [p.lat, p.lon],
+        at: grp.at,
         className: "map-place-icon",
         html: placeHtml({ id: p.id, title: p.title, kind, colors, paint, stops, stopColor: route ? cssVar(route, placeColor) : undefined }),
         title: p.title,
         onOpen: (by) => openCard.current(p.id, by),
         onDouble: () => openPage.current(p.id),
         // Stops on top, muted pins underneath, and otherwise the more a Place
-        // is mentioned the higher it sits, so Jerusalem covers Gethsemane
-        // rather than the other way round when they touch.
+        // is mentioned the higher it sits, so Jerusalem covers a neighbour
+        // a Stop or its card keeps out of a Cluster.
         z: paint.muted ? 0 : stops ? 3000 : 1000 + Math.min(weight, 1000),
         label: { id: p.id, title: p.title, weight, pinned: !!stops, pin: hasPin(kind) || !!stops },
       });
     }
     g.set(placed);
 
-    // Events in the Period, as diamonds beside their Place's pin.
-    const byId = new Map(shown.map((p) => [p.id, p]));
+    // Events in the Period, as diamonds stacked beside their Place's pin. A
+    // Cluster has one mark for all its Places' Events, which lists them.
     const stacked = new Map<string, number>();
+    const seen = new Map<string, number>();
+    // Its key stays as Clusters form and part, so the focus on it does too (`heirOf`).
+    const keyOf = new Map<EventMark, string>();
+    for (const mk of marks) {
+      const key = `${mk.event.id}@${mk.place}`;
+      const twice = seen.get(key) ?? 0;
+      seen.set(key, twice + 1);
+      keyOf.set(mk, twice ? `${key}:${twice}` : key);
+    }
     const events: MarkerSpec[] = [];
+    for (const grp of groups) {
+      if (grp.members.length < 2) continue;
+      const held = clusterEvents(grp.members, marks).filter((mk) => byId.has(mk.place));
+      if (held.length === 0) continue;
+      events.push({
+        key: `events@${grp.key}`,
+        at: grp.at,
+        className: "map-event-icon",
+        html:
+          `<span class="map-event map-event--cluster" data-testid="map-cluster-events" data-id="${esc(grp.members[0].id)}" ` +
+          `data-ids="${esc(grp.members.map((x) => x.id).join(" "))}" data-count="${held.length}"></span>`,
+        vars: { "--i": 0 },
+        title: t.map_cluster_events_label(held.length, fmt.number(held.length), clusterName(t, fmt.number, grp)),
+        tip: true,
+        onOpen: (by) => openClusterEvents.current(grp, by),
+        z: 4000,
+        // The focus on one of these Events' own marks comes here as its Place joins, and goes back as it parts.
+        holds: held.map((mk) => keyOf.get(mk)!),
+      });
+    }
     for (const mk of marks) {
       const p = byId.get(mk.place);
-      if (!p || p.lat == null || p.lon == null) continue;
+      const at = alone.get(mk.place);
+      if (!p || !at) continue;
       const i = stacked.get(p.id) ?? 0;
       stacked.set(p.id, i + 1);
       events.push({
-        key: `${mk.event.id}@${p.id}:${i}`,
-        at: [p.lat, p.lon],
+        key: keyOf.get(mk)!,
+        at,
         className: "map-event-icon",
         html: `<span class="map-event" data-testid="map-event" data-id="${esc(mk.event.id)}" data-place="${esc(p.id)}"></span>`,
         vars: { "--i": i },
@@ -661,7 +816,13 @@ export function MapView() {
       });
     }
     ms.set([...arrows, ...events]);
-  }, [ready, shown, marks, matches, filterKey, sliding, routes, routeColorOf, numbersOf, skinTick, kindById, mf.colorBy, mf.colored, facts]);
+  }, [ready, shown, groups, marks, matches, filterKey, sliding, routes, routeColorOf, numbersOf, skinTick, kindById, mf.colorBy, mf.colored, facts, t, lang]);
+
+  // The zoom the pins are grouped for, as `data-zoom` writes it, once they are
+  // drawn (the effect above runs first): tests wait for the two to agree.
+  useEffect(() => {
+    if (ready && host.current) host.current.dataset.clusteredAt = String(Math.round(zoom * 1000) / 1000);
+  }, [ready, zoom]);
 
   // ---- Borders (ADR 0023) ---------------------------------------------------
   // Drawn under the pins, in the region's own colour, for every region the
@@ -676,24 +837,30 @@ export function MapView() {
     [regionIds, s.docsById],
   );
   const drawing = s.borderDraw?.placeId ?? null;
-  // The regions drawn without a pin: those the Period keeps, and the one Show on map went to.
+  // The regions drawn without a pin: those the Period keeps, and the one Show on map or the search went to.
   const unpinnedIn = useMemo(
     () => new Set([...inPeriod.regions.map((r) => r.id), ...(revealed ? [revealed] : [])]),
     [inPeriod.regions, revealed],
   );
   // Where the name of each region drawn with a Border and no pin stands: the
   // middle of its Border's extent. Outside the Period its Border goes, and
-  // its name with it (CONTEXT.md: Border).
-  const regionNamesAt = useMemo(() => {
+  // its name with it (CONTEXT.md: Border). `regionMiddles` holds every such
+  // region, in the Period or not: the search goes to any of them.
+  const regionMiddles = useMemo(() => {
     const located = new Set(places.map((p) => p.id));
     const at = new Map<string, LatLon>();
     for (const b of borders) {
-      if (b.status !== "ok" || b.doc === drawing || located.has(b.doc) || !unpinnedIn.has(b.doc)) continue;
+      if (b.status !== "ok" || located.has(b.doc)) continue;
       const box = extentOf(b.polygons.flat().flat());
       if (box) at.set(b.doc, [(box.south + box.north) / 2, (box.west + box.east) / 2]);
     }
     return at;
-  }, [borders, places, unpinnedIn, drawing]);
+  }, [borders, places]);
+  const regionNamesAt = useMemo(() => {
+    const at = new Map<string, LatLon>();
+    for (const [id, middle] of regionMiddles) if (id !== drawing && unpinnedIn.has(id)) at.set(id, middle);
+    return at;
+  }, [regionMiddles, unpinnedIn, drawing]);
 
   // Show all: every pin drawn, and the Border of every region drawn without one.
   const showAllAt = useMemo(() => {
@@ -765,6 +932,48 @@ export function MapView() {
     ov.set("borders", shapes);
     regionNames.current?.set(names);
   }, [ready, borders, shown, places, unpinnedIn, drawing, regionNamesAt, kindById, mf.colorBy, mf.colored, facts, skinTick, s.docsById]);
+
+  // ---- The search (spec #534) ----------------------------------------------
+  // What it says of each match: on the Map now, or somewhere the filters
+  // leave out, or nowhere at all.
+  const searchDrawn = useMemo(() => {
+    const ids = new Set(byFilters.map((p) => p.id));
+    for (const r of inPeriod.regions) if (regionMiddles.has(r.id)) ids.add(r.id);
+    return ids;
+  }, [byFilters, regionMiddles, inPeriod.regions]);
+  const bordered = useMemo(() => new Set(regionMiddles.keys()), [regionMiddles]);
+  /**
+   * Go to a Place the search found and open its card, the focus in it; it
+   * shows whatever the filters say. One with nowhere on the Map opens its Hub.
+   */
+  const goTo = (id: string) => {
+    const p = placesById.current.get(id);
+    const at: LatLon | undefined = p && p.lat != null && p.lon != null ? [p.lat, p.lon] : regionMiddles.get(id);
+    const m = map.current;
+    if (!at || !m || cannotDraw) {
+      // Its Hub instead; while a Border is drawn, nothing leaves the Map.
+      if (!drawingRef.current) focusHubOnOpen(id);
+      return openPage.current(id);
+    }
+    m.easeTo({ center: [at[1], at[0]], zoom: Math.max(m.getZoom(), SOUGHT_ZOOM), duration: 400 });
+    // While a Border is drawn the Map only goes there, the focus staying in the search box.
+    if (drawingRef.current) return;
+    if (cardOf?.id === id) {
+      if (!cardOf.reveal) setCardOf({ ...cardOf, reveal: true });
+      pane.current?.querySelector<HTMLElement>("[data-testid=map-pin-card]")?.focus();
+      return;
+    }
+    setCardOf({ id, focus: true, reveal: true });
+  };
+
+  const search: MapSearchProps = {
+    kindById,
+    drawn: searchDrawn,
+    bordered,
+    loaded: !!placesData && !!factsData && bordersSettled,
+    onGo: goTo,
+    onShowOnly: (text) => s.setMapFilters({ ...s.mapFilters, search: text }),
+  };
 
   // ---- The card (PLAN §48) --------------------------------------------------
   const periodSet = !!ordered(pf.period);
@@ -874,10 +1083,63 @@ export function MapView() {
   useEffect(() => {
     if (cardOf && !cardAt) closeCard("kept");
   }, [cardOf, cardAt, closeCard]);
-  // Drawing a Border, no card stays open.
+  // Drawing a Border, no card or Cluster's list stays open.
   useEffect(() => {
-    if (s.borderDraw) setCardOf(null);
+    if (s.borderDraw) {
+      setCardOf(null);
+      setListOf(null);
+    }
   }, [s.borderDraw]);
+
+  // ---- A Cluster's list (PLAN §48) -----------------------------------------
+  // The Cluster it lists, as grouped now: a zoom that parts it, or a filter
+  // that empties it, closes the list.
+  // Its Event mark's list goes too once none of its Places has an Event in the Period.
+  const grouped = listOf ? groups.find((g) => g.members.length > 1 && g.members.some((m) => m.id === listOf.id)) : undefined;
+  const listedEvents = useMemo(
+    () => (grouped && listOf?.events ? clusterEvents(grouped.members, marks) : []),
+    [grouped, listOf?.events, marks],
+  );
+  const listed = grouped && (!listOf?.events || listedEvents.length > 0) ? grouped : undefined;
+  useEffect(() => {
+    if (listOf && !listed) setListOf(null);
+  }, [listOf, listed]);
+  // Whether the list is still meant to be open as it goes: then it closed on its own.
+  const listOfNow = useRef(listOf);
+  listOfNow.current = listOf;
+  /**
+   * The list gone on its own (a zoom parted its Cluster, a filter emptied it)
+   * with the focus in it: the focus goes to the mark that held its lead, which
+   * the redraw then hands to the mark now holding it (`heirOf`), else to the Map.
+   */
+  const listGone = () => {
+    const was = listOfNow.current;
+    const box = pane.current;
+    if (!was || !box) return;
+    const id = CSS.escape(was.id);
+    const mark = box.querySelector<HTMLElement>(
+      was.events
+        ? `[data-testid=map-cluster-events][data-ids~="${id}"]`
+        : `[data-testid=map-cluster][data-ids~="${id}"], [data-testid=map-pin][data-id="${id}"]`,
+    );
+    (mark?.closest<HTMLElement>(".maplibregl-marker") ?? map.current?.getCanvas())?.focus({ preventScroll: true });
+  };
+  /**
+   * Close the list; from inside it, the focus goes back to its Cluster, or
+   * to the Event mark that opened it (Keyboard focus, CLAUDE.md).
+   */
+  const closeList = () => {
+    const box = pane.current;
+    const inList = !!document.activeElement?.closest("[data-testid=map-cluster-list]");
+    const lead = listed?.members[0].id;
+    const opener = listOf?.events ? "map-cluster-events" : "map-cluster";
+    setListOf(null);
+    if (!box || !inList) return;
+    const from = [...box.querySelectorAll<HTMLElement>(`[data-testid=${opener}]`)]
+      .find((el) => el.dataset.id === lead)
+      ?.closest<HTMLElement>(".maplibregl-marker");
+    (from ?? map.current?.getCanvas())?.focus({ preventScroll: true });
+  };
   // Whether the filters would hide the Place whose card is open: the card says so.
   const hiddenByFilter = useMemo(() => {
     if (!revealed) return false;
@@ -918,6 +1180,8 @@ export function MapView() {
     // At once: the Map has just opened, and a phone's sheet then sees where its pin stands.
     if (box) m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 0 });
     // The button pressed is gone with its page: the focus goes to the card, else to the Map.
+    // A Cluster's list closes: the card and the list are never open together.
+    setListOf(null);
     if (card) setCardOf(card);
     else m.getCanvas().focus({ preventScroll: true });
     replaceView({ kind: "map" });
@@ -928,18 +1192,8 @@ export function MapView() {
       <ViewHeader title={t.views.map} icon={<MapPin />} tutorials={{ kind: "map" }}>
         <span className="hidden truncate text-xs text-muted-foreground md:inline">{places.length === 0 ? t.no_places : t.map_hint}</span>
         <div className="ml-auto flex items-center gap-1">
-          <div className="relative hidden lg:block">
-            <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              data-testid="map-search"
-              value={mf.search}
-              onChange={(e) =>
-                s.setMapFilters({ ...mf, search: e.currentTarget.value })
-              }
-              placeholder={t.map_filter_search}
-              className="h-8 w-40 pl-7 text-xs"
-            />
-          </div>
+          {/* On a phone the row's search button opens it instead. */}
+          {narrow === false && <MapSearch {...search} />}
           <Button
             size="sm"
             variant="outline"
@@ -953,6 +1207,7 @@ export function MapView() {
       </ViewHeader>
       <MapFilterRow
         phone={narrow === true}
+        search={search}
         root={view}
         tagChoices={tagChoices}
         books={bookChips}
@@ -970,9 +1225,10 @@ export function MapView() {
         // Escape closes the card, from its pin, the Map or the card itself
         // (not from a popover's portal, which handles its own Escape).
         onKeyDown={(e) => {
-          if (e.key !== "Escape" || !cardOf || e.defaultPrevented) return;
+          if (e.key !== "Escape" || (!cardOf && !listOf) || e.defaultPrevented) return;
           e.preventDefault();
-          closeCard("pin");
+          if (listOf) closeList();
+          else closeCard("pin");
         }}
       >
         <div data-testid="map" ref={host} className="size-full" />
@@ -1028,13 +1284,42 @@ export function MapView() {
             )}
           </MapPinCard>
         )}
+        {ready && map.current && listed && listOf && (
+          <MapClusterList
+            key={`${listOf.id}:${listOf.events ? "events" : "places"}`}
+            map={map.current}
+            at={listed.at}
+            title={listOf.events ? t.map_cluster_events_list(clusterName(t, fmt.number, listed)) : t.map_cluster_list(listed.members[0].title)}
+            events={!!listOf.events}
+            items={
+              listOf.events
+                ? listedEvents.map((mk) => ({
+                    id: mk.event.id,
+                    title: mk.event.title,
+                    sub: listed.members.find((x) => x.id === mk.place)?.title ?? null,
+                    place: mk.place,
+                  }))
+                : listed.members.map((x) => {
+                    const kind = kindById.get(x.id) ?? null;
+                    return { id: x.id, title: x.title, sub: kind ? kindName(kind) : null };
+                  })
+            }
+            sheet={narrow === true}
+            focus={listOf.focus}
+            // The list goes as the card opens: the focus moves into the card. An
+            // Event opens its Place's card, the Event highlighted, as its own mark does.
+            onChoose={(it) => openCard.current(it.place ?? it.id, "keyboard", it.place ? it.id : undefined)}
+            onClose={closeList}
+            onGoneWithFocus={listGone}
+          />
+        )}
         {/* The panel (Map type, Colour by, the legend) over the map's bottom-left corner;
             hidden behind a card that is a sheet, and out of the tab order with it. */}
         {!cannotDraw && (
           <div
             className={
               "pointer-events-none absolute bottom-7 left-3 z-[1000] flex max-h-[calc(100%-2.5rem)] max-w-[calc(100%-1.5rem)] flex-col items-start" +
-              (narrow && card && cardAt ? " invisible" : "")
+              (narrow && ((card && cardAt) || listed) ? " invisible" : "")
             }
           >
             <MapPanel narrow={narrow}>

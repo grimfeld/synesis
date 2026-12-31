@@ -6,7 +6,7 @@
 // The cases of both languages: locales.en.cy.ts and locales.fr.cy.ts each run
 // this file in their own, so the two go side by side.
 import { expectNoOverflow } from "../support/layout";
-import { withoutWebGL2 } from "../support/map";
+import { mapSettled, openClusterList, revealPin, withoutWebGL2 } from "../support/map";
 import { eventSheet, eventsLane, laneOf, pickSheet, subjects, unseeWheelHint } from "../support/timeline";
 import { en } from "../../src/i18n/en";
 import { fr } from "../../src/i18n/fr";
@@ -770,6 +770,47 @@ describe("Locale layout", () => {
         });
       }
 
+      // The Map's search on a phone (ticket #540): the row's search button
+      // opens the box over the row; its list ("Filtré", « Aucune position sur
+      // la Carte », « Aucun Lieu ne correspond à … », « N’afficher que les
+      // résultats pour « … » ») stays on screen, a long name cut; then
+      // "Only matches for …" is an entry on the active line.
+      for (const width of [390, 320]) {
+        it(`keeps the Map's search and its list inside a ${width}px phone`, () => {
+          const long = `Vallée de ${"Josaphat ".repeat(6)}`.trim();
+          cy.bridge("create_document", { docType: "place", title: long, fields: { lat: 31.78, lon: 35.24 } });
+          cy.bridge("create_document", { docType: "place", title: `${long} sans position`, fields: {} });
+          cy.viewport(width, 700);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          cy.get("[data-testid=map-search-open]").should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=map-search-open]").click();
+          cy.get("[data-testid=map-search]").should("have.focus");
+          expectNoOverflow();
+          for (const typed of ["Josaphat", "Josaphat zzz"]) {
+            cy.get("[data-testid=map-search]").clear().type(typed);
+            cy.get("[data-testid=map-search-list]").should("contain", typed).and(($l) => {
+              const r = $l[0].getBoundingClientRect();
+              expect(r.left, "list left").to.be.gte(0);
+              expect(r.right, "list right").to.be.lte(width);
+              expect($l[0].scrollWidth, "no sideways scroll").to.be.lte($l[0].clientWidth);
+            });
+            expectNoOverflow();
+          }
+          cy.get("[data-testid=map-search]").clear().type("Josaphat");
+          cy.get("[data-testid=map-search-option]").should("have.length", 2);
+          cy.get("[data-testid=map-search-only]").click();
+          cy.get("[data-testid=map-search-open]").should("have.focus");
+          cy.get("[data-testid=map-active-line] [data-testid=map-active-title]").should(($e) => {
+            expect($e[0].getBoundingClientRect().right, "entry right").to.be.lte(width);
+          });
+          expectNoOverflow();
+        });
+      }
+
       // The Places chosen with the Period sit on its row as chips beside
       // "Lieux", and a pin card lists "Personnages ici" over the map.
       // At 600px: narrower, the row is a phone's (above).
@@ -796,6 +837,8 @@ describe("Locale layout", () => {
         cy.get("[data-testid=period-from]").type("1100");
         cy.get("[data-testid=period-to]").type("1000");
         cy.get("body").type("{esc}");
+        // Out of the Cluster it leads with Bethlehem at a phone's zoom (PLAN §48).
+        revealPin("Jerusalem");
         cy.docByTitle("Jerusalem").then((p) =>
           cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"] .map-pin`).click({ force: true }),
         );
@@ -813,6 +856,7 @@ describe("Locale layout", () => {
           cy.get("[data-sidebar=trigger]").first().click();
           cy.get("[data-testid=nav-map]").click();
           cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          revealPin("Jerusalem");
           cy.docByTitle("Jerusalem").then((p) =>
             cy.get(`[data-testid=map] [data-testid=map-pin][data-id="${p.id}"] .map-pin`).click({ force: true }),
           );
@@ -852,6 +896,61 @@ describe("Locale layout", () => {
           cy.get("[data-testid=hub-map]").scrollIntoView().click();
           cy.get("[data-testid=map-pin-card]").should("have.attr", "data-layout", "sheet");
           cy.get("[data-testid=map-pin-card-hidden]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
+      // A Cluster's list on the Map (PLAN §48), where pins still overlap at
+      // the closest zoom: a sheet on a phone (« Lieux réunis avec Jerusalem »,
+      // « Fermer la liste »), with a Place's long name and its kind, at 390px
+      // and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Cluster's list on the Map inside a ${width}px phone`, () => {
+          cy.viewport(width, 700);
+          cy.restartEngine({
+            "Places/zion.md":
+              '---\ntype: place\ntitle: "Zion, the stronghold of David on the south-eastern hill"\nkind: site\nlat: 31.7767\nlon: 35.2342\n---\n',
+          });
+          cy.bridge("set_language", { lang });
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          mapSettled();
+          openClusterList("Zion, the stronghold of David on the south-eastern hill");
+          cy.get("[data-testid=map-cluster-list]").should("have.attr", "data-layout", "sheet");
+          cy.get("[data-testid=map-cluster-item]").should("have.length.greaterThan", 1);
+          expectNoOverflow();
+        });
+      }
+
+      // A Cluster's Event list on the Map (PLAN §48), in a Period: a sheet on
+      // a phone (« Événements à Jerusalem +3 »), each Event with its Place,
+      // one with a long title, at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Cluster's Event list on the Map inside a ${width}px phone`, () => {
+          cy.viewport(width, 700);
+          cy.restartEngine({
+            "Events/dedication.md":
+              '---\ntype: event\ntitle: "The dedication of the house of the LORD with the ark brought up from the city of David"\nstart: "1027 BCE"\nplace: "[[Jerusalem]]"\n---\n',
+          });
+          cy.bridge("set_language", { lang });
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-map]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          mapSettled();
+          cy.get("[data-testid=map-filter]").click();
+          const sheet = "[data-testid=map-filter-sheet]";
+          cy.get(sheet).find("[data-testid=period-from]").type("1100");
+          cy.get(sheet).find("[data-testid=period-to]").type("1000");
+          cy.get("body").type("{esc}");
+          cy.get(sheet).should("not.exist");
+          cy.docByTitle("Jerusalem").then((p) =>
+            cy.get(`[data-testid=map] [data-testid=map-cluster-events][data-ids~="${p.id}"]`).click({ force: true }),
+          );
+          cy.get("[data-testid=map-cluster-list][data-list=events]").should("have.attr", "data-layout", "sheet");
+          cy.get("[data-testid=map-cluster-event]").should("have.length.greaterThan", 1);
           expectNoOverflow();
         });
       }
