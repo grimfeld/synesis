@@ -47,7 +47,7 @@ export function MapPlacesOf({ title, unplaced, none, onOpen, onClose }: MapPlace
         <X />
       </IconButton>
       {listed && unplaced.length > 0 && (
-        <ul data-testid="map-places-unplaced-list" className="flex min-w-0 basis-full flex-wrap gap-1 pb-1">
+        <ul data-testid="map-places-unplaced-list" className="flex max-h-40 min-w-0 basis-full flex-wrap gap-1 overflow-y-auto pb-1">
           {unplaced.map((p) => (
             <li key={p.id} className="min-w-0">
               <Button
