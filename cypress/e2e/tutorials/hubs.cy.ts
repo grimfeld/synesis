@@ -174,8 +174,32 @@ describe("Tutorial: Hubs & Backlinks", () => {
     cy.hubTitle("Acts 16:4");
     cy.tutorialNext();
 
-    // 8. Do it once: write an About on a Hub whose About is empty.
+    // 8. Follow a Character on the Map: Jesus' Places in date order, Emmaus
+    // undated last, no line; Open their page comes back to his Hub.
     cy.tutorialStep(7);
+    cy.openDoc("Jesus");
+    cy.hubTitle("Jesus");
+    cy.get("[data-testid=character-show-on-map]").scrollIntoView().click();
+    mapSettled();
+    cy.get("[data-testid=map-follow-title]").should("have.text", "Jesus");
+    cy.get("[data-testid=map-follow-stop-title]").then(($p) =>
+      expect([...$p].map((el) => el.textContent)).to.deep.equal(["Bethlehem", "Egypt", "Jerusalem", "Emmaus"]),
+    );
+    cy.get("[data-testid=map-follow-stop][data-n=4]").should("have.attr", "data-mark", "undated");
+    cy.get("[data-testid=map-follow-stop][data-n=2] [data-testid=map-follow-tie]").should("have.text", "Flight into Egypt · c. 1 BCE");
+    cy.get("[data-testid=map] .map-route").should("not.exist");
+    cy.get("[data-testid=map-follow-next]").click();
+    cy.get("[data-testid=map-follow-status]").should("have.text", "Place 2 of 4: Egypt");
+    cy.get("[data-testid=map-follow-previous]").click();
+    cy.get("[data-testid=map-follow-status]").should("have.text", "Place 1 of 4: Bethlehem");
+    cy.get("[data-testid=map-follow-stop][data-n=3]").click();
+    cy.get("[data-testid=map-follow-status]").should("have.text", "Place 3 of 4: Jerusalem");
+    cy.get("[data-testid=map-follow-edit]").should("contain", "Open their page").click();
+    cy.hubTitle("Jesus");
+    cy.tutorialNext();
+
+    // 9. Do it once: write an About on a Hub whose About is empty.
+    cy.tutorialStep(8);
     cy.openDoc("Timothy");
     cy.hubTitle("Timothy");
     cy.get("[data-testid=hub-about] button").contains("Add a note about Timothy").click();

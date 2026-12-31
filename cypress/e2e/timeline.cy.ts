@@ -897,7 +897,8 @@ describe("Timeline", () => {
     cy.docByTitle("Moses").then((moses) =>
       cy.get(`[data-testid=tl-subject][data-subject=${moses.id}]`).should("not.exist"),
     );
-    cy.get("[data-testid=period-undated]").should("contain", "1 undated not shown");
+    // Jael, and the demo Vault's Event with no Date (Jesus on the road to Emmaus).
+    cy.get("[data-testid=period-undated]").should("contain", "2 undated not shown");
     // The Period stays set across a trip to another view and back.
     cy.get("[data-testid=nav-home]").click();
     cy.get("[data-testid=nav-timeline]").click();
@@ -913,7 +914,8 @@ describe("Timeline", () => {
         .get(`[data-testid=tl-lane][data-lane=events] [data-doc=${ev.id}]`)
         .should("exist"),
     );
-    // Jael carries no "prayer" Tag, so the Period no longer leaves her out.
+    // Neither Jael nor the Emmaus Event carries the "prayer" Tag, so the Period
+    // no longer leaves them out.
     cy.get("[data-testid=period-undated]").should("not.exist");
     // Clearing the Period brings the whole chronology back; the Tag stays.
     cy.get("[data-testid=period-clear]").click();
