@@ -5,6 +5,7 @@
 // lower-case word ("a character the file would read as syntax") is let through.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { bundled, fileKey } from "../tutorials";
 
@@ -19,52 +20,23 @@ function tutorialWords(md: string): string {
     .replace(/\]\([^)\s]*\)/g, "]");
 }
 
-/** The words a TypeScript strings file shows: its string literals that are not keys, with no `${…}`. */
-function stringValues(ts: string): string[] {
+/**
+ * The words a TypeScript strings file shows: its string literals and the text of its
+ * templates, wherever they sit, but not the names of object properties.
+ */
+function stringValues(source: string): string[] {
   const out: string[] = [];
-  let i = 0;
-  while (i < ts.length) {
-    const c = ts[i];
-    if (c === "/" && ts[i + 1] === "/") {
-      i = ts.indexOf("\n", i);
-      if (i < 0) break;
-    } else if (c === "/" && ts[i + 1] === "*") {
-      i = ts.indexOf("*/", i + 2) + 2;
-      if (i < 2) break;
-    } else if (c === '"' || c === "'" || c === "`") {
-      let j = i + 1;
-      let text = "";
-      let depth = 0;
-      while (j < ts.length) {
-        const d = ts[j];
-        if (d === "\\") {
-          if (depth === 0) text += ts[j + 1];
-          j += 2;
-          continue;
-        }
-        if (c === "`" && depth === 0 && d === "$" && ts[j + 1] === "{") {
-          depth = 1;
-          text += " ";
-          j += 2;
-          continue;
-        }
-        if (depth > 0) {
-          if (d === "{") depth++;
-          else if (d === "}") depth--;
-          j++;
-          continue;
-        }
-        if (d === c) break;
-        text += d;
-        j++;
-      }
-      const isKey = /^\s*:/.test(ts.slice(j + 1)) && c !== "`";
-      if (!isKey) out.push(text);
-      i = j + 1;
-    } else {
-      i++;
+  const visit = (node: ts.Node) => {
+    if (ts.isPropertyAssignment(node)) {
+      visit(node.initializer);
+      return;
     }
-  }
+    if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) {
+      out.push(node.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile("strings.ts", source, ts.ScriptTarget.Latest));
   return out;
 }
 
@@ -84,15 +56,27 @@ describe("the words shown, as this check reads them", () => {
     expect(oldWords(tutorialWords("Make one with [New Person](command:create.character), saved in `Characters/` as `type: character`."))).toEqual([]);
   });
 
-  it("catches the Subject kind in a string value, not in keys, comments or `${…}`", () => {
-    const ts = [
+  it("catches the Subject kind in a string value, not in keys or comments", () => {
+    const source = [
+      "export const en = {",
       "/** A Character's Hub. */",
       "// the Characters rows",
       '"Characters": "People",',
       "create: (character: string) => `Create Person “${character}” ${a.Character}`,",
       'bad: "Add Character",',
+      "};",
     ].join("\n");
-    expect(stringValues(ts)).toEqual(["People", "Create Person “ ”  ", "Add Character"]);
+    expect(stringValues(source)).toEqual(["People", "Create Person “", "” ", "", "Add Character"]);
+  });
+
+  it("catches the Subject kind in a ternary inside `${…}`", () => {
+    const inside = 'const en = { c: (n: number) => `${n} ${n === 1 ? "Character" : "Characters"}` };';
+    expect(oldWords(stringValues(inside).join(" "))).toEqual(["Character", "Characters"]);
+  });
+
+  it("does not take a ternary's first branch for a key", () => {
+    const bare = 'const en = { x: cond ? "Add Character" : "Add Place" };';
+    expect(oldWords(stringValues(bare).join(" "))).toEqual(["Character"]);
   });
 });
 
