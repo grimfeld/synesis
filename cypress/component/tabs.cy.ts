@@ -89,6 +89,41 @@ describe("Tabs", () => {
     cy.get(tab(0)).should("have.attr", "tabindex", "-1");
   });
 
+  it("goes round the tabs with Ctrl+Tab and Ctrl+Shift+Tab, even from the editor", () => {
+    // Ctrl on every system, ⌘ never: a keydown on what holds the focus, as the key sends.
+    const press = (shiftKey = false) =>
+      cy.focused().trigger("keydown", {
+        eventConstructor: "KeyboardEvent",
+        key: "Tab",
+        code: "Tab",
+        ctrlKey: true,
+        shiftKey,
+      });
+    cy.openDoc("Endurance in trials");
+    cy.get(`${pane(0)} .cm-content`).click();
+    // One tab: the key is left alone.
+    press();
+    cy.get("[data-testid=tab-row]").should("not.exist");
+    cy.get(`${pane(0)} .cm-content`).should("have.focus");
+    cy.runCommand(en.tab_new);
+    cy.runCommand(en.tab_new);
+    cy.get(tab(0)).click();
+    cy.get(`${pane(0)} .cm-content`).click();
+    press();
+    cy.get(tab(1)).should("have.attr", "aria-selected", "true");
+    // The focus goes into the Pane of the tab shown, never to the page.
+    cy.focused().should("not.match", "body").closest(pane(0)).should("exist");
+    press();
+    cy.get(tab(2)).should("have.attr", "aria-selected", "true");
+    press();
+    cy.get(tab(0)).should("have.attr", "aria-selected", "true");
+    press(true);
+    cy.get(tab(2)).should("have.attr", "aria-selected", "true");
+    press(true);
+    cy.get(tab(1)).should("have.attr", "aria-selected", "true");
+    cy.focused().should("not.match", "body");
+  });
+
   it("hides the row and the button where two Panes don't fit, losing no tab", () => {
     cy.openDoc("Endurance in trials");
     cy.runCommand(en.tab_new);

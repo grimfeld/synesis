@@ -9,6 +9,8 @@ import {
   ArrowLeftRight,
   Upload,
   ArrowRight,
+  ArrowLeftToLine,
+  ArrowRightToLine,
   BookOpenText,
   BookPlus,
   CircleHelp,
@@ -153,10 +155,43 @@ export function paneCommands(
  * what held it went with the tab left.
  */
 export function tabCommands(
-  s: Pick<ReturnType<typeof useStore>, "twoPanesFit" | "dispatchPanes">,
-  t: Pick<Dict, "tab_new">,
+  s: Pick<ReturnType<typeof useStore>, "twoPanesFit" | "dispatchPanes" | "tabs">,
+  t: Pick<Dict, "tab_new" | "tab_next" | "tab_previous">,
 ): Command[] {
   if (!s.twoPanesFit) return [];
+  // Going round the tabs: Ctrl on every system, as browsers do (⌘+Tab is
+  // the system's own app switcher on macOS). Caught before the editor, so it
+  // works while typing; offered only with two tabs, so with one the key goes
+  // where it went before tabs.
+  const cycle = (step: 1 | -1) => () => {
+    s.dispatchPanes({ type: "cycleTab", step });
+    focusOpenedPane();
+  };
+  const going: Command[] =
+    s.tabs.tabs.length < 2
+      ? []
+      : [
+          {
+            id: "tab.next",
+            title: t.tab_next,
+            group: "navigate",
+            icon: ArrowRightToLine,
+            shortcut: "Ctrl+Tab",
+            overEditor: true,
+            keywords: "tab next switch cycle",
+            run: cycle(1),
+          },
+          {
+            id: "tab.previous",
+            title: t.tab_previous,
+            group: "navigate",
+            icon: ArrowLeftToLine,
+            shortcut: "Ctrl+Shift+Tab",
+            overEditor: true,
+            keywords: "tab previous switch cycle back",
+            run: cycle(-1),
+          },
+        ];
   return [
     {
       id: "tab.new",
@@ -170,6 +205,7 @@ export function tabCommands(
         focusOpenedPane();
       },
     },
+    ...going,
   ];
 }
 
@@ -694,6 +730,8 @@ export function knownCommandIds(creatable: DocType[] = CREATABLE_TYPES): string[
     "pane.close",
     "pane.swap",
     "tab.new",
+    "tab.next",
+    "tab.previous",
     "window.open",
     "nav.passage",
     "nav.sync",
