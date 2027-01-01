@@ -23,11 +23,12 @@ pub enum DocType {
     Concept,
     Event,
     Journey,
+    Dashboard,
     Other,
 }
 
 impl DocType {
-    pub const ALL: [DocType; 12] = [
+    pub const ALL: [DocType; 13] = [
         DocType::Note,
         DocType::Clipping,
         DocType::Composition,
@@ -40,6 +41,7 @@ impl DocType {
         DocType::Concept,
         DocType::Event,
         DocType::Journey,
+        DocType::Dashboard,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -56,6 +58,7 @@ impl DocType {
             DocType::Concept => "concept",
             DocType::Event => "event",
             DocType::Journey => "journey",
+            DocType::Dashboard => "dashboard",
             DocType::Other => "other",
         }
     }
@@ -74,6 +77,7 @@ impl DocType {
             "concept" => DocType::Concept,
             "event" => DocType::Event,
             "journey" => DocType::Journey,
+            "dashboard" => DocType::Dashboard,
             _ => return None,
         })
     }
@@ -91,6 +95,7 @@ impl DocType {
             DocType::Concept => "Concepts",
             DocType::Event => "Events",
             DocType::Journey => "Journeys",
+            DocType::Dashboard => "Dashboards",
             DocType::Other => "",
         }
     }
@@ -106,6 +111,7 @@ impl DocType {
             "Concepts" => DocType::Concept,
             "Events" => DocType::Event,
             "Journeys" => DocType::Journey,
+            "Dashboards" => DocType::Dashboard,
             _ => return None,
         })
     }
@@ -156,9 +162,10 @@ impl DocType {
     /// Whether the user can make one.
     ///
     /// Scripture is absent: a Book, Chapter or Verse page comes into being the
-    /// first time it is Mentioned, never from the New dialog (ADR 0003).
+    /// first time it is Mentioned, never from the New dialog (ADR 0003). A
+    /// Dashboard is made too, though it is neither a Writing nor a Hub.
     pub fn is_creatable(self) -> bool {
-        self.is_writing() || self.is_linkable_target()
+        self.is_writing() || self.is_linkable_target() || self == DocType::Dashboard
     }
 }
 
@@ -1305,6 +1312,10 @@ no frontmatter
         assert_eq!(parse("Random/X.md", "hello").doc_type, DocType::Note);
         assert_eq!(parse("X.md", "hello").doc_type, DocType::Note);
         assert_eq!(
+            parse("Dashboards/X.md", "hello").doc_type,
+            DocType::parse("dashboard").unwrap()
+        );
+        assert_eq!(
             parse("Notes/X.md", "---\ntype: concept\n---\n").doc_type,
             DocType::Concept
         );
@@ -1509,9 +1520,19 @@ mod doctype_tests {
         for t in [DocType::Book, DocType::Chapter, DocType::Verse] {
             assert!(!t.is_creatable(), "{t:?} must not be creatable");
         }
-        // The nine the New dialog offers.
+        // The ten the New dialog offers.
         let creatable: Vec<_> = DocType::ALL.iter().filter(|t| t.is_creatable()).collect();
-        assert_eq!(creatable.len(), 9);
+        assert_eq!(creatable.len(), 10);
+    }
+
+    #[test]
+    fn a_dashboard_is_made_in_its_folder_and_is_neither_a_writing_nor_a_hub() {
+        let t = DocType::parse("dashboard").unwrap();
+        assert_eq!(t.as_str(), "dashboard");
+        assert_eq!(t.default_folder(), "Dashboards");
+        assert!(t.is_creatable());
+        assert!(!t.is_writing() && !t.is_hub() && !t.is_linkable_target());
+        assert!(DocType::ALL.contains(&t));
     }
 
     #[test]

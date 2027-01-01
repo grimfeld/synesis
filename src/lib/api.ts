@@ -18,6 +18,7 @@ export type DocType =
   | "concept"
   | "event"
   | "journey"
+  | "dashboard"
   | "other";
 
 /**
@@ -980,6 +981,29 @@ export interface CanvasEdge {
   [extra: string]: unknown;
 }
 
+/** One box on a Dashboard (`engine::dashboard::Card`). Unknown keys are kept. */
+export interface DashboardCard {
+  id: string;
+  kind: string;
+  title: string;
+  /** Column and row of the top-left cell. */
+  x: number;
+  y: number;
+  /** Width and height, in cells. */
+  w: number;
+  h: number;
+  choices: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+/** A Dashboard's cards file (`engine::dashboard::Dashboard`). Unknown keys are kept. */
+export interface Dashboard {
+  /** The id of the page the file belongs to. */
+  page?: string;
+  cards: DashboardCard[];
+  [key: string]: unknown;
+}
+
 export interface Board {
   nodes: CanvasNode[];
   edges: CanvasEdge[];
@@ -1636,6 +1660,13 @@ export const api = {
   editPlaceSites: (fm: string, edit: SiteEdit) => invoke<PropertyChange[]>("edit_place_sites", { fm, edit }),
   candidates: (id: string) => query<CandidateList>({ kind: "candidates", id }),
   getBoard: (id: string) => invoke<Board | null>("get_board", { id }),
+  /** A Dashboard's cards, from the file beside its page (ADR 0035). Throws
+   *  when that file cannot be read; it is then never written over. */
+  getDashboard: (id: string) => invoke<Dashboard>("get_dashboard", { id }),
+  /** Pass back what `getDashboard` gave, changed: keys the app doesn't know
+   *  must ride along (spread, never rebuild). */
+  saveDashboard: (id: string, dashboard: Dashboard) =>
+    invoke<void>("save_dashboard", { id, dashboard }),
   saveBoard: (id: string, board: Board) =>
     invoke<void>("save_board", { id, board }),
   boardsReferencing: (id: string) =>

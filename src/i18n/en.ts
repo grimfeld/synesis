@@ -29,6 +29,7 @@ export const en = {
     concept: "New Concept",
     event: "New Event",
     journey: "New Journey",
+    dashboard: "New Dashboard",
     other: "New document",
   },
   types: {
@@ -44,6 +45,7 @@ export const en = {
     concept: "Concept",
     event: "Event",
     journey: "Journey",
+    dashboard: "Dashboard",
     other: "Other",
   },
   types_plural: {
@@ -59,6 +61,7 @@ export const en = {
     concept: "Concepts",
     event: "Events",
     journey: "Journeys",
+    dashboard: "Dashboards",
     other: "Other",
   },
   scripture: "Scripture",
