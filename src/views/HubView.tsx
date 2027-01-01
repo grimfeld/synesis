@@ -410,7 +410,7 @@ export function HubView({ id }: { id: string }) {
           label={t.local_graph}
           data-testid="open-local-graph"
           className="hidden md:inline-flex"
-          onClick={() => s.navigate({ kind: "graph", focus: sum.id })}
+          onClick={s.openViewOnClick({ kind: "graph", focus: sum.id })}
         >
           <Waypoints />
         </IconButton>
@@ -791,7 +791,7 @@ function HubHeader({
           data-testid="hub-map"
           type="button"
           className="group relative h-40 w-full overflow-hidden rounded-xl border md:w-56"
-          onClick={() => s.navigate({ kind: "map", show: { place: doc.summary.id } })}
+          onClick={s.openViewOnClick({ kind: "map", show: { place: doc.summary.id } })}
           title={t.show_on_map}
         >
           <MiniMap lat={doc.summary.lat!} lon={doc.summary.lon!} kind={placeKind} />
@@ -1338,7 +1338,7 @@ function ShowOnMapButton({ place }: { place: string }) {
       variant="outline"
       data-testid="event-show-on-map"
       className="h-auto min-h-7 max-w-full text-left whitespace-normal"
-      onClick={() => s.navigate({ kind: "map", show: { place } })}
+      onClick={s.openViewOnClick({ kind: "map", show: { place } })}
     >
       <MapPin />
       {t.show_on_map}
@@ -1369,8 +1369,8 @@ function ScripturePlacesButton({ sum }: { sum: DocSummary }) {
       data-testid="hub-places-map"
       aria-disabled={!places}
       className={cn(!places && "opacity-50")}
-      onClick={() => {
-        if (places) s.navigate({ kind: "map", places });
+      onClick={(e) => {
+        if (places) s.openViewOnClick({ kind: "map", places })(e);
       }}
     >
       <MapPin />
@@ -1591,7 +1591,7 @@ function JourneySection({
         data-testid="journey-show-on-map"
         // The Map follows it (spec #544): draws and fits the route, and opens
         // the panel; closing that puts the Map's filters back as they were.
-        onClick={() => s.navigate({ kind: "map", show: { journey: id } })}
+        onClick={s.openViewOnClick({ kind: "map", show: { journey: id } })}
       >
         <MapPin />
         {t.show_on_map}
@@ -1897,7 +1897,7 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
             variant="outline"
             className="h-auto min-h-8"
             data-testid="hub-border-show"
-            onClick={() => s.navigate({ kind: "map", show: { place: id } })}
+            onClick={s.openViewOnClick({ kind: "map", show: { place: id } })}
           >
             <MapPin />
             {t.show_on_map}

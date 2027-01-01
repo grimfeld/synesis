@@ -532,7 +532,7 @@ export function FamilyTreeButton({ id, mtime }: { id: string; mtime: number }) {
     <IconButton
       label={t.family_tree.show_in}
       data-testid="hub-family-tree"
-      onClick={() => s.navigate({ kind: "family-tree", focus: id })}
+      onClick={s.openViewOnClick({ kind: "family-tree", focus: id })}
     >
       <Network />
     </IconButton>
