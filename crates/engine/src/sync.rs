@@ -12,6 +12,8 @@
 //! Per-device state (device id, local snapshots, import manifest) lives in the
 //! app data directory, never inside the vault.
 
+mod cards;
+
 use crate::canvas::{self, Canvas};
 use crate::device_id::DeviceId;
 use crate::document::is_usable_id;

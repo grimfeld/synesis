@@ -73,6 +73,9 @@ pub struct ChangedPayload {
     /// Board is not a document, so it is not in `changed`: naming the
     /// Composition there would read as an edit to its text.
     pub boards: Vec<String>,
+    /// Dashboards whose cards file was edited outside the app (ADR 0035),
+    /// as `boards` names Compositions: the cards are not the page's text.
+    pub dashboards: Vec<String>,
     /// Folders inside `Notes/` or `Compositions/` that appeared, were
     /// renamed or went away outside the app (PLAN §31), so the sidebar's
     /// Folder tree asks again even when no document changed (an empty one).
@@ -258,6 +261,7 @@ struct Found {
     changed: Vec<engine::index::DocSummary>,
     removed: Vec<String>,
     boards: Vec<String>,
+    dashboards: Vec<String>,
     folders: Vec<String>,
     /// Other Devices' snapshots that arrived.
     arrived: Vec<engine::sync::Arrived>,
@@ -303,13 +307,18 @@ fn handle(app: &AppHandle, root: &Path, closed: &AtomicBool, paths: Vec<PathBuf>
         state.merges.pages_wait();
     }
     crate::announce_changed(app, found.changed);
-    if !found.removed.is_empty() || !found.boards.is_empty() || !found.folders.is_empty() {
+    if !found.removed.is_empty()
+        || !found.boards.is_empty()
+        || !found.dashboards.is_empty()
+        || !found.folders.is_empty()
+    {
         let _ = app.emit(
             "vault:changed",
             ChangedPayload {
                 changed: vec![],
                 removed: found.removed,
                 boards: found.boards,
+                dashboards: found.dashboards,
                 folders: found.folders,
             },
         );
@@ -371,10 +380,22 @@ fn take_in(vault: &mut Vault, root: &Path, p: &Path, found: &mut Found) {
         }
         return;
     }
-    if ext != "md" && ext != "canvas" {
+    let cards = rel.ends_with(engine::dashboard::SUFFIX);
+    if ext != "md" && ext != "canvas" && !cards {
         return;
     }
     if rel.starts_with(HIDDEN_DIR) || rel.split('/').any(|seg| seg.starts_with('.')) {
+        return;
+    }
+    // A Dashboard's cards file edited outside the app (ADR 0035): folded in
+    // card by card, announced only when the cards changed. One that cannot
+    // be read is left as it is; a deleted one is left to the CRDT.
+    if cards {
+        if p.is_file() {
+            if let Ok(Some(page)) = vault.fold_dashboard_file(&rel) {
+                found.dashboards.push(page.id);
+            }
+        }
         return;
     }
     // A Board edited in Obsidian (ADR 0009): folded in node by

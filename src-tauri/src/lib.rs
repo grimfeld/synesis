@@ -262,6 +262,7 @@ fn announce_merged(app: &AppHandle, changed: Vec<DocSummary>) {
                 changed,
                 removed: vec![],
                 boards: vec![],
+                dashboards: vec![],
                 folders: vec![],
             },
         );
