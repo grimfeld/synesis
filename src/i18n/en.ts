@@ -667,6 +667,8 @@ export const en = {
   /** Tabs (spec #642): what is open together in a Window, one shown at a time. */
   tab_new: "New tab",
   tab_row: "Tabs",
+  tab_next: "Next tab",
+  tab_previous: "Previous tab",
   window_open: "Open in new Window",
   reading_mode: "Reading mode",
   reading_mode_on: "Reading mode is on: nothing here can be edited. Unlock to write.",

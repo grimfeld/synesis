@@ -225,7 +225,9 @@ export type TabAction =
   /** Open a tab on Home at the end of the row, and show it. */
   | { type: "newTab" }
   /** Show the tab at `index`. */
-  | { type: "showTab"; index: number };
+  | { type: "showTab"; index: number }
+  /** Show the next tab (1) or the previous one (-1), going round at the ends. */
+  | { type: "cycleTab"; step: 1 | -1 };
 
 let nextTabKey = 0;
 
@@ -250,6 +252,8 @@ export function tabsReducer(s: TabsState, a: TabAction): TabsState {
       return a.index === s.shown || !Number.isInteger(a.index) || a.index < 0 || a.index >= s.tabs.length
         ? s
         : { ...s, shown: a.index };
+    case "cycleTab":
+      return s.tabs.length < 2 ? s : { ...s, shown: (s.shown + a.step + s.tabs.length) % s.tabs.length };
     case "reset":
       return initialTabs();
     default: {

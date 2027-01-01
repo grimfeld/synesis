@@ -583,6 +583,8 @@ export const fr: Dict = {
   pane_divider: "Redimensionner les volets",
   tab_new: "Nouvel onglet",
   tab_row: "Onglets",
+  tab_next: "Onglet suivant",
+  tab_previous: "Onglet précédent",
   window_open: "Ouvrir dans une nouvelle fenêtre",
   reading_mode: "Mode lecture",
   reading_mode_on: "Le mode lecture est activé : rien ici ne peut être modifié. Déverrouillez pour écrire.",
