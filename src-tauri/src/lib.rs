@@ -33,6 +33,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 #[cfg(debug_assertions)]
 mod devbridge;
 mod icloud;
+// The app menu is macOS's alone; its test runs everywhere.
+#[cfg(any(target_os = "macos", test))]
+mod menu;
 mod pairing;
 mod remote;
 mod storage;
@@ -1808,6 +1811,9 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
+    // Cmd+W closes the tab shown before the Window (spec #642, `menu.rs`).
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::app_menu).on_menu_event(menu::on_event);
     builder
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {

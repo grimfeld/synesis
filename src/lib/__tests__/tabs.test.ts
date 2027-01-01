@@ -108,6 +108,65 @@ describe("reset and load", () => {
   });
 });
 
+describe("closeTab", () => {
+  const views = (s: TabsState) => s.tabs.map((t) => activePane(t).view);
+
+  it("closes the tab shown and shows the one after it", () => {
+    const s = run(
+      { type: "open", view: doc("a") },
+      { type: "newTab" },
+      { type: "open", view: doc("b") },
+      { type: "newTab" },
+      { type: "open", view: doc("c") },
+      { type: "showTab", index: 1 },
+      { type: "closeTab" },
+    );
+    expect(views(s)).toEqual([doc("a"), doc("c")]);
+    expect(s.shown).toBe(1);
+  });
+
+  it("shows the one before when the last tab closes", () => {
+    const s = run({ type: "open", view: doc("a") }, { type: "newTab" }, { type: "open", view: doc("b") }, { type: "closeTab" });
+    expect(views(s)).toEqual([doc("a")]);
+    expect(s.shown).toBe(0);
+  });
+
+  it("closes another tab by its index, keeping the one shown on screen", () => {
+    const base = run(
+      { type: "open", view: doc("a") },
+      { type: "newTab" },
+      { type: "open", view: doc("b") },
+      { type: "newTab" },
+      { type: "open", view: doc("c") },
+      { type: "showTab", index: 1 },
+    );
+    const before = tabsReducer(base, { type: "closeTab", index: 0 });
+    expect(views(before)).toEqual([doc("b"), doc("c")]);
+    expect(activePane(shownTab(before)).view).toEqual(doc("b"));
+    const after = tabsReducer(base, { type: "closeTab", index: 2 });
+    expect(views(after)).toEqual([doc("a"), doc("b")]);
+    expect(activePane(shownTab(after)).view).toEqual(doc("b"));
+  });
+
+  it("brings back the tab shown next as it was: its Panes and their keys", () => {
+    const s = run({ type: "open", view: doc("a") }, { type: "openInOther", view: doc("b") }, { type: "newTab" });
+    const keys = s.tabs[0].panes.map((p) => p.key);
+    const t = tabsReducer(s, { type: "closeTab" });
+    expect(shownTab(t).panes.map((p) => [p.view, p.key])).toEqual([
+      [doc("a"), keys[0]],
+      [doc("b"), keys[1]],
+    ]);
+  });
+
+  it("never closes the last tab, nor one that is not there", () => {
+    const one = run({ type: "open", view: doc("a") });
+    expect(tabsReducer(one, { type: "closeTab" })).toBe(one);
+    const two = run({ type: "newTab" });
+    expect(tabsReducer(two, { type: "closeTab", index: 2 })).toBe(two);
+    expect(tabsReducer(two, { type: "closeTab", index: -1 })).toBe(two);
+  });
+});
+
 describe("a tab's name", () => {
   const names = { home: "Home", map: "Map", graph: "Graph" } as Record<string, string>;
   const titles = (s: TabsState, i: number) =>

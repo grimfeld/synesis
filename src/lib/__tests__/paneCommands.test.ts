@@ -79,7 +79,7 @@ describe("the tab Commands", () => {
     const dispatchPanes = vi.fn();
     const tabs = tabsReducer(initialTabs(), { type: "newTab" });
     const list = tabCommands({ twoPanesFit: true, dispatchPanes, tabs }, en);
-    const cycle = list.filter((c) => c.id !== "tab.new");
+    const cycle = list.filter((c) => c.id === "tab.next" || c.id === "tab.previous");
     expect(cycle.map((c) => [c.id, c.title, c.shortcut, c.overEditor])).toEqual([
       ["tab.next", en.tab_next, "Ctrl+Tab", true],
       ["tab.previous", en.tab_previous, "Ctrl+Shift+Tab", true],
@@ -96,5 +96,18 @@ describe("the tab Commands", () => {
       tabCommands({ twoPanesFit, dispatchPanes, tabs }, en).map((c) => c.id);
     expect(ids(true)).toEqual(["tab.new"]);
     expect(ids(false, tabsReducer(initialTabs(), { type: "newTab" }))).toEqual([]);
+  });
+
+  it("offer Close tab with Mod+W only with a tab to close, closing the one shown", () => {
+    const dispatchPanes = vi.fn();
+    const twoTabs = tabsReducer(initialTabs(), { type: "newTab" });
+    const close = tabCommands({ twoPanesFit: true, tabs: twoTabs, dispatchPanes }, en).find((c) => c.id === "tab.close");
+    expect([close?.title, close?.shortcut, close?.inAppMenu]).toEqual([en.tab_close, "Mod+W", true]);
+    close!.run();
+    expect(dispatchPanes).toHaveBeenCalledWith({ type: "closeTab" });
+    const ids = (o: { twoPanesFit: boolean; tabs: typeof twoTabs }) =>
+      tabCommands({ ...o, dispatchPanes }, en).map((c) => c.id);
+    expect(ids({ twoPanesFit: true, tabs: initialTabs() })).not.toContain("tab.close");
+    expect(ids({ twoPanesFit: false, tabs: twoTabs })).not.toContain("tab.close");
   });
 });
