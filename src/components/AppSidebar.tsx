@@ -94,7 +94,8 @@ export function AppSidebar() {
   const vaultName = s.info?.root.split(/[\\/]/).filter(Boolean).pop();
 
   return (
-    <Sidebar collapsible="offcanvas">
+    // Over the view headers (z-20), which its rail overlaps.
+    <Sidebar collapsible="offcanvas" className="z-[21]">
       <SidebarHeader className="gap-3 p-3">
         <div className="flex items-center gap-2.5">
           <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">

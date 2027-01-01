@@ -60,6 +60,25 @@ describe("Opening a view in the other Pane", () => {
     cy.focused().closest("[data-testid=pane]").should("have.attr", "data-pane", "1");
   });
 
+  // The header has its own stacking level, over the view's content only.
+  it("keeps the Pane divider and the sidebar's rail above the view headers they overlap", () => {
+    cy.get("[data-testid=nav-map]").click();
+    cy.get(`${paneAt(0)} [data-testid=pane-open-other]`).click();
+    cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+    showSidebar();
+    /** What is on top `dx` px from the element's right edge, level with the first header. */
+    const onTop = (selector: string, dx: number) =>
+      cy.get(selector).should(($e) => {
+        const doc = $e[0].ownerDocument;
+        const header = doc.querySelector("header")!.getBoundingClientRect();
+        const x = $e[0].getBoundingClientRect().right + dx;
+        const hit = doc.elementFromPoint(x, header.top + header.height / 2);
+        expect(hit, selector).to.equal($e[0]);
+      });
+    onTop("[data-testid=pane-divider]", 3);
+    onTop("[data-sidebar=rail]", -3);
+  });
+
   it("shows Open in other Pane on each view's header", () => {
     for (const kind of VIEW_KINDS) {
       cy.get(`[data-testid=nav-${kind}]`).click();
