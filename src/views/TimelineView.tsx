@@ -1212,10 +1212,8 @@ export function TimelineView() {
         icon={<CalendarRange />}
         tutorials={{ kind: "timeline" }}
         // Tighter below 360px, so six buttons and the Tutorials' "?" stay
-        // on one row on a 320px phone. In a Pane near its narrowest, where
-        // Forward and the Pane's own buttons come too, the row wraps rather
-        // than pushing a button past the header's end (a Pane does not clip it).
-        className="h-auto min-h-12 flex-wrap gap-y-1.5 py-1.5 max-[359px]:gap-1 max-[359px]:px-2"
+        // on one row on a 320px phone.
+        className="max-[359px]:gap-1 max-[359px]:px-2"
       >
         {/* Only the room the title and the buttons leave, so the longer
             gesture hint never cuts the title short. */}

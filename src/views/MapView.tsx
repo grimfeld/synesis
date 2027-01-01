@@ -1456,13 +1456,7 @@ export function MapView() {
 
   return (
     <div ref={view} className="flex h-full flex-col">
-      {/* Wraps rather than pushing a button past its end in a narrow Pane (a Pane does not clip it). */}
-      <ViewHeader
-        title={t.views.map}
-        icon={<MapPin />}
-        tutorials={{ kind: "map" }}
-        className="h-auto min-h-12 flex-wrap gap-y-1.5 py-1.5"
-      >
+      <ViewHeader title={t.views.map} icon={<MapPin />} tutorials={{ kind: "map" }}>
         <span className="hidden truncate text-xs text-muted-foreground md:inline">{places.length === 0 ? t.no_places : t.map_hint}</span>
         <div className="ml-auto flex items-center gap-1">
           {/* On a phone the row's search button opens it instead. */}

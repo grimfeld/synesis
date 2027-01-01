@@ -23,11 +23,14 @@ export function ViewHeader({ title, icon, children, className, tutorials, device
   return (
     // A container, so a control can follow the header's width rather than the
     // screen's: a Pane beside another is as narrow as a phone. There the
-    // header is tighter too, so the Pane's own buttons stay inside it.
+    // header is tighter too, and wraps where its row does not fit (320px,
+    // MIN_PANE, with Forward and the Pane's own buttons): a Pane does not
+    // clip its header, so a button pushed past its end would slide under the
+    // other Pane. On one row it looks the same, 48px high.
     <header
       className={cn(
         "@container/view-header flex h-12 shrink-0 items-center gap-2 border-b bg-background px-3",
-        pane.two && "gap-1",
+        pane.two && "h-auto min-h-12 flex-wrap gap-1 py-1.5",
         className,
       )}
     >
