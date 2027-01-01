@@ -45,9 +45,12 @@ export interface AtlasData {
   heights: {
     encoding: "terrarium";
     tileSize: number;
-    /** Relative to ATLAS_BASE. */
+    /** Relative to ATLAS_BASE, with `{area}`, `{z}`, `{x}` and `{y}` to fill in (`tileUrl`). */
     url: string;
-    /** `wide` (zooms 3–6), `core` (7), `close` (8–11). */
+    /**
+     * By name, each under its own path: `wide` (zooms 3–6), `core` (7–8), `close` (Israel, 8–12) and
+     * fourteen close-up places (`ephesus`, `rome`, …; 12). Two may hold the same zoom.
+     */
     areas: Record<string, HeightArea>;
   };
   /**
@@ -391,12 +394,12 @@ export function reliefPaint(look: MapLook, c: AtlasColors) {
 
 /** The URL scheme the relief's heights are read through (`maplibre.ts`). */
 export const HEIGHTS_PROTOCOL = "heights";
-/** The relief's closest tiles; MapLibre enlarges these further up to the Map's closest zoom. */
-export const RELIEF_MAX_ZOOM = 14;
+/** The relief's closest tiles: the Map's closest zoom, so MapLibre never enlarges them itself (`enlarge` does, exactly). */
+export const RELIEF_MAX_ZOOM = 15;
 
 /**
  * The relief's sources: the bundled heights, twice, since MapLibre gives the
- * tint and the shade a source each. Any tile of zooms 3 to 14 is there:
+ * tint and the shade a source each. Any tile of zooms 3 to 15 is there:
  * enlarged where the bundle has none, flat past it (`heightTiles.ts`).
  */
 export function reliefSources(): Record<"atlas-heights-tint" | "atlas-heights-shade", RasterDEMSourceSpecification> {
@@ -449,9 +452,11 @@ const CONTOUR_FLOOR = -450;
 /**
  * The contours' source: vector tiles made on the Device by maplibre-contour
  * from the same bundled heights (`maplibre.ts`), at `url` (its protocol URL).
+ * Made up to zoom 14, from heights enlarged to zoom 14, so the lines are
+ * traced on smooth ground; MapLibre scales zoom 14's up to 15.
  */
 export function contourSource(url: string): VectorSourceSpecification {
-  return { type: "vector", tiles: [url], minzoom: 5, maxzoom: 13 };
+  return { type: "vector", tiles: [url], minzoom: 5, maxzoom: 14 };
 }
 
 /** The paint properties of the contours that change with light or dark land. */

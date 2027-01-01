@@ -81,6 +81,27 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // The Copernicus licence (Article 6) asks for its notice word for word and
+      // a sentence on its organisations' liability in the legal notice: About
+      // carries both, the notice's long unbroken names included, at 390px and
+      // on the narrowest phone, 320px (spec #498).
+      for (const width of [390, 320]) {
+        it(`keeps the Copernicus notice inside About at ${width}px`, () => {
+          cy.viewport(width, 844);
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-settings]").click();
+          cy.get("[data-testid=about-data-copernicus]")
+            .scrollIntoView()
+            .should("be.visible")
+            .and("contain", "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved")
+            .and("contain", (lang === "en" ? en : fr).licence.data.copernicus_liability);
+          // The notice is English in both languages, and marked so (WCAG 3.1.2).
+          cy.get("[data-testid=about-data-copernicus] [lang=en]").should("have.text", "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved");
+          cy.get("[data-testid=about-data]").should("contain", "Copernicus").and("contain", "Mapzen").and("contain", "Natural Earth");
+          expectNoOverflow();
+        });
+      }
+
       // "Quitter et supprimer les documents" on a 390px phone is the longest
       // button label in the app, and it sits in a dialog rather than a card.
       // "Naissance"/"Mort" put a label beside a field on a 390px screen, and

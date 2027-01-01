@@ -1,11 +1,16 @@
 // Reading a height back from the Map's bundled height tiles
-// (`public/atlas/heights`, built by `scripts/atlas.mjs`): Terrarium pictures,
-// where a pixel's red, green and blue hold (r·256 + g + b/256) − 32768 metres.
+// (`public/atlas/heights`, built by `scripts/atlas.mjs`): Terrarium pictures
+// in lossless WebP, where a pixel's red, green and blue hold
+// (r·256 + g + b/256) − 32768 metres.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { PNG } from "pngjs";
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
+import type { AtlasData } from "../atlasStyle";
 import { decodeHeights, encodeHeights, heightAt, terrariumHeight } from "../heights";
+import { heightPixel, tileUrl } from "../heightTiles";
+
+const index = (JSON.parse(readFileSync(resolve(__dirname, "../../../public/atlas/atlas.json"), "utf8")) as AtlasData).heights;
 
 describe("terrariumHeight", () => {
   it("reads sea level as 128, 0, 0", () => {
@@ -51,37 +56,38 @@ describe("encodeHeights", () => {
 });
 
 describe("the bundled height tiles", () => {
-  /** The height the committed tiles give at a point, at zoom z. */
-  const bundled = (lon: number, lat: number, z: number) => {
-    const n = 2 ** z;
-    const r = (lat * Math.PI) / 180;
-    const gx = ((lon + 180) / 360) * n * 256;
-    const gy = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n * 256;
-    const [x, y] = [Math.floor(gx / 256), Math.floor(gy / 256)];
-    const file = resolve(__dirname, `../../../public/atlas/heights/${z}/${x}/${y}.png`);
-    const tile = PNG.sync.read(readFileSync(file));
-    return heightAt(tile.data, tile.width, Math.floor(gx) % 256, Math.floor(gy) % 256);
+  /** The height the committed tiles give at a point, from the closest tile there, which must be at zoom z. */
+  const bundled = async (lon: number, lat: number, z: number) => {
+    const p = heightPixel(index, [lat, lon])!;
+    expect(p.tile.z).toBe(z);
+    const file = resolve(__dirname, "../../../public/atlas", tileUrl(index, p.tile));
+    const { data, info } = await sharp(readFileSync(file)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    return heightAt(data, info.width, p.x, p.y);
   };
 
-  it("reads the Mount of Olives at about 800 m close up", () => {
-    expect(bundled(35.2445, 31.7784, 11)).toBeGreaterThan(760);
-    expect(bundled(35.2445, 31.7784, 11)).toBeLessThan(840);
+  it("reads the Mount of Olives at about 800 m close up", async () => {
+    const h = await bundled(35.2445, 31.7784, 12);
+    expect(h).toBeGreaterThan(760);
+    expect(h).toBeLessThan(840);
   });
 
-  it("reads the Dead Sea's surface about 410 m below the sea, in quarter metres", () => {
-    const h = bundled(35.5, 31.55, 11);
-    expect(h).toBeGreaterThan(-420);
-    expect(h).toBeLessThan(-405);
-    expect(h * 4).toBe(Math.round(h * 4));
+  it("reads the Dead Sea's surface about 427 m below the sea, in half metres", async () => {
+    // Copernicus GLO-30 was flown in 2011–2015, when the Dead Sea stood lower
+    // than in the SRTM survey (2000, about −412 m) the shores are drawn from.
+    const h = await bundled(35.5, 31.55, 12);
+    expect(h).toBeGreaterThan(-432);
+    expect(h).toBeLessThan(-422);
+    expect(h * 2).toBe(Math.round(h * 2));
   });
 
-  it("reads Mount Ararat high and in whole metres far out", () => {
-    const h = bundled(44.2983, 39.7016, 6);
+  it("reads Mount Ararat high and in whole metres far out", async () => {
+    // In the Bible's lands, zoom 8, outside every close-up area.
+    const h = await bundled(44.2983, 39.7016, 8);
     expect(h).toBeGreaterThan(3500);
     expect(h).toBe(Math.round(h));
   });
 
-  it("reads the open sea as 0", () => {
-    expect(bundled(33.5, 33.5, 7)).toBe(0);
+  it("reads the open sea as 0", async () => {
+    expect(await bundled(33.5, 33.5, 8)).toBe(0);
   });
 });

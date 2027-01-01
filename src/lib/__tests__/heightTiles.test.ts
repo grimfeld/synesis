@@ -3,11 +3,25 @@
 // from one area into the next, and faded out at the widest heights' limit.
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { PNG } from "pngjs";
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import type { AtlasData } from "../atlasStyle";
 import { decodeHeights } from "../heights";
-import { blendInside, enlarge, fadeAtLimit, fades, heightPixel, planTile, readHeight, smoothForContours, type TileId } from "../heightTiles";
+import {
+  blendInside,
+  enlarge,
+  fadeAtLimit,
+  fades,
+  heightPixel,
+  neededTiles,
+  planTile,
+  readHeight,
+  smoothForContours,
+  tileUrl,
+  type AreaTile,
+  type HeightIndex,
+  type TileId,
+} from "../heightTiles";
 
 const index = (JSON.parse(readFileSync(resolve(__dirname, "../../../public/atlas/atlas.json"), "utf8")) as AtlasData).heights;
 
@@ -17,6 +31,32 @@ const tileOf = (t: TileId, f: (gx: number, gy: number) => number, size = 8) => {
   for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) h[j * size + i] = f(t.x * size + i, t.y * size + j);
   return h;
 };
+
+/**
+ * An index where two areas hold zoom 8: `lands`, the Bible's lands at zoom 8
+ * only, and `close`, Israel at zooms 8 to 10, listed coarse first.
+ */
+const overlapping: HeightIndex = {
+  ...index,
+  areas: {
+    wide: index.areas.wide,
+    lands: { minZoom: 8, maxZoom: 8, step: 1, bounds: [12, 22, 54, 42], tiles: { "8": [136, 95, 166, 111] } },
+    close: {
+      minZoom: 8,
+      maxZoom: 10,
+      step: 0.25,
+      bounds: [34, 30, 36, 33.5],
+      tiles: { "8": [152, 102, 153, 105], "9": [304, 205, 307, 211], "10": [608, 410, 614, 422] },
+    },
+  },
+};
+
+describe("tileUrl", () => {
+  it("names a bundled tile's area, zoom, column and row, as lossless WebP", () => {
+    expect(tileUrl(index, { area: "close", z: 11, x: 1224, y: 832 })).toBe("heights/close/11/1224/832.webp");
+    expect(tileUrl(index, { area: "wide", z: 3, x: 4, y: 3 })).toBe("heights/wide/3/4/3.webp");
+  });
+});
 
 describe("enlarge", () => {
   const src = { z: 5, x: 10, y: 12 };
@@ -35,18 +75,55 @@ describe("enlarge", () => {
     for (let i = 0; i < 8; i++) expect(out[3 * 8 + i]).toBeCloseTo(3 * ((41 * 8 + i + 0.5) / 4 - 0.5), 3);
   });
 
-  it("meets its neighbour without a step where two source tiles meet", () => {
+  it("returns the original heights at the original points", () => {
+    // One 100 m pixel on flat ground, enlarged 16 times: the target pixel
+    // nearest its centre lies 1/32 of a source pixel off it, so it keeps
+    // nearly all of the height instead of the spline's average of its neighbours.
+    const spike = (gx: number, gy: number) => (gx === 10 * 8 + 4 && gy === 12 * 8 + 3 ? 100 : 0);
+    const read = (t: TileId) => tileOf(t, spike);
+    // Source pixel (84, 99) is centred between target pixels 1351 and 1352, and
+    // 1591 and 1592, of zoom 9: tile (168, 198) holds pixel (1351, 1591).
+    const out = enlarge({ z: 9, x: 168, y: 198 }, src, read, 8);
+    expect(Math.max(...out)).toBeGreaterThan(99);
+  });
+
+  it("follows the ground between the source's points, not an average of them", () => {
     const hill = (gx: number, gy: number) => 500 + 400 * Math.sin(gx / 3) * Math.cos(gy / 4);
     const read = (t: TileId) => tileOf(t, hill);
-    // Target tiles 43 and 44 at zoom 7 come from source tiles 10 and 11.
+    const target = { z: 7, x: 41, y: 49 };
+    const out = enlarge(target, src, read, 8);
+    for (let j = 0; j < 8; j++)
+      for (let i = 0; i < 8; i++) {
+        const [u, v] = [(target.x * 8 + i + 0.5) / 4 - 0.5, (target.y * 8 + j + 0.5) / 4 - 0.5];
+        expect(Math.abs(out[j * 8 + i] - hill(u, v))).toBeLessThan(1);
+      }
+  });
+
+  it("meets its neighbour with no step: both sides of the seam lie on the same ground", () => {
+    const hill = (gx: number, gy: number) => 500 + 400 * Math.sin(gx / 3) * Math.cos(gy / 4);
+    const read = (t: TileId) => tileOf(t, hill);
     const left = enlarge({ z: 7, x: 43, y: 49 }, src, read, 8);
     const right = enlarge({ z: 7, x: 44, y: 49 }, { z: 5, x: 11, y: 12 }, read, 8);
     for (let j = 0; j < 8; j++) {
-      const a = left[j * 8 + 7];
-      const b = right[j * 8];
-      const before = left[j * 8 + 6];
-      // The step across the seam is no bigger than the step just before it, give or take.
-      expect(Math.abs(b - a)).toBeLessThan(Math.abs(a - before) * 1.5 + 1);
+      const v = (49 * 8 + j + 0.5) / 4 - 0.5;
+      const [ua, ub] = [(43 * 8 + 7 + 0.5) / 4 - 0.5, (44 * 8 + 0.5) / 4 - 0.5];
+      // The step across the seam is the ground's own, to a tenth of a metre.
+      expect(Math.abs(right[j * 8] - left[j * 8 + 7] - (hill(ub, v) - hill(ua, v)))).toBeLessThan(0.1);
+    }
+  });
+
+  it("reads only the source tiles neededTiles names", () => {
+    const hill = (gx: number, gy: number) => 500 + 400 * Math.sin(gx / 3) * Math.cos(gy / 4);
+    for (const [target, from] of [
+      [{ z: 7, x: 43, y: 49 }, src],
+      [{ z: 6, x: 21, y: 24 }, src],
+      [{ z: 9, x: 168, y: 197 }, src],
+    ] as [TileId, TileId][]) {
+      const read: string[] = [];
+      enlarge(target, from, (t) => (read.push(`${t.x}/${t.y}`), tileOf(t, hill)), 8);
+      const named = neededTiles(target, from, 8).map((t) => `${t.x}/${t.y}`);
+      expect(named).toContain(`${from.x}/${from.y}`);
+      for (const r of read) expect(named).toContain(r);
     }
   });
 
@@ -121,27 +198,59 @@ describe("fadeAtLimit and the built-in Places", () => {
 
 describe("planTile", () => {
   it("draws a tile well inside the close-up area from its own heights alone", () => {
-    expect(planTile(index, { z: 11, x: 1224, y: 832 })).toEqual([{ src: { z: 11, x: 1224, y: 832 } }]);
-    expect(planTile(index, { z: 14, x: 1224 * 8, y: 832 * 8 })).toEqual([{ src: { z: 11, x: 1224, y: 832 } }]);
+    expect(planTile(index, { z: 11, x: 1224, y: 832 })).toEqual([{ src: { area: "close", z: 11, x: 1224, y: 832 } }]);
+    expect(planTile(index, { z: 14, x: 1224 * 8, y: 832 * 8 })).toEqual([{ src: { area: "close", z: 12, x: 2448, y: 1664 } }]);
   });
 
   it("draws a tile past the close-up area's bounds from the core heights, though the close-up tiles reach it", () => {
     // Damascus, 36.3 E: the close-up area stops at 36 E, its zoom 9 and 10 tiles a little further.
-    expect(planTile(index, { z: 11, x: 1230, y: 821 })).toEqual([{ src: { z: 7, x: 76, y: 51 } }]);
-    expect(planTile(index, { z: 11, x: 1229, y: 821 })).toEqual([{ src: { z: 7, x: 76, y: 51 } }]);
+    // Damascus's own close-up heights start at zoom 12.
+    expect(planTile(index, { z: 11, x: 1230, y: 821 })).toEqual([{ src: { area: "core", z: 8, x: 153, y: 102 } }]);
+    expect(planTile(index, { z: 11, x: 1229, y: 821 })).toEqual([{ src: { area: "core", z: 8, x: 153, y: 102 } }]);
   });
 
   it("blends a tile at the close-up area's edge from the core heights into its own", () => {
     // Zoom 11 column 1228 runs from 35.86 to 36.04 E, across the edge at 36 E.
     expect(planTile(index, { z: 11, x: 1228, y: 832 })).toEqual([
-      { src: { z: 7, x: 76, y: 52 } },
-      { src: { z: 11, x: 1228, y: 832 }, inside: [34, 30, 36, 33.5], band: 0.25 },
+      { src: { area: "core", z: 8, x: 153, y: 104 } },
+      { src: { area: "close", z: 11, x: 1228, y: 832 }, inside: [34, 30, 36, 33.5], band: 0.25 },
     ]);
   });
 
+  it("draws a close-up place at zoom 12 over the core heights, eased into them at its bounds", () => {
+    const ephesus = index.areas.ephesus;
+    const [w, s, e, n] = ephesus.bounds;
+    expect(ephesus.minZoom).toBe(12);
+    // The zoom 12 tile on its west edge, halfway down.
+    const x = Math.floor(((w + 180) / 360) * 4096);
+    const r = (((s + n) / 2) * Math.PI) / 180;
+    const y = Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 4096);
+    expect(planTile(index, { z: 12, x, y })).toEqual([
+      { src: { area: "core", z: 8, x: x >> 4, y: y >> 4 } },
+      { src: { area: "ephesus", z: 12, x, y }, inside: ephesus.bounds, band: Math.min(e - w, n - s) / 8 },
+    ]);
+    // Zoomed out past its zoom, the core heights alone.
+    expect(planTile(index, { z: 11, x: x >> 1, y: y >> 1 })).toEqual([{ src: { area: "core", z: 8, x: x >> 4, y: y >> 4 } }]);
+  });
+
   it("reuses the widest heights past the core area, and has nothing past them", () => {
-    expect(planTile(index, { z: 7, x: 85, y: 53 })).toEqual([{ src: { z: 6, x: 42, y: 26 } }]);
+    expect(planTile(index, { z: 7, x: 85, y: 53 })).toEqual([{ src: { area: "wide", z: 6, x: 42, y: 26 } }]);
     expect(planTile(index, { z: 6, x: 51, y: 26 })).toEqual([]);
+  });
+
+  it("draws where two areas hold the same zoom from the finest of them, the one with the closest zooms", () => {
+    // `lands` and `close` both hold zoom 8 around Israel; only `close` goes closer,
+    // so it is drawn over `lands`, eased into it at its bounds, however the index lists them.
+    const t = { z: 8, x: 153, y: 104 };
+    const plan = [
+      { src: { area: "lands", ...t } },
+      { src: { area: "close", ...t }, inside: [34, 30, 36, 33.5], band: 0.25 },
+    ];
+    expect(planTile(overlapping, t)).toEqual(plan);
+    const { wide, lands, close } = overlapping.areas;
+    expect(planTile({ ...overlapping, areas: { close, lands, wide } }, t)).toEqual(plan);
+    // Closer in, well inside its bounds, `close` alone.
+    expect(planTile(overlapping, { z: 10, x: 610, y: 416 })).toEqual([{ src: { area: "close", z: 10, x: 610, y: 416 } }]);
   });
 });
 
@@ -193,11 +302,11 @@ describe("smoothForContours", () => {
 });
 
 describe("heightPixel", () => {
-  it("finds a point near Jerusalem in the closest tiles, zoom 11", () => {
+  it("finds a point near Jerusalem in the closest tiles, zoom 12", () => {
     const p = heightPixel(index, [31.7784, 35.2445]);
-    expect(p?.tile.z).toBe(11);
+    expect(p?.tile.z).toBe(12);
     // Column and row of the 256-pixel tile, as in the Web Mercator grid.
-    expect(p?.tile).toEqual({ z: 11, x: 1224, y: 833 });
+    expect(p?.tile).toEqual({ area: "close", z: 12, x: 2449, y: 1666 });
     expect(p!.x).toBeGreaterThanOrEqual(0);
     expect(p!.x).toBeLessThan(256);
     expect(p!.y).toBeGreaterThanOrEqual(0);
@@ -205,10 +314,20 @@ describe("heightPixel", () => {
   });
 
   it("falls back to a coarser area away from Israel", () => {
-    // Mount Ararat: core's zoom 7 stops at 54° E but not at 42° N; Ararat is at 39.7° N.
-    expect(heightPixel(index, [39.7016, 44.2983])?.tile.z).toBe(7);
-    // Rome lies in core at zoom 7 too; Tarshish (Spain) only in wide, zoom 6.
+    // Mount Ararat: core's zoom 8 stops at 54° E but not at 42° N; Ararat is at 39.7° N.
+    expect(heightPixel(index, [39.7016, 44.2983])?.tile).toMatchObject({ area: "core", z: 8 });
+    // Tarshish (Spain) only in wide, zoom 6.
     expect(heightPixel(index, [37.3891, -5.9845])?.tile.z).toBe(6);
+  });
+
+  it("reads where two areas hold the same zoom from the finest of them", () => {
+    // Jerusalem: `lands` and `close` both hold zoom 8 there, but `close` holds zoom 10.
+    expect(heightPixel(overlapping, [31.7784, 35.2445])?.tile).toMatchObject({ area: "close", z: 10 });
+    // Close up past its zoom 10 tiles' reach, but still in its zoom 8 ones, `close` is read before `lands`.
+    const { wide, lands, close } = overlapping.areas;
+    const near = { ...close, tiles: { "8": close.tiles["8"] } };
+    for (const areas of [{ wide, lands, close: near }, { close: near, lands, wide }])
+      expect(heightPixel({ ...overlapping, areas }, [31.7784, 35.2445])?.tile).toMatchObject({ area: "close", z: 8 });
   });
 
   it("has nothing past every area", () => {
@@ -219,10 +338,10 @@ describe("heightPixel", () => {
 
 describe("readHeight", () => {
   /** The committed tile, decoded, as the app's reader gives it. */
-  const fromDisk = async (t: TileId) => {
-    const file = resolve(__dirname, `../../../public/atlas/heights/${t.z}/${t.x}/${t.y}.png`);
+  const fromDisk = async (t: AreaTile) => {
+    const file = resolve(__dirname, "../../../public/atlas", tileUrl(index, t));
     if (!existsSync(file)) return null;
-    return decodeHeights(PNG.sync.read(readFileSync(file)).data);
+    return decodeHeights((await sharp(readFileSync(file)).ensureAlpha().raw().toBuffer()) as Uint8Array);
   };
 
   it("reads Jerusalem about 750 m above the sea", async () => {

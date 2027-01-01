@@ -83,7 +83,7 @@ describe("About", () => {
     cy.get("[data-testid=about-licence]").should("contain", "AGPL");
     cy.get("[data-testid=about-source]").should("have.attr", "href", "https://github.com/grimfeld/synesis");
     cy.get("[data-testid=about-licence-text]").should("have.attr", "href").and("contain", "LICENSE");
-    cy.get("[data-testid=about-data]").should("contain", "OpenBible.info").and("contain", "Natural Earth").and("contain", "Mapzen");
+    cy.get("[data-testid=about-data]").should("contain", "OpenBible.info").and("contain", "Natural Earth").and("contain", "Mapzen").and("contain", "Copernicus");
     // Every map is drawn from bundled heights and shapes alone (ADR 0030, #432): its
     // heights are credited, and OpenStreetMap, whose tiles no map loads any more, is not.
     cy.get("[data-testid=about-data-mapzen]").should("contain", "heights").and("contain", "SRTM");

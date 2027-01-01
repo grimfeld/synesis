@@ -36,6 +36,7 @@ import type { Dict } from "@/i18n/en";
 import type { Lang } from "./api";
 import { decodeHeights, encodeHeights } from "./heights";
 import { recentCache } from "./recentCache";
+import { sharedTiles } from "./sharedTiles";
 import {
   TILE_SIZE,
   blendInside,
@@ -47,6 +48,8 @@ import {
   planTile,
   readHeight,
   smoothForContours,
+  tileUrl,
+  type AreaTile,
   type HeightIndex,
   type TileId,
 } from "./heightTiles";
@@ -74,12 +77,12 @@ function canvas2d(w: number, h: number) {
 }
 
 /**
- * A bundled height tile's heights, or null where it is missing or unreadable.
- * The latest few decoded are kept: two sources and their neighbours read the
- * same ones.
+ * A bundled height tile's heights, by its path (`tileUrl`), or null where it
+ * is missing or unreadable. The latest few decoded are kept: two sources and
+ * their neighbours read the same ones.
  */
-const bundledTile = recentCache(96, async (key) => {
-  const r = await fetch(`${ATLAS_BASE}heights/${key}.png`);
+const bundledTile = recentCache(96, async (url) => {
+  const r = await fetch(`${ATLAS_BASE}${url}`);
   if (!r.ok) return null;
   const img = await createImageBitmap(await r.blob(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
   const ctx = canvas2d(img.width, img.height);
@@ -88,7 +91,7 @@ const bundledTile = recentCache(96, async (key) => {
   return decodeHeights(ctx.getImageData(0, 0, img.width, img.height).data);
 });
 
-const bundledHeights = (t: TileId) => bundledTile(`${t.z}/${t.x}/${t.y}`);
+const bundledHeights = (index: HeightIndex, t: AreaTile) => bundledTile(tileUrl(index, t));
 
 /**
  * The height at a point (latitude, longitude), in metres, from the bundled
@@ -97,7 +100,7 @@ const bundledHeights = (t: TileId) => bundledTile(`${t.z}/${t.x}/${t.y}`);
  */
 export async function placeHeight(at: [number, number]): Promise<number | null> {
   const a = await loadAtlas();
-  return a ? readHeight(a.heights, at, bundledHeights) : null;
+  return a ? readHeight(a.heights, at, (t) => bundledHeights(a.heights, t)) : null;
 }
 
 /** A tile of heights as a picture MapLibre reads, in Terrarium. */
@@ -107,12 +110,12 @@ function heightsPicture(h: Float32Array): Promise<ImageBitmap> {
 
 const FLAT = new Float32Array(TILE_SIZE * TILE_SIZE);
 
-/** Tile `t`'s heights drawn from the bundled tile `src`: itself, or enlarged from it. */
-async function tileHeights(index: HeightIndex, t: TileId, src: TileId): Promise<Float32Array> {
-  // Only tiles the bundle has: the rest would be fetched for nothing.
-  const around = src.z === t.z ? [src] : neededTiles(t, src).filter((n) => hasTile(index, n));
+/** Tile `t`'s heights drawn from the bundled tile `src`: itself, or enlarged from it and its area's neighbours. */
+async function tileHeights(index: HeightIndex, t: TileId, src: AreaTile): Promise<Float32Array> {
+  // Only tiles the area has: the rest would be fetched for nothing.
+  const around = src.z === t.z ? [src] : neededTiles(t, src).map((n) => ({ ...n, area: src.area })).filter((n) => hasTile(index, n));
   const got = new Map<string, Float32Array | null>();
-  await Promise.all(around.map(async (n) => got.set(`${n.x}/${n.y}`, await bundledHeights(n))));
+  await Promise.all(around.map(async (n) => got.set(`${n.x}/${n.y}`, await bundledHeights(index, n))));
   const home = got.get(`${src.x}/${src.y}`);
   if (!home) return new Float32Array(FLAT.length);
   if (src.z === t.z) return home.slice();
@@ -120,47 +123,61 @@ async function tileHeights(index: HeightIndex, t: TileId, src: TileId): Promise<
 }
 
 /**
- * Tile `t`'s heights (`planTile`): the bundled tile itself (`"bundled"`, so a
- * caller can hand it over as it is), or the nearest coarser one enlarged; a
+ * Tile `t`'s heights (`planTile`): the bundled tile itself (`{ bundled }`, its
+ * area's tile, so a caller can hand it over as it is), or the nearest coarser one enlarged; a
  * closer area eased into the coarser heights around it; flat land past the
- * bundle or where a tile is missing, never an error; faded out near the
- * widest heights' limit.
+ * bundle; faded out near the widest heights' limit. Throws where they cannot be made.
  */
-async function heightsOf(t: TileId, abort: AbortController): Promise<Float32Array | "bundled"> {
+async function makeHeights(t: TileId): Promise<Float32Array | { bundled: string }> {
+  const a = await loadAtlas();
+  const steps = a ? planTile(a.heights, t) : [];
+  if (!a || !steps.length) return FLAT;
+  const { west, south, east, north } = a.bbox;
+  const limit: [number, number, number, number] = [west, south, east, north];
+  const [first] = steps;
+  if (steps.length === 1 && first.src.z === t.z && !fades(t, limit)) return { bundled: tileUrl(a.heights, first.src) };
+  const layers = await Promise.all(steps.map((s) => tileHeights(a.heights, t, s.src)));
+  let h: Float32Array = new Float32Array(FLAT.length);
+  steps.forEach((s, i) => {
+    if (s.inside && s.band) blendInside(h, layers[i], t, s.inside, s.band);
+    else h = layers[i];
+  });
+  fadeAtLimit(h, t, limit);
+  return h;
+}
+
+/**
+ * The latest tiles' heights made (`makeHeights`), each made once for the
+ * relief's two sources and the contours that read it (`sharedTiles`). They are
+ * shared: never changed in place.
+ */
+const madeHeights = sharedTiles(48, async (t) => {
   try {
-    const a = await loadAtlas();
-    const steps = a ? planTile(a.heights, t) : [];
-    if (!a || !steps.length) return FLAT;
-    const { west, south, east, north } = a.bbox;
-    const limit: [number, number, number, number] = [west, south, east, north];
-    const [first] = steps;
-    if (steps.length === 1 && first.src.z === t.z && !fades(t, limit)) return "bundled";
-    const layers = await Promise.all(steps.map((s) => tileHeights(a.heights, t, s.src)));
-    if (abort.signal.aborted) throw new DOMException("aborted", "AbortError");
-    let h: Float32Array = new Float32Array(FLAT.length);
-    steps.forEach((s, i) => {
-      if (s.inside && s.band) blendInside(h, layers[i], t, s.inside, s.band);
-      else h = layers[i];
-    });
-    fadeAtLimit(h, t, limit);
-    return h;
+    return await makeHeights(t);
   } catch (e) {
-    // Aborted because the map moved on: MapLibre expects the rejection.
-    if (abort.signal.aborted) throw e;
     // Flat land rather than a hole in the map, but not unseen.
     console.warn(`The Map's heights for tile ${t.z}/${t.x}/${t.y} could not be made; drawing it flat.`, e);
-    return FLAT;
+    throw e;
   }
+});
+
+/**
+ * Tile `t`'s heights (`makeHeights`), shared with its other readers; flat
+ * where they could not be made, never an error. Rejects once `abort` is
+ * aborted: MapLibre expects it when the map has moved on.
+ */
+async function heightsOf(t: TileId, abort: AbortController): Promise<Float32Array | { bundled: string }> {
+  return (await madeHeights(t, abort.signal)) ?? FLAT;
 }
 
 /** `heights://z/x/y` → that tile's heights (`heightsOf`), as a Terrarium picture. */
 async function loadHeights(params: { url: string }, abort: AbortController) {
   const [z, x, y] = params.url.slice(`${HEIGHTS_PROTOCOL}://`.length).split("/").map(Number);
   const h = await heightsOf({ z, x, y }, abort);
-  if (h !== "bundled") return { data: await heightsPicture(h) };
+  if (h instanceof Float32Array) return { data: await heightsPicture(h) };
   try {
     // The bundled tile as it is: MapLibre decodes it.
-    const r = await fetch(`${ATLAS_BASE}heights/${z}/${x}/${y}.png`, { signal: abort.signal });
+    const r = await fetch(`${ATLAS_BASE}${h.bundled}`, { signal: abort.signal });
     if (r.ok) return { data: await r.arrayBuffer() };
   } catch (e) {
     if (abort.signal.aborted) throw e;
@@ -169,10 +186,11 @@ async function loadHeights(params: { url: string }, abort: AbortController) {
 }
 
 /**
- * The heights maplibre-contour reads: closer than this it enlarges them itself.
- * Past zoom 11 the bundle has nothing finer anyway.
+ * The closest heights maplibre-contour reads, enlarged exactly (`enlarge`)
+ * past the bundle's own zooms; closer than this it enlarges them itself.
+ * The contours' own tiles stop here too (`contourSource`).
  */
-const CONTOUR_DEM_MAX_ZOOM = 11;
+const CONTOUR_DEM_MAX_ZOOM = 14;
 
 /**
  * Topographic's contours, made by maplibre-contour on the main thread (its
@@ -196,8 +214,8 @@ contours.manager = new mlcontour.LocalDemManager({
   getTile: async (url, abort) => {
     const [z, x, y] = url.slice(`${HEIGHTS_PROTOCOL}://`.length).split("/").map(Number);
     const t = { z, x, y };
-    let h = await heightsOf(t, abort);
-    if (h === "bundled") h = (await bundledHeights(t)) ?? FLAT;
+    const got = await heightsOf(t, abort);
+    const h = got instanceof Float32Array ? got : ((await bundledTile(got.bundled)) ?? FLAT);
     // Smoothed, so the lines bend gently enough to carry their labels.
     return { data: new Blob([smoothForContours(h).buffer as ArrayBuffer]) };
   },

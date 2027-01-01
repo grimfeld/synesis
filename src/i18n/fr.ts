@@ -757,7 +757,7 @@ export const fr: Dict = {
   map_hint:
     "Lieux avec coordonnées. Créez un Lieu et renseignez lat / lon pour le voir ici.",
   no_places: "Aucun Lieu avec coordonnées pour l’instant.",
-  map_credits: "Altitudes : Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Formes : Natural Earth",
+  map_credits: "Altitudes : Copernicus WorldDEM-30, Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1) · Formes : Natural Earth",
   map_credits_toggle: "Afficher ou masquer les crédits",
   map_marker: "Repère sur la carte",
   map_cannot_draw: "La Carte ne peut pas être dessinée ici",
@@ -1012,7 +1012,11 @@ export const fr: Dict = {
       openbible: "lieux bibliques et frontières approximatives des régions, par Stephen Smith, CC BY 4.0",
       acai: "noms français des lieux bibliques, par Mission Mutual, CC BY-SA 4.0",
       natural_earth: "les autres côtes, lacs et fleuves de la Carte, domaine public",
-      mapzen: "les altitudes de la Carte, d'où elle tire le relief, les courbes de niveau et les rives du lac de Tibériade, de la mer Morte et de la côte d'Israël (SRTM, GMTED2010, ETOPO1 ; domaine public)",
+      mapzen: "les autres altitudes de la Carte, d'où elle tire le relief, les courbes de niveau et les rives du lac de Tibériade, de la mer Morte et de la côte d'Israël (SRTM, GMTED2010, ETOPO1 ; domaine public)",
+      copernicus: "les altitudes rapprochées de la Carte autour d'Israël, de la vallée du Jourdain et de quatorze lieux du monde de la Bible ; mention requise : « ",
+      copernicus_end: " ».",
+      copernicus_liability:
+        "Les organismes chargés du programme Copernicus, de par la loi ou par délégation, n'encourent aucune responsabilité pour quelque usage que ce soit du Copernicus WorldDEM-30.",
     },
     about_command: "À propos de Synesis",
     source_command: "Code source de Synesis",
