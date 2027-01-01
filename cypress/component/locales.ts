@@ -567,6 +567,38 @@ describe("Locale layout", () => {
         cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
       });
 
+      // The Map's and the Coverage's hints are cut short, not dropped onto a
+      // row of their own, where a Pane's header may wrap (spec #580).
+      it("keeps the Map's and the Coverage's headers on one row inside two wide Panes", () => {
+        cy.viewport(1440, 900);
+        cy.openApp();
+        cy.get("[data-testid=nav-map]").click();
+        cy.get("[data-testid=pane][data-pane=0] [data-testid=pane-open-other]").click();
+        cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+        const oneRow = (kind: string) =>
+          cy
+            .get("[data-testid=pane] [data-testid=view-back]")
+            .should("have.length", 2)
+            .each(($b) =>
+              cy.wrap($b.closest("header")).should(($h) => {
+                expect($h[0].getBoundingClientRect().height, `${kind}: one row`).to.equal(48);
+                expectControlsInside($h[0], "button, h1, input");
+              }),
+            );
+        cy.get("[data-testid=map-search]").should("have.length", 2);
+        oneRow("map");
+        for (const i of [1, 0]) {
+          cy.get(`[data-testid=pane][data-pane=${i}] header h1`).click();
+          cy.get(`[data-testid=pane][data-pane=${i}]`).should("have.attr", "data-last-used", "true");
+          cy.get("[data-testid=nav-coverage]").click();
+          cy.get(`[data-testid=pane][data-pane=${i}] [data-testid=coverage-book]`).should("exist");
+        }
+        oneRow("coverage");
+        expectNoOverflow();
+        cy.get("[data-testid=pane-close]").first().click();
+        cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
+      });
+
       // The search's list (PLAN §53): "Aucune Date que la Chronologie puisse
       // montrer…" and "N'afficher que les résultats pour…" wrap inside it.
       it("keeps the Timeline search's list inside the screen, every line inside it", () => {

@@ -69,7 +69,7 @@ export function CoverageView() {
         <Badge variant="secondary" className="tabular-nums">
           {total} / {allChapters}
         </Badge>
-        <span className="ml-auto hidden truncate text-xs text-muted-foreground lg:inline">{t.coverage_hint}</span>
+        <span className="hidden min-w-0 flex-1 basis-0 truncate text-right text-xs text-muted-foreground lg:inline">{t.coverage_hint}</span>
       </ViewHeader>
       <div className="thin-scroll min-h-0 flex-1 overflow-auto p-6">
         <div className="grid max-w-5xl gap-8">
