@@ -26,7 +26,8 @@ describe("Dashboards list", () => {
     cy.get("[data-testid=dashboards-empty]").should("not.exist");
     rows().first().click();
     cy.get("[data-testid=dashboard-page]").should("be.visible");
-    cy.get("[data-testid=doc-title]").should("have.value", SAMPLE);
+    // The row went with the list: the focus lands on the opened page's title.
+    cy.get("[data-testid=dashboard-page] [data-testid=doc-title]").should("have.value", SAMPLE).and("have.focus");
   });
 
   it("puts the last used on this Device first, then the others by title", () => {
@@ -56,7 +57,7 @@ describe("Dashboards list", () => {
     // A real Enter, as a keyboard sends it: a synthetic one clicks nothing.
     for (const type of ["keyDown", "keyUp"])
       cdp("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
-    cy.get("[data-testid=doc-title]").should("have.value", SAMPLE);
+    cy.get("[data-testid=doc-title]").should("have.value", SAMPLE).and("have.focus");
   });
 
   it("says so when there is none, and offers New Dashboard", () => {
