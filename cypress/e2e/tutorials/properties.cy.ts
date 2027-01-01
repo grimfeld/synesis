@@ -87,9 +87,9 @@ describe("Tutorial: Properties & Dates", () => {
     // 3. A Date written as a reader says it is read, kept as typed, and shown under Dates.
     cy.tutorialStep(2);
     // Still on Ephesus, where `founded` waits under Dates for its first value.
-    // Two Dates in one value are not a Date: the preview says a Span is two.
-    cy.get("[data-testid=date-input-founded]").should("have.attr", "placeholder", "c. 1513 BCE").type("1050–1000 BCE");
-    cy.get("[data-testid=date-preview-founded]").should("have.attr", "data-error", "span_in_one_value");
+    // A range written backwards is not a Date: the preview says why.
+    cy.get("[data-testid=date-input-founded]").should("have.attr", "placeholder", "c. 1513 BCE").type("1000–1050 BCE");
+    cy.get("[data-testid=date-preview-founded]").should("have.attr", "data-error", "backwards_range");
     cy.get("[data-testid=date-input-founded]").clear().type("c. 1050 BCE");
     // Read as typed, before it is saved.
     cy.get("[data-testid=date-preview-founded]").should("contain", "c. 1050 BCE · year");

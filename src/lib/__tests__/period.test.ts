@@ -50,7 +50,7 @@ function dated(d: DocSummary, name: string, year: number | null): DatedProperty 
     doc: d,
     name,
     text: String(year),
-    date: year == null ? null : { year, month: null, day: null, certainty: "exact" },
+    date: year == null ? null : { year, month: null, day: null, certainty: "exact", last_year: null },
     precision: year == null ? null : "year",
   };
 }
@@ -191,7 +191,7 @@ describe("filterByPeriod", () => {
 describe("filterByPeriod with Places", () => {
   const anathoth = doc("anathoth", "place"); // no Span
   const ephesus = doc("ephesus", "place"); // no Span
-  const year = (y: number): BibleDate => ({ year: y, month: null, day: null, certainty: "exact" });
+  const year = (y: number): BibleDate => ({ year: y, month: null, day: null, certainty: "exact", last_year: null });
   const tie = (
     character: DocSummary,
     place: DocSummary,
@@ -313,7 +313,7 @@ describe("filterByPeriod with Places", () => {
 describe("filterByPeriod with a birth or a death Place", () => {
   const anathoth = doc("anathoth", "place"); // no Span
   const babylonCity = doc("babylon", "place"); // no Span
-  const year = (y: number): BibleDate => ({ year: y, month: null, day: null, certainty: "exact" });
+  const year = (y: number): BibleDate => ({ year: y, month: null, day: null, certainty: "exact", last_year: null });
   const life = (
     character: DocSummary,
     place: DocSummary,
@@ -540,6 +540,45 @@ describe("the edges of a Period", () => {
       period: period(bce(640), bce(580)),
     });
     expect(r.visible).toEqual([]);
+  });
+
+  it("keeps a range any part of which falls within it", () => {
+    // A coin struck at some moment in 180–100 BCE: one Date, a range.
+    const coin = doc("coin", "event");
+    const struck: DatedProperty = {
+      doc: coin,
+      name: "start",
+      text: "180–100 BCE",
+      date: { year: bce(180), month: null, day: null, certainty: "exact", last_year: bce(100) },
+      precision: "year",
+    };
+    const ids = (from: number, to: number) =>
+      filterByPeriod(itemsOf([struck], [], new Map()), {
+        ...NO_PERIOD_FILTER,
+        period: period(from, to),
+      }).visible.map((it) => it.doc.id);
+    // Its first year alone is outside these; its later years are in.
+    expect(ids(bce(120), bce(110))).toEqual(["coin"]);
+    expect(ids(bce(100), bce(100))).toEqual(["coin"]);
+    expect(ids(bce(200), bce(180))).toEqual(["coin"]);
+    // Wholly before it, or from the year after its last.
+    expect(ids(bce(99), bce(50))).toEqual([]);
+    expect(ids(bce(300), bce(181))).toEqual([]);
+  });
+
+  it("holds a birth Place through a birth given as a range", () => {
+    const born: PlaceTie = {
+      character: jeremiah,
+      place: jerusalem,
+      kind: "born",
+      event: null,
+      date: "660–650 BCE",
+      start: { year: bce(660), month: null, day: null, certainty: "exact", last_year: bce(650) },
+      end: { year: bce(660), month: null, day: null, certainty: "exact", last_year: bce(650) },
+    };
+    expect(tiesOf([born], [])).toEqual([
+      { doc: "jeremiah", place: "jerusalem", when: { from: bce(660), to: bce(650) } },
+    ]);
   });
 
   it("reads an open start as reaching back without limit", () => {

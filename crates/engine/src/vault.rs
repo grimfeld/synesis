@@ -4292,6 +4292,50 @@ mod tests {
         assert!(!v.index.parser_stale().unwrap());
     }
 
+    /// A range typed before a Date could be one was no Date to the old
+    /// parser. Opening that index re-reads the file, unchanged, into a range
+    /// on the Timeline.
+    #[test]
+    fn a_range_typed_before_the_upgrade_is_read_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("Characters")).unwrap();
+        let file = dir.path().join("Characters/david.md");
+        fs::write(&file, "---\ntype: character\nborn: 1107–1037 BCE\n---\n").unwrap();
+        let data = dir.path().join(".data");
+        let v = Vault::open(dir.path().join("."), &data, Lang::En).unwrap();
+        let local = v.local_dir.clone();
+        drop(v);
+        // As the first open left it, its id given.
+        let text = fs::read_to_string(&file).unwrap();
+
+        // The index as the build before parser version 5 left it: no
+        // `last_year`, and the range stored unread.
+        {
+            let conn = rusqlite::Connection::open(local.join("index.sqlite")).unwrap();
+            conn.execute_batch(
+                "DROP TABLE dates;
+                 CREATE TABLE dates(doc_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL,
+                   year INTEGER, month INTEGER, day INTEGER, certainty TEXT, sort_key REAL);
+                 INSERT INTO dates(doc_id, name, text) SELECT id, 'born', '1107–1037 BCE' FROM documents;
+                 PRAGMA user_version = 4;",
+            )
+            .unwrap();
+        }
+
+        let v = Vault::open(dir.path().join("."), &data, Lang::En).unwrap();
+        let tl = v.index.timeline().unwrap();
+        assert_eq!(tl.len(), 1, "the range is read and on the Timeline");
+        let born = tl[0].date.unwrap();
+        assert_eq!((born.year, born.last_year), (-1106, Some(-1036)));
+        assert_eq!(tl[0].text, "1107–1037 BCE");
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            text,
+            "no file rewritten"
+        );
+        assert!(!v.index.parser_stale().unwrap());
+    }
+
     #[test]
     fn linking_works_on_a_crlf_file() {
         // Windows-authored documents are CRLF throughout. The index measures

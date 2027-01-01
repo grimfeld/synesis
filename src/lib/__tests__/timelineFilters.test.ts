@@ -119,8 +119,8 @@ describe("openInTimeline", () => {
     matchedLanes(
       {
         rows: [
-          { doc: jeremiah, name: "born", text: "650 BC", date: { year: -650, month: null, day: null, certainty: "exact" }, precision: "year" },
-          { doc: baruch, name: "born", text: "640 BC", date: { year: -640, month: null, day: null, certainty: "exact" }, precision: "year" },
+          { doc: jeremiah, name: "born", text: "650 BC", date: { year: -650, month: null, day: null, certainty: "exact", last_year: null }, precision: "year" },
+          { doc: baruch, name: "born", text: "640 BC", date: { year: -640, month: null, day: null, certainty: "exact", last_year: null }, precision: "year" },
         ],
         links: [],
         characters: [],
@@ -162,8 +162,8 @@ describe("openInTimeline", () => {
       matchedLanes(
         {
           rows: [
-            { doc: jeremiah, name: "born", text: "650 BC", date: { year: -650, month: null, day: null, certainty: "exact" }, precision: "year" },
-            { doc: discovery, name: "date", text: "622 BC", date: { year: -622, month: null, day: null, certainty: "exact" }, precision: "year" },
+            { doc: jeremiah, name: "born", text: "650 BC", date: { year: -650, month: null, day: null, certainty: "exact", last_year: null }, precision: "year" },
+            { doc: discovery, name: "date", text: "622 BC", date: { year: -622, month: null, day: null, certainty: "exact", last_year: null }, precision: "year" },
           ],
           links: [{ event: "discovery", subject: "jeremiah", tie: "character" }],
           characters: [one],

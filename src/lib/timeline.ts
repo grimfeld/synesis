@@ -74,6 +74,15 @@ export function yearOf(d: BibleDate): number {
   return d.year + m + day;
 }
 
+/**
+ * Where a Date ends on the year axis, as the Period weighs it: a range's last
+ * year (ADR 0036), else `yearOf`. Its bar runs to the end of that year, one
+ * more.
+ */
+export function lastYearOf(d: BibleDate): number {
+  return d.last_year ?? yearOf(d);
+}
+
 /** The year as people say it: astronomical 0 is 1 BCE. */
 export function formatYear(y: number, t: { bce: string; ce: string }): string {
   const r = Math.round(y);

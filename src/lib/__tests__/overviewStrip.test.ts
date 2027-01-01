@@ -157,7 +157,7 @@ function doc(id: string): DocSummary {
 
 function dated(id: string, name: string, year: number | null): DatedProperty {
   const date: BibleDate | null =
-    year === null ? null : { year, month: null, day: null, certainty: "exact" };
+    year === null ? null : { year, month: null, day: null, certainty: "exact", last_year: null };
   return { doc: doc(id), name, text: `${year}`, date, precision: year === null ? null : "year" };
 }
 

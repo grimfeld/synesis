@@ -78,7 +78,7 @@ function date(
   month: number | null = null,
   day: number | null = null,
 ): BibleDate {
-  return { year, month, day, certainty };
+  return { year, month, day, certainty, last_year: null };
 }
 
 function dated(
@@ -103,10 +103,10 @@ describe("yearOf", () => {
   });
 
   it("places months and days inside the year", () => {
-    expect(yearOf({ year: 33, month: 1, day: 1, certainty: "exact" })).to.equal(33);
-    expect(yearOf({ year: 33, month: 7, day: null, certainty: "exact" })).to.be.closeTo(33.5, 0.01);
+    expect(yearOf({ year: 33, month: 1, day: 1, certainty: "exact", last_year: null })).to.equal(33);
+    expect(yearOf({ year: 33, month: 7, day: null, certainty: "exact", last_year: null })).to.be.closeTo(33.5, 0.01);
     // 14 Nisan 33 CE: part-way through the year, but still inside it.
-    const nisan = yearOf({ year: 33, month: 1, day: 14, certainty: "exact" });
+    const nisan = yearOf({ year: 33, month: 1, day: 14, certainty: "exact", last_year: null });
     expect(nisan).to.be.greaterThan(33);
     expect(nisan).to.be.lessThan(34);
   });
