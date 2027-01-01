@@ -8,8 +8,6 @@ import {
   useState,
 } from "react";
 import {
-  ArrowLeft,
-  ArrowRight,
   CircleAlert,
   Code,
   CircleHelp,
@@ -36,6 +34,7 @@ import { useEditorEnv } from "@/editor/useEditorEnv";
 import { DocHeader } from "@/components/DocHeader";
 import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { IconButton } from "@/components/IconButton";
+import { HistoryButtons } from "@/components/HistoryButtons";
 import { RightPanel } from "@/components/RightPanel";
 import { clippingCitation, clippingSourceName } from "@/lib/linkText";
 import { placesOfDocument } from "@/lib/placesOf";
@@ -292,23 +291,7 @@ export function DocView({ id }: { id: string }) {
               className="mx-1 data-vertical:h-4 data-vertical:self-center"
             />
           )}
-          <IconButton
-            label={t.back}
-            data-testid="doc-back"
-            shortcut={formatShortcut("Alt+ArrowLeft").join(" ")}
-            disabled={!s.canBack}
-            onClick={s.back}
-          >
-            <ArrowLeft />
-          </IconButton>
-          <IconButton
-            label={t.forward}
-            shortcut={formatShortcut("Alt+ArrowRight").join(" ")}
-            disabled={!s.canForward}
-            onClick={s.forward}
-          >
-            <ArrowRight />
-          </IconButton>
+          <HistoryButtons testid="doc" />
           {!isMobile && <TypeDot type={sum.type} className="mx-1.5" />}
           <span
             className="min-w-0 flex-1 truncate text-sm text-muted-foreground"

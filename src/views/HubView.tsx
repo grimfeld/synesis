@@ -4,8 +4,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import {
-  ArrowLeft,
-  ArrowRight,
   ArrowUp,
   CalendarPlus,
   ChevronDown,
@@ -70,7 +68,7 @@ import { lifePlaceDates, lifePlacesInProperties, type LifeDate } from "@/lib/tie
 import { useNames } from "@/lib/useNames";
 import { sitesInProperties } from "@/lib/placeSites";
 import { usePlaceSites } from "@/lib/usePlaceSites";
-import { formatShortcut, shortcut } from "@/lib/keys";
+import { shortcut } from "@/lib/keys";
 import {
   ancestorsOf,
   childKindFor,
@@ -128,6 +126,7 @@ import { PlaceLinkSection } from "@/components/PlaceLinkSection";
 import { PlaceVerses } from "@/components/PlaceVerses";
 import { PossibleSites } from "@/components/PossibleSites";
 import { IconButton } from "@/components/IconButton";
+import { HistoryButtons } from "@/components/HistoryButtons";
 import { FieldError, PanelTitle } from "@/components/Field";
 import {
   Backlinks,
@@ -333,22 +332,7 @@ export function HubView({ id }: { id: string }) {
           orientation="vertical"
           className="mx-1 data-vertical:h-4 data-vertical:self-center max-md:hidden"
         />
-        <IconButton
-          label={t.back}
-          shortcut={formatShortcut("Alt+ArrowLeft").join(" ")}
-          disabled={!s.canBack}
-          onClick={s.back}
-        >
-          <ArrowLeft />
-        </IconButton>
-        <IconButton
-          label={t.forward}
-          shortcut={formatShortcut("Alt+ArrowRight").join(" ")}
-          disabled={!s.canForward}
-          onClick={s.forward}
-        >
-          <ArrowRight />
-        </IconButton>
+        <HistoryButtons testid="hub" />
         <TypeDot type={type} className="mx-1.5 max-md:hidden" />
         <span
           className="min-w-0 flex-1 truncate text-sm text-muted-foreground"

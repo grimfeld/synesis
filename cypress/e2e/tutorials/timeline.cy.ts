@@ -169,8 +169,8 @@ describe("Tutorial: Timeline", () => {
     cy.tutorialNext();
 
     // 4. The Overview strip spans the whole chronology, whatever the filters;
-    //    dragging its window moves the view; Back steps back, never off the
-    //    Timeline.
+    //    dragging its window moves the view; Undo zoom or move steps back,
+    //    never off the Timeline; the page's Back leaves it.
     cy.tutorialStep(3);
     cy.get(plot).then(($svg) => {
       const all = view($svg);
@@ -186,11 +186,11 @@ describe("Tutorial: Timeline", () => {
         expect(Number($s.attr("data-to"))).to.equal(all.to);
       });
       cy.clearTimelineFilters();
-      // Back holds this visit's views: leaving the Timeline starts it again.
-      cy.get("[data-testid=tl-back]").should("not.be.disabled");
+      // Undo zoom or move holds this visit's views: leaving the Timeline starts it again.
+      cy.get("[data-testid=tl-undo]").should("not.be.disabled");
       cy.get("[data-testid=nav-coverage]").click();
       cy.get("[data-testid=nav-timeline]").click();
-      cy.get("[data-testid=tl-back]").should("be.disabled");
+      cy.get("[data-testid=tl-undo]").should("be.disabled");
       cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
       cy.get("[data-testid=tl-zoom-in]").click();
       cy.get(plot).then(($z) => {
@@ -203,11 +203,18 @@ describe("Tutorial: Timeline", () => {
           expect(view($m).from).to.be.greaterThan(zoomed.from);
           expect(view($m).span).to.be.closeTo(zoomed.span, 2);
         });
-        cy.get("[data-testid=tl-back]").click();
+        cy.get("[data-testid=tl-undo]").click();
         cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(zoomed));
-        cy.get("[data-testid=tl-back]").click();
+        cy.get("[data-testid=tl-undo]").click();
         cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(all));
-        cy.get("[data-testid=tl-back]").should("be.disabled");
+        cy.get("[data-testid=tl-undo]").should("be.disabled");
+        cy.get("h1").should("contain", "Timeline");
+        // Back, the straight arrow in the header as the step's Command link,
+        // leaves for the page before; Forward comes back.
+        cy.get("[data-testid=view-back]").should("not.be.disabled");
+        cy.tutorialCommand("nav.back");
+        cy.get("h1").should("contain", "Coverage");
+        cy.get("[data-testid=view-forward]").click();
         cy.get("h1").should("contain", "Timeline");
       });
     });
@@ -310,8 +317,8 @@ describe("Tutorial: Timeline", () => {
     active(0);
     cy.tutorialNext();
 
-    // 7. A Period moves the view to it and narrows to what overlaps it; Back
-    //    returns; its ✕ leaves the years where they are; "Use the years on
+    // 7. A Period moves the view to it and narrows to what overlaps it; Undo
+    //    zoom or move returns; its ✕ leaves the years where they are; "Use the years on
     //    screen" sets it without moving.
     cy.tutorialStep(6);
     const outside = "[data-testid=tl-strip-outside]";
@@ -327,7 +334,7 @@ describe("Tutorial: Timeline", () => {
       cy.get("[data-testid=period-text]").should("contain", "1100–1000 BCE");
       cy.get(outside).should("have.length", 2);
       lane("David").should("exist");
-      cy.get("[data-testid=tl-back]").click();
+      cy.get("[data-testid=tl-undo]").click();
       cy.get(plot).should(($v) => expect(view($v)).to.deep.equal(all));
     });
     // The whole chronology on screen: who is missing is left out by the Period.

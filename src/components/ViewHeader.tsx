@@ -4,19 +4,32 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { TutorialButton } from "@/components/TutorialPanel";
 import { PaneButtons } from "@/components/Panes";
+import { HistoryButtons } from "@/components/HistoryButtons";
+import { useIsMobile } from "@/hooks/use-mobile";
 import type { TutorialPlace } from "@/lib/tutorials";
 import type { DeviceKind } from "@/lib/syncRules";
 
 /**
- * Top bar shared by every whole-pane view: sidebar toggle, title, then any
- * controls, then the view's Tutorials behind a "?" (PLAN §25.1).
+ * Top bar shared by every whole-pane view: sidebar toggle, Back and Forward
+ * in this Pane (spec #580), title, then any controls, then the view's
+ * Tutorials behind a "?" (PLAN §25.1). On a phone the separator, the view's
+ * icon and Forward leave, so Back fits beside every control the view has.
  */
 export function ViewHeader({ title, icon, children, className, tutorials, deviceKind }: { title?: ReactNode; icon?: ReactNode; children?: ReactNode; className?: string; tutorials?: TutorialPlace; deviceKind?: DeviceKind }) {
+  const isMobile = useIsMobile();
   return (
-    <header className={cn("flex h-12 shrink-0 items-center gap-2 border-b bg-background px-3", className)}>
+    // A container, so a control can follow the header's width rather than the
+    // screen's: a Pane beside another is as narrow as a phone.
+    <header className={cn("@container/view-header flex h-12 shrink-0 items-center gap-2 border-b bg-background px-3", className)}>
       <SidebarTrigger className="-ml-1" />
-      <Separator orientation="vertical" className="mr-1 data-vertical:h-4 data-vertical:self-center" />
-      {icon && <span className="text-muted-foreground [&_svg]:size-4">{icon}</span>}
+      {/* In a narrow Pane too, the separator and the icon give Back and Forward their room. */}
+      {!isMobile && <Separator orientation="vertical" className="mr-1 data-vertical:h-4 data-vertical:self-center @max-[32rem]/view-header:hidden" />}
+      <HistoryButtons testid="view" forward={!isMobile} />
+      {icon && !isMobile && (
+        <span data-testid="view-icon" className="text-muted-foreground @max-[32rem]/view-header:hidden [&_svg]:size-4">
+          {icon}
+        </span>
+      )}
       {title && <h1 className="min-w-0 truncate text-sm font-semibold">{title}</h1>}
       {children}
       {tutorials && <TutorialButton place={tutorials} deviceKind={deviceKind} className={children ? undefined : "ml-auto"} />}
