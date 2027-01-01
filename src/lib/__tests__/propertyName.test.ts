@@ -206,7 +206,14 @@ describe("People, the word the user reads for `characters` (#593)", () => {
       reason: "taken",
       name: "characters",
       type: "list",
+      typed: "People",
     });
+  });
+
+  it("is named as the user typed it when refused, not as `characters`", () => {
+    const message = nameProblem(checkNewProperty(" people ", vault, "date"), en);
+    expect(message).toContain("“people”");
+    expect(message).not.toContain("characters");
   });
 });
 
