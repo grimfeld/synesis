@@ -5,6 +5,7 @@
 // under the box only add or remove that token. So what the user sees typed is
 // always what is being searched, and a filter can be typed as fast as clicked.
 import type { DocType } from "./api";
+import type { Dict } from "@/i18n/en";
 
 /** One chip: a key the user can type after `type:`, and what it searches. */
 export interface TypeFilter {
@@ -64,19 +65,14 @@ export function typeAliases(type: DocType): string[] {
   return TYPE_FILTERS.filter((f) => f.types.includes(type)).flatMap((f) => f.aliases ?? []);
 }
 
-/** The words of the app language `paletteTypeNames` reads. */
-export interface TypeWords {
-  scripture: string;
-  types: Record<DocType, string>;
-  types_plural: Record<DocType, string>;
-}
-
 /**
  * The app language's names for each filter, singular and plural, as
  * `parsePaletteQuery` takes them: the words the chips show, so `type:people`
  * works in English and `type:personnages` in French.
  */
-export function paletteTypeNames(t: TypeWords): Record<string, string> {
+export function paletteTypeNames(
+  t: Pick<Dict, "scripture" | "types" | "types_plural">,
+): Record<string, string> {
   const out: Record<string, string> = { [t.scripture]: "scripture" };
   for (const f of TYPE_FILTERS)
     for (const ty of f.types) {
