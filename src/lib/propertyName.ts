@@ -29,6 +29,12 @@ const LINE_BREAK = /^[\n\r\u0085\u2028\u2029]$/u;
 /** Indicators that change what a plain scalar is when it starts with one. */
 const INDICATOR = /^[-?&*!|>%@`]/;
 /** Scalars YAML reads as a boolean, a null or a number, not as a string. */
+/**
+ * Built-in names the user reads under another word (#593): the app says
+ * People where files say `characters`. Matched as stored names are, by
+ * `fold`, and only when the Vault has no Property of that name itself.
+ */
+const READ_AS: ReadonlyMap<string, string> = new Map([["people", "characters"]]);
 const VALUE =
   /^(?:true|false|null|~|[-+]?(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:e[-+]?\d+)?|0x[\da-f_]+|0o[0-7_]+|[-+]?\.inf|\.nan)$/i;
 
@@ -39,6 +45,8 @@ const VALUE =
  * YAML cannot hold as a plain key is refused, with the character to blame. A
  * name the Vault already knows apart from case or accents — a built-in such
  * as `born`, or one in its schema — is that name, spelt as the Vault has it.
+ * "People", the word the app shows for `characters`, is `characters`, unless
+ * the Vault has a `people` Property of its own.
  *
  * `known` is the type the Vault already gives that name, if any. With `fixed`
  * — the type the caller is adding, such as a Date — a name typed otherwise
@@ -58,7 +66,7 @@ export function checkNewProperty(
   if (VALUE.test(typed)) return { ok: false, reason: "value", name: typed };
   const reserved = sameName(typed, RESERVED_PROPERTIES);
   if (reserved) return { ok: false, reason: "reserved", name: reserved };
-  const name = sameName(typed, Object.keys(types)) ?? typed;
+  const name = sameName(typed, Object.keys(types)) ?? READ_AS.get(fold(typed)) ?? typed;
   const known = Object.hasOwn(types, name) ? types[name] : undefined;
   if (fixed && known && known !== fixed) return { ok: false, reason: "taken", name, type: known };
   return { ok: true, name, known };
