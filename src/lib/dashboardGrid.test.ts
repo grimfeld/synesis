@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampToGrid, newCardId, placeNew, restoreAt, settle } from "./dashboardGrid";
+import { clampToGrid, isOneColumn, moveInOrder, newCardId, placeNew, readingOrder, restoreAt, settle } from "./dashboardGrid";
 
 type Box = { id: string; x: number; y: number; w: number; h: number };
 const box = (id: string, x: number, y: number, w = 1, h = 1): Box => ({ id, x, y, w, h });
@@ -87,5 +87,66 @@ describe("newCardId", () => {
     for (let i = 0; i < 50; i++) ids.add(newCardId([...taken, ...[...ids].map((id) => box(id, 0, 0))]));
     expect(ids.size).toBe(50);
     expect([...ids].some((id) => id === "c1" || id.startsWith("#"))).toBe(false);
+  });
+});
+
+describe("readingOrder", () => {
+  it("reads the grid row by row, left to right, whatever the order in the file", () => {
+    const cards = [box("c", 0, 2, 4, 1), box("b", 2, 0, 2, 2), box("a", 0, 0, 2, 1), box("d", 0, 1, 2, 1)];
+    expect(readingOrder(cards).map((c) => c.id)).toEqual(["a", "b", "d", "c"]);
+  });
+
+  it("keeps the cards themselves, and leaves the list it was given alone", () => {
+    const cards = [box("b", 1, 0), box("a", 0, 0)];
+    const out = readingOrder(cards);
+    expect(out[0]).toBe(cards[1]);
+    expect(cards.map((c) => c.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("moveInOrder", () => {
+  const order = (cards: Box[]) => readingOrder(cards).map((c) => c.id);
+
+  it("moves a card up before the one it followed, taking its place", () => {
+    const cards = [box("a", 0, 0, 2, 2), box("b", 2, 0, 2, 2), box("c", 0, 2, 2, 2)];
+    const out = moveInOrder(cards, "c", -1, 4);
+    expect(order(out)).toEqual(["a", "c", "b"]);
+    expect(places(out)).toEqual(["a@0,0 2x2", "b@2,2 2x2", "c@2,0 2x2"]);
+  });
+
+  it("moves a card down after the one that followed it", () => {
+    const cards = [box("a", 0, 0, 2, 1), box("b", 0, 1, 2, 1), box("c", 0, 2, 2, 1)];
+    expect(order(moveInOrder(cards, "a", 1, 4))).toEqual(["b", "a", "c"]);
+  });
+
+  it("swaps cards of different widths, in one column's order", () => {
+    const cards = [box("a", 0, 0, 4, 1), box("b", 3, 1, 1, 3)];
+    expect(order(moveInOrder(cards, "b", -1, 4))).toEqual(["b", "a"]);
+    expect(order(moveInOrder(cards, "a", 1, 4))).toEqual(["b", "a"]);
+  });
+
+  it("keeps a wide card going up inside the columns", () => {
+    const cards = [box("a", 0, 0), box("b", 2, 0), box("c", 0, 1, 4, 1)];
+    const out = moveInOrder(cards, "c", -1, 4);
+    expect(places(out)).toEqual(["a@0,1 1x1", "b@2,1 1x1", "c@0,0 4x1"]);
+    expect(order(out)).toEqual(["c", "a", "b"]);
+  });
+
+  it("leaves the first card's way up and the last card's way down as they are", () => {
+    const cards = [box("a", 0, 0), box("b", 0, 1)];
+    expect(moveInOrder(cards, "a", -1, 4)).toEqual(cards);
+    expect(moveInOrder(cards, "b", 1, 4)).toEqual(cards);
+  });
+});
+
+describe("isOneColumn", () => {
+  it("lays cards out in one column on a phone, or when the Pane is too narrow for the grid", () => {
+    expect(isOneColumn({ phone: true, width: 1200 })).toBe(true);
+    expect(isOneColumn({ phone: false, width: 400 })).toBe(true);
+    expect(isOneColumn({ phone: false, width: 900 })).toBe(false);
+  });
+
+  it("keeps the grid while the width is not yet measured", () => {
+    expect(isOneColumn({ phone: false, width: null })).toBe(false);
   });
 });

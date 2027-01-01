@@ -141,6 +141,37 @@ describe("Locale layout", () => {
         });
       }
 
+      // A Dashboard's cards in Edit (spec #615): one column, each card with a
+      // long title, its buttons to move and resize it, Set up and Remove, at
+      // 390px and on the narrowest phone, 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Dashboard's cards in Edit inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const title = "Paul's journeys, from Antioch to Rome";
+          const card = (id: string, x: number, y: number, cardTitle: string) => ({ id, kind: "document", title: cardTitle, x, y, w: 2, h: 2, choices: {} });
+          cy.bridge<{ summary: { id: string; path: string } }>("create_document", { docType: "dashboard", title, fields: {} }).then(({ summary }) =>
+            cy.task("file:write", {
+              path: `${VAULT}/${summary.path.replace(/\.md$/, ".dashboard.json")}`,
+              text: JSON.stringify({
+                page: summary.id,
+                cards: [
+                  card("a", 0, 0, "The congregations Paul wrote to, in the order of his letters"),
+                  card("b", 2, 0, ""),
+                ],
+              }),
+            }),
+          );
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
+          expectNoOverflow();
+          cy.get("[data-testid=dashboard-edit]").click();
+          cy.get("[data-testid=card-arrange]").should("have.length", 2).first().should("be.visible");
+          cy.get("[data-testid=dashboard-add-card]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // The Dashboards list (spec #614): long titles, and with none, the
       // sentence saying so and New Dashboard, at 390px and 320px.
       for (const width of [390, 320]) {

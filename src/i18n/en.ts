@@ -759,6 +759,19 @@ export const en = {
     document_pick: "Find a page by its title",
     document_missing: (title: string) => `“${title}” is no longer in this Vault: it was deleted.`,
     document_missing_unnamed: "The page this card showed is no longer in this Vault: it was deleted.",
+    card_move_up: "Move card up",
+    card_move_down: "Move card down",
+    card_shorter: "Make card shorter",
+    card_taller: "Make card taller",
+    /** Said after a card moved from the keyboard, on a computer. */
+    card_place: (col: number, row: number) => `Column ${col}, row ${row}`,
+    /** Said after a card was resized from the keyboard, on a computer. */
+    card_size: (w: number, h: number) =>
+      `${w} column${w === 1 ? "" : "s"} wide, ${h} row${h === 1 ? "" : "s"} tall`,
+    /** Said after a card moved up or down, in one column. */
+    card_position: (n: number, total: number) => `Card ${n} of ${total}`,
+    /** Said after a card got shorter or taller, in one column. */
+    card_height: (h: number) => `${h} row${h === 1 ? "" : "s"} tall`,
   },
   reading_trail: "Reading trail",
   no_trail: "Nothing cited from this Source yet.",
