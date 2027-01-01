@@ -11,6 +11,7 @@ import { emptyLand, holdOnMap } from "../support/mapPoint";
 import { eventSheet, eventsLane, laneOf, pickSheet, subjects, unseeWheelHint } from "../support/timeline";
 import { en } from "../../src/i18n/en";
 import { fr } from "../../src/i18n/fr";
+import { VAULT } from "../support/engine";
 
 const named = /^locales\.(en|fr)\.cy\.ts$/.exec(Cypress.spec.name)?.[1] as "en" | "fr" | undefined;
 if (!named) throw new Error(`no language in the spec's name: ${Cypress.spec.name}`);
@@ -80,6 +81,32 @@ describe("Locale layout", () => {
         cy.get("[data-testid=settings-sync]").scrollIntoView().should("be.visible");
         expectNoOverflow();
       });
+
+      // A Dashboard's page (spec #614): its title beside Edit, long Tags, its
+      // introduction in and out of Edit, and the word that its cards file
+      // cannot be read, at 390px and on the narrowest phone, 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Dashboard's page inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const title = "The Acts of the Apostles, from Jerusalem to Rome, journey by journey";
+          cy.bridge<{ summary: { path: string } }>("create_document", {
+            docType: "dashboard",
+            title,
+            fields: { tags: ["missionary-journeys-of-the-apostle-paul", "early-congregation"] },
+            body: "What the congregation lived through, from Pentecost to Paul's house arrest in Rome (Acts 2:1–28:31).\n",
+          }).then(({ summary }) =>
+            cy.task("file:write", { path: `${VAULT}/${summary.path.replace(/\.md$/, ".dashboard.json")}`, text: "{" }),
+          );
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=dashboard-intro]").should("be.visible");
+          cy.get("[data-testid=dashboard-cards-unreadable]").should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=dashboard-edit]").click();
+          cy.get("[data-testid=dashboard-intro] .cm-content").should("have.attr", "contenteditable", "true");
+          expectNoOverflow();
+        });
+      }
 
       // The Copernicus licence (Article 6) asks for its notice word for word and
       // a sentence on its organisations' liability in the legal notice: About

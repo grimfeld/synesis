@@ -27,6 +27,7 @@ export const TYPE_FILTERS: TypeFilter[] = [
   { key: "concept", types: ["concept"] },
   { key: "event", types: ["event"] },
   { key: "journey", types: ["journey"] },
+  { key: "dashboard", types: ["dashboard"] },
 ];
 
 export interface PaletteQuery {

@@ -732,6 +732,15 @@ export const en = {
     "The Board could not be saved. Your change is kept here and will be saved with your next edit.",
   board_load_failed: "The Board could not be read from the Vault.",
   board_load_retry: "Try again",
+  /** A Dashboard's own page (spec #614): its Edit toggle, introduction and cards. */
+  dashboard: {
+    edit: "Edit",
+    intro: "Introduction",
+    intro_placeholder: "Write an introduction: what this study is about and what it gathers.",
+    cards: "Cards",
+    cards_unreadable: "This Dashboard's cards file could not be read. It is left as it is.",
+    cards_retry: "Try again",
+  },
   reading_trail: "Reading trail",
   no_trail: "Nothing cited from this Source yet.",
   child_sources: "Contains",

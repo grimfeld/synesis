@@ -7,6 +7,7 @@ import { matchShortcut, typingInField } from "./lib/keys";
 import { AppSidebar } from "./components/AppSidebar";
 import { Dialogs } from "./components/Dialogs";
 import { DocView } from "./views/DocView";
+import { DashboardView } from "./views/DashboardView";
 import { DeliveryView } from "./views/DeliveryView";
 import { HubView } from "./views/HubView";
 import { TimelineView } from "./views/TimelineView";
@@ -84,6 +85,7 @@ function PaneView() {
       return <HomeView />;
     case "doc": {
       const type = s.docsById.get(s.view.id)?.type;
+      if (type === "dashboard") return <DashboardView key={s.view.id} id={s.view.id} />;
       return type && HUB_TYPES.includes(type) ? (
         <HubView key={s.view.id} id={s.view.id} />
       ) : (
