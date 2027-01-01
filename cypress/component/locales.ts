@@ -1472,8 +1472,34 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // A Composition's tabs (spec #582): "Diagramme" is the longest, longer
+      // than the "Tableau" it replaced. On a phone Split is hidden, so Talk
+      // and Diagram share the header at 390px and on the narrowest, 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Composition's tabs inside the header at ${width}px`, () => {
+          const t = lang === "en" ? en : fr;
+          cy.viewport(width, 740);
+          cy.openDoc("Talk on endurance");
+          cy.get("[data-testid=tab-board]").should("have.text", t.board_tab_board);
+          cy.get("[data-testid=tab-split]").should("not.exist");
+          for (const tab of ["board", "talk"] as const) {
+            cy.get(`[data-testid=tab-${tab}]`).click().should("have.attr", "aria-selected", "true");
+            cy.get("[role=tablist] [role=tab]").each(($tab) => {
+              const el = $tab[0];
+              const list = el.closest("[role=tablist]")!.getBoundingClientRect();
+              const box = el.getBoundingClientRect();
+              expect(el.scrollWidth, `${el.textContent} fits its tab`).to.be.lte(el.clientWidth + 1);
+              expect(box.left, `${el.textContent} starts inside the tabs`).to.be.gte(list.left - 1);
+              expect(box.right, `${el.textContent} ends inside the tabs`).to.be.lte(list.right + 1);
+              expect(list.right, "the tabs inside the screen").to.be.lte(width + 1);
+            });
+            expectNoOverflow();
+          }
+        });
+      }
+
       it("keeps the header and both sides of a split inside a desktop window", () => {
-        // "Côte à côte" is the longest tab, next to "Discours" and "Tableau".
+        // "Côte à côte" is the longest tab, next to "Discours" and "Diagramme".
         cy.viewport(1280, 720);
         cy.openDoc("Talk on endurance");
         cy.get("[data-sidebar=trigger]").first().click();
