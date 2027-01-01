@@ -573,6 +573,8 @@ describe("spotEventFields", () => {
     const syria = { ...doc("Antioch", "place"), id: "syria", path: "places/syria/Antioch.md" };
     const fields = spotEventFields("33 CE", lane(syria, []), [pisidia, syria]);
     expect(fields.place).toBe("Antioch");
+    // The dialog's Place picker leaves out the one filled in, by its id.
+    expect(fields.place_id).toBe("syria");
     expect(written(fields)).toEqual({ start: "33 CE", place: "[[places/syria/Antioch|Antioch]]" });
     // Another Place typed in the dialog clears the link (Dialogs.tsx): the name typed wins.
     expect(written({ ...fields, place: "Ephesus", place_link: "" })).toEqual({

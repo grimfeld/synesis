@@ -28,3 +28,8 @@ export function realTap(el: HTMLElement) {
   cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
   cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
+
+/** A turn of the mouse wheel over `el`, down by `deltaY`. */
+export function realWheel(el: HTMLElement, deltaY: number) {
+  cdp("Input.dispatchMouseEvent", { type: "mouseWheel", ...screenPoint(el), deltaX: 0, deltaY });
+}

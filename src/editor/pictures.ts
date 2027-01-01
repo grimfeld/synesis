@@ -103,6 +103,12 @@ export const pictureHost = Facet.define<PictureHost, PictureHost | null>({
 
 /** Data URLs already read, by target. Only hits: a miss is asked again. */
 const cache = new Map<string, string>();
+
+/** The Vault is changing: another may have its own Picture of the same name. */
+export function forgetPictures() {
+  cache.clear();
+}
+
 /** Bumped when Pairing delivers pictures, so every widget draws afresh. */
 let arrivals = 0;
 const picturesArrived = StateEffect.define<null>();

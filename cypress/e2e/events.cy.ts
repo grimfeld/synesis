@@ -117,7 +117,8 @@ describe("Events and Dates", () => {
       cy.openApp();
       cy.runCommand("New Event");
       cy.get("[data-testid=new-doc-form] input").first().type("The riot");
-      cy.get("[data-testid=event-place]").type("Ephesus");
+      cy.get("[data-testid=new-place-add]").click();
+      cy.get("[data-testid=tie-picker-input]").type("Ephesus");
       // One of the two: whichever is picked, its own path is linked.
       cy.docByTitle("Ephesus").then((picked) => {
         cy.get(`[data-testid=picker-option][data-id=${picked.id}]`).click();

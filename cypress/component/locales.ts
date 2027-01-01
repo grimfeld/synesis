@@ -1747,10 +1747,10 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
-      // The New Event dialog's Characters (spec #362): long names wrap, each
+      // The New Event dialog's Place and Characters (spec #362): long names wrap, each
       // with its × beside it; "Ajouter un Personnage" wraps rather than
       // widening the dialog, and its picker is a bottom Sheet.
-      it("keeps the New Event dialog's Characters inside the dialog on a phone", () => {
+      it("keeps the New Event dialog's Place and Characters inside the dialog on a phone", () => {
         cy.bridge("create_document", {
           docType: "character",
           title: "Trophimus the Ephesian who went up with Paul to Jerusalem",
@@ -1761,6 +1761,15 @@ describe("Locale layout", () => {
         cy.get("[data-testid=sidebar-search]").click();
         cy.get("[data-testid=palette] input[cmdk-input]").type(">event");
         cy.get("[data-testid=palette] [cmdk-item][data-value='create.event']").first().click();
+        // Its Place (« Ajouter un Lieu », then « Changer de Lieu ») beside a long name, from the same Sheet.
+        cy.get("[data-testid=new-place-add]").scrollIntoView().click();
+        cy.get("[data-testid=new-place-picker]").should("have.attr", "data-shell", "sheet");
+        cy.get("[data-testid=tie-picker-input]").type("The harbour of Miletus where the elders of Ephesus wept");
+        cy.get("[data-testid=picker-create]").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=picker-create]").click();
+        cy.get("[data-testid=new-place-picker]").should("not.exist");
+        cy.get("[data-testid=new-place-remove]").scrollIntoView().should("be.visible");
         cy.get("[data-testid=new-characters-add]").scrollIntoView().should("be.visible");
         expectNoOverflow();
         for (const name of ["Trophimus", "Timothy"]) {

@@ -426,9 +426,6 @@ describe("Dialogs", () => {
       cy.get("[data-testid=new-doc-type-clipping]").click();
       cy.get("[data-testid=source-picker]").type("Cy Book");
       inFlow();
-      cy.get("[data-testid=new-doc-type-event]").click();
-      cy.get("[data-testid=event-place]").focus();
-      inFlow();
     });
   });
 

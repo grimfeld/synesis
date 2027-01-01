@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { CalendarPicker } from "@/components/CalendarPicker";
 import { AddSource } from "@/components/CompositionSources";
-import { CharacterPicker, TieListField } from "@/components/TieSection";
+import { CharacterPicker, PlaceField, TieListField } from "@/components/TieSection";
 import { cn } from "cn";
 import {
   api,
@@ -1387,26 +1387,23 @@ const TYPE_FIELDS: Record<
       </Field>
     </div>
   ),
-  event: ({ f, set, t }) => (
+  event: ({ f, set, s, t }) => (
     <>
       <SpanFields f={f} set={set} type="event" />
-      <Field label={t.types.place}>
-        {/* The page picked is kept, and linked at Create as `tieEntry` links
-            it: a path link when another Place shares its title (spec #455). */}
-        <DocPicker
-          types={["place"]}
-          value={f.place ?? ""}
-          onChange={(_, doc) => {
-            for (const [k, v] of Object.entries(eventPlaceFields(doc))) set(k, v);
-            // A change here drops an earlier link (the Timeline's Lane, #446):
-            // the Place picked is linked at Create (`withPlaceLink`).
-            set("place_link", "");
-          }}
-          placeholder="(optional)"
-          testId="event-place"
-          inlineList
-        />
-      </Field>
+      {/* The page picked is kept, and linked at Create as `tieEntry` links
+          it: a path link when another Place shares its title (spec #455). */}
+      <PlaceField
+        value={f.place ? { id: f.place_id ?? "", title: f.place, entry: f.place_link || f.place } : null}
+        onChange={(doc) => {
+          for (const [k, v] of Object.entries(eventPlaceFields(doc ?? undefined))) set(k, v);
+          // A change here drops an earlier link (the Timeline's Lane, #446):
+          // the Place picked is linked at Create (`withPlaceLink`).
+          set("place_link", "");
+        }}
+        testId="new-place"
+        // The page open behind the dialog, as for a new Place (PLAN §40).
+        page={s.view.kind === "doc" ? s.view.id : undefined}
+      />
       {/* Several Characters, each a link (`tieEntry`), written as a list.
           A group, not a <label>: a click on a picked name must not reach
           its ×, the label's first control. */}

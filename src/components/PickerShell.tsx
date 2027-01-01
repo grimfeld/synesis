@@ -174,6 +174,10 @@ export function PickerShell({
         // button: that is not the person leaving the picker.
         onFocusOutside={triggerless ? (e) => e.preventDefault() : undefined}
         onEscapeKeyDown={keepForQuestion}
+        // Opened from a modal dialog, it stands outside it: the dialog's scroll
+        // lock, which listens on the document, would keep its list from scrolling.
+        onWheel={(e) => e.stopPropagation()}
+        onTouchMove={(e) => e.stopPropagation()}
         data-testid={testId}
         data-shell="popover"
         className={cn("w-80 max-w-[calc(100vw-2rem)]", className)}

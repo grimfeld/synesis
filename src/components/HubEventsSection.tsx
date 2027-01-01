@@ -36,7 +36,7 @@ import { TypeDot } from "@/components/DocLink";
 import { Field, FieldError, PanelTitle } from "@/components/Field";
 import { IconButton, REMOVE_BUTTON } from "@/components/IconButton";
 import { PickerShell } from "@/components/PickerShell";
-import { CharacterPicker, PlacePicker, TieListField } from "@/components/TieSection";
+import { CharacterPicker, PlaceField, TieListField } from "@/components/TieSection";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -285,7 +285,7 @@ function EventPicker({
  *
  * Test ids, each after `prefix` (`hub-event-form` by default): the form
  * itself, `-title`, `-start` / `-end` (and their `-date-picker-*`), `-place`
- * (`-row`, `-remove`, `-add`, `-picker`), `-characters` (as
+ * (as `PlaceField`), `-characters` (as
  * `TieListField`), `-create`, `-cancel`, `-error`.
  */
 export function EventFormView({
@@ -309,7 +309,6 @@ export function EventFormView({
   const s = useStore();
   const { busy, once } = useOnce();
   const [error, setError] = useState<string | null>(null);
-  const [placeOpen, setPlaceOpen] = useState(false);
   const set = (patch: Partial<EventForm>) => onChange({ ...form, ...patch });
   const ready = form.title.trim() !== "";
 
@@ -352,63 +351,13 @@ export function EventFormView({
         type="event"
         prefix={prefix}
       />
-      {/* Groups, not <label>s: a click on a picked name must not reach its ×. */}
-      <div role="group" aria-labelledby={`${prefix}-place-label`} className="grid min-w-0 gap-1.5">
-        <span id={`${prefix}-place-label`} className="text-xs font-medium text-muted-foreground">
-          {t.types.place}
-        </span>
-        <div data-testid={`${prefix}-place`} className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {form.place && (
-            <span data-testid={`${prefix}-place-row`} data-id={form.place.id} className="inline-flex max-w-full min-w-0 items-center">
-              <span
-                title={form.place.entry}
-                className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-sm"
-              >
-                <TypeDot type="place" />
-                <span className="min-w-0 break-words">{form.place.title}</span>
-              </span>
-              <IconButton
-                label={t.ties_edit.remove(form.place.title)}
-                size="icon-xs"
-                data-testid={`${prefix}-place-remove`}
-                className={REMOVE_BUTTON}
-                onClick={() => set({ place: null })}
-              >
-                <X />
-              </IconButton>
-            </span>
-          )}
-          <PickerShell
-            label={form.place ? t.ties_edit.change_place : t.ties_edit.add_place}
-            testId={`${prefix}-place-picker`}
-            open={placeOpen}
-            onOpenChange={setPlaceOpen}
-            trigger={
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                data-testid={`${prefix}-place-add`}
-                className="h-auto min-h-7 max-w-full text-left whitespace-normal"
-              >
-                <Plus />
-                {form.place ? t.ties_edit.change_place : t.ties_edit.add_place}
-              </Button>
-            }
-          >
-            <div className="grid min-w-0 gap-2">
-              <PlacePicker
-                page={page}
-                exclude={new Set(form.place ? [form.place.id] : [])}
-                onPick={(d) => {
-                  setPlaceOpen(false);
-                  set({ place: { id: d.id, title: d.title, entry: tieEntry(d, s.docs) } });
-                }}
-              />
-            </div>
-          </PickerShell>
-        </div>
-      </div>
+      <PlaceField
+        value={form.place}
+        onChange={(d) => set({ place: d && { id: d.id, title: d.title, entry: tieEntry(d, s.docs) } })}
+        testId={`${prefix}-place`}
+        page={page}
+      />
+      {/* A group, not a <label>: a click on a picked name must not reach its ×. */}
       <div role="group" aria-labelledby={`${prefix}-characters-label`} className="grid min-w-0 gap-1.5">
         <span id={`${prefix}-characters-label`} className="text-xs font-medium text-muted-foreground">
           {propertyLabel("characters", t)}

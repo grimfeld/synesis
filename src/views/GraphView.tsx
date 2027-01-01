@@ -21,6 +21,7 @@ import {
 } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { capture } from "@/lib/usePanZoom";
+import { useWheel } from "@/lib/useWheel";
 import { deliverLatest } from "@/lib/latest";
 import { useT } from "@/i18n";
 import { TypeDot } from "@/components/DocLink";
@@ -580,7 +581,7 @@ export function GraphView({ focus }: { focus?: string } = {}) {
     }
     drag.current = { node: null, panning: false, lx: 0, ly: 0, moved: false };
   };
-  const onWheel = (e: React.WheelEvent) => {
+  useWheel(canvas, (e) => {
     touched.current = true;
     const r = canvas.current!.getBoundingClientRect();
     const mx = e.clientX - r.left,
@@ -592,7 +593,7 @@ export function GraphView({ focus }: { focus?: string } = {}) {
     v.y = my - ((my - v.y) * nk) / v.k;
     v.k = nk;
     schedule();
-  };
+  });
   const openNode = (n: N) => {
     if (n.doc_id) return s.openDoc(n.doc_id);
     const m = /^s:(\d+)(?::(\d+))?(?::(\d+))?$/.exec(n.id);
@@ -737,7 +738,6 @@ export function GraphView({ focus }: { focus?: string } = {}) {
         onPointerUp={onUp}
         onPointerCancel={onUp}
         onPointerLeave={(e) => e.pointerType === "mouse" && onUp(e)}
-        onWheel={onWheel}
       />
     </div>
   );
