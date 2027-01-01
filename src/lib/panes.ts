@@ -204,6 +204,65 @@ export function panesReducer(s: PanesState, a: PaneAction): PanesState {
 }
 
 /**
+ * Tabs (spec #642): what is open together in a Window, one arrangement of
+ * Panes per tab, one tab shown at a time. Each tab is a whole `PanesState`
+ * (its Panes, their histories, its last-used Pane and divider), so switching
+ * tabs brings all of it back. Pane actions go to the tab shown.
+ */
+export interface Tab extends PanesState {
+  /** Which tab this is, for as long as it is open: the row keys it by this. Never saved. */
+  key: number;
+}
+
+export interface TabsState {
+  tabs: Tab[];
+  /** The index of the tab on screen. */
+  shown: number;
+}
+
+export type TabAction =
+  | PaneAction
+  /** Open a tab on Home at the end of the row, and show it. */
+  | { type: "newTab" }
+  /** Show the tab at `index`. */
+  | { type: "showTab"; index: number };
+
+let nextTabKey = 0;
+
+function newTab(): Tab {
+  return { ...initialPanes(), key: ++nextTabKey };
+}
+
+export function initialTabs(): TabsState {
+  return { tabs: [newTab()], shown: 0 };
+}
+
+/** The tab on screen: the Panes the store, the side panel and the Commands follow. */
+export function shownTab(s: TabsState): Tab {
+  return s.tabs[s.shown] ?? s.tabs[0];
+}
+
+export function tabsReducer(s: TabsState, a: TabAction): TabsState {
+  switch (a.type) {
+    case "newTab":
+      return { tabs: [...s.tabs, newTab()], shown: s.tabs.length };
+    case "showTab":
+      return a.index === s.shown || !Number.isInteger(a.index) || a.index < 0 || a.index >= s.tabs.length
+        ? s
+        : { ...s, shown: a.index };
+    case "reset":
+      return initialTabs();
+    default: {
+      const tab = shownTab(s);
+      const next = panesReducer(tab, a);
+      if (next === tab) return s;
+      const kept: Tab = { ...next, key: tab.key };
+      return { ...s, tabs: s.tabs.map((t, i) => (i === s.shown ? kept : t)) };
+    }
+  }
+}
+
+/**
  * Which Panes are on screen in `width` CSS pixels. Two Panes need room for
  * the talk/Board split's minimum each (PLAN §22.4); below that only the
  * last-used one shows, and the other stays in state for when there is room.

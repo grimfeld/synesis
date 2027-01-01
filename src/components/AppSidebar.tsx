@@ -7,6 +7,7 @@ import {
   Link2Off,
   Plus,
   Search,
+  SquarePlus,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
@@ -140,6 +141,24 @@ export function AppSidebar() {
               {t.new_doc} <Kbd>{shortcut("N")}</Kbd>
             </TooltipContent>
           </Tooltip>
+          {s.twoPanesFit && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  data-testid="sidebar-new-tab"
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label={t.tab_new}
+                  onClick={() => s.dispatchPanes({ type: "newTab" })}
+                >
+                  <SquarePlus />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {t.tab_new} <Kbd>{shortcut("T")}</Kbd>
+              </TooltipContent>
+            </Tooltip>
+          )}
         </div>
       </SidebarHeader>
 
