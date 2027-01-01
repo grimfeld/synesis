@@ -31,6 +31,21 @@ const fillsWidth = (inner: string, outer: string) =>
   });
 
 /**
+ * Every control in `header` ends inside it. A Pane does not clip its header:
+ * a control pushed past its end would slide under the other Pane.
+ */
+function expectControlsInside(header: HTMLElement, controls = "button, h1") {
+  const box = header.getBoundingClientRect();
+  for (const el of header.querySelectorAll(controls)) {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0) continue;
+    const name = el.getAttribute("aria-label") ?? el.textContent;
+    expect(r.left, `${name} starts inside its header`).to.be.gte(box.left - 1);
+    expect(r.right, `${name} inside its header`).to.be.lte(box.right + 1);
+  }
+}
+
+/**
  * Type `[[Ge` into the capture box's editor and check the autocomplete popup
  * opens on screen (spec #206), then close it and empty the box again.
  */
@@ -493,18 +508,43 @@ describe("Locale layout", () => {
         cy.get("[data-testid=view-forward]").should("have.length", 2);
         // A Pane does not clip its header: a control pushed past its end would
         // slide under the other Pane, so each header must hold its controls.
-        cy.get("[data-testid=view-back]").each(($b) =>
-          cy.wrap($b.closest("header")).should(($h) => {
-            const header = $h[0].getBoundingClientRect();
-            for (const el of $h[0].querySelectorAll("button, h1")) {
-              const r = el.getBoundingClientRect();
-              if (r.width === 0) continue;
-              expect(r.right, `${el.getAttribute("aria-label") ?? el.textContent} inside its header`).to.be.lte(header.right + 1);
-            }
-          }),
-        );
+        cy.get("[data-testid=view-back]").each(($b) => cy.wrap($b.closest("header")).should(($h) => expectControlsInside($h[0])));
         expectNoOverflow();
         // The layout is kept per Device: leave one Pane for the next test.
+        cy.get("[data-testid=pane-close]").first().click();
+        cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
+      });
+
+      // Two Panes near their narrowest (MIN_PANE, 320px each): a 900px window
+      // with the sidebar open. The Timeline's and the Map's headers give way
+      // by their own width, every button inside and the title still shown.
+      it("keeps the Timeline's and the Map's headers inside two Panes at their narrowest", () => {
+        cy.viewport(900, 768);
+        cy.openApp();
+        cy.get("[data-slot=sidebar]").should("have.attr", "data-state", "expanded");
+        cy.openDoc("Endurance in trials");
+        cy.get("[data-testid=pane][data-pane=0] [data-testid=pane-open-other]").click();
+        cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+        cy.get("[data-testid=pane]").each(($p) => expect($p[0].getBoundingClientRect().width, "a Pane near its narrowest").to.be.lessThan(340));
+        const both = (kind: "timeline" | "map") => {
+          for (const i of [1, 0]) {
+            // A click in the Pane's title makes it the Pane in use.
+            cy.get(`[data-testid=pane][data-pane=${i}]`).find("[data-testid=doc-title], header h1").first().click();
+            cy.get(`[data-testid=pane][data-pane=${i}]`).should("have.attr", "data-last-used", "true");
+            cy.get(`[data-testid=nav-${kind}]`).click();
+            cy.get(`[data-testid=pane][data-pane=${i}] [data-testid=${kind}]`).should("exist");
+          }
+          cy.get("[data-testid=view-forward]").should("have.length", 2);
+          cy.get("[data-testid=view-back]").each(($b) =>
+            cy.wrap($b.closest("header")).should(($h) => {
+              expectControlsInside($h[0]);
+              expect($h[0].querySelector("h1")!.getBoundingClientRect().width, `${kind}: the title shown`).to.be.greaterThan(0);
+            }),
+          );
+          expectNoOverflow();
+        };
+        both("timeline");
+        both("map");
         cy.get("[data-testid=pane-close]").first().click();
         cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
       });
@@ -519,16 +559,9 @@ describe("Locale layout", () => {
         cy.get("[data-testid=pane][data-pane=0] [data-testid=pane-open-other]").click();
         cy.get("[data-testid=pane][data-pane=1] [data-testid=map]").should("exist");
         cy.get("[data-testid=map-search]").should("have.length", 2);
-        cy.get("[data-testid=pane] header").should("have.length", 2).each(($h) =>
-          cy.wrap($h).should(($h) => {
-            const header = $h[0].getBoundingClientRect();
-            for (const el of $h[0].querySelectorAll("button, h1, input")) {
-              const r = el.getBoundingClientRect();
-              if (r.width === 0) continue;
-              expect(r.right, `${el.getAttribute("aria-label") ?? el.textContent} inside its header`).to.be.lte(header.right + 1);
-            }
-          }),
-        );
+        cy.get("[data-testid=pane] header")
+          .should("have.length", 2)
+          .each(($h) => cy.wrap($h).should(($h) => expectControlsInside($h[0], "button, h1, input")));
         expectNoOverflow();
         cy.get("[data-testid=pane-close]").first().click();
         cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
