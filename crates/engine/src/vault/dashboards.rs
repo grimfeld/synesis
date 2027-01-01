@@ -177,20 +177,29 @@ impl Vault {
     /// app that renamed only the page, and record each readable file.
     pub(super) fn pair_dashboards(&mut self) -> Result<()> {
         for page in self.index.list(Some(DocType::Dashboard))? {
-            let Ok(abs) = self.abs(&dashboard::cards_path(&page.path)) else {
+            let rel = dashboard::cards_path(&page.path);
+            let Ok(abs) = self.abs(&rel) else {
                 continue;
             };
             if !cloud::occupied(&abs) {
                 // One Dashboard that cannot be paired never stops the scan.
                 let _ = self.pair_dashboard(&page);
             }
-            // An edit made while the app was closed is recorded, card by
-            // card; a file that cannot be read is left to say so when opened.
+            // An edit made while the app was closed is folded in, card by
+            // card, and an older copy iCloud brought back is replaced, as
+            // the watcher and `read_dashboard` do; a file that cannot be
+            // read is left to say so when opened.
             if cloud::is_evicted(&abs) {
                 continue;
             }
-            if let (Some(parsed), Some(sync)) = (read_cards(&abs), self.sync.as_mut()) {
-                or_unsaved(&page.path, sync.record_dashboard(&page.id, &parsed))?;
+            // A file that cannot be written back never stops the scan.
+            if let Some(parsed) = read_cards(&abs) {
+                match self.fold_cards(&page.id, &rel, &parsed) {
+                    Err(Error::Io(e)) => eprintln!("could not write {rel}: {e}"),
+                    done => {
+                        done?;
+                    }
+                }
             }
         }
         Ok(())

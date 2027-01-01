@@ -279,6 +279,35 @@ fn a_cards_file_icloud_evicted_is_never_written_beside_and_is_merged_once_back()
 }
 
 #[test]
+fn an_older_copy_icloud_brings_back_is_replaced_at_a_rescan_not_recorded_over_the_merge() {
+    let devices = Devices::new();
+    let (mut a, mut b, d) = shared(&devices);
+    let file = b.root().join(CARDS);
+    let kept = fs::read_to_string(&file).unwrap();
+    let placeholder = engine::cloud::placeholder_of(&file).unwrap();
+    fs::rename(&file, &placeholder).unwrap();
+    retitle(&mut a, &d.id, "c1", "A's");
+    sync(&a, &mut b);
+    // iCloud restores the copy it had, older than A's snapshot, and the
+    // app rescans without merging (what the iCloud watcher does).
+    fs::remove_file(&placeholder).unwrap();
+    fs::write(&file, kept).unwrap();
+    let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(earlier)
+        .unwrap();
+    b.scan_without_merging().unwrap();
+    sync(&b, &mut a);
+    for v in [&mut a, &mut b] {
+        assert_eq!(title_of(&v.read_dashboard(&d.id).unwrap(), "c1"), "A's");
+    }
+    assert_eq!(json_at(&b, CARDS)["cards"][0]["title"], json!("A's"));
+}
+
+#[test]
 fn a_merge_that_changes_only_cards_announces_the_dashboard() {
     let devices = Devices::new();
     let (mut a, mut b, d) = shared(&devices);
