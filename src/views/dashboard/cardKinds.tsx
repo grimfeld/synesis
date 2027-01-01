@@ -5,8 +5,9 @@
 // shows its title and can be moved or removed, its choices kept untouched.
 import type { ComponentType } from "react";
 import { FileText, type LucideIcon } from "lucide-react";
-import type { DashboardCard } from "@/lib/api";
+import type { DashboardCard, DocSummary } from "@/lib/api";
 import type { Dict } from "@/i18n/en";
+import { DocumentCardHeading, DocumentCardSetup, DocumentCardView, documentCardName, pageOf } from "./DocumentCard";
 
 /** What a kind's `View` is given: a card that is set up. Read only. */
 export interface CardViewProps {
@@ -22,6 +23,12 @@ export interface CardSetupProps {
   onCancel: () => void;
 }
 
+/** What a kind's `Heading` is given: the card, and the name its header shows. */
+export interface CardHeadingProps {
+  card: DashboardCard;
+  name: string;
+}
+
 export interface CardKind {
   /** What the cards file holds as the card's `kind`. */
   id: string;
@@ -34,14 +41,22 @@ export interface CardKind {
   View?: ComponentType<CardViewProps>;
   /** Makes the card's choices. Until a kind has one, its Set up button is disabled. */
   Setup?: ComponentType<CardSetupProps>;
+  /** The card's name when it has no title of its own, from what its choices name; else the kind's. */
+  nameOf?: (card: DashboardCard, docsById: Map<string, DocSummary>) => string;
+  /** The title outside Edit, in place of a plain heading (with `data-testid="card-title"`). */
+  Heading?: ComponentType<CardHeadingProps>;
 }
 
-/** A Document card shows one page, named by its id in `choices.page` (#622 adds View and Setup). */
+/** A Document card shows one page, named by its id in `choices.page` (`DocumentCard.tsx`). */
 const document: CardKind = {
   id: "document",
   icon: FileText,
   label: (t) => t.dashboard.kinds.document,
-  isSetUp: (card) => typeof card.choices?.page === "string" && card.choices.page !== "",
+  isSetUp: (card) => pageOf(card) !== "",
+  View: DocumentCardView,
+  Setup: DocumentCardSetup,
+  nameOf: documentCardName,
+  Heading: DocumentCardHeading,
 };
 
 /** Every kind, in Add card's order. */
