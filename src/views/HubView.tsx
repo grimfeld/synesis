@@ -1301,6 +1301,7 @@ const HUB_SECTIONS: Record<
   note: null,
   clipping: null,
   composition: null,
+  dashboard: null,
   other: null,
 };
 

@@ -31,6 +31,7 @@ export const fr: Dict = {
     concept: "Nouveau Concept",
     event: "Nouvel Événement",
     journey: "Nouveau Voyage",
+    dashboard: "Nouveau Tableau",
     other: "Nouveau document",
   },
   types: {
@@ -46,6 +47,7 @@ export const fr: Dict = {
     concept: "Concept",
     event: "Événement",
     journey: "Voyage",
+    dashboard: "Tableau",
     other: "Autre",
   },
   types_plural: {
@@ -61,6 +63,7 @@ export const fr: Dict = {
     concept: "Concepts",
     event: "Événements",
     journey: "Voyages",
+    dashboard: "Tableaux",
     other: "Autres",
   },
   scripture: "Écritures",

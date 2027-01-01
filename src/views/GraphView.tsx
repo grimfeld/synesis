@@ -71,6 +71,7 @@ const COLORS: Record<DocType, string> = {
   concept: "--c-concept",
   event: "--c-event",
   journey: "--c-journey",
+  dashboard: "--c-other",
   other: "--c-other",
 };
 const FILTERABLE: DocType[] = [

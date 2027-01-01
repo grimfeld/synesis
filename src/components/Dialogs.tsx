@@ -1486,6 +1486,7 @@ const TYPE_FIELDS: Record<
   book: null,
   chapter: null,
   verse: null,
+  dashboard: null,
   other: null,
 };
 
