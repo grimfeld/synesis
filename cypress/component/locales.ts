@@ -509,6 +509,31 @@ describe("Locale layout", () => {
         cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
       });
 
+      // Open in other Pane from the Map's header (spec #580): two Maps side
+      // by side on a desktop window, each wide enough for its search box,
+      // keep the Pane's own buttons inside their header.
+      it("keeps the Map's header, Open in other Pane and Close Pane among its buttons, inside each of two Panes", () => {
+        cy.viewport(1400, 900);
+        cy.openApp();
+        cy.get("[data-testid=nav-map]").click();
+        cy.get("[data-testid=pane][data-pane=0] [data-testid=pane-open-other]").click();
+        cy.get("[data-testid=pane][data-pane=1] [data-testid=map]").should("exist");
+        cy.get("[data-testid=map-search]").should("have.length", 2);
+        cy.get("[data-testid=pane] header").should("have.length", 2).each(($h) =>
+          cy.wrap($h).should(($h) => {
+            const header = $h[0].getBoundingClientRect();
+            for (const el of $h[0].querySelectorAll("button, h1, input")) {
+              const r = el.getBoundingClientRect();
+              if (r.width === 0) continue;
+              expect(r.right, `${el.getAttribute("aria-label") ?? el.textContent} inside its header`).to.be.lte(header.right + 1);
+            }
+          }),
+        );
+        expectNoOverflow();
+        cy.get("[data-testid=pane-close]").first().click();
+        cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
+      });
+
       // The search's list (PLAN §53): "Aucune Date que la Chronologie puisse
       // montrer…" and "N'afficher que les résultats pour…" wrap inside it.
       it("keeps the Timeline search's list inside the screen, every line inside it", () => {
