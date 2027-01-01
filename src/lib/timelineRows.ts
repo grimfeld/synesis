@@ -304,7 +304,7 @@ export function rowMarks(lane: Lane): Mark[] {
   if (lane.type !== "character") return [bar];
   const hasOwn = lane.marks.some((m) => m.doc.id === lane.id);
   const rest = lane.marks
-    .filter((m) => (m.doc.id === lane.id ? hasOwn && m.key !== bar.key : m.echo !== true))
+    .filter((m) => (m.doc.id === lane.id ? m.key !== bar.key : m.echo !== true))
     .sort((a, b) => a.from - b.from || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   if (!hasOwn) return rest.length ? rest : [bar];
   return [bar, ...rest];
@@ -520,14 +520,13 @@ export function placeRow(
   x: (year: number) => number,
   right: number,
 ): { placed: RowPlaced[]; joins: [number, number][] } {
-  const isSpan = (m: Mark) => m.to != null || m.runsOn === true;
   const shortEvents = marks.filter(
     (m) => m.type === "event" && m.to != null && x(m.to) - x(m.from) < CLUSTER_PX,
   );
   const kept = marks.filter(
     (m) =>
       m === bar ||
-      isSpan(m) ||
+      isBar(m) ||
       m.type === "event" ||
       !shortEvents.some((e) => m.from === e.from || m.from === e.to),
   );

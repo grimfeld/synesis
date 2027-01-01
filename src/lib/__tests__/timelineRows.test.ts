@@ -794,6 +794,16 @@ describe("placeRow (how a Character's row draws its marks)", () => {
     ]);
   });
 
+  it("keeps an Event's point at a short lasting Event's end: only the Character's own Dates give way", () => {
+    const reign = m("reign", 300, 310, true);
+    const call = m("call", 310, null, true);
+    expect(placeRow([own, reign, call], own, x, right).placed.map((p) => p.key)).to.deep.equal([
+      "jehu:born-died",
+      "reign",
+      "call",
+    ]);
+  });
+
   it("joins a Character's separate marks with a line, not where its own bar already joins them", () => {
     const reign = m("reign", 20, 50, true);
     const { joins } = placeRow([own, reign, m("jehu:anointed", 40), m("jehu:died", 200), m("call", 300, null, true)], own, x, right);
