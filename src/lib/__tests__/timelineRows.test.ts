@@ -7,7 +7,7 @@ import type {
   EventCharacters,
   EventLink,
 } from "../api";
-import { buildLanes, panView } from "../timeline";
+import { buildLanes, panView, type Mark } from "../timeline";
 import {
   cutName,
   footprintYears,
@@ -15,6 +15,7 @@ import {
   nameAtRight,
   nameX,
   packRows,
+  placeRow,
   rowsInView,
   rowsLayout,
   rowStops,
@@ -702,5 +703,113 @@ describe("row numbers with Only what's on screen (property)", () => {
         expect(shown.height).to.equal(y);
       }
     }
+  });
+});
+
+describe("placeRow (how a Character's row draws its marks)", () => {
+  const jehu = doc("jehu", "Jehu");
+  /** A mark of Jehu's row: his own Date or bar, or an Event's. */
+  const m = (key: string, from: number, to: number | null = null, event = false): Mark => ({
+    key,
+    doc: event ? doc(key, key, "event") : jehu,
+    label: key,
+    text: String(from),
+    from,
+    to,
+    fromCertainty: "exact",
+    toCertainty: "exact",
+    type: event ? "event" : "character",
+  });
+  // One pixel a year, from year 0.
+  const x = (y: number) => y;
+  const right = 1000;
+  const own = m("jehu:born-died", 0, 80);
+
+  it("makes a Cluster of points too close to draw apart; a bar never joins one", () => {
+    const reign = m("reign", 30, 32, true);
+    const { placed } = placeRow([own, reign, m("jehu:anointed", 40), m("call", 45, null, true)], own, x, right);
+    expect(placed.map((p) => p.key)).to.deep.equal(["jehu:born-died", "reign", "cluster:jehu:anointed"]);
+    expect(placed[2].marks.map((k) => k.key)).to.deep.equal(["jehu:anointed", "call"]);
+  });
+
+  it("draws an Event's bar over the Character's own bar thinner, so the own bar shows under it, even a longer one", () => {
+    const reign = m("reign", 20, 50, true);
+    const war = m("war", -10, 120, true);
+    const { placed } = placeRow([own, war, reign], own, x, right);
+    // The own bar first, at full height; then the longer Event, then the shorter, each thinner.
+    expect(placed.map((p) => [p.key, p.barH ?? null])).to.deep.equal([
+      ["jehu:born-died", null],
+      ["war", 8],
+      ["reign", 4],
+    ]);
+  });
+
+  it("draws the shorter of two overlapping lasting Events thinner, over the longer", () => {
+    const short = m("siege", 210, 220, true);
+    const long = m("reign", 200, 260, true);
+    const { placed } = placeRow([own, short, long], own, x, right);
+    expect(placed.map((p) => [p.key, p.barH ?? null])).to.deep.equal([
+      ["jehu:born-died", null],
+      ["reign", null],
+      ["siege", 8],
+    ]);
+  });
+
+  it("keeps the own bar at full height under its marks however far out, a point riding above it", () => {
+    // A thousand years a pixel: the whole life is one minimum-width bar.
+    const far = (y: number) => y / 1000;
+    const reign = m("reign", 20, 50, true);
+    const { placed } = placeRow([own, reign, m("jehu:anointed", 40), m("call", 45, null, true)], own, far, right);
+    expect(placed[0].key).to.equal("jehu:born-died");
+    expect(placed[0].barH).to.equal(undefined);
+    expect(placed[0].x2! - placed[0].x).to.equal(3);
+    expect(placed[1].barH).to.equal(8);
+    expect(placed[2].key).to.equal("cluster:jehu:anointed");
+    expect(placed[2].overSpan).to.equal(true);
+  });
+
+  it("shows a lasting Event rather than the point of a Date at its end when both do not fit", () => {
+    const reign = m("reign", 300, 310, true);
+    const died = m("jehu:died", 310);
+    // Ten pixels: the Event's bar is too short to show beside the point.
+    expect(placeRow([own, reign, died], own, x, right).placed.map((p) => p.key)).to.deep.equal([
+      "jehu:born-died",
+      "reign",
+    ]);
+    // Wide enough, both show.
+    const wide = (y: number) => y * 3;
+    expect(placeRow([own, reign, died], own, wide, right).placed.map((p) => p.key)).to.deep.equal([
+      "jehu:born-died",
+      "reign",
+      "jehu:died",
+    ]);
+    // The Character's own first mark always stays: the keyboard picks the Character there.
+    const anointed = m("jehu:anointed", 300);
+    expect(placeRow([anointed, reign], anointed, x, right).placed.map((p) => p.key)).to.deep.equal([
+      "reign",
+      "jehu:anointed",
+    ]);
+  });
+
+  it("joins a Character's separate marks with a line, not where its own bar already joins them", () => {
+    const reign = m("reign", 20, 50, true);
+    const { joins } = placeRow([own, reign, m("jehu:anointed", 40), m("jehu:died", 200), m("call", 300, null, true)], own, x, right);
+    expect(joins).to.deep.equal([[80, 300]]);
+    // Before the own bar too.
+    const early = placeRow([own, m("call", -100, null, true)], own, x, right);
+    expect(early.joins).to.deep.equal([[-100, 0]]);
+    // One mark, or marks all on the own bar: nothing to join.
+    expect(placeRow([own], own, x, right).joins).to.deep.equal([]);
+    expect(placeRow([own, reign], own, x, right).joins).to.deep.equal([]);
+    // Known only by Events: the line runs between them.
+    const a = m("a", 10, null, true);
+    const b = m("b", 100, 120, true);
+    expect(placeRow([a, b], null, x, right).joins).to.deep.equal([[10, 100]]);
+  });
+
+  it("counts the joining line in the footprint: nothing shares the row in the gap between two marks", () => {
+    const gap = { ...item("jehu", 0, null), more: [{ from: 300, to: null }] };
+    const inGap = item("joram", 150, null, 10);
+    expect(ids(packRows([gap, inGap], 1)[0].rows)).to.deep.equal([["jehu"], ["joram"]]);
   });
 });

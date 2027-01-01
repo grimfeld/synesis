@@ -77,6 +77,7 @@ export function LaneMark({
   ids = LANE_IDS,
   name,
   own,
+  barH,
   onCluster,
   onPick,
   onEnter,
@@ -93,6 +94,8 @@ export function LaneMark({
   name?: string;
   /** A Subject's own bar or point on its packed row, among its other marks (`data-own`). */
   own?: boolean;
+  /** A bar's height when drawn thinner over a longer one on a packed row (`placeRow`). */
+  barH?: number;
   onCluster: (p: Placed, at: ClusterAt) => void;
   /** A mark clicked: pick its Subject or Event; `keyboard` when with Enter. */
   onPick: (pick: TimelinePick, keyboard?: boolean) => void;
@@ -110,6 +113,8 @@ export function LaneMark({
   // here; one shown only on these Lanes reads like
   // the Lane's own Dates (ADR 0028).
   const onLane = m.echo === true;
+  // A bar's height: an echo's small, or thinner over a longer bar on a row.
+  const h = barH ?? (onLane ? 8 : 14);
   // A point over a span rides above the bar rather than on it.
   const cy = mid - (p.overSpan ? 7 : 0);
   const act = (el: Element, x: number, y: number, pointer: string, keyboard: boolean) => {
@@ -134,9 +139,9 @@ export function LaneMark({
       <rect
         data-testid="tl-focus-ring"
         x={p.x - 3}
-        y={mid - (onLane ? 4 : 7) - 3}
+        y={mid - h / 2 - 3}
         width={p.x2 - p.x + 6}
-        height={(onLane ? 8 : 14) + 6}
+        height={h + 6}
         rx={6}
         strokeWidth={2}
         className={ringClass}
@@ -186,10 +191,10 @@ export function LaneMark({
       {p.x2 != null ? (
         <rect
           x={p.x}
-          y={mid - (onLane ? 4 : 7)}
+          y={mid - h / 2}
           width={p.x2 - p.x}
-          height={onLane ? 8 : 14}
-          rx={4}
+          height={h}
+          rx={Math.min(4, h / 2)}
           fill={bar?.fill}
         />
       ) : cluster ? (
