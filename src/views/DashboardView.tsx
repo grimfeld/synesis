@@ -11,6 +11,7 @@ import { ArrowLeft, ArrowRight, Check, CircleAlert, Pencil, Trash2 } from "lucid
 import { cn } from "cn";
 import { DASHBOARD_USED, markUsed } from "@/lib/dashboards";
 import { formatShortcut } from "@/lib/keys";
+import { useKeptScroll } from "@/lib/keptScroll";
 import { usePane, useStore } from "@/lib/store";
 import { useDocument } from "@/lib/useDocument";
 import { useT } from "@/i18n";
@@ -97,6 +98,10 @@ export function DashboardView({ id }: { id: string }) {
     focusNext.current = next ? { card: next } : "add";
   };
 
+  // Back from a page a card opened comes back to the same spot (spec #615).
+  // The cards' rows are fixed, so the page is as tall as it will be once they are read.
+  const scroll = useKeptScroll<HTMLDivElement>("page", d.doc !== null && (cards.dashboard !== null || cards.failed));
+
   const doc = d.doc;
   if (!doc)
     return (
@@ -170,7 +175,7 @@ export function DashboardView({ id }: { id: string }) {
           <Trash2 />
         </IconButton>
       </header>
-      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
+      <div ref={scroll.ref} onScroll={scroll.onScroll} data-testid="dashboard-scroll" className="thin-scroll min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-(--prose-width) px-8 pt-8">
           {/* The page's top bar: its title on the left, Edit on the right. */}
           <div className="flex min-w-0 items-start gap-3">

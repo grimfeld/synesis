@@ -9,6 +9,7 @@ import { GripVertical, Plus, Settings2, Trash2 } from "lucide-react";
 import { cn } from "cn";
 import type { DashboardCard } from "@/lib/api";
 import { GRID_COLUMNS, GRID_ROW_PX, clampToGrid } from "@/lib/dashboardGrid";
+import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
 import { IconButton } from "@/components/IconButton";
 import { Button } from "@/components/ui/button";
@@ -133,11 +134,24 @@ function CardBox({
   onDrag: (box: Box | null) => void;
 }) {
   const t = useT();
+  const { docsById } = useStore();
   const kind = cardKind(card.kind);
-  const name = card.title || kind?.label(t) || card.kind;
+  const chosenName = kind?.nameOf?.(card, docsById) || kind?.label(t) || card.kind;
+  const name = card.title || chosenName;
   const setUp = kind?.isSetUp(card) ?? false;
   const [settingUp, setSettingUp] = useState(false);
   if (!editing && settingUp) setSettingUp(false);
+  // Set up closing takes away the box that held the focus: choosing hands it
+  // to the card, now showing what was chosen; cancelling, back to Set up.
+  const article = useRef<HTMLElement>(null);
+  const refocus = useRef<"card" | "setup" | null>(null);
+  useEffect(() => {
+    const f = refocus.current;
+    if (!f) return;
+    refocus.current = null;
+    const el = article.current;
+    (f === "card" ? el : el?.querySelector<HTMLElement>("[data-testid=card-setup]"))?.focus();
+  });
   const [draft, setDraft] = useState(card.title);
   useEffect(() => setDraft(card.title), [card.title]);
   const commitTitle = () => {
@@ -192,6 +206,7 @@ function CardBox({
   const View = kind?.View;
   return (
     <article
+      ref={article}
       data-testid="dashboard-card"
       data-card-id={card.id}
       data-kind={card.kind}
@@ -218,7 +233,7 @@ function CardBox({
         {editing ? (
           <Input
             value={draft}
-            placeholder={kind?.label(t) ?? card.kind}
+            placeholder={chosenName}
             aria-label={t.dashboard.card_title}
             data-testid="card-title-input"
             className="h-7 min-w-0 flex-1"
@@ -228,6 +243,8 @@ function CardBox({
               if (e.key === "Enter") commitTitle();
             }}
           />
+        ) : kind?.Heading ? (
+          <kind.Heading card={card} name={name} />
         ) : (
           <h3
             data-testid="card-title"
@@ -265,8 +282,12 @@ function CardBox({
             onChoose={(choices) => {
               actions.update(card.id, { choices });
               setSettingUp(false);
+              refocus.current = "card";
             }}
-            onCancel={() => setSettingUp(false)}
+            onCancel={() => {
+              setSettingUp(false);
+              refocus.current = "setup";
+            }}
           />
         ) : setUp && View ? (
           <View card={card} />

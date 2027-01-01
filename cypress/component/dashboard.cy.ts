@@ -319,3 +319,121 @@ describe("Dashboard cards", () => {
     });
   });
 });
+
+// The Document card (ticket #622): one page, named by its id in `choices.page`.
+describe("Document card", () => {
+  beforeEach(() => cy.openApp());
+
+  /** A page made through the engine, yielding its summary. */
+  const makePage = (docType: string, title: string, fields: Record<string, unknown>, body: string) =>
+    cy.bridge<{ summary: Doc }>("create_document", { docType, title, fields, body }).then(({ summary }) => summary);
+
+  it("is set up by picking a page, then shows its Properties and its text, read only, and hands the focus to the card", () => {
+    makePage("note", "Watching in the garden", { date: "AD 33" }, "Stay here and keep watch with me.\n").then((note) => {
+      openWithCards("Set-up study", (page) => ({ page, cards: [card("c1", 0, 0, { h: 3 })] })).then((d) => {
+        cy.get("[data-testid=dashboard-edit]").click();
+        cardEl("c1").find("[data-testid=card-not-set-up] [data-testid=card-setup]").should("be.enabled").click();
+        cardEl("c1").find("[data-testid=document-card-picker]").should("have.focus").type("Watching in");
+        cardEl("c1").find(`[data-testid=picker-option][data-id="${note.id}"]`).click();
+        cardEl("c1").should("have.focus");
+        cardsSaved(d, "the page chosen", (f) => f.cards[0]?.choices.page === note.id);
+        readCards(d).then((f) => expect(f.cards[0].choices).to.deep.equal({ page: note.id, title: "Watching in the garden" }));
+        cy.get("[data-testid=dashboard-edit]").click();
+        cardEl("c1").find("[data-testid=document-card]").as("shown");
+        cy.get("@shown").find("[data-testid=properties]").should("have.attr", "data-locked");
+        cy.get("@shown")
+          .find("[data-testid=properties] input")
+          .should(($i) => expect([...$i].map((e) => (e as HTMLInputElement).value)).to.include("AD 33"));
+        cy.get("@shown").find(".cm-content").should("contain", "Stay here and keep watch with me.").and("have.attr", "contenteditable", "false");
+        // A page's own words, not its Hub's lists.
+        cy.get("@shown").find("[data-testid^=hub-]").should("not.exist");
+        // Untitled, the card is named after its page.
+        cardEl("c1").find("[data-testid=card-title]").should("contain", "Watching in the garden");
+      });
+    });
+  });
+
+  it("gives the focus back to Set up when it is cancelled, and changes nothing", () => {
+    openWithCards("Cancelled study", (page) => ({ page, cards: [card("c1", 0, 0)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("c1").find("[data-testid=card-setup]").click();
+      cardEl("c1").find("[data-testid=document-card-cancel]").click();
+      cardEl("c1").find("[data-testid=document-card-picker]").should("not.exist");
+      cardEl("c1").find("[data-testid=card-setup]").should("have.focus");
+      readCards(d).then((f) => expect(f.cards[0].choices).to.deep.equal({}));
+    });
+  });
+  it("keeps showing its page once renamed, and opens it from its title", () => {
+    makePage("note", "Simon asleep", {}, "Could you not watch one hour?\n").then((note) => {
+      openWithCards("Renamed study", (page) => ({ page, cards: [card("c1", 0, 0, { choices: { page: note.id, title: "Simon asleep" } })] }));
+      cardEl("c1").find("[data-testid=document-card] .cm-content").should("contain", "Could you not watch one hour?");
+      cy.bridge("rename_document", { id: note.id, title: "Peter asleep" });
+      cy.engineEvent("vault:changed", { changed: [{ ...note, title: "Peter asleep" }], removed: [] });
+      cardEl("c1").find("[data-testid=card-title]").should("contain", "Peter asleep").click();
+      cy.get("[data-testid=doc-title]").should("have.value", "Peter asleep");
+    });
+  });
+
+  it("stays when its page is deleted, naming what is missing", () => {
+    makePage("note", "Malchus's ear", {}, "One of them struck the servant.\n").then((note) => {
+      openWithCards("Missing study", (page) => ({
+        page,
+        cards: [card("c1", 0, 0, { choices: { page: note.id, title: "Malchus's ear" } }), card("c2", 2, 0, { choices: { page: "gone-long-ago" } })],
+      })).then((d) => {
+        cardEl("c1").find("[data-testid=document-card]").should("exist");
+        cy.bridge("delete_document", { id: note.id });
+        cy.engineEvent("vault:changed", { changed: [], removed: [note.path] });
+        cardEl("c1").find("[data-testid=document-card-missing]").should("contain", en.dashboard.document_missing("Malchus's ear"));
+        cardEl("c1").find("[data-testid=card-title]").should("contain", "Malchus's ear").and("match", "h3");
+        // Chosen by an app that kept no title: still said, without a name.
+        cardEl("c2").find("[data-testid=document-card-missing]").should("contain", en.dashboard.document_missing_unnamed);
+        readCards(d).then((f) => expect(f.cards).to.have.length(2));
+      });
+    });
+  });
+
+  it("opens a link in its text, and Back returns to the same spot on the Dashboard", () => {
+    const long = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of the night.`).join("\n\n");
+    makePage("note", "The cock crowed", {}, "Peter wept bitterly.\n").then(() =>
+      makePage("note", "A long night", {}, `${long}\n\nThen [[The cock crowed]].\n`).then((note) => {
+        openWithCards("Far study", (page) => ({
+          page,
+          cards: [card("c0", 0, 0, { h: 4 }), card("c1", 0, 4, { h: 3, choices: { page: note.id, title: "A long night" } })],
+        }));
+        // A long text scrolls inside its card on a computer.
+        cardEl("c1").find("[data-testid=document-card]").should("have.attr", "data-scrolls", "card").and("have.css", "overflow-y", "auto");
+        cy.get("[data-testid=dashboard-scroll]").scrollTo("bottom");
+        cardEl("c1").find("[data-testid=document-card]").scrollTo("bottom");
+        cy.get("[data-testid=dashboard-scroll]").then(($p) => {
+          const pageTop = $p[0].scrollTop;
+          expect(pageTop).to.be.greaterThan(0);
+          cardEl("c1")
+            .find("[data-testid=document-card]")
+            .then(($c) => {
+              const cardTop = $c[0].scrollTop;
+              expect(cardTop).to.be.greaterThan(0);
+              cardEl("c1").find(".cm-wikilink").contains("The cock crowed").click();
+              cy.get("[data-testid=doc-title]").should("have.value", "The cock crowed");
+              cy.get("[data-testid=doc-back]").click();
+              cy.get("[data-testid=dashboard-scroll]").should(($q) => expect($q[0].scrollTop).to.be.closeTo(pageTop, 2));
+              cardEl("c1")
+                .find("[data-testid=document-card]")
+                .should(($d) => expect($d[0].scrollTop).to.be.closeTo(cardTop, 2));
+            });
+        });
+      }),
+    );
+  });
+  it("on a phone, leaves a swipe on a long text to the page, and shows a Source's Cover", () => {
+    cy.viewport(390, 844);
+    makePage("source", "The Gospel of Mark", { kind: "book" }, Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1}.`).join("\n\n")).then((src) => {
+      openWithCards("Phone study", (page) => ({ page, cards: [card("c1", 0, 0, { choices: { page: src.id, title: "The Gospel of Mark" } })] }));
+      cardEl("c1").find("[data-testid=document-card-cover]").should("be.visible");
+      cardEl("c1")
+        .find("[data-testid=document-card]")
+        .should("have.attr", "data-scrolls", "page")
+        .and("have.css", "overflow-y", "hidden")
+        .then(($c) => expect($c[0].scrollHeight).to.be.greaterThan($c[0].clientHeight));
+    });
+  });
+});

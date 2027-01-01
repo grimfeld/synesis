@@ -108,6 +108,39 @@ describe("Locale layout", () => {
         });
       }
 
+      // A Document card (spec #615): a page with a long title, Properties and
+      // text, and one deleted since, named; at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Document card inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const page = "Paul's defence before Agrippa and Festus at Caesarea, in his own words";
+          cy.bridge<{ summary: { id: string } }>("create_document", {
+            docType: "note",
+            title: page,
+            fields: { date: "AD 58", place: "[[Caesarea]]" },
+            body: "King Agrippa, I count myself fortunate to make my defence before you today (Acts 26:2).\n",
+          }).then(({ summary: shown }) =>
+            cy
+              .bridge<{ summary: { id: string; path: string } }>("create_document", { docType: "dashboard", title: "Caesarea", fields: {} })
+              .then(({ summary }) => {
+                const card = (id: string, y: number, choices: Record<string, string>) => ({ id, kind: "document", title: "", x: 0, y, w: 4, h: 3, choices });
+                cy.task("file:write", {
+                  path: `${VAULT}/${summary.path.replace(/\.md$/, ".dashboard.json")}`,
+                  text: JSON.stringify({
+                    page: summary.id,
+                    cards: [card("shown", 0, { page: shown.id, title: page }), card("gone", 3, { page: "deleted-page", title: page })],
+                  }),
+                });
+              }),
+          );
+          cy.openApp();
+          cy.openDoc("Caesarea");
+          cy.get("[data-testid=document-card] .cm-content").should("contain", "King Agrippa");
+          cy.get("[data-testid=document-card-missing]").scrollIntoView().should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // The Dashboards list (spec #614): long titles, and with none, the
       // sentence saying so and New Dashboard, at 390px and 320px.
       for (const width of [390, 320]) {
