@@ -1,6 +1,7 @@
 // A Dashboard's own page (spec #614, ticket #619): its title and Tags, its
 // introduction written in Edit and hidden outside Edit while empty, and the
 // word that its cards file cannot be read, which it then never writes.
+import { en } from "../../src/i18n/en";
 import { VAULT } from "../support/engine";
 import { until } from "../support/until";
 
@@ -42,6 +43,10 @@ describe("Dashboard page", () => {
     openDashboard("Job's trials");
     cy.get("[data-testid=dashboard-edit]").click().should("have.attr", "aria-pressed", "true");
     cy.get("[data-testid=dashboard-intro] .cm-content").should("have.attr", "contenteditable", "true");
+    // The text box is named, not only the region around it.
+    cy.get("[data-testid=dashboard-intro] .cm-content")
+      .should("have.attr", "role", "textbox")
+      .and("have.attr", "aria-label", en.dashboard.intro);
     cy.get("[data-testid=dashboard-intro] .cm-content").click().type("What endured, and why.");
     cy.get("[data-testid=dashboard-edit]").click();
     cy.get("[data-testid=dashboard-edit]").should("have.attr", "aria-pressed", "false").and("have.focus");

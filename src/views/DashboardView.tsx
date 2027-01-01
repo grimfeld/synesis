@@ -194,6 +194,7 @@ export function DashboardView({ id }: { id: string }) {
                 names={d.names}
                 tags={s.tags}
                 placeholder={t.dashboard.intro_placeholder}
+                ariaLabel={t.dashboard.intro}
                 autofocus={editing && pane.active}
                 register={editing && pane.active}
                 readOnly={!editing}
