@@ -3,7 +3,7 @@
 Un tableau est une page que vous construisez pour une étude : un article, la vie de quelqu’un, une guerre. Vous l’assemblez en étudiant, puis vous le rouvrez plus tard, à la réunion ou quand vous reprenez l’étude. Il montre ce que vous avez choisi pour lui et ne suggère jamais rien.
 
 1. Ouvrez [Tableaux](command:nav.dashboards) : la liste montre chaque tableau, le dernier que vous avez ouvert sur cet appareil en premier. Créez-en un avec [Nouveau Tableau](command:create.dashboard) : donnez un **Titre** et appuyez sur **Créer**. Il s’ouvre.
-2. Appuyez sur **Modifier** et écrivez son introduction : le sujet de l’étude et ce qu’elle rassemble. Les liens et les Passages fonctionnent comme dans une Note. Appuyez de nouveau sur **Modifier**, ou sur Échap, pour arrêter. Une introduction vide n’affiche rien hors de la modification.
+2. Appuyez sur **Modifier** et écrivez son introduction : le sujet de l’étude et ce qu’elle rassemble. Les liens et les Passages fonctionnent comme dans une Note. Appuyez sur **Terminé**, ou sur Échap, pour arrêter. Une introduction vide n’affiche rien hors de la modification.
 3. Essayez une fois : créez un tableau pour une étude en cours, allez à l’[Accueil](command:nav.home), puis rouvrez [Tableaux](command:nav.dashboards) et choisissez le vôtre. Il est en haut, puisque c’est le dernier ouvert.
 
 ## À savoir

@@ -3,7 +3,7 @@
 A Dashboard is a page you build for one study: an article, someone's life, a war. You put it together while studying, then open it again later, at the meeting or the next time you pick the study up. It shows what you chose for it and never suggests anything.
 
 1. Open [Dashboards](command:nav.dashboards): it lists every Dashboard, the last one you used on this Device first. Make one with [New Dashboard](command:create.dashboard): give it a **Title** and press **Create**. It opens.
-2. Press **Edit** and write its introduction: what the study is about and what it gathers. Links and Passages work as in a Note. Press **Edit** again, or Escape, to stop editing. An empty introduction shows nothing outside Edit.
+2. Press **Edit** and write its introduction: what the study is about and what it gathers. Links and Passages work as in a Note. Press **Done**, or Escape, to stop editing. An empty introduction shows nothing outside Edit.
 3. Try it once: make a Dashboard for something you are studying now, go to [Home](command:nav.home), then open [Dashboards](command:nav.dashboards) again and pick yours. It is at the top, since you used it last.
 
 ## Good to know

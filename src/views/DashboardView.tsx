@@ -1,15 +1,16 @@
 // A Dashboard's own page (spec #614): its title and Edit toggle, its Tags, its
-// introduction, then where its cards go. The introduction is written in Edit
-// with the app's editor; outside Edit it reads as text, and an empty one shows
-// nothing in its place. The cards themselves come with part 2 of #583: this
-// page only reads their file, and says so when it cannot, never writing it.
+// introduction, then its cards. The introduction is written in Edit with the
+// app's editor; outside Edit it reads as text, and an empty one shows nothing
+// in its place. The cards (spec #615) are added, titled, moved, resized and
+// removed in Edit (`dashboard/DashboardCards.tsx`), and saved in their file
+// (`dashboard/useDashboardCards.ts`); a file that cannot be read is said so,
+// and never written. Edit works in Reading mode too: it locks texts, not the
+// arrangement.
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CircleAlert, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, CircleAlert, Pencil, Trash2 } from "lucide-react";
 import { cn } from "cn";
-import { api } from "@/lib/api";
 import { DASHBOARD_USED, markUsed } from "@/lib/dashboards";
 import { formatShortcut } from "@/lib/keys";
-import { deliverLatest } from "@/lib/latest";
 import { usePane, useStore } from "@/lib/store";
 import { useDocument } from "@/lib/useDocument";
 import { useT } from "@/i18n";
@@ -26,6 +27,8 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { AddCardMenu, CardGrid } from "./dashboard/DashboardCards";
+import { useDashboardCards } from "./dashboard/useDashboardCards";
 
 export function DashboardView({ id }: { id: string }) {
   const s = useStore();
@@ -36,6 +39,9 @@ export function DashboardView({ id }: { id: string }) {
   const [hover, setHover] = useState<HoverState | null>(null);
   const env = useEditorEnv(d.names, setHover);
   const [editing, setEditing] = useState(false);
+  // Entering Edit by its button puts the caret in the introduction; entering
+  // it by adding a card puts it in that card's title instead.
+  const [focusIntro, setFocusIntro] = useState(true);
   const editButton = useRef<HTMLButtonElement>(null);
 
   // Each opening counts as a use on this Device: the Dashboards list puts
@@ -56,32 +62,40 @@ export function DashboardView({ id }: { id: string }) {
     d.flush().catch(console.error);
   };
 
-  // The cards file is only read here, to say when it cannot be: a page that
-  // cannot read it never writes it (the engine refuses too).
-  const [cardsFailed, setCardsFailed] = useState(false);
-  const [cardsAttempt, setCardsAttempt] = useState(0);
   const cardsBox = useRef<HTMLElement>(null);
   const cardsAlert = useRef<HTMLDivElement>(null);
-  // Read again when the file changes outside this page: the watcher names
-  // the Dashboard, and a sync merge names the page itself (spec #614).
-  const { lastChange } = s;
+  const addButton = useRef<HTMLButtonElement>(null);
+  // Where the focus goes once the cards change: into a new card's title, to
+  // the card after a removed one, to a card put back, else to Add card
+  // (CLAUDE.md, Keyboard focus).
+  const focusNext = useRef<{ card: string; title?: boolean } | "add" | null>(null);
+  const cards = useDashboardCards(id, {
+    // Read at last: the message and its button go, and a focus they held goes
+    // to where the cards are rather than to the page's body.
+    onRead: () => {
+      if (cardsAlert.current?.contains(document.activeElement)) cardsBox.current?.focus();
+    },
+    onRestored: (card) => (focusNext.current = { card }),
+  });
+  // After paint, not in layout: an Add card menu closing in the same render
+  // still traps the focus until its own effects are cleaned up.
   useEffect(() => {
-    if (lastChange?.dashboards?.includes(id) || lastChange?.changed.some((c) => c.id === id))
-      setCardsAttempt((n) => n + 1);
-  }, [lastChange, id]);
-  useEffect(() => {
-    return deliverLatest(
-      api.getDashboard(id),
-      () => {
-        // Read at last: the message and its button go, and a focus they held
-        // goes to where the cards are rather than to the page's body.
-        if (cardsAlert.current?.contains(document.activeElement)) cardsBox.current?.focus();
-        setCardsFailed(false);
-      },
-      // Reported in place, where the cards would be: not a console fault.
-      () => setCardsFailed(true),
-    );
-  }, [id, cardsAttempt]);
+    const f = focusNext.current;
+    if (!f) return;
+    focusNext.current = null;
+    if (f === "add") return addButton.current?.focus();
+    const el = cardsBox.current?.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(f.card)}"]`);
+    (f.title ? el?.querySelector<HTMLElement>("[data-testid=card-title-input]") : el)?.focus();
+  }, [cards.dashboard, editing]);
+  const addCard = (kind: string) => {
+    if (!editing) setFocusIntro(false);
+    setEditing(true);
+    focusNext.current = { card: cards.add(kind), title: true };
+  };
+  const removeCard = (card: string) => {
+    const next = cards.remove(card);
+    focusNext.current = next ? { card: next } : "add";
+  };
 
   const doc = d.doc;
   if (!doc)
@@ -163,6 +177,9 @@ export function DashboardView({ id }: { id: string }) {
             <div className="min-w-0 flex-1">
               <TitleEditor title={sum.title} readOnly={false} onRename={d.rename} />
             </div>
+            {editing && cards.dashboard && (
+              <AddCardMenu onAdd={addCard} testId="dashboard-add-card" buttonRef={addButton} className="mt-1 shrink-0" />
+            )}
             <Button
               ref={editButton}
               type="button"
@@ -171,10 +188,14 @@ export function DashboardView({ id }: { id: string }) {
               className="mt-1 min-h-8 shrink-0"
               aria-pressed={editing}
               data-testid="dashboard-edit"
-              onClick={() => (editing ? leaveEdit() : setEditing(true))}
+              onClick={() => {
+                if (editing) return leaveEdit();
+                setFocusIntro(true);
+                setEditing(true);
+              }}
             >
-              <Pencil />
-              {t.dashboard.edit}
+              {editing ? <Check /> : <Pencil />}
+              {editing ? t.dashboard.done : t.dashboard.edit}
             </Button>
           </div>
           <TagsRow doc={doc} fm={d.fm} onFmChange={d.onFmChange} />
@@ -198,7 +219,7 @@ export function DashboardView({ id }: { id: string }) {
                 tags={s.tags}
                 placeholder={t.dashboard.intro_placeholder}
                 ariaLabel={t.dashboard.intro}
-                autofocus={editing && pane.active}
+                autofocus={editing && focusIntro && pane.active}
                 register={editing && pane.active}
                 readOnly={!editing}
                 onEscape={editing ? () => leaveEdit() : undefined}
@@ -213,9 +234,29 @@ export function DashboardView({ id }: { id: string }) {
           tabIndex={-1}
           aria-label={t.dashboard.cards}
           data-testid="dashboard-cards"
-          className="mx-auto w-full max-w-(--prose-width) rounded-md px-8 pt-4 pb-8 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className={cn(
+            "mx-auto w-full rounded-md px-8 pt-4 pb-8 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            // A grid of cards gets the room a computer has; a message, the text's width.
+            cards.dashboard?.cards.length ? "max-w-6xl" : "max-w-(--prose-width)",
+          )}
         >
-          {cardsFailed && (
+          {cards.dashboard &&
+            (cards.dashboard.cards.length === 0 ? (
+              <div
+                data-testid="dashboard-cards-empty"
+                className="flex min-w-0 flex-col items-start gap-3 rounded-xl border border-dashed p-4"
+              >
+                <p className="min-w-0 text-sm text-muted-foreground">{t.dashboard.cards_empty}</p>
+                <AddCardMenu onAdd={addCard} testId="dashboard-add-card-empty" align="start" />
+              </div>
+            ) : (
+              <CardGrid
+                cards={cards.dashboard.cards}
+                editing={editing}
+                actions={{ place: cards.place, update: cards.update, remove: removeCard }}
+              />
+            ))}
+          {cards.failed && (
             <div
               ref={cardsAlert}
               role="alert"
@@ -232,7 +273,7 @@ export function DashboardView({ id }: { id: string }) {
                 size="sm"
                 className="min-h-8"
                 data-testid="dashboard-cards-retry"
-                onClick={() => setCardsAttempt((n) => n + 1)}
+                onClick={cards.retry}
               >
                 {t.dashboard.cards_retry}
               </Button>
