@@ -1010,7 +1010,8 @@ pub(crate) fn number_field(fm: &serde_json::Map<String, Value>, key: &str) -> Op
 /// 2 — a Date may be a guess.
 /// 3 — a front-matter key may hold spaces and non-ASCII letters (ADR 0026).
 /// 4 — six chapters of Matthew and Mark gain their last verse.
-pub const PARSER_VERSION: i64 = 4;
+/// 5 — "Isa" and "Is" are Isaiah, not 1 Samuel, and "És" is not Esther.
+pub const PARSER_VERSION: i64 = 5;
 
 impl Index {
     pub fn open(path: &Path) -> Result<Index> {

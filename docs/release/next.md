@@ -10,6 +10,10 @@ hand, then empties the sections for the version after.
   and 26:75, Mark 4:41, 7:37 and 8:38. Notes you already wrote are read again the first time you open
   your Vault, so that opening can take longer.
 
+- "Isa 7:14" and "Is 7:14" are now read as Isaiah. They were read as 1 Samuel, or not at all. In French,
+  "És 6:3" is Isaiah too, and no longer Esther. Notes you already wrote are read again the first time you
+  open your Vault.
+
 ## Sync
 
 - A Composition renamed or moved on one Device now brings its Diagram along on your other Devices,
