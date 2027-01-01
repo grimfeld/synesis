@@ -103,4 +103,21 @@ describe("Dashboard page", () => {
       cy.get("[data-testid=dashboard-cards]").should("have.focus");
     });
   });
+
+  it("reads its cards file again when it changes outside the page", () => {
+    cy.bridge<{ summary: Doc }>("create_document", { docType: "dashboard", title: "Watched study", fields: {} }).then(({ summary: d }) => {
+      cy.task("file:write", { path: cardsFile(d), text: "{" });
+      cy.openApp();
+      cy.openDoc("Watched study");
+      cy.get("[data-testid=dashboard-cards-unreadable]").should("be.visible");
+      // Mended on another Device or in another app: the watcher names the Dashboard.
+      cy.task("file:write", { path: cardsFile(d), text: JSON.stringify({ page: d.id, cards: [] }) });
+      cy.engineEvent("vault:changed", { changed: [], removed: [], dashboards: [d.id] });
+      cy.get("[data-testid=dashboard-cards-unreadable]").should("not.exist");
+      // Broken again, then a sync merge lands on the page itself.
+      cy.task("file:write", { path: cardsFile(d), text: "{" });
+      cy.engineEvent("vault:changed", { changed: [d], removed: [] });
+      cy.get("[data-testid=dashboard-cards-unreadable]").should("be.visible");
+    });
+  });
 });

@@ -50,14 +50,22 @@ export function DashboardView({ id }: { id: string }) {
   const [cardsFailed, setCardsFailed] = useState(false);
   const [cardsAttempt, setCardsAttempt] = useState(0);
   const cardsBox = useRef<HTMLElement>(null);
+  const cardsAlert = useRef<HTMLDivElement>(null);
+  // Read again when the file changes outside this page: the watcher names
+  // the Dashboard, and a sync merge names the page itself (spec #614).
+  const { lastChange } = s;
+  useEffect(() => {
+    if (lastChange?.dashboards?.includes(id) || lastChange?.changed.some((c) => c.id === id))
+      setCardsAttempt((n) => n + 1);
+  }, [lastChange, id]);
   useEffect(() => {
     return deliverLatest(
       api.getDashboard(id),
       () => {
-        setCardsFailed(false);
-        // Read on a second try: the message and its button go, and the focus
+        // Read at last: the message and its button go, and a focus they held
         // goes to where the cards are rather than to the page's body.
-        if (cardsAttempt > 0) cardsBox.current?.focus();
+        if (cardsAlert.current?.contains(document.activeElement)) cardsBox.current?.focus();
+        setCardsFailed(false);
       },
       // Reported in place, where the cards would be: not a console fault.
       () => setCardsFailed(true),
@@ -193,6 +201,7 @@ export function DashboardView({ id }: { id: string }) {
         >
           {cardsFailed && (
             <div
+              ref={cardsAlert}
               role="alert"
               data-testid="dashboard-cards-unreadable"
               className="flex min-w-0 flex-col items-start gap-2 rounded-md border border-destructive/40 p-3"

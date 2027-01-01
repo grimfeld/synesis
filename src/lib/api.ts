@@ -1259,6 +1259,11 @@ export interface ChangedPayload {
    */
   boards?: string[];
   /**
+   * Dashboards whose cards file changed outside the app or through a sync
+   * merge (spec #614). Absent from the changes the app announces itself.
+   */
+  dashboards?: string[];
+  /**
    * Folders inside Notes or Compositions that appeared, were renamed or went
    * away outside the app (PLAN §31). Absent from the app's own changes.
    */
