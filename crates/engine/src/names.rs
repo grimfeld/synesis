@@ -418,20 +418,73 @@ pub fn all_variants() -> Vec<(String, u8)> {
     out
 }
 
+/// The names of `NAMES` as the table writes them, in canonical book order.
+fn written_names() -> impl Iterator<Item = (&'static str, u8)> {
+    NAMES
+        .iter()
+        .zip(1u8..)
+        .flat_map(|((en, en_ab, fr, fr_ab), n)| {
+            std::iter::once(en)
+                .chain(en_ab.iter())
+                .chain(std::iter::once(fr))
+                .chain(fr_ab.iter())
+                .map(move |name| (*name, n))
+        })
+}
+
 static LOOKUP: Lazy<HashMap<String, u8>> = Lazy::new(|| {
     let mut m = HashMap::new();
+    // First writer wins. A name the table writes comes before a generated one,
+    // so "Isa" is Isaiah and not 1 Samuel's "I Sa"; between two books that
+    // write the same name ("Es", "So"), the earlier one has it.
+    for (name, n) in written_names() {
+        m.entry(normalize(name)).or_insert(n);
+    }
     for (v, n) in all_variants() {
-        // First writer wins: full names are inserted before abbreviations of the
-        // same book, and books are in canonical order. Collisions across books
-        // (e.g. French "Es" for Esther vs Isaïe) resolve to the earlier book.
         m.entry(normalize(&v)).or_insert(n);
     }
     m
 });
 
+/// Names whose accent tells them from another book's: "És" is Isaïe, where
+/// "Es" is Esther. Keyed with the accents kept.
+static ACCENTED: Lazy<HashMap<String, u8>> = Lazy::new(|| {
+    written_names()
+        .filter(|(name, n)| !name.is_ascii() && LOOKUP.get(&normalize(name)) != Some(n))
+        .map(|(name, n)| (fold_case(name), n))
+        .collect()
+});
+
+/// Like [`normalize`], with the accents kept.
+fn fold_case(s: &str) -> String {
+    s.nfc()
+        .flat_map(|c| c.to_lowercase())
+        .filter(|c| !c.is_whitespace() && *c != '.')
+        .collect()
+}
+
+/// "I Sa" as "1 Sa": a Roman numeral with a space after it is never the start
+/// of a word, as it may be in "Isa".
+fn spaced_numeral(name: &str) -> Option<String> {
+    let (numeral, stem) = name.trim_start().split_once(char::is_whitespace)?;
+    let n = match numeral.to_ascii_uppercase().as_str() {
+        "I" => '1',
+        "II" => '2',
+        "III" => '3',
+        _ => return None,
+    };
+    Some(format!("{n}{stem}"))
+}
+
 /// Resolve a surface form (any language, any abbreviation) to a book number.
 pub fn lookup(name: &str) -> Option<u8> {
-    LOOKUP.get(&normalize(name)).copied()
+    if let Some(n) = ACCENTED.get(&fold_case(name)) {
+        return Some(*n);
+    }
+    let numbered = spaced_numeral(name);
+    LOOKUP
+        .get(&normalize(numbered.as_deref().unwrap_or(name)))
+        .copied()
 }
 
 #[cfg(test)]
@@ -454,5 +507,61 @@ mod tests {
         assert_eq!(lookup("Ps."), Some(19));
         assert_eq!(lookup("Php"), Some(50));
         assert_eq!(lookup("Nope"), None);
+    }
+
+    /// #592: "Isa" is also "I Sa" without its space.
+    #[test]
+    fn isaiah_is_not_a_roman_numeral() {
+        for name in ["Isa", "Isa.", "ISA", "Is", "Is.", "IS", "Isaiah", "Isaïe"] {
+            assert_eq!(lookup(name), Some(23), "{name}");
+        }
+        for name in [
+            "1 Sam", "1 Sa", "1Sa", "1 S", "1S", "I Samuel", "I Sam", "ISam", "I Sa", "I S",
+        ] {
+            assert_eq!(lookup(name), Some(9), "{name}");
+        }
+        assert_eq!(lookup("II Sa"), Some(10));
+        assert_eq!(lookup("IISa"), Some(10));
+        assert_eq!(lookup("III Jn"), Some(64));
+    }
+
+    /// "És" is only ever Isaïe; without its accent it may be Esther.
+    #[test]
+    fn an_accent_tells_two_books_apart() {
+        assert_eq!(lookup("És"), Some(23));
+        assert_eq!(lookup("E\u{301}s."), Some(23));
+        assert_eq!(lookup("Es"), Some(17));
+        assert_eq!(lookup("Éz"), Some(26));
+    }
+
+    /// Every form two books claim, and the book it is read as. A new name that
+    /// clashes fails here, so that its reading is chosen and not an accident.
+    #[test]
+    fn every_clash_between_books_is_settled() {
+        let mut books: std::collections::BTreeMap<String, Vec<u8>> = Default::default();
+        for (v, n) in all_variants() {
+            let claimed = books.entry(normalize(&v)).or_default();
+            if !claimed.contains(&n) {
+                claimed.push(n);
+            }
+        }
+        let clashes: Vec<(String, Option<u8>)> = books
+            .into_iter()
+            .filter(|(_, n)| n.len() > 1)
+            .map(|(form, _)| {
+                let read = lookup(&form);
+                (form, read)
+            })
+            .collect();
+        let settled = [
+            ("es", 17),  // Esther, before French Ésaïe
+            ("is", 23),  // Isaiah, before "I S"
+            ("isa", 23), // Isaiah, before "I Sa"
+            ("so", 22),  // Song of Solomon, before French Sophonie
+        ];
+        assert_eq!(
+            clashes,
+            settled.map(|(form, book)| (form.to_string(), Some(book)))
+        );
     }
 }
