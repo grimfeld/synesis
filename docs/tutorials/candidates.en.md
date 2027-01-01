@@ -10,5 +10,5 @@ A Candidate is a document in your Vault, most often a Note or a Clipping, that s
 ## Good to know
 
 - A Tag naming the Candidate counts as a Mention too.
-- Placing a Candidate on the Composition's **Board** does not use it: it is listed under **On the Board** and stays a Candidate until the Composition itself Mentions it. The **Place on the Board** button beside each Candidate puts it there as a card without leaving the talk.
+- Placing a Candidate on the Composition's **Diagram** does not use it: it is listed under **On the Diagram** and stays a Candidate until the Composition itself Mentions it. The **Place on the Diagram** button beside each Candidate puts it there as a card without leaving the talk.
 - Attaching a Source that has parts, such as a book, also brings in what cites its parts (its chapters); attaching one chapter brings in only what cites that chapter. Attaching a Source never uses its Clippings: they stay Candidates until the Composition Mentions them. The Sources are kept in the Composition's `sources` Property.
