@@ -38,6 +38,7 @@ import { HistoryButtons } from "@/components/HistoryButtons";
 import { RightPanel } from "@/components/RightPanel";
 import { clippingCitation, clippingSourceName } from "@/lib/linkText";
 import { placesOfDocument } from "@/lib/placesOf";
+import type { ModifierClick } from "@/lib/panes";
 import { TutorialButton } from "@/components/TutorialPanel";
 import { tutorial, tutorialsFor, type TutorialPlace } from "@/lib/tutorials";
 import { useTutorials } from "@/lib/tutorialState";
@@ -233,8 +234,9 @@ export function DocView({ id }: { id: string }) {
   // Show Places on map (#563): the Places its text links to; off when there are none.
   const placesOf = placesOfDocument(doc);
   const placesLabel = placesOf ? t.places_on_map : t.places_on_map_none;
-  const showPlaces = () => {
-    if (placesOf) s.navigate({ kind: "map", places: placesOf });
+  // Cmd/Ctrl-click opens the Map beside the page (#604); a menu entry opens it in place.
+  const showPlaces = (e: ModifierClick = { metaKey: false, ctrlKey: false }) => {
+    if (placesOf) s.openViewOnClick({ kind: "map", places: placesOf })(e);
   };
 
   // The talk: title, Properties and the editor, scrolling as one. Shared by
@@ -361,7 +363,7 @@ export function DocView({ id }: { id: string }) {
             <IconButton
               label={t.local_graph}
               data-testid="open-local-graph"
-              onClick={() => s.navigate({ kind: "graph", focus: id })}
+              onClick={s.openViewOnClick({ kind: "graph", focus: id })}
             >
               <Waypoints />
             </IconButton>
@@ -373,7 +375,7 @@ export function DocView({ id }: { id: string }) {
               data-testid="doc-places-map"
               aria-disabled={!placesOf}
               className={cn(!placesOf && "opacity-50")}
-              onClick={showPlaces}
+              onClick={(e) => showPlaces(e)}
             >
               <MapPin />
             </IconButton>
@@ -448,7 +450,7 @@ export function DocView({ id }: { id: string }) {
                 <DropdownMenuItem
                   data-testid="doc-places-map"
                   disabled={!placesOf}
-                  onSelect={showPlaces}
+                  onSelect={() => showPlaces()}
                 >
                   <MapPin />
                   {placesLabel}
