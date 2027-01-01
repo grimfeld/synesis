@@ -2,6 +2,7 @@
 // introduction written in Edit and hidden outside Edit while empty, and the
 // word that its cards file cannot be read, which it then never writes.
 import { VAULT } from "../support/engine";
+import { until } from "../support/until";
 
 const vaultFile = (rel: string) => `${VAULT}/${rel}`;
 
@@ -13,17 +14,6 @@ function openDashboard(title: string, body = "") {
   cy.openApp();
   cy.openDoc(title);
   cy.get("[data-testid=dashboard-page]").should("be.visible");
-}
-
-/** Wait until the file at `path` holds `text`: the page saves a moment after typing. */
-function fileHolds(path: string, text: string | RegExp, tries = 50): void {
-  cy.task<string>("file:read", path).then((got) => {
-    const ok = typeof text === "string" ? got.includes(text) : text.test(got);
-    if (ok) return;
-    if (tries <= 0) throw new Error(`${path} never held ${String(text)}:\n${got}`);
-    cy.wait(100, { log: false });
-    fileHolds(path, text, tries - 1);
-  });
 }
 
 const cardsFile = (d: Doc) => vaultFile(d.path.replace(/\.md$/, ".dashboard.json"));
@@ -57,7 +47,9 @@ describe("Dashboard page", () => {
     cy.get("[data-testid=dashboard-edit]").should("have.attr", "aria-pressed", "false").and("have.focus");
     cy.get("[data-testid=dashboard-intro]").should("contain", "What endured, and why.");
     cy.get("[data-testid=dashboard-intro] .cm-content").should("have.attr", "contenteditable", "false");
-    cy.docByTitle<Doc>("Job's trials").then((d) => fileHolds(vaultFile(d.path), "What endured, and why."));
+    cy.docByTitle<Doc>("Job's trials").then((d) =>
+      until("the introduction saved", () => cy.task<string>("file:read", vaultFile(d.path)), (got) => got.includes("What endured, and why.")),
+    );
   });
 
   it("shows a filled introduction outside Edit, and an empty one only in Edit", () => {
@@ -80,7 +72,9 @@ describe("Dashboard page", () => {
     cy.get("[data-testid=chips-tags] [data-testid=chip-add]").click();
     cy.get("[data-testid=chips-tags] input").type("study{enter}");
     cy.get("[data-testid=chips-tags] [data-testid=chip]").should("contain", "study");
-    cy.docByTitle<Doc>("The Exodus").then((d) => fileHolds(vaultFile(d.path), /tags:.*study/));
+    cy.docByTitle<Doc>("The Exodus").then((d) =>
+      until("the Tag saved", () => cy.task<string>("file:read", vaultFile(d.path)), (got) => /tags:.*study/.test(got)),
+    );
   });
 
   it("says when its cards file cannot be read, and never writes over it", () => {
@@ -93,7 +87,7 @@ describe("Dashboard page", () => {
       cy.get("[data-testid=dashboard-edit]").click();
       cy.get("[data-testid=dashboard-intro] .cm-content").click().type("Still writable.");
       cy.get("[data-testid=dashboard-edit]").click();
-      fileHolds(vaultFile(d.path), "Still writable.");
+      until("the introduction saved", () => cy.task<string>("file:read", vaultFile(d.path)), (got) => got.includes("Still writable."));
       cy.task<string>("file:read", cardsFile(d)).should("equal", broken);
       // Fixed elsewhere: trying again reads it.
       cy.task("file:write", { path: cardsFile(d), text: JSON.stringify({ page: d.id, cards: [] }) });
