@@ -1117,6 +1117,16 @@ impl Vault {
         }
         let (docs, err) = self.index_landed(landed);
         self.merging = false;
+        // A Dashboard's cards ride in its page's document, changed or not by
+        // the page's text (ADR 0035).
+        let mut docs = docs;
+        match self.land_cards(id) {
+            Ok(Some(page)) => docs.push(page),
+            Ok(None) => {}
+            Err(e) => {
+                first_err.get_or_insert(e);
+            }
+        }
         for d in docs {
             if !changed.iter().any(|o: &DocSummary| o.id == d.id) {
                 changed.push(d);
