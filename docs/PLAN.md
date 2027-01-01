@@ -2125,7 +2125,7 @@ This part makes the Dashboard itself. The cards, their grid and Edit mode for ca
 6. **The Dashboards list** is the sidebar's **Dashboards** entry (`{ kind: "dashboards" }`, after the Family tree; `src/views/DashboardsView.tsx`). It lists every Dashboard, the last used on this Device first, then those never opened here by title; each row opens its Dashboard (Cmd-click or Ctrl-click in the other Pane). **New Dashboard** is under the list. With none, the page says so ("No Dashboards yet…") and offers New Dashboard there.
 7. **Last used is this Device's own.** Opening a Dashboard, from the list or any other way, marks it used; when is kept in localStorage per Vault (`synesis.dashboards.used:<vault>`, `src/lib/dashboards.ts`), never in the Vault, as the open Folders are (§31). Two Devices each keep their own order.
 8. **The demo Vault** has a sample, `Dashboards/the night in gethsemane.md` with an introduction, and its cards file with no cards.
-9. **Tutorial.** `dashboards` (en, fr; the French title "Tableaux d’étude" tells it from the Boards Tutorial, "Tableaux"), listed by the Dashboards list and a Dashboard's page. Its walk, `cypress/e2e/tutorials/dashboards.cy.ts`, is also the spec's one e2e case: make a Dashboard, leave its page, find it again from the sidebar.
+9. **Tutorial.** `dashboards` (en, fr; "Tableaux" in French, the word the Diagram gave up in spec #582), listed by the Dashboards list and a Dashboard's page. Its walk, `cypress/e2e/tutorials/dashboards.cy.ts`, is also the spec's one e2e case: make a Dashboard, leave its page, find it again from the sidebar.
 
 ### Tests
 

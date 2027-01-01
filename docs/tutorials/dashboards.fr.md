@@ -1,4 +1,4 @@
-# Tableaux d’étude
+# Tableaux
 
 Un tableau est une page que vous construisez pour une étude : un article, la vie de quelqu’un, une guerre. Vous l’assemblez en étudiant, puis vous le rouvrez plus tard, à la réunion ou quand vous reprenez l’étude. Il montre ce que vous avez choisi pour lui et ne suggère jamais rien.
 
@@ -8,7 +8,7 @@ Un tableau est une page que vous construisez pour une étude : un article, la vi
 
 ## À savoir
 
-- Un tableau d’étude n’est pas le tableau d’une Composition : celui-là sert à penser un discours avant de l’écrire.
+- Un tableau n’est pas le Diagramme d’une Composition : celui-là sert à penser un discours avant de l’écrire.
 - Un tableau a des Tags comme toute page, se trouve avec [Rechercher](command:nav.search) et peut être lié depuis n’importe quelle page. Les liens écrits dans son introduction comptent comme des Mentions.
 - Ses cartes sont gardées dans un fichier à côté de lui, `<nom>.dashboard.json`, renommé, déplacé et supprimé avec la page, et qui la suit sur vos autres appareils. Dans Obsidian, le tableau est une page ordinaire qui contient son introduction.
 - L’ordre de la liste est propre à cet appareil : ouvrir un tableau sur votre téléphone ne le déplace pas sur votre ordinateur.
