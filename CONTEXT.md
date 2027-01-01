@@ -234,7 +234,7 @@ A stretch of the Bible's chronology the reader narrows to, shared by the Timelin
 _Avoid_: Era, epoch, range, time filter
 
 **Lane**:
-One line of the Timeline given to one thing: the Events Lane on top, holding the Events shown on everyone's Timeline, and the Lane of the Subject the reader picked, carrying its own Dates and every Event naming it. Subjects not picked are drawn as bars sharing packed rows. A Subject's Hub shows its Lane in miniature.
+One line of the Timeline given to one thing: the Events Lane on top, holding the Events shown on everyone's Timeline, and the Lane of the Subject the reader picked, carrying its own Dates and every Event naming it. Subjects not picked are drawn as bars sharing packed rows. A Character's row also carries the Character's other Dates and the Events shown only on that Character's Lane. A Subject's Hub shows its Lane in miniature.
 _Avoid_: Track, swimlane, row (a row is shared by several Subjects)
 
 **Overview strip**:

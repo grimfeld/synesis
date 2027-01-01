@@ -3,11 +3,15 @@
 // Hide is in the picked Lane, and the filter row lists what is hidden.
 import {
   dragStrip,
+  eventCard,
+  eventsLane,
   laneOf,
+  ownMark,
   pickByName,
   pickLane,
   PLOT_LEFT,
   plot,
+  pressEscape,
   stripWindow,
   subjects,
 } from "../support/timeline";
@@ -54,7 +58,9 @@ describe("Timeline rows", () => {
         $s.find("[data-testid=tl-subject-name]").text().trim(),
         "named",
       ).not.to.equal("");
-      expect($s.find("[data-testid=tl-mark]"), "one mark").to.have.length(1);
+      // Its own bar or point; a Character known only by Events has none.
+      expect($s.find("[data-testid=tl-mark][data-own=true]"), "at most one own mark").to.have.length.at.most(1);
+      expect($s.find("[data-testid=tl-mark], [data-testid=tl-cluster]"), "a mark at least").to.have.length.at.least(1);
       // A screen reader hears the mark, which names it; not the name twice.
       expect($s.find("[data-testid=tl-subject-name]").attr("aria-hidden"), "name hidden from screen readers").to.equal("true");
     });
@@ -303,19 +309,20 @@ describe("Timeline rows", () => {
       // The first Subject holds the focus while the rows scroll away from it.
       cy.get("[data-testid=tl-subject]").first().then(($first) => {
         const id = $first.attr("data-subject")!;
-        cy.wrap($first).find("[data-testid=tl-mark]").focus();
+        const mark = `${laneOf(id)} [data-mark="${$first.find("[data-testid=tl-mark]").first().attr("data-mark")}"]`;
+        cy.get(mark).focus();
         cy.get("[data-testid=timeline]").scrollTo("bottom");
         cy.get("[data-testid=tl-row]").should(($rows) => {
           const now = [...$rows].map((r) => r.getAttribute("data-subjects"));
           expect(now.filter((r) => !top.includes(r)), "rows drawn further down").not.to.be.empty;
         });
-        cy.get(`${laneOf(id)} [data-testid=tl-mark]`).should("have.focus");
+        cy.get(mark).should("have.focus");
         // Picked from the keyboard, it is scrolled back into view below the header.
         cy.focused().type("{enter}");
         cy.get(laneOf(id)).should("have.attr", "data-picked", "true");
         cy.get("[data-testid=timeline]").then(($t) => {
           cy.get("[data-testid=tl-head]").then(($head) => {
-            cy.get(`${laneOf(id)} [data-testid=tl-mark]`).should(($m) => {
+            cy.get(mark).should(($m) => {
               const r = $m[0].getBoundingClientRect();
               expect(r.top, "below the pinned header").to.be.gte($head[0].getBoundingClientRect().bottom - 1);
               expect(r.bottom, "above the window's bottom").to.be.lte($t[0].getBoundingClientRect().bottom + 1);
@@ -347,7 +354,9 @@ describe("Timeline rows", () => {
       const all = Number($b.attr("data-rows"));
       cy.get("[data-testid=tl-row]").its("length").should("be.lessThan", all / 2);
     });
-    type Stop = { key: string; section: number; row: number; left: number };
+    // A mark's stop is its Subject and its `data-mark`: Tab reaches each mark of a row.
+    type Stop = { key: string; id: string; mark: string; section: number; row: number; left: number };
+    const markOf = (s: Stop) => `${laneOf(s.id)} [data-mark="${s.mark}"]`;
     // The app's page, where the focus is.
     let doc = document;
     cy.document().then((d) => (doc = d));
@@ -357,10 +366,12 @@ describe("Timeline rows", () => {
       const sec = el?.closest("[data-testid=tl-section]");
       if (!el || !sec) return null;
       const section = [...doc.querySelectorAll("[data-testid=tl-section]")].indexOf(sec);
-      if (el.matches("[data-testid=tl-section-title]")) return { key: `#${sec.getAttribute("data-kind")}`, section, row: -1, left: -Infinity };
+      if (el.matches("[data-testid=tl-section-title]"))
+        return { key: `#${sec.getAttribute("data-kind")}`, id: "", mark: "", section, row: -1, left: -Infinity };
       const s = el.closest("[data-testid=tl-subject]")!;
-      expect(el, "a Subject's mark").to.match("[data-testid=tl-mark]");
-      return { key: s.getAttribute("data-subject")!, section, row: Number(s.getAttribute("data-row")), left: el.getBoundingClientRect().left };
+      expect(el, "a Subject's mark, or its name").to.match("[data-testid=tl-mark], [data-testid=tl-cluster], [data-testid=tl-subject-name]");
+      const [id, mark] = [s.getAttribute("data-subject")!, el.getAttribute("data-mark")!];
+      return { key: `${id} ${mark}`, id, mark, section, row: Number(s.getAttribute("data-row")), left: el.getBoundingClientRect().left };
     };
     // Every row and Subject drawn on the way, to check the walk saw them all.
     const rowsSeen = new Set<string>();
@@ -394,18 +405,19 @@ describe("Timeline rows", () => {
       const keys = forward.map((s) => s.key);
       expect(new Set(keys).size, "each stop once").to.equal(keys.length);
       expect(rowsSeen.size, "every row drawn on the way").to.equal(Number($b.attr("data-rows")));
-      expect(keys.filter((k) => !k.startsWith("#")).sort(), "every Subject").to.deep.equal([...subjectsSeen].sort());
-      // Section by section, row by row, by start in a row (a point reaches
-      // its radius left of its Date).
+      const reached = new Set(forward.filter((s) => s.id).map((s) => s.id));
+      expect([...reached].sort(), "every Subject").to.deep.equal([...subjectsSeen].sort());
+      // Section by section, row by row, left to right in a row (a point
+      // reaches its radius left of its Date, a Cluster's a little more).
       for (let i = 1; i < forward.length; i++) {
         const [a, b] = [forward[i - 1], forward[i]];
-        const order = b.section - a.section || b.row - a.row || (b.left >= a.left - 7 ? 1 : -1);
+        const order = b.section - a.section || b.row - a.row || (b.left >= a.left - 10 ? 1 : -1);
         expect(order, `${a.key} before ${b.key}`).to.be.greaterThan(0);
       }
       // Shift+Tab goes back the same way, from the last Subject to the first title.
-      const last = forward.at(-1)!.key;
-      cy.get(`${laneOf(last)} [data-testid=tl-mark]`).focus();
-      const back: string[] = [last];
+      const last = forward.at(-1)!;
+      cy.get(markOf(last)).focus();
+      const back: string[] = [last.key];
       /** Shift+Tab on the focused element, as a key event; whether the Timeline took it. */
       const shiftTab = (el: Element) => {
         const ev = new (doc.defaultView as Window & typeof globalThis).KeyboardEvent("keydown", {
@@ -437,8 +449,8 @@ describe("Timeline rows", () => {
       cy.then(() => expect(back).to.deep.equal([...keys].reverse()));
       cy.get("[data-testid=tl-section-title]").first().should("have.focus");
       // From the first Subject, back to its section's title.
-      const firstSubject = keys.find((k) => !k.startsWith("#"))!;
-      cy.get(`${laneOf(firstSubject)} [data-testid=tl-mark]`).focus();
+      const firstMark = forward.find((s) => s.id)!;
+      cy.get(markOf(firstMark)).focus();
       cy.focused().then(($f) => expect(shiftTab($f[0]), "back to its section's title").to.equal(true));
       cy.get("[data-testid=tl-section-title]").first().should("have.focus");
     });
@@ -453,13 +465,17 @@ describe("Timeline rows", () => {
     cy.get("[data-testid=tl-body-plot]").then(($svg) => {
       const box = $svg[0].getBoundingClientRect();
       const [left, right] = [box.left + PLOT_LEFT, box.right - 40];
+      // Every mark of it on screen, its own bar among them.
       const $s = Cypress.$("[data-testid=tl-subject]").filter((_, el) => {
-        const m = el.querySelector("[data-testid=tl-mark]")!.getBoundingClientRect();
-        return m.left > left && m.right < right;
+        const marks = [...el.querySelectorAll("[data-testid=tl-mark], [data-testid=tl-cluster]")];
+        return (
+          el.querySelector("[data-own=true]") != null &&
+          marks.every((m) => m.getBoundingClientRect().left > left && m.getBoundingClientRect().right < right)
+        );
       });
       expect($s.length, "a Subject's bar ends on screen").to.be.greaterThan(0);
       const id = $s.first().attr("data-subject")!;
-      cy.get(`${laneOf(id)} [data-testid=tl-mark]`).focus();
+      cy.get(ownMark(id)).focus();
       // Each press moves a tenth of the view: twenty move it two screens on.
       for (let i = 0; i < 20; i++) cy.focused().type("{rightarrow}");
       cy.focused().should("not.match", "body");
@@ -472,14 +488,14 @@ describe("Timeline rows", () => {
     cy.get("[data-testid=tl-in-view]").uncheck();
     cy.get("body").type("{esc}");
     focusThenMovePast((id, box) => {
-      cy.get(`${laneOf(id)} [data-testid=tl-mark]`)
+      cy.get(ownMark(id))
         .should("have.focus")
         .and(($m) => {
           expect($m[0].getBoundingClientRect().right, "off screen, left of the plot").to.be.lte(box.left + PLOT_LEFT);
         });
       // And back: still there, still focused.
       for (let i = 0; i < 20; i++) cy.focused().type("{leftarrow}");
-      cy.get(`${laneOf(id)} [data-testid=tl-mark]`).should("have.focus");
+      cy.get(ownMark(id)).should("have.focus");
     });
   });
 
@@ -493,7 +509,7 @@ describe("Timeline rows", () => {
       const onUntilGone = (left: number): void => {
         if (Cypress.$(laneOf(id)).length === 0) return;
         expect(left, "its row left out at last").to.be.greaterThan(0);
-        cy.get(`${laneOf(id)} [data-testid=tl-mark]`).should("have.focus").type("{rightarrow}");
+        cy.get(ownMark(id)).should("have.focus").type("{rightarrow}");
         cy.then(() => onUntilGone(left - 1));
       };
       onUntilGone(60);
@@ -574,7 +590,7 @@ describe("Timeline rows", () => {
       pickByName(david.id);
       cy.get("[data-testid=tl-pick-zoom]").click();
       cy.get("[data-testid=tl-zoom-in]").click().click();
-      cy.get(`${laneOf(david.id)} [data-testid=tl-mark] rect`).should(($r) => {
+      cy.get(`${ownMark(david.id)} rect`).should(($r) => {
         const svg = ($r[0] as unknown as SVGGraphicsElement).ownerSVGElement!.getBoundingClientRect();
         expect(
           $r[0].getBoundingClientRect().left,
@@ -605,7 +621,7 @@ describe("Timeline rows", () => {
       cy.get("[data-testid=tl-display]").click();
       cy.get("[data-testid=tl-in-view]").uncheck();
       cy.get("body").type("{esc}");
-      const mark = `${laneOf(id)} [data-testid=tl-mark]`;
+      const mark = ownMark(id);
       const ring = `${laneOf(id)} [data-testid=tl-name-focus-ring]`;
       const plotLeft = () => Cypress.$(plot).last()[0].getBoundingClientRect().left + PLOT_LEFT;
       // From a real Tab, so the focus is one the browser shows.
@@ -721,6 +737,254 @@ describe("Timeline rows", () => {
     cy.get("[data-testid=tl-filter-kinds] [data-value=event]").click();
     cy.get("body").type("{esc}");
     cy.get("[data-testid=tl-lane][data-lane=events]").should("exist");
+  });
+});
+
+// A Character's own Events and Dates on its row (spec #587, ADR 0034): the
+// Events shown only on its Lane and its other Dates, drawn without picking
+// it, only its name written. The demo Vault has no reign as an Event, so the
+// test adds its own to its copy.
+describe("Timeline rows: a Character's own Events and Dates", () => {
+  const mark = (subject: string, doc: string) => `${laneOf(subject)} [data-testid=tl-mark][data-doc="${doc}"]`;
+  const ids: Record<string, string> = {};
+  beforeEach(() => {
+    cy.bridge("create_document", { docType: "character", title: "Cy King", fields: { anointed: "880 BCE", died: "850 BCE" } });
+    const event = (title: string, fields: Record<string, unknown>) =>
+      cy.bridge("create_document", { docType: "event", title, fields });
+    event("Cy Reign", { start: "874 BCE", end: "853 BCE", characters: ["[[Cy King]]"] });
+    event("Cy Vineyard", { start: "c. 860 BCE", characters: ["[[Cy King]]"] });
+    // Two named: on everyone's Timeline, not on the rows.
+    event("Cy Treaty", { start: "865 BCE", characters: ["[[Cy King]]", "[[David]]"] });
+    // Two named, kept off everyone's Timeline: on each one's row.
+    event("Cy Pact", { start: "857 BCE", characters: ["[[Cy King]]", "[[Elijah]]"], on_all_timelines: false });
+    for (const title of ["Cy King", "Cy Reign", "Cy Vineyard", "Cy Treaty", "Cy Pact", "Elijah"])
+      cy.docByTitle(title).then((d) => (ids[title] = d.id));
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get(subjects()).should("have.length.greaterThan", 1);
+    // Gone to its years from the search, then let go: nobody picked.
+    cy.get("[data-testid=tl-search]").type("Cy King{enter}");
+    cy.then(() => cy.get(pickLane).should("have.attr", "data-lane", ids["Cy King"]));
+    pressEscape();
+    cy.get(pickLane).should("not.exist");
+  });
+  afterEach(() => cy.resetTimelineFilters());
+
+  it("draws the lasting and single Events shown only on its Lane, and its other Dates, nobody picked", () => {
+    const king = ids["Cy King"];
+    // The reign as a bar over its years, in the Event colour.
+    cy.get(`${mark(king, ids["Cy Reign"])} rect`).first().should("have.attr", "fill", "var(--c-event)");
+    cy.get(`${mark(king, ids["Cy Reign"])} title`).should("contain.text", "Cy Reign").and("contain.text", "874 BCE");
+    // A single Event as a point, uncertain as it is elsewhere: hollow, dashed.
+    cy.get(mark(king, ids["Cy Vineyard"]))
+      .should("have.attr", "data-certainty", "approximate")
+      .find("circle")
+      .first()
+      .should("have.attr", "stroke", "var(--c-event)");
+    // Its own Dates, in the Character colour: Anointed, its own first mark, and Died.
+    cy.get(ownMark(king)).should("have.attr", "data-mark", `${king}:anointed`);
+    cy.get(mark(king, king)).should("have.length", 2).find("circle").should("have.attr", "stroke", "var(--c-character)");
+    cy.get(`${laneOf(king)} [data-mark="${king}:died"]`).should("exist");
+    // On everyone's Timeline: on the Events Lane, not repeated on the row.
+    cy.get(mark(king, ids["Cy Treaty"])).should("not.exist");
+    cy.get(`${eventsLane} [data-testid=tl-mark][data-doc="${ids["Cy Treaty"]}"]`).should("exist");
+    // Kept off it with two named: on each one's row.
+    cy.get(mark(king, ids["Cy Pact"])).should("exist");
+    cy.get(mark(ids["Elijah"], ids["Cy Pact"])).should("exist");
+    // Its name is the only text written, and the row is as high as any.
+    cy.get(`${laneOf(king)} text`).should("have.length", 1).and("have.attr", "data-testid", "tl-subject-name");
+    cy.get(laneOf(king)).should(($g) => expect($g[0].getBoundingClientRect().height).to.be.at.most(32));
+  });
+
+  it("picks what each part is: an Event's mark its Event, the name, the bar or a Date the Character; Enter too, Tab in order", () => {
+    const king = ids["Cy King"];
+    const died = `${laneOf(king)} [data-mark="${king}:died"]`;
+    cy.get(mark(king, ids["Cy Reign"])).click({ force: true });
+    cy.get(eventCard).should("have.attr", "data-event", ids["Cy Reign"]);
+    cy.get(pickLane).should("not.exist");
+    cy.get(died).click({ force: true });
+    cy.get(pickLane).should("have.attr", "data-lane", king);
+    pressEscape();
+    cy.get(ownMark(king)).click({ force: true });
+    cy.get(pickLane).should("have.attr", "data-lane", king);
+    pressEscape();
+    cy.get(`${laneOf(king)} [data-testid=tl-subject-name]`).click({ force: true });
+    cy.get(pickLane).should("have.attr", "data-lane", king);
+    pressEscape();
+    cy.get(pickLane).should("not.exist");
+    // Tab reaches each mark, left to right: Anointed, the reign, the
+    // vineyard, the pact, Died.
+    cy.get(ownMark(king)).focus();
+    for (const doc of [ids["Cy Reign"], ids["Cy Vineyard"], ids["Cy Pact"]]) {
+      cy.press(Cypress.Keyboard.Keys.TAB);
+      cy.focused().should("have.attr", "data-doc", doc).and("match", `${laneOf(king)} *`);
+    }
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    cy.get(died).should("have.focus");
+    // Enter does what a click does.
+    cy.get(mark(king, ids["Cy Vineyard"])).focus().type("{enter}");
+    cy.get(eventCard).should("have.attr", "data-event", ids["Cy Vineyard"]);
+    cy.get(died).focus().type("{enter}");
+    cy.get(pickLane).should("have.attr", "data-lane", king);
+  });
+
+  it("makes a Cluster of a row's marks too close to draw apart, which opens as Clusters do; a bar never joins one", () => {
+    const king = ids["Cy King"];
+    // Zoomed out to the whole Vault: the Pact, Died and the Vineyard crowd.
+    cy.get("[data-testid=tl-zoom-out]").click().click().click();
+    cy.get(`${laneOf(king)} [data-testid=tl-cluster]`)
+      .should("have.length.at.least", 1)
+      .then(($c) => expect($c.attr("data-docs")).not.to.contain(ids["Cy Reign"]));
+    cy.get(mark(king, ids["Cy Reign"])).should("exist");
+    cy.get(plot).then(($svg) => {
+      const before = $svg.attr("data-from");
+      cy.get(`${laneOf(king)} [data-testid=tl-cluster]`).first().click({ force: true });
+      cy.get(plot).should(($after) => {
+        const listed = Cypress.$("[data-testid=tl-cluster-card]").length > 0;
+        expect(listed || $after.attr("data-from") !== before, "zoomed or listed").to.equal(true);
+      });
+    });
+  });
+
+  // A lifespan carrying a long rule begun on its Reign start, a short siege
+  // in it, a call in its life and an exile after it.
+  describe("over its Born to Died bar", () => {
+    const lord: Record<string, string> = {};
+    beforeEach(() => {
+      cy.bridge("create_document", { docType: "character", title: "Cy Lord", fields: { born: "900 BCE", died: "840 BCE", reign_start: "880 BCE" } });
+      const event = (title: string, fields: Record<string, unknown>) =>
+        cy.bridge("create_document", { docType: "event", title, fields: { ...fields, characters: ["[[Cy Lord]]"] } });
+      event("Cy Rule", { start: "880 BCE", end: "850 BCE" });
+      event("Cy Siege", { start: "870 BCE", end: "866 BCE" });
+      event("Cy Call", { start: "895 BCE" });
+      event("Cy Exile", { start: "820 BCE" });
+      for (const title of ["Cy Lord", "Cy Rule", "Cy Siege", "Cy Exile"])
+        cy.docByTitle(title).then((d) => (lord[title] = d.id));
+      cy.openApp();
+      cy.get("[data-testid=nav-timeline]").click();
+      cy.get("[data-testid=tl-search]").type("Cy Lord{enter}");
+      cy.then(() => cy.get(pickLane).should("have.attr", "data-lane", lord["Cy Lord"]));
+      pressEscape();
+      cy.get(pickLane).should("not.exist");
+    });
+    /** The mark of the row under page point (x, y), what a click there reaches. */
+    const markAt = (x: number, y: number) =>
+      cy.document().then((d) => d.elementFromPoint(x, y)?.closest("[data-testid=tl-mark], [data-testid=tl-cluster]"));
+    const barOf = (sel: string) => cy.get(`${sel} rect:not([data-testid])`).then(($r) => $r[0].getBoundingClientRect());
+
+    it("draws the shorter of two overlapping lasting Events thinner over the longer, both clickable, the own bar under them", () => {
+      const id = lord["Cy Lord"];
+      const rule = mark(id, lord["Cy Rule"]);
+      const siege = mark(id, lord["Cy Siege"]);
+      barOf(ownMark(id)).then((own) =>
+        barOf(rule).then((r) =>
+          barOf(siege).then((sg) => {
+            expect(r.height, "the rule thinner than the own bar").to.be.lessThan(own.height);
+            expect(sg.height, "the siege thinner than the rule").to.be.lessThan(r.height);
+            // Each reached where it shows: the siege in its middle, the rule
+            // above it, the own bar at its bottom edge.
+            markAt(sg.left + sg.width / 2, sg.top + sg.height / 2).should("match", siege);
+            markAt(sg.left + sg.width / 2, r.top + 1).should("match", rule);
+            markAt(sg.left + sg.width / 2, own.bottom - 1).should("match", ownMark(id));
+          }),
+        ),
+      );
+      cy.get(siege).click({ force: true });
+      cy.get(eventCard).should("have.attr", "data-event", lord["Cy Siege"]);
+      cy.get(laneOf(id)).should(($g) => expect($g[0].getBoundingClientRect().height).to.be.at.most(32));
+    });
+
+    it("joins its marks apart from its bar with a thin line, none along the bar", () => {
+      const id = lord["Cy Lord"];
+      barOf(ownMark(id)).then((own) =>
+        cy.get(mark(id, lord["Cy Exile"])).then(($ex) => {
+          const ex = $ex[0].getBoundingClientRect();
+          cy.get(`${laneOf(id)} [data-testid=tl-join]`)
+            .should("have.length", 1)
+            .then(($j) => {
+              const j = $j[0].getBoundingClientRect();
+              expect(j.left, "from the bar's end").to.be.closeTo(own.right, 1);
+              expect(j.right, "to the exile").to.be.closeTo(ex.left + ex.width / 2, 1);
+            });
+        }),
+      );
+    });
+
+    it("keeps the own bar in sight under its marks zoomed all the way out, the lasting Event over a Date at its end", () => {
+      const id = lord["Cy Lord"];
+      const reignStart = `${laneOf(id)} [data-mark="${id}:reign_start"]`;
+      // Near enough, Reign start and the rule begun on it both show.
+      cy.get(reignStart).should("exist");
+      cy.get(mark(id, lord["Cy Rule"])).should("exist");
+      for (let i = 0; i < 6; i++) cy.get("[data-testid=tl-zoom-out]").click();
+      barOf(ownMark(id)).then((own) => {
+        expect(own.width, "drawn however far out").to.be.at.least(3);
+        markAt(own.left + own.width / 2, own.bottom - 1).should("match", ownMark(id));
+      });
+      // Too far out for both: the rule shows, Reign start not.
+      cy.get(mark(id, lord["Cy Rule"])).should("exist");
+      cy.get(reignStart).should("not.exist");
+    });
+  });
+
+  it("shows a Character known only by Events as those Events, with no point of its own", () => {
+    cy.bridge("create_document", { docType: "character", title: "Cy Only", fields: {} });
+    cy.bridge("create_document", {
+      docType: "event",
+      title: "Cy Only's call",
+      fields: { start: "870 BCE", characters: ["[[Cy Only]]"] },
+    });
+    cy.docByTitle("Cy Only").then((only) =>
+      cy.docByTitle("Cy Only's call").then((call) => {
+        cy.openApp();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get(laneOf(only.id)).should("exist");
+        cy.get(`${laneOf(only.id)} [data-testid=tl-mark]`).should("have.length", 1).and("have.attr", "data-doc", call.id);
+        cy.get(`${laneOf(only.id)} [data-own=true]`).should("not.exist");
+        cy.get(`${laneOf(only.id)} [data-testid=tl-subject-name]`).click({ force: true });
+        cy.get(pickLane).should("have.attr", "data-lane", only.id);
+      }),
+    );
+  });
+
+  it("makes the name of a Character known only by Events its first Tab stop, which picks the Character", () => {
+    cy.bridge("create_document", { docType: "character", title: "Cy Only", fields: {} });
+    cy.bridge("create_document", {
+      docType: "event",
+      title: "Cy Only's call",
+      fields: { start: "870 BCE", characters: ["[[Cy Only]]"] },
+    });
+    cy.docByTitle("Cy Only").then((only) => {
+      cy.openApp();
+      cy.get("[data-testid=nav-timeline]").click();
+      const name = `${laneOf(only.id)} [data-testid=tl-subject-name]`;
+      cy.get(name).should("exist");
+      // Tab from the Characters' title until the focus reaches its row.
+      let doc = document;
+      cy.document().then((d) => (doc = d));
+      cy.get(titleOf("character")).focus();
+      const tabToRow = (left: number): void => {
+        cy.press(Cypress.Keyboard.Keys.TAB);
+        cy.then(() => {
+          if (doc.activeElement?.closest(`[data-testid=tl-subject][data-subject="${only.id}"]`)) return;
+          expect(left, "its row reached by Tab").to.be.greaterThan(0);
+          tabToRow(left - 1);
+        });
+      };
+      tabToRow(200);
+      // Its name first, said as the Character, not hidden from a screen reader.
+      cy.get(name)
+        .should("have.focus")
+        .and("have.attr", "role", "button")
+        .and("have.attr", "aria-label", "Cy Only")
+        .and("not.have.attr", "aria-hidden");
+      cy.get(`${laneOf(only.id)} [data-testid=tl-name-focus-ring]`).should("be.visible");
+      // Then its Event, then on: one stop for the name, none other.
+      cy.press(Cypress.Keyboard.Keys.TAB);
+      cy.focused().should("have.attr", "data-testid", "tl-mark").and("match", `${laneOf(only.id)} *`);
+      cy.get(name).focus().type("{enter}");
+      cy.get(pickLane).should("have.attr", "data-lane", only.id).and("have.focus");
+    });
   });
 });
 

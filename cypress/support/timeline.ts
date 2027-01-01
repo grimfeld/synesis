@@ -29,6 +29,13 @@ export const eventsLane = "[data-testid=tl-lane][data-lane=events]";
 /** A Subject in its packed row (spec #384), by its document id: its mark and its name. */
 export const laneOf = (id: string) => `[data-testid=tl-subject][data-subject=${id}]`;
 
+/**
+ * A Subject's own bar or point in its packed row, by its document id. A
+ * Character's row also draws its other Dates and the Events shown only on its
+ * Lane (ADR 0034): this is the one mark it showed alone before.
+ */
+export const ownMark = (id: string) => `${laneOf(id)} [data-testid=tl-mark][data-own=true]`;
+
 /** Every Subject in the rows, or those of one kind. */
 export const subjects = (type?: string) =>
   type ? `[data-testid=tl-subject][data-type=${type}]` : "[data-testid=tl-subject]";
