@@ -9,7 +9,7 @@ vi.mock("@/lib/windows", async (orig) => ({
 
 import { paneCommands, tabCommands } from "@/lib/commands";
 import { openInNewWindow } from "@/lib/windows";
-import { activePane, initialPanes, panesReducer, type PanesState, type View } from "@/lib/panes";
+import { activePane, initialPanes, initialTabs, panesReducer, tabsReducer, type PanesState, type View } from "@/lib/panes";
 import { en } from "@/i18n/en";
 
 const doc: View = { kind: "doc", id: "notes/a.md" };
@@ -60,10 +60,23 @@ describe("the Pane Commands", () => {
 describe("the tab Commands", () => {
   it("offer New tab with Mod+T where tabs are available, opening a tab", () => {
     const dispatchPanes = vi.fn();
-    const list = tabCommands({ twoPanesFit: true, dispatchPanes }, en);
+    const list = tabCommands({ twoPanesFit: true, tabs: initialTabs(), dispatchPanes }, en);
     expect(list.map((c) => [c.id, c.title, c.shortcut])).toEqual([["tab.new", en.tab_new, "Mod+T"]]);
     list[0].run();
     expect(dispatchPanes).toHaveBeenCalledWith({ type: "newTab" });
-    expect(tabCommands({ twoPanesFit: false, dispatchPanes }, en)).toEqual([]);
+    expect(tabCommands({ twoPanesFit: false, tabs: initialTabs(), dispatchPanes }, en)).toEqual([]);
+  });
+
+  it("offer Close tab with Mod+W only with a tab to close, closing the one shown", () => {
+    const dispatchPanes = vi.fn();
+    const twoTabs = tabsReducer(initialTabs(), { type: "newTab" });
+    const close = tabCommands({ twoPanesFit: true, tabs: twoTabs, dispatchPanes }, en).find((c) => c.id === "tab.close");
+    expect([close?.title, close?.shortcut, close?.inAppMenu]).toEqual([en.tab_close, "Mod+W", true]);
+    close!.run();
+    expect(dispatchPanes).toHaveBeenCalledWith({ type: "closeTab" });
+    const ids = (o: { twoPanesFit: boolean; tabs: typeof twoTabs }) =>
+      tabCommands({ ...o, dispatchPanes }, en).map((c) => c.id);
+    expect(ids({ twoPanesFit: true, tabs: initialTabs() })).not.toContain("tab.close");
+    expect(ids({ twoPanesFit: false, tabs: twoTabs })).not.toContain("tab.close");
   });
 });

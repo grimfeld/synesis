@@ -62,3 +62,19 @@ export function focusOpenedPane(from: Element | null = document.activeElement) {
     if (!held || held === document.body || held === from) focusPane();
   });
 }
+
+/**
+ * After closing a tab (spec #642): the focus lands in the tab shown now. On
+ * its tab in the row when the close came from the row (its × or the keys on
+ * a tab) and the row is still there; else into its last-used Pane, unless
+ * what is there has taken the focus already.
+ */
+export function focusShownTab(fromRow: boolean) {
+  requestAnimationFrame(() => {
+    const tab = fromRow
+      ? document.querySelector<HTMLElement>("[data-testid=tab-row] [role=tab][aria-selected=true]")
+      : null;
+    if (tab) tab.focus();
+    else if (!document.activeElement || document.activeElement === document.body) focusPane();
+  });
+}

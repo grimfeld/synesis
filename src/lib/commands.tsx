@@ -59,7 +59,7 @@ import { SOURCE_URL, openExternal } from "@/lib/links";
 import { toast } from "sonner";
 import { whenBoard } from "@/lib/activeBoard";
 import { openStudyNote } from "@/lib/openStudyNote";
-import { focusOpenedPane } from "@/lib/focusPane";
+import { focusOpenedPane, focusShownTab } from "@/lib/focusPane";
 import {
   EDITOR_COMMANDS,
   getActiveEditor,
@@ -82,6 +82,12 @@ export interface Command {
    * and handling the key there left Back dead whenever a page had focus.
    */
   overEditor?: boolean;
+  /**
+   * The app menu holds this shortcut on macOS in the desktop app
+   * (`src-tauri/src/menu.rs`) and runs the Command from there
+   * (`useAppMenuCommands`), so the window's own keydown leaves the key to it.
+   */
+  inAppMenu?: boolean;
   keywords?: string;
   run: () => void;
 }
@@ -150,14 +156,15 @@ export function paneCommands(
 /**
  * Tabs (spec #642), where they are available (where two Panes fit): a new tab
  * on Home at the end of the row, shown at once. The focus goes into it when
- * what held it went with the tab left.
+ * what held it went with the tab left. With two tabs or more, closing the one
+ * shown: the one after it is shown, else the one before, and the focus lands in it.
  */
 export function tabCommands(
-  s: Pick<ReturnType<typeof useStore>, "twoPanesFit" | "dispatchPanes">,
-  t: Pick<Dict, "tab_new">,
+  s: Pick<ReturnType<typeof useStore>, "twoPanesFit" | "tabs" | "dispatchPanes">,
+  t: Pick<Dict, "tab_new" | "tab_close">,
 ): Command[] {
   if (!s.twoPanesFit) return [];
-  return [
+  const list: Command[] = [
     {
       id: "tab.new",
       title: t.tab_new,
@@ -171,6 +178,24 @@ export function tabCommands(
       },
     },
   ];
+  // Closing: only with a tab to close. With one left, Cmd+W on macOS closes
+  // the Window (the app menu, `useAppMenuCommands`) and Ctrl+W elsewhere does nothing.
+  if (s.tabs.tabs.length > 1)
+    list.push({
+      id: "tab.close",
+      title: t.tab_close,
+      group: "navigate",
+      icon: X,
+      shortcut: "Mod+W",
+      inAppMenu: true,
+      keywords: "tab close remove",
+      run: () => {
+        const fromRow = !!document.activeElement?.closest("[data-testid=tab-row]");
+        s.dispatchPanes({ type: "closeTab" });
+        focusShownTab(fromRow);
+      },
+    });
+  return list;
 }
 
 /**
@@ -693,6 +718,7 @@ export function knownCommandIds(creatable: DocType[] = CREATABLE_TYPES): string[
     "pane.open_other",
     "pane.close",
     "pane.swap",
+    "tab.close",
     "tab.new",
     "window.open",
     "nav.passage",

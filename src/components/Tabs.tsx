@@ -5,9 +5,11 @@
 // Shown only with two tabs or more, and only where tabs are available (where
 // two Panes fit, `twoPanesFit`): elsewhere only the tab in use shows, and the
 // row comes back with the room. A tablist: one Tab stop, the arrow keys, Home
-// and End move between tabs and show the one they reach.
+// and End move between tabs and show the one they reach. Each tab's × closes
+// it (Cmd/Ctrl+W closes the one shown: the Close tab Command); the × is no Tab
+// stop, the keys being the keyboard's way.
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
-import { Plus } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { cn } from "cn";
 import { useT } from "@/i18n";
 import { useStore } from "@/lib/store";
@@ -15,6 +17,7 @@ import { tabLabel, tabTitles } from "@/lib/tabs";
 import type { View } from "@/lib/panes";
 import { IconButton } from "@/components/IconButton";
 import { shortcut } from "@/lib/keys";
+import { focusShownTab } from "@/lib/focusPane";
 
 /** The id of the Panes' box, which the tabs control. */
 export const TAB_PANEL_ID = "tab-panel";
@@ -44,7 +47,8 @@ export function TabRow() {
   // scrollIntoView, which would scroll the clipped boxes around it too.
   useLayoutEffect(() => {
     const list = listRef.current;
-    const el = list?.querySelector<HTMLElement>(`[data-tab="${current}"]`);
+    // The tab's box: the tab and its ×.
+    const el = list?.querySelector<HTMLElement>(`[data-tab="${current}"]`)?.parentElement;
     if (!list || !el) return;
     if (el.offsetLeft < list.scrollLeft) list.scrollLeft = el.offsetLeft;
     else if (el.offsetLeft + el.offsetWidth > list.scrollLeft + list.clientWidth)
@@ -56,6 +60,12 @@ export function TabRow() {
   const show = (index: number, focus: boolean) => {
     s.dispatchPanes({ type: "showTab", index });
     if (focus) requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-tab="${index}"]`)?.focus());
+  };
+
+  // The focus lands in the tab shown next (CLAUDE.md, Keyboard focus).
+  const close = (index: number) => {
+    s.dispatchPanes({ type: "closeTab", index });
+    focusShownTab(true);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -86,38 +96,59 @@ export function TabRow() {
           const label = tabLabel(titles);
           const selected = i === current;
           return (
-            <button
+            <div
               key={tab.key}
-              type="button"
-              role="tab"
-              id={`tab-${tab.key}`}
-              aria-selected={selected}
-              aria-controls={selected ? TAB_PANEL_ID : undefined}
-              aria-label={label}
-              title={label}
-              tabIndex={selected ? 0 : -1}
-              data-testid="tab"
-              data-tab={i}
+              role="presentation"
               className={cn(
-                "flex w-48 min-w-24 shrink items-center gap-1.5 border-r px-3 text-left text-xs outline-none",
-                "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                "flex w-48 min-w-24 shrink items-stretch border-r",
                 selected
                   ? "bg-background font-medium text-foreground shadow-[inset_0_-2px_0_var(--ring)]"
                   : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
               )}
-              onClick={() => show(i, false)}
             >
-              {titles.map((name, n) => (
-                <span key={n} className="flex min-w-0 items-center gap-1.5" style={{ flex: "1 1 0" }}>
-                  {n > 0 && (
-                    <span aria-hidden className="shrink-0 text-muted-foreground">
-                      |
-                    </span>
-                  )}
-                  <span className="min-w-0 truncate">{name}</span>
-                </span>
-              ))}
-            </button>
+              <button
+                type="button"
+                role="tab"
+                id={`tab-${tab.key}`}
+                aria-selected={selected}
+                aria-controls={selected ? TAB_PANEL_ID : undefined}
+                aria-label={label}
+                title={label}
+                tabIndex={selected ? 0 : -1}
+                data-testid="tab"
+                data-tab={i}
+                className={cn(
+                  "flex min-w-0 flex-1 items-center gap-1.5 pl-3 pr-1 text-left text-xs outline-none",
+                  "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                )}
+                onClick={() => show(i, false)}
+              >
+                {titles.map((name, n) => (
+                  <span key={n} className="flex min-w-0 items-center gap-1.5" style={{ flex: "1 1 0" }}>
+                    {n > 0 && (
+                      <span aria-hidden className="shrink-0 text-muted-foreground">
+                        |
+                      </span>
+                    )}
+                    <span className="min-w-0 truncate">{name}</span>
+                  </span>
+                ))}
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label={t.tab_close_named(label)}
+                title={t.tab_close}
+                data-testid="tab-close"
+                className={cn(
+                  "m-1 flex size-5 shrink-0 items-center justify-center self-center rounded-sm text-muted-foreground",
+                  "hover:bg-muted hover:text-foreground",
+                )}
+                onClick={() => close(i)}
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
           );
         })}
       </div>

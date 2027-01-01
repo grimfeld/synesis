@@ -225,7 +225,12 @@ export type TabAction =
   /** Open a tab on Home at the end of the row, and show it. */
   | { type: "newTab" }
   /** Show the tab at `index`. */
-  | { type: "showTab"; index: number };
+  | { type: "showTab"; index: number }
+  /**
+   * Close the tab at `index`, by default the one shown. Closing the one shown
+   * shows the one after it, else the one before. The last tab never closes.
+   */
+  | { type: "closeTab"; index?: number };
 
 let nextTabKey = 0;
 
@@ -250,6 +255,14 @@ export function tabsReducer(s: TabsState, a: TabAction): TabsState {
       return a.index === s.shown || !Number.isInteger(a.index) || a.index < 0 || a.index >= s.tabs.length
         ? s
         : { ...s, shown: a.index };
+    case "closeTab": {
+      const index = a.index ?? s.shown;
+      if (s.tabs.length < 2 || !Number.isInteger(index) || index < 0 || index >= s.tabs.length) return s;
+      const tabs = s.tabs.filter((_, i) => i !== index);
+      // The one after slides into the closed one's place; the last has none after it.
+      const shown = index < s.shown ? s.shown - 1 : index > s.shown ? s.shown : Math.min(index, tabs.length - 1);
+      return { tabs, shown };
+    }
     case "reset":
       return initialTabs();
     default: {

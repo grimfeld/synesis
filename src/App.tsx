@@ -33,6 +33,7 @@ import { DemoBanner } from "./components/DemoBanner";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { Panes } from "./components/Panes";
 import { TabRow } from "./components/Tabs";
+import { keyedInWindow, useAppMenuCommands } from "@/lib/appMenu";
 
 /** Global keyboard shortcuts come from the Command registry. */
 function Shortcuts() {
@@ -41,13 +42,15 @@ function Shortcuts() {
   // The Delivery view owns the keyboard: nothing under it may be opened,
   // navigated or edited mid-talk (PLAN §23.8).
   const delivering = s.delivery !== null;
+  // The menu's Close closes the Window mid-talk, as before tabs.
+  useAppMenuCommands(delivering ? [] : commands);
   useEffect(() => {
     if (delivering) return;
     const onKey = (e: KeyboardEvent) => {
       // The editor's own keymap (bound from the same registry) runs first and prevents default.
       if (e.defaultPrevented) return;
       const c = commands.find(
-        (c) => c.shortcut && !c.overEditor && matchShortcut(e, c.shortcut),
+        (c) => c.shortcut && !c.overEditor && keyedInWindow(c) && matchShortcut(e, c.shortcut),
       );
       if (!c) return;
       // An editing shortcut typed in a title, a Property or a dialog is that
@@ -60,7 +63,7 @@ function Shortcuts() {
     // CodeMirror sees the key and handles it as its own.
     const onKeyFirst = (e: KeyboardEvent) => {
       const c = commands.find(
-        (c) => c.shortcut && c.overEditor && matchShortcut(e, c.shortcut),
+        (c) => c.shortcut && c.overEditor && keyedInWindow(c) && matchShortcut(e, c.shortcut),
       );
       if (!c) return;
       e.preventDefault();

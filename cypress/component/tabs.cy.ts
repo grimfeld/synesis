@@ -89,6 +89,63 @@ describe("Tabs", () => {
     cy.get(tab(0)).should("have.attr", "tabindex", "-1");
   });
 
+  it("closes a tab with its ×: the one after it is shown and holds the focus, else the one before", () => {
+    cy.openDoc("Endurance in trials");
+    cy.runCommand(en.tab_new);
+    cy.runCommand(en.tab_new);
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get(tab(1)).click();
+    cy.get(`${tab(1)} ~ [data-testid=tab-close]`).should("have.attr", "aria-label", en.tab_close_named(en.views.home));
+    cy.get(`${tab(1)} ~ [data-testid=tab-close]`).click();
+    cy.get("[data-testid=tab-row] [data-testid=tab]").should("have.length", 2);
+    cy.get(tab(1))
+      .should("have.attr", "aria-selected", "true")
+      .and("have.attr", "aria-label", en.views.timeline)
+      .and("have.focus");
+    cy.get(`${pane(0)} [data-testid=timeline]`).should("exist");
+    // The last tab closes: the one before is shown. One tab left, no row: its Pane has the focus.
+    cy.get(`${tab(1)} ~ [data-testid=tab-close]`).click();
+    cy.get("[data-testid=tab-row]").should("not.exist");
+    cy.get(`${pane(0)} [data-testid=talk]`).should("exist");
+    cy.focused().parents(pane(0)).should("have.length", 1);
+  });
+
+  it("closes a tab that is not shown with its ×, keeping the one shown", () => {
+    cy.openDoc("Endurance in trials");
+    cy.runCommand(en.tab_new);
+    cy.get(`${tab(0)} ~ [data-testid=tab-close]`).click();
+    cy.get("[data-testid=tab-row]").should("not.exist");
+    cy.get(`${pane(0)} [data-testid=home-recent]`).should("exist");
+  });
+
+  it("closes the tab in use with Ctrl+W, the focus landing in the tab shown; with one tab, Ctrl+W does nothing", () => {
+    cy.openDoc("Endurance in trials");
+    cy.runCommand(en.tab_new);
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.runCommand(en.tab_new);
+    cy.runCommand(en.tab_new);
+    cy.get(tab(0)).click();
+    // From its page: the focus goes into the Pane of the tab shown.
+    cy.get(`${pane(0)} .cm-content`).click().type("{ctrl}w");
+    cy.get("[data-testid=tab-row] [data-testid=tab]").should("have.length", 3);
+    cy.get(tab(0)).should("have.attr", "aria-selected", "true").and("have.attr", "aria-label", en.views.timeline);
+    cy.get(`${pane(0)} [data-testid=timeline]`).should("exist");
+    cy.focused().parents(pane(0)).should("have.length", 1);
+    // From a tab in the row: the focus stays in the row, on the tab shown.
+    cy.get(tab(1)).click().type("{ctrl}w");
+    cy.get("[data-testid=tab-row] [data-testid=tab]").should("have.length", 2);
+    cy.get(tab(1)).should("have.attr", "aria-selected", "true").and("have.focus");
+    // The last one but one: no row left, the focus goes into the Pane.
+    cy.focused().type("{ctrl}w");
+    cy.get("[data-testid=tab-row]").should("not.exist");
+    cy.get(`${pane(0)} [data-testid=timeline]`).should("exist");
+    cy.focused().parents(pane(0)).should("have.length", 1);
+    // One tab left: Ctrl+W does nothing.
+    cy.shortcut("{ctrl}w");
+    cy.get(`${pane(0)} [data-testid=timeline]`).should("exist");
+    cy.get("[data-testid=sidebar-new-tab]").should("exist");
+  });
+
   it("hides the row and the button where two Panes don't fit, losing no tab", () => {
     cy.openDoc("Endurance in trials");
     cy.runCommand(en.tab_new);
