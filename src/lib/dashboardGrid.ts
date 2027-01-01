@@ -80,6 +80,41 @@ export function restoreAt<C extends GridBox>(cards: readonly C[], index: number,
   return settle(rest, card.id, cols);
 }
 
+/**
+ * The cards as one column reads them, on a phone or in a narrow Pane: row by
+ * row from the top, left to right in a row. The same objects; `cards` is left
+ * as it was.
+ */
+export function readingOrder<C extends GridBox>(cards: readonly C[]): C[] {
+  return [...cards].sort((a, b) => a.y - b.y || a.x - b.x);
+}
+
+/**
+ * The cards once `id` went one step up (`-1`) or down (`1`) in the reading
+ * order: of the two cards that trade, the one going up takes the other's
+ * place, and the grid settles under it. Nothing changes at either end.
+ */
+export function moveInOrder<C extends GridBox>(cards: readonly C[], id: string, step: -1 | 1, cols: number = GRID_COLUMNS): C[] {
+  const order = readingOrder(cards);
+  const i = order.findIndex((c) => c.id === id);
+  const j = i + step;
+  if (i < 0 || j < 0 || j >= order.length) return [...cards];
+  const [up, down] = step < 0 ? [order[i], order[j]] : [order[j], order[i]];
+  return settle(
+    cards.map((c) => (c === up ? clampToGrid({ ...c, x: down.x, y: down.y }, cols) : c)),
+    up.id,
+    cols,
+  );
+}
+
+/** Below this width, in pixels, the grid's four columns are too narrow: one column. */
+export const ONE_COLUMN_BELOW_PX = 640;
+
+/** Whether cards stack in one column: on a phone, or where the grid is narrower than it needs. */
+export function isOneColumn({ phone, width }: { phone: boolean; width: number | null }): boolean {
+  return phone || (width !== null && width < ONE_COLUMN_BELOW_PX);
+}
+
 /** An id for a new card, unique in the file and never starting with `#`. */
 export function newCardId(cards: readonly { id: string }[]): string {
   const taken = new Set(cards.map((c) => c.id));

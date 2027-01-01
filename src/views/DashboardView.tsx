@@ -27,8 +27,18 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { AddCardMenu, CardGrid } from "./dashboard/DashboardCards";
+import { AddCardMenu, CardGrid, type CardControl } from "./dashboard/DashboardCards";
 import { useDashboardCards } from "./dashboard/useDashboardCards";
+
+/** Of two buttons, the one that takes the focus when the other turns off. */
+const PAIRED: Record<CardControl, CardControl> = {
+  "card-move-up": "card-move-down",
+  "card-move-down": "card-move-up",
+  "card-shorter": "card-taller",
+  "card-taller": "card-shorter",
+  "card-move": "card-move",
+  "card-resize": "card-resize",
+};
 
 export function DashboardView({ id }: { id: string }) {
   const s = useStore();
@@ -66,9 +76,10 @@ export function DashboardView({ id }: { id: string }) {
   const cardsAlert = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   // Where the focus goes once the cards change: into a new card's title, to
-  // the card after a removed one, to a card put back, else to Add card
-  // (CLAUDE.md, Keyboard focus).
-  const focusNext = useRef<{ card: string; title?: boolean } | "add" | null>(null);
+  // the card after a removed one, to a card put back, back to the control
+  // that moved or resized a card (it may now stand elsewhere in one column),
+  // else to Add card (CLAUDE.md, Keyboard focus).
+  const focusNext = useRef<{ card: string; title?: boolean; control?: CardControl } | "add" | null>(null);
   const cards = useDashboardCards(id, {
     // Read at last: the message and its button go, and a focus they held goes
     // to where the cards are rather than to the page's body.
@@ -85,12 +96,27 @@ export function DashboardView({ id }: { id: string }) {
     focusNext.current = null;
     if (f === "add") return addButton.current?.focus();
     const el = cardsBox.current?.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(f.card)}"]`);
-    (f.title ? el?.querySelector<HTMLElement>("[data-testid=card-title-input]") : el)?.focus();
+    const inCard = (testid: string) => el?.querySelector<HTMLButtonElement | HTMLInputElement>(`[data-testid=${testid}]`);
+    if (f.title) return inCard("card-title-input")?.focus();
+    if (f.control) {
+      // A button the change turned off (Move up at the top, Shorter at one
+      // row) hands the focus to its pair.
+      const own = inCard(f.control);
+      const pair = inCard(PAIRED[f.control]);
+      return (own && !own.disabled ? own : pair && !pair.disabled ? pair : el)?.focus();
+    }
+    el?.focus();
   }, [cards.dashboard, editing]);
   const addCard = (kind: string) => {
     if (!editing) setFocusIntro(false);
     setEditing(true);
     focusNext.current = { card: cards.add(kind), title: true };
+  };
+  const placeCard = (card: string, box: { x: number; y: number; w: number; h: number }, control?: CardControl) => {
+    if (cards.place(card, box) && control) focusNext.current = { card, control };
+  };
+  const moveCard = (card: string, step: -1 | 1, control: CardControl) => {
+    if (cards.move(card, step)) focusNext.current = { card, control };
   };
   const removeCard = (card: string) => {
     const next = cards.remove(card);
@@ -113,6 +139,11 @@ export function DashboardView({ id }: { id: string }) {
     );
   const sum = doc.summary;
   const showIntro = editing || d.body.trim() !== "";
+  // A grid of cards gets the room a computer has; a message, the text's
+  // width. The page's top takes the same width, so the title, the
+  // introduction and the cards share one left edge; the introduction keeps
+  // the text's width inside it.
+  const width = cards.dashboard?.cards.length ? "max-w-6xl" : "max-w-(--prose-width)";
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col" data-testid="dashboard-page">
@@ -171,7 +202,7 @@ export function DashboardView({ id }: { id: string }) {
         </IconButton>
       </header>
       <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-(--prose-width) px-8 pt-8">
+        <div className={cn("mx-auto w-full px-8 pt-8", width)}>
           {/* The page's top bar: its title on the left, Edit on the right. */}
           <div className="flex min-w-0 items-start gap-3">
             <div className="min-w-0 flex-1">
@@ -205,7 +236,7 @@ export function DashboardView({ id }: { id: string }) {
               data-testid="dashboard-intro"
               data-editing={editing}
               // In Edit it is a box to write in; outside, the page's own text.
-              className={cn("mt-4", editing && "rounded-xl border bg-card")}
+              className={cn("mt-4 max-w-(--prose-width)", editing && "rounded-xl border bg-card")}
             >
               <Editor
                 // A new editor on each side of Edit, so entering it puts the caret in the text.
@@ -236,8 +267,7 @@ export function DashboardView({ id }: { id: string }) {
           data-testid="dashboard-cards"
           className={cn(
             "mx-auto w-full rounded-md px-8 pt-4 pb-8 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-            // A grid of cards gets the room a computer has; a message, the text's width.
-            cards.dashboard?.cards.length ? "max-w-6xl" : "max-w-(--prose-width)",
+            width,
           )}
         >
           {cards.dashboard &&
@@ -253,7 +283,7 @@ export function DashboardView({ id }: { id: string }) {
               <CardGrid
                 cards={cards.dashboard.cards}
                 editing={editing}
-                actions={{ place: cards.place, update: cards.update, remove: removeCard }}
+                actions={{ place: placeCard, move: moveCard, update: cards.update, remove: removeCard }}
               />
             ))}
           {cards.failed && (
