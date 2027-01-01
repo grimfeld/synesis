@@ -471,11 +471,11 @@ describe("Timeline", () => {
 
   it("goes Back through the views, one step per gesture, and never leaves the Timeline", () => {
     cy.get("[data-testid=nav-timeline]").click();
-    cy.get("[data-testid=tl-back]").should("be.disabled");
+    cy.get("[data-testid=tl-undo]").should("be.disabled");
     cy.get(plot).then(($svg) => {
       const all = view($svg);
       cy.get("[data-testid=tl-zoom-in]").click();
-      cy.get("[data-testid=tl-back]").should("not.be.disabled");
+      cy.get("[data-testid=tl-undo]").should("not.be.disabled");
       cy.get(plot).then(($z) => {
         const zoomed = view($z);
         // One drag of many moves is one step.
@@ -486,11 +486,11 @@ describe("Timeline", () => {
           .trigger("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 550, clientY: 200 })
           .trigger("pointerup", { pointerId: 1, pointerType: "mouse", clientX: 550, clientY: 200 });
         cy.get(plot).should(($m) => expect(view($m).from).to.be.greaterThan(zoomed.from));
-        cy.get("[data-testid=tl-back]").click();
+        cy.get("[data-testid=tl-undo]").click();
         cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(zoomed));
-        cy.get("[data-testid=tl-back]").click();
+        cy.get("[data-testid=tl-undo]").click();
         cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(all));
-        cy.get("[data-testid=tl-back]").should("be.disabled");
+        cy.get("[data-testid=tl-undo]").should("be.disabled");
         cy.get("h1").should("contain", "Timeline");
       });
     });
@@ -518,7 +518,7 @@ describe("Timeline", () => {
         // From Fit all, Zoom out at the limits and Fit all again change nothing.
         cy.get("[data-testid=tl-zoom-out]").click();
         cy.get("[data-testid=tl-fit]").click();
-        cy.get("[data-testid=tl-back]").should("be.disabled");
+        cy.get("[data-testid=tl-undo]").should("be.disabled");
         cy.bridge("delete_document", { id: late.id });
         cy.bridge("delete_document", { id: early.id });
       });

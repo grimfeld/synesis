@@ -222,8 +222,8 @@ describe("Map: the Places of a page", () => {
     // Lystra, linked by the citing Note, has no position.
     cy.get("[data-testid=map-places-unplaced]").click();
     cy.contains("[data-testid=map-places-unplaced-item]", "Lystra").should("exist");
-    // Back, as the Map has no header button for it.
-    cy.runCommand("Back");
+    // The Map's own Back, in its header.
+    cy.get("[data-testid=view-back]").click();
     cy.hubTitle("Acts 16");
   });
 

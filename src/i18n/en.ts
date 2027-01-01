@@ -92,9 +92,11 @@ export const en = {
   zoom_out: "Zoom out",
   zoom_fit: "Fit all",
   zoom_to_these: "Zoom to these",
-  /** The Timeline's Back: the view before the last move or zoom, never another page. */
-  tl_back: "Back",
-  tl_back_title: "Back to the previous view",
+  /**
+   * The Timeline's curved arrow: the years on screen before the last move or
+   * zoom, never another page (the page's Back is `back`, spec #580).
+   */
+  tl_undo: "Undo zoom or move",
   /** The written range's count: `n` is already formatted in the app language. */
   tl_range_years: (n: string, count: number) => `${n} year${count === 1 ? "" : "s"}`,
   tl_strip_label:
