@@ -164,8 +164,7 @@ describe("Board", () => {
     );
     // Placing it does not make it used: it is still a Candidate, now marked.
     cy.get("[data-testid=tab-talk]").click();
-    cy.get("[data-testid=right-panel]")
-      .contains("button", "On the Board")
+    cy.get("[data-testid=right-panel] [data-testid=on-board-toggle]")
       .then(($b) => {
         // The Section remembers its open state, so only click it shut-to-open.
         if ($b.attr("data-state") !== "open") cy.wrap($b).click();
@@ -266,7 +265,7 @@ describe("Board", () => {
         cmd === "plugin:dialog|save" ? Promise.resolve("C:/synesis-cy-export/board.svg") : real(cmd, args);
     });
     cy.get("[data-testid=tab-talk]").click();
-    cy.runCommand("Export the Board");
+    cy.runCommand("Export the Diagram");
     cy.get("[data-testid=tab-board]").should("have.attr", "aria-selected", "true");
     cy.wait("@export").its("request.body").should((body) => {
       expect(body.path).to.equal("C:/synesis-cy-export/board.svg");
@@ -278,7 +277,7 @@ describe("Board", () => {
 
   it("offers board.export only on a Composition", () => {
     cy.openDoc("Endurance in trials");
-    cy.palette(">Export the Board");
+    cy.palette(">Export the Diagram");
     cy.get("[data-testid=palette] [cmdk-item]").should("not.exist");
   });
 

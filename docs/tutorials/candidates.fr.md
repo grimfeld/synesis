@@ -10,5 +10,5 @@ Un candidat est un document de votre coffre, le plus souvent une Note ou un Extr
 ## À savoir
 
 - Un tag qui nomme le candidat compte aussi comme une mention.
-- Placer un candidat sur le **Tableau** de la Composition ne l'utilise pas : il figure sous **Sur le tableau** et reste candidat tant que la Composition elle-même ne le mentionne pas. Le bouton **Placer sur le tableau** à côté de chaque candidat l'y pose comme carte sans quitter le discours.
+- Placer un candidat sur le **Diagramme** de la Composition ne l'utilise pas : il figure sous **Sur le diagramme** et reste candidat tant que la Composition elle-même ne le mentionne pas. Le bouton **Placer sur le diagramme** à côté de chaque candidat l'y pose comme carte sans quitter le discours.
 - Rattacher une Source qui a des parties, comme un livre, amène aussi ce qui cite ses parties (ses chapitres) ; rattacher un seul chapitre n'amène que ce qui cite ce chapitre. Rattacher une Source n'utilise pas ses Extraits : ils restent candidats tant que la Composition ne les mentionne pas. Les Sources sont gardées dans la propriété `sources` de la Composition.
