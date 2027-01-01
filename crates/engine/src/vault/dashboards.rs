@@ -59,15 +59,10 @@ impl Vault {
         if cloud::is_evicted(&abs) {
             return Err(cloud::downloading(&abs));
         }
-        if abs.exists() || self.pair_dashboard(&page)? {
-            let readable = fs::read_to_string(&abs)
-                .ok()
-                .is_some_and(|t| Dashboard::parse(&t).is_ok());
-            if !readable {
-                return Err(Error::Invalid(format!(
-                    "dashboard: {rel} cannot be read, so it is not written over"
-                )));
-            }
+        if (abs.exists() || self.pair_dashboard(&page)?) && read_cards(&abs).is_none() {
+            return Err(Error::Invalid(format!(
+                "dashboard: {rel} cannot be read, so it is not written over"
+            )));
         }
         let mut cards = cards.clone();
         cards.page = Some(id.to_string());
@@ -120,7 +115,7 @@ impl Vault {
         if page.doc_type != DocType::Dashboard {
             return Ok(None);
         }
-        let Some(mut merged) = self.sync.as_mut().and_then(|s| s.dashboard_of(id)) else {
+        let Some(merged) = self.sync.as_mut().and_then(|s| s.dashboard_of(id)) else {
             return Ok(None);
         };
         let rel = dashboard::cards_path(&page.path);
@@ -134,7 +129,6 @@ impl Vault {
                 _ => return Ok(None),
             }
         }
-        merged.page = Some(id.to_string());
         write_atomic(&abs, &merged.to_json())?;
         Ok(Some(page))
     }
@@ -152,20 +146,17 @@ impl Vault {
         // is a stale copy the cloud has not replaced yet (iCloud bringing
         // back what it evicted): the merge replaces it, as a document's
         // text does (`index_file`).
-        let stale = !sync.awaits_import(id)
-            && sync.remote_mtime(id).is_some_and(|m| m > mtime_of(&abs))
-            && before.as_ref().is_some_and(|b| !same_cards(b, parsed));
-        if let (true, Some(mut merged)) = (stale, before.clone()) {
-            merged.page = Some(id.to_string());
+        let stale =
+            !sync.awaits_import(id) && sync.remote_mtime(id).is_some_and(|m| m > mtime_of(&abs));
+        if let Some(merged) = before.as_ref().filter(|b| stale && !same_cards(b, parsed)) {
             write_atomic(&abs, &merged.to_json())?;
-            return Ok((false, merged));
+            return Ok((false, merged.clone()));
         }
         let changed = or_unsaved(rel, sync.record_dashboard(id, parsed))?
             .unwrap_or_else(|| !before.is_some_and(|b| same_cards(&b, parsed)));
-        let Some(mut merged) = sync.dashboard_of(id) else {
+        let Some(merged) = sync.dashboard_of(id) else {
             return Ok((changed, parsed.clone()));
         };
-        merged.page = Some(id.to_string());
         if !same_cards(&merged, parsed) {
             write_atomic(&abs, &merged.to_json())?;
         }
@@ -206,11 +197,10 @@ impl Vault {
     }
 
     /// Move beside `page` the cards file in its folder whose `page` is its
-    /// id. Returns whether one moved. Only the page's folder is looked in: a rename
-    /// leaves the file where it was.
+    /// id. Returns whether one moved. Only the page's folder is looked in: a
+    /// rename leaves the file where it was.
     fn pair_dashboard(&mut self, page: &DocSummary) -> Result<bool> {
         let to = self.abs(&dashboard::cards_path(&page.path))?;
-        let folder = page.path.rsplit_once('/').map(|(f, _)| f).unwrap_or("");
         let Some(dir) = to.parent() else {
             return Ok(false);
         };
@@ -218,21 +208,17 @@ impl Vault {
             return Ok(false);
         };
         for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let rel = match folder {
-                "" => name.clone(),
-                f => format!("{f}/{name}"),
-            };
-            if dashboard::page_path(&rel).is_none() {
+            if !entry
+                .file_name()
+                .to_string_lossy()
+                .ends_with(dashboard::SUFFIX)
+            {
                 continue;
             }
             if !entry.file_type().is_ok_and(|t| t.is_file()) {
                 continue;
             }
-            let Ok(text) = fs::read_to_string(entry.path()) else {
-                continue;
-            };
-            let Ok(found) = Dashboard::parse(&text) else {
+            let Some(found) = read_cards(&entry.path()) else {
                 continue;
             };
             if found.page.as_deref() == Some(page.id.as_str()) {
