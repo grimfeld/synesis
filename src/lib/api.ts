@@ -1259,8 +1259,9 @@ export interface ChangedPayload {
    */
   boards?: string[];
   /**
-   * Dashboards whose cards file changed outside the app or through a sync
-   * merge (spec #614). Absent from the changes the app announces itself.
+   * Dashboards whose cards file changed outside the app, filled by the
+   * watcher (spec #614); a sync merge names the page in `changed` instead.
+   * Absent from the changes the app announces itself.
    */
   dashboards?: string[];
   /**
