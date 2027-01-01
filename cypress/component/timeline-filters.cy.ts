@@ -27,7 +27,7 @@ describe("Timeline search", () => {
     cy.get(subjects()).then(($s) => {
       cy.get(list).should("not.exist");
       cy.get(search).type("PÀUL");
-      cy.get(option).first().should("contain", "Paul").and("contain", "Character").and("contain", "c. 65 CE");
+      cy.get(option).first().should("contain", "Paul").and("contain", "Person").and("contain", "c. 65 CE");
       cy.get(option).then(($o) => {
         const titles = [...$o].map((o) => o.querySelector("[data-testid=tl-search-title]")!.textContent!);
         const starts = titles.map((t) => t.startsWith("Paul"));

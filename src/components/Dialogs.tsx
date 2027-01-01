@@ -52,6 +52,7 @@ import {
   sourceLink,
 } from "@/lib/docPicker";
 import {
+  paletteTypeNames,
   parsePaletteQuery,
   toggleTypeFilter,
   TYPE_FILTERS,
@@ -1988,15 +1989,7 @@ function Palette({
   const [names, setNames] = useState<NameIndex>(() => new NameIndex());
   // The app language's names for each kind of page, so `type:` can be typed
   // in the words the chips show (PLAN §10).
-  const typeNames = useMemo(() => {
-    const out: Record<string, string> = { [t.scripture]: "scripture" };
-    for (const f of TYPE_FILTERS)
-      for (const ty of f.types) {
-        out[t.types[ty]] = f.key;
-        out[t.types_plural[ty]] = f.key;
-      }
-    return out;
-  }, [t]);
+  const typeNames = useMemo(() => paletteTypeNames(t), [t]);
   const parsed = useMemo(() => parsePaletteQuery(q, typeNames), [q, typeNames]);
   const commandMode = parsed.commands;
   const query = parsed.text;

@@ -440,7 +440,7 @@ describe("Dialogs", () => {
     // Empty: the label and its Add button, no names.
     cy.get(field).should("be.visible");
     cy.get(row).should("not.exist");
-    cy.get(add).should("contain", "Add Character").click();
+    cy.get(add).should("contain", "Add Person").click();
     cy.get(picker).should("have.attr", "data-shell", "popover");
     cy.get(search).type("Pau");
     cy.get(`${picker} [data-testid=picker-option]`).contains("Paul").click();
@@ -478,10 +478,10 @@ describe("Dialogs", () => {
     cy.get("[data-testid=group-unresolved]").click();
     cy.get("[data-testid=unresolved-item]").contains("Priscilla").click();
     cy.get("[data-testid=create-link]").should("exist");
-    cy.get("[role=dialog]").contains("button", "Character").click();
+    cy.get("[role=dialog]").contains("button", "Person").click();
     cy.get("[role=dialog]").contains("button", "Create").click();
     cy.hubTitle("Priscilla");
-    cy.get("[data-testid=hub-header]").should("contain", "Character");
+    cy.get("[data-testid=hub-header]").should("contain", "Person");
     cy.get("[data-testid=backlinks]").should("contain", "Paul in Ephesus");
   });
 
