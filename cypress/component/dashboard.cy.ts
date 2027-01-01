@@ -319,3 +319,135 @@ describe("Dashboard cards", () => {
     });
   });
 });
+
+/** The ids of the cards as the page shows them, top to bottom. */
+const shownOrder = () =>
+  cy.get("[data-testid=dashboard-card]").then(($c) => [...$c].map((e) => e.getAttribute("data-card-id")));
+
+describe("Dashboard cards on a phone, in a narrow Pane and from the keyboard", () => {
+  beforeEach(() => cy.openApp());
+
+  it("stacks the cards in one column on a phone, in the grid's order, with no tool outside Edit", () => {
+    cy.viewport(390, 844);
+    openWithCards("Phone study", (page) => ({ page, cards: [card("b", 2, 0), card("c", 0, 2), card("a", 0, 0)] })).then(() => {
+      cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
+      shownOrder().should("deep.equal", ["a", "b", "c"]);
+      for (const tool of ["card-move-up", "card-move-down", "card-shorter", "card-taller", "card-remove"])
+        cy.get(`[data-testid=${tool}]`).should("not.exist");
+      cy.get("[data-testid=dashboard-edit]").click();
+      // In Edit, buttons instead of the grip and the corner.
+      cardEl("b").within(() => {
+        for (const tool of ["card-move-up", "card-move-down", "card-shorter", "card-taller", "card-remove", "card-setup"])
+          cy.get(`[data-testid=${tool}]`).should("be.visible");
+        cy.get("[data-testid=card-move]").should("not.exist");
+        cy.get("[data-testid=card-resize]").should("not.exist");
+      });
+      cardEl("a").find("[data-testid=card-move-up]").should("be.disabled");
+      cardEl("c").find("[data-testid=card-move-down]").should("be.disabled");
+    });
+  });
+
+  it("moves a card up and down with its buttons, and the focus stays on the card's button", () => {
+    cy.viewport(390, 844);
+    openWithCards("Reordered study", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0), card("c", 0, 2)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("c").find("[data-testid=card-move-up]").click();
+      shownOrder().should("deep.equal", ["a", "c", "b"]);
+      cardEl("c").find("[data-testid=card-move-up]").should("have.focus");
+      cy.get("[data-testid=dashboard-announce]").should("contain", en.dashboard.card_position(2, 3));
+      // At the top its Move up turns off: the focus goes to its Move down.
+      cardEl("c").find("[data-testid=card-move-up]").click();
+      shownOrder().should("deep.equal", ["c", "a", "b"]);
+      cardEl("c").find("[data-testid=card-move-down]").should("have.focus");
+      cardsSaved(d, "the new order saved", (f) => {
+        const at = (id: string) => f.cards.find((c) => c.id === id)!;
+        return at("c").y < at("a").y && at("a").y <= at("b").y;
+      });
+      cy.focused().click();
+      shownOrder().should("deep.equal", ["a", "c", "b"]);
+      cardEl("c").find("[data-testid=card-move-down]").should("have.focus");
+    });
+  });
+
+  it("makes a card taller and shorter with its buttons, never under one row", () => {
+    cy.viewport(390, 844);
+    openWithCards("Sized study", (page) => ({ page, cards: [card("a", 0, 0)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("a").find("[data-testid=card-taller]").click().should("have.focus");
+      cardsSaved(d, "taller saved", (f) => f.cards[0]?.h === 3);
+      cy.get("[data-testid=dashboard-announce]").should("contain", en.dashboard.card_height(3));
+      cardEl("a").find("[data-testid=card-shorter]").click();
+      cardEl("a").find("[data-testid=card-shorter]").click();
+      cardsSaved(d, "shorter saved", (f) => f.cards[0]?.h === 1);
+      // One row is the least: Shorter turns off and the focus goes to Taller.
+      cardEl("a").find("[data-testid=card-shorter]").should("be.disabled");
+      cardEl("a").find("[data-testid=card-taller]").should("have.focus");
+      readCards(d).then((f) => expect(f.cards[0]).to.include({ x: 0, y: 0, w: 2, h: 1 }));
+    });
+  });
+
+  it("removes a card in one column and moves the focus to the next one shown, else Add card", () => {
+    cy.viewport(390, 844);
+    openWithCards("Stack removed", (page) => ({ page, cards: [card("c", 0, 2), card("a", 0, 0), card("b", 2, 0)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("a").find("[data-testid=card-remove]").click();
+      cardEl("b").should("have.focus");
+      cardEl("b").find("[data-testid=card-remove]").click();
+      cardEl("c").should("have.focus");
+      cardEl("c").find("[data-testid=card-remove]").click();
+      cy.get("[data-testid=dashboard-add-card]").should("have.focus");
+      cardsSaved(d, "every removal saved", (f) => f.cards.length === 0);
+    });
+  });
+
+  it("adds a card on a phone and puts the focus in its title", () => {
+    cy.viewport(390, 844);
+    openWithCards("Phone added", (page) => ({ page, cards: [card("a", 0, 0)] })).then(() => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cy.get("[data-testid=dashboard-add-card]").click();
+      cy.get("[data-testid=dashboard-add-kind-document]").click();
+      cy.get("[data-testid=dashboard-card]").should("have.length", 2).last().find("[data-testid=card-title-input]").should("have.focus");
+    });
+  });
+
+  it("stacks the cards in one column in a narrow Pane on a computer", () => {
+    cy.viewport(1000, 800);
+    openWithCards("Side by side", (page) => ({ page, cards: [card("b", 2, 0), card("a", 0, 0)] })).then(() => {
+      cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "grid");
+      cy.runCommand("Open in other Pane");
+      cy.get("[data-testid=pane] [data-testid=dashboard-grid]").should("have.length", 2).each(($g) => expect($g).to.have.attr("data-layout", "column"));
+      cy.get("[data-testid=pane]").first().find("[data-testid=dashboard-card]").then(($c) => {
+        expect([...$c].map((e) => e.getAttribute("data-card-id"))).to.deep.equal(["a", "b"]);
+      });
+    });
+  });
+
+  it("moves and resizes a card from the keyboard on a computer, and says where it went", () => {
+    openWithCards("Keyed study", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      // The introduction and the cards share one left edge.
+      cy.get("[data-testid=dashboard-grid]").then(($g) =>
+        cy.get("[data-testid=dashboard-intro]").should(($i) =>
+          expect($i[0].getBoundingClientRect().left).to.be.closeTo($g[0].getBoundingClientRect().left, 1),
+        ),
+      );
+      cardEl("b").find("[data-testid=card-move]").should("have.attr", "aria-label").and("contain", en.dashboard.card_move);
+      cardEl("b").find("[data-testid=card-move]").focus();
+      cy.focused().type("{leftarrow}{leftarrow}");
+      cardsSaved(d, "the keyed move saved", (f) => f.cards.find((c) => c.id === "b")?.x === 0);
+      cardEl("b").find("[data-testid=card-move]").should("have.focus");
+      cy.get("[data-testid=dashboard-announce]").should("contain", en.dashboard.card_place(1, 1));
+      readCards(d).then((f) => expect(f.cards.find((c) => c.id === "a")).to.include({ x: 0, y: 2 }));
+      cy.focused().type("{downarrow}");
+      cardsSaved(d, "moved down", (f) => f.cards.find((c) => c.id === "b")?.y === 1);
+      cardEl("b").find("[data-testid=card-resize]").focus();
+      cy.focused().type("{rightarrow}{uparrow}");
+      cardsSaved(d, "the keyed resize saved", (f) => {
+        const b = f.cards.find((c) => c.id === "b");
+        return b?.w === 3 && b.h === 1;
+      });
+      cardEl("b").find("[data-testid=card-resize]").should("have.focus");
+      cy.get("[data-testid=dashboard-announce]").should("contain", en.dashboard.card_size(3, 1));
+    });
+  });
+});

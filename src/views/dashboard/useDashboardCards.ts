@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, type Dashboard, type DashboardCard } from "@/lib/api";
-import { GRID_COLUMNS, NEW_CARD_SIZE, newCardId, placeNew, restoreAt, settle } from "@/lib/dashboardGrid";
+import { GRID_COLUMNS, NEW_CARD_SIZE, moveInOrder, newCardId, placeNew, readingOrder, restoreAt, settle } from "@/lib/dashboardGrid";
 import { deliverLatest } from "@/lib/latest";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
@@ -22,9 +22,11 @@ export interface DashboardCards {
   add: (kind: string) => string;
   /** Change a card's keys (its title, its choices), keeping the others. */
   update: (id: string, patch: Partial<DashboardCard>) => void;
-  /** Move or resize a card; the cards it now covers go down below it. */
-  place: (id: string, box: Pick<DashboardCard, "x" | "y" | "w" | "h">) => void;
-  /** Remove a card, with Undo in a toast. Gives the id of the card after it, if any. */
+  /** Move or resize a card; the cards it now covers go down below it. Whether anything changed. */
+  place: (id: string, box: Pick<DashboardCard, "x" | "y" | "w" | "h">) => boolean;
+  /** Move a card one step up or down in the reading order (one column). Whether anything changed. */
+  move: (id: string, step: -1 | 1) => boolean;
+  /** Remove a card, with Undo in a toast. Gives the id of the card after it as read, else before, if any. */
   remove: (id: string) => string | null;
 }
 
@@ -106,8 +108,17 @@ export function useDashboardCards(
   const place = (cardId: string, box: Pick<DashboardCard, "x" | "y" | "w" | "h">) => {
     const all = cards();
     const was = all.find((c) => c.id === cardId);
-    if (!was || (was.x === box.x && was.y === box.y && was.w === box.w && was.h === box.h)) return;
+    if (!was || (was.x === box.x && was.y === box.y && was.w === box.w && was.h === box.h)) return false;
     save(settle(all.map((c) => (c === was ? { ...c, ...box } : c)), cardId, GRID_COLUMNS));
+    return true;
+  };
+
+  const move = (cardId: string, step: -1 | 1) => {
+    const all = cards();
+    const next = moveInOrder(all, cardId, step, GRID_COLUMNS);
+    if (next.every((c, i) => c === all[i])) return false;
+    save(next);
+    return true;
   };
 
   const remove = (cardId: string) => {
@@ -127,8 +138,11 @@ export function useDashboardCards(
         },
       },
     });
-    return (all[index + 1] ?? all[index - 1])?.id ?? null;
+    // The next card as the page shows it, in the grid or in one column.
+    const order = readingOrder(all);
+    const at = order.indexOf(card);
+    return (order[at + 1] ?? order[at - 1])?.id ?? null;
   };
 
-  return { dashboard, failed, retry: () => setAttempt((n) => n + 1), add, update, place, remove };
+  return { dashboard, failed, retry: () => setAttempt((n) => n + 1), add, update, place, move, remove };
 }
