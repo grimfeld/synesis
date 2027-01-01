@@ -107,6 +107,7 @@ import {
   rowSubjects,
   sameStop,
   stepStop,
+  subjectStops,
   yearsPerPx,
   type RowStop,
 } from "@/lib/timelineRows";
@@ -131,7 +132,7 @@ import {
   TimelineLane,
   type ClusterAt,
 } from "@/components/TimelineLane";
-import { ROW_H, SECTION_H, subjectStops, TimelineRows } from "@/components/TimelineRows";
+import { ROW_H, SECTION_H, TimelineRows } from "@/components/TimelineRows";
 import { PICK_MAX_LINES, TimelinePickedLane } from "@/components/TimelinePickedLane";
 import { TimelineEventCard } from "@/components/TimelineEventCard";
 import { Button } from "@/components/ui/button";
@@ -660,19 +661,34 @@ export function TimelineView() {
   }, [pickedSubject, layout]);
   // Tab and Shift+Tab go through the rows as laid out, drawn or not (spec
   // #384): each section's title, then its Subjects row by row, by start in a
-  // row, each Subject's marks on screen left to right (`rowStops`). The page
-  // has a section's Subjects by start alone, so a repack slides them, and a
-  // row drawn as Tab scrolls on would put Subjects behind the focused one. Past the first and the last stop, Tab leaves the
-  // rows as usual. A Subject with nothing on screen is no stop.
-  const tabStops = () =>
-    rowStops(layout, (it) => subjectStops(it, x, [GUTTER, GUTTER + plotW], ypp, keep.has(it.id)));
-  /** The stop `el` is: a section's title, or a mark (or Cluster) of a Subject. */
+  // row, each Subject's stops on screen left to right (`rowStops`,
+  // `subjectStops`). The page has a section's Subjects by start alone, so a
+  // repack slides them, and a row drawn as Tab scrolls on would put Subjects
+  // behind the focused one. Past the first and the last stop, Tab leaves the
+  // rows as usual. A Subject with nothing on screen is no stop; the stop
+  // holding the focus (`at`) stays one, though moved off screen.
+  const tabStops = (at: RowStop | null) =>
+    rowStops(layout, (it) =>
+      subjectStops(
+        it,
+        x,
+        [GUTTER, GUTTER + plotW],
+        ypp,
+        keep.has(it.id),
+        at?.kind === "mark" && at.id === it.id ? at.mark : null,
+      ),
+    );
+  /**
+   * The stop `el` is: a section's title, or a mark (or Cluster) of a Subject,
+   * or the name of one known only by Events (`NAME_STOP`).
+   */
   const stopAt = (el: Element): RowStop | null => {
     const sec = el.closest("[data-testid=tl-section]")?.getAttribute("data-kind");
     if (el.matches("[data-testid=tl-section-title]") && sec) return { kind: "section", section: sec as DocType };
     const id = el.closest("[data-testid=tl-subject]")?.getAttribute("data-subject");
     const mark = el.getAttribute("data-mark");
-    if (el.matches("[data-testid=tl-mark], [data-testid=tl-cluster]") && id && mark) return { kind: "mark", id, mark };
+    if (el.matches("[data-testid=tl-mark], [data-testid=tl-cluster], [data-testid=tl-subject-name]") && id && mark)
+      return { kind: "mark", id, mark };
     return null;
   };
   /** Focus a stop: a title at once, a Subject's mark once its row is drawn (`tabTo`). */
@@ -686,7 +702,7 @@ export function TimelineView() {
     if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
     const at = stopAt(e.target as Element);
     if (!at) return;
-    const stops = tabStops();
+    const stops = tabStops(at);
     const to = stepStop(stops, at, e.shiftKey);
     if (to) {
       e.preventDefault();
@@ -722,7 +738,7 @@ export function TimelineView() {
     const at = stopAt(e.target);
     if (!backTab.current || !from || !at || e.currentTarget.contains(from)) return;
     if (!(e.currentTarget.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
-    const last = tabStops().at(-1);
+    const last = tabStops(null).at(-1);
     if (last && !sameStop(last, at)) focusStop(last);
   };
   // The Subject's mark Tab went to, its row now drawn: scrolled into view

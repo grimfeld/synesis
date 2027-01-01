@@ -561,3 +561,65 @@ export function placeRow(
   }
   return { placed: out, joins };
 }
+
+/**
+ * A Subject's marks placed at the view's `x` and the line joining them
+ * (`placeRow`: bars first, thinner over longer ones, then points, too close
+ * ones in a Cluster), where its footprint (its marks and its name,
+ * `footprintYears`) starts and ends, and whether any of it reaches the plot
+ * `[left, right]`: one that does not is not drawn unless kept.
+ */
+export function placeSubject(
+  it: RowSubject,
+  x: (year: number) => number,
+  [left, right]: readonly [number, number],
+  ypp: number,
+) {
+  const { placed, joins } = placeRow(it.marks, it.bar, x, right);
+  const [y0, y1] = footprintYears(it, ypp);
+  const start = x(y0);
+  const end = y1 === Infinity ? Infinity : x(y1);
+  return { placed, joins, start, end, reaches: end >= left && start <= right };
+}
+
+/**
+ * The stop of the name of a Character known only by Events (its `data-mark`):
+ * every mark of its row picks an Event, so the name is what picks the
+ * Character from the keyboard. No mark's key is one (they hold a colon).
+ */
+export const NAME_STOP = "name";
+
+/**
+ * A Subject's Tab stops, as `data-mark`s: for a Character known only by
+ * Events its name first (`NAME_STOP`), then each of its placed marks on
+ * screen, left to right, with the one holding the focus (`focused`) even off
+ * screen. A Subject reaching the plot, or kept (`kept`: focused or picked,
+ * drawn off screen), with no mark on screen still has one stop: its name, or
+ * else its own mark. None when nothing of it reaches the plot and it is not
+ * kept.
+ */
+export function subjectStops(
+  it: RowSubject,
+  x: (year: number) => number,
+  plot: readonly [number, number],
+  ypp: number,
+  kept: boolean,
+  focused: string | null = null,
+): string[] {
+  const [left, right] = plot;
+  const { placed, reaches } = placeSubject(it, x, plot, ypp);
+  if (!reaches && !kept) return [];
+  const marks = placed
+    .filter(
+      (p) =>
+        p.marks[0].key === focused ||
+        ((p.x2 ?? p.x) + POINT_R_PX >= left && p.x - POINT_R_PX <= right),
+    )
+    .sort((a, b) => a.x - b.x)
+    .map((p) => p.marks[0].key);
+  const bar = it.bar;
+  if (bar == null) return [NAME_STOP, ...marks];
+  if (marks.length > 0) return marks;
+  const own = placed.find((p) => p.marks.includes(bar)) ?? placed[0];
+  return own ? [own.marks[0].key] : [];
+}

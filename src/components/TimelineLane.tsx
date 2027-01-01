@@ -22,6 +22,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent
 import { markTitle, runsOnAttr, type Emphasis, type Lane, type Mark, type Placed } from "@/lib/timeline";
 import { TITLE_W, type TitleGroup } from "@/lib/timelineEventTitles";
 import { markName, type TimelinePick } from "@/lib/timelinePick";
+import { ROW_BAR_H } from "@/lib/timelineRows";
 import { useT } from "@/i18n";
 import { certaintyAttrs, pointLook, spanFill } from "@/components/CertaintyShapes";
 
@@ -62,7 +63,7 @@ export interface ClusterAt {
 }
 
 /** Enter or Space on a focused mark or name: what a click there does. */
-const activates = (e: ReactKeyboardEvent) => e.key === "Enter" || e.key === " ";
+export const activates = (e: ReactKeyboardEvent) => e.key === "Enter" || e.key === " ";
 
 /**
  * One placed mark: a bar for a span, a point, or a Cluster's count, centred
@@ -114,7 +115,7 @@ export function LaneMark({
   // the Lane's own Dates (ADR 0028).
   const onLane = m.echo === true;
   // A bar's height: an echo's small, or thinner over a longer bar on a row.
-  const h = barH ?? (onLane ? 8 : 14);
+  const h = barH ?? (onLane ? 8 : ROW_BAR_H[0]);
   // A point over a span rides above the bar rather than on it.
   const cy = mid - (p.overSpan ? 7 : 0);
   const act = (el: Element, x: number, y: number, pointer: string, keyboard: boolean) => {

@@ -12,10 +12,12 @@ import {
   cutName,
   footprintYears,
   foldSections,
+  NAME_STOP,
   nameAtRight,
   nameX,
   packRows,
   placeRow,
+  placeSubject,
   rowsInView,
   rowsLayout,
   rowStops,
@@ -24,6 +26,7 @@ import {
   rowSubjects,
   stepStop,
   subjectBar,
+  subjectStops,
   yearsPerPx,
   type PackItem,
 } from "../timelineRows";
@@ -811,5 +814,81 @@ describe("placeRow (how a Character's row draws its marks)", () => {
     const gap = { ...item("jehu", 0, null), more: [{ from: 300, to: null }] };
     const inGap = item("joram", 150, null, 10);
     expect(ids(packRows([gap, inGap], 1)[0].rows)).to.deep.equal([["jehu"], ["joram"]]);
+  });
+});
+
+describe("placeSubject and subjectStops (a Subject's Tab stops)", () => {
+  const saul = doc("saul", "Saul");
+  const methuselah = doc("methuselah", "Methuselah the Elder");
+  const cy = doc("cy", "Cy");
+  const anointed = doc("anointed", "Saul anointed", "event");
+  const war = doc("war", "War with the Philistines", "event");
+  const c1 = doc("c1", "Cy's call", "event");
+  const c2 = doc("c2", "Cy's flight", "event");
+  const tie = (event: string, subject: string): EventLink => ({ event, subject, tie: "character" });
+  const lanes = buildLanes(
+    [
+      dated(saul, "born", -1080),
+      dated(saul, "died", -1010),
+      ...eventRows(anointed, -1050),
+      ...eventRows(war, -1030),
+      dated(methuselah, "born", -1090),
+      ...eventRows(c1, -1060),
+      ...eventRows(c2, -1020),
+    ],
+    [tie("anointed", "saul"), tie("war", "saul"), tie("c1", "cy"), tie("c2", "cy")],
+    "Events",
+    (n) => n,
+    {
+      characters: [named("anointed", ["saul"]), named("war", ["saul"]), named("c1", ["cy"]), named("c2", ["cy"])],
+      docs: [saul, methuselah, cy],
+    },
+  );
+  const items = rowSubjects(lanes, (t) => t.length * 6);
+  const subject = (id: string) => items.find((i) => i.id === id)!;
+  // One pixel a year: 1080 BCE at x 20, the own bar to 90; anointed at 50, the war at 70.
+  const x = (y: number) => y + 1100;
+  /** The stops as a test says them: the own mark as "own", an Event by its id. */
+  const stops = (id: string, plot: [number, number], kept = false, focused: string | null = null) => {
+    const it = subject(id);
+    return subjectStops(it, x, plot, 1, kept, focused).map((k) =>
+      k === NAME_STOP ? "name" : k === it.bar?.key ? "own" : said(it.marks.find((m) => m.key === k)!),
+    );
+  };
+
+  it("places a Subject's marks and tells whether any of it reaches the plot", () => {
+    const at = placeSubject(subject("saul"), x, [0, 200], 1);
+    expect(at.placed.map((p) => p.x)).to.deep.equal([20, 50, 70]);
+    expect(at.reaches).to.equal(true);
+    expect(placeSubject(subject("saul"), x, [300, 500], 1).reaches).to.equal(false);
+  });
+
+  it("lists the marks on screen, left to right, and leaves out those off screen", () => {
+    expect(stops("saul", [0, 200])).to.deep.equal(["own", "anointed", "war"]);
+    // Anointed (its point reaching 6px either side of 50) is left of the plot.
+    expect(stops("saul", [60, 200])).to.deep.equal(["own", "war"]);
+    expect(stops("saul", [300, 500])).to.deep.equal([]);
+  });
+
+  it("gives a kept Subject only its marks on screen and the focused one, and one mark when none is on screen", () => {
+    expect(stops("saul", [60, 200], true)).to.deep.equal(["own", "war"]);
+    const focused = subject("saul").marks.find((m) => m.doc.id === "anointed")!.key;
+    expect(stops("saul", [60, 200], true, focused)).to.deep.equal(["own", "anointed", "war"]);
+    expect(stops("saul", [300, 500], true)).to.deep.equal(["own"]);
+    expect(stops("saul", [300, 500], true, focused)).to.deep.equal(["anointed"]);
+  });
+
+  it("gives a Subject reaching the plot with no mark on screen one stop: its own mark, or its name", () => {
+    // Methuselah's point is at 10, his long name runs on into the plot.
+    expect(placeSubject(subject("methuselah"), x, [40, 300], 1).reaches).to.equal(true);
+    expect(stops("methuselah", [40, 300])).to.deep.equal(["own"]);
+    // Cy is known only by Events at 40 and 80: only the line joining them is on screen.
+    expect(stops("cy", [50, 70])).to.deep.equal(["name"]);
+  });
+
+  it("makes the name of a Character known only by Events its first stop, before its Events", () => {
+    expect(subject("cy").bar).to.equal(null);
+    expect(stops("cy", [0, 300])).to.deep.equal(["name", "c1", "c2"]);
+    expect(stops("cy", [60, 300])).to.deep.equal(["name", "c2"]);
   });
 });

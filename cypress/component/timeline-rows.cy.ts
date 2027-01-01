@@ -369,7 +369,7 @@ describe("Timeline rows", () => {
       if (el.matches("[data-testid=tl-section-title]"))
         return { key: `#${sec.getAttribute("data-kind")}`, id: "", mark: "", section, row: -1, left: -Infinity };
       const s = el.closest("[data-testid=tl-subject]")!;
-      expect(el, "a Subject's mark").to.match("[data-testid=tl-mark], [data-testid=tl-cluster]");
+      expect(el, "a Subject's mark, or its name").to.match("[data-testid=tl-mark], [data-testid=tl-cluster], [data-testid=tl-subject-name]");
       const [id, mark] = [s.getAttribute("data-subject")!, el.getAttribute("data-mark")!];
       return { key: `${id} ${mark}`, id, mark, section, row: Number(s.getAttribute("data-row")), left: el.getBoundingClientRect().left };
     };
@@ -945,6 +945,46 @@ describe("Timeline rows: a Character's own Events and Dates", () => {
         cy.get(pickLane).should("have.attr", "data-lane", only.id);
       }),
     );
+  });
+
+  it("makes the name of a Character known only by Events its first Tab stop, which picks the Character", () => {
+    cy.bridge("create_document", { docType: "character", title: "Cy Only", fields: {} });
+    cy.bridge("create_document", {
+      docType: "event",
+      title: "Cy Only's call",
+      fields: { start: "870 BCE", characters: ["[[Cy Only]]"] },
+    });
+    cy.docByTitle("Cy Only").then((only) => {
+      cy.openApp();
+      cy.get("[data-testid=nav-timeline]").click();
+      const name = `${laneOf(only.id)} [data-testid=tl-subject-name]`;
+      cy.get(name).should("exist");
+      // Tab from the Characters' title until the focus reaches its row.
+      let doc = document;
+      cy.document().then((d) => (doc = d));
+      cy.get(titleOf("character")).focus();
+      const tabToRow = (left: number): void => {
+        cy.press(Cypress.Keyboard.Keys.TAB);
+        cy.then(() => {
+          if (doc.activeElement?.closest(`[data-testid=tl-subject][data-subject="${only.id}"]`)) return;
+          expect(left, "its row reached by Tab").to.be.greaterThan(0);
+          tabToRow(left - 1);
+        });
+      };
+      tabToRow(200);
+      // Its name first, said as the Character, not hidden from a screen reader.
+      cy.get(name)
+        .should("have.focus")
+        .and("have.attr", "role", "button")
+        .and("have.attr", "aria-label", "Cy Only")
+        .and("not.have.attr", "aria-hidden");
+      cy.get(`${laneOf(only.id)} [data-testid=tl-name-focus-ring]`).should("be.visible");
+      // Then its Event, then on: one stop for the name, none other.
+      cy.press(Cypress.Keyboard.Keys.TAB);
+      cy.focused().should("have.attr", "data-testid", "tl-mark").and("match", `${laneOf(only.id)} *`);
+      cy.get(name).focus().type("{enter}");
+      cy.get(pickLane).should("have.attr", "data-lane", only.id).and("have.focus");
+    });
   });
 });
 
