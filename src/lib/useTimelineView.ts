@@ -1,10 +1,10 @@
 // The Timeline's view and how input moves it (#382): which years are on
-// screen, Back, and every wheel, trackpad pinch, key, drag and touch pinch.
+// screen, Undo zoom or move, and every wheel, trackpad pinch, key, drag and touch pinch.
 // One job per gesture (`timelineInput`): the plain wheel scrolls the Lanes,
 // Shift + wheel, a sideways wheel, a drag or a sideways swipe moves through
 // the years, Ctrl/⌘ + wheel or a pinch zooms around the pointer, never past
-// the drawing limits (`TIMELINE_LIMITS`). Each move is recorded for Back
-// (`recordView`), one step per gesture. A finger held still for `HOLD_MS` is
+// the drawing limits (`TIMELINE_LIMITS`). Each move is recorded for Undo zoom
+// or move (`recordView`), one step per gesture. A finger held still for `HOLD_MS` is
 // handed to the view (`onHold`), which adds an Event on an empty spot (#446).
 // While a wheel or pinch zoom goes on, the zoom the rows are packed at
 // (`packYpp`) holds; it follows once the zoom has ended (spec #384), and
@@ -89,9 +89,9 @@ export function useTimelineView({
 }: TimelineViewInput) {
   // The view, or null to show the Vault extent (Fit all). In memory only.
   const [range, setRange] = useState<View | null>(null);
-  // The views Back returns to; the Back button reads it (`goBack`, `canGoBack`).
+  // The views Undo zoom or move returns to; its button reads it (`goBack`, `canGoBack`).
   const [history, setHistory] = useState<ViewHistory>(NO_HISTORY);
-  // Each press, pinch and wheel burst gets its own id: one gesture, one step Back.
+  // Each press, pinch and wheel burst gets its own id: one gesture, one step of Undo zoom or move.
   const gestures = useRef(0);
   const nextGesture = useCallback((kind: string) => `${kind}-${++gestures.current}`, []);
   // The latest wheel burst: a new kind (pan after zoom) is a new gesture too.
@@ -150,7 +150,7 @@ export function useTimelineView({
     clearSettle();
     setHeld(null);
   }, [clearSettle]);
-  /** Show `next`, kept inside the limits, and record the view it leaves for Back. */
+  /** Show `next`, kept inside the limits, and record the view it leaves for Undo zoom or move. */
   const move = useCallback(
     (next: View | null, gesture?: string) => {
       const after = next && clampView(next);
@@ -159,8 +159,8 @@ export function useTimelineView({
     },
     [range, extent],
   );
-  /** Back: the view before the last move or zoom; it records nothing itself. */
-  const back = () => {
+  /** Undo zoom or move: the view before the last move or zoom; it records nothing itself. */
+  const undo = () => {
     const b = goBack(history);
     if (!b) return;
     setHistory(b.history);
@@ -174,7 +174,7 @@ export function useTimelineView({
     [from, to, move],
   );
 
-  /** One wheel burst of one kind, one gesture: one step Back (`wheelBurst`). */
+  /** One wheel burst of one kind, one gesture: one step of Undo zoom or move (`wheelBurst`). */
   const wheelGesture = (kind: string, at: number) => {
     wheel.current = wheelBurst(wheel.current, kind, at, () => nextGesture(`wheel-${kind}`));
     return wheel.current.id;
@@ -379,8 +379,8 @@ export function useTimelineView({
     zoomGesture: (zooming: boolean) => (zooming ? holdRows() : releaseRows()),
     move,
     zoom,
-    back,
-    canGoBack: canGoBack(history),
+    undo,
+    canUndo: canGoBack(history),
     nextGesture,
     onKeyDown,
     /** Drag and touch pinch, for each of the plot's SVGs. */

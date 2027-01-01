@@ -478,8 +478,8 @@ export function TimelineView() {
     zoomGesture,
     move,
     zoom,
-    back,
-    canGoBack,
+    undo,
+    canUndo,
     nextGesture,
     onKeyDown,
     plotHandlers,
@@ -1230,8 +1230,8 @@ export function TimelineView() {
             data-testid="tl-undo"
             aria-label={t.tl_undo}
             title={t.tl_undo}
-            disabled={!canGoBack}
-            onClick={back}
+            disabled={!canUndo}
+            onClick={undo}
           >
             <Undo2 />
           </Button>
