@@ -36,7 +36,7 @@ import {
   type NameEntry,
 } from "@/lib/api";
 import { diffBoards, type BoardChange } from "@/lib/board";
-import { useCommands, type Command, type CommandGroup } from "@/lib/commands";
+import { matchesCommand, useCommands, type Command, type CommandGroup } from "@/lib/commands";
 import { formatShortcut, shortcut } from "@/lib/keys";
 import { FRONTMATTER, SPAN, eventPlaceFields, formAliases, titleFor, withPlaceLink } from "@/lib/docTypes";
 import { useBoxText } from "@/lib/useBoxText";
@@ -1964,15 +1964,6 @@ function QuickCapture({ onClose }: { onClose: () => void }) {
 }
 
 const GROUP_ORDER: CommandGroup[] = ["create", "navigate", "editor", "help"];
-
-function matchesCommand(c: Command, q: string): boolean {
-  const hay = `${c.title} ${c.keywords ?? ""} ${c.id}`.toLowerCase();
-  return q
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((w) => hay.includes(w));
-}
 
 // The palette rows' values. Trimmed, as cmdk trims the ones it hands back.
 const typedRow = (d: DocSummary) => `t:${d.id}`;

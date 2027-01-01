@@ -10,10 +10,14 @@ hand, then empties the sections for the version after.
   and 26:75, Mark 4:41, 7:37 and 8:38. Notes you already wrote are read again the first time you open
   your Vault, so that opening can take longer.
 
+- "Isa 7:14" and "Is 7:14" are now read as Isaiah. They were read as 1 Samuel, or not at all. In French,
+  "És 6:3" is Isaiah too, and no longer Esther. Notes you already wrote are read again the first time you
+  open your Vault.
+
 ## Sync
 
-- A Composition renamed or moved on one Device now brings its Board along on your other Devices,
-  and other Boards' cards for it still open it. A folder the move left empty there is tidied away;
+- A Composition renamed or moved on one Device now brings its Diagram along on your other Devices,
+  and other Diagrams' cards for it still open it. A folder the move left empty there is tidied away;
   a folder you made and kept empty is never removed.
 
 ## Sidebar
@@ -24,6 +28,6 @@ hand, then empties the sections for the version after.
 - Make a folder from the "…" beside Notes or Compositions, or inside another folder, and write a new Note
   straight into it with the folder's "+". An empty folder can be deleted from its "…" menu.
 - Move a Note or Composition into a folder with "Move to folder…" (its "…" in the sidebar, or the Command
-  Palette), or by dragging it onto the folder on a computer. A Composition's Board goes with it.
+  Palette), or by dragging it onto the folder on a computer. A Composition's Diagram goes with it.
 - Rename a folder, or move it into another, from its "…" menu (or by dragging it on a computer). Its notes,
-  their links and a Composition's Board come along.
+  their links and a Composition's Diagram come along.

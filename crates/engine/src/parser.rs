@@ -475,6 +475,19 @@ mod tests {
         assert_eq!(refs("2 John 9"), vec!["2 John 1:9"]);
     }
 
+    /// #592: these were read as 1 Samuel, or not at all.
+    #[test]
+    fn isaiah_abbreviated() {
+        for text in ["Isa 7:14", "Isa. 7:14", "Is 7:14", "Is. 7:14"] {
+            assert_eq!(refs(text), vec!["Isaiah 7:14"], "{text}");
+        }
+        assert_eq!(refs("Isa 40:7"), vec!["Isaiah 40:7"]);
+        assert_eq!(refs("És 6:3"), vec!["Isaiah 6:3"]);
+        for text in ["1 Sam 7:14", "1 Sa 7:14", "I Sam 7:14", "I Sa 7:14"] {
+            assert_eq!(refs(text), vec!["1 Samuel 7:14"], "{text}");
+        }
+    }
+
     #[test]
     fn no_false_positives() {
         assert!(refs("my job 3 years ago").is_empty());
