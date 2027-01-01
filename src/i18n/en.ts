@@ -25,7 +25,7 @@ export const en = {
     chapter: "New Chapter",
     verse: "New Verse",
     place: "New Place",
-    character: "New Character",
+    character: "New Person",
     concept: "New Concept",
     event: "New Event",
     journey: "New Journey",
@@ -40,7 +40,7 @@ export const en = {
     chapter: "Chapter",
     verse: "Verse",
     place: "Place",
-    character: "Character",
+    character: "Person",
     concept: "Concept",
     event: "Event",
     journey: "Journey",
@@ -55,7 +55,7 @@ export const en = {
     chapter: "Chapters",
     verse: "Verses",
     place: "Places",
-    character: "Characters",
+    character: "People",
     concept: "Concepts",
     event: "Events",
     journey: "Journeys",
@@ -87,7 +87,7 @@ export const en = {
   tl_plot_label:
     "Timeline: ← → move through the years, ↑ ↓ scroll the rows, + − zoom, 0 fits all",
   no_timeline:
-    "Nothing dated yet. Create an Event, or give a Character a born / died Date.",
+    "Nothing dated yet. Create an Event, or give a Person a born / died Date.",
   zoom_in: "Zoom in",
   zoom_out: "Zoom out",
   zoom_fit: "Fit all",
@@ -157,11 +157,11 @@ export const en = {
   tl_event_previous: "Previous",
   tl_event_next: "Next",
   tl_event_place: "Place",
-  tl_event_characters: "Characters",
+  tl_event_characters: "People",
   tl_event_alive: "Alive then",
   /** An age at the Event, in whole years; `about` when a Date used is not sure. */
   tl_event_age: (n: string, about: boolean) => (about ? `about ${n}` : n),
-  tl_event_alive_none: "No Character with a Born and a Died Date was alive then.",
+  tl_event_alive_none: "No Person with a Born and a Died Date was alive then.",
   tl_event_alive_all: (n: string) => `Show all ${n}`,
   /** A Cluster as a screen reader hears it: how many, then each member's title and Date. */
   tl_cluster_label: (n: number, names: string) => `${n} together: ${names}`,
@@ -185,7 +185,7 @@ export const en = {
   period_remove: (name: string) => `Remove ${name}`,
   /** A Place's card on the Map (PLAN §48): a click on its pin opens it. */
   map_card_events: "Events",
-  map_card_characters: "Characters",
+  map_card_characters: "People",
   map_card_journeys: "Journeys",
   map_card_books: "Books",
   /** `n` is `count` formatted in the app's language. */
@@ -333,7 +333,7 @@ export const en = {
   dates: "Dates",
   events: "Events",
   no_events: "No Event names this page yet.",
-  ties_characters: "Characters here",
+  ties_characters: "People here",
   ties_places: "Places",
   tie_lifelong: "Whole life",
   // Where an Event shows (ADR 0028): the line on its Hub, above the switch.
@@ -354,10 +354,10 @@ export const en = {
     search_places: "Search Places or Bible places…",
     create_place: (name: string) => `Create Place “${name}”`,
     not_a_place: "Not a Place",
-    add_character: "Add Character",
-    search_characters: "Search Characters…",
-    create_character: (name: string) => `Create Character “${name}”`,
-    not_a_character: "Not a Character",
+    add_character: "Add Person",
+    search_characters: "Search People…",
+    create_character: (name: string) => `Create Person “${name}”`,
+    not_a_character: "Not a Person",
     /** An entry written as a plain name: the engine ties only what a link names. */
     not_a_link: "Not a link to a page",
     no_page: "No page by this name",
@@ -425,14 +425,14 @@ export const en = {
     through: (names: string) => `Through ${names}`,
     and: " and ",
     warn_not_character: (property: string, target: string) =>
-      `${property} names ${target}, which is not a Character. It is left out of the family.`,
+      `${property} names ${target}, which is not a Person. It is left out of the family.`,
     warn_two_values: (property: string, targets: string) =>
-      `${property} holds more than one link (${targets}). A Character has only one, so neither is shown.`,
+      `${property} holds more than one link (${targets}). A Person has only one, so neither is shown.`,
     warn_cycle: (path: string) =>
-      `This Character is their own ancestor: ${path}. Those ties are left out of the family.`,
+      `This Person is their own ancestor: ${path}. Those ties are left out of the family.`,
     /** An `ancestors` link closing a circle: only that link is left out (ADR 0027). */
     warn_cycle_ancestor: (path: string, ancestor: string) =>
-      `This Character would be their own ancestor: ${path}. ${ancestor} is left out of their ancestors; father and mother stay.`,
+      `This Person would be their own ancestor: ${path}. ${ancestor} is left out of their ancestors; father and mother stay.`,
     // Editing (#152).
     /** An empty Father or Mother slot's button, opening the Character picker. */
     choose: "Choose…",
@@ -451,9 +451,9 @@ export const en = {
     unsafe_value: (property: string, character: string) =>
       `${character}’s ${property} holds something Synesis cannot write back unchanged, so nothing was written. Edit it in the file.`,
     /** The Character picker's search box. */
-    search: "Search Characters…",
+    search: "Search People…",
     /** The picker's row when no Character has the typed name. */
-    create_character: (name: string) => `Create Character “${name}”`,
+    create_character: (name: string) => `Create Person “${name}”`,
     /** Add child, the first time: which parent this Character is. */
     role_question: (parent: string, child: string) => `Is ${parent} the father or the mother of ${child}?`,
     refused_father: (child: string, existing: string) =>
@@ -466,7 +466,7 @@ export const en = {
   /** The Family tree view (PLAN §32). */
   family_tree: {
     counts: (people: number, families: number) =>
-      `${people} ${people === 1 ? "Character" : "Characters"} · ${families} ${families === 1 ? "family" : "families"}`,
+      `${people} ${people === 1 ? "Person" : "People"} · ${families} ${families === 1 ? "family" : "families"}`,
     /** A person's box, for a screen reader: it opens their card. */
     person: (name: string) => `${name}: show the card`,
     /** The Command and the Hub's button (#155). */
@@ -480,14 +480,14 @@ export const en = {
     open_hub: "Open Hub",
     born: (date: string) => `born ${date}`,
     died: (date: string) => `died ${date}`,
-    search: "Find a Character",
+    search: "Find a Person",
     search_none: "No one by that name in this tree.",
     /** Read out by a screen reader as the search's matches change. */
     search_count: (n: number) => (n === 1 ? "1 match" : `${n} matches`),
     no_kin: (name: string) =>
       `${name} has no kin yet. Name their father, mother or spouses under Family on their Hub, and their family is drawn here.`,
-    gone: "This Character is no longer in the Vault.",
-    empty: "No Character has kin yet. Name a Character's father, mother or spouses under Family on their Hub, and their family is drawn here.",
+    gone: "This Person is no longer in the Vault.",
+    empty: "No Person has kin yet. Name a Person's father, mother or spouses under Family on their Hub, and their family is drawn here.",
     empty_tutorial: "Show me how",
     load_failed: "The Family tree could not be read from the Vault.",
     draw_failed: "The family tree could not be drawn.",
@@ -543,7 +543,7 @@ export const en = {
     border: "Border",
     born: "Born",
     born_place: "Birthplace",
-    characters: "Characters",
+    characters: "People",
     cover: "Cover",
     created: "Created",
     // A Source's own date, not the calendar word: "published" is what the user

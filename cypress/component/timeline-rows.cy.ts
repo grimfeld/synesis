@@ -50,7 +50,7 @@ describe("Timeline rows", () => {
     });
     cy.get(
       "[data-testid=tl-section][data-kind=character] [data-testid=tl-section-title]",
-    ).should("have.text", "Characters");
+    ).should("have.text", "People");
     // The names' margin is gone: no hide button beside a name.
     cy.get("[data-testid=tl-lane-hide]").should("not.exist");
     cy.get("[data-testid=tl-subject]").each(($s) => {
@@ -690,7 +690,7 @@ describe("Timeline rows", () => {
         .and("have.attr", "aria-expanded", "true")
         .click();
       cy.get(titleOf("character"))
-        .should("have.text", `Characters · ${count}`)
+        .should("have.text", `People · ${count}`)
         .and("have.attr", "aria-expanded", "false")
         .and("have.focus");
       cy.get(`${section("character")} [data-testid=tl-row]`).should("not.exist");
@@ -703,12 +703,12 @@ describe("Timeline rows", () => {
       // Still folded after a reload.
       cy.reload();
       cy.get("[data-testid=nav-timeline]").click();
-      cy.get(titleOf("character")).should("have.text", `Characters · ${count}`);
+      cy.get(titleOf("character")).should("have.text", `People · ${count}`);
       cy.get(`${section("character")} [data-testid=tl-row]`).should("not.exist");
       // And open again from the same button, the focus still on it.
       cy.get(titleOf("character")).click();
       cy.get(titleOf("character"))
-        .should("have.text", "Characters")
+        .should("have.text", "People")
         .and("have.attr", "aria-expanded", "true")
         .and("have.focus");
       cy.get(`${section("character")} [data-testid=tl-row]`).should("have.length", $rows.length);
