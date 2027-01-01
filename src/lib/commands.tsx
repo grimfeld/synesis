@@ -144,6 +144,66 @@ export function paneCommands(
   return list;
 }
 
+/**
+ * The Diagram of a Composition (spec #582; "Board" in the code and files):
+ * its tab, its export as a picture and the split. Named "Diagram" in the
+ * palette, with "board", the older name, in the search words so the palette
+ * finds them either way, as it does "mind map".
+ */
+export function diagramCommands(
+  s: Pick<ReturnType<typeof useStore>, "docTab" | "setDocTab">,
+  t: Pick<Dict, "board" | "board_tab_talk" | "board_export" | "board_export_failed" | "split_command">,
+  docId: string,
+): Command[] {
+  return [
+    {
+      id: "doc.board",
+      title: s.docTab === "board" ? t.board_tab_talk : t.board,
+      group: "navigate",
+      icon: Network,
+      keywords: "board diagram mind map canvas talk outline",
+      run: () => s.setDocTab(s.docTab === "board" ? "talk" : "board"),
+    },
+    // Export the Diagram as a picture (PLAN §17.18): the toolbar's button,
+    // reachable from anywhere on the Composition. From the talk it opens
+    // the Diagram first, since the picture is drawn from the Diagram on screen.
+    {
+      id: "board.export",
+      title: t.board_export,
+      group: "create",
+      icon: Download,
+      keywords: "export board diagram picture image png svg save mind map canvas",
+      run: () => {
+        if (s.docTab === "talk") s.setDocTab("board");
+        void whenBoard(docId).then((b) => {
+          if (b) return b.exportPicture();
+          toast.error(t.board_export_failed);
+        }).catch((e) => toast.error(String(e)));
+      },
+    },
+    // Talk and Diagram side by side (PLAN §22.2). Offered even where the
+    // split does not fit: the talk shows until there is room.
+    {
+      id: "doc.split",
+      title: s.docTab === "split" ? t.board_tab_talk : t.split_command,
+      group: "navigate",
+      icon: Columns2,
+      keywords: "split side by side board diagram talk both columns pane",
+      run: () => s.setDocTab(s.docTab === "split" ? "talk" : "split"),
+    },
+  ];
+}
+
+/** Whether a Command answers a palette search: every word of it in its title, search words or id. */
+export function matchesCommand(c: Command, q: string): boolean {
+  const hay = `${c.title} ${c.keywords ?? ""} ${c.id}`.toLowerCase();
+  return q
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => hay.includes(w));
+}
+
 export function useCommands(): Command[] {
   const s = useStore();
   const t = useT();
@@ -401,46 +461,12 @@ export function useCommands(): Command[] {
           run: () => s.navigate({ kind: "family-tree", focus: id }),
         });
     }
-    // The Board of the Composition being read. Named "Board" per the glossary,
-    // with "mind map" in the keywords so the palette finds it either way.
+    // The Diagram of the Composition being read: its tab, its export and the
+    // split (diagramCommands).
     if (s.view.kind === "doc") {
       const doc = s.docsById.get(s.view.id);
       if (doc?.type === "composition") {
-        list.push({
-          id: "doc.board",
-          title: s.docTab === "board" ? t.board_tab_talk : t.board,
-          group: "navigate",
-          icon: Network,
-          keywords: "board mind map canvas talk outline",
-          run: () => s.setDocTab(s.docTab === "board" ? "talk" : "board"),
-        });
-        // Export the Board as a picture (PLAN §17.18): the toolbar's button,
-        // reachable from anywhere on the Composition. From the talk it opens
-        // the Board first, since the picture is drawn from the Board on screen.
-        list.push({
-          id: "board.export",
-          title: t.board_export,
-          group: "create",
-          icon: Download,
-          keywords: "export board picture image png svg save mind map canvas",
-          run: () => {
-            if (s.docTab === "talk") s.setDocTab("board");
-            void whenBoard(doc.id).then((b) => {
-              if (b) return b.exportPicture();
-              toast.error(t.board_export_failed);
-            }).catch((e) => toast.error(String(e)));
-          },
-        });
-        // Talk and Board side by side (PLAN §22.2). Offered even where the
-        // split does not fit: the talk shows until there is room.
-        list.push({
-          id: "doc.split",
-          title: s.docTab === "split" ? t.board_tab_talk : t.split_command,
-          group: "navigate",
-          icon: Columns2,
-          keywords: "split side by side board talk both columns pane",
-          run: () => s.setDocTab(s.docTab === "split" ? "talk" : "split"),
-        });
+        list.push(...diagramCommands(s, t, doc.id));
         // Adapting a talk to a new occasion is a fork, not a Version
         // (PLAN §14.8, ADR 0007): the copy carries the Board along.
         list.push({
