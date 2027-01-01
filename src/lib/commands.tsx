@@ -9,6 +9,8 @@ import {
   ArrowLeftRight,
   Upload,
   ArrowRight,
+  ArrowLeftToLine,
+  ArrowRightToLine,
   BookOpenText,
   BookPlus,
   CircleHelp,
@@ -160,10 +162,43 @@ export function paneCommands(
  * shown: the one after it is shown, else the one before, and the focus lands in it.
  */
 export function tabCommands(
-  s: Pick<ReturnType<typeof useStore>, "twoPanesFit" | "tabs" | "dispatchPanes">,
-  t: Pick<Dict, "tab_new" | "tab_close">,
+  s: Pick<ReturnType<typeof useStore>, "twoPanesFit" | "dispatchPanes" | "tabs">,
+  t: Pick<Dict, "tab_new" | "tab_next" | "tab_previous" | "tab_close">,
 ): Command[] {
   if (!s.twoPanesFit) return [];
+  // Going round the tabs: Ctrl on every system, as browsers do (⌘+Tab is
+  // the system's own app switcher on macOS). Caught before the editor, so it
+  // works while typing; offered only with two tabs, so with one the key goes
+  // where it went before tabs.
+  const cycle = (step: 1 | -1) => () => {
+    s.dispatchPanes({ type: "cycleTab", step });
+    focusOpenedPane();
+  };
+  const going: Command[] =
+    s.tabs.tabs.length < 2
+      ? []
+      : [
+          {
+            id: "tab.next",
+            title: t.tab_next,
+            group: "navigate",
+            icon: ArrowRightToLine,
+            shortcut: "Ctrl+Tab",
+            overEditor: true,
+            keywords: "tab next switch cycle",
+            run: cycle(1),
+          },
+          {
+            id: "tab.previous",
+            title: t.tab_previous,
+            group: "navigate",
+            icon: ArrowLeftToLine,
+            shortcut: "Ctrl+Shift+Tab",
+            overEditor: true,
+            keywords: "tab previous switch cycle back",
+            run: cycle(-1),
+          },
+        ];
   const list: Command[] = [
     {
       id: "tab.new",
@@ -177,6 +212,7 @@ export function tabCommands(
         focusOpenedPane();
       },
     },
+    ...going,
   ];
   // Closing: only with a tab to close. With one left, Cmd+W on macOS closes
   // the Window (the app menu, `useAppMenuCommands`) and Ctrl+W elsewhere does nothing.
@@ -720,6 +756,8 @@ export function knownCommandIds(creatable: DocType[] = CREATABLE_TYPES): string[
     "pane.swap",
     "tab.close",
     "tab.new",
+    "tab.next",
+    "tab.previous",
     "window.open",
     "nav.passage",
     "nav.sync",

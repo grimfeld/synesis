@@ -185,3 +185,33 @@ describe("a tab's name", () => {
     expect(titles(s, 0)).toEqual(["Some idea"]);
   });
 });
+
+describe("cycleTab", () => {
+  const three = () => run({ type: "newTab" }, { type: "newTab" }, { type: "showTab", index: 0 });
+
+  it("shows the next tab, going round from the last to the first", () => {
+    const shown: number[] = [];
+    let s = three();
+    for (let i = 0; i < 4; i++) {
+      s = tabsReducer(s, { type: "cycleTab", step: 1 });
+      shown.push(s.shown);
+    }
+    expect(shown).toEqual([1, 2, 0, 1]);
+  });
+
+  it("shows the previous tab, going round from the first to the last", () => {
+    const shown: number[] = [];
+    let s = three();
+    for (let i = 0; i < 4; i++) {
+      s = tabsReducer(s, { type: "cycleTab", step: -1 });
+      shown.push(s.shown);
+    }
+    expect(shown).toEqual([2, 1, 0, 2]);
+  });
+
+  it("does nothing with one tab", () => {
+    const s = initialTabs();
+    expect(tabsReducer(s, { type: "cycleTab", step: 1 })).toBe(s);
+    expect(tabsReducer(s, { type: "cycleTab", step: -1 })).toBe(s);
+  });
+});

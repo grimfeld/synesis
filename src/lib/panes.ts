@@ -230,7 +230,9 @@ export type TabAction =
    * Close the tab at `index`, by default the one shown. Closing the one shown
    * shows the one after it, else the one before. The last tab never closes.
    */
-  | { type: "closeTab"; index?: number };
+  | { type: "closeTab"; index?: number }
+  /** Show the next tab (1) or the previous one (-1), going round at the ends. */
+  | { type: "cycleTab"; step: 1 | -1 };
 
 let nextTabKey = 0;
 
@@ -263,6 +265,8 @@ export function tabsReducer(s: TabsState, a: TabAction): TabsState {
       const shown = index < s.shown ? s.shown - 1 : index > s.shown ? s.shown : Math.min(index, tabs.length - 1);
       return { tabs, shown };
     }
+    case "cycleTab":
+      return s.tabs.length < 2 ? s : { ...s, shown: (s.shown + a.step + s.tabs.length) % s.tabs.length };
     case "reset":
       return initialTabs();
     default: {

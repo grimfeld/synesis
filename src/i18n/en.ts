@@ -670,6 +670,8 @@ export const en = {
   tab_close: "Close tab",
   /** The × on a tab, named after the tab it closes. */
   tab_close_named: (name: string) => `Close “${name}”`,
+  tab_next: "Next tab",
+  tab_previous: "Previous tab",
   window_open: "Open in new Window",
   reading_mode: "Reading mode",
   reading_mode_on: "Reading mode is on: nothing here can be edited. Unlock to write.",

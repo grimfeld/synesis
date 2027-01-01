@@ -585,6 +585,8 @@ export const fr: Dict = {
   tab_row: "Onglets",
   tab_close: "Fermer l’onglet",
   tab_close_named: (name: string) => `Fermer « ${name} »`,
+  tab_next: "Onglet suivant",
+  tab_previous: "Onglet précédent",
   window_open: "Ouvrir dans une nouvelle fenêtre",
   reading_mode: "Mode lecture",
   reading_mode_on: "Le mode lecture est activé : rien ici ne peut être modifié. Déverrouillez pour écrire.",
