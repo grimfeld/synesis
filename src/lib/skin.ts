@@ -99,7 +99,7 @@ export const TOKENS: TokenDef[] = [
   t("line.border", "line", "--border", "--sidebar-border"),
   t("line.input", "line", "--input"),
   t("status.danger", "status", "--destructive"),
-  ...["note", "clipping", "composition", "source", "scripture", "place", "character", "concept", "event", "journey", "other"].map(
+  ...["note", "clipping", "composition", "source", "scripture", "place", "character", "concept", "event", "journey", "dashboard", "other"].map(
     (k) => t(`type.${k}`, "type", `--c-${k}`),
   ),
   ...[1, 2, 3, 4, 5].map((n) => t(`route.${n}`, "route", `--c-route-${n}`)),

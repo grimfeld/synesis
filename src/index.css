@@ -74,6 +74,7 @@
   --c-concept: #4f5bd5;
   --c-event: #7a8b12;
   --c-journey: #1f7a8c;
+  --c-dashboard: #a0407a;
   /* Route palette, cycled by index (PLAN §19.10) */
   --c-route-1: #1f7a8c;
   --c-route-2: #b3541e;
@@ -161,6 +162,7 @@
   --c-concept: #9aa4f0;
   --c-event: #c5d45a;
   --c-journey: #5cc4d8;
+  --c-dashboard: #e08cc4;
   --c-route-1: #5cc4d8;
   --c-route-2: #f0a05a;
   --c-route-3: #b9a0e8;
@@ -242,6 +244,7 @@
   --color-type-concept: var(--c-concept);
   --color-type-event: var(--c-event);
   --color-type-journey: var(--c-journey);
+  --color-type-dashboard: var(--c-dashboard);
   --color-route-1: var(--c-route-1);
   --color-route-2: var(--c-route-2);
   --color-route-3: var(--c-route-3);
