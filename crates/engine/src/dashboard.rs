@@ -19,7 +19,8 @@
 //! - `page` pairs the file with its page again when an older version of the
 //!   app renamed only the page.
 //! - Each card has an id of its own, unique in the file: cards merge card by
-//!   card, keyed by that id, as a Board's nodes do (ADR 0009).
+//!   card, keyed by that id, as a Board's nodes do (ADR 0009). An id never
+//!   starts with `#`: those are the sync's own keys.
 //! - Keys the app doesn't know are kept, at the top level and inside each
 //!   card, so an older version of the app never destroys a newer card.
 
@@ -96,6 +97,15 @@ impl Dashboard {
         }
         let d: Dashboard =
             serde_json::from_value(v).map_err(|e| Error::Invalid(format!("dashboard: {e}")))?;
+        // The sync keeps its own keys (`#order`, `#extra`) beside the cards'
+        // ids: a card id starting with "#" would be dropped or spill into
+        // the file's top level, so the file is unreadable rather than lost.
+        if let Some(c) = d.cards.iter().find(|c| c.id.starts_with('#')) {
+            return Err(Error::Invalid(format!(
+                "dashboard: a card id cannot start with \"#\": {}",
+                c.id
+            )));
+        }
         let mut seen = std::collections::HashSet::new();
         if let Some(c) = d.cards.iter().find(|c| !seen.insert(c.id.as_str())) {
             return Err(Error::Invalid(format!(
@@ -201,6 +211,17 @@ mod tests {
         ] {
             assert!(Dashboard::parse(text).is_err(), "{text:?} was read");
         }
+    }
+
+    #[test]
+    fn a_card_id_starting_with_a_hash_is_an_error() {
+        // Ids starting with "#" are the sync's own keys (`#order`, `#extra`).
+        for id in ["#order", "#extra", "#"] {
+            let text = format!(r#"{{ "cards": [ {{ "id": "{id}" }} ] }}"#);
+            let err = Dashboard::parse(&text).unwrap_err().to_string();
+            assert!(err.contains(id), "{err}");
+        }
+        assert!(Dashboard::parse(r#"{ "cards": [ { "id": "c#1" } ] }"#).is_ok());
     }
 
     #[test]

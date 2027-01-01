@@ -211,6 +211,36 @@ fn a_cards_file_that_cannot_be_read_is_reported_and_never_written_over() {
 }
 
 #[test]
+fn a_card_id_the_sync_keeps_for_itself_makes_the_file_unreadable_never_rewritten() {
+    // "#order" and "#extra" name the sync's own keys beside the cards: a card
+    // called "#order" would be dropped, one called "#extra" would spill its
+    // keys into the file's top level.
+    let (tmp, mut v) = vault();
+    let root = v.root().to_path_buf();
+    let d = make(&mut v, "Romans");
+    let rel = "Dashboards/romans.dashboard.json";
+    for id in ["#order", "#extra", "#anything"] {
+        let text = json!({
+            "page": d.id,
+            "cards": [ { "id": "c1", "kind": "article" }, { "id": id, "kind": "article", "cards": 5 } ]
+        })
+        .to_string();
+        fs::write(root.join(rel), &text).unwrap();
+        let err = v.read_dashboard(&d.id).unwrap_err().to_string();
+        assert!(err.contains(id), "{err}");
+        assert!(v.fold_dashboard_file(rel).unwrap().is_none());
+        let mut cards = Dashboard::for_page(&d.id);
+        cards.cards.push(card(id));
+        assert!(v.write_dashboard(&d.id, &cards).is_err());
+        v.scan().unwrap();
+        drop(v);
+        v = open(&root, &tmp.path().join("data"));
+        assert!(v.read_dashboard(&d.id).is_err());
+        assert_eq!(fs::read_to_string(root.join(rel)).unwrap(), text);
+    }
+}
+
+#[test]
 fn a_cards_file_pairs_with_its_page_again_when_only_the_page_was_renamed() {
     let (_tmp, mut v) = vault();
     let root = v.root().to_path_buf();
