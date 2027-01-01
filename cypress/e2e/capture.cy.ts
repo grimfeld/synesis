@@ -85,9 +85,9 @@ describe("Capture on a Source Hub", () => {
   it("writes a Note about the Source instead when told to", () => {
     openSource();
     cy.get("[data-testid=capture-as-note]").click();
-    // The Locator belongs to a Clipping; a Note is titled instead.
-    cy.get("[data-testid=capture-locator]").should("not.exist");
-    cy.get("[data-testid=capture-title]").should("exist");
+    // A Note takes a Locator too, its optional title beside it (spec #581).
+    cy.get("[data-testid=capture-locator]").should("be.visible").and("have.value", "");
+    cy.get("[data-testid=capture-title]").should("be.visible");
 
     cy.get(TEXT).type("What I make of the chapter.");
     cy.get("[data-testid=capture-title]").type("Endurance and joy");

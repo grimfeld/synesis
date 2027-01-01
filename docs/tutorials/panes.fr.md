@@ -11,7 +11,7 @@ Lire un document en en écrivant un autre ne demande plus d’aller-retour : une
 ## À savoir
 
 - Deux volets demandent de la place pour les deux. Sur un téléphone, il n’y a jamais qu’un volet, et un clic avec Cmd ou Ctrl ouvre un lien ou une vue comme un clic simple ; aucun en-tête n’affiche alors [Ouvrir dans l’autre volet](command:pane.open_other). Dans une fenêtre trop étroite pour les deux, seul le dernier volet utilisé s’affiche ; élargissez la fenêtre, ou fermez la barre latérale ou le panneau latéral, et l’autre revient.
-- Le discours et le tableau d’une composition peuvent toujours se partager un volet, s’il a la place.
+- Le discours et le diagramme d’une composition peuvent toujours se partager un volet, s’il a la place.
 - Quand deux volets sont ouverts, ils reviennent tels quels la prochaine fois que vous ouvrez ce coffre sur cet appareil. Un seul volet s’ouvre sur l’Accueil, comme toujours.
 - Tant que deux volets s’affichent, [Fermer le volet](command:pane.close) ferme celui utilisé en dernier ; l’en-tête de chaque volet a le même bouton pour lui-même.
 - Le même document peut être ouvert dans les deux volets. Ce que vous tapez dans l’un apparaît aussitôt dans l’autre, qui garde sa propre place dans le texte.

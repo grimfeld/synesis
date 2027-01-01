@@ -1,6 +1,6 @@
 // Hub page: a Source or a Subject. The page gathers what points at it; the
 // markdown body is an optional "About" at the bottom.
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import {
@@ -2447,6 +2447,10 @@ function SourceCapture({ source }: { source: DocSummary }) {
   const [type, setType] = useState<"clipping" | "note">("clipping");
   const { text, textRef, change } = useBoxText();
   const [locator, setLocator] = useState("");
+  // The Locator was left by the last Note, not typed since: only a Note takes
+  // it, so switching to Clipping drops it (a quotation filed under the wrong
+  // Locator is hard to notice later).
+  const keptFromNote = useRef(false);
   const [title, setTitle] = useState("");
   const { busy, once } = useOnce();
   // Bumped to empty the box after a capture without losing its focus.
@@ -2461,7 +2465,7 @@ function SourceCapture({ source }: { source: DocSummary }) {
       const fields: Record<string, string> = {
         source: sourceLink(source, s.docs),
       };
-      if (clipping && locator.trim()) fields.locator = locator.trim();
+      if (locator.trim()) fields.locator = locator.trim();
       await s.createDoc(
         type,
         // A Clipping has no title: the engine names the file from the
@@ -2477,8 +2481,13 @@ function SourceCapture({ source }: { source: DocSummary }) {
       // The box stays editable meanwhile: keep what was typed since.
       change(captureRest(submitted, textRef.current));
       setRevision((r) => r + 1);
-      setLocator("");
+      // A run of Notes on one paragraph keeps its Locator; a Clipping's empties.
+      if (clipping) setLocator("");
+      keptFromNote.current = !clipping && locator.trim() !== "";
       setTitle("");
+    } catch (e) {
+      // What was typed stays in the box, to try again.
+      toast.error(t.capture_failed(String(e)));
     } finally {
       // Back to the box for the next one, also from the button or the
       // Locator's Enter. A failed create keeps the text there.
@@ -2488,6 +2497,12 @@ function SourceCapture({ source }: { source: DocSummary }) {
     }
   };
   const submit = () => once(save);
+  const submitOnEnter = (e: KeyboardEvent) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      submit();
+    }
+  };
 
   return (
     <section
@@ -2507,7 +2522,13 @@ function SourceCapture({ source }: { source: DocSummary }) {
               className="h-auto min-h-7 px-2 text-xs whitespace-normal"
               data-testid={`capture-as-${k}`}
               aria-pressed={type === k}
-              onClick={() => setType(k)}
+              onClick={() => {
+                if (k === "clipping" && keptFromNote.current) {
+                  setLocator("");
+                  keptFromNote.current = false;
+                }
+                setType(k);
+              }}
             >
               <TypeDot type={k} />
               {t.types[k]}
@@ -2537,27 +2558,38 @@ function SourceCapture({ source }: { source: DocSummary }) {
           pictureTitle={source.title}
         />
       </div>
+      {/* The Locator for either; a Note's optional title beside it. On a
+          phone each field and Create take a row of their own. */}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Input
-          data-testid={clipping ? "capture-locator" : "capture-title"}
-          className="h-8 min-w-0 flex-1 text-sm"
-          placeholder={clipping ? t.locator : t.capture_note_title}
-          value={clipping ? locator : title}
+          data-testid="capture-locator"
+          className="h-8 min-w-0 flex-1 basis-48 text-sm"
+          placeholder={t.locator}
+          aria-label={t.locator}
+          value={locator}
           disabled={busy}
-          onChange={(e) =>
-            clipping ? setLocator(e.target.value) : setTitle(e.target.value)
-          }
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              submit();
-            }
+          onChange={(e) => {
+            keptFromNote.current = false;
+            setLocator(e.target.value);
           }}
+          onKeyDown={submitOnEnter}
         />
+        {!clipping && (
+          <Input
+            data-testid="capture-title"
+            className="h-8 min-w-0 flex-1 basis-48 text-sm"
+            placeholder={t.capture_note_title}
+            aria-label={t.capture_note_title}
+            value={title}
+            disabled={busy}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={submitOnEnter}
+          />
+        )}
         <Button
           size="sm"
           data-testid="capture-submit"
-          className="h-8"
+          className="h-auto min-h-8 whitespace-normal"
           disabled={!text.trim() || busy}
           onClick={submit}
         >
@@ -2685,7 +2717,10 @@ function SourceSection({ doc }: { doc: DocumentPayload }) {
                   className="flex w-full min-w-0 gap-3 rounded-md border px-3 py-2 text-left transition-colors hover:bg-accent"
                   onClick={s.openDocOnClick(e.doc.id)}
                 >
-                  <span className="w-16 shrink-0 truncate pt-0.5 text-xs text-muted-foreground tabular-nums">
+                  <span
+                    data-testid="hub-clipping-locator"
+                    className="w-16 shrink-0 truncate pt-0.5 text-xs text-muted-foreground tabular-nums"
+                  >
                     {e.locator ?? "—"}
                   </span>
                   {/* The quote is the point; a Clipping has no title. */}
@@ -2719,14 +2754,18 @@ function SourceSection({ doc }: { doc: DocumentPayload }) {
                   <li key={i}>
                     <button
                       type="button"
+                      data-testid="hub-trail-entry"
                       className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent"
                       onClick={s.openDocOnClick(e.doc.id)}
                     >
-                      <span className="w-16 shrink-0 truncate text-xs text-muted-foreground tabular-nums">
+                      <span
+                        data-testid="hub-trail-locator"
+                        className="w-16 shrink-0 truncate text-xs text-muted-foreground tabular-nums"
+                      >
                         {e.locator ?? "—"}
                       </span>
                       <TypeDot type={e.doc.type} />
-                      <span className="min-w-0 flex-1 truncate">
+                      <span data-testid="hub-trail-title" className="min-w-0 flex-1 truncate">
                         {e.doc.label}
                       </span>
                     </button>

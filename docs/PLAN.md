@@ -288,7 +288,11 @@ Each step ships with tests and demo-vault content that exercises it.
 - **Engine-side filtering**, **`tags` on `DocSummary`**, **Notes and Sources on the Timeline**.
 ## 17. Boards: a mind map per Composition (grilling session, 2026-09-13)
 
-People preparing talks want to arrange their material spatially before writing prose. New vocabulary in [CONTEXT.md](../CONTEXT.md): **Board**. Disk format is [JSON Canvas 1.0](https://jsoncanvas.org/spec/1.0/), the open spec Obsidian uses for `.canvas` files (ADR 0009).
+People preparing talks want to arrange their material spatially before writing prose. New vocabulary in [CONTEXT.md](../CONTEXT.md): **Board**.
+
+> **Renamed (#582):** a person now reads **Diagram** (French **Diagramme**) wherever this section and §22 say Board, so that "Tableau" is free for the Dashboard. Files, stored fields, Command ids and the code keep "board"; the text below keeps the word it was written with.
+
+Disk format is [JSON Canvas 1.0](https://jsoncanvas.org/spec/1.0/), the open spec Obsidian uses for `.canvas` files (ADR 0009).
 
 ### Decided
 

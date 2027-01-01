@@ -1598,8 +1598,34 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // A Composition's tabs (spec #582): "Diagramme" is the longest, longer
+      // than the "Tableau" it replaced. On a phone Split is hidden, so Talk
+      // and Diagram share the header at 390px and on the narrowest, 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Composition's tabs inside the header at ${width}px`, () => {
+          const t = lang === "en" ? en : fr;
+          cy.viewport(width, 740);
+          cy.openDoc("Talk on endurance");
+          cy.get("[data-testid=tab-board]").should("have.text", t.board_tab_board);
+          cy.get("[data-testid=tab-split]").should("not.exist");
+          for (const tab of ["board", "talk"] as const) {
+            cy.get(`[data-testid=tab-${tab}]`).click().should("have.attr", "aria-selected", "true");
+            cy.get("[role=tablist] [role=tab]").each(($tab) => {
+              const el = $tab[0];
+              const list = el.closest("[role=tablist]")!.getBoundingClientRect();
+              const box = el.getBoundingClientRect();
+              expect(el.scrollWidth, `${el.textContent} fits its tab`).to.be.lte(el.clientWidth + 1);
+              expect(box.left, `${el.textContent} starts inside the tabs`).to.be.gte(list.left - 1);
+              expect(box.right, `${el.textContent} ends inside the tabs`).to.be.lte(list.right + 1);
+              expect(list.right, "the tabs inside the screen").to.be.lte(width + 1);
+            });
+            expectNoOverflow();
+          }
+        });
+      }
+
       it("keeps the header and both sides of a split inside a desktop window", () => {
-        // "Côte à côte" is the longest tab, next to "Discours" and "Tableau".
+        // "Côte à côte" is the longest tab, next to "Discours" and "Diagramme".
         cy.viewport(1280, 720);
         cy.openDoc("Talk on endurance");
         cy.get("[data-sidebar=trigger]").first().click();
@@ -2623,6 +2649,31 @@ describe("Locale layout: the Source capture box", () => {
         expectNoOverflow();
       }
     });
+
+    // A Note takes a Locator beside its title (spec #581): the French label,
+    // "Repère (paragraphe, page, minutage)", is the longest, and the two
+    // fields and Create wrap onto more rows on a phone rather than overflow.
+    for (const width of [390, 320]) {
+      it(`keeps a Note's Locator, title and Create inside the Source capture box at ${width}px (${lang})`, () => {
+        cy.bridge("set_language", { lang });
+        cy.viewport(width, 844);
+        cy.openApp();
+        cy.openDoc("Keep Enduring with Joy");
+        cy.get("[data-testid=capture-as-note]").click();
+        cy.get("[data-testid=capture-locator]").should("have.attr", "placeholder", (lang === "en" ? en : fr).locator);
+        cy.get("[data-testid=hub-capture]").then(($card) => {
+          const card = $card[0].getBoundingClientRect();
+          for (const id of ["capture-locator", "capture-title", "capture-submit"]) {
+            cy.get(`[data-testid=${id}]`).should(($el) => {
+              const r = $el[0].getBoundingClientRect();
+              expect(r.left, `${id} starts inside the box`).to.be.gte(card.left);
+              expect(r.right, `${id} ends inside the box`).to.be.lte(card.right);
+            });
+          }
+        });
+        expectNoOverflow();
+      });
+    }
   }
 });
 

@@ -130,8 +130,7 @@ describe("Split", () => {
       .contains("Undeserved kindness in Romans")
       .click();
     // No reload and no tab change: the panel beside the Board catches up.
-    cy.get("[data-testid=right-panel]")
-      .contains("button", "On the Board")
+    cy.get("[data-testid=right-panel] [data-testid=on-board-toggle]")
       .then(($b) => {
         if ($b.attr("data-state") !== "open") cy.wrap($b).click();
       });
