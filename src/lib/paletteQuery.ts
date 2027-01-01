@@ -10,6 +10,11 @@ import type { DocType } from "./api";
 export interface TypeFilter {
   key: string;
   types: DocType[];
+  /**
+   * Further names `type:` takes in every language: the stored plural, where
+   * the English label no longer says it (`type:characters`, for People).
+   */
+  aliases?: string[];
 }
 
 /**
@@ -23,7 +28,7 @@ export const TYPE_FILTERS: TypeFilter[] = [
   { key: "source", types: ["source"] },
   { key: "scripture", types: ["book", "chapter", "verse"] },
   { key: "place", types: ["place"] },
-  { key: "character", types: ["character"] },
+  { key: "character", types: ["character"], aliases: ["characters"] },
   { key: "concept", types: ["concept"] },
   { key: "event", types: ["event"] },
   { key: "journey", types: ["journey"] },
@@ -51,6 +56,37 @@ function fold(s: string): string {
 }
 
 /**
+ * The stored names a kind of page answers to beside its labels, in every
+ * language: `characters` for People. The Command list's New Person finds
+ * them too (spec #593).
+ */
+export function typeAliases(type: DocType): string[] {
+  return TYPE_FILTERS.filter((f) => f.types.includes(type)).flatMap((f) => f.aliases ?? []);
+}
+
+/** The words of the app language `paletteTypeNames` reads. */
+export interface TypeWords {
+  scripture: string;
+  types: Record<DocType, string>;
+  types_plural: Record<DocType, string>;
+}
+
+/**
+ * The app language's names for each filter, singular and plural, as
+ * `parsePaletteQuery` takes them: the words the chips show, so `type:people`
+ * works in English and `type:personnages` in French.
+ */
+export function paletteTypeNames(t: TypeWords): Record<string, string> {
+  const out: Record<string, string> = { [t.scripture]: "scripture" };
+  for (const f of TYPE_FILTERS)
+    for (const ty of f.types) {
+      out[t.types[ty]] = f.key;
+      out[t.types_plural[ty]] = f.key;
+    }
+  return out;
+}
+
+/**
  * Read a palette query.
  *
  * `names` maps further spellings to a filter key — the app language's names
@@ -65,7 +101,10 @@ export function parsePaletteQuery(
   if (q.startsWith(">"))
     return { commands: true, text: q.slice(1).trim(), filters: [], types: [] };
   const lookup = new Map<string, string>();
-  for (const f of TYPE_FILTERS) lookup.set(f.key, f.key);
+  for (const f of TYPE_FILTERS) {
+    lookup.set(f.key, f.key);
+    for (const a of f.aliases ?? []) lookup.set(a, f.key);
+  }
   for (const [name, key] of Object.entries(names)) lookup.set(fold(name), key);
   const words: string[] = [];
   const filters: string[] = [];

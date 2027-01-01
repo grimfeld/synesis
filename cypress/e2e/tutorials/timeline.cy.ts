@@ -232,7 +232,7 @@ describe("Tutorial: Timeline", () => {
     cy.docByTitle("Jeremiah").then((jeremiah) => {
       cy.get("[data-testid=tl-search]").type("Jeremiah");
       cy.get(`[data-testid=tl-search-option][data-doc="${jeremiah.id}"]`)
-        .should("contain", "Character")
+        .should("contain", "Person")
         .and("contain", "c. 667 BCE")
         .and("contain", "c. 580 BCE");
       cy.get("[data-testid=tl-search]").type("{downarrow}{enter}");

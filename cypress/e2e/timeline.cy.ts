@@ -552,10 +552,10 @@ describe("Timeline", () => {
     });
     // Kinds are chips; hiding Characters leaves the Places and the Events Lane.
     cy.get("[data-testid=tl-kinds]").click();
-    cy.get("[data-slot=popover-content]").contains("button", "Characters").click();
+    cy.get("[data-slot=popover-content]").contains("button", "People").click();
     cy.get("[data-testid=tl-subject][data-type=character]").should("not.exist");
     cy.get("[data-testid=tl-lane][data-lane=events]").should("exist");
-    cy.get("[data-slot=popover-content]").contains("button", "Characters").click();
+    cy.get("[data-slot=popover-content]").contains("button", "People").click();
     cy.get("[data-testid=tl-subject][data-type=character]").should("exist");
     // A Date Property filters both axes: only Lanes carrying `died`. The chip
     // reads "Died" — a built-in Property is labelled in the reader's language,
@@ -629,7 +629,7 @@ describe("Timeline", () => {
           .should("have.length", 2)
           .then(($rows) => [...$rows].map((r) => r.getAttribute("data-id")))
           .should("deep.equal", [paul.id, timothy.id]);
-        cy.get("[data-testid=tl-hidden-lanes]").should("contain", "Character");
+        cy.get("[data-testid=tl-hidden-lanes]").should("contain", "Person");
         // Show one: only that Lane comes back.
         cy.get(`[data-testid=tl-hidden-lane][data-id=${paul.id}] [data-testid=tl-hidden-show]`)
           .should("have.attr", "aria-label", "Show Paul")

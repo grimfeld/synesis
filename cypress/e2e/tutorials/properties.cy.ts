@@ -158,7 +158,7 @@ describe("Tutorial: Properties & Dates", () => {
     // 6. Do it once: a Character's lifespan, added from Add Date, typed and picked, makes a Span on the Timeline.
     cy.tutorialStep(5);
     cy.tutorialCommand("create.character");
-    cy.get("[data-testid=new-doc-form]").should("contain", "Character");
+    cy.get("[data-testid=new-doc-form]").should("contain", "Person");
     cy.get("[data-testid=new-doc-title]").type("Caleb");
     cy.get("[data-testid=submit-doc]").click();
     cy.hubTitle("Caleb");
