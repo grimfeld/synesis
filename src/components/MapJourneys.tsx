@@ -70,6 +70,7 @@ export function MapJourneys({
           data-testid="map-journeys"
           data-active={drawn}
           aria-label={t.map_journeys}
+          title={t.map_journeys}
         >
           <Route />
           {/* Icon-only in a header under 40rem, on a phone or in a Pane beside

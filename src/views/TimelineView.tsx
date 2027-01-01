@@ -1266,6 +1266,7 @@ export function TimelineView() {
             size="sm"
             variant="outline"
             aria-label={t.types.event}
+            title={t.types.event}
             onClick={() => s.setDialog({ kind: "new", type: "event" })}
           >
             <Plus />
