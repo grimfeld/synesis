@@ -138,7 +138,10 @@ export function DashboardView({ id }: { id: string }) {
           ) : d.status === "saved" ? (
             t.saved
           ) : d.status === "error" ? (
-            <CircleAlert className="inline size-3.5 text-destructive" />
+            <>
+              <CircleAlert className="inline size-3.5 text-destructive" aria-hidden="true" />
+              <span className="sr-only">{t.dashboard.save_failed}</span>
+            </>
           ) : (
             ""
           )}

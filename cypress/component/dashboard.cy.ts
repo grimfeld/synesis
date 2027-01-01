@@ -2,6 +2,7 @@
 // introduction written in Edit and hidden outside Edit while empty, and the
 // word that its cards file cannot be read, which it then never writes.
 import { en } from "../../src/i18n/en";
+import { expectConsoleErrors } from "../support/consoleErrors";
 import { VAULT } from "../support/engine";
 import { until } from "../support/until";
 
@@ -70,6 +71,18 @@ describe("Dashboard page", () => {
     cy.get("[data-testid=dashboard-intro] .cm-content").type("{esc}");
     cy.get("[data-testid=dashboard-edit]").should("have.attr", "aria-pressed", "false").and("have.focus");
     cy.get("[data-testid=dashboard-intro]").should("not.exist");
+  });
+
+  it("says in words, not only with an icon, that a change could not be saved", () => {
+    openDashboard("Unsaved study");
+    expectConsoleErrors("disk full");
+    cy.answer("save_document", () => Promise.reject("disk full"));
+    cy.get("[data-testid=dashboard-edit]").click();
+    cy.get("[data-testid=dashboard-intro] .cm-content").click().type("Lost for now.");
+    cy.get("[data-testid=save-status]")
+      .should("have.attr", "data-status", "error")
+      .and("have.attr", "aria-live", "polite")
+      .and("contain.text", en.dashboard.save_failed);
   });
 
   it("keeps Tags on the page like any other", () => {

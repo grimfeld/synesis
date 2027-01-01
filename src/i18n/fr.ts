@@ -662,6 +662,7 @@ export const fr: Dict = {
     cards: "Cartes",
     cards_unreadable: "Le fichier des cartes de ce tableau n’a pas pu être lu. Il est laissé tel quel.",
     cards_retry: "Réessayer",
+    save_failed: "Cette modification n’a pas pu être enregistrée.",
     list_empty: "Aucun tableau pour l’instant. Un tableau rassemble ce que vous avez choisi pour une étude, à rouvrir plus tard.",
     list_label: "Tableaux, le dernier ouvert sur cet appareil en premier",
   },
