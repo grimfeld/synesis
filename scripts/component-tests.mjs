@@ -6,13 +6,15 @@
 //   npm run test:component -- locales.fr --cases "Timeline"   one spec, some of its cases by title
 //   npm run test:component -- --no-engine                     keep the engine already in target/web
 //   npm run test:component -- --no-build                      keep the whole build in target/component
+//   npm run test:component -- --shard 2/3                     the second of three parts, as CI's machines share them
 //
 // Fails when a spec fails, does not finish, or runs no test.
 import { execSync, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { componentSpecs, parseShard, shardSpecs } from "./component-shards.mjs";
 import { resultName, runArgs, runEnv, readResult, specFailures, WHOLE } from "./cypress-results.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -22,15 +24,16 @@ const args = process.argv.slice(2);
 const flag = (name) => args.includes(name) && args.splice(args.indexOf(name), 1).length > 0;
 const noBuild = flag("--no-build");
 const noEngine = flag("--no-engine");
-const at = args.indexOf("--cases");
-const cases = at < 0 ? null : args.splice(at, 2)[1];
+const option = (name) => (args.includes(name) ? (args.splice(args.indexOf(name), 2)[1] ?? "") : null);
+const cases = option("--cases");
+const part = option("--shard");
+const [shard, shards] = part === null ? [1, 1] : parseShard(part);
 
-const specs = readdirSync(join(ROOT, "cypress", "component"), { recursive: true })
-  .map(String)
-  .filter((f) => f.endsWith(".cy.ts"))
-  .filter((f) => args.length === 0 || args.some((a) => f.includes(a)))
-  .sort();
-if (specs.length === 0) throw new Error(`no component spec matches ${args.join(", ") || "at all"}`);
+const chosen = componentSpecs().filter((f) => args.length === 0 || args.some((a) => f.includes(a)));
+if (chosen.length === 0) throw new Error(`no component spec matches ${args.join(", ") || "at all"}`);
+const specs = shardSpecs(chosen, shards)[shard - 1];
+if (specs.length === 0) throw new Error(`part ${shard} of ${shards} has no spec`);
+if (part !== null) console.log(`Part ${shard} of ${shards}, ${specs.length} of ${chosen.length} specs: ${specs.join(", ")}`);
 
 if (!noBuild) {
   const run = (cmd) => execSync(cmd, { cwd: ROOT, stdio: "inherit" });
@@ -41,6 +44,7 @@ if (!noBuild) {
 for (const old of [RESULTS, join(ROOT, "cypress", "screenshots", "component")]) rmSync(old, { recursive: true, force: true });
 mkdirSync(RESULTS, { recursive: true });
 const failed = [];
+let total = 0;
 
 // Without a display Cypress starts one, always number 99: two at once clash.
 const xvfb = process.platform === "linux" && !process.env.DISPLAY && spawnSync("which", ["xvfb-run"]).status === 0;
@@ -69,6 +73,7 @@ async function runSpec(spec, runner) {
     failed.push(...bad.map((f) => `${spec}: ${f.title}`));
   }
   const ran = result?.tests.filter((t) => t.state !== "pending").length ?? 0;
+  total += ran;
   console.log(`${bad.length === 0 ? "✓" : "✗"} ${spec}: ${ran} cases in ${Math.round((result?.ms ?? 0) / 1000)} s`);
 }
 
@@ -80,6 +85,7 @@ await Promise.all(
     for (let spec = queue.shift(); spec; spec = queue.shift()) await runSpec(spec, runner);
   }),
 );
+console.log(`${total} cases in ${specs.length} specs`);
 if (failed.length > 0) {
   console.error(`\n${failed.length} failing:\n${failed.map((f) => `  ${f}`).join("\n")}`);
   process.exitCode = 1;

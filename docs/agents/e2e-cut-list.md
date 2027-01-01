@@ -70,5 +70,5 @@ A case stays when it is a main user task done once from start to end, or when on
    - **`freshVaultEachTest` and `openFreshVault`** go: every test already has its own Vault. A second Vault beside it needs the real app.
    - **A file written by the test** is not noticed by itself, as in e2e: `cy.bridge("rescan")`, then `cy.engineEvent` if the page is open.
 3. Break the component on purpose once and see the case fail.
-4. Watch the time of `.github/workflows/components.yml`: one runner takes about 5 minutes for the 156 locale cases, and all of them on one would take about 20. Give it a matrix, as `nightly-e2e.yml` has, before a run passes 10 minutes.
+4. Watch the time of `.github/workflows/components.yml`: three machines share the specs by the times in `cypress/component/durations.json`. Add the moved spec's time there, from the run's log. When a machine passes 25 minutes, add a fourth: the matrix and the `/3` in `components.yml` and `nightly-e2e.yml`.
 5. Split a spec that takes more than about two minutes: specs run side by side, cases do not.
