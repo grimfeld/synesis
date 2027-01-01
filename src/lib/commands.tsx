@@ -58,6 +58,7 @@ import { SOURCE_URL, openExternal } from "@/lib/links";
 import { toast } from "sonner";
 import { whenBoard } from "@/lib/activeBoard";
 import { openStudyNote } from "@/lib/openStudyNote";
+import { focusOpenedPane } from "@/lib/focusPane";
 import {
   EDITOR_COMMANDS,
   getActiveEditor,
@@ -107,7 +108,10 @@ export function paneCommands(
       group: "navigate",
       icon: SquareSplitHorizontal,
       keywords: "pane split side by side two documents beside open other",
-      run: () => s.openInOther(s.view),
+      run: () => {
+        s.openInOther(s.view);
+        focusOpenedPane();
+      },
     });
   if (s.view.kind === "doc" && windows) {
     const id = s.view.id;

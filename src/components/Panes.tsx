@@ -24,7 +24,7 @@ import { shownPanes, type PaneIndex } from "@/lib/panes";
 import { clampRatio, splitFits } from "@/lib/split";
 import { Divider } from "@/components/SplitPanes";
 import { IconButton } from "@/components/IconButton";
-import { focusPane } from "@/lib/focusPane";
+import { focusOpenedPane } from "@/lib/focusPane";
 
 const PanelSlotContext = createContext<HTMLElement | null>(null);
 
@@ -138,12 +138,7 @@ export function PaneButtons() {
           onClick={(e) => {
             const button = e.currentTarget;
             s.openInOther(s.view);
-            // The Pane just opened is the one in use: the focus goes into it,
-            // unless the view there has taken it already (CLAUDE.md, Keyboard focus).
-            requestAnimationFrame(() => {
-              const held = document.activeElement;
-              if (!held || held === document.body || held === button) focusPane();
-            });
+            focusOpenedPane(button);
           }}
         >
           <SquareSplitHorizontal />

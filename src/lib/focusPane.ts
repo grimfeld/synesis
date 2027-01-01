@@ -49,3 +49,16 @@ export function focusPane(within?: Element | null): boolean {
   }
   return focused;
 }
+
+/**
+ * After opening a view in the other Pane, by its button or its Command: that
+ * Pane is now the one in use, so the focus goes into it, unless the view
+ * there has taken it already (CLAUDE.md, Keyboard focus). `from` is what held
+ * the focus when it was asked; the focus is moved only from it, or from nothing.
+ */
+export function focusOpenedPane(from: Element | null = document.activeElement) {
+  requestAnimationFrame(() => {
+    const held = document.activeElement;
+    if (!held || held === document.body || held === from) focusPane();
+  });
+}

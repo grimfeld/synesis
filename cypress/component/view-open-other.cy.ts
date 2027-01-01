@@ -4,6 +4,7 @@
 // other Pane. A plain click opens in the last-used Pane; where two Panes
 // don't fit, the button is gone and Cmd/Ctrl-click opens in place.
 import { en } from "../../src/i18n/en";
+import { VIEW_KINDS } from "../../src/lib/views";
 
 const paneAt = (i: 0 | 1) => `[data-testid=pane][data-pane=${i}]`;
 
@@ -40,8 +41,27 @@ describe("Opening a view in the other Pane", () => {
     cy.focused().closest("[data-testid=pane]").should("have.attr", "data-pane", "1");
   });
 
+  it("opens a document in the other Pane from its header, the focus moving with it", () => {
+    cy.openDoc("Endurance in trials");
+    cy.get(`${paneAt(0)} [data-testid=pane-open-other]`).click();
+    cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+    cy.get(paneAt(1)).should("have.attr", "data-last-used", "true");
+    cy.focused().should("not.match", "body");
+    cy.focused().closest("[data-testid=pane]").should("have.attr", "data-pane", "1");
+  });
+
+  it("the Open in other Pane Command moves the focus to the Pane it opened, as the button does", () => {
+    cy.get("[data-testid=nav-map]").click();
+    cy.get(`${paneAt(0)} [data-testid=map]`).should("exist");
+    cy.runCommand("Open in other Pane");
+    cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+    cy.get(paneAt(1)).should("have.attr", "data-last-used", "true");
+    cy.focused().should("not.match", "body");
+    cy.focused().closest("[data-testid=pane]").should("have.attr", "data-pane", "1");
+  });
+
   it("shows Open in other Pane on each view's header", () => {
-    for (const kind of ["timeline", "graph", "settings"]) {
+    for (const kind of VIEW_KINDS) {
       cy.get(`[data-testid=nav-${kind}]`).click();
       cy.get(`${paneAt(0)} header [data-testid=pane-open-other]`).should("be.visible");
     }
