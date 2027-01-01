@@ -95,6 +95,7 @@ Each fact is tested once, at the lowest level that proves it.
 
 - A new screen or feature gets component tests. It gets an e2e case only when it brings a new main user task, and then one: the task done once, start to end.
 - While building, run the component specs you touch by name: `npm run test:component -- locales.fr --cases "Timeline+Map"` runs the cases whose title holds one of these texts.
+- CI shares the component specs between three machines, by the times in `cypress/component/durations.json` (`scripts/component-shards.mjs`); the check named "Component tests" is green only when all three passed. A spec with no time there still runs, counted as an average one: add its time, from the run's log, when it is a long one.
 - Neither the component tests nor the nightly run is a required check. A red component test on a PR is still the PR's to fix; a PR that touches no UI has none.
 - A red night opens an issue labelled `ready-for-agent`, "Nightly e2e fails on main", or comments on the open one. Fix the app or the test; never skip a case.
 - Cases still in `cypress/e2e` that belong lower down are listed in `docs/agents/e2e-cut-list.md`.

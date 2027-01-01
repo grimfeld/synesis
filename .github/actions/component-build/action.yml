@@ -1,0 +1,42 @@
+# Build what the component tests open, once for all the machines that share
+# them (../component-tests), for components.yml and nightly-e2e.yml. The
+# engine takes minutes to compile to WebAssembly and seldom changes, so it is
+# cached by its sources: the nightly run on `main` leaves it for the pull
+# requests, whose own caches no other branch can read.
+name: Build for the component tests
+description: Build the app's UI on the WebAssembly engine and pass it on as the artifact component-build.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with:
+        node-version: 22
+        cache: npm
+    - run: npm ci --no-audit --no-fund
+      shell: bash
+
+    - id: engine
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: target/web/synesis.wasm
+        key: wasm-engine-${{ hashFiles('crates/engine/**', 'crates/web/**', 'Cargo.toml', 'Cargo.lock', 'scripts/build-web.mjs') }}
+    - if: steps.engine.outputs.cache-hit != 'true'
+      uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      with:
+        toolchain: stable
+        targets: wasm32-wasip1
+    - if: steps.engine.outputs.cache-hit != 'true'
+      run: node scripts/build-web.mjs --engine
+      shell: bash
+
+    - run: node scripts/build-web.mjs --vault
+      shell: bash
+    - run: npx vite build --mode component --logLevel warn
+      shell: bash
+    - run: tar czf component-build.tar.gz -C target/component .
+      shell: bash
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: component-build
+        path: component-build.tar.gz
+        retention-days: 3

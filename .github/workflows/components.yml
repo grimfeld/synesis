@@ -7,6 +7,10 @@ name: Component tests
 # them all on `main`, for what breaks one from outside these paths, such as
 # the engine.
 #
+# One job builds the app's UI on that engine, three machines run a third of
+# the specs each, by time (scripts/component-shards.mjs), and the last job
+# says whether all of them passed.
+#
 # Not a required check, and it must not become one as it is: a workflow its
 # paths skip reports nothing, and a required check that reports nothing
 # blocks the merge for good.
@@ -31,12 +35,15 @@ on:
       - cypress/support/**
       - cypress.component.config.ts
       - scripts/component-tests.mjs
+      - scripts/component-shards.mjs
+      - scripts/e2e-night.mjs # divides the specs
       - scripts/cypress-results.mjs
       - scripts/build-web.mjs
       - crates/web/**
       - examples/demo-vault/**
       - skins/**
       - .github/workflows/components.yml
+      - .github/actions/component-build/**
       - .github/actions/component-tests/**
 
 concurrency:
@@ -47,12 +54,47 @@ permissions:
   contents: read
 
 jobs:
-  components:
-    name: Component tests
+  build:
+    name: Build for the component tests
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/component-build
+
+  tests:
+    name: Component tests ${{ matrix.shard }} of 3
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: ./.github/actions/component-tests
+        with:
+          shard: ${{ matrix.shard }}/3
+          index: ${{ matrix.shard }}
+
+  # The one check to read: green only when the build and every machine passed.
+  # It always runs, as a skipped job would count as passed.
+  components:
+    name: Component tests
+    needs: [build, tests]
+    if: always()
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: |
+          echo "build: $BUILD, the three machines: $TESTS"
+          [ "$BUILD" = success ] && [ "$TESTS" = success ]
+        env:
+          BUILD: ${{ needs.build.result }}
+          TESTS: ${{ needs.tests.result }}

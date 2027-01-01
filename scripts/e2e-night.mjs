@@ -13,7 +13,7 @@
 //
 // `report` starts from the spec files in the checkout, never from the results:
 // a spec with no result, or whose result holds no test, is a failure. It
-// judges the component specs too, which run in a job of their own
+// judges the component specs too, which run in jobs of their own
 // (scripts/component-tests.mjs), so an engine change that breaks one shows.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";

@@ -4,7 +4,7 @@ name: Nightly e2e
 # It is not a check on pull requests: a build runs only the e2e specs it adds
 # or changes (docs/agents/shipping.md, Checks), and this says within a day
 # what else broke. The component tests run here too, for what broke one from
-# outside the UI.
+# outside the UI: one more job builds for them and three machines share them.
 #
 # One job builds the app, several run part of the suite each, and the last one
 # judges every spec file of the checkout: a spec that did not run, or ran no
@@ -103,19 +103,37 @@ jobs:
           retention-days: 14
 
   # Pull requests run these only when they change the UI (components.yml).
-  components:
-    name: Component tests
+  components-build:
+    name: Build for the component tests
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/component-build
+
+  components:
+    name: Component tests ${{ matrix.shard }} of 3
+    needs: components-build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: ./.github/actions/component-tests
+        with:
+          shard: ${{ matrix.shard }}/3
+          index: ${{ matrix.shard }}
 
   report:
     name: Every spec ran and passed
-    needs: [build, e2e, components]
+    needs: [build, e2e, components-build, components]
     if: always() && !cancelled()
     runs-on: ubuntu-22.04
     permissions:
@@ -135,7 +153,7 @@ jobs:
       - name: Judge every spec
         env:
           # A job can fail with every spec passed: that is a red night too.
-          JOBS: '{"build":"${{ needs.build.result }}","e2e":"${{ needs.e2e.result }}","components":"${{ needs.components.result }}"}'
+          JOBS: '{"build":"${{ needs.build.result }}","e2e":"${{ needs.e2e.result }}","components-build":"${{ needs.components-build.result }}","components":"${{ needs.components.result }}"}'
         run: |
           mkdir -p results
           status=0
