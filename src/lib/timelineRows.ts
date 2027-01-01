@@ -11,7 +11,7 @@
 // the filters leave, not only what is on screen.
 import type { DocType } from "./api";
 import { SPAN } from "./docTypes";
-import type { Lane, Mark } from "./timeline";
+import { CLUSTER_PX, placeMarks, type Lane, type Mark, type Placed } from "./timeline";
 
 /** The years one mark takes: a bar, or a point when `to` is null. */
 export interface Extent {
@@ -485,4 +485,79 @@ export function stepStop(stops: readonly RowStop[], at: RowStop, back: boolean):
   const i = stops.findIndex((s) => sameStop(s, at));
   if (i < 0) return null;
   return stops[back ? i - 1 : i + 1] ?? null;
+}
+
+/** A mark placed on a row: `barH` when a bar is drawn thinner over a longer one. */
+export interface RowPlaced extends Placed {
+  /** The bar's height in pixels when thinner than a full bar; unset at full height. */
+  barH?: number;
+}
+
+/** A row's bar heights by how many bars it lies over: full, then thinner, then thinnest. */
+export const ROW_BAR_H = [14, 8, 4] as const;
+
+/**
+ * How a Subject's row draws its marks at the view's `x` (spec #587): placed as
+ * `placeMarks` does (points too close to draw apart in a Cluster; bars never
+ * in one), with three readings of its own.
+ *
+ * - A point of the Subject's own Dates at a lasting Event's start or end is
+ *   left out when the Event's bar is too short to show beside it
+ *   (`CLUSTER_PX`): the lasting Event is what shows. Its own first mark (`bar`)
+ *   always stays, so the keyboard can reach the Subject.
+ * - The bars are drawn the own bar first, then the Events' longest first; a
+ *   bar over an earlier one is thinner (`ROW_BAR_H`), so the own bar shows
+ *   under every Event and the shorter of two overlapping Events over the
+ *   longer, each still clickable, in a row as high as ever.
+ * - `joins`: the plot x spans of a thin line joining its separate marks, so
+ *   they read as one person, drawn only in the gaps between its bars: never
+ *   where its own bar already joins them.
+ *   It lies within the footprint (`footprintYears`), so packing counts it.
+ */
+export function placeRow(
+  marks: Mark[],
+  bar: Mark | null,
+  x: (year: number) => number,
+  right: number,
+): { placed: RowPlaced[]; joins: [number, number][] } {
+  const isSpan = (m: Mark) => m.to != null || m.runsOn === true;
+  const shortEvents = marks.filter(
+    (m) => m.type === "event" && m.to != null && x(m.to) - x(m.from) < CLUSTER_PX,
+  );
+  const kept = marks.filter(
+    (m) =>
+      m === bar ||
+      isSpan(m) ||
+      m.type === "event" ||
+      !shortEvents.some((e) => m.from === e.from || m.from === e.to),
+  );
+  const placed: RowPlaced[] = placeMarks(kept, x, right);
+  const width = (p: Placed) => (p.x2 as number) - p.x;
+  const spans = placed
+    .filter((p) => p.x2 != null)
+    .sort((a, b) => Number(b.marks[0] === bar) - Number(a.marks[0] === bar) || width(b) - width(a));
+  const levels: number[] = [];
+  spans.forEach((p, i) => {
+    let level = 0;
+    for (let j = 0; j < i; j++) {
+      const q = spans[j];
+      if (q.x < (p.x2 as number) && p.x < (q.x2 as number)) level = Math.max(level, levels[j] + 1);
+    }
+    levels.push(level);
+    if (level > 0) p.barH = ROW_BAR_H[Math.min(level, ROW_BAR_H.length - 1)];
+  });
+  const out = [...spans, ...placed.filter((p) => p.x2 == null)];
+  const joins: [number, number][] = [];
+  if (out.length > 1) {
+    const lo = Math.min(...out.map((p) => p.x));
+    const hi = Math.max(...out.map((p) => p.x2 ?? p.x));
+    // Only in the gaps: no line under a bar, the own bar above all.
+    let at = lo;
+    for (const b of [...spans].sort((p, q) => p.x - q.x)) {
+      if (b.x > at) joins.push([at, b.x]);
+      at = Math.max(at, b.x2 as number);
+    }
+    if (hi > at) joins.push([at, hi]);
+  }
+  return { placed: out, joins };
 }

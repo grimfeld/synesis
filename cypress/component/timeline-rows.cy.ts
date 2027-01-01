@@ -828,6 +828,105 @@ describe("Timeline rows: a Character's own Events and Dates", () => {
     cy.get(pickLane).should("have.attr", "data-lane", king);
   });
 
+  it("makes a Cluster of a row's marks too close to draw apart, which opens as Clusters do; a bar never joins one", () => {
+    const king = ids["Cy King"];
+    // Zoomed out to the whole Vault: the Pact, Died and the Vineyard crowd.
+    cy.get("[data-testid=tl-zoom-out]").click().click().click();
+    cy.get(`${laneOf(king)} [data-testid=tl-cluster]`)
+      .should("have.length.at.least", 1)
+      .then(($c) => expect($c.attr("data-docs")).not.to.contain(ids["Cy Reign"]));
+    cy.get(mark(king, ids["Cy Reign"])).should("exist");
+    cy.get(plot).then(($svg) => {
+      const before = $svg.attr("data-from");
+      cy.get(`${laneOf(king)} [data-testid=tl-cluster]`).first().click({ force: true });
+      cy.get(plot).should(($after) => {
+        const listed = Cypress.$("[data-testid=tl-cluster-card]").length > 0;
+        expect(listed || $after.attr("data-from") !== before, "zoomed or listed").to.equal(true);
+      });
+    });
+  });
+
+  // A lifespan carrying a long rule begun on its Reign start, a short siege
+  // in it, a call in its life and an exile after it.
+  describe("over its Born to Died bar", () => {
+    const lord: Record<string, string> = {};
+    beforeEach(() => {
+      cy.bridge("create_document", { docType: "character", title: "Cy Lord", fields: { born: "900 BCE", died: "840 BCE", reign_start: "880 BCE" } });
+      const event = (title: string, fields: Record<string, unknown>) =>
+        cy.bridge("create_document", { docType: "event", title, fields: { ...fields, characters: ["[[Cy Lord]]"] } });
+      event("Cy Rule", { start: "880 BCE", end: "850 BCE" });
+      event("Cy Siege", { start: "870 BCE", end: "866 BCE" });
+      event("Cy Call", { start: "895 BCE" });
+      event("Cy Exile", { start: "820 BCE" });
+      for (const title of ["Cy Lord", "Cy Rule", "Cy Siege", "Cy Exile"])
+        cy.docByTitle(title).then((d) => (lord[title] = d.id));
+      cy.openApp();
+      cy.get("[data-testid=nav-timeline]").click();
+      cy.get("[data-testid=tl-search]").type("Cy Lord{enter}");
+      cy.then(() => cy.get(pickLane).should("have.attr", "data-lane", lord["Cy Lord"]));
+      pressEscape();
+      cy.get(pickLane).should("not.exist");
+    });
+    /** The mark of the row under page point (x, y), what a click there reaches. */
+    const markAt = (x: number, y: number) =>
+      cy.document().then((d) => d.elementFromPoint(x, y)?.closest("[data-testid=tl-mark], [data-testid=tl-cluster]"));
+    const barOf = (sel: string) => cy.get(`${sel} rect:not([data-testid])`).then(($r) => $r[0].getBoundingClientRect());
+
+    it("draws the shorter of two overlapping lasting Events thinner over the longer, both clickable, the own bar under them", () => {
+      const id = lord["Cy Lord"];
+      const rule = mark(id, lord["Cy Rule"]);
+      const siege = mark(id, lord["Cy Siege"]);
+      barOf(ownMark(id)).then((own) =>
+        barOf(rule).then((r) =>
+          barOf(siege).then((sg) => {
+            expect(r.height, "the rule thinner than the own bar").to.be.lessThan(own.height);
+            expect(sg.height, "the siege thinner than the rule").to.be.lessThan(r.height);
+            // Each reached where it shows: the siege in its middle, the rule
+            // above it, the own bar at its bottom edge.
+            markAt(sg.left + sg.width / 2, sg.top + sg.height / 2).should("match", siege);
+            markAt(sg.left + sg.width / 2, r.top + 1).should("match", rule);
+            markAt(sg.left + sg.width / 2, own.bottom - 1).should("match", ownMark(id));
+          }),
+        ),
+      );
+      cy.get(siege).click({ force: true });
+      cy.get(eventCard).should("have.attr", "data-event", lord["Cy Siege"]);
+      cy.get(laneOf(id)).should(($g) => expect($g[0].getBoundingClientRect().height).to.be.at.most(32));
+    });
+
+    it("joins its marks apart from its bar with a thin line, none along the bar", () => {
+      const id = lord["Cy Lord"];
+      barOf(ownMark(id)).then((own) =>
+        cy.get(mark(id, lord["Cy Exile"])).then(($ex) => {
+          const ex = $ex[0].getBoundingClientRect();
+          cy.get(`${laneOf(id)} [data-testid=tl-join]`)
+            .should("have.length", 1)
+            .then(($j) => {
+              const j = $j[0].getBoundingClientRect();
+              expect(j.left, "from the bar's end").to.be.closeTo(own.right, 1);
+              expect(j.right, "to the exile").to.be.closeTo(ex.left + ex.width / 2, 1);
+            });
+        }),
+      );
+    });
+
+    it("keeps the own bar in sight under its marks zoomed all the way out, the lasting Event over a Date at its end", () => {
+      const id = lord["Cy Lord"];
+      const reignStart = `${laneOf(id)} [data-mark="${id}:reign_start"]`;
+      // Near enough, Reign start and the rule begun on it both show.
+      cy.get(reignStart).should("exist");
+      cy.get(mark(id, lord["Cy Rule"])).should("exist");
+      for (let i = 0; i < 6; i++) cy.get("[data-testid=tl-zoom-out]").click();
+      barOf(ownMark(id)).then((own) => {
+        expect(own.width, "drawn however far out").to.be.at.least(3);
+        markAt(own.left + own.width / 2, own.bottom - 1).should("match", ownMark(id));
+      });
+      // Too far out for both: the rule shows, Reign start not.
+      cy.get(mark(id, lord["Cy Rule"])).should("exist");
+      cy.get(reignStart).should("not.exist");
+    });
+  });
+
   it("shows a Character known only by Events as those Events, with no point of its own", () => {
     cy.bridge("create_document", { docType: "character", title: "Cy Only", fields: {} });
     cy.bridge("create_document", {

@@ -3,7 +3,9 @@
 // Each Subject draws its marks (`rowMarks`: its own bar, and for a Character
 // its other Dates and the Events shown only on its Lane, ADR 0034), its name
 // above them from its earliest mark, kept in sight at the plot's left edge
-// (`nameX`), shortened to the room it has there. The view packs and lays them
+// (`nameX`), shortened to the room it has there. An Event's bar over a longer
+// bar is drawn thinner, so the own bar shows under every mark, and a thin line
+// joins marks apart (`placeRow`). The view packs and lays them
 // out (`packRows`, `rowsLayout`); this only draws them. A click on the name,
 // the Subject's bar or one of its Dates picks the Subject; on an Event's mark,
 // the Event (`LaneMark`); Enter on a mark does what a click does. A Place's,
@@ -11,13 +13,14 @@
 // picked (`TimelinePickedLane`).
 import { useEffect, useState } from "react";
 import type { Emphasis, Placed } from "@/lib/timeline";
-import { placeMarks } from "@/lib/timeline";
 import { laneName, type TimelinePick } from "@/lib/timelinePick";
 import {
   footprintYears,
   nameAtRight,
   nameX,
+  placeRow,
   POINT_R_PX,
+  type RowPlaced,
   startOf,
   type RowSubject,
   type RowsLayout,
@@ -33,8 +36,11 @@ import {
 export const ROW_H = 32;
 /** A section's title's height, in pixels. */
 export const SECTION_H = 24;
-/** Where a name's baseline sits in its row, and its bar's middle. */
-const NAME_Y = 12;
+/**
+ * Where a name's baseline sits in its row, and its bar's middle. The name sits
+ * high, so a point riding above a bar (7px) mostly clears its letters.
+ */
+const NAME_Y = 10;
 const BAR_MID = 22;
 /** The least room the focus ring around a name takes, when no letter of it fits. */
 const NAME_RING_MIN_PX = 8;
@@ -45,6 +51,7 @@ export const SLIDE_MS = 200;
 function RowSubjectMark({
   it,
   placed,
+  joins,
   nx,
   name,
   ringW,
@@ -60,8 +67,10 @@ function RowSubjectMark({
   onLeave,
 }: {
   it: RowSubject;
-  /** Its marks, placed in plot space, its own bar first. */
-  placed: Placed[];
+  /** Its marks, placed in plot space, its own bar first (`placeRow`). */
+  placed: RowPlaced[];
+  /** The plot x spans of the thin line joining its separate marks. */
+  joins: [number, number][];
   /** Where its name starts, and the name as it fits there. */
   nx: number;
   name: string;
@@ -96,6 +105,22 @@ function RowSubjectMark({
       style={{ transform: `translateY(${top}px)` }}
       className={`group/subject${sliding ? " motion-safe:transition-transform motion-safe:duration-200" : ""}`}
     >
+      {/* Under its marks: the line that makes them read as one person. */}
+      {joins.map(([x1, x2]) => (
+        <line
+          key={x1}
+          data-testid="tl-join"
+          x1={x1}
+          x2={x2}
+          y1={BAR_MID}
+          y2={BAR_MID}
+          stroke={`var(--c-${it.type})`}
+          strokeOpacity={0.45}
+          strokeWidth={1}
+          aria-hidden="true"
+          className="pointer-events-none"
+        />
+      ))}
       {placed.map((p, j) => (
         <LaneMark
           key={p.key}
@@ -107,6 +132,7 @@ function RowSubjectMark({
           // mark its own title and Date (`markName`).
           name={p.marks.length === 1 && p.marks[0] === it.bar ? laneName(it.lane) : undefined}
           own={p.marks.length === 1 && p.marks[0] === it.bar}
+          barH={p.barH}
           onCluster={onCluster}
           onPick={onPick}
           onEnter={onEnter}
@@ -135,9 +161,9 @@ function RowSubjectMark({
         <rect
           data-testid="tl-name-focus-ring"
           x={nx - 1}
-          y={1}
+          y={0}
           width={ringW}
-          height={15}
+          height={14}
           rx={3}
           strokeWidth={2}
           className="pointer-events-none hidden fill-none stroke-ring group-has-[:focus-visible]/subject:inline"
@@ -150,8 +176,9 @@ function RowSubjectMark({
 type LaidRow = RowsLayout<RowSubject>["sections"][number]["rows"][number];
 
 /**
- * A Subject's marks placed at the view's `x` (`placeMarks`: bars first, then
- * points, too close ones in a Cluster), where its footprint (its marks and
+ * A Subject's marks placed at the view's `x` and the line joining them
+ * (`placeRow`: bars first, thinner over longer ones, then points, too close
+ * ones in a Cluster), where its footprint (its marks and
  * its name, `footprintYears`) starts and ends, and whether any of it reaches
  * the plot `[left, right]`: one that does not is not drawn unless kept.
  */
@@ -161,11 +188,11 @@ export function placeSubject(
   [left, right]: readonly [number, number],
   ypp: number,
 ) {
-  const placed = placeMarks(it.marks, x, right);
+  const { placed, joins } = placeRow(it.marks, it.bar, x, right);
   const [y0, y1] = footprintYears(it, ypp);
   const start = x(y0);
   const end = y1 === Infinity ? Infinity : x(y1);
-  return { placed, start, end, reaches: end >= left && start <= right };
+  return { placed, joins, start, end, reaches: end >= left && start <= right };
 }
 
 /**
@@ -283,12 +310,12 @@ export function TimelineRows({
    * whole, only what is off screen is not drawn.
    */
   const place = (it: RowSubject) => {
-    const { placed, start, end, reaches } = placeSubject(it, x, plot, ypp);
+    const { placed, joins, start, end, reaches } = placeSubject(it, x, plot, ypp);
     if (!reaches && !keep.has(it.id)) return null;
     const { x: nx, room } = nameX(start, end, left + 2);
     const name = nameAtRight(it.name, nx, Math.min(nx + room, right), widthOf);
     const ringW = reaches && nx > start ? Math.max(widthOf(name), NAME_RING_MIN_PX) + 4 : null;
-    return { placed, nx, name, ringW };
+    return { placed, joins, nx, name, ringW };
   };
   return (
     <>
