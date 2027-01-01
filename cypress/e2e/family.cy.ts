@@ -152,7 +152,7 @@ describe("Editing Kinship", () => {
     cy.openDoc("Paul", { exact: true });
     cy.get("[data-testid=family-mother-choose]").click();
     cy.get("[data-testid=family-picker-input]").type("Eunice");
-    cy.get("[data-testid=picker-create]").should("contain", "Create Character “Eunice”").click();
+    cy.get("[data-testid=picker-create]").should("contain", "Create Person “Eunice”").click();
     kin("mother").should("contain", "Eunice");
     characterFile("Paul").should("match", /^mother: "\[\[Eunice\]\]"$/m);
     // Made the way any new Character is: no Kinship fields of its own.
@@ -549,7 +549,7 @@ describe("Family tree", () => {
         person(paul).should("not.exist");
       },
     );
-    cy.get("[data-testid=family-tree-counts]").should("contain", "Characters").and("contain", "1 family");
+    cy.get("[data-testid=family-tree-counts]").should("contain", "People").and("contain", "1 family");
   });
 
   it("joins David to Judah by a dotted line, David below, in one family (#352)", () => {

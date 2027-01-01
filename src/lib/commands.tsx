@@ -39,6 +39,7 @@ import {
   Merge,
 } from "lucide-react";
 import { api, CREATABLE_TYPES, WRITING_TYPES, type DocType } from "@/lib/api";
+import { typeAliases } from "@/lib/paletteQuery";
 import { placesOfDocument, placesOfScripture } from "@/lib/placesOf";
 import { useStore } from "@/lib/store";
 import { useHasKin } from "@/lib/useHasKin";
@@ -234,7 +235,8 @@ export function useCommands(): Command[] {
         group: "create",
         icon: TYPE_ICON[type] ?? FilePlus,
         shortcut: type === "note" ? "Mod+N" : undefined,
-        keywords: t.types_plural[type],
+        // The stored names too: "characters" still finds New Person (spec #593).
+        keywords: [t.types_plural[type], ...typeAliases(type)].join(" "),
         run: () => s.setDialog({ kind: "new", type }),
       });
     }

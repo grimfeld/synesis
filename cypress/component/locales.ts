@@ -650,7 +650,7 @@ describe("Locale layout", () => {
         cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
         const title = "[data-testid=tl-section][data-kind=character] [data-testid=tl-section-title]";
         cy.get(title).click();
-        const name = lang === "fr" ? "Personnages" : "Characters";
+        const name = lang === "fr" ? "Personnages" : "People";
         cy.get(title)
           .invoke("text")
           .should("match", new RegExp(`^${name} · \\d+$`));

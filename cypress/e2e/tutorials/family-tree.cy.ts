@@ -59,7 +59,7 @@ describe("Tutorial: Family", () => {
     cy.hubTitle("Leah");
     cy.get("[data-testid=family-father-choose]").click();
     cy.get("[data-testid=family-picker-input]").type("Laban");
-    cy.get("[data-testid=picker-create]").should("contain", "Create Character “Laban”").click();
+    cy.get("[data-testid=picker-create]").should("contain", "Create Person “Laban”").click();
     kin("father").should("contain", "Laban");
     fileOf("Leah").should("match", /^father: "\[\[Laban\]\]"$/m);
     cy.get("[data-testid=family-father-clear]").should("exist");

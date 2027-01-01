@@ -80,13 +80,16 @@ describe("Tutorial: Timeline", () => {
       cy.get("[data-testid=tl-section-title]").click().should("have.attr", "aria-expanded", "true");
       cy.get("[data-testid=tl-subject]").should("exist");
     });
-    // An Event naming only Paul sits on Paul's Lane, not on the Events Lane
-    // (searched for, so no Cluster hides its mark): the search brings Paul's
-    // row, and his Lane, picked, carries it.
+    // An Event naming only Paul is not on the Events Lane (searched for, so no
+    // Cluster hides its mark): the search brings Paul's row, which carries it
+    // without picking him (ADR 0034), alone or in a row Cluster with his death,
+    // and his Lane, picked, carries it too.
     cy.showOnlyMatches("conversion");
     cy.docByTitle("Paul's conversion").then((ev) => {
       cy.get(`${eventsLane} [data-testid=tl-mark][data-doc=${ev.id}]`).should("not.exist");
       cy.docByTitle("Paul").then((paul) => {
+        cy.get(`${laneOf(paul.id)} [data-doc=${ev.id}], ${laneOf(paul.id)} [data-docs~="${ev.id}"]`).should("exist");
+        cy.get(pickLane).should("not.exist");
         pickByName(paul.id);
         cy.get(`${pickLane} [data-doc=${ev.id}], ${pickLane} [data-docs~="${ev.id}"]`).should("exist");
         cy.get("[data-testid=tl-pick-close]").click();
@@ -236,7 +239,7 @@ describe("Tutorial: Timeline", () => {
     cy.docByTitle("Jeremiah").then((jeremiah) => {
       cy.get("[data-testid=tl-search]").type("Jeremiah");
       cy.get(`[data-testid=tl-search-option][data-doc="${jeremiah.id}"]`)
-        .should("contain", "Character")
+        .should("contain", "Person")
         .and("contain", "c. 667 BCE")
         .and("contain", "c. 580 BCE");
       cy.get("[data-testid=tl-search]").type("{downarrow}{enter}");
@@ -303,10 +306,13 @@ describe("Tutorial: Timeline", () => {
     cy.closePopover();
     fitAll();
     cy.docByTitle("Paul").then((paul) => {
-      hideFromLane(paul.id);
-      // Paul's conversion showed only on his Lane, so it goes with it.
+      // Paul's conversion shows only on his row and his Lane, so it goes with him.
       cy.docByTitle("Paul's conversion").then((ev) =>
-        cy.get(`[data-testid=tl-mark][data-doc=${ev.id}]`).should("not.exist"),
+        cy.get(`${laneOf(paul.id)} [data-doc=${ev.id}], ${laneOf(paul.id)} [data-docs~="${ev.id}"]`).should("exist"),
+      );
+      hideFromLane(paul.id);
+      cy.docByTitle("Paul's conversion").then((ev) =>
+        cy.get(`[data-testid=tl-mark][data-doc=${ev.id}], [data-docs~="${ev.id}"]`).should("not.exist"),
       );
       cy.get("[data-testid=tl-active-hidden-open]").should("have.text", "1 hidden").click();
       cy.get("[data-testid=tl-hidden-show-all]").should("be.visible");
