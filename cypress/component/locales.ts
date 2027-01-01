@@ -2523,6 +2523,31 @@ describe("Locale layout: the Source capture box", () => {
         expectNoOverflow();
       }
     });
+
+    // A Note takes a Locator beside its title (spec #581): the French label,
+    // "Repère (paragraphe, page, minutage)", is the longest, and the two
+    // fields and Create wrap onto more rows on a phone rather than overflow.
+    for (const width of [390, 320]) {
+      it(`keeps a Note's Locator, title and Create inside the Source capture box at ${width}px (${lang})`, () => {
+        cy.bridge("set_language", { lang });
+        cy.viewport(width, 844);
+        cy.openApp();
+        cy.openDoc("Keep Enduring with Joy");
+        cy.get("[data-testid=capture-as-note]").click();
+        cy.get("[data-testid=capture-locator]").should("have.attr", "placeholder", (lang === "en" ? en : fr).locator);
+        cy.get("[data-testid=hub-capture]").then(($card) => {
+          const card = $card[0].getBoundingClientRect();
+          for (const id of ["capture-locator", "capture-title", "capture-submit"]) {
+            cy.get(`[data-testid=${id}]`).should(($el) => {
+              const r = $el[0].getBoundingClientRect();
+              expect(r.left, `${id} starts inside the box`).to.be.gte(card.left);
+              expect(r.right, `${id} ends inside the box`).to.be.lte(card.right);
+            });
+          }
+        });
+        expectNoOverflow();
+      });
+    }
   }
 });
 

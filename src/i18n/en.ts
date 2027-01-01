@@ -1242,6 +1242,7 @@ export const en = {
   capture_note_placeholder: "What you make of it.",
   capture_note_text: "Note text",
   capture_note_title: "Title (optional)",
+  capture_failed: (e: string) => `Could not write this: ${e}`,
   mentions: "Mentions",
   whole_unit_mentions: (n: string) => `Mentions of ${n} as a whole`,
   chapters: "Chapters",

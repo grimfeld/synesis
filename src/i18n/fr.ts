@@ -1139,6 +1139,7 @@ export const fr: Dict = {
   capture_note_placeholder: "Ce que vous en pensez.",
   capture_note_text: "Texte de la note",
   capture_note_title: "Titre (facultatif)",
+  capture_failed: (e: string) => `Impossible d’écrire ceci : ${e}`,
   mentions: "Mentions",
   whole_unit_mentions: (n: string) => `Mentions de ${n} en entier`,
   chapters: "Chapitres",
