@@ -213,7 +213,7 @@ export function DashboardView({ id }: { id: string }) {
           tabIndex={-1}
           aria-label={t.dashboard.cards}
           data-testid="dashboard-cards"
-          className="mx-auto w-full max-w-(--prose-width) px-8 pt-4 pb-8 outline-none"
+          className="mx-auto w-full max-w-(--prose-width) rounded-md px-8 pt-4 pb-8 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           {cardsFailed && (
             <div
