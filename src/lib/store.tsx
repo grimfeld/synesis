@@ -57,6 +57,7 @@ import { flushPending } from "./pending";
 import { createLatest } from "./latest";
 import { closeOtherWindows, isSecondaryWindow, windowStart } from "./windows";
 import { live } from "./live";
+import { forgetPictures } from "@/editor/pictures";
 import {
   clampSize,
   DEFAULT_SIZE,
@@ -502,6 +503,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     await closeOtherWindows();
     await flushPending();
     await live.suspend();
+    forgetPictures();
   }, []);
 
   const openVault = useCallback(

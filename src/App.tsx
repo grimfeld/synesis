@@ -139,6 +139,10 @@ function Shell() {
 
   return (
     <SidebarProvider
+      // One Vault, one shell: the sidebar and the views keep what they read
+      // from the engine (Folders, a Tag's documents), so another Vault starts
+      // them afresh, as closing this one and opening that one does.
+      key={s.info.root}
       open={s.sidebarOpen}
       onOpenChange={s.setSidebarOpen}
       // Clip, not hidden: an overflow-hidden box can still be scrolled by the

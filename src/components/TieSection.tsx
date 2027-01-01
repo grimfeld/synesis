@@ -2,7 +2,7 @@
 // cleared on its Hub, and its Characters, added and removed, each with its
 // own picker. The list editing is `src/lib/tieList.ts`, the write
 // `editFrontmatter`: typing in the page's own Pane is saved first and kept.
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type DocSummary, type DocumentPayload, type GazetteerHit } from "@/lib/api";
@@ -10,7 +10,7 @@ import type { FrontmatterEdit } from "@/lib/editFrontmatter";
 import { splitFrontmatter } from "@/lib/frontmatter";
 import { linkWords } from "@/lib/linkText";
 import { lookupChoices, pickedPlace, type BiblePlaceChoice } from "@/lib/map";
-import { pickTie, pickedTies, unpickTie } from "@/lib/docTypes";
+import { pickTie, pickedTies, unpickTie, type PickedTie } from "@/lib/docTypes";
 import {
   addTie,
   readTies,
@@ -312,6 +312,99 @@ export function PlacePicker({ exclude, onPick, page }: TiePickerProps) {
         onCreate={(name) => void make(name)}
       />
       {question}
+    </div>
+  );
+}
+
+/**
+ * The Place field of a form that makes an Event (the New dialog, a Hub's
+ * short form): the Place picked with its ×, and the button opening the
+ * `PlacePicker` (a Popover, a bottom Sheet on a phone) to add or change it.
+ * Nothing is written but a Place made in the picker; `onChange` gets the
+ * Place, or null when it is taken off, and the focus then goes to the button.
+ *
+ * Test ids: `${testId}` the field, `${testId}-row` the Place (`data-id`),
+ * `${testId}-remove` its ×, `${testId}-add` the button, `${testId}-picker`
+ * the open picker.
+ */
+export function PlaceField({
+  value,
+  onChange,
+  testId,
+  page,
+}: {
+  value: PickedTie | null;
+  onChange: (place: DocSummary | null) => void;
+  testId: string;
+  /** The page the form is on, whose Passages put the Bible places they name first. */
+  page?: string;
+}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const label = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const words = value ? t.ties_edit.change_place : t.ties_edit.add_place;
+  return (
+    // A group, not a <label>: a click on the picked name must not reach its ×.
+    <div role="group" aria-labelledby={label} className="grid min-w-0 gap-1.5">
+      <span id={label} className="text-xs font-medium text-muted-foreground">
+        {t.types.place}
+      </span>
+      <div data-testid={testId} className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {value && (
+          <span data-testid={`${testId}-row`} data-id={value.id} className="inline-flex max-w-full min-w-0 items-center">
+            <span
+              title={value.entry}
+              className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-sm"
+            >
+              <TypeDot type="place" />
+              <span className="min-w-0 break-words">{value.title}</span>
+            </span>
+            <IconButton
+              label={t.ties_edit.remove(value.title)}
+              size="icon-xs"
+              data-testid={`${testId}-remove`}
+              className={REMOVE_BUTTON}
+              onClick={() => {
+                onChange(null);
+                button.current?.focus();
+              }}
+            >
+              <X />
+            </IconButton>
+          </span>
+        )}
+        <PickerShell
+          label={words}
+          testId={`${testId}-picker`}
+          open={open}
+          onOpenChange={setOpen}
+          trigger={
+            <Button
+              ref={button}
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid={`${testId}-add`}
+              className="h-auto min-h-7 max-w-full text-left whitespace-normal"
+            >
+              <Plus />
+              {words}
+            </Button>
+          }
+        >
+          <div className="grid min-w-0 gap-2">
+            <PlacePicker
+              page={page}
+              exclude={new Set(value ? [value.id] : [])}
+              onPick={(d) => {
+                setOpen(false);
+                onChange(d);
+              }}
+            />
+          </div>
+        </PickerShell>
+      </div>
     </div>
   );
 }

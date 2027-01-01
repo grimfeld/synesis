@@ -82,7 +82,8 @@ describe("Tutorial: Map & Journeys", () => {
 
     // 2. Pins that would overlap are one Cluster, named after the
     //    most-mentioned: Jerusalem's, which a click zooms apart, Gethsemane
-    //    beside it. (The list at the closest zoom: cypress/component/map.cy.ts.)
+    //    beside it. (The list at the closest zoom:
+    //    cypress/component/map-clusters.cy.ts.)
     cy.tutorialStep(1);
     cy.docByTitle("Gethsemane").then((geth) =>
       cy
