@@ -398,12 +398,17 @@ export interface SearchHit {
  */
 export type Certainty = "exact" | "approximate" | "guess";
 
-/** A Date in the Bible's chronology (ADR 0005). Astronomical year: 1 BCE is 0. */
+/**
+ * A Date in the Bible's chronology (ADR 0005). Astronomical year: 1 BCE is 0.
+ * A range or a century (ADR 0036) is one Date: `year` is its first year, where
+ * it sorts, and `last_year` its last; null for a single Date.
+ */
 export interface BibleDate {
   year: number;
   month: number | null;
   day: number | null;
   certainty: Certainty;
+  last_year: number | null;
 }
 
 /** A Hebrew month under the one name the engine gives it, whatever spelling was typed. */
@@ -433,7 +438,10 @@ export type Reckoning = "common" | "christian";
 export type DateErrorKind =
   | "no_era"
   | "unknown_month"
-  | "span_in_one_value"
+  /** A range of days or months ("14-15 Nisan 33 CE"): a range is of years. */
+  | "range_of_days"
+  /** A range whose first year comes after its last ("100–180 BCE"). */
+  | "backwards_range"
   | "unreadable";
 
 /**
@@ -448,9 +456,11 @@ export type DatePreview =
        * typed: what the preview shows, and what a pick of it writes.
        */
       words: string;
-      /** The year as people say it, in the era `bce` names. */
+      /** The year as people say it, in the era `bce` names; a range's first. */
       era_year: number;
       bce: boolean;
+      /** A range's last year as people say it; null for a single Date. */
+      last: { era_year: number; bce: boolean } | null;
       /** The Reckoning the text was written in; the preview answers in it. */
       reckoning: Reckoning;
       month: number | null;

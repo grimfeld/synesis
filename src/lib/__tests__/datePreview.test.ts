@@ -12,6 +12,7 @@ const exodus = (words: string): DatePreview => ({
   words,
   era_year: 1513,
   bce: true,
+  last: null,
   reckoning: "common",
   month: null,
   hebrew_month: null,
@@ -24,6 +25,7 @@ const passover = (words: string): DatePreview => ({
   words,
   era_year: 33,
   bce: false,
+  last: null,
   reckoning: "common",
   month: 4,
   hebrew_month: "nisan",
@@ -36,6 +38,7 @@ const april = (words: string): DatePreview => ({
   words,
   era_year: 33,
   bce: false,
+  last: null,
   reckoning: "common",
   month: 4,
   hebrew_month: null,
@@ -49,6 +52,7 @@ const job = (words: string): DatePreview => ({
   words,
   era_year: 2000,
   bce: true,
+  last: null,
   reckoning: "common",
   month: null,
   hebrew_month: null,
@@ -94,15 +98,22 @@ describe("datePreviewText", () => {
       ok: false,
       text: en.date_errors.no_era,
     });
-    expect(datePreviewText({ ok: false, error: "span_in_one_value" }, fr).text).toBe(
-      fr.date_errors.span_in_one_value,
+    expect(datePreviewText({ ok: false, error: "backwards_range" }, fr).text).toBe(
+      fr.date_errors.backwards_range,
     );
   });
-  it("names a Span, never a range or a Period, when one value holds two", () => {
-    expect(en.date_errors.span_in_one_value).toMatch(/\bSpan\b/);
-    expect(en.date_errors.span_in_one_value).not.toMatch(/range|period/i);
-    expect(fr.date_errors.span_in_one_value).toMatch(/\bSpan\b/);
-    expect(fr.date_errors.span_in_one_value).not.toMatch(/période|intervalle/i);
+  it("says a range is of years, and which way it runs, in both languages", () => {
+    // A range of days or months is refused: the message says a range is of
+    // years or centuries, and gives one.
+    expect(en.date_errors.range_of_days).toMatch(/years or centuries/);
+    expect(en.date_errors.range_of_days).toMatch(/180–100 BCE/);
+    expect(fr.date_errors.range_of_days).toMatch(/années ou en siècles/);
+    expect(fr.date_errors.range_of_days).toMatch(/180–100 av\. n\. è\./);
+    // Backwards: the earlier year comes first.
+    expect(en.date_errors.backwards_range).toMatch(/earlier year first/);
+    expect(en.date_errors.backwards_range).toMatch(/180–100 BCE/);
+    expect(fr.date_errors.backwards_range).toMatch(/l’année la plus ancienne/);
+    expect(fr.date_errors.backwards_range).toMatch(/180–100 av\. n\. è\./);
   });
   it("gives examples in the picker's forms", () => {
     // What the picker writes: "vers", and the French Hebrew month names
@@ -112,6 +123,8 @@ describe("datePreviewText", () => {
       fr.date_errors.no_era,
       fr.date_errors.unknown_month,
       fr.date_errors.unreadable,
+      fr.date_errors.range_of_days,
+      fr.date_errors.backwards_range,
     ]) {
       expect(s).not.toMatch(/\bv\. \d/);
       expect(s).not.toMatch(/\bnisan\b/);

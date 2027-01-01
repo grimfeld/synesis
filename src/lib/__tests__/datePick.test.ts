@@ -147,6 +147,7 @@ const reading = {
   certainty: "exact",
   era_year: 1000,
   bce: true,
+  last: null,
   reckoning: "christian",
   month: null,
   hebrew_month: null,

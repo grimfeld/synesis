@@ -37,7 +37,7 @@ function doc(id: string, type: DocType = "character"): DocSummary {
 
 /** A Date in astronomical years (1 BCE is 0), exact unless said otherwise. */
 function date(year: number, month: number | null = null, day: number | null = null, certainty: Certainty = "exact"): BibleDate {
-  return { year, month, day, certainty };
+  return { year, month, day, certainty, last_year: null };
 }
 
 /** One Date Property row, as `api.timeline` returns it. */

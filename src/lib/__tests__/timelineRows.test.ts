@@ -59,7 +59,7 @@ function dated(d: DocSummary, name: string, year: number): DatedProperty {
     doc: d,
     name,
     text: `${Math.abs(year)}`,
-    date: { year, month: null, day: null, certainty: "exact" },
+    date: { year, month: null, day: null, certainty: "exact", last_year: null },
     precision: "year",
   };
 }

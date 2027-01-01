@@ -1191,14 +1191,14 @@ describe("Date preview", () => {
     cy.get("[data-testid=date-input-born]").type("{esc}");
   });
 
-  it("tells you a Span typed in one value is two Dates", () => {
+  it("tells you a range typed backwards is not a Date", () => {
     cy.openDoc("David");
-    cy.get("[data-testid=date-input-born]").clear().type("1107–1037 BCE");
+    cy.get("[data-testid=date-input-born]").clear().type("1037–1107 BCE");
     cy.get("[data-testid=date-preview-born]")
       .should("have.attr", "data-ok", "false")
-      .and("have.attr", "data-error", "span_in_one_value")
-      .and("contain", "A Span is two Dates");
-    cy.get("[data-testid=date-input-born]").should("have.value", "1107–1037 BCE");
+      .and("have.attr", "data-error", "backwards_range")
+      .and("contain", "earlier year first");
+    cy.get("[data-testid=date-input-born]").should("have.value", "1037–1107 BCE");
     cy.get("[data-testid=date-input-born]").type("{esc}");
   });
 
@@ -1225,11 +1225,11 @@ describe("Date preview", () => {
       "contain",
       "c. 1000 BCE · year",
     );
-    cy.get("[data-testid=property-dedicated] input").clear().type("1000 to 900 BCE");
+    cy.get("[data-testid=property-dedicated] input").clear().type("900 to 1000 BCE");
     cy.get("[data-testid=date-preview-dedicated]").should(
       "have.attr",
       "data-error",
-      "span_in_one_value",
+      "backwards_range",
     );
   });
 });

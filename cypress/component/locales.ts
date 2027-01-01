@@ -168,15 +168,15 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
-      // The Date preview's Span hint is the longest line under a field, and
-      // it sits beside a label on a 390px screen.
+      // A backwards range's refusal is a long line under a field, and it
+      // sits beside a label on a 390px screen.
       it("keeps the Date preview inside its row on a phone", () => {
         jaelWithALifespan();
-        cy.get("[data-testid=date-input-born]").type("1250–1200 BCE");
+        cy.get("[data-testid=date-input-born]").type("1200–1250 BCE");
         cy.get("[data-testid=date-preview-born]").should(
           "have.attr",
           "data-error",
-          "span_in_one_value",
+          "backwards_range",
         );
         expectNoOverflow();
         cy.get("[data-testid=date-input-born]").clear().type("c. 1250 BCE");

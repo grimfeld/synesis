@@ -26,7 +26,7 @@ const dated = (d: DocSummary, name: string, text: string, year: number): DatedPr
   doc: d,
   name,
   text,
-  date: { year, month: null, day: null, certainty: "exact" },
+  date: { year, month: null, day: null, certainty: "exact", last_year: null },
   precision: "year",
 });
 

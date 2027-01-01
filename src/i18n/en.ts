@@ -630,8 +630,10 @@ export const en = {
   date_errors: {
     no_era: "Not a Date: no era. Add BCE or CE, as in “c. 1513 BCE”.",
     unknown_month: "Not a Date: unknown month. Write it like “14 Nisan 33 CE”.",
-    span_in_one_value:
-      "Not a Date: this holds two. A Span is two Dates: put the start and the end in two Properties, such as Start and End.",
+    range_of_days:
+      "Not a Date: a range is of years or centuries, not days or months. Write one day, like “14 Nisan 33 CE”, or a range of years, like “180–100 BCE”.",
+    backwards_range:
+      "Not a Date: this range runs backwards. Put the earlier year first, as in “180–100 BCE”.",
     unreadable:
       "Not a Date the app can read. Write it like “c. 1513 BCE” or “14 Nisan 33 CE”.",
   },

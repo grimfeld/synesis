@@ -291,7 +291,7 @@ describe("lifePlaces", () => {
 
 describe("pickedLabelItems", () => {
   const jesus = doc("jesus");
-  const year = (y: number) => ({ year: y, month: null, day: null, certainty: "exact" as const });
+  const year = (y: number) => ({ year: y, month: null, day: null, certainty: "exact" as const, last_year: null });
   const row = (name: string, y: number): DatedProperty => ({
     doc: jesus,
     name,
