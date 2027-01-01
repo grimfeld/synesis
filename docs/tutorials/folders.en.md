@@ -10,7 +10,7 @@ Folders arrange your Notes and Compositions in the sidebar. A Folder is an ordin
 
 - A Folder made, renamed or removed outside the app shows changed in the sidebar within a few seconds.
 - A Note or Composition stored outside its own folder is listed under its real path from the top of the Vault, marked with a leading `/`: `/Study` for a folder of your own, `/` for the top of the Vault itself.
-- Only Notes and Compositions have Folders. Sources stand on the Library's Shelves; Places, Characters, Concepts and Events stay in their own groups.
+- Only Notes and Compositions have Folders. Sources stand on the Library's Shelves; Places, People, Concepts and Events stay in their own groups.
 - Hover over a Folder to see its full path in the Vault. On a computer, right-click a Folder for its menu.
 - A Folder's **…** menu also makes a Folder inside it. A name cannot be empty, start with a dot, contain `/ \ : * ? " < > |`, or repeat a name already beside it (whatever the capitals).
 - A Folder's **+** writes a new Note straight inside it. A Note keeps its title when it moves; a Folder that already holds a file of the same name refuses it rather than add a number. A Composition's Board moves with it.
