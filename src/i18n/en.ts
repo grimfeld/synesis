@@ -77,6 +77,7 @@ export const en = {
     timeline: "Timeline",
     coverage: "Coverage",
     "family-tree": "Family tree",
+    dashboards: "Dashboards",
     settings: "Settings",
   },
   /** `mod` is the platform's zoom key: "⌘" on a Mac, "Ctrl" elsewhere. */
@@ -740,6 +741,8 @@ export const en = {
     cards: "Cards",
     cards_unreadable: "This Dashboard's cards file could not be read. It is left as it is.",
     cards_retry: "Try again",
+    list_empty: "No Dashboards yet. A Dashboard gathers what you chose for one study, to open again later.",
+    list_label: "Dashboards, the last used on this Device first",
   },
   reading_trail: "Reading trail",
   no_trail: "Nothing cited from this Source yet.",

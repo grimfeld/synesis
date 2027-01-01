@@ -137,7 +137,7 @@ function bundledFor(id: string, lang: string): string {
 
 describe("tutorialsFor", () => {
   const places: TutorialPlace[] = [
-    ...[...VIEW_KINDS, "board" as const, "welcome" as const, "sidebar" as const].map((kind) => ({ kind })),
+    ...[...VIEW_KINDS, "board" as const, "dashboard" as const, "welcome" as const, "sidebar" as const].map((kind) => ({ kind })),
     ...(["note", "clipping", "composition"] as DocType[]).map((type) => ({ kind: "editor" as const, type })),
     ...(["source", "book", "chapter", "verse", "place", "character", "concept", "event", "journey"] as DocType[]).map((type) => ({ kind: "hub" as const, type })),
   ];
@@ -151,6 +151,11 @@ describe("tutorialsFor", () => {
   it("puts every feature Tutorial on some view", () => {
     const listed = new Set(places.flatMap((p) => tutorialsFor(p, "mac")));
     for (const id of FEATURE_TUTORIALS) expect(listed, id).toContain(id);
+  });
+
+  it("lists the Dashboards Tutorial on the list and on a Dashboard's page", () => {
+    expect(tutorialsFor({ kind: "dashboards" })).toEqual(["dashboards", "palette"]);
+    expect(tutorialsFor({ kind: "dashboard" })).toEqual(["dashboards", "panes", "palette"]);
   });
 
   it("offers this Device's folder-sync Tutorials in Settings", () => {

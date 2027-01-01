@@ -7,6 +7,7 @@ import { matchShortcut, typingInField } from "./lib/keys";
 import { AppSidebar } from "./components/AppSidebar";
 import { Dialogs } from "./components/Dialogs";
 import { DocView } from "./views/DocView";
+import { DashboardsView } from "./views/DashboardsView";
 import { DashboardView } from "./views/DashboardView";
 import { DeliveryView } from "./views/DeliveryView";
 import { HubView } from "./views/HubView";
@@ -107,6 +108,8 @@ function PaneView() {
       return <CoverageView />;
     case "family-tree":
       return <FamilyTreeView view={s.view} />;
+    case "dashboards":
+      return <DashboardsView />;
     case "settings":
       return <SettingsView />;
     default: {

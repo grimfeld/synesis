@@ -1,8 +1,9 @@
 {
   "dashboard.cy.ts": 13,
+  "dashboards.cy.ts": 12,
   "link-places.cy.ts": 31,
-  "locales.en.cy.ts": 347,
-  "locales.fr.cy.ts": 350,
+  "locales.en.cy.ts": 357,
+  "locales.fr.cy.ts": 360,
   "map-card-contents.cy.ts": 234,
   "map-clusters.cy.ts": 253,
   "map-events.cy.ts": 370,

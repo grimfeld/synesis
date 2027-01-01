@@ -79,6 +79,7 @@ export const fr: Dict = {
     timeline: "Chronologie",
     coverage: "Couverture",
     "family-tree": "Arbre généalogique",
+    dashboards: "Tableaux",
     settings: "Réglages",
   },
   timeline_hint: (mod: string) =>
@@ -661,6 +662,8 @@ export const fr: Dict = {
     cards: "Cartes",
     cards_unreadable: "Le fichier des cartes de ce tableau n’a pas pu être lu. Il est laissé tel quel.",
     cards_retry: "Réessayer",
+    list_empty: "Aucun tableau pour l’instant. Un tableau rassemble ce que vous avez choisi pour une étude, à rouvrir plus tard.",
+    list_label: "Tableaux, le dernier ouvert sur cet appareil en premier",
   },
   reading_trail: "Parcours de lecture",
   no_trail: "Rien de cité depuis cette Source pour l’instant.",

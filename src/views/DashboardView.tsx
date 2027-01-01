@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CircleAlert, Pencil, Trash2 } from "lucide-react";
 import { cn } from "cn";
 import { api } from "@/lib/api";
+import { DASHBOARD_USED, markUsed } from "@/lib/dashboards";
 import { formatShortcut } from "@/lib/keys";
 import { deliverLatest } from "@/lib/latest";
 import { usePane, useStore } from "@/lib/store";
@@ -19,6 +20,7 @@ import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { IconButton } from "@/components/IconButton";
 import { TypeDot } from "@/components/DocLink";
 import { PaneButtons } from "@/components/Panes";
+import { TutorialButton } from "@/components/TutorialPanel";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -35,6 +37,15 @@ export function DashboardView({ id }: { id: string }) {
   const env = useEditorEnv(d.names, setHover);
   const [editing, setEditing] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
+
+  // Each opening counts as a use on this Device: the Dashboards list puts
+  // the last used first (spec #614).
+  const vault = s.info?.root;
+  useEffect(() => {
+    if (!vault) return;
+    markUsed(vault, id, Date.now());
+    window.dispatchEvent(new Event(DASHBOARD_USED));
+  }, [vault, id]);
 
   // Leaving Edit removes the editor that may hold the focus: it goes to the
   // Edit button, which stays where it was (CLAUDE.md, Keyboard focus), and
@@ -133,6 +144,7 @@ export function DashboardView({ id }: { id: string }) {
           )}
         </span>
         <PaneButtons />
+        <TutorialButton place={{ kind: "dashboard" }} />
         <IconButton
           label={t.delete}
           className="text-muted-foreground hover:text-destructive"
