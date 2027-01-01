@@ -688,7 +688,7 @@ export function BoardView({
     const svgEl = svgRef.current;
     if (!svgEl || !board) return;
     const path = await saveDialog({
-      defaultPath: "board.png",
+      defaultPath: "diagram.png",
       filters: [
         { name: "PNG", extensions: ["png"] },
         { name: "SVG", extensions: ["svg"] },

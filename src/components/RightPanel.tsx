@@ -380,6 +380,7 @@ export function Section({
   title,
   count,
   countTestId,
+  triggerTestId,
   hint,
   children,
   defaultOpen = true,
@@ -388,13 +389,15 @@ export function Section({
   count?: number;
   /** For a test to read the count by. */
   countTestId?: string;
+  /** For a test to open or close the Section by, whatever the language. */
+  triggerTestId?: string;
   hint?: string;
   children: ReactNode;
   defaultOpen?: boolean;
 }) {
   return (
     <Collapsible defaultOpen={defaultOpen} className="border-b">
-      <CollapsibleTrigger className="group flex w-full items-center gap-1.5 px-3 py-2.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground">
+      <CollapsibleTrigger data-testid={triggerTestId} className="group flex w-full items-center gap-1.5 px-3 py-2.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground">
         <ChevronRight className="size-3.5 transition-transform group-data-[state=open]:rotate-90" />
         <span className="flex-1 text-left">{title}</span>
         {count != null && (
@@ -1889,6 +1892,7 @@ export function Candidates({
       {placed.length > 0 && (
         <Section
           title={t.on_board}
+          triggerTestId="on-board-toggle"
           count={placed.length}
           hint={t.on_board_hint}
           defaultOpen={false}

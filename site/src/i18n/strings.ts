@@ -40,8 +40,8 @@ export const en = {
     talks: {
       kicker: "Meetings and talks",
       title: "From research to the platform.",
-      body: "Keep quotations from your reading as Clippings, each with its Source. Start a Composition and Synesis offers the material that shares its Tags and Passages. Arrange your outline on a Board, then give the talk from a clean view with a timer.",
-      alt: "The Board of a talk: cards for the opening, the body and the close, joined by arrows, with candidate material in a drawer on the right.",
+      body: "Keep quotations from your reading as Clippings, each with its Source. Start a Composition and Synesis offers the material that shares its Tags and Passages. Arrange your outline on a Diagram, then give the talk from a clean view with a timer.",
+      alt: "The Diagram of a talk: cards for the opening, the body and the close, joined by arrows, with candidate material in a drawer on the right.",
     },
     whole: {
       kicker: "The big picture",
@@ -153,8 +153,8 @@ export const fr: Strings = {
     talks: {
       kicker: "Réunions et discours",
       title: "De la recherche à l’estrade.",
-      body: "Gardez les citations de vos lectures comme Extraits, chacun avec sa Source. Commencez une Composition et Synesis vous propose la matière qui partage ses étiquettes et ses Passages. Organisez votre plan sur un Tableau, puis présentez le discours depuis une vue épurée, avec minuteur.",
-      alt: "Le Tableau d’un discours : des cartes pour l’introduction, le développement et la conclusion, reliées par des flèches, avec la matière candidate dans un tiroir à droite.",
+      body: "Gardez les citations de vos lectures comme Extraits, chacun avec sa Source. Commencez une Composition et Synesis vous propose la matière qui partage ses étiquettes et ses Passages. Organisez votre plan sur un Diagramme, puis présentez le discours depuis une vue épurée, avec minuteur.",
+      alt: "Le Diagramme d’un discours : des cartes pour l’introduction, le développement et la conclusion, reliées par des flèches, avec la matière candidate dans un tiroir à droite.",
     },
     whole: {
       kicker: "Vue d’ensemble",

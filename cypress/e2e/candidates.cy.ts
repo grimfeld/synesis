@@ -23,8 +23,7 @@ describe("Candidates", () => {
     cy.get("[data-testid=right-panel] [data-testid=candidates]")
       .parent()
       .should("not.contain", "Endurance in trials");
-    cy.get("[data-testid=right-panel]")
-      .contains("button", "On the Board")
+    cy.get("[data-testid=right-panel] [data-testid=on-board-toggle]")
       .then(($b) => {
         if ($b.attr("data-state") !== "open") cy.wrap($b).click();
       });
@@ -45,7 +44,7 @@ describe("Candidates", () => {
   });
 
   // PLAN §17.10: the panel puts material on the Board without opening it,
-  // and the Candidate moves to "On the Board", still unused.
+  // and the Candidate moves to "On the Diagram", still unused.
   it("places a Candidate on the Board from the panel", () => {
     // The tests after this one expect this Candidate untouched, so the Board
     // is put back at the end.
@@ -61,8 +60,7 @@ describe("Candidates", () => {
     cy.get("[data-testid=right-panel] [data-testid=candidates]")
       .parent()
       .should("not.contain", "Undeserved kindness in Romans");
-    cy.get("[data-testid=right-panel]")
-      .contains("button", "On the Board")
+    cy.get("[data-testid=right-panel] [data-testid=on-board-toggle]")
       .then(($b) => {
         if ($b.attr("data-state") !== "open") cy.wrap($b).click();
       });
