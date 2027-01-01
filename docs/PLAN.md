@@ -40,6 +40,7 @@ Vault/
   Notes/  Clippings/  Compositions/  Sources/
   Scripture/John/John 3/John 3.16.md     (aliases so [[John 3:16]] resolves)
   Places/  Characters/  Concepts/  Events/  Journeys/
+  Dashboards/<name>.md  + <name>.dashboard.json   (its cards, §59)
   .bible-study/properties.json           (Property schema, ADR 0006)
   .bible-study/sync/<device-id>/         (CRDT snapshots, one per changed document; ignored by Obsidian)
 ```
@@ -859,7 +860,8 @@ it explains.
     editor, Board) followed with §22 and §23, on 2026-10-13: Reading mode after
     Source mode, Split after Boards, the Delivery view after Versions. Pictures
     (editor, Hub) followed with ADR 0019, after Properties & Dates. Tidying
-    Places (Map, Place Hub) followed with §50, after Map & Journeys.
+    Places (Map, Place Hub) followed with §50, after Map & Journeys. Dashboards
+    (Dashboards, a Dashboard's page) followed with §59, after Coverage.
 11. **Progress**: per Device, keyed by Tutorial id (not language): the step
     reached and whether it was finished. Kept in the webview's local storage,
     like Source mode, not in the engine's settings: it is a convenience of the
@@ -2102,3 +2104,29 @@ Vitest: the distance and the unit, the height difference (`src/lib/__tests__/map
 ### Out of scope
 
 Naming the Bible places of a passage that the Vault does not hold: the Map shows only the user's own Places. Walking days, road distances, measuring along several points. What the New Place window contains (#393).
+
+## 59. Dashboards (spec #614, part 1 of #583)
+
+Studying an article, someone's life or a war means going back and forth between Notes, a Map and a Timeline, and nothing kept what was gathered for one study together, ready to open again at the meeting. A **Dashboard** ("Tableau" in French) is a page the user builds card by card while studying, then opens again later. It shows what the user chose and never suggests anything. Vocabulary: **Dashboard**, **Card**, **Home** in [CONTEXT.md](../CONTEXT.md); the decision is [ADR 0035](adr/0035-a-dashboards-cards-live-in-a-file-beside-its-page.md).
+
+This part makes the Dashboard itself. The cards, their grid and Edit mode for cards are part 2 of #583; List cards part 3. The layout chosen (prototype, variant A): a grid of cards on a computer, one column on a phone, plus a card that can be pinned (a later spec).
+
+### Decided
+
+1. **A page.** A Dashboard is a markdown file in `Dashboards/` with `type: dashboard`, its title and Tags in front matter, and its introduction as the body (`DocType::Dashboard`). It is creatable (**New Dashboard**, `create.dashboard`), found by search (the palette's `type:dashboard` filter), and linked to like any page; links typed in its introduction count as Mentions. It is neither a Writing nor a Hub: `src/views/DashboardView.tsx` shows it, and it opens beside another page in a Pane as `{ kind: "doc", id }`. In Obsidian it is an ordinary page holding its introduction, with no custom syntax (ADR 0003). An older app sees an unknown type, shows it as a page in the editor and leaves the cards file alone.
+2. **The cards file** is `<name>.dashboard.json` beside the page (`crates/engine/src/dashboard.rs`): JSON of our own, since JSON Canvas nodes cannot hold a card's choices. It holds the page's id (`page`), so an older app that renames only the page is paired again at the next scan, and its cards, each with an id, a kind, a title, a place and size in the grid, and its choices. Cards point to pages by id, so a rename breaks none. Keys the app does not know are kept when the file is written, at the top and in each card. It is renamed, moved and deleted with the page, on this Device and on the others (`companion_path` in `vault.rs`, as a Composition's `.canvas`, ADR 0009). Deleting a Dashboard never deletes or changes a Note or another page. Nothing changes in an existing Vault until its first Dashboard is made.
+3. **Merged card by card** inside the page's Loro document, as a Board's nodes are (ADR 0009): two Devices that changed different cards while apart both keep their changes; on the same card one side wins whole.
+4. **A file that cannot be read** is never written over: the engine refuses to write it, and the page says so where the cards go, with **Try again** (`dashboard-cards-unreadable`). It is read again when the watcher or a sync names it.
+5. **The introduction** sits above where the cards go, written with the app's editor in **Edit** (`dashboard-edit`, a toggle on the page). Outside Edit it reads as text, and an empty one shows nothing in its place. Leaving Edit by the button or Escape moves the focus to the button.
+6. **The Dashboards list** is the sidebar's **Dashboards** entry (`{ kind: "dashboards" }`, after the Family tree; `src/views/DashboardsView.tsx`). It lists every Dashboard, the last used on this Device first, then those never opened here by title; each row opens its Dashboard (Cmd-click or Ctrl-click in the other Pane). **New Dashboard** is under the list. With none, the page says so ("No Dashboards yet…") and offers New Dashboard there.
+7. **Last used is this Device's own.** Opening a Dashboard, from the list or any other way, marks it used; when is kept in localStorage per Vault (`synesis.dashboards.used:<vault>`, `src/lib/dashboards.ts`), never in the Vault, as the open Folders are (§31). Two Devices each keep their own order.
+8. **The demo Vault** has a sample, `Dashboards/the night in gethsemane.md` with an introduction, and its cards file with no cards.
+9. **Tutorial.** `dashboards` (en, fr; the French title "Tableaux d’étude" tells it from the Boards Tutorial, "Tableaux"), listed by the Dashboards list and a Dashboard's page. Its walk, `cypress/e2e/tutorials/dashboards.cy.ts`, is also the spec's one e2e case: make a Dashboard, leave its page, find it again from the sidebar.
+
+### Tests
+
+Engine: `crates/engine/tests/dashboards.rs` (make, reopen, rename, move, delete, two Devices, unknown keys, an unreadable file, pairing again) and `crates/engine/tests/dashboard_sync.rs` (the merge). Vitest: the last-used order (`src/lib/__tests__/dashboards.test.ts`), the sidebar's order (`views.test.ts`), the Tutorial places. Component: `cypress/component/dashboard.cy.ts` (the page), `cypress/component/dashboards.cy.ts` (the list: with some, empty, order by last use, the focus), and the locale cases at 390 and 320 px for both.
+
+### Out of scope
+
+The card grid, Edit mode for cards and every kind of card (parts 2 and 3 of #583); Map and Timeline cards and the pinned card (later specs); sharing, printing or versions of a Dashboard.

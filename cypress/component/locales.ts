@@ -108,6 +108,34 @@ describe("Locale layout", () => {
         });
       }
 
+      // The Dashboards list (spec #614): long titles, and with none, the
+      // sentence saying so and New Dashboard, at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the Dashboards list inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          cy.bridge("create_document", {
+            docType: "dashboard",
+            title: "Paul's missionary journeys, from Antioch to Rome, with every congregation he visited",
+            fields: {},
+          });
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-dashboards]").click();
+          cy.get("[data-testid=dashboards-row]").should("have.length", 2);
+          cy.get("[data-testid=dashboards-new]").should("be.visible");
+          expectNoOverflow();
+          cy.query<{ id: string }[]>({ kind: "list", docType: "dashboard" }).then((docs) => {
+            for (const d of docs) cy.bridge("delete_document", { id: d.id });
+          });
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-dashboards]").click();
+          cy.get("[data-testid=dashboards-empty]").should("be.visible");
+          cy.get("[data-testid=dashboards-new]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // The Copernicus licence (Article 6) asks for its notice word for word and
       // a sentence on its organisations' liability in the legal notice: About
       // carries both, the notice's long unbroken names included, at 390px and
