@@ -10,7 +10,7 @@ A Clipping keeps someone else's words exactly as they wrote them, together with 
 
 ## Good to know
 
-- The same box writes a Note about the Source instead: select **Note** before you type.
+- The same box writes a Note about the Source instead: select **Note** before you type. A Note takes a Locator too, beside its optional title, and shows under it in the Source's **Reading trail**. After a Note the Locator stays for the next one; after a Clipping it empties, and a Locator left by a Note is never used for a Clipping unless you type it again.
 - In [New Clipping](command:create.clipping), the Source list shows the most recently edited Sources first when nothing is typed, and typing a book's title also lists its chapters, after the Sources whose own title matches. "Create" on a name not in the list opens a small panel with its kind, date and Cover; nothing is written until its Create, or the dialog's, and a name typed but neither picked nor created leaves the Clipping without a Source. **Fetch** on a page that is not a Source yet opens that panel filled with the page's title, date and Cover.
 - To change a Clipping's Source later, open the Clipping and use the `source` row under **Properties**: it is the same Source list, and a pick is written at once. A Clipping always keeps a Source, so it has no Remove there, and its file keeps the name its first Citation gave it.
 - A Clipping is stored as a quotation in a markdown file named after its Citation, so it reads the same in Obsidian.

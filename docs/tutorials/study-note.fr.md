@@ -10,7 +10,7 @@ Une note d’étude est la seule note que vous écrivez à côté d’une Source
 
 ## À savoir
 
-- La note ouverte est la plus récemment modifiée qui cite toute cette Source sans repère. Une note avec un repère (`par. 12`) porte sur un seul endroit de la Source et ne compte jamais, pas plus qu’une note qui cite seulement une de ses parties.
+- La note ouverte est la plus récemment modifiée qui cite toute cette Source sans repère. Une note avec un repère (`par. 12`) porte sur un seul endroit de la Source et ne compte jamais, pas plus qu’une note qui cite seulement une de ses parties. La zone de la page de la Source écrit de telles notes quand vous remplissez son repère.
 - Une note créée avec [Nouvelle note](command:create.note) peut citer sa Source depuis le champ Source de la fenêtre. Chaque Source de la liste montre son genre et les Sources où elle se trouve, ce qui distingue deux chapitres « Introduction » ; taper le titre d’un livre liste aussi ses chapitres, après les Sources dont le titre correspond, et quand rien n’est tapé les Sources les plus récemment modifiées viennent en premier. « Créer » sur un nom absent de la liste ouvre un petit panneau pour choisir son genre (un chapitre ou un numéro peut être placé dans un livre ou un périodique) ; rien n’est écrit avant son bouton Créer, ou celui de la fenêtre.
 - Pour changer plus tard la Source d’une note, utilisez la ligne `source` sous **Propriétés** : c’est la même liste de Sources, et un choix est écrit tout de suite. **Retirer** la vide, et la liste reste là pour en choisir une autre.
 - Renommez la note d’étude comme vous voulez : elle est retrouvée par sa propriété `source`, pas par son titre.

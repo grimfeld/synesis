@@ -10,7 +10,7 @@ Un Extrait garde les mots de quelqu'un d'autre tels quels, avec la Source d'où 
 
 ## À savoir
 
-- La même zone écrit plutôt une Note sur la Source : sélectionnez **Note** avant de taper.
+- La même zone écrit plutôt une Note sur la Source : sélectionnez **Note** avant de taper. Une Note prend aussi un repère, à côté de son titre facultatif, et apparaît sous ce repère dans le **Parcours de lecture** de la Source. Après une Note, le repère reste pour la suivante ; après un Extrait, il se vide, et un repère laissé par une Note ne sert jamais à un Extrait sans être tapé à nouveau.
 - Dans [Nouvel Extrait](command:create.clipping), la liste des Sources montre d'abord les plus récemment modifiées quand rien n'est tapé, et taper le titre d'un livre liste aussi ses chapitres, après les Sources dont le titre correspond. « Créer » sur un nom absent de la liste ouvre un petit panneau avec son genre, sa date et sa couverture ; rien n'est écrit avant son bouton Créer, ou celui de la fenêtre, et un nom tapé mais ni choisi ni créé laisse l'Extrait sans Source. **Récupérer** sur une page qui n'est pas encore une Source ouvre ce panneau rempli avec le titre, la date et la couverture de la page.
 - Pour changer plus tard la Source d'un Extrait, ouvrez-le et utilisez la ligne `source` sous **Propriétés** : c'est la même liste de Sources, et un choix est écrit tout de suite. Un Extrait garde toujours une Source, il n'y a donc pas de bouton **Retirer**, et son fichier garde le nom que lui a donné sa première référence.
 - Un Extrait est enregistré comme une citation dans un fichier markdown nommé d'après sa référence : il se lit de la même façon dans Obsidian.
