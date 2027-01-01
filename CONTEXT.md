@@ -250,19 +250,19 @@ Choosing one Subject or Event on the Timeline to look at it in place: a Subject'
 _Avoid_: Selection, focus, filter
 
 **Candidate**:
-A document that shares a Tag or a Passage with a Composition, or that cites a Source the Composition is drawing on (or one of its parts), and is not yet Mentioned by it: material the writer might still pull in. Once the Composition Mentions it (inline, as an Embed, or as a Tag) it stops being a Candidate and counts as used. Placing it on the Composition's Board does not: the Board is where nothing is committed yet, so a Candidate there is marked as on the Board and stays a Candidate.
+A document that shares a Tag or a Passage with a Composition, or that cites a Source the Composition is drawing on (or one of its parts), and is not yet Mentioned by it: material the writer might still pull in. Once the Composition Mentions it (inline, as an Embed, or as a Tag) it stops being a Candidate and counts as used. Placing it on the Composition's Diagram does not: the Diagram is where nothing is committed yet, so a Candidate there is marked as on the Diagram and stays a Candidate.
 _Avoid_: Suggestion, related, recommendation
 
-**Board**:
+**Diagram**:
 A spatial arrangement of the material for one Composition: the writer's own bubbles, documents from the Vault, and labelled groups, laid out by hand. Where a talk is thought out before it is written. Every Composition may have one, stored beside it as a JSON Canvas file that Obsidian opens as a canvas of its own.
-_Avoid_: Canvas (that is the file format on disk), Mind map, Map (that is the Places view), Whiteboard
+_Avoid_: Board (the older word, which remains the name in files and code), Canvas (that is the file format on disk), Mind map, Map (that is the Places view), Whiteboard
 
-**Board excerpt**:
-The few lines of a document's own text shown on the card that stands for it on a Board: a Clipping's quote, a Note's opening line, or the section a card points at. A snapshot taken when the Board is read, not a live view — a Board never renders the documents it holds. A Hub with nothing to quote shows how many documents mention it instead.
+**Diagram excerpt**:
+The few lines of a document's own text shown on the card that stands for it on a Diagram: a Clipping's quote, a Note's opening line, or the section a card points at. A snapshot taken when the Diagram is read, not a live view — a Diagram never renders the documents it holds. A Hub with nothing to quote shows how many documents mention it instead.
 _Avoid_: Embed (that is live, and belongs to Compositions), Preview, Summary, Snippet
 
 **Delivery view**:
-The full-screen view a Composition is given from: its text, its Board, or both side by side where the screen fits them, with a timer and nothing else. Nothing in it can be edited, and nothing in it navigates away: a Passage, a link or a card on the Board opens over the view rather than leaving it. The timer counts down from the Composition's duration when it has one, and up from zero when it does not.
+The full-screen view a Composition is given from: its text, its Diagram, or both side by side where the screen fits them, with a timer and nothing else. Nothing in it can be edited, and nothing in it navigates away: a Passage, a link or a card on the Diagram opens over the view rather than leaving it. The timer counts down from the Composition's duration when it has one, and up from zero when it does not.
 _Avoid_: Presentation mode, presenter view, slideshow, teleprompter
 
 **Map**:
@@ -322,5 +322,5 @@ How large this Device draws text, as a percentage applied on top of the active S
 _Avoid_: Zoom, font size (that belongs to the Skin)
 
 **Reading mode**:
-A lock on a Writing that stops it being edited, whichever of Live Preview or Source mode is showing. Nothing can be typed, and a phone's keyboard never comes up; the title, Tags and Properties are fixed. Links, Passages and Embeds still open, the text can be selected and copied, and a checkbox can still be ticked, so a checklist stays usable. A Board opens for reading too, rather than for arranging. Set once per Device and kept, since a phone is mostly for reading and a desktop for writing.
+A lock on a Writing that stops it being edited, whichever of Live Preview or Source mode is showing. Nothing can be typed, and a phone's keyboard never comes up; the title, Tags and Properties are fixed. Links, Passages and Embeds still open, the text can be selected and copied, and a checkbox can still be ticked, so a checklist stays usable. A Diagram opens for reading too, rather than for arranging. Set once per Device and kept, since a phone is mostly for reading and a desktop for writing.
 _Avoid_: Read-only mode, Reading view, locked mode
