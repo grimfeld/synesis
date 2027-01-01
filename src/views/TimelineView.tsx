@@ -131,7 +131,7 @@ import {
   TimelineLane,
   type ClusterAt,
 } from "@/components/TimelineLane";
-import { placeSubject, ROW_H, SECTION_H, TimelineRows } from "@/components/TimelineRows";
+import { ROW_H, SECTION_H, subjectStops, TimelineRows } from "@/components/TimelineRows";
 import { PICK_MAX_LINES, TimelinePickedLane } from "@/components/TimelinePickedLane";
 import { TimelineEventCard } from "@/components/TimelineEventCard";
 import { Button } from "@/components/ui/button";
@@ -542,7 +542,9 @@ export function TimelineView() {
     if (clusterGesture(p, [from, to]) === "zoom") {
       zoomToCluster(p);
       // From the keyboard, the focus follows the first member once the zoom splits it.
-      if (at.keyboard) refocus.current = { lane: at.el.closest("[data-lane]"), mark: p.marks[0].key };
+      // A Cluster on a Subject's row comes back within that Subject.
+      if (at.keyboard)
+        refocus.current = { lane: at.el.closest("[data-lane], [data-testid=tl-subject]"), mark: p.marks[0].key };
     } else setCard({ p, ...at });
   };
   // A Cluster zoomed apart from the keyboard took the focus with it: on to its
@@ -614,13 +616,13 @@ export function TimelineView() {
     };
   }, [measureWindow]);
   const pickedSubject = pick?.kind === "subject" ? pick.id : null;
-  // The Subject Tab goes to next (`tabStep`), drawn before it takes the focus.
-  const [tabTo, setTabTo] = useState<string | null>(null);
+  // The Subject's mark Tab goes to next (`tabStep`), drawn before it takes the focus.
+  const [tabTo, setTabTo] = useState<{ id: string; mark: string } | null>(null);
   // The focused and the picked Subject stay drawn, their rows and their
   // marks, even off screen (`TimelineRows`), so the focus stays; and the one
   // Tab goes to, so it is there to focus.
   const keep = useMemo(
-    () => new Set([focusedId, pickedSubject, tabTo].filter((id): id is string => id != null)),
+    () => new Set([focusedId, pickedSubject, tabTo?.id].filter((id): id is string => id != null)),
     [focusedId, pickedSubject, tabTo],
   );
   const drawn = useMemo(
@@ -658,26 +660,24 @@ export function TimelineView() {
   }, [pickedSubject, layout]);
   // Tab and Shift+Tab go through the rows as laid out, drawn or not (spec
   // #384): each section's title, then its Subjects row by row, by start in a
-  // row (`rowStops`). The page has a section's Subjects by start alone, so a
-  // repack slides them, and a row drawn as Tab scrolls on would put Subjects
-  // behind the focused one. Past the first and the last stop, Tab leaves the
+  // row, each Subject's marks on screen left to right (`rowStops`). The page
+  // has a section's Subjects by start alone, so a repack slides them, and a
+  // row drawn as Tab scrolls on would put Subjects behind the focused one. Past the first and the last stop, Tab leaves the
   // rows as usual. A Subject with nothing on screen is no stop.
   const tabStops = () =>
-    rowStops(
-      layout,
-      (it) => keep.has(it.id) || placeSubject(it, x, [GUTTER, GUTTER + plotW], ypp).reaches,
-    );
-  /** The stop `el` is: a section's title, or a Subject's mark. */
+    rowStops(layout, (it) => subjectStops(it, x, [GUTTER, GUTTER + plotW], ypp, keep.has(it.id)));
+  /** The stop `el` is: a section's title, or a mark (or Cluster) of a Subject. */
   const stopAt = (el: Element): RowStop | null => {
     const sec = el.closest("[data-testid=tl-section]")?.getAttribute("data-kind");
     if (el.matches("[data-testid=tl-section-title]") && sec) return { kind: "section", section: sec as DocType };
     const id = el.closest("[data-testid=tl-subject]")?.getAttribute("data-subject");
-    if (el.matches("[data-testid=tl-mark]") && id) return { kind: "subject", id };
+    const mark = el.getAttribute("data-mark");
+    if (el.matches("[data-testid=tl-mark], [data-testid=tl-cluster]") && id && mark) return { kind: "mark", id, mark };
     return null;
   };
-  /** Focus a stop: a title at once, a Subject once its row is drawn (`tabTo`). */
+  /** Focus a stop: a title at once, a Subject's mark once its row is drawn (`tabTo`). */
   const focusStop = (to: RowStop) => {
-    if (to.kind === "subject") return setTabTo(to.id);
+    if (to.kind === "mark") return setTabTo({ id: to.id, mark: to.mark });
     bodyEl.current
       ?.querySelector<HTMLElement>(`[data-testid=tl-section][data-kind="${CSS.escape(to.section)}"] [data-testid=tl-section-title]`)
       ?.focus();
@@ -725,16 +725,16 @@ export function TimelineView() {
     const last = tabStops().at(-1);
     if (last && !sameStop(last, at)) focusStop(last);
   };
-  // The Subject Tab went to, its row now drawn: scrolled into view below the
-  // pinned header, then focused.
+  // The Subject's mark Tab went to, its row now drawn: scrolled into view
+  // below the pinned header, then focused.
   useLayoutEffect(() => {
     if (tabTo == null) return;
     setTabTo(null);
     const mark = bodyEl.current?.querySelector(
-      `[data-testid=tl-subject][data-subject="${CSS.escape(tabTo)}"] [data-testid=tl-mark]`,
+      `[data-testid=tl-subject][data-subject="${CSS.escape(tabTo.id)}"] [data-mark="${CSS.escape(tabTo.mark)}"]`,
     );
     if (!(mark instanceof SVGElement)) return;
-    scrollToRow(tabTo);
+    scrollToRow(tabTo.id);
     mark.focus({ preventScroll: true });
   }, [tabTo]);
   const eventsLane = useMemo(() => {

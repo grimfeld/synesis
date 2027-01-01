@@ -76,6 +76,7 @@ export function LaneMark({
   fadeId,
   ids = LANE_IDS,
   name,
+  own,
   onCluster,
   onPick,
   onEnter,
@@ -90,6 +91,8 @@ export function LaneMark({
   ids?: MarkTestIds;
   /** What a screen reader hears, when not the mark's own title and Date (`markName`). */
   name?: string;
+  /** A Subject's own bar or point on its packed row, among its other marks (`data-own`). */
+  own?: boolean;
   onCluster: (p: Placed, at: ClusterAt) => void;
   /** A mark clicked: pick its Subject or Event; `keyboard` when with Enter. */
   onPick: (pick: TimelinePick, keyboard?: boolean) => void;
@@ -157,6 +160,7 @@ export function LaneMark({
       data-docs={cluster ? p.marks.map((x) => x.doc.id).join(" ") : undefined}
       // Its first member, which keeps the focus when a zoom splits a Cluster.
       data-mark={m.key}
+      data-own={own ? "true" : undefined}
       {...(cluster ? {} : certaintyAttrs(m, p.x2 != null))}
       data-runs-on={runsOnAttr(p)}
       // An Event echoed small is reached on the Events Lane instead.

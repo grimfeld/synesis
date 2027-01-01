@@ -1,20 +1,24 @@
 // The dated Subjects of the Timeline in packed rows (spec #384, ADR 0031):
 // sections by kind, each with its title, over rows several Subjects share.
-// Each Subject shows one mark (`subjectBar`), its name above it from its
-// start, kept in sight at the plot's left edge (`nameX`), shortened to the
-// room it has there. The view packs and lays them out (`packRows`,
-// `rowsLayout`); this only draws them. A click on a Subject's mark or name
-// picks it, Enter on its mark too; its other Dates and its Events are drawn in
-// its Lane once picked (`TimelinePickedLane`).
+// Each Subject draws its marks (`rowMarks`: its own bar, and for a Character
+// its other Dates and the Events shown only on its Lane, ADR 0034), its name
+// above them from its earliest mark, kept in sight at the plot's left edge
+// (`nameX`), shortened to the room it has there. The view packs and lays them
+// out (`packRows`, `rowsLayout`); this only draws them. A click on the name,
+// the Subject's bar or one of its Dates picks the Subject; on an Event's mark,
+// the Event (`LaneMark`); Enter on a mark does what a click does. A Place's,
+// Journey's or Concept's other Dates and Events are drawn in its Lane once
+// picked (`TimelinePickedLane`).
 import { useEffect, useState } from "react";
 import type { Emphasis, Placed } from "@/lib/timeline";
 import { placeMarks } from "@/lib/timeline";
 import { laneName, type TimelinePick } from "@/lib/timelinePick";
 import {
-  footprintPx,
+  footprintYears,
   nameAtRight,
   nameX,
   POINT_R_PX,
+  startOf,
   type RowSubject,
   type RowsLayout,
 } from "@/lib/timelineRows";
@@ -37,10 +41,10 @@ const NAME_RING_MIN_PX = 8;
 /** How long a Subject takes to slide to its new row after a repack (`duration-200`). */
 export const SLIDE_MS = 200;
 
-/** One Subject in its row: its mark and its name. */
+/** One Subject in its row: its marks and its name. */
 function RowSubjectMark({
   it,
-  p,
+  placed,
   nx,
   name,
   ringW,
@@ -56,8 +60,8 @@ function RowSubjectMark({
   onLeave,
 }: {
   it: RowSubject;
-  /** Its mark, placed in plot space. */
-  p: Placed;
+  /** Its marks, placed in plot space, its own bar first. */
+  placed: Placed[];
   /** Where its name starts, and the name as it fits there. */
   nx: number;
   name: string;
@@ -92,18 +96,23 @@ function RowSubjectMark({
       style={{ transform: `translateY(${top}px)` }}
       className={`group/subject${sliding ? " motion-safe:transition-transform motion-safe:duration-200" : ""}`}
     >
-      <LaneMark
-        p={p}
-        laneId={it.id}
-        mid={BAR_MID}
-        fadeId={fadeId}
-        // Its title and all its own Dates: the row shows one of them.
-        name={laneName(it.lane)}
-        onCluster={onCluster}
-        onPick={onPick}
-        onEnter={onEnter}
-        onLeave={onLeave}
-      />
+      {placed.map((p, j) => (
+        <LaneMark
+          key={p.key}
+          p={p}
+          laneId={it.id}
+          mid={BAR_MID}
+          fadeId={`${fadeId}-${j}`}
+          // Its own bar says its title and all its own Dates; every other
+          // mark its own title and Date (`markName`).
+          name={p.marks.length === 1 && p.marks[0] === it.bar ? laneName(it.lane) : undefined}
+          own={p.marks.length === 1 && p.marks[0] === it.bar}
+          onCluster={onCluster}
+          onPick={onPick}
+          onEnter={onEnter}
+          onLeave={onLeave}
+        />
+      ))}
       <text
         data-testid="tl-subject-name"
         // It picks its Subject: no empty spot to add an Event on.
@@ -141,9 +150,10 @@ function RowSubjectMark({
 type LaidRow = RowsLayout<RowSubject>["sections"][number]["rows"][number];
 
 /**
- * A Subject's mark placed at the view's `x`, where its footprint (bar or
- * name) starts and ends, and whether any of it reaches the plot `[left,
- * right]`: one that does not is not drawn unless kept.
+ * A Subject's marks placed at the view's `x` (`placeMarks`: bars first, then
+ * points, too close ones in a Cluster), where its footprint (its marks and
+ * its name, `footprintYears`) starts and ends, and whether any of it reaches
+ * the plot `[left, right]`: one that does not is not drawn unless kept.
  */
 export function placeSubject(
   it: RowSubject,
@@ -151,22 +161,44 @@ export function placeSubject(
   [left, right]: readonly [number, number],
   ypp: number,
 ) {
-  const [p] = placeMarks([it.bar], x, right);
-  const start = p.x2 == null ? p.x - POINT_R_PX : p.x;
-  const end = start + footprintPx(it, ypp);
-  return { p, start, end, reaches: end >= left && start <= right };
+  const placed = placeMarks(it.marks, x, right);
+  const [y0, y1] = footprintYears(it, ypp);
+  const start = x(y0);
+  const end = y1 === Infinity ? Infinity : x(y1);
+  return { placed, start, end, reaches: end >= left && start <= right };
+}
+
+/**
+ * A Subject's Tab stops: the `data-mark` of each of its placed marks reaching
+ * the plot, left to right; every one when it is kept (`keep`), none when
+ * nothing of it reaches the plot.
+ */
+export function subjectStops(
+  it: RowSubject,
+  x: (year: number) => number,
+  plot: readonly [number, number],
+  ypp: number,
+  kept: boolean,
+): string[] {
+  const [left, right] = plot;
+  const { placed, reaches } = placeSubject(it, x, plot, ypp);
+  if (!reaches && !kept) return [];
+  return placed
+    .filter((p) => kept || ((p.x2 ?? p.x) + POINT_R_PX >= left && p.x - POINT_R_PX <= right))
+    .sort((a, b) => a.x - b.x)
+    .map((p) => p.marks[0].key);
 }
 
 /**
  * A section's Subjects, each with its row, in an order no packing changes:
- * by where its bar starts, then by id. Drawn in the rows' order instead, a
- * repack would move their elements in the page, and a moved element jumps
- * to its new row rather than sliding there.
+ * by where its earliest mark starts, then by id. Drawn in the rows' order
+ * instead, a repack would move their elements in the page, and a moved
+ * element jumps to its new row rather than sliding there.
  */
 function bySpot(rows: LaidRow[]): { it: RowSubject; r: LaidRow }[] {
   return rows
     .flatMap((r) => r.items.map((it) => ({ it, r })))
-    .sort((a, b) => a.it.bar.from - b.it.bar.from || (a.it.id < b.it.id ? -1 : a.it.id > b.it.id ? 1 : 0));
+    .sort((a, b) => startOf(a.it) - startOf(b.it) || (a.it.id < b.it.id ? -1 : a.it.id > b.it.id ? 1 : 0));
 }
 
 export function TimelineRows({
@@ -245,18 +277,18 @@ export function TimelineRows({
   }, [sliding, packed]);
   const [left, right] = plot;
   /**
-   * One Subject placed: its mark, and its name in sight at the left edge, cut
+   * One Subject placed: its marks, and its name in sight at the left edge, cut
    * to its own room and at the plot's right edge. Null when nothing of it
    * reaches the plot, unless it is kept (`keep`, drawn clipped): a row stays
    * whole, only what is off screen is not drawn.
    */
   const place = (it: RowSubject) => {
-    const { p, start, end, reaches } = placeSubject(it, x, plot, ypp);
+    const { placed, start, end, reaches } = placeSubject(it, x, plot, ypp);
     if (!reaches && !keep.has(it.id)) return null;
     const { x: nx, room } = nameX(start, end, left + 2);
     const name = nameAtRight(it.name, nx, Math.min(nx + room, right), widthOf);
     const ringW = reaches && nx > start ? Math.max(widthOf(name), NAME_RING_MIN_PX) + 4 : null;
-    return { p, nx, name, ringW };
+    return { placed, nx, name, ringW };
   };
   return (
     <>

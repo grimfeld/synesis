@@ -2,26 +2,50 @@
 // shared rows, in sections by kind. Pure, so the view stays dumb SVG and the
 // packing is tested once (`test:unit`).
 //
-// A row holds several Subjects when neither their bars nor their names
-// overlap. The packing reads the years each Subject covers and its name's
-// width at the current zoom (years per pixel) only, never where the view is,
+// A row holds several Subjects when nothing either draws overlaps: a
+// Character's row draws its own bar, its other Dates and the Events shown
+// only on its Lane (`rowMarks`, ADR 0034). The packing reads the years each
+// Subject's marks cover and its name's width at the current zoom (years per
+// pixel) only, never where the view is,
 // so moving through the years never changes a row; it runs over everything
 // the filters leave, not only what is on screen.
 import type { DocType } from "./api";
 import { SPAN } from "./docTypes";
 import type { Lane, Mark } from "./timeline";
 
-/** One Subject as the packing sees it: its bar's years and its name's width. */
-export interface PackItem {
-  id: string;
-  type: DocType;
+/** The years one mark takes: a bar, or a point when `to` is null. */
+export interface Extent {
   from: number;
   /** The bar's end; null for a point. */
   to: number | null;
   /** A bar with no end yet: it runs on to the plot's right edge. */
   runsOn?: boolean;
+}
+
+/**
+ * One Subject as the packing sees it: its first mark's years (the Subject's
+ * own bar when it has one), the years of the other marks its row draws, and
+ * its name's width.
+ */
+export interface PackItem extends Extent {
+  id: string;
+  type: DocType;
+  /** The other marks its row draws, beside the first. */
+  more?: Extent[];
   /** The name's width in pixels, as drawn (already cut to `NAME_MAX_PX`). */
   nameW: number;
+}
+
+/** Every mark a Subject's row draws, as years: the first, then `more`. */
+function extentsOf(it: PackItem): Extent[] {
+  return it.more?.length ? [it, ...it.more] : [it];
+}
+
+/** Where a Subject's marks start, in years: its earliest mark's. */
+export function startOf(it: PackItem): number {
+  let start = it.from;
+  for (const e of it.more ?? []) if (e.from < start) start = e.from;
+  return start;
 }
 
 /** One section: the rows of one kind, top to bottom. */
@@ -45,15 +69,24 @@ export const MIN_BAR_PX = 3;
 export const POINT_R_PX = 6;
 
 /**
- * Where a Subject's footprint ends, in pixels from its bar's start: its bar,
- * or its name drawn from the bar's start when the name is longer. A point's
- * name starts at the point's left edge.
+ * The years a Subject's footprint takes at `ypp` (years per pixel): from its
+ * earliest mark's left edge (a point reaches `POINT_R_PX` left of its Date)
+ * to its latest mark's right edge, or to the end of its name, drawn from the
+ * footprint's start when longer. A bar is never thinner than `MIN_BAR_PX`;
+ * one that runs on runs to the end.
  */
-export function footprintPx(it: PackItem, ypp: number): number {
-  if (it.runsOn) return Infinity;
-  if (it.to == null) return Math.max(2 * POINT_R_PX, it.nameW);
-  const bar = Math.max((it.to - it.from) / ypp, MIN_BAR_PX);
-  return Math.max(bar, it.nameW);
+export function footprintYears(it: PackItem, ypp: number): [number, number] {
+  let start = Infinity;
+  let end = -Infinity;
+  for (const e of extentsOf(it)) {
+    const point = e.to == null && !e.runsOn;
+    start = Math.min(start, point ? e.from - POINT_R_PX * ypp : e.from);
+    end = Math.max(
+      end,
+      e.runsOn ? Infinity : point ? e.from + POINT_R_PX * ypp : Math.max(e.to as number, e.from + MIN_BAR_PX * ypp),
+    );
+  }
+  return [start, Math.max(end, start + it.nameW * ypp)];
 }
 
 /**
@@ -70,9 +103,8 @@ export function yearsPerPx(
 
 /** The years a Subject takes in its row at `ypp`, with the gap after it. */
 function yearsTaken(it: PackItem, ypp: number): [number, number] {
-  const start =
-    it.to == null && !it.runsOn ? it.from - POINT_R_PX * ypp : it.from;
-  return [start, start + (footprintPx(it, ypp) + ROW_GAP_PX) * ypp];
+  const [start, end] = footprintYears(it, ypp);
+  return [start, end + ROW_GAP_PX * ypp];
 }
 
 /**
@@ -120,7 +152,7 @@ function packKind<T extends PackItem>(items: T[], ypp: number): T[][] {
   const rows: T[][] = [];
   const ends: number[] = [];
   const sorted = [...items].sort(
-    (a, b) => a.from - b.from || a.id.localeCompare(b.id),
+    (a, b) => startOf(a) - startOf(b) || a.id.localeCompare(b.id),
   );
   for (const it of sorted) {
     const [start, end] = yearsTaken(it, ypp);
@@ -145,9 +177,10 @@ const earliest = (ms: Mark[]) =>
 /**
  * The one mark a Subject shows in its row, named after it: its Span (the one
  * its kind is offered first, `SPAN`, when it has several), else its first
- * Date, else, known only by its Events, a point at its first Event. Its other
- * Dates and its Events are drawn in its Lane once it is picked. Null for the
- * Events Lane, or a Lane with nothing on it.
+ * Date, else, known only by its Events, a point at its first Event. A
+ * Character's row draws more beside it (`rowMarks`); a Place's, a Journey's
+ * or a Concept's other Dates and Events are drawn in its Lane once it is
+ * picked. Null for the Events Lane, or a Lane with nothing on it.
  */
 export function subjectBar(lane: Lane): Mark | null {
   const doc = lane.doc;
@@ -176,10 +209,9 @@ export function subjectBar(lane: Lane): Mark | null {
   };
 }
 
-/** Whether a Subject's bar has years in [from, to]: a bar that runs on, up to any end. */
+/** Whether any mark of a Subject has years in [from, to]: a bar that runs on, up to any end. */
 function inYears(it: PackItem, from: number, to: number): boolean {
-  const end = it.runsOn ? Infinity : (it.to ?? it.from);
-  return it.from <= to && end >= from;
+  return extentsOf(it).some((e) => e.from <= to && (e.runsOn ? Infinity : (e.to ?? e.from)) >= from);
 }
 
 /**
@@ -230,7 +262,7 @@ export function foldSections<T extends PackItem>(
  * Where a Subject's name starts, in plot x, and the room it has there: at its
  * bar's start, or at the plot's `left` edge when the bar starts before it, so
  * the name stays in sight. The room runs to `end`, the end of the Subject's
- * own room (`footprintPx`), where a row-mate may follow; a name longer than
+ * own room (`footprintYears`), where a row-mate may follow; a name longer than
  * that is shortened to it, or dropped when not even a letter fits
  * (`nameAtRight`, given `x + room`).
  */
@@ -258,10 +290,37 @@ export function cutName(
   return `${name.slice(0, n).trimEnd()}…`;
 }
 
-/** A Subject in a row: its Lane, the one mark it shows (`subjectBar`) and its name as drawn. */
+/**
+ * What a Subject's row draws, the Subject's own bar first (`subjectBar`).
+ * A Character's row then draws its other Dates and the Events shown only on
+ * its Lane, by Date (ADR 0034): the Lane's marks not echoed from the Events
+ * Lane, so `showsForEveryone` stays the one place the rule is written. A
+ * Character known only by Events draws those Events, with no point of its
+ * own. Any other Subject draws its own bar alone. Empty for the Events Lane.
+ */
+export function rowMarks(lane: Lane): Mark[] {
+  const bar = subjectBar(lane);
+  if (!bar) return [];
+  if (lane.type !== "character") return [bar];
+  const hasOwn = lane.marks.some((m) => m.doc.id === lane.id);
+  const rest = lane.marks
+    .filter((m) => (m.doc.id === lane.id ? hasOwn && m.key !== bar.key : m.echo !== true))
+    .sort((a, b) => a.from - b.from || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  if (!hasOwn) return rest.length ? rest : [bar];
+  return [bar, ...rest];
+}
+
+/**
+ * A Subject in a row: its Lane, the marks it draws (`rowMarks`, its own bar
+ * first when it has one) and its name as drawn. As a `PackItem`, its first
+ * mark is `from`/`to`, the others `more`.
+ */
 export interface RowSubject extends PackItem {
   lane: Lane;
-  bar: Mark;
+  /** Its own bar or point (`subjectBar`); null for a Character known only by Events. */
+  bar: Mark | null;
+  /** Every mark its row draws, `bar` first when there is one. */
+  marks: Mark[];
   /** The name as drawn, cut to `NAME_MAX_PX`. */
   name: string;
 }
@@ -273,18 +332,21 @@ export function rowSubjects(
 ): RowSubject[] {
   const out: RowSubject[] = [];
   for (const lane of lanes) {
-    const bar = subjectBar(lane);
-    if (!bar) continue;
+    const marks = rowMarks(lane);
+    if (marks.length === 0) continue;
+    const [first, ...others] = marks;
     const name = cutName(lane.title, NAME_MAX_PX, widthOf);
     out.push({
       id: lane.id,
       type: lane.type,
-      from: bar.from,
-      to: bar.to,
-      runsOn: bar.runsOn,
+      from: first.from,
+      to: first.to,
+      runsOn: first.runsOn,
+      more: others.length ? others.map(({ from, to, runsOn }) => ({ from, to, runsOn })) : undefined,
       nameW: widthOf(name),
       lane,
-      bar,
+      bar: first.doc.id === lane.id ? first : null,
+      marks,
       name,
     });
   }
@@ -379,29 +441,31 @@ export function nameAtRight(
   return widthOf(cut) <= room ? cut : "";
 }
 
-/** A Tab stop in the rows: a section's title, or a Subject's mark. */
-export type RowStop = { kind: "section"; section: DocType } | { kind: "subject"; id: string };
+/** A Tab stop in the rows: a section's title, or one mark of a Subject (its `data-mark`). */
+export type RowStop = { kind: "section"; section: DocType } | { kind: "mark"; id: string; mark: string };
 
 /**
  * The rows' Tab order over the whole layout, drawn or not (spec #384): each
- * section's title, then its Subjects row by row, by where each bar starts in
- * a row (then by id). The page draws a section's Subjects by start alone, so
- * a repack slides them (`TimelineRows`); Tab follows the rows instead, and the
- * view draws the row of the next stop before focusing it. A Subject `shown`
- * rejects (nothing of it on screen) is no stop, nor a folded section's.
+ * section's title, then its Subjects row by row, by where each starts in a
+ * row (then by id), and each Subject's marks in the order `marksOf` gives
+ * them (the view gives those on screen, left to right). The page draws a
+ * section's Subjects by start alone, so a repack slides them
+ * (`TimelineRows`); Tab follows the rows instead, and the view draws the row
+ * of the next stop before focusing it. A Subject `marksOf` gives no mark
+ * (nothing of it on screen) has no stop, nor a folded section's.
  */
 export function rowStops<T extends PackItem>(
   layout: RowsLayout<T>,
-  shown: (it: T) => boolean,
+  marksOf: (it: T) => readonly string[],
 ): RowStop[] {
   const out: RowStop[] = [];
   for (const s of layout.sections) {
     out.push({ kind: "section", section: s.kind });
     for (const r of s.rows) {
-      const items = r.items
-        .filter(shown)
-        .sort((a, b) => a.from - b.from || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      for (const it of items) out.push({ kind: "subject", id: it.id });
+      const items = [...r.items].sort(
+        (a, b) => startOf(a) - startOf(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+      );
+      for (const it of items) for (const mark of marksOf(it)) out.push({ kind: "mark", id: it.id, mark });
     }
   }
   return out;
@@ -409,7 +473,9 @@ export function rowStops<T extends PackItem>(
 
 /** Whether `a` and `b` are one stop. */
 export const sameStop = (a: RowStop, b: RowStop) =>
-  a.kind === "section" ? b.kind === "section" && a.section === b.section : b.kind === "subject" && a.id === b.id;
+  a.kind === "section"
+    ? b.kind === "section" && a.section === b.section
+    : b.kind === "mark" && a.id === b.id && a.mark === b.mark;
 
 /**
  * The stop after `at` in `stops`, or before it when `back`: null past the

@@ -10,6 +10,7 @@ import type {
 import { buildLanes, panView } from "../timeline";
 import {
   cutName,
+  footprintYears,
   foldSections,
   nameAtRight,
   nameX,
@@ -18,6 +19,7 @@ import {
   rowsLayout,
   rowStops,
   rowsWindow,
+  rowMarks,
   rowSubjects,
   stepStop,
   subjectBar,
@@ -206,6 +208,154 @@ describe("subjectBar", () => {
   });
 });
 
+/** An Event's Character count: `count` named, and the overrule. */
+const named = (
+  event: string,
+  characters: string[],
+  on_all_timelines: boolean | null = null,
+): EventCharacters => ({ event, count: characters.length, characters, on_all_timelines });
+
+/** A lasting Event from `from` to `to`, or at one Date when `to` is null. */
+const eventRows = (e: DocSummary, from: number, to: number | null = null) =>
+  to == null ? [dated(e, "start", from)] : [dated(e, "start", from), dated(e, "end", to)];
+
+/** A mark as a test says it: an Event by its id, a Subject's own Date by its key. */
+const said = (m: { key: string; doc: DocSummary }) => (m.doc.type === "event" ? m.doc.id : m.key);
+
+describe("rowMarks (what a Subject's row draws)", () => {
+  const ahab = doc("ahab", "Ahab");
+  const reign = doc("reign", "Reign of Ahab", "event");
+  const vineyard = doc("vineyard", "Naboth's vineyard", "event");
+  const carmel = doc("carmel", "Mount Carmel", "event");
+  const war = doc("war", "War with Aram", "event");
+  const kept = doc("kept", "Ahab's treaty", "event");
+  const spread = doc("spread", "Ahab and Elijah", "event");
+  const elijah = doc("elijah", "Elijah");
+  const rows = [
+    dated(ahab, "died", -853),
+    dated(ahab, "anointed", -874),
+    ...eventRows(reign, -874, -853),
+    ...eventRows(vineyard, -857),
+    ...eventRows(carmel, -860),
+    ...eventRows(war, -855),
+    ...eventRows(kept, -870),
+    ...eventRows(spread, -865),
+    dated(elijah, "born", -900),
+  ];
+  const tie = (event: string, subject: string): EventLink => ({ event, subject, tie: "character" });
+  const links = [
+    tie("reign", "ahab"),
+    tie("vineyard", "ahab"),
+    tie("carmel", "ahab"),
+    tie("carmel", "elijah"),
+    tie("war", "ahab"),
+    tie("kept", "ahab"),
+    tie("spread", "ahab"),
+    tie("spread", "elijah"),
+  ];
+  const characters = [
+    named("reign", ["ahab"]),
+    named("vineyard", ["ahab"]),
+    // Two named: on everyone's Timeline.
+    named("carmel", ["ahab", "elijah"]),
+    // One named, but on everyone's Timeline by choice.
+    named("war", ["ahab"], true),
+    // Kept off it by choice, though two are named: on each one's row.
+    named("spread", ["ahab", "elijah"], false),
+    named("kept", ["ahab"]),
+  ];
+  const lanes = lanesOf(rows, links, { characters, docs: [ahab, elijah] });
+  const keys = (id: string) => rowMarks(lanes.get(id)!).map(said);
+
+  it("draws a Character's own bar first, then its other Dates and the Events shown only on its Lane, by Date", () => {
+    expect(keys("ahab")).to.deep.equal([
+      // Its own first Date, the one mark it showed alone before.
+      "ahab:anointed",
+      "reign",
+      "kept",
+      "spread",
+      "vineyard",
+      "ahab:died",
+    ]);
+    const [own, lasting] = rowMarks(lanes.get("ahab")!);
+    expect(own.label).to.equal("Ahab");
+    expect(own.type).to.equal("character");
+    expect([lasting.from, lasting.to, lasting.type, lasting.doc.id]).to.deep.equal([-874, -853, "event", "reign"]);
+  });
+
+  it("leaves out an Event on everyone's Timeline: naming two, or kept on it by choice", () => {
+    expect(keys("ahab")).not.to.include("carmel");
+    expect(keys("ahab")).not.to.include("war");
+    expect(keys("elijah")).to.deep.equal(["elijah:born", "spread"]);
+  });
+
+  it("draws a Character known only by Events as those Events, with no point of its own", () => {
+    const zilpah = doc("zilpah", "Zilpah");
+    const given = doc("given", "Given to Leah", "event");
+    const gad = doc("gad", "Gad born", "event");
+    const lane = lanesOf(
+      [...eventRows(gad, -1850), ...eventRows(given, -1900)],
+      [tie("gad", "zilpah"), tie("given", "zilpah")],
+      { characters: [named("gad", ["zilpah"]), named("given", ["zilpah"])], docs: [zilpah] },
+    ).get("zilpah")!;
+    expect(rowMarks(lane).map((m) => [said(m), m.type])).to.deep.equal([
+      ["given", "event"],
+      ["gad", "event"],
+    ]);
+  });
+
+  it("draws one mark for a Place, a Journey or a Concept, as before", () => {
+    const samaria = doc("samaria", "Samaria", "place");
+    const siege = doc("siege", "Siege of Samaria", "event");
+    const lane = lanesOf(
+      [dated(samaria, "founded", -880), dated(samaria, "fell", -722), ...eventRows(siege, -725, -722)],
+      [{ event: "siege", subject: "samaria", tie: "place" }],
+      { characters: [named("siege", [])], docs: [] },
+    ).get("samaria")!;
+    expect(rowMarks(lane).map((m) => m.key)).to.deep.equal(["samaria:founded"]);
+  });
+});
+
+describe("footprintYears", () => {
+  it("runs from the earliest mark to the latest, or to the end of the name", () => {
+    // One year per pixel: a bar 0–100, a point at 300, a name 40 wide.
+    const it = { ...item("a", 0, 100), more: [{ from: 300, to: null }] };
+    expect(footprintYears(it, 1)).to.deep.equal([0, 306]);
+    // A point before the bar, and a name longer than everything.
+    const early = { ...item("b", 0, 100, 500), more: [{ from: -50, to: null }] };
+    expect(footprintYears(early, 1)).to.deep.equal([-56, 444]);
+    // A mark that runs on runs to the end.
+    const on = { ...item("c", 0, 10), more: [{ from: 50, to: null, runsOn: true }] };
+    expect(footprintYears(on, 1)[1]).to.equal(Infinity);
+  });
+});
+
+describe("rowSubjects", () => {
+  it("packs a Character by everything its row draws: two share a row only when nothing of theirs overlaps", () => {
+    const omri = doc("omri", "Omri");
+    const ahab = doc("ahab", "Ahab");
+    const reign = doc("reign", "Reign of Omri", "event");
+    const lanes = buildLanes(
+      [dated(omri, "died", -874), ...eventRows(reign, -885, -874), dated(ahab, "died", -853)],
+      [{ event: "reign", subject: "omri", tie: "character" }],
+      "Events",
+      (n) => n,
+      { characters: [named("reign", ["omri"])], docs: [omri, ahab] },
+    );
+    const items = rowSubjects(lanes, (t) => t.length * 6);
+    const omriItem = items.find((i) => i.id === "omri")!;
+    expect(omriItem.marks.map(said)).to.deep.equal(["omri:died", "reign"]);
+    expect(omriItem.bar?.key).to.equal("omri:died");
+    // Half a year a pixel: Omri takes 885 to 871 (his death's point, 3
+    // years wide), and the gap after, to 865; Ahab's death at 853 is clear.
+    expect(ids(packRows(items, 0.5)[0].rows)).to.deep.equal([["omri", "ahab"]]);
+    // Ahab dying in 880, in Omri's reign, needs a row of his own, though
+    // Omri's own mark, his death, is six years later.
+    const inReign = items.map((i) => (i.id === "ahab" ? { ...i, from: -880 } : i));
+    expect(ids(packRows(inReign, 0.5)[0].rows)).to.deep.equal([["omri"], ["ahab"]]);
+  });
+});
+
 describe("rowsInView", () => {
   it("leaves out the rows with nothing in the years on screen, moving nothing to another row", () => {
     const sections = packRows(
@@ -229,6 +379,16 @@ describe("rowsInView", () => {
     expect(ids(later[0].rows)).to.deep.equal([["a", "c", "d"]]);
     expect(later.map((s) => s.kind)).to.deep.equal(["character", "place"]);
     expect(ids(later[1].rows)).to.deep.equal([["p", "q"]]);
+  });
+});
+
+describe("rowsInView with a Character's own Events", () => {
+  it("keeps a row when any mark of it is on screen: Paul's conversion around 34, his death 65", () => {
+    const paul = { ...item("paul", 65, null), more: [{ from: 34, to: null }] };
+    const sections = packRows([paul], 1);
+    expect(ids(rowsInView(sections, 30, 40)[0].rows)).to.deep.equal([["paul"]]);
+    // Nothing of his between 40 and 60.
+    expect(rowsInView(sections, 40, 60)).to.deep.equal([]);
   });
 });
 
@@ -431,14 +591,17 @@ describe("rowStops and stepStop (Tab order)", () => {
     item(`s${i}`, -2000 + ((i * 37) % 300) * 3, -2000 + ((i * 37) % 300) * 3 + 200 + (i % 5) * 40, 50, i % 4 === 0 ? "place" : "character"),
   );
   const layout = rowsLayout(packRows(many, 0.5), { title: 24, row: 32 });
-  const all = () => true;
-  const key = (s: ReturnType<typeof rowStops>[number]) => (s.kind === "section" ? `#${s.section}` : s.id);
+  /** Each Subject's one mark, keyed by its id. */
+  const all = (it: PackItem) => [`${it.id}:bar`];
+  const key = (s: ReturnType<typeof rowStops>[number]) => (s.kind === "section" ? `#${s.section}` : s.mark);
 
   it("goes section by section, its title first, then its Subjects row by row, by start in a row", () => {
     const stops = rowStops(layout, all);
     const want = layout.sections.flatMap((s) => [
       `#${s.kind}`,
-      ...s.rows.flatMap((r) => [...r.items].sort((a, b) => a.from - b.from || (a.id < b.id ? -1 : 1)).map((it) => it.id)),
+      ...s.rows.flatMap((r) =>
+        [...r.items].sort((a, b) => a.from - b.from || (a.id < b.id ? -1 : 1)).map((it) => `${it.id}:bar`),
+      ),
     ]);
     expect(stops.map(key)).to.deep.equal(want);
     expect(new Set(stops.map(key)).size, "each once").to.equal(many.length + layout.sections.length);
@@ -460,7 +623,7 @@ describe("rowStops and stepStop (Tab order)", () => {
     const stops = rowStops(layout, all);
     expect(stepStop(stops, stops[0], true)).to.equal(null);
     expect(stepStop(stops, stops.at(-1)!, false)).to.equal(null);
-    expect(stepStop(stops, { kind: "subject", id: "nowhere" }, false)).to.equal(null);
+    expect(stepStop(stops, { kind: "mark", id: "nowhere", mark: "nowhere:bar" }, false)).to.equal(null);
   });
 
   it("leaves out the Subjects not shown, and a folded section's, keeping its title", () => {
@@ -468,15 +631,29 @@ describe("rowStops and stepStop (Tab order)", () => {
       title: 24,
       row: 32,
     });
-    const stops = rowStops(folded, (it) => it.from >= -1500);
+    const stops = rowStops(folded, (it) => (it.from >= -1500 ? all(it) : []));
     expect(stops.filter((s) => s.kind === "section").map(key)).to.deep.equal(["#character", "#place"]);
-    const subjects = stops.flatMap((s) => (s.kind === "subject" ? [s.id] : []));
+    const subjects = stops.flatMap((s) => (s.kind === "mark" ? [s.id] : []));
     expect(subjects.length).to.be.greaterThan(0);
     for (const id of subjects) {
       const it = many.find((m) => m.id === id)!;
       expect(it.type).to.equal("character");
       expect(it.from).to.be.at.least(-1500);
     }
+  });
+
+  it("reaches each mark of a row in order: a Subject's marks as it gives them, then the next Subject's", () => {
+    // Saul's bar and two Events; David after him in the same row.
+    const saul = { ...item("saul", 0, 40, 20), more: [{ from: 10, to: 30 }, { from: 45, to: null }] };
+    const david = item("david", 100, 140, 20);
+    const one = rowsLayout(packRows([david, saul], 1), { title: 24, row: 32 });
+    const marks = (it: PackItem) => (it.id === "saul" ? ["saul:bar", "saul:reign", "saul:gilboa"] : ["david:bar"]);
+    expect(rowStops(one, marks).map(key)).to.deep.equal(["#character", "saul:bar", "saul:reign", "saul:gilboa", "david:bar"]);
+    expect(rowStops(one, marks).find((s) => s.kind === "mark" && s.mark === "saul:reign")).to.deep.equal({
+      kind: "mark",
+      id: "saul",
+      mark: "saul:reign",
+    });
   });
 });
 
