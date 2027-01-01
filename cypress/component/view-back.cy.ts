@@ -31,6 +31,27 @@ describe("Back and Forward on a view", () => {
     cy.get("[data-testid=view-forward]").should("be.disabled");
   });
 
+  it("pressed from the keyboard, Back and Forward keep the focus on the new view's buttons", () => {
+    cy.get("[data-testid=nav-timeline]").click();
+    cy.get("[data-testid=timeline]").should("exist");
+    cy.get("[data-testid=nav-map]").click();
+    cy.get("[data-testid=map]").should("exist");
+    // Map → Timeline: the Timeline draws its own header, and its Back takes the focus.
+    cy.get(`${pane(0)} [data-testid=view-back]`).focus();
+    cy.press(Cypress.Keyboard.Keys.SPACE);
+    cy.get("[data-testid=timeline]").should("exist");
+    cy.get(`${pane(0)} [data-testid=view-back]`).should("have.focus");
+    // Back to the first entry: Back turns disabled, so Forward takes the focus.
+    cy.press(Cypress.Keyboard.Keys.SPACE);
+    cy.get("[data-testid=home-recent]").should("exist");
+    cy.get(`${pane(0)} [data-testid=view-back]`).should("be.disabled");
+    cy.get(`${pane(0)} [data-testid=view-forward]`).should("have.focus");
+    // Forward to the Timeline: its Forward is enabled and keeps the focus.
+    cy.press(Cypress.Keyboard.Keys.SPACE);
+    cy.get("[data-testid=timeline]").should("exist");
+    cy.get(`${pane(0)} [data-testid=view-forward]`).should("have.focus");
+  });
+
   it("from a Source's page to the Map, Back shows the Source's page again", () => {
     cy.openDoc("Insight on the Scriptures");
     cy.hubTitle("Insight on the Scriptures");
