@@ -37,6 +37,7 @@ import {
   FolderInput,
   NotebookPen,
   Merge,
+  SquarePlus,
 } from "lucide-react";
 import { api, CREATABLE_TYPES, WRITING_TYPES, type DocType } from "@/lib/api";
 import { placesOfDocument, placesOfScripture } from "@/lib/placesOf";
@@ -144,6 +145,32 @@ export function paneCommands(
       },
     );
   return list;
+}
+
+/**
+ * Tabs (spec #642), where they are available (where two Panes fit): a new tab
+ * on Home at the end of the row, shown at once. The focus goes into it when
+ * what held it went with the tab left.
+ */
+export function tabCommands(
+  s: Pick<ReturnType<typeof useStore>, "twoPanesFit" | "dispatchPanes">,
+  t: Pick<Dict, "tab_new">,
+): Command[] {
+  if (!s.twoPanesFit) return [];
+  return [
+    {
+      id: "tab.new",
+      title: t.tab_new,
+      group: "navigate",
+      icon: SquarePlus,
+      shortcut: "Mod+T",
+      keywords: "tab new open another arrangement panes",
+      run: () => {
+        s.dispatchPanes({ type: "newTab" });
+        focusOpenedPane();
+      },
+    },
+  ];
 }
 
 /**
@@ -292,6 +319,7 @@ export function useCommands(): Command[] {
       run: s.forward,
     });
     list.push(...paneCommands(s, t, windowsOffered()));
+    list.push(...tabCommands(s, t));
     list.push({
       id: "nav.passage",
       title: t.open_passage,
@@ -665,6 +693,7 @@ export function knownCommandIds(creatable: DocType[] = CREATABLE_TYPES): string[
     "pane.open_other",
     "pane.close",
     "pane.swap",
+    "tab.new",
     "window.open",
     "nav.passage",
     "nav.sync",

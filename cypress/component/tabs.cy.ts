@@ -1,0 +1,104 @@
+// Tabs (spec #642, ticket #646): on a computer, several arrangements of Panes
+// open in a Window, one shown. The row shows from the second tab on; a new tab
+// opens on Home at the end and is shown at once; switching back brings the
+// pages back as they were, with what was typed and where they were scrolled.
+import { en } from "../../src/i18n/en";
+
+const pane = (i: 0 | 1) => `[data-testid=pane][data-pane=${i}]`;
+const tab = (i: number) => `[data-testid=tab-row] [data-testid=tab][data-tab=${i}]`;
+
+describe("Tabs", () => {
+  beforeEach(() => cy.openApp());
+
+  it("shows no row with one tab, and the row once a second tab opens from the sidebar", () => {
+    cy.openDoc("Endurance in trials");
+    cy.get("[data-testid=tab-row]").should("not.exist");
+    cy.get("[data-testid=sidebar-new-tab]").should("have.attr", "aria-label", en.tab_new).click();
+    cy.get("[data-testid=tab-row]").should("have.attr", "role", "tablist");
+    cy.get("[data-testid=tab-row] [data-testid=tab]").should("have.length", 2);
+    cy.get(tab(1)).should("have.attr", "role", "tab").and("have.attr", "aria-selected", "true");
+    cy.get(tab(0)).should("have.attr", "aria-selected", "false").and("have.attr", "aria-label", "Endurance in trials");
+    cy.get(`${pane(0)} [data-testid=home-recent]`).should("exist");
+    // Back to the first tab: its page again.
+    cy.get(tab(0)).click();
+    cy.get(tab(0)).should("have.attr", "aria-selected", "true");
+    cy.get(`${pane(0)} [data-testid=talk]`).should("exist");
+    cy.get(`${pane(0)} [data-testid=home-recent]`).should("not.exist");
+  });
+
+  it("opens each new tab at the end, shown at once: with +, the Command and Ctrl+T", () => {
+    cy.get("[data-testid=sidebar-new-tab]").click();
+    cy.get(tab(0)).click();
+    cy.get("[data-testid=tab-new]").should("have.attr", "aria-label", en.tab_new).click();
+    cy.get("[data-testid=tab-row] [data-testid=tab]").should("have.length", 3);
+    cy.get(tab(2)).should("have.attr", "aria-selected", "true");
+    cy.get(tab(0)).click();
+    cy.runCommand(en.tab_new);
+    cy.get("[data-testid=tab-row] [data-testid=tab]").should("have.length", 4);
+    cy.get(tab(3)).should("have.attr", "aria-selected", "true");
+    cy.shortcut("{ctrl}t");
+    cy.get("[data-testid=tab-row] [data-testid=tab]").should("have.length", 5);
+    cy.get(tab(4)).should("have.attr", "aria-selected", "true");
+    // The focus is not left on the page: the new tab's Pane has it.
+    cy.focused().should("not.match", "body");
+  });
+
+  it("names a tab with two Panes after both, and brings back its last-used Pane", () => {
+    cy.openDoc("Endurance in trials");
+    cy.get("[data-testid=nav-timeline]").click({ ctrlKey: true });
+    cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+    cy.get(`${pane(0)} [data-testid=talk]`).click();
+    cy.get(pane(0)).should("have.attr", "data-last-used", "true");
+    cy.get("[data-testid=tab-new]").should("not.exist");
+    cy.runCommand(en.tab_new);
+    cy.get(tab(0)).should("have.attr", "aria-label", `Endurance in trials | ${en.views.timeline}`);
+    cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
+    cy.get(tab(0)).click();
+    cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+    cy.get(pane(0)).should("have.attr", "data-last-used", "true");
+    cy.get(`${pane(1)} [data-testid=timeline]`).should("exist");
+  });
+
+  it("keeps what was typed and where the page was scrolled when switching back", () => {
+    cy.viewport(1400, 420);
+    cy.openDoc("Endurance in trials");
+    cy.get(`${pane(0)} .cm-content`).click().type("{ctrl}{end}");
+    // Apart: a modifier stays held to the end of the text it is typed with.
+    cy.get(`${pane(0)} .cm-content`).type("{enter}A line typed here".repeat(25) + "{enter}The last line typed");
+    cy.get(`${pane(0)} [data-testid=talk]`)
+      .should(($t) => expect($t[0].scrollHeight).to.be.greaterThan($t[0].clientHeight + 200))
+      .then(($t) => $t[0].scrollTo(0, 240));
+    cy.get(`${pane(0)} [data-testid=talk]`).should(($t) => expect($t[0].scrollTop).to.equal(240));
+    cy.runCommand(en.tab_new);
+    cy.get(`${pane(0)} [data-testid=home-recent]`).should("exist");
+    cy.get(tab(0)).click();
+    cy.get(`${pane(0)} .cm-content`).should("contain.text", "The last line typed");
+    cy.get(`${pane(0)} [data-testid=talk]`).should(($t) => expect($t[0].scrollTop).to.equal(240));
+  });
+
+  it("moves between tabs with the arrow keys, the shown tab holding the focus", () => {
+    cy.runCommand(en.tab_new);
+    cy.runCommand(en.tab_new);
+    cy.get(tab(2)).focus().type("{leftarrow}");
+    cy.get(tab(1)).should("have.attr", "aria-selected", "true").and("have.focus");
+    cy.focused().type("{home}");
+    cy.get(tab(0)).should("have.attr", "aria-selected", "true").and("have.focus");
+    cy.focused().type("{end}");
+    cy.get(tab(2)).should("have.attr", "aria-selected", "true").and("have.focus");
+    cy.get(tab(2)).should("have.attr", "tabindex", "0");
+    cy.get(tab(0)).should("have.attr", "tabindex", "-1");
+  });
+
+  it("hides the row and the button where two Panes don't fit, losing no tab", () => {
+    cy.openDoc("Endurance in trials");
+    cy.runCommand(en.tab_new);
+    cy.get("[data-testid=tab-row] [data-testid=tab]").should("have.length", 2);
+    cy.viewport(560, 800);
+    cy.get("[data-testid=tab-row]").should("not.exist");
+    cy.get(`${pane(0)} [data-testid=home-recent]`).should("exist");
+    cy.get("[data-testid=sidebar-new-tab]").should("not.exist");
+    cy.viewport(1400, 900);
+    cy.get("[data-testid=tab-row] [data-testid=tab]").should("have.length", 2);
+    cy.get(tab(1)).should("have.attr", "aria-selected", "true");
+  });
+});

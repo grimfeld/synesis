@@ -32,6 +32,7 @@ import { SkinGallery } from "./components/SkinGallery";
 import { DemoBanner } from "./components/DemoBanner";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { Panes } from "./components/Panes";
+import { TabRow } from "./components/Tabs";
 
 /** Global keyboard shortcuts come from the Command registry. */
 function Shortcuts() {
@@ -160,6 +161,7 @@ function Shell() {
             Settings, left of it (§26.6). */}
         <DemoBanner />
         <UpdateBanner />
+        <TabRow />
         <div className="flex min-h-0 flex-1">
           <Panes view={<PaneView />} />
           <SkinGallery />
