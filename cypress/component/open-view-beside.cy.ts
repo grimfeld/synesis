@@ -3,6 +3,7 @@
 // stays in its Pane. A plain click opens in place; where two Panes don't fit,
 // so does a Cmd/Ctrl-click.
 import { mapSettledAt } from "../support/map";
+import { withEdom } from "../support/mapPage";
 import { pickLane } from "../support/timeline";
 
 const paneAt = (i: number) => `[data-testid=pane][data-pane=${i}]`;
@@ -45,7 +46,16 @@ describe("Opening a view beside the page", () => {
 
   // Every other button that leads to a view: the page it is on, the button,
   // and what the other Pane then shows.
-  const buttons: { name: string; doc: string; exact?: boolean; button: string; shows: () => void }[] = [
+  // `shows` gets the page's id; `open` opens a page that is not a document
+  // of that title, after any Vault of its own.
+  const buttons: {
+    name: string;
+    doc: string;
+    exact?: boolean;
+    open?: () => void;
+    button: string;
+    shows: (id: string) => void;
+  }[] = [
     {
       name: "Show on map on an Event",
       doc: "Paul in Rome",
@@ -79,34 +89,66 @@ describe("Opening a view beside the page", () => {
       name: "the local graph on a Note",
       doc: "Endurance in trials",
       button: "open-local-graph",
-      shows: () => cy.get(`${paneAt(1)} [data-testid=graph-canvas]`).should("have.attr", "data-focus"),
+      shows: (id) => cy.get(`${paneAt(1)} [data-testid=graph-canvas]`).should("have.attr", "data-focus", id),
     },
     {
       name: "the local graph on a Hub",
       doc: "Rome",
       button: "open-local-graph",
-      shows: () => cy.get(`${paneAt(1)} [data-testid=graph-canvas]`).should("have.attr", "data-focus"),
+      shows: (id) => cy.get(`${paneAt(1)} [data-testid=graph-canvas]`).should("have.attr", "data-focus", id),
     },
     {
       name: "the Family tree on a Character",
       doc: "Jacob",
       exact: true,
       button: "hub-family-tree",
-      shows: () => cy.get(`${paneAt(1)} [data-testid=family-tree]`).should("have.attr", "data-focus"),
+      shows: (id) => cy.get(`${paneAt(1)} [data-testid=family-tree]`).should("have.attr", "data-focus", id),
     },
     {
       name: "the small timeline on a Character",
       doc: "Abraham",
       button: "tl-open-full",
-      shows: () => cy.get(`${paneAt(1)} ${pickLane}`).should("exist"),
+      // The Lane picked is the Subject's.
+      shows: (id) => cy.get(`${paneAt(1)} ${pickLane}`).should("have.attr", "data-lane", id),
+    },
+    {
+      name: "Show Places on map on a Chapter's page",
+      doc: "1 Thessalonians 5",
+      open: () => {
+        cy.restartEngine({
+          "Notes/thessalonica.md":
+            '---\ntype: note\ntitle: "Watchful"\n---\nFrom [[Corinth]] to [[Jerusalem]] (1Th 5:6).\n',
+        });
+        cy.openApp();
+        cy.runCommand("Open a Passage");
+        cy.get("[data-testid=goto-passage] input").type("1Th 5{enter}");
+        cy.hubTitle("1 Thessalonians 5");
+      },
+      button: "hub-places-map",
+      shows: () => cy.get(`${paneAt(1)} [data-testid=map-places-of-title]`).should("contain", "5"),
+    },
+    {
+      name: "Show on map on a region's Border",
+      doc: "Edom",
+      open: () => {
+        withEdom([[35.2, 30.9], [35.8, 30.9], [35.8, 30.2], [35.2, 30.2], [35.2, 30.9]]);
+        cy.openDoc("Edom");
+      },
+      button: "hub-border-show",
+      shows: () => {
+        mapSettledAt(mapAt(1));
+        cy.get(`${paneAt(1)} [data-testid=map-pin-card-title]`).should("have.text", "Edom");
+      },
     },
   ];
   for (const b of buttons) {
     it(`Cmd-click on ${b.name} opens its view in the other Pane, the page staying`, () => {
-      cy.openDoc(b.doc, b.exact ? { exact: true } : undefined);
+      if (b.open) b.open();
+      else cy.openDoc(b.doc, b.exact ? { exact: true } : undefined);
       cy.get(`[data-testid=${b.button}]`).scrollIntoView().click({ metaKey: true });
       cy.get(paneAt(1)).should("exist");
-      b.shows();
+      if (b.open) b.shows("");
+      else cy.docByTitle(b.doc).then((d) => b.shows(d.id));
       pageStays(b.button);
     });
   }
