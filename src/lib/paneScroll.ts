@@ -4,7 +4,10 @@
 // views mount afresh, and this puts their scrollers back where they were.
 //
 // Kept per Pane (its `key`) and per view: a Pane that showed something else
-// since starts at the top as any new view does. In memory only, never saved.
+// since starts at the top as any new view does. In memory only, never saved,
+// and let go with the last tab holding its Pane (`pruneScroll`).
+
+import type { TabsState } from "@/lib/panes";
 
 interface Kept {
   /** The view the Pane showed, as JSON. */
@@ -14,6 +17,12 @@ interface Kept {
 }
 
 const kept = new Map<number, Kept>();
+
+/** Let go of the scroll kept for Panes no tab in `s` holds any more. */
+export function pruneScroll(s: TabsState) {
+  const open = new Set(s.tabs.flatMap((t) => t.panes.map((p) => p.key)));
+  for (const key of kept.keys()) if (!open.has(key)) kept.delete(key);
+}
 
 /** How long a view may take to load before its scroll is put back as far as it goes. */
 const RESTORE_MS = 3000;

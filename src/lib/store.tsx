@@ -54,6 +54,7 @@ import {
   type TabsState,
   type View,
 } from "./panes";
+import { pruneScroll } from "./paneScroll";
 import type { SectionPath } from "./headings";
 import { flushPending } from "./pending";
 import { createLatest } from "./latest";
@@ -434,6 +435,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [tabs, dispatchPanes] = useReducer(tabsReducer, undefined, initialTabs);
   const panes = shownTab(tabs);
   const pane = activePane(panes);
+  // A closed tab's Panes keep no scroll behind them.
+  useEffect(() => pruneScroll(tabs), [tabs]);
   const [twoPanesFit, setTwoPanesFit] = useState(false);
   // The Vault whose layout the Panes show: nothing is saved between a reset
   // and the restore, or switching Vaults would wipe the one being left.
