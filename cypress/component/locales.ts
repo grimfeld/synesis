@@ -346,6 +346,36 @@ describe("Locale layout", () => {
         });
       }
 
+      // A Dashboard's pinned card (spec #636): first and stuck at the top of
+      // one column, with a long title, and in Edit its Pin toggle among the
+      // card's buttons, at 390px and on the narrowest phone, 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Dashboard's pinned card and its Pin toggle inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const title = "The Temple, from Solomon to Herod";
+          const card = (id: string, y: number, cardTitle: string) => ({ id, kind: "document", title: cardTitle, x: 0, y, w: 2, h: 3, choices: {} });
+          cy.bridge<{ summary: { id: string; path: string } }>("create_document", { docType: "dashboard", title, fields: {} }).then(({ summary }) =>
+            cy.task("file:write", {
+              path: `${VAULT}/${summary.path.replace(/\.md$/, ".dashboard.json")}`,
+              text: JSON.stringify({
+                page: summary.id,
+                pinned: "b",
+                cards: [card("a", 0, ""), card("b", 3, "The courts, the porches and the gates, as Josephus describes them"), card("c", 6, "")],
+              }),
+            }),
+          );
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=dashboard-card]").first().should("have.attr", "data-pinned", "true").and("have.attr", "data-stuck", "true");
+          cy.get("[data-testid=dashboard-scroll]").scrollTo("bottom");
+          expectNoOverflow();
+          cy.get("[data-testid=dashboard-edit]").click();
+          cy.get("[data-testid=card-pin]").should("have.length", 3).first().should("be.visible").and("have.attr", "aria-label", (lang === "fr" ? fr : en).dashboard.card_pin);
+          cy.get("[data-testid=dashboard-card] header").each(($h) => expectControlsInside($h[0]));
+          expectNoOverflow();
+        });
+      }
+
       // Artifacts around the app (spec #667): the sidebar's Artifacts group
       // with a long title in it, and the Graph's filters with Artifacts among
       // them, at 390px and on the narrowest phone, 320px.

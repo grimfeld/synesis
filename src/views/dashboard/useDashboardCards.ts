@@ -1,7 +1,8 @@
 // A Dashboard's cards as its page holds them (spec #615): read from the cards
 // file beside the page, changed in Edit, and saved back whole with
 // `api.saveDashboard`. Every change spreads what was read, so keys the app
-// doesn't know ride along, at the top and in each card. A file that cannot be
+// doesn't know ride along, at the top and in each card. The pinned card
+// (spec #636) is the file's own `pinned` key (`src/lib/dashboardPin.ts`). A file that cannot be
 // read leaves `dashboard` null, and nothing is ever written over it. Every
 // view of one Dashboard shares one copy and one save chain
 // (`dashboardCardsStore.ts`).
@@ -11,6 +12,7 @@ import type { Dashboard, DashboardCard } from "@/lib/api";
 import { GRID_COLUMNS, NEW_CARD_SIZE, moveInOrder, newCardId, placeNew, readingOrder, resizeInOrder, restoreAt, sameBox, settle } from "@/lib/dashboardGrid";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
+import { pinnedId, withPin } from "@/lib/dashboardPin";
 import { cardsKey, dashboardCards } from "./dashboardCardsStore";
 
 export interface DashboardCards {
@@ -32,6 +34,10 @@ export interface DashboardCards {
   resizeRows: (id: string, h: number) => boolean;
   /** Remove a card, with Undo in a toast. Gives the id of the card after it as read, else before, if any. */
   remove: (id: string) => string | null;
+  /** The pinned card's id, when the file pins a card it holds. */
+  pinned: string | null;
+  /** Pin a card, unpinning any other (one at most), or pin none (null). */
+  pin: (id: string | null) => void;
 }
 
 /**
@@ -64,7 +70,8 @@ export function useDashboardCards(
   }, [lastChange, key, id]);
 
   /** Show `cards` in every view of this Dashboard now and save them after any save still under way. */
-  const save = (cards: DashboardCard[]) => dashboardCards.save(key, cards, () => void toast.error(t.dashboard.cards_save_failed));
+  const saveFailed = () => void toast.error(t.dashboard.cards_save_failed);
+  const save = (cards: DashboardCard[]) => dashboardCards.save(key, cards, saveFailed);
   const cards = () => dashboardCards.cards(key);
 
   const add = (kind: string) => {
@@ -114,7 +121,10 @@ export function useDashboardCards(
     const index = all.findIndex((c) => c.id === cardId);
     if (index < 0) return null;
     const card = all[index];
-    save(all.filter((c) => c !== card));
+    // A removed card is pinned no more; Undo pins it again, unless another was pinned meanwhile.
+    const wasPinned = pinnedId(dashboardCards.get(key).dashboard) === cardId;
+    const rest = all.filter((c) => c !== card);
+    dashboardCards.save(key, (d) => (wasPinned ? withPin({ ...d, cards: rest }, null) : { ...d, cards: rest }), saveFailed);
     // Undo puts it back as it was, id, title, place, size and choices, at its
     // index among the cards there are then.
     toast(t.dashboard.card_removed, {
@@ -125,7 +135,8 @@ export function useDashboardCards(
           // once the focus leaves it, which would take it from the restored
           // card: let it do so now, before the card is back.
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-          save(restoreAt(cards(), index, card, GRID_COLUMNS));
+          const back = restoreAt(cards(), index, card, GRID_COLUMNS);
+          dashboardCards.save(key, (d) => (wasPinned && pinnedId(d) === null ? withPin({ ...d, cards: back }, card.id) : { ...d, cards: back }), saveFailed);
           callbacks.current.onRestored?.(card.id);
         },
       },
@@ -136,5 +147,19 @@ export function useDashboardCards(
     return (order[at + 1] ?? order[at - 1])?.id ?? null;
   };
 
-  return { dashboard, failed, retry: () => dashboardCards.load(key, id), add, update, place, move, resizeRows, remove };
+  const pin = (cardId: string | null) => dashboardCards.save(key, (d) => withPin(d, cardId), saveFailed);
+
+  return {
+    dashboard,
+    failed,
+    retry: () => dashboardCards.load(key, id),
+    add,
+    update,
+    place,
+    move,
+    resizeRows,
+    remove,
+    pinned: pinnedId(dashboard),
+    pin,
+  };
 }

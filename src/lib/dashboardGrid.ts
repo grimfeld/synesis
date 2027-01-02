@@ -187,10 +187,22 @@ export function moveInOrder<C extends GridBox>(cards: readonly C[], id: string, 
 /** Below this width, in pixels, the grid's four columns are too narrow: one column. */
 export const ONE_COLUMN_BELOW_PX = 640;
 
-/** Whether cards stack in one column: on a phone, or where the grid is narrower than it needs. */
-export function isOneColumn({ phone, width }: { phone: boolean; width: number | null }): boolean {
-  return phone || (width !== null && width < ONE_COLUMN_BELOW_PX);
+/**
+ * Whether cards stack in one column: on a phone, on a touch screen held in the
+ * hand (`handheld`: a tablet upright, a phone either way, spec #636; a tablet
+ * turned sideways shows the grid), or where the grid is narrower than it needs.
+ */
+export function isOneColumn({ phone, handheld = false, width }: { phone: boolean; handheld?: boolean; width: number | null }): boolean {
+  return phone || handheld || (width !== null && width < ONE_COLUMN_BELOW_PX);
 }
+
+/**
+ * A touch screen held in the hand (`isOneColumn`'s `handheld`): a tablet held
+ * upright, up to the widest tablet's width, or any touch screen too short for
+ * the grid, a phone held sideways.
+ */
+export const HANDHELD_QUERY =
+  "(pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (max-height: 500px)";
 
 /** An id for a new card, unique in the file and never starting with `#`. */
 export function newCardId(cards: readonly { id: string }[]): string {

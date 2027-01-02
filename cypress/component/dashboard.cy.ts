@@ -1087,3 +1087,160 @@ describe("Dashboard cards on a phone, in a narrow Pane and from the keyboard", (
     });
   });
 });
+
+// The pinned card (spec #636, ticket #640): one card at most, pinned in Edit
+// and kept in the cards file; at the top on a phone and an upright tablet,
+// no taller than half the page, and nothing changed in a computer's grid.
+describe("Pinned card", () => {
+  beforeEach(() => cy.openApp());
+
+  /** Each card's box on the page, by id. */
+  const boxes = () =>
+    cy.get("[data-testid=dashboard-card]").then(($c) =>
+      Object.fromEntries([...$c].map((e) => {
+        const r = e.getBoundingClientRect();
+        return [e.getAttribute("data-card-id"), [r.left, r.top, r.width, r.height].map(Math.round).join()];
+      })),
+    );
+  const scroller = () => cy.get("[data-testid=dashboard-scroll]");
+  /** The page's scrolling box and the pinned card's box, once the page is scrolled to its end. */
+  const atTheEnd = (id: string) =>
+    scroller()
+      .scrollTo("bottom")
+      .then(($s) => {
+        const s = $s[0];
+        expect(s.scrollTop, "the page scrolled").to.be.greaterThan(0);
+        return cardEl(id).then(($c) => ({ page: s.getBoundingClientRect(), pinned: $c[0].getBoundingClientRect() }));
+      });
+  /** A finger to point with (`pointer: coarse`), as on a tablet. */
+  const touch = (enabled: boolean) => cdp("Emulation.setTouchEmulationEnabled", { enabled, maxTouchPoints: enabled ? 5 : 1 });
+  afterEach(() => touch(false));
+
+  it("pins a card in Edit, one at most, keeps it in the cards file, and leaves the focus on the toggle", () => {
+    openWithCards("Pinned study", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0), card("c", 0, 2)] })).then((d) => {
+      cy.get("[data-testid=card-pin]").should("not.exist");
+      boxes().then((before) => {
+        cy.get("[data-testid=dashboard-edit]").click();
+        cardEl("a").find("[data-testid=card-pin]").should("have.attr", "aria-pressed", "false").and("have.attr", "aria-label", en.dashboard.card_pin).click();
+        cardEl("a").find("[data-testid=card-pin]").should("have.attr", "aria-pressed", "true").and("have.focus");
+        cardEl("a").should("have.attr", "data-pinned", "true");
+        cardsSaved(d, "the pin saved", (f) => f.pinned === "a");
+        // Pinning another unpins the first.
+        cardEl("c").find("[data-testid=card-pin]").click();
+        cardEl("c").find("[data-testid=card-pin]").should("have.attr", "aria-pressed", "true").and("have.focus");
+        cardEl("a").find("[data-testid=card-pin]").should("have.attr", "aria-pressed", "false");
+        cardsSaved(d, "the second pin saved", (f) => f.pinned === "c");
+        // On a computer the grid is as it was.
+        cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "grid");
+        cy.get("[data-testid=dashboard-edit]").click();
+        boxes().should("deep.equal", before);
+        cy.get("[data-testid=dashboard-edit]").click();
+        cardEl("c").find("[data-testid=card-pin]").click().should("have.attr", "aria-pressed", "false").and("have.focus");
+        cardsSaved(d, "the unpin saved", (f) => !("pinned" in f));
+        readCards(d).then((f) => expect(f.cards).to.have.length(3));
+      });
+    });
+  });
+
+  it("unpins a card as it is removed, and Undo pins it again", () => {
+    openWithCards("Removed pin", (page) => ({ page, pinned: "b", cards: [card("a", 0, 0), card("b", 2, 0)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("b").find("[data-testid=card-remove]").click();
+      cardsSaved(d, "the removal saved, unpinned", (f) => f.cards.length === 1 && !("pinned" in f));
+      cy.get("[data-sonner-toast] [data-button]").click();
+      cardEl("b").find("[data-testid=card-pin]").should("have.attr", "aria-pressed", "true");
+      cardsSaved(d, "Undo pinned it again", (f) => f.cards.length === 2 && f.pinned === "b");
+    });
+  });
+
+  it("pins nothing when the file names a card it does not hold", () => {
+    cy.viewport(390, 844);
+    openWithCards("Lost pin", (page) => ({ page, pinned: "gone", cards: [card("b", 0, 2), card("a", 0, 0)] }));
+    shownOrder().should("deep.equal", ["a", "b"]);
+    cy.get("[data-testid=dashboard-card][data-pinned=true]").should("not.exist");
+  });
+
+  for (const width of [390, 320]) {
+    it(`keeps the pinned card at the top of a ${width}px phone, first and no taller than half the page, while the others scroll under it`, () => {
+      cy.viewport(width, 844);
+      const cards = ["a", "b", "c", "d", "e"].map((id, i) => card(id, 0, 2 * i, { h: 2 }));
+      openWithCards(`Phone pin ${width}`, (page) => ({ page, pinned: "c", cards: cards.map((k) => (k.id === "c" ? { ...k, h: 8 } : k)) })).then((d) => {
+        cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
+        shownOrder().should("deep.equal", ["c", "a", "b", "d", "e"]);
+        cardEl("c").should("have.attr", "data-pinned", "true").and("have.css", "position", "sticky");
+        atTheEnd("c").then(({ page, pinned }) => {
+          expect(pinned.top, "stuck under the top bar").to.be.closeTo(page.top, 1);
+          expect(pinned.height, "half the page at most").to.be.lte(page.height / 2 + 1);
+        });
+        // A card the pinned one covers is under it, not over it.
+        cardEl("e").then(($e) => cardEl("c").then(($c) => expect(Number(getComputedStyle($c[0]).zIndex)).to.be.greaterThan(Number(getComputedStyle($e[0]).zIndex) || 0)));
+        // In Edit its toggle unpins it, the focus staying on it as it goes back to its place.
+        cy.get("[data-testid=dashboard-edit]").click();
+        cardEl("c").find("[data-testid=card-pin]").click();
+        cardEl("c").find("[data-testid=card-pin]").should("have.attr", "aria-pressed", "false").and("have.focus");
+        shownOrder().should("deep.equal", ["a", "b", "c", "d", "e"]);
+        cardsSaved(d, "unpinned on the phone", (f) => !("pinned" in f));
+        cardEl("e").find("[data-testid=card-pin]").click();
+        cardEl("e").find("[data-testid=card-pin]").should("have.focus");
+        shownOrder().should("deep.equal", ["e", "a", "b", "c", "d"]);
+      });
+    });
+  }
+
+  it("scrolls a long List inside the pinned card on a phone, rather than growing to it", () => {
+    cy.viewport(390, 844);
+    for (let i = 0; i < 8; i++)
+      cy.bridge("create_document", { docType: "note", title: `Pinned note ${i + 1}`, fields: { tags: ["pinned"] }, body: "Line.\n\nLine.\n\nLine.\n" });
+    openWithCards("Pinned list", (page) => ({
+      page,
+      pinned: "l",
+      cards: [card("a", 0, 0), { ...card("l", 0, 2, { kind: "list", h: 4 }), choices: { tags: ["pinned"] } }, card("b", 0, 6)],
+    }));
+    cardEl("l").should("have.attr", "data-grows", "false").find("[data-testid=list-card]").should("have.attr", "data-scrolls", "card");
+    scroller().then(($s) => cardEl("l").invoke("outerHeight").should("be.lte", $s[0].clientHeight / 2 + 1));
+  });
+
+  it("leaves most of a phone held sideways to the other cards", () => {
+    touch(true);
+    cy.viewport(844, 390);
+    openWithCards("Sideways pin", (page) => ({ page, pinned: "a", cards: [card("a", 0, 0, { w: 4, h: 6 }), card("b", 0, 6), card("c", 0, 8), card("d", 0, 10)] }));
+    cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
+    scroller().then(($s) => cardEl("a").invoke("outerHeight").should("be.lte", $s[0].clientHeight * 0.4 + 1));
+  });
+
+  it("shows one column on a tablet held upright, the pinned card at the top, and the grid once it is turned sideways, keeping the place", () => {
+    touch(true);
+    cy.viewport(1024, 1366);
+    // Enough cards for the page to scroll past the card kept in view in the grid too.
+    const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
+    const cards = ids.map((id, i) => card(id, (i % 2) * 2, 3 * Math.floor(i / 2), { h: 3 }));
+    openWithCards("Tablet study", (page) => ({ page, cards }));
+    cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
+    shownOrder().should("deep.equal", ids);
+    /** Where card `id` stands from the top of the page's scrolling box. */
+    const fromTop = (id: string) =>
+      scroller().then(($s) => cardEl(id).then(($c) => $c[0].getBoundingClientRect().top - $s[0].getBoundingClientRect().top));
+    cardEl("e").then(($e) => $e[0].scrollIntoView({ block: "start" }));
+    fromTop("e").then((was) => {
+      cy.viewport(1366, 1024);
+      cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "grid");
+      fromTop("e").should("be.closeTo", was, 2);
+      cy.viewport(1024, 1366);
+      cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
+      fromTop("e").should("be.closeTo", was, 2);
+    });
+    // Pinned, it stays at the top there too.
+    cy.get("[data-testid=dashboard-edit]").click();
+    cardEl("l").find("[data-testid=card-pin]").click();
+    cy.get("[data-testid=dashboard-edit]").click();
+    shownOrder().should("deep.equal", ["l", ...ids.slice(0, -1)]);
+    atTheEnd("l").then(({ page, pinned }) => expect(pinned.top).to.be.closeTo(page.top, 1));
+  });
+
+  it("keeps the grid on a computer whose window is taller than wide", () => {
+    cy.viewport(1024, 1366);
+    openWithCards("Tall window", (page) => ({ page, pinned: "b", cards: [card("a", 0, 0), card("b", 2, 0)] }));
+    cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "grid");
+    cardEl("b").should("not.have.css", "position", "sticky");
+  });
+});

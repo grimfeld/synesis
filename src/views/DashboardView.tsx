@@ -40,6 +40,7 @@ const PAIRED: Record<CardControl, CardControl> = {
   "card-taller": "card-shorter",
   "card-move": "card-move",
   "card-resize": "card-resize",
+  "card-pin": "card-pin",
 };
 
 export function DashboardView({ id }: { id: string }) {
@@ -122,6 +123,12 @@ export function DashboardView({ id }: { id: string }) {
   };
   const resizeCardRows = (card: string, h: number, control: CardControl) => {
     if (cards.resizeRows(card, h)) focusNext.current = { card, control };
+  };
+  // The toggle keeps the focus, though the card moves to the top of one column and back.
+  const pinCard = (card: string | null, control: CardControl) => {
+    const at = card ?? cards.pinned;
+    cards.pin(card);
+    if (at) focusNext.current = { card: at, control };
   };
   const removeCard = (card: string) => {
     const next = cards.remove(card);
@@ -302,8 +309,9 @@ export function DashboardView({ id }: { id: string }) {
               <PageScroller.Provider value={scroller}>
                 <CardGrid
                   cards={cards.dashboard.cards}
+                  pinned={cards.pinned}
                   editing={editing}
-                  actions={{ place: placeCard, move: moveCard, resizeRows: resizeCardRows, update: cards.update, remove: removeCard }}
+                  actions={{ place: placeCard, move: moveCard, resizeRows: resizeCardRows, update: cards.update, remove: removeCard, pin: pinCard }}
                 />
               </PageScroller.Provider>
             ))}
