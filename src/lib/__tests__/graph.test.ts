@@ -1,6 +1,6 @@
 // The local graph of one document (PLAN §10).
 import { describe, expect, it } from "vitest";
-import { levelFor, localGraph, nodeIdFor } from "../graph";
+import { GRAPH_KINDS, levelFor, localGraph, nodeIdFor } from "../graph";
 import type { DocSummary, Graph, GraphNode } from "../api";
 
 const node = (id: string, doc_id: string | null = id): GraphNode => ({
@@ -63,5 +63,11 @@ describe("levelFor", () => {
     expect(levelFor(doc({ type: "verse" }), "chapter")).toBe("verse");
     expect(levelFor(doc({ type: "book" }), "verse")).toBe("book");
     expect(levelFor(doc({ type: "note" }), "verse")).toBe("verse");
+  });
+});
+
+describe("GRAPH_KINDS", () => {
+  it("lists Translations among the Graph's kind filters", () => {
+    expect(GRAPH_KINDS).toContain("translation");
   });
 });
