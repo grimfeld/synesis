@@ -180,6 +180,9 @@ pub enum Query {
     /// What a Dashboard's List card shows for its choices (spec #616,
     /// `crate::list_card`).
     ListCard { choices: ListChoices },
+    /// The Dashboards with a card, of any kind, set to the page `id` (spec
+    /// #634), by title (`Vault::dashboards_about`).
+    DashboardsAbout { id: String },
 }
 
 fn unlinked_limit() -> usize {
@@ -361,6 +364,7 @@ mod wire_tests {
             Query::ListCard {
                 choices: ListChoices::default(),
             },
+            Query::DashboardsAbout { id: "x".into() },
             Query::Descent { id: "x".into() },
             Query::VerseCoverage {
                 book: 1,

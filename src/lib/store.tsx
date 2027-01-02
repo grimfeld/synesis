@@ -170,6 +170,8 @@ interface Store {
   /** Property schema of the open vault (built-ins until a vault is open). */
   schema: PropertySchema;
   announceChanged: (ids: string[], boards?: string[]) => Promise<void>;
+  /** Tell the queries that the app itself deleted the files at these Vault paths, as the engine's event would. */
+  announceRemoved: (paths: string[]) => Promise<void>;
   /** The Vault's custom Place kinds (PLAN §27.4); the built-ins ship in `map.ts`. */
   placeKinds: CustomKind[];
   setPlaceKinds: (kinds: CustomKind[]) => Promise<void>;
@@ -761,6 +763,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setChangeTick((n) => n + 1);
   }, []);
 
+  const announceRemoved = useCallback(async (paths: string[]) => {
+    setDocs(await api.listDocuments());
+    setLastChange({ changed: [], removed: paths });
+    setChangeTick((n) => n + 1);
+  }, []);
+
   const announceBoardSaved = useCallback(() => {
     // A Board is not a document: the Composition's own text and mtime are
     // untouched, so naming it in `changed` would read as an edit to its text
@@ -976,6 +984,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     placeKinds,
     setPlaceKinds,
     announceChanged,
+    announceRemoved,
     tabs,
     panes,
     dispatchPanes,

@@ -693,6 +693,10 @@ export const fr: Dict = {
   board_load_failed: "Le diagramme n’a pas pu être lu dans le coffre.",
   board_load_retry: "Réessayer",
   dashboard: {
+    /** The Dashboards line on a Source's or a Subject's page (spec #634). */
+    about_title: "Tableaux",
+    about_label: "Tableaux qui portent sur cette page",
+    new_about: "Nouveau Tableau sur cette page",
     edit: "Modifier",
     intro: "Introduction",
     intro_placeholder: "Écrivez une introduction : le sujet de cette étude et ce qu’elle rassemble.",
