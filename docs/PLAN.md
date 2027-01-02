@@ -28,6 +28,7 @@ A local-first, Obsidian-style note-taking app for Bible study. The user reads Sc
 | Concept | user | |
 | Event | user | has `start` and optional `end` Date; names its Place and People via link Properties |
 | Journey | user | has `start` / `end` Dates; names its Stops in order via a `places` link-list (ADR 0010, §19) |
+| Translation | user | a text of the Bible in one language; `start` / `end` Dates, a `language`, an `original_text` mark (ADR 0037, §60) |
 
 Links: a **Mention** is any link between documents. Scripture Mentions are auto-detected and resolve a Passage to its Verse set (ADR 0002). All other Mentions are explicit, either inline `[[Paul]]` or as a Tag `#Paul`; both are the same link. Any document is taggable; any Tag names a document.
 
@@ -39,7 +40,7 @@ Every file carries a ULID `id` in frontmatter; the CRDT and index key on it. Two
 Vault/
   Notes/  Clippings/  Compositions/  Sources/
   Scripture/John/John 3/John 3.16.md     (aliases so [[John 3:16]] resolves)
-  Places/  Characters/  Concepts/  Events/  Journeys/
+  Places/  Characters/  Concepts/  Events/  Journeys/  Translations/
   Dashboards/<name>.md  + <name>.dashboard.json   (its cards, §59)
   .bible-study/properties.json           (Property schema, ADR 0006)
   .bible-study/sync/<device-id>/         (CRDT snapshots, one per changed document; ignored by Obsidian)
@@ -2180,7 +2181,7 @@ Part 1 (spec #614) makes the Dashboard itself; part 2 (spec #615) its cards, the
 
 20. **A List card** (`kind: "list"`, `src/views/dashboard/ListCard.tsx`) shows the Notes, Clippings and other pages that match its choices: a Source, Tags, a Subject and kinds of page, each optional, kept in the card's choices as `{ "source": "<id>", "sourceTitle": "…", "tags": [..], "subject": "<id>", "subjectTitle": "…", "kinds": ["note", ..] }` (read by `src/lib/listCard.ts`). Different kinds of choice must all match; with several Tags, carrying any one is enough. A Source includes what cites its parts, as its reading trail does; a Subject what links to it or carries it as a Tag, as its backlinks do. Kinds alone list every page of those kinds. Dashboards and Books, Chapters and Verses are never listed. The query is the engine's (`Index::list_card`, `crates/engine/src/list_card.rs`, the `listCard` query; ticket #625).
 21. **Order.** For a Source, grouped by Locator in natural order, those without one last; otherwise, and within one Locator, by the `created` Property, oldest first, so editing a page never moves it. The engine gives the order; the card never sorts again.
-22. **Set up** offers a Source picker, a Subject picker (Places, People, Concepts, Events, Journeys, found by title or Alias), the Vault's Tags and the kinds of page as chips (a chosen Tag nothing carries any more is still offered, to let it go), then **Show what matches** and Cancel. The focus lands as for the Document card (item 16). Nothing is ever suggested.
+22. **Set up** offers a Source picker, a Subject picker (Places, People, Concepts, Events, Journeys, Translations, found by title or Alias), the Vault's Tags and the kinds of page as chips (a chosen Tag nothing carries any more is still offered, to let it go), then **Show what matches** and Cancel. The focus lands as for the Document card (item 16). Nothing is ever suggested.
 23. **What it shows.** Each row has the page's title (it opens the page, Cmd-click or Ctrl-click in the other Pane), its kind and its Locator; a Note, and a Clipping, known by its words, show their full text in the app's editor, locked, so Passages, links and pictures look and open as elsewhere. Untitled, the card is named after its Source, else its Subject, else its Tags.
 24. **Only the rows in view are drawn**, with 400 px ahead (an IntersectionObserver on the card's box). A row not drawn keeps the height it last had (kept per card and page for the session, so Back lands on the same row), else a guess; a row drawn keeps that room until its text has come. On a computer a long list scrolls inside its card; on a phone it is cut and faded at its bottom, and a swipe scrolls the page (as item 18). Back restores the card's scroll with the Dashboard's (`src/lib/keptScroll.ts`).
 25. **Up to date.** The card asks again at every change in the Vault, so a new Note that matches appears, and each Note's text at every change to that Note.
@@ -2194,3 +2195,29 @@ Engine: `crates/engine/tests/dashboards.rs` (make, reopen, rename, move, delete,
 ### Out of scope
 
 Other kinds of card (family tree, Passage, free text); changing a page's text from inside a card; Map and Timeline cards and the pinned card (later specs); sharing, printing or versions of a Dashboard.
+
+## 60. Translations (spec #685, part 1 of #597)
+
+A study of the Bible's translations follows a line: which text a translation was made from, who made it, when, and what was later made from it. The app had no page for one: a Source is a printed Bible the user quotes, not a step in that history, and a Concept holds none of these links. A **Translation** ("Traduction" in French) is a new kind of Subject, a text of the Bible in one language followed through history, which also covers the texts in the original languages, such as the Masoretic Text, marked as such. Vocabulary: **Translation** and **Subject** in [CONTEXT.md](../CONTEXT.md); the decision is [ADR 0037](adr/0037-a-translation-is-its-own-kind-of-subject.md).
+
+This part brings the page itself: the kind, its Dates, its Language and the original-language mark. Made from and the Translations made from it are #686; Translators and a Person's Translations #687; what an Artifact carries #688; the tree drawing a later spec.
+
+### Decided
+
+1. **A kind of Subject.** A Translation is a markdown file in `Translations/` with `type: translation` (`DocType::Translation`, topical, so a Hub, linkable and creatable). **New Translation** (`create.translation`) asks for a title and, optionally, a Start and an End; a new one is written with `start: ""`, `end: ""`, `language: ""`, `original_text: false` and `aliases: []` (`templates.rs`). It has Tags, About, Aliases and backlinks like any topical Subject, is found by search, linked to from any page, and renaming it keeps the links to it. A new Vault gets the folder. In Obsidian it is an ordinary page with its fields in front matter, with no custom syntax (ADR 0003). The parser's version went up (7), so existing Vaults are read again: a `Translations` folder or pages with `type: translation` that were Notes become Translations, their files unchanged.
+2. **Properties.** `start` and `end` are the Span's Dates, each of which may be a range or a century (spec #657), shown in the page's Dates section rather than Properties. `language` is a built-in Text Property and `original_text` a built-in Checkbox; the page's own controls hold them, so Properties does not show them. A type the user set in `.bible-study/properties.json` for one of these names is kept.
+3. **The page** (`HubView.tsx`, `TranslationSection`). The type line above the title, and the pane's top bar, say **Translation**, or **Original-language text** when `original_text` is true. Under the title, the Dates as written ("382 CE – c. 405 CE") and the Language; the line is absent when both are empty, and an empty Language shows nothing. The Translation section, before the Dates, holds **Language** (written on blur or Enter, trimmed) and the **Original-language text** checkbox (written at once); the focus stays on each.
+4. **Language is free text** in the user's own words ("Latin", "Hebrew and Aramaic"), because one text can mix languages and the app has no list to keep up. Sorting or grouping by language is what Tags are for.
+5. **"Version" is not the name:** the glossary uses it for a saved moment of a Composition. A printed Bible the user quotes stays a Source; one that is also studied as a step in the history gets a Translation page too, and the two may link to each other.
+6. **Around the app.** The sidebar has a **Translations** group after Events (`AppSidebar.tsx` `ORDER`). The Graph shows them in their own colour (`--c-translation`) with their own kind toggle (`GRAPH_KINDS` in `src/lib/graph.ts`). The palette filters them with `type:translation` (and `type:traduction`). The type's icon is `Languages`.
+7. **The Timeline.** A Translation with a Date sits on the Timeline in a **Translations** section below every other, even kinds outside the usual sections (`LAST_KINDS` in `src/lib/timelineRows.ts`). It folds to one line like the others ("Translations · 3"), and **Kinds** hides it (`TIMELINE_TYPES` ends with `translation`). A start that is a range or a century draws hatched. A Date needs its era: a bare "382" is not read, and the Translation then has no Lane.
+8. **The demo Vault** has three, in `examples/demo-vault/Translations/`: the Masoretic Text (Hebrew and Aramaic, marked original-language, undated, so it shows a Translation with no Lane), the Septuagint (Greek, a start only, "3rd century BCE", drawn hatched) and the Vulgate (Latin, "382 CE" to "c. 405 CE"); in their bodies the Vulgate links to the Septuagint, and the Septuagint to the Masoretic Text.
+9. **Tutorial.** `translations` (en, fr), listed first on a Translation's page, before the Timeline's. Its walk is a component test, `cypress/component/tutorials/translations.cy.ts` (no new main user task): make a Translation, give it a Language and Dates, mark it and unmark it, then find it in the sidebar, the Timeline's section and the Graph. The Timeline Tutorial names the Translations section, last.
+
+### Tests
+
+Engine: `crates/engine/tests/translations.rs` (make, read, rename, delete; from its folder and from `type:`; files unchanged; search; the built-in Property types and a user's own kept) and `crates/engine/tests/demo_vault_translations.rs` (the demo Vault's three). Vitest: the Timeline's order and Kinds (`timelineRows.test.ts`, `timelineFilters.test.ts`), the palette filter (`paletteQuery.test.ts`), the Graph kinds (`graph.test.ts`), the Skin tokens, the Tutorial places. Component: `cypress/component/translations.cy.ts` (the page: new, Dates and Language, Language, the mark), `cypress/component/translations-around.cy.ts` (the sidebar group; the Timeline section last, folded, hidden under Kinds), the Tutorial walk, and the locale cases at 390 and 320 px for the page and for the group and section.
+
+### Out of scope
+
+Made from and the Translations made from a Translation (#686); Translators (#687); Carries on an Artifact (#688); the tree drawing (a later spec); a list of languages to pick from; the text of any translation and comparing translations verse by verse; a built-in list of translations; merging a Source and a Translation.

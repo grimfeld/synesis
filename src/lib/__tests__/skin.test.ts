@@ -143,6 +143,13 @@ describe("the token catalog", () => {
     const vars = TOKENS.flatMap((t) => t.vars);
     expect(new Set(vars).size).toBe(vars.length);
   });
+
+  it("lets a Skin colour every document type index.css colours", () => {
+    const index = readFileSync(resolve(__dirname, "../../../src/index.css"), "utf8");
+    const typeVars = new Set([...index.matchAll(/--color-type-[a-z]+: var\((--c-[a-z]+)\)/g)].map((m) => m[1]));
+    const typeTokens = TOKENS.filter((t) => t.group === "type").flatMap((t) => t.vars);
+    expect([...typeVars].filter((v) => !typeTokens.includes(v))).toEqual([]);
+  });
 });
 
 describe("built-in Skins", () => {

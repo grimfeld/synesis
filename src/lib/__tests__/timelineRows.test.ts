@@ -134,6 +134,27 @@ describe("packRows sections", () => {
     ]);
     expect(ids(sections[0].rows)).to.deep.equal([["david"], ["moses"]]);
   });
+
+  it("puts the Translations in their own section, below every other kind", () => {
+    // A kind outside the named order still comes before them, whatever its name.
+    const sections = packRows(
+      [
+        item("vulgate", 0, 10, 40, "translation"),
+        item("john-3-16", 0, 10, 40, "verse"),
+        item("concept", 0, 10, 40, "concept"),
+        item("septuagint", 0, 10, 40, "translation"),
+        item("david", 0, 10, 40, "character"),
+      ],
+      1,
+    );
+    expect(sections.map((s) => s.kind)).to.deep.equal([
+      "character",
+      "concept",
+      "verse",
+      "translation",
+    ]);
+    expect(ids(sections[3].rows)).to.deep.equal([["septuagint"], ["vulgate"]]);
+  });
 });
 
 describe("yearsPerPx", () => {

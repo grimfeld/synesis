@@ -124,6 +124,34 @@ describe("Locale layout", () => {
         });
       }
 
+      // A Translation's page (spec #685): a long title and a long Language
+      // wrap under its Dates, and its Language field and original-language
+      // mark stay in one column, at 390px and on the narrowest phone, 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Translation's page inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const title = "The Complutensian Polyglot Bible, with the Hebrew, the Aramaic Targum, the Septuagint and the Vulgate side by side";
+          cy.bridge("create_document", {
+            docType: "translation",
+            title,
+            fields: {
+              start: "c. 1502 CE – 1510 CE",
+              end: "1517 CE",
+              language: "Hebrew, Aramaic, Koine Greek and Ecclesiastical Latin in parallel columns",
+              original_text: true,
+              tags: ["polyglot-bibles-of-the-sixteenth-century"],
+            },
+          });
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=hub-translation-line]").should("contain", "Ecclesiastical Latin");
+          cy.get("[data-testid=hub-type-line]").should("have.text", (lang === "en" ? en : fr).translation.original_text);
+          cy.get("[data-testid=hub-translation-original]").scrollIntoView().should("be.visible");
+          fillsWidth("[data-testid=hub-translation-language-input]", "[data-testid=hub-translation]");
+          expectNoOverflow();
+        });
+      }
+
       // A Document card (spec #615): a page with a long title, Properties and
       // text, and one deleted since, named; at 390px and 320px.
       for (const width of [390, 320]) {
@@ -1762,6 +1790,31 @@ describe("Locale layout", () => {
         cy.get("[data-testid=place-duplicate]").should("have.length", 1);
         cy.get("[data-testid=place-duplicate-not-same]").should("be.visible");
         expectNoOverflow();
+      });
+
+      // The Translations (spec #685): their sidebar group with a long title,
+      // and their Timeline section folded to "Traductions · 3" (with the demo
+      // vault's dated Septuagint and Vulgate), on a 320px phone.
+      it("keeps the Translations group and their Timeline section inside a narrow phone", () => {
+        cy.bridge("create_document", {
+          docType: "translation",
+          title: "The New Testament translated out of the Greek by William Tyndale",
+          fields: { start: "1526 CE" },
+        });
+        cy.viewport(320, 640);
+        cy.openApp();
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=group-translation]").click();
+        cy.contains("[data-testid=doc-item]", "William Tyndale").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        const title = "[data-testid=tl-section][data-kind=translation] [data-testid=tl-section-title]";
+        cy.get(title).click();
+        cy.get(title).should("have.text", `${lang === "fr" ? "Traductions" : "Translations"} · 3`);
+        expectNoOverflow();
+        // Open again, for the cases after this one (a Device setting).
+        cy.get(title).click().should("have.attr", "aria-expanded", "true");
       });
 
       it("keeps the Folder menus and the name dialog inside the screen", () => {

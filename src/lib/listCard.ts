@@ -18,11 +18,12 @@ export const LIST_KINDS: readonly DocType[] = [
   "concept",
   "event",
   "journey",
+  "translation",
   "other",
 ];
 
 /** What a Subject can be in a List card's Set up: a Topical Subject. */
-export const LIST_SUBJECT_TYPES: DocType[] = ["place", "character", "concept", "event", "journey"];
+export const LIST_SUBJECT_TYPES: DocType[] = ["place", "character", "concept", "event", "journey", "translation"];
 
 /**
  * A List card's choices as kept, blanks dropped, with the titles a chosen

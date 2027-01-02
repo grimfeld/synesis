@@ -4,7 +4,26 @@
 //
 // Kept free of React, like `board.ts` and `timeline.ts`, so it is tested by
 // `test:unit` and GraphView stays a shell.
-import type { DocSummary, Graph, GraphLevel } from "./api";
+import type { DocSummary, DocType, Graph, GraphLevel } from "./api";
+
+/**
+ * The kinds the Graph's filter lists, in its order; `chapter` stands for
+ * Scripture at every level.
+ */
+export const GRAPH_KINDS: DocType[] = [
+  "note",
+  "clipping",
+  "composition",
+  "source",
+  "concept",
+  "character",
+  "place",
+  "event",
+  "journey",
+  "translation",
+  "dashboard",
+  "chapter",
+];
 
 /** How far out a local graph reaches: neighbours, or their neighbours too. */
 export type Depth = 1 | 2;
