@@ -185,6 +185,11 @@ export function ArtifactPicture({ doc, fm, onFmChange, focus, setFocus }: Props)
             onClose={() => {
               setEditing(false);
               setFocus("picture");
+              // A picture that failed is tried again, at the same address too.
+              if (missing) {
+                setFailed(false);
+                read.refetch();
+              }
             }}
           />
         ) : (

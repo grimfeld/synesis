@@ -197,6 +197,19 @@ describe("An Artifact's picture", () => {
     cy.get("[data-testid=hub-artifact-found-add]").should("be.visible");
   });
 
+  it("tries a web picture again when Use is pressed on its address after it failed", () => {
+    let reachable = false;
+    cy.answer("load_web_picture", () => (reachable ? SCROLL : Promise.reject("offline")));
+    open("Tel Dan Stele", { cover: WEB });
+    cy.get(pic("missing")).should("be.visible");
+    cy.then(() => (reachable = true));
+    cy.get(pic("change")).click();
+    cy.get(pic("url")).should("have.value", WEB);
+    cy.get(pic("use")).click();
+    cy.get(pic("missing")).should("not.exist");
+    cy.get(pic("image")).should("be.visible").and("have.attr", "src", SCROLL);
+  });
+
   it("calls it Picture on an Artifact, in French Image, and a Source's still Cover", () => {
     open("Nash Papyrus");
     cy.get(pic("add")).click();
