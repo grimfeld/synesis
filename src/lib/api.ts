@@ -1026,6 +1026,45 @@ export interface TrailEntry {
   locator: string | null;
 }
 
+/**
+ * A List card's choices, as kept in its `choices` in the Dashboard's cards
+ * file (`crates/engine/src/list_card.rs`). All optional; different kinds of
+ * choice must all match, several Tags match any one of them. Other keys
+ * (the UI's own, such as `sourceTitle`) are ignored by the engine and kept in
+ * the file.
+ */
+export interface ListChoices {
+  /** A Source's id: what cites it or its parts, as its reading trail. */
+  source?: string;
+  /** What carries any one of these Tags. */
+  tags?: string[];
+  /** A Subject's id: what links to it or carries it as a Tag, as its backlinks. */
+  subject?: string;
+  /** Kinds of page; none means every kind. */
+  kinds?: DocType[];
+}
+
+/** One page a List card shows. */
+export interface ListItem {
+  doc: DocSummary;
+  /** Where in the Source it cites; only set when the card has a Source. */
+  locator: string | null;
+  /** The page's `created` Property as written, which orders the list. */
+  created: string | null;
+}
+
+/**
+ * What a List card shows, in order: grouped by Locator (those without one
+ * last) when it has a Source, else and within a Locator oldest created first.
+ */
+export interface ListCard {
+  items: ListItem[];
+  /** The chosen Source is no longer in the Vault; `items` is empty. */
+  missingSource: boolean;
+  /** The chosen Subject is no longer in the Vault; `items` is empty. */
+  missingSubject: boolean;
+}
+
 export interface UnresolvedLink {
   target: string;
   count: number;
@@ -1338,7 +1377,8 @@ export type Query =
   | { kind: "placeLinks"; ids: string[] | null }
   | { kind: "borders" }
   | { kind: "regions" }
-  | { kind: "roughBorders" };
+  | { kind: "roughBorders" }
+  | { kind: "listCard"; choices: ListChoices };
 
 /** What the index answered: a tag and the value under it. */
 interface Answer {
@@ -1712,6 +1752,9 @@ export const api = {
   /** A Picture's file as a data URL, or null when the vault does not hold it. */
   readPicture: (target: string) => invoke<string | null>("read_picture", { target }),
   sourceTrail: (id: string) => query<TrailEntry[]>({ kind: "sourceTrail", id }),
+  /** What a Dashboard's List card shows for its choices (spec #616). */
+  listCard: (choices: ListChoices) =>
+    query<ListCard>({ kind: "listCard", choices }),
   /**
    * Every Clipping with the Citation it names, newest first (ADR 0013).
    * `sourceId` narrows to one Source, for its Hub's Clippings section.

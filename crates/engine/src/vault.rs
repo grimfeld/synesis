@@ -3268,6 +3268,7 @@ impl Vault {
             Query::Borders => Answer::Borders(self.borders()?),
             Query::Regions => Answer::Regions(self.index.regions()?),
             Query::RoughBorders => Answer::Ids(self.rough_border_offers()?),
+            Query::ListCard { choices } => Answer::ListCard(self.index.list_card(&choices)?),
         })
     }
 
