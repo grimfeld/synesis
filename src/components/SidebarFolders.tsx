@@ -519,7 +519,7 @@ function FolderLevel({
             className="pr-8"
             style={{ paddingLeft: depth === 0 ? "2rem" : `calc(${indent(depth)} + 1.25rem)` }}
             isActive={activeId === d.id}
-            onClick={s.openDocOnClick(d.id)}
+            {...s.openDocClicks(d.id)}
             title={d.path}
           >
             <TypeDot type={d.type} className="ml-0.5" />

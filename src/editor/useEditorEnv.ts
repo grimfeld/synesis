@@ -28,6 +28,7 @@ export function useEditorEnv(names: NameIndex, setHover: (h: HoverState | null) 
     () => ({
       names,
       onOpenLink: (target, other) => void s.openLink(target, other),
+      tabs: () => s.twoPanesFit,
       onOpenPassage: (p) => s.openPassage(p),
       onPassageHover: (i) =>
         setHover(i ? { kind: "passage", passages: i.p, x: i.x, y: i.y } : null),

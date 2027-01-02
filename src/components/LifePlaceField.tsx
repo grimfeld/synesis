@@ -62,7 +62,7 @@ export function LifePlaceField({ doc, date }: { doc: DocumentPayload; date: Life
         <span data-testid={`${testId}-row`} data-id={place.id} className="inline-flex max-w-full min-w-0 items-center">
           <button
             type="button"
-            onClick={s.openDocOnClick(place.id)}
+            {...s.openDocClicks(place.id)}
             title={place.path}
             className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground"
           >
