@@ -237,6 +237,20 @@ describe("An Artifact's page", () => {
     cy.wrap(opened).should("deep.equal", ["https://example.org/tel-dan"]);
   });
 
+  it("says so when the web address is not one it can open, keeping it as typed", () => {
+    const opened: string[] = [];
+    cy.answer("plugin:opener|open_url", (args) => {
+      opened.push(String(args.url));
+      return null;
+    });
+    open("Tel Dan Stele", { url: "example.org/tel-dan" });
+    cy.get(fact("url", "open")).click();
+    cy.get("[data-testid=hub-artifact-url-refused]").should("be.visible");
+    cy.get(fact("url", "value")).should("have.text", "example.org/tel-dan");
+    cy.wrap(opened).should("deep.equal", []);
+    written("Tel Dan Stele").should("match", /^url: ["']?example\.org\/tel-dan["']?$/m);
+  });
+
   it("sets its kind, and back to none", () => {
     open("Seal of Baruch");
     cy.get(kind).click();

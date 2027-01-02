@@ -915,6 +915,8 @@ export const en = {
     /** On the page, `url` is its web address. */
     url: "Web address",
     open_url: "Open the web address",
+    /** Its button, pressed on an address that is not a web page's. */
+    url_not_web: "Only an address that starts with https:// or http:// opens in the browser.",
     found_placeholder: "1947",
     kept_at_placeholder: "Israel Museum, Jerusalem",
     url_placeholder: "https://…",

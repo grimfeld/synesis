@@ -807,6 +807,7 @@ export const fr: Dict = {
     done: "Terminé",
     url: "Adresse web",
     open_url: "Ouvrir l’adresse web",
+    url_not_web: "Seule une adresse qui commence par https:// ou http:// s’ouvre dans le navigateur.",
     found_placeholder: "1947",
     kept_at_placeholder: "Musée d’Israël, Jérusalem",
     url_placeholder: "https://…",

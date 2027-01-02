@@ -14,9 +14,10 @@ import {
   type Ref,
 } from "react";
 import { ExternalLink, Pencil, Plus } from "lucide-react";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { toast } from "sonner";
 import { api, fmString, type DocumentPayload } from "@/lib/api";
 import { ARTIFACT_KINDS, artifactKind } from "@/lib/artifactKinds";
+import { openExternal } from "@/lib/links";
 import { setField } from "@/lib/frontmatter";
 import { ARTIFACT_TIES } from "@/lib/tieList";
 import { useQuery } from "@/lib/useQuery";
@@ -165,7 +166,12 @@ export function ArtifactFacts({ doc, fm, onFmChange }: Props) {
               label={t.artifact.open_url}
               size="icon-xs"
               data-testid="hub-artifact-url-open"
-              onClick={() => openUrl(url).catch(console.error)}
+              onClick={() => {
+                // Only a web page opens: anything else would do nothing, so it
+                // says why, and the address stays as typed.
+                if (/^https?:\/\//i.test(url)) openExternal(url);
+                else toast.error(t.artifact.url_not_web, { testId: "hub-artifact-url-refused" });
+              }}
             >
               <ExternalLink />
             </IconButton>
