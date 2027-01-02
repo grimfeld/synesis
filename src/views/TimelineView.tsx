@@ -58,6 +58,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { createPortal } from "react-dom";
 import { api, type DatedProperty, type DocType } from "@/lib/api";
 import { fetchTimelineData, type TimelineData } from "@/lib/timelineData";
 import {
@@ -449,6 +450,11 @@ export interface TimelineSource {
   clipId: string;
   /** What a screen reader names the plot. */
   plotLabel: string;
+  /**
+   * Where a Cluster's list is drawn, so it lies above everything around the
+   * Timeline (a card's box is a layer of its own); null to draw it in place.
+   */
+  clusterLayer: HTMLElement | null;
   /** The classes that cap the phone's pick sheet's height. */
   sheetClass: string;
   /** The classes that place the wheel hint in the pinned header. */
@@ -530,6 +536,7 @@ function useMainTimelineSource(): TimelineSource {
     hide: (id) => s.setTimelineFilters(hideLane(id)),
     clipId: "tl-plot",
     plotLabel: t.tl_plot_label,
+    clusterLayer: null,
     sheetClass: "max-h-[50dvh]",
     hintClass: "right-2",
     chrome: { Top: MainTop, RangeNote: MainOutsideDates, Strip: MainStrip, Empty: MainEmpty, NothingShown: MainNothingShown },
@@ -1579,6 +1586,26 @@ export function TimelineBody({ source }: { source: TimelineSource }) {
     refocusIfLost({ preventScroll: true });
   }, [s.dialog]);
 
+  // A Cluster's list; React events from it still reach this view's handlers
+  // when it is drawn in another layer.
+  const clusterCard = cluster && (
+    <ClusterCard
+      state={cluster}
+      onZoom={() => zoomToCluster(cluster.p)}
+      onPick={(p) => choose(p, true)}
+      onClose={(escaped) => {
+        // The card goes with the focus in it: back to the Cluster it came
+        // from after Escape, else to the Timeline (a pick then moves it on).
+        const inCard = document.activeElement?.closest("[data-testid=tl-cluster-card]");
+        setCluster(null);
+        if (!inCard) return;
+        const back = cluster.el;
+        if (escaped && (back instanceof SVGElement || back instanceof HTMLElement) && back.isConnected)
+          back.focus();
+        else host.current?.focus();
+      }}
+    />
+  );
   const chromeProps: TimelineChromeProps = {
     data,
     filters: f,
@@ -1849,24 +1876,7 @@ export function TimelineBody({ source }: { source: TimelineSource }) {
           {pickEls}
         </div>
       )}
-      {cluster && (
-        <ClusterCard
-          state={cluster}
-          onZoom={() => zoomToCluster(cluster.p)}
-          onPick={(p) => choose(p, true)}
-          onClose={(escaped) => {
-            // The card goes with the focus in it: back to the Cluster it came
-            // from after Escape, else to the Timeline (a pick then moves it on).
-            const inCard = document.activeElement?.closest("[data-testid=tl-cluster-card]");
-            setCluster(null);
-            if (!inCard) return;
-            const back = cluster.el;
-            if (escaped && (back instanceof SVGElement || back instanceof HTMLElement) && back.isConnected)
-              back.focus();
-            else host.current?.focus();
-          }}
-        />
-      )}
+      {clusterCard && (source.clusterLayer ? createPortal(clusterCard, source.clusterLayer) : clusterCard)}
     </div>
   );
 }

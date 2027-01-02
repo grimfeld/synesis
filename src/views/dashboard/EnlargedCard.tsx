@@ -3,13 +3,20 @@
 // a Close button, closed with that button, Escape or Back (`useBackToClose`).
 // The page under it stays where it was, the card on it too, and closing it,
 // however it closes, gives the focus back to the card's Enlarge.
-import { useEffect, useId, useRef, useState } from "react";
+import { createContext, useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Expand, X } from "lucide-react";
 import { useBackToClose } from "@/hooks/useBackToClose";
 import { IconButton } from "@/components/IconButton";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n";
+
+/**
+ * The enlarged card's layer, for what its view draws above itself (a
+ * Timeline's Cluster list): the rest of the page is inert meanwhile, so
+ * nothing drawn outside the layer can be reached. Null on the page.
+ */
+export const EnlargedLayer = createContext<HTMLElement | null>(null);
 
 /**
  * Whether a card is enlarged, its Enlarge button's ref, and how to open and
@@ -68,7 +75,12 @@ export function EnlargedCard({
   const t = useT();
   const titleId = useId();
   const root = useRef<HTMLDivElement>(null);
-  const body = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement | null>(null);
+  const [layer, setLayer] = useState<HTMLDivElement | null>(null);
+  const bodyRef = useCallback((el: HTMLDivElement | null) => {
+    body.current = el;
+    setLayer(el);
+  }, []);
   const close = useRef<HTMLButtonElement>(null);
   const onCloseNow = useRef(onClose);
   onCloseNow.current = onClose;
@@ -124,8 +136,8 @@ export function EnlargedCard({
           {t.dashboard.enlarged_close}
         </Button>
       </header>
-      <div ref={body} className="relative min-h-0 min-w-0 flex-1">
-        {children}
+      <div ref={bodyRef} className="relative min-h-0 min-w-0 flex-1">
+        <EnlargedLayer value={layer}>{children}</EnlargedLayer>
       </div>
     </div>,
     document.body,

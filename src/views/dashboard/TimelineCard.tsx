@@ -11,7 +11,7 @@
 // On the page (ticket #633): on a touch screen it rests until tapped, so the
 // page scrolls over it, and Enlarge fills the screen with it (`EnlargedCard`,
 // shared with the Map card).
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Hand, Maximize2 } from "lucide-react";
 import {
   anyTimelineChosen,
@@ -36,7 +36,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { CardSetupProps, CardViewProps } from "./cardKinds";
 import { ChosenLine, type Chip } from "./ChosenLine";
-import { EnlargeButton, EnlargedCard, useEnlarge } from "./EnlargedCard";
+import { EnlargeButton, EnlargedCard, EnlargedLayer, useEnlarge } from "./EnlargedCard";
 import { Part, useDraftPeriod } from "./MapCard";
 import { useTimelineCardData } from "./timelineCardData";
 import { useTimelineCardMatch } from "./useTimelineCardMatch";
@@ -106,13 +106,16 @@ const noPeriod = () => null;
  * Timeline's own rule (Kinds, Dates, title); the Period, Places and Tags are
  * already weighed by the card's rule. Everything is what it shows: its extent,
  * and what may be picked on it. Its pick and folded sections are its own, for
- * as long as it is shown; nothing is added from it, nor hidden by hand.
+ * as long as it is shown; nothing is added from it, nor hidden by hand. Its
+ * box is a layer of its own, so a Cluster's list is drawn on the page, over
+ * every card, or in the enlarged card's layer while enlarged.
  */
 function useCardTimelineSource(data: TimelineData | null, match: DashboardTimelineMatch | null): TimelineSource {
   const t = useT();
   const [pick, setPick] = useState<TimelinePick | null>(null);
   const [folded, setFolded] = useState<DocType[]>([]);
   const ids = useFadeIds();
+  const layer = useContext(EnlargedLayer);
   const rows = match?.rows ?? NO_ROWS;
   const perioded = useMemo(() => ({ rows, undated: 0 }), [rows]);
   return {
@@ -130,6 +133,7 @@ function useCardTimelineSource(data: TimelineData | null, match: DashboardTimeli
     hide: null,
     clipId: `${ids}-plot`,
     plotLabel: t.tl_plot_label,
+    clusterLayer: layer ?? document.body,
     sheetClass: "max-h-[50%]",
     hintClass: "right-2",
     chrome: { Empty: CardTimelineEmpty, NothingShown: CardTimelineOutOfView },
@@ -204,6 +208,8 @@ function useRest(box: React.RefObject<HTMLDivElement | null>, movable: boolean) 
     const elsewhere = (e: PointerEvent) => {
       const node = box.current;
       if (!node || node.contains(e.target as Node)) return;
+      // Its Cluster's list, drawn on the page over the cards, is still the card.
+      if (e.target instanceof Element && e.target.closest("[data-testid=tl-cluster-card]")) return;
       const hadFocus = node.contains(document.activeElement);
       setAwake(false);
       // What the tap lands on takes the focus first; left on nothing, it goes to the wake button.

@@ -236,6 +236,71 @@ describe("Timeline card", () => {
     });
   });
 
+  it("lists a Cluster above the cards below it, on the page and enlarged, and a member listed there is picked", () => {
+    cy.viewport(1280, 900);
+    idsOf("David", "David anointed king").then((id) => {
+      const event = id["David anointed king"];
+      openWithCards("Clusters over cards", [
+        { ...timelineCard("c1", 0, 0, { characters: [id.David] }), w: 4 },
+        { ...timelineCard("c2", 0, 3, { characters: [id.David] }), w: 4 },
+      ]);
+      /** The open list is what lies at its corners and its middle. */
+      const listOnTop = () =>
+        cy.get("[data-testid=tl-cluster-card]").should("be.visible").then(($l) => {
+          const r = $l[0].getBoundingClientRect();
+          const doc = $l[0].ownerDocument;
+          // Inside its rounded corners.
+          const points: [number, number][] = [
+            [r.left + 14, r.top + 14],
+            [r.right - 14, r.top + 14],
+            [r.left + 14, r.bottom - 14],
+            [r.right - 14, r.bottom - 14],
+            [r.left + r.width / 2, r.top + r.height / 2],
+          ];
+          for (const [x, y] of points) expect($l[0].contains(doc.elementFromPoint(x, y)), `the list on top at ${x},${y}`).to.equal(true);
+          return cy.wrap(r);
+        });
+      cardEl("c1").find(`${laneOf(id.David)} [data-testid=tl-subject-name]`).click();
+      cardEl("c1").find(`[data-testid=tl-pick-cluster][data-docs~="${event}"]`).click({ force: true });
+      listOnTop().then((r) => {
+        const below = Cypress.$(cardSel("c2"))[0].getBoundingClientRect();
+        expect(r.bottom, "the list reaches over the card below").to.be.greaterThan(below.top);
+      });
+      cy.get(`[data-testid=tl-cluster-item][data-doc=${event}]`).click();
+      cy.get("[data-testid=tl-cluster-card]").should("not.exist");
+      cardEl("c1").find("[data-testid=tl-event-card]").should("have.attr", "data-event", event);
+      cardEl("c2").find("[data-testid=tl-event-card]").should("not.exist");
+      // Enlarged: listed in the enlarged layer, which Escape closes only after the list.
+      const enlarged = "[data-testid=timeline-card-enlarged]";
+      cardEl("c2").find("[data-testid=timeline-card-enlarge]").click();
+      cy.get(`${enlarged} ${laneOf(id.David)} [data-testid=tl-subject-name]`).click();
+      cy.get(`${enlarged} [data-testid=tl-pick-cluster][data-docs~="${event}"]`).click({ force: true });
+      listOnTop();
+      cy.get(`${enlarged} [data-testid=tl-cluster-card]`).should("exist");
+      cy.get(`[data-testid=tl-cluster-item][data-doc=${event}]`).focus();
+      cy.press(Cypress.Keyboard.Keys.ESC);
+      cy.get("[data-testid=tl-cluster-card]").should("not.exist");
+      cy.get(enlarged).should("be.visible");
+      cy.get(`${enlarged} [data-testid=tl-pick-cluster][data-docs~="${event}"]`).click({ force: true });
+      cy.get(`[data-testid=tl-cluster-item][data-doc=${event}]`).click();
+      cy.get(`${enlarged} [data-testid=tl-event-card]`).should("have.attr", "data-event", event);
+    });
+  });
+
+  it("on a touch screen, stays awake when a member of a Cluster's list is chosen", () => {
+    cy.viewport(1280, 900);
+    idsOf("David", "David anointed king").then((id) => {
+      const event = id["David anointed king"];
+      openWithCards("A Cluster on a tablet", [{ ...timelineCard("c1", 0, 0, { characters: [id.David] }), w: 4 }], touchScreen);
+      cardEl("c1").find("[data-testid=timeline-card-wake]").click();
+      cardEl("c1").find(`${laneOf(id.David)} [data-testid=tl-subject-name]`).click();
+      cardEl("c1").find(`[data-testid=tl-pick-cluster][data-docs~="${event}"]`).click({ force: true });
+      cy.get(`[data-testid=tl-cluster-item][data-doc=${event}]`).click();
+      cardEl("c1").find("[data-testid=tl-event-card]").should("have.attr", "data-event", event);
+      cardEl("c1").find("[data-testid=timeline-card-wake]").should("not.exist");
+    });
+  });
+
   it("keeps its size while it is not yet drawn", () => {
     let release: () => void = () => {};
     const held = new Promise<void>((r) => (release = r));
