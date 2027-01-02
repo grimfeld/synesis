@@ -67,8 +67,9 @@ export function TimelineCardView({ card }: CardViewProps) {
   const match = useTimelineCardMatch(filters, data);
   const { enlarged, button: enlarge, open, close } = useEnlarge();
   const box = useRef<HTMLDivElement>(null);
-  // Something drawn to move: not while it waits, nor when nothing matches.
-  const movable = !!data && !!match && match.rows.length > 0;
+  // Something drawn to move: not while it waits, nor when nothing is left to
+  // draw (the Timeline's own title and Dates filters included).
+  const [movable, setMovable] = useState(false);
   const resting = useRest(box, movable);
   return (
     <div data-testid="timeline-card" className="-m-3 flex h-[calc(100%+1.5rem)] min-w-0 flex-col">
@@ -76,7 +77,7 @@ export function TimelineCardView({ card }: CardViewProps) {
       {/* A usable height whatever the chips above it take; the card's box, drawn or not. */}
       <div ref={box} className="relative isolate min-h-24 min-w-0 flex-1">
         <div className="absolute inset-0" inert={resting.on}>
-          <CardTimeline data={data} match={match} />
+          <CardTimeline data={data} match={match} onLanes={setMovable} />
         </div>
         {resting.on && <TimelineCardWake ref={resting.wakeButton} onWake={resting.wake} />}
         {/* Gone while enlarged: its tooltip, left open, would take the Escape meant for a pick. */}
@@ -92,8 +93,16 @@ export function TimelineCardView({ card }: CardViewProps) {
 }
 
 /** A card's Timeline: the one Timeline drawing, from the card's own source. */
-function CardTimeline({ data, match }: { data: TimelineData | null; match: DashboardTimelineMatch | null }) {
-  return <TimelineBody source={useCardTimelineSource(data, match)} />;
+function CardTimeline({
+  data,
+  match,
+  onLanes,
+}: {
+  data: TimelineData | null;
+  match: DashboardTimelineMatch | null;
+  onLanes?: (any: boolean) => void;
+}) {
+  return <TimelineBody source={{ ...useCardTimelineSource(data, match), onLanes }} />;
 }
 
 const NO_ROWS: DatedProperty[] = [];

@@ -236,6 +236,15 @@ describe("Timeline card", () => {
     });
   });
 
+  it("on a touch screen, says nothing matches with no tap to move over it when only its title empties it", () => {
+    cy.viewport(390, 844);
+    idsOf("David").then((id) => {
+      openWithCards("No David on a phone", [{ ...timelineCard("c1", 0, 0, { characters: [id.David], search: "zzzz" }), w: 4 }], touchScreen);
+      cardEl("c1").find("[data-testid=dashboard-timeline-empty]").should("be.visible");
+      cardEl("c1").find("[data-testid=timeline-card-wake]").should("not.exist");
+    });
+  });
+
   it("lists a Cluster above the cards below it, on the page and enlarged, and a member listed there is picked", () => {
     cy.viewport(1280, 900);
     idsOf("David", "David anointed king").then((id) => {

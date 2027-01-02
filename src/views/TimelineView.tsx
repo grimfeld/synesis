@@ -459,6 +459,8 @@ export interface TimelineSource {
   sheetClass: string;
   /** The classes that place the wheel hint in the pinned header. */
   hintClass: string;
+  /** Told whether there are Lanes to draw, as that changes. */
+  onLanes?: (any: boolean) => void;
   chrome: {
     /** Above the Timeline: its header and filter row. */
     Top?: ComponentType<TimelineChromeProps>;
@@ -800,6 +802,8 @@ export function TimelineBody({ source }: { source: TimelineSource }) {
     [lanesOf, matched, input, rows],
   );
   const anyLanes = allLanes.length > 0;
+  const onLanes = source.onLanes;
+  useEffect(() => onLanes?.(anyLanes), [onLanes, anyLanes]);
   const picked = useMemo(() => (pick ? pickedLane(allLanes, pick) : null), [allLanes, pick]);
   const pickYears = useMemo(() => (picked ? laneYears(picked) : null), [picked]);
   // The picked Event: its mark, and what its card lists, from every Date
