@@ -43,6 +43,13 @@ describe("mergeCards", () => {
     expect(shown(mergeCards([a], [c("a", "Here")], []))).toEqual(["a:Here"]);
   });
 
+  it("drops a card removed there that was only moved here, as the sync does", () => {
+    type Placed = { id: string; title: string; y: number; h: number };
+    const b: Placed = { id: "b", title: "", y: 0, h: 1 };
+    expect(mergeCards([b], [{ ...b, y: 3, h: 2 }], [])).toEqual([]);
+    expect(mergeCards([b], [{ ...b, y: 3, title: "Here" }], [])).toEqual([{ ...b, y: 3, title: "Here" }]);
+  });
+
   it("counts a card equal in every key as unchanged, though not the same object", () => {
     expect(shown(mergeCards([c("a")], [c("a")], [c("a", "There")]))).toEqual(["a:There"]);
   });

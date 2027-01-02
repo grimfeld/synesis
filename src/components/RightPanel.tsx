@@ -805,8 +805,8 @@ function PropertyRow({
         )}
         {links.length === 1 && <OpenLink target={links[0].target} testId={`property-${name}-open`} />}
       </div>
-      {links.length > 1 && (
-        // Several pages: each by its name, on lines of their own.
+      {locked && links.length > 1 && (
+        // Several pages, in a field that can't be used: each by its name.
         <div className={cn(layout.pastLabel, "flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-xs")}>
           {links.map((l) => (
             <OpenLink key={l.target} target={l.target} testId={`property-${name}-open`}>

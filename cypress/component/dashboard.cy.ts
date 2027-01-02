@@ -684,6 +684,19 @@ describe("Dashboard cards on a phone, in a narrow Pane and from the keyboard", (
     });
   });
 
+  it("makes a card taller and shorter without moving the others in the column", () => {
+    cy.viewport(390, 844);
+    openWithCards("Tall study", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0), card("c", 0, 2), card("d", 2, 2)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("a").find("[data-testid=card-taller]").click();
+      cardsSaved(d, "taller saved", (f) => f.cards[0]?.h === 3);
+      shownOrder().should("deep.equal", ["a", "b", "c", "d"]);
+      cardEl("a").find("[data-testid=card-shorter]").click();
+      cardsSaved(d, "shorter saved", (f) => f.cards[0]?.h === 2);
+      shownOrder().should("deep.equal", ["a", "b", "c", "d"]);
+    });
+  });
+
   it("removes a card in one column and moves the focus to the next one shown, else Add card", () => {
     cy.viewport(390, 844);
     openWithCards("Stack removed", (page) => ({ page, cards: [card("c", 0, 2), card("a", 0, 0), card("b", 2, 0)] })).then((d) => {

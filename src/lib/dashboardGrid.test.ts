@@ -8,6 +8,7 @@ import {
   placeNew,
   readingOrder,
   resizeInGrid,
+  resizeInOrder,
   resolveOverlaps,
   restoreAt,
   settle,
@@ -267,6 +268,47 @@ describe("moveInOrder", () => {
     const cards = [box("a", 0, 0), box("b", 0, 1)];
     expect(moveInOrder(cards, "a", -1, 4)).toEqual(cards);
     expect(moveInOrder(cards, "b", 1, 4)).toEqual(cards);
+  });
+});
+
+describe("resizeInOrder", () => {
+  const order = (cards: Box[]) => readingOrder(cards).map((c) => c.id);
+
+  it("makes a card taller without changing what follows what (four 2x2 cards)", () => {
+    const cards = [box("a", 0, 0, 2, 2), box("b", 2, 0, 2, 2), box("c", 0, 2, 2, 2), box("d", 2, 2, 2, 2)];
+    const taller = resizeInOrder(cards, "a", 3, 4);
+    expect(places(taller)).toEqual(["a@0,0 2x3", "b@2,0 2x2", "c@0,3 2x2", "d@2,3 2x2"]);
+    expect(order(resizeInOrder(taller, "a", 2, 4))).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("keeps the reading order and covers nothing, on any layout (seeded)", () => {
+    const { rand, int } = seeded(0x682);
+    for (let run = 0; run < 500; run++) {
+      const cols = rand() < 0.8 ? 4 : int(1, 6);
+      let cards: Box[] = [];
+      for (let n = int(2, 9), k = 0; k < n; k++) {
+        const w = int(1, Math.min(cols, 4));
+        const id = `k${k}`;
+        cards = settle([...cards, box(id, int(0, cols - w), int(0, 6), w, int(1, 3))], id, cols);
+      }
+      for (const c of cards)
+        for (const h of [c.h - 1, c.h + 1]) {
+          if (h < 1) continue;
+          const out = resizeInOrder(cards, c.id, h, cols);
+          const label = JSON.stringify({ run, cols, id: c.id, h, cards: places(cards) });
+          expect(order(out), label).toEqual(order(cards));
+          expect(out.find((o) => o.id === c.id)?.h, label).toBe(h);
+          for (const a of out) {
+            expect(a.x >= 0 && a.y >= 0 && a.x + a.w <= cols, label).toBe(true);
+            for (const b of out) if (a !== b) expect(overlap(a, b), label).toBe(false);
+          }
+        }
+    }
+  });
+
+  it("goes no further than one row, nor than the tallest card", () => {
+    expect(places(resizeInOrder([box("a", 0, 0)], "a", 0, 4))).toEqual(["a@0,0 1x1"]);
+    expect(resizeInOrder([box("a", 0, 0)], "a", MAX_CARD_ROWS + 1, 4)[0].h).toBe(MAX_CARD_ROWS);
   });
 });
 

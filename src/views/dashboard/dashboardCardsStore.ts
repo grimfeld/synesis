@@ -14,6 +14,7 @@
 import { api, type Dashboard, type DashboardCard } from "@/lib/api";
 import { GRID_COLUMNS, resolveOverlaps } from "@/lib/dashboardGrid";
 import { mergeCards } from "@/lib/dashboardMerge";
+import { registerFlush } from "@/lib/pending";
 
 export interface CardsState {
   /** The cards file as read and changed since; null until read, or when it cannot be. */
@@ -63,6 +64,12 @@ function set(e: Entry, state: CardsState) {
   e.state = state;
   for (const l of [...e.listeners]) l();
 }
+
+// A save names a Dashboard, not its Vault: those under way land before the
+// Vault is changed (`releaseVault`), not in the next one.
+registerFlush("dashboard-cards", async () => {
+  await Promise.all([...entries.values()].map((e) => e.chain));
+});
 
 export const dashboardCards = {
   get(key: string): CardsState {

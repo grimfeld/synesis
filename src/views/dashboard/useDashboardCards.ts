@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import type { Dashboard, DashboardCard } from "@/lib/api";
-import { GRID_COLUMNS, NEW_CARD_SIZE, moveInOrder, newCardId, placeNew, readingOrder, restoreAt, sameBox, settle } from "@/lib/dashboardGrid";
+import { GRID_COLUMNS, NEW_CARD_SIZE, moveInOrder, newCardId, placeNew, readingOrder, resizeInOrder, restoreAt, sameBox, settle } from "@/lib/dashboardGrid";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
 import { cardsKey, dashboardCards } from "./dashboardCardsStore";
@@ -28,6 +28,8 @@ export interface DashboardCards {
   place: (id: string, box: Pick<DashboardCard, "x" | "y" | "w" | "h">) => boolean;
   /** Move a card one step up or down in the reading order (one column). Whether anything changed. */
   move: (id: string, step: -1 | 1) => boolean;
+  /** Make a card `h` rows tall, the reading order kept (one column). Whether anything changed. */
+  resizeRows: (id: string, h: number) => boolean;
   /** Remove a card, with Undo in a toast. Gives the id of the card after it as read, else before, if any. */
   remove: (id: string) => string | null;
 }
@@ -90,12 +92,21 @@ export function useDashboardCards(
     return true;
   };
 
-  const move = (cardId: string, step: -1 | 1) => {
-    const all = cards();
-    const next = moveInOrder(all, cardId, step, GRID_COLUMNS);
+  /** Save `next` unless it is `all` unchanged. Whether anything changed. */
+  const saveIfChanged = (all: DashboardCard[], next: DashboardCard[]) => {
     if (next.every((c, i) => c === all[i])) return false;
     save(next);
     return true;
+  };
+
+  const move = (cardId: string, step: -1 | 1) => {
+    const all = cards();
+    return saveIfChanged(all, moveInOrder(all, cardId, step, GRID_COLUMNS));
+  };
+
+  const resizeRows = (cardId: string, h: number) => {
+    const all = cards();
+    return saveIfChanged(all, resizeInOrder(all, cardId, h, GRID_COLUMNS));
   };
 
   const remove = (cardId: string) => {
@@ -125,5 +136,5 @@ export function useDashboardCards(
     return (order[at + 1] ?? order[at - 1])?.id ?? null;
   };
 
-  return { dashboard, failed, retry: () => dashboardCards.load(key, id), add, update, place, move, remove };
+  return { dashboard, failed, retry: () => dashboardCards.load(key, id), add, update, place, move, resizeRows, remove };
 }

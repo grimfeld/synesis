@@ -21,7 +21,7 @@ import {
 import { ArrowDown, ArrowUp, FoldVertical, GripVertical, Plus, Settings2, Trash2, UnfoldVertical } from "lucide-react";
 import { cn } from "cn";
 import type { DashboardCard } from "@/lib/api";
-import { GRID_COLUMNS, GRID_ROW_PX, clampToGrid, isOneColumn, readingOrder, resizeInGrid } from "@/lib/dashboardGrid";
+import { GRID_COLUMNS, GRID_ROW_PX, MAX_CARD_ROWS, clampToGrid, isOneColumn, readingOrder, resizeInGrid } from "@/lib/dashboardGrid";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
 import type { Dict } from "@/i18n/en";
@@ -105,6 +105,8 @@ export interface CardActions {
   place: (id: string, box: Box, control?: CardControl) => void;
   /** One step up or down in one column. */
   move: (id: string, step: -1 | 1, control: CardControl) => void;
+  /** Shorter or taller in one column, `h` rows. */
+  resizeRows: (id: string, h: number, control: CardControl) => void;
   update: (id: string, patch: Partial<DashboardCard>) => void;
   remove: (id: string) => void;
 }
@@ -294,8 +296,7 @@ function CardBox({
   };
   const keys = "ArrowUp ArrowDown ArrowLeft ArrowRight";
   const heightBy = (dh: number, control: CardControl) => {
-    const { x, y, w, h } = resizeInGrid({ id: card.id, ...box, h: box.h + dh }, GRID_COLUMNS);
-    actions.place(card.id, { x, y, w, h }, control);
+    actions.resizeRows(card.id, box.h + dh, control);
     onSaid("height");
   };
   const moveBy = (step: -1 | 1, control: CardControl) => {
@@ -420,6 +421,7 @@ function CardBox({
             label={t.dashboard.card_taller}
             size="icon"
             data-testid="card-taller"
+            disabled={box.h >= MAX_CARD_ROWS}
             onClick={() => heightBy(1, "card-taller")}
           >
             <UnfoldVertical />

@@ -10,6 +10,7 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
+const { flushPending } = await import("@/lib/pending");
 const { cardsKey, dashboardCards } = await import("./dashboardCardsStore");
 
 const card = (id: string, title = ""): DashboardCard => ({ id, kind: "note", title, x: 0, y: 0, w: 1, h: 1, choices: {} });
@@ -58,6 +59,17 @@ describe("dashboardCards", () => {
     await settle();
     expect(saveDashboard).toHaveBeenCalledTimes(2);
     expect(second).not.toHaveBeenCalled();
+  });
+
+  it("has a save under way land before the Vault is changed", async () => {
+    const key = cardsKey(`/vault-${++n}`, "d");
+    dashboardCards.load(key, "d");
+    await settle();
+    let written = false;
+    saveDashboard.mockImplementationOnce(() => new Promise((done) => setTimeout(() => done(void (written = true)), 5)));
+    dashboardCards.save(key, [card("a", "Here")], vi.fn());
+    await flushPending();
+    expect(written).toBe(true);
   });
 
   it("reports a read that fails as failed, and reads again after it", async () => {

@@ -141,11 +141,36 @@ export function readingOrder<C extends GridBox>(cards: readonly C[]): C[] {
 }
 
 /**
+ * `cards` with `target`, the same cards with new places or sizes, laid out in
+ * its order: going down it, each card keeps its place unless it would read
+ * before the card ahead of it or cover a card already placed; then it goes
+ * down until neither. Same order as `cards`; a card that doesn't move is the
+ * same object.
+ */
+function layInOrder<C extends GridBox>(cards: readonly C[], target: readonly C[], cols: number): C[] {
+  const placed: C[] = [];
+  for (const c of target) {
+    let cur = clampToGrid(c, cols);
+    const prev = placed[placed.length - 1];
+    if (prev && (cur.y < prev.y || (cur.y === prev.y && cur.x <= prev.x))) cur = { ...cur, y: cur.x > prev.x ? prev.y : prev.y + 1 };
+    placed.push(pushBelow(cur, placed));
+  }
+  const moved = new Map(placed.map((c) => [c.id, c]));
+  return cards.map((c) => keepIfSame(c, moved.get(c.id) ?? c));
+}
+
+/**
+ * The cards once `id` is `h` rows tall, in one column: the cards after it go
+ * down as they must (`layInOrder`), and the reading order stays as it was.
+ */
+export function resizeInOrder<C extends GridBox>(cards: readonly C[], id: string, h: number, cols: number = GRID_COLUMNS): C[] {
+  return layInOrder(cards, readingOrder(cards).map((c) => (c.id === id ? { ...c, h: rows(h) } : c)), cols);
+}
+
+/**
  * The cards once `id` went one step up (`-1`) or down (`1`) in the reading
  * order: the two cards trade places, and no other card changes its place in
- * that order. Going down the new order, each card keeps its place unless it
- * would read before the card ahead of it or cover a card already placed;
- * then it goes down until neither. Nothing changes at either end.
+ * that order (`layInOrder`). Nothing changes at either end.
  */
 export function moveInOrder<C extends GridBox>(cards: readonly C[], id: string, step: -1 | 1, cols: number = GRID_COLUMNS): C[] {
   const order = readingOrder(cards);
@@ -153,22 +178,10 @@ export function moveInOrder<C extends GridBox>(cards: readonly C[], id: string, 
   const j = i + step;
   if (i < 0 || j < 0 || j >= order.length) return [...cards];
   const target = [...order];
-  [target[i], target[j]] = [order[j], order[i]];
-  const spot = new Map<C, { x: number; y: number }>([
-    [order[i], { x: order[j].x, y: order[j].y }],
-    [order[j], { x: order[i].x, y: order[i].y }],
-  ]);
-  const placed: GridBox[] = [];
-  const moved = new Map<C, C>();
-  for (const c of target) {
-    let cur = clampToGrid({ ...c, ...spot.get(c) }, cols);
-    const prev = placed[placed.length - 1];
-    if (prev && (cur.y < prev.y || (cur.y === prev.y && cur.x <= prev.x))) cur = { ...cur, y: cur.x > prev.x ? prev.y : prev.y + 1 };
-    cur = pushBelow(cur, placed);
-    placed.push(cur);
-    moved.set(c, cur);
-  }
-  return cards.map((c) => keepIfSame(c, moved.get(c)!));
+  // Each of the two at the other's place.
+  target[i] = { ...order[j], x: order[i].x, y: order[i].y };
+  target[j] = { ...order[i], x: order[j].x, y: order[j].y };
+  return layInOrder(cards, target, cols);
 }
 
 /** Below this width, in pixels, the grid's four columns are too narrow: one column. */

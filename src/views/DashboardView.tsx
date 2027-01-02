@@ -119,6 +119,9 @@ export function DashboardView({ id }: { id: string }) {
   const moveCard = (card: string, step: -1 | 1, control: CardControl) => {
     if (cards.move(card, step)) focusNext.current = { card, control };
   };
+  const resizeCardRows = (card: string, h: number, control: CardControl) => {
+    if (cards.resizeRows(card, h)) focusNext.current = { card, control };
+  };
   const removeCard = (card: string) => {
     const next = cards.remove(card);
     focusNext.current = next ? { card: next } : "add";
@@ -288,7 +291,7 @@ export function DashboardView({ id }: { id: string }) {
               <CardGrid
                 cards={cards.dashboard.cards}
                 editing={editing}
-                actions={{ place: placeCard, move: moveCard, update: cards.update, remove: removeCard }}
+                actions={{ place: placeCard, move: moveCard, resizeRows: resizeCardRows, update: cards.update, remove: removeCard }}
               />
             ))}
           {cards.failed && (
