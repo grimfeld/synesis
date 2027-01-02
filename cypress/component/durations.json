@@ -1,5 +1,6 @@
 {
   "add-property.cy.ts": 9,
+  "artifacts.cy.ts": 12,
   "dashboard.cy.ts": 13,
   "dashboards.cy.ts": 12,
   "link-places.cy.ts": 31,
