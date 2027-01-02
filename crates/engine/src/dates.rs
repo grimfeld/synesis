@@ -125,19 +125,40 @@ impl BibleDate {
     /// most helpful reason it is not one.
     ///
     /// A single Date is tried first, so every text read before a range could
-    /// be still reads the same: "Nisan 14-33 CE" is one day, not a range.
+    /// be still reads the same: "Nisan 14-33 CE" is one day, not a range, and
+    /// "Nisan 14-33 CE?" is that day with its "?" in the wrong place.
     fn parse_parts(text: &str) -> Result<Parsed, DateError> {
         let text = without_notes(text);
-        let single = parse_single(&text);
-        if single.is_ok() {
-            return single;
+        match parse_single(&text) {
+            Ok(parsed) => Ok(parsed),
+            Err(Single {
+                error,
+                guess_misplaced: true,
+            }) => Err(error),
+            Err(Single { error, .. }) => parse_range(&text).unwrap_or(Err(error)),
         }
-        parse_range(&text).unwrap_or(single)
+    }
+}
+
+/// Why a text is not one Date.
+struct Single {
+    error: DateError,
+    /// The text is one Date but for a "?" after its era, so it is no range
+    /// either.
+    guess_misplaced: bool,
+}
+
+impl From<DateError> for Single {
+    fn from(error: DateError) -> Single {
+        Single {
+            error,
+            guess_misplaced: false,
+        }
     }
 }
 
 /// One Date, or one century, with no range separator of its own.
-fn parse_single(text: &str) -> Result<Parsed, DateError> {
+fn parse_single(text: &str) -> Result<Parsed, Single> {
     let cleaned = clean(text);
     let as_typed = join_adar(cleaned.split_whitespace().collect());
     let mut tokens = as_typed.clone();
@@ -154,16 +175,21 @@ fn parse_single(text: &str) -> Result<Parsed, DateError> {
             }
             // A single Date's "?" sits on its year, as it always has: after
             // the era it is only for a century or a range.
+            let single = read_tokens(before, bce);
             if trailing_guess {
-                return Err(no_era(&as_typed));
+                return Err(Single {
+                    error: no_era(&as_typed),
+                    guess_misplaced: single.is_ok(),
+                });
             }
-            read_tokens(before, bce).map(|(date, hebrew_month)| Parsed {
+            let (date, hebrew_month) = single?;
+            Ok(Parsed {
                 date,
                 hebrew_month,
                 reckoning,
             })
         }
-        None => Err(no_era(&tokens)),
+        None => Err(no_era(&tokens).into()),
     }
 }
 
@@ -1354,6 +1380,8 @@ mod tests {
         assert_eq!(read("1513 BCE ?"), Err(Unreadable));
         assert_eq!(read("1513 av. n. è. ?"), Err(Unreadable));
         assert_eq!(read("14 Nisan 33 CE?"), Err(NoEra));
+        assert_eq!(read("Nisan 14-33 CE?"), Err(NoEra));
+        assert_eq!(read("April 1–30 CE?"), Err(NoEra));
         assert_eq!(range("c. 180 – c. 100 BCE?"), (-179, -99, Certainty::Guess));
         assert_eq!(range("3rd century BCE?"), (-299, -200, Certainty::Guess));
     }
