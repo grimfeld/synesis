@@ -21,16 +21,11 @@
 // in a narrow Pane's column on a computer, it changes nothing. When the layout switches (a tablet turned), the card at
 // the top of the page stays where it was.
 //
-// Stuck, the pinned card folds to its title with its chevron, and opens with
-// it again; that is not kept, so it is open when the Dashboard opens. It folds
-// by itself while a box in another card has the focus, and opens after unless
-// the person had folded it (after the press that took the focus away, if one
-// did, so the press lands where it was aimed). Its height limit follows what a phone's keyboard
-// leaves of the page (`visualViewport`), all of it while a box in the card
-// itself is typed in, and the box typed in, what the
-// keyboard focused in another card, or the control a move kept the focus on,
-// is scrolled out from under it.
+// Stuck, the pinned card folds to its title with its chevron, by itself while
+// a box in another card is typed in, and keeps clear of what has the focus:
+// `usePinnedCard.ts`. Set up on a folded card opens it.
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -43,11 +38,13 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, FoldVertical, GripVertical,
 import { cn } from "cn";
 import type { DashboardCard } from "@/lib/api";
 import { GRID_COLUMNS, GRID_ROW_PX, HANDHELD_QUERY, MAX_CARD_ROWS, clampToGrid, isOneColumn, resizeInGrid } from "@/lib/dashboardGrid";
-import { columnOrder, pinnedMaxPx } from "@/lib/dashboardPin";
+import { columnOrder } from "@/lib/dashboardPin";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
 import type { Dict } from "@/i18n/en";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useMediaQuery } from "@/hooks/use-media-query";
+import { useBoxSize } from "@/hooks/use-box-size";
 import { IconButton } from "@/components/IconButton";
 import { Button } from "@/components/ui/button";
 import {
@@ -60,6 +57,7 @@ import { Input } from "@/components/ui/input";
 import { CARD_KINDS, cardKind } from "./cardKinds";
 import { usePageScroller } from "./pageScroller";
 import { MapCardDataProvider } from "./mapCardData";
+import { isTypedIn, usePinnedCard } from "./usePinnedCard";
 
 /** Space between cells, in pixels. */
 const GAP_PX = 12;
@@ -154,94 +152,6 @@ function saying(t: Dict, said: { id: string; what: Said } | null, cards: Dashboa
   return t.dashboard.card_position(columnOrder(cards, stuck).indexOf(c) + 1, cards.length);
 }
 
-/** The grid's own width, as laid out: null until measured. */
-function useWidth(el: React.RefObject<HTMLElement | null>) {
-  const [width, setWidth] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const node = el.current;
-    if (!node) return;
-    setWidth(node.getBoundingClientRect().width);
-    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
-    ro.observe(node);
-    return () => ro.disconnect();
-  }, [el]);
-  return width;
-}
-
-/** Whether the media query matches, following it as it changes. */
-function useMedia(query: string) {
-  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const mql = window.matchMedia(query);
-    const onChange = () => setMatches(mql.matches);
-    onChange();
-    mql.addEventListener("change", onChange);
-    return () => mql.removeEventListener("change", onChange);
-  }, [query]);
-  return matches;
-}
-
-/** The inner size of `el`, as laid out: null until measured, or without it. */
-function useBoxSize(el: HTMLElement | null) {
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-  useLayoutEffect(() => {
-    if (!el) return setSize(null);
-    const measure = () => setSize((was) => (was?.width === el.clientWidth && was.height === el.clientHeight ? was : { width: el.clientWidth, height: el.clientHeight }));
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [el]);
-  return size;
-}
-
-/**
- * How much of `el` is seen from its top down, when a phone's keyboard covers
- * the bottom of the page but only shrinks the visual viewport (iOS): null
- * without it.
- */
-function useSeenHeight(el: HTMLElement | null) {
-  const [height, setHeight] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const vv = window.visualViewport;
-    if (!el || !vv) return setHeight(null);
-    const measure = () => setHeight(Math.max(0, Math.round(vv.offsetTop + vv.height - el.getBoundingClientRect().top)));
-    measure();
-    vv.addEventListener("resize", measure);
-    vv.addEventListener("scroll", measure);
-    return () => {
-      vv.removeEventListener("resize", measure);
-      vv.removeEventListener("scroll", measure);
-    };
-  }, [el]);
-  return height;
-}
-
-const NOT_TYPED = "[type=button],[type=checkbox],[type=radio],[type=submit],[type=reset],[type=range],[type=color],[type=file],[type=image],[type=hidden]";
-
-/** `el`, when it is inside a card other than the stuck one. */
-function inOtherCard(el: EventTarget | null): el is HTMLElement {
-  return el instanceof HTMLElement && !!el.closest("[data-testid=dashboard-card]") && !el.closest("[data-stuck=true]");
-}
-
-/** Whether `el` is a box to type in, which brings up a phone's or a tablet's keyboard. */
-function isTypedIn(el: EventTarget | null): el is HTMLElement {
-  if (!(el instanceof HTMLElement)) return false;
-  if (el.isContentEditable) return true;
-  const field = el instanceof HTMLInputElement ? !el.matches(NOT_TYPED) : el instanceof HTMLTextAreaElement;
-  return field && !(el as HTMLInputElement).readOnly && !(el as HTMLInputElement).disabled;
-}
-
-/** The box being typed in, when `el` is one inside a card other than the stuck one. */
-function typedIn(el: EventTarget | null): HTMLElement | null {
-  return inOtherCard(el) && isTypedIn(el) ? el : null;
-}
-
-/** The box being typed in, when `el` is one inside the stuck card. */
-function typedInStuck(el: EventTarget | null): HTMLElement | null {
-  return isTypedIn(el) && !!el.closest("[data-stuck=true]") ? el : null;
-}
-
 /**
  * `now`, except that it keeps what it was while `held`: a tablet's keyboard
  * shrinks the window, which can then read as sideways (`orientation` follows
@@ -252,61 +162,6 @@ function useKeptWhile(now: boolean, held: boolean) {
   const kept = useRef(now);
   if (!held) kept.current = now;
   return kept.current;
-}
-
-/** How long after a press is let go its click may still come (a tap's, on a touch screen). */
-const CLICK_AFTER_RELEASE_MS = 400;
-
-/**
- * Follows the box typed in (`setTyping`), except that a typing ended by a
- * press (a tap on another card's button) ends only once the press is over,
- * after its click: the pinned card opening at once would move the button away
- * before the press lands. A mouse takes the focus on the way down, a finger
- * after it is lifted, before the click. A focus moved from the keyboard ends
- * it at once.
- */
-function useTypingEndsAfterPress(setTyping: (el: HTMLElement | null) => void) {
-  // Between a press going down and its click (or CLICK_AFTER_RELEASE_MS after it is let go).
-  const inPress = useRef(false);
-  const ended = useRef(false);
-  const set = useRef(setTyping);
-  set.current = setTyping;
-  useEffect(() => {
-    let timer: number | undefined;
-    const end = () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("click", end);
-      inPress.current = false;
-      if (!ended.current) return;
-      ended.current = false;
-      set.current(null);
-    };
-    const down = () => {
-      end();
-      inPress.current = true;
-    };
-    const up = () => {
-      if (!inPress.current) return;
-      window.clearTimeout(timer);
-      window.addEventListener("click", end);
-      timer = window.setTimeout(end, CLICK_AFTER_RELEASE_MS);
-    };
-    window.addEventListener("pointerdown", down, true);
-    window.addEventListener("pointerup", up, true);
-    window.addEventListener("pointercancel", end, true);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("click", end);
-      window.removeEventListener("pointerdown", down, true);
-      window.removeEventListener("pointerup", up, true);
-      window.removeEventListener("pointercancel", end, true);
-    };
-  }, []);
-  return (el: HTMLElement | null) => {
-    if (el === null && inPress.current) return void (ended.current = true);
-    ended.current = false;
-    setTyping(el);
-  };
 }
 
 /**
@@ -362,19 +217,21 @@ export function CardGrid({
   actions: CardActions;
 }) {
   const t = useT();
-  const grid = useRef<HTMLDivElement>(null);
+  const grid = useRef<HTMLDivElement | null>(null);
+  const [gridEl, setGridEl] = useState<HTMLDivElement | null>(null);
+  const gridRef = useCallback((el: HTMLDivElement | null) => {
+    grid.current = el;
+    setGridEl(el);
+  }, []);
   // A box in the grid has the focus, the keyboard may be up.
   const [boxFocused, setBoxFocused] = useState(false);
-  const handheld = useKeptWhile(useMedia(HANDHELD_QUERY), boxFocused);
+  const handheld = useKeptWhile(useMediaQuery(HANDHELD_QUERY), boxFocused);
   const phone = useIsMobile();
-  const column = isOneColumn({ phone, handheld, width: useWidth(grid) });
+  const column = isOneColumn({ phone, handheld, width: useBoxSize(gridEl)?.width ?? null });
   // The pinned card, when it sticks at the top: in a phone's or a handheld
   // screen's column, not in a narrow Pane's on a computer.
   const stuckId = column && (phone || handheld) ? pinned : null;
   const scroller = usePageScroller();
-  const box = useBoxSize(scroller);
-  const seen = useSeenHeight(scroller);
-  const view = box && { width: box.width, height: seen === null ? box.height : Math.min(box.height, seen) };
   useKeptPlace(grid, scroller, column ? "column" : "grid");
   // The place a card is being dragged to, drawn until it is let go.
   const [drag, setDrag] = useState<{ id: string; box: Box } | null>(null);
@@ -382,67 +239,23 @@ export function CardGrid({
   const shown = column ? columnOrder(cards, stuckId) : cards;
   // In one column the cards under the stuck one are arranged among themselves.
   const arranged = shown.filter((c) => c.id !== stuckId);
-  // A box in the stuck card itself typed in: the card may take all that is
-  // seen (what a phone's keyboard leaves) until the focus leaves it.
-  const [typingInStuck, setTypingInStuck] = useState<HTMLElement | null>(null);
-  const followStuckFocus = useTypingEndsAfterPress(setTypingInStuck);
-  // Stuck at the top, the pinned card is no taller than this.
-  const stuckPx = stuckId !== null ? (view ? (typingInStuck ? view.height : pinnedMaxPx(view)) : 0) : null;
-  // The pinned card folded by hand (its id), and the box typed in elsewhere.
-  const [foldedByHand, setFoldedByHand] = useState<string | null>(null);
-  const [typing, setTyping] = useState<HTMLElement | null>(null);
-  // A fold by hand is forgotten once the card is unpinned: pinned again, it is open.
-  const [foldedPin, setFoldedPin] = useState(pinned);
-  if (foldedPin !== pinned) {
-    setFoldedPin(pinned);
-    setFoldedByHand(null);
-  }
-  const folded = stuckPx !== null && (foldedByHand === pinned || typing !== null);
-  const followFocus = useTypingEndsAfterPress(setTyping);
-  // What the keyboard focused in another card (`:focus-visible`), a button reached with Tab.
-  const [keyFocus, setKeyFocus] = useState<HTMLElement | null>(null);
-  // The box typed in, or what the keyboard focused, comes out from under the
-  // stuck card, once it has folded or opened (WCAG 2.4.11, Focus Not Obscured).
-  const clear = typing ?? keyFocus;
-  const clearOut = (el: Element | null) => {
-    const over = grid.current?.querySelector<HTMLElement>("[data-stuck=true]");
-    if (!scroller || !over || !inOtherCard(el) || !el.isConnected) return;
-    const under = over.getBoundingClientRect().bottom + GAP_PX - el.getBoundingClientRect().top;
-    if (under > 0) scroller.scrollTop -= under;
-  };
-  const clearOutRef = useRef(clearOut);
-  clearOutRef.current = clearOut;
-  useLayoutEffect(() => clearOutRef.current(clear), [clear, folded, stuckPx, scroller]);
-  // A move keeps the focus on the control pressed, by keyboard or pointer, or
-  // the page hands it to its pair (in its own effect, after this one): that
-  // control comes out from under the stuck card too, wherever the move took it.
-  const order = shown.map((c) => c.id).join();
-  const lastOrder = useRef(order);
-  useEffect(() => {
-    if (lastOrder.current === order) return;
-    lastOrder.current = order;
-    queueMicrotask(() => clearOutRef.current(document.activeElement));
-  }, [order]);
+  const pin = usePinnedCard({ pinned, stuckId, order: shown.map((c) => c.id).join(), grid, scroller, gap: GAP_PX });
   return (
     <MapCardDataProvider on={cards.some((c) => c.kind === "map")}>
       <div
-        ref={grid}
+        ref={gridRef}
         data-testid="dashboard-grid"
         data-layout={column ? "column" : "grid"}
         data-columns={column ? 1 : GRID_COLUMNS}
         data-row-px={GRID_ROW_PX + GAP_PX}
         className="grid min-w-0"
         onFocus={(e) => {
-          followFocus(typedIn(e.target));
-          followStuckFocus(typedInStuck(e.target));
+          pin.onFocus(e);
           setBoxFocused(isTypedIn(e.target));
-          setKeyFocus(inOtherCard(e.target) && e.target.matches(":focus-visible") ? e.target : null);
         }}
         onBlur={(e) => {
-          followFocus(typedIn(e.relatedTarget));
-          followStuckFocus(typedInStuck(e.relatedTarget));
+          pin.onBlur(e);
           setBoxFocused(!!grid.current?.contains(e.relatedTarget as Node | null) && isTypedIn(e.relatedTarget));
-          if (!grid.current?.contains(e.relatedTarget as Node | null)) setKeyFocus(null);
         }}
         style={{
           gridTemplateColumns: column ? "minmax(0, 1fr)" : `repeat(${GRID_COLUMNS}, minmax(0, 1fr))`,
@@ -458,9 +271,9 @@ export function CardGrid({
             card={c}
             box={drag?.id === c.id ? drag.box : clampToGrid(c, GRID_COLUMNS)}
             pinned={c.id === pinned}
-            stuckPx={c.id === stuckId ? stuckPx : null}
-            folded={c.id === pinned && folded}
-            onFold={(fold) => setFoldedByHand(fold ? c.id : null)}
+            stuckPx={c.id === stuckId ? pin.stuckPx : null}
+            folded={c.id === pinned && pin.folded}
+            onFold={pin.onFold}
             editing={editing}
             column={column ? { first: arranged[0] === c, last: arranged[arranged.length - 1] === c, overPinned: stuckId !== null } : null}
             actions={actions}
