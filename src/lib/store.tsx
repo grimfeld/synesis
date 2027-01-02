@@ -291,6 +291,12 @@ interface Store {
   openLink: (target: string, other?: boolean) => Promise<void>;
   /** A click handler opening `id` (at `section`): in the other Pane on Cmd/Ctrl-click (spec #35). */
   openDocOnClick: (id: string, section?: SectionPath) => (e: ModifierClick) => void;
+  /**
+   * A click handler opening view `v` from a page's button (Show on map, the
+   * local graph…): in the other Pane on Cmd/Ctrl-click, the page staying in
+   * its own (#604); in place on a plain click or where two Panes don't fit.
+   */
+  openViewOnClick: (v: View) => (e: ModifierClick) => void;
   /** A click handler following a link: in the other Pane on Cmd/Ctrl-click. */
   openLinkOnClick: (target: string) => (e: ModifierClick) => void;
   openPassage: (p: PassageInfo) => Promise<void>;
@@ -909,6 +915,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (id: string, section?: SectionPath) => (e: ModifierClick) => openDoc(id, otherPane(e), section),
     [openDoc],
   );
+  const openViewOnClick = useCallback(
+    (v: View) => (e: ModifierClick) => (otherPane(e) ? openInOther : navigate)(v),
+    [navigate, openInOther],
+  );
   const openLinkOnClick = useCallback(
     (target: string) => (e: ModifierClick) => void openLink(target, otherPane(e)).catch(console.error),
     [openLink],
@@ -971,6 +981,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     openDoc,
     openLink,
     openDocOnClick,
+    openViewOnClick,
     openLinkOnClick,
     openPassage,
     openScripture,

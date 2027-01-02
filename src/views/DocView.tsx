@@ -8,8 +8,6 @@ import {
   useState,
 } from "react";
 import {
-  ArrowLeft,
-  ArrowRight,
   CircleAlert,
   Code,
   CircleHelp,
@@ -36,6 +34,7 @@ import { useEditorEnv } from "@/editor/useEditorEnv";
 import { DocHeader } from "@/components/DocHeader";
 import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { IconButton } from "@/components/IconButton";
+import { HistoryButtons } from "@/components/HistoryButtons";
 import { RightPanel } from "@/components/RightPanel";
 import { clippingCitation, clippingSourceName } from "@/lib/linkText";
 import { placesOfDocument } from "@/lib/placesOf";
@@ -234,9 +233,8 @@ export function DocView({ id }: { id: string }) {
   // Show Places on map (#563): the Places its text links to; off when there are none.
   const placesOf = placesOfDocument(doc);
   const placesLabel = placesOf ? t.places_on_map : t.places_on_map_none;
-  const showPlaces = () => {
-    if (placesOf) s.navigate({ kind: "map", places: placesOf });
-  };
+  // Cmd/Ctrl-click opens the Map beside the page (#604); a menu entry opens it in place.
+  const placesMap = placesOf ? ({ kind: "map", places: placesOf } as const) : null;
 
   // The talk: title, Properties and the editor, scrolling as one. Shared by
   // the Talk tab and the left side of a split.
@@ -292,23 +290,7 @@ export function DocView({ id }: { id: string }) {
               className="mx-1 data-vertical:h-4 data-vertical:self-center"
             />
           )}
-          <IconButton
-            label={t.back}
-            data-testid="doc-back"
-            shortcut={formatShortcut("Alt+ArrowLeft").join(" ")}
-            disabled={!s.canBack}
-            onClick={s.back}
-          >
-            <ArrowLeft />
-          </IconButton>
-          <IconButton
-            label={t.forward}
-            shortcut={formatShortcut("Alt+ArrowRight").join(" ")}
-            disabled={!s.canForward}
-            onClick={s.forward}
-          >
-            <ArrowRight />
-          </IconButton>
+          <HistoryButtons testid="doc" />
           {!isMobile && <TypeDot type={sum.type} className="mx-1.5" />}
           <span
             className="min-w-0 flex-1 truncate text-sm text-muted-foreground"
@@ -378,7 +360,7 @@ export function DocView({ id }: { id: string }) {
             <IconButton
               label={t.local_graph}
               data-testid="open-local-graph"
-              onClick={() => s.navigate({ kind: "graph", focus: id })}
+              onClick={s.openViewOnClick({ kind: "graph", focus: id })}
             >
               <Waypoints />
             </IconButton>
@@ -390,7 +372,7 @@ export function DocView({ id }: { id: string }) {
               data-testid="doc-places-map"
               aria-disabled={!placesOf}
               className={cn(!placesOf && "opacity-50")}
-              onClick={showPlaces}
+              onClick={placesMap ? s.openViewOnClick(placesMap) : undefined}
             >
               <MapPin />
             </IconButton>
@@ -465,7 +447,7 @@ export function DocView({ id }: { id: string }) {
                 <DropdownMenuItem
                   data-testid="doc-places-map"
                   disabled={!placesOf}
-                  onSelect={showPlaces}
+                  onSelect={() => placesMap && s.navigate(placesMap)}
                 >
                   <MapPin />
                   {placesLabel}

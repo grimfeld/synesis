@@ -110,4 +110,4 @@ npm run test:e2e                           # whole user tasks on the real app (d
 node scripts/ui-smoke.mjs '<steps>'        # headless UI run against the dev app (see CLAUDE.md)
 ```
 
-`examples/sample-vault` is a small vault to open on first launch: two Notes, a Clipping, a Composition with an embedded Clipping, a nested Source, a Character, two Places with coordinates and a Concept. Opening it materialises the Scripture pages it mentions.
+`examples/sample-vault` is a small vault to open on first launch: two Notes, a Clipping, a Composition with an embedded Clipping, a nested Source, a Person, two Places with coordinates and a Concept. Opening it materialises the Scripture pages it mentions.

@@ -172,6 +172,51 @@ describe("a name the Vault already knows apart from case or accents", () => {
   });
 });
 
+describe("People, the word the user reads for `characters` (#593)", () => {
+  const vault: Record<string, PropertyType> = { ...types, characters: "list" };
+
+  it("is the built-in `characters`, in any case", () => {
+    for (const raw of ["People", "people", "PEOPLE", " pEoPle "]) {
+      expect(checkNewProperty(raw, vault)).toEqual({ ok: true, name: "characters", known: "list" });
+    }
+  });
+
+  it("is the Vault's own `people` Property when it has one", () => {
+    const own: Record<string, PropertyType> = { ...vault, people: "text" };
+    expect(checkNewProperty("People", own)).toEqual({ ok: true, name: "people", known: "text" });
+  });
+
+  it("reads no other word as a built-in", () => {
+    for (const raw of ["constructor", "toString", "__proto__", "Person"]) {
+      expect(checkNewProperty(raw, vault)).toEqual({ ok: true, name: raw, known: undefined });
+    }
+  });
+
+  it("leaves Characters as it was", () => {
+    expect(checkNewProperty("Characters", vault)).toEqual({
+      ok: true,
+      name: "characters",
+      known: "list",
+    });
+  });
+
+  it("is refused as a Date, as `characters` is", () => {
+    expect(checkNewProperty("People", vault, "date")).toEqual({
+      ok: false,
+      reason: "taken",
+      name: "characters",
+      type: "list",
+      typed: "People",
+    });
+  });
+
+  it("is named as the user typed it when refused, not as `characters`", () => {
+    const message = nameProblem(checkNewProperty(" people ", vault, "date"), en);
+    expect(message).toContain("“people”");
+    expect(message).not.toContain("characters");
+  });
+});
+
 describe("nameTyped", () => {
   const types: Record<string, PropertyType> = { kind: "text" };
   it("is the trimmed name, whether or not it can be added", () => {

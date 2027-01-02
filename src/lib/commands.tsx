@@ -40,6 +40,7 @@ import {
   Merge,
 } from "lucide-react";
 import { api, CREATABLE_TYPES, WRITING_TYPES, type DocType } from "@/lib/api";
+import { typeAliases } from "@/lib/paletteQuery";
 import { placesOfDocument, placesOfScripture } from "@/lib/placesOf";
 import { useStore } from "@/lib/store";
 import { useHasKin } from "@/lib/useHasKin";
@@ -59,6 +60,7 @@ import { SOURCE_URL, openExternal } from "@/lib/links";
 import { toast } from "sonner";
 import { whenBoard } from "@/lib/activeBoard";
 import { openStudyNote } from "@/lib/openStudyNote";
+import { focusOpenedPane } from "@/lib/focusPane";
 import {
   EDITOR_COMMANDS,
   getActiveEditor,
@@ -109,7 +111,10 @@ export function paneCommands(
       group: "navigate",
       icon: SquareSplitHorizontal,
       keywords: "pane split side by side two documents beside open other",
-      run: () => s.openInOther(s.view),
+      run: () => {
+        s.openInOther(s.view);
+        focusOpenedPane();
+      },
     });
   if (s.view.kind === "doc" && windows) {
     const id = s.view.id;
@@ -232,7 +237,8 @@ export function useCommands(): Command[] {
         group: "create",
         icon: TYPE_ICON[type] ?? FilePlus,
         shortcut: type === "note" ? "Mod+N" : undefined,
-        keywords: t.types_plural[type],
+        // The stored names too: "characters" still finds New Person (spec #593).
+        keywords: [t.types_plural[type], ...typeAliases(type)].join(" "),
         run: () => s.setDialog({ kind: "new", type }),
       });
     }

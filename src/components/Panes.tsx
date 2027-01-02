@@ -24,6 +24,7 @@ import { shownPanes, type PaneIndex } from "@/lib/panes";
 import { clampRatio, splitFits } from "@/lib/split";
 import { Divider } from "@/components/SplitPanes";
 import { IconButton } from "@/components/IconButton";
+import { focusOpenedPane } from "@/lib/focusPane";
 
 const PanelSlotContext = createContext<HTMLElement | null>(null);
 
@@ -120,20 +121,25 @@ export function Panes({ view }: { view: ReactNode }) {
 }
 
 /**
- * A Pane's own buttons, for a view's header: open what it shows in the other
- * Pane where two fit, and close this Pane while two are showing.
+ * A Pane's own buttons, for a document's or a whole-pane view's header: open
+ * what it shows in the other Pane where two fit, and close this Pane while
+ * two are showing.
  */
-export function PaneButtons({ openOther = true }: { openOther?: boolean }) {
+export function PaneButtons() {
   const s = useStore();
   const t = useT();
   const pane = usePane();
   return (
     <>
-      {openOther && s.twoPanesFit && (
+      {s.twoPanesFit && (
         <IconButton
           label={t.pane_open_other}
           data-testid="pane-open-other"
-          onClick={() => s.openInOther(s.view)}
+          onClick={(e) => {
+            const button = e.currentTarget;
+            s.openInOther(s.view);
+            focusOpenedPane(button);
+          }}
         >
           <SquareSplitHorizontal />
         </IconButton>

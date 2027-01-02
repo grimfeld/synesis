@@ -75,7 +75,7 @@ _Avoid_: Reference (overloaded with Source), title (a Clipping has none)
 ### Things the writing points at
 
 **Subject**:
-A thing in the Bible's world that Notes, Clippings and Compositions refer to. Every Subject has its own page with backlinks and a place in the graph. Subjects are either Scripture (Book, Chapter, Verse) or Topical (Place, Character, Concept, Event, Journey).
+A thing in the Bible's world or in its history since that Notes, Clippings and Compositions refer to. Every Subject has its own page with backlinks and a place in the graph. Subjects are either Scripture (Book, Chapter, Verse) or Topical (Place, Person, Concept, Event, Journey).
 _Avoid_: Entity, topic page, node
 
 **Alias**:
@@ -112,7 +112,7 @@ A Mention that isn't: text in another document that matches this Hub's name or o
 _Avoid_: Unlinked reference, ghost link, potential backlink
 
 **Linkable**:
-A name in the document being written that matches a Topical Subject or a Source and is not yet a Mention. Shown while writing, so the user can turn it into a Mention in place. A Bible place the document names and the Vault does not hold is not a Linkable, since there is no page to link yet; it is offered beside them, and linking it makes the Place. A name counts only as a whole word, though a French elision before it does not hide it ("d'Israël", "l'Égypte"); a longer word containing it ("Pauline" for Paul) is not that name, and needs an Alias. A name inside a Passage is never Linkable, and never an Unlinked mention: the "Jérémie" of "Jérémie 48:2" is the Book, not the Character. The mirror of an Unlinked mention, seen from the other end: the same documents that gather Unlinked mentions are the ones that can appear as a Linkable. Scripture is never Linkable, because a Passage is already a Mention.
+A name in the document being written that matches a Topical Subject or a Source and is not yet a Mention. Shown while writing, so the user can turn it into a Mention in place. A Bible place the document names and the Vault does not hold is not a Linkable, since there is no page to link yet; it is offered beside them, and linking it makes the Place. A name counts only as a whole word, though a French elision before it does not hide it ("d'Israël", "l'Égypte"); a longer word containing it ("Pauline" for Paul) is not that name, and needs an Alias. A name inside a Passage is never Linkable, and never an Unlinked mention: the "Jérémie" of "Jérémie 48:2" is the Book, not the Person. The mirror of an Unlinked mention, seen from the other end: the same documents that gather Unlinked mentions are the ones that can appear as a Linkable. Scripture is never Linkable, because a Passage is already a Mention.
 _Avoid_: Link suggestion, autolink, loose name
 
 **Place**:
@@ -127,32 +127,32 @@ _Avoid_: Candidate (a document a Composition might use), alternative location
 An entry in the list of places that comes with the app: its names, the verses that name it and where it may have been. Not a Subject and not in the Vault until the user picks it, which makes a Place that remembers its entry.
 _Avoid_: Gazetteer entry, location
 
-**Character**:
-A person in the Bible's world. May carry a Span — their lifespan, as `born` and `died` — and so sit on the Timeline. Is tied to a Place by naming it among their Places, by naming it as where they were born or died, or by an Event that names both; either way that Character is "in" that Place: for their whole life, at that Date, or for the Event's time. Has Kinship with other Characters, and may have Relations to them. Created manually by the user.
-_Avoid_: Person, figure
+**Person** (plural **People**; "Personnage" in French):
+Someone the user's study is about, in the Bible or after it: Moses, Paul, Jerome. May carry a Span — their lifespan, as `born` and `died` — and so sit on the Timeline. Is tied to a Place by naming it among their Places, by naming it as where they were born or died, or by an Event that names both; either way that Person is "in" that Place: for their whole life, at that Date, or for the Event's time. Has Kinship with other People, and may have Relations to them. Created manually by the user.
+_Avoid_: Figure. "Character" is the older word, and remains the name in files and code.
 
 **Kinship**:
-The family ties between Characters: a father, a mother, spouses, and ancestors, each named once on one side. A Character's children, siblings and descendants are never named; they are read from the other side, so a parent's page lists children whose own pages name the parent, and two Characters sharing a parent are siblings. A Character has at most one father and one mother; a legal or adoptive father is not Kinship. An ancestor is someone the Character descends from with the generations between unknown; a relative whose tie is unknown is not Kinship but a Relation.
+The family ties between People: a father, a mother, spouses, and ancestors, each named once on one side. A Person's children, siblings and descendants are never named; they are read from the other side, so a parent's page lists children whose own pages name the parent, and two People sharing a parent are siblings. A Person has at most one father and one mother; a legal or adoptive father is not Kinship. An ancestor is someone the Person descends from with the generations between unknown; a relative whose tie is unknown is not Kinship but a Relation.
 _Avoid_: Relationship, family link, genealogy (that is what Kinship adds up to)
 
 **Family tree**:
-The view that draws Kinship: every family at once, or one Character's ancestors and descendants a chosen number of generations each way. Each Character is drawn once, however many ways they descend from someone. A descent with unknown generations is a dotted line, and counts as one generation.
+The view that draws Kinship: every family at once, or one Person's ancestors and descendants a chosen number of generations each way. Each Person is drawn once, however many ways they descend from someone. A descent with unknown generations is a dotted line, and counts as one generation.
 _Avoid_: Genealogy, pedigree, lineage
 
 **Relation**:
-A tie from one Character to another that is not Kinship, named by the user in their own word: Elisha's mentor is Elijah. Seen from both ends: Elijah is "mentor of" Elisha. A Relation is shown on the Hubs it joins and nowhere else.
-_Avoid_: Tie (a tie joins a Character to a Place), link, connection
+A tie from one Person to another that is not Kinship, named by the user in their own word: Elisha's mentor is Elijah. Seen from both ends: Elijah is "mentor of" Elisha. A Relation is shown on the Hubs it joins and nowhere else.
+_Avoid_: Tie (a tie joins a Person to a Place), link, connection
 
 **Tie**:
-What makes a Character "in" a Place: the Character naming it among their Places, for their whole life; the Character naming it as where they were born or died, at that Date; or an Event naming both, for the Event's time. A Place's Hub lists the Characters tied to it, and a Character's Hub lists its Places.
-_Avoid_: Relation (that joins two Characters), link, association
+What makes a Person "in" a Place: the Person naming it among their Places, for their whole life; the Person naming it as where they were born or died, at that Date; or an Event naming both, for the Event's time. A Place's Hub lists the People tied to it, and a Person's Hub lists its Places.
+_Avoid_: Relation (that joins two People), link, association
 
 **Concept**:
 An idea or theme the user studies across Scripture, such as grace or covenant. Created manually by the user.
 _Avoid_: Topic, theme, idea
 
 **Event**:
-Something that happened in the Bible's world at a point or a Span in time, such as the Flood or Paul's stay in Ephesus. Has a Date, or a Span as `start` and `end`; may name a Place and Characters. Naming exactly one Character, it shows on that Character's Timeline only; naming none or several, on everyone's; the user may overrule either. Created manually by the user.
+Something that happened in the Bible's world at a point or a Span in time, such as the Flood or Paul's stay in Ephesus. Has a Date, or a Span as `start` and `end`; may name a Place and People. Naming exactly one Person, it shows on that Person's Timeline only; naming none or several, on everyone's; the user may overrule either. Created manually by the user.
 _Avoid_: Happening, occurrence, milestone
 
 **Journey**:
@@ -172,11 +172,11 @@ Which words a Date counts its years in: the Common Era (BCE/CE, av. n. è./de n.
 _Avoid_: Era (a stretch of time; see Period), era style, calendar (the civil and Hebrew months are calendars)
 
 **Span**:
-The stretch between a pair of Dates: a Character's lifespan, an Event's or a Journey's duration. One concept whichever it is, carried by two Date Properties whose names differ by what the Span is of — a Character is `born` and `died`, an Event, a Journey and a Place `start` and `end`. A Span is recognised, never declared: the user writes two Dates and the app sees the Span in them, so there is nothing named "span" to fill in. Recognised on any page that carries such a pair, so a Character with a reign has that Span too; each kind of page only *suggests* the pair conventional for it.
+The stretch between a pair of Dates: a Person's lifespan, an Event's or a Journey's duration. One concept whichever it is, carried by two Date Properties whose names differ by what the Span is of — a Person is `born` and `died`, an Event, a Journey and a Place `start` and `end`. A Span is recognised, never declared: the user writes two Dates and the app sees the Span in them, so there is nothing named "span" to fill in. Recognised on any page that carries such a pair, so a Person with a reign has that Span too; each kind of page only *suggests* the pair conventional for it.
 _Avoid_: Lifespan or duration (both are what a particular Span is of, not a second term), period, range, interval
 
 **Property**:
-A named, typed value on a document's front matter, such as a Place's latitude or a Character's `born` Date. Its name is the user's own words, kept as they typed them ("anointed king", "entrée à Jérusalem"); two names differing only in case or accents are the same Property. A property name means the same thing and has the same type everywhere in the Vault; the user chooses the type once, the first time the name is used. Types: text, number, Date, calendar date (today's world), link, list, checkbox.
+A named, typed value on a document's front matter, such as a Place's latitude or a Person's `born` Date. Its name is the user's own words, kept as they typed them ("anointed king", "entrée à Jérusalem"); two names differing only in case or accents are the same Property. A property name means the same thing and has the same type everywhere in the Vault; the user chooses the type once, the first time the name is used. Types: text, number, Date, calendar date (today's world), link, list, checkbox.
 _Avoid_: Field, attribute, metadata (Source metadata is a set of Properties), key (that is how the file stores the name)
 
 ### Kinds of page
@@ -238,11 +238,11 @@ The view that lays every dated thing along the Bible's chronology: Events, and e
 _Avoid_: Chronology (that is the subject matter), history view, Gantt
 
 **Period**:
-A stretch of the Bible's chronology the reader narrows to, shared by the Timeline and the Map: set it on one and the other shows the same years. Setting one on the Timeline also moves the view there; moving the view never changes the Period. Whatever overlaps the Period is shown; whatever lies wholly outside it is not. Narrowing to Places as well ("prophets in Judah, 640–580 BCE") keeps only what is in those Places, a region taking in every Place inside it. A Character or Event with no Date lies outside every Period; a Place with no Span lies inside every one, and a Place's Span missing one end runs on without limit that way. Anything else with a single Date counts at that Date alone: a Character with only a death year is in a Period only if it holds that year.
+A stretch of the Bible's chronology the reader narrows to, shared by the Timeline and the Map: set it on one and the other shows the same years. Setting one on the Timeline also moves the view there; moving the view never changes the Period. Whatever overlaps the Period is shown; whatever lies wholly outside it is not. Narrowing to Places as well ("prophets in Judah, 640–580 BCE") keeps only what is in those Places, a region taking in every Place inside it. A Person or Event with no Date lies outside every Period; a Place with no Span lies inside every one, and a Place's Span missing one end runs on without limit that way. Anything else with a single Date counts at that Date alone: a Person with only a death year is in a Period only if it holds that year.
 _Avoid_: Era, epoch, range, time filter
 
 **Lane**:
-One line of the Timeline given to one thing: the Events Lane on top, holding the Events shown on everyone's Timeline, and the Lane of the Subject the reader picked, carrying its own Dates and every Event naming it. Subjects not picked are drawn as bars sharing packed rows. A Subject's Hub shows its Lane in miniature.
+One line of the Timeline given to one thing: the Events Lane on top, holding the Events shown on everyone's Timeline, and the Lane of the Subject the reader picked, carrying its own Dates and every Event naming it. Subjects not picked are drawn as bars sharing packed rows. A Person's row also carries the Person's other Dates and the Events shown only on that Person's Lane. A Subject's Hub shows its Lane in miniature.
 _Avoid_: Track, swimlane, row (a row is shared by several Subjects)
 
 **Overview strip**:
