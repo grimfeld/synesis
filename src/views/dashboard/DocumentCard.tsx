@@ -6,7 +6,8 @@
 // Mention: nothing here is written into any document or indexed. A page
 // deleted since leaves the card, which names it by the title it had when it
 // was chosen (`choices.title`).
-import { useState } from "react";
+import { useRef, useState, type UIEvent } from "react";
+import type { EditorView } from "@codemirror/view";
 import { CircleAlert } from "lucide-react";
 import { cn } from "cn";
 import { api, fmString, type DashboardCard, type DocSummary, type DocType, type DocumentPayload } from "@/lib/api";
@@ -120,11 +121,20 @@ function Page({ card, doc }: { card: DashboardCard; doc: DocumentPayload | null 
   const env = useEditorEnv(names, setHover);
   // Back from a link opened here comes back to the same line of the text.
   const scroll = useKeptScroll<HTMLDivElement>(`card:${card.id}`, doc !== null);
+  // The editor draws only the lines in sight, and skips measuring on a scroll
+  // until its IntersectionObserver has first reported: a card scrolled right
+  // after its text came (Back restoring its spot, a quick reader) would stay
+  // blank past its first lines. So each scroll of the card asks it to measure.
+  const editor = useRef<EditorView | null>(null);
+  const onScroll = (e: UIEvent<HTMLDivElement>) => {
+    scroll.onScroll(e);
+    editor.current?.requestMeasure();
+  };
   const parts = doc ? splitFrontmatter(doc.text) : null;
   return (
     <div
       ref={scroll.ref}
-      onScroll={scroll.onScroll}
+      onScroll={onScroll}
       data-testid="document-card"
       // A long text scrolls inside the card on a computer. On a phone a swipe
       // on the card scrolls the page, never the card: the text is cut, and its
@@ -165,6 +175,7 @@ function Page({ card, doc }: { card: DashboardCard; doc: DocumentPayload | null 
               checkboxes={false}
               register={false}
               compact
+              onView={(v) => (editor.current = v)}
             />
           </div>
         </>
