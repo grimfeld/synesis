@@ -67,6 +67,15 @@ describe("The mouse-wheel click", () => {
     cy.get(`${pane(0)} [data-testid=graph-search]`).should("exist");
   });
 
+  it("opens a Dashboard from the Dashboards list in a new tab behind", () => {
+    cy.get("[data-testid=nav-dashboards]").click();
+    wheelClick("[data-testid=dashboards-row]").should("deep.equal", { mousedown: true, mouseup: false, auxclick: true });
+    cy.get(tabs).should("have.length", 2);
+    cy.get(tab(0)).should("have.attr", "aria-selected", "true");
+    cy.get(`${pane(0)} [data-testid=dashboards]`).should("be.visible");
+    cy.get(tab(1)).should("have.attr", "aria-selected", "false").and("have.attr", "aria-label", "The night in Gethsemane");
+  });
+
   it("leaves a plain click and Cmd/Ctrl-click as they were", () => {
     cy.openDoc("Endurance in trials");
     cy.get(link).first().click({ ctrlKey: true });
