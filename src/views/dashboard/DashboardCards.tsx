@@ -18,15 +18,23 @@
 // `pinnedMaxPx`, its content scrolling inside it. In the grid it changes
 // nothing. When the layout switches (a tablet turned), the card at the top of
 // the page stays where it was.
+//
+// Stuck, the pinned card folds to its title with its chevron, and opens with
+// it again; that is not kept, so it is open when the Dashboard opens. It folds
+// by itself while a box in another card has the focus, and opens after unless
+// the person had folded it. Its height limit follows what a phone's keyboard
+// leaves of the page (`visualViewport`), and the box typed in is scrolled out
+// from under it.
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { ArrowDown, ArrowUp, FoldVertical, GripVertical, Pin, Plus, Settings2, Trash2, UnfoldVertical } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, FoldVertical, GripVertical, Pin, Plus, Settings2, Trash2, UnfoldVertical } from "lucide-react";
 import { cn } from "cn";
 import type { DashboardCard } from "@/lib/api";
 import { GRID_COLUMNS, GRID_ROW_PX, HANDHELD_QUERY, MAX_CARD_ROWS, clampToGrid, isOneColumn, readingOrder, resizeInGrid } from "@/lib/dashboardGrid";
@@ -180,6 +188,38 @@ function useBoxSize(el: HTMLElement | null) {
 }
 
 /**
+ * How much of `el` is seen from its top down, when a phone's keyboard covers
+ * the bottom of the page but only shrinks the visual viewport (iOS): null
+ * without it.
+ */
+function useSeenHeight(el: HTMLElement | null) {
+  const [height, setHeight] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const vv = window.visualViewport;
+    if (!el || !vv) return setHeight(null);
+    const measure = () => setHeight(Math.max(0, Math.round(vv.offsetTop + vv.height - el.getBoundingClientRect().top)));
+    measure();
+    vv.addEventListener("resize", measure);
+    vv.addEventListener("scroll", measure);
+    return () => {
+      vv.removeEventListener("resize", measure);
+      vv.removeEventListener("scroll", measure);
+    };
+  }, [el]);
+  return height;
+}
+
+const NOT_TYPED = "[type=button],[type=checkbox],[type=radio],[type=submit],[type=reset],[type=range],[type=color],[type=file],[type=image],[type=hidden]";
+
+/** The box being typed in, when `el` is one inside a card other than the stuck one. */
+function typedIn(el: EventTarget | null): HTMLElement | null {
+  if (!(el instanceof HTMLElement) || !el.closest("[data-testid=dashboard-card]") || el.closest("[data-stuck=true]")) return null;
+  if (el.isContentEditable) return el;
+  const field = el instanceof HTMLInputElement ? !el.matches(NOT_TYPED) : el instanceof HTMLTextAreaElement;
+  return field && !(el as HTMLInputElement).readOnly && !(el as HTMLInputElement).disabled ? el : null;
+}
+
+/**
  * Keeps the card at the top of the page's scrolling box where it was when
  * `layout` switches (a tablet turned from upright to sideways): the card
  * first in view, under a pinned one, is noted as the page scrolls, and
@@ -235,7 +275,9 @@ export function CardGrid({
   const grid = useRef<HTMLDivElement>(null);
   const column = isOneColumn({ phone: useIsMobile(), handheld: useMedia(HANDHELD_QUERY), width: useWidth(grid) });
   const scroller = usePageScroller();
-  const view = useBoxSize(scroller);
+  const box = useBoxSize(scroller);
+  const seen = useSeenHeight(scroller);
+  const view = box && { width: box.width, height: seen === null ? box.height : Math.min(box.height, seen) };
   useKeptPlace(grid, scroller, column ? "column" : "grid");
   // The place a card is being dragged to, drawn until it is let go.
   const [drag, setDrag] = useState<{ id: string; box: Box } | null>(null);
@@ -243,6 +285,17 @@ export function CardGrid({
   const shown = column ? columnOrder(cards, pinned) : cards;
   // In one column the pinned card sticks to the top, no taller than this.
   const stuckPx = column && pinned !== null ? (view ? pinnedMaxPx(view) : 0) : null;
+  // The pinned card folded by hand (its id), and the box typed in elsewhere.
+  const [foldedByHand, setFoldedByHand] = useState<string | null>(null);
+  const [typing, setTyping] = useState<HTMLElement | null>(null);
+  const folded = stuckPx !== null && (foldedByHand === pinned || typing !== null);
+  // The box typed in comes out from under the stuck card, once it has folded.
+  useLayoutEffect(() => {
+    const over = grid.current?.querySelector<HTMLElement>("[data-stuck=true]");
+    if (!typing || !scroller || !over) return;
+    const under = over.getBoundingClientRect().bottom + GAP_PX - typing.getBoundingClientRect().top;
+    if (under > 0) scroller.scrollTop -= under;
+  }, [typing, folded, stuckPx, scroller]);
   return (
     <>
       <div
@@ -252,6 +305,8 @@ export function CardGrid({
         data-columns={column ? 1 : GRID_COLUMNS}
         data-row-px={GRID_ROW_PX + GAP_PX}
         className="grid min-w-0"
+        onFocus={(e) => setTyping(typedIn(e.target))}
+        onBlur={(e) => setTyping(typedIn(e.relatedTarget))}
         style={{
           gridTemplateColumns: column ? "minmax(0, 1fr)" : `repeat(${GRID_COLUMNS}, minmax(0, 1fr))`,
           // In one column each card is a row of its own, as tall as its
@@ -267,6 +322,8 @@ export function CardGrid({
             box={drag?.id === c.id ? drag.box : clampToGrid(c, GRID_COLUMNS)}
             pinned={c.id === pinned}
             stuckPx={c.id === pinned ? stuckPx : null}
+            folded={c.id === pinned && folded}
+            onFold={(fold) => setFoldedByHand(fold ? c.id : null)}
             editing={editing}
             column={column ? { first: i === 0, last: i === shown.length - 1 } : null}
             actions={actions}
@@ -295,6 +352,8 @@ function CardBox({
   box,
   pinned,
   stuckPx,
+  folded,
+  onFold,
   editing,
   column,
   actions,
@@ -308,6 +367,10 @@ function CardBox({
   pinned: boolean;
   /** Pinned, in one column: it sticks to the top, no taller than this; null otherwise. 0 while the page is measured. */
   stuckPx: number | null;
+  /** Stuck and folded to its title. */
+  folded: boolean;
+  /** Fold it (true) or open it, by hand. */
+  onFold: (fold: boolean) => void;
   editing: boolean;
   /** In one column, where the card stands; null in the grid. */
   column: { first: boolean; last: boolean } | null;
@@ -417,6 +480,10 @@ function CardBox({
   // scrolling inside it, so the others keep their share of the page.
   const stuck = stuckPx !== null;
   const grows = column !== null && !stuck && showsView && !!kind?.growsInColumn;
+  // Folded as the chevron was pressed: pressing it can end a typing that had
+  // folded the card, and opens it before the click lands.
+  const pressedFolded = useRef<boolean | null>(null);
+  const bodyId = useId();
   return (
     <article
       ref={article}
@@ -427,14 +494,15 @@ function CardBox({
       data-grows={grows}
       data-pinned={pinned}
       data-stuck={stuck}
+      data-folded={folded}
       tabIndex={-1}
       aria-label={name}
       style={
         column
           ? {
               gridColumn: "1",
-              ...(grows ? {} : { height: rowsPx(box.h) }),
-              ...(stuck && stuckPx > 0 ? { maxHeight: stuckPx } : {}),
+              ...(grows || folded ? {} : { height: rowsPx(box.h) }),
+              ...(stuck && stuckPx > 0 && !folded ? { maxHeight: stuckPx } : {}),
             }
           : { gridColumn: `${box.x + 1} / span ${box.w}`, gridRow: `${box.y + 1} / span ${box.h}` }
       }
@@ -444,7 +512,24 @@ function CardBox({
         stuck ? "sticky top-0 z-10 shadow-md" : "relative",
       )}
     >
-      <header className="flex min-h-10 min-w-0 shrink-0 items-center gap-1 border-b px-2 py-1">
+      <header className={cn("flex min-h-10 min-w-0 shrink-0 items-center gap-1 px-2 py-1", !folded && "border-b")}>
+        {stuck && (
+          <IconButton
+            label={t.dashboard.card_fold}
+            className="shrink-0 text-muted-foreground"
+            data-testid="card-fold"
+            aria-expanded={!folded}
+            aria-controls={bodyId}
+            onPointerDown={() => (pressedFolded.current = folded)}
+            onClick={() => {
+              const was = pressedFolded.current ?? folded;
+              pressedFolded.current = null;
+              onFold(!was);
+            }}
+          >
+            {folded ? <ChevronDown /> : <ChevronUp />}
+          </IconButton>
+        )}
         {editing && !column && (
           <IconButton
             label={t.dashboard.card_move}
@@ -513,7 +598,7 @@ function CardBox({
           </IconButton>
         )}
       </header>
-      {editing && column && (
+      {editing && column && !folded && (
         <div
           role="group"
           aria-label={t.dashboard.card_arrange}
@@ -564,8 +649,10 @@ function CardBox({
         </div>
       )}
       <div
+        id={bodyId}
         data-testid="card-body"
-        className={cn("min-w-0 p-3 text-sm", grows ? "flex-none" : "thin-scroll min-h-0 flex-1 overflow-auto")}
+        hidden={folded}
+        className={cn("min-w-0 p-3 text-sm", grows ? "flex-none" : "thin-scroll min-h-0 flex-1 overflow-auto", folded && "hidden")}
       >
         {editing && settingUp && Setup ? (
           <Setup

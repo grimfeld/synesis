@@ -1237,6 +1237,119 @@ describe("Pinned card", () => {
     atTheEnd("l").then(({ page, pinned }) => expect(pinned.top).to.be.closeTo(page.top, 1));
   });
 
+  /** A phone with a pinned card "p" at the top, and cards "a" to "f" under it. */
+  const phonePinned = (title: string) => {
+    cy.viewport(390, 844);
+    const others = ["a", "b", "c", "d", "e", "f"].map((id, i) => card(id, 0, 4 + 2 * i, { h: 2 }));
+    return openWithCards(title, (page) => ({ page, pinned: "p", cards: [card("p", 0, 0, { h: 4 }), ...others] }));
+  };
+  const fold = () => cardEl("p").find("[data-testid=card-fold]");
+
+  it("folds the pinned card to its title with a tap, saying it can be opened, and opens it with another, the focus staying on the control", () => {
+    phonePinned("Folded pin");
+    cardEl("p").should("have.attr", "data-folded", "false").find("[data-testid=card-body]").should("be.visible");
+    fold().should("have.attr", "aria-expanded", "true").and("have.attr", "aria-label", en.dashboard.card_fold);
+    cardEl("p").invoke("outerHeight").then((open) => {
+      fold().click();
+      fold().should("have.focus").and("have.attr", "aria-expanded", "false");
+      cardEl("p").should("have.attr", "data-folded", "true").find("[data-testid=card-body]").should("not.be.visible");
+      // Its title only: the header's height.
+      cardEl("p").find("header").invoke("outerHeight").then((header) => cardEl("p").invoke("outerHeight").should("be.closeTo", Number(header) + 2, 2).and("be.lessThan", Number(open)));
+      fold().click();
+      fold().should("have.focus").and("have.attr", "aria-expanded", "true");
+      cardEl("p").should("have.attr", "data-folded", "false").invoke("outerHeight").should("be.closeTo", Number(open), 1);
+    });
+  });
+
+  it("has nothing to fold where the pinned card is not stuck: in a computer's grid", () => {
+    openWithCards("Grid pin", (page) => ({ page, pinned: "b", cards: [card("a", 0, 0), card("b", 2, 0)] }));
+    cardEl("b").should("have.attr", "data-stuck", "false");
+    cy.get("[data-testid=card-fold]").should("not.exist");
+  });
+
+  it("is open again when the Dashboard is opened again", () => {
+    cy.bridge("create_document", { docType: "note", title: "Read elsewhere", fields: {}, body: "Elsewhere.\n" });
+    phonePinned("Reopened pin").then((d) => {
+      fold().click();
+      cardEl("p").should("have.attr", "data-folded", "true");
+      cy.openDoc("Read elsewhere");
+      cy.get("[data-testid=dashboard-page]").should("not.exist");
+      cy.openDoc(d.title);
+      cardEl("p").should("have.attr", "data-folded", "false");
+      fold().should("have.attr", "aria-expanded", "true");
+    });
+  });
+
+  it("folds by itself while something is typed in another card, and opens again after", () => {
+    phonePinned("Typing pin");
+    cy.get("[data-testid=dashboard-edit]").click();
+    cardEl("c").find("[data-testid=card-title-input]").focus();
+    cardEl("p").should("have.attr", "data-folded", "true");
+    fold().should("have.attr", "aria-expanded", "false");
+    // The box being typed in is not under the pinned card.
+    cardEl("c").find("[data-testid=card-title-input]").then(($i) =>
+      cardEl("p").should(($p) => expect($i[0].getBoundingClientRect().top).to.be.gte($p[0].getBoundingClientRect().bottom - 1)),
+    );
+    cy.focused().type("Temple");
+    cardEl("p").should("have.attr", "data-folded", "true");
+    // Typing in the pinned card's own title folds nothing.
+    cardEl("p").find("[data-testid=card-title-input]").focus();
+    cardEl("p").should("have.attr", "data-folded", "false");
+    cardEl("c").find("[data-testid=card-title-input]").focus();
+    cardEl("p").should("have.attr", "data-folded", "true");
+    cardEl("c").find("[data-testid=card-pin]").focus();
+    cardEl("p").should("have.attr", "data-folded", "false");
+    // A tap on the chevron of a card folded by the typing opens it.
+    cardEl("c").find("[data-testid=card-title-input]").focus();
+    cardEl("p").should("have.attr", "data-folded", "true");
+    fold().then(($b) => realClick($b[0]));
+    cardEl("p").should("have.attr", "data-folded", "false");
+    fold().should("have.attr", "aria-expanded", "true");
+  });
+
+  it("stays folded after the typing when the person had folded it", () => {
+    phonePinned("Hand folded pin");
+    cy.get("[data-testid=dashboard-edit]").click();
+    fold().click();
+    cardEl("p").should("have.attr", "data-folded", "true");
+    cardEl("b").find("[data-testid=card-title-input]").focus();
+    cardEl("b").find("[data-testid=card-pin]").focus();
+    cardEl("p").should("have.attr", "data-folded", "true");
+    fold().should("have.attr", "aria-expanded", "false").click();
+    cardEl("p").should("have.attr", "data-folded", "false");
+  });
+
+  it("keeps the box typed in above a phone's keyboard clear of the pinned card, which takes half the space left at most", () => {
+    phonePinned("Keyboard pin");
+    cy.get("[data-testid=dashboard-edit]").click();
+    fold().click();
+    // Folded by hand, the card stays folded: the box still comes out from under it.
+    // Scrolled so that b's title sits under the folded card.
+    scroller().then(($s) =>
+      cardEl("b").find("[data-testid=card-title-input]").then(($i) => {
+        $s[0].scrollTop += $i[0].getBoundingClientRect().top - $s[0].getBoundingClientRect().top - 10;
+      }),
+    );
+    cardEl("b").find("[data-testid=card-title-input]").then(($i) => cardEl("p").should(($p) => expect($i[0].getBoundingClientRect().top).to.be.lessThan($p[0].getBoundingClientRect().bottom)));
+    cardEl("b").find("[data-testid=card-title-input]").focus();
+    cardEl("b").find("[data-testid=card-title-input]").then(($i) =>
+      cardEl("p").should(($p) => expect($i[0].getBoundingClientRect().top).to.be.gte($p[0].getBoundingClientRect().bottom - 1)),
+    );
+    // A keyboard that shrinks only what is seen (iOS): the open card keeps to half of that.
+    cy.window().then((win) => {
+      const vv = win.visualViewport!;
+      Object.defineProperty(vv, "height", { configurable: true, get: () => 400 });
+      vv.dispatchEvent(new win.Event("resize"));
+    });
+    cardEl("b").find("[data-testid=card-pin]").focus();
+    fold().click();
+    cardEl("p").should("have.attr", "data-folded", "false").invoke("outerHeight").should("be.lte", 201);
+    cy.window().then((win) => {
+      Reflect.deleteProperty(win.visualViewport!, "height");
+      win.visualViewport!.dispatchEvent(new win.Event("resize"));
+    });
+  });
+
   it("keeps the grid on a computer whose window is taller than wide", () => {
     cy.viewport(1024, 1366);
     openWithCards("Tall window", (page) => ({ page, pinned: "b", cards: [card("a", 0, 0), card("b", 2, 0)] }));
