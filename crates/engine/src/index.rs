@@ -2402,6 +2402,40 @@ impl Index {
         .map(Some)
     }
 
+    /// The Artifacts whose `carries` names the Translation `id` (CONTEXT.md,
+    /// Carries; `artifact::carrying`): oldest first by their `made` Date, a
+    /// range at its first year, undated last, then by title. Read from the
+    /// links table, so a `carries` the schema types otherwise still yields
+    /// its links. `None` for an unknown id.
+    pub fn artifacts_carrying(&self, id: &str) -> Result<Option<Vec<DocSummary>>> {
+        let Some(page) = self.get(id)? else {
+            return Ok(None);
+        };
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {SUMMARY_COLS}, l.target, \
+             (SELECT mk.sort_key FROM dates mk WHERE mk.doc_id = d.id AND mk.name = 'made' LIMIT 1) AS made_sort \
+             FROM links l JOIN documents d ON d.id = l.from_id \
+             WHERE d.type = 'artifact' AND l.property = ?1 ORDER BY d.id, l.start"
+        ))?;
+        let mut naming: Vec<(DocSummary, String, Option<f64>)> = st
+            .query_map(params![crate::artifact::CARRIES], |r| {
+                Ok((row_summary(r)?, r.get("target")?, r.get("made_sort")?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        // SQLite's lower() knows only ASCII: the title's case is folded here.
+        naming.sort_by(|(a, _, ak), (b, _, bk)| {
+            let key = |k: &Option<f64>| k.unwrap_or(f64::INFINITY);
+            key(ak)
+                .total_cmp(&key(bk))
+                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let naming = naming.into_iter().map(|(d, t, _)| (d, t)).collect();
+        let memo = Memo::default();
+        crate::artifact::carrying(&page, naming, |target| self.resolve_memo(target, &memo))
+            .map(Some)
+    }
+
     fn events_by_title(&self) -> Result<Vec<DocSummary>> {
         let mut st = self.conn.prepare(&format!(
             "SELECT {SUMMARY_COLS} FROM documents d WHERE d.type = 'event' ORDER BY d.title"
