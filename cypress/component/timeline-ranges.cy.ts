@@ -6,7 +6,8 @@
 // ages the ranges allow (#659), in both languages. A Span whose start or end
 // is a range (spec #658) shows its sure years solid and its unsure years
 // hatched, the whole bar hatched when no year is sure; its name on the small
-// timeline sits on its solid years.
+// timeline sits on its solid years, and an Event's band, picked or as its
+// Event line, is drawn in the same parts.
 import { eventCard, eventsLane, laneOf, ownMark, pickByName, pickLane } from "../support/timeline";
 
 /** A colour as the page paints it, in 0–255 sRGB, whatever CSS wrote it in. */
@@ -246,6 +247,59 @@ for (const theme of ["light", "dark"] as const) {
     });
   });
 }
+
+/** What a shape's `url(#…)` fill names: a pattern, a gradient. */
+const fillOf = (el: Element) => {
+  const id = /url\(["']?#([^"')]+)/.exec(el.getAttribute("fill") ?? "")?.[1] ?? "";
+  return el.ownerDocument.getElementById(id)?.tagName.toLowerCase();
+};
+
+describe("An Event whose Span has a range end", () => {
+  /** An Event of that name and Dates, on an open Timeline. */
+  const eventOn = (title: string, fields: Record<string, string>) => {
+    cy.bridge("create_document", { docType: "event", title, fields });
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+    return cy.docByTitle(title);
+  };
+
+  it("draws its band in its bar's parts when picked", () => {
+    eventOn("Cy Sojourn", { start: "1640–1610 BCE", end: "1160 BCE" }).then(({ id }) => {
+      cy.get(`${eventsLane} [data-testid=tl-mark][data-doc=${id}]`).click({ force: true });
+      cy.get(eventCard).should("have.attr", "data-event", id);
+      cy.get(`[data-testid=tl-pick-moment][data-doc=${id}]`).should(($g) => {
+        expect($g.length).to.be.at.least(1);
+        $g.each((_, g) => {
+          expect(g.tagName.toLowerCase(), "the parts in one group").to.equal("g");
+          expect(g.getAttribute("class")).to.contain("pointer-events-none");
+          expect(partsOf(Cypress.$(g)).map((p) => p.hatched)).to.deep.equal([true, false]);
+        });
+      });
+    });
+  });
+
+  it("draws its Event line's band in its bar's parts", () => {
+    eventOn("Cy Sojourn", { start: "1640–1610 BCE", end: "1160 BCE" }).then(({ id }) => {
+      cy.get("[data-testid=tl-display]").click();
+      cy.get("[data-testid=tl-event-lines-toggle]").check();
+      cy.get(`[data-testid=tl-event-line][data-doc=${id}]`).should(($l) => {
+        expect(partsOf($l).map((p) => p.hatched)).to.deep.equal([true, false]);
+      });
+      cy.get("[data-testid=tl-event-lines-toggle]").uncheck();
+    });
+  });
+
+  it("still fades its solid years at an approximate end, and not its hatching", () => {
+    eventOn("Cy Sojourn", { start: "1640–1610 BCE", end: "c. 1160 BCE" }).then(({ id }) => {
+      cy.get(`${eventsLane} [data-testid=tl-mark][data-doc=${id}]`).should(($m) => {
+        const solid = $m.find("[data-testid=bar-part][data-hatched=false]")[0];
+        const hatched = $m.find("[data-testid=bar-part][data-hatched=true]")[0];
+        expect(fillOf(solid), "the sure years fade").to.equal("lineargradient");
+        expect(fillOf(hatched), "the range is hatched").to.equal("pattern");
+      });
+    });
+  });
+});
 
 describe("An Event dated by a range", () => {
   beforeEach(() => {

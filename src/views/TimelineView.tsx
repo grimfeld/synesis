@@ -69,6 +69,7 @@ import {
   placeMarks,
   propertyNames,
   rangeBar,
+  spanParts,
   type EventLine,
   type Lane,
   type LaneInput,
@@ -981,7 +982,8 @@ export function TimelineView() {
   };
   /**
    * The picked Event's moment, from `y1` down to `y2`: a line at its Date, a
-   * band over its Span or over the years of its range.
+   * band over its Span (in its bar's parts when an end is a range) or over
+   * the years of its range.
    */
   const moment = (y1: number, y2: number, where: string) => {
     if (!eventMark) return null;
@@ -1003,6 +1005,29 @@ export function TimelineView() {
             height={Math.max(y2 - y1, 0)}
             fill={fill}
             fillOpacity={0.3}
+          />
+        </g>
+      );
+    }
+    const parts = spanParts(eventMark, x, GUTTER + plotW);
+    if (parts) {
+      // A Span with a range end: in its bar's parts, as its mark and Event line are.
+      return (
+        <g
+          data-testid="tl-pick-moment"
+          data-doc={eventMark.doc.id}
+          className="pointer-events-none"
+        >
+          <BarParts
+            parts={parts}
+            id={`${fadeIds}-moment-${where}`}
+            color="var(--c-event)"
+            y={y1}
+            h={Math.max(y2 - y1, 0)}
+            rx={0}
+            from={eventMark.fromCertainty}
+            to={eventMark.toCertainty}
+            fillOpacity={{ solid: 0.12, hatched: 0.3 }}
           />
         </g>
       );
