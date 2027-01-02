@@ -11,7 +11,10 @@ found_at: "[[Jerusalem]]"
 kept_at: ""
 holds: []
 url: ""
+cover: "Attachments/hezekiah seal impression.jpg"
 aliases: ["Bulla of King Hezekiah"]
 tags: ["seals"]
 ---
 A lump of clay, a centimetre across, pressed with the king's own seal: "Belonging to Hezekiah, son of Ahaz, king of Judah", beside a winged sun. Found in a rubbish heap at the foot of the royal buildings on the Ophel.
+
+The picture above is a drawing made for this demo Vault, not a photograph of the bulla (CC0; `Attachments/NOTICE.txt`).

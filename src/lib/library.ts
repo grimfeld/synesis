@@ -283,6 +283,12 @@ export type CoverKind =
   | { kind: "generated" };
 
 /**
+ * The picture files the app stores, offered by its file dialogs: the engine's
+ * closed list (`engine::attachments`), which it refuses anything outside of.
+ */
+export const PICTURE_EXTENSIONS = ["jpg", "jpeg", "png", "gif", "webp"];
+
+/**
  * Read a `cover` property. `http(s)://` is a picture on the web, anything else
  * is a path inside the vault, and nothing at all means the app draws one.
  */
