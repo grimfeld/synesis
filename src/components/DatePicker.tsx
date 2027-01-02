@@ -292,6 +292,7 @@ function YearRow({
   eraWords,
   disabled,
   dispatch,
+  range,
 }: {
   id: string;
   testId: string;
@@ -299,10 +300,13 @@ function YearRow({
   eraWords: { bce: string; ce: string } | undefined;
   disabled?: boolean;
   dispatch: Dispatch<PickAction>;
+  /** The Date is a range: the year input is described by its note too (`${id}-range`). */
+  range?: boolean;
 }) {
   const t = useT();
   const { year } = segments;
   const invalid = year !== "" && yearOf(year) == null;
+  const describedBy = [range && `${id}-range`, invalid && `${id}-year-hint`].filter(Boolean).join(" ");
   return (
     <>
       <div className="flex min-w-0 flex-wrap items-end gap-3">
@@ -320,7 +324,7 @@ function YearRow({
             value={year}
             disabled={disabled}
             aria-invalid={invalid || undefined}
-            aria-describedby={invalid ? `${id}-year-hint` : undefined}
+            aria-describedby={describedBy || undefined}
             onChange={(e) => dispatch({ type: "typeYear", year: e.target.value })}
             onBlur={() => dispatch({ type: "commitYear" })}
             onKeyDown={(e) => {
@@ -417,6 +421,7 @@ export function DatePicker({
       <div className="grid min-w-0 gap-3" data-testid={`${testId}-segments`}>
         {range && (
           <p
+            id={`${id}-range`}
             data-testid={`${testId}-range`}
             className="min-w-0 text-xs leading-snug text-muted-foreground"
           >
@@ -486,6 +491,7 @@ export function DatePicker({
           eraWords={words?.eras[reckoning]}
           disabled={disabled}
           dispatch={dispatch}
+          range={range}
         />
       </div>
     </PickerShell>

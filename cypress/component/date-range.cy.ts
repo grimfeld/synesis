@@ -116,6 +116,15 @@ describe("The Date picker on a range", () => {
     cy.get(at("-open")).click();
     cy.get(at("-range")).should("have.text", en.date_picker.range);
     cy.get(at("-year")).should("have.value", "");
+    // A screen reader hears the note with the year it asks for.
+    cy.get(at("-range"))
+      .invoke("attr", "id")
+      .then((noteId) => {
+        expect(noteId).to.be.a("string").and.not.be.empty;
+        cy.get(at("-year"))
+          .invoke("attr", "aria-describedby")
+          .then((ids) => expect(String(ids).split(" ")).to.include(noteId));
+      });
     cy.get(at("-era-bce")).should("have.attr", "data-state", "on");
     cy.get(at("-month")).should("contain", en.date_picker.no_month);
     // Tapping a segment writes nothing while there is no year: one tap on
