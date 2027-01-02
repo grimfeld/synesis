@@ -8,11 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/keys", () => ({ IS_MAC: true }));
 vi.mock("@/lib/windows", () => ({ windowsOffered: () => true }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
-vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
 vi.mock("@tauri-apps/api/webviewWindow", () => ({ getCurrentWebviewWindow: vi.fn() }));
 
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { appMenuHoldsKeys, keyedInWindow, menuClose, MENU_CLOSE_EVENT, useAppMenu } from "@/lib/appMenu";
 import type { Command } from "@/lib/commands";
@@ -59,7 +59,6 @@ describe("the menu's Close reaching a Window", () => {
     sent = handler;
     return () => {};
   });
-  const close = vi.fn(async () => {});
   const Probe = () => {
     menu = useAppMenu();
     return null;
@@ -69,10 +68,9 @@ describe("the menu's Close reaching a Window", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     sent = undefined;
     windowListen.mockClear();
-    close.mockClear();
+    vi.mocked(invoke).mockClear();
     vi.mocked(listen).mockClear();
     vi.mocked(getCurrentWebviewWindow).mockReturnValue({ label: "w2", listen: windowListen } as never);
-    vi.mocked(getCurrentWindow).mockReturnValue({ label: "w2", close } as never);
     root = createRoot(document.createElement("div"));
     act(() => root.render(createElement(Probe)));
   });
@@ -86,9 +84,12 @@ describe("the menu's Close reaching a Window", () => {
     expect(listen).not.toHaveBeenCalled();
   });
 
+  // The shell closes the calling Window (`windows::close_window`), so the page
+  // needs no permission to close a Window itself.
   it("closes the Window before any Commands are there (no Vault open yet)", () => {
     sent?.();
-    expect(close).toHaveBeenCalledOnce();
+    expect(invoke).toHaveBeenCalledOnce();
+    expect(invoke).toHaveBeenCalledWith("close_window");
   });
 
   it("runs the Commands it is given once a Vault is open", () => {
@@ -96,6 +97,6 @@ describe("the menu's Close reaching a Window", () => {
     menu.current = [closeTab];
     sent?.();
     expect(closeTab.run).toHaveBeenCalledOnce();
-    expect(close).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
   });
 });

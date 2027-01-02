@@ -10,7 +10,7 @@
 // Elsewhere (Windows, Linux, the web build) there is no such menu and the
 // keydown runs it as any other shortcut.
 import { useEffect, useRef, type RefObject } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { IS_MAC } from "@/lib/keys";
 import { windowsOffered } from "@/lib/windows";
@@ -43,6 +43,8 @@ export function menuClose(commands: Command[], closeWindow: () => void): void {
  * (`Shortcuts` in `App.tsx`) and empty until then or during a Delivery.
  * Closing the Window goes the way the window's close button does: the main
  * Window hides or quits in the shell, a secondary one saves first (`windows.ts`).
+ * The shell closes it (`close_window`), so the page needs no permission to
+ * close a Window itself (`src-tauri/capabilities/` stays as it was).
  */
 export function useAppMenu(): RefObject<Command[]> {
   const commands = useRef<Command[]>([]);
@@ -51,7 +53,7 @@ export function useAppMenu(): RefObject<Command[]> {
     // The shell sends it to the Window in front by label (`emit_to`): heard
     // here only when listening on this Window, not on every target.
     const unlisten = getCurrentWebviewWindow().listen(MENU_CLOSE_EVENT, () =>
-      menuClose(commands.current, () => void getCurrentWindow().close().catch(console.error)),
+      menuClose(commands.current, () => void invoke("close_window").catch(console.error)),
     );
     return () => void unlisten.then((f) => f()).catch(console.error);
   }, []);

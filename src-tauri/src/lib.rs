@@ -1999,6 +1999,7 @@ pub fn run() {
             windows::doc_join,
             windows::doc_sync,
             windows::doc_leave,
+            windows::close_window,
             windows::close_other_windows,
             windows::window_flushed,
             windows::flush_all_windows

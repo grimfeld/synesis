@@ -466,6 +466,7 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
         "doc_sync" => no_window(cmd),
         "doc_leave" => no_window(cmd),
         "close_other_windows" => no_window(cmd),
+        "close_window" => no_window(cmd),
         "window_flushed" => no_window(cmd),
         "flush_all_windows" => no_window(cmd),
         other => Err(format!("unknown command {other}")),
