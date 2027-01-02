@@ -33,6 +33,7 @@ export const TYPE_FILTERS: TypeFilter[] = [
   { key: "concept", types: ["concept"] },
   { key: "event", types: ["event"] },
   { key: "journey", types: ["journey"] },
+  { key: "artifact", types: ["artifact"] },
   { key: "dashboard", types: ["dashboard"] },
 ];
 

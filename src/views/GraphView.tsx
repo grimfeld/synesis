@@ -85,6 +85,7 @@ const FILTERABLE: DocType[] = [
   "place",
   "event",
   "journey",
+  "artifact",
   "dashboard",
   "chapter",
 ];

@@ -76,6 +76,8 @@ const ORDER: DocType[] = [
   "composition",
   "source",
   "concept",
+  // One list until #669 groups them by kind.
+  "artifact",
   "character",
   "place",
   "event",
@@ -234,6 +236,7 @@ function DocumentsTab() {
     composition: true,
     source: false,
     concept: true,
+    artifact: false,
     character: false,
     place: false,
     event: false,

@@ -158,6 +158,29 @@ describe("Locale layout", () => {
         });
       }
 
+      // Artifacts around the app (spec #667): the sidebar's Artifacts group
+      // with a long title in it, and the Graph's filters with Artifacts among
+      // them, at 390px and on the narrowest phone, 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the sidebar's Artifacts and the Graph's filters inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          cy.bridge("create_document", {
+            docType: "artifact",
+            title: "The ossuary inscribed with the name of Caiaphas, from a burial cave south of the Old City",
+            fields: { kind: "inscription" },
+          });
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=group-artifact]").should("contain", lang === "fr" ? "Artefacts" : "Artifacts").click();
+          cy.contains("[data-testid=doc-item]", "Caiaphas").should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=nav-graph]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          cy.get("[data-testid=graph-type-artifact]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // The Dashboards list (spec #614): long titles, and with none, the
       // sentence saying so and New Dashboard, at 390px and 320px.
       for (const width of [390, 320]) {
