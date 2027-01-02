@@ -37,6 +37,7 @@ function doc(title: string): DocSummary {
     first_verse: null,
     start: null,
     end: null,
+    artifact_kind: null,
   };
 }
 

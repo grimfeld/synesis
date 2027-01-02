@@ -69,7 +69,8 @@ pub enum KinshipWarning {
     NotACharacter {
         character: DocSummary,
         property: String,
-        target: DocSummary,
+        /// Boxed to keep the variants near one size; serialized the same.
+        target: Box<DocSummary>,
     },
     /// `father` or `mother` holds more than one link: neither is used.
     TwoValues {
@@ -169,7 +170,7 @@ pub fn read(
                     out.warnings.push(KinshipWarning::NotACharacter {
                         character: character.clone(),
                         property: property.to_string(),
-                        target: d,
+                        target: Box::new(d),
                     });
                 } else {
                     kin.push(d);

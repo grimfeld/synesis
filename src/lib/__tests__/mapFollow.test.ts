@@ -183,6 +183,7 @@ const doc = (id: string, type: DocType, title = id): DocSummary => ({
   first_verse: null,
   start: null,
   end: null,
+  artifact_kind: null,
 });
 const date = (d: DocSummary, name: string, year: number, month: number | null = null): DatedProperty => ({
   doc: d,
