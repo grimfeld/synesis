@@ -65,6 +65,7 @@ export function TimelineCardView({ card }: CardViewProps) {
   const filters = useCardFilters(card.choices);
   const data = useTimelineCardData();
   const match = useTimelineCardMatch(filters, data);
+  const title = card.title || t.dashboard.kinds.timeline;
   const { enlarged, button: enlarge, open, close } = useEnlarge();
   const box = useRef<HTMLDivElement>(null);
   // Something drawn to move: not while it waits, nor when nothing is left to
@@ -77,15 +78,15 @@ export function TimelineCardView({ card }: CardViewProps) {
       {/* A usable height whatever the chips above it take; the card's box, drawn or not. */}
       <div ref={box} className="relative isolate min-h-24 min-w-0 flex-1">
         <div className="absolute inset-0" inert={resting.on}>
-          <CardTimeline data={data} match={match} onLanes={setMovable} />
+          <CardTimeline data={data} match={match} title={title} onLanes={setMovable} />
         </div>
         {resting.on && <TimelineCardWake ref={resting.wakeButton} onWake={resting.wake} />}
         {/* Gone while enlarged: its tooltip, left open, would take the Escape meant for a pick. */}
         {!enlarged && <EnlargeButton ref={enlarge} testid="timeline-card-enlarge" onClick={open} />}
       </div>
       {enlarged && (
-        <EnlargedCard testid="timeline-card" title={card.title || t.dashboard.kinds.timeline} busy={timelineBusy} onClose={close}>
-          <CardTimeline data={data} match={match} />
+        <EnlargedCard testid="timeline-card" title={title} busy={timelineBusy} onClose={close}>
+          <CardTimeline data={data} match={match} title={title} />
         </EnlargedCard>
       )}
     </div>
@@ -96,13 +97,16 @@ export function TimelineCardView({ card }: CardViewProps) {
 function CardTimeline({
   data,
   match,
+  title,
   onLanes,
 }: {
   data: TimelineData | null;
   match: DashboardTimelineMatch | null;
+  /** The card's title, or the kind's name: what tells its Timeline from another card's. */
+  title: string;
   onLanes?: (any: boolean) => void;
 }) {
-  return <TimelineBody source={{ ...useCardTimelineSource(data, match), onLanes }} />;
+  return <TimelineBody source={{ ...useCardTimelineSource(data, match, title), onLanes }} />;
 }
 
 const NO_ROWS: DatedProperty[] = [];
@@ -119,7 +123,7 @@ const noPeriod = () => null;
  * box is a layer of its own, so a Cluster's list is drawn on the page, over
  * every card, or in the enlarged card's layer while enlarged.
  */
-function useCardTimelineSource(data: TimelineData | null, match: DashboardTimelineMatch | null): TimelineSource {
+function useCardTimelineSource(data: TimelineData | null, match: DashboardTimelineMatch | null, title: string): TimelineSource {
   const t = useT();
   const [pick, setPick] = useState<TimelinePick | null>(null);
   const [folded, setFolded] = useState<DocType[]>([]);
@@ -141,10 +145,12 @@ function useCardTimelineSource(data: TimelineData | null, match: DashboardTimeli
     canAdd: false,
     hide: null,
     clipId: `${ids}-plot`,
-    plotLabel: t.tl_plot_label,
+    // Named for the card, so two cards are two regions a screen reader tells apart.
+    plotLabel: `${title} — ${t.tl_plot_label}`,
     clusterLayer: layer ?? document.body,
     sheetClass: "max-h-[50%]",
-    hintClass: "right-2",
+    // Clear of the card's Enlarge, top right of the same box.
+    hintClass: "right-12",
     chrome: { Empty: CardTimelineEmpty, NothingShown: CardTimelineOutOfView },
   };
 }

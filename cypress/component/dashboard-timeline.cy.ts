@@ -7,7 +7,7 @@
 import { en } from "../../src/i18n/en";
 import { dashboardScroller, touchScreen } from "../support/dashboards";
 import { VAULT } from "../support/engine";
-import { hideFromLane, laneOf } from "../support/timeline";
+import { hideFromLane, laneOf, restoreWheelHint, unseeWheelHint } from "../support/timeline";
 import { until } from "../support/until";
 
 type Doc = { id: string; path: string; title: string };
@@ -102,6 +102,7 @@ function idsOf(...titles: string[]) {
 
 describe("Timeline card", () => {
   beforeEach(() => cy.openApp());
+  afterEach(restoreWheelHint);
 
   it("is offered by Add card, and a new one says it is not set up and offers to set it up", () => {
     cy.bridge<{ summary: Doc }>("create_document", { docType: "dashboard", title: "Kings of Israel", fields: {} }).then(({ summary: d }) => {
@@ -307,6 +308,25 @@ describe("Timeline card", () => {
       cy.get(`[data-testid=tl-cluster-item][data-doc=${event}]`).click();
       cardEl("c1").find("[data-testid=tl-event-card]").should("have.attr", "data-event", event);
       cardEl("c1").find("[data-testid=timeline-card-wake]").should("not.exist");
+    });
+  });
+
+  it("names its Timeline for the card, and keeps the wheel hint clear of Enlarge", () => {
+    cy.viewport(1280, 900);
+    unseeWheelHint();
+    idsOf("David").then((id) => {
+      openWithCards("Named Timelines", [{ ...timelineCard("c1", 0, 0, { characters: [id.David] }), w: 4, title: "The life of David" }]);
+      cardEl("c1").find("[data-testid=timeline]").should("have.attr", "aria-label").and("contain", "The life of David");
+      cardEl("c1").find(laneOf(id.David)).should("exist");
+      cardEl("c1").find("[data-testid=timeline]").trigger("wheel", { deltaY: 100 });
+      cardEl("c1")
+        .find("[data-testid=tl-wheel-hint]")
+        .should("be.visible")
+        .then(($b) => {
+          const r = $b[0].getBoundingClientRect();
+          const e = Cypress.$(`${cardSel("c1")} [data-testid=timeline-card-enlarge]`)[0].getBoundingClientRect();
+          expect(r.right <= e.left || r.left >= e.right || r.top >= e.bottom || r.bottom <= e.top, "the hint clear of Enlarge").to.equal(true);
+        });
     });
   });
 
