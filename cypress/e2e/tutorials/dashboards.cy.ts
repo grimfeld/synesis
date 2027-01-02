@@ -4,7 +4,8 @@
 // (spec #614): make a Dashboard, leave its page, find it again from the sidebar;
 // and, since spec #615, give it a Document card and arrange it; since spec
 // #616, a List card, which shows a new matching Note by itself; since spec
-// #634, one started from a Source's page.
+// #634, one started from a Source's page; since spec #636, a pinned card,
+// folded and opened on a phone.
 import { until } from "../../support/until";
 import { vaultFile } from "../../support/vault";
 
@@ -130,10 +131,32 @@ describe("Tutorial: Dashboards", () => {
     });
     cy.tutorialNext();
 
-    // 6. Start one from a Source's page: its Dashboards line offers New
+    // 6. Pin the List card in Edit: on a computer the grid is unchanged; on a
+    // phone it comes first, stuck at the top, and its chevron folds it to its
+    // title and opens it again, the focus staying on the chevron.
+    cy.tutorialStep(5);
+    cy.get("[data-testid=dashboard-edit]").click();
+    list().find("[data-testid=card-pin]").click().should("have.attr", "aria-pressed", "true").and("have.focus");
+    cy.get("[data-testid=dashboard-edit]").click().should("have.attr", "aria-pressed", "false");
+    cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "grid");
+    cy.get("[data-testid=card-fold]").should("not.exist");
+    cy.docByTitle("The life of Moses").then((d) =>
+      cardsSaved(d.path, "the List card pinned", (f) => (f as CardsFile & { pinned?: string }).pinned === f.cards.find((c) => c.kind === "list")?.id),
+    );
+    cy.viewport(390, 844);
+    cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
+    card().first().should("have.attr", "data-kind", "list").and("have.attr", "data-stuck", "true");
+    list().find("[data-testid=card-fold]").should("have.attr", "aria-expanded", "true").click();
+    list().should("have.attr", "data-folded", "true").find("[data-testid=card-fold]").should("have.focus").and("have.attr", "aria-expanded", "false").click();
+    list().should("have.attr", "data-folded", "false");
+    cy.viewport(1400, 900);
+    cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "grid");
+    cy.tutorialNext();
+
+    // 7. Start one from a Source's page: its Dashboards line offers New
     // Dashboard alone, which makes one named after the Source with a single
     // List card of it, and opens it; Back, and the line lists it.
-    cy.tutorialStep(5);
+    cy.tutorialStep(6);
     const source = "Jesus, the Way";
     cy.docByTitle(source).then((s) => {
       cy.openDoc(source);
@@ -157,10 +180,10 @@ describe("Tutorial: Dashboards", () => {
     cy.get("[data-testid=hub-dashboard]").should("have.length", 1).and("contain", source);
     cy.tutorialNext();
 
-    // 7. Try it once: work on yours again, leave the page, open the list
+    // 8. Try it once: work on yours again, leave the page, open the list
     // again from the sidebar, and find it at the top, since it was used
     // last, with its cards.
-    cy.tutorialStep(6);
+    cy.tutorialStep(7);
     cy.get("[data-testid=nav-dashboards]").click();
     cy.contains("[data-testid=dashboards-row]", "The life of Moses").click();
     cy.get("[data-testid=dashboard-page] [data-testid=doc-title]").should("have.value", "The life of Moses");

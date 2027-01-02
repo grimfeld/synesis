@@ -347,10 +347,11 @@ describe("Locale layout", () => {
       }
 
       // A Dashboard's pinned card (spec #636): first and stuck at the top of
-      // one column, with a long title, and in Edit its Pin toggle among the
-      // card's buttons, at 390px and on the narrowest phone, 320px.
+      // one column, with a long title, folded to it and open, and in Edit its
+      // Pin toggle among the card's buttons, at 390px and on the narrowest
+      // phone, 320px.
       for (const width of [390, 320]) {
-        it(`keeps a Dashboard's pinned card and its Pin toggle inside the screen at ${width}px`, () => {
+        it(`keeps a Dashboard's pinned card, folded and open, and its Pin toggle inside the screen at ${width}px`, () => {
           cy.viewport(width, 844);
           const title = "The Temple, from Solomon to Herod";
           const card = (id: string, y: number, cardTitle: string) => ({ id, kind: "document", title: cardTitle, x: 0, y, w: 2, h: 3, choices: {} });
@@ -369,7 +370,15 @@ describe("Locale layout", () => {
           cy.get("[data-testid=dashboard-card]").first().should("have.attr", "data-pinned", "true").and("have.attr", "data-stuck", "true");
           cy.get("[data-testid=dashboard-scroll]").scrollTo("bottom");
           expectNoOverflow();
+          // Folded to its title, with the chevron that opens it.
+          cy.get("[data-testid=card-fold]").should("have.length", 1).and("have.attr", "aria-label", (lang === "fr" ? fr : en).dashboard.card_fold).click();
+          cy.get("[data-testid=dashboard-card]").first().should("have.attr", "data-folded", "true");
+          cy.get("[data-testid=dashboard-card]").first().find("header").each(($h) => expectControlsInside($h[0]));
+          expectNoOverflow();
           cy.get("[data-testid=dashboard-edit]").click();
+          cy.get("[data-testid=dashboard-card]").first().should("have.attr", "data-folded", "true").find("header").each(($h) => expectControlsInside($h[0]));
+          expectNoOverflow();
+          cy.get("[data-testid=card-fold]").click();
           cy.get("[data-testid=card-pin]").should("have.length", 3).first().should("be.visible").and("have.attr", "aria-label", (lang === "fr" ? fr : en).dashboard.card_pin);
           cy.get("[data-testid=dashboard-card] header").each(($h) => expectControlsInside($h[0]));
           expectNoOverflow();
