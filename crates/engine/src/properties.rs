@@ -92,6 +92,9 @@ pub const BUILTIN: &[(&str, PropertyType)] = &[
     ("lat", PropertyType::Number),
     ("locator", PropertyType::Text),
     ("lon", PropertyType::Number),
+    // Descent (CONTEXT.md): the Translations this one was made from, stored
+    // on the later one only; those made from it are read from the other side.
+    ("made_from", PropertyType::List),
     ("modern_name", PropertyType::Text),
     ("mother", PropertyType::Link),
     ("occasion", PropertyType::Text),

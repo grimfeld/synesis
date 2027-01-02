@@ -618,6 +618,331 @@ describe("Document card", () => {
   });
 });
 
+// The List card (spec #616, ticket #626): what matches a Source, Tags, a
+// Subject and kinds of page, each Note with its full text, kept up to date.
+describe("List card", () => {
+  beforeEach(() => cy.openApp());
+
+  const makePage = (docType: string, title: string, fields: Record<string, unknown>, body = "") =>
+    cy.bridge<{ summary: Doc }>("create_document", { docType, title, fields, body }).then(({ summary }) => summary);
+  const listCard = (id: string, x: number, y: number, choices: Record<string, unknown>, extra: Partial<Card> = {}) =>
+    card(id, x, y, { kind: "list", h: 4, choices, ...extra });
+  const items = (id: string) => cardEl(id).find("[data-testid=list-card-item]");
+
+  it("is among the kinds of card, is set up with Tags and kinds of page, then shows each Note's text, read only, and hands the focus to the card", () => {
+    makePage("note", "Watch and pray", { tags: ["vigil"], created: "2026-01-01T10:00:00" }, "Pray that you may not enter into temptation.\n").then((note) =>
+      makePage("clipping", "The cup", { tags: ["vigil"], created: "2026-01-02T10:00:00" }, "Let this cup pass from me.\n").then(() =>
+        makePage("note", "Untagged thought", { created: "2026-01-03T10:00:00" }, "Nothing to do with it.\n").then(() =>
+          openWithCards("List study", (page) => ({ page, cards: [] })).then((d) => {
+            cy.get("[data-testid=dashboard-edit]").click();
+            cy.get("[data-testid=dashboard-add-card]").click();
+            cy.get("[data-testid=dashboard-add-kind-list]").click();
+            cy.get("[data-testid=dashboard-card]").should("have.attr", "data-kind", "list").as("card");
+            cy.get("@card").find("[data-testid=card-not-set-up] [data-testid=card-setup]").should("be.enabled").click();
+            cy.get("@card").find("[data-testid=list-card-setup]").should("be.visible");
+            cy.get("@card").find("[data-testid=list-card-source]").should("have.focus");
+            cy.get("@card").find("[data-testid=list-card-tags] [data-value=vigil]").click();
+            cy.get("@card").find("[data-testid=list-card-kinds] [data-value=note]").click();
+            cy.get("@card").find("[data-testid=list-card-save]").click();
+            cy.get("@card").should("have.focus");
+            cardsSaved(d, "the List card's choices", (f) => Array.isArray(f.cards[0]?.choices.tags));
+            readCards(d).then((f) => {
+              expect(f.cards[0].kind).to.equal("list");
+              expect(f.cards[0].choices).to.deep.include({ tags: ["vigil"], kinds: ["note"] });
+            });
+            cy.get("[data-testid=dashboard-edit]").click();
+            cy.get("@card").find("[data-testid=list-card-item]").should("have.length", 1).and("have.attr", "data-id", note.id);
+            cy.get("@card")
+              .find("[data-testid=list-card-item] .cm-content")
+              .should("contain", "Pray that you may not enter into temptation.")
+              .and("have.attr", "contenteditable", "false");
+          }),
+        ),
+      ),
+    );
+  });
+
+  it("lists what cites a Source, grouped by Locator, and what links to a Subject, every choice matching", () => {
+    makePage("source", "Jesus, the Way book", { kind: "book" }).then((src) =>
+      makePage("place", "Olive garden", {}).then((place) => {
+        makePage("note", "Later chapter", { source: "[[Jesus, the Way book]]", locator: "chap. 12", created: "2026-01-01T10:00:00" }, "At [[Olive garden]].\n");
+        makePage("note", "Earlier chapter", { source: "[[Jesus, the Way book]]", locator: "chap. 2", created: "2026-01-05T10:00:00" }, "At [[Olive garden]] too.\n");
+        makePage("note", "Elsewhere", { source: "[[Jesus, the Way book]]", locator: "chap. 1", created: "2026-01-01T10:00:00" }, "Not in the garden.\n");
+        openWithCards("Source study", (page) => ({
+          page,
+          cards: [listCard("c1", 0, 0, { source: src.id, sourceTitle: src.title, subject: place.id, subjectTitle: place.title })],
+        }));
+        items("c1")
+          .should("have.length", 2)
+          .should(($i) => expect([...$i].map((e) => e.querySelector("[data-testid=list-card-open]")?.textContent)).to.deep.equal(["Earlier chapter", "Later chapter"]));
+        items("c1").first().find("[data-testid=list-card-locator]").should("contain", "chap. 2");
+        // Untitled, the card is named after what it lists from.
+        cardEl("c1").find("[data-testid=card-title]").should("contain", "Jesus, the Way book");
+      }),
+    );
+  });
+
+  it("says when nothing matches, which is not the same as not set up", () => {
+    openWithCards("Empty lists", (page) => ({
+      page,
+      cards: [listCard("c1", 0, 0, { tags: ["nobody-carries-this"] }), listCard("c2", 2, 0, {})],
+    }));
+    cardEl("c1").find("[data-testid=list-card-nothing]").should("contain", en.dashboard.list_nothing);
+    cardEl("c1").find("[data-testid=card-not-set-up]").should("not.exist");
+    cardEl("c2").find("[data-testid=card-not-set-up]").should("contain", en.dashboard.card_not_set_up);
+    cardEl("c2").find("[data-testid=list-card-nothing]").should("not.exist");
+  });
+
+  it("stays when its Source or Subject is deleted, naming what is missing, and keeps working once it is renamed", () => {
+    makePage("source", "Old commentary", { kind: "book" }).then((src) =>
+      makePage("concept", "Watchfulness", {}).then((concept) => {
+        makePage("note", "Cites it", { source: "[[Old commentary]]" }, "Keep awake: [[Watchfulness]].\n");
+        openWithCards("Missing lists", (page) => ({
+          page,
+          cards: [
+            listCard("src", 0, 0, { source: src.id, sourceTitle: "Old commentary" }),
+            listCard("sub", 2, 0, { subject: concept.id, subjectTitle: "Watchfulness" }),
+          ],
+        })).then((d) => {
+          items("src").should("have.length", 1);
+          items("sub").should("have.length", 1);
+          cy.bridge("rename_document", { id: concept.id, title: "Keeping awake" });
+          cy.engineEvent("vault:changed", { changed: [{ ...concept, title: "Keeping awake" }], removed: [] });
+          cardEl("sub").find("[data-testid=card-title]").should("contain", "Keeping awake");
+          items("sub").should("have.length", 1);
+          cy.bridge("delete_document", { id: src.id });
+          cy.bridge("delete_document", { id: concept.id });
+          cy.engineEvent("vault:changed", { changed: [], removed: [src.path, concept.path] });
+          cardEl("src").find("[data-testid=list-card-missing]").should("contain", en.dashboard.list_missing_source("Old commentary"));
+          cardEl("sub").find("[data-testid=list-card-missing]").should("contain", en.dashboard.list_missing_subject("Watchfulness"));
+          items("src").should("not.exist");
+          readCards(d).then((f) => expect(f.cards).to.have.length(2));
+        });
+      }),
+    );
+  });
+
+  it("shows a new matching Note as soon as it is made", () => {
+    makePage("note", "First vigil", { tags: ["vigil"], created: "2026-01-01T10:00:00" }, "One.\n").then(() => {
+      openWithCards("Live list", (page) => ({ page, cards: [listCard("c1", 0, 0, { tags: ["vigil"] })] }));
+      items("c1").should("have.length", 1);
+      makePage("note", "Second vigil", { tags: ["vigil"], created: "2026-01-02T10:00:00" }, "Two.\n").then((n) => {
+        cy.engineEvent("vault:changed", { changed: [n], removed: [] });
+        items("c1").should("have.length", 2).last().should("have.attr", "data-id", n.id).find(".cm-content").should("contain", "Two.");
+      });
+    });
+  });
+
+  /** `n` long tagged Notes, oldest first. */
+  const manyNotes = (n: number, tag: string) => {
+    for (let i = 0; i < n; i++) {
+      const day = String(i + 1).padStart(2, "0");
+      const body = Array.from({ length: 12 }, (_, l) => `Note ${i + 1}, line ${l + 1}.`).join("\n\n");
+      makePage("note", `Long note ${i + 1}`, { tags: [tag], created: `2026-01-${day}T10:00:00` }, `${body}\n\nSee [[Far page]].\n`);
+    }
+  };
+
+  it("draws only the Notes in view, and opens a link so that Back returns to the same spot", () => {
+    makePage("note", "Far page", {}, "The end of the list.\n");
+    manyNotes(25, "many");
+    openWithCards("Long list", (page) => ({ page, cards: [card("c0", 0, 0, { h: 4 }), listCard("c1", 0, 4, { tags: ["many"] }, { h: 3 })] }));
+    items("c1").should("have.length", 25);
+    cardEl("c1").find("[data-testid=list-card]").should("have.attr", "data-scrolls", "card").and("have.css", "overflow-y", "auto");
+    items("c1").first().find(".cm-content").should("contain", "Note 1, line 1.");
+    cardEl("c1").find(".cm-editor").its("length").should("be.lessThan", 10);
+    items("c1").last().should("have.attr", "data-drawn", "false");
+    cy.get("[data-testid=dashboard-scroll]").scrollTo("bottom");
+    // Rows drawn for the first time take their true height, so the bottom
+    // moves until those in view have theirs, as in any long list.
+    until(
+      "the card scrolled to its last row",
+      () =>
+        cardEl("c1")
+          .find("[data-testid=list-card]")
+          .scrollTo("bottom")
+          .then(($b) => {
+            const b = $b[0];
+            const last = b.querySelector("[data-testid=list-card-item]:last-child");
+            const settled = !b.querySelector("[data-drawn=loading]");
+            return settled && last?.getAttribute("data-drawn") === "true" && b.scrollTop + b.clientHeight >= b.scrollHeight - 1;
+          }),
+      (ok) => ok,
+    );
+    items("c1").last().find(".cm-content").should("contain", "Note 25, line 12.");
+    items("c1").first().should("have.attr", "data-drawn", "false");
+    cy.get("[data-testid=dashboard-scroll]").then(($p) => {
+      const pageTop = $p[0].scrollTop;
+      cardEl("c1")
+        .find("[data-testid=list-card]")
+        .then(($c) => {
+          const cardTop = $c[0].scrollTop;
+          expect(cardTop).to.be.greaterThan(0);
+          items("c1").last().find(".cm-wikilink").contains("Far page").click();
+          cy.get("[data-testid=doc-title]").should("have.value", "Far page");
+          cy.get("[data-testid=doc-back]").click();
+          cy.get("[data-testid=dashboard-scroll]").should(($q) => expect($q[0].scrollTop).to.be.closeTo(pageTop, 2));
+          cardEl("c1")
+            .find("[data-testid=list-card]")
+            .should(($d) => expect($d[0].scrollTop).to.be.closeTo(cardTop, 2));
+          items("c1").last().should("have.attr", "data-drawn", "true");
+        });
+    });
+  });
+
+  it("reads the names in the Vault once for the card, not once for each Note it shows", () => {
+    manyNotes(6, "named");
+    makePage("note", "Far page", {}, "End.\n");
+    const calls = { names: 0, lists: 0 };
+    cy.answer("names", (_, real) => {
+      calls.names++;
+      return real();
+    });
+    cy.answer("query", (args, real) => {
+      if ((args.query as { kind?: string }).kind === "listCard") calls.lists++;
+      return real();
+    });
+    openWithCards("Named list", (page) => ({ page, cards: [listCard("c1", 0, 0, { tags: ["named"] }, { w: 4, h: 8 })] }));
+    items("c1").should("have.length", 6);
+    cardEl("c1").find("[data-testid=list-card-item][data-drawn=true] .cm-editor").should("have.length.at.least", 3);
+    cy.then(() => {
+      calls.names = 0;
+      calls.lists = 0;
+    });
+    cy.engineEvent("vault:changed", { changed: [], removed: ["Notes/gone.md"] });
+    until("the card asked again", () => cy.then(() => calls.lists), (n) => n > 0);
+    // The app's other views may ask too; a row of its own would make it one more each.
+    cy.then(() => expect(calls.names).to.be.lessThan(3));
+  });
+
+  it("opens a page from its title in the list, a Place shown without its text", () => {
+    makePage("place", "Kidron valley", { tags: ["kept-place"] }, "Across the brook.\n").then((c) => {
+      openWithCards("Titles", (page) => ({ page, cards: [listCard("c1", 0, 0, { tags: ["kept-place"] })] }));
+      items("c1").should("have.attr", "data-drawn", "true").find(".cm-editor").should("not.exist");
+      items("c1").find("[data-testid=list-card-open]").should("have.text", c.title).click();
+      cy.get("[data-testid=doc-title]").should("have.value", c.title);
+    });
+  });
+
+  it("gives the focus back to Set up when it is cancelled, and changes nothing", () => {
+    openWithCards("Cancelled list", (page) => ({ page, cards: [listCard("c1", 0, 0, { tags: ["x"] })] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("c1").find("[data-testid=card-setup]").click();
+      cardEl("c1").find("[data-testid=list-card-tags] [data-value=x]").should("have.attr", "data-state", "on");
+      cardEl("c1").find("[data-testid=list-card-cancel]").click();
+      cardEl("c1").find("[data-testid=list-card-setup]").should("not.exist");
+      cardEl("c1").find("[data-testid=card-setup]").should("have.focus");
+      readCards(d).then((f) => expect(f.cards[0].choices).to.deep.equal({ tags: ["x"] }));
+    });
+  });
+
+  it("on a phone, grows to its list so the page scrolls to the last Note, drawing only those in view, and Back returns to the same spot", () => {
+    cy.viewport(390, 844);
+    manyNotes(12, "phone");
+    makePage("note", "Far page", {}, "End.\n");
+    openWithCards("Phone list", (page) => ({
+      page,
+      cards: [listCard("c1", 0, 0, { tags: ["phone"] }, { h: 3 }), card("c2", 0, 3, { h: 2 })],
+    }));
+    items("c1").should("have.length", 12).first().find(".cm-content").should("contain", "Note 1, line 1.");
+    // No box of its own to scroll, nothing cut: the card is as tall as its list.
+    cardEl("c1").should("have.attr", "data-grows", "true");
+    cardEl("c1")
+      .find("[data-testid=list-card]")
+      .should("have.attr", "data-scrolls", "page")
+      .and("have.css", "overflow-y", "visible")
+      .and("have.css", "mask-image", "none");
+    cardEl("c1").then(($c) => expect($c[0].getBoundingClientRect().height).to.be.greaterThan(844));
+    // The card that does not grow keeps its rows' height.
+    cardEl("c2").should("have.attr", "data-grows", "false").invoke("outerHeight").should("be.closeTo", 2 * 96 + 12, 2);
+    items("c1").last().should("have.attr", "data-drawn", "false");
+    until(
+      "the page scrolled to the card's last Note",
+      () =>
+        cy
+          .get("[data-testid=dashboard-scroll]")
+          .scrollTo("bottom")
+          .then(($p) => {
+            const p = $p[0];
+            const last = p.querySelector("[data-card-id=c1] [data-testid=list-card-item]:last-child");
+            const settled = !p.querySelector("[data-drawn=loading]");
+            return settled && last?.getAttribute("data-drawn") === "true" && p.scrollTop + p.clientHeight >= p.scrollHeight - 1;
+          }),
+      (ok) => ok,
+    );
+    items("c1").last().find(".cm-content").should("contain", "Note 12, line 12.");
+    items("c1").last().find(".cm-wikilink").contains("Far page").scrollIntoView().should("be.visible");
+    items("c1").first().should("have.attr", "data-drawn", "false");
+    cy.get("[data-testid=dashboard-scroll]").then(($p) => {
+      const pageTop = $p[0].scrollTop;
+      expect(pageTop).to.be.greaterThan(0);
+      items("c1").last().find(".cm-wikilink").contains("Far page").click();
+      cy.get("[data-testid=doc-title]").should("have.value", "Far page");
+      cy.get("[data-testid=doc-back]").click();
+      cy.get("[data-testid=dashboard-scroll]").should(($q) => expect($q[0].scrollTop).to.be.closeTo(pageTop, 2));
+      items("c1").last().should("have.attr", "data-drawn", "true");
+    });
+  });
+
+  it("offers no Shorter or Taller on a List card that grows to its list in one column, where they would change nothing", () => {
+    cy.viewport(390, 844);
+    makePage("note", "Short vigil", { tags: ["grown"] }, "Watch.\n");
+    openWithCards("Grown list", (page) => ({ page, cards: [listCard("c1", 0, 0, { tags: ["grown"] }), card("c2", 0, 4)] }));
+    items("c1").should("have.length", 1);
+    cy.get("[data-testid=dashboard-edit]").click();
+    cardEl("c1").find("[data-testid=card-move-up]").should("be.visible");
+    cardEl("c1").find("[data-testid=card-move-down]").should("be.visible");
+    cardEl("c1").find("[data-testid=card-shorter]").should("not.exist");
+    cardEl("c1").find("[data-testid=card-taller]").should("not.exist");
+    // A card that keeps its rows' height still has them.
+    cardEl("c2").find("[data-testid=card-taller]").should("be.visible");
+    // While Set up is open the card has its rows' height again, so they are back.
+    cardEl("c1").find("[data-testid=card-setup]").click();
+    cardEl("c1").find("[data-testid=card-taller]").should("be.visible");
+    cardEl("c1").find("[data-testid=list-card-cancel]").click();
+    cardEl("c1").find("[data-testid=card-taller]").should("not.exist");
+  });
+
+  it("keeps watching the same rows when the Dashboard draws itself again", () => {
+    cy.viewport(390, 844);
+    makePage("note", "Kept row", { tags: ["kept"] }, "Stay.\n");
+    openWithCards("Steady list", (page) => ({ page, cards: [listCard("c1", 0, 0, { tags: ["kept"] })] }));
+    items("c1").find(".cm-content").should("contain", "Stay.");
+    const watched = { rows: 0 };
+    cy.window().then((win) => {
+      const Real = win.IntersectionObserver;
+      win.IntersectionObserver = class extends Real {
+        constructor(cb: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          super(cb, options);
+          // The List card's rows' own, not the editors'.
+          if (options?.rootMargin === "400px 0px") watched.rows++;
+        }
+      };
+    });
+    cy.get("[data-testid=dashboard-edit]").click();
+    cy.get("[data-testid=dashboard-edit]").should("have.attr", "aria-pressed", "true");
+    cy.get("[data-testid=dashboard-edit]").click();
+    cy.get("[data-testid=dashboard-edit]").should("have.attr", "aria-pressed", "false");
+    items("c1").should("have.attr", "data-drawn", "true");
+    cy.then(() => expect(watched.rows).to.equal(0));
+  });
+
+  it("grows to its list in a narrow Pane on a computer too, and keeps its rows' height in the grid", () => {
+    cy.viewport(1000, 800);
+    manyNotes(3, "narrow");
+    makePage("note", "Far page", {}, "End.\n");
+    openWithCards("Narrow list", (page) => ({ page, cards: [listCard("c1", 0, 0, { tags: ["narrow"] }, { h: 2 })] }));
+    cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "grid");
+    cardEl("c1").should("have.attr", "data-grows", "false").invoke("outerHeight").should("be.closeTo", 2 * 96 + 12, 2);
+    cardEl("c1").find("[data-testid=list-card]").should("have.attr", "data-scrolls", "card").and("have.css", "overflow-y", "auto");
+    cy.runCommand("Open in other Pane");
+    cy.get("[data-testid=pane]").first().as("pane");
+    cy.get("@pane").find("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
+    cy.get("@pane").find("[data-card-id=c1]").should("have.attr", "data-grows", "true");
+    cy.get("@pane").find("[data-card-id=c1] [data-testid=list-card]").should("have.attr", "data-scrolls", "page");
+    cy.get("@pane").find("[data-card-id=c1] [data-testid=list-card-item]").should("have.length", 3);
+  });
+});
+
 /** The ids of the cards as the page shows them, top to bottom. */
 const shownOrder = () =>
   cy.get("[data-testid=dashboard-card]").then(($c) => [...$c].map((e) => e.getAttribute("data-card-id")));

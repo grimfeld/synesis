@@ -3256,6 +3256,11 @@ impl Vault {
             Query::EventCharacters => Answer::EventCharacters(self.index.event_characters()?),
             Query::PlaceTies { id } => Answer::PlaceTies(self.index.place_ties(id.as_deref())?),
             Query::Kinship => Answer::Kinship(self.index.kinship()?),
+            Query::Descent { id } => Answer::Descent(
+                self.index
+                    .descent(&id)?
+                    .ok_or_else(|| crate::Error::NotFound(id.clone()))?,
+            ),
             Query::TimelineTags => Answer::DocTags(self.index.timeline_tags()?),
             Query::DocTags => Answer::DocTags(self.index.doc_tags()?),
             Query::Journeys => Answer::Journeys(self.index.journeys()?),
@@ -3268,6 +3273,7 @@ impl Vault {
             Query::Borders => Answer::Borders(self.borders()?),
             Query::Regions => Answer::Regions(self.index.regions()?),
             Query::RoughBorders => Answer::Ids(self.rough_border_offers()?),
+            Query::ListCard { choices } => Answer::ListCard(self.index.list_card(&choices)?),
         })
     }
 

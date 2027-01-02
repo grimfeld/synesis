@@ -12,12 +12,22 @@
       "choices": { "page": "01M26CD13VBS151NEQZ98B8P7H", "title": "Gethsemane and prayer" }
     },
     {
-      "id": "c-gethsem2",
-      "kind": "map",
-      "title": "From the city to the garden",
+      "id": "c-prayer01",
+      "kind": "list",
+      "title": "",
       "x": 2,
       "y": 0,
       "w": 2,
+      "h": 4,
+      "choices": { "tags": ["prayer"], "kinds": ["note", "clipping"] }
+    },
+    {
+      "id": "c-gethsem2",
+      "kind": "map",
+      "title": "From the city to the garden",
+      "x": 0,
+      "y": 4,
+      "w": 4,
       "h": 4,
       "choices": {
         "period": null,

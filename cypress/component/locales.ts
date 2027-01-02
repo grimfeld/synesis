@@ -152,6 +152,50 @@ describe("Locale layout", () => {
         });
       }
 
+      // A Translation's Descent (spec #686): a long Translation it was made
+      // from, a long link to no page, a link to itself left out with its
+      // reason, a long Translation made from it, then the words for both
+      // lists empty, one list under the other, at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Translation's Made from and the Translations made from it inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const parent = "The Greek Old Testament of the Seventy, as the Alexandrian congregation read it";
+          const title = "The Old Latin Bible of North Africa, before Jerome's Vulgate";
+          const child = "The Old Latin Gospels revised against the Greek by an unknown hand in Gaul";
+          cy.bridge("create_document", { docType: "translation", title: parent, fields: {} });
+          cy.bridge("create_document", {
+            docType: "translation",
+            title,
+            fields: {
+              made_from: [
+                `[[${parent}]]`,
+                "[[The lost Hebrew scrolls the translators of Alexandria were said to have used]]",
+                `[[${title}]]`,
+              ],
+            },
+          });
+          cy.bridge("create_document", { docType: "translation", title: child, fields: { made_from: [`[[${title}]]`] } });
+          cy.bridge("create_document", { docType: "translation", title: "Empty", fields: {} });
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=descent-made-from-row]").should("have.length", 2);
+          cy.get("[data-testid=descent-made-from-left-out]").should("have.attr", "data-kind", "self_link");
+          cy.get("[data-testid=descent-made-from-it-add]").scrollIntoView().should("be.visible");
+          cy.get("[data-testid=descent-made-from-it-row]").scrollIntoView().should("contain", child);
+          // One column: the Translations made from it stand under Made from.
+          cy.get("[data-testid=descent-made-from]").then(($a) =>
+            cy.get("[data-testid=descent-made-from-it]").should(($b) => {
+              expect($b[0].getBoundingClientRect().top).to.be.gte($a[0].getBoundingClientRect().bottom - 1);
+            }),
+          );
+          expectNoOverflow();
+          cy.openDoc("Empty");
+          cy.get("[data-testid=descent-made-from-empty]").should("be.visible");
+          cy.get("[data-testid=descent-made-from-it-empty]").scrollIntoView().should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // A Document card (spec #615): a page with a long title, Properties and
       // text, and one deleted since, named; at 390px and 320px.
       for (const width of [390, 320]) {
@@ -181,6 +225,57 @@ describe("Locale layout", () => {
           cy.openDoc("Caesarea");
           cy.get("[data-testid=document-card] .cm-content").should("contain", "King Agrippa");
           cy.get("[data-testid=document-card-missing]").scrollIntoView().should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
+      // A List card (spec #616): long titles, Tags and a Locator in its rows,
+      // nothing matching, a deleted Source and Subject named, and its Set up
+      // with every kind of page; at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a List card inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const tag = "letters-from-the-first-imprisonment-in-rome";
+          const long = "Paul's letter to the congregation in Philippi, written from his house arrest in Rome";
+          cy.bridge("create_document", {
+            docType: "source",
+            title: "Insight on the Scriptures, volume two, Jehovah to Zuzim",
+            fields: { kind: "book" },
+          });
+          cy.bridge("create_document", {
+            docType: "note",
+            title: long,
+            fields: { tags: [tag], source: "[[Insight on the Scriptures, volume two, Jehovah to Zuzim]]", locator: "pages 627 to 629, under Philippians" },
+            body: "I have learned, in whatever circumstances I am, to be self-sufficient (Philippians 4:11).\n",
+          });
+          cy.bridge("create_document", { docType: "clipping", title: long, fields: { tags: [tag] }, body: "Rejoice in the Lord always.\n" });
+          cy.bridge<{ summary: { id: string; path: string } }>("create_document", { docType: "dashboard", title: "Philippi", fields: {} }).then(({ summary }) => {
+            const card = (id: string, y: number, choices: Record<string, unknown>) => ({ id, kind: "list", title: "", x: 0, y, w: 4, h: 4, choices });
+            cy.task("file:write", {
+              path: `${VAULT}/${summary.path.replace(/\.md$/, ".dashboard.json")}`,
+              text: JSON.stringify({
+                page: summary.id,
+                cards: [
+                  card("rows", 0, { tags: [tag] }),
+                  card("none", 4, { tags: ["a-tag-nothing-carries-any-more"] }),
+                  card("gone", 8, { source: "deleted-source", sourceTitle: long, subject: "deleted-subject", subjectTitle: long }),
+                ],
+              }),
+            });
+          });
+          cy.openApp();
+          cy.openDoc("Philippi");
+          cy.get("[data-card-id=rows] [data-testid=list-card-item]").should("have.length", 2);
+          cy.get("[data-card-id=rows] [data-testid=list-card-item] .cm-content").should("contain", "self-sufficient");
+          cy.get("[data-card-id=none] [data-testid=list-card-nothing]").scrollIntoView().should("be.visible");
+          cy.get("[data-card-id=gone] [data-testid=list-card-missing]").scrollIntoView().should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=dashboard-edit]").click();
+          cy.get("[data-card-id=rows] [data-testid=card-setup]").click();
+          cy.get("[data-card-id=rows] [data-testid=list-card-setup]").should("be.visible");
+          // With Set up open the card has its rows' height, and the buttons for it.
+          cy.get("[data-card-id=rows] [data-testid=card-taller]").click().click().click().click();
+          cy.get("[data-card-id=rows] [data-testid=list-card-kinds]").should("be.visible");
           expectNoOverflow();
         });
       }

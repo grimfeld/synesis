@@ -3,6 +3,7 @@
 // Tutorial fails here (PLAN §25.13). It is also the spec's one e2e case
 // (spec #614): make a Dashboard, leave its page, find it again from the sidebar;
 // and, since spec #615, give it a Document card and arrange it; since spec
+// #616, a List card, which shows a new matching Note by itself; since spec
 // #627, a Map card set up on a Place.
 import { drawnSelector, mapSettledAt } from "../../support/map";
 import { until } from "../../support/until";
@@ -29,11 +30,12 @@ function cardsSaved(path: string, what: string, ok: (f: CardsFile) => boolean) {
 const card = () => cy.get("[data-testid=dashboard-card]");
 const docCard = () => cy.get("[data-testid=dashboard-card][data-kind=document]");
 const mapCard = () => cy.get("[data-testid=dashboard-card][data-kind=map]");
+const listCard = () => cy.get("[data-testid=dashboard-card][data-kind=list]");
 
 describe("Tutorial: Dashboards", () => {
   beforeEach(() => cy.openApp());
 
-  it("can be followed to the end: a Dashboard made, given a Document card and a Map card, arranged, and found again from the sidebar", () => {
+  it("can be followed to the end: a Dashboard made, given a Document card and a Map card, arranged, given a List card, and found again from the sidebar", () => {
     // The Dashboards list lists this Tutorial.
     cy.get("[data-testid=nav-dashboards]").click();
     cy.get("[data-testid=dashboards]").should("be.visible");
@@ -129,9 +131,41 @@ describe("Tutorial: Dashboards", () => {
     cy.get("[data-testid=card-move]").should("not.exist");
     cy.tutorialNext();
 
-    // 6. Try it once: leave the page, open the list again from the sidebar,
-    // and find it at the top, since it was used last, with its cards.
+    // 6. A List card, set up with a Tag and kinds of page: each Note with its
+    // text, read only; a Note made afterwards that matches appears by itself.
     cy.tutorialStep(5);
+    cy.get("[data-testid=dashboard-edit]").click();
+    cy.get("[data-testid=dashboard-add-card]").click();
+    cy.get("[data-testid=dashboard-add-kind-list]").click();
+    listCard().find("[data-testid=card-not-set-up] [data-testid=card-setup]").click();
+    listCard().find("[data-testid=list-card-tags] [data-value=prayer]").click();
+    listCard().find("[data-testid=list-card-kinds] [data-value=note]").click();
+    listCard().find("[data-testid=list-card-save]").click();
+    listCard().should("have.focus");
+    cy.get("[data-testid=dashboard-edit]").click().should("have.attr", "aria-pressed", "false");
+    cy.docByTitle("Gethsemane and prayer").then((note) =>
+      listCard()
+        .find(`[data-testid=list-card-item][data-id="${note.id}"] .cm-content`)
+        .should("contain", "prayed three times")
+        .and("have.attr", "contenteditable", "false"),
+    );
+    cy.bridge<{ summary: { id: string } }>("create_document", {
+      docType: "note",
+      title: "Praying on the Mount of Olives",
+      fields: { tags: ["prayer"] },
+      body: "Keep on praying.\n",
+    }).then(({ summary }) => {
+      // A page on the dev bridge hears no `vault:changed`: play the one the app sends.
+      cy.window().then((win) =>
+        (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit("vault:changed", { changed: [summary], removed: [] }),
+      );
+      listCard().find(`[data-testid=list-card-item][data-id="${summary.id}"]`).should("exist");
+    });
+    cy.tutorialNext();
+
+    // 7. Try it once: leave the page, open the list again from the sidebar,
+    // and find it at the top, since it was used last, with its cards.
+    cy.tutorialStep(6);
     cy.tutorialCommand("nav.home");
     cy.get("[data-testid=dashboard-page]").should("not.exist");
     cy.get("[data-testid=nav-dashboards]").click();
@@ -140,6 +174,7 @@ describe("Tutorial: Dashboards", () => {
     cy.get("[data-testid=dashboard-intro]").should("contain", "From Egypt to Mount Nebo");
     docCard().find("[data-testid=card-title]").should("contain", "Gethsemane and prayer");
     mapCard().find("[data-testid=map-card-chip]").should("contain", "Gethsemane");
+    listCard().find("[data-testid=list-card-item]").should("have.length.greaterThan", 1);
     cy.docByTitle("The life of Moses").then((d) => {
       expect(d.path).to.match(/^Dashboards\/.+\.md$/);
       until(
@@ -148,12 +183,13 @@ describe("Tutorial: Dashboards", () => {
         (got) => !!got?.includes("From Egypt to Mount Nebo"),
       );
       cy.docByTitle("Gethsemane and prayer").then((note) =>
-        cardsSaved(d.path, "a Document card and a Map card", (f) => f.cards.length === 2).then((f) => {
+        cardsSaved(d.path, "a Document card, a Map card and a List card", (f) => f.cards.length === 3).then((f) => {
           expect(f.page).to.equal(d.id);
           const doc = f.cards.find((c) => c.kind === "document");
           expect(doc).to.include({ x: 1, y: 0, w: 2, h: 3 });
           expect(doc?.choices).to.include({ page: note.id });
           expect(f.cards.filter((c) => c.kind === "map")).to.have.length(1);
+          expect(f.cards.find((c) => c.kind === "list")?.choices).to.deep.include({ tags: ["prayer"], kinds: ["note"] });
         }),
       );
     });

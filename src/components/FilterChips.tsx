@@ -5,6 +5,7 @@
 // the two came to three lines — the optional `dot`. One of them had to be the
 // superset, so it is this one.
 import type { ReactNode } from "react";
+import { cn } from "cn";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
@@ -17,6 +18,7 @@ export function Chips({
   name = (v: string) => v,
   hint,
   testid,
+  wrap = false,
 }: {
   label: string;
   values: string[];
@@ -27,6 +29,8 @@ export function Chips({
   /** A chip's tooltip, such as the raw Property key behind a humanized name. */
   hint?: (v: string) => string;
   testid?: string;
+  /** Let a long value wrap inside its chip rather than widen the row (a narrow card). */
+  wrap?: boolean;
 }) {
   if (values.length === 0) return null;
   return (
@@ -47,7 +51,10 @@ export function Chips({
             value={v}
             data-value={v}
             title={hint?.(v)}
-            className="h-7 gap-1.5 text-xs data-[state=off]:opacity-45"
+            className={cn(
+              "h-7 gap-1.5 text-xs data-[state=off]:opacity-45",
+              wrap && "h-auto min-h-7 max-w-full min-w-0 shrink text-left whitespace-normal [overflow-wrap:anywhere]",
+            )}
           >
             {dot?.(v)}
             {name(v)}

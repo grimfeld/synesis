@@ -33,6 +33,7 @@ use crate::index::{
     DocTag, EventCharacters, EventLink, Graph, GraphLevel, Journey, LibraryEntry, PlaceFact,
     PlaceTie, RegionMember, SearchHit, TrailEntry, UnlinkedMentions, UnresolvedLink,
 };
+use crate::list_card::{ListCard, ListChoices};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -156,6 +157,10 @@ pub enum Query {
     /// cannot be one (ADR 0024), and every Relation (PLAN §32). The other
     /// direction is derived by the UI.
     Kinship,
+    /// One Translation's Descent (CONTEXT.md): what it was made from as
+    /// written, the Translations made from it, read from the other side, and
+    /// the links left out with why. Empty for any other page.
+    Descent { id: String },
     /// Every Journey with its Stops in travel order (ADR 0010).
     Journeys,
     /// Tags, Books and mention counts per Place, for the Map's filters.
@@ -172,6 +177,9 @@ pub enum Query {
     Regions,
     /// The ids of the regions a rough Border is offered for (PLAN §46).
     RoughBorders,
+    /// What a Dashboard's List card shows for its choices (spec #616,
+    /// `crate::list_card`).
+    ListCard { choices: ListChoices },
 }
 
 fn unlinked_limit() -> usize {
@@ -221,6 +229,7 @@ pub enum Answer {
     EventCharacters(Vec<EventCharacters>),
     PlaceTies(Vec<PlaceTie>),
     Kinship(crate::kinship::Kinship),
+    Descent(crate::descent::Descent),
     DocTags(Vec<DocTag>),
     Journeys(Vec<Journey>),
     PlaceFacts(Vec<PlaceFact>),
@@ -229,6 +238,7 @@ pub enum Answer {
     Borders(Vec<crate::border::Border>),
     Regions(Vec<RegionMember>),
     Ids(Vec<String>),
+    ListCard(ListCard),
 }
 
 /// How many Mentions one Verse has.
@@ -282,6 +292,22 @@ mod wire_tests {
         );
     }
 
+    /// The UI sends a List card's choices as the cards file keeps them.
+    #[test]
+    fn a_list_card_question_is_read_as_the_ui_sends_it() {
+        let q: Query = serde_json::from_str(
+            r#"{"kind":"listCard","choices":{"source":"s1","tags":["grace"],"subject":"p1","kinds":["note"],"sourceTitle":"Insight"}}"#,
+        )
+        .unwrap();
+        let Query::ListCard { choices } = q else {
+            panic!("not a List card: {q:?}")
+        };
+        assert_eq!(choices.source(), Some("s1"));
+        assert_eq!(choices.subject(), Some("p1"));
+        assert_eq!(choices.tags(), ["grace"]);
+        assert_eq!(choices.kinds(), ["note"]);
+    }
+
     /// Serialising and reading back is the check that survives a new field:
     /// whatever a variant is called and whatever it holds, the round trip only
     /// works while both ends agree on the spelling.
@@ -332,6 +358,10 @@ mod wire_tests {
                 id: Some("x".into()),
             },
             Query::Kinship,
+            Query::ListCard {
+                choices: ListChoices::default(),
+            },
+            Query::Descent { id: "x".into() },
             Query::VerseCoverage {
                 book: 1,
                 chapter: 1,
