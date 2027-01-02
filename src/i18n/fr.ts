@@ -519,6 +519,7 @@ export const fr: Dict = {
     sources: "Sources",
     spouses: "Conjoints",
     start: "Début",
+    translators: "Traducteurs",
     url: "URL",
   },
   date_placeholder: "vers 1513 av. n. è.",

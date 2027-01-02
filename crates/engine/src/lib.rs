@@ -40,6 +40,7 @@ pub mod sites;
 pub mod skin;
 pub mod sync;
 pub mod templates;
+pub mod translators;
 pub mod turns;
 pub mod unlinked;
 pub mod vault;
