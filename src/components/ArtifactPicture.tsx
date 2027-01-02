@@ -14,6 +14,7 @@ import { useQuery } from "@/lib/useQuery";
 import { propertyLabel, useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PictureFullScreen } from "@/components/PictureFullScreen";
 
 /**
  * Where the focus goes once the picture's editor closes, it is removed or
@@ -55,8 +56,13 @@ function useFocusWhen(want: PictureFocus, focus: PictureFocus, setFocus: Props["
  * one. A stored picture the Vault does not hold, or a web picture that does
  * not load (gone, blocked, offline), says which in its place.
  *
- * Test ids: `hub-artifact-picture` the whole, `-image`, `-missing`,
- * `-change`, `-save-copy`, `-remove`, and the editor's (`PictureEditor`).
+ * A click, a tap, Enter or Space on the picture shows it full screen
+ * (ticket #676); closing that returns the focus to the picture.
+ *
+ * Test ids: `hub-artifact-picture` the whole, `-open` (the picture's button),
+ * `-image`, `-fullscreen`, `-fullscreen-image`, `-fullscreen-close`,
+ * `-missing`, `-change`, `-save-copy`, `-remove`, and the editor's
+ * (`PictureEditor`).
  */
 export function ArtifactPicture({ doc, fm, onFmChange, focus, setFocus }: Props) {
   const t = useT();
@@ -76,6 +82,8 @@ export function ArtifactPicture({ doc, fm, onFmChange, focus, setFocus }: Props)
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const change = useFocusWhen("picture", focus, setFocus);
+  const opener = useRef<HTMLButtonElement>(null);
+  const [full, setFull] = useState(false);
   if (!cover) return null;
 
   const src = resolved.kind === "remote" ? resolved.url : stored !== null ? read.data : null;
@@ -108,13 +116,32 @@ export function ArtifactPicture({ doc, fm, onFmChange, focus, setFocus }: Props)
             </span>
           </p>
         ) : src ? (
-          <img
-            data-testid="hub-artifact-picture-image"
-            src={src}
-            alt={doc.summary.title}
-            className="mx-auto block max-h-[70vh] w-full object-contain"
-            onError={() => setFailed(true)}
-          />
+          <>
+            <button
+              ref={opener}
+              type="button"
+              data-testid="hub-artifact-picture-open"
+              aria-label={t.artifact.picture.open_fullscreen}
+              className="block w-full cursor-zoom-in outline-none focus-visible:inset-ring-3 focus-visible:inset-ring-ring"
+              onClick={() => setFull(true)}
+            >
+              <img
+                data-testid="hub-artifact-picture-image"
+                src={src}
+                alt={doc.summary.title}
+                className="mx-auto block max-h-[70vh] w-full object-contain"
+                onError={() => setFailed(true)}
+              />
+            </button>
+            <PictureFullScreen
+              src={src}
+              alt={doc.summary.title}
+              open={full}
+              onOpenChange={setFull}
+              returnFocus={opener}
+              testId="hub-artifact-picture-fullscreen"
+            />
+          </>
         ) : (
           // Reading the stored picture: its place is kept, so the page does
           // not jump when it arrives.

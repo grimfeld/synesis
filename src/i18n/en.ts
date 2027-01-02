@@ -969,6 +969,8 @@ export const en = {
       /** A web picture that did not load: gone, blocked, or the Device offline. */
       unreachable: (url: string) => `The picture at ${url} could not be loaded. It may have moved, or you may be offline.`,
       not_saved: (why: string) => `The picture could not be saved: ${why}`,
+      /** The picture on the page is a button that shows it full screen (ticket #676). */
+      open_fullscreen: "Show the picture full screen",
     },
   },
   /** A Translation's Descent on its page (spec #686): Made from, and the Translations made from it. */

@@ -850,6 +850,7 @@ export const fr: Dict = {
       unreachable: (url: string) =>
         `L’image à l’adresse ${url} n’a pas pu être chargée. Elle a peut-être changé d’adresse, ou vous êtes hors ligne.`,
       not_saved: (why: string) => `L’image n’a pas pu être enregistrée : ${why}`,
+      open_fullscreen: "Voir l’image en plein écran",
     },
   },
   descent: {
