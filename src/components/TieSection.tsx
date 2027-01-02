@@ -1,12 +1,14 @@
 // A Hub's tie sections (spec #362): an Event's Place, picked, changed and
-// cleared on its Hub, and its Characters, added and removed, each with its
-// own picker. The list editing is `src/lib/tieList.ts`, the write
-// `editFrontmatter`: typing in the page's own Pane is saved first and kept.
+// cleared on its Hub, and its Characters, added and removed; a Translation's
+// Made from (spec #686), with the entries it leaves out above its list. Each
+// has its own picker, `TypePicker` for one type. The list editing is
+// `src/lib/tieList.ts`, the write `editFrontmatter`: typing in the page's own
+// Pane is saved first and kept.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type DocSummary, type DocType, type DocumentPayload, type GazetteerHit } from "@/lib/api";
-import type { EditOutcome, FrontmatterEdit } from "@/lib/editFrontmatter";
+import type { FrontmatterEdit } from "@/lib/editFrontmatter";
 import { splitFrontmatter } from "@/lib/frontmatter";
 import { linkWords } from "@/lib/linkText";
 import { lookupChoices, pickedPlace, type BiblePlaceChoice } from "@/lib/map";
@@ -58,6 +60,23 @@ export interface LeftOutTie {
   words: string;
 }
 
+/** A section's button words. */
+interface TieWords {
+  /** The button with nothing tied yet, and the picker's title. */
+  add: string;
+  /** The button once a page is tied, on a single-valued Property. */
+  change?: string;
+}
+
+/**
+ * An entry naming a page of another type: listed with the hint `wrongType`,
+ * or taken out by `leftOut` (the entries to leave out of the list, each with
+ * why, shown above it), which then says why itself.
+ */
+type WrongTypeEntries =
+  | { words: TieWords & { wrongType: string }; leftOut?: never }
+  | { words: TieWords & { wrongType?: never }; leftOut: (rows: TieRow[]) => LeftOutTie[] };
+
 /**
  * Where the focus goes once a write lands: after a ×, to the `at`-th × of the
  * same group (the next entry's, now in the removed one's place), else to the
@@ -106,22 +125,12 @@ export function TieSection({
   fm: string;
   tie: TieProperty;
   testId: string;
-  words: {
-    /** The button with nothing tied yet, and the picker's title. */
-    add: string;
-    /** The button once a page is tied, on a single-valued Property. */
-    change?: string;
-    /** The hint on an entry naming a page of another type, unless `leftOut` takes those out. */
-    wrongType?: string;
-  };
   picker: (p: TiePickerProps) => ReactNode;
   /** Beside the picker's button: a way on from the pages tied (an Event's Show on map). */
   action?: (tied: DocSummary[]) => ReactNode;
-  /** The entries to leave out of the list, each with why: shown above it. */
-  leftOut?: (rows: TieRow[]) => LeftOutTie[];
   /** The words in place of the list when it is empty; none shows nothing. */
   empty?: string;
-}) {
+} & WrongTypeEntries) {
   const t = useT();
   const s = useStore();
   const names = useNames();
@@ -172,7 +181,7 @@ export function TieSection({
    */
   const write = (edit: FrontmatterEdit, focus: (before: string | null) => PendingFocus) => {
     const before = doc.text;
-    void writeTie(id, edit).then((outcome: EditOutcome | null) => {
+    void writeTie(id, edit).then((outcome) => {
       if (outcome === "unreadable") {
         toast.error(t.ties_edit.unreadable(propertyLabel(tie.key, t)), { id: "tie-save-failed" });
       }
@@ -192,7 +201,6 @@ export function TieSection({
     );
   };
   const remove = (r: Pick<TieRow, "index" | "entry">, group: "row" | "left-out", at: number) => {
-    if (busy) return;
     write(
       (f) => removeTie(f, tie.key, r.index, r.entry, tie.shape),
       (before) => ({ kind: "remove", group, at, before }),
