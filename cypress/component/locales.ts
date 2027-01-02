@@ -13,7 +13,7 @@ import { en } from "../../src/i18n/en";
 import { VIEW_KINDS } from "../../src/lib/views";
 import { fr } from "../../src/i18n/fr";
 import { VAULT } from "../support/engine";
-import { dashboardAbout } from "../support/dashboards";
+import { dashboardAbout, touchScreen } from "../support/dashboards";
 
 const named = /^locales\.(en|fr)\.cy\.ts$/.exec(Cypress.spec.name)?.[1] as "en" | "fr" | undefined;
 if (!named) throw new Error(`no language in the spec's name: ${Cypress.spec.name}`);
@@ -418,6 +418,46 @@ describe("Locale layout", () => {
         });
       }
 
+      // A Dashboard's pinned card (spec #636): first and stuck at the top of
+      // one column, with a long title, folded to it and open, and in Edit its
+      // Pin toggle among the card's buttons, at 390px and on the narrowest
+      // phone, 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Dashboard's pinned card, folded and open, and its Pin toggle inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const title = "The Temple, from Solomon to Herod";
+          const card = (id: string, y: number, cardTitle: string) => ({ id, kind: "document", title: cardTitle, x: 0, y, w: 2, h: 3, choices: {} });
+          cy.bridge<{ summary: { id: string; path: string } }>("create_document", { docType: "dashboard", title, fields: {} }).then(({ summary }) =>
+            cy.task("file:write", {
+              path: `${VAULT}/${summary.path.replace(/\.md$/, ".dashboard.json")}`,
+              text: JSON.stringify({
+                page: summary.id,
+                pinned: "b",
+                cards: [card("a", 0, ""), card("b", 3, "The courts, the porches and the gates, as Josephus describes them"), card("c", 6, "")],
+              }),
+            }),
+          );
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=dashboard-card]").first().should("have.attr", "data-pinned", "true").and("have.attr", "data-stuck", "true");
+          cy.get("[data-testid=dashboard-scroll]").scrollTo("bottom");
+          expectNoOverflow();
+          // Folded to its title, with the chevron that opens it.
+          cy.get("[data-testid=card-fold]").should("have.length", 1).and("have.attr", "aria-label", (lang === "fr" ? fr : en).dashboard.card_fold).click();
+          cy.get("[data-testid=dashboard-card]").first().should("have.attr", "data-folded", "true");
+          cy.get("[data-testid=card-fold]").should("have.attr", "aria-expanded", "false").and("have.attr", "aria-label", (lang === "fr" ? fr : en).dashboard.card_fold);
+          cy.get("[data-testid=dashboard-card]").first().find("header").each(($h) => expectControlsInside($h[0]));
+          expectNoOverflow();
+          cy.get("[data-testid=dashboard-edit]").click();
+          cy.get("[data-testid=dashboard-card]").first().should("have.attr", "data-folded", "true").find("header").each(($h) => expectControlsInside($h[0]));
+          expectNoOverflow();
+          cy.get("[data-testid=card-fold]").click();
+          cy.get("[data-testid=card-pin]").should("have.length", 3).first().should("be.visible").and("have.attr", "aria-label", (lang === "fr" ? fr : en).dashboard.card_pin);
+          cy.get("[data-testid=dashboard-card] header").each(($h) => expectControlsInside($h[0]));
+          expectNoOverflow();
+        });
+      }
+
       // Artifacts around the app (spec #667, #669): the sidebar's Artifacts
       // group with every kind group unfolded, the longest labels (Coins,
       // Without a kind) and long titles among them, and the Graph's filters
@@ -555,6 +595,75 @@ describe("Locale layout", () => {
           cy.get("[data-testid=dashboard-card][data-card-id=a] [data-testid=map-card-enlarge]").scrollIntoView().click();
           cy.get("[data-testid=map-card-enlarged]").should("be.visible");
           mapSettledAt("[data-testid=map-card-enlarged] [data-testid=map]");
+          expectNoOverflow();
+        });
+      }
+
+      // Timeline cards on a page (spec #628, tickets #632, #633): on a touch
+      // screen, a card on several Persons, a Period, Kinds and a title, its
+      // chips on two lines at most, its Timeline a usable height, and the
+      // line that says a tap moves it; a card where nothing matches; a card
+      // tapped and moved away from all it shows, with Show everything; the
+      // enlarged Timeline with a long title; and Set up, the longest words,
+      // in Edit; at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps Timeline cards inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const title = "The kings of Israel, from Saul's anointing to the exile";
+          cy.query<{ id: string }[]>({ kind: "list", docType: "character" }).then((people) =>
+            cy.docByTitle<{ id: string }>("David").then((david) =>
+            cy.bridge<{ summary: { id: string; path: string } }>("create_document", { docType: "dashboard", title, fields: {} }).then(({ summary }) => {
+              const card = (id: string, y: number, cardTitle: string, choices: Record<string, unknown>) => ({ id, kind: "timeline", title: cardTitle, x: 0, y, w: 4, h: 3, choices });
+              cy.task("file:write", {
+                path: `${VAULT}/${summary.path.replace(/\.md$/, ".dashboard.json")}`,
+                text: JSON.stringify({
+                  page: summary.id,
+                  cards: [
+                    card("a", 0, "Every king and prophet from the united kingdom to the return from Babylon", {
+                      characters: people.slice(0, 8).map((p) => p.id),
+                      period: { from: -2999, to: 100 },
+                      kinds: ["character", "event", "translation"],
+                      search: "a",
+                    }),
+                    card("b", 3, "", { characters: [david.id], period: { from: 2400, to: 2500 } }),
+                    card("c", 6, "", { characters: [david.id] }),
+                  ],
+                }),
+              });
+            }),
+            ),
+          );
+          cy.openApp();
+          touchScreen();
+          cy.openDoc(title);
+          cy.get("[data-testid=dashboard-card][data-card-id=a] [data-testid=tl-body-plot]").should("exist");
+          cy.get("[data-testid=dashboard-card][data-card-id=a] [data-testid=timeline-card-wake]").should("be.visible");
+          cy.get("[data-testid=dashboard-card][data-card-id=a] [data-testid=timeline-card-chosen]").should(($ul) =>
+            expect($ul[0].getBoundingClientRect().height).to.be.at.most(62),
+          );
+          cy.get("[data-testid=dashboard-card][data-card-id=a] [data-testid=timeline]").should(($t) =>
+            expect($t[0].getBoundingClientRect().height, "a usable Timeline").to.be.at.least(96),
+          );
+          expectNoOverflow();
+          cy.get("[data-testid=dashboard-card][data-card-id=b]").scrollIntoView();
+          cy.get("[data-testid=dashboard-card][data-card-id=b] [data-testid=dashboard-timeline-empty]").should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=dashboard-card][data-card-id=c]").scrollIntoView();
+          cy.get("[data-testid=dashboard-card][data-card-id=c] [data-testid=tl-body-plot]").should("exist");
+          cy.get("[data-testid=dashboard-card][data-card-id=c] [data-testid=timeline-card-wake]").click();
+          cy.get("[data-testid=dashboard-card][data-card-id=c] [data-testid=timeline]").should("have.focus");
+          for (let i = 0; i < 30; i++) cy.press(Cypress.Keyboard.Keys.LEFT);
+          cy.get("[data-testid=dashboard-card][data-card-id=c] [data-testid=timeline-card-fit-all]").should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=dashboard-card][data-card-id=a] [data-testid=timeline-card-enlarge]").scrollIntoView().click();
+          cy.get("[data-testid=timeline-card-enlarged] [data-testid=tl-body-plot]").should("exist");
+          expectNoOverflow();
+          cy.get("[data-testid=timeline-card-enlarged-close]").click();
+          cy.get("[data-testid=timeline-card-enlarged]").should("not.exist");
+          cy.get("[data-testid=dashboard-edit]").click();
+          cy.get("[data-testid=dashboard-card][data-card-id=a] [data-testid=card-setup]").scrollIntoView().click();
+          cy.get("[data-testid=timeline-card-setup]").should("be.visible");
+          cy.get("[data-testid=timeline-card-kinds]").should("exist");
           expectNoOverflow();
         });
       }

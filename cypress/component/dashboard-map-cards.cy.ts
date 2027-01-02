@@ -4,24 +4,8 @@
 // view set in Edit; the page scrolls over it on a phone; and Enlarge fills the
 // screen with the same map, closed by its button, Escape or Back.
 import { en } from "../../src/i18n/en";
-import { VAULT } from "../support/engine";
+import { cardEl, cardSel, cardsSaved, dashboardScroller, idsOf, openWithCards, readCards, touchScreen, type Card } from "../support/dashboards";
 import { liveWebGL2AtMost, mapSettledAt, openClusterList, trackWebGL2 } from "../support/map";
-import { until } from "../support/until";
-
-type Doc = { id: string; path: string; title: string };
-type Card = { id: string; kind: string; title: string; x: number; y: number; w: number; h: number; choices: Record<string, unknown> };
-type CardsFile = { page?: string; cards: Card[] };
-
-const cardsFile = (d: Doc) => `${VAULT}/${d.path.replace(/\.md$/, ".dashboard.json")}`;
-const cardsSaved = (d: Doc, what: string, ok: (f: CardsFile) => boolean) =>
-  until(what, () => cy.task<string>("file:read", cardsFile(d)), (t) => {
-    try {
-      return ok(JSON.parse(t) as CardsFile);
-    } catch {
-      return false;
-    }
-  });
-const readCards = (d: Doc) => cy.task<string>("file:read", cardsFile(d)).then((t) => JSON.parse(t) as CardsFile);
 
 /** A Map card the whole width of the grid, `h` rows tall, from row `y`. */
 const wideCard = (id: string, y: number, choices: Record<string, unknown>, h = 3): Card => ({
@@ -35,32 +19,9 @@ const wideCard = (id: string, y: number, choices: Record<string, unknown>, h = 3
   choices,
 });
 
-/** A Dashboard whose cards file holds `cards`, opened; `before` runs on the fresh page first. */
-function openWithCards(title: string, cards: Card[], before?: () => void) {
-  return cy.bridge<{ summary: Doc }>("create_document", { docType: "dashboard", title, fields: {} }).then(({ summary: d }) => {
-    cy.task("file:write", { path: cardsFile(d), text: JSON.stringify({ page: d.id, cards }) });
-    cy.openApp();
-    before?.();
-    cy.openDoc(title);
-    cy.get("[data-testid=dashboard-page]").should("be.visible");
-    return cy.wrap(d);
-  });
-}
-
-const cardSel = (id: string) => `[data-testid=dashboard-card][data-card-id="${id}"]`;
-const cardEl = (id: string) => cy.get(cardSel(id));
 const phaseOf = (id: string) => cardEl(id).find("[data-testid=map-card-map]");
 /** How long six pictures may take, two at a time, drawn in software on CI (`SOFTWARE_DRAW_MS`). */
 const PICTURE_MS = 60000;
-
-/** The ids of demo Vault documents, by title. */
-function idsOf(...titles: string[]) {
-  const out: Record<string, string> = {};
-  return cy
-    .wrap(titles)
-    .each((t: string) => cy.docByTitle<Doc>(t).then((d) => void (out[t] = d.id)))
-    .then(() => out);
-}
 
 /** Wake card `id` with a click and wait until its live map is drawn and still. */
 function wake(id: string) {
@@ -76,37 +37,6 @@ function zoomedIn(selector: string, from: number) {
   cy.get(`${selector} .maplibregl-ctrl-zoom-in`).click();
   cy.get(selector).should(($m) => expect(Number($m.attr("data-zoom")), "zoomed in").to.be.greaterThan(from + 0.3));
   mapSettledAt(selector);
-}
-
-/** The element that scrolls the Dashboard's page. */
-function scroller(): Cypress.Chainable<JQuery<HTMLElement>> {
-  return cy.get("[data-testid=dashboard-grid]").then(($g) => {
-    for (let el: HTMLElement | null = $g[0]; el; el = el.parentElement) {
-      const o = el.ownerDocument.defaultView!.getComputedStyle(el).overflowY;
-      if ((o === "auto" || o === "scroll") && el.scrollHeight > el.clientHeight) return Cypress.$(el);
-    }
-    throw new Error("the Dashboard's page does not scroll");
-  });
-}
-
-/** The page's pointer is a finger, as on a phone or a tablet: `(pointer: coarse)` matches. */
-function touchScreen() {
-  cy.window().then((win) => {
-    const real = win.matchMedia.bind(win);
-    win.matchMedia = (query: string) =>
-      query.replace(/\s/g, "") === "(pointer:coarse)"
-        ? ({
-            matches: true,
-            media: query,
-            onchange: null,
-            addEventListener() {},
-            removeEventListener() {},
-            addListener() {},
-            removeListener() {},
-            dispatchEvent: () => false,
-          } as MediaQueryList)
-        : real(query);
-  });
 }
 
 /** Whether a wheel turned over (x, y) of the card's map, in fractions of its box, is taken by the map. */
@@ -320,7 +250,7 @@ describe("Map cards on a page", () => {
         wideCard("c3", 6, { places: [id.Rome] }),
       ]);
       cardEl("c3").scrollIntoView();
-      scroller().then(($s) => {
+      dashboardScroller().then(($s) => {
         const el = $s[0];
         const top = el.scrollTop;
         expect(top, "the page scrolled").to.be.greaterThan(0);
@@ -331,7 +261,7 @@ describe("Map cards on a page", () => {
           cy.wrap(null).should(() => expect(el.scrollTop, "the page where it was").to.equal(top));
         };
         // Its button.
-        cardEl("c3").find("[data-testid=map-card-enlarge]").should("have.attr", "aria-label", en.dashboard.map_enlarge).click();
+        cardEl("c3").find("[data-testid=map-card-enlarge]").should("have.attr", "aria-label", en.dashboard.enlarge).click();
         cy.get(enlarged).should(($o) => {
           const r = $o[0].getBoundingClientRect();
           const win = $o[0].ownerDocument.defaultView!;
@@ -462,7 +392,7 @@ describe("Map cards on a page", () => {
       });
       cardEl("c1").find("[data-testid=map-card-map]").scrollIntoView();
       wheelTaken("c1", 0.25, 0.5).should("equal", false);
-      scroller().then(($s) => {
+      dashboardScroller().then(($s) => {
         const el = $s[0];
         el.scrollTop = 200;
         expect(el.scrollTop).to.equal(200);

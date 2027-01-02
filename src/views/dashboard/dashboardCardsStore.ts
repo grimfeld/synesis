@@ -10,10 +10,11 @@
 // root and Dashboard id; `useDashboardCards` subscribes with
 // useSyncExternalStore. Cards a file holds on top of each other are settled
 // as they are read (`resolveOverlaps`), and written so only with the next
-// change.
+// change. The file's own keys beside its cards (the pinned card, spec #636)
+// are merged the same way, key by key (`mergeTop`).
 import { api, type Dashboard, type DashboardCard } from "@/lib/api";
 import { GRID_COLUMNS, resolveOverlaps } from "@/lib/dashboardGrid";
-import { mergeCards } from "@/lib/dashboardMerge";
+import { mergeCards, mergeTop } from "@/lib/dashboardMerge";
 import { registerFlush } from "@/lib/pending";
 
 export interface CardsState {
@@ -28,8 +29,8 @@ interface Entry {
   state: CardsState;
   /** Reads and saves under way, one after the other. */
   chain: Promise<void>;
-  /** The cards as the file last held them, read or written here: what changes here are changes from. */
-  base: DashboardCard[] | null;
+  /** The file as it last held it, read or written here: what changes here are changes from. */
+  base: Dashboard | null;
   /** Only the newest read may say the file cannot be read. */
   reads: number;
   /** Counts changes, so a read begun before one doesn't throw it away. */
@@ -37,6 +38,9 @@ interface Entry {
   listeners: Set<() => void>;
   readListeners: Set<() => void>;
 }
+
+/** The file's own keys, without its cards. */
+const withoutCards = ({ cards: _cards, ...top }: Dashboard): Record<string, unknown> => top;
 
 const EMPTY: CardsState = { dashboard: null, failed: false };
 const entries = new Map<string, Entry>();
@@ -97,14 +101,20 @@ export const dashboardCards = {
     queue(e, () =>
       api.getDashboard(id).then(
         (d) => {
-          const disk = resolveOverlaps(d.cards, GRID_COLUMNS);
-          const here = e.state.dashboard?.cards;
+          const disk: Dashboard = { ...d, cards: resolveOverlaps(d.cards, GRID_COLUMNS) };
+          const here = e.state.dashboard;
           // Changes made here since the last read or save stay, on top of
           // what changed in the file; a save still to come writes them.
-          const cards = here && e.base ? resolveOverlaps(mergeCards(e.base, here, disk), GRID_COLUMNS) : disk;
+          const dashboard =
+            here && e.base && here !== e.base
+              ? {
+                  ...(mergeTop(withoutCards(e.base), withoutCards(here), withoutCards(disk)) as Omit<Dashboard, "cards">),
+                  cards: resolveOverlaps(mergeCards(e.base.cards, here.cards, disk.cards), GRID_COLUMNS),
+                }
+              : disk;
           e.base = disk;
           for (const l of [...e.readListeners]) l();
-          set(e, { dashboard: { ...d, cards }, failed: false });
+          set(e, { dashboard, failed: false });
         },
         // Reported in place, where the cards would be: not a console fault.
         () => {
@@ -121,20 +131,24 @@ export const dashboardCards = {
     return entries.get(key)?.state.dashboard?.cards ?? [];
   },
 
-  /** Show `cards` in every view now and save them after any read or save under way. */
-  save(key: string, cards: DashboardCard[], onFailed: () => void): void {
+  /**
+   * Show `change` in every view now and save it after any read or save under
+   * way: new cards, or the file as `change` makes it from the file as it is
+   * (to change its own keys, the pinned card).
+   */
+  save(key: string, change: DashboardCard[] | ((d: Dashboard) => Dashboard), onFailed: () => void): void {
     const e = entries.get(key);
     const was = e?.state.dashboard;
     if (!e || !was) return;
     e.edits++;
-    set(e, { dashboard: { ...was, cards }, failed: false });
+    set(e, { dashboard: typeof change === "function" ? change(was) : { ...was, cards: change }, failed: false });
     queue(e, async () => {
       // The cards as they are now, with a read merged in since.
       const now = e.state.dashboard;
-      if (!now || now.cards === e.base) return;
+      if (!now || now === e.base) return;
       try {
         await api.saveDashboard(e.id, now);
-        e.base = now.cards;
+        e.base = now;
       } catch {
         onFailed();
       }

@@ -3,7 +3,6 @@ import {
   MAX_CARD_ROWS,
   clampToGrid,
   isOneColumn,
-  moveInOrder,
   newCardId,
   placeNew,
   readingOrder,
@@ -13,6 +12,7 @@ import {
   restoreAt,
   settle,
 } from "./dashboardGrid";
+import { moveInColumn } from "./dashboardPin";
 
 type Box = { id: string; x: number; y: number; w: number; h: number };
 const box = (id: string, x: number, y: number, w = 1, h = 1): Box => ({ id, x, y, w, h });
@@ -196,42 +196,42 @@ describe("readingOrder", () => {
   });
 });
 
-describe("moveInOrder", () => {
+describe("moveInColumn with nothing pinned", () => {
   const order = (cards: Box[]) => readingOrder(cards).map((c) => c.id);
 
   it("moves a card up before the one it followed: the two trade places", () => {
     const cards = [box("a", 0, 0, 2, 2), box("b", 2, 0, 2, 2), box("c", 0, 2, 2, 2)];
-    const out = moveInOrder(cards, "c", -1, 4);
+    const out = moveInColumn(cards, null, "c", -1, 4);
     expect(order(out)).toEqual(["a", "c", "b"]);
     expect(places(out)).toEqual(["a@0,0 2x2", "b@0,2 2x2", "c@2,0 2x2"]);
   });
 
   it("moves a card down after the one that followed it", () => {
     const cards = [box("a", 0, 0, 2, 1), box("b", 0, 1, 2, 1), box("c", 0, 2, 2, 1)];
-    expect(order(moveInOrder(cards, "a", 1, 4))).toEqual(["b", "a", "c"]);
+    expect(order(moveInColumn(cards, null, "a", 1, 4))).toEqual(["b", "a", "c"]);
   });
 
   it("swaps cards of different widths, in one column's order", () => {
     const cards = [box("a", 0, 0, 4, 1), box("b", 3, 1, 1, 3)];
-    expect(order(moveInOrder(cards, "b", -1, 4))).toEqual(["b", "a"]);
-    expect(order(moveInOrder(cards, "a", 1, 4))).toEqual(["b", "a"]);
+    expect(order(moveInColumn(cards, null, "b", -1, 4))).toEqual(["b", "a"]);
+    expect(order(moveInColumn(cards, null, "a", 1, 4))).toEqual(["b", "a"]);
   });
 
   it("keeps a wide card going up inside the columns, and only one step up", () => {
     const cards = [box("a", 0, 0), box("b", 2, 0), box("c", 0, 1, 4, 1)];
-    const out = moveInOrder(cards, "c", -1, 4);
+    const out = moveInColumn(cards, null, "c", -1, 4);
     expect(places(out)).toEqual(["a@0,0 1x1", "b@0,2 1x1", "c@0,1 4x1"]);
     expect(order(out)).toEqual(["a", "c", "b"]);
   });
 
   it("moving a card down trades it with the next card only (four 2x2 cards)", () => {
     const cards = [box("a", 0, 0, 2, 2), box("b", 2, 0, 2, 2), box("c", 0, 2, 2, 2), box("d", 2, 2, 2, 2)];
-    expect(order(moveInOrder(cards, "a", 1, 4))).toEqual(["b", "a", "c", "d"]);
+    expect(order(moveInColumn(cards, null, "a", 1, 4))).toEqual(["b", "a", "c", "d"]);
   });
 
   it("moving a card down trades it with the next card only (a row of four)", () => {
     const cards = [box("a", 0, 0), box("b", 1, 0), box("c", 2, 0), box("d", 3, 0)];
-    expect(order(moveInOrder(cards, "b", 1, 4))).toEqual(["a", "c", "b", "d"]);
+    expect(order(moveInColumn(cards, null, "b", 1, 4))).toEqual(["a", "c", "b", "d"]);
   });
 
   it("swaps exactly the card and its neighbour in the reading order, on any layout (seeded)", () => {
@@ -250,7 +250,7 @@ describe("moveInOrder", () => {
       for (let i = 0; i < before.length; i++)
         for (const step of [-1, 1] as const) {
           const j = i + step;
-          const out = moveInOrder(cards, before[i], step, cols);
+          const out = moveInColumn(cards, null, before[i], step, cols);
           const want = [...before];
           if (j >= 0 && j < want.length) [want[i], want[j]] = [want[j], want[i]];
           const label = JSON.stringify({ run, cols, id: before[i], step, cards: places(cards) });
@@ -266,8 +266,8 @@ describe("moveInOrder", () => {
 
   it("leaves the first card's way up and the last card's way down as they are", () => {
     const cards = [box("a", 0, 0), box("b", 0, 1)];
-    expect(moveInOrder(cards, "a", -1, 4)).toEqual(cards);
-    expect(moveInOrder(cards, "b", 1, 4)).toEqual(cards);
+    expect(moveInColumn(cards, null, "a", -1, 4)).toEqual(cards);
+    expect(moveInColumn(cards, null, "b", 1, 4)).toEqual(cards);
   });
 });
 
@@ -321,5 +321,10 @@ describe("isOneColumn", () => {
 
   it("keeps the grid while the width is not yet measured", () => {
     expect(isOneColumn({ phone: false, width: null })).toBe(false);
+  });
+
+  it("lays cards out in one column on a touch screen held in the hand, a tablet upright or a phone either way", () => {
+    expect(isOneColumn({ phone: false, handheld: true, width: 900 })).toBe(true);
+    expect(isOneColumn({ phone: false, handheld: false, width: 900 })).toBe(false);
   });
 });

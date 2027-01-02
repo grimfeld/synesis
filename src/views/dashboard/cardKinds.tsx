@@ -4,12 +4,13 @@
 // this order; a card whose kind is not here (written by a newer app) still
 // shows its title and can be moved or removed, its choices kept untouched.
 import type { ComponentType } from "react";
-import { FileText, List, MapPin, type LucideIcon } from "lucide-react";
+import { CalendarRange, FileText, List, MapPin, type LucideIcon } from "lucide-react";
 import type { DashboardCard, DocSummary } from "@/lib/api";
 import type { Dict } from "@/i18n/en";
 import { DocumentCardHeading, DocumentCardSetup, DocumentCardView, documentCardName, pageOf } from "./DocumentCard";
 import { ListCardSetup, ListCardView, listCardIsSetUp, listCardName } from "./ListCard";
 import { MapCardSetup, MapCardView, mapCardIsSetUp } from "./MapCard";
+import { TimelineCardSetup, TimelineCardView, timelineCardIsSetUp } from "./TimelineCard";
 
 /** What a kind's `View` is given: a card that is set up. Read only. */
 export interface CardViewProps {
@@ -106,7 +107,21 @@ const mapKind: CardKind = {
   Setup: MapCardSetup,
 };
 
+/**
+ * A Timeline card shows the Subjects and Events its own filters choose, on
+ * the main Timeline's code (`TimelineCard.tsx`, spec #628); set up once
+ * anything is chosen.
+ */
+const timelineKind: CardKind = {
+  id: "timeline",
+  icon: CalendarRange,
+  label: (t) => t.dashboard.kinds.timeline,
+  isSetUp: (card) => timelineCardIsSetUp(card.choices),
+  View: TimelineCardView,
+  Setup: TimelineCardSetup,
+};
+
 /** Every kind, in Add card's order. */
-export const CARD_KINDS: readonly CardKind[] = [documentKind, listKind, mapKind];
+export const CARD_KINDS: readonly CardKind[] = [documentKind, listKind, mapKind, timelineKind];
 
 export const cardKind = (id: string): CardKind | undefined => CARD_KINDS.find((k) => k.id === id);

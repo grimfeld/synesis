@@ -15,6 +15,7 @@
 // regions with a Border and no pin, and its Event marks (`DashboardMapMatch`),
 // so the Map reads them in card mode rather than its own filters.
 import type { DatedProperty, DocSummary, EventLink, Journey, PlaceTie, RegionMember } from "./api";
+import { periodOf, strings } from "./cardChoices";
 import { filterPlaces, NO_MAP_FILTERS, restoreMapView, routePoints, type MapCamera, type PlaceFacts } from "./map";
 import { characterPlaceIds, characterSteps } from "./mapFollow";
 import { mapInPeriod, type EventMark } from "./mapPeriod";
@@ -47,19 +48,11 @@ export const NO_DASHBOARD_MAP_FILTERS: DashboardMapFilters = {
   characters: [],
 };
 
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-const year = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-
 /** A card's filters from its `choices`, whatever a newer app or a hand edit left there. */
 export function dashboardMapFiltersOf(choices: Record<string, unknown> | undefined): DashboardMapFilters {
   const c = choices ?? {};
-  const p = c.period;
-  const period =
-    p && typeof p === "object" && !Array.isArray(p)
-      ? { from: year((p as Record<string, unknown>).from), to: year((p as Record<string, unknown>).to) }
-      : null;
   return {
-    period: period && (period.from != null || period.to != null) ? period : null,
+    period: periodOf(c.period),
     places: strings(c.places),
     tags: strings(c.tags),
     books: Array.isArray(c.books) ? c.books.filter((x): x is number => typeof x === "number" && Number.isInteger(x)) : [],
