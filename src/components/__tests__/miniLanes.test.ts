@@ -100,4 +100,24 @@ describe("miniPlaced", () => {
     expect(miniLabelPart(p)).toBeNull();
     expect(p.label).toBeNull();
   });
+
+  it("drops a long name that would run off a short solid part onto a hatched end, and keeps a short one", () => {
+    // "The sojourn in Egypt" is ~114px; the solid part is 48px (100 to 148).
+    const long = place({ ...span({ endRangeStart: 148 }), label: "The sojourn in Egypt" });
+    expect(long.parts?.map((q) => q.hatched)).toEqual([false, true]);
+    expect(miniLabelPart(long)).toBeNull();
+    expect(long.label).toBeNull();
+    // "Exile" is ~29px, which with its 6px inset fits the same part.
+    const short = place({ ...span({ endRangeStart: 148 }), label: "Exile" });
+    expect(miniLabelPart(short)).toEqual({ x: 100, x2: 148, faded: false });
+    expect(short.label).toBe("Exile");
+  });
+
+  it("keeps no name on a Span too narrow to draw one, short as the name is", () => {
+    // A 30px Span is under the 40px a label needs: its name is never drawn, so
+    // it holds no label box either.
+    const p = place(mark("coin:span", "Ab", 100, 130));
+    expect(miniLabelPart(p)).toBeNull();
+    expect(p.label).toBeNull();
+  });
 });

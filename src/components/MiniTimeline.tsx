@@ -46,22 +46,35 @@ const LABEL_MIN_PX = 40;
  * the whole bar, or for a Span with a range end its first solid part, so the
  * label never sits over hatching. `faded` when that stretch's left end fades
  * (an approximate or guessed start with no range before it), where light
- * text would vanish. Null for a point, a range, or a bar with no solid part.
+ * text would vanish. Null, and the label is neither drawn nor given room,
+ * for a point, a range, a mark with no label, a bar with no solid part, a
+ * stretch no wider than LABEL_MIN_PX, or a solid part before hatching that
+ * the name would run past.
  */
 export function miniLabelPart(p: Placed): { x: number; x2: number; faded: boolean } | null {
-  if (p.x2 == null || p.range) return null;
+  if (p.x2 == null || p.range || p.label == null) return null;
   const from = p.marks[0].fromCertainty;
-  if (!p.parts) return { x: p.x, x2: p.x2, faded: from !== "exact" };
-  const i = p.parts.findIndex((part) => !part.hatched);
-  if (i < 0) return null;
-  // A solid part after a hatched start does not fade (`BarParts`).
-  return { x: p.parts[i].x, x2: p.parts[i].x2, faded: i === 0 && from !== "exact" };
+  let part: { x: number; x2: number; faded: boolean };
+  if (!p.parts) {
+    part = { x: p.x, x2: p.x2, faded: from !== "exact" };
+  } else {
+    const i = p.parts.findIndex((q) => !q.hatched);
+    if (i < 0) return null;
+    // A solid part after a hatched start does not fade (`BarParts`).
+    part = { x: p.parts[i].x, x2: p.parts[i].x2, faded: i === 0 && from !== "exact" };
+  }
+  const room = part.x2 - part.x;
+  if (room <= LABEL_MIN_PX) return null;
+  // Past its solid part the name would run onto hatching in light ink.
+  if (p.parts && 6 + labelWidth(p.label) > room) return null;
+  return part;
 }
 
 /**
  * One Lane's marks placed on the small timeline, with the labels that fit.
- * A mark with no solid stretch to carry a label (a range, a bar all hatched)
- * reserves no room that could cost a neighbour its label.
+ * A mark whose label `miniLabelPart` would not draw (a range, a bar all
+ * hatched, a stretch too short for its name) reserves no room that could
+ * cost a neighbour its label.
  */
 export function miniPlaced(
   marks: Mark[],
@@ -288,7 +301,7 @@ function MiniMark({
         />
       )}
       {/* Only a span is wide enough to carry a label, and it carries it inside, on a solid stretch, never over hatching. */}
-      {p.label != null && labelPart && labelPart.x2 - labelPart.x > LABEL_MIN_PX && (
+      {labelPart && (
         <text
           data-testid="mini-label"
           x={labelPart.x + 6}
