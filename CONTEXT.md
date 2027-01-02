@@ -159,6 +159,10 @@ _Avoid_: Find, discovery (the event of finding it), evidence and proof (what som
 The Passages an Artifact physically contains, as the user lists them. Not a Mention, and not counted in Coverage: a scroll that holds all of Isaiah does not mean that the user studied all of Isaiah.
 _Avoid_: Contents, mentions
 
+**Carries**:
+The tie between an Artifact and a Translation whose text is on it: Codex Sinaiticus carries the Septuagint. An Artifact may carry several.
+_Avoid_: Holds (the Passages on it)
+
 **Event**:
 Something that happened in the Bible's world at a point or a Span in time, such as the Flood or Paul's stay in Ephesus. Has a Date, or a Span as `start` and `end`; may name a Place and People. Naming exactly one Person, it shows on that Person's Timeline only; naming none or several, on everyone's; the user may overrule either. Created manually by the user.
 _Avoid_: Happening, occurrence, milestone

@@ -136,3 +136,19 @@ fn the_demo_vault_translations_name_what_they_were_made_from() {
     assert_eq!(made_from_it("Septuagint"), ["Vulgate"]);
     assert!(made_from_it("Vulgate").is_empty());
 }
+
+fn carrying(v: &Vault, title: &str) -> Vec<String> {
+    let id = v.resolve(title).unwrap().unwrap().id;
+    match v.query(Query::ArtifactsCarrying { id }).unwrap() {
+        Answer::Docs(docs) => docs.into_iter().map(|d| d.title).collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_demo_vault_codex_sinaiticus_carries_the_septuagint() {
+    let (_dir, v) = demo();
+    assert_eq!(carrying(&v, "Septuagint"), ["Codex Sinaiticus"]);
+    assert!(carrying(&v, "Masoretic Text").is_empty());
+    assert!(carrying(&v, "Vulgate").is_empty());
+}

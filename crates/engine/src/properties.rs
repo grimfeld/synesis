@@ -71,6 +71,9 @@ pub const BUILTIN: &[(&str, PropertyType)] = &[
     ("born", PropertyType::Date),
     // Where a Character was born or died: a Tie at that Date (CONTEXT.md).
     ("born_place", PropertyType::Link),
+    // Carries (CONTEXT.md): the Translations whose text is on an Artifact,
+    // stored on the Artifact only; a Translation's are read from the other side.
+    ("carries", PropertyType::List),
     ("characters", PropertyType::List),
     // A URL, a vault-relative path, or empty for a Cover the app draws
     // (ADR 0012). Text either way: the path is a reference, not a Link.
