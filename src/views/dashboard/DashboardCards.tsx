@@ -25,8 +25,8 @@
 // by itself while a box in another card has the focus, and opens after unless
 // the person had folded it (after the press that took the focus away, if one
 // did, so the press lands where it was aimed). Its height limit follows what a phone's keyboard
-// leaves of the page (`visualViewport`), and the box typed in is scrolled out
-// from under it.
+// leaves of the page (`visualViewport`), and the box typed in, or what the
+// keyboard focused in another card, is scrolled out from under it.
 import {
   useEffect,
   useId,
@@ -214,9 +214,14 @@ function useSeenHeight(el: HTMLElement | null) {
 
 const NOT_TYPED = "[type=button],[type=checkbox],[type=radio],[type=submit],[type=reset],[type=range],[type=color],[type=file],[type=image],[type=hidden]";
 
+/** `el`, when it is inside a card other than the stuck one. */
+function inOtherCard(el: EventTarget | null): el is HTMLElement {
+  return el instanceof HTMLElement && !!el.closest("[data-testid=dashboard-card]") && !el.closest("[data-stuck=true]");
+}
+
 /** The box being typed in, when `el` is one inside a card other than the stuck one. */
 function typedIn(el: EventTarget | null): HTMLElement | null {
-  if (!(el instanceof HTMLElement) || !el.closest("[data-testid=dashboard-card]") || el.closest("[data-stuck=true]")) return null;
+  if (!inOtherCard(el)) return null;
   if (el.isContentEditable) return el;
   const field = el instanceof HTMLInputElement ? !el.matches(NOT_TYPED) : el instanceof HTMLTextAreaElement;
   return field && !(el as HTMLInputElement).readOnly && !(el as HTMLInputElement).disabled ? el : null;
@@ -352,13 +357,17 @@ export function CardGrid({
   const [typing, setTyping] = useState<HTMLElement | null>(null);
   const folded = stuckPx !== null && (foldedByHand === pinned || typing !== null);
   const followFocus = useTypingEndsAfterPress(setTyping);
-  // The box typed in comes out from under the stuck card, once it has folded.
+  // What the keyboard focused in another card (`:focus-visible`), a button reached with Tab.
+  const [keyFocus, setKeyFocus] = useState<HTMLElement | null>(null);
+  // The box typed in, or what the keyboard focused, comes out from under the
+  // stuck card, once it has folded or opened (WCAG 2.4.11, Focus Not Obscured).
+  const clear = typing ?? keyFocus;
   useLayoutEffect(() => {
     const over = grid.current?.querySelector<HTMLElement>("[data-stuck=true]");
-    if (!typing || !scroller || !over) return;
-    const under = over.getBoundingClientRect().bottom + GAP_PX - typing.getBoundingClientRect().top;
+    if (!scroller || !over || !inOtherCard(clear) || !clear.isConnected) return;
+    const under = over.getBoundingClientRect().bottom + GAP_PX - clear.getBoundingClientRect().top;
     if (under > 0) scroller.scrollTop -= under;
-  }, [typing, folded, stuckPx, scroller]);
+  }, [clear, folded, stuckPx, scroller]);
   return (
     <>
       <div
@@ -368,8 +377,14 @@ export function CardGrid({
         data-columns={column ? 1 : GRID_COLUMNS}
         data-row-px={GRID_ROW_PX + GAP_PX}
         className="grid min-w-0"
-        onFocus={(e) => followFocus(typedIn(e.target))}
-        onBlur={(e) => followFocus(typedIn(e.relatedTarget))}
+        onFocus={(e) => {
+          followFocus(typedIn(e.target));
+          setKeyFocus(inOtherCard(e.target) && e.target.matches(":focus-visible") ? e.target : null);
+        }}
+        onBlur={(e) => {
+          followFocus(typedIn(e.relatedTarget));
+          if (!grid.current?.contains(e.relatedTarget as Node | null)) setKeyFocus(null);
+        }}
         style={{
           gridTemplateColumns: column ? "minmax(0, 1fr)" : `repeat(${GRID_COLUMNS}, minmax(0, 1fr))`,
           // In one column each card is a row of its own, as tall as its

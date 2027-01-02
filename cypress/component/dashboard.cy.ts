@@ -1420,6 +1420,26 @@ describe("Pinned card", () => {
     });
   });
 
+  it("brings a button reached with the keyboard out from under the pinned card", () => {
+    phonePinned("Tabbed pin");
+    cy.get("[data-testid=dashboard-edit]").click();
+    scroller().then(($s) =>
+      cardEl("c").find("[data-testid=card-title-input]").then(($i) => {
+        $s[0].scrollTop += $i[0].getBoundingClientRect().top - $s[0].getBoundingClientRect().top - 10;
+      }),
+    );
+    // Typing folds the card and brings the box out just below it; Tab opens it again over that row.
+    cardEl("c").find("[data-testid=card-title-input]").focus();
+    cardEl("p").should("have.attr", "data-folded", "true");
+    cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    cardEl("c").find("[data-testid=card-pin]").should("have.focus");
+    cardEl("p").should("have.attr", "data-folded", "false");
+    cardEl("c").find("[data-testid=card-pin]").then(($b) =>
+      cardEl("p").should(($p) => expect($b[0].getBoundingClientRect().top).to.be.gte($p[0].getBoundingClientRect().bottom - 1)),
+    );
+  });
+
   it("stays folded after the typing when the person had folded it", () => {
     phonePinned("Hand folded pin");
     cy.get("[data-testid=dashboard-edit]").click();
