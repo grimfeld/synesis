@@ -710,6 +710,7 @@ describe("List card", () => {
       // Still on the Dashboard, the box ready for the next Note.
       cy.get("[data-testid=doc-title]").should("have.value", "Watch study");
       cardEl("c1").find("[data-testid=capture-locator]").should("have.value", "7");
+      cardEl("c1").find("[data-testid=capture-text] .cm-content").should("have.focus");
     });
   });
 
