@@ -137,7 +137,7 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
               }}
             >
               <Maximize2 />
-              <span className="min-w-0">{t.dashboard.map_fit_all}</span>
+              <span className="min-w-0">{t.dashboard.fit_all}</span>
             </Button>
           )}
         </div>
@@ -684,8 +684,8 @@ export function MapCardSetup({ card, onChoose, onCancel }: CardSetupProps) {
           docs={characterDocs}
           selected={draft.characters}
           onToggle={(id) => set({ characters: toggle(draft.characters, id) })}
-          placeholder={t.dashboard.map_characters_search}
-          none={t.dashboard.map_characters_none}
+          placeholder={t.dashboard.characters_search}
+          none={t.dashboard.characters_none}
           testid="map-card-character"
           searchTestid="map-card-characters-search"
         />

@@ -848,11 +848,7 @@ export const en = {
     card_height: (h: number) => `${h} row${h === 1 ? "" : "s"} tall`,
     /** A Map card's setup: its filters are its own, never the main Map's. */
     map_setup_hint: "Choose what this Map shows. Nothing chosen shows nothing.",
-    map_characters_search: "Find a Person",
-    map_characters_none: "No Person matches.",
     map_journeys_none: "No Journey in this Vault yet.",
-    /** The line of a Map card's chosen filters. */
-    map_chosen: "Chosen filters",
     map_empty: "Nothing matches this card's filters.",
     map_placeless: (name: string) => `${name} has no Place that can be drawn on the Map.`,
     map_tap_to_move: "Tap to move the map",
@@ -861,19 +857,21 @@ export const en = {
     map_not_drawn: "This map could not be drawn here.",
     enlarge: "Enlarge",
     enlarged_close: "Close",
+    /** Shared by Map and Timeline cards. The line of a card's chosen filters. */
+    chosen: "Chosen filters",
+    characters_search: "Find a Person",
+    characters_none: "No Person matches.",
+    /** Back to everything a card shows. */
+    fit_all: "Show everything",
     map_keep_view: "Keep this view",
-    map_fit_all: "Show everything",
     map_view_hint: "Move the map, then keep the view it opens on.",
     /** A Timeline card's setup (spec #628): its filters are its own, never the main Timeline's. */
     timeline_setup_hint: "Choose what this Timeline shows. Nothing chosen shows nothing.",
-    timeline_kinds: "Kinds",
-    timeline_dates: "Dates",
     timeline_title: "Title contains",
     timeline_title_placeholder: "Part of a title",
     timeline_drawing: "Drawing the Timeline…",
     timeline_empty: "Nothing matches this card's filters.",
     timeline_out_of_view: "Nothing this card shows is in these years.",
-    timeline_fit_all: "Show everything",
     timeline_tap_to_move: "Tap to move the Timeline",
   },
   reading_trail: "Reading trail",

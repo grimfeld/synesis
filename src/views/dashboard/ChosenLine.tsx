@@ -28,7 +28,7 @@ export function ChosenLine({ chips, testid }: { chips: Chip[]; testid: string })
     <ul
       ref={list}
       data-testid={`${testid}-chosen`}
-      aria-label={t.dashboard.map_chosen}
+      aria-label={t.dashboard.chosen}
       tabIndex={scrolls ? 0 : undefined}
       className="flex max-h-[3.75rem] min-w-0 shrink-0 flex-wrap gap-1 overflow-y-auto border-b px-2 py-1.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
     >

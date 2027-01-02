@@ -181,7 +181,7 @@ function CardTimelineOutOfView({ controls }: TimelineChromeProps) {
         onClick={() => controls.move(null)}
       >
         <Maximize2 />
-        <span className="min-w-0">{t.dashboard.timeline_fit_all}</span>
+        <span className="min-w-0">{t.dashboard.fit_all}</span>
       </Button>
     </div>
   );
@@ -310,7 +310,7 @@ export function TimelineCardSetup({ card, onChoose, onCancel }: CardSetupProps) 
       </Part>
       <Chips
         testid="timeline-card-kinds"
-        label={t.dashboard.timeline_kinds}
+        label={t.tl_filter_types}
         values={TIMELINE_TYPES}
         selected={draft.kinds}
         onChange={(kinds) => set({ kinds: kinds as DocType[] })}
@@ -319,7 +319,7 @@ export function TimelineCardSetup({ card, onChoose, onCancel }: CardSetupProps) 
       />
       <Chips
         testid="timeline-card-dates"
-        label={t.dashboard.timeline_dates}
+        label={t.tl_filter_props}
         values={dates}
         selected={draft.dates}
         onChange={(dates) => set({ dates })}
@@ -342,8 +342,8 @@ export function TimelineCardSetup({ card, onChoose, onCancel }: CardSetupProps) 
           docs={characterDocs}
           selected={draft.characters}
           onToggle={(id) => set({ characters: toggle(draft.characters, id) })}
-          placeholder={t.dashboard.map_characters_search}
-          none={t.dashboard.map_characters_none}
+          placeholder={t.dashboard.characters_search}
+          none={t.dashboard.characters_none}
           testid="timeline-card-character"
           searchTestid="timeline-card-characters-search"
         />
