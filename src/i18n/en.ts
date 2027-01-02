@@ -562,6 +562,7 @@ export const en = {
     border: "Border",
     born: "Born",
     born_place: "Birthplace",
+    carries: "Carries",
     characters: "People",
     cover: "Cover",
     created: "Created",

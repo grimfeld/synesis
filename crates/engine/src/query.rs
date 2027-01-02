@@ -183,6 +183,11 @@ pub enum Query {
     /// The Dashboards with a card, of any kind, set to the page `id` (spec
     /// #634), by title (`Vault::dashboards_about`).
     DashboardsAbout { id: String },
+    /// The Artifacts whose `carries` names the Translation `id` (CONTEXT.md,
+    /// Carries), read from the Artifacts' side and never written in the
+    /// Translation's file: oldest first by their `made` Date, undated last,
+    /// then by title. Empty for any other page.
+    ArtifactsCarrying { id: String },
 }
 
 fn unlinked_limit() -> usize {
@@ -365,6 +370,7 @@ mod wire_tests {
                 choices: ListChoices::default(),
             },
             Query::DashboardsAbout { id: "x".into() },
+            Query::ArtifactsCarrying { id: "x".into() },
             Query::Descent { id: "x".into() },
             Query::VerseCoverage {
                 book: 1,

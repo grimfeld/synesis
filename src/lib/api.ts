@@ -1427,7 +1427,8 @@ export type Query =
   | { kind: "regions" }
   | { kind: "roughBorders" }
   | { kind: "listCard"; choices: ListChoices }
-  | { kind: "dashboardsAbout"; id: string };
+  | { kind: "dashboardsAbout"; id: string }
+  | { kind: "artifactsCarrying"; id: string };
 
 /** What the index answered: a tag and the value under it. */
 interface Answer {
@@ -1825,6 +1826,14 @@ export const api = {
    */
   dashboardsAbout: (id: string) =>
     query<DocSummary[]>({ kind: "dashboardsAbout", id }),
+  /**
+   * The Artifacts whose `carries` names the Translation `id` (CONTEXT.md,
+   * Carries), read from the Artifacts' side and never written in its file:
+   * oldest first by their `made` Date, undated last, then by title. Empty for
+   * any other page.
+   */
+  artifactsCarrying: (id: string) =>
+    query<DocSummary[]>({ kind: "artifactsCarrying", id }),
   /**
    * Every Clipping with the Citation it names, newest first (ADR 0013).
    * `sourceId` narrows to one Source, for its Hub's Clippings section.

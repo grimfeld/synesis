@@ -484,6 +484,7 @@ export const fr: Dict = {
     border: "Frontière",
     born: "Naissance",
     born_place: "Lieu de naissance",
+    carries: "Porte",
     characters: "Personnages",
     cover: "Couverture",
     created: "Créé le",

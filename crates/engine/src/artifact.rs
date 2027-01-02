@@ -2,14 +2,20 @@
 //! ADR 0038): where it is kept, as the search reads it, and the Passages it
 //! Holds. Its kind is read by the page itself (`src/lib/artifactKinds.ts`).
 //!
+//! Carries (CONTEXT.md) is stored on the Artifact as the built-in List
+//! Property `carries`, links to Translations; a Translation's carrying
+//! Artifacts are read from the other side (`carrying`, asked through
+//! `Index::artifacts_carrying`) and never written in its file.
+//!
 //! Holds is read here, for the Artifact's own page, and nowhere else: the
 //! index never sees it as Mentions, so Coverage keeps meaning what the user
 //! studied. The file is never rewritten; an item that is not a Passage stays
 //! as typed and is only marked unread.
 
-use crate::document::string_list;
+use crate::document::{string_list, DocType};
+use crate::index::DocSummary;
 use crate::scripture::Passage;
-use crate::{names, parser};
+use crate::{names, parser, Result};
 use serde_json::{Map, Value};
 
 /// One item of an Artifact's Holds: the text as typed, and the Passages it
@@ -28,6 +34,34 @@ pub fn kept_at(fm: &Map<String, Value>) -> String {
         .filter(|t| !t.is_empty())
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// The Property that carries Carries.
+pub const CARRIES: &str = "carries";
+
+/// The Artifacts that carry `page`, from `naming`: each Artifact with a
+/// `carries` target, oldest first by `made`, undated last, then by title,
+/// as the index selects them. `resolve` answers what a target names; a target
+/// that names another page is dropped, and an Artifact naming `page` twice is
+/// listed once. Only a Translation is carried; any other page answers empty.
+pub fn carrying(
+    page: &DocSummary,
+    naming: Vec<(DocSummary, String)>,
+    mut resolve: impl FnMut(&str) -> Result<Option<DocSummary>>,
+) -> Result<Vec<DocSummary>> {
+    let mut out: Vec<DocSummary> = Vec::new();
+    if page.doc_type != DocType::Translation {
+        return Ok(out);
+    }
+    for (artifact, target) in naming {
+        if out.iter().any(|d| d.id == artifact.id) {
+            continue;
+        }
+        if resolve(&target)?.is_some_and(|d| d.id == page.id) {
+            out.push(artifact);
+        }
+    }
+    Ok(out)
 }
 
 /// What the `holds` list of these front-matter fields holds, in its order,
