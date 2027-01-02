@@ -49,6 +49,32 @@ describe("newTab", () => {
   });
 });
 
+describe("newTab with a view (Open in new tab, spec #643)", () => {
+  it("opens the view, with its face of a Composition, in a tab at the end and shows it", () => {
+    const s = run(
+      { type: "open", view: doc("a") },
+      { type: "newTab" },
+      { type: "showTab", index: 0 },
+      { type: "newTab", view: doc("a"), docTab: "board" },
+    );
+    expect(s.tabs).toHaveLength(3);
+    expect(s.shown).toBe(2);
+    const tab = shownTab(s);
+    expect(tab.panes).toHaveLength(1);
+    expect(activePane(tab).view).toEqual(doc("a"));
+    expect(activePane(tab).docTab).toBe("board");
+    expect(activePane(tab).back).toEqual([]);
+  });
+
+  it("opens behind when asked, leaving the tab in use shown", () => {
+    const s = run({ type: "open", view: doc("a") }, { type: "newTab", view: doc("b"), behind: true });
+    expect(s.tabs).toHaveLength(2);
+    expect(s.shown).toBe(0);
+    expect(activePane(s.tabs[1]).view).toEqual(doc("b"));
+    expect(activePane(s.tabs[1]).docTab).toBe("talk");
+  });
+});
+
 describe("showTab", () => {
   it("brings back the tab's Panes, their histories and its last-used Pane", () => {
     const s = run(

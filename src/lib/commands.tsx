@@ -39,6 +39,7 @@ import {
   FolderInput,
   NotebookPen,
   Merge,
+  SquareArrowOutUpRight,
   SquarePlus,
 } from "lucide-react";
 import { api, CREATABLE_TYPES, WRITING_TYPES, type DocType } from "@/lib/api";
@@ -163,8 +164,8 @@ export function paneCommands(
  * shown: the one after it is shown, else the one before, and the focus lands in it.
  */
 export function tabCommands(
-  s: Pick<ReturnType<typeof useStore>, "twoPanesFit" | "dispatchPanes" | "tabs">,
-  t: Pick<Dict, "tab_new" | "tab_next" | "tab_previous" | "tab_close">,
+  s: Pick<ReturnType<typeof useStore>, "twoPanesFit" | "dispatchPanes" | "tabs" | "view" | "docTab">,
+  t: Pick<Dict, "tab_new" | "tab_open_new" | "tab_next" | "tab_previous" | "tab_close">,
 ): Command[] {
   if (!s.twoPanesFit) return [];
   // Each change first takes the focus from what holds it (`leaveFocus`), so
@@ -185,6 +186,18 @@ export function tabCommands(
       run: () => {
         const from = leaveFocus();
         s.dispatchPanes({ type: "newTab" });
+        focusOpenedPane(from);
+      },
+    },
+    {
+      id: "tab.open_new",
+      title: t.tab_open_new,
+      group: "navigate",
+      icon: SquareArrowOutUpRight,
+      keywords: "tab new open page another duplicate copy",
+      run: () => {
+        const from = leaveFocus();
+        s.dispatchPanes({ type: "newTab", view: s.view, docTab: s.docTab });
         focusOpenedPane(from);
       },
     },
@@ -758,6 +771,7 @@ export function knownCommandIds(creatable: DocType[] = CREATABLE_TYPES): string[
     "pane.swap",
     "tab.close",
     "tab.new",
+    "tab.open_new",
     "tab.next",
     "tab.previous",
     "window.open",

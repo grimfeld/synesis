@@ -30,14 +30,20 @@ describe("Tutorial: Tabs", () => {
     cy.get("[data-testid=tab-new]").should("be.visible");
     cy.tutorialNext();
 
-    // 2. The first tab brings the Note back; Next and Previous go round.
+    // 2. The first tab brings the Note back; Open in new tab takes it along,
+    // at the end, shown; Next and Previous go round.
     cy.tutorialStep(1);
     cy.get(tab(0)).click();
     cy.get(`${pane(0)} [data-testid=doc-title]`).should("have.value", "Endurance in trials");
-    cy.tutorialCommand("tab.next");
-    cy.get(tab(1)).should("have.attr", "aria-selected", "true");
+    cy.tutorialCommand("tab.open_new");
+    cy.get(tabs).should("have.length", 3);
+    cy.get(tab(2)).should("have.attr", "aria-selected", "true");
+    cy.get(`${pane(0)} [data-testid=doc-title]`).should("have.value", "Endurance in trials");
+    cy.get(tab(2)).should("have.attr", "aria-label", "Endurance in trials");
     cy.tutorialCommand("tab.next");
     cy.get(tab(0)).should("have.attr", "aria-selected", "true");
+    cy.tutorialCommand("tab.previous");
+    cy.get(tab(2)).should("have.attr", "aria-selected", "true");
     cy.tutorialCommand("tab.previous");
     cy.get(tab(1)).should("have.attr", "aria-selected", "true");
     cy.get(tab(1)).focus().type("{leftarrow}");
@@ -58,7 +64,6 @@ describe("Tutorial: Tabs", () => {
 
     // 4. Close the tab in use: the one after it shows; the ×, the one before.
     cy.tutorialStep(3);
-    cy.get("[data-testid=tab-new]").click();
     cy.get(tab(0)).click();
     cy.tutorialCommand("tab.close");
     cy.get(tabs).should("have.length", 2);

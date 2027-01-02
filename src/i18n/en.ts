@@ -666,6 +666,7 @@ export const en = {
   pane_divider: "Resize the Panes",
   /** Tabs (spec #642): what is open together in a Window, one shown at a time. */
   tab_new: "New tab",
+  tab_open_new: "Open in new tab",
   tab_row: "Tabs",
   tab_close: "Close tab",
   /** The × on a tab, named after the tab it closes. */

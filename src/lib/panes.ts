@@ -222,8 +222,12 @@ export interface TabsState {
 
 export type TabAction =
   | PaneAction
-  /** Open a tab on Home at the end of the row, and show it. */
-  | { type: "newTab" }
+  /**
+   * Open a tab at the end of the row on `view` (Home by default), showing the
+   * face `docTab` of a Composition, and show it, unless `behind` (Open in new
+   * tab, spec #643).
+   */
+  | { type: "newTab"; view?: View; docTab?: DocTab; behind?: boolean }
   /** Show the tab at `index`. */
   | { type: "showTab"; index: number }
   /**
@@ -236,8 +240,8 @@ export type TabAction =
 
 let nextTabKey = 0;
 
-function newTab(): Tab {
-  return { ...initialPanes(), key: ++nextTabKey };
+function newTab(view: View = HOME, docTab: DocTab = "talk"): Tab {
+  return { panes: [{ ...newPane(view), docTab }], lastUsed: 0, ratio: DEFAULT_RATIO, key: ++nextTabKey };
 }
 
 export function initialTabs(): TabsState {
@@ -257,7 +261,7 @@ export function tabAfter(shown: number, count: number, step: 1 | -1): number {
 export function tabsReducer(s: TabsState, a: TabAction): TabsState {
   switch (a.type) {
     case "newTab":
-      return { tabs: [...s.tabs, newTab()], shown: s.tabs.length };
+      return { tabs: [...s.tabs, newTab(a.view, a.docTab)], shown: a.behind ? s.shown : s.tabs.length };
     case "showTab":
       return a.index === s.shown || !s.tabs[a.index]
         ? s
