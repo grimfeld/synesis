@@ -250,13 +250,15 @@ const CLICK_AFTER_RELEASE_MS = 400;
 
 /**
  * Follows the box typed in (`setTyping`), except that a typing ended by a
- * press (a tap on another card's button, which takes the focus on the way
- * down) ends only once the press is over, after its click: the pinned card
- * opening at once would move the button away before the press lands. A
- * focus moved from the keyboard ends it at once.
+ * press (a tap on another card's button) ends only once the press is over,
+ * after its click: the pinned card opening at once would move the button away
+ * before the press lands. A mouse takes the focus on the way down, a finger
+ * after it is lifted, before the click. A focus moved from the keyboard ends
+ * it at once.
  */
 function useTypingEndsAfterPress(setTyping: (el: HTMLElement | null) => void) {
-  const pressing = useRef(false);
+  // Between a press going down and its click (or CLICK_AFTER_RELEASE_MS after it is let go).
+  const inPress = useRef(false);
   const ended = useRef(false);
   const set = useRef(setTyping);
   set.current = setTyping;
@@ -265,38 +267,34 @@ function useTypingEndsAfterPress(setTyping: (el: HTMLElement | null) => void) {
     const end = () => {
       window.clearTimeout(timer);
       window.removeEventListener("click", end);
+      inPress.current = false;
       if (!ended.current) return;
       ended.current = false;
       set.current(null);
     };
     const down = () => {
       end();
-      pressing.current = true;
+      inPress.current = true;
     };
     const up = () => {
-      pressing.current = false;
-      if (!ended.current) return;
+      if (!inPress.current) return;
       window.clearTimeout(timer);
       window.addEventListener("click", end);
       timer = window.setTimeout(end, CLICK_AFTER_RELEASE_MS);
     };
-    const cancel = () => {
-      pressing.current = false;
-      end();
-    };
     window.addEventListener("pointerdown", down, true);
     window.addEventListener("pointerup", up, true);
-    window.addEventListener("pointercancel", cancel, true);
+    window.addEventListener("pointercancel", end, true);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("click", end);
       window.removeEventListener("pointerdown", down, true);
       window.removeEventListener("pointerup", up, true);
-      window.removeEventListener("pointercancel", cancel, true);
+      window.removeEventListener("pointercancel", end, true);
     };
   }, []);
   return (el: HTMLElement | null) => {
-    if (el === null && pressing.current) return void (ended.current = true);
+    if (el === null && inPress.current) return void (ended.current = true);
     ended.current = false;
     setTyping(el);
   };

@@ -6,7 +6,7 @@
 import { en } from "../../src/i18n/en";
 import { expectConsoleErrors } from "../support/consoleErrors";
 import { VAULT } from "../support/engine";
-import { cdp, realClick } from "../support/realInput";
+import { cdp, realClick, realTap } from "../support/realInput";
 import { until } from "../support/until";
 
 const vaultFile = (rel: string) => `${VAULT}/${rel}`;
@@ -1450,6 +1450,25 @@ describe("Pinned card", () => {
       cardEl("c").find("[data-testid=card-move-down]").then(($b) => realClick($b[0]));
       shownOrder().should("deep.equal", ["p", "a", "b", "d", "c", "e", "f"]);
       cardsSaved(d, "the press moved c", (f) => [...f.cards].sort((p, q) => p.y - q.y || p.x - q.x).map((c) => c.id).join() === "p,a,b,d,c,e,f");
+      cardEl("p").should("have.attr", "data-folded", "false");
+    });
+  });
+
+  it("opens after a tap on another card's button ends the typing on a phone, so the tap lands at once", () => {
+    touch(true);
+    phonePinned("Tapped pin").then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      scroller().then(($s) =>
+        cardEl("c").find("[data-testid=card-title-input]").then(($i) => {
+          $s[0].scrollTop += $i[0].getBoundingClientRect().top - $s[0].getBoundingClientRect().top - 10;
+        }),
+      );
+      cardEl("c").find("[data-testid=card-title-input]").focus();
+      cardEl("p").should("have.attr", "data-folded", "true");
+      // A tap's focus moves after the finger is lifted, before its click: the card still opens only after the click.
+      cardEl("c").find("[data-testid=card-move-down]").then(($b) => realTap($b[0]));
+      shownOrder().should("deep.equal", ["p", "a", "b", "d", "c", "e", "f"]);
+      cardsSaved(d, "the tap moved c", (f) => [...f.cards].sort((p, q) => p.y - q.y || p.x - q.x).map((c) => c.id).join() === "p,a,b,d,c,e,f");
       cardEl("p").should("have.attr", "data-folded", "false");
     });
   });
