@@ -858,6 +858,7 @@ pub fn prepare_vault_folder(root: &std::path::Path) -> std::io::Result<()> {
         "Concepts",
         "Events",
         "Journeys",
+        "Translations",
         "Artifacts",
         // Pictures the vault owns (ADR 0012, 0019). Referenced by `cover` or
         // `![[…]]`, never indexed: the scanner still reads `.md` only.

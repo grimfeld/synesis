@@ -75,7 +75,7 @@ _Avoid_: Reference (overloaded with Source), title (a Clipping has none)
 ### Things the writing points at
 
 **Subject**:
-A thing in the Bible's world or in its history since that Notes, Clippings and Compositions refer to. Every Subject has its own page with backlinks and a place in the graph. Subjects are either Scripture (Book, Chapter, Verse) or Topical (Place, Person, Concept, Event, Journey, Artifact).
+A thing in the Bible's world or in its history since that Notes, Clippings and Compositions refer to. Every Subject has its own page with backlinks and a place in the graph. Subjects are either Scripture (Book, Chapter, Verse) or Topical (Place, Person, Concept, Event, Journey, Translation, Artifact).
 _Avoid_: Entity, topic page, node
 
 **Alias**:
@@ -170,6 +170,10 @@ _Avoid_: Route, Trip, Itinerary, Travels
 **Stop**:
 One Place on a Journey, at one position in its order. The same Place may be Stopped at more than once, so a Journey that returns where it began names that Place twice.
 _Avoid_: Leg, Waypoint, Station
+
+**Translation** ("Traduction" in French):
+A text of the Bible in one language, as a step in its history: the Septuagint, the Vulgate, Tyndale's New Testament. Also covers a text in the original languages, such as the Masoretic Text, marked as an original-language text. May have a language, a start and an end, translators, and the Translations it was made from. Created manually by the user.
+_Avoid_: Version (a saved moment of a Composition), edition, Bible (a printed one that the user quotes is a Source)
 
 **Date**:
 A moment in the Bible's chronology, written the way a reader would say it: "c. 1513 BCE", "14 Nisan 33 CE", "52 CE". Carries its own precision (year, month, day), its certainty, and its Reckoning. Its certainty is one of three: exact; approximate, an estimate written with "c." ("c. 1513 BCE"); or a guess, a year the user does not know but needs, written with "?" ("2000? BCE"). Its month may be a civil one or a Hebrew one. The app never rewrites a Date on its own: it changes only when the user types it or picks it, and a pick keeps the Date's Reckoning and any note beside it. A pair of Dates makes a Span. May be a range or a century ("180–100 BCE", "3rd century BCE"), when all that is known is that the moment falls within those years. A range is one Date, not a Span: it says when something happened, not how long it lasted.

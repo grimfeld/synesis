@@ -23,13 +23,14 @@ pub enum DocType {
     Concept,
     Event,
     Journey,
+    Translation,
     Artifact,
     Dashboard,
     Other,
 }
 
 impl DocType {
-    pub const ALL: [DocType; 14] = [
+    pub const ALL: [DocType; 15] = [
         DocType::Note,
         DocType::Clipping,
         DocType::Composition,
@@ -42,6 +43,7 @@ impl DocType {
         DocType::Concept,
         DocType::Event,
         DocType::Journey,
+        DocType::Translation,
         DocType::Artifact,
         DocType::Dashboard,
     ];
@@ -60,6 +62,7 @@ impl DocType {
             DocType::Concept => "concept",
             DocType::Event => "event",
             DocType::Journey => "journey",
+            DocType::Translation => "translation",
             DocType::Artifact => "artifact",
             DocType::Dashboard => "dashboard",
             DocType::Other => "other",
@@ -80,6 +83,7 @@ impl DocType {
             "concept" => DocType::Concept,
             "event" => DocType::Event,
             "journey" => DocType::Journey,
+            "translation" => DocType::Translation,
             "artifact" => DocType::Artifact,
             "dashboard" => DocType::Dashboard,
             _ => return None,
@@ -99,6 +103,7 @@ impl DocType {
             DocType::Concept => "Concepts",
             DocType::Event => "Events",
             DocType::Journey => "Journeys",
+            DocType::Translation => "Translations",
             DocType::Artifact => "Artifacts",
             DocType::Dashboard => "Dashboards",
             DocType::Other => "",
@@ -116,6 +121,7 @@ impl DocType {
             "Concepts" => DocType::Concept,
             "Events" => DocType::Event,
             "Journeys" => DocType::Journey,
+            "Translations" => DocType::Translation,
             "Artifacts" => DocType::Artifact,
             "Dashboards" => DocType::Dashboard,
             _ => return None,
@@ -135,6 +141,7 @@ impl DocType {
                     | DocType::Concept
                     | DocType::Event
                     | DocType::Journey
+                    | DocType::Translation
                     | DocType::Artifact
             )
     }
@@ -1514,6 +1521,7 @@ mod doctype_tests {
             DocType::Concept,
             DocType::Event,
             DocType::Journey,
+            DocType::Translation,
             DocType::Artifact,
         ] {
             assert!(t.is_hub(), "{t:?} should be a Hub");

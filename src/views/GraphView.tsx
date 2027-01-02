@@ -11,7 +11,7 @@ import {
   type SimulationNodeDatum,
 } from "d3-force";
 import { Maximize2, Search, Waypoints } from "lucide-react";
-import { levelFor, localGraph, nodeIdFor, type Depth } from "@/lib/graph";
+import { GRAPH_KINDS, levelFor, localGraph, nodeIdFor, type Depth } from "@/lib/graph";
 import {
   api,
   type DocType,
@@ -71,24 +71,11 @@ const COLORS: Record<DocType, string> = {
   concept: "--c-concept",
   event: "--c-event",
   journey: "--c-journey",
+  translation: "--c-translation",
   artifact: "--c-artifact",
   dashboard: "--c-dashboard",
   other: "--c-other",
 };
-const FILTERABLE: DocType[] = [
-  "note",
-  "clipping",
-  "composition",
-  "source",
-  "concept",
-  "character",
-  "place",
-  "event",
-  "journey",
-  "artifact",
-  "dashboard",
-  "chapter",
-];
 
 /**
  * The Graph view. With `focus`, the local graph of that document (PLAN §10):
@@ -609,7 +596,7 @@ export function GraphView({ focus }: { focus?: string } = {}) {
       );
   };
 
-  const shown = FILTERABLE.filter((ty) => !hidden.has(ty));
+  const shown = GRAPH_KINDS.filter((ty) => !hidden.has(ty));
 
   return (
     <div className="flex h-full flex-col">
@@ -683,14 +670,14 @@ export function GraphView({ focus }: { focus?: string } = {}) {
           type="multiple"
           value={shown}
           onValueChange={(v) =>
-            setHidden(new Set(FILTERABLE.filter((ty) => !v.includes(ty))))
+            setHidden(new Set(GRAPH_KINDS.filter((ty) => !v.includes(ty))))
           }
           variant="outline"
           size="sm"
           spacing={1}
           className="ml-1 flex-wrap"
         >
-          {FILTERABLE.map((ty) => (
+          {GRAPH_KINDS.map((ty) => (
             <ToggleGroupItem
               key={ty}
               value={ty}

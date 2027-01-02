@@ -8,6 +8,7 @@ import {
   inOrder,
   onTimeline,
   openInTimeline,
+  TIMELINE_TYPES,
   timelineFilterSetter,
   withKnownLanes,
 } from "../timelineFilters";
@@ -37,6 +38,12 @@ function harness(opts: { known?: string[] | null; failLanes?: boolean } = {}) {
   });
   return { set, now: () => current, shown, savedLanes, savedKinds, errors };
 }
+
+describe("TIMELINE_TYPES", () => {
+  it("offers Translations under Kinds, last, as their section sits last", () => {
+    expect(TIMELINE_TYPES.at(-1)).toBe("translation");
+  });
+});
 
 describe("timelineFilterSetter", () => {
   it("keeps every Lane hidden in one quick burst, not only the last", () => {

@@ -95,6 +95,9 @@ pub const BUILTIN: &[(&str, PropertyType)] = &[
     // Where an Artifact is kept now, in the user's words: a museum, a library.
     ("kept_at", PropertyType::Text),
     ("kind", PropertyType::Text),
+    // A Translation's language, in the user's own words: "Latin", "Hebrew
+    // and Aramaic" (ADR 0037). No list to pick from.
+    ("language", PropertyType::Text),
     ("lat", PropertyType::Number),
     ("locator", PropertyType::Text),
     ("lon", PropertyType::Number),
@@ -108,6 +111,9 @@ pub const BUILTIN: &[(&str, PropertyType)] = &[
     // An Event's overrule of where it shows (ADR 0028): on everyone's Timeline
     // or only on its Characters'. Written only when it differs from the count.
     ("on_all_timelines", PropertyType::Checkbox),
+    // A Translation that is a text in the original languages, such as the
+    // Masoretic Text (CONTEXT.md, Translation).
+    ("original_text", PropertyType::Checkbox),
     ("parent", PropertyType::Link),
     ("place", PropertyType::Link),
     ("places", PropertyType::List),

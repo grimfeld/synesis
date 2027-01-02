@@ -101,19 +101,130 @@ fn different_cards_changed_on_two_devices_are_both_kept() {
     }
 }
 
+/// Merge two Devices' changes, `a`'s reaching `b` first or the other way.
+fn meet(a: &mut Vault, b: &mut Vault, a_first: bool) {
+    if a_first {
+        sync(a, b);
+        sync(b, a);
+    } else {
+        sync(b, a);
+        sync(a, b);
+    }
+}
+
+/// Change the card `card` of the Dashboard `id` on one Device.
+fn change(v: &mut Vault, id: &str, card: &str, f: impl FnOnce(&mut Card)) {
+    let mut d = v.read_dashboard(id).unwrap();
+    f(d.cards.iter_mut().find(|c| c.id == card).unwrap());
+    v.write_dashboard(id, &d).unwrap();
+}
+
+fn remove(v: &mut Vault, id: &str, card: &str) {
+    let mut d = v.read_dashboard(id).unwrap();
+    d.cards.retain(|c| c.id != card);
+    v.write_dashboard(id, &d).unwrap();
+}
+
+fn place_of(c: &Card) -> (i64, i64, i64, i64) {
+    (c.x, c.y, c.w, c.h)
+}
+
 #[test]
-fn the_same_card_changed_on_two_devices_resolves_whole_and_keeps_the_others() {
+fn a_card_pushed_aside_on_one_device_keeps_what_another_changed_in_it() {
+    for a_first in [true, false] {
+        let devices = Devices::new();
+        let (mut a, mut b, d) = shared(&devices);
+        // A drops c1 onto c2 and c3, which go down.
+        let mut on_a = a.read_dashboard(&d.id).unwrap();
+        (on_a.cards[0].x, on_a.cards[0].w) = (1, 2);
+        on_a.cards[1].y = 2;
+        on_a.cards[2].y = 4;
+        a.write_dashboard(&d.id, &on_a).unwrap();
+        // Meanwhile B retitles c2, and points c3 at another page.
+        retitle(&mut b, &d.id, "c2", "B's");
+        change(&mut b, &d.id, "c3", |c| {
+            c.choices.insert("page".into(), json!("01PAGE"));
+            c.extra.insert("colour".into(), json!("amber"));
+        });
+        meet(&mut a, &mut b, a_first);
+        for v in [&mut a, &mut b] {
+            let merged = v.read_dashboard(&d.id).unwrap();
+            let [c1, c2, c3] = &merged.cards[..] else {
+                panic!("{merged:?}")
+            };
+            assert_eq!(place_of(c1), (1, 0, 2, 1));
+            assert_eq!((c2.title.as_str(), place_of(c2)), ("B's", (0, 2, 1, 1)));
+            assert_eq!(c3.choices["page"], "01PAGE");
+            assert_eq!(c3.extra["colour"], "amber");
+            assert_eq!(place_of(c3), (0, 4, 1, 1));
+            let on_disk = json_at(v, CARDS);
+            assert_eq!(on_disk["cards"][1]["title"], "B's");
+            assert_eq!(on_disk["cards"][1]["y"], 2);
+        }
+    }
+}
+
+#[test]
+fn a_card_removed_on_one_device_and_moved_on_another_stays_removed() {
+    for a_first in [true, false] {
+        // Whichever Device wrote last: B's move comes before or after.
+        for moved_twice in [true, false] {
+            let devices = Devices::new();
+            let (mut a, mut b, d) = shared(&devices);
+            remove(&mut a, &d.id, "c2");
+            change(&mut b, &d.id, "c2", |c| c.y = 5);
+            if moved_twice {
+                change(&mut b, &d.id, "c2", |c| c.y = 6);
+            }
+            meet(&mut a, &mut b, a_first);
+            for v in [&mut a, &mut b] {
+                let merged = v.read_dashboard(&d.id).unwrap();
+                let ids: Vec<&str> = merged.cards.iter().map(|c| c.id.as_str()).collect();
+                assert_eq!(ids, ["c1", "c3"]);
+                assert_eq!(json_at(v, CARDS)["cards"].as_array().unwrap().len(), 2);
+            }
+            // Nor does it come back with the next change.
+            retitle(&mut b, &d.id, "c1", "B's");
+            sync(&b, &mut a);
+            assert_eq!(a.read_dashboard(&d.id).unwrap().cards.len(), 2);
+        }
+    }
+}
+
+#[test]
+fn a_card_removed_on_one_device_and_retitled_on_another_never_comes_back_without_its_place() {
     let devices = Devices::new();
     let (mut a, mut b, d) = shared(&devices);
-    let mut on_a = a.read_dashboard(&d.id).unwrap();
-    on_a.cards[0].title = "A's".into();
-    on_a.cards[0].x = 4;
-    a.write_dashboard(&d.id, &on_a).unwrap();
-    let mut on_b = b.read_dashboard(&d.id).unwrap();
-    on_b.cards[0].title = "B's".into();
-    on_b.cards[0].y = 7;
-    on_b.cards[2].title = "B's third".into();
-    b.write_dashboard(&d.id, &on_b).unwrap();
+    change(&mut a, &d.id, "c2", |c| (c.x, c.y, c.w, c.h) = (2, 3, 2, 4));
+    sync(&a, &mut b);
+    remove(&mut a, &d.id, "c2");
+    // B writes last, so its title wins over the removal.
+    retitle(&mut b, &d.id, "c2", "B's");
+    retitle(&mut b, &d.id, "c2", "B's again");
+    meet(&mut a, &mut b, true);
+    for v in [&mut a, &mut b] {
+        let merged = v.read_dashboard(&d.id).unwrap();
+        let c2 = merged.cards.iter().find(|c| c.id == "c2").expect("c2");
+        assert_eq!(c2.title, "B's again");
+        assert_eq!(place_of(c2), (2, 3, 2, 4));
+    }
+}
+
+#[test]
+fn the_same_card_changed_on_two_devices_takes_its_content_and_its_place_whole() {
+    let devices = Devices::new();
+    let (mut a, mut b, d) = shared(&devices);
+    change(&mut a, &d.id, "c1", |c| {
+        c.title = "A's".into();
+        c.kind = "a".into();
+        c.x = 4;
+    });
+    change(&mut b, &d.id, "c1", |c| {
+        c.title = "B's".into();
+        c.kind = "b".into();
+        c.y = 7;
+    });
+    retitle(&mut b, &d.id, "c3", "B's third");
     sync(&a, &mut b);
     sync(&b, &mut a);
     let (ma, mb) = (
@@ -121,16 +232,37 @@ fn the_same_card_changed_on_two_devices_resolves_whole_and_keeps_the_others() {
         b.read_dashboard(&d.id).unwrap(),
     );
     assert_eq!(ma, mb, "the two Devices disagree");
-    // One side's card wins whole, as a Board's node does: never A's title
-    // with B's place.
+    // One side's content wins whole, and one side's place: never A's title
+    // with B's kind, nor A's column with B's row.
     let c1 = &ma.cards[0];
     assert!(
-        (c1.title == "A's" && c1.x == 4 && c1.y == 0)
-            || (c1.title == "B's" && c1.x == 0 && c1.y == 7),
+        [("A's", "a"), ("B's", "b")].contains(&(c1.title.as_str(), c1.kind.as_str())),
+        "{c1:?}"
+    );
+    assert!(
+        [(4, 0, 1, 1), (0, 7, 1, 1)].contains(&place_of(c1)),
         "{c1:?}"
     );
     assert_eq!(title_of(&ma, "c2"), "first");
     assert_eq!(title_of(&ma, "c3"), "B's third");
+}
+
+#[test]
+fn reading_a_merged_card_back_records_nothing_however_many_keys_it_has() {
+    let devices = Devices::new();
+    let (mut a, mut b, d) = shared(&devices);
+    change(&mut a, &d.id, "c1", |c| {
+        for k in ["zeta", "alpha", "mid", "beta"] {
+            c.extra.insert(k.into(), json!(k));
+        }
+    });
+    sync(&a, &mut b);
+    // The order of the keys is the file's own, so it is no change of B's.
+    assert!(b.fold_dashboard_file(CARDS).unwrap().is_none());
+    assert_eq!(
+        fs::read_to_string(a.root().join(CARDS)).unwrap(),
+        fs::read_to_string(b.root().join(CARDS)).unwrap()
+    );
 }
 
 #[test]

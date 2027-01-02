@@ -99,6 +99,7 @@ export const SPAN: Record<DocType, readonly [string, string] | null> = {
   character: ["born", "died"],
   event: ["start", "end"],
   journey: ["start", "end"],
+  translation: ["start", "end"],
   // One Date, `made`, not a Span: when it was found is text (ADR 0038).
   artifact: null,
   place: ["start", "end"],
@@ -128,6 +129,7 @@ export const RUNS_ON: Record<DocType, boolean> = {
   character: false,
   event: false,
   journey: false,
+  translation: false,
   artifact: false,
   dashboard: false,
   concept: false,
@@ -190,6 +192,7 @@ export const HAS_DATES_SECTION: readonly DocType[] = [
   "journey",
   "place",
   "concept",
+  "translation",
 ];
 
 /** What a Dates field can hold as one text: text, a number, or nothing yet. */
@@ -433,6 +436,7 @@ export const FRONTMATTER: Record<
   character: (f) => spanOf("character", f),
   concept: null,
   journey: (f) => spanOf("journey", f),
+  translation: (f) => spanOf("translation", f),
   artifact: null,
   book: null,
   chapter: null,

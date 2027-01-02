@@ -1077,9 +1077,11 @@ pub(crate) fn number_field(fm: &serde_json::Map<String, Value>, key: &str) -> Op
 /// 4 — six chapters of Matthew and Mark gain their last verse.
 /// 5 — "Isa" and "Is" are Isaiah, not 1 Samuel, and "És" is not Esther.
 /// 6 — a Date may be a range or a century (ADR 0036).
-/// 7 — `type: artifact` and the `Artifacts` folder make an Artifact
+/// 7 — `type: translation` and the `Translations` folder make a Translation
+/// (ADR 0037).
+/// 8 — `type: artifact` and the `Artifacts` folder make an Artifact
 /// (ADR 0038).
-pub const PARSER_VERSION: i64 = 7;
+pub const PARSER_VERSION: i64 = 8;
 
 impl Index {
     pub fn open(path: &Path) -> Result<Index> {

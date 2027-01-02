@@ -1,0 +1,480 @@
+// A Dashboard's cards on the page (spec #615): a CSS grid of whole cells,
+// each card a bordered box with its title in a header row. Outside Edit a card
+// only shows what its kind shows. In Edit its border is dashed, its title is a
+// text box, and it gets tools: a grip to drag it elsewhere, a corner to drag
+// it bigger or smaller (both snap to cells, `src/lib/dashboardGrid.ts`), Set
+// up and Remove. What each kind shows and asks is in `cardKinds.tsx`.
+//
+// On a phone, and where the grid is too narrow (a narrow Pane, measured, not
+// the window), the cards stack in one column in the grid's reading order, and
+// Edit gives each buttons instead of the grip and the corner: up, down,
+// shorter, taller. On a computer the grip and the corner take the arrow keys
+// too, and a live region says where the card went.
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { ArrowDown, ArrowUp, FoldVertical, GripVertical, Plus, Settings2, Trash2, UnfoldVertical } from "lucide-react";
+import { cn } from "cn";
+import type { DashboardCard } from "@/lib/api";
+import { GRID_COLUMNS, GRID_ROW_PX, MAX_CARD_ROWS, clampToGrid, isOneColumn, readingOrder, resizeInGrid } from "@/lib/dashboardGrid";
+import { useStore } from "@/lib/store";
+import { useT } from "@/i18n";
+import type { Dict } from "@/i18n/en";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { IconButton } from "@/components/IconButton";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { CARD_KINDS, cardKind } from "./cardKinds";
+
+/** Space between cells, in pixels. */
+const GAP_PX = 12;
+
+type Box = Pick<DashboardCard, "x" | "y" | "w" | "h">;
+
+/** Add card: a button that opens the list of kinds. */
+export function AddCardMenu({
+  onAdd,
+  testId,
+  className,
+  buttonRef,
+  align = "end",
+}: {
+  onAdd: (kind: string) => void;
+  align?: "start" | "end";
+  testId: string;
+  className?: string;
+  buttonRef?: React.Ref<HTMLButtonElement>;
+}) {
+  const t = useT();
+  // A kind picked hands the focus to the new card: the menu gives none back,
+  // and traps none while it fades out (not modal).
+  const picked = useRef(false);
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button ref={buttonRef} type="button" size="sm" className={cn("min-h-8", className)} data-testid={testId}>
+          <Plus />
+          {t.dashboard.add_card}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align={align}
+        className="w-auto"
+        onCloseAutoFocus={(e) => {
+          if (picked.current) e.preventDefault();
+          picked.current = false;
+        }}
+      >
+        {CARD_KINDS.map((k) => (
+          <DropdownMenuItem
+            key={k.id}
+            data-testid={`dashboard-add-kind-${k.id}`}
+            onSelect={() => {
+              picked.current = true;
+              onAdd(k.id);
+            }}
+          >
+            <k.icon />
+            {k.label(t)}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * A card's control that keeps the focus after it acted (`data-testid`), for
+ * the page to put it back there once the cards are drawn again.
+ */
+export type CardControl = "card-move" | "card-resize" | "card-move-up" | "card-move-down" | "card-shorter" | "card-taller";
+
+export interface CardActions {
+  /** `control`: the one that did it, from the keyboard or a button. */
+  place: (id: string, box: Box, control?: CardControl) => void;
+  /** One step up or down in one column. */
+  move: (id: string, step: -1 | 1, control: CardControl) => void;
+  /** Shorter or taller in one column, `h` rows. */
+  resizeRows: (id: string, h: number, control: CardControl) => void;
+  update: (id: string, patch: Partial<DashboardCard>) => void;
+  remove: (id: string) => void;
+}
+
+/** What the live region says about the card last arranged from the keyboard or its buttons. */
+type Said = "place" | "size" | "position" | "height";
+
+function saying(t: Dict, said: { id: string; what: Said } | null, cards: DashboardCard[]): string {
+  const c = said && cards.find((k) => k.id === said.id);
+  if (!said || !c) return "";
+  const b = clampToGrid(c, GRID_COLUMNS);
+  if (said.what === "place") return t.dashboard.card_place(b.x + 1, b.y + 1);
+  if (said.what === "size") return t.dashboard.card_size(b.w, b.h);
+  if (said.what === "height") return t.dashboard.card_height(b.h);
+  return t.dashboard.card_position(readingOrder(cards).indexOf(c) + 1, cards.length);
+}
+
+/** The grid's own width, as laid out: null until measured. */
+function useWidth(el: React.RefObject<HTMLElement | null>) {
+  const [width, setWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!node) return;
+    setWidth(node.getBoundingClientRect().width);
+    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
+    ro.observe(node);
+    return () => ro.disconnect();
+  }, [el]);
+  return width;
+}
+
+/** The grid. Its cards carry `data-card-id`, for the page to move the focus to. */
+export function CardGrid({ cards, editing, actions }: { cards: DashboardCard[]; editing: boolean; actions: CardActions }) {
+  const t = useT();
+  const grid = useRef<HTMLDivElement>(null);
+  const column = isOneColumn({ phone: useIsMobile(), width: useWidth(grid) });
+  // The place a card is being dragged to, drawn until it is let go.
+  const [drag, setDrag] = useState<{ id: string; box: Box } | null>(null);
+  const [said, setSaid] = useState<{ id: string; what: Said } | null>(null);
+  const shown = column ? readingOrder(cards) : cards;
+  return (
+    <>
+      <div
+        ref={grid}
+        data-testid="dashboard-grid"
+        data-layout={column ? "column" : "grid"}
+        data-columns={column ? 1 : GRID_COLUMNS}
+        data-row-px={GRID_ROW_PX + GAP_PX}
+        className="grid min-w-0"
+        style={{
+          gridTemplateColumns: column ? "minmax(0, 1fr)" : `repeat(${GRID_COLUMNS}, minmax(0, 1fr))`,
+          gridAutoRows: `${GRID_ROW_PX}px`,
+          gap: `${GAP_PX}px`,
+        }}
+      >
+        {shown.map((c, i) => (
+          <CardBox
+            key={c.id}
+            card={c}
+            box={drag?.id === c.id ? drag.box : clampToGrid(c, GRID_COLUMNS)}
+            editing={editing}
+            column={column ? { first: i === 0, last: i === shown.length - 1 } : null}
+            actions={actions}
+            grid={grid}
+            onDrag={(box) => setDrag(box && { id: c.id, box })}
+            onSaid={(what) => setSaid({ id: c.id, what })}
+          />
+        ))}
+      </div>
+      <p data-testid="dashboard-announce" aria-live="polite" className="sr-only">
+        {editing ? saying(t, said, cards) : ""}
+      </p>
+    </>
+  );
+}
+
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
+function CardBox({
+  card,
+  box,
+  editing,
+  column,
+  actions,
+  grid,
+  onDrag,
+  onSaid,
+}: {
+  card: DashboardCard;
+  box: Box;
+  editing: boolean;
+  /** In one column, where the card stands; null in the grid. */
+  column: { first: boolean; last: boolean } | null;
+  actions: CardActions;
+  grid: React.RefObject<HTMLDivElement | null>;
+  onDrag: (box: Box | null) => void;
+  onSaid: (what: Said) => void;
+}) {
+  const t = useT();
+  const { docsById } = useStore();
+  const kind = cardKind(card.kind);
+  const chosenName = kind?.nameOf?.(card, docsById) || kind?.label(t) || card.kind;
+  const name = card.title || chosenName;
+  const setUp = kind?.isSetUp(card) ?? false;
+  const [settingUp, setSettingUp] = useState(false);
+  if (!editing && settingUp) setSettingUp(false);
+  // Set up closing takes away the box that held the focus: choosing hands it
+  // to the card, now showing what was chosen; cancelling, back to Set up.
+  const article = useRef<HTMLElement>(null);
+  const refocus = useRef<"card" | "setup" | null>(null);
+  useEffect(() => {
+    const f = refocus.current;
+    if (!f) return;
+    refocus.current = null;
+    const el = article.current;
+    (f === "card" ? el : el?.querySelector<HTMLElement>("[data-testid=card-setup]"))?.focus();
+  });
+  const [draft, setDraft] = useState(card.title);
+  useEffect(() => setDraft(card.title), [card.title]);
+  const commitTitle = () => {
+    const title = draft.trim();
+    if (title !== card.title) actions.update(card.id, { title });
+  };
+
+  // A drag on the grip moves the card, one on the corner resizes it: the
+  // pointer's way in cells, from where it went down, rounded to whole cells.
+  const start = useRef<{ px: number; py: number; box: Box; mode: "move" | "resize" } | null>(null);
+  const pointerBox = (e: ReactPointerEvent) => {
+    const s = start.current;
+    const g = grid.current;
+    if (!s || !g) return null;
+    const col = (g.getBoundingClientRect().width + GAP_PX) / GRID_COLUMNS;
+    const row = GRID_ROW_PX + GAP_PX;
+    const dx = Math.round((e.clientX - s.px) / col);
+    const dy = Math.round((e.clientY - s.py) / row);
+    const b = s.box;
+    const { x, y, w, h } =
+      s.mode === "move"
+        ? clampToGrid({ id: card.id, ...b, x: b.x + dx, y: b.y + dy }, GRID_COLUMNS)
+        : resizeInGrid({ id: card.id, ...b, w: b.w + dx, h: b.h + dy }, GRID_COLUMNS);
+    return { x, y, w, h };
+  };
+  const dragHandlers = (mode: "move" | "resize") => ({
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // A pointer the browser doesn't know (a test's): moves still reach the handle.
+      }
+      start.current = { px: e.clientX, py: e.clientY, box, mode };
+    },
+    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
+      const b = pointerBox(e);
+      if (b) onDrag(b);
+    },
+    onPointerUp: (e: ReactPointerEvent<HTMLElement>) => {
+      const b = pointerBox(e);
+      start.current = null;
+      onDrag(null);
+      if (b) actions.place(card.id, b);
+    },
+    onPointerCancel: () => {
+      start.current = null;
+      onDrag(null);
+    },
+  });
+
+  // The arrow keys on the grip move the card a cell, on the corner they resize it.
+  const onArrow = (mode: "move" | "resize") => (e: ReactKeyboardEvent<HTMLElement>) => {
+    const d = ARROWS[e.key];
+    if (!d || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    const [dx, dy] = d;
+    const { x, y, w, h } =
+      mode === "move"
+        ? clampToGrid({ id: card.id, ...box, x: box.x + dx, y: box.y + dy }, GRID_COLUMNS)
+        : resizeInGrid({ id: card.id, ...box, w: box.w + dx, h: box.h + dy }, GRID_COLUMNS);
+    actions.place(card.id, { x, y, w, h }, mode === "move" ? "card-move" : "card-resize");
+    onSaid(mode === "move" ? "place" : "size");
+  };
+  const keys = "ArrowUp ArrowDown ArrowLeft ArrowRight";
+  const heightBy = (dh: number, control: CardControl) => {
+    actions.resizeRows(card.id, box.h + dh, control);
+    onSaid("height");
+  };
+  const moveBy = (step: -1 | 1, control: CardControl) => {
+    actions.move(card.id, step, control);
+    onSaid("position");
+  };
+
+  const Setup = kind?.Setup;
+  const View = kind?.View;
+  return (
+    <article
+      ref={article}
+      data-testid="dashboard-card"
+      data-card-id={card.id}
+      data-kind={card.kind}
+      data-editing={editing}
+      tabIndex={-1}
+      aria-label={name}
+      style={
+        column
+          ? { gridColumn: "1", gridRow: `span ${box.h}` }
+          : { gridColumn: `${box.x + 1} / span ${box.w}`, gridRow: `${box.y + 1} / span ${box.h}` }
+      }
+      className={cn(
+        "relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        editing && "border-dashed border-primary",
+      )}
+    >
+      <header className="flex min-h-10 min-w-0 shrink-0 items-center gap-1 border-b px-2 py-1">
+        {editing && !column && (
+          <IconButton
+            label={t.dashboard.card_move}
+            className="shrink-0 cursor-grab touch-none text-muted-foreground active:cursor-grabbing"
+            data-testid="card-move"
+            aria-keyshortcuts={keys}
+            onKeyDown={onArrow("move")}
+            {...dragHandlers("move")}
+          >
+            <GripVertical />
+          </IconButton>
+        )}
+        {editing ? (
+          <Input
+            value={draft}
+            placeholder={chosenName}
+            aria-label={t.dashboard.card_title}
+            data-testid="card-title-input"
+            className="h-7 min-w-0 flex-1"
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commitTitle}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commitTitle();
+            }}
+          />
+        ) : kind?.Heading ? (
+          <kind.Heading card={card} name={name} />
+        ) : (
+          <h2
+            data-testid="card-title"
+            className={cn("min-w-0 flex-1 truncate px-1 text-sm font-medium", !card.title && "text-muted-foreground")}
+          >
+            {name}
+          </h2>
+        )}
+        {editing && setUp && Setup && (
+          <IconButton
+            label={t.dashboard.card_setup}
+            className="shrink-0 text-muted-foreground"
+            data-testid="card-setup"
+            aria-pressed={settingUp}
+            onClick={() => setSettingUp((v) => !v)}
+          >
+            <Settings2 />
+          </IconButton>
+        )}
+        {editing && (
+          <IconButton
+            label={t.dashboard.card_remove}
+            className="shrink-0 text-muted-foreground hover:text-destructive"
+            data-testid="card-remove"
+            onClick={() => actions.remove(card.id)}
+          >
+            <Trash2 />
+          </IconButton>
+        )}
+      </header>
+      {editing && column && (
+        <div
+          role="group"
+          aria-label={t.dashboard.card_arrange}
+          data-testid="card-arrange"
+          className="flex min-w-0 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1"
+        >
+          <IconButton
+            label={t.dashboard.card_move_up}
+            size="icon"
+            data-testid="card-move-up"
+            disabled={column.first}
+            onClick={() => moveBy(-1, "card-move-up")}
+          >
+            <ArrowUp />
+          </IconButton>
+          <IconButton
+            label={t.dashboard.card_move_down}
+            size="icon"
+            data-testid="card-move-down"
+            disabled={column.last}
+            onClick={() => moveBy(1, "card-move-down")}
+          >
+            <ArrowDown />
+          </IconButton>
+          <IconButton
+            label={t.dashboard.card_shorter}
+            size="icon"
+            data-testid="card-shorter"
+            disabled={box.h <= 1}
+            onClick={() => heightBy(-1, "card-shorter")}
+          >
+            <FoldVertical />
+          </IconButton>
+          <IconButton
+            label={t.dashboard.card_taller}
+            size="icon"
+            data-testid="card-taller"
+            disabled={box.h >= MAX_CARD_ROWS}
+            onClick={() => heightBy(1, "card-taller")}
+          >
+            <UnfoldVertical />
+          </IconButton>
+        </div>
+      )}
+      <div className="thin-scroll min-h-0 min-w-0 flex-1 overflow-auto p-3 text-sm">
+        {editing && settingUp && Setup ? (
+          <Setup
+            card={card}
+            onChoose={(choices) => {
+              actions.update(card.id, { choices });
+              setSettingUp(false);
+              refocus.current = "card";
+            }}
+            onCancel={() => {
+              setSettingUp(false);
+              refocus.current = "setup";
+            }}
+          />
+        ) : setUp && View ? (
+          <View card={card} />
+        ) : (
+          <div data-testid="card-not-set-up" className="flex min-w-0 flex-col items-start gap-2">
+            <p className="min-w-0 text-muted-foreground">{t.dashboard.card_not_set_up}</p>
+            {editing && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-8"
+                data-testid="card-setup"
+                disabled={!Setup}
+                onClick={() => setSettingUp(true)}
+              >
+                {t.dashboard.card_setup}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+      {editing && !column && (
+        <button
+          type="button"
+          aria-label={t.dashboard.card_resize}
+          aria-keyshortcuts={keys}
+          onKeyDown={onArrow("resize")}
+          title={t.dashboard.card_resize}
+          data-testid="card-resize"
+          className="absolute right-0 bottom-0 size-5 cursor-se-resize touch-none rounded-tl-md border-t border-l border-dashed border-primary bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          {...dragHandlers("resize")}
+        />
+      )}
+    </article>
+  );
+}

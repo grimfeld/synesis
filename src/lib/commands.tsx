@@ -18,6 +18,7 @@ import {
   Code,
   Download,
   Info,
+  Languages,
   LayoutDashboard,
   Columns2,
   Copy,
@@ -102,6 +103,7 @@ const TYPE_ICON: Partial<Record<DocType, LucideIcon>> = {
   artifact: Amphora,
   composition: PenLine,
   dashboard: LayoutDashboard,
+  translation: Languages,
 };
 
 /**

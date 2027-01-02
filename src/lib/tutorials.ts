@@ -155,6 +155,7 @@ export const FEATURE_TUTORIALS = [
   "hubs",
   "artifacts",
   "family-tree",
+  "translations",
   "timeline",
   "map",
   "tidy-places",
@@ -246,6 +247,8 @@ export function tutorialsFor(place: TutorialPlace, deviceKind?: DeviceKind): str
         if (place.type === "journey") return ["map", ...base];
         if (place.type === "character") return ["family-tree", "timeline", ...base];
         if (place.type === "event") return ["timeline", ...base];
+        // A dated Translation sits in the Timeline's own section (spec #685).
+        if (place.type === "translation") return ["translations", "timeline", ...base];
         if (place.type === "artifact") return ["artifacts", ...base];
         return base;
       }

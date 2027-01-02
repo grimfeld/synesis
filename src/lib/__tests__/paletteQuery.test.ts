@@ -80,6 +80,13 @@ describe("paletteTypeNames", () => {
       expect(parsePaletteQuery(`type:${name}`, paletteTypeNames(frDict)).filters).toEqual(["character"]);
   });
 
+  it("narrows to Translations on type:translation(s), and on Traduction(s) in French", () => {
+    for (const name of ["translation", "Translations"])
+      expect(parsePaletteQuery(`type:${name}`, paletteTypeNames(en)).types).toEqual(["translation"]);
+    for (const name of ["traduction", "traductions"])
+      expect(parsePaletteQuery(`type:${name}`, paletteTypeNames(frDict)).filters).toEqual(["translation"]);
+  });
+
   it("names Scripture in the app language", () => {
     expect(parsePaletteQuery("type:scripture", paletteTypeNames(en)).filters).toEqual(["scripture"]);
   });

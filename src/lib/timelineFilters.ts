@@ -15,6 +15,8 @@ export const TIMELINE_TYPES: DocType[] = [
   // A Journey's `start` / `end` make it a dated Subject, so it owns a Lane and
   // draws as a span like any other (PLAN §19.12).
   "journey",
+  // A Translation's `start` / `end` (spec #685); last, as its section is.
+  "translation",
 ];
 
 /**

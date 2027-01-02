@@ -124,6 +124,34 @@ describe("Locale layout", () => {
         });
       }
 
+      // A Translation's page (spec #685): a long title and a long Language
+      // wrap under its Dates, and its Language field and original-language
+      // mark stay in one column, at 390px and on the narrowest phone, 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Translation's page inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const title = "The Complutensian Polyglot Bible, with the Hebrew, the Aramaic Targum, the Septuagint and the Vulgate side by side";
+          cy.bridge("create_document", {
+            docType: "translation",
+            title,
+            fields: {
+              start: "c. 1502 CE – 1510 CE",
+              end: "1517 CE",
+              language: "Hebrew, Aramaic, Koine Greek and Ecclesiastical Latin in parallel columns",
+              original_text: true,
+              tags: ["polyglot-bibles-of-the-sixteenth-century"],
+            },
+          });
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=hub-translation-line]").should("contain", "Ecclesiastical Latin");
+          cy.get("[data-testid=hub-type-line]").should("have.text", (lang === "en" ? en : fr).translation.original_text);
+          cy.get("[data-testid=hub-translation-original]").scrollIntoView().should("be.visible");
+          fillsWidth("[data-testid=hub-translation-language-input]", "[data-testid=hub-translation]");
+          expectNoOverflow();
+        });
+      }
+
       // An Artifact's page (spec #667): a long title, a long kept-at and a
       // long Holds list wrap, in one column, at 390px and on the narrowest
       // phone, 320px; the empty facts' Add buttons stay inside it too.
@@ -154,6 +182,70 @@ describe("Locale layout", () => {
           fillsWidth("[data-testid=hub-artifact-holds]", facts);
           fillsWidth("[data-testid=hub-artifact-made]", facts);
           cy.get("[data-testid=hub-artifact-url-open]").scrollIntoView().should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
+      // A Document card (spec #615): a page with a long title, Properties and
+      // text, and one deleted since, named; at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Document card inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const page = "Paul's defence before Agrippa and Festus at Caesarea, in his own words";
+          cy.bridge<{ summary: { id: string } }>("create_document", {
+            docType: "note",
+            title: page,
+            fields: { date: "AD 58", place: "[[Caesarea]]", characters: ["[[Paul]]", `[[Paul|${page}]]`, `[[${page}]]`] },
+            body: "King Agrippa, I count myself fortunate to make my defence before you today (Acts 26:2).\n",
+          }).then(({ summary: shown }) =>
+            cy
+              .bridge<{ summary: { id: string; path: string } }>("create_document", { docType: "dashboard", title: "Caesarea", fields: {} })
+              .then(({ summary }) => {
+                const card = (id: string, y: number, choices: Record<string, string>) => ({ id, kind: "document", title: "", x: 0, y, w: 4, h: 3, choices });
+                cy.task("file:write", {
+                  path: `${VAULT}/${summary.path.replace(/\.md$/, ".dashboard.json")}`,
+                  text: JSON.stringify({
+                    page: summary.id,
+                    cards: [card("shown", 0, { page: shown.id, title: page }), card("gone", 3, { page: "deleted-page", title: page })],
+                  }),
+                });
+              }),
+          );
+          cy.openApp();
+          cy.openDoc("Caesarea");
+          cy.get("[data-testid=document-card] .cm-content").should("contain", "King Agrippa");
+          cy.get("[data-testid=document-card-missing]").scrollIntoView().should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
+      // A Dashboard's cards in Edit (spec #615): one column, each card with a
+      // long title, its buttons to move and resize it, Set up and Remove, at
+      // 390px and on the narrowest phone, 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Dashboard's cards in Edit inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const title = "Paul's journeys, from Antioch to Rome";
+          const card = (id: string, x: number, y: number, cardTitle: string) => ({ id, kind: "document", title: cardTitle, x, y, w: 2, h: 2, choices: {} });
+          cy.bridge<{ summary: { id: string; path: string } }>("create_document", { docType: "dashboard", title, fields: {} }).then(({ summary }) =>
+            cy.task("file:write", {
+              path: `${VAULT}/${summary.path.replace(/\.md$/, ".dashboard.json")}`,
+              text: JSON.stringify({
+                page: summary.id,
+                cards: [
+                  card("a", 0, 0, "The congregations Paul wrote to, in the order of his letters"),
+                  card("b", 2, 0, ""),
+                ],
+              }),
+            }),
+          );
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
+          expectNoOverflow();
+          cy.get("[data-testid=dashboard-edit]").click();
+          cy.get("[data-testid=card-arrange]").should("have.length", 2).first().should("be.visible");
+          cy.get("[data-testid=dashboard-add-card]").should("be.visible");
           expectNoOverflow();
         });
       }
@@ -1705,6 +1797,31 @@ describe("Locale layout", () => {
         cy.get("[data-testid=place-duplicate]").should("have.length", 1);
         cy.get("[data-testid=place-duplicate-not-same]").should("be.visible");
         expectNoOverflow();
+      });
+
+      // The Translations (spec #685): their sidebar group with a long title,
+      // and their Timeline section folded to "Traductions · 3" (with the demo
+      // vault's dated Septuagint and Vulgate), on a 320px phone.
+      it("keeps the Translations group and their Timeline section inside a narrow phone", () => {
+        cy.bridge("create_document", {
+          docType: "translation",
+          title: "The New Testament translated out of the Greek by William Tyndale",
+          fields: { start: "1526 CE" },
+        });
+        cy.viewport(320, 640);
+        cy.openApp();
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=group-translation]").click();
+        cy.contains("[data-testid=doc-item]", "William Tyndale").should("be.visible");
+        expectNoOverflow();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        const title = "[data-testid=tl-section][data-kind=translation] [data-testid=tl-section-title]";
+        cy.get(title).click();
+        cy.get(title).should("have.text", `${lang === "fr" ? "Traductions" : "Translations"} · 3`);
+        expectNoOverflow();
+        // Open again, for the cases after this one (a Device setting).
+        cy.get(title).click().should("have.attr", "aria-expanded", "true");
       });
 
       it("keeps the Folder menus and the name dialog inside the screen", () => {
