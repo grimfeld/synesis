@@ -380,6 +380,7 @@ describe("Locale layout", () => {
           // Folded to its title, with the chevron that opens it.
           cy.get("[data-testid=card-fold]").should("have.length", 1).and("have.attr", "aria-label", (lang === "fr" ? fr : en).dashboard.card_fold).click();
           cy.get("[data-testid=dashboard-card]").first().should("have.attr", "data-folded", "true");
+          cy.get("[data-testid=card-fold]").should("have.attr", "aria-expanded", "false").and("have.attr", "aria-label", (lang === "fr" ? fr : en).dashboard.card_fold);
           cy.get("[data-testid=dashboard-card]").first().find("header").each(($h) => expectControlsInside($h[0]));
           expectNoOverflow();
           cy.get("[data-testid=dashboard-edit]").click();

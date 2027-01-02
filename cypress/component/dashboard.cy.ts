@@ -1364,7 +1364,8 @@ describe("Pinned card", () => {
     fold().should("have.attr", "aria-expanded", "true").and("have.attr", "aria-label", en.dashboard.card_fold);
     cardEl("p").invoke("outerHeight").then((open) => {
       fold().click();
-      fold().should("have.focus").and("have.attr", "aria-expanded", "false");
+      // It names what it controls, open or folded; aria-expanded says which.
+      fold().should("have.focus").and("have.attr", "aria-expanded", "false").and("have.attr", "aria-label", en.dashboard.card_fold);
       cardEl("p").should("have.attr", "data-folded", "true").find("[data-testid=card-body]").should("not.be.visible");
       // Its title only: the header's height.
       cardEl("p").find("header").invoke("outerHeight").then((header) => cardEl("p").invoke("outerHeight").should("be.closeTo", Number(header) + 2, 2).and("be.lessThan", Number(open)));
