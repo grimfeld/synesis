@@ -7,6 +7,7 @@
 // Book's, Chapter's or Verse's page offers none: the line shows there only
 // when it lists a Dashboard. With many, the list scrolls within a few rows
 // rather than push the page down.
+import { useId } from "react";
 import { LayoutDashboard, Plus } from "lucide-react";
 import { api, type DocSummary } from "@/lib/api";
 import { runNewDashboard } from "@/lib/newDashboard";
@@ -31,7 +32,8 @@ export function DashboardsLine({ page, offersNew }: { page: string; offersNew: b
     fetch: () => api.dashboardsAbout(page),
   });
   const dashboards = data ?? [];
-  const labelId = `hub-dashboards-label-${page}`;
+  // Two Panes on one page show two lines: each heading has its own id.
+  const labelId = useId();
   // Opened in this Pane, the line goes with the page (`openDashboard`). A
   // wheel click opens it in a new tab behind, and the focus stays.
   const open = (d: DocSummary) => s.clicks((where) => openDashboard(s, d.id, where));
@@ -56,6 +58,7 @@ export function DashboardsLine({ page, offersNew }: { page: string; offersNew: b
               <button
                 type="button"
                 data-testid="hub-dashboard"
+                title={d.title}
                 className="flex min-h-7 max-w-full items-center gap-1.5 rounded-md border px-2 py-0.5 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 {...open(d)}
               >
