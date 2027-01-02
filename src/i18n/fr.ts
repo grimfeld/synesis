@@ -719,6 +719,8 @@ export const fr: Dict = {
     card_move: "Déplacer la carte",
     card_arrange: "Disposer la carte",
     card_resize: "Redimensionner la carte",
+    card_pin: "Épingler la carte en haut",
+    card_fold: "Contenu de la carte",
     card_remove: "Retirer la carte",
     card_removed: "Carte retirée.",
     cards_save_failed: "Les cartes n’ont pas pu être enregistrées.",

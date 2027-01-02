@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeCards } from "./dashboardMerge";
+import { mergeCards, mergeTop } from "./dashboardMerge";
 
 type Card = { id: string; title: string };
 const c = (id: string, title = ""): Card => ({ id, title });
@@ -80,5 +80,20 @@ describe("mergeCards", () => {
     type Loose = { id: string; title?: string; y: number };
     const b: Loose = { id: "b", title: "Old", y: 0 };
     expect(mergeCards<Loose>([b], [{ id: "b", y: 0 }], [{ ...b, y: 4 }])).toEqual([{ id: "b", y: 4 }]);
+  });
+});
+
+describe("mergeTop", () => {
+  it("keeps the card pinned here though the file, read meanwhile, still pins the one before", () => {
+    expect(mergeTop({ pinned: "a", page: "p" }, { pinned: "b", page: "p" }, { pinned: "a", page: "p" })).toEqual({ pinned: "b", page: "p" });
+  });
+
+  it("takes a pin another Device changed when nothing was pinned or unpinned here", () => {
+    expect(mergeTop({ pinned: "a" }, { pinned: "a" }, { pinned: "c" })).toEqual({ pinned: "c" });
+    expect(mergeTop({ pinned: "a" }, { pinned: "a" }, {})).toEqual({});
+  });
+
+  it("keeps a card unpinned here", () => {
+    expect(mergeTop({ pinned: "a" }, {}, { pinned: "a" })).toEqual({});
   });
 });

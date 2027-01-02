@@ -78,3 +78,13 @@ export function mergeCards<C extends { id: string }>(base: readonly C[], local: 
   }
   return out;
 }
+
+/**
+ * The cards file's own keys, beside its cards (the pinned card, spec #636),
+ * when both sides changed since `base`: each key changed here as it is here,
+ * every other as `disk` has it (`mergeKeys`). The cards are merged apart
+ * (`mergeCards`).
+ */
+export function mergeTop(base: Keyed, local: Keyed, disk: Keyed): Keyed {
+  return mergeKeys(base, local, disk);
+}

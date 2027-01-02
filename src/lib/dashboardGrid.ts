@@ -168,15 +168,15 @@ export function resizeInOrder<C extends GridBox>(cards: readonly C[], id: string
 }
 
 /**
- * The cards once `id` went one step up (`-1`) or down (`1`) in the reading
- * order: the two cards trade places, and no other card changes its place in
- * that order (`layInOrder`). Nothing changes at either end.
+ * The cards once `a` and `b` traded places in the reading order, the cards
+ * between them and around them keeping theirs (`layInOrder`). Nothing changes
+ * when either is missing.
  */
-export function moveInOrder<C extends GridBox>(cards: readonly C[], id: string, step: -1 | 1, cols: number = GRID_COLUMNS): C[] {
+export function swapInOrder<C extends GridBox>(cards: readonly C[], a: string, b: string | null, cols: number = GRID_COLUMNS): C[] {
   const order = readingOrder(cards);
-  const i = order.findIndex((c) => c.id === id);
-  const j = i + step;
-  if (i < 0 || j < 0 || j >= order.length) return [...cards];
+  const i = order.findIndex((c) => c.id === a);
+  const j = order.findIndex((c) => c.id === b);
+  if (i < 0 || j < 0 || i === j) return [...cards];
   const target = [...order];
   // Each of the two at the other's place.
   target[i] = { ...order[j], x: order[i].x, y: order[i].y };
@@ -187,10 +187,24 @@ export function moveInOrder<C extends GridBox>(cards: readonly C[], id: string, 
 /** Below this width, in pixels, the grid's four columns are too narrow: one column. */
 export const ONE_COLUMN_BELOW_PX = 640;
 
-/** Whether cards stack in one column: on a phone, or where the grid is narrower than it needs. */
-export function isOneColumn({ phone, width }: { phone: boolean; width: number | null }): boolean {
-  return phone || (width !== null && width < ONE_COLUMN_BELOW_PX);
+/**
+ * Whether cards stack in one column: on a phone, on a touch screen held in the
+ * hand (`handheld`: a tablet upright, a phone either way, spec #636; a tablet
+ * turned sideways shows the grid), or where the grid is narrower than it needs.
+ */
+export function isOneColumn({ phone, handheld = false, width }: { phone: boolean; handheld?: boolean; width: number | null }): boolean {
+  return phone || handheld || (width !== null && width < ONE_COLUMN_BELOW_PX);
 }
+
+/**
+ * A touch screen held in the hand (`isOneColumn`'s `handheld`): a tablet held
+ * upright, up to the widest tablet's width, or any touch screen too short for
+ * the grid, a phone held sideways. `orientation` follows the window, which a
+ * tablet's keyboard shrinks: the page keeps its layout while a box has the
+ * focus (`DashboardCards.tsx`).
+ */
+export const HANDHELD_QUERY =
+  "(pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (max-height: 500px)";
 
 /** An id for a new card, unique in the file and never starting with `#`. */
 export function newCardId(cards: readonly { id: string }[]): string {

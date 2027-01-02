@@ -26,6 +26,29 @@ beforeEach(() => {
 });
 
 describe("dashboardCards", () => {
+  it("saves a change to the file's own keys alone, the pinned card, with the cards as they are", async () => {
+    const key = cardsKey(`/vault-${++n}`, "d");
+    dashboardCards.load(key, "d");
+    await settle();
+    dashboardCards.save(key, (d) => ({ ...d, pinned: "a" }), vi.fn());
+    expect(dashboardCards.get(key).dashboard?.pinned).toBe("a");
+    await settle();
+    expect(saveDashboard).toHaveBeenCalledTimes(1);
+    expect(saveDashboard.mock.calls[0][1]).toEqual({ cards: [card("a")], pinned: "a" });
+  });
+
+  it("keeps the card pinned here when a read begun before lands after it", async () => {
+    const key = cardsKey(`/vault-${++n}`, "d");
+    dashboardCards.load(key, "d");
+    await settle();
+    getDashboard.mockResolvedValueOnce({ cards: [card("a"), card("z")] });
+    dashboardCards.load(key, "d");
+    dashboardCards.save(key, (d) => ({ ...d, pinned: "a" }), vi.fn());
+    await settle();
+    expect(dashboardCards.get(key).dashboard).toMatchObject({ pinned: "a", cards: [{ id: "a" }, { id: "z" }] });
+    expect(saveDashboard.mock.calls.at(-1)?.[1]).toMatchObject({ pinned: "a" });
+  });
+
   it("still saves after a read whose handling threw", async () => {
     const key = cardsKey(`/vault-${++n}`, "d");
     dashboardCards.load(key, "d");
