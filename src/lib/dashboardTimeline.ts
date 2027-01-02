@@ -77,7 +77,7 @@ export function anyTimelineChosen(f: DashboardTimelineFilters): boolean {
 
 export interface DashboardTimelineInput {
   filters: DashboardTimelineFilters;
-  /** Every Date row the Timeline draws from (`onTimeline`). */
+  /** Every Date row the Timeline draws from (`fetchTimelineData`). */
   rows: DatedProperty[];
   links: EventLink[];
   /** Each Event's Character count and overrule (`api.eventCharacters`). */

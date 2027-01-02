@@ -353,9 +353,10 @@ describe("Locale layout", () => {
         });
       }
 
-      // Artifacts around the app (spec #667): the sidebar's Artifacts group
-      // with a long title in it, and the Graph's filters with Artifacts among
-      // them, at 390px and on the narrowest phone, 320px.
+      // Artifacts around the app (spec #667, #669): the sidebar's Artifacts
+      // group with every kind group unfolded, the longest labels (Coins,
+      // Without a kind) and long titles among them, and the Graph's filters
+      // with Artifacts among them, at 390px and on the narrowest phone, 320px.
       for (const width of [390, 320]) {
         it(`keeps the sidebar's Artifacts and the Graph's filters inside the screen at ${width}px`, () => {
           cy.viewport(width, 844);
@@ -364,10 +365,31 @@ describe("Locale layout", () => {
             title: "The ossuary inscribed with the name of Caiaphas, from a burial cave south of the Old City",
             fields: { kind: "inscription" },
           });
+          cy.bridge("create_document", {
+            docType: "artifact",
+            title: "A silver shekel of Tyre, the coin of the Temple tax in the days of the Second Temple",
+            fields: { kind: "coin" },
+          });
+          cy.bridge("create_document", {
+            docType: "artifact",
+            title: "A potsherd with a list of names, found in a cistern near the Pool of Siloam",
+            fields: { kind: "" },
+          });
           cy.openApp();
           cy.get("[data-sidebar=trigger]").first().click();
           cy.get("[data-testid=group-artifact]").should("contain", lang === "fr" ? "Artefacts" : "Artifacts").click();
-          cy.contains("[data-testid=doc-item]", "Caiaphas").should("be.visible");
+          const kinds = ["manuscript", "inscription", "seal", "coin", "none"];
+          cy.get("[data-testid=artifact-kind-group]").then(($g) => {
+            expect([...$g].map((el) => el.dataset.kind)).to.deep.equal(kinds);
+          });
+          for (const kind of kinds) {
+            cy.get(`[data-testid=artifact-kind-group][data-kind=${kind}]`)
+              .click()
+              .should("have.attr", "aria-expanded", "true");
+          }
+          cy.contains("[data-testid=doc-item]", "Caiaphas").should("exist");
+          cy.contains("[data-testid=doc-item]", "shekel").should("exist");
+          cy.contains("[data-testid=doc-item]", "potsherd").should("exist");
           expectNoOverflow();
           cy.get("[data-testid=nav-graph]").click();
           cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
@@ -2083,6 +2105,47 @@ describe("Locale layout", () => {
         // Open again, for the cases after this one (a Device setting).
         cy.get(title).click().should("have.attr", "aria-expanded", "true");
       });
+
+      // The Artifacts (spec #669): their Timeline section folded to
+      // "Artefacts · 5" (the demo vault's four dated ones and a long-titled
+      // one), and their chip in the Kinds filter of the phone's filter sheet.
+      for (const width of [390, 320]) {
+        it(`keeps the Artifacts' Timeline section and their Kinds chip inside a ${width}px phone`, () => {
+          cy.bridge("create_document", {
+            docType: "artifact",
+            title: "Silver amulet scrolls from the burial caves of Ketef Hinnom",
+            fields: { made: "c. 600 BCE" },
+          });
+          cy.viewport(width, 640);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-timeline]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          const title = "[data-testid=tl-section][data-kind=artifact] [data-testid=tl-section-title]";
+          cy.get(title).click();
+          cy.get(title).should("have.text", `${lang === "fr" ? "Artefacts" : "Artifacts"} · 5`);
+          expectNoOverflow();
+          cy.get("[data-testid=tl-filter]").click();
+          const sheet = "[data-testid=tl-filter-sheet]";
+          const chip = `${sheet} [data-testid=tl-filter-kinds] [data-value=artifact]`;
+          cy.get(chip).scrollIntoView().should("be.visible").and("contain", lang === "fr" ? "Artefacts" : "Artifacts").click();
+          cy.get(sheet).should(($s) => {
+            const r = $s[0].getBoundingClientRect();
+            expect(r.right, "sheet right").to.be.lte(width);
+            for (const el of $s[0].querySelectorAll("[data-testid=tl-filter-kinds] [data-value]")) {
+              const b = el.getBoundingClientRect();
+              expect(b.right, `${el.textContent} inside the sheet`).to.be.lte(r.right);
+            }
+          });
+          expectNoOverflow();
+          cy.get("body").type("{esc}");
+          cy.get(sheet).should("not.exist");
+          cy.get("[data-testid=tl-section][data-kind=artifact]").should("not.exist");
+          expectNoOverflow();
+          // The kinds and the folded sections are Device settings.
+          cy.resetTimelineFilters();
+        });
+      }
 
       it("keeps the Folder menus and the name dialog inside the screen", () => {
         cy.get("[data-sidebar=trigger]").first().click();

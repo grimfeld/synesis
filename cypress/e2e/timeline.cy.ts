@@ -90,8 +90,19 @@ describe("Timeline", () => {
         `[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`,
       ).should("have.length", 1);
       cy.docByTitle("Paul").then((paul) => {
-        cy.get(ownMark(paul.id)).should("have.attr", "data-doc", paul.id);
-        cy.get(`${laneOf(paul.id)} [data-doc=${ev.id}]`).should("not.exist");
+        cy.get(`${laneOf(paul.id)} [data-doc=${ev.id}], ${laneOf(paul.id)} [data-docs~="${ev.id}"]`).should("not.exist");
+        // Over the whole Vault's years his death (c. 65 CE) and his conversion
+        // (c. 34 CE), an Event naming him alone, are one Cluster on his row; a
+        // click zooms them apart, his own point and the Event's.
+        cy.docByTitle("Paul's conversion").then((conversion) => {
+          cy.get(`${laneOf(paul.id)} [data-testid=tl-cluster]`)
+            .should("have.attr", "data-docs", `${conversion.id} ${paul.id}`)
+            .click();
+          cy.get(ownMark(paul.id)).should("have.length", 1).and("have.attr", "data-doc", paul.id);
+          cy.get(`${laneOf(paul.id)} [data-testid=tl-mark][data-doc=${conversion.id}]`).should("have.length", 1);
+          cy.get(`${laneOf(paul.id)} [data-testid=tl-mark]`).should("have.length", 2);
+        });
+        fitAll();
         pickByName(paul.id);
         cy.get(`${pickLane} [data-doc=${ev.id}], ${pickLane} [data-docs~="${ev.id}"]`).should("exist");
         cy.get("[data-testid=tl-pick-close]").click();
@@ -180,11 +191,13 @@ describe("Timeline", () => {
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
         ).to.be.lessThan(span / 2);
       });
+      // Fit all shows every Date: wider than the opening view, which stops
+      // at about 100 CE (#680).
       cy.get("[data-testid=tl-fit]").click();
       cy.get("[data-testid=timeline] > svg").should(($z) => {
         expect(
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
-        ).to.equal(span);
+        ).to.be.greaterThan(span);
       });
     });
     // Narrow first: at fit zoom this Event sits inside a Cluster.
@@ -287,6 +300,11 @@ describe("Timeline", () => {
 
   it("moves, scrolls, zooms and fits with the keys on the focused Timeline, never in a field", () => {
     cy.get("[data-testid=nav-timeline]").click();
+    // From Fit all, which 0 shows: the Timeline opens short of it (#680).
+    cy.get("[data-testid=tl-fit]").click();
+    cy.get("[data-testid=tl-strip]").then(($s) =>
+      cy.get(plot).should("have.attr", "data-to", $s.attr("data-to")),
+    );
     cy.get(plot).then(($svg) => {
       const all = view($svg);
       cy.get("[data-testid=timeline]").focus().type("+");
@@ -374,6 +392,11 @@ describe("Timeline", () => {
 
   it("moves and zooms the view from the Overview strip, whatever the filters", () => {
     cy.get("[data-testid=nav-timeline]").click();
+    // From Fit all: the Timeline opens short of it, about 100 CE (#680).
+    cy.get("[data-testid=tl-fit]").click();
+    cy.get("[data-testid=tl-strip]").then(($s) =>
+      cy.get(plot).should("have.attr", "data-to", $s.attr("data-to")),
+    );
     cy.get(plot).then(($svg) => {
       const all = view($svg);
       // The strip runs over the years Fit all shows, its window the whole of it.
@@ -480,7 +503,8 @@ describe("Timeline", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-undo]").should("be.disabled");
     cy.get(plot).then(($svg) => {
-      const all = view($svg);
+      // The opening view, where the last Back returns, not Fit all (#680).
+      const opening = view($svg);
       cy.get("[data-testid=tl-zoom-in]").click();
       cy.get("[data-testid=tl-undo]").should("not.be.disabled");
       cy.get(plot).then(($z) => {
@@ -496,7 +520,7 @@ describe("Timeline", () => {
         cy.get("[data-testid=tl-undo]").click();
         cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(zoomed));
         cy.get("[data-testid=tl-undo]").click();
-        cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(all));
+        cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(opening));
         cy.get("[data-testid=tl-undo]").should("be.disabled");
         cy.get("h1").should("contain", "Timeline");
       });
@@ -518,14 +542,26 @@ describe("Timeline", () => {
         // The bridge's writes do not reach the open page: reload it.
         cy.openApp();
         cy.get("[data-testid=nav-timeline]").click();
-        cy.get(plot).should(($z) => {
-          expect(view($z).from).to.equal(-4999);
-          expect(view($z).to).to.equal(2500);
+        // It opens short of 2490 CE (#680): Fit all is one step from there.
+        cy.get(plot).should(($o) => {
+          expect(view($o).from).to.equal(-4999);
+          expect(view($o).to).to.be.lessThan(2490);
         });
-        // From Fit all, Zoom out at the limits and Fit all again change nothing.
-        cy.get("[data-testid=tl-zoom-out]").click();
-        cy.get("[data-testid=tl-fit]").click();
-        cy.get("[data-testid=tl-undo]").should("be.disabled");
+        cy.get(plot).then(($o) => {
+          const opening = view($o);
+          cy.get("[data-testid=tl-fit]").click();
+          cy.get(plot).should(($z) => {
+            expect(view($z).from).to.equal(-4999);
+            expect(view($z).to).to.equal(2500);
+          });
+          // From Fit all, Zoom out at the limits and Fit all again change
+          // nothing: one Back returns to the opening view, and that is all.
+          cy.get("[data-testid=tl-zoom-out]").click();
+          cy.get("[data-testid=tl-fit]").click();
+          cy.get("[data-testid=tl-undo]").click();
+          cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(opening));
+          cy.get("[data-testid=tl-undo]").should("be.disabled");
+        });
         cy.bridge("delete_document", { id: late.id });
         cy.bridge("delete_document", { id: early.id });
       });
@@ -1465,10 +1501,16 @@ describe("Timeline", () => {
   it("adds nothing on a double-click on a Cluster, a section's title or the plot's edge", () => {
     cy.get("[data-testid=nav-timeline]").click();
     eventCount().then((before) => {
-      cy.get(head).dblclick(GUTTER / 2, 6);
       cy.get("[data-testid=tl-section-title]").first().dblclick();
       cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]").first().dblclick({ force: true });
       cy.wait(300); // the engine writes the Date before the window opens
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+      // The plot's left edge, in a narrow window: in a wide one the sidebar's rail,
+      // which opens and closes it, lies over those 8 pixels.
+      cy.viewport(700, 900);
+      cy.get("[data-sidebar=rail]").should("not.exist");
+      cy.get(head).dblclick(GUTTER / 2, 6);
+      cy.wait(300);
       cy.get("[data-testid=new-doc-form]").should("not.exist");
       cy.get("h1").should("contain", "Timeline");
       eventCount().should("equal", before);

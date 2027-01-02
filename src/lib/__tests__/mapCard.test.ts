@@ -35,6 +35,7 @@ function place(id: string, at: [number, number] | null = [31.77, 35.23]): DocSum
     first_verse: null,
     start: null,
     end: null,
+    artifact_kind: null,
   };
 }
 
