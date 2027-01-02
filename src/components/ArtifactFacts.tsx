@@ -299,7 +299,9 @@ function AddButton({
 /**
  * One fact written as one line of text: shown as written with its Edit
  * button, or Add when empty; the field writes on Enter or when left, and
- * Escape closes it unwritten. A Date shows the picker and the line reading it.
+ * Escape closes it without writing what was typed. A Date shows the picker
+ * and the line reading it; each pick is written at once, so Escape after a
+ * pick keeps it, as the Dates section's field does.
  */
 function TextFact({
   name,

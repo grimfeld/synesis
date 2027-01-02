@@ -192,6 +192,21 @@ describe("An Artifact's page", () => {
     cy.get(fact("made", "input")).should("have.focus");
   });
 
+  it("keeps a picked year when Escape closes Made's field", () => {
+    open("Lachish Letters");
+    cy.get(fact("made", "add")).click();
+    cy.get("[data-testid=date-picker-made-open]").click();
+    cy.get("[data-testid=date-picker-made-year]").type("588{enter}");
+    writtenMatches("Lachish Letters", /^made: ["']?588 BCE["']?$/m);
+    cy.press(Cypress.Keyboard.Keys.ESC);
+    cy.get("[data-testid=date-picker-made]").should("not.exist");
+    cy.get(fact("made", "input")).should("have.focus");
+    cy.press(Cypress.Keyboard.Keys.ESC);
+    cy.get(fact("made", "value")).should("have.text", "588 BCE");
+    cy.get(fact("made", "edit")).should("have.focus");
+    writtenMatches("Lachish Letters", /^made: ["']?588 BCE["']?$/m);
+  });
+
   it("writes what was typed when the focus leaves past the picker or Done", () => {
     open("Lachish Letters");
     cy.get(fact("made", "add")).click();
