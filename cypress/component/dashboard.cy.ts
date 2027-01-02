@@ -342,6 +342,24 @@ describe("Dashboard cards", () => {
     });
   });
 
+  it("keeps another Device's card and the change made while the cards were read again", () => {
+    openWithCards("Synced study", (page) => ({ page, cards: [card("a", 0, 0)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      // Another Device adds a card; the merged file is announced, and its read is slow.
+      readCards(d).then((f) => cy.task("file:write", { path: cardsFile(d), text: JSON.stringify({ ...f, cards: [...f.cards, card("z", 2, 0, { title: "From the phone" })] }) }));
+      let release = () => {};
+      cy.answer("get_dashboard", (_, real) => new Promise((resolve) => (release = () => resolve(real()))));
+      cy.engineEvent("vault:changed", { changed: [], removed: [], dashboards: [d.id] });
+      cardEl("a").find("[data-testid=card-title-input]").type("Typed meanwhile{enter}");
+      cy.then(() => release());
+      cardEl("z").should("exist");
+      cardEl("a").find("[data-testid=card-title-input]").should("have.value", "Typed meanwhile");
+      cardsSaved(d, "both changes kept", (f) =>
+        f.cards.find((c) => c.id === "a")?.title === "Typed meanwhile" && f.cards.find((c) => c.id === "z")?.title === "From the phone",
+      );
+    });
+  });
+
   it("keeps the newer cards when Undo comes after leaving the Dashboard and coming back", () => {
     cy.bridge("create_document", { docType: "note", title: "Elsewhere", fields: {}, body: "Away.\n" });
     openWithCards("Returned study", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0)] })).then((d) => {
