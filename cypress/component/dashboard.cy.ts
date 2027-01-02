@@ -1384,6 +1384,25 @@ describe("Pinned card", () => {
     cy.get("[data-testid=card-fold]").should("not.exist");
   });
 
+  it("changes nothing in a narrow Pane on a computer: the pinned card keeps its place in the reading order, not stuck, with nothing to fold", () => {
+    cy.viewport(1000, 800);
+    openWithCards("Narrow pin", (page) => ({ page, pinned: "c", cards: [card("a", 0, 0), card("b", 2, 0), card("c", 0, 2)] })).then((d) => {
+      cy.runCommand("Open in other Pane");
+      cy.get("[data-testid=pane] [data-testid=dashboard-grid]").should(($g) =>
+        expect([...$g].map((g) => g.getAttribute("data-layout"))).to.deep.equal(["column", "column"]),
+      );
+      const pane = () => cy.get("[data-testid=pane]").first();
+      pane().find("[data-testid=dashboard-card]").should(($c) => expect([...$c].map((e) => e.getAttribute("data-card-id"))).to.deep.equal(["a", "b", "c"]));
+      pane().find("[data-card-id=c]").should("have.attr", "data-pinned", "true").and("have.attr", "data-stuck", "false").and("not.have.css", "position", "sticky");
+      pane().find("[data-testid=card-fold]").should("not.exist");
+      // Moves go by the reading order, the pinned card among the others.
+      pane().find("[data-testid=dashboard-edit]").click();
+      pane().find("[data-card-id=c] [data-testid=card-move-up]").should("be.enabled").click();
+      pane().find("[data-testid=dashboard-card]").should(($c) => expect([...$c].map((e) => e.getAttribute("data-card-id"))).to.deep.equal(["a", "c", "b"]));
+      cardsSaved(d, "c moved up, still pinned", (f) => f.pinned === "c" && [...f.cards].sort((p, q) => p.y - q.y || p.x - q.x).map((c) => c.id).join() === "a,c,b");
+    });
+  });
+
   it("is open again when the Dashboard is opened again", () => {
     cy.bridge("create_document", { docType: "note", title: "Read elsewhere", fields: {}, body: "Elsewhere.\n" });
     phonePinned("Reopened pin").then((d) => {

@@ -28,8 +28,12 @@ export interface DashboardCards {
   update: (id: string, patch: Partial<DashboardCard>) => void;
   /** Move or resize a card; the cards it now covers go down below it. Whether anything changed. */
   place: (id: string, box: Pick<DashboardCard, "x" | "y" | "w" | "h">) => boolean;
-  /** Move a card one step up or down in one column, among the cards that are not pinned. Whether anything changed. */
-  move: (id: string, step: -1 | 1) => boolean;
+  /**
+   * Move a card one step up or down in one column: with `overPinned` (the
+   * pinned card sticks first there), among the cards that are not pinned.
+   * Whether anything changed.
+   */
+  move: (id: string, step: -1 | 1, overPinned: boolean) => boolean;
   /** Make a card `h` rows tall, the reading order kept (one column). Whether anything changed. */
   resizeRows: (id: string, h: number) => boolean;
   /** Remove a card, with Undo in a toast. Gives the id of the card after it as read, else before, if any. */
@@ -106,9 +110,10 @@ export function useDashboardCards(
     return true;
   };
 
-  const move = (cardId: string, step: -1 | 1) => {
+  const move = (cardId: string, step: -1 | 1, overPinned: boolean) => {
     const all = cards();
-    return saveIfChanged(all, moveInColumn(all, pinnedId(dashboardCards.get(key).dashboard), cardId, step, GRID_COLUMNS));
+    const pinned = overPinned ? pinnedId(dashboardCards.get(key).dashboard) : null;
+    return saveIfChanged(all, moveInColumn(all, pinned, cardId, step, GRID_COLUMNS));
   };
 
   const resizeRows = (cardId: string, h: number) => {

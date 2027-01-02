@@ -118,8 +118,8 @@ export function DashboardView({ id }: { id: string }) {
   const placeCard = (card: string, box: { x: number; y: number; w: number; h: number }, control?: CardControl) => {
     if (cards.place(card, box) && control) focusNext.current = { card, control };
   };
-  const moveCard = (card: string, step: -1 | 1, control: CardControl) => {
-    if (cards.move(card, step)) focusNext.current = { card, control };
+  const moveCard = (card: string, step: -1 | 1, control: CardControl, overPinned: boolean) => {
+    if (cards.move(card, step, overPinned)) focusNext.current = { card, control };
   };
   const resizeCardRows = (card: string, h: number, control: CardControl) => {
     if (cards.resizeRows(card, h)) focusNext.current = { card, control };

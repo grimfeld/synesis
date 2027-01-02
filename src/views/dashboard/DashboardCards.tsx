@@ -12,13 +12,13 @@
 // too, and a live region says where the card went.
 //
 // One card can be pinned in Edit (spec #636, `src/lib/dashboardPin.ts`). In
-// one column, which a tablet held upright and a phone held either way get too
+// the one column of a phone held either way or a tablet held upright
 // (`HANDHELD_QUERY`, kept while a box in the grid has the focus, as the
 // keyboard shrinks the window), it is drawn first and sticks to the top of the page's
 // scrolling box while the others scroll under it, no taller than
 // `pinnedMaxPx`, its content scrolling inside it; the others move up and
-// down among themselves, stepping over it (`moveInColumn`). In the grid it
-// changes nothing. When the layout switches (a tablet turned), the card at
+// down among themselves, stepping over it (`moveInColumn`). In the grid, and
+// in a narrow Pane's column on a computer, it changes nothing. When the layout switches (a tablet turned), the card at
 // the top of the page stays where it was.
 //
 // Stuck, the pinned card folds to its title with its chevron, and opens with
@@ -128,8 +128,8 @@ export type CardControl = "card-move" | "card-resize" | "card-move-up" | "card-m
 export interface CardActions {
   /** `control`: the one that did it, from the keyboard or a button. */
   place: (id: string, box: Box, control?: CardControl) => void;
-  /** One step up or down in one column. */
-  move: (id: string, step: -1 | 1, control: CardControl) => void;
+  /** One step up or down in one column; `overPinned`: the pinned card stands first there and stays. */
+  move: (id: string, step: -1 | 1, control: CardControl, overPinned: boolean) => void;
   /** Shorter or taller in one column, `h` rows. */
   resizeRows: (id: string, h: number, control: CardControl) => void;
   update: (id: string, patch: Partial<DashboardCard>) => void;
@@ -141,15 +141,15 @@ export interface CardActions {
 /** What the live region says about the card last arranged from the keyboard or its buttons. */
 type Said = "place" | "size" | "position" | "height";
 
-function saying(t: Dict, said: { id: string; what: Said } | null, cards: DashboardCard[], pinned: string | null): string {
+function saying(t: Dict, said: { id: string; what: Said } | null, cards: DashboardCard[], stuck: string | null): string {
   const c = said && cards.find((k) => k.id === said.id);
   if (!said || !c) return "";
   const b = clampToGrid(c, GRID_COLUMNS);
   if (said.what === "place") return t.dashboard.card_place(b.x + 1, b.y + 1);
   if (said.what === "size") return t.dashboard.card_size(b.w, b.h);
   if (said.what === "height") return t.dashboard.card_height(b.h);
-  // Only one column has positions: counted as shown there, the pinned card first.
-  return t.dashboard.card_position(columnOrder(cards, pinned).indexOf(c) + 1, cards.length);
+  // Only one column has positions: counted as shown there, a stuck card first.
+  return t.dashboard.card_position(columnOrder(cards, stuck).indexOf(c) + 1, cards.length);
 }
 
 /** The grid's own width, as laid out: null until measured. */
@@ -364,7 +364,11 @@ export function CardGrid({
   // A box in the grid has the focus, the keyboard may be up.
   const [boxFocused, setBoxFocused] = useState(false);
   const handheld = useKeptWhile(useMedia(HANDHELD_QUERY), boxFocused);
-  const column = isOneColumn({ phone: useIsMobile(), handheld, width: useWidth(grid) });
+  const phone = useIsMobile();
+  const column = isOneColumn({ phone, handheld, width: useWidth(grid) });
+  // The pinned card, when it sticks at the top: in a phone's or a handheld
+  // screen's column, not in a narrow Pane's on a computer.
+  const stuckId = column && (phone || handheld) ? pinned : null;
   const scroller = usePageScroller();
   const box = useBoxSize(scroller);
   const seen = useSeenHeight(scroller);
@@ -373,15 +377,15 @@ export function CardGrid({
   // The place a card is being dragged to, drawn until it is let go.
   const [drag, setDrag] = useState<{ id: string; box: Box } | null>(null);
   const [said, setSaid] = useState<{ id: string; what: Said } | null>(null);
-  const shown = column ? columnOrder(cards, pinned) : cards;
-  // In one column the cards under the pinned one are arranged among themselves.
-  const arranged = shown.filter((c) => c.id !== pinned);
+  const shown = column ? columnOrder(cards, stuckId) : cards;
+  // In one column the cards under the stuck one are arranged among themselves.
+  const arranged = shown.filter((c) => c.id !== stuckId);
   // A box in the stuck card itself typed in: the card may take all that is
   // seen (what a phone's keyboard leaves) until the focus leaves it.
   const [typingInStuck, setTypingInStuck] = useState<HTMLElement | null>(null);
   const followStuckFocus = useTypingEndsAfterPress(setTypingInStuck);
-  // In one column the pinned card sticks to the top, no taller than this.
-  const stuckPx = column && pinned !== null ? (view ? (typingInStuck ? view.height : pinnedMaxPx(view)) : 0) : null;
+  // Stuck at the top, the pinned card is no taller than this.
+  const stuckPx = stuckId !== null ? (view ? (typingInStuck ? view.height : pinnedMaxPx(view)) : 0) : null;
   // The pinned card folded by hand (its id), and the box typed in elsewhere.
   const [foldedByHand, setFoldedByHand] = useState<string | null>(null);
   const [typing, setTyping] = useState<HTMLElement | null>(null);
@@ -452,11 +456,11 @@ export function CardGrid({
             card={c}
             box={drag?.id === c.id ? drag.box : clampToGrid(c, GRID_COLUMNS)}
             pinned={c.id === pinned}
-            stuckPx={c.id === pinned ? stuckPx : null}
+            stuckPx={c.id === stuckId ? stuckPx : null}
             folded={c.id === pinned && folded}
             onFold={(fold) => setFoldedByHand(fold ? c.id : null)}
             editing={editing}
-            column={column ? { first: arranged[0] === c, last: arranged[arranged.length - 1] === c } : null}
+            column={column ? { first: arranged[0] === c, last: arranged[arranged.length - 1] === c, overPinned: stuckId !== null } : null}
             actions={actions}
             grid={grid}
             onDrag={(box) => setDrag(box && { id: c.id, box })}
@@ -465,7 +469,7 @@ export function CardGrid({
         ))}
       </div>
       <p data-testid="dashboard-announce" aria-live="polite" className="sr-only">
-        {editing ? saying(t, said, cards, pinned) : ""}
+        {editing ? saying(t, said, cards, stuckId) : ""}
       </p>
     </>
   );
@@ -503,8 +507,8 @@ function CardBox({
   /** Fold it (true) or open it, by hand. */
   onFold: (fold: boolean) => void;
   editing: boolean;
-  /** In one column, where the card stands; null in the grid. */
-  column: { first: boolean; last: boolean } | null;
+  /** In one column, where the card stands, and whether a stuck pinned card stands first; null in the grid. */
+  column: { first: boolean; last: boolean; overPinned: boolean } | null;
   actions: CardActions;
   grid: React.RefObject<HTMLDivElement | null>;
   onDrag: (box: Box | null) => void;
@@ -600,7 +604,7 @@ function CardBox({
     onSaid("height");
   };
   const moveBy = (step: -1 | 1, control: CardControl) => {
-    actions.move(card.id, step, control);
+    actions.move(card.id, step, control, column?.overPinned ?? false);
     onSaid("position");
   };
 
