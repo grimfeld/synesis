@@ -59,6 +59,7 @@ import {
   drawableLanes,
   outsideLimits,
   vaultExtent,
+  openingView,
   yearTicks,
   hiddenMatches,
   leastCertain,
@@ -469,6 +470,8 @@ export function TimelineView() {
   // The Vault extent ignores the filters, so narrowing them does not move the
   // view; Fit all shows it.
   const extent = useMemo(() => vaultExtent(allLanes), [allLanes]);
+  // The years it opens on: the earliest Date to about 100 CE (PLAN §16).
+  const opening = useMemo(() => openingView(allLanes), [allLanes]);
   // The Dates nothing draws, whatever the filters: the note counts and lists them.
   const outside = useMemo(() => outsideLimits(rows), [rows]);
   const plotW = Math.max(200, width - GUTTER - RIGHT_PAD);
@@ -489,6 +492,7 @@ export function TimelineView() {
   } = useTimelineView({
     host,
     extent,
+    opening,
     enabled: allLanes.length > 0,
     gutter: GUTTER,
     plotW,
