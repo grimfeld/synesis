@@ -115,8 +115,18 @@ describe("Tutorial: Dashboards", () => {
         .should("contain", "prayed three times")
         .and("have.attr", "contenteditable", "false"),
     );
-    cy.bridge("create_document", { docType: "note", title: "Praying on the Mount of Olives", fields: { tags: ["prayer"] }, body: "Keep on praying.\n" });
-    list().contains("[data-testid=list-card-open]", "Praying on the Mount of Olives").should("exist");
+    cy.bridge<{ summary: { id: string } }>("create_document", {
+      docType: "note",
+      title: "Praying on the Mount of Olives",
+      fields: { tags: ["prayer"] },
+      body: "Keep on praying.\n",
+    }).then(({ summary }) => {
+      // A page on the dev bridge hears no `vault:changed`: play the one the app sends.
+      cy.window().then((win) =>
+        (win as unknown as { __devEmit: (e: string, p: unknown) => void }).__devEmit("vault:changed", { changed: [summary], removed: [] }),
+      );
+      list().find(`[data-testid=list-card-item][data-id="${summary.id}"]`).should("exist");
+    });
     cy.tutorialNext();
 
     // 6. Try it once: leave the page, open the list again from the sidebar,
