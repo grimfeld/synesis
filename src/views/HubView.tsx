@@ -117,6 +117,9 @@ import { groupBacklinks, viaSummary } from "@/lib/backlinks";
 import { sectionEntries, wholeExcerpt } from "@/lib/sections";
 import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { FamilySection, FamilyTreeButton } from "@/components/FamilySection";
+import { MadeFromItSection, MadeFromSection } from "@/components/DescentSection";
+import { withoutDescent } from "@/lib/descent";
+import { useDescent } from "@/lib/useDescent";
 import { RelationsSection } from "@/components/RelationsSection";
 import { EventShowsSection } from "@/components/EventShowsSection";
 import { EventFormView, HubEventsSection } from "@/components/HubEventsSection";
@@ -205,7 +208,14 @@ export function HubView({ id }: { id: string }) {
     deps: { types: ["composition"] },
     fetch: () => api.boardsReferencing(id),
   });
-  const backlinks = useMemo(() => backlinksData ?? [], [backlinksData]);
+  // A Translation's Descent sections list the pages on either side of it:
+  // they are not listed again among its backlinks (spec #686).
+  const isTranslation = doc?.summary.type === "translation";
+  const { data: descent } = useDescent(id, mtime ?? 0, isTranslation);
+  const backlinks = useMemo(
+    () => withoutDescent(backlinksData ?? [], isTranslation ? descent : null),
+    [backlinksData, isTranslation, descent],
+  );
   const unlinked = useMemo<UnlinkedMentionsData>(
     () => unlinkedData ?? { items: [], total: 0 },
     [unlinkedData],
@@ -1371,6 +1381,13 @@ const HUB_SECTIONS: Record<
   translation: {
     before: ({ doc, fm, onFmChange }) => (
       <TranslationSection doc={doc} fm={fm} onFmChange={onFmChange} />
+    ),
+    // Its Descent (spec #686), one list under the other at every width.
+    after: ({ doc, fm }) => (
+      <>
+        <MadeFromSection doc={doc} fm={fm} />
+        <MadeFromItSection doc={doc} />
+      </>
     ),
   },
   event: {

@@ -182,13 +182,16 @@ export interface TieProperty {
 
 /**
  * The tie sections each type's Hub shows, in order: an Event's Place, then
- * its Characters. Every other type keeps these in Properties.
+ * its Characters; a Translation's Made from. Every other type keeps these in
+ * Properties.
  */
 export const HUB_TIES: Partial<Record<DocType, TieProperty[]>> = {
   event: [
     { key: "place", type: "place", shape: {} },
     { key: "characters", type: "character", shape: { list: true } },
   ],
+  // A Translation's Made from (spec #686): its own section, `DescentSection`.
+  translation: [{ key: "made_from", type: "translation", shape: { list: true } }],
 };
 
 /**

@@ -853,6 +853,20 @@ export const en = {
     language_placeholder: "Latin, Hebrew and Aramaic…",
     original_text_hint: "A text in the languages the Bible was written in, such as the Masoretic Text.",
   },
+  /** A Translation's Descent on its page (spec #686): Made from, and the Translations made from it. */
+  descent: {
+    made_from: "Made from",
+    made_from_empty: "Not made from another Translation yet.",
+    made_from_it: "Translations made from it",
+    made_from_it_empty: "Nothing made from it yet.",
+    add: "Add Translation",
+    search: "Search Translations…",
+    create: (name: string) => `Create Translation “${name}”`,
+    /** A Made from link to the page itself, left out of the list; the file keeps it. */
+    self_link: (title: string) => `Made from names ${title}, this Translation itself. It is left out.`,
+    /** A Made from link to a page of another type, left out of the list. */
+    not_a_translation: (title: string) => `Made from names ${title}, which is not a Translation. It is left out.`,
+  },
   kinds: {
     article: "Article",
     video: "Video",
