@@ -2,7 +2,7 @@
 // a single List card of the page's Notes and Clippings, nothing else.
 import { describe, expect, it } from "vitest";
 import type { DocType } from "../api";
-import { cardsAbout, offersNewDashboard } from "../newDashboard";
+import { cardsAbout, listsDashboards, offersNewDashboard } from "../newDashboard";
 
 const page = (type: DocType, id = "p1", title = "Jesus, the Way") => ({ id, title, type });
 
@@ -35,5 +35,12 @@ describe("a new Dashboard about a page", () => {
       expect(offersNewDashboard(t), t).toBe(true);
     for (const t of ["note", "clipping", "composition", "dashboard", "book", "chapter", "verse", "other"] as const)
       expect(offersNewDashboard(t), t).toBe(false);
+  });
+
+  it("lists the Dashboards about a Source's, a Subject's and a Book's, Chapter's or Verse's page", () => {
+    for (const t of ["source", "place", "character", "concept", "event", "journey", "translation", "book", "chapter", "verse"] as const)
+      expect(listsDashboards(t), t).toBe(true);
+    for (const t of ["note", "clipping", "composition", "dashboard", "other"] as const)
+      expect(listsDashboards(t), t).toBe(false);
   });
 });

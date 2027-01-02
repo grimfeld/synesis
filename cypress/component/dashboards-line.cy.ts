@@ -25,6 +25,13 @@ const openedDashboard = (title: string) => {
 const SOURCE = "Jesus, the Way";
 const SUBJECT = "Endurance";
 
+/** Open the page of a Book, a Chapter or a Verse through Open a Passage. */
+function openPassage(passage: string) {
+  cy.runCommand("Open a Passage");
+  cy.get("[data-testid=goto-passage] input").type(`${passage}{enter}`);
+  cy.hubTitle(passage);
+}
+
 const line = () => cy.get("[data-testid=hub-dashboards]");
 const titles = (expected: string[]) =>
   cy
@@ -126,6 +133,26 @@ describe("Dashboards line", () => {
 
     cy.openDoc(SUBJECT);
     titles(["Elsewhere"]);
+  });
+
+  it("lists the Dashboards about a Verse's page, with no New Dashboard there, and stays off a Chapter with none", () => {
+    // A Verse is a Subject, but no List card takes it: a Document card set to its page does.
+    cy.bridge<Doc>("ensure_scripture_page", { book: 43, chapter: 14, verse: 6 }).then((v) =>
+      dashboardWith("The way, the truth", "document", { page: v.id }),
+    );
+    cy.openApp();
+    openPassage("John 14:6");
+    titles(["The way, the truth"]);
+    cy.get("[data-testid=hub-dashboard-new]").should("not.exist");
+    cy.palette(">New Dashboard");
+    cy.get("[data-testid=palette]").should("not.contain", "New Dashboard about this page");
+    cy.focused().type("{esc}");
+    cy.get("[data-testid=palette]").should("not.exist");
+
+    // With none about it, the line would only say "Dashboards": it is not shown.
+    openPassage("John 14");
+    cy.get("[data-testid=hub-page]").should("be.visible");
+    cy.get("[data-testid=hub-dashboards]").should("not.exist");
   });
 
   it("is not on a Note's page", () => {

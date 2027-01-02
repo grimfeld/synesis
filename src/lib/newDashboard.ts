@@ -12,6 +12,14 @@ import { focusOpenedTitle } from "@/components/KnownPlaceNotice";
 /** Whether a page of this type offers New Dashboard: a Source, or a List card's Subject. */
 export const offersNewDashboard = (type: DocType): boolean => type === "source" || LIST_SUBJECT_TYPES.includes(type);
 
+/**
+ * Whether a page of this type has a Dashboards line: a Source or any Subject,
+ * a Book, Chapter or Verse too. Those take no List card, so they offer no New
+ * Dashboard, but a Document card can be set to their page.
+ */
+export const listsDashboards = (type: DocType): boolean =>
+  offersNewDashboard(type) || type === "book" || type === "chapter" || type === "verse";
+
 /** The cards file of the new Dashboard `dashboard` about `page`: one List card, at the grid's top left. */
 export function cardsAbout(page: Pick<DocSummary, "id" | "title" | "type">, dashboard: string): Dashboard {
   const chosen =

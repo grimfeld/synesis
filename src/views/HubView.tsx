@@ -61,7 +61,7 @@ import { checkNewProperty, nameProblem } from "@/lib/propertyName";
 import { useBoxText } from "@/lib/useBoxText";
 import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
-import { offersNewDashboard } from "@/lib/newDashboard";
+import { listsDashboards, offersNewDashboard } from "@/lib/newDashboard";
 import { DashboardsLine } from "./dashboard/DashboardsLine";
 import { placesOfScripture } from "@/lib/placesOf";
 import { onAllTimelinesLeftOut } from "@/lib/eventShows";
@@ -516,7 +516,7 @@ export function HubView({ id }: { id: string }) {
             onFmChange={d.onFmChange}
             library={library}
           />
-          {offersNewDashboard(type) && <DashboardsLine page={id} />}
+          {listsDashboards(type) && <DashboardsLine page={id} offersNew={offersNewDashboard(type)} />}
           <div className="mt-8 space-y-8">
             <TypeSection
               doc={doc}

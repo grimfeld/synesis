@@ -2,9 +2,11 @@
 // Dashboard with a card about the page (a List card's Source or Subject, a
 // Document card's page), by title, each opening it. The engine answers which
 // (`api.dashboardsAbout`); cards hold ids, so a rename of the page or of a
-// Dashboard changes nothing here. New Dashboard (#638) closes the line,
-// offered alone when there is none. With many, the list scrolls within a few
-// rows rather than push the page down.
+// Dashboard changes nothing here. New Dashboard (#638) closes the line where
+// the page offers it (`offersNewDashboard`), alone when there is none. A
+// Book's, Chapter's or Verse's page offers none: the line shows there only
+// when it lists a Dashboard. With many, the list scrolls within a few rows
+// rather than push the page down.
 import { LayoutDashboard, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { api, type DocSummary } from "@/lib/api";
@@ -14,7 +16,7 @@ import { focusOpenedTitle } from "@/components/KnownPlaceNotice";
 import { useQuery } from "@/lib/useQuery";
 import { useT } from "@/i18n";
 
-export function DashboardsLine({ page }: { page: string }) {
+export function DashboardsLine({ page, offersNew }: { page: string; offersNew: boolean }) {
   const s = useStore();
   const t = useT();
   // A Dashboard made, renamed or deleted, or its cards changed, is a change
@@ -34,6 +36,7 @@ export function DashboardsLine({ page }: { page: string }) {
       s.openDoc(d.id, where);
       if (where === "here") focusOpenedTitle(d.title, "[data-testid=dashboard-page]");
     });
+  if (!offersNew && dashboards.length === 0) return null;
   return (
     <section
       data-testid="hub-dashboards"
@@ -64,18 +67,20 @@ export function DashboardsLine({ page }: { page: string }) {
           ))}
         </ul>
       )}
-      <button
-        type="button"
-        data-testid="hub-dashboard-new"
-        className="m-[3px] flex min-h-7 min-w-0 max-w-full items-center gap-1.5 whitespace-normal rounded-md px-2 py-0.5 text-left text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        onClick={() => {
-          const doc = s.docsById.get(page);
-          if (doc) newDashboardAbout(s, doc).catch((e) => toast.error(String(e)));
-        }}
-      >
-        <Plus aria-hidden className="size-3.5 shrink-0" />
-        <span className="min-w-0">{t.new_type.dashboard}</span>
-      </button>
+      {offersNew && (
+        <button
+          type="button"
+          data-testid="hub-dashboard-new"
+          className="m-[3px] flex min-h-7 min-w-0 max-w-full items-center gap-1.5 whitespace-normal rounded-md px-2 py-0.5 text-left text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          onClick={() => {
+            const doc = s.docsById.get(page);
+            if (doc) newDashboardAbout(s, doc).catch((e) => toast.error(String(e)));
+          }}
+        >
+          <Plus aria-hidden className="size-3.5 shrink-0" />
+          <span className="min-w-0">{t.new_type.dashboard}</span>
+        </button>
+      )}
     </section>
   );
 }
