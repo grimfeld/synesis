@@ -32,6 +32,7 @@ function openPassage(passage: string) {
   cy.hubTitle(passage);
 }
 
+const paneAt = (i: number) => `[data-testid=pane][data-pane=${i}]`;
 const line = () => cy.get("[data-testid=hub-dashboards]");
 const titles = (expected: string[]) =>
   cy
@@ -114,6 +115,20 @@ describe("Dashboards line", () => {
     });
     cy.runCommand("Back");
     titles([SUBJECT, SUBJECT]);
+  });
+
+  it("moves the focus to the new Dashboard, not to one of the same name open in the other Pane", () => {
+    cy.openDoc(SUBJECT);
+    cy.get("[data-testid=hub-dashboard-new]").click();
+    openedDashboard(SUBJECT);
+    cy.runCommand("Back");
+    cy.hubTitle(SUBJECT);
+    cy.get("[data-testid=hub-dashboard]").click({ metaKey: true });
+    cy.get(`${paneAt(1)} [data-testid=dashboard-page] [data-testid=doc-title]`).should("have.value", SUBJECT);
+    cy.get(`${paneAt(0)} [data-testid=hub-dashboard-new]`).click();
+    cy.get(`${paneAt(0)} [data-testid=dashboard-page] [data-testid=doc-title]`)
+      .should("have.value", SUBJECT)
+      .and("have.focus");
   });
 
   it("lists every Dashboard with a card about the page, by title, and opens one", () => {

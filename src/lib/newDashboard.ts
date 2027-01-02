@@ -7,7 +7,7 @@ import { api, type Dashboard, type DocSummary, type DocType } from "./api";
 import { NEW_CARD_SIZE, newCardId } from "./dashboardGrid";
 import { LIST_SUBJECT_TYPES } from "./listCard";
 import type { useStore } from "./store";
-import { focusOpenedTitle } from "@/components/KnownPlaceNotice";
+import { openDashboard } from "./openDashboard";
 
 /** Whether a page of this type offers New Dashboard: a Source, or a List card's Subject. */
 export const offersNewDashboard = (type: DocType): boolean => type === "source" || LIST_SUBJECT_TYPES.includes(type);
@@ -53,6 +53,5 @@ export async function newDashboardAbout(
   const id = d.summary.id;
   await api.saveDashboard(id, cardsAbout(page, id));
   await s.announceChanged([id]);
-  s.openDoc(id);
-  focusOpenedTitle(d.summary.title, "[data-testid=dashboard-page]");
+  openDashboard(s, id);
 }

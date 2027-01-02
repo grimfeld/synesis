@@ -12,7 +12,7 @@ import { toast } from "sonner";
 import { api, type DocSummary } from "@/lib/api";
 import { newDashboardAbout } from "@/lib/newDashboard";
 import { useStore } from "@/lib/store";
-import { focusOpenedTitle } from "@/components/KnownPlaceNotice";
+import { openDashboard } from "@/lib/openDashboard";
 import { useQuery } from "@/lib/useQuery";
 import { useT } from "@/i18n";
 
@@ -28,14 +28,9 @@ export function DashboardsLine({ page, offersNew }: { page: string; offersNew: b
   });
   const dashboards = data ?? [];
   const labelId = `hub-dashboards-label-${page}`;
-  // Opened in this Pane, the line goes with the page: the focus goes to the
-  // Dashboard's title rather than to `<body>`. A wheel click opens it in a
-  // new tab behind, and the focus stays.
-  const open = (d: DocSummary) =>
-    s.clicks((where) => {
-      s.openDoc(d.id, where);
-      if (where === "here") focusOpenedTitle(d.title, "[data-testid=dashboard-page]");
-    });
+  // Opened in this Pane, the line goes with the page (`openDashboard`). A
+  // wheel click opens it in a new tab behind, and the focus stays.
+  const open = (d: DocSummary) => s.clicks((where) => openDashboard(s, d.id, where));
   if (!offersNew && dashboards.length === 0) return null;
   return (
     <section
