@@ -1536,9 +1536,9 @@ mod doctype_tests {
         for t in [DocType::Book, DocType::Chapter, DocType::Verse] {
             assert!(!t.is_creatable(), "{t:?} must not be creatable");
         }
-        // The eleven the New dialog offers.
+        // The twelve the New dialog offers.
         let creatable: Vec<_> = DocType::ALL.iter().filter(|t| t.is_creatable()).collect();
-        assert_eq!(creatable.len(), 11);
+        assert_eq!(creatable.len(), 12);
     }
 
     #[test]
