@@ -17,6 +17,7 @@ export const TYPE_BG: Record<DocType, string> = {
   concept: "bg-type-concept",
   event: "bg-type-event",
   journey: "bg-type-journey",
+  artifact: "bg-type-artifact",
   dashboard: "bg-type-dashboard",
   other: "bg-type-other",
 };

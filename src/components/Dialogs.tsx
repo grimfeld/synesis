@@ -1485,6 +1485,8 @@ const TYPE_FIELDS: Record<
   character: ({ f, set }) => <SpanFields f={f} set={set} type="character" />,
   concept: null,
   journey: ({ f, set }) => <SpanFields f={f} set={set} type="journey" />,
+  // Its facts are added on its page (#672).
+  artifact: null,
   book: null,
   chapter: null,
   verse: null,

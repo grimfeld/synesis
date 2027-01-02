@@ -71,6 +71,7 @@ const COLORS: Record<DocType, string> = {
   concept: "--c-concept",
   event: "--c-event",
   journey: "--c-journey",
+  artifact: "--c-artifact",
   dashboard: "--c-dashboard",
   other: "--c-other",
 };

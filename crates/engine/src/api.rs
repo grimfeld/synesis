@@ -447,6 +447,41 @@ fn fields(fm: &str) -> serde_json::Map<String, Value> {
     yaml.map(parse_frontmatter).unwrap_or_default()
 }
 
+/// One item of an Artifact's Holds as its page shows it: the text as typed,
+/// the Passages it reads as, and whether it was read at all.
+#[derive(Debug, Clone, Serialize)]
+pub struct HeldInfo {
+    pub text: String,
+    pub read: bool,
+    pub passages: Vec<PassageInfo>,
+}
+
+/// The facts of an Artifact the engine reads for its page (ADR 0038).
+#[derive(Debug, Clone, Serialize)]
+pub struct ArtifactFacts {
+    /// One of the five kinds, or null for none or another word.
+    pub kind: Option<crate::artifact::ArtifactKind>,
+    pub holds: Vec<HeldInfo>,
+}
+
+/// What the Artifact with this front matter (as [`place_sites`] takes it) is
+/// and Holds, its Passages named in `lang`. The open page's live front
+/// matter, so an edit not saved yet is already in the answer.
+pub fn artifact_facts(fm: &str, lang: Lang) -> ArtifactFacts {
+    let fields = fields(fm);
+    ArtifactFacts {
+        kind: crate::artifact::kind(&fields),
+        holds: crate::artifact::holds(&fields)
+            .into_iter()
+            .map(|h| HeldInfo {
+                read: !h.passages.is_empty(),
+                passages: h.passages.iter().map(|p| passage_info(p, lang)).collect(),
+                text: h.text,
+            })
+            .collect(),
+    }
+}
+
 /// What one linking edit restored, so a batch can be undone.
 #[derive(Serialize)]
 pub struct LinkedEdit {
@@ -823,6 +858,7 @@ pub fn prepare_vault_folder(root: &std::path::Path) -> std::io::Result<()> {
         "Concepts",
         "Events",
         "Journeys",
+        "Artifacts",
         // Pictures the vault owns (ADR 0012, 0019). Referenced by `cover` or
         // `![[…]]`, never indexed: the scanner still reads `.md` only.
         "Attachments",
@@ -840,6 +876,16 @@ mod tests {
 
     fn ids(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_new_vault_has_a_folder_for_each_topical_subject_and_the_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        prepare_vault_folder(dir.path()).unwrap();
+        for t in DocType::ALL.iter().filter(|t| t.is_linkable_target()) {
+            let folder = t.default_folder();
+            assert!(dir.path().join(folder).is_dir(), "{folder} missing");
+        }
     }
 
     /// The editor's offsets are counted from one Passage to the next: over
