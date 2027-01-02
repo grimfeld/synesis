@@ -178,13 +178,11 @@ function Page({ card, doc }: { card: DashboardCard; doc: DocumentPayload | null 
 export function DocumentCardSetup({ card, onChoose, onCancel }: CardSetupProps) {
   const t = useT();
   const s = useStore();
-  const dashboard = s.view.kind === "doc" ? s.view.id : "";
   const chosen = s.docsById.get(pageOf(card));
   return (
     <div className="flex min-w-0 flex-col gap-2" data-testid="document-card-setup">
       <DocPicker
         types={PAGE_TYPES}
-        filter={(d) => d.id !== dashboard}
         value={chosen?.title ?? ""}
         onChange={(_, d) => {
           if (d) onChoose({ page: d.id, title: d.title });
