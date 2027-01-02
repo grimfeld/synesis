@@ -170,6 +170,10 @@ export const en = {
   tl_event_alive: "Alive then",
   /** An age at the Event, in whole years; `about` when a Date used is not sure. */
   tl_event_age: (n: string, about: boolean) => (about ? `about ${n}` : n),
+  /** An age a range leaves open (#659): from `low` to `high`, or up to `high` when `low` is null (not yet born, or newborn). */
+  tl_event_age_range: (low: string | null, high: string) => (low == null ? `up to ${high}` : `${low} to ${high}`),
+  /** Someone the ranges leave perhaps alive, perhaps not, with their age if alive. */
+  tl_event_perhaps: (age: string) => `perhaps, ${age}`,
   tl_event_alive_none: "No Person with a Born and a Died Date was alive then.",
   tl_event_alive_all: (n: string) => `Show all ${n}`,
   /** A Cluster as a screen reader hears it: how many, then each member's title and Date. */

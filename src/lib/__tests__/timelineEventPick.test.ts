@@ -339,27 +339,72 @@ describe("viewOnEvent", () => {
   });
 });
 
-describe("aliveAt with Dates that are ranges (until #659)", () => {
+describe("aliveAt with Dates that are ranges (#659)", () => {
   const range = (year: number, last: number): BibleDate => ({ ...date(year), last_year: last });
   const jesus = doc("jesus");
-  const herod = doc("herod");
+  const baruch = doc("baruch");
   const simeon = doc("simeon");
+  const enoch = doc("enoch");
   const rows: DatedProperty[] = [
     row(jesus, "born", date(-1)),
     row(jesus, "died", date(33)),
-    // Born some time in 75–70 BCE: left out for now.
-    row(herod, "born", range(-74, -69)),
-    row(herod, "died", date(-3)),
-    // Died some time in 10–20 CE: left out for now.
-    row(simeon, "born", date(-60)),
+    // Born some time in 640–610 BCE (astronomical -639 to -609), died 560 BCE.
+    row(baruch, "born", range(-639, -609)),
+    row(baruch, "died", date(-559)),
+    // Born 60 BCE, died some time in 10–20 CE.
+    row(simeon, "born", date(-59)),
     row(simeon, "died", range(10, 20)),
+    // Long gone by then, whatever the range.
+    row(enoch, "born", range(-3400, -3380)),
+    row(enoch, "died", range(-3100, -3050)),
   ];
+  const seen = (at: BibleDate) =>
+    aliveAt(rows, at).map((a) => ({ id: a.doc.id, perhaps: a.perhaps, age: a.age, oldest: a.oldest }));
 
-  it("leaves out a Character whose Born or Died is a range", () => {
-    expect(aliveAt(rows, date(5)).map((a) => a.doc.id)).to.deep.equal(["jesus"]);
+  it("lists someone born in a range holding the moment as perhaps, aged up to its far end (the spec's example)", () => {
+    // 620 BCE: born 640–610, so perhaps not yet born; at most twenty.
+    expect(seen(date(-619))).toEqual([{ id: "baruch", perhaps: true, age: 0, oldest: 20 }]);
   });
 
-  it("lists nobody for an Event whose own Date is a range", () => {
-    expect(aliveAt(rows, range(1, 10))).to.deep.equal([]);
+  it("lists someone born in a range before the moment as surely alive, with the lowest and highest ages (the spec's example)", () => {
+    // 600 BCE: born 640–610, died 560: ten to forty, no perhaps.
+    expect(seen(date(-599))).toEqual([{ id: "baruch", perhaps: false, age: 10, oldest: 40 }]);
+  });
+
+  it("lists someone whose death is a range holding the moment as perhaps, with a single age", () => {
+    expect(seen(date(15))).toEqual([
+      { id: "simeon", perhaps: true, age: 74, oldest: 74 },
+      { id: "jesus", perhaps: false, age: 16, oldest: 16 },
+    ]);
+    // Before the range begins, surely alive.
+    expect(seen(date(5)).find((a) => a.id === "simeon")).toEqual({ id: "simeon", perhaps: false, age: 64, oldest: 64 });
+    // After it ends, not alive.
+    expect(seen(date(21)).map((a) => a.id)).toEqual(["jesus"]);
+  });
+
+  it("weighs an Event dated by a range against every year in it", () => {
+    // 1–10 CE: Jesus and Simeon surely alive throughout, ages over the range.
+    expect(seen(range(1, 10))).toEqual([
+      { id: "simeon", perhaps: false, age: 60, oldest: 69 },
+      { id: "jesus", perhaps: false, age: 2, oldest: 11 },
+    ]);
+    // 30–40 CE: Jesus died in 33, inside it; Simeon surely gone by 20.
+    expect(seen(range(30, 40))).toEqual([{ id: "jesus", perhaps: true, age: 31, oldest: 34 }]);
+    // 605–595 BCE against born 640–610: surely born by then, five to forty-five.
+    expect(seen(range(-604, -594))).toEqual([{ id: "baruch", perhaps: false, age: 5, oldest: 45 }]);
+  });
+
+  it("lists nobody whose ranges cannot reach the moment", () => {
+    expect(seen(date(-3000)).map((a) => a.id)).toEqual([]);
+    expect(seen(range(-3500, -3401))).toEqual([]);
+  });
+
+  it("says nobody without a range is perhaps, and gives their age as before", () => {
+    expect(aliveAt(rows, date(25)).find((a) => a.doc.id === "jesus")).toMatchObject({
+      perhaps: false,
+      age: 26,
+      oldest: 26,
+      about: true,
+    });
   });
 });
