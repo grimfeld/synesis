@@ -102,6 +102,59 @@ describe("An Artifact's picture", () => {
     cy.get(pic("change")).should("have.focus");
   });
 
+  // A copy or a picture from the device takes a while: what the page wrote
+  // meanwhile is kept, and a picture removed meanwhile is not brought back.
+  describe("while a picture is being saved", () => {
+    const keptAt = (part: string) => `[data-testid=hub-artifact-kept_at-${part}]`;
+    /** Write Kept at on the page, and wait until the file holds it. */
+    const writeKeptAt = (title: string) => {
+      cy.get(keptAt("add")).click();
+      cy.get(keptAt("input")).type("Israel Museum{enter}");
+      writtenMatches(title, /^kept_at: ["']?Israel Museum["']?$/m);
+    };
+    let release: (path: string) => void;
+    beforeEach(() => {
+      release = () => {};
+      cy.answer("load_web_picture", () => SCROLL);
+      cy.answer("read_attachment", () => SCROLL);
+      const pending = () => new Promise<string>((resolve) => (release = resolve));
+      cy.answer("save_remote_cover", pending);
+      cy.answer("attach_image", pending);
+      cy.answer("plugin:dialog|open", () => "/home/me/Pictures/IMG_0042.png");
+    });
+
+    it("keeps what was written on the page while a copy was saved", () => {
+      open("Tel Dan Stele", { cover: WEB });
+      cy.get(pic("save-copy")).click();
+      writeKeptAt("Tel Dan Stele");
+      cy.then(() => release("Attachments/tel dan stele.png"));
+      writtenMatches("Tel Dan Stele", /^cover: ["']?Attachments\/tel dan stele\.png["']?$/m);
+      writtenMatches("Tel Dan Stele", /^kept_at: ["']?Israel Museum["']?$/m);
+    });
+
+    it("does not bring back a picture removed while its copy was saved", () => {
+      open("Tel Dan Stele", { cover: WEB });
+      cy.get(pic("save-copy")).click();
+      cy.get(pic("remove")).click();
+      writtenMatches("Tel Dan Stele", /^cover:/m, { not: true });
+      cy.then(() => release("Attachments/tel dan stele.png"));
+      // A write after the copy is done: it carries the page as it then is.
+      writeKeptAt("Tel Dan Stele");
+      writtenMatches("Tel Dan Stele", /^cover:/m, { not: true });
+      cy.get(pic()).should("not.exist");
+    });
+
+    it("keeps what was written on the page while a picture from the device was copied", () => {
+      open("Nash Papyrus");
+      cy.get(pic("add")).click();
+      cy.get(pic("device")).click();
+      writeKeptAt("Nash Papyrus");
+      cy.then(() => release("Attachments/nash papyrus.png"));
+      writtenMatches("Nash Papyrus", /^cover: ["']?Attachments\/nash papyrus\.png["']?$/m);
+      writtenMatches("Nash Papyrus", /^kept_at: ["']?Israel Museum["']?$/m);
+    });
+  });
+
   it("closes the editor on Escape without writing, the focus back on Add", () => {
     open("Nash Papyrus");
     cy.get(pic("add")).click();

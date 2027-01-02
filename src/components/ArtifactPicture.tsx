@@ -8,7 +8,10 @@ import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { Download, ImageOff, ImagePlus, Pencil, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, fmString, type DocumentPayload } from "@/lib/api";
+import { editFrontmatter } from "@/lib/editFrontmatter";
 import { readField, removeField, setField } from "@/lib/frontmatter";
+import { live } from "@/lib/live";
+import { useStore } from "@/lib/store";
 import { coverKind } from "@/lib/library";
 import { useQuery } from "@/lib/useQuery";
 import { propertyLabel, useT } from "@/i18n";
@@ -36,6 +39,18 @@ interface Props {
 function coverOf(doc: DocumentPayload, fm: string): string {
   const live = readField(fm, "cover");
   return (typeof live === "string" ? live : live === null ? "" : fmString(doc.frontmatter.cover)).trim();
+}
+
+/**
+ * Write `cover` once a picture is saved, which takes a while (a download, a
+ * copy from the device): on the page's front matter as it is then, never the
+ * one read when the button was pressed, so what the page wrote meanwhile is
+ * kept. `apply` gets that front matter and answers what to write.
+ */
+function useLateCoverWrite(doc: DocumentPayload) {
+  const { announceChanged } = useStore();
+  return (apply: (latest: string) => string) =>
+    editFrontmatter({ engine: api, live, announce: announceChanged }, doc.summary.id, apply);
 }
 
 /** Focus `el` when the header asks for `want`, once it exists. */
@@ -88,15 +103,19 @@ export function ArtifactPicture({ doc, fm, onFmChange, focus, setFocus }: Props)
   const change = useFocusWhen("picture", focus, setFocus);
   const opener = useRef<HTMLButtonElement>(null);
   const [full, setFull] = useState(false);
+  const lateWrite = useLateCoverWrite(doc);
   if (!cover) return null;
 
   const src = read.data;
   const missing = failed || read.status === "error";
   const saveCopy = async () => {
     if (resolved.kind !== "remote") return;
+    const url = resolved.url;
     setBusy(true);
     try {
-      onFmChange(setField(fm, "cover", await api.saveRemoteCover(doc.summary.title, resolved.url, "artifact")));
+      const rel = await api.saveRemoteCover(doc.summary.title, url, "artifact");
+      // Only over the address saved: a picture removed or changed meanwhile stays so.
+      await lateWrite((latest) => (coverOf(doc, latest) === url ? setField(latest, "cover", rel) : latest));
     } catch (e) {
       toast.error(t.artifact.picture.not_saved(String(e)), { id: "artifact-picture-not-saved" });
     } finally {
@@ -282,6 +301,7 @@ function PictureEditor({
   const [typed, setTyped] = useState(initial);
   const [busy, setBusy] = useState(false);
   const label = propertyLabel("cover", t, "artifact");
+  const lateWrite = useLateCoverWrite(doc);
   const use = () => {
     const next = typed.trim();
     if (!next) return onClose(false);
@@ -296,7 +316,8 @@ function PictureEditor({
     if (typeof picked !== "string") return;
     setBusy(true);
     try {
-      onFmChange(setField(fm, "cover", await api.attachImage(doc.summary.title, picked, "artifact")));
+      const rel = await api.attachImage(doc.summary.title, picked, "artifact");
+      await lateWrite((latest) => setField(latest, "cover", rel));
       onClose(true);
     } catch (e) {
       toast.error(t.artifact.picture.not_saved(String(e)), { id: "artifact-picture-not-saved" });
