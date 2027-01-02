@@ -1,4 +1,15 @@
 {
   "page": "01M2DA5HB0ARD0000000000001",
-  "cards": []
+  "cards": [
+    {
+      "id": "c-gethsem1",
+      "kind": "document",
+      "title": "",
+      "x": 0,
+      "y": 0,
+      "w": 2,
+      "h": 4,
+      "choices": { "page": "01M26CD13VBS151NEQZ98B8P7H", "title": "Gethsemane and prayer" }
+    }
+  ]
 }
