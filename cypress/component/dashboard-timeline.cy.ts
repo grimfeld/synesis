@@ -5,25 +5,10 @@
 // card's, nor the reverse; what is hidden by hand on the main Timeline never
 // reaches it.
 import { en } from "../../src/i18n/en";
-import { dashboardScroller, touchScreen } from "../support/dashboards";
-import { VAULT } from "../support/engine";
+import { cardEl, cardSel, cardsSaved, dashboardScroller, idsOf, openWithCards, readCards, touchScreen, type Card } from "../support/dashboards";
 import { hideFromLane, laneOf, restoreWheelHint, unseeWheelHint } from "../support/timeline";
-import { until } from "../support/until";
 
 type Doc = { id: string; path: string; title: string };
-type Card = { id: string; kind: string; title: string; x: number; y: number; w: number; h: number; choices: Record<string, unknown> };
-type CardsFile = { page?: string; cards: Card[] };
-
-const cardsFile = (d: Doc) => `${VAULT}/${d.path.replace(/\.md$/, ".dashboard.json")}`;
-const readCards = (d: Doc) => cy.task<string>("file:read", cardsFile(d)).then((t) => JSON.parse(t) as CardsFile);
-const cardsSaved = (d: Doc, what: string, ok: (f: CardsFile) => boolean) =>
-  until(what, () => cy.task<string>("file:read", cardsFile(d)), (t) => {
-    try {
-      return ok(JSON.parse(t) as CardsFile);
-    } catch {
-      return false;
-    }
-  });
 
 const timelineCard = (id: string, x: number, y: number, choices: Record<string, unknown> = {}): Card => ({
   id,
@@ -35,21 +20,6 @@ const timelineCard = (id: string, x: number, y: number, choices: Record<string, 
   h: 3,
   choices,
 });
-
-/** A Dashboard whose cards file holds `cards`, opened; `before` runs on the fresh page first. */
-function openWithCards(title: string, cards: Card[], before?: () => void) {
-  return cy.bridge<{ summary: Doc }>("create_document", { docType: "dashboard", title, fields: {} }).then(({ summary: d }) => {
-    cy.task("file:write", { path: cardsFile(d), text: JSON.stringify({ page: d.id, cards }) });
-    cy.openApp();
-    before?.();
-    cy.openDoc(title);
-    cy.get("[data-testid=dashboard-page]").should("be.visible");
-    return cy.wrap(d);
-  });
-}
-
-const cardSel = (id: string) => `[data-testid=dashboard-card][data-card-id="${id}"]`;
-const cardEl = (id: string) => cy.get(cardSel(id));
 
 const span = ($p: JQuery<HTMLElement>) => `${$p.attr("data-from")}..${$p.attr("data-to")}`;
 /** The years a Timeline shows, as its plot says them. */
@@ -89,15 +59,6 @@ function shownIn(id: string) {
       $t[0].querySelectorAll<HTMLElement>("[data-docs]").forEach((el) => el.dataset.docs!.split(" ").forEach((x) => docs.add(x)));
       return { subjects: [...subjects].sort(), docs: [...docs].sort() };
     });
-}
-
-/** The ids of demo Vault documents, by title. */
-function idsOf(...titles: string[]) {
-  const out: Record<string, string> = {};
-  return cy
-    .wrap(titles)
-    .each((t: string) => cy.docByTitle<Doc>(t).then((d) => void (out[t] = d.id)))
-    .then(() => out);
 }
 
 describe("Timeline card", () => {
