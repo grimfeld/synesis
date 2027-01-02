@@ -144,6 +144,37 @@ describe("Map cards on a page", () => {
     });
   });
 
+  it("reads the Vault's Map data once for the whole Dashboard, however many Map cards and maps it holds", () => {
+    const places = ["Corinth", "Rome", "Babylon"];
+    const asked: Record<string, number> = {};
+    idsOf(...places).then((id) => {
+      const cards = places.map((p, i) => wideCard(`c${i}`, i * 2, { places: [id[p]] }, 2));
+      openWithCards("Three maps", cards, () =>
+        cy.answer("query", (args, real) => {
+          const kind = (args.query as { kind: string }).kind;
+          asked[kind] = (asked[kind] ?? 0) + 1;
+          return real();
+        }),
+      );
+      // Each card's map made and its picture taken, then one woken and one enlarged: four maps made.
+      for (const i of places.keys()) {
+        cardEl(`c${i}`).scrollIntoView();
+        cardEl(`c${i}`).find("[data-testid=map-card-still][data-fresh=true] img", { timeout: PICTURE_MS }).should("exist");
+      }
+      wake("c0");
+      cardEl("c1").scrollIntoView().find("[data-testid=map-card-enlarge]").click();
+      mapSettledAt("[data-testid=map-card-enlarged] [data-testid=map]");
+      cy.then(() => {
+        for (const kind of ["places", "journeys", "timeline", "eventLinks", "placeTies", "regions", "borders"])
+          expect(asked[kind] ?? 0, `${kind} asked`).to.be.at.most(1);
+        // Once for the cards, once for the Commands (the regions they offer a Border for).
+        expect(asked.placeFacts ?? 0, "placeFacts asked").to.be.at.most(2);
+        // The legend's offer to fill in kinds is the main Map's: a card never asks for it.
+        expect(asked.kindSuggestions ?? 0, "kindSuggestions asked").to.equal(0);
+      });
+    });
+  });
+
   it("gives its turn to draw to the others when its picture cannot be taken, and shows its map as it is", () => {
     idsOf("Corinth", "Ephesus", "Rome", "Babylon").then((id) => {
       const places = ["Corinth", "Ephesus", "Rome", "Babylon"];

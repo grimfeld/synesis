@@ -4,7 +4,8 @@
 // Only Places something mentions, Journeys) plus Characters; never the main
 // Map's or the Timeline's filters, nor another card's. The map itself is the
 // main Map's code (`MapView` in card mode, drawing the card's match from
-// `useMapCardMatch`), in its map type and pin colours. The card shows its
+// `useMapCardMatch` and the Dashboard's one read of the Map data,
+// `mapCardData`), in its map type and pin colours. The card shows its
 // chosen filters on a line of small chips above the map, which fills the
 // rest, and says over the map when nothing matches or a Person has no Place
 // that can be drawn, whether the map is live or its still picture.
@@ -39,6 +40,7 @@ import { DocChoiceList, PeriodYears } from "@/components/PeriodFilter";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import type { CardSetupProps, CardViewProps } from "./cardKinds";
+import { useMapCardData, type MapCardData } from "./mapCardData";
 import { useMapCardMatch } from "./useMapCardMatch";
 
 /** A card's filters, the same object while they say the same. */
@@ -76,7 +78,8 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
   const t = useT();
   const filters = useCardFilters(card.choices);
   const view = useCardView(card.choices);
-  const drawing = useMapCardMatch(filters);
+  const data = useMapCardData();
+  const drawing = useMapCardMatch(filters, data);
   const id = useId();
   const [live, setLive] = useState<MlMap | null>(null);
   const [enlarged, setEnlarged] = useState(false);
@@ -145,7 +148,7 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
       {/* Isolated: the buttons over the map stack only within the card, under dialogs and sheets. */}
       {/* A usable height whatever the chips above it take. */}
       <div ref={mapBox} className="relative isolate min-h-24 min-w-0 flex-1">
-        <MapCardMap id={id} filters={filters} view={view} drawing={drawing} paused={enlarged} onLive={setLive} />
+        <MapCardMap id={id} filters={filters} view={view} data={data} drawing={drawing} paused={enlarged} onLive={setLive} />
         <MapCardNotes match={drawing.match} />
         <IconButton
           ref={enlarge}
@@ -159,7 +162,14 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
         </IconButton>
       </div>
       {enlarged && (
-        <EnlargedMap title={card.title || t.dashboard.kinds.map} filters={filters} view={view} match={drawing.match} onClose={layer.close} />
+        <EnlargedMap
+          title={card.title || t.dashboard.kinds.map}
+          filters={filters}
+          view={view}
+          data={data}
+          match={drawing.match}
+          onClose={layer.close}
+        />
       )}
     </div>
   );
@@ -226,6 +236,7 @@ function MapCardMap({
   id,
   filters,
   view,
+  data,
   drawing,
   paused,
   onLive,
@@ -233,6 +244,8 @@ function MapCardMap({
   id: string;
   filters: DashboardMapFilters;
   view: MapCamera | null;
+  /** The Dashboard's Map data (`mapCardData`). */
+  data: MapCardData;
   /** What it draws, and its signature (`useMapCardMatch`). */
   drawing: { match: DashboardMapMatch | null; signature: string };
   /** Enlarged: the card's own map rests meanwhile. */
@@ -351,6 +364,7 @@ function MapCardMap({
         <LiveMap
           filters={filters}
           view={view}
+          data={data}
           match={drawing.match}
           onMap={setMap}
           onCannotDraw={() => mapCardSlots.failed(id)}
@@ -398,6 +412,7 @@ const SIZE_SETTLE_MS = 200;
 function LiveMap({
   filters,
   view,
+  data,
   match,
   onMap,
   onCannotDraw,
@@ -405,6 +420,7 @@ function LiveMap({
 }: {
   filters: DashboardMapFilters;
   view: MapCamera | null;
+  data: MapCardData;
   match: DashboardMapMatch | null;
   onMap: (m: MlMap | null) => void;
   onCannotDraw: () => void;
@@ -419,7 +435,7 @@ function LiveMap({
   }, []);
   return (
     <div ref={el} className="size-full">
-      <MapView card={{ filters, view, match, onMap, onCannotDraw }} />
+      <MapView card={{ filters, view, data, match, onMap, onCannotDraw }} />
     </div>
   );
 }
@@ -503,12 +519,14 @@ function EnlargedMap({
   title,
   filters,
   view,
+  data,
   match,
   onClose,
 }: {
   title: string;
   filters: DashboardMapFilters;
   view: MapCamera | null;
+  data: MapCardData;
   match: DashboardMapMatch | null;
   onClose: () => void;
 }) {
@@ -569,7 +587,7 @@ function EnlargedMap({
         </Button>
       </header>
       <div className="relative min-h-0 min-w-0 flex-1">
-        <MapView card={{ filters, view, match }} />
+        <MapView card={{ filters, view, data, match }} />
         <MapCardNotes match={match} />
       </div>
     </div>,

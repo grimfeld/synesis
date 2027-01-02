@@ -1,5 +1,6 @@
 // What a Map card draws (spec #627): its filters' match (`dashboardMapMatch`),
-// read by the card itself, so it is known whether or not its Map is made. The
+// worked out by the card itself from the Dashboard's one read of the Map data
+// (`mapCardData`), so it is known whether or not its Map is made. The
 // card hands it to the Map, says from it that nothing matches or that a
 // Person has no Place that can be drawn, over its still picture and its live
 // map alike, and keys its picture on its `signature`: the picture is drawn
@@ -7,13 +8,12 @@
 // added, a Tag or a Border changed), never for a Note typed in that changes
 // none of it.
 import { useMemo } from "react";
-import { api, type Border, type DatedProperty, type DocSummary, type EventLink, type Journey, type PlaceFact, type PlaceTie, type RegionMember } from "@/lib/api";
+import type { Border, DocSummary } from "@/lib/api";
 import { dashboardMapMatch, type DashboardMapFilters, type DashboardMapMatch } from "@/lib/dashboardMap";
 import type { PlaceFacts } from "@/lib/map";
 import { useStore } from "@/lib/store";
-import { useBorders } from "@/lib/useBorders";
-import { useQuery } from "@/lib/useQuery";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
+import type { MapCardData } from "./mapCardData";
 
 export interface MapCardMatch {
   /** Null until everything it is worked out from is read. */
@@ -30,20 +30,9 @@ function borderSum(b: Border): number {
   return Math.round(sum * 1000) / 1000;
 }
 
-export function useMapCardMatch(filters: DashboardMapFilters): MapCardMatch {
+export function useMapCardMatch(filters: DashboardMapFilters, data: MapCardData): MapCardMatch {
   const s = useStore();
-  const { data: places } = useQuery<DocSummary[]>({ key: [], deps: { types: ["place"] }, fetch: () => api.places() });
-  const { data: rawFacts } = useQuery<PlaceFact[]>({ key: [], deps: { any: true }, fetch: () => api.placeFacts() });
-  const { data: journeys } = useQuery<Journey[]>({ key: [], deps: { types: ["journey"] }, fetch: () => api.journeys() });
-  const { data: dated } = useQuery<{ rows: DatedProperty[]; links: EventLink[]; ties: PlaceTie[]; members: RegionMember[] }>({
-    key: [],
-    deps: { any: true },
-    fetch: async () => {
-      const [rows, links, ties, members] = await Promise.all([api.timeline(), api.eventLinks(), api.placeTies(), api.regions()]);
-      return { rows, links, ties, members };
-    },
-  });
-  const { borders, settled } = useBorders();
+  const { places, facts: rawFacts, journeys, dated, borders, bordersIn: settled } = data;
   const tagsByDoc = useTagsByDoc(filters.tags);
 
   const match = useMemo(() => {

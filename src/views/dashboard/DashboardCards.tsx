@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { CARD_KINDS, cardKind } from "./cardKinds";
+import { MapCardDataProvider } from "./mapCardData";
 
 /** Space between cells, in pixels. */
 const GAP_PX = 12;
@@ -150,7 +151,7 @@ export function CardGrid({ cards, editing, actions }: { cards: DashboardCard[]; 
   const [said, setSaid] = useState<{ id: string; what: Said } | null>(null);
   const shown = column ? readingOrder(cards) : cards;
   return (
-    <>
+    <MapCardDataProvider on={cards.some((c) => c.kind === "map")}>
       <div
         ref={grid}
         data-testid="dashboard-grid"
@@ -183,7 +184,7 @@ export function CardGrid({ cards, editing, actions }: { cards: DashboardCard[]; 
       <p data-testid="dashboard-announce" aria-live="polite" className="sr-only">
         {editing ? saying(t, said, cards) : ""}
       </p>
-    </>
+    </MapCardDataProvider>
   );
 }
 

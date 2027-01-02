@@ -62,6 +62,7 @@ import { clusterEvents, clusterPaint, clustersAt, clusterZoom, type Cluster, typ
 import { mapInPeriod, mapTagChoices, type EventMark } from "@/lib/mapPeriod";
 import { isFiltered, ordered, type PeriodFilter } from "@/lib/period";
 import type { DashboardMapFilters, DashboardMapMatch } from "@/lib/dashboardMap";
+import type { MapCardData } from "@/views/dashboard/mapCardData";
 import { filterKeyOf, useMapFollow } from "./useMapFollow";
 import { useClearMapFilters } from "@/lib/useClearMapFilters";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
@@ -193,6 +194,8 @@ const SOUGHT_ZOOM = 7;
  */
 export interface MapCardMode {
   filters: DashboardMapFilters;
+  /** What every card on the Dashboard draws from, read once there: the Map reads none of it itself. */
+  data: MapCardData;
   /**
    * Everything the card draws, from its filters (`dashboardMapMatch`): its
    * Places, Journeys, regions with no pin and Event marks. Null until read.
@@ -205,6 +208,8 @@ export interface MapCardMode {
   /** The map could not be made: the card gives its turn to draw to the next (`mapCardSlots`). */
   onCannotDraw?: () => void;
 }
+
+const NO_DOC_TAGS: DocTag[] = [];
 
 /** What a card draws before its match is read: nothing. */
 const NOTHING_DRAWN: DashboardMapMatch = { places: [], journeys: [], regions: [], events: [], placeless: [] };
@@ -350,26 +355,34 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
   // the markers; a Journey's moves the routes; but the Book a Place is
   // mentioned in is counted from every document in the vault, so the facts
   // behind the filters move whenever anything is written.
-  const { data: placesData } = useQuery<DocSummary[]>({
+  // A card reads none of it: the Dashboard has (`cardMode.data`).
+  const cardData = cardMode?.data;
+  const { data: ownPlaces } = useQuery<DocSummary[]>({
     key: [],
     deps: { types: ["place"] },
+    enabled: !isCard,
     fetch: () => api.places(),
   });
-  const { data: factsData } = useQuery<PlaceFact[]>({
+  const { data: ownFacts } = useQuery<PlaceFact[]>({
     key: [],
     deps: { any: true },
+    enabled: !isCard,
     fetch: () => api.placeFacts(),
   });
-  const { data: journeysData } = useQuery<Journey[]>({
+  const { data: ownJourneys } = useQuery<Journey[]>({
     key: [],
     deps: { types: ["journey"] },
+    enabled: !isCard,
     fetch: () => api.journeys(),
   });
+  const placesData = cardData ? cardData.places : ownPlaces;
+  const factsData = cardData ? cardData.facts : ownFacts;
+  const journeysData = cardData ? cardData.journeys : ownJourneys;
   // The Period (CONTEXT.md) needs every Date, which Place each Event names,
   // and who is in which Place, so it can keep what overlaps it, mark Events at
   // their Place, and say who is there; with every document's Tags, dated or
   // not, the shared Tags offer those of what is tied to a Place.
-  const { data: datedData } = useQuery<{
+  const { data: ownDated } = useQuery<{
     rows: DatedProperty[];
     links: EventLink[];
     ties: PlaceTie[];
@@ -378,6 +391,7 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
   }>({
     key: [],
     deps: { any: true },
+    enabled: !isCard,
     fetch: async () => {
       // `members`: the Places inside each region's Border, so a chosen region
       // takes them in (ADR 0023).
@@ -392,14 +406,23 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
       return { rows: timelineRows(rows), links, ties, members, docTags };
     },
   });
-  // Places the gazetteer could give a kind (PLAN §27.13), for the legend's offer.
+  // A card's, as the main Map keeps them; the shared Tags' choices are the main Map's alone.
+  const cardDated = cardData?.dated;
+  const datedData = useMemo(
+    () => (isCard ? (cardDated ? { ...cardDated, rows: timelineRows(cardDated.rows), docTags: NO_DOC_TAGS } : null) : ownDated),
+    [isCard, cardDated, ownDated],
+  );
+  // Places the gazetteer could give a kind (PLAN §27.13), for the main Map's legend's offer.
   const { data: fillableData } = useQuery<KindSuggestion[]>({
     key: [],
     deps: { types: ["place"] },
+    enabled: !isCard,
     fetch: () => api.kindSuggestions(),
   });
   const fillKinds = useFillKinds();
-  const { borders, settled: bordersSettled } = useBorders();
+  const ownBorders = useBorders({ enabled: !isCard });
+  const borders = cardData ? cardData.borders : ownBorders.borders;
+  const bordersSettled = cardData ? cardData.bordersIn : ownBorders.settled;
   const places = useMemo(() => placesData ?? [], [placesData]);
   placesById.current = new Map(places.map((p) => [p.id, p]));
   const rawFacts = useMemo(() => factsData ?? [], [factsData]);
@@ -1086,7 +1109,8 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
   // Drawn under the pins, in the region's own colour, for every region the
   // filters show. A region with no coordinates has no pin to be filtered by,
   // so its Border is always drawn, with its name at the middle.
-  const regionIds = useRegionIds();
+  // The regions a Border may be drawn for: the main Map's alone.
+  const regionIds = useRegionIds(!isCard);
   const regions = useMemo(
     () =>
       [...regionIds]
