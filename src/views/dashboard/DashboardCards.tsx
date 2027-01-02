@@ -59,6 +59,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { CARD_KINDS, cardKind } from "./cardKinds";
 import { usePageScroller } from "./pageScroller";
+import { MapCardDataProvider } from "./mapCardData";
 
 /** Space between cells, in pixels. */
 const GAP_PX = 12;
@@ -422,7 +423,7 @@ export function CardGrid({
     queueMicrotask(() => clearOutRef.current(document.activeElement));
   }, [order]);
   return (
-    <>
+    <MapCardDataProvider on={cards.some((c) => c.kind === "map")}>
       <div
         ref={grid}
         data-testid="dashboard-grid"
@@ -471,7 +472,7 @@ export function CardGrid({
       <p data-testid="dashboard-announce" aria-live="polite" className="sr-only">
         {editing ? saying(t, said, cards, stuckId) : ""}
       </p>
-    </>
+    </MapCardDataProvider>
   );
 }
 
@@ -808,7 +809,12 @@ function CardBox({
             }}
           />
         ) : setUp && View ? (
-          <View card={card} grows={grows} />
+          <View
+            card={card}
+            grows={grows}
+            editing={editing}
+            onChoices={(choices) => actions.update(card.id, { choices })}
+          />
         ) : (
           <div data-testid="card-not-set-up" className="flex min-w-0 flex-col items-start gap-2">
             <p className="min-w-0 text-muted-foreground">{t.dashboard.card_not_set_up}</p>

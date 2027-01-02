@@ -6,6 +6,7 @@
 // ("640–580 BCE"), with its ✕.
 import { useMemo, useState, type FocusEvent, type ReactNode } from "react";
 import { CalendarClock, Check, MapPin } from "lucide-react";
+import type { DocSummary } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { fold } from "@/lib/names";
 import type { PeriodFields, YearText } from "@/lib/usePeriodFields";
@@ -94,18 +95,6 @@ export function PlaceList() {
   const s = useStore();
   const t = useT();
   const pf = s.periodFilter;
-  const [q, setQ] = useState("");
-  const places = useMemo(
-    () =>
-      s.docs
-        .filter((d) => d.type === "place")
-        .sort((a, b) => a.title.localeCompare(b.title)),
-    [s.docs],
-  );
-  const shown = useMemo(() => {
-    const needle = fold(q.trim());
-    return needle ? places.filter((p) => fold(p.title).includes(needle)) : places;
-  }, [places, q]);
   const toggle = (id: string) =>
     s.setPeriodFilter({
       ...pf,
@@ -114,29 +103,71 @@ export function PlaceList() {
         : [...pf.places, id],
     });
   return (
+    <DocChoiceList
+      docs={s.docs.filter((d) => d.type === "place")}
+      selected={pf.places}
+      onToggle={toggle}
+      placeholder={t.period_places_search}
+      none={t.period_places_none}
+      testid="period-place"
+      searchTestid="period-places-search"
+    />
+  );
+}
+
+/**
+ * A searchable list of documents, each turned on or off by a click: the
+ * shared filter's Places, and a Map card's Places and Characters (spec #627).
+ * By title, folded for the search.
+ */
+export function DocChoiceList({
+  docs,
+  selected,
+  onToggle,
+  placeholder,
+  none,
+  testid,
+  searchTestid,
+}: {
+  docs: DocSummary[];
+  selected: string[];
+  onToggle: (id: string) => void;
+  placeholder: string;
+  /** Said when nothing matches the search. */
+  none: string;
+  /** Each option is `${testid}-option`. */
+  testid: string;
+  searchTestid: string;
+}) {
+  const [q, setQ] = useState("");
+  const sorted = useMemo(() => [...docs].sort((a, b) => a.title.localeCompare(b.title)), [docs]);
+  const shown = useMemo(() => {
+    const needle = fold(q.trim());
+    return needle ? sorted.filter((p) => fold(p.title).includes(needle)) : sorted;
+  }, [sorted, q]);
+  return (
     <>
       <Input
-        data-testid="period-places-search"
+        data-testid={searchTestid}
         value={q}
         onChange={(e) => setQ(e.currentTarget.value)}
-        placeholder={t.period_places_search}
+        placeholder={placeholder}
+        aria-label={placeholder}
         className="h-8 text-xs"
       />
       <div className="thin-scroll flex max-h-60 min-w-0 flex-col overflow-auto">
-        {shown.length === 0 && (
-          <p className="p-2 text-xs text-muted-foreground">{t.period_places_none}</p>
-        )}
+        {shown.length === 0 && <p className="p-2 text-xs text-muted-foreground">{none}</p>}
         {shown.map((p) => {
-          const on = pf.places.includes(p.id);
+          const on = selected.includes(p.id);
           return (
             <button
               key={p.id}
               type="button"
-              data-testid="period-place-option"
+              data-testid={`${testid}-option`}
               data-id={p.id}
               data-on={on ? "true" : "false"}
               aria-pressed={on}
-              onClick={() => toggle(p.id)}
+              onClick={() => onToggle(p.id)}
               className="flex min-w-0 items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-accent"
             >
               <Check className={on ? "size-3.5 shrink-0" : "size-3.5 shrink-0 opacity-0"} />

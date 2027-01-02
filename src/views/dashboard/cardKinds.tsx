@@ -4,15 +4,20 @@
 // this order; a card whose kind is not here (written by a newer app) still
 // shows its title and can be moved or removed, its choices kept untouched.
 import type { ComponentType } from "react";
-import { FileText, List, type LucideIcon } from "lucide-react";
+import { FileText, List, MapPin, type LucideIcon } from "lucide-react";
 import type { DashboardCard, DocSummary } from "@/lib/api";
 import type { Dict } from "@/i18n/en";
 import { DocumentCardHeading, DocumentCardSetup, DocumentCardView, documentCardName, pageOf } from "./DocumentCard";
 import { ListCardSetup, ListCardView, listCardIsSetUp, listCardName } from "./ListCard";
+import { MapCardSetup, MapCardView, mapCardIsSetUp } from "./MapCard";
 
 /** What a kind's `View` is given: a card that is set up. Read only. */
 export interface CardViewProps {
   card: DashboardCard;
+  /** The Dashboard is in Edit: a kind may offer choices made on what it shows (a Map card's view). */
+  editing?: boolean;
+  /** Save these as the card's choices (they replace the old ones), from what it shows, in Edit. */
+  onChoices?: (choices: Record<string, unknown>) => void;
   /**
    * The card takes its content's height and the page scrolls through it: a
    * kind that `growsInColumn`, in the one-column layout. Else the card has
@@ -88,7 +93,20 @@ const listKind: CardKind = {
   growsInColumn: true,
 };
 
+/**
+ * A Map card shows the Places its own filters choose, on a live Map
+ * (`MapCard.tsx`, spec #627); set up once anything is chosen.
+ */
+const mapKind: CardKind = {
+  id: "map",
+  icon: MapPin,
+  label: (t) => t.dashboard.kinds.map,
+  isSetUp: (card) => mapCardIsSetUp(card.choices),
+  View: MapCardView,
+  Setup: MapCardSetup,
+};
+
 /** Every kind, in Add card's order. */
-export const CARD_KINDS: readonly CardKind[] = [documentKind, listKind];
+export const CARD_KINDS: readonly CardKind[] = [documentKind, listKind, mapKind];
 
 export const cardKind = (id: string): CardKind | undefined => CARD_KINDS.find((k) => k.id === id);
