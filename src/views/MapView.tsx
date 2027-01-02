@@ -25,6 +25,7 @@ import {
   filterPlaces,
   FIRST_VIEW,
   keepMapView,
+  type MapCamera,
   readMapView,
   viewAfterFilter,
   viewOf,
@@ -194,7 +195,17 @@ const SOUGHT_ZOOM = 7;
  * following, Border drawing or New Place here, and it never keeps its view as
  * the main Map's.
  */
-export function MapView({ cardFilters }: { cardFilters?: DashboardMapFilters } = {}) {
+export function MapView({
+  cardFilters,
+  cardView = null,
+  onMap,
+}: {
+  cardFilters?: DashboardMapFilters;
+  /** A card's view set in Edit: it opens there rather than on everything it shows. */
+  cardView?: MapCamera | null;
+  /** The map once made, and null once it is gone: a card takes its still picture from it. */
+  onMap?: (m: MlMap | null) => void;
+} = {}) {
   const s = useStore();
   const t = useT();
   const lang = useLang();
@@ -250,8 +261,12 @@ export function MapView({ cardFilters }: { cardFilters?: DashboardMapFilters } =
   // it opens on the view kept for the Vault (or the first view), and moves only
   // when they change.
   const fittedFor = useRef<string | null>(null);
-  // A Map card has made its first fit, on what it shows.
+  // A Map card has made its first fit, on what it shows, or opened on its set view.
   const cardFitted = useRef(false);
+  const cardViewNow = useRef(cardView);
+  cardViewNow.current = cardView;
+  const onMapNow = useRef(onMap);
+  onMapNow.current = onMap;
   // The Vault the Map was opened in: its view is kept under that Vault's root.
   const vaultRoot = useRef(s.info?.root ?? null);
   // A Place's card (PLAN §48, CONTEXT.md: Map): a click on its pin or its
@@ -488,6 +503,8 @@ export function MapView({ cardFilters }: { cardFilters?: DashboardMapFilters } =
   // What the Map's own filters and the Period keep, as one value: the view may
   // move when it changes (`viewAfterFilter`), never while the slider is held.
   const isCard = !!cardFilters;
+  // Everything a card's pins and Borders are drawn from is read.
+  const cardDataIn = isCard && !!(placesData && factsData && journeysData && datedData) && bordersSettled;
   const filterKey = filterKeyOf(mf, pf) + (cardFilters ? JSON.stringify(cardFilters.characters) : "");
   const [sliding, setSliding] = useState(false);
 
@@ -571,6 +588,8 @@ export function MapView({ cardFilters }: { cardFilters?: DashboardMapFilters } =
   // What a change of filter may move the view to: the pins its filters show, a
   // drawn route's Stops among them (not a Place Show on map or the search went to).
   const matches = useMemo(() => positionsOf(byFilters), [byFilters]);
+  const matchesNow = useRef(matches);
+  matchesNow.current = matches;
 
   // Stops belong to a route, so they wear its colour rather than the Place one.
   const routeColorOf = useMemo(() => {
@@ -656,7 +675,9 @@ export function MapView({ cardFilters }: { cardFilters?: DashboardMapFilters } =
       // The view left in this Vault, or Israel and the Jordan valley the first time.
       // A card opens on what it shows (the first fit), never on the main Map's view.
       const root = (vaultRoot.current = cardFilters ? null : (s.info?.root ?? null));
-      const kept = root ? readMapView(root) : null;
+      // A card's set view stands in for the fit (`cardFitted`).
+      const kept = cardFilters ? cardViewNow.current : root ? readMapView(root) : null;
+      cardFitted.current = !!(cardFilters && kept);
       const view = kept
         ? { center: [kept.center[1], kept.center[0]] as [number, number], zoom: kept.zoom }
         : { bounds: lngLatBounds(FIRST_VIEW) };
@@ -734,7 +755,9 @@ export function MapView({ cardFilters }: { cardFilters?: DashboardMapFilters } =
     document.fonts?.ready.then(() => pins.current?.relabel()).catch(() => {});
     setZoom(m.getZoom());
     setReady(true);
+    onMapNow.current?.(m);
     return () => {
+      onMapNow.current?.(null);
       keep();
       ro.disconnect();
       pins.current?.destroy();
@@ -751,6 +774,7 @@ export function MapView({ cardFilters }: { cardFilters?: DashboardMapFilters } =
       fittedFor.current = null;
       cardFitted.current = false;
       delete el.dataset.ready;
+      delete el.dataset.cardDrawn;
       setReady(false);
     };
   }, []);
@@ -860,14 +884,15 @@ export function MapView({ cardFilters }: { cardFilters?: DashboardMapFilters } =
     // The Map opens where it was left; a change of filter moves it only when
     // none of what they keep is on screen, and the slider's drag counts as one
     // change, once it is let go.
-    // A card opens with everything it shows in view, once what it shows is read.
-    if (isCard && !cardFitted.current) {
+    // A card opens with everything it shows in view, once what it shows is
+    // read, unless it opened on its set view; `data-card-drawn` then says its
+    // pins stand for what it shows, for its still picture.
+    if (isCard && cardDataIn && !cardFitted.current) {
+      cardFitted.current = true;
       const box = viewOf(matches);
-      if (box) {
-        cardFitted.current = true;
-        m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 0 });
-      }
+      if (box) m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 0 });
     }
+    if (isCard && cardDataIn && host.current) host.current.dataset.cardDrawn = "true";
     if (fittedFor.current === null) fittedFor.current = filterKey;
     else if (!sliding && fittedFor.current !== filterKey) {
       fittedFor.current = filterKey;
@@ -1034,7 +1059,23 @@ export function MapView({ cardFilters }: { cardFilters?: DashboardMapFilters } =
       });
     }
     ms.set([...arrows, ...events]);
-  }, [ready, isCard, shown, groups, marks, matches, filterKey, sliding, routes, routeColorOf, numbersOf, currentPlace, skinTick, kindById, mf.colorBy, mf.colored, facts, factById, ofIds, t, lang]);
+  }, [ready, isCard, cardDataIn, shown, groups, marks, matches, filterKey, sliding, routes, routeColorOf, numbersOf, currentPlace, skinTick, kindById, mf.colorBy, mf.colored, facts, factById, ofIds, t, lang]);
+
+  // A view set or dropped in Edit moves a card that is open: there, or onto
+  // everything it shows.
+  const cardViewKey = cardView ? JSON.stringify(cardView) : "";
+  const cardViewShown = useRef(cardViewKey);
+  useEffect(() => {
+    const m = map.current;
+    if (!isCard || !ready || !m || cardViewShown.current === cardViewKey) return;
+    cardViewShown.current = cardViewKey;
+    const v = cardViewNow.current;
+    if (v) m.jumpTo({ center: [v.center[1], v.center[0]], zoom: v.zoom });
+    else {
+      const box = viewOf(matchesNow.current);
+      if (box) m.fitBounds(lngLatBounds(box), { maxZoom: FIT_MAX_ZOOM, duration: 400 });
+    }
+  }, [isCard, ready, cardViewKey]);
 
   // The zoom the pins are grouped for, as `data-zoom` writes it, once they are
   // drawn (the effect above runs first): tests wait for the two to agree.

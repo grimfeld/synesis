@@ -13,6 +13,10 @@ import { MapCardSetup, MapCardView, mapCardIsSetUp } from "./MapCard";
 /** What a kind's `View` is given: a card that is set up. Read only. */
 export interface CardViewProps {
   card: DashboardCard;
+  /** The Dashboard is in Edit: a kind may offer choices made on what it shows (a Map card's view). */
+  editing?: boolean;
+  /** Save these as the card's choices (they replace the old ones), from what it shows, in Edit. */
+  onChoices?: (choices: Record<string, unknown>) => void;
 }
 
 /** What a kind's `Setup` is given, shown in the card's body in Edit. */

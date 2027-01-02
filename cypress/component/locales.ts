@@ -6,7 +6,7 @@
 // The cases of both languages: locales.en.cy.ts and locales.fr.cy.ts each run
 // this file in their own, so the two go side by side.
 import { expectNoOverflow } from "../support/layout";
-import { mapSettled, openClusterList, revealPin, withoutWebGL2 } from "../support/map";
+import { mapSettled, mapSettledAt, openClusterList, revealPin, withoutWebGL2 } from "../support/map";
 import { emptyLand, holdOnMap } from "../support/mapPoint";
 import { eventSheet, eventsLane, laneOf, pickSheet, subjects, unseeWheelHint } from "../support/timeline";
 import { en } from "../../src/i18n/en";
@@ -240,6 +240,49 @@ describe("Locale layout", () => {
           cy.get("[data-testid=nav-dashboards]").click();
           cy.get("[data-testid=dashboards-empty]").should("be.visible");
           cy.get("[data-testid=dashboards-new]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
+      // Map cards on a page (spec #627, ticket #630): the line that says a tap
+      // moves the map, Enlarge, in Edit the line to keep the view and Show
+      // everything, and the enlarged Map with a long title, at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps Map cards inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const title = "Paul's journeys, from Antioch to Rome";
+          cy.docByTitle<{ id: string }>("Rome").then((rome) =>
+            cy.bridge<{ summary: { id: string; path: string } }>("create_document", { docType: "dashboard", title, fields: {} }).then(({ summary }) => {
+              const card = (id: string, y: number, cardTitle: string, choices: Record<string, unknown>) => ({ id, kind: "map", title: cardTitle, x: 0, y, w: 4, h: 3, choices });
+              cy.task("file:write", {
+                path: `${VAULT}/${summary.path.replace(/\.md$/, ".dashboard.json")}`,
+                text: JSON.stringify({
+                  page: summary.id,
+                  cards: [
+                    card("a", 0, "The congregations Paul wrote to, in the order of his letters, from Thessalonica to Rome", { places: [rome.id] }),
+                    card("b", 3, "", { places: [rome.id], view: { center: [41.9, 12.5], zoom: 6 } }),
+                  ],
+                }),
+              });
+            }),
+          );
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=map-card-wake]").first().should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=dashboard-edit]").click();
+          cy.get("[data-testid=map-card-view]").should("have.length", 2).first().should("be.visible");
+          expectNoOverflow();
+          // Woken in Edit: Keep this view beside Show everything.
+          cy.get("[data-testid=dashboard-card][data-card-id=b] [data-testid=map-card-wake]").scrollIntoView().click();
+          cy.get("[data-testid=dashboard-card][data-card-id=b] [data-testid=map-card-map]").should("have.attr", "data-phase", "live");
+          cy.get("[data-testid=dashboard-card][data-card-id=b] [data-testid=map-card-keep-view]").should("be.visible");
+          cy.get("[data-testid=dashboard-card][data-card-id=b] [data-testid=map-card-fit-all]").should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=dashboard-edit]").click();
+          cy.get("[data-testid=dashboard-card][data-card-id=a] [data-testid=map-card-enlarge]").scrollIntoView().click();
+          cy.get("[data-testid=map-card-enlarged]").should("be.visible");
+          mapSettledAt("[data-testid=map-card-enlarged] [data-testid=map]");
           expectNoOverflow();
         });
       }

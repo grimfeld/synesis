@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { BibleDate, DatedProperty, DocSummary, DocType, Journey, PlaceTie } from "../api";
 import type { PlaceFacts } from "../map";
-import { dashboardMapFiltersOf, dashboardMapMatch, NO_DASHBOARD_MAP_FILTERS, type DashboardMapFilters } from "../dashboardMap";
+import { dashboardMapFiltersOf, dashboardMapMatch, dashboardMapViewOf, NO_DASHBOARD_MAP_FILTERS, type DashboardMapFilters } from "../dashboardMap";
 
 function doc(id: string, type: DocType, at: [number, number] | null = type === "place" ? [31, 35] : null): DocSummary {
   return {
@@ -201,5 +201,23 @@ describe("dashboardMapFiltersOf", () => {
     });
     expect(dashboardMapFiltersOf({})).toEqual(NO_DASHBOARD_MAP_FILTERS);
     expect(dashboardMapFiltersOf({ period: "soon" }).period).toBeNull();
+  });
+});
+
+describe("dashboardMapViewOf", () => {
+  it("reads the view set in Edit, centre as latitude then longitude", () => {
+    expect(dashboardMapViewOf({ places: ["rome"], view: { center: [41.9, 12.5], zoom: 6 } })).toEqual({ center: [41.9, 12.5], zoom: 6 });
+  });
+
+  it("is null without a view, or with one a hand edit broke: the card fits what it shows", () => {
+    expect(dashboardMapViewOf({ places: ["rome"] })).toBeNull();
+    expect(dashboardMapViewOf(undefined)).toBeNull();
+    expect(dashboardMapViewOf({ view: { center: [120, 12.5], zoom: 6 } })).toBeNull();
+    expect(dashboardMapViewOf({ view: { center: [41.9], zoom: 6 } })).toBeNull();
+    expect(dashboardMapViewOf({ view: "rome" })).toBeNull();
+  });
+
+  it("is never one of the card's filters", () => {
+    expect(dashboardMapFiltersOf({ view: { center: [41.9, 12.5], zoom: 6 } })).toEqual(NO_DASHBOARD_MAP_FILTERS);
   });
 });
