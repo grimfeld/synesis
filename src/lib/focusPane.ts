@@ -78,3 +78,15 @@ export function focusShownTab(fromRow: boolean) {
     else if (!document.activeElement || document.activeElement === document.body) focusPane();
   });
 }
+
+/**
+ * Before the tab shown changes from the keyboard (spec #642): what holds the
+ * focus lets it go first, so a title or a date being typed commits on its
+ * blur rather than being unmounted with its tab, which loses what was typed.
+ * Returns what held the focus.
+ */
+export function leaveFocus(): Element | null {
+  const held = document.activeElement;
+  if (held instanceof HTMLElement && held !== document.body) held.blur();
+  return held;
+}

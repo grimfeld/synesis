@@ -61,7 +61,7 @@ import { SOURCE_URL, openExternal } from "@/lib/links";
 import { toast } from "sonner";
 import { whenBoard } from "@/lib/activeBoard";
 import { openStudyNote } from "@/lib/openStudyNote";
-import { focusOpenedPane, focusShownTab } from "@/lib/focusPane";
+import { focusOpenedPane, focusShownTab, leaveFocus } from "@/lib/focusPane";
 import {
   EDITOR_COMMANDS,
   getActiveEditor,
@@ -170,9 +170,12 @@ export function tabCommands(
   // the system's own app switcher on macOS). Caught before the editor, so it
   // works while typing; offered only with two tabs, so with one the key goes
   // where it went before tabs.
+  // Each change first takes the focus from what holds it (`leaveFocus`), so
+  // a title being typed is kept.
   const cycle = (step: 1 | -1) => () => {
+    const from = leaveFocus();
     s.dispatchPanes({ type: "cycleTab", step });
-    focusOpenedPane();
+    focusOpenedPane(from);
   };
   const going: Command[] =
     s.tabs.tabs.length < 2
@@ -208,8 +211,9 @@ export function tabCommands(
       shortcut: "Mod+T",
       keywords: "tab new open another arrangement panes",
       run: () => {
+        const from = leaveFocus();
         s.dispatchPanes({ type: "newTab" });
-        focusOpenedPane();
+        focusOpenedPane(from);
       },
     },
     ...going,
@@ -226,7 +230,7 @@ export function tabCommands(
       inAppMenu: true,
       keywords: "tab close remove",
       run: () => {
-        const fromRow = !!document.activeElement?.closest("[data-testid=tab-row]");
+        const fromRow = !!leaveFocus()?.closest("[data-testid=tab-row]");
         s.dispatchPanes({ type: "closeTab" });
         focusShownTab(fromRow);
       },

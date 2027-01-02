@@ -181,6 +181,23 @@ describe("Tabs", () => {
     cy.focused().should("not.match", "body");
   });
 
+  it("keeps a title being typed when the tab changes from the keyboard", () => {
+    cy.openDoc("Endurance in trials");
+    cy.runCommand(en.tab_new);
+    cy.get(tab(0)).click();
+    cy.get(`${pane(0)} [data-testid=doc-title]`).clear().type("Endurance renamed");
+    // Ctrl+Tab from the title itself: the tab changes before the title loses the focus.
+    cy.get(`${pane(0)} [data-testid=doc-title]`).trigger("keydown", {
+      eventConstructor: "KeyboardEvent",
+      key: "Tab",
+      code: "Tab",
+      ctrlKey: true,
+    });
+    cy.get(tab(1)).should("have.attr", "aria-selected", "true");
+    cy.get(tab(0)).should("have.attr", "aria-label", "Endurance renamed").click();
+    cy.get(`${pane(0)} [data-testid=doc-title]`).should("have.value", "Endurance renamed");
+  });
+
   it("hides the row and the button where two Panes don't fit, losing no tab", () => {
     cy.openDoc("Endurance in trials");
     cy.runCommand(en.tab_new);
