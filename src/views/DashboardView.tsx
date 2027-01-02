@@ -165,7 +165,7 @@ export function DashboardView({ id }: { id: string }) {
   const width = cards.dashboard?.cards.length ? "max-w-6xl" : "max-w-(--prose-width)";
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col" data-testid="dashboard-page">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col" data-testid="dashboard-page" data-id={sum.id}>
       <header className="flex h-12 shrink-0 items-center gap-1 border-b bg-background px-3">
         <SidebarTrigger className="-ml-1" />
         {!isMobile && (

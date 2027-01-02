@@ -1,14 +1,16 @@
 // How the Timeline filters are set, shown and saved (PLAN §16.5): the hidden
 // Lanes per Vault, the kinds and modes per Device.
 import { describe, expect, it, vi } from "vitest";
-import type { DocSummary, DocType, EventCharacters } from "../api";
+import type { DatedProperty, DocSummary, DocType, EventCharacters } from "../api";
 import { matchedLanes, NO_FILTERS, type Filters } from "../timeline";
 import {
   hideLane,
   inOrder,
+  onTimeline,
   openInTimeline,
   TIMELINE_TYPES,
   timelineFilterSetter,
+  timelineRows,
   withKnownLanes,
 } from "../timelineFilters";
 import { pickedLane } from "../timelinePick";
@@ -232,5 +234,32 @@ describe("inOrder", () => {
     await expect(save(["timothy"])).rejects.toThrow("disk full");
     await expect(save(["timothy", "paul"])).resolves.toBeUndefined();
     expect(calls).toBe(2);
+  });
+});
+
+describe("onTimeline", () => {
+  // Until #669 gives Artifacts their section, an Artifact's Made is no Lane,
+  // and the Timeline opens as it did before there were Artifacts (spec #667).
+  const row = (type: DocType, id: string) =>
+    ({ doc: { id, type, title: id }, name: "made", text: "c. 125 BCE", year: -124 }) as unknown as DatedProperty;
+
+  it("leaves the Artifacts' Dates out and keeps every other kind's", () => {
+    const rows = [row("character", "paul"), row("artifact", "scroll"), row("event", "flood"), row("concept", "faith")];
+    expect(onTimeline({ rows, docTags: [] }).rows.map((r) => r.doc.id)).toEqual(["paul", "flood", "faith"]);
+  });
+
+  it("leaves the Tags only an Artifact carries out of the Tag chips", () => {
+    const rows = [row("character", "paul"), row("artifact", "scroll")];
+    const docTags = [
+      { doc: "paul", tag: "apostles" },
+      { doc: "scroll", tag: "qumran" },
+    ];
+    expect(onTimeline({ rows, docTags }).docTags).toEqual([{ doc: "paul", tag: "apostles" }]);
+  });
+
+  it("gives the Map's Period slider the same rows, so an Artifact's Made stretches neither", () => {
+    const rows = [row("character", "paul"), row("artifact", "scroll"), row("journey", "exodus")];
+    expect(timelineRows(rows).map((r) => r.doc.id)).toEqual(["paul", "exodus"]);
+    expect(timelineRows(rows)).toEqual(onTimeline({ rows, docTags: [] }).rows);
   });
 });

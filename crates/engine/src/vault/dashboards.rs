@@ -76,6 +76,32 @@ impl Vault {
         write_atomic(&abs, &text)
     }
 
+    /// The Dashboards with a card set to the page `id` ([`Dashboard::is_about`]),
+    /// by title. Read from each cards file on every ask: the files are never
+    /// indexed, and cards hold ids, so a rename of the page or of a
+    /// Dashboard changes nothing, and a deleted one is simply not there. A
+    /// file that cannot be read, or that iCloud has evicted, leaves its
+    /// Dashboard out rather than failing the page that asks.
+    pub fn dashboards_about(&self, id: &str) -> Result<Vec<DocSummary>> {
+        if self.index.get(id)?.is_none() {
+            return Ok(vec![]);
+        }
+        let mut out = Vec::new();
+        for page in self.index.list(Some(DocType::Dashboard))? {
+            let Ok(abs) = self.abs(&dashboard::cards_path(&page.path)) else {
+                continue;
+            };
+            if cloud::is_evicted(&abs) {
+                continue;
+            }
+            if read_cards(&abs).is_some_and(|d| d.is_about(id)) {
+                out.push(page);
+            }
+        }
+        out.sort_by(|a, b| crate::index::natural_cmp(&a.title, &b.title));
+        Ok(out)
+    }
+
     /// Fold an outside edit of a cards file into its Dashboard (the
     /// watcher's half of `read_dashboard`), card by card. Returns the page
     /// when its cards changed; `None` for a file that pairs with no

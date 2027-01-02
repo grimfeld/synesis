@@ -115,7 +115,7 @@ Previews and Run a branch. Previews come from the project's own CD: ship finds t
 command that starts the app locally and the URL it serves (`` `<command>` at `<url>` ``, or "none"), for ship to open
 the app when there is no preview.
 
-- **Previews:** Vercel preview deployments on every branch push: the web test build (project `synesis`) and the landing page (project `synesis-site`)
+- **Previews:** none. Vercel deploys `main` only (`git.deploymentEnabled` in `vercel.json` and `site/vercel.json`)
 - **Run a branch:** `git fetch origin <branch> && git worktree add ../try-<branch> FETCH_HEAD && cd ../try-<branch> && npm ci && npm run tauri dev`
 - **Serve:** `npm run dev:web` at `http://localhost:1420`
 

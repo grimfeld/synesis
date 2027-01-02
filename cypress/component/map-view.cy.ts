@@ -201,4 +201,23 @@ describe("Map: when a filter moves the view", () => {
       expect(lon, "on Zed North").to.be.closeTo(12.5, 0.5);
     });
   });
+
+  it("keeps the time slider to the Timeline's years, whatever an Artifact's Made says", () => {
+    /** The Period slider's years, first to last, as `min..max`. */
+    const extent = () => {
+      cy.runCommand("Go to Map");
+      mapSettled();
+      cy.get("[data-testid=period]").click();
+      cy.closePopover();
+      return cy
+        .get("[data-testid=period-slider-from]")
+        .then(($h) => `${$h.attr("aria-valuemin")}..${$h.attr("aria-valuemax")}`);
+    };
+    extent().then((before) => {
+      // An Artifact is not on the Timeline (spec #667), so its Made widens nothing.
+      cy.bridge("create_document", { docType: "artifact", title: "Far Shard", fields: { made: "9000 BCE" } });
+      cy.openApp();
+      extent().should("equal", before);
+    });
+  });
 });

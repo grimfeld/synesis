@@ -13,6 +13,7 @@ import { en } from "../../src/i18n/en";
 import { VIEW_KINDS } from "../../src/lib/views";
 import { fr } from "../../src/i18n/fr";
 import { VAULT } from "../support/engine";
+import { dashboardAbout } from "../support/dashboards";
 
 const named = /^locales\.(en|fr)\.cy\.ts$/.exec(Cypress.spec.name)?.[1] as "en" | "fr" | undefined;
 if (!named) throw new Error(`no language in the spec's name: ${Cypress.spec.name}`);
@@ -148,6 +149,40 @@ describe("Locale layout", () => {
           cy.get("[data-testid=hub-type-line]").should("have.text", (lang === "en" ? en : fr).translation.original_text);
           cy.get("[data-testid=hub-translation-original]").scrollIntoView().should("be.visible");
           fillsWidth("[data-testid=hub-translation-language-input]", "[data-testid=hub-translation]");
+          expectNoOverflow();
+        });
+      }
+
+      // An Artifact's page (spec #667): a long title, a long kept-at and a
+      // long Holds list wrap, in one column, at 390px and on the narrowest
+      // phone, 320px; the empty facts' Add buttons stay inside it too.
+      for (const width of [390, 320]) {
+        it(`keeps an Artifact's page inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const title = "The Great Isaiah Scroll from the first cave at Qumran, with its corrections in a second hand";
+          cy.bridge("create_document", {
+            docType: "artifact",
+            title,
+            fields: {
+              kind: "manuscript",
+              kept_at: "The Shrine of the Book, Israel Museum, Jerusalem, in a facsimile under glass",
+              url: "https://www.imj.org.il/en/wings/shrine-book/the-great-isaiah-scroll-and-its-many-corrections",
+              holds: [
+                "Isaiah 1:1-31, 2:1-22, 3:1-26, 4:1-6, 5:1-30, 6:1-13, 7:1-25, 8:1-23",
+                "Isaiah",
+                "Notesinthemarginbyalaterscribewhowrotewithoutanyspacesbetweenthewords",
+                "a colophon in the scribe's own words, partly lost at the foot of the last column",
+              ],
+            },
+          });
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=hub-artifact-holds-item]").should("have.length", 4);
+          cy.get("[data-testid=hub-artifact-made-add]").should("be.visible");
+          const facts = "[data-testid=hub-artifact-facts]";
+          fillsWidth("[data-testid=hub-artifact-holds]", facts);
+          fillsWidth("[data-testid=hub-artifact-made]", facts);
+          cy.get("[data-testid=hub-artifact-url-open]").scrollIntoView().should("be.visible");
           expectNoOverflow();
         });
       }
@@ -311,6 +346,29 @@ describe("Locale layout", () => {
         });
       }
 
+      // Artifacts around the app (spec #667): the sidebar's Artifacts group
+      // with a long title in it, and the Graph's filters with Artifacts among
+      // them, at 390px and on the narrowest phone, 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the sidebar's Artifacts and the Graph's filters inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          cy.bridge("create_document", {
+            docType: "artifact",
+            title: "The ossuary inscribed with the name of Caiaphas, from a burial cave south of the Old City",
+            fields: { kind: "inscription" },
+          });
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=group-artifact]").should("contain", lang === "fr" ? "Artefacts" : "Artifacts").click();
+          cy.contains("[data-testid=doc-item]", "Caiaphas").should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=nav-graph]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          cy.get("[data-testid=graph-type-artifact]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // The Dashboards list (spec #614): long titles, and with none, the
       // sentence saying so and New Dashboard, at 390px and 320px.
       for (const width of [390, 320]) {
@@ -437,6 +495,26 @@ describe("Locale layout", () => {
         cy.get("[data-testid=date-input-born]").should("be.visible");
         expectNoOverflow();
       });
+
+      // The Dashboards line on a Source's and a Subject's page (spec #634):
+      // its label, "Nouveau Tableau" offered alone with none, and long
+      // Dashboard names that end in an ellipsis inside the line beside it, at
+      // 390px and at 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the Dashboards line inside a Source's and a Subject's page at ${width}px`, () => {
+          cy.viewport(width, 844);
+          cy.openDoc("Endurance");
+          cy.get("[data-testid=hub-dashboard-new]").should("be.visible");
+          expectNoOverflow();
+          dashboardAbout("Une étude approfondie de l’endurance chrétienne face aux épreuves", "Jesus, the Way");
+          dashboardAbout("Lecture suivie", "Jesus, the Way");
+          cy.openApp();
+          cy.openDoc("Jesus, the Way");
+          cy.get("[data-testid=hub-dashboard]").should("have.length", 2);
+          cy.get("[data-testid=hub-dashboard-new]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
 
       // "Ajouter naissance et mort", the menu beside "Dates", and the refusal
       // of a name the Vault types otherwise, at 390px (the Add Date control).

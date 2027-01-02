@@ -13,6 +13,7 @@ import {
   ArrowRightToLine,
   BookOpenText,
   BookPlus,
+  Amphora,
   CircleHelp,
   Code,
   Download,
@@ -65,6 +66,7 @@ import { SOURCE_URL, openExternal } from "@/lib/links";
 import { toast } from "sonner";
 import { whenBoard } from "@/lib/activeBoard";
 import { openStudyNote } from "@/lib/openStudyNote";
+import { offersNewDashboard, runNewDashboard } from "@/lib/newDashboard";
 import { focusOpenedPane, focusShownTab, leaveFocus } from "@/lib/focusPane";
 import {
   EDITOR_COMMANDS,
@@ -99,6 +101,7 @@ export interface Command {
 }
 
 const TYPE_ICON: Partial<Record<DocType, LucideIcon>> = {
+  artifact: Amphora,
   composition: PenLine,
   dashboard: LayoutDashboard,
   translation: Languages,
@@ -643,6 +646,22 @@ export function useCommands(): Command[] {
         });
       }
     }
+    // New Dashboard about the page being read (spec #634): the Dashboards
+    // line's button, for the palette; not in the page's header, full on a phone.
+    if (s.view.kind === "doc") {
+      const doc = s.docsById.get(s.view.id);
+      if (doc && offersNewDashboard(doc.type))
+        list.push({
+          id: "doc.new_dashboard",
+          title: t.dashboard.new_about,
+          group: "create",
+          icon: LayoutDashboard,
+          keywords: `${t.types_plural.dashboard} dashboard study card list notes clippings`,
+          run: () => {
+            void runNewDashboard(s, doc);
+          },
+        });
+    }
     // "Move to folder…" (PLAN §31): a Note or Composition into a Folder of
     // its type, through the Folder picker; the way on a phone, where there is
     // no drag.
@@ -798,6 +817,7 @@ export function knownCommandIds(creatable: DocType[] = CREATABLE_TYPES): string[
     "doc.show_in_family_tree",
     "board.export",
     "doc.duplicate",
+    "doc.new_dashboard",
     "doc.move_to_folder",
     "doc.capture",
     "source.studyNote",

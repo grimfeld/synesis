@@ -19,6 +19,7 @@ export type DocType =
   | "event"
   | "journey"
   | "translation"
+  | "artifact"
   | "dashboard"
   | "other";
 
@@ -391,6 +392,8 @@ export interface Graph {
 export interface SearchHit {
   doc: DocSummary;
   snippet: string;
+  /** Where `snippet` comes from: the page's text, or an Artifact's Kept at when only that matched. */
+  field: "text" | "kept_at";
 }
 
 /**
@@ -902,6 +905,21 @@ export type SiteEdit =
   /** Never the main one. */
   | { kind: "remove"; site: SiteRef };
 
+/** One item of an Artifact's Holds (`HeldInfo` in crates/engine/src/api.rs). */
+export interface HeldInfo {
+  /** The item as typed; shown as is when it is not read. */
+  text: string;
+  /** Whether the whole item reads as Passages. */
+  read: boolean;
+  /** Empty when the item is not read. */
+  passages: PassageInfo[];
+}
+
+/** What the engine reads of an Artifact's front matter (`ArtifactFacts` in crates/engine/src/api.rs). */
+export interface ArtifactFacts {
+  holds: HeldInfo[];
+}
+
 /** Which site an edit is about, as `api.placeSites` gave it. */
 export type SiteRef = Pick<PlaceSite, "name" | "lat" | "lon" | "main">;
 
@@ -1406,7 +1424,8 @@ export type Query =
   | { kind: "borders" }
   | { kind: "regions" }
   | { kind: "roughBorders" }
-  | { kind: "listCard"; choices: ListChoices };
+  | { kind: "listCard"; choices: ListChoices }
+  | { kind: "dashboardsAbout"; id: string };
 
 /** What the index answered: a tag and the value under it. */
 interface Answer {
@@ -1744,6 +1763,8 @@ export const api = {
   placeSites: (fm: string) => invoke<PlaceSites>("place_sites", { fm }),
   /** What an edit of its sites changes in that front matter. Writes nothing. */
   editPlaceSites: (fm: string, edit: SiteEdit) => invoke<PropertyChange[]>("edit_place_sites", { fm, edit }),
+  /** The kind and the Holds of the Artifact with this live front matter, fences included (ADR 0038). */
+  artifactFacts: (fm: string) => invoke<ArtifactFacts>("artifact_facts", { fm }),
   candidates: (id: string) => query<CandidateList>({ kind: "candidates", id }),
   getBoard: (id: string) => invoke<Board | null>("get_board", { id }),
   /** A Dashboard's cards, from the file beside its page (ADR 0035). Throws
@@ -1785,6 +1806,13 @@ export const api = {
   /** What a Dashboard's List card shows for its choices (spec #616). */
   listCard: (choices: ListChoices) =>
     query<ListCard>({ kind: "listCard", choices }),
+  /**
+   * The Dashboards with a card, of any kind, set to the page `id` (a List's
+   * Source or Subject, a Document's page), by title (spec #634). A plain link
+   * to the page doesn't count.
+   */
+  dashboardsAbout: (id: string) =>
+    query<DocSummary[]>({ kind: "dashboardsAbout", id }),
   /**
    * Every Clipping with the Citation it names, newest first (ADR 0013).
    * `sourceId` narrows to one Source, for its Hub's Clippings section.

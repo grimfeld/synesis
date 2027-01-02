@@ -180,6 +180,12 @@ export interface TieProperty {
   shape: TieShape;
 }
 
+/** Where an Artifact was made and where it was found (spec #667), by Property. */
+export const ARTIFACT_TIES: Record<"made_at" | "found_at", TieProperty> = {
+  made_at: { key: "made_at", type: "place", shape: {} },
+  found_at: { key: "found_at", type: "place", shape: {} },
+};
+
 /** A Translation's Made from (spec #686): its own section, `DescentSection`. */
 export const MADE_FROM: TieProperty = { key: "made_from", type: "translation", shape: { list: true } };
 
@@ -193,6 +199,7 @@ export const HUB_TIES: Partial<Record<DocType, TieProperty[]>> = {
     { key: "place", type: "place", shape: {} },
     { key: "characters", type: "character", shape: { list: true } },
   ],
+  artifact: [ARTIFACT_TIES.made_at, ARTIFACT_TIES.found_at],
   translation: [MADE_FROM],
 };
 

@@ -21,6 +21,7 @@ export const GRAPH_KINDS: DocType[] = [
   "event",
   "journey",
   "translation",
+  "artifact",
   "dashboard",
   "chapter",
 ];
