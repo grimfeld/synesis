@@ -4,10 +4,11 @@
 // this order; a card whose kind is not here (written by a newer app) still
 // shows its title and can be moved or removed, its choices kept untouched.
 import type { ComponentType } from "react";
-import { FileText, type LucideIcon } from "lucide-react";
+import { FileText, List, type LucideIcon } from "lucide-react";
 import type { DashboardCard, DocSummary } from "@/lib/api";
 import type { Dict } from "@/i18n/en";
 import { DocumentCardHeading, DocumentCardSetup, DocumentCardView, documentCardName, pageOf } from "./DocumentCard";
+import { ListCardSetup, ListCardView, listCardIsSetUp, listCardName } from "./ListCard";
 
 /** What a kind's `View` is given: a card that is set up. Read only. */
 export interface CardViewProps {
@@ -59,7 +60,21 @@ const documentKind: CardKind = {
   Heading: DocumentCardHeading,
 };
 
+/**
+ * A List card shows what matches a Source, Tags, a Subject and kinds of page,
+ * kept in its choices (`ListCard.tsx`, spec #616).
+ */
+const listKind: CardKind = {
+  id: "list",
+  icon: List,
+  label: (t) => t.dashboard.kinds.list,
+  isSetUp: listCardIsSetUp,
+  View: ListCardView,
+  Setup: ListCardSetup,
+  nameOf: listCardName,
+};
+
 /** Every kind, in Add card's order. */
-export const CARD_KINDS: readonly CardKind[] = [documentKind];
+export const CARD_KINDS: readonly CardKind[] = [documentKind, listKind];
 
 export const cardKind = (id: string): CardKind | undefined => CARD_KINDS.find((k) => k.id === id);

@@ -28,10 +28,20 @@ describe("Dashboards list", () => {
     cy.get("[data-testid=dashboard-page]").should("be.visible");
     // The row went with the list: the focus lands on the opened page's title.
     cy.get("[data-testid=dashboard-page] [data-testid=doc-title]").should("have.value", SAMPLE).and("have.focus");
-    // Its one card is a Document card showing the Note the introduction starts from.
-    cy.get("[data-testid=dashboard-card]").should("have.length", 1);
-    cy.get("[data-testid=dashboard-card] [data-testid=card-title]").should("have.text", "Gethsemane and prayer");
-    cy.get("[data-testid=dashboard-card] [data-testid=document-card] .cm-content").should("contain", "Gethsemane");
+    // A Document card showing the Note the introduction starts from, and a
+    // List card of the Notes and Clippings tagged prayer (spec #616).
+    cy.get("[data-testid=dashboard-card]").should("have.length", 2);
+    cy.get("[data-testid=dashboard-card][data-kind=document] [data-testid=card-title]").should("have.text", "Gethsemane and prayer");
+    cy.get("[data-testid=dashboard-card][data-kind=document] [data-testid=document-card] .cm-content").should("contain", "Gethsemane");
+    cy.get("[data-testid=dashboard-card][data-kind=list]").within(() => {
+      cy.get("[data-testid=list-card-item]").should(($i) => {
+        expect($i.length).to.equal(2);
+        expect([...$i].map((e) => e.getAttribute("data-type")).sort()).to.deep.equal(["clipping", "note"]);
+      });
+      cy.contains("[data-testid=list-card-open]", "Gethsemane and prayer").should("exist");
+      // A Clipping is known by its words: they are shown, as a Note's text is.
+      cy.get("[data-testid=list-card-item][data-type=clipping] .cm-content").should("contain", "In agony he kept praying");
+    });
   });
 
   it("puts the last used on this Device first, then the others by title", () => {
