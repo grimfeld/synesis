@@ -640,6 +640,32 @@ export interface Kinship {
   relations: CharacterRelation[];
 }
 
+/**
+ * One Made from link as written (CONTEXT.md, Descent). `doc` is null when no
+ * page has that name (a deleted parent, a page not yet written): show it as a
+ * missing page, as links are shown elsewhere.
+ */
+export interface MadeFrom {
+  target: string;
+  doc: DocSummary | null;
+}
+
+/** A Made from link the engine left out, and why. The file keeps it. */
+export type DescentLeftOut =
+  | { kind: "self_link"; target: string }
+  | { kind: "not_a_translation"; target: string; doc: DocSummary };
+
+/**
+ * One Translation's Descent: what it was made from (in the order written),
+ * the Translations made from it (read from the other side, by title), and
+ * the links left out. Empty for any page that is not a Translation.
+ */
+export interface Descent {
+  made_from: MadeFrom[];
+  made_from_it: DocSummary[];
+  left_out: DescentLeftOut[];
+}
+
 /** One Tag carried by a dated document: the Timeline's Tag filter (PLAN §17). */
 export interface DocTag {
   doc: string;
@@ -1332,6 +1358,7 @@ export type Query =
   | { kind: "docTags" }
   | { kind: "placeTies"; id: string | null }
   | { kind: "kinship" }
+  | { kind: "descent"; id: string }
   | { kind: "journeys" }
   | { kind: "placeFacts" }
   | { kind: "placesCiting"; book: number; chapter: number | null }
@@ -1610,6 +1637,8 @@ export const api = {
     query<PlaceTie[]>({ kind: "placeTies", id }),
   /** Every Kinship edge and Relation as written, with warnings; derive with `src/lib/kinship.ts`. */
   kinship: () => query<Kinship>({ kind: "kinship" }),
+  /** A Translation's Made from, the Translations made from it, and what was left out. */
+  descent: (id: string) => query<Descent>({ kind: "descent", id }),
   placeFacts: () => query<PlaceFact[]>({ kind: "placeFacts" }),
   /** The Places linked to by the documents citing a Chapter, or a whole Book
    * without `chapter`, by title: the Places of its page on the Map. */

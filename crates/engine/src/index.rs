@@ -2246,6 +2246,42 @@ impl Index {
         Ok(kinship)
     }
 
+    /// One Translation's Descent (CONTEXT.md; `descent::read`): its own
+    /// `made_from` links in the order written, and the Translations whose
+    /// `made_from` names it. Read from the links table, so a `made_from` the
+    /// schema types otherwise still yields its links. `None` for an unknown id.
+    pub fn descent(&self, id: &str) -> Result<Option<crate::descent::Descent>> {
+        let Some(page) = self.get(id)? else {
+            return Ok(None);
+        };
+        let mut st = self.conn.prepare(
+            "SELECT target FROM links WHERE from_id = ?1 AND property = ?2 ORDER BY start",
+        )?;
+        let own: Vec<String> = st
+            .query_map(params![id, crate::descent::MADE_FROM], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {SUMMARY_COLS}, l.target FROM links l JOIN documents d ON d.id = l.from_id \
+             WHERE d.type = 'translation' AND l.property = ?1 AND d.id <> ?2 \
+             ORDER BY lower(d.title), d.id, l.start"
+        ))?;
+        let naming: Vec<(DocSummary, String)> = st
+            .query_map(params![crate::descent::MADE_FROM, id], |r| {
+                Ok((row_summary(r)?, r.get("target")?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut memo: HashMap<String, Option<DocSummary>> = HashMap::new();
+        let resolve = |target: &str| -> Result<Option<DocSummary>> {
+            if let Some(d) = memo.get(target) {
+                return Ok(d.clone());
+            }
+            let d = self.resolve(target)?;
+            memo.insert(target.to_string(), d.clone());
+            Ok(d)
+        };
+        crate::descent::read(&page, own, naming, resolve).map(Some)
+    }
+
     fn events_by_title(&self) -> Result<Vec<DocSummary>> {
         let mut st = self.conn.prepare(&format!(
             "SELECT {SUMMARY_COLS} FROM documents d WHERE d.type = 'event' ORDER BY d.title"
