@@ -8,7 +8,7 @@
 // On a phone, and where the grid is too narrow (a narrow Pane, measured, not
 // the window), the cards stack in one column in the grid's reading order, and
 // Edit gives each buttons instead of the grip and the corner: up, down,
-// shorter, taller. On a computer the grip and the corner take the arrow keys
+// shorter, taller (none for a card as tall as its content). On a computer the grip and the corner take the arrow keys
 // too, and a live region says where the card went.
 import {
   useEffect,
@@ -415,24 +415,29 @@ function CardBox({
           >
             <ArrowDown />
           </IconButton>
-          <IconButton
-            label={t.dashboard.card_shorter}
-            size="icon"
-            data-testid="card-shorter"
-            disabled={box.h <= 1}
-            onClick={() => heightBy(-1, "card-shorter")}
-          >
-            <FoldVertical />
-          </IconButton>
-          <IconButton
-            label={t.dashboard.card_taller}
-            size="icon"
-            data-testid="card-taller"
-            disabled={box.h >= MAX_CARD_ROWS}
-            onClick={() => heightBy(1, "card-taller")}
-          >
-            <UnfoldVertical />
-          </IconButton>
+          {/* A card as tall as its content has no height to change. */}
+          {!grows && (
+            <>
+              <IconButton
+                label={t.dashboard.card_shorter}
+                size="icon"
+                data-testid="card-shorter"
+                disabled={box.h <= 1}
+                onClick={() => heightBy(-1, "card-shorter")}
+              >
+                <FoldVertical />
+              </IconButton>
+              <IconButton
+                label={t.dashboard.card_taller}
+                size="icon"
+                data-testid="card-taller"
+                disabled={box.h >= MAX_CARD_ROWS}
+                onClick={() => heightBy(1, "card-taller")}
+              >
+                <UnfoldVertical />
+              </IconButton>
+            </>
+          )}
         </div>
       )}
       <div

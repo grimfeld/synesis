@@ -883,6 +883,25 @@ describe("List card", () => {
     });
   });
 
+  it("offers no Shorter or Taller on a List card that grows to its list in one column, where they would change nothing", () => {
+    cy.viewport(390, 844);
+    makePage("note", "Short vigil", { tags: ["grown"] }, "Watch.\n");
+    openWithCards("Grown list", (page) => ({ page, cards: [listCard("c1", 0, 0, { tags: ["grown"] }), card("c2", 0, 4)] }));
+    items("c1").should("have.length", 1);
+    cy.get("[data-testid=dashboard-edit]").click();
+    cardEl("c1").find("[data-testid=card-move-up]").should("be.visible");
+    cardEl("c1").find("[data-testid=card-move-down]").should("be.visible");
+    cardEl("c1").find("[data-testid=card-shorter]").should("not.exist");
+    cardEl("c1").find("[data-testid=card-taller]").should("not.exist");
+    // A card that keeps its rows' height still has them.
+    cardEl("c2").find("[data-testid=card-taller]").should("be.visible");
+    // While Set up is open the card has its rows' height again, so they are back.
+    cardEl("c1").find("[data-testid=card-setup]").click();
+    cardEl("c1").find("[data-testid=card-taller]").should("be.visible");
+    cardEl("c1").find("[data-testid=list-card-cancel]").click();
+    cardEl("c1").find("[data-testid=card-taller]").should("not.exist");
+  });
+
   it("grows to its list in a narrow Pane on a computer too, and keeps its rows' height in the grid", () => {
     cy.viewport(1000, 800);
     manyNotes(3, "narrow");

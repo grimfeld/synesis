@@ -227,9 +227,10 @@ describe("Locale layout", () => {
           cy.get("[data-card-id=gone] [data-testid=list-card-missing]").scrollIntoView().should("be.visible");
           expectNoOverflow();
           cy.get("[data-testid=dashboard-edit]").click();
-          cy.get("[data-card-id=rows] [data-testid=card-taller]").click().click().click().click();
           cy.get("[data-card-id=rows] [data-testid=card-setup]").click();
           cy.get("[data-card-id=rows] [data-testid=list-card-setup]").should("be.visible");
+          // With Set up open the card has its rows' height, and the buttons for it.
+          cy.get("[data-card-id=rows] [data-testid=card-taller]").click().click().click().click();
           cy.get("[data-card-id=rows] [data-testid=list-card-kinds]").should("be.visible");
           expectNoOverflow();
         });
