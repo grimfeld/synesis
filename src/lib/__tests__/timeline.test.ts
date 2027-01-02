@@ -1040,6 +1040,28 @@ describe("openingView", () => {
     expect(openingView(lanes)).to.deep.equal(vaultExtent(lanes));
   });
 
+  it("opens from the earliest Date to about 100 CE when the first one is exactly 1 CE", () => {
+    const lanes = buildLanes(
+      [dated(paul, "born", 1), dated(augustine, "died", 430)],
+      [],
+      "Events",
+    );
+    // 1 to 100, padded by 6% of 99 years on each side; not the whole extent.
+    const [lo, hi] = openingView(lanes);
+    expect(lo).to.be.closeTo(1 - 0.06 * 99, 1e-9);
+    expect(hi).to.be.closeTo(100 + 0.06 * 99, 1e-9);
+    expect(openingView(lanes)).not.to.deep.equal(vaultExtent(lanes));
+  });
+
+  it("opens on every Date when the last one is exactly 100 CE", () => {
+    const lanes = buildLanes(
+      [dated(moses, "born", -1000), dated(paul, "died", 100)],
+      [],
+      "Events",
+    );
+    expect(openingView(lanes)).to.deep.equal(vaultExtent(lanes));
+  });
+
   it("counts only the Dates inside the limits", () => {
     const lanes = buildLanes(
       [dated(moses, "born", -1000), dated(augustine, "foretold", 9999)],
