@@ -2,7 +2,8 @@
 // step, doing what each step says, so a change to Dashboards that outdates the
 // Tutorial fails here (PLAN §25.13). It is also the spec's one e2e case
 // (spec #614): make a Dashboard, leave its page, find it again from the sidebar;
-// and, since spec #615, give it a Document card and arrange it.
+// and, since spec #615, give it a Document card and arrange it; since spec
+// #616, a List card, which shows a new matching Note by itself.
 import { until } from "../../support/until";
 import { vaultFile } from "../../support/vault";
 
@@ -29,7 +30,7 @@ const card = () => cy.get("[data-testid=dashboard-card]");
 describe("Tutorial: Dashboards", () => {
   beforeEach(() => cy.openApp());
 
-  it("can be followed to the end: a Dashboard made, given a Document card, arranged, and found again from the sidebar", () => {
+  it("can be followed to the end: a Dashboard made, given a Document card, arranged, given a List card, and found again from the sidebar", () => {
     // The Dashboards list lists this Tutorial.
     cy.get("[data-testid=nav-dashboards]").click();
     cy.get("[data-testid=dashboards]").should("be.visible");
@@ -95,16 +96,40 @@ describe("Tutorial: Dashboards", () => {
     cy.get("[data-testid=card-move]").should("not.exist");
     cy.tutorialNext();
 
-    // 5. Try it once: leave the page, open the list again from the sidebar,
-    // and find it at the top, since it was used last, with its card.
+    // 5. A List card, set up with a Tag and kinds of page: each Note with its
+    // text, read only; a Note made afterwards that matches appears by itself.
     cy.tutorialStep(4);
+    const list = () => cy.get("[data-testid=dashboard-card][data-kind=list]");
+    cy.get("[data-testid=dashboard-edit]").click();
+    cy.get("[data-testid=dashboard-add-card]").click();
+    cy.get("[data-testid=dashboard-add-kind-list]").click();
+    list().find("[data-testid=card-not-set-up] [data-testid=card-setup]").click();
+    list().find("[data-testid=list-card-tags] [data-value=prayer]").click();
+    list().find("[data-testid=list-card-kinds] [data-value=note]").click();
+    list().find("[data-testid=list-card-save]").click();
+    list().should("have.focus");
+    cy.get("[data-testid=dashboard-edit]").click().should("have.attr", "aria-pressed", "false");
+    cy.docByTitle("Gethsemane and prayer").then((note) =>
+      list()
+        .find(`[data-testid=list-card-item][data-id="${note.id}"] .cm-content`)
+        .should("contain", "prayed three times")
+        .and("have.attr", "contenteditable", "false"),
+    );
+    cy.bridge("create_document", { docType: "note", title: "Praying on the Mount of Olives", fields: { tags: ["prayer"] }, body: "Keep on praying.\n" });
+    list().contains("[data-testid=list-card-open]", "Praying on the Mount of Olives").should("exist");
+    cy.tutorialNext();
+
+    // 6. Try it once: leave the page, open the list again from the sidebar,
+    // and find it at the top, since it was used last, with its cards.
+    cy.tutorialStep(5);
     cy.tutorialCommand("nav.home");
     cy.get("[data-testid=dashboard-page]").should("not.exist");
     cy.get("[data-testid=nav-dashboards]").click();
     cy.get("[data-testid=dashboards-row]").first().should("have.text", "The life of Moses").click();
     cy.get("[data-testid=doc-title]").should("have.value", "The life of Moses");
     cy.get("[data-testid=dashboard-intro]").should("contain", "From Egypt to Mount Nebo");
-    card().find("[data-testid=card-title]").should("contain", "Gethsemane and prayer");
+    cy.get("[data-testid=dashboard-card][data-kind=document] [data-testid=card-title]").should("contain", "Gethsemane and prayer");
+    cy.get("[data-testid=dashboard-card][data-kind=list] [data-testid=list-card-item]").should("have.length.greaterThan", 1);
     cy.docByTitle("The life of Moses").then((d) => {
       expect(d.path).to.match(/^Dashboards\/.+\.md$/);
       until(
@@ -113,10 +138,12 @@ describe("Tutorial: Dashboards", () => {
         (got) => !!got?.includes("From Egypt to Mount Nebo"),
       );
       cy.docByTitle("Gethsemane and prayer").then((note) =>
-        cardsSaved(d.path, "one Document card", (f) => f.cards.length === 1).then((f) => {
+        cardsSaved(d.path, "a Document card and a List card", (f) => f.cards.length === 2).then((f) => {
           expect(f.page).to.equal(d.id);
-          expect(f.cards[0]).to.include({ kind: "document", x: 1, y: 0, w: 2, h: 3 });
-          expect(f.cards[0].choices).to.include({ page: note.id });
+          const doc = f.cards.find((c) => c.kind === "document");
+          expect(doc).to.include({ x: 1, y: 0, w: 2, h: 3 });
+          expect(doc?.choices).to.include({ page: note.id });
+          expect(f.cards.find((c) => c.kind === "list")?.choices).to.deep.include({ tags: ["prayer"], kinds: ["note"] });
         }),
       );
     });

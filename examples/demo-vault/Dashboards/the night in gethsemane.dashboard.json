@@ -10,6 +10,16 @@
       "w": 2,
       "h": 4,
       "choices": { "page": "01M26CD13VBS151NEQZ98B8P7H", "title": "Gethsemane and prayer" }
+    },
+    {
+      "id": "c-prayer01",
+      "kind": "list",
+      "title": "",
+      "x": 2,
+      "y": 0,
+      "w": 2,
+      "h": 4,
+      "choices": { "tags": ["prayer"], "kinds": ["note", "clipping"] }
     }
   ]
 }
